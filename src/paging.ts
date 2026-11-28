@@ -80,8 +80,8 @@ function listed(http: HttpClient, shape: Listed, path: string, options: RequestO
   let previous: string | undefined;
   let first: string | undefined;
   let read = 0;
-  // Read by value: a key that holds undefined is the key left out.
-  const start = 'first' in shape ? shape.first : undefined;
+  // Read by value and by kind: a key that holds undefined, or stands where its kind reads none, is the key left out.
+  const start = shape.kind === 'offset' || (shape.kind === 'page' && !shape.zeroBased) ? shape.first : undefined;
   const total = shape.kind === 'last' ? undefined : shape.total;
   return async (page: string | undefined) => {
     const sent = page ?? (start === undefined ? undefined : String(start)); // nothing first unless the shape names it

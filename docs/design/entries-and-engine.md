@@ -549,7 +549,7 @@ So a failed 2xx can be a revoked grant, match a rule or be a rate limit before i
 type Paging =
   | { kind: 'cursor'; next: Path; more?: Path; send: Where; size?: Size }
   | { kind: 'offset'; send: Where; list?: Path; more?: Path; first?: 0 | 1; total?: { pages: Path } | { entries: Path } }
-  | { kind: 'page'; send: Where; list?: Path; more?: Path; zeroBased?: true; first?: 1; size?: Size;
+  | { kind: 'page'; send: Where; list?: Path; more?: Path; zeroBased?: true; first?: 1 /* never both */; size?: Size;
       total?: { pages: Path } | { entries: Path } }
   | { kind: 'last'; next: Path; send: Where; list?: Path; more?: Path }
   | { kind: 'linkHeader'; pathPrefix?: string; size?: Size }
@@ -609,7 +609,9 @@ a shape's `send` writes: the walk sends it.
 - `first` on a `page` or `offset` shape: declare it only where the page requires a first value or answers differently
   without one, or, on `offset`, where the index counts from 1 (`first: 1`), cited. Without it, nothing is sent first, as
   before; no other entry's requests change. A raw `paginate` sends the walk's `first` over a caller's own value of that
-  name, as every later page already does.
+  name, as every later page already does. `first` and `zeroBased` are never together, and `first`, `zeroBased` and
+  `total` stand only on the kinds the type lists them on: the types refuse any other, and the walk and the derived fake
+  read one that a wide or cast entry carries as the key left out (with `zeroBased`, `first` is that key).
 - A `page` or `offset` list whose page states where its numbering starts may be paged although no page says what a
   request past the end answers: the stop rules above end it.
 - `last`: the `page` kind's walk and stop rules, run by the same loader, with another next value: the value at `next`

@@ -5,7 +5,9 @@
 Nothing here is released yet.
 
 - Breaking: a `page` or `offset` walk may send its first value (`first`); Postmark's `messages.list` returns an async
-  iterator of records and loses its `offset` parameter.
+  iterator of records and loses its `offset` parameter. `first` and `zeroBased` are never together, and `first`,
+  `zeroBased` and `total` stand only on the kinds that read them: `defineProvider` refuses any other, and the walk and
+  `fakeProvider` read one there as the key left out.
 - Breaking: a `records` path names an optional key without its `?` and reads a list element by its index; Plain's
   `timelineEntries.list` and monday.com's `items.list` return an async iterator of records and lose their `after` and
   `cursor` variables, and Plain's needs `first`; a thread that does not exist, or a monday.com page that holds no

@@ -224,7 +224,7 @@ export function fakeProvider<const E extends Entry>(entry: E, data: { key: strin
     if (shape.kind === 'last' && Array.isArray(records)) for (const record of records) if (readPath(record, shape.next) === undefined) write(record, shape.next, `kit-${String(n)}`);
     if (shape.kind === 'cursor') write(body, shape.next, n === 1 ? 'kit-cursor' : '');
     if ('more' in shape) write(body, shape.more, n === 1);
-    const total = 'total' in shape ? shape.total : undefined;
+    const total = shape.kind === 'page' || shape.kind === 'offset' ? shape.total : undefined;
     if (total !== undefined) write(body, 'pages' in total ? total.pages : total.entries, 2);
     if (shape.kind === 'nextUrl') write(body, shape.next, n === 1 ? next.href : null);
     if (listed && n > 2) return op.records === undefined ? [] : (write(body, op.records, []), body);

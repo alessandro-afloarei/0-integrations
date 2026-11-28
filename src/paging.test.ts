@@ -501,6 +501,17 @@ test('last: a stray total reads a missing list as malformed, as the key left out
   }
 });
 
+test('last: a stray first sends nothing first, as the key left out', async () => {
+  const stray = { kind: 'last', next: 'id', send: { query: 'after' }, list: 'data', first: 1 } as unknown as Paging;
+  const walked = await pageWalk(stray, [{ data: [{ id: 'a' }] }, { data: [] }]);
+  expect([walked.urls, walked.error]).toEqual([['https://api.acme.test/items', 'https://api.acme.test/items?after=a'], undefined]);
+});
+test('page: a first beside zeroBased is the zeroBased walk, as the first left out', async () => {
+  const both = { kind: 'page', send: { query: 'page' }, list: 'items', zeroBased: true, first: 1 } as unknown as Paging;
+  const walked = await pageWalk(both, [{ items: [1] }, { items: [2] }, { items: [] }]);
+  expect([walked.urls, walked.error]).toEqual([['https://api.acme.test/items', 'https://api.acme.test/items?page=1', 'https://api.acme.test/items?page=2'], undefined]);
+});
+
 test('last: a falsy more ends the walk; a truthy more with no value is cursor_missing; without more a record with no value ends it', async () => {
   const more = { kind: 'last', next: 'id', send: { query: 'after' }, list: 'data', more: 'has_more' } as const;
   const ended = await pageWalk(more, [{ data: [{ id: 'a' }], has_more: true }, { data: [{ id: 'b' }], has_more: false }, { data: [] }]);

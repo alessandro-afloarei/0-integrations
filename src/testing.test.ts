@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { defineProvider, signInWith, type Entry, type Webhook } from './catalogue.js';
+import { defineProvider, signInWith, type Entry, type Paging, type Webhook } from './catalogue.js';
 import { aircall } from './catalogue/aircall.js';
 import { aweber } from './catalogue/aweber.js';
 import { ayrshare } from './catalogue/ayrshare.js';
@@ -800,6 +800,19 @@ describe('the answers a fake derives', () => {
     const walked = [];
     for await (const record of client(loose, { token: 'k', fetch: fake.fetch }).items.list()) walked.push(record);
     expect([walked.length, fake.calls.map(call => new URL(call.url).search)]).toEqual([2, ['', '?offset=1', '?offset=2']]);
+  });
+
+  test('a stray total on a cursor or last-record shape is answered as one without the key', async () => {
+    // What a spread config, or JavaScript, may declare: a count the walk never reads must not overwrite the records.
+    for (const shape of [{ kind: 'cursor', next: 'next', send: { query: 'c' }, total: { entries: 'items' } },
+      { kind: 'last', next: 'id', send: { query: 'after' }, list: 'items', total: { entries: 'items' } }]) {
+      const stray = defineProvider({ id: 'stray', name: 'Stray', auth: [{ kind: 'key' }], http: { baseUrl: 'https://api.stray.test' },
+        paging: { items: shape as unknown as Paging },
+        operations: { 'items.list': { path: '/items', paging: 'items', records: 'items', result: { items: [{ id: 'string' }], 'next?': 'string' } } } });
+      const walked = [];
+      for await (const record of client(stray, { token: 'k', fetch: fakeFetch(fakeProvider(stray, { key: 'k' })).fetch }).items.list()) walked.push(record);
+      expect(walked).toHaveLength(2);
+    }
   });
 
   test('an operation that is not paged answers its result, each type name a kit value; one with no result `{}`', async () => {
