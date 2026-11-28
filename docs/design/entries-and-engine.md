@@ -117,7 +117,10 @@ and raw calls.
     sign-in's token request), before the token is read and before anything is sent; a missing or blank value is
     `template_missing`, as in a base, and nothing is sent. A header that names a `save` key is not sent on identify's
     request, which makes the value, nor on a `token` sign-in's token request, which comes before it: there the header
-    is left out whole. The place decides, never the value: a call whose `values` lack the key is `template_missing`. A
+    is left out whole. The place decides, never the value: a call whose `values` lack the key is `template_missing`. An
+    OAuth 2 entry whose request or `client` revoke would carry a header naming a `save` key is refused when a connect
+    starts and before its finish reads the code, `TypeError('revoke_header_saved: <entry id>')`, as the table refuses
+    it: the revoke after a failed identify has no saved value yet, so it would fail unsent and leave the grant live. A
     filled value holding a character outside printable ASCII, space and tab (a CR, an LF, a NUL, `é`) is
     `TypeError('header_value_invalid: <entry id> {<name>}')` before the token is read; the whole value is checked too,
     so a character the template itself holds is `TypeError('header_value_invalid: <entry id> <header>')`. A header

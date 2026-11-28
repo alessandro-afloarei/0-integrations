@@ -1304,6 +1304,19 @@ describe("the app's client id fills a client revoke's URL alone, checked with th
     expect([reads, http.calls]).toEqual([[], []]);
   });
 
+  // The cleanup revoke after a failed identify has no saved value yet: a header naming one would leave the grant live.
+  it.each<[string, NonNullable<Entry['revoke']>]>([['a client', signed.revoke], ['a request', { request: { method: 'POST', path: '/logout' } }]])(
+    'hostile: %s revoke beside a header naming a saved value refuses the start, and the finish before the code or the secret is read', async (_, revoke) => {
+    const headed = defineProvider({ ...signed, revoke, save: { tenant: 'id' }, http: { ...signed.http, headers: { 'x-tenant': '{tenant}' } } });
+    const http = answering();
+    const reads: string[] = [];
+    const refused = new TypeError('revoke_header_saved: signed');
+    await expect(startConnect(headed, start)).rejects.toThrow(refused);
+    await expect(finishConnect(headed, { client: { clientId: 'id', get clientSecret() { reads.push('secret'); return 's'; } },
+      get code() { reads.push('code'); return 'c'; }, redirectUri: callback, fetch: http.fetch, onRevokeFailed: vi.fn() })).rejects.toThrow(refused);
+    expect([reads, http.calls]).toEqual([[], []]);
+  });
+
   it('a `{clientId}` in any other URL is unresolved: an OAuth 2 start and a form finish are template_missing, with nothing read or sent', async () => {
     const based: Entry = { id: 'signed', name: 'Signed', scopes: { default: [] }, auth: signed.auth, http: { baseUrl: 'https://api.k.test/{clientId}' } };
     await expect(startConnect(based, start)).rejects.toThrow(new TypeError('template_missing: signed {clientId}'));

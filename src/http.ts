@@ -197,6 +197,10 @@ export function checkUrls(entry: Entry, values: Values, clientId?: string): void
   // A token request's URL is filled from the plain fields alone, as it is sent: no saved value exists before its answer.
   const [auth] = entry.auth;
   const token = auth.kind === 'token' ? auth.request.url : undefined;
+  // A connect revokes its fresh grant after a failed identify, before any value is saved: a revoke carrying a header
+  // that names one would fail unsent and leave the grant live.
+  if (auth.kind === 'oauth2' && entry.revoke !== undefined && !('url' in entry.revoke) && Object.values(entry.http.headers ?? {})
+    .some(template => placeholders(template).some(name => saved.includes(name)))) throw new TypeError(`revoke_header_saved: ${entry.id}`);
   // `declaredUrls` ends with a `client` revoke's URL.
   for (const url of declaredUrls(entry).slice(0, signed === undefined ? undefined : -1)) check(url, values, url === token ? [] : saved);
   if (signed !== undefined) check(signed, clientId === undefined ? values : { ...values, clientId }, clientId === undefined ? [...saved, 'clientId'] : saved);
