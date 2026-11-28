@@ -22,11 +22,12 @@ export const postmark = defineProvider({
   // https://postmarkapp.com/developer/webhooks/webhooks-overview
   webhook: { kind: 'basic', deliveryId: { header: 'x-pm-webhook-trace-id' } },
   // The offset is required on the first request too ("offset required Number of messages to skip"), so it sends 0 first,
-  // and the walk ends at `TotalCount`. "Count + Offset cannot exceed 10,000 messages": past that, the provider's 400.
+  // and the walk ends at `TotalCount`. "Count + Offset cannot exceed 10,000 messages", with no status named for a request
+  // past it: a longer walk fails on the provider's error at the first request whose count plus offset passes 10,000.
   paging: { messages: { kind: 'offset', send: { query: 'offset' }, list: 'Messages', first: 0, total: { entries: 'TotalCount' } } },
   operations: {
     'messages.list': { docs: `${ref}/messages-api#outbound-message-search`, path: '/messages/outbound', paging: 'messages', records: 'Messages',
-      params: { count: { in: 'query', type: 'integer', required: true, description: 'At most 500; the walk ends at the 10,000th message.' },
+      params: { count: { in: 'query', type: 'integer', required: true, description: 'At most 500; count plus offset at most 10,000, so a longer walk fails at the request that passes it.' },
         messagestream: { in: 'query', type: 'string', description: 'The stream; outbound, the transactional one, by default.' } },
       result: { 'TotalCount?': 'integer', Messages: [message] } },
     'messages.get': { docs: `${ref}/messages-api#outbound-message-details`, path: '/messages/outbound/{messageid}/details',
