@@ -27,7 +27,9 @@ export const xero = defineProvider({
   // connect revokes nothing (`reusesGrant`), so a connection the app already holds stays.
   auth: [{ kind: 'oauth2', authorizeUrl: 'https://login.xero.com/identity/connect/authorize', tokenUrl: 'https://identity.xero.com/connect/token',
     clientAuth: 'basic', authorizeParams: { response_type: 'code' }, reusesGrant: true }],
-  // Accounts, items and tax rates are organisation settings: https://developer.xero.com/documentation/guides/oauth2/scopes
+  // Accounts, items and tax rates are organisation settings. accounting.invoices ("View and manage invoices") also
+  // covers credit notes and quotes, and lets a token email an invoice out of Xero; the entry declares none of it:
+  // https://developer.xero.com/documentation/guides/oauth2/scopes
   scopes: { default: ['offline_access', 'accounting.contacts', 'accounting.invoices', 'accounting.settings.read'] },
   revoke: { url: 'https://identity.xero.com/connect/revocation', token: ['refresh'] },
   // JSON on request (XML otherwise), and a read retried only on a stated Retry-After:

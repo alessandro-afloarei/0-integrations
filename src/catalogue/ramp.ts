@@ -29,6 +29,8 @@ export const ramp = defineProvider({
   request: { url: 'https://api.ramp.com/developer/v1/token', basic: ['{clientId}', '{clientSecret}'],
     body: { grant_type: 'client_credentials',
       scope: 'business:read bank_accounts:read transactions:read cards:read users:read vendors:read vendors:write' } } }],
+  // vendors:write also lets a token "Add to a vendor's bank account details" and choose the one used as its default
+  // payment method (https://docs.ramp.com/openapi/developer-api.json); the entry declares neither.
   scopes: { default: ['business:read', 'bank_accounts:read', 'transactions:read', 'cards:read', 'users:read', 'vendors:read',
     'vendors:write'] },
   revoke: { url: 'https://api.ramp.com/developer/v1/token/revoke', token: ['refresh', 'access'] },

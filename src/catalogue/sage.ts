@@ -23,6 +23,9 @@ export const sage = defineProvider({
   categories: ['finance'],
   auth: [{ kind: 'oauth2', authorizeUrl: 'https://www.sageone.com/oauth2/auth/central', tokenUrl: 'https://oauth.accounting.sage.com/token',
     authorizeParams: { filter: 'apiv3.1', response_type: 'code' } }],
+  // full_access, the only scope that writes, also lets a token release a draft invoice into an unpaid one
+  // (https://developer.sage.com/accounting/docs/v1.0.0/guides/learning/key-concepts/artefact-statuses.md); the entry
+  // declares no release.
   scopes: { default: ['full_access'] },
   revoke: { url: 'https://oauth.accounting.sage.com/revoke', token: ['refresh'] },
   // A 429 may hold for up to 24 hours: a read is retried only on a stated wait.

@@ -32,7 +32,7 @@ export const stripe = defineProvider({
   id: 'stripe', name: 'Stripe', docs: 'https://docs.stripe.com/api/authentication',
   categories: ['finance'],
   fields: [{ name: 'secretKey', title: 'Secret key', secret: true,
-    help: 'A restricted key (rk_…) with Read on Balance, which sign-in reads; Write on Customers and Invoices and Read on Charges and Refunds, Subscriptions and Products for the declared calls. Stripe recommends it over a secret key (sk_…).' }],
+    help: 'A restricted key (rk_…) with Read on Balance, which sign-in reads; Write on Customers and Invoices and Read on Charges and Refunds, Subscriptions and Products for the declared calls. Write on Invoices also lets the key finalize, send and pay an invoice, which the entry does not declare. Stripe recommends it over a secret key (sk_…).' }],
   auth: [{ kind: 'key' }],
   // Bodies are form-encoded (https://docs.stripe.com/api). The version is pinned: a request without one takes the
   // account's default (https://docs.stripe.com/api/versioning).

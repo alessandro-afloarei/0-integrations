@@ -21,7 +21,8 @@ export const brex = defineProvider({
   auth: [{ kind: 'oauth2', authorizeUrl: 'https://accounts-api.brex.com/oauth2/default/v1/authorize',
     tokenUrl: 'https://accounts-api.brex.com/oauth2/default/v1/token', authorizeParams: { response_type: 'code', prompt: 'consent' } },
   { kind: 'key' }],
-  // `offline_access` asks for a refresh token; each refresh returns a new one.
+  // `offline_access` asks for a refresh token; each refresh returns a new one. `vendors` ("View and manage vendor
+  // data") also lets a token update a vendor's payment accounts and delete a vendor; the entry declares neither.
   scopes: { default: ['offline_access', 'companies.readonly', 'accounts.cash.readonly', 'transactions.cash.readonly',
     'cards.readonly', 'users.readonly', 'vendors.readonly', 'vendors'] },
   // No revoke: its endpoint revokes the refresh token, and no page says the access token ends with it:
