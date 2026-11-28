@@ -1,9 +1,9 @@
 import { identifyAccount, type Account } from './account.js';
 import type { Entered, Entry, Field, Kept, Plain, Secrets, Value, Values, ValuesOption } from './catalogue.js';
 import { ProviderHttpError } from './errors.js';
-import { defaultFetch, filledBase, filledHeaders } from './http.js';
-import { authorizeUrl, endpoints, exchangeCode, pkcePair, requestToken, revokeGrant, type Grant, type OAuthClient } from './oauth.js';
-import { callbackNames, checkHosts, hostPart, namedHosts, placeholders, plainFields, plainValue, readPath } from './rules.js';
+import { checkUrls, defaultFetch, filledBase, filledHeaders } from './http.js';
+import { authorizeUrl, exchangeCode, pkcePair, requestToken, revokeGrant, type Grant, type OAuthClient } from './oauth.js';
+import { callbackNames, checkHosts, hostPart, namedHosts, plainFields, plainValue, readPath } from './rules.js';
 
 type Redirect<E extends Entry = Entry> = { kind: 'redirect'; url: string; codeVerifier?: string; values: Plain<E> };
 type Form = { kind: 'form'; fields: readonly Field[] };
@@ -48,7 +48,7 @@ const plainOf = (entry: Entry, given: Values): Record<string, string> =>
   Object.fromEntries(plainFields(entry).map(field => read(field, given)));
 
 /** A form of the entry's fields, or the provider's authorization URL with the PKCE verifier and the plain values read,
- * every OAuth 2 URL but the refresh URL, the base and the headers, filled and checked with them first. */
+ * every URL the entry declares (`checkUrls`) and the headers filled and checked with them first. */
 export function startConnect<const E extends Entry>(entry: E, ...options: ByKind<E, [options: OAuthStart<E>], []>):
   Promise<E extends Entry ? ByKind<E, Redirect<E>, Form> : never>;
 export async function startConnect(entry: Entry, options?: OAuthStart): Promise<ConnectStart> {
@@ -57,10 +57,9 @@ export async function startConnect(entry: Entry, options?: OAuthStart): Promise<
   if (auth.kind !== 'oauth2') return { kind: 'form', fields: entry.fields ?? [] };
   if (!options) throw new TypeError('oauth_options_required');
   const values = plainOf(entry, options.values ?? {});
+  checkUrls(entry, values); // before the person leaves
   const pkce = auth.pkce === false ? undefined : await pkcePair();
   const url = authorizeUrl(entry, { ...options, values, scopes: entry.scopes?.default ?? [], ...(pkce ? { codeChallenge: pkce.challenge } : {}) });
-  // The base too, before the person leaves; a value it takes from `save` (Jira's `{cloudId}`) exists only after the exchange.
-  if (!placeholders(entry.http.baseUrl).some(name => Object.hasOwn(entry.save ?? {}, name))) filledBase(entry, values);
   filledHeaders(entry, values, true); // and the headers, the saved ones left out
   return { kind: 'redirect', url: url.toString(), ...(pkce ? { codeVerifier: pkce.verifier } : {}), values };
 }
@@ -78,10 +77,8 @@ export async function finishConnect(entry: Entry, input: Omit<OAuthFinish, 'clie
     const [first, ...rest] = (entry.fields ?? []).filter(field => field.secret);
     if (first === undefined) throw new TypeError(`connect_secret_field_missing: ${entry.id}`);
     const values = plainOf(entry, form.values ?? {});
-    // The base is checked as a call checks it, before a secret is read: identify may send nothing on it, and a token
-    // request is sent first. A value `save` keeps (a token answer's) exists only after: then the host alone.
-    const { baseUrl } = entry.http;
-    filledBase(entry, values, placeholders(baseUrl).some(name => Object.hasOwn(entry.save ?? {}, name)) ? hostPart(baseUrl) ?? '' : baseUrl);
+    // Every URL, the base and a token request's, before a secret is read: identify may send nothing on the base.
+    checkUrls(entry, values);
     filledHeaders(entry, values, true); // and so is a header identify sends
     const secrets = form.secret ?? {}; // read only now: a refused value never reads it
     const credential = read(first, secrets);
@@ -95,7 +92,7 @@ export async function finishConnect(entry: Entry, input: Omit<OAuthFinish, 'clie
   if (!('code' in input)) throw new TypeError('oauth_options_required');
   // Read again, as a stored value is trusted no more than a typed one: the token URL is filled from these.
   const values = plainOf(entry, input.values ?? {});
-  endpoints(entry, values); // every OAuth 2 URL checked before the code or the verifier is read
+  checkUrls(entry, values); // every URL checked before the code, the verifier or the client secret is read
   filledHeaders(entry, values, true); // as at the start: a hostile value never costs a grant cleanup cannot revoke
   // A value the callback carries: exactly one, not blank, filling the base, before the code is read (a caller's is ignored).
   const carried = Object.fromEntries(callbackNames(entry).map(name => {

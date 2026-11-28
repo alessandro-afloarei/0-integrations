@@ -27,9 +27,9 @@ none and starts with a form, and an entry whose kind is not known in the types (
   `secret` is the secret fields; the token is never returned.
 - An OAuth 2 entry starts with a redirect asking for the entry's `scopes.default`, with PKCE unless the entry says
   `pkce: false`. It reads the entry's plain fields from `values` as a key entry does (defaults, choices), fills and
-  checks every OAuth 2 URL but the refresh URL (filled when a refresh is sent), and the base, with them before the URL
-  is returned (the base only when it needs no value the exchange saves, such as Jira's cloud id), and returns them in
-  `values`
+  checks every URL the entry declares (the base, `http.bases`, every OAuth 2 URL, a revoke's) with them before the URL
+  is returned, a value the provider supplies later (one `save` keeps, such as Jira's cloud id, or the callback's) left
+  for when it arrives and the rest of its URL checked now, and returns them in `values`
   ([on the person's own server](#oauth-2-on-the-persons-own-server)).
   `finishConnect(entry, { client, code, redirectUri, codeVerifier?, values?, fetch?, onRevokeFailed })` reads `values`
   again (`client` is typed by the entry: a public client's, `clientAuth: 'none'`, is `{ clientId }` alone, and

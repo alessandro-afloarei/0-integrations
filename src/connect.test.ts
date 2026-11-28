@@ -1174,3 +1174,50 @@ describe('a value the callback carries, as one segment of the base', () => {
     expect(fake.calls).toEqual([]);
   });
 });
+
+describe('every URL a connect can fill from the plain values is checked before a credential is read', () => {
+  const answering = () => fakeFetch([{ url: /./u, respond: () => Response.json({ access_token: 'a', token_type: 'bearer', id: 'u', site: 's' }) }]);
+  /** A plain `tenant` that only the URL named fills; a value identify saves (`site`) is filled later, its URL's rest now. */
+  const tenanted = defineProvider({ id: 'tenanted', name: 'Tenanted', fields: [{ name: 'tenant', title: 'Tenant' }], scopes: { default: [] },
+    auth: [{ kind: 'oauth2', authorizeUrl: 'https://auth.k.test/authorize', tokenUrl: 'https://auth.k.test/token', pkce: false }],
+    http: { baseUrl: 'https://api.k.test', bases: { me: 'https://me.k.test' } }, identify: { request: { path: '/me', base: 'me' }, id: 'id' } });
+  const oauth2 = tenanted.auth[0];
+  const entries: [string, Entry][] = [
+    ['the base', defineProvider({ ...tenanted, http: { ...tenanted.http, baseUrl: 'https://api.k.test/{tenant}' } })],
+    ['the base beside a value identify saves', defineProvider({ ...tenanted, save: { site: 'site' }, http: { ...tenanted.http, baseUrl: 'https://api.k.test/{tenant}/{site}' } })],
+    ['the authorize URL', defineProvider({ ...tenanted, auth: [{ ...oauth2, authorizeUrl: 'https://auth.k.test/{tenant}/authorize' }] })],
+    ['the token URL', defineProvider({ ...tenanted, auth: [{ ...oauth2, tokenUrl: 'https://auth.k.test/{tenant}/token' }] })],
+    ['the refresh URL', defineProvider({ ...tenanted, auth: [{ ...oauth2, refreshUrl: 'https://auth.k.test/{tenant}/refresh' }] })],
+    ['an RFC 7009 revoke', defineProvider({ ...tenanted, revoke: { url: 'https://auth.k.test/{tenant}/revoke', token: ['refresh'] } })],
+    ['a client revoke', defineProvider({ ...tenanted, revoke: { client: { url: 'https://auth.k.test/{tenant}/{clientId}', token: 'access', body: { token: '{token}' } } } })],
+  ];
+
+  it.each(entries)('a bad plain value in %s is refused as an OAuth 2 connect starts, and at its finish before the code or the secret is read', async (_, entry) => {
+    const http = answering();
+    const reads: string[] = [];
+    for (const tenant of ['..', '.']) {
+      const refused = new TypeError('base_value_invalid: tenanted {tenant}');
+      await expect(startConnect(entry, { ...start, values: { tenant } })).rejects.toThrow(refused);
+      await expect(finishConnect(entry, { client: { clientId: 'c', get clientSecret() { reads.push('secret'); return 's'; } },
+        get code() { reads.push('code'); return 'c'; }, redirectUri: callback, values: { tenant }, fetch: http.fetch, onRevokeFailed: vi.fn() })).rejects.toThrow(refused);
+    }
+    expect([reads, http.calls]).toEqual([[], []]);
+  });
+
+  it.each<[string, Entry]>([
+    ['a token sign-in\'s token URL', defineProvider({ id: 'tenanted', name: 'Tenanted', fields: [{ name: 'tenant', title: 'Tenant' }, { name: 'clientSecret', title: 'Secret', secret: true }],
+      auth: [{ kind: 'token', request: { url: 'https://login.k.test/{tenant}/token', body: { secret: '{clientSecret}' } } }],
+      http: { baseUrl: 'https://api.k.test' }, identify: { request: { path: '/me' }, id: 'id' } })],
+    ['a key sign-in\'s base beside a value identify saves', defineProvider({ id: 'tenanted', name: 'Tenanted', fields: [{ name: 'tenant', title: 'Tenant' },
+      { name: 'clientSecret', title: 'Key', secret: true }], auth: [{ kind: 'key' }], save: { site: 'site' },
+      http: { baseUrl: 'https://api.k.test/{tenant}/{site}', bases: { me: 'https://me.k.test' } }, identify: { request: { path: '/me', base: 'me' }, id: 'id' } })],
+  ])('a bad plain value in %s is refused before the form secret is read or anything sent', async (_, entry) => {
+    const http = answering();
+    let reads = 0;
+    for (const tenant of ['..', '.']) {
+      await expect(finishConnect(entry, { secret: { get clientSecret() { reads++; return 's'; } }, values: { tenant }, fetch: http.fetch }))
+        .rejects.toThrow(new TypeError('base_value_invalid: tenanted {tenant}'));
+    }
+    expect([reads, http.calls]).toEqual([0, []]);
+  });
+});

@@ -5,7 +5,7 @@ import { ProviderHttpError } from './errors.js';
 import { blockedHost, guardedFetch, refusal } from './guard.js';
 import { backoffMs, classify, codeOf, declaredLimit, declaredWait, emptyAnswers, responseJson, retryPolicy, sentWith } from './http-response.js';
 import { retryAfterMs } from './retry-after.js';
-import { checkHosts, fill, holds, hostPart, namedHosts, parseJson, placeholders, plainFields, plainValue } from './rules.js';
+import { checkHosts, declaredUrls, fill, holds, hostPart, namedHosts, parseJson, placeholders, plainFields, plainValue } from './rules.js';
 
 /** A call holds one body at most: a JSON one or a form. */
 export type RequestOptions = {
@@ -178,6 +178,19 @@ export function filledHeaders(entry: Entry, values: Values, beforeSave = false):
     if (!printable.test(value)) throw new TypeError(`header_value_invalid: ${entry.id} ${header}`);
     return later ? [] : [[header, value]];
   });
+}
+
+/** Every URL the entry declares (the base, `http.bases`, the OAuth 2 URLs, a revoke's, a token request's), filled and
+ * checked as `filledBase` checks it from the plain values, before a credential is read. A value the provider supplies
+ * later (a `save` key: identify's, the token answer's, the callback's; the app's `{clientId}`) stands in, and a host it
+ * fills is checked when it arrives: the rest of its URL now. */
+export function checkUrls(entry: Entry, values: Values): void {
+  const later = [...Object.keys(entry.save ?? {}), 'clientId'].filter(name => plainValue(values, name) === undefined);
+  const stood = { ...values, ...Object.fromEntries(later.map(name => [name, 'later'])) };
+  for (const url of declaredUrls(entry)) {
+    const head = hostPart(url) ?? '';
+    filledBase(entry, stood, placeholders(head).some(name => later.includes(name)) ? `https://later.invalid${url.slice(head.length)}` : url);
+  }
 }
 
 /** The base a declared call names (`Call.base`), as an app's own base: one of `http.bases`, used as written, so one with a

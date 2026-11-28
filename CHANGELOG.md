@@ -113,9 +113,11 @@ Nothing here is released yet.
   5xx are read by their status before the body (one that breaks mid-read keeps its status and wait) and are never done,
   whatever code the body names; a `client` revoke's 2xx is done only when the entry's `errors.failed` does not mark it,
   and its `invalid_grant` only on a 400 or a 401, whatever `errors.revoked` or `goneErrors` list.
-- Fix: `finishConnect` checks every OAuth 2 URL before it reads the code.
-- Fix: a key or token sign-in's `finishConnect` fills and checks its whole base before a secret is read, so a bad path
-  value (`..`) is refused before the token request, with nothing sent.
+- Fix: `startConnect` and `finishConnect` fill and check every URL the entry declares from the plain values (the base,
+  `http.bases`, every OAuth 2 URL, the refresh URL and a revoke's included, a token request's) before the code, the
+  client secret or a form secret is read: a bad path value (`..`) in the base or the refresh URL no longer connects,
+  and one in a token request's URL is refused before the secret is read. A value the provider supplies later (one
+  `save` keeps, the callback's) is checked when it arrives, the rest of its URL now.
 - New: an OAuth 2 entry may keep a value the callback carries as one path segment of its base
   (`save: { realmId: 'callback.realmId' }`), proven by identify before it is kept; `finishConnect` takes `callback` for
   such an entry.

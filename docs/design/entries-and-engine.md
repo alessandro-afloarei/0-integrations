@@ -219,8 +219,11 @@ placeholder in its host needs no `http.host`. Jira's is the first: `baseUrl:
   plain fields alone: a secret field or a `save` key named there is `template_missing`, since neither exists before the
   exchange. A URL with no placeholder is used as written. A `client` revoke's `{clientId}` is filled with a stand-in
   until the revoke is sent with the app's. The refresh URL alone may also name a host the token answer names, as its
-  whole host (below), and is filled and checked when a refresh is sent. In `finishConnect`, every OAuth 2 URL is filled
-  and checked from the values before the code or the verifier is read.
+  whole host (below), and is filled and checked when a refresh is sent. `startConnect` and `finishConnect` (every kind)
+  fill and check every URL the entry declares (the base, `http.bases`, the OAuth 2 URLs, a revoke's, a token request's)
+  from the plain values before the person is sent anywhere and before the code, the verifier or a secret is read: a
+  value the provider supplies later (a `save` key, the app's `{clientId}`) stands in, and a host it fills is checked
+  when it arrives.
 - **On a typed host, a credential goes only to that host.** When the base, an `http.bases` value, an OAuth 2 URL or a
   token request's URL takes its host from a value the person types, every one of them has exactly the same host part
   (`https://{host}`): on a person's own server the registration, the sign-in and the calls all belong to that server. So
