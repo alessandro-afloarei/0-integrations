@@ -411,7 +411,7 @@ type TokenRequest = { url: Template; body: Record<string, Template>; json?: true
   names and however it breaks. A 2xx the entry's `errors.failed` does not mark, `invalid_grant` on a 400 or a 401 (RFC 6749 §5.2), a revoked
   code and a `goneErrors` code are done; `invalid_grant` (in the OAuth `error` or the entry's own code) on any other
   status never is, and a 2xx naming one of RFC 6749's error codes there is a refusal, not done: `request_failed`, its
-  detail that code; any other answer is classified as a call's is.
+  detail that code, before the entry's `errors` rules read it; any other answer is classified as a call's is.
   No error detail holds the secret, the token or the client's Basic value, raw or form-encoded, whether it is sent
   or not. `{ url, token }` stays RFC 7009's default; `client` is for a page that differs from it (GitHub's DELETE of the
   one token, by Basic, the token in a JSON body).

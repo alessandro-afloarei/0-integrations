@@ -285,16 +285,17 @@ export async function revokeGrant<const E extends Entry>(entry: E, input: { acce
       const decided = unanswered(entry, response);
       if (decided) throw decided;
       // RFC 6749 §5.2: `invalid_grant`, in the OAuth `error` or the entry's own code, is a refusal (400 or 401), done
-      // there; and a 2xx naming an OAuth error is a refusal, never a success. Neither is read as gone by a revoked code or
-      // `goneErrors`. Any other 2xx is done unless the entry's rules find it failed.
+      // there; and a 2xx naming an OAuth error is a refusal, never a success, `request_failed` with that code before the
+      // entry's rules read it. Neither is read as gone by a revoked code or `goneErrors`. Any other 2xx is done unless the
+      // entry's rules find it failed.
       const codes = [readPath(response.data, 'error'), codeOf(entry.errors, response.data)];
       const invalidGrant = codes.includes('invalid_grant');
       if (invalidGrant && [400, 401].includes(response.status)) return;
       const oauthError = response.status < 300
         ? codes.find((code): code is string => typeof code === 'string' && RFC6749_ERRORS.includes(code)) : undefined;
       refusedElsewhere = invalidGrant || oauthError !== undefined;
-      const failed = classify(refusedElsewhere ? { http: entry.http, errors: { ...entry.errors, revoked: [] } } : entry, response)
-        ?? (oauthError === undefined ? null : new ProviderHttpError('request_failed', response.status, safeDetail(oauthError, secrets)));
+      if (oauthError !== undefined) throw new ProviderHttpError('request_failed', response.status, safeDetail(oauthError, secrets));
+      const failed = classify(invalidGrant ? { http: entry.http, errors: { ...entry.errors, revoked: [] } } : entry, response);
       if (failed) throw failed;
       return;
     }

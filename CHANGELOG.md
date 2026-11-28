@@ -115,7 +115,8 @@ Nothing here is released yet.
   body (one that breaks mid-read keeps its status and wait) and are never done,
   whatever code the body names; a `client` revoke's 2xx is done only when the entry's `errors.failed` does not mark it,
   and its `invalid_grant` (in `error` or the entry's own code) only on a 400 or a 401, whatever `errors.revoked` or
-  `goneErrors` list; a 2xx naming an RFC 6749 error code is `request_failed`, never done.
+  `goneErrors` list; a 2xx naming an RFC 6749 error code is `request_failed` with that code, never done, whatever
+  the entry's `errors` rules make of it.
 - Fix: `startConnect` and `finishConnect` fill and check every URL the entry declares from the plain values (the base,
   `http.bases`, every OAuth 2 URL, the refresh URL and a revoke's included, a token request's) before the code, the
   client secret or a form secret is read: a bad path value (`..`) in the base or the refresh URL no longer connects,

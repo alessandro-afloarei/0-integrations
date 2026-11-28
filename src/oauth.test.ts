@@ -1324,6 +1324,17 @@ describe('a revoke the app\'s client signs', () => {
     }
   });
 
+  test.each(['invalid_grant', 'invalid_client'])("a 200 naming %s is `request_failed` with that code before the entry's `errors.failed` and rules read it", async error => {
+    const failed = { path: 'error', equals: error };
+    for (const errors of [{ detail: 'message', failed }, { detail: 'error', failed, rules: [{ when: failed, code: 'rejected' as const, detail: 'other' }] },
+      { detail: 'error', failed, revoked: [error] }]) {
+      const marked = defineProvider({ ...deleting, errors, revoke: { ...deleting.revoke, goneErrors: [error, 'other'] } });
+      const fake = answering(() => Response.json({ error, message: 'a sentence' }));
+      await expect(revokeGrant(marked, { ...grant, client, fetch: fake.fetch })).rejects.toEqual(new ProviderHttpError('request_failed', 200, error));
+      expect(fake.calls).toHaveLength(1);
+    }
+  });
+
   test("`invalid_grant` in the entry's own code is done only on a 400 or a 401, even where `errors.revoked` lists it", async () => {
     const own = defineProvider({ ...deleting, errors: { detail: 'code', revoked: ['invalid_grant'] } });
     const answer = (status: number) => answering(() => Response.json({ code: 'invalid_grant' }, { status })).fetch;
