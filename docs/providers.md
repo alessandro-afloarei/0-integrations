@@ -25,7 +25,7 @@ Generated from `src/catalogue/` by `pnpm providers`: do not edit. 163 providers:
 | [Bitbucket](https://developer.atlassian.com/cloud/bitbucket/rest/intro/#authentication) | code | OAuth 2, key | repositories.list, repositories.get, pullRequests.list, pullRequests.get, pullRequests.create | hmac | declared |
 | [Braze](https://www.braze.com/docs/api/basics) | marketing | key | segments.list, users.search, users.create, campaigns.list, campaigns.get | — | declared |
 | [Breakcold](https://docs.breakcold.com/api/authentication) | crm | key | — | hmac | declared |
-| [Brevo](https://developers.brevo.com/docs/apps-public-apps) | mail | OAuth 2, key | emails.list, emails.get, domains.list, emails.create | token | declared |
+| [Brevo](https://developers.brevo.com/docs/apps-public-apps) | mail | OAuth 2, key, token | emails.list, emails.get, domains.list, emails.create | token | declared |
 | [Buffer](https://developers.buffer.com/guides/authentication.html) | marketing | OAuth 2, key | channels.list, posts.list, posts.get | — | declared |
 | [Buildkite](https://buildkite.com/docs/apis/rest-api#authentication) | code | key | builds.list, builds.get, builds.create, pipelines.list | hmac | declared |
 | [Buttondown](https://docs.buttondown.com/api-authentication) | marketing | key | tags.list, subscribers.list, subscribers.get, subscribers.create, subscribers.update, emails.list, emails.get, emails.create | hmac | declared |

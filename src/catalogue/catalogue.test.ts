@@ -110,7 +110,7 @@ const PAGING_PLACED = 'a GraphQL operation paged only on a shape whose `send` is
 const ONE_OF_EACH = 'at most one sign-in of each kind in `auth`: an app picks one by its kind';
 const DELIVERY_SIGNED = 'no header `deliveryId` on a signed webhook (`hmac`, `ed25519`): its signature does not cover a header, so a replay renames it; read the id from the body';
 const RETRY_UNLESS = '`retry.unless` lists one or more conditions, each stating a part: an empty one would hold for every answer and stop every retry';
-const KEY_OR_TOKEN = 'a `key` or a `token` sign-in, never both: the key is the one the person enters';
+const KEY_THEN_TOKEN = 'the `key` sign-in before the `token` one: the recorder records the first that is not OAuth 2, the key a person pastes';
 const OAUTH_FIRST = 'OAuth 2 first, then the key or token: an entry used whole is its first sign-in, the one providers ask apps for other people to use';
 const OWN_FIRST = "no own `fields`, `http` or `identify` on the first sign-in: its part is the entry's top level";
 const CLIENT_AUTH = "`clientAuth` is `'basic'` or `'none'`, or left out (the client's id and secret in the body)";
@@ -145,7 +145,7 @@ const entrySchema = z.strictObject({
       token: z.string().regex(/\S/u, "a token request's `token` is the token's path in the answer: give it, or leave it out")
         .optional() }) }),
   ])).min(1).refine(auth => new Set(auth.map(item => item.kind)).size === auth.length, ONE_OF_EACH)
-    .refine(auth => !(auth.some(item => item.kind === 'key') && auth.some(item => item.kind === 'token')), KEY_OR_TOKEN)
+    .refine(auth => { const at = (kind: string) => auth.findIndex(item => item.kind === kind); return at('key') < at('token') || at('token') < 0; }, KEY_THEN_TOKEN)
     .refine(auth => auth[0]?.kind === 'oauth2' || !auth.some(item => item.kind === 'oauth2'), OAUTH_FIRST)
     .refine(([first]) => !Object.keys(own).some(name => first !== undefined && name in first), OWN_FIRST),
   scopes: z.strictObject({ default: z.array(z.string()), requireGranted: z.literal(true).optional() }).optional(),
@@ -1079,14 +1079,53 @@ test.each(['', '  '])('a token request whose `token` path is %j fails the schema
 test.each<[string, Record<string, unknown>, string]>([
   ['a key before OAuth 2', { fields: [secret], scopes: { default: [] }, auth: [{ kind: 'key' }, oauth2.auth[0]] }, OAUTH_FIRST],
   ['two key sign-ins', { fields: [secret], auth: [{ kind: 'key' }, { kind: 'key', send: { header: 'x-api-key' } }] }, ONE_OF_EACH],
-  ['a key beside a token', { fields: [secret], auth: [{ kind: 'key' },
-    { kind: 'token', request: { url: 'https://k.test/token', body: { key: '{apiKey}' } } }] }, KEY_OR_TOKEN],
+  ['a token before a key', { fields: [secret], auth: [{ kind: 'token', request: { url: 'https://k.test/token', body: { key: '{apiKey}' } } },
+    { kind: 'key' }] }, KEY_THEN_TOKEN],
   ['an own base on its first sign-in', { fields: [secret], auth: [{ kind: 'key', http: { baseUrl: 'https://k.test/api' } }] }, OWN_FIRST],
   ['own fields on its first sign-in', { auth: [{ kind: 'key', fields: [secret] }] }, OWN_FIRST],
   ['a later sign-in\'s own headers', { fields: [secret], scopes: { default: [] },
     auth: [oauth2.auth[0], { kind: 'key', http: { baseUrl: 'https://k.test/api', headers: { a: 'b' } } }] }, 'Unrecognized key: "headers"'],
 ])('an entry with %s fails the schema, with what to fix', (_, parts, message) => {
   expect(entrySchema.safeParse({ ...key, ...parts }).error?.issues.map(issue => issue.message)).toEqual([message]);
+});
+
+/** Brevo's shape: OAuth 2 first, then the key the person pastes, then a client-credentials token on its own fields. */
+const three = defineProvider({ ...key, fields: [secret], scopes: { default: [] }, identify: { request: { path: '/me' }, id: 'id' },
+  auth: [oauth2.auth[0], { kind: 'key', send: { header: 'api-key' } }, { kind: 'token',
+    fields: [{ name: 'clientId', title: 'Client ID' }, { name: 'clientSecret', title: 'Client secret', secret: true }],
+    request: { url: 'https://k.test/token', body: { grant_type: 'client_credentials', client_id: '{clientId}', client_secret: '{clientSecret}' } } }] });
+test('an OAuth 2, a key and a token sign-in, in that order, pass the schema and every rule, and each signs in on its derived fake', async () => {
+  expect(entrySchema.safeParse(three).error).toBeUndefined();
+  expect(broken(three)).toEqual([]);
+  for (const kind of ['key', 'token'] as const) {
+    const one = signInWith(three, kind);
+    const { fetch } = fakeFetch(fakeProvider(one, { key: GOOD_KEY, values: kitValues(one) }));
+    expect((await signIn(one, GOOD_KEY, fetch)).account).not.toBeNull();
+  }
+  expect(recordedSignIn(three).auth[0].kind).toBe('key');
+});
+
+test("a token sign-in never reads or sends the key's field, and a key sign-in never reads a token sign-in's", async () => {
+  const reads: string[] = [];
+  const counted = (values: Record<string, string>) => Object.defineProperties({}, Object.fromEntries(Object.entries(values)
+    .map(([name, value]) => [name, { enumerable: true, get: () => { reads.push(name); return value; } }]))) as Record<string, string>;
+  const { fetch, calls } = fakeFetch([{ url: /./u, respond: () => Response.json({ access_token: GOOD_KEY, id: 'k' }) }]);
+  // Untyped, as an app's stored connection is: the types would refuse each of these.
+  const token: Entry = signInWith(three, 'token');
+  const keyed: Entry = signInWith(three, 'key');
+  // The key's field in `values` is no value of the token sign-in; in `secret` it is never read.
+  await expect(finishConnect(token, { secret: { clientSecret: 's' }, values: { clientId: 'c', apiKey: 'k' }, fetch }))
+    .rejects.toThrow(new TypeError('value_undeclared: k apiKey'));
+  await finishConnect(token, { secret: counted({ clientSecret: 's', apiKey: 'leaked' }), values: { clientId: 'c' }, fetch });
+  expect(reads).toEqual(['clientSecret']);
+  expect(calls.map(call => [call.body, call.headers['api-key']])).toEqual([['grant_type=client_credentials&client_id=c&client_secret=s', undefined], ['', undefined]]);
+  calls.length = 0;
+  reads.length = 0;
+  await expect(finishConnect(keyed, { secret: counted({ clientSecret: 's' }), fetch })).rejects.toThrow(new TypeError('connect_field_required: apiKey'));
+  // A connection kept from the token sign-in is refused on the key's before its secret is read.
+  await expect(finishConnect(keyed, { secret: counted({ apiKey: 'k' }), values: { clientId: 'c' }, fetch }))
+    .rejects.toThrow(new TypeError('value_undeclared: k clientId'));
+  expect([reads, calls]).toEqual([[], []]);
 });
 
 test("pnpm new's unfilled skeleton breaks only rules that say what to fill: the TODOs and the categories", async () => {

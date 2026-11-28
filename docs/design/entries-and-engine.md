@@ -412,8 +412,7 @@ is not a second sign-in.
 1. `signInWith(entry, kind)` (from `0-integrations/catalogue`) returns a new entry whose `auth` is the one sign-in of
    that `kind`, else throws `TypeError('sign_in_unknown: <entry id> <kind>')`. Nothing else in the engine changes: every
    engine function keeps reading `entry.auth[0]`, so a narrowed entry is a one-sign-in entry.
-2. An alternative is chosen by its `kind`. An entry holds at most one sign-in of each kind, and never `key` beside
-   `token`.
+2. An alternative is chosen by its `kind`. An entry holds at most one sign-in of each kind.
 3. An entry used whole is its first sign-in. Library entries list OAuth 2 first, then the key or token: the library is
    for apps that connect other people's accounts, which is what providers ask OAuth 2 for (ClickUp: "OAuth 2.0:
    Required for building apps for other users"). The key is `signInWith(entry, 'key')`. The rule constrains only an
@@ -436,8 +435,8 @@ is not a second sign-in.
 6. The table test runs the schema once, and every rule and the derived fake's sign-in (a good key and a bad one) once
    per sign-in: an entry with several on `signInWith(entry, kind)`, each test named with its kind, and an entry with
    one as it is. The replay runs on the recorded sign-in only (rule 9).
-7. The schema takes `auth` of one or more sign-ins with unique kinds, not `key` with `token`, and OAuth 2 first when
-   there is one, and an own part only on a later key or token sign-in, its `http` only `baseUrl` and `host`.
+7. The schema takes `auth` of one or more sign-ins with unique kinds, OAuth 2 first when there is one and a token
+   after a key, and an own part only on a later key or token sign-in, its `http` only `baseUrl` and `host`.
 8. `catalogue.json` holds the entry as declared, every sign-in in its order; the providers page's Sign-in column lists
    their kinds in that order.
 9. A recording is of the entry's key or token sign-in when it has one, else of its first (`recordedSignIn`, in the
@@ -870,8 +869,8 @@ wrong shape, and the mechanism it needs goes on the [waiting list](../waiting-li
 
 **Sign-in.** Every sign-in the provider documents, in one pass: its self-serve OAuth 2 authorization code grant
 (`oauth2`) first, when its hosts keep the host rule, then its personal key or token (`key`, its `send` as the docs show
-it; its own fields, base and `identify` when they differ from OAuth 2's); a documented one-request token (`token`) takes
-the key's place when there is no key. [Sign-in alternatives](#sign-in-alternatives) gives the rules. When the provider's
+it; its own fields, base and `identify` when they differ from OAuth 2's), then a documented one-request token (`token`)
+after the key, where the provider documents both. [Sign-in alternatives](#sign-in-alternatives) gives the rules. When the provider's
 own rules say an app for other people must use OAuth, the key's `help` says the key is for the person's own account, and
 a provider whose OAuth 2 cannot be declared yet is not declared with a key alone: it goes on the waiting list.
 

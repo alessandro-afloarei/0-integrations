@@ -132,7 +132,7 @@ entry:
   the entry's fields; a send's `value` holds no control character and never spells out a default (`'{token}'`, or
   `authorization: Bearer {token}`), and no field is named `token`;
 - names in each template only what that place allows;
-- lists one or more sign-ins, at most one of each kind, never a key beside a token, OAuth 2 first when there is one,
+- lists one or more sign-ins, at most one of each kind, OAuth 2 first when there is one and a token after a key,
   and an own part (`fields`, `http` of only `baseUrl` and `host`, `identify`) only on a later key or token sign-in;
 - is one the engine can run, each sign-in on its own: a key or token entry has exactly one secret field, a key entry
   reads no token answer (except in an `id` or `name` list ending on a path of identify's requested answer, beside an

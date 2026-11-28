@@ -100,6 +100,8 @@ Nothing here is released yet.
   declares, each condition of its `when` met at its body path or in its header, by one value that holds all of them, kept where that field also carries the echo, and there one the engine echoes. The table test now proves every entry's webhook accepts one and refuses it tampered.
 - New: `kitValues(entry)` in `testing`: an entry's plain values as the kit fills them, for an app's own test of an entry
   with a host field.
+- New: an entry may hold a key sign-in and a token sign-in (OAuth 2 first, then the key, then the token); Brevo adds its
+  machine-to-machine token.
 - New: a parameter's type may be a literal (`true`, `'agent'`), at the top level, inside an object or in each list
   element; an argument fits only that value. Missive sends mail (`messages.create`, `drafts.send: true`), naming its
   sender by address only (`from_field: { address }`). A boolean literal goes wherever `boolean` goes (a path, a
