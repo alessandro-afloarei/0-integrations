@@ -11,7 +11,7 @@ const list = { $filter: { in: 'query', type: 'string', description: 'A filter st
   $top: { in: 'query', type: 'integer', description: 'Records a page: 1,000 at most.' },
   $orderBy: { in: 'query', type: 'string', description: 'e.g. id ASC.' } } as const;
 const companyId = { in: 'path', type: 'integer', required: true, description: 'The AvaTax company\'s ID number: an id from companies.list.' } as const;
-const companyCode = { in: 'path', type: 'string', required: true, description: 'The AvaTax company\'s code: a companyCode from companies.list.' } as const;
+const companyCode = { in: 'path', type: 'string', required: true, description: 'A companyCode from companies.list; replace / with _-ava2f-_, + with _-ava2b-_, ? with _-ava3f-_, % with _-ava25-_, # with _-ava23-_.' } as const;
 const customer = { id: 'integer', 'companyId?': 'integer', 'customerCode?': 'string', 'name?': 'string', 'emailAddress?': 'string',
   'country?': 'string', 'region?': 'string', 'modifiedDate?': 'string' } as const;
 const transaction = { id: 'integer', 'code?': 'string', 'companyId?': 'integer', 'date?': 'string', 'status?': 'string',
@@ -45,7 +45,8 @@ export const avalara = defineProvider({
         description: 'A filter statement; without a date criterion, only the past 30 days.' } },
       result: { value: [transaction] } },
     'transactions.get': { docs: ref, path: '/companies/{companyCode}/transactions/{transactionCode}',
-      params: { companyCode, transactionCode: { in: 'path', type: 'string', required: true },
+      params: { companyCode, transactionCode: { in: 'path', type: 'string', required: true,
+          description: 'Replace / with _-ava2f-_, + with _-ava2b-_, ? with _-ava3f-_, % with _-ava25-_, # with _-ava23-_.' },
         documentType: { in: 'query', type: 'string', description: 'Which one, where several share the code (SalesInvoices by default).' } },
       result: transaction },
     'items.list': { docs: ref, path: '/companies/{companyId}/items', paging: 'skip', records: 'value',
