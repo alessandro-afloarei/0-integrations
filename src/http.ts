@@ -3,9 +3,9 @@ import ky, { HTTPError, isNetworkError, isTimeoutError } from 'ky';
 import type { Call, Entry, Method, Values } from './catalogue.js';
 import { ProviderHttpError } from './errors.js';
 import { blockedHost, guardedFetch, refusal } from './guard.js';
-import { backoffMs, classify, declaredLimit, declaredWait, emptyAnswers, responseJson, retryPolicy, sentWith } from './http-response.js';
+import { backoffMs, classify, codeOf, declaredLimit, declaredWait, emptyAnswers, responseJson, retryPolicy, sentWith } from './http-response.js';
 import { retryAfterMs } from './retry-after.js';
-import { checkHosts, fill, hostPart, namedHosts, parseJson, placeholders, plainValue } from './rules.js';
+import { checkHosts, fill, holds, hostPart, namedHosts, parseJson, placeholders, plainValue } from './rules.js';
 
 /** A call holds one body at most: a JSON one or a form. */
 export type RequestOptions = {
@@ -204,6 +204,7 @@ export function createClient(entry: Entry, input: HttpOptions): HttpClient {
   const onlyStated = entry.http.retry?.onlyStated === true;
   const wait = entry.http.retry?.wait;
   const limits = entry.http.rateLimit?.when ?? [];
+  const unless = entry.http.retry?.unless ?? [];
   const timeoutMs = entry.http.timeoutMs ?? 30_000;
   const minIntervalMs = input.minIntervalMs ?? entry.http.minIntervalMs ?? 0;
   let nextSend = 0;
@@ -272,11 +273,14 @@ export function createClient(entry: Entry, input: HttpOptions): HttpClient {
             const mayLimit = status >= 400 && limits.some(rule => [undefined, 'error', status].includes(rule.status));
             if ((!RETRIED.includes(status) && !mayLimit) || retryCount >= limit) return;
             const now = Date.now();
-            const read = mayLimit || (wait !== undefined && 'path' in wait && !retryAfterMs(headers, now));
+            // An `unless` condition reads the body only for a path or a provider code, on the statuses it names.
+            const mayStop = unless.some(rule => (rule.path !== undefined || rule.detail !== undefined) && [undefined, 'error', status].includes(rule.status));
+            const read = mayLimit || mayStop || (wait !== undefined && 'path' in wait && !retryAfterMs(headers, now));
             const text = read ? await retryBody(response, timeoutMs) : '';
             // A body that never arrives is not retried: the answer is classified by its status and headers.
             if (text === null) return;
             const body = parseJson(text);
+            if (unless.some(rule => holds(rule, { status, headers, body, code: codeOf(entry.errors, body) }))) return;
             const declared = mayLimit ? declaredLimit(classify(entry, { status, headers, data: body }, now)) : undefined;
             const limited = status === 429 || declared !== undefined;
             if (!limited && !RETRIED.includes(status)) return;

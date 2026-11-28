@@ -475,7 +475,8 @@ the same lookup, where `{id}` is the id already found: `'Portal {id}'`.
 ```ts
 type Wait = ({ header: string | readonly string[] } | { path: Path })
   & { unit: 's' | 'ms' | 'epochSeconds' | 'epochMs' | 'iso8601' };
-type Retry = { limit?: number; maxWaitMs?: number; defaultWaitMs?: number; onlyStated?: true; wait?: Wait };
+type Retry = { limit?: number; maxWaitMs?: number; defaultWaitMs?: number; onlyStated?: true; wait?: Wait;
+  unless?: readonly When[] };
 type RateLimit = { when: readonly (When & { wait?: Wait })[]; defaultWaitMs?: number };
 type Errors = { detail?: Path | readonly Path[]; allow?: readonly string[]; failed?: When;
   revoked?: readonly string[];
@@ -538,6 +539,13 @@ So a failed 2xx can be a revoked grant, match a rule or be a rate limit before i
   retry would only multiply it), a 501, any other 4xx, a 2xx that `errors.failed` marks, the guard's `address_blocked`,
   the OAuth token endpoint, a `token` entry's request and an RFC 7009 revoke. The last answer is classified as any
   other; a timeout, and a network failure after the last retry, are `unavailable`.
+- `retry.unless` lists answers that are never retried, whatever their status: an answer one of its conditions holds for
+  is classified at once, as the last answer is. A body path or a `detail` in a condition has the body read for the
+  statuses the condition names (any, without one), within `timeoutMs`, as a rate-limit rule's does; a body that does not
+  arrive in that time is not retried either.
+- A page that says which answers must not be retried (Stripe's `Stripe-Should-Retry: false`, Notion's
+  `public_api_request_blocked`), or whose limit cannot have reset before a retry (HubSpot's and MeetGeek's daily
+  limits), declares them in `retry.unless`. No wait is invented: the error carries the wait the answer states.
 - With no `http.retry` there is no retry. `retry: {}` means one retry, waits capped at 60 seconds and a default wait of
   1 second; the table refuses a `defaultWaitMs` above `maxWaitMs`. A `limit` of 0 means no retry; an error still carries
   the wait the provider names.

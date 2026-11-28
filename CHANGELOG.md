@@ -4,6 +4,8 @@
 
 Nothing here is released yet.
 
+- New: `http.retry.unless` names answers never retried; HubSpot's daily 429 is reported at once (MeetGeek's daily
+  429, Notion's blocked connection and Stripe's `Stripe-Should-Retry: false` can be declared the same way).
 - Breaking: a `page` or `offset` walk may send its first value (`first`); Postmark's `messages.list` returns an async
   iterator of records and loses its `offset` parameter; Postmark refuses a request whose `count` plus `offset` passes
   10,000, so its walk can fail before it has read 10,000 messages. `first` and `zeroBased` are never together, and

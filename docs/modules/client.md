@@ -69,13 +69,14 @@ a declared body wait counts on any answer that holds it; a wait already past, or
 rule's own `wait` (GitHub's reset) raises the wait to the later of the two, for the retry and the error; alone it does
 not satisfy `retry.onlyStated`. No wait is longer than `retry.maxWaitMs`, and a retry never comes before the wait an
 answer names: one longer than the cap is not retried, and its error carries it as `retryAfterMs`. With
-`retry.onlyStated` (Jira), an answer that names no wait and a network failure are not retried. A call not marked
-idempotent, a timeout (it is `unavailable` at once), a 501, any other 4xx no such rule marks and an `address_blocked`
-refusal are never retried; an idempotent DELETE is. A GET is idempotent unless `idempotent` says otherwise. The limit
-counts per request sent: a redirect hop and the resend after a 401 each get their own. An error answer is a
-`ProviderHttpError` or a `GrantRevoked` ([errors](errors.md)), classified by the entry's rules. An error the app's own
-`fetch` throws reaches the caller as it is, unless it is a network failure (`unavailable`); the library's own errors
-never hold the URL.
+`retry.onlyStated` (Jira), an answer that names no wait and a network failure are not retried. An answer
+`retry.unless` names (HubSpot's daily 429) is never retried: its error is reported at once, with the wait it states. A
+call not marked idempotent, a timeout (it is `unavailable` at once), a 501, any other 4xx no such rule marks and an
+`address_blocked` refusal are never retried; an idempotent DELETE is. A GET is idempotent unless `idempotent` says
+otherwise. The limit counts per request sent: a redirect hop and the resend after a 401 each get their own. An error
+answer is a `ProviderHttpError` or a `GrantRevoked` ([errors](errors.md)), classified by the entry's rules. An error the
+app's own `fetch` throws reaches the caller as it is, unless it is a network failure (`unavailable`); the library's own
+errors never hold the URL.
 
 ## The address guard
 

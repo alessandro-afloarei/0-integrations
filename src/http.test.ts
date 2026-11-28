@@ -1808,3 +1808,61 @@ describe("a chosen host: a stored value that is not exactly one of its field's c
     expect({ reads, requests: fake.calls.length }).toEqual({ reads: [], requests: 0 });
   });
 });
+
+/** Stripe's shape: a header says not to retry, on any status. */
+const shouldRetry = defineProvider({ id: 'should-retry', name: 'Should retry', auth: [{ kind: 'key' }],
+  http: { baseUrl: 'https://api.should-retry.test/v1', retry: { unless: [{ header: 'stripe-should-retry', equals: 'false' }] } } });
+
+test("HubSpot's daily 429 is reported at once; its secondly one is retried after the default wait", async () => {
+  const daily = script(hubspot, () => Response.json({ policyName: 'DAILY' }, { status: 429 }), ok);
+  await expect(daily.client.json('/items')).rejects.toMatchObject({ code: 'rate_limited', status: 429 });
+  expect(daily.calls).toHaveLength(1);
+  const secondly = script(hubspot, () => Response.json({ policyName: 'TEN_SECONDLY_ROLLING' }, { status: 429 }), ok);
+  const result = secondly.client.json('/items');
+  await vi.advanceTimersByTimeAsync(9999);
+  expect(secondly.calls).toHaveLength(1);
+  await vi.advanceTimersByTimeAsync(1);
+  expect(await result).toEqual({ ok: true });
+  expect(secondly.calls).toHaveLength(2);
+});
+
+test('a 500 that says not to retry is one request, unavailable; one that says true, or nothing, is retried', async () => {
+  const no = script(shouldRetry, () => Response.json({}, { status: 500, headers: { 'stripe-should-retry': 'false' } }), ok);
+  await expect(no.client.json('/items')).rejects.toMatchObject({ code: 'unavailable', status: 500 });
+  expect(no.calls).toHaveLength(1);
+  for (const headers of [{ 'stripe-should-retry': 'true' }, {}]) {
+    const yes = script(shouldRetry, () => Response.json({}, { status: 500, headers }), ok);
+    const result = yes.client.json('/items');
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(await result).toEqual({ ok: true });
+    expect(yes.calls).toHaveLength(2);
+  }
+});
+
+test('an answer `unless` names carries the wait it states', async () => {
+  const fake = script(shouldRetry, () => Response.json({}, { status: 429, headers: { 'stripe-should-retry': 'false', 'retry-after': '1' } }), ok);
+  await expect(fake.client.json('/items')).rejects.toMatchObject({ code: 'rate_limited', retryAfterMs: 1000 });
+  expect(fake.calls).toHaveLength(1);
+});
+
+test("a body `unless` reads that never arrives within timeoutMs is not retried, and is classified by its status", async () => {
+  const endless = () => new Response(new ReadableStream({ pull: () => new Promise(() => undefined) }), { status: 429 });
+  const slow = { ...hubspot, http: { ...hubspot.http, timeoutMs: 20 } };
+  const fake = script(slow, endless, ok);
+  const result = fake.client.json('/items').catch((e: unknown) => e);
+  await vi.advanceTimersByTimeAsync(60);
+  expect(await result).toMatchObject({ code: 'rate_limited', status: 429 });
+  expect(fake.calls).toHaveLength(1);
+});
+
+test('with `unless`, a network failure is retried as before and a write is never retried', async () => {
+  let first = true;
+  const fake = fakeFetch([{ url: /https:/, respond: () => { if (first) { first = false; throw new TypeError('fetch failed'); } return ok(); } }]);
+  const result = createClient(shouldRetry, { token: () => Promise.resolve('t'), fetch: fake.fetch }).json('/items');
+  await vi.advanceTimersByTimeAsync(1000);
+  expect(await result).toEqual({ ok: true });
+  expect(fake.calls).toHaveLength(2);
+  const write = script(shouldRetry, () => Response.json({}, { status: 500 }), ok);
+  await expect(write.client.json('/items', { method: 'POST', json: {} })).rejects.toMatchObject({ code: 'unavailable' });
+  expect(write.calls).toHaveLength(1);
+});

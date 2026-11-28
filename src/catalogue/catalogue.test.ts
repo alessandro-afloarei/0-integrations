@@ -105,6 +105,7 @@ const pathPrefix = z.string().regex(/^\/(?:.*\/)?$/u, '`pathPrefix` is a whole d
 const PAGING_PLACED = 'a GraphQL operation paged only on a shape whose `send` is `variables`, and a path operation never on one';
 const ONE_OF_EACH = 'at most one sign-in of each kind in `auth`: an app picks one by its kind';
 const DELIVERY_SIGNED = 'no header `deliveryId` on a signed webhook (`hmac`, `ed25519`): its signature does not cover a header, so a replay renames it; read the id from the body';
+const RETRY_UNLESS = '`retry.unless` lists one or more conditions, each stating a part: an empty one would hold for every answer and stop every retry';
 const KEY_OR_TOKEN = 'a `key` or a `token` sign-in, never both: the key is the one the person enters';
 const OAUTH_FIRST = 'OAuth 2 first, then the key or token: an entry used whole is its first sign-in, the one providers ask apps for other people to use';
 const OWN_FIRST = "no own `fields`, `http` or `identify` on the first sign-in: its part is the entry's top level";
@@ -151,7 +152,8 @@ const entrySchema = z.strictObject({
   http: z.strictObject({ baseUrl: https, host: hostPatterns, bases: z.record(z.string(), https).optional(), headers: z.record(headerName, z.string(), { error: issue => (issue.code === 'invalid_key' ? headerMessage : undefined) }).optional(),
     timeoutMs: z.number().int().positive().optional(), minIntervalMs: z.number().int().nonnegative().optional(),
     retry: z.strictObject({ limit: z.number().int().nonnegative().optional(), maxWaitMs: z.number().int().nonnegative().optional(),
-      defaultWaitMs: z.number().int().nonnegative().optional(), onlyStated: z.literal(true).optional(), wait: wait.optional() }).optional(),
+      defaultWaitMs: z.number().int().nonnegative().optional(), onlyStated: z.literal(true).optional(), wait: wait.optional(),
+      unless: z.array(when.refine(item => Object.keys(item).length > 0, RETRY_UNLESS)).min(1, RETRY_UNLESS).optional() }).optional(),
     rateLimit: z.strictObject({
       when: z.array(condition(whenObject.extend({ wait: wait.optional() }))),
       defaultWaitMs: z.number().int().nonnegative().optional() }).optional() }),
@@ -1230,6 +1232,10 @@ test.each<[string, Record<string, unknown>, string]>([
   ['a wait with both a header and a path', { retry: { wait: { header: 'x-reset', path: 'wait', unit: 's' } } },
     'a `wait` reads one `header` (or a list of headers) or one `path`'],
   ['a wait in minutes', { retry: { wait: { header: 'x-reset', unit: 'min' } } }, "a wait's `unit` is 's', 'ms', 'epochSeconds', 'epochMs' or 'iso8601'"],
+  ['an empty `retry.unless`', { retry: { unless: [] } }, RETRY_UNLESS],
+  ['an empty `retry.unless` condition', { retry: { unless: [{ status: 429, path: 'policyName', equals: 'DAILY' }, {}] } }, RETRY_UNLESS],
+  ['a `retry.unless` condition on two values', { retry: { unless: [{ header: 'x-retry', path: 'retry', equals: 'false' }] } },
+    'a condition compares one header or one path, and a header only to a string'],
 ])('%s fails the schema, with what to fix', (_, http, message) => {
   const bad = { ...key, auth: [{ kind: 'key' }], fields: [secret], http: { ...key.http, ...http } };
   expect(entrySchema.safeParse(bad).error?.issues.map(issue => issue.message)).toEqual([message]);

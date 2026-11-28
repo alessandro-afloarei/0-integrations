@@ -46,8 +46,10 @@ export type Revoke = ({ url: string; token: readonly ('refresh' | 'access')[] } 
 /** A wait an answer states: a header's positive decimal number (of several, the longest present) or a body's number, a
  * duration (`s`, `ms`) or an instant (`epochSeconds`, `epochMs`); or an ISO 8601 instant with its zone (`iso8601`). */
 export type Wait = ({ header: string | readonly string[] } | { path: Path }) & { unit: 's' | 'ms' | 'epochSeconds' | 'epochMs' | 'iso8601' };
-/** `onlyStated`: an answer that states no wait, and a network failure, are not retried. */
-export type Retry = { limit?: number; maxWaitMs?: number; defaultWaitMs?: number; onlyStated?: true; wait?: Wait };
+/** `onlyStated`: an answer that states no wait, and a network failure, are not retried. `unless`: answers never retried,
+ * whatever their status; one holds and the answer is classified at once. */
+export type Retry = { limit?: number; maxWaitMs?: number; defaultWaitMs?: number; onlyStated?: true; wait?: Wait;
+  unless?: readonly When[] };
 export type RateLimit = { when: readonly (When & { wait?: Wait })[]; defaultWaitMs?: number };
 export type Http = { baseUrl: Template;
   /** The hosts a templated URL of the entry may have (the base's, an OAuth 2 URL's, a token request's): a name, `*.` and
