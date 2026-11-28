@@ -8,7 +8,7 @@ import { signInWith, type Entry } from '0-integrations/catalogue';
 import { tokenSource } from '0-integrations/oauth';
 import { fakeDelivery, fakeProvider, kitValues, type RecordedCall } from '0-integrations/testing';
 import { createVault } from '0-integrations/vault';
-import { answerLike, GOOD_KEY, NOT_RUN, openApp, sampleArgs } from './support/derive.js';
+import { answerLike, GOOD_KEY, NOT_RUN, openApp, sampleArgs, sentFor } from './support/derive.js';
 import { loopbackFetch, openWorld, type World } from './support/world.js';
 
 const catalogue = JSON.parse(readFileSync(fileURLToPath(import.meta.resolve('0-integrations/catalogue.json')), 'utf8')) as Entry[];
@@ -16,6 +16,12 @@ type SignIn = { entry: Entry; kind: Entry['auth'][number]['kind']; first: boolea
 const signIns = catalogue.flatMap(entry => entry.auth.map(({ kind }, at): SignIn => ({ entry, kind, first: at === 0,
   one: signInWith(entry, kind), label: entry.auth.length > 1 ? `${entry.id} (${kind})` : entry.id })));
 const refreshes = (call: RecordedCall) => /grant_type\W{0,3}refresh_token/u.test(call.body);
+/** A request for a credential, not of an operation: a refresh grant, or a token sign-in's request at its token URL. */
+const forCredential = (one: Entry, values: Readonly<Record<string, string>>) => {
+  const [auth] = one.auth;
+  const at = auth.kind === 'token' ? auth.request.url.replace(/\{([^{}]+)\}/gu, (_all, name: string) => values[name] ?? '') : undefined;
+  return (call: RecordedCall) => refreshes(call) || call.url.split('?')[0] === at;
+};
 
 test('every exception names an entry or one of its sign-ins', () => {
   for (const name of Object.keys(NOT_RUN)) expect(signIns.some(({ entry, label }) => name === entry.id || name === label)).toBe(true);
@@ -28,6 +34,7 @@ describe.each(signIns)('$label', ({ entry, kind, first, one, label }) => {
   const webhook = first ? entry.webhook : undefined; // the entry's, played once
   const operations = Object.entries(one.operations ?? {});
   const sendsToSignIn = one.identify?.request !== undefined || kind === 'token';
+  const credential = forCredential(one, values);
   let world: World;
   let app: Awaited<ReturnType<typeof openApp>>;
   let connection = '';
@@ -102,10 +109,12 @@ describe.each(signIns)('$label', ({ entry, kind, first, one, label }) => {
       const response = await call(id, sampleArgs(op));
       const answer: unknown = await response.json();
       expect({ status: response.status, answer }).toMatchObject({ status: 200 });
-      // What the fake derived from the entry answers, at each path of the result (a paged call, in each record).
-      const like = answerLike(op);
-      expect(answer).toEqual(op.paging === undefined ? like : (answer as unknown[]).map(() => like));
-      if (op.paging !== undefined) expect([(answer as unknown[]).length >= 2, world.seen.length - before >= 2]).toEqual([true, true]);
+      // The operation's own requests at the world, its token and refresh requests aside: one, or one a page.
+      const own = world.seen.slice(before).filter(asked => !credential(asked) && sentFor(op)(asked)).length;
+      expect(op.paging === undefined ? own === 1 : own >= 2).toBe(true);
+      // What the fake derived from the entry answers at each path of the result; a paged call, page one's records then
+      // page two's.
+      expect(answer).toEqual(answerLike(op));
     });
   }
 

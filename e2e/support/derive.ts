@@ -3,7 +3,7 @@ import { once } from 'node:events';
 import type { AddressInfo } from 'node:net';
 import { expect } from 'vitest';
 import type { Entry, Operation, Shape } from '0-integrations/catalogue';
-import { kitValues, memoryLock, memoryStores } from '0-integrations/testing';
+import { kitValues, memoryLock, memoryStores, type RecordedCall } from '0-integrations/testing';
 import { referenceApp, type AppConfig } from '../../examples/reference-app/app.js';
 import { loopbackFetch, type World } from './world.js';
 
@@ -61,20 +61,33 @@ const within = (shape: Shape | undefined, keys: readonly string[]) => keys.reduc
   const object = at as Readonly<Record<string, Shape>> | undefined;
   return object?.[key] ?? object?.[`${key}?`];
 }, shape);
-/** What the derived fake answers for a shape, as a matcher: a kit string for a string or `unknown`, a number, `true`, a
- * literal itself, a list of one, an object holding each key (a `key?` too). */
-function kitLike(shape: Shape): unknown {
-  if (Array.isArray(shape)) return [kitLike((shape as readonly [Shape])[0])];
-  if (typeof shape === 'object') return expect.objectContaining(Object.fromEntries(Object.entries(shape).map(([key, inner]) => [key.replace(/\?$/u, ''), kitLike(inner)])));
-  return shape === 'string' || shape === 'unknown' ? expect.stringMatching(/^kit-\d+$/u) : shape === 'integer' || shape === 'number' ? expect.any(Number)
+/** What the derived fake answers for a shape on page `n`, as a matcher: `kit-<n>` for a string or `unknown`, a number,
+ * `true`, a literal itself, a list of one, an object holding each key (a `key?` too). */
+function kitLike(shape: Shape, n: number): unknown {
+  if (Array.isArray(shape)) return [kitLike((shape as readonly [Shape])[0], n)];
+  if (typeof shape === 'object') return expect.objectContaining(Object.fromEntries(Object.entries(shape).map(([key, inner]) => [key.replace(/\?$/u, ''), kitLike(inner, n)])));
+  return shape === 'string' || shape === 'unknown' ? `kit-${String(n)}` : shape === 'integer' || shape === 'number' ? expect.any(Number)
     : shape === 'boolean' ? true : shape;
 }
-/** An operation's answer as the derived fake gives it, through the client: its result, or for a paged one each record
- * (an element of the list at `records`, else of a list result, else each page's whole answer). */
+/** An operation's answer as the derived fake gives it, through the client: its result, or for a paged one its records
+ * in order, page one's then page two's (each an element of the list at `records`, else of a list result, else the
+ * page's whole answer). */
 export function answerLike(op: Operation): unknown {
-  if (op.paging === undefined) return kitLike(op.result ?? {});
+  if (op.paging === undefined) return kitLike(op.result ?? {}, 1);
   const list = op.records === undefined ? op.result : op.result === undefined ? ['unknown'] as const : within(op.result, op.records.split('.'));
-  return kitLike(Array.isArray(list) ? (list as readonly [Shape])[0] : op.result ?? {});
+  const record = Array.isArray(list) ? (list as readonly [Shape])[0] : op.result ?? {};
+  return [kitLike(record, 1), kitLike(record, 2)];
+}
+/** Whether the world was asked a request of the operation: its method and path (a GraphQL one, its query). */
+export function sentFor(op: Operation): (call: RecordedCall) => boolean {
+  if ('graphql' in op) {
+    return call => call.method === 'POST' && (call.headers['content-type'] ?? '').startsWith('application/json')
+      && (JSON.parse(call.body) as { query?: unknown } | null)?.query === op.graphql;
+  }
+  // Each literal part as a request's URL encodes it, each `{name}` one segment.
+  const parts = (op.path.split('?')[0] ?? '').split(/\{[^{}]+\}/u).map(part => new URL(`https://x/_${part}`).pathname.slice(2).replace(/[.*+?^${}()|[\]\\]/gu, '\\$&'));
+  const path = new RegExp(`${parts.join('[^/]+')}$`, 'u');
+  return call => call.method === (op.method ?? 'GET') && path.test(new URL(call.url).pathname);
 }
 /** An operation's arguments as its parameters require: each required one (an `enum` its first value), and each path of
  * its first `anyOf` set. */
