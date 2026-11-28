@@ -100,6 +100,11 @@ isolated existing connection fixture and a tenant with no key; it restores the c
 (`0-integrations/client`) as an app imports it, never from `src/`, with no network. `pnpm consumer` packs the package,
 installs the tarball offline in a scratch folder, imports every subpath and type-checks a consumer file.
 
+The end-to-end world is one `node:http` server on 127.0.0.1, on a port the system picks, answering as the derived fakes
+of the entries under test. The app under test passes the world's `fetch`: it keeps every URL the library built and
+sends it to the world with the asked origin in `x-world-origin`, so TLS, DNS and the address guard are outside what the
+suite proves; their own tests prove them.
+
 ## The provider kit
 
 The tests of a provider module with pages run `providerKit(scenario, { recording, fake })` (`src/kit.test-support.ts`):

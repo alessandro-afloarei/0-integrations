@@ -1,0 +1,65 @@
+import { once } from 'node:events';
+import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { Readable } from 'node:stream';
+import { respondFrom, type RecordedCall, type Route } from '0-integrations/testing';
+
+type Raw = (request: IncomingMessage, response: ServerResponse) => void;
+/** A loopback server answering as the given routes, and the fetch that sends every provider URL to it. */
+export type World = {
+  /** Keeps the URL the library built and sends it to the world, the asked origin in `x-world-origin`; a loopback URL
+   * (the app under test) goes through untouched. */
+  fetch: typeof fetch;
+  serve(routes: readonly Route[]): void;
+  /** Every request the world was asked, as asked. */
+  seen: RecordedCall[];
+  /** The next matching requests, one each, answered raw (a 429, a reset, half a body) before the routes. */
+  script(match: (call: RecordedCall) => boolean, ...answers: Raw[]): void;
+  close(): Promise<void>;
+};
+
+const HOP = new Set(['host', 'connection', 'keep-alive', 'content-length', 'transfer-encoding', 'x-world-origin']);
+
+export async function openWorld(): Promise<World> {
+  let routes: readonly Route[] = [];
+  const seen: RecordedCall[] = [];
+  const scripts: [match: (call: RecordedCall) => boolean, answers: Raw[]][] = [];
+  const server = createServer((req, res) => void (async () => {
+    const chunks: Buffer[] = [];
+    for await (const chunk of req) chunks.push(chunk as Buffer);
+    const origin = req.headers['x-world-origin'];
+    if (typeof origin !== 'string') { res.writeHead(400).end(); return; }
+    const headers = Object.entries(req.headers).filter(([name]) => !HOP.has(name)).map(([name, value]) => [name, String(value)] as [string, string]);
+    const method = req.method ?? 'GET';
+    const body = Buffer.concat(chunks);
+    const request = new Request(origin + (req.url ?? ''), { method, headers, ...(['GET', 'HEAD'].includes(method) ? {} : { body }) });
+    const call = { method, url: request.url, headers: Object.fromEntries(request.headers), body: body.toString('utf8') };
+    seen.push(call);
+    const raw = scripts.find(([match, answers]) => answers.length > 0 && match(call))?.[1].shift();
+    if (raw) { raw(req, res); return; }
+    const answer = await respondFrom(routes)(request) ?? Response.json({ error: 'world_no_route' }, { status: 404 });
+    res.writeHead(answer.status, [...answer.headers].flat());
+    if (answer.body) Readable.fromWeb(answer.body).pipe(res);
+    else res.end();
+  })().catch((error: unknown) => { res.destroy(error as Error); }));
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  const at = `http://127.0.0.1:${String((server.address() as AddressInfo).port)}`;
+  return {
+    seen,
+    serve(given) { routes = given; },
+    script(match, ...answers) { scripts.push([match, answers]); },
+    async fetch(input, init) {
+      const request = new Request(input, init);
+      const url = new URL(request.url);
+      if (url.hostname === '127.0.0.1' || url.hostname === 'localhost') return globalThis.fetch(input, init);
+      const body = ['GET', 'HEAD'].includes(request.method) ? undefined : await request.arrayBuffer();
+      return globalThis.fetch(at + url.pathname + url.search, { method: request.method, headers: [...request.headers, ['x-world-origin', url.origin]],
+        redirect: request.redirect, signal: request.signal, ...(body ? { body } : {}) });
+    },
+    close() {
+      server.closeAllConnections();
+      return new Promise(resolve => { server.close(() => { resolve(); }); });
+    },
+  };
+}
