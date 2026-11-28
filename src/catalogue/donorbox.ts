@@ -16,7 +16,7 @@ export const donorbox = defineProvider({
   categories: ['finance'],
   fields: [{ name: 'email', title: 'Login email', help: 'The email your organization signs in to Donorbox with.' },
     { name: 'apiKey', title: 'API key', secret: true,
-      help: 'Under Account, then API & Zapier Integration (API access costs $17 a month): the key is shown once.' }],
+      help: 'Under Account, then API & Zapier Integration: Enable API & Zapier Integration, then Set new API Key (API access costs $17 a month); the key is shown once.' }],
   auth: [{ kind: 'key', send: { basic: ['{email}', '{apiKey}'] } }],
   http: { baseUrl: 'https://donorbox.org/api/v1' },
   identify: { request: { path: '/campaigns' } },

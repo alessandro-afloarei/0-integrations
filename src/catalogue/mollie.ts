@@ -30,7 +30,7 @@ export const mollie = defineProvider({
   auth: [{ kind: 'oauth2', authorizeUrl: 'https://my.mollie.com/oauth2/authorize', tokenUrl: 'https://api.mollie.com/oauth2/tokens',
     clientAuth: 'basic', authorizeParams: { response_type: 'code' }, reusesGrant: true },
   { kind: 'key', fields: [{ name: 'accessToken', title: 'Advanced access token', secret: true,
-    help: 'For your own Mollie organization: an advanced access token (access_…) made under Developers > API access tokens in the Web app (only an Admin can make one), with the permissions organizations.read, which sign-in reads, and customers.read, customers.write, payments.read, subscriptions.read, sales-invoices.read and sales-invoices.write. Third party integrations use OAuth, as Mollie asks.' }] }],
+    help: 'For your own Mollie organization: an advanced access token (access_…) made under Developers > API access tokens in the Web app (only an Admin can make one), with the permissions organizations.read, which sign-in reads, and customers.read, customers.write, payments.read, subscriptions.read, sales-invoices.read and sales-invoices.write. An app that talks to the Mollie API on behalf of other users connects with the OAuth 2 sign-in.' }] }],
   // sales-invoices.write is "Create, update, and manage sales invoices.": its update can issue and email an invoice
   // (https://docs.mollie.com/reference/update-sales-invoice); this entry declares neither the update nor an issue.
   scopes: { default: ['organizations.read', 'customers.read', 'customers.write', 'payments.read', 'subscriptions.read',

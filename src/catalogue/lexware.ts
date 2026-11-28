@@ -54,7 +54,7 @@ export const lexware = defineProvider({
     // Adds a contact (a customer or a vendor) to the account; it sends nothing. No bank account is offered.
     'contacts.create': { docs: `${docs}#contacts-endpoint-create-a-contact`, method: 'POST', path: '/v1/contacts', kind: 'write',
       params: { version: { in: 'body', type: 'integer', required: true, description: 'Set to 0.' },
-        roles: { in: 'body', required: true, description: 'At least one role, each an empty object.', type: { 'customer?': {}, 'vendor?': {} } },
+        roles: { in: 'body', required: true, description: 'Each role an empty object.', type: { 'customer?': {}, 'vendor?': {} } },
         company: { in: 'body', description: 'A company contact: no person beside it.',
           type: { name: 'string', 'taxNumber?': 'string', 'vatRegistrationId?': 'string' } },
         person: { in: 'body', description: 'A private person: no company beside it.',
@@ -63,7 +63,8 @@ export const lexware = defineProvider({
         emailAddresses: { in: 'body', type: { 'business?': ['string'], 'office?': ['string'], 'private?': ['string'], 'other?': ['string'] } },
         phoneNumbers: { in: 'body', type: { 'business?': ['string'], 'office?': ['string'], 'mobile?': ['string'], 'private?': ['string'] } },
         note: { in: 'body', type: 'string' } },
-      anyOf: [['company'], ['person']], result: created },
+      anyOf: [['company', 'roles.customer'], ['company', 'roles.vendor'], ['person', 'roles.customer'], ['person', 'roles.vendor']],
+      result: created },
     'invoices.list': { docs: `${docs}#voucherlist-endpoint`, path: '/v1/voucherlist', paging: 'page', records: 'content',
       params: { voucherType: { in: 'query', type: 'invoice', required: true }, ...status, ...size }, result: { content: [listed] } },
     'invoices.get': { docs: `${docs}#invoices-endpoint-retrieve-an-invoice`, path: '/v1/invoices/{id}', notFound: 'null', params: id,
