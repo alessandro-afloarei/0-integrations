@@ -27,7 +27,7 @@ export const onesignal = defineProvider({
   // An Event Stream's Authorization header, set by the app and compared whole; nothing is signed, and the event.id an
   // app may add dedupes a retry: https://documentation.onesignal.com/docs/en/event-streams
   webhook: { kind: 'token', header: 'authorization' },
-  paging: { segments: { kind: 'offset', send: { query: 'offset' }, list: 'segments' } },
+  paging: { segments: { kind: 'offset', send: { query: 'offset' }, list: 'segments', total: { entries: 'total_count' } } },
   operations: {
     'segments.list': { docs: `${ref}/view-segments`, path: '/segments', paging: 'segments', records: 'segments',
       params: { limit: { in: 'query', type: 'integer', description: '300 by default, at most 300.' } },
