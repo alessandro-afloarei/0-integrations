@@ -44,10 +44,13 @@ export const quickbooks = defineProvider({
         description: 'The statement, fixed: the first 1,000 active customers.' } },
       result: { QueryResponse: { 'Customer?': [customer] } } },
     'customers.get': { docs: `${ref}/learn/learn-basic-field-definitions`, path: '/customer/{id}', params: id, result: { Customer: customer } },
-    // Creates a customer; it reaches no one.
+    // Creates a customer; it reaches no one. A name is required (error 6080, "No Name Provided"):
+    // https://developer.intuit.com/app/developer/qbo/docs/develop/troubleshooting/error-codes
     'customers.create': { docs: `${ref}/learn/rest-api-features`, kind: 'write', method: 'POST', path: '/customer', params: contactFields,
-      result: { Customer: customer } },
-    // A sparse update: only the fields given change, the others are kept (`sparse: true`, with the customer's SyncToken).
+      anyOf: [['DisplayName'], ['GivenName'], ['FamilyName']], result: { Customer: customer } },
+    // A sparse update (`sparse: true`, with the customer's SyncToken): "Nothing else gets updated. Missing attributes also
+    // aren't updated or cleared."
+    // https://developer.intuit.com/app/developer/qbo/docs/learn/explore-the-quickbooks-online-api
     'customers.update': { docs: `${ref}/learn/explore-the-quickbooks-online-api`, kind: 'write', method: 'POST', path: '/customer',
       params: { Id: { in: 'body', type: 'string', required: true }, SyncToken: { in: 'body', type: 'string', required: true,
         description: 'The customer\'s current SyncToken.' }, sparse: { in: 'body', type: true, required: true }, ...contactFields },
@@ -75,7 +78,7 @@ export const quickbooks = defineProvider({
     'taxRates.list': { docs: queries, path: '/query',
       params: { query: { in: 'query', type: 'SELECT * FROM TaxRate MAXRESULTS 1000', required: true,
         description: 'The statement, fixed: the first 1,000 active tax rates.' } },
-      result: { QueryResponse: { 'TaxRate?': [{ Id: 'string', 'Name?': 'string', 'Description?': 'string', 'RateValue?': 'number',
+      result: { QueryResponse: { 'TaxRate?': [{ 'Id?': 'string', 'Name?': 'string', 'Description?': 'string', 'RateValue?': 'number',
         'Active?': 'boolean', ...meta }] } } },
   },
 });
