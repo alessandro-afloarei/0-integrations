@@ -18,16 +18,19 @@ none and starts with a form, and an entry whose kind is not known in the types (
   with `TypeError('connect_secret_field_missing: <entry id>')`. Then the entry's `identify` runs: with a request it
   checks the credential and learns the account; an entry that declares none sends nothing, and its `account` is `null`.
 - A token entry (Zoom, PayPal, Metabase) also starts as a form of its `fields`, and `finishConnect(entry, { secret,
-  values?, fetch? })` reads them as a key entry does (defaults, choices). It then requests a token with them, once and
+  values?, fetch? })` reads them as a key entry does (defaults, choices), and fills and checks its base with them before
+  a secret is read (a customer id of `..` in its path is `base_value_invalid`, nothing sent; a base that takes a value
+  `save` keeps is checked for its host alone). It then requests a token with them, once and
   never retried: that request is the credential check, and a refused one is `rejected`. Its URL may take its host from
   a field (PayPal's `'https://{apiHost}/v1/oauth2/token'`), filled and checked as a base's is. Identify runs with the
   token and reads only the token answer's keys the entry names (`tokenAnswer.*`, PayPal's `app_id`). The result's
   `secret` is the secret fields; the token is never returned.
 - An OAuth 2 entry starts with a redirect asking for the entry's `scopes.default`, with PKCE unless the entry says
   `pkce: false`. It reads the entry's plain fields from `values` as a key entry does (defaults, choices), fills and
-  checks every OAuth 2 URL but the refresh URL (filled when a refresh is sent), and the base, with them before the URL
-  is returned (the base only when it needs no value the exchange saves, such as Jira's cloud id), and returns them in
-  `values`
+  checks every URL the entry declares (the base, `http.bases`, every OAuth 2 URL, a revoke's, a `client` revoke's with
+  the app's client id, read once by each of the two calls: the id checked is the id sent) with them before the URL is returned, and again before `finishConnect` reads the code, a value
+  the provider supplies later (one `save` keeps, such as Jira's cloud id, or the callback's) left for when it arrives
+  and the rest of its URL checked now, and returns them in `values`
   ([on the person's own server](#oauth-2-on-the-persons-own-server)).
   `finishConnect(entry, { client, code, redirectUri, codeVerifier?, values?, fetch?, onRevokeFailed })` reads `values`
   again (`client` is typed by the entry: a public client's, `clientAuth: 'none'`, is `{ clientId }` alone, and
@@ -45,7 +48,10 @@ none and starts with a form, and an entry whose kind is not known in the types (
   reported too). An entry whose `reusesGrant` says re-consent can return a live connection's grant skips the cleanup: only
   the app knows who owns it. Should a provider's server refuse PKCE before the catalogue says so, derive an entry
   whose sign-in says `pkce: false` and pass it to `startConnect` and `finishConnect` (not for a public client, which
-  needs PKCE).
+  needs PKCE). An entry that keeps a value the callback carries (QuickBooks' `save: { realmId: 'callback.realmId' }`)
+  needs `callback`, the redirect's query as the app received it (`url.searchParams`): the value must be there once and
+  not blank before the code is exchanged, else `invalid_response` (`missing_fields`) with nothing sent; it fills one
+  segment of the base, identify proves it on that base, and `values` returns it, for every later call.
 
 To ask for other scopes, derive an entry: `defineProvider({ ...google, scopes: { default: [...] } })`. `defineProvider`
 does not refuse a misspelled key at compile time (the catalogue test does, for the entries in this repository), so check
