@@ -1082,10 +1082,12 @@ describe('a value the callback carries, as one segment of the base', () => {
     expect(fake.calls[0]?.body).not.toContain('R1');
   });
 
-  it.each(['a/b', 'a?b', 'a#b', '%2F'])('keeps %j one encoded segment on the wire', async value => {
+  it.each(['a/b', 'a?b', 'a#b', '%2F', '%2e', '%2E%2e', '.%2e', '..a', 'a\\b', 'a b', 'a;b', "'()*!~", 'é'])('keeps %j one encoded segment on the wire', async value => {
     const fake = routes();
     await finish(new URLSearchParams({ realmId: value }), fake.fetch);
-    expect(fake.calls[1]?.url).toBe(`https://api.realm.test/v3/company/${encodeURIComponent(value)}/query?query=select`);
+    const sent = new URL(fake.calls[1]?.url ?? '');
+    expect([sent.href, decodeURIComponent(sent.pathname.split('/')[3] ?? '')])
+      .toEqual([`https://api.realm.test/v3/company/${encodeURIComponent(value)}/query?query=select`, value]);
   });
 
   it.each(['.', '..'])('refuses %j as a base value before the code is read or anything is sent', async value => {
@@ -1161,6 +1163,11 @@ describe('a value the callback carries, as one segment of the base', () => {
     ['a host', defineProvider({ ...realm, auth: [{ ...realm.auth[0], authorizeUrl: 'https://{realmId}/authorize', tokenUrl: 'https://{realmId}/token' }],
       revoke: { url: 'https://{realmId}/revoke', token: ['refresh'] }, http: { baseUrl: 'https://{realmId}/v3', host: '*.realm.test' } })],
     ['no base placeholder', defineProvider({ ...realm, http: { baseUrl: 'https://api.realm.test/v3' } })],
+    ['a query', defineProvider({ ...realm, http: { baseUrl: 'https://api.realm.test/v3/company?id={realmId}' } })],
+    ['a query beside its segment', defineProvider({ ...realm, http: { baseUrl: 'https://api.realm.test/v3/company/{realmId}?id={realmId}' } })],
+    ['a fragment beside its segment', defineProvider({ ...realm, http: { baseUrl: 'https://api.realm.test/v3/company/{realmId}#{realmId}' } })],
+    ['two path segments', defineProvider({ ...realm, http: { baseUrl: 'https://api.realm.test/v3/{realmId}/company/{realmId}' } })],
+    ['part of a segment', defineProvider({ ...realm, http: { baseUrl: 'https://api.realm.test/v3/company-{realmId}' } })],
     ['an OAuth 2 URL', defineProvider({ ...realm, auth: [{ ...realm.auth[0], tokenUrl: 'https://realm.test/{realmId}/token' }] })],
     ['identify on a second base', defineProvider({ ...realm, http: { ...realm.http, bases: { other: 'https://other.realm.test' } },
       identify: { ...realm.identify, request: { ...realm.identify.request, base: 'other' } } })],

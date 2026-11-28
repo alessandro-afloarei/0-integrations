@@ -175,14 +175,15 @@ export const callbackNames = (entry: Pick<Entry, 'save'>): string[] => Object.en
 /** The protocol's own parameters: none is a value the callback carries. */
 const CALLBACK_RESERVED = ['code', 'state', 'error', 'error_description', 'error_uri', 'iss'];
 /** The first callback value the entry keeps where it must not: a callback value is the person's own input, kept under its
- * name, by one OAuth 2 sign-in whose identify proves it on the base, filling one segment of the base's path, never a
- * host or another URL. */
+ * name, by one OAuth 2 sign-in whose identify proves it on the base, its placeholder once in the base and there one whole
+ * segment of the path, never a host, a query, a fragment, part of a segment or another URL. */
 export function callbackRefused(entry: Entry): string | undefined {
   const { baseUrl } = entry.http;
-  const host = hostPart(baseUrl) ?? '';
+  const segments = baseUrl.slice((hostPart(baseUrl) ?? '').length).split(/[?#]/u)[0]?.split('/') ?? [];
   return callbackNames(entry).find(name => entry.save?.[name] !== `callback.${name}` || CALLBACK_RESERVED.includes(name)
     || entry.auth.length !== 1 || entry.auth[0].kind !== 'oauth2' || entry.identify?.request === undefined || entry.identify.request.base !== undefined
-    || !placeholders(baseUrl.slice(host.length)).includes(name) || [host, ...declaredUrls(entry).slice(1)].some(url => placeholders(url).includes(name)));
+    || placeholders(baseUrl).filter(each => each === name).length !== 1 || !segments.includes(`{${name}}`)
+    || declaredUrls(entry).slice(1).some(url => placeholders(url).includes(name)));
 }
 
 /** The one refusal every send runs first: a first sign-in that declares its own part (`sign_in_own_first`: an app's entry

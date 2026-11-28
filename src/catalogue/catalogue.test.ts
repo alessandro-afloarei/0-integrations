@@ -268,7 +268,7 @@ const NEAR_TYPE_NAME = 'no string literal that differs from a type name by its c
 const NULLABLE_LITERAL = 'no `nullable` on a parameter whose type is a literal (it would send `null` beside the one value): leave `nullable` out';
 const ONE_QUERY_TEXT = 'each GraphQL operation its own query text: two with the same text are one operation, so declare one';
 const RESULT_LITERAL = "no literal type in an operation's `result` (a record holding another value would be skipped, silently): give the key its type name";
-const CALLBACK_VALUE = "a `callback.*` value kept by `save` under its own parameter's name (never `code`, `state`, `error`, `error_description`, `error_uri` or `iss`), on an entry whose one sign-in is OAuth 2 with an identify request on its own base, filling one segment of the base's path and no host or other URL, every other placeholder of the base a plain field";
+const CALLBACK_VALUE = "a `callback.*` value kept by `save` under its own parameter's name (never `code`, `state`, `error`, `error_description`, `error_uri` or `iss`), on an entry whose one sign-in is OAuth 2 with an identify request on its own base, its placeholder once in the base, one whole segment of its path (never a host, a query, a fragment or part of a segment), and in no other URL, every other placeholder of the base a plain field";
 const CLIENT_REVOKE = "a `client` revoke on an OAuth 2 entry, its body naming `{token}`, its templates only `{token}`, `{clientId}`, `{clientSecret}` and plain fields, its URL no `{token}` or `{clientSecret}` and no `{clientId}` in its host, and `{clientSecret}` once (in `basic` or the body), never beside `clientAuth: 'none'`";
 const ONE_CHOSEN_HOST = 'at most one plain field with `choices` fills a host on each sign-in (two would let a live sign-in pair with a sandbox base): an environment that moves two hosts declares its live hosts';
 const PLACED = "a `params[].in` the operation's request has (a path parameter in its `path`, no body or form on a GET, never a body beside a form, only variables on GraphQL, a header a scalar, never `nullable`, never named `content-type`, `host` or a sign-in's credential header)";
@@ -1222,6 +1222,11 @@ test.each<[string, Entry, string[]]>([
       identify: { request: { path: '/me', base: 'other' }, id: 'id' } }],
     ['no identify request', { identify: { id: 'callback.realmId' } }],
     ['a host', { http: { baseUrl: 'https://{realmId}.k.test/v3/{realmId}', host: '*.k.test' } }],
+    ['a query', { http: { baseUrl: 'https://api.k.test/v3?company={realmId}' } }],
+    ['a query beside its segment', { http: { baseUrl: 'https://api.k.test/v3/{realmId}?company={realmId}' } }],
+    ['a fragment beside its segment', { http: { baseUrl: 'https://api.k.test/v3/{realmId}#{realmId}' } }],
+    ['two path segments', { http: { baseUrl: 'https://api.k.test/v3/{realmId}/sub/{realmId}' } }],
+    ['part of a segment', { http: { baseUrl: 'https://api.k.test/v3/company-{realmId}' } }],
     // The base is filled to check the value before the exchange, when no token answer exists yet.
     ['a base whose host the token answer names', { save: { realmId: 'callback.realmId', host: 'tokenAnswer.host' },
       http: { baseUrl: 'https://{host}/v3/{realmId}', host: '*.k.test' } }],
