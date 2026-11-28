@@ -1186,6 +1186,18 @@ describe('a value the callback carries, as one segment of the base', () => {
       fetch: fake.fetch, onRevokeFailed: vi.fn() })).rejects.toThrow(new TypeError(`callback_refused: ${entry.id} ${name}`));
     expect(fake.calls).toEqual([]);
   });
+
+  it('hostile: an app entry naming the callback value in a header is refused at the start and before the code is read', async () => {
+    const headed = defineProvider({ ...realm, http: { ...realm.http, headers: { 'x-realm': '{realmId}' } } });
+    const refused = new TypeError('callback_refused: realm realmId');
+    await expect(startConnect(headed, { clientId: 'id', redirectUri: 'https://app.test/cb', state: 's' })).rejects.toThrow(refused);
+    const fake = routes();
+    const read: string[] = [];
+    const input = { client, redirectUri: 'https://app.test/cb', fetch: fake.fetch, onRevokeFailed: vi.fn(),
+      get code() { read.push('code'); return 'c'; }, get callback() { read.push('callback'); return new URLSearchParams({ realmId: 'R1' }); } };
+    await expect(finishConnect(headed, input)).rejects.toThrow(refused);
+    expect([read, fake.calls]).toEqual([[], []]);
+  });
 });
 
 describe('every URL a connect can fill from the plain values is checked before a credential is read', () => {
