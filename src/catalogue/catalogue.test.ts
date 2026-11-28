@@ -15,7 +15,7 @@ import { BAD_KEY, catalogueEntries, catalogueRecordings, GOOD_KEY, recordedSignI
 import { argumentShape, clashing, declaredUrls, ENGINE_PARAMS, hostPart, hostSplit, isLiteral, namedHosts, oauthUrls, pagedParam, pagedRecords, pagingPlaced, placed, placeholders, shapeAt } from '../rules.js';
 import { fakeDelivery, fakeFetch, fakeProvider, kitValues } from '../testing.js';
 import { tierOf } from '../tier.js';
-import { verifyWebhook } from '../webhooks.js';
+import { challengeAnswer, verifyWebhook } from '../webhooks.js';
 
 const entries = await catalogueEntries();
 const recordings = catalogueRecordings();
@@ -591,6 +591,14 @@ describe.each(entries)('%s', (id, entry) => {
       const changed = credential === undefined ? rawBody.map((byte, at) => (at === 1 ? byte ^ 1 : byte)) : rawBody;
       expect(verifyWebhook(webhook, { method: request.method, url: request.url, headers, rawBody: changed }, secret)).toBe(false);
     });
+    if (webhook.challenge !== undefined) {
+      test('answers the handshake fakeDelivery makes for its challenge', async () => {
+        const { secret, request } = fakeDelivery(webhook, { url: 'https://app.example.test/webhooks', challenge: true });
+        const answer = challengeAnswer(webhook, { method: request.method, url: request.url, headers: request.headers,
+          rawBody: new Uint8Array(await request.arrayBuffer()) }, secret);
+        expect(answer?.status).toBe(200);
+      });
+    }
   }
   test('names only what each place allows in its templates', () => {
     // identify and save read one lookup: the id found, the token answer, a connection value (a plain field the user

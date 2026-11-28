@@ -368,7 +368,10 @@ export function fakeDelivery(webhook: Webhook, input: { url: string; body?: unkn
   if (asked !== undefined) {
     const { when, echo } = asked;
     if (typeof echo === 'string') write(body, echo, 'kit-challenge');
-    if (when?.path !== undefined) write(body, when.path, when.equals ?? when.in?.[0] ?? 'kit-challenge');
+    // A value that holds every comparison `when` declares, at its body path or in its header.
+    const met = when?.equals ?? when?.in?.[0] ?? `${when?.startsWith ?? ''}kit-challenge${when?.contains ?? ''}`;
+    if (when?.path !== undefined) write(body, when.path, met);
+    if (when?.header !== undefined) headers.set(when.header, String(met));
     if (typeof echo === 'object' && 'header' in echo) headers.set(echo.header, 'kit-challenge');
     if (typeof echo === 'object' && 'query' in echo) url.searchParams.set(echo.query, 'kit-challenge');
   }

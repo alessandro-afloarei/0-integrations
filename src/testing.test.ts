@@ -951,7 +951,10 @@ describe('fakeDelivery', () => {
     }
   });
 
-  test.each([['slack', slack.webhook], ['discord', discord.webhook], ['fellow', fellow.webhook], ['front', front.webhook], ['nylas', nylas.webhook]] as const)(
+  // A header echo whose handshake is told apart by another header's value, as an entry may declare one.
+  const headerKind: Webhook = { kind: 'token', header: 'x-token', challenge: { when: { header: 'x-kind', equals: 'check' }, echo: { header: 'x-check' }, text: true } };
+  test.each([['slack', slack.webhook], ['discord', discord.webhook], ['fellow', fellow.webhook], ['front', front.webhook], ['nylas', nylas.webhook],
+    ['a header condition', headerKind]] as const)(
     "%s's challenge is answered", async (_id, webhook) => {
       const { secret, request } = fakeDelivery(webhook, { url, challenge: true });
       const answer = challengeAnswer(webhook, await received(request), secret);
