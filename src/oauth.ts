@@ -14,9 +14,9 @@ type AnyClient = { clientId: string; clientSecret?: string }; // an untyped call
 /** A refresh's input, which may be left out only when its values may. */
 type RefreshInput<E extends Entry, I = { fetch?: typeof globalThis.fetch } & ValuesOption<Kept<E>>> = Partial<I> extends I ? [input?: I] : [input: I];
 
-/** The entry's OAuth 2 URLs, each filled and checked by the base's rule from the plain fields alone (no secret, no saved
- * value: none exists before the exchange); the refresh URL as a refresh is sent, a named host also (Wrike's). */
-function endpoints(entry: Entry, values: Values = {}) {
+/** @internal The entry's OAuth 2 URLs, each filled and checked by the base's rule from the plain fields alone (no secret,
+ * no saved value: none exists before the exchange); the refresh URL as a refresh is sent, a named host also (Wrike's). */
+export function endpoints(entry: Entry, values: Values = {}) {
   const [auth] = entry.auth;
   const urls = oauthUrls(entry);
   if (auth.kind !== 'oauth2' || urls === undefined) throw new TypeError('oauth_unsupported');
@@ -24,9 +24,13 @@ function endpoints(entry: Entry, values: Values = {}) {
   const pick = (names: string[]) => Object.fromEntries(names.map(name => [name, values[name]]));
   const plain = pick(plainFields(entry).map(({ name }) => name));
   const url = (template: string, from = plain) => new URL(filledBase(entry, from, template));
+  // A `client` revoke's URL, `{clientId}` one encoded segment: checked now with a stand-in id, the app's as it is sent.
+  const signed = entry.revoke !== undefined && 'client' in entry.revoke ? entry.revoke.client.url : undefined;
+  const clientRevoke = (clientId: string) => url(signed ?? '', { ...plain, clientId });
+  if (signed !== undefined) clientRevoke('client');
   return { config: auth, authorize: url(urls.authorize), token: url(urls.token),
     refresh: () => url(urls.refresh, { ...plain, ...pick(Object.keys(namedHosts(entry))) }),
-    revoke: urls.revoke === undefined ? undefined : url(urls.revoke) };
+    revoke: urls.revoke === undefined ? undefined : url(urls.revoke), clientRevoke };
 }
 
 /** The token answer's top-level keys the entry reads (`identify`, `save`), then `scope` when every scope must be granted.
@@ -46,7 +50,7 @@ function tokenAnswerOf(entry: Entry, answer: unknown): Record<string, unknown> {
 }
 
 /** The consent URL. Every OAuth 2 URL of the entry but the refresh URL is filled from `values` and checked first, so a
- * value its token or revoke URL would refuse is refused before the person is sent anywhere. */
+ * value its token or revoke URL (an RFC 7009 or a `client` revoke) would refuse is refused before the person is sent anywhere. */
 export function authorizeUrl<const E extends Entry>(entry: E, input: {
   clientId: string; redirectUri: string; scopes: readonly string[]; state: string; codeChallenge?: string } & ValuesOption<Plain<E>>): URL {
   const { config, authorize: url } = endpoints(entry, input.values);
@@ -76,16 +80,19 @@ type CustomFetch = NonNullable<oauth.HttpRequestOptions<'POST', URLSearchParams>
 const jsonBodies = (fetch: typeof globalThis.fetch): CustomFetch => (url, options) => fetch(url, { ...options,
   headers: { ...options.headers, 'content-type': 'application/json' }, body: JSON.stringify(Object.fromEntries(options.body)) });
 
-/** A token answer that states no `token_type` is read as Bearer, as most OAuth clients read it (ClickUp's states none).
- * Only a 2xx answer to a grant (an exchange or a refresh) is read; a revoke sends no `grant_type`. */
-const bearerByDefault = (send: CustomFetch): CustomFetch => async (url, options) => {
+/** A grant's 2xx answer (an exchange or a refresh; a revoke sends no `grant_type`) read as RFC 6749 §5.1 reads it, before
+ * oauth4webapi does: no `token_type` is Bearer (ClickUp's states none); an `id_token` is a name an OAuth 2 client that
+ * asked no `openid` ignores; a `null` scope is absent; a list of strings is those scopes, joined as the entry joins them. */
+const asRfc6749 = (send: CustomFetch, separator: string): CustomFetch => async (url, options) => {
   const response = await send(url, options);
   if (!response.ok || !options.body.has('grant_type')) return response;
   const body: unknown = await response.clone().json().catch(() => null);
-  if (typeof body !== 'object' || body === null || !('access_token' in body) || 'token_type' in body) return response;
+  if (typeof body !== 'object' || body === null || !('access_token' in body)) return response;
+  const { scope, ...rest } = Object.fromEntries(Object.entries(body).filter(([key]) => key !== 'id_token'));
+  const scopes = Array.isArray(scope) && scope.every(item => typeof item === 'string') ? scope.join(separator) : scope ?? undefined;
   const headers = new Headers(response.headers);
   headers.delete('content-length');
-  return Response.json({ ...body, token_type: 'bearer' }, { status: response.status, headers });
+  return Response.json({ token_type: 'bearer', ...rest, ...(scopes === undefined ? {} : { scope: scopes }) }, { status: response.status, headers });
 };
 
 type Sent = { values?: Values; fetch?: typeof globalThis.fetch };
@@ -101,18 +108,50 @@ function context(entry: Entry, credentials: AnyClient, input: Sent, refresh = fa
   const client = { client_id: credentials.clientId };
   const secret = config.clientAuth === 'none' ? undefined : credentials.clientSecret ?? ''; // read once; a public client has none
   const auth = secret === undefined ? oauth.None() : (config.clientAuth === 'basic' ? oauth.ClientSecretBasic : oauth.ClientSecretPost)(secret);
-  // The secret's Basic value (id and secret form-encoded first): no error detail echoes it, whatever this request sends.
-  const sent = new Headers();
-  if (secret !== undefined) void oauth.ClientSecretBasic(secret)(as, client, new URLSearchParams(), sent);
-  const basic = sent.get('authorization')?.slice('Basic '.length);
   return {
-    config, as, client, auth, secrets: [secret ?? '', ...(basic === undefined ? [] : [basic])],
-    options: { [oauth.customFetch]: bearerByDefault(config.json ? jsonBodies(fetch) : fetch), signal: AbortSignal.timeout(entry.http.timeoutMs ?? 30_000) },
+    config, as, client, auth, secrets: [secret ?? '', ...basicValues(credentials.clientId, secret)],
+    options: { [oauth.customFetch]: asRfc6749(config.json ? jsonBodies(fetch) : fetch, config.scopeSeparator ?? ' '), signal: AbortSignal.timeout(entry.http.timeoutMs ?? 30_000) },
     processing: { recognizedTokenTypes: Object.fromEntries((config.tokenTypes ?? []).map(type => [type.toLowerCase(), () => undefined])) },
   };
 }
 
 type Context = ReturnType<typeof context>;
+
+/** The client's Basic values, raw and form-encoded first (as oauth4webapi sends it): no error detail echoes either,
+ * whatever the request sends. None for a public client. */
+function basicValues(clientId: string, secret: string | undefined): string[] {
+  if (secret === undefined) return [];
+  const sent = new Headers();
+  void oauth.ClientSecretBasic(secret)({ issuer: 'https://client.invalid' }, { client_id: clientId }, new URLSearchParams(), sent);
+  return [Buffer.from(`${clientId}:${secret}`).toString('base64'), sent.get('authorization')?.slice('Basic '.length) ?? ''];
+}
+
+/** A limit or an outage, read by its status and headers alone, as a call's answer with no body and no error rules is (the
+ * wait `retry.wait` or a rate limit rule reads from a header, and `Retry-After`): whatever the body says, no refusal of
+ * the grant. A 5xx is an outage, whatever rate limit rule its headers match: no rule is read, so it carries the wait a
+ * call's 5xx no rule matches would. */
+function limitOrOutage(entry: Entry, status: number, headers: Headers): Error | null {
+  if (status !== 429 && status < 500) return null;
+  const http = status === 429 ? entry.http : { ...entry.http, rateLimit: { when: [] } };
+  return classify({ http }, { status, headers, data: undefined });
+}
+
+/** Whether an answer is read by its status alone: a redirect, a limit or an outage. */
+const byStatus = (status: number) => (status >= 300 && status < 400) || status === 429 || status >= 500;
+
+/** A revoke's answer read by its status alone (a 3xx `request_failed`, a 429 or a 5xx as `limitOrOutage` reads it), or
+ * null: whatever its body says, no refusal of the grant. */
+const unanswered = (entry: Entry, { status, headers }: { status: number; headers: Headers }) =>
+  byStatus(status) ? limitOrOutage(entry, status, headers) ?? new ProviderHttpError('request_failed', status) : null;
+
+/** The fetch a revoke sends through: an answer its status alone decides reaches no reader with its body, which is never
+ * read (one that breaks mid-read keeps its status and wait). */
+const statusFirst = (fetch: typeof globalThis.fetch): typeof globalThis.fetch => async (url, init) => {
+  const response = await fetch(url, init);
+  if (!byStatus(response.status)) return response;
+  void response.body?.cancel().catch(() => undefined);
+  return new Response(null, { status: response.status, headers: response.headers });
+};
 
 /** An OAuth refusal: `invalid_grant` or a revoked code is a gone grant; the detail never holds what the request sent. */
 function refusal(code: string, entry: Entry, status: number, secrets: readonly string[]): Error {
@@ -130,7 +169,8 @@ async function send(c: Context, entry: Entry, secrets: readonly string[], work: 
     throw new ProviderHttpError('unavailable', null);
   }
   if (exchange) return response; // the exchange reads every answer itself
-  if (response.status >= 500) throw new ProviderHttpError('unavailable', response.status);
+  const limited = limitOrOutage(entry, response.status, response.headers);
+  if (limited) throw limited;
   // A refusal is read from its body: oauth4webapi reads a `WWW-Authenticate` challenge (Doorkeeper's on every error) first.
   if (!response.ok && response.headers.has('www-authenticate')) {
     return new Response(response.body, { status: response.status, headers: [...response.headers].filter(([name]) => name !== 'www-authenticate') });
@@ -205,14 +245,16 @@ async function revokeToken(c: Context, entry: Entry, token: string): Promise<voi
 }
 
 /** Revokes what the entry's `revoke` names. Done also when the entry declares none, when the grant lacks the token it
- * names once its URLs pass (each filled and checked before a token is read), and when the grant is already gone: a 2xx, `invalid_grant`, a revoked code, a `goneErrors` detail, and an RFC 7009
- * revoke's 404 (a request revoke's 404 is a missing route, not a gone token).
- * `client` is the OAuth app, sent only by an RFC 7009 revoke, which refuses to start without it. */
+ * names once its URLs pass (each filled and checked before a token is read), and when the grant is already gone: a 2xx,
+ * `invalid_grant`, a revoked code, a `goneErrors` detail, and an RFC 7009 revoke's 404 (a request or `client` revoke's
+ * 404 is a missing route, not a gone token); never a 3xx, a 429 or a 5xx, read by their status alone.
+ * `client` is the OAuth app, sent by an RFC 7009 revoke and a `client` revoke, each refusing to start without it. */
 export async function revokeGrant<const E extends Entry>(entry: E, input: { accessToken?: string; refreshToken?: string | null;
   client?: OAuthClient<E>; fetch?: typeof globalThis.fetch } & ValuesOption<Kept<E>>): Promise<void> {
   const { revoke } = entry;
   checkHosts(entry, input.values);
   if (revoke === undefined) return;
+  let refusedElsewhere = false;
   try {
     if ('url' in revoke) {
       const { client } = input;
@@ -223,15 +265,52 @@ export async function revokeGrant<const E extends Entry>(entry: E, input: { acce
       if (token !== undefined) await revokeToken(context(entry, client, input, false, urls), entry, token);
       return;
     }
-    const http = createClient(entry, { token: () => Promise.resolve(accessToken ?? ''), fetch: input.fetch ?? defaultFetch(entry),
+    if ('client' in revoke) {
+      const { client } = input;
+      if (client === undefined) throw new TypeError('oauth_client_required');
+      const { config, clientRevoke } = endpoints(entry, input.values); // every URL filled and checked once, before a token is read
+      const { client: signed } = revoke;
+      // Plain values and `{clientId}` fill its URL, never the secret or the token.
+      const url = clientRevoke(client.clientId).href;
+      const values: Values = input.values ?? {};
+      const headers = filledHeaders(entry, values); // checked, as a call's are, before the token is read
+      const token = signed.token === 'refresh' ? input.refreshToken : input.accessToken;
+      if (typeof token !== 'string' || token === '') return;
+      const clientSecret = config.clientAuth === 'none' ? undefined : (client as AnyClient).clientSecret; // read once; a public client has none
+      const named: Values = { token, clientId: client.clientId, clientSecret };
+      const read = (name: string) => (Object.hasOwn(named, name) ? named[name] : plainValue(values, name));
+      const { response, secrets } = await sendSigned(entry, url, signed, headers, read, name => name === 'token' || name === 'clientSecret',
+        statusFirst(input.fetch ?? defaultFetch(entry)), [token, clientSecret ?? '', ...basicValues(client.clientId, clientSecret)]);
+      // A limit, an outage or a redirect by its status alone, as an RFC 7009 revoke reads it: never a gone grant.
+      const decided = unanswered(entry, response);
+      if (decided) throw decided;
+      // RFC 6749 §5.2: `invalid_grant`, in the OAuth `error` or the entry's own code, is a refusal (400 or 401), done
+      // there; and a 2xx naming an OAuth error is a refusal, never a success, `request_failed` with that code before the
+      // entry's rules read it. Neither is read as gone by a revoked code or `goneErrors`. Any other 2xx is done unless the
+      // entry's rules find it failed.
+      const codes = [readPath(response.data, 'error'), codeOf(entry.errors, response.data)];
+      const invalidGrant = codes.includes('invalid_grant');
+      if (invalidGrant && [400, 401].includes(response.status)) return;
+      const oauthError = response.status < 300
+        ? codes.find((code): code is string => typeof code === 'string' && RFC6749_ERRORS.includes(code)) : undefined;
+      refusedElsewhere = invalidGrant || oauthError !== undefined;
+      if (oauthError !== undefined) throw new ProviderHttpError('request_failed', response.status, safeDetail(oauthError, secrets));
+      const failed = classify(invalidGrant ? { http: entry.http, errors: { ...entry.errors, revoked: [] } } : entry, response);
+      if (failed) throw failed;
+      return;
+    }
+    const http = createClient(entry, { token: () => Promise.resolve(accessToken ?? ''), fetch: statusFirst(input.fetch ?? defaultFetch(entry)),
       values: input.values ?? {}, ...callBase(entry, revoke.request) });
     // The base it is sent to, filled and checked as a call checks it (`baseUrl`), then the token, read once.
     const accessToken = http.baseUrl && input.accessToken;
     if (accessToken === undefined) return;
-    responseJson(entry, await http.request(...callRequest(revoke.request)));
+    const response = await http.request(...callRequest(revoke.request));
+    const decided = unanswered(entry, response);
+    if (decided) throw decided;
+    responseJson(entry, response);
   } catch (error) {
-    const gone = error instanceof GrantRevoked || (error instanceof ProviderHttpError && error.detail !== null
-      && (revoke.goneErrors ?? []).includes(error.detail));
+    const gone = !refusedElsewhere && (error instanceof GrantRevoked || (error instanceof ProviderHttpError && error.detail !== null
+      && (revoke.goneErrors ?? []).includes(error.detail)));
     if (!gone) throw error;
   }
 }
@@ -255,6 +334,30 @@ function firstTokenError(entry: Entry, response: ProviderResponse, secrets: read
   }
   return status >= 200 && status < 300 ? null : classify({ http: entry.http, errors: { ...entry.errors, revoked: [] } }, response);
 }
+/** One request the engine signs itself (a token request, a client revoke): its body's templates and Basic filled by
+ * `read`, sent once with the entry's `http.headers` as filled (`sent`), never retried or redirected. Its answer is read
+ * as a first token answer is, the `known` secrets, a body value filled from a `secret` name and the Basic value kept
+ * from any detail. */
+async function sendSigned(entry: Entry, url: string, signed: { method?: 'DELETE'; body: Readonly<Record<string, string>>; json?: true;
+  basic?: readonly [string, string] }, sent: [name: string, value: string][], read: (name: string) => unknown,
+  secret: (name: string) => boolean, fetch: typeof globalThis.fetch, known: readonly string[]): Promise<{ response: ProviderResponse; secrets: string[] }> {
+  const filled = (template: string) => fill(template, read, entry.id);
+  const body = Object.fromEntries(Object.entries(signed.body).map(([name, template]) => [name, filled(template)]));
+  const basic = signed.basic && Buffer.from(`${filled(signed.basic[0])}:${filled(signed.basic[1])}`).toString('base64');
+  const secrets = [...known, basic ?? '', ...Object.entries(signed.body)
+    .filter(([, template]) => placeholders(template).some(secret)).map(([name]) => body[name] ?? '')];
+  const headers = new Headers(sent);
+  headers.set('content-type', signed.json ? 'application/json' : 'application/x-www-form-urlencoded;charset=UTF-8');
+  if (basic !== undefined) headers.set('authorization', `Basic ${basic}`);
+  try {
+    const answer = await fetch(url, { method: signed.method ?? 'POST', headers, redirect: 'manual',
+      body: signed.json ? JSON.stringify(body) : new URLSearchParams(body), signal: AbortSignal.timeout(entry.http.timeoutMs ?? 30_000) });
+    return { response: await firstAnswer(answer, secrets), secrets };
+  } catch (error) {
+    if (error instanceof ProviderHttpError) throw error; // the address guard's refusal
+    throw new ProviderHttpError('unavailable', null);
+  }
+}
 type TokenInput = { secret: Readonly<Record<string, string>>; values?: Values; fetch?: typeof fetch };
 
 /** @internal Requests a token entry's token: the token, its expiry (ms since epoch) or null, and the answer's keys the
@@ -271,25 +374,11 @@ export async function requestToken(entry: Entry, input: TokenInput): Promise<{ t
   // The URL is filled from the plain fields only (a secret field's name there is missing, whatever `values` holds), and
   // checked before any secret is read.
   const url = filledBase(entry, Object.fromEntries(plainFields(entry).map(({ name }) => [name, values[name]])), request.url);
-  const headers = new Headers(filledHeaders(entry, values, true));
+  const headers = filledHeaders(entry, values, true);
   // One read of each secret (an app's may be a getter), so the value redacted is the value sent.
   const secret = { ...input.secret };
-  const filled = (template: string) => fill(template, name => plainValue(secretNames.has(name) ? secret : values, name), entry.id);
-  const body = Object.fromEntries(Object.entries(request.body).map(([name, template]) => [name, filled(template)]));
-  const basic = request.basic && Buffer.from(`${filled(request.basic[0])}:${filled(request.basic[1])}`).toString('base64');
-  const secrets = [...Object.values(secret), basic ?? '', ...Object.entries(request.body)
-    .filter(([, template]) => placeholders(template).some(name => secretNames.has(name))).map(([name]) => body[name] ?? '')];
-  headers.set('content-type', request.json ? 'application/json' : 'application/x-www-form-urlencoded;charset=UTF-8');
-  if (basic !== undefined) headers.set('authorization', `Basic ${basic}`);
-  let response: ProviderResponse;
-  try {
-    const answer = await (input.fetch ?? defaultFetch(entry))(url, { method: 'POST', headers, redirect: 'manual',
-      body: request.json ? JSON.stringify(body) : new URLSearchParams(body), signal: AbortSignal.timeout(entry.http.timeoutMs ?? 30_000) });
-    response = await firstAnswer(answer, secrets);
-  } catch (error) {
-    if (error instanceof ProviderHttpError) throw error; // the address guard's refusal
-    throw new ProviderHttpError('unavailable', null);
-  }
+  const { response, secrets } = await sendSigned(entry, url, request, headers, name => plainValue(secretNames.has(name) ? secret : values, name),
+    name => secretNames.has(name), input.fetch ?? defaultFetch(entry), Object.values(secret));
   const { status, data } = response;
   const error = firstTokenError(entry, response, secrets);
   if (error) throw error;

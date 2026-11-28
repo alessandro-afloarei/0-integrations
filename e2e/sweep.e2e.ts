@@ -164,7 +164,8 @@ describe.each(signIns)('$label', ({ entry, kind, first, one, label }) => {
       expect((await app.send('DELETE', `/connections/${connection}`)).status).toBe(204);
       const sent = world.seen.slice(before).filter(asked => !refreshes(asked));
       expect(sent).toHaveLength(1);
-      expect(JSON.stringify(sent[0])).toContain('url' in revoke && revoke.token[0] === 'refresh' ? 'kit-refresh' : GOOD_KEY);
+      const token = 'url' in revoke ? revoke.token[0] : 'client' in revoke ? revoke.client.token : 'access';
+      expect(JSON.stringify(sent[0])).toContain(token === 'refresh' ? 'kit-refresh' : GOOD_KEY);
       // An operation that answered before is now the forgotten connection's; with none, a second disconnect is.
       const again = firstOperation ? await call(firstOperation[0], sampleArgs(firstOperation[1])) : await app.send('DELETE', `/connections/${connection}`);
       expect([again.status, await again.json()]).toEqual([404, { error: 'connection_unknown' }]);

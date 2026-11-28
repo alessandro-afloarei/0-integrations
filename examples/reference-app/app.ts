@@ -119,7 +119,7 @@ export function referenceApp(config: AppConfig): Server {
       if (kept === undefined || own === undefined || kept.entry !== entry || !(req.headers.cookie ?? '').split(/;\s*/u).includes(`${cookie.name}=${state}`)) { json(res, 400, { error: 'state_mismatch' }); return; }
       pending.delete(state);
       const done = await finishConnect(entry, { client: own.client, code: url.searchParams.get('code') ?? '', redirectUri: `${config.baseUrl}/callback/${id}`,
-        codeVerifier: kept.codeVerifier, values: kept.values, onRevokeFailed: () => undefined, ...options });
+        codeVerifier: kept.codeVerifier, values: kept.values, callback: url.searchParams, onRevokeFailed: () => undefined, ...options });
       json(res, 201, { connection: await keep(entry, done.secret, done.values, own.client), account: done.account }, { 'set-cookie': cookie.clear });
     } else if (area === 'connections') {
       const connection = connections.get(id);
