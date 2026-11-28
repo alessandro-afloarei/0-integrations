@@ -16,14 +16,14 @@ export const brex = defineProvider({
   id: 'brex', name: 'Brex', docs: 'https://developer.brex.com/guides/partner_authentication',
   categories: ['finance'],
   fields: [{ name: 'userToken', title: 'User token', secret: true,
-    help: 'For your own Brex account: an app for other Brex accounts connects with the OAuth 2 sign-in. Create it in the Brex dashboard under Developer, Settings as an account admin or card admin, with the scopes companies.readonly, accounts.cash.readonly, transactions.cash.readonly, cards.readonly, users.readonly and vendors. A token unused for 90 days expires.' }],
+    help: 'For your own Brex account: an app for other Brex accounts connects with the OAuth 2 sign-in. Create it in the Brex dashboard under Developer, Settings as an account admin (most Brex APIs accept only an account admin), with the scopes companies.readonly, accounts.cash.readonly, transactions.cash.readonly, cards.readonly, users.readonly, vendors.readonly and vendors. The cash accounts need Brex Cash on the account. A token unused for 90 days expires.' }],
   // `prompt=consent` lets a person who reaches several Brex accounts choose which one to connect, as the page advises.
   auth: [{ kind: 'oauth2', authorizeUrl: 'https://accounts-api.brex.com/oauth2/default/v1/authorize',
     tokenUrl: 'https://accounts-api.brex.com/oauth2/default/v1/token', authorizeParams: { response_type: 'code', prompt: 'consent' } },
   { kind: 'key' }],
   // `offline_access` asks for a refresh token; each refresh returns a new one.
   scopes: { default: ['offline_access', 'companies.readonly', 'accounts.cash.readonly', 'transactions.cash.readonly',
-    'cards.readonly', 'users.readonly', 'vendors'] },
+    'cards.readonly', 'users.readonly', 'vendors.readonly', 'vendors'] },
   // The user token and the one production host: https://developer.brex.com/guides/authentication
   http: { baseUrl: 'https://api.brex.com', retry: { defaultWaitMs: 60_000 } },
   identify: { request: { path: '/v2/company' }, id: 'id', name: 'legal_name' },
