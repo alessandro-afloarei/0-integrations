@@ -77,10 +77,10 @@ answer names: one longer than the cap is not retried, and its error carries it a
 `retry.unless` names (HubSpot's daily 429) is never retried, a 401 never renewed: its error is reported at once, with
 the wait it states. A call not marked idempotent, a timeout (it is `unavailable` at once), a 501, any other 4xx no such
 rule marks and an `address_blocked` refusal are never retried; an idempotent DELETE is. A GET is idempotent unless
-`idempotent` says otherwise. The limit counts per request sent: a redirect hop and the resend after a 401 each get their own. An error
-answer is a `ProviderHttpError` or a `GrantRevoked` ([errors](errors.md)), classified by the entry's rules. An error the
-app's own `fetch` throws reaches the caller as it is, unless it is a network failure (`unavailable`); the library's own
-errors never hold the URL.
+`idempotent` says otherwise. The limit counts per request sent: a redirect hop and the resend after a 401 each get
+their own. An error answer is a `ProviderHttpError` or a `GrantRevoked` ([errors](errors.md)), classified by the
+entry's rules. An error the app's own `fetch` throws reaches the caller as it is, unless it is a network failure
+(`unavailable`); the library's own errors never hold the URL.
 
 ## The address guard
 
