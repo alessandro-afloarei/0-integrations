@@ -13,8 +13,9 @@ import { refreshGrant, revokeGrant } from '../oauth.js';
 import { retryPolicy } from '../http-response.js';
 import { BAD_KEY, catalogueEntries, catalogueRecordings, GOOD_KEY, recordedSignIn, replayProblem, signIn } from '../kit.test-support.js';
 import { argumentShape, clashing, declaredUrls, ENGINE_PARAMS, hostPart, hostSplit, isLiteral, namedHosts, oauthUrls, pagedParam, pagedRecords, pagingPlaced, placed, placeholders, shapeAt } from '../rules.js';
-import { fakeFetch, fakeProvider, kitValues } from '../testing.js';
+import { fakeDelivery, fakeFetch, fakeProvider, kitValues } from '../testing.js';
 import { tierOf } from '../tier.js';
+import { verifyWebhook } from '../webhooks.js';
 
 const entries = await catalogueEntries();
 const recordings = catalogueRecordings();
@@ -575,6 +576,21 @@ describe.each(entries)('%s', (id, entry) => {
         expect(calls.map(call => call.url)).toEqual([token, ...revoke]);
       });
     }
+  }
+  // A delivery the kit signs from the declaration, as the provider's page says it is signed: the engine accepts it, and
+  // refuses it with one body byte changed (or, where the body is not signed, its credential header).
+  const { webhook } = entry;
+  if (webhook !== undefined) {
+    test('accepts a delivery signed as its webhook declares, and refuses it tampered', async () => {
+      const { secret, request } = fakeDelivery(webhook, { url: 'https://app.example.test/webhooks', body: { kit: true } });
+      const rawBody = new Uint8Array(await request.arrayBuffer());
+      expect(verifyWebhook(webhook, { method: request.method, url: request.url, headers: request.headers, rawBody }, secret)).toBe(true);
+      const headers = new Headers(request.headers);
+      const credential = webhook.kind === 'token' ? webhook.header : webhook.kind === 'basic' ? 'authorization' : undefined;
+      if (credential !== undefined) headers.set(credential, `${headers.get(credential) ?? ''}x`);
+      const changed = credential === undefined ? rawBody.map((byte, at) => (at === 1 ? byte ^ 1 : byte)) : rawBody;
+      expect(verifyWebhook(webhook, { method: request.method, url: request.url, headers, rawBody: changed }, secret)).toBe(false);
+    });
   }
   test('names only what each place allows in its templates', () => {
     // identify and save read one lookup: the id found, the token answer, a connection value (a plain field the user

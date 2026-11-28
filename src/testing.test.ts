@@ -1,11 +1,13 @@
 import { describe, expect, test } from 'vitest';
-import { defineProvider, signInWith, type Entry } from './catalogue.js';
+import { defineProvider, signInWith, type Entry, type Webhook } from './catalogue.js';
 import { aircall } from './catalogue/aircall.js';
 import { aweber } from './catalogue/aweber.js';
 import { ayrshare } from './catalogue/ayrshare.js';
 import { discord } from './catalogue/discord.js';
+import { fellow } from './catalogue/fellow.js';
 import { fireflies } from './catalogue/fireflies.js';
 import { folk } from './catalogue/folk.js';
+import { front } from './catalogue/front.js';
 import { gitlab as gitlabEntry } from './catalogue/gitlab.js';
 import { helpscout } from './catalogue/helpscout.js';
 import { lemlist } from './catalogue/lemlist.js';
@@ -13,6 +15,7 @@ import { linear } from './catalogue/linear.js';
 import { metabase } from './catalogue/metabase.js';
 import { missive } from './catalogue/missive.js';
 import { notion } from './catalogue/notion.js';
+import { nylas } from './catalogue/nylas.js';
 import { serpapi } from './catalogue/serpapi.js';
 import { slack } from './catalogue/slack.js';
 import { trello as trelloEntry } from './catalogue/trello.js';
@@ -21,8 +24,9 @@ import { client } from './client.js';
 import { finishConnect, startConnect } from './connect.js';
 import { GrantRevoked, ProviderHttpError } from './errors.js';
 import { authorizeUrl, exchangeCode, pkcePair, refreshGrant, requestToken, revokeGrant, tokenSource } from './oauth.js';
-import { checkCredentialStore, fakeFetch, fakeProvider, kitValues, memoryStores, respondFrom, sequence, type FakeCall } from './testing.js';
+import { checkCredentialStore, fakeDelivery, fakeFetch, fakeProvider, kitValues, memoryStores, respondFrom, sequence, type FakeCall } from './testing.js';
 import type { Sealed } from './vault.js';
+import { challengeAnswer, deliveryId, verifyWebhook } from './webhooks.js';
 
 /** GitLab's personal access token sign-in: these tests send `private-token`. */
 const gitlab = signInWith(gitlabEntry, 'key');
@@ -879,4 +883,62 @@ describe("the fake's authorize step", () => {
         .resolves.toMatchObject({ secret: { accessToken: 'k' } });
     }
   });
+});
+
+describe('fakeDelivery', () => {
+  const url = 'https://app.example.test/webhooks/kit';
+  /** What an app's route hands the engine: the request's own bytes, one changed when `tamper` says so. */
+  const received = async (request: Request, tamper = false) => {
+    const rawBody = new Uint8Array(await request.clone().arrayBuffer());
+    if (tamper) rawBody[1] = (rawBody[1] ?? 0) ^ 1;
+    return { method: request.method, url: request.url, headers: request.headers, rawBody };
+  };
+  const ts = { header: 'x-ts' } as const;
+  const webhooks: [string, Webhook][] = [
+    ['hmac', { kind: 'hmac', header: 'x-sig' }],
+    ['hmac, a prefix', { kind: 'hmac', header: 'x-sig', prefix: 'sha256=' }],
+    ['hmac, base64', { kind: 'hmac', header: 'x-sig', encoding: 'base64' }],
+    ['hmac, SHA-1', { kind: 'hmac', header: 'x-sig', hash: 'sha1' }],
+    ['hmac, a base64 secret', { kind: 'hmac', header: 'x-sig', secret: 'base64' }],
+    ['hmac, a hex secret', { kind: 'hmac', header: 'x-sig', secret: 'hex', signed: '{timestamp}{body}', timestamp: ts }],
+    ['hmac, a part', { kind: 'hmac', header: 'x-sig', part: 'v1' }],
+    ['hmac, a part and its timestamp', { kind: 'hmac', header: 'x-sig', part: 'v1', signed: '{timestamp}.{body}', timestamp: { part: 't' } }],
+    ['hmac, a timestamp in seconds', { kind: 'hmac', header: 'x-sig', signed: 'v0:{timestamp}:{body}', prefix: 'v0=', timestamp: ts }],
+    ['hmac, a timestamp in milliseconds', { kind: 'hmac', header: 'x-sig', signed: '{timestamp}:{body}', timestamp: { ...ts, unit: 'epochMs' } }],
+    ['hmac, an ISO 8601 timestamp', { kind: 'hmac', header: 'x-sig', signed: '{timestamp}{body}', timestamp: { ...ts, unit: 'iso8601' } }],
+    ['hmac, the method and URL signed', { kind: 'hmac', header: 'x-sig', signed: '{method}{url}{body}' }],
+    ['ed25519', { kind: 'ed25519', header: 'x-sig', signed: '{timestamp}{body}', timestamp: ts }],
+    ['standard', { kind: 'standard' }],
+    ['standard, deduped on svix-id', { kind: 'standard', deliveryId: { header: 'svix-id' } }],
+    ['token', { kind: 'token', header: 'x-token' }],
+    ['basic', { kind: 'basic', deliveryId: { header: 'x-delivery' } }],
+  ];
+
+  test.each(webhooks)('%s: accepted, refused tampered or past the tolerance', async (_name, webhook) => {
+    const { secret, request } = fakeDelivery(webhook, { url, body: { event: 'é' } });
+    expect(verifyWebhook(webhook, await received(request), secret)).toBe(true);
+    // A body that is not signed (a token, Basic) is refused only for another secret.
+    const signsBody = webhook.kind !== 'token' && webhook.kind !== 'basic';
+    expect(verifyWebhook(webhook, await received(request, signsBody), signsBody ? secret : `${secret}x`)).toBe(false);
+    if (webhook.kind === 'standard' || 'timestamp' in webhook) {
+      const old = fakeDelivery(webhook, { url, at: Date.now() - 400_000 });
+      expect(verifyWebhook(webhook, await received(old.request), old.secret)).toBe(false);
+    }
+  });
+
+  test('a delivery id is `kit-delivery`, at each body path or in the header the webhook names', async () => {
+    for (const webhook of [{ kind: 'hmac', header: 'x-sig', deliveryId: { body: ['data.id', 'event'] } }, { kind: 'basic', deliveryId: { header: 'x-delivery' } },
+      { kind: 'standard', deliveryId: { header: 'webhook-id' } }] as const) {
+      const { request } = fakeDelivery(webhook, { url, body: { data: { other: 1 } } });
+      expect(deliveryId(webhook, await received(request))).toBe(webhook.deliveryId.header === undefined ? 'kit-delivery:kit-delivery' : 'kit-delivery');
+    }
+  });
+
+  test.each([['slack', slack.webhook], ['discord', discord.webhook], ['fellow', fellow.webhook], ['front', front.webhook], ['nylas', nylas.webhook]] as const)(
+    "%s's challenge is answered", async (_id, webhook) => {
+      const { secret, request } = fakeDelivery(webhook, { url, challenge: true });
+      const answer = challengeAnswer(webhook, await received(request), secret);
+      expect(answer?.status).toBe(200);
+      expect(await answer?.text()).toMatch(/kit-challenge|"type":1/u);
+    });
 });

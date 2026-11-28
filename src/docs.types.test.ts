@@ -25,7 +25,7 @@ import { finishConnect, startConnect } from './connect.js';
 import { accessToken, type WithLock } from './credentials.js';
 import { fakeHubSpot, type HubSpotFakeData } from './hubspot/fake.js';
 import { refreshGrant, revokeGrant, tokenSource, type OAuthClient } from './oauth.js';
-import { fakeFetch, fakeProvider } from './testing.js';
+import { fakeDelivery, fakeFetch, fakeProvider } from './testing.js';
 import type { SecretStore, Vault } from './vault.js';
 import { challengeAnswer, deliveryId, readCappedBody, verifyWebhook } from './webhooks.js';
 
@@ -287,6 +287,13 @@ function webhooksReceiveCalls(request: Request, signingSecret: string, publicKey
     webhooksReceive(nylas.webhook, request, webhookSecret, handle)];
 }
 
+// docs/modules/webhooks.md › Receiving a delivery, its test.
+async function webhooksFakeDelivery(handle: (id: string | null, rawBody: Buffer) => Promise<Response>) {
+  const { secret, request } = fakeDelivery(slack.webhook, { url: 'https://app.example.test/webhooks/slack', body: { type: 'event_callback' } });
+  const response = await webhooksReceive(slack.webhook, request, secret, handle); // verified, so handled
+  return response;
+}
+
 // docs/modules/testing.md › A fake derived from an entry (its four examples).
 async function testingDerivedFake() {
   // An app's test, for an entry with no module:
@@ -323,7 +330,7 @@ async function testingDerivedOAuth() {
 test('every docs example compiles', () => {
   expect([readmeConnectKey, readmeConnectOAuth, readmeCall, catalogueEntry, clientOAuthToken, clientOwnEntry, connectKey,
     connectTwoSignIns, connectOwnServer, connectOtherScopes, hubspotFakeConnect, designClient, clientGuarded, oauthTokenSource, oauthWrapper, connectToken, webhooksReceive,
-    webhooksReceiveCalls, webhooksDeclared, testingDerivedFake, testingDerivedOperation,
+    webhooksReceiveCalls, webhooksDeclared, webhooksFakeDelivery, testingDerivedFake, testingDerivedOperation,
     testingDerivedToken, testingDerivedOAuth].every(example => typeof example === 'function')).toBe(true);
 });
 

@@ -1,8 +1,8 @@
-import { createHash } from 'node:crypto';
+import { createHash, createHmac, createPrivateKey, createPublicKey, sign } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import * as oauth from 'oauth4webapi';
 import { lookupNames } from './account.js';
-import type { Entry, Operation, Shape, Value, Values } from './catalogue.js';
+import type { Entry, Operation, Shape, Value, Values, Webhook } from './catalogue.js';
 import type { WithLock } from './credentials.js';
 import { callBase, credentialOf, filledBase } from './http.js';
 import { requestToken, type OAuthClient } from './oauth.js';
@@ -340,6 +340,63 @@ export function fakeProvider<const E extends Entry>(entry: E, data: { key: strin
   }
   // Stable: the more specific route first, and on a tie an operation beats identify.
   return routes.sort(([a], [b]) => moreSpecific(a, b)).map(([, route]) => route);
+}
+
+/** The bytes every kit secret holds: a secret that decodes (base64, hex, Standard Webhooks') is their encoding. */
+const KIT_SECRET = Buffer.from('kit-webhook-secret');
+/** The kit's Ed25519 pair, the same on every call: a PKCS #8 prefix (RFC 8410) and a fixed 32-byte seed. */
+const kitPair = () => createPrivateKey({ key: Buffer.concat([Buffer.from('302e020100300506032b657004220420', 'hex'),
+  createHash('sha256').update('kit').digest()]), format: 'der', type: 'pkcs8' });
+
+/** A delivery signed as the webhook declares, for an app's webhook route: the secret to configure, and the request. The
+ * kit chooses the secret (an Ed25519 pair's public key, a `user:password`, base64 or hex where the scheme decodes one).
+ * The body holds `kit-delivery` at each body `deliveryId` path; `challenge` makes the handshake instead. */
+export function fakeDelivery(webhook: Webhook, input: { url: string; body?: unknown; at?: number; challenge?: true }): { secret: string; request: Request } {
+  const { at = Date.now() } = input;
+  const url = new URL(input.url);
+  const headers = new Headers({ 'content-type': 'application/json' });
+  const body = structuredClone(input.body ?? {});
+  const asked = input.challenge ? webhook.challenge : undefined;
+  if (asked !== undefined) {
+    const { when, echo } = asked;
+    if (typeof echo === 'string') write(body, echo, 'kit-challenge');
+    if (when?.path !== undefined) write(body, when.path, when.equals ?? when.in?.[0] ?? 'kit-challenge');
+    if (typeof echo === 'object' && 'header' in echo) headers.set(echo.header, 'kit-challenge');
+    if (typeof echo === 'object' && 'query' in echo) url.searchParams.set(echo.query, 'kit-challenge');
+  }
+  const dedupe = webhook.deliveryId;
+  if (dedupe !== undefined && 'header' in dedupe) headers.set(dedupe.header, 'kit-delivery');
+  for (const path of dedupe !== undefined && 'body' in dedupe ? dedupe.body : []) write(body, path, 'kit-delivery');
+  // A query handshake is a GET with no body.
+  const method = typeof asked?.echo === 'object' && 'query' in asked.echo ? 'GET' : 'POST';
+  const raw = method === 'GET' ? '' : JSON.stringify(body);
+  const secret = webhook.kind === 'basic' ? 'kit-user:kit-password' : webhook.kind === 'standard' ? `whsec_${KIT_SECRET.toString('base64')}`
+    : webhook.kind === 'ed25519' ? Buffer.from(createPublicKey(kitPair()).export({ format: 'jwk' }).x ?? '', 'base64url').toString('hex')
+      : KIT_SECRET.toString(webhook.kind === 'hmac' ? webhook.secret ?? 'utf8' : 'utf8');
+  // A Request copies its headers when it is made: made last.
+  const delivery = () => ({ secret, request: new Request(url, { method, headers, ...(method === 'GET' ? {} : { body: raw }) }) });
+  if (asked?.unsigned) return delivery();
+  const seconds = String(Math.floor(at / 1000));
+  if (webhook.kind === 'token') headers.set(webhook.header, secret);
+  else if (webhook.kind === 'basic') headers.set('authorization', `Basic ${btoa(secret)}`);
+  else if (webhook.kind === 'standard') {
+    // The set an entry dedupes on, else Standard Webhooks' own; the id is the delivery's.
+    const set = dedupe !== undefined && 'header' in dedupe && dedupe.header === 'svix-id' ? 'svix' : 'webhook';
+    headers.set(`${set}-id`, 'kit-delivery');
+    headers.set(`${set}-timestamp`, seconds);
+    headers.set(`${set}-signature`, `v1,${createHmac('sha256', KIT_SECRET).update(`kit-delivery.${seconds}.${raw}`).digest('base64')}`);
+  } else {
+    const stamp = webhook.timestamp;
+    const timestamp = stamp === undefined ? '' : stamp.unit === 'epochMs' ? String(at) : stamp.unit === 'iso8601' ? new Date(at).toISOString() : seconds;
+    if (stamp !== undefined && 'header' in stamp) headers.set(stamp.header, timestamp);
+    const parts = new Map([['{body}', raw], ['{timestamp}', timestamp], ['{method}', method], ['{url}', url.href]]);
+    const content = (webhook.signed ?? '{body}').split(/(\{body\}|\{timestamp\}|\{method\}|\{url\})/u).map(piece => parts.get(piece) ?? piece).join('');
+    const signature = webhook.kind === 'ed25519' ? sign(null, Buffer.from(content), kitPair()).toString('hex')
+      : (webhook.prefix ?? '') + createHmac(webhook.hash ?? 'sha256', KIT_SECRET).update(content).digest(webhook.encoding ?? 'hex');
+    headers.set(webhook.header, webhook.kind === 'ed25519' || webhook.part === undefined ? signature
+      : [...stamp !== undefined && 'part' in stamp ? [`${stamp.part}=${timestamp}`] : [], `${webhook.part}=${signature}`].join(','));
+  }
+  return delivery();
 }
 
 export function sequence(...responses: readonly (() => Response)[]): () => Response {

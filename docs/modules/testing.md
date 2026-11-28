@@ -104,6 +104,14 @@ const { account } = await finishConnect(linear, { client: { clientId: 'kit-clien
 Run `checkCredentialStore` against each real store adapter in the app's database test tier, using an
 isolated existing connection fixture and a tenant with no key; it restores the connection's original sealed secret.
 
+## A delivery for a webhook route
+
+`fakeDelivery(webhook, { url, body?, at?, challenge? })` returns a secret and a delivery signed as the webhook declares,
+for an app's own webhook route: the kit chooses the secret, an Ed25519 pair's public key where the scheme verifies with
+one. The body holds `kit-delivery` at each body path `deliveryId` names. With `challenge`, it is the handshake the
+webhook declares instead. `at` is the delivery's time in epoch milliseconds (now by default), written in the unit the
+webhook declares; the secret is the same on every call for one webhook.
+
 ## End to end
 
 `pnpm e2e` runs the end-to-end suite in `e2e/` against the built package, imported by its own name

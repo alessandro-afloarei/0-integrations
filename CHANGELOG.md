@@ -16,6 +16,9 @@ Nothing here is released yet.
   `code_challenge`, and the token URL grants that code once, to the same `redirect_uri` and a `code_verifier` whose
   S256 is that challenge. An app's test that exchanged `kit-code` directly first fetches `start.url` on the fake (the
   OAuth example in `testing` shows it); a wrong verifier, another redirect URI and a code used twice are `rejected`.
+- New: `fakeDelivery(webhook, { url, body?, at?, challenge? })` in `testing`: a delivery signed as the webhook
+  declares, and the secret to configure, for an app's own webhook route; with `challenge`, the handshake the webhook
+  declares. The table test now proves every entry's webhook accepts one and refuses it tampered.
 - New: `kitValues(entry)` in `testing`: an entry's plain values as the kit fills them, for an app's own test of an entry
   with a host field.
 - New: a parameter's type may be a literal (`true`, `'agent'`), at the top level, inside an object or in each list
