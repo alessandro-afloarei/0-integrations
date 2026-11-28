@@ -50,7 +50,7 @@ export const taxjar = defineProvider({
       result: { refunds: ['string'] } },
     'refunds.get': { docs: `${ref}#get-show-a-refund-transaction`, path: '/transactions/refunds/{transaction_id}', notFound: 'null',
       params: transactionId, result: { refund: transaction } },
-    'categories.list': { docs: `${ref}#get-list-tax-categories`, path: '/categories',
+    'taxCategories.list': { docs: `${ref}#get-list-tax-categories`, path: '/categories',
       result: { categories: [{ product_tax_code: 'string', 'name?': 'string', 'description?': 'string' }] } },
   },
 });
