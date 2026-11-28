@@ -7,7 +7,7 @@ import { defineProvider } from '../catalogue.js';
 const ref = 'https://developers.baremetrics.com/reference';
 /** Production and the sandbox: https://developers.baremetrics.com/reference/sandbox */
 const hosts = ['api.baremetrics.com', 'api-sandbox.baremetrics.com'] as const;
-const sourceId = { in: 'path', type: 'string', required: true, description: 'The source the object belongs to (GET /v1/sources).' } as const;
+const sourceId = { in: 'path', type: 'string', required: true, description: 'The source the object belongs to: an id from sources.list.' } as const;
 const oid = { in: 'path', type: 'string', required: true } as const;
 const page = { per_page: { in: 'query', type: 'integer', description: '30 by default, 200 at most.' },
   page: { in: 'query', type: 'integer', description: 'The page to answer (no page says whether they count from 0 or 1).' } } as const;
@@ -32,6 +32,8 @@ export const baremetrics = defineProvider({
   http: { baseUrl: 'https://{apiHost}/v1', host: hosts },
   identify: { request: { path: '/account' }, id: 'account.id', name: 'account.company' },
   operations: {
+    // The list every source_id is chosen from (a payment provider's source, or the API's own).
+    'sources.list': { docs: `${ref}/sources`, path: '/sources', result: { sources: [{ id: 'string', 'provider?': 'string' }] } },
     'customers.list': { docs: `${ref}/list-customers`, path: '/{source_id}/customers',
       params: { source_id: sourceId, search: { in: 'query', type: 'string', description: 'Matches the oid, email, notes and name.' }, ...page },
       result: { customers: [customer], ...meta } },
