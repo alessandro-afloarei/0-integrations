@@ -128,9 +128,12 @@ function basicValues(clientId: string, secret: string | undefined): string[] {
 
 /** A limit or an outage, read by its status and headers alone, as a call's answer with no body and no error rules is (the
  * wait `retry.wait` or a rate limit rule reads from a header, and `Retry-After`): whatever the body says, no refusal of
- * the grant. */
+ * the grant. A 5xx is an outage, whatever rate limit rule its headers match: no rule is read, so it carries the wait a
+ * call's 5xx no rule matches would. */
 function limitOrOutage(entry: Entry, status: number, headers: Headers): Error | null {
-  return status === 429 || status >= 500 ? classify({ http: entry.http }, { status, headers, data: undefined }) : null;
+  if (status !== 429 && status < 500) return null;
+  const http = status === 429 ? entry.http : { ...entry.http, rateLimit: { when: [] } };
+  return classify({ http }, { status, headers, data: undefined });
 }
 
 /** Whether an answer is read by its status alone: a redirect, a limit or an outage. */

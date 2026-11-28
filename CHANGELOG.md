@@ -109,7 +109,8 @@ Nothing here is released yet.
   and an `id_token` is ignored; PagerDuty's OAuth 2 and Linear's apps created before 1 December 2023 connect.
 - Breaking: GetResponse's first sign-in is OAuth 2; its key is `signInWith(getresponse, 'key')`.
 - Breaking: a refresh, an RFC 7009 revoke or a `client` revoke answered 429 is `rate_limited` with its wait, read from
-  its headers as a call's is, a `rateLimit.when` rule's included (and a 5xx carries its wait), never `GrantRevoked` or
+  its headers as a call's is, a `rateLimit.when` rule's included (and a 5xx is `unavailable`, whatever rule its
+  headers match, carrying its `Retry-After`), never `GrantRevoked` or
   `request_failed`; a `client` revoke's and a request revoke's 3xx, 429 and 5xx are read by their status before the
   body (one that breaks mid-read keeps its status and wait) and are never done,
   whatever code the body names; a `client` revoke's 2xx is done only when the entry's `errors.failed` does not mark it,
