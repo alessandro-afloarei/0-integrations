@@ -1,4 +1,4 @@
-import type { Entry, Field, Operation, Paging, Param, Path, Shape, Template, Values, When } from './catalogue.js';
+import type { Entry, Field, Operation, Paging, Param, Path, Shape, Template, Value, Values, When } from './catalogue.js';
 
 /** The text as JSON, or undefined when it is none. */
 export function parseJson(text: string): unknown {
@@ -172,23 +172,39 @@ export const ENGINE_PARAMS: readonly string[] = ['client_id', 'scope', 'redirect
 /** The `save` keys a value the OAuth 2 callback carries fills: `realmId: 'callback.realmId'` (QuickBooks'). */
 export const callbackNames = (entry: Pick<Entry, 'save'>): string[] => Object.entries(entry.save ?? {})
   .filter(([, value]) => typeof value === 'string' && value.startsWith('callback.')).map(([name]) => name);
+/** The `save` keys whose value derives from a callback value: each callback name, then each key whose value reads one of
+ * them (`callback.*` or `connection.*`), or reads the id (`{id}`) where the id does, followed to the end. */
+export function callbackDerived(entry: Pick<Entry, 'save' | 'identify'>): Set<string> {
+  const derived = new Set(callbackNames(entry));
+  const reads = (value: Value | undefined, id: boolean) => [value ?? []].flat().some(each => (each.includes('{') ? placeholders(each) : [each])
+    .some(name => (id && each.includes('{') && name === 'id') || (/^(?:callback|connection)\./u.test(name) && derived.has(name.slice(name.indexOf('.') + 1)))));
+  for (let size = -1; size !== derived.size;) {
+    size = derived.size;
+    const id = reads(entry.identify?.id, false);
+    for (const [key, value] of Object.entries(entry.save ?? {})) if (reads(value, id)) derived.add(key);
+  }
+  return derived;
+}
 /** The protocol's own parameters: none is a value the callback carries. */
 const CALLBACK_RESERVED = ['code', 'state', 'error', 'error_description', 'error_uri', 'iss'];
 /** A URL's path as written, before `?` or `#`. */
 const pathOf = (url: string) => url.slice((hostPart(url) ?? '').length).split(/[?#]/u)[0] ?? '';
 /** The first callback value the entry keeps where it must not: a callback value is the person's own input, kept under its
  * name, by one OAuth 2 sign-in whose identify proves it on the base, its placeholder once in the base and there one whole
- * segment of the path, never a host, a query, a `#` part, part of a segment, another URL or a header. Identify's URL (the base, then
- * its path, as a client composes them) is the path the URL parser reads, so no dot segment, raw or encoded, removes it. */
+ * segment of the path, never a host, a query, a `#` part, part of a segment, another URL or a header (directly or through
+ * a saved value derived from it). Identify's URL (the base, then its path, as a client composes them) is the path the URL
+ * parser reads, so no dot segment, raw or encoded, removes it. */
 export function callbackRefused(entry: Entry): string | undefined {
   const { baseUrl } = entry.http;
   const sent = `${baseUrl.replace(/\/+$/u, '')}${entry.identify?.request?.path ?? ''}`.replaceAll(PLACEHOLDER, 'v');
   const kept = URL.canParse(sent) && new URL(sent).pathname === (pathOf(sent) || '/');
+  const derived = callbackDerived(entry);
+  const headed = Object.values(entry.http.headers ?? {}).some(template => placeholders(template).some(name => derived.has(name)));
   return callbackNames(entry).find(name => entry.save?.[name] !== `callback.${name}` || CALLBACK_RESERVED.includes(name)
     || entry.auth.length !== 1 || entry.auth[0].kind !== 'oauth2' || entry.identify?.request === undefined || entry.identify.request.base !== undefined
     || placeholders(baseUrl).filter(each => each === name).length !== 1 || !pathOf(baseUrl).split('/').includes(`{${name}}`) || !kept
     || declaredUrls(entry).slice(1).some(url => placeholders(url).includes(name))
-    || Object.values(entry.http.headers ?? {}).some(template => placeholders(template).includes(name)));
+    || headed);
 }
 
 /** The one refusal every send runs first: a first sign-in that declares its own part (`sign_in_own_first`: an app's entry

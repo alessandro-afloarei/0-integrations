@@ -1187,16 +1187,33 @@ describe('a value the callback carries, as one segment of the base', () => {
     expect(fake.calls).toEqual([]);
   });
 
-  it('hostile: an app entry naming the callback value in a header is refused at the start and before the code is read', async () => {
-    const headed = defineProvider({ ...realm, http: { ...realm.http, headers: { 'x-realm': '{realmId}' } } });
+  // A header is sent on every request as filled: a saved value read from the callback value would carry it there.
+  it.each<[string, { save: Record<string, string>; id: string }]>([
+    ['by its own name', { save: { realmId: 'callback.realmId' }, id: 'callback.realmId' }],
+    ['through `connection.*`', { save: { realmId: 'callback.realmId', realm: 'connection.realmId' }, id: 'name' }],
+    ['through the account id', { save: { realmId: 'callback.realmId', realm: 'Company {id}' }, id: 'callback.realmId' }],
+    ['through the id and a second key', { save: { realmId: 'callback.realmId', tag: '{id}', realm: '{connection.tag}' }, id: '{connection.realmId}' }],
+  ])('hostile: an app entry with a header naming the callback value %s is refused at the start and before the code is read', async (_, { save, id }) => {
+    const header = save.realm === undefined ? '{realmId}' : '{realm}';
+    const headed = defineProvider({ ...realm, save, identify: { ...realm.identify, id },
+      http: { ...realm.http, headers: { 'x-realm': header } } });
     const refused = new TypeError('callback_refused: realm realmId');
     await expect(startConnect(headed, { clientId: 'id', redirectUri: 'https://app.test/cb', state: 's' })).rejects.toThrow(refused);
     const fake = routes();
     const read: string[] = [];
-    const input = { client, redirectUri: 'https://app.test/cb', fetch: fake.fetch, onRevokeFailed: vi.fn(),
+    const input = { redirectUri: 'https://app.test/cb', fetch: fake.fetch, onRevokeFailed: vi.fn(),
+      client: { clientId: 'client', get clientSecret() { read.push('secret'); return 'secret'; } },
       get code() { read.push('code'); return 'c'; }, get callback() { read.push('callback'); return new URLSearchParams({ realmId: 'R1' }); } };
     await expect(finishConnect(headed, input)).rejects.toThrow(refused);
     expect([read, fake.calls]).toEqual([[], []]);
+  });
+
+  it('connects with a header naming a saved value no callback value fills', async () => {
+    const headed = defineProvider({ ...realm, save: { realmId: 'callback.realmId', company: 'name' }, http: { ...realm.http, headers: { 'x-company': '{company}' } } });
+    const fake = routes();
+    const { values } = await finishConnect(headed, { client, code: 'c', redirectUri: 'https://app.test/cb',
+      callback: new URLSearchParams({ realmId: 'R1' }), fetch: fake.fetch, onRevokeFailed: vi.fn() });
+    expect(values).toEqual({ realmId: 'R1', company: 'Acme' });
   });
 });
 

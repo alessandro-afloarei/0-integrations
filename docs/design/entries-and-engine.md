@@ -242,8 +242,10 @@ placeholder in its host needs no `http.host`. Jira's is the first: `baseUrl:
   the parameter's own name. Its placeholder occurs once in the base, as one whole segment of its path: never in a
   query, a `#` part, a host or part of a segment, and the URL identify sends (the base, then its path) is the path
   the URL parser reads, with no `.` or `..` segment, raw or encoded, that would remove it: so what identify sends is one
-  encoded segment equal to the value. Though an `http.headers` template may name a `save` key, a callback value never
-  fills a header: an entry whose header names one is refused as one placed anywhere else is.
+  encoded segment equal to the value. Though an `http.headers` template may name a `save` key, a header never holds a
+  callback value, directly or through a saved value derived from it (a `save` key reading it as `callback.*` or
+  `connection.*`, or reading an id that does as `{id}`, at any remove): an entry whose header names one is refused as one
+  placed anywhere else is.
   - It is plain data, as trusted as a plain field: the person can edit their own callback. It is never a credential,
     never in a header, an OAuth 2 URL, an `http.bases` value, identify's path or a host, and never in an error detail.
     `code`, `state`, `error`, `error_description`, `error_uri` and `iss` are no callback value. An entry that keeps one

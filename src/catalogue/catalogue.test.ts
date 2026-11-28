@@ -12,7 +12,7 @@ import { callBase, credentialOf, filledBase } from '../http.js';
 import { refreshGrant, revokeGrant } from '../oauth.js';
 import { retryPolicy } from '../http-response.js';
 import { BAD_KEY, catalogueEntries, catalogueRecordings, GOOD_KEY, recordedSignIn, replayProblem, signIn } from '../kit.test-support.js';
-import { argumentShape, callbackNames, callbackRefused, clashing, declaredUrls, ENGINE_PARAMS, hostPart, hostSplit, isLiteral, namedHosts, oauthUrls, pagedParam, pagedRecords, pagingPlaced, placed, placeholders, shapeAt } from '../rules.js';
+import { argumentShape, callbackDerived, callbackNames, callbackRefused, clashing, declaredUrls, ENGINE_PARAMS, hostPart, hostSplit, isLiteral, namedHosts, oauthUrls, pagedParam, pagedRecords, pagingPlaced, placed, placeholders, shapeAt } from '../rules.js';
 import { fakeDelivery, fakeFetch, fakeProvider, kitValues } from '../testing.js';
 import { tierOf } from '../tier.js';
 import { challengeAnswer, verifyWebhook } from '../webhooks.js';
@@ -269,7 +269,7 @@ const NULLABLE_LITERAL = 'no `nullable` on a parameter whose type is a literal (
 const ONE_QUERY_TEXT = 'each GraphQL operation its own query text: two with the same text are one operation, so declare one';
 const RESULT_LITERAL = "no literal type in an operation's `result` (a record holding another value would be skipped, silently): give the key its type name";
 const CALLBACK_VALUE = "a `callback.*` value kept by `save` under its own parameter's name (never `code`, `state`, `error`, `error_description`, `error_uri` or `iss`), on an entry whose one sign-in is OAuth 2 with an identify request on its own base, its placeholder once in the base, one whole segment of its path (never a host, a query, a `#` part or part of a segment) that no `.` or `..` segment of the base or identify's path removes, and in no other URL or header, every other placeholder of the base a plain field";
-const CALLBACK_HEADER = 'no `http.headers` value names a callback value: one fills exactly one path segment of the base and nothing else';
+const CALLBACK_HEADER = 'no `http.headers` value names a callback value or a saved value derived from it: one fills exactly one path segment of the base and nothing else';
 const CLIENT_REVOKE = "a `client` revoke on an OAuth 2 entry, its body naming `{token}`, its templates only `{token}`, `{clientId}`, `{clientSecret}` and plain fields, its URL no `{token}` or `{clientSecret}` and no `{clientId}` in its host, and `{clientSecret}` once (in `basic` or the body), never beside `clientAuth: 'none'`";
 const ONE_CHOSEN_HOST = 'at most one plain field with `choices` fills a host on each sign-in (two would let a live sign-in pair with a sandbox base): an environment that moves two hosts declares its live hosts';
 const PLACED = "a `params[].in` the operation's request has (a path parameter in its `path`, no body or form on a GET, never a body beside a form, only variables on GraphQL, a header a scalar, never `nullable`, never named `content-type`, `host` or a sign-in's credential header)";
@@ -519,7 +519,7 @@ const runnable = {
     && reads(entry, 'callback.').every(name => callbackNames(entry).includes(name.slice('callback.'.length)))
     && (callbackNames(entry).length === 0 || placeholders(entry.http.baseUrl).every(name => plainFields(entry).includes(name) || callbackNames(entry).includes(name))),
   // A header is no path segment: a value the person can edit there would reach every request as they wrote it.
-  [CALLBACK_HEADER]: (entry: Entry) => Object.values(entry.http.headers ?? {}).every(template => !placeholders(template).some(name => callbackNames(entry).includes(name))),
+  [CALLBACK_HEADER]: (entry: Entry) => Object.values(entry.http.headers ?? {}).every(template => !placeholders(template).some(name => callbackDerived(entry).has(name))),
   // The walk stops on the shape's list; records read elsewhere would end the list after its first page, silently.
   "an operation on a `page`, `offset` or `last` shape whose `records` is the shape's `list` (both left out for a list at the answer's top level)": (entry: Entry) =>
     operations(entry).every(op => { const shape = op.paging === undefined ? undefined : entry.paging?.[op.paging];
@@ -1184,6 +1184,10 @@ test("GitHub's shape, a revoke the app's client signs, matches the schema and br
 const realmed = defineProvider({ ...oauth2, scopes: { default: [] }, save: { realmId: 'callback.realmId' },
   http: { baseUrl: 'https://api.k.test/v3/{realmId}' }, identify: { request: { path: '/query' }, id: 'callback.realmId', name: 'name' } });
 test("QuickBooks' shape, a callback value in one segment of the base, breaks no rule", () => { expect(broken(realmed)).toEqual([]); });
+test('a header naming a saved value no callback value fills breaks no rule', () => {
+  expect(broken(defineProvider({ ...realmed, save: { realmId: 'callback.realmId', company: 'name' },
+    http: { ...realmed.http, headers: { 'x-company': '{company}' } } }))).toEqual([]);
+});
 
 test.each<[string, Entry, string[]]>([
   // Narrowing a key entry would drop these: a one-sign-in entry is checked as it is.
@@ -1239,11 +1243,17 @@ test.each<[string, Entry, string[]]>([
     ['a base whose host the token answer names', { save: { realmId: 'callback.realmId', host: 'tokenAnswer.host' },
       http: { baseUrl: 'https://{host}/v3/{realmId}', host: '*.k.test' } }],
     ['a header', { http: { baseUrl: 'https://api.k.test/v3/{realmId}', headers: { 'x-realm': '{realmId}' } } }],
+    ['a header through `connection.*`', { save: { realmId: 'callback.realmId', realm: 'connection.realmId' },
+      http: { baseUrl: 'https://api.k.test/v3/{realmId}', headers: { 'x-realm': '{realm}' } } }],
+    ['a header through the account id', { save: { realmId: 'callback.realmId', realm: 'Company {id}' },
+      http: { baseUrl: 'https://api.k.test/v3/{realmId}', headers: { 'x-realm': '{realm}' } } }],
+    ['a header through the id and a second key', { save: { realmId: 'callback.realmId', tag: '{id}', realm: '{connection.tag}' },
+      identify: { request: { path: '/query' }, id: '{connection.realmId}', name: 'name' }, http: { baseUrl: 'https://api.k.test/v3/{realmId}', headers: { 'x-realm': '{realm}' } } }],
   ] as const).map(([what, part]): [string, Entry, string[]] => [`a callback value on ${what}`, defineProvider({ ...realmed, ...part }),
     what === 'an OAuth 2 URL' ? [`${OAUTH_PLAIN_URLS} (oauth2)`, `${CALLBACK_VALUE} (oauth2)`]
       : what === 'a host' ? [`${HOST_SPLIT} (oauth2)`, `${CALLBACK_VALUE} (oauth2)`]
       : what === 'an `http.bases` value' ? ['`http.bases` written out in full, with no placeholder (none is ever filled) (oauth2)', `${CALLBACK_VALUE} (oauth2)`]
-      : what === 'a header' ? [`${CALLBACK_VALUE} (oauth2)`, `${CALLBACK_HEADER} (oauth2)`]
+      : what.startsWith('a header') ? [`${CALLBACK_VALUE} (oauth2)`, `${CALLBACK_HEADER} (oauth2)`]
         : [`${CALLBACK_VALUE} (oauth2)`]]),
   ...([
     ['the token in its URL', { url: 'https://k.test/revoke/{token}' }],
