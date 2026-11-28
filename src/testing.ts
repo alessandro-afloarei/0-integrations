@@ -373,13 +373,15 @@ export function fakeDelivery(webhook: Webhook, input: { url: string; body?: unkn
   const asked = input.challenge ? webhook.challenge : undefined;
   if (asked !== undefined) {
     const { when, echo } = asked;
+    // The echo first, so a condition on the same field keeps its value there.
     if (typeof echo === 'string') write(body, echo, 'kit-challenge');
-    // A value that holds every comparison `when` declares, at its body path or in its header.
-    const met = when?.equals ?? when?.in?.[0] ?? `${when?.startsWith ?? ''}kit-challenge${when?.contains ?? ''}`;
-    if (when?.path !== undefined) write(body, when.path, met);
-    if (when?.header !== undefined) headers.set(when.header, String(met));
     if (typeof echo === 'object' && 'header' in echo) headers.set(echo.header, 'kit-challenge');
     if (typeof echo === 'object' && 'query' in echo) url.searchParams.set(echo.query, 'kit-challenge');
+    // A value that holds every comparison `when` declares, at its body path or in its header.
+    const fits = (value: string) => value.startsWith(when?.startsWith ?? '') && value.toLowerCase().includes(when?.contains?.toLowerCase() ?? '');
+    const met = when?.equals ?? when?.in?.find(fits) ?? `${when?.startsWith ?? ''}kit-challenge${when?.contains ?? ''}`;
+    if (when?.path !== undefined) write(body, when.path, met);
+    if (when?.header !== undefined) headers.set(when.header, String(met));
   }
   const dedupe = webhook.deliveryId;
   if (dedupe !== undefined && 'header' in dedupe) headers.set(dedupe.header, 'kit-delivery');

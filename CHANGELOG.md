@@ -31,7 +31,7 @@ Nothing here is released yet.
   the method.
 - New: `fakeDelivery(webhook, { url, body?, at?, challenge? })` in `testing`: a delivery signed as the webhook
   declares, and the secret to configure, for an app's own webhook route; with `challenge`, the handshake the webhook
-  declares, each condition of its `when` met at its body path or in its header. The table test now proves every entry's webhook accepts one and refuses it tampered.
+  declares, each condition of its `when` met at its body path or in its header, by one value that holds all of them, kept where that field also carries the echo. The table test now proves every entry's webhook accepts one and refuses it tampered.
 - New: `kitValues(entry)` in `testing`: an entry's plain values as the kit fills them, for an app's own test of an entry
   with a host field.
 - New: a parameter's type may be a literal (`true`, `'agent'`), at the top level, inside an object or in each list
