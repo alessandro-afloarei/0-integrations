@@ -678,7 +678,7 @@ type Webhook = (
   | { kind: 'token'; header: string }
   | { kind: 'standard' }
   | { kind: 'basic' }
-) & { deliveryId?: { header: string } | { body: readonly Path[] };
+) & { deliveryId?: { header: string } | { body: readonly Path[]; each?: Path | true };
   challenge?: { unsigned?: true }
     & ({ when: When; echo: Path; text?: true } | { when?: When; echo: { query: string } | { header: string }; text: true }) };
 ```
@@ -689,6 +689,11 @@ and a signature header longer than 8 KiB is `false` before it is parsed.
 `deliveryId` is what an app dedupes on; several body paths are joined with `:`. A catalogue entry's `deliveryId` is
 signed content where the scheme signs anything: a body path for `hmac` and `ed25519`, the signed id header for
 `standard`. `basic` and `token` sign nothing, so a header is no weaker than the body there.
+With `each`, one delivery holds a list of events, at that path of the body or the body itself with `true`, and `body`
+names each event's id inside its event. `eventIds` gives one id per event, in the list's order, each read as a body id
+is read (a non-empty string, or a non-negative safe integer as its digits), null for an event without one; it is null
+when the list is missing or is no list. `deliveryId` is null for such a webhook. Read either only after `verifyWebhook`
+accepted the request.
 
 1. `hmac` signs the filled `signed` (the raw body by default) with HMAC-SHA256, or HMAC-SHA1 with `hash: 'sha1'`
    (Intercom), and compares `prefix` and the hex digest (base64 with `encoding`). The key is the secret's bytes, or
@@ -1015,7 +1020,7 @@ The core functions keep their names and take an entry. `ProviderDefinition`, `./
 | `connect` | `startConnect(entry, …)` and `finishConnect(entry, …)` run any entry: a form or OAuth 2; an OAuth 2 start takes and returns the plain `values`, and its finish takes them back. The scopes are the entry's; `requireGranted` compares the grant with them and refuses a short one as `rejected` (`scope_missing`). Identify is generic. A failed identify revokes the fresh grant unless `reusesGrant`. `finishConnect` returns `{ secret, values, account }`, typed from the entry. Its `fetch` is optional, defaulting as `client`'s. |
 | `oauth`, `credentials` | Driven by the entry. `refreshGrant(entry, client, refreshToken, { values, fetch? })`. `revokeGrant(entry, { accessToken?, refreshToken?, client?, values, fetch? })` is the one revoke (`client` only for an RFC 7009 revoke); both take the connection's `values`, required for an entry with a plain field, optional with only saved keys, empty with neither: by RFC 7009 or by request, as the entry declares; a 2xx, `invalid_grant`, a revoked grant and the entry's `goneErrors` are done, and an RFC 7009 revoke's 404 (a request revoke's 404 is a missing route). |
 | `paginate` | Unchanged. The walker for the declared shapes is built on it. |
-| `webhooks` | `challengeAnswer(entry.webhook, request, secret)`, then `verifyWebhook(entry.webhook, request, secret)` and `deliveryId(entry.webhook, request)`. |
+| `webhooks` | `challengeAnswer(entry.webhook, request, secret)`, then `verifyWebhook(entry.webhook, request, secret)` and `deliveryId(entry.webhook, request)`, or `eventIds` for a delivery of many events. |
 | `client` (new) | `client(entry, options)` takes the HTTP client's options (`token`, `values?`, `baseUrl?`, `headers?`, `minIntervalMs?`, `beforeRequest?`, `fetch?`) and returns the typed operations, plus `json`, `request` and `paginate` for raw calls. `token` is a string or a function that renews it; a missing or blank one is refused when a request needs it (`token_missing`). `fetch` is the global one by default, or `guardedFetch` for an entry whose host is typed. |
 | `vault` | Unchanged. A connection's plain values are the app's to keep. |
 

@@ -1,7 +1,7 @@
 import { createHash, createHmac, createPublicKey, timingSafeEqual, verify } from 'node:crypto';
 import type { Webhook } from './catalogue.js';
 import { instantMs } from './http-response.js';
-import { echoable, holds, parseJson, readPath } from './rules.js';
+import { echoable, holds, parseJson, readPath, textOf } from './rules.js';
 
 export { readCappedBody } from './http-response.js';
 
@@ -86,10 +86,29 @@ export function deliveryId(webhook: Webhook, request: WebhookRequest): string | 
   const source = webhook.deliveryId;
   if (source === undefined) return null;
   if ('header' in source) return request.headers.get(source.header) || null;
+  if (source.each !== undefined) return null;
   const body = parseJson(Buffer.from(request.rawBody).toString('utf8'));
   const parts = source.body.map(path => readPath(body, path));
   return parts.every((part): part is string | number => (typeof part === 'string' && part !== '') || typeof part === 'number')
     ? parts.join(':') : null;
+}
+
+/** Each event's id in a delivery that holds a list of them (`deliveryId.each`), in the list's order: its `body` paths
+ * read in the event, each a non-empty string or a non-negative safe integer as its digits, joined with `:`; null for an
+ * event without one. Null when the list is missing or no list, or the webhook declares no `each`. Read it only after
+ * `verifyWebhook` accepted the request. */
+export function eventIds(webhook: Webhook, request: WebhookRequest): readonly (string | null)[] | null {
+  const source = webhook.deliveryId;
+  if (source === undefined || 'header' in source || source.each === undefined) return null;
+  const body = parseJson(Buffer.from(request.rawBody).toString('utf8'));
+  const list = source.each === true ? body : readPath(body, source.each);
+  return Array.isArray(list) ? list.map(event => idOf(source.body, event)) : null;
+}
+
+/** The id at `paths` in `value`, joined with `:`, or null when one is missing or reads as no id. */
+function idOf(paths: readonly string[], value: unknown): string | null {
+  const parts = paths.map(path => textOf(readPath(value, path)));
+  return parts.every(part => part !== null) ? parts.join(':') : null;
 }
 
 /** The answer to a handshake the entry declares, or null. The request is verified first unless the challenge is

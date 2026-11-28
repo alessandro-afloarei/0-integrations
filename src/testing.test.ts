@@ -26,7 +26,7 @@ import { GrantRevoked, ProviderHttpError } from './errors.js';
 import { authorizeUrl, exchangeCode, pkcePair, refreshGrant, requestToken, revokeGrant, tokenSource } from './oauth.js';
 import { checkCredentialStore, fakeDelivery, fakeFetch, fakeProvider, kitValues, memoryStores, respondFrom, sequence, type FakeCall } from './testing.js';
 import type { Sealed } from './vault.js';
-import { challengeAnswer, deliveryId, verifyWebhook } from './webhooks.js';
+import { challengeAnswer, deliveryId, eventIds, verifyWebhook } from './webhooks.js';
 
 /** GitLab's personal access token sign-in: these tests send `private-token`. */
 const gitlab = signInWith(gitlabEntry, 'key');
@@ -1075,4 +1075,13 @@ test("the derived fake checks a templated header as the engine fills it: a plain
   expect(await Promise.all([call('/me', { 'api-key': 'plain' }), call('/me', { 'api-key': 'plain', 'x-tenant': 'kit-tenantId' }), call('/me', { 'api-key': 'other' }),
     call('/items', { 'api-key': 'plain', 'x-tenant': 'kit-tenantId' }), call('/items', { 'api-key': 'plain' }), call('/items', { 'api-key': 'plain', 'x-tenant': 'evil' })]))
     .toEqual([200, 200, 401, 200, 401, 401]);
+});
+
+test('fakeDelivery writes a list of two events where `deliveryId.each` says, each with its own id, signed as declared', async () => {
+  for (const webhook of [{ kind: 'hmac', header: 'x-sig', deliveryId: { each: 'events', body: ['id'] } },
+    { kind: 'hmac', header: 'x-sig', prefix: 'sha256=', deliveryId: { each: true, body: ['event.id'] } }] as const) {
+    const { secret, request } = fakeDelivery(webhook, { url: 'https://app.example.test/webhooks', body: { kit: true } });
+    const delivery = { method: 'POST', url: request.url, headers: request.headers, rawBody: new Uint8Array(await request.arrayBuffer()) };
+    expect([verifyWebhook(webhook, delivery, secret), eventIds(webhook, delivery)]).toEqual([true, ['kit-delivery-1', 'kit-delivery-2']]);
+  }
 });

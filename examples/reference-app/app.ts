@@ -9,7 +9,7 @@ import { accessToken, readSecret, type WithLock } from '0-integrations/credentia
 import { ProviderHttpError } from '0-integrations/errors';
 import { refreshGrant, revokeGrant, tokenSource, type Grant } from '0-integrations/oauth';
 import { createVault, type KeySource, type Sealed, type SecretStore, type TenantKeyStore } from '0-integrations/vault';
-import { challengeAnswer, deliveryId, readCappedBody, verifyWebhook } from '0-integrations/webhooks';
+import { challengeAnswer, deliveryId, eventIds, readCappedBody, verifyWebhook } from '0-integrations/webhooks';
 
 export type AppConfig = {
   entries: readonly Entry[];
@@ -156,10 +156,14 @@ export function referenceApp(config: AppConfig): Server {
       const answer = challengeAnswer(webhook, delivery, secret);
       if (answer !== null) { res.writeHead(answer.status, Object.fromEntries(answer.headers)).end(await answer.text()); return; }
       if (!verifyWebhook(webhook, delivery, secret)) { json(res, 401); return; }
-      const key = deliveryId(webhook, delivery);
-      const duplicate = key !== null && delivered.has(`${id}:${key}`);
-      if (key !== null) delivered.add(`${id}:${key}`);
-      json(res, 200, { duplicate });
+      // A delivery of many events (`deliveryId.each`) is deduped event by event: one answer each, in the list's order.
+      const seen = (key: string | null) => {
+        const duplicate = key !== null && delivered.has(`${id}:${key}`);
+        if (key !== null) delivered.add(`${id}:${key}`);
+        return duplicate;
+      };
+      const each = eventIds(webhook, delivery);
+      json(res, 200, { duplicate: each === null ? seen(deliveryId(webhook, delivery)) : each.map(seen) });
     } else json(res, 404, { error: 'route_unknown' });
   }
 

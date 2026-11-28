@@ -381,12 +381,13 @@ const kitPair = () => createPrivateKey({ key: Buffer.concat([Buffer.from('302e02
 
 /** A delivery signed as the webhook declares, for an app's webhook route: the secret to configure, and the request. The
  * kit chooses the secret (an Ed25519 pair's public key, a `user:password`, base64 or hex where the scheme decodes one).
- * The body holds `kit-delivery` at each body `deliveryId` path; `challenge` makes the handshake instead. */
+ * The body holds `kit-delivery` at each body `deliveryId` path, or, with `each`, a list of two events at that path (or
+ * as the body), each holding `kit-delivery-<n>` at those paths; `challenge` makes the handshake instead. */
 export function fakeDelivery(webhook: Webhook, input: { url: string; body?: unknown; at?: number; challenge?: true }): { secret: string; request: Request } {
   const { at = Date.now() } = input;
   const url = new URL(input.url);
   const headers = new Headers({ 'content-type': 'application/json' });
-  const body = structuredClone(input.body ?? {});
+  let body = structuredClone(input.body ?? {});
   const asked = input.challenge ? webhook.challenge : undefined;
   if (asked !== undefined) {
     const { when, echo } = asked;
@@ -405,7 +406,12 @@ export function fakeDelivery(webhook: Webhook, input: { url: string; body?: unkn
   }
   const dedupe = webhook.deliveryId;
   if (dedupe !== undefined && 'header' in dedupe) headers.set(dedupe.header, 'kit-delivery');
-  for (const path of dedupe !== undefined && 'body' in dedupe ? dedupe.body : []) write(body, path, 'kit-delivery');
+  const [ids, each] = dedupe !== undefined && 'body' in dedupe ? [dedupe.body, dedupe.each] : [[], undefined];
+  const marked = (into: unknown, id: string) => { for (const path of ids) write(into, path, id); return into; };
+  const events = [1, 2].map(n => marked({}, `kit-delivery-${String(n)}`));
+  if (each === undefined) marked(body, 'kit-delivery');
+  else if (each === true) body = events;
+  else write(body, each, events);
   // A query handshake is a GET with no body.
   const method = typeof asked?.echo === 'object' && 'query' in asked.echo ? 'GET' : 'POST';
   const raw = method === 'GET' ? '' : JSON.stringify(body);

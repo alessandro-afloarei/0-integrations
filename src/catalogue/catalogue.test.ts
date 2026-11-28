@@ -85,7 +85,9 @@ const timestamp = z.strictObject({ header: headerName, unit, toleranceSeconds })
 /** A piece's name in a `name=value,…` header: what splits the pieces never sits in it. */
 const partName = z.string().regex(/^[^\s,=]+$/u, 'a `part` names one `name=value` piece: give it a name with no `,`, `=` or space');
 /** What every webhook kind may declare. */
-const webhookParts = { deliveryId: z.union([z.strictObject({ header: headerName }), z.strictObject({ body: z.array(z.string()).min(1) })]).optional(),
+const EACH_PATH = "a `deliveryId.each` is the events list's path (no empty segment), or `true` for a body that is the list";
+const webhookParts = { deliveryId: z.union([z.strictObject({ header: headerName }), z.strictObject({ body: z.array(z.string()).min(1),
+  each: z.union([z.literal(true), z.string().refine(path => path.split('.').every(segment => segment !== ''), EACH_PATH)], EACH_PATH).optional() })]).optional(),
   challenge: z.strictObject({ when: when.refine(item => item.equals !== undefined || item.in !== undefined, 'a `challenge.when` compares a value: give `equals` or `in`').optional(),
     echo: z.union([z.string().min(1), z.strictObject({ query: z.string().min(1, 'a challenge `query` names its parameter: give the name') }),
       z.strictObject({ header: headerName })]),
@@ -1323,6 +1325,8 @@ test.each<[string, Record<string, unknown>, string]>([
     { deliveryld: { header: 'x-id' } }] as const).map((parts): [string, Record<string, unknown>, string] => ['basic', parts,
       'a `basic` webhook takes only `deliveryId` and `challenge`: its header is `authorization`, leave the rest out']),
   ['standard', { deliveryld: { header: 'webhook-id' } }, 'Unrecognized key: "deliveryld"'],
+  ...['', 'events.', 'a..b'].map((each): [string, Record<string, unknown>, string] => ['standard', { deliveryId: { each, body: ['id'] } }, EACH_PATH]),
+  ['standard', { deliveryId: { each: 'events', body: [] } }, 'Too small: expected array to have >=1 items'],
   ...['header', 'signed', 'timestamp', 'prefix', 'secret'].map((part): [string, Record<string, unknown>, string] => ['standard',
     { [part]: part === 'timestamp' ? { header: 'webhook-timestamp' } : 'x' },
     'a `standard` webhook takes no `header`, `signed`, `timestamp`, `prefix` or `secret`: Standard Webhooks fixes them']),
@@ -1335,7 +1339,8 @@ test.each<[string, Record<string, unknown>, string]>([
 test('a header delivery id on a scheme whose id header is signed or that signs nothing, and a body id on a signed one, pass every rule', () => {
   for (const webhook of [{ kind: 'standard', deliveryId: { header: 'webhook-id' } }, { kind: 'basic', deliveryId: { header: 'x-pm-webhook-trace-id' } },
     { kind: 'token', header: 'x-token', deliveryId: { header: 'x-id' } }, { kind: 'hmac', header: 'x-signature', deliveryId: { body: ['id'] } },
-    { kind: 'ed25519', header: 'x-signature-ed25519', deliveryId: { body: ['event.id'] } }] as const) {
+    { kind: 'ed25519', header: 'x-signature-ed25519', deliveryId: { body: ['event.id'] } },
+    { kind: 'hmac', header: 'x-signature', deliveryId: { each: 'events', body: ['id'] } }, { kind: 'token', header: 'x-token', deliveryId: { each: true, body: ['event.id'] } }] as const) {
     const good = defineProvider({ ...key, auth: [{ kind: 'key' }], fields: [secret], webhook });
     expect(Object.keys(runnable).filter(rule => !runnable[rule as Rule](good))).toEqual([]);
     expect(entrySchema.safeParse(good).error).toBeUndefined();
