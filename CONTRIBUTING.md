@@ -17,7 +17,8 @@ Library tests use fake providers and in-memory stores, so they need no server, d
 
 `pnpm e2e` builds the package and runs the end-to-end suite in `e2e/` against the build, as an app would use it: it
 imports only the package's own subpaths (`0-integrations/client`), never `src/`, and needs no network. `pnpm consumer`
-packs the package, installs the tarball with no network in a scratch folder outside the checkout (the system's
+packs the package, installs the tarball as a consumer would, from the local store first and fetching only
+what it lacks from the registry, in a scratch folder outside the checkout (the system's
 temporary folder, `TMPDIR` honoured, removed at the end; one inside the checkout is refused), imports every subpath, type-checks a
 consumer file that names every subpath's types and checks that no declaration file names zod. CI runs `pnpm e2e` and `pnpm consumer` as a job of their
 own, beside `pnpm check`.

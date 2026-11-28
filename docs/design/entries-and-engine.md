@@ -1051,7 +1051,8 @@ test's own replay check: the key signs in (to an account when the entry names an
 each sending no more requests than the file holds. The module kits stay for what an entry cannot know, such as
 incremental reads.
 
-`pnpm check`, then `pnpm e2e` and `pnpm consumer`, are the gate, with no network.
+`pnpm check`, then `pnpm e2e` and `pnpm consumer`, are the gate; only the consumer's install may fetch from the
+registry, what the local store lacks.
 
 ## What an app developer learns
 

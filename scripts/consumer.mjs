@@ -1,4 +1,4 @@
-// Packs the package and checks it as a consumer installs it, with no network: every subpath imports, a consumer file
+// Packs the package and checks it as a consumer installs it: every subpath imports, a consumer file
 // naming every subpath's types type-checks under nodenext, and no declaration file names zod, which stays private to
 // the library.
 import { execFileSync } from 'node:child_process';
@@ -23,10 +23,11 @@ try {
   run('pnpm', ['pack', '--pack-destination', dir], root);
   const tarball = readdirSync(dir).find(file => file.endsWith('.tgz'));
   const types = JSON.parse(readFileSync(join(root, 'node_modules/@types/node/package.json'), 'utf8')).version;
-  // The checkout's own pnpm, so the offline install reads the store the checkout installed from.
+  // The checkout's own pnpm, so the install prefers the store the checkout installed from and fetches only what it
+  // lacks, as a consumer's install does (a fresh machine's metadata cache is empty, where `--offline` cannot resolve).
   const { packageManager } = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'));
   write('package.json', JSON.stringify({ name: 'consumer', private: true, type: 'module', packageManager }));
-  run('pnpm', ['add', '--offline', `./${tarball}`, `@types/node@${types}`]);
+  run('pnpm', ['add', '--prefer-offline', `./${tarball}`, `@types/node@${types}`]);
   const installed = realpathSync(join(dir, 'node_modules/0-integrations'));
   const { exports } = JSON.parse(readFileSync(join(installed, 'package.json'), 'utf8'));
   // Each key of `exports`, the wildcard as each built catalogue file.
