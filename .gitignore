@@ -5,4 +5,3 @@ dist/
 .env.*
 .record-test-*/
 .scaffold-test-*/
-.consumer-test-*/

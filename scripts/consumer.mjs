@@ -3,17 +3,22 @@
 // the library.
 import { execFileSync } from 'node:child_process';
 import { globSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 
 const root = resolve(import.meta.dirname, '..');
-const dir = mkdtempSync(join(root, '.consumer-test-'));
-const run = (command, args) => execFileSync(command, args, { cwd: dir, stdio: 'inherit' });
+// Outside the checkout (the system's temporary folder, `TMPDIR` honoured), so neither Node nor TypeScript can find a
+// package in the checkout's own node_modules that the tarball does not install.
+const dir = realpathSync(mkdtempSync(join(tmpdir(), '0-integrations-consumer-')));
+const run = (command, args, cwd = dir) => execFileSync(command, args, { cwd, stdio: 'inherit' });
 const write = (name, text) => writeFileSync(join(dir, name), text);
 try {
-  run('pnpm', ['pack', '--pack-destination', dir]);
+  run('pnpm', ['pack', '--pack-destination', dir], root);
   const tarball = readdirSync(dir).find(file => file.endsWith('.tgz'));
   const types = JSON.parse(readFileSync(join(root, 'node_modules/@types/node/package.json'), 'utf8')).version;
-  write('package.json', JSON.stringify({ name: 'consumer', private: true, type: 'module' }));
+  // The checkout's own pnpm, so the offline install reads the store the checkout installed from.
+  const { packageManager } = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'));
+  write('package.json', JSON.stringify({ name: 'consumer', private: true, type: 'module', packageManager }));
   run('pnpm', ['add', '--offline', `./${tarball}`, `@types/node@${types}`]);
   const installed = realpathSync(join(dir, 'node_modules/0-integrations'));
   const { exports } = JSON.parse(readFileSync(join(installed, 'package.json'), 'utf8'));
@@ -40,8 +45,7 @@ export const page: Promise<{ markdown: string; truncated: boolean }> = client(no
     target: 'es2023', types: ['node'], noEmit: true, resolveJsonModule: true }, include: ['consumer.ts'] }));
   const tsc = join(root, 'node_modules/.bin/tsc');
   run(tsc, ['-p', dir]);
-  // The folder sits inside the repository, so TypeScript would find a package the tarball does not install in the
-  // repository's own node_modules: every file it reads, TypeScript's own libraries aside, is the consumer's install.
+  // Every file TypeScript reads, its own libraries aside, is the consumer's install: none is found further up the tree.
   const typescript = realpathSync(join(root, 'node_modules/typescript'));
   const outside = execFileSync(tsc, ['-p', dir, '--listFilesOnly'], { cwd: dir, encoding: 'utf8' }).split('\n')
     .filter(file => file !== '' && !file.startsWith(dir) && !file.startsWith(typescript));
