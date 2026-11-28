@@ -5,8 +5,9 @@
 Nothing here is released yet.
 
 - Breaking: Stripe sends `Stripe-Version: 2026-11-18.endive` on every request. Its sign-in check (`GET /v1/balance`)
-  now carries it; an app's own raw calls through the library get this version instead of the account's default; a
-  call that passes its own `stripe-version` header overrides it. Webhook payloads keep the endpoint's version.
+  now carries it; an app's own raw calls through the library get this version instead of the account's default. An
+  app that needs another version on a call passes its own `stripe-version` header on that call, which overrides it.
+  Webhook payloads keep the endpoint's version.
 - New entries: 45 finance providers (avalara, baremetrics, braintree, brex, chargebee, chargeover, chartmogul,
   donorbox, fastspring, fattureincloud, flutterwave, fortnox, freeagent, freshbooks, givebutter, gocardless, harvest,
   holded, invoiceninja, lago, lexware, maxio, mercadopago, mollie, moneybird, orb, paddle, patreon, payhawk, pennylane,
@@ -20,6 +21,8 @@ Nothing here is released yet.
   secret's help says the credential is for your own PayPal account.
 - QuickBooks Online declares its finance half: customers (list, get, a create that names a customer, a sparse update),
   invoices (list, get), accounts, bills (list, get), items and tax rates. Each list answers one page of at most 1,000.
+  Every call, the existing `customers.get` included, now retries a 429 once after 60 seconds and names an error by its
+  `Fault` code; a query answer holding a `Fault` is an error.
 - Fix: a numeric body delivery id that is no non-negative safe integer reads as none (`deliveryId()` answers null),
   never a rounded or `Infinity` id.
 - New: `deliveryId.each` and `eventIds()` give each event's id in a delivery that holds many; EmailOctopus and Kit
