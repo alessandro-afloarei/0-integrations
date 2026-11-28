@@ -17,9 +17,10 @@ export const quickbooks = defineProvider({
   save: { realmId: 'callback.realmId' },
   http: { baseUrl: 'https://quickbooks.api.intuit.com/v3/company/{realmId}', headers: { accept: 'application/json' } },
   // The company the redirect named, proven by a read of its own company record with the fresh token. "200 OK The
-  // request succeeded. However, the response body may contain a <Fault> element that identifies the error."
+  // request succeeded. However, the response body may contain a <Fault> element that identifies the error." Of a query:
+  // "If the query contains an error, the <QueryResponse> element will contain <Fault>".
   identify: { request: { path: '/query', query: { query: 'select * from CompanyInfo' } }, id: 'callback.realmId',
-    name: 'QueryResponse.CompanyInfo.0.CompanyName', rejectWhen: [{ path: 'Fault' }] },
+    name: 'QueryResponse.CompanyInfo.0.CompanyName', rejectWhen: [{ path: 'Fault' }, { path: 'QueryResponse.Fault' }] },
   operations: {
     'customers.get': { docs: `${ref}/learn/learn-basic-field-definitions`, path: '/customer/{id}',
       params: { id: { in: 'path', type: 'string', required: true, description: 'The customer\'s id, a string.' } },

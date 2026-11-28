@@ -1133,11 +1133,13 @@ describe('a value the callback carries, as one segment of the base', () => {
       ['GET', 'https://api.realm.test/v3/company/other/query?query=select'], ['DELETE', 'https://api.realm.test/v3/company/other/connection']]);
   });
 
-  it("QuickBooks never keeps a company whose read answers a 200 holding a Fault: the grant is revoked once", async () => {
+  const fault = { Fault: { Error: [{ code: '3100' }], type: 'AuthorizationFault' } };
+  it.each([['at the top', fault], ['inside its QueryResponse', { QueryResponse: fault }]])(
+    "QuickBooks never keeps a company whose read answers a 200 holding a Fault %s: the grant is revoked once", async (_where, answer) => {
     const fake = fakeFetch([
       { url: 'https://oauth.platform.intuit.com/oauth2/v1/tokens/bearer', respond: () => Response.json({ access_token: 'a', refresh_token: 'r' }) },
       { url: 'https://developer.api.intuit.com/v2/oauth2/tokens/revoke', respond: () => new Response(null, { status: 200 }) },
-      { url: /^https:\/\/quickbooks\.api\.intuit\.com\//u, respond: () => Response.json({ Fault: { Error: [{ code: '3100' }], type: 'AuthorizationFault' } }) }]);
+      { url: /^https:\/\/quickbooks\.api\.intuit\.com\//u, respond: () => Response.json(answer) }]);
     await expect(finishConnect(quickbooks, { client, code: 'c', redirectUri: 'https://app.test/cb', codeVerifier: 'v'.repeat(43),
       callback: new URLSearchParams({ realmId: 'SOMEONE-ELSE' }), fetch: fake.fetch, onRevokeFailed: vi.fn() }))
       .rejects.toMatchObject({ code: 'rejected', status: 200 });
