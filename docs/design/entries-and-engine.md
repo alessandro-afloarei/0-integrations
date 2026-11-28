@@ -924,6 +924,7 @@ way to list it). No `delete`.
 | `meetings` | conferencing: `<meetings>.list`, `<meetings>.get`, `<recordings>.list`, `<meetings>.create`, `<meetings>.update`; note-takers: `<meetings>.list` (or `<transcripts>.list` when the transcript is the object), `<meetings>.get`, `<transcripts>.get` (a conference's meetings: meetings, rooms, sessions, webinars, events; a note-taker's meetings: meetings, calls, recordings, conversations; transcripts: transcripts, transcriptions) |
 | `support` | `<tickets>.list` (or `.search`), `<tickets>.get`, `<tickets>.create`, `<tickets>.update`, `<messages>.list`, `<messages>.create`, `<notes>.create` (where notes have their own endpoint), `<customers>.list` (or `.search`), `<inboxes>.list` (where a list or a create requires an inbox) (tickets: tickets, conversations, chats, issues, threads, works; messages: messages, comments, threads, articles, timeline entries, Freshdesk's and Freshservice's conversations; notes: notes, Front's comments; customers: customers, contacts, users, end users, requesters, people, DevRev's Rev users; inboxes: inboxes, mailboxes, channels, HelpCrunch's applications) |
 | `marketing` | audience: `<lists>.list`, `<subscribers>.list` (or `.search`), `<subscribers>.get`, `<subscribers>.create`, `<subscribers>.update`, `<campaigns>.list`, `<campaigns>.get`; social: `<channels>.list`, `<posts>.list`, `<posts>.get`, `<posts>.create`, `<posts>.update`; forms: `<forms>.list`, `<forms>.get`, `<responses>.list` (or `.search`), `<responses>.get` (lists: lists, audiences, groups, segments, tags, contact lists, GetResponse's campaigns; subscribers: subscribers, members, contacts, customers, profiles, people, users; campaigns: campaigns, broadcasts, newsletters, emails, single sends; channels: channels, profiles, social sets, accounts; posts: posts, drafts, publishing posts, messages; forms: forms, surveys; responses: responses, submissions) |
+| `finance` | billing: `<customers>.list` (or `.search`), `<customers>.get`, `<customers>.create`, `<customers>.update`, `<invoices>.list`, `<invoices>.get`, `<invoices>.create`, `<payments>.list`, `<payments>.get`, `<subscriptions>.list`, `<subscriptions>.get`, `<products>.list`; accounting: `<contacts>.list` (or `.search`), `<contacts>.get`, `<contacts>.create`, `<contacts>.update`, `<invoices>.list`, `<invoices>.get`, `<invoices>.create`, `<accounts>.list`, `<bills>.list`, `<bills>.get`, `<items>.list`, `<taxRates>.list` (a tax tool: `<taxCodes>.list`); banking and spend: `<accounts>.list`, `<accounts>.get`, `<transactions>.list`, `<transactions>.get`, `<cards>.list`, `<users>.list`, `<vendors>.list`, `<vendors>.get`, `<vendors>.create`, `<vendors>.update` (billing's customers: customers, accounts, clients, contacts, donors, members; invoices: invoices, sales invoices, client invoices; payments: payments, transactions, charges, orders, donations; subscriptions: subscriptions, plans, memberships, preapprovals; products: products, plans, prices, items; accounting's contacts: contacts, customers, clients; accounts: accounts, ledger accounts, chart of accounts, categories; bills: bills, purchase invoices, supplier invoices, expenses, vouchers; items: items, products, articles, price list items; tax rates: tax rates, taxes, VAT types; tax codes: tax codes, tax categories, product tax categories; banking's accounts: accounts, bank accounts, cash accounts, balances; transactions: transactions, card transactions, expenses; users: users, members, memberships, employees; vendors: vendors, suppliers, recipients, beneficiaries) |
 
 A category gains its template with the batch that first writes it; its entries written before then (Google, Microsoft,
 Unipile, Fathom, Fireflies, Granola and Zoom for `mail`, `calendar` and `meetings`) are not reshaped to it.
@@ -993,6 +994,30 @@ leading comment says the event can start a flow or an automation, and the page's
 there is one. Transactional sends belong to `mail`'s sending service, never to `marketing`. Outside the row: deletes, an
 unsubscribe on its own endpoint (a status in an update stays), automations and workflows, templates, reports and
 analytics, media uploads, ads, links, referral programs and webhook management.
+
+`finance` has three halves: a billing or payments product declares the billing half, an accounting or invoicing product
+the accounting half, a bank or a spend product the banking and spend half; one half unless its pages hold two. A
+revenue-analytics tool and a tax tool declare the billing half's reads and the creates that move nothing; a tax tool
+also declares `<taxCodes>.list`. Each slot is one object, as in `support`. Where the page has them, an entry may also
+declare `<refunds>.list`, `<refunds>.get`, `<payouts>.list`, `<payouts>.get`, `<disputes>.list` and `<disputes>.get`,
+reads only.
+
+Nothing that moves money and nothing sent to a customer is declared: a charge, a payment, a refund, a payout, a
+transfer, a subscription create or change, a payment record, an invoice send, issue, finalize, void or email, a payment
+link, a dunning action, a card issued and a member invited are rows under
+[Declared in part](../waiting-list.md#declared-in-part). An action is never declared as a read, whatever its method (an
+invoice emailed by a GET is a send). An `<invoices>.create` or `<bills>.create` is declared only where the entry can
+force a draft: a value that would issue or send it is fixed by a [literal](#operations) (`status: 'draft'`,
+`auto_advance: false`) or the page says a create is always a draft; its leading comment says the call itself sends and
+charges nothing. An invoice update declares fields only, never a status or an action that sends, marks sent or approves.
+A `<customers>.create` or `.update`, a `<contacts>` and a `<vendors>` write declare contact and address fields only,
+never a card, a payment method, a bank account or a field that collects a payment. An update is declared only where the
+page says it merges; one that replaces the object is not declared with optional fields.
+
+A tax tool declares no transaction or order create: it feeds a tax return and is billed per call. An analytics tool's
+imports (an invoice, a charge, a transaction recorded for its metrics) are rows under Declared in part. Every write is
+`kind: 'write'`, the sentence on what it does directly above it. Outside the row: deletes, reports and statements,
+reconciliation, journal entries, payroll, webhook management, checkout and hosted pages, and the provider's own fees.
 
 **Result shapes.** A record declares, when the docs name them, its id, its title or name, its state, its parent's id,
 its web URL and its created and updated times: at most eight keys, nested at most two objects deep below the record
