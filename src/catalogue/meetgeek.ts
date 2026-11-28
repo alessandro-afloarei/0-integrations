@@ -4,7 +4,7 @@ import { defineProvider } from '../catalogue.js';
 const hosts = ['api.meetgeek.ai', 'api-eu.meetgeek.ai', 'api-us.meetgeek.ai'] as const;
 
 /** MeetGeek: an API key on its region's host; its sign-in checks the key on the user's teams, naming no account. A 429
- * waits Business's one-minute window (Free and Pro: 100 a day): https://docs.meetgeek.ai/api/getting-started/limits
+ * waits Business's minute; a daily one (Free, Pro) is not retried: https://docs.meetgeek.ai/api/getting-started/limits
  * Webhooks: https://docs.meetgeek.ai/api/api-reference/v1/appendix-webhooks
  * Identify: https://docs.meetgeek.ai/api/api-reference/v1/teams */
 const cursor = { limit: { in: 'query', type: 'integer', description: 'From 1 to 500.' } } as const;
@@ -19,7 +19,7 @@ export const meetgeek = defineProvider({
   { name: 'apiKey', title: 'API key', secret: true,
     help: 'From Integrations, the Public API card. Each region has its own key: use the one made in the region chosen above.' }],
   auth: [{ kind: 'key' }],
-  http: { baseUrl: 'https://{apiHost}', host: hosts, retry: { defaultWaitMs: 60_000 } },
+  http: { baseUrl: 'https://{apiHost}', host: hosts, retry: { defaultWaitMs: 60_000, unless: [{ status: 429, path: 'unit', equals: 'day' }] } },
   identify: { request: { path: '/v1/teams' } },
   webhook: { kind: 'hmac', header: 'x-mg-signature' },
   paging: { cursor: { kind: 'cursor', next: 'pagination.next_cursor', send: { query: 'cursor' } } },
