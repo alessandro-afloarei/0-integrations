@@ -119,9 +119,10 @@ and raw calls.
     request, which makes the value, nor on a `token` sign-in's token request, which comes before it: there the header
     is left out whole. The place decides, never the value: a call whose `values` lack the key is `template_missing`. A
     filled value holding a character outside printable ASCII, space and tab (a CR, an LF, a NUL, `é`) is
-    `TypeError('header_value_invalid: <entry id> {<name>}')` before the token is read. An app's header or an operation
-    argument of the same name replaces the filled one (an app may switch a tenant for one call); nothing replaces the
-    credential.
+    `TypeError('header_value_invalid: <entry id> {<name>}')` before the token is read. Header order is unchanged: the
+    entry's, the app's `headers`, the operation's header arguments, the credential, a form's type. An app's header or
+    an operation argument of the same name replaces the filled one (an app may switch a tenant for one call); nothing
+    replaces the credential.
   - `identify` and `save` values: the lookup described under `identify`.
   - `webhook.signed`: `{body}`, `{timestamp}`, `{method}`, `{url}`.
   - an operation's `path`: its declared `path` parameters.
@@ -129,7 +130,7 @@ and raw calls.
   tried as one key first, so `@odata.nextLink` reads the key of that name. A list of paths means "the first one
   present". One helper reads them everywhere.
 
-A **condition** (`When`) is shared by error rules, rate-limit rules and `rejectWhen`:
+A **condition** (`When`) is shared by error rules, rate-limit rules, `retry.unless` and `rejectWhen`:
 
 ```ts
 type When = { status?: number | 'error'; header?: string; path?: Path; detail?: string | true;
