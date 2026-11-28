@@ -227,6 +227,9 @@ export function createClient(entry: Entry, input: HttpOptions, beforeSave = fals
   const wait = entry.http.retry?.wait;
   const limits = entry.http.rateLimit?.when ?? [];
   const unless = entry.http.retry?.unless ?? [];
+  /** An answer `retry.unless` names: reported as it is, never sent again. */
+  const stops = (answer: { status: number; headers: Headers; body: unknown }) =>
+    unless.some(rule => holds(rule, { ...answer, code: codeOf(entry.errors, answer.body) }));
   const timeoutMs = entry.http.timeoutMs ?? 30_000;
   const minIntervalMs = input.minIntervalMs ?? entry.http.minIntervalMs ?? 0;
   let nextSend = 0;
@@ -302,7 +305,7 @@ export function createClient(entry: Entry, input: HttpOptions, beforeSave = fals
             // A body that never arrives is not retried: the answer is classified by its status and headers.
             if (text === null) return;
             const body = parseJson(text);
-            if (unless.some(rule => holds(rule, { status, headers, body, code: codeOf(entry.errors, body) }))) return;
+            if (stops({ status, headers, body })) return;
             const declared = mayLimit ? declaredLimit(classify(entry, { status, headers, data: body }, now)) : undefined;
             const limited = status === 429 || declared !== undefined;
             if (!limited && !RETRIED.includes(status)) return;
@@ -365,8 +368,10 @@ export function createClient(entry: Entry, input: HttpOptions, beforeSave = fals
     const sendAs = (bearer: string) => follow(url, bearer, credentialOf(entry, bearer, input.values ?? {}), options);
     const bearer = await token();
     const response = await sendAs(bearer);
-    // A 401 a rate-limit rule marks is a limit, not a refused token: never renewed and sent before its stated time.
-    if (response.status !== 401 || declaredLimit(classify(entry, response))) return response;
+    // A 401 a rate-limit rule marks is a limit, not a refused token: never renewed and sent before its stated time. One
+    // `retry.unless` names is reported as it is: neither renewed nor sent again.
+    if (response.status !== 401 || declaredLimit(classify(entry, response))
+      || stops({ status: 401, headers: response.headers, body: response.data })) return response;
     const renewed = await renew(bearer);
     return renewed === bearer ? response : sendAs(renewed);
   };

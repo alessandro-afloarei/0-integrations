@@ -1867,6 +1867,21 @@ test('with `unless`, a network failure is retried as before and a write is never
   expect(write.calls).toHaveLength(1);
 });
 
+test('hostile: a 401 `unless` names is reported at once: no renewal, no resend, a write included', async () => {
+  const fake = fakeFetch([{ url: /https:/, respond: () => Response.json({}, { status: 401, headers: { 'stripe-should-retry': 'false' } }) }]);
+  const token = vi.fn((rejected?: string) => Promise.resolve(rejected === undefined ? 't' : 'renewed'));
+  await expect(createClient(shouldRetry, { token, fetch: fake.fetch }).json('/items', { method: 'POST', json: {} })).rejects.toMatchObject({ status: 401 });
+  expect([token.mock.calls, fake.calls.length]).toEqual([[[]], 1]);
+});
+
+test('a 401 `unless` does not name still renews the token and resends, a write included', async () => {
+  let first = true;
+  const fake = fakeFetch([{ url: /https:/, respond: () => { if (first) { first = false; return Response.json({}, { status: 401 }); } return ok(); } }]);
+  const token = vi.fn((rejected?: string) => Promise.resolve(rejected === undefined ? 't' : 'renewed'));
+  expect(await createClient(shouldRetry, { token, fetch: fake.fetch }).json('/items', { method: 'POST', json: {} })).toEqual({ ok: true });
+  expect([token.mock.calls, fake.calls.map(call => call.headers.authorization)]).toEqual([[[], ['t']], ['Bearer t', 'Bearer renewed']]);
+});
+
 /** A key in a plain header beside the secret's, and a tenant identify saves, sent on every later call. */
 const tenanted = defineProvider({ id: 'tenanted', name: 'Tenanted', fields: [{ name: 'apiKey', title: 'API key' }, { name: 'apiSecret', title: 'API secret', secret: true }],
   auth: [{ kind: 'key', send: { header: 'api-secret' } }], save: { tenantId: 'tenants.0.id' }, identify: { request: { path: '/connections' }, id: 'tenants.0.id' },

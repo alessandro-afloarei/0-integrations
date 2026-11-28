@@ -559,7 +559,8 @@ So a failed 2xx can be a revoked grant, match a rule or be a rate limit before i
 - `retry.unless` lists answers that are never retried, whatever their status: an answer one of its conditions holds for
   is classified at once, as the last answer is. A body path or a `detail` in a condition has the body read for the
   statuses the condition names (any, without one), within `timeoutMs`, as a rate-limit rule's does; a body that does not
-  arrive in that time is not retried either.
+  arrive in that time is not retried either. A 401 one names is not sent again with a renewed token either: the renewal
+  is never asked for.
 - A page that says which answers must not be retried (Stripe's `Stripe-Should-Retry: false`, Notion's
   `public_api_request_blocked`), or whose limit cannot have reset before a retry (HubSpot's and MeetGeek's daily
   limits), declares them in `retry.unless`. No wait is invented: the error carries the wait the answer states.

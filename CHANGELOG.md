@@ -17,8 +17,9 @@ Nothing here is released yet.
 - Breaking: an app's own entry whose `http.headers` value holds a brace pair (a JSON literal such as `{"a":1}`) is now
   a template, and every call fails with `template_missing`; before, it was sent as written. Write such a value without
   braces, or send it as the app's own `headers`.
-- New: `http.retry.unless` names answers never retried; HubSpot's and MeetGeek's daily 429, Notion's blocked
-  connection and Stripe's `Stripe-Should-Retry: false` are reported at once.
+- New: `http.retry.unless` names answers never retried (a 401 one names is not renewed and sent again either);
+  HubSpot's and MeetGeek's daily 429, Notion's blocked connection and Stripe's `Stripe-Should-Retry: false` are
+  reported at once.
 - Fix: MeetGeek reports a daily 429 (the body's `unit: "day"`, Free and Pro's 100 requests a day) at once; a minute's
   429 still waits its window (`http.retry.unless`).
 - Fix: Notion never retries a 429 whose `additional_data.rate_limit_reason` is `public_api_request_blocked` ("Retrying
