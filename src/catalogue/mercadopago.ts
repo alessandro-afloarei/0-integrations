@@ -3,7 +3,7 @@ import { defineProvider } from '../catalogue.js';
 /** Mercado Pago: OAuth 2 for an application a developer creates in Your integrations, a seller authorizing it; a token
  * lives 180 days and its refresh token is replaced on each refresh
  * (https://www.mercadopago.com.ar/developers/en/docs/checkout-api-payments/additional-content/security/oauth/renewal).
- * Or the application's own Access Token, for your own account. No page names the account, so sign-in only checks it. */
+ * Or the app's own Access Token, for your own account. OAuth 2 reads the seller's `user_id`; the key only checks. */
 const customer = { id: 'string', 'email?': 'string', 'first_name?': 'string', 'last_name?': 'string',
   'phone?': { 'area_code?': 'string', 'number?': 'string' }, 'description?': 'string', 'date_created?': 'string',
   'date_last_updated?': 'string' } as const;
@@ -17,12 +17,15 @@ export const mercadopago = defineProvider({
   categories: ['finance'],
   fields: [{ name: 'accessToken', title: 'Access Token', secret: true,
     help: 'For your own Mercado Pago account: the production Access Token of your application, under Your integrations, then Credentials. An app for other sellers connects with the OAuth 2 sign-in.' }],
+  // PKCE is sent: enable "the use of the authorization code flow with PKCE" in the application's details, since
+  // the token request takes `code_verifier` only "if you have configured the PKCE".
   auth: [{ kind: 'oauth2', authorizeUrl: 'https://auth.mercadopago.com/authorization', tokenUrl: 'https://api.mercadopago.com/oauth/token',
-    json: true, authorizeParams: { response_type: 'code', platform_id: 'mp' } }, { kind: 'key' }],
+    json: true, authorizeParams: { response_type: 'code', platform_id: 'mp' } },
+  { kind: 'key', identify: { request: { path: '/v1/payment_methods' } } }],
   // The authorize request names no scope: an application's scopes are set when it is created and configured.
   scopes: { default: [] },
   http: { baseUrl: 'https://api.mercadopago.com' },
-  identify: { request: { path: '/v1/payment_methods' } },
+  identify: { id: 'tokenAnswer.user_id' },
   paging: { offset: { kind: 'offset', send: { query: 'offset' }, list: 'results', total: { entries: 'paging.total' } } },
   operations: {
     'customers.search': { docs: `${ref}/checkout-api-payments/customers/search-customer/get`, path: '/v1/customers/search',
