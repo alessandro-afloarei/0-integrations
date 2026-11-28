@@ -250,8 +250,10 @@ placeholder in its host needs no `http.host`. Jira's is the first: `baseUrl:
     exchanged. A client, a refresh and a revoke read it from the connection's `values`, as any saved value.
 - **A host chosen from a field's own list.** A placeholder that is a URL's whole host (`https://{name}`) and names a
   plain field with a list of `choices` is a *chosen* host: the entry wrote every host it may take. It is no typed host:
-  beside fixed OAuth 2 URLs and a fixed token request URL, and beside other chosen hosts, it is no split
-  (`hostSplit`). Beside a named host or an `http.bases` value, or composed into another host
+  beside fixed OAuth 2 URLs and a fixed token request URL, and beside the other URLs the same field fills, it is no
+  split (`hostSplit`). On each sign-in, at most one plain field with `choices` fills a host: two would let a live
+  sign-in pair with a sandbox base. An environment that moves two hosts (a sign-in host and an API host) waits; the
+  entry declares its live hosts. Beside a named host or an `http.bases` value, or composed into another host
   (`https://api.{region}.example.com`), it splits. Intercom's OAuth 2 sign-in is the first: `authorizeUrl:
   'https://{appHost}/oauth'` beside its fixed token URL and base.
   - Its value must be exactly one of the field's choices, a string, case included, wherever it fills a host: the base,
@@ -904,7 +906,13 @@ wrong shape, and the mechanism it needs goes on the [waiting list](../waiting-li
 **Sign-in.** Every sign-in the provider documents, in one pass: its self-serve OAuth 2 authorization code grant
 (`oauth2`) first, when its hosts keep the host rule, then its personal key or token (`key`, its `send` as the docs show
 it; its own fields, base and `identify` when they differ from OAuth 2's), then a documented one-request token (`token`)
-after the key, where the provider documents both. [Sign-in alternatives](#sign-in-alternatives) gives the rules. When the provider's
+after the key, where the provider documents both. An OAuth 2 sign-in whose client the provider issues only after a
+partner review is declared when the provider's public pages document the whole flow (the authorize and token URLs,
+the scopes, how a token is refreshed): the entry's leading comment and the sign-in's help say the provider issues the
+client after its partner review, as a paid-only API names its plan. A URL or a scope given only after onboarding is
+not declared: the provider then waits, or declares its key alone where its pages do not bar the key for apps that
+serve other people. The key is the second sign-in, its help saying it is for your own account where the page says so.
+[Sign-in alternatives](#sign-in-alternatives) gives the rules. When the provider's
 own rules say an app for other people must use OAuth, the key's `help` says the key is for the person's own account, and
 a provider whose OAuth 2 cannot be declared yet is not declared with a key alone: it goes on the waiting list.
 

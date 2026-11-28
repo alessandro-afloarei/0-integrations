@@ -45,7 +45,10 @@ one takes five steps:
    design's [`auth` section](docs/design/entries-and-engine.md#auth) gives every sign-in rule. Declare every sign-in
    the provider documents in one pass: its OAuth 2 grant first, then its key or token, which may declare its own
    `fields`, `http.baseUrl` and `host`, and `identify` when they differ from OAuth 2's (Outline's key on a host the
-   person types; [sign-in alternatives](docs/design/entries-and-engine.md#sign-in-alternatives)). Start from
+   person types; [sign-in alternatives](docs/design/entries-and-engine.md#sign-in-alternatives)). An OAuth 2 whose
+   client the provider issues only after a partner review is declared when its public pages document the whole flow
+   (authorize and token URLs, scopes, refresh), its leading comment and help naming the review; a URL or scope given
+   only after onboarding is left out, and the provider waits or declares its key alone. Start from
    the entry of the same sign-ins: a key, `src/catalogue/serpapi.ts`; OAuth 2 and a key, `src/catalogue/linear.ts`; an
    OAuth 2 grant alone, `src/catalogue/microsoft.ts` (drop the skeleton's secret field: the grant is the secret);
    a token request, `src/catalogue/zoom.ts`. Write every header name
@@ -149,7 +152,8 @@ entry:
   one in its `url`, whose host placeholder needs `http.host`), sends the secret field in its body or Basic, and its
   `send` names no secret field; a sign-in's field names are unique; a field's `choices` are a non-empty list of
   unique values holding its `default`, each of them and the `default` fills every declared URL to a host `http.host`
-  takes, and a secret field has neither; a host chosen from `choices` needs a domain in `http.host`, never `'*'`;
+  takes, and a secret field has neither; a host chosen from `choices` needs a domain in `http.host`, never `'*'`, and
+  at most one such field fills a host on each sign-in (an environment that moves two hosts declares its live ones);
 - declares a webhook the engine can trust: `{body}` is signed (by default, or in `signed`), and `{timestamp}` exactly
   when a timestamp is declared, read apart from the signature (another `part` or header) and in the unit its page states
   (seconds unless `unit` is `epochMs` or `iso8601`), its `deliveryId` a body path the page names as the event's or the

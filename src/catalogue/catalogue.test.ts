@@ -270,6 +270,7 @@ const ONE_QUERY_TEXT = 'each GraphQL operation its own query text: two with the 
 const RESULT_LITERAL = "no literal type in an operation's `result` (a record holding another value would be skipped, silently): give the key its type name";
 const CALLBACK_VALUE = "a `callback.*` value kept by `save` under its own parameter's name (never `code`, `state`, `error`, `error_description`, `error_uri` or `iss`), on an entry whose one sign-in is OAuth 2 with an identify request on its own base, filling one segment of the base's path and no host or other URL";
 const CLIENT_REVOKE = "a `client` revoke on an OAuth 2 entry, its body naming `{token}`, its templates only `{token}`, `{clientId}`, `{clientSecret}` and plain fields, its URL no `{token}` or `{clientSecret}` and no `{clientId}` in its host, and `{clientSecret}` once (in `basic` or the body), never beside `clientAuth: 'none'`";
+const ONE_CHOSEN_HOST = 'at most one plain field with `choices` fills a host on each sign-in (two would let a live sign-in pair with a sandbox base): an environment that moves two hosts declares its live hosts';
 const PLACED = "a `params[].in` the operation's request has (a path parameter in its `path`, no body or form on a GET, never a body beside a form, only variables on GraphQL, a header a scalar, never `nullable`, never named `content-type`, `host` or a sign-in's credential header)";
 const runnable = {
   // The host the URL parser reads is then the host part every other rule reads.
@@ -509,6 +510,8 @@ const runnable = {
       && !placeholders(signed.url).some(name => name === 'token' || name === 'clientSecret') && !placeholders(hostPart(signed.url) ?? '').includes('clientId')
       && secrets <= 1 && !(auth.clientAuth === 'none' && secrets > 0);
   },
+  [ONE_CHOSEN_HOST]: (entry: Entry) => new Set(declaredUrls(entry).flatMap(url => placeholders(hostPart(url) ?? ''))
+    .filter(name => (entry.fields ?? []).some(field => field.name === name && field.choices !== undefined))).size <= 1,
   // The callback is the person's browser: what it carries is plain data, proven by identify before it is kept.
   [CALLBACK_VALUE]: (entry: Entry, whole: Entry = entry) => callbackRefused(whole) === undefined
     && reads(entry, 'callback.').every(name => callbackNames(entry).includes(name.slice('callback.'.length))),
@@ -1233,6 +1236,11 @@ test.each<[string, Entry, string[]]>([
     [`${CLIENT_REVOKE} (oauth2)`]],
   ['a client revoke on a key entry', defineProvider({ ...key, auth: [{ kind: 'key' }], fields: [secret], revoke: clientRevoked.revoke }),
     [`${CLIENT_REVOKE} (key)`]],
+  // A live sign-in host beside a sandbox base: two chosen fields on one sign-in.
+  ['two chosen hosts on one sign-in', defineProvider({ ...oauth2, scopes: { default: [] },
+    fields: [{ name: 'appHost', title: 'Sign-in', choices: ['app.k.test', 'app.sandbox.k.test'] }, { name: 'apiHost', title: 'API', choices: ['api.k.test', 'api.sandbox.k.test'] }],
+    auth: [{ ...oauth2.auth[0], authorizeUrl: 'https://{appHost}/authorize' }], http: { baseUrl: 'https://{apiHost}', host: '*.k.test' } }),
+    [`${ONE_CHOSEN_HOST} (oauth2)`]],
   ['a callback value beside a key sign-in', defineProvider({ ...realmed, fields: [secret], auth: [oauth2.auth[0], { kind: 'key' }] }),
     [`${CALLBACK_VALUE} (oauth2)`, `${CALLBACK_VALUE} (key)`]],
 ])('%s breaks only its rule', (_, entry, rules) => { expect(broken(entry)).toEqual(rules); });
