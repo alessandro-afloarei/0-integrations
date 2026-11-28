@@ -6,8 +6,8 @@ Nothing here is released yet.
 
 - Fix: a numeric body delivery id that is no non-negative safe integer reads as none (`deliveryId()` answers null),
   never a rounded or `Infinity` id.
-- New: `deliveryId.each` and `eventIds()` give each event's id in a delivery that holds many; EmailOctopus declares
-  them. `fakeDelivery` writes two events there, and the reference app dedupes such a delivery event by event.
+- New: `deliveryId.each` and `eventIds()` give each event's id in a delivery that holds many; EmailOctopus and Kit
+  declare them. `fakeDelivery` writes two events there, and the reference app dedupes such a delivery event by event.
 - New: `http.headers` values are templates over the plain fields and the `save` keys, a saved one sent on every call
   after identify; a filled value outside printable ASCII is `header_value_invalid`, nothing sent. For such an entry an
   app passes the connection's saved `values` to `client()`, as for a templated base. Demio is a new entry.
@@ -16,8 +16,24 @@ Nothing here is released yet.
 - Breaking: an app's own entry whose `http.headers` value holds a brace pair (a JSON literal such as `{"a":1}`) is now
   a template, and every call fails with `template_missing`; before, it was sent as written. Write such a value without
   braces, or send it as the app's own `headers`.
-- New: `http.retry.unless` names answers never retried; HubSpot's daily 429 is reported at once (MeetGeek's daily
-  429, Notion's blocked connection and Stripe's `Stripe-Should-Retry: false` can be declared the same way).
+- New: `http.retry.unless` names answers never retried; HubSpot's and MeetGeek's daily 429, Notion's blocked
+  connection and Stripe's `Stripe-Should-Retry: false` are reported at once.
+- Fix: MeetGeek reports a daily 429 (the body's `unit: "day"`, Free and Pro's 100 requests a day) at once; a minute's
+  429 still waits its window (`http.retry.unless`).
+- Fix: Notion never retries a 429 whose `additional_data.rate_limit_reason` is `public_api_request_blocked` ("Retrying
+  won't help"); every other 429 and the 529 are retried as before.
+- Fix: Stripe never retries an answer with `Stripe-Should-Retry: false`, whatever its status.
+- New: Kit's webhook gives each event's id (`deliveryId: { each: 'events', body: ['id'] }`): read them with
+  `eventIds()`; `deliveryId()` stays null, as Kit says to dedupe each event, not the delivery.
+- Affinity: a 429 waits the reset of the limit whose remaining count is 0: the account's monthly limit is reported at
+  once with its reset (`x-ratelimit-limit-org-reset`), the user's per-minute limit waits `x-ratelimit-limit-user-reset`;
+  a 429 that names neither (the concurrent limit) is retried once after a second, no longer after the user's reset.
+- SurveyMonkey: a 429 is retried now: one whose per-minute remaining count is 0 waits that minute's reset, one whose
+  daily count is 0 is reported with the day's reset, any other after a second; a 5xx is retried once too.
+- Brevo: the webhook is declared: `verifyWebhook` compares the `client-secret` request header the app sets on the
+  webhook (Create or Update a webhook, `headers`) with its secret. Nothing is signed and no delivery id is read.
+- New: Confluence, on a member's OAuth 2 (3LO) grant (pages listed, read, created and updated; spaces listed). Its
+  lists answer one page: pass back the `cursor` of the answer's `_links.next`.
 - Breaking: a `page` or `offset` walk may send its first value (`first`); Postmark's `messages.list` returns an async
   iterator of records and loses its `offset` parameter; Postmark refuses a request whose `count` plus `offset` passes
   10,000, so its walk can fail before it has read 10,000 messages. `first` and `zeroBased` are never together, and
