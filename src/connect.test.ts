@@ -1227,4 +1227,15 @@ describe('every URL a connect can fill from the plain values is checked before a
     }
     expect([reads, http.calls]).toEqual([0, []]);
   });
+
+  it('a form\'s `secret` itself is read only after every URL is checked: a getter for it is never read', async () => {
+    const entry = defineProvider({ id: 'tenanted', name: 'Tenanted', fields: [{ name: 'tenant', title: 'Tenant' }, { name: 'clientSecret', title: 'Secret', secret: true }],
+      auth: [{ kind: 'token', request: { url: 'https://login.k.test/{tenant}/token', body: { secret: '{clientSecret}' } } }],
+      http: { baseUrl: 'https://api.k.test' }, identify: { request: { path: '/me' }, id: 'id' } });
+    const http = answering();
+    let reads = 0;
+    await expect(finishConnect(entry, { get secret() { reads++; return { clientSecret: 's' }; }, values: { tenant: '..' }, fetch: http.fetch }))
+      .rejects.toThrow(new TypeError('base_value_invalid: tenanted {tenant}'));
+    expect([reads, http.calls]).toEqual([0, []]);
+  });
 });
