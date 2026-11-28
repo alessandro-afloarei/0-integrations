@@ -82,7 +82,7 @@ function listed(http: HttpClient, shape: Listed, path: string, options: RequestO
   let read = 0;
   // Read by value: a key that holds undefined is the key left out.
   const start = 'first' in shape ? shape.first : undefined;
-  const total = 'total' in shape ? shape.total : undefined;
+  const total = shape.kind === 'last' ? undefined : shape.total;
   return async (page: string | undefined) => {
     const sent = page ?? (start === undefined ? undefined : String(start)); // nothing first unless the shape names it
     const answer = await http.json(path, sent === undefined ? options

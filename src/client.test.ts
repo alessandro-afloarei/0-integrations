@@ -1,5 +1,5 @@
 import { afterEach, expect, test, vi } from 'vitest';
-import { defineProvider, type Entry } from './catalogue.js';
+import { defineProvider, type Entry, type Paging } from './catalogue.js';
 import { helpscout } from './catalogue/helpscout.js';
 import { client } from './client.js';
 import { ProviderHttpError } from './errors.js';
@@ -657,4 +657,14 @@ test("a records path that holds a `?`, a non-canonical index, or an index on an 
       paging: { c: { kind: 'cursor', next: 'next', send: { query: 'c' } } }, operations: { 'a.list': { path: '/a', paging: 'c', records, result } } };
     expect(() => client(bad, { token: 'k' }), records).toThrow('records_unshaped: a.list');
   }
+});
+
+// What a spread config, or JavaScript, may hand the engine: a `total` on a shape that reads none.
+test('a cursor shape holding a total key reads a page with no records list as invalid_response', async () => {
+  const stray = defineProvider({ id: 'stray', name: 'Stray', auth: [{ kind: 'key' }], http: { baseUrl: 'https://api.stray.test' },
+    paging: { c: { kind: 'cursor', next: 'next', send: { query: 'c' }, total: undefined } as unknown as Paging },
+    operations: { 'items.list': { path: '/items', paging: 'c', records: 'items', result: { 'items?': [{ id: 'string' }], 'next?': 'string' } } } });
+  const fake = fakeFetch([{ url: /https:/, respond: sequence(() => Response.json({ items: [{ id: 'a' }], next: 'c2' }), () => Response.json({})) }]);
+  const walk = await walked(client(stray, { token: 'k', fetch: fake.fetch }).items.list());
+  expect([walk.seen, walk.error, fake.calls.length]).toEqual([[{ id: 'a' }], expect.objectContaining({ code: 'invalid_response' }), 2]);
 });

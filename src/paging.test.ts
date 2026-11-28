@@ -492,6 +492,15 @@ test('last: the first request sends no cursor, then the last record\'s; an empty
   expect(walked.error).toBeUndefined();
 });
 
+// What a spread config, or JavaScript, may hand the engine: a `total` on a shape that reads none.
+test('last: a stray total reads a missing list as malformed, as the key left out', async () => {
+  for (const total of [{ entries: 'n' }, undefined]) {
+    const stray = { kind: 'last', next: 'id', send: { query: 'after' }, list: 'data', total } as unknown as Paging;
+    const walked = await pageWalk(stray, [{ data: [{ id: 'a' }], n: 1 }, { n: 1 }]);
+    expect([walked.urls.length, walked.pages.length, walked.error]).toEqual([2, 1, expect.objectContaining({ detail: 'missing_fields' })]);
+  }
+});
+
 test('last: a falsy more ends the walk; a truthy more with no value is cursor_missing; without more a record with no value ends it', async () => {
   const more = { kind: 'last', next: 'id', send: { query: 'after' }, list: 'data', more: 'has_more' } as const;
   const ended = await pageWalk(more, [{ data: [{ id: 'a' }], has_more: true }, { data: [{ id: 'b' }], has_more: false }, { data: [] }]);

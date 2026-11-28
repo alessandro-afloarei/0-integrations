@@ -161,12 +161,13 @@ export function client<const E extends Entry>(entry: E, options: ClientOptions):
     // The records: the list at `records`, or a list `result` itself (a list at the answer's top level).
     const list = records === undefined ? result : result === undefined ? ['unknown'] as const : shapeAt(result, records);
     const item = Array.isArray(list) ? (list as readonly [Shape])[0] : records === undefined ? undefined : refuse(`records_unshaped: ${id}`);
+    const counted = (shape.kind === 'page' || shape.kind === 'offset') && shape.total !== undefined;
     // Each page's records, a bad one skipped and reported; with none, each page's whole answer.
     return async function* (args: Given = {}, { signal, onSkipped }: Pick<RequestOptions, 'signal'> & Paged = {}) {
       for await (const answer of walk(http, shape, ...operationRequest(id, op, args, signal))) {
         if (item === undefined) { yield result === undefined ? answer : parseAnswer(schemaOf(result), answer); continue; }
         const found = records === undefined ? answer : readPath(answer, records);
-        if ((found === undefined || found === null) && 'total' in shape) continue; // an empty page the walk ended on
+        if ((found === undefined || found === null) && counted) continue; // an empty page the walk ended on
         if (!Array.isArray(found)) throw new ProviderHttpError('invalid_response', null);
         const page = parseEntries(schemaOf(item), found);
         if (page.skipped.length > 0) onSkipped?.(page.skipped);
