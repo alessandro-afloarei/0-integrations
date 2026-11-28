@@ -78,7 +78,8 @@ request revoke's base) are filled from `values` and checked before a token is re
 `template_missing`, `base_value_invalid` or `base_host_refused` when its `values` are missing or refused. A request revoke's answer is read as any JSON call's: its 404
 is `not_found` (a missing route, not a gone token), and a 2xx without JSON is `invalid_response`; a 3xx it does not
 follow, a 429 and a 5xx are read by their status alone, before the body, as a `client` revoke's are. A `client` revoke
-counts `invalid_grant` as done only on a 400 or a 401.
+counts `invalid_grant` (its `error` or the entry's own code) as done only on a 400 or a 401, and a 2xx naming an RFC
+6749 error is `request_failed`, never done.
 
 ## A `token` entry: `tokenSource`
 

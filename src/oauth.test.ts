@@ -1292,6 +1292,24 @@ describe('a revoke the app\'s client signs', () => {
     expect(fake.calls).toHaveLength(1);
   });
 
+  test.each(['invalid_grant', 'invalid_client'])('a 200 naming the OAuth error %s is not done: `request_failed`, its detail that code, even where `goneErrors` lists it', async error => {
+    const listed = defineProvider({ ...deleting, revoke: { ...deleting.revoke, goneErrors: [error] } });
+    for (const named of [deleting, listed]) {
+      const fake = answering(() => Response.json({ error }));
+      await expect(revokeGrant(named, { ...grant, client, fetch: fake.fetch })).rejects.toEqual(new ProviderHttpError('request_failed', 200, error));
+      expect(fake.calls).toHaveLength(1);
+    }
+  });
+
+  test("`invalid_grant` in the entry's own code is done only on a 400 or a 401, even where `errors.revoked` lists it", async () => {
+    const own = defineProvider({ ...deleting, errors: { detail: 'code', revoked: ['invalid_grant'] } });
+    const answer = (status: number) => answering(() => Response.json({ code: 'invalid_grant' }, { status })).fetch;
+    await expect(revokeGrant(own, { ...grant, client, fetch: answer(400) })).resolves.toBeUndefined();
+    for (const status of [200, 403, 404]) {
+      await expect(revokeGrant(own, { ...grant, client, fetch: answer(status) })).rejects.toBeInstanceOf(ProviderHttpError);
+    }
+  });
+
   test('a 2xx the entry marks failed is not done', async () => {
     const marked = defineProvider({ ...deleting, errors: { detail: 'error', failed: { path: 'ok', equals: false } } });
     const fake = answering(() => Response.json({ ok: false, error: 'not_revoked' }));
