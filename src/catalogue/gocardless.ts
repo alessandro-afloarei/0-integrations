@@ -1,7 +1,7 @@
 import { defineProvider } from '../catalogue.js';
 
-/** GoCardless, live hosts: OAuth 2 for apps that connect other accounts (the provider issues the client after its
- * partner review), or an access token for your own account; reads only. The review and the per-minute 429:
+/** GoCardless, live hosts: OAuth 2 for apps that connect other accounts (an app the developer creates in the dashboard,
+ * reviewed by GoCardless before it goes live), or an access token for your own account; reads only. The review, 429:
  * https://docs.gocardless.com/docs/partner-integrations/go-live-checklist
  * https://docs.gocardless.com/docs/api-reference/limits */
 const customer = { id: 'string', 'created_at?': 'string', 'email?': 'string', 'given_name?': 'string',
