@@ -32,9 +32,9 @@ export const mailchimp = defineProvider({
   // `signing_secret` keys a hex HMAC-SHA256 of `{timestamp}.{raw_body}` (`t=…,v1=…`); no delivery id is named:
   // https://mailchimp.com/developer/marketing/api-concepts/webhooks/
   webhook: { kind: 'hmac', header: 'x-mailchimp-signature', part: 'v1', timestamp: { part: 't' }, signed: '{timestamp}.{body}' },
-  // The members and campaigns lists are optional in their answers: each walk ends at `total_items`, "the total number of
-  // items matching the query regardless of pagination", itself optional, so a page without it is `invalid_response`.
-  paging: { lists: { kind: 'offset', send: { query: 'offset' }, list: 'lists' },
+  // Each walk ends at `total_items`, "the total number of items matching the query regardless of pagination", itself
+  // optional, so a page without it is `invalid_response`; the members and campaigns lists are optional too.
+  paging: { lists: { kind: 'offset', send: { query: 'offset' }, list: 'lists', total: { entries: 'total_items' } },
     members: { kind: 'offset', send: { query: 'offset' }, list: 'members', total: { entries: 'total_items' } },
     campaigns: { kind: 'offset', send: { query: 'offset' }, list: 'campaigns', total: { entries: 'total_items' } } },
   operations: {
