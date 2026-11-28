@@ -3,7 +3,7 @@ import { defineProvider } from '../catalogue.js';
 /** SurveyMonkey: OAuth 2. A new app is a draft, disabled after 90 days unless deployed, that no other account can
  * authenticate; a Private app (one team, paid plans) needs no review; a Public app is reviewed and approved first. The
  * app sets the scopes (View Users, Surveys, Responses); tokens do not expire; the token answer's `access_url` names the
- * account's data center. A 429 resets by the minute or by the day: no retry. */
+ * account's data center. A 429 waits the reset of the limit at 0 remaining: the day's first, then the minute's. */
 const survey = { id: 'string', 'title?': 'string', 'nickname?': 'string', 'href?': 'string' } as const;
 const surveyId = { in: 'path', type: 'string', required: true } as const;
 const perPage = { in: 'query', type: 'integer', description: 'Resources a page, at most 1000 unless otherwise specified.' } as const;
@@ -17,7 +17,11 @@ export const surveymonkey = defineProvider({
     authorizeParams: { response_type: 'code' } }],
   scopes: { default: [] },
   save: { accessUrl: 'tokenAnswer.access_url' },
-  http: { baseUrl: 'https://{accessUrl}/v3', host: hosts },
+  http: { baseUrl: 'https://{accessUrl}/v3', host: hosts, retry: {},
+    rateLimit: { when: [
+      { status: 429, header: 'x-ratelimit-app-global-day-remaining', equals: '0', wait: { header: 'x-ratelimit-app-global-day-reset', unit: 's' } },
+      { status: 429, header: 'x-ratelimit-app-global-minute-remaining', equals: '0', wait: { header: 'x-ratelimit-app-global-minute-reset', unit: 's' } },
+    ] } },
   errors: { detail: 'error.id', revoked: ['1013'] },
   identify: { request: { path: '/users/me' }, id: 'id', name: ['username', 'email'] },
   // Keyed with `<client id>&<API secret>`, as the page's example names them: the app's own, never a connection's.

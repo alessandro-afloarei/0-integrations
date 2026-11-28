@@ -27,6 +27,9 @@ export const brevo = defineProvider({
   // The email list is optional in its answer: the walk ends at `count`, "Total number of transactional emails available
   // on your account according to the passed filter", itself optional, so a page without it is `invalid_response`.
   paging: { emails: { kind: 'offset', send: { query: 'offset' }, list: 'transactionalEmails', total: { entries: 'count' } } },
+  // Nothing is signed: the app adds a `client-secret` request header holding its secret when it creates the webhook,
+  // then passes that secret: https://developers.brevo.com/docs/secured-webhooks
+  webhook: { kind: 'token', header: 'client-secret' },
   operations: {
     'emails.list': { docs: `${ref}/get-transac-emails-list`, path: '/smtp/emails', paging: 'emails', records: 'transactionalEmails',
       params: { email: { in: 'query', type: 'string', description: 'The recipient.' }, templateId: { in: 'query', type: 'integer' },

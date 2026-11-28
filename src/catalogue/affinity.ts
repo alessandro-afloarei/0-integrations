@@ -17,8 +17,12 @@ export const affinity = defineProvider({
   fields: [{ name: 'apiKey', title: 'API key', secret: true,
     help: 'From Manage Apps in your Affinity settings ("Generate an API key" permission). The lists need the "Export All People directory", "Export All Organizations directory" and "Export data from Lists" permissions; the Essentials plan has no API calls.' }],
   auth: [{ kind: 'key' }],
-  http: { baseUrl: 'https://api.affinity.co', headers: { 'x-affinity-api-version': '2026-09-17' },
-    retry: { wait: { header: 'x-ratelimit-limit-user-reset', unit: 's' } } },
+  // A 429 waits the reset of the limit whose remaining count is 0: the account's month first, then the user's minute.
+  http: { baseUrl: 'https://api.affinity.co', headers: { 'x-affinity-api-version': '2026-09-17' }, retry: {},
+    rateLimit: { when: [
+      { status: 429, header: 'x-ratelimit-limit-org-remaining', equals: '0', wait: { header: 'x-ratelimit-limit-org-reset', unit: 's' } },
+      { status: 429, header: 'x-ratelimit-limit-user-remaining', equals: '0', wait: { header: 'x-ratelimit-limit-user-reset', unit: 's' } },
+    ] } },
   errors: { detail: 'errors.0.code' },
   identify: { request: { path: '/v2/auth/whoami' }, id: 'user.id', name: 'user.emailAddress' },
   paging: { next: { kind: 'nextUrl', next: 'pagination.nextUrl' } },
