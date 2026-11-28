@@ -5,9 +5,10 @@
 Nothing here is released yet.
 
 - Breaking: a `page` or `offset` walk may send its first value (`first`); Postmark's `messages.list` returns an async
-  iterator of records and loses its `offset` parameter. `first` and `zeroBased` are never together, and `first`,
-  `zeroBased` and `total` stand only on the kinds that read them: `defineProvider` refuses any other, and the walk and
-  `fakeProvider` read one there as the key left out.
+  iterator of records and loses its `offset` parameter; Postmark refuses a request whose `count` plus `offset` passes
+  10,000, so its walk can fail before it has read 10,000 messages. `first` and `zeroBased` are never together, and
+  `first`, `zeroBased` and `total` stand only on the kinds that read them: `defineProvider` refuses any other, and the
+  walk and `fakeProvider` read one there as the key left out.
 - Breaking: a `records` path names an optional key without its `?` and reads a list element by its index; Plain's
   `timelineEntries.list` and monday.com's `items.list` return an async iterator of records and lose their `after` and
   `cursor` variables, and Plain's needs `first`; a thread that does not exist, or a monday.com page that holds no
@@ -30,7 +31,9 @@ Nothing here is released yet.
 - Breaking: Mailchimp's `lists.list` stops at the answer's `total_items`, HelpCrunch's `chats.list` at `meta.total`
   and its `messages.list` and `customers.list` at `total`, lemlist's `contacts.list` at `total` and OneSignal's
   `segments.list` at `total_count`, with no request past the last page. An empty page before the count, which ended
-  the walk, or a page without the count, which the walk read, is now `invalid_response`.
+  the walk, or a page without the count, which the walk read, is now `invalid_response`. lemlist answers 400
+  (`PAGE_WINDOW_TOO_LARGE`) to a request whose `limit` plus `offset` passes 10,000, so its walk can fail before it has
+  read 10,000 contacts.
 - For contributors: `pnpm e2e` builds the package and runs the end-to-end suite in `e2e/` against the build, by the
   package's own name: a sweep that plays every sign-in of every entry through a reference app
   (`examples/reference-app`) over real sockets on 127.0.0.1, and one file per engine mechanism. `pnpm consumer` packs
