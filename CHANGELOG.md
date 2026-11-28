@@ -8,12 +8,26 @@ Nothing here is released yet.
   iterator of records and loses its `offset` parameter.
 - Breaking: a `records` path names an optional key without its `?` and reads a list element by its index; Plain's
   `timelineEntries.list` and monday.com's `items.list` return an async iterator of records and lose their `after` and
-  `cursor` variables, and Plain's needs `first`.
+  `cursor` variables, and Plain's needs `first`; a thread that does not exist is `invalid_response`.
 - Breaking: an `offset` walk may stop at the answer's count (`total`), and with a `total`, on `page` as on `offset`, a
   missing or null list is an empty page on the page that meets the count (before it, still `invalid_response`): the
   `page` lists of Campaign Monitor, eDesk, Freshdesk, Freshservice, HappyFox, Sender, Smartsheet, Typeform and ZoomInfo
   now end there where they failed. Mailchimp's `members.list` and `campaigns.list` return an async iterator of records,
-  not one page, and lose their `offset` parameter.
+  not one page, and lose their `offset` parameter; an empty page before the answer's `total_items`, or a page without
+  it, is `invalid_response`.
+- Breaking: RocketReach's `people.search` and `companies.search` return an async iterator of records, not one page
+  (`for await (const person of api.people.search({ query, page_size: 100 }))`), and lose their `start` parameter: the
+  walk sends `start` from 1. Each page is a metered search; past 10,000 results the provider's error ends the walk.
+- Breaking: Brevo's `emails.list` returns an async iterator of records, not one page
+  (`for await (const email of api.emails.list({ email }))`), walking `offset` to the answer's `count`; it loses its
+  `offset` parameter. An empty page before the count, or a page without it, is `invalid_response`.
+- Breaking: Formstack's `forms.list` and `submissions.list` return an async iterator of records, not one page
+  (`for await (const form of api.forms.list())`), walking `pageNumber` to the answer's `page.totalPages`; both lose
+  their `pageNumber` parameter. An empty page before the count, or a page without it, is `invalid_response`.
+- Mailchimp's `lists.list` stops at the answer's `total_items`, HelpCrunch's `chats.list` at `meta.total` and its
+  `messages.list` and `customers.list` at `total`, lemlist's `contacts.list` at `total` and OneSignal's
+  `segments.list` at `total_count`, with no request past the last page. An empty page before the count, or a page
+  without it, is now `invalid_response`, where the walk ended there.
 - For contributors: `pnpm e2e` builds the package and runs the end-to-end suite in `e2e/` against the build, by the
   package's own name: a sweep that plays every sign-in of every entry through a reference app
   (`examples/reference-app`) over real sockets on 127.0.0.1, and one file per engine mechanism. `pnpm consumer` packs
