@@ -6,7 +6,9 @@ one calls an operation, one disconnects, one takes webhooks. The stores and the 
 browser and a provider would.
 
 - `GET /connect/:id` starts an OAuth 2 connect: the state and the PKCE verifier stay on the server, the state bound to
-  the browser by an `HttpOnly` cookie, and the answer is a redirect to the provider. `POST /connect/:id` connects a key
+  the browser by an `HttpOnly` cookie, and the answer is a redirect to the provider. The client and its host's values
+  come from the app's own `oauth` configuration, per entry: a client's secret goes only to the host the app registered
+  it on, so the route reads nothing from the browser's query. `POST /connect/:id` connects a key
   or token entry from `{ secret, values }`.
 - `GET /callback/:id` finishes it: the state must match the cookie, and is used once. The secret is sealed and stored.
 - `POST /connections/:connection/calls/:operation` calls an operation with a JSON body of its arguments; a paged one

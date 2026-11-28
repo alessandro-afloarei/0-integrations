@@ -2,7 +2,7 @@ import { randomBytes } from 'node:crypto';
 import { once } from 'node:events';
 import type { AddressInfo } from 'node:net';
 import type { Entry, Operation, Shape } from '0-integrations/catalogue';
-import { memoryLock, memoryStores } from '0-integrations/testing';
+import { kitValues, memoryLock, memoryStores } from '0-integrations/testing';
 import { referenceApp, type AppConfig } from '../../examples/reference-app/app.js';
 import type { World } from './world.js';
 
@@ -10,12 +10,14 @@ export const GOOD_KEY = 'kit-good-key';
 
 /** The entries, or sign-ins (`id (kind)`), the sweep cannot run, each with the reason: a finding, never a silent skip. */
 export const NOT_RUN: Readonly<Record<string, string>> = {};
-export const OAUTH_CLIENT = { clientId: 'kit-client', clientSecret: 'kit-secret' };
+const OAUTH_CLIENT = { clientId: 'kit-client', clientSecret: 'kit-secret' };
 
 /** The reference app on its own loopback port, calling the providers through the world. */
 export async function openApp(world: World, entries: readonly Entry[], webhookSecrets: Readonly<Record<string, string>> = {}) {
   const key = randomBytes(32);
-  const config: AppConfig = { entries, baseUrl: '', oauthClient: OAUTH_CLIENT, ...memoryStores(), withLock: memoryLock(), webhookSecrets,
+  // Each OAuth 2 entry's client registered on the kit's host for it.
+  const oauth = Object.fromEntries(entries.filter(entry => entry.auth[0].kind === 'oauth2').map(entry => [entry.id, { client: OAUTH_CLIENT, values: kitValues(entry) }]));
+  const config: AppConfig = { entries, baseUrl: '', oauth, ...memoryStores(), withLock: memoryLock(), webhookSecrets,
     keys: { current: 1, writeFormat: 2, get: () => Promise.resolve(key) }, fetch: world.fetch };
   const server = referenceApp(config);
   server.listen(0, '127.0.0.1');

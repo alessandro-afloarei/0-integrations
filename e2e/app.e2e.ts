@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, expect, test } from 'vitest';
 import { signInWith } from '0-integrations/catalogue';
+import { gitlab } from '0-integrations/catalogue/gitlab';
 import { linear } from '0-integrations/catalogue/linear';
 import { slack } from '0-integrations/catalogue/slack';
 import { zoominfo } from '0-integrations/catalogue/zoominfo';
@@ -50,6 +51,14 @@ test('a callback with another state, or from a browser without its cookie, is 40
   expect((await fetch(other, { headers: { cookie } })).status).toBe(400);
   expect(asked('grant_type=authorization_code')).toBe(0);
   expect((await fetch(back, { headers: { cookie } })).status).toBe(201);
+});
+
+test('an OAuth 2 connect goes to the host its client was registered on, never one the browser names', async () => {
+  const oauth = signInWith(gitlab, 'oauth2');
+  world.serve(fakeProvider(oauth, { key: GOOD_KEY, values: kitValues(oauth) }));
+  const app = await open([oauth]);
+  expect((await browse(world.fetch, `${app.url}/connect/gitlab?host=attacker.kit.test`)).status).toBe(201);
+  expect(world.seen.filter(call => new URL(call.url).hostname === 'attacker.kit.test')).toEqual([]);
 });
 
 test("Linear's key: connect with the key, a call", async () => {

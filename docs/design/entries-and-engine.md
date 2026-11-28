@@ -211,7 +211,8 @@ placeholder in its host needs no `http.host`. Jira's is the first: `baseUrl:
   `authorizeUrl`, before every exchange, refresh, revoke and token request, and where a call chooses a named base,
   before anything is built or sent, and the table runs it as a rule on every sign-in. An entry whose hosts are all fixed
   (a value only in the base's path) is unaffected. No value is ever read from the callback's query: the callback is the
-  person's browser.
+  person's browser. An app's OAuth 2 client belongs to the host it was registered on: its secret goes only to that
+  host, so an app never takes an OAuth 2 host from a request without finding the client registered there.
 - **A host chosen from a field's own list.** A placeholder that is a URL's whole host (`https://{name}`) and names a
   plain field with a list of `choices` is a *chosen* host: the entry wrote every host it may take. It is no typed host:
   beside fixed OAuth 2 URLs and a fixed token request URL, and beside other chosen hosts, it is no split

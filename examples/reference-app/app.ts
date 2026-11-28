@@ -15,7 +15,9 @@ export type AppConfig = {
   entries: readonly Entry[];
   /** The app's own origin, for its redirect URIs and webhook URLs. */
   baseUrl: string;
-  oauthClient: { clientId: string; clientSecret: string };
+  /** Each OAuth 2 entry's client by entry id, with the plain values (a host) it was registered for: its secret goes to
+   * that host alone, so neither is ever taken from a request. */
+  oauth: Readonly<Record<string, { client: Client; values?: Readonly<Record<string, string>> }>>;
   keys: KeySource;
   secrets: SecretStore & { put(connectionId: string, tenantId: string, sealed: Sealed): void };
   tenantKeys: TenantKeyStore;
@@ -29,7 +31,8 @@ export type AppConfig = {
 const TENANT = 'app';
 /** The app's webhook body cap: its own choice, which the library takes as an argument. */
 const MAX_WEBHOOK_BYTES = 1024 * 1024;
-type Connection = { entry: Entry; values: Readonly<Record<string, unknown>>; token?: (rejected?: string) => Promise<string> };
+type Client = { clientId: string; clientSecret: string };
+type Connection = { entry: Entry; values: Readonly<Record<string, unknown>>; client?: Client; token?: (rejected?: string) => Promise<string> };
 
 const json = (res: ServerResponse, status: number, body?: unknown, headers: Record<string, string> = {}) => {
   res.writeHead(status, body === undefined ? headers : { 'content-type': 'application/json', ...headers }).end(body === undefined ? undefined : JSON.stringify(body));
@@ -49,7 +52,7 @@ function fail(res: ServerResponse, error: unknown): void {
 }
 
 export function referenceApp(config: AppConfig): Server {
-  const { secrets, tenantKeys, withLock, oauthClient, fetch } = config;
+  const { secrets, tenantKeys, withLock, fetch } = config;
   const vault = createVault({ tenantKeys, keys: config.keys });
   const options = fetch === undefined ? {} : { fetch };
   // The app's own records: a connect in flight by its state, a connection by its id, and the deliveries handled.
@@ -57,15 +60,17 @@ export function referenceApp(config: AppConfig): Server {
   const connections = new Map<string, Connection>();
   const delivered = new Set<string>();
   const entryOf = (id: string) => config.entries.find(entry => entry.id === id);
+  const oauthOf = (id: string) => (Object.hasOwn(config.oauth, id) ? config.oauth[id] : undefined);
 
-  async function keep(entry: Entry, secret: unknown, values: Readonly<Record<string, unknown>>) {
+  /** An OAuth 2 connection keeps the client it was made with, for its refresh and its revoke. */
+  async function keep(entry: Entry, secret: unknown, values: Readonly<Record<string, unknown>>, client?: Client) {
     const connection = randomUUID();
     secrets.put(connection, TENANT, await vault.seal(TENANT, connection, secret));
     const [auth] = entry.auth;
-    const token = auth.kind === 'oauth2' ? (rejected?: string) => accessToken({ connectionId: connection, secrets, vault, withLock, provider: entry, rejected,
-      refresh: (refreshToken: string) => refreshGrant(entry, oauthClient, refreshToken, { ...options, values }) })
+    const token = auth.kind === 'oauth2' && client ? (rejected?: string) => accessToken({ connectionId: connection, secrets, vault, withLock, provider: entry, rejected,
+      refresh: (refreshToken: string) => refreshGrant(entry, client, refreshToken, { ...options, values }) })
       : auth.kind === 'token' ? tokenSource(entry, { secret: secret as Record<string, string>, values, ...options }) : undefined;
-    connections.set(connection, { entry, values, ...(token ? { token } : {}) });
+    connections.set(connection, { entry, values, ...(client ? { client } : {}), ...(token ? { token } : {}) });
     return connection;
   }
 
@@ -73,11 +78,13 @@ export function referenceApp(config: AppConfig): Server {
     const url = new URL(req.url ?? '/', config.baseUrl);
     const [, area = '', id = '', part, op = ''] = url.pathname.split('/').map(decodeURIComponent);
     const entry = entryOf(id);
+    const own = oauthOf(id);
     if (area === 'connect' && entry && req.method === 'GET') {
       // OAuth 2: the state and the verifier stay on the server, the state bound to this browser by a cookie.
+      if (own === undefined) { json(res, 400, { error: 'not_oauth' }); return; }
       const state = randomUUID();
-      const start = await startConnect(entry, { clientId: oauthClient.clientId, redirectUri: `${config.baseUrl}/callback/${id}`, state,
-        values: Object.fromEntries(url.searchParams) });
+      const start = await startConnect(entry, { clientId: own.client.clientId, redirectUri: `${config.baseUrl}/callback/${id}`, state,
+        values: own.values ?? {} });
       if (start.kind !== 'redirect') { json(res, 400, { error: 'not_oauth' }); return; }
       pending.set(state, { entry, codeVerifier: start.codeVerifier, values: start.values });
       json(res, 302, undefined, { location: start.url, 'set-cookie': `state=${state}; HttpOnly; Path=/; SameSite=Lax` });
@@ -89,19 +96,19 @@ export function referenceApp(config: AppConfig): Server {
     } else if (area === 'callback' && entry) {
       const state = url.searchParams.get('state') ?? '';
       const kept = pending.get(state);
-      if (kept === undefined || kept.entry !== entry || !(req.headers.cookie ?? '').split(/;\s*/u).includes(`state=${state}`)) { json(res, 400, { error: 'state_mismatch' }); return; }
+      if (kept === undefined || own === undefined || kept.entry !== entry || !(req.headers.cookie ?? '').split(/;\s*/u).includes(`state=${state}`)) { json(res, 400, { error: 'state_mismatch' }); return; }
       pending.delete(state);
-      const done = await finishConnect(entry, { client: oauthClient, code: url.searchParams.get('code') ?? '', redirectUri: `${config.baseUrl}/callback/${id}`,
+      const done = await finishConnect(entry, { client: own.client, code: url.searchParams.get('code') ?? '', redirectUri: `${config.baseUrl}/callback/${id}`,
         codeVerifier: kept.codeVerifier, values: kept.values, onRevokeFailed: () => undefined, ...options });
-      json(res, 201, { connection: await keep(entry, done.secret, done.values), account: done.account });
+      json(res, 201, { connection: await keep(entry, done.secret, done.values, own.client), account: done.account });
     } else if (area === 'connections') {
       const connection = connections.get(id);
       if (connection === undefined) { json(res, 404, { error: 'connection_unknown' }); return; }
-      const { entry: provider, values } = connection;
+      const { entry: provider, values, client: held } = connection;
       if (req.method === 'DELETE') {
-        if (provider.auth[0].kind === 'oauth2' && provider.revoke !== undefined) {
+        if (held !== undefined && provider.revoke !== undefined) {
           const grant = (await readSecret({ connectionId: id, secrets, vault })).value as Grant;
-          await revokeGrant(provider, { ...grant, client: oauthClient, values, ...options });
+          await revokeGrant(provider, { ...grant, client: held, values, ...options });
         }
         connections.delete(id);
         json(res, 204);

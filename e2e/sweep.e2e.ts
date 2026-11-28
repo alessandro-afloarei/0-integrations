@@ -42,7 +42,7 @@ describe.each(signIns)('$label', ({ entry, kind, first, one, label }) => {
     : sendsToSignIn ? 'connects with the key, and refuses a bad one' : 'connects, though its sign-in sends nothing to check the key', async () => {
     let done: Response;
     if (kind === 'oauth2') {
-      const start = await fetch(`${app.url}/connect/${entry.id}?${new URLSearchParams(values).toString()}`, { redirect: 'manual' });
+      const start = await fetch(`${app.url}/connect/${entry.id}`, { redirect: 'manual' });
       const authorize = new URL(start.headers.get('location') ?? '');
       expect(authorize.searchParams.get('code_challenge_method')).toBe((one.auth[0] as { pkce?: false }).pkce === false ? null : 'S256');
       const back = new URL((await world.fetch(authorize, { redirect: 'manual' })).headers.get('location') ?? '');
