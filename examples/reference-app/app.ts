@@ -68,7 +68,6 @@ export function referenceApp(config: AppConfig): Server {
   const connections = new Map<string, Connection>();
   const delivered = new Set<string>();
   const entryOf = (id: string) => config.entries.find(entry => entry.id === id);
-  const oauthOf = (id: string) => (Object.hasOwn(config.oauth, id) ? config.oauth[id] : undefined);
 
   /** An OAuth 2 connection keeps the client it was made with, for its refresh and its revoke. */
   async function keep(entry: Entry, secret: unknown, values: Readonly<Record<string, unknown>>, client?: Client) {
@@ -86,7 +85,7 @@ export function referenceApp(config: AppConfig): Server {
     const url = new URL(req.url ?? '/', config.baseUrl);
     const [, area = '', id = '', part, op = ''] = url.pathname.split('/').map(decodeURIComponent);
     const entry = entryOf(id);
-    const own = oauthOf(id);
+    const own = Object.hasOwn(config.oauth, id) ? config.oauth[id] : undefined;
     if (area === 'connect' && entry && req.method === 'GET') {
       // OAuth 2: the state and the verifier stay on the server, the state bound to this browser by a cookie.
       if (own === undefined) { json(res, 400, { error: 'not_oauth' }); return; }

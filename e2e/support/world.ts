@@ -57,9 +57,10 @@ export async function openWorld(): Promise<World> {
       const request = new Request(input, init);
       const url = new URL(request.url);
       const body = ['GET', 'HEAD'].includes(request.method) ? undefined : await request.arrayBuffer();
-      const answer = url.hostname === '127.0.0.1' || url.hostname === 'localhost' ? await globalThis.fetch(input, { ...init, redirect: 'manual' })
-        : await globalThis.fetch(at + url.pathname + url.search, { method: request.method, headers: [...request.headers, ['x-world-origin', url.origin]],
-          redirect: 'manual', signal: request.signal, ...(body ? { body } : {}) });
+      const loopback = url.hostname === '127.0.0.1' || url.hostname === 'localhost';
+      const answer = await (loopback ? globalThis.fetch(input, { ...init, redirect: 'manual' })
+        : globalThis.fetch(at + url.pathname + url.search, { method: request.method, headers: [...request.headers, ['x-world-origin', url.origin]],
+          redirect: 'manual', signal: request.signal, ...(body ? { body } : {}) }));
       const location = answer.headers.get('location');
       if (request.redirect !== 'manual' && answer.status >= 300 && answer.status < 400 && location !== null) {
         throw new Error(`world: a redirect to ${location} was asked to be followed; follow it by hand`);
