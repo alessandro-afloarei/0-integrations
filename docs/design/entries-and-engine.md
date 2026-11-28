@@ -1066,22 +1066,26 @@ analytics, media uploads, ads, links, referral programs and webhook management.
 
 `finance` has three halves: a billing or payments product declares the billing half, an accounting or invoicing product
 the accounting half, a bank or a spend product the banking and spend half; one half unless its pages hold two. A
-revenue-analytics tool and a tax tool declare the billing half's reads and the creates that move nothing; a tax tool
+revenue-analytics tool and a tax tool declare the billing half's reads and the writes that move nothing; a tax tool
 also declares `<taxCodes>.list`. Each slot is one object, as in `support`. Where the page has them, an entry may also
 declare `<refunds>.list`, `<refunds>.get`, `<payouts>.list`, `<payouts>.get`, `<disputes>.list` and `<disputes>.get`,
-reads only.
+reads only. The list a declared operation's required parameter is chosen from may be declared beside the row, a read,
+as `support` declares its inboxes (Patreon's campaigns, Baremetrics' sources, AvaTax's companies).
 
 Nothing that moves money and nothing sent to a customer is declared: a charge, a payment, a refund, a payout, a
 transfer, a subscription create or change, a payment record, an invoice send, issue, finalize, void or email, a payment
 link, a dunning action, a card issued and a member invited are rows under
 [Declared in part](../waiting-list.md#declared-in-part). An action is never declared as a read, whatever its method (an
-invoice emailed by a GET is a send). An `<invoices>.create` or `<bills>.create` is declared only where the entry can
-force a draft: a value that would issue or send it is fixed by a [literal](#operations) (`status: 'draft'`,
-`auto_advance: false`) or the page says a create is always a draft; its leading comment says the call itself sends and
-charges nothing. An invoice update declares fields only, never a status or an action that sends, marks sent or approves.
-A `<customers>.create` or `.update`, a `<contacts>` and a `<vendors>` write declare contact and address fields only,
-never a card, a payment method, a bank account or a field that collects a payment. An update is declared only where the
-page says it merges; one that replaces the object is not declared with optional fields.
+invoice emailed by a GET is a send), and a read with a parameter that would make it act is declared with that
+parameter fixed by a literal (Sage's invoice read sends `mark_as_sent=false`). An `<invoices>.create` or
+`<bills>.create` is declared only where the entry can force a draft: a value that would issue or send it is fixed by a
+[literal](#operations) (`status: 'draft'`, `auto_advance: false`) or the page says a create is always a draft; its
+leading comment says the call itself sends and charges nothing. An invoice update declares fields only, never a status
+or an action that sends, marks sent or approves. A `<customers>.create` or `.update`, a `<contacts>` and a `<vendors>`
+write declare contact and address fields only, never a card, a payment method, a bank account or a field that collects
+a payment. Where a spend or payables product pays to a vendor's address on file, a vendor update declares no address (a
+create may, its description saying so). An update is declared only where the page says it merges; one that replaces
+the object is not declared with optional fields.
 
 A tax tool declares no transaction or order create: it feeds a tax return and is billed per call. An analytics tool's
 imports (an invoice, a charge, a transaction recorded for its metrics) are rows under Declared in part. Every write is
