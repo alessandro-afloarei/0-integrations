@@ -5,6 +5,7 @@ import { authorizeUrl, exchangeCode, pkcePair, refreshGrant, requestToken, revok
 import { defineProvider, type Entry } from './catalogue.js';
 import { figma } from './catalogue/figma.js';
 import { getresponse } from './catalogue/getresponse.js';
+import { github } from './catalogue/github.js';
 import { google } from './catalogue/google.js';
 import { hubspot } from './catalogue/hubspot.js';
 import { microsoft } from './catalogue/microsoft.js';
@@ -1167,6 +1168,13 @@ describe('a revoke the app\'s client signs', () => {
         '{"access_token":"private-access"}'],
       ['POST', 'https://auth.test/disconnect', 'application/x-www-form-urlencoded;charset=UTF-8', undefined, undefined,
         'token=private-refresh&client_id=id&client_secret=private-client-secret']]);
+  });
+
+  test("GitHub's revoke deletes the one token this connection holds, never the grant with the person's other tokens of the app", async () => {
+    const fake = answering(() => new Response(null, { status: 204 }));
+    await revokeGrant(github, { ...grant, client, fetch: fake.fetch });
+    expect(fake.calls.map(call => [call.method, call.url, call.headers.authorization, call.body])).toEqual([['DELETE',
+      'https://api.github.com/applications/id/token', `Basic ${Buffer.from('id:private-client-secret').toString('base64')}`, '{"access_token":"private-access"}']]);
   });
 
   test('without the client it is `oauth_client_required`, before a token is read or anything is sent', async () => {

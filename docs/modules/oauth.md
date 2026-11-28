@@ -42,7 +42,7 @@ one of the choices is `base_host_refused` before the client secret or a token is
 `revokeGrant` default `fetch` to `guardedFetch` for an entry whose host is typed, else the global one. The exchange, a
 refresh and an RFC 7009 revoke never follow a redirect (a 3xx is `request_failed`); a revoke by request is an ordinary
 call, which follows a redirect only on the same origin, never to another host. A `client` revoke (GitHub's
-`DELETE /applications/{clientId}/grant`, Basic, the access token in a JSON body) is one request the app's client signs:
+`DELETE /applications/{clientId}/token`, Basic, the access token in a JSON body) is one request the app's client signs:
 its templates name `{token}`, `{clientId}`, `{clientSecret}` and the plain fields, `{clientId}` is one encoded segment
 of its URL, it is sent once with the entry's `http.headers` and never redirected, and no error detail holds the secret,
 the token or the client's Basic value, raw or form-encoded, whether it is sent or not; `revokeGrant` needs `client` for

@@ -114,8 +114,9 @@ Nothing here is released yet.
 - New: an OAuth 2 entry may keep a value the callback carries as one path segment of its base
   (`save: { realmId: 'callback.realmId' }`), proven by identify before it is kept; `finishConnect` takes `callback` for
   such an entry.
-- Breaking: a revoke may be one request the app's OAuth client signs (`revoke: { client }`); GitHub, Acuity Scheduling
-  and Kit revoke their grants, so `revokeGrant` needs `client` for them.
+- Breaking: a revoke may be one request the app's OAuth client signs (`revoke: { client }`); GitHub (the one token a
+  connection holds, never the person's other tokens of the app), Acuity Scheduling and Kit revoke their grants, so
+  `revokeGrant` needs `client` for them.
 - New: Sprout Social adds its machine-to-machine token (client credentials, `scope=organization_id`) as a second
   sign-in, after its API token: `signInWith(sproutsocial, 'token')`, its fields `clientId`, `clientSecret` and
   `customerId`.
