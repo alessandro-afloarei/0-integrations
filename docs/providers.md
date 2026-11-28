@@ -169,7 +169,7 @@ Generated from `src/catalogue/` by `pnpm providers`: do not edit. 210 providers:
 | [Render](https://api-docs.render.com/reference/authentication) | code | key | deploys.list, deploys.get, deploys.create, services.list | standard | declared |
 | [Reply.io](https://docs.reply.io/api-reference/authentication) | sales | key | sequences.list, contacts.list, contacts.get, contacts.create, contacts.update, contactLinks.create | — | declared |
 | [Resend](https://resend.com/docs/api-reference/introduction) | mail | OAuth 2, key | emails.list, emails.get, domains.list, emails.create | standard | declared |
-| [RevenueCat](https://www.revenuecat.com/docs/projects/oauth-setup) | finance | OAuth 2, key | customers.list, customers.get, subscriptions.list, subscriptions.get, invoices.list, products.list | hmac | declared |
+| [RevenueCat](https://www.revenuecat.com/docs/projects/oauth-setup) | finance | OAuth 2 | customers.list, customers.get, subscriptions.list, subscriptions.get, invoices.list, products.list | hmac | declared |
 | [RocketReach](https://docs.rocketreach.co/reference/rocketreach-api-account) | sales | key | people.search, people.get, companies.search, companies.get | hmac | declared |
 | [Rollbar](https://docs.rollbar.com/reference/getting-started-1) | monitoring | key | items.list, items.get, items.update | — | declared |
 | [Sage Accounting](https://developer.sage.com/accounting/docs/v1.0.0/guides/learning/authenticating/authentication.md) | finance | OAuth 2 | contacts.list, contacts.get, contacts.create, salesInvoices.list, salesInvoices.get, salesInvoices.create, ledgerAccounts.list, purchaseInvoices.list, purchaseInvoices.get, products.list, taxRates.list | — | declared |

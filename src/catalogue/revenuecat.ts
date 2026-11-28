@@ -1,9 +1,9 @@
 import { defineProvider } from '../catalogue.js';
 
-/** RevenueCat, REST API v2: OAuth 2 for a client other developers connect (RevenueCat Support registers the client:
- * "Contact our support team to register your client"), or a secret API key for your own project; reads only. A 429
- * states `Retry-After` in seconds; lists follow `next_page` (https://www.revenuecat.com/docs/api-v2); webhook
- * signing: https://www.revenuecat.com/docs/integrations/webhooks */
+/** RevenueCat, REST API v2, by OAuth 2 alone, for a client other developers connect (RevenueCat Support registers the
+ * client: "Contact our support team to register your client"); a token reaches every project of its developer, and each
+ * call names its project; reads only. A 429 states `Retry-After` in seconds; lists follow `next_page`
+ * (https://www.revenuecat.com/docs/api-v2); webhook signing: https://www.revenuecat.com/docs/integrations/webhooks */
 const customer = { id: 'string', project_id: 'string', first_seen_at: 'integer', 'last_seen_at?': 'integer',
   'last_seen_country?': 'string', 'last_seen_platform?': 'string' } as const;
 const subscription = { id: 'string', customer_id: 'string', 'product_id?': 'string', status: 'string', starts_at: 'integer',
@@ -20,14 +20,13 @@ export const revenuecat = defineProvider({
   id: 'revenuecat', name: 'RevenueCat', docs: 'https://www.revenuecat.com/docs/projects/oauth-setup',
   categories: ['finance'],
   auth: [{ kind: 'oauth2', authorizeUrl: 'https://api.revenuecat.com/oauth2/authorize', tokenUrl: 'https://api.revenuecat.com/oauth2/token',
-    clientAuth: 'basic', authorizeParams: { response_type: 'code' } },
-  { kind: 'key', fields: [{ name: 'secretKey', title: 'Secret API key', secret: true,
-    help: 'For your own project: a V2 secret key (sk_) from API keys in the project settings, with read permission for customer information and project configuration. A client that other developers connect uses OAuth 2 instead, as RevenueCat asks.' }] }],
+    clientAuth: 'basic', authorizeParams: { response_type: 'code' } }],
   // Developer-level tokens, limited to these scopes; refreshing rotates both tokens.
   scopes: { default: ['project_configuration:projects:read', 'customer_information:customers:read',
     'customer_information:subscriptions:read', 'customer_information:invoices:read', 'project_configuration:products:read'] },
   http: { baseUrl: 'https://api.revenuecat.com/v2', retry: {} },
-  // A credential check: a key is project-wide and an OAuth 2 token reaches every project of its developer.
+  // A credential check: a token reaches every project its developer owns or collaborates on, and no endpoint names
+  // the developer.
   identify: { request: { path: '/projects' } },
   errors: { detail: 'type' },
   // With HMAC signing on: `t=<seconds>,v1=<hex>` over `<t>.<raw body>`; retries keep the event's `id`. The other
