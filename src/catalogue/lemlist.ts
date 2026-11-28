@@ -22,7 +22,7 @@ export const lemlist = defineProvider({
   http: { baseUrl: 'https://api.lemlist.com/api', minIntervalMs: 100, retry: {} },
   identify: { request: { path: '/team' }, id: '_id', name: 'name' },
   errors: { detail: 'error.code' },
-  paging: { contacts: { kind: 'offset', send: { query: 'offset' }, list: 'data' } },
+  paging: { contacts: { kind: 'offset', send: { query: 'offset' }, list: 'data', total: { entries: 'total' } } },
   operations: {
     'campaigns.list': { docs: `${ref}/campaigns/get-many-campaigns`, path: '/campaigns?version=v2',
       params: { limit: { in: 'query', type: 'integer', description: 'At most 100, 100 by default.' },
