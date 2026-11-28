@@ -44,7 +44,8 @@ export const paddle = defineProvider({
     'customers.create': { docs: `${ref}/customers/create-customer`, method: 'POST', path: '/customers', kind: 'write',
       params: { email: { in: 'body', type: 'string', required: true }, name: { in: 'body', type: 'string', nullable: true } },
       result: { data: customer } },
-    // Changes a customer's name or email address; a field left out keeps its value.
+    // Changes a customer's name or email address; a field left out keeps its value:
+    // https://developer.paddle.com/api-reference/about/data-types
     'customers.update': { docs: `${ref}/customers/update-customer`, method: 'PATCH', path: '/customers/{customer_id}',
       kind: 'write',
       params: { customer_id: { in: 'path', type: 'string', required: true },
