@@ -124,3 +124,27 @@ test("a revoke the client signs leaves as declared: a DELETE with a JSON body an
     ['POST', 'https://auth.mech.test/disconnect', 'application/x-www-form-urlencoded;charset=UTF-8', undefined, 'token=rt&client_id=cid&client_secret=shh'],
     ['DELETE', 'https://auth.mech.test/applications/cid/grant', 'application/json', `Basic ${Buffer.from('cid:shh').toString('base64')}`, '{"access_token":"at"}']]);
 });
+
+test('a revoke the client signs, answered 429 with `invalid_grant`, is `rate_limited` after one request: the grant stands', async () => {
+  const deleting = defineProvider({ ...oauth, revoke: { client: { url: 'https://auth.mech.test/applications/{clientId}/grant', method: 'DELETE', token: 'access',
+    body: { access_token: '{token}' }, json: true, basic: ['{clientId}', '{clientSecret}'] } } });
+  world.script(call => call.url.includes('/applications/'), (_request, response) => {
+    response.writeHead(429, { 'content-type': 'application/json', 'retry-after': '0.2' }).end('{"error":"invalid_grant"}');
+  });
+  await expect(revokeGrant(deleting, { accessToken: 'at', client, fetch: world.fetch })).rejects.toMatchObject({ code: 'rate_limited', status: 429, retryAfterMs: 200 });
+  expect(world.seen.map(call => [call.method, call.url])).toEqual([['DELETE', 'https://auth.mech.test/applications/cid/grant']]);
+});
+
+test('a key or a token sign-in whose base holds `..` in a path value is refused with nothing sent', async () => {
+  const pathed = defineProvider({ id: 'mech', name: 'Mechanism', fields: [{ name: 'apiKey', title: 'API key', secret: true },
+    { name: 'customerId', title: 'Customer ID' }], auth: [{ kind: 'key', send: { header: 'api-key' } }, { kind: 'token',
+    fields: [{ name: 'clientId', title: 'Client ID' }, { name: 'clientSecret', title: 'Client secret', secret: true }, { name: 'customerId', title: 'Customer ID' }],
+    request: { url: tokenUrl, body: { grant_type: 'client_credentials', client_id: '{clientId}', client_secret: '{clientSecret}' } } }],
+    http: { baseUrl: `${base}/{customerId}` }, identify: { request: { path: '/me' }, id: 'id' } });
+  world.serve([{ url: /./u, respond: () => Response.json({ access_token: 'minted', id: 'acct' }) }]);
+  await expect(finishConnect(signInWith(pathed, 'token'), { secret: { clientSecret: 'shh' }, values: { clientId: 'cid', customerId: '..' }, fetch: world.fetch }))
+    .rejects.toThrow(new TypeError('base_value_invalid: mech {customerId}'));
+  await expect(finishConnect(signInWith(pathed, 'key'), { secret: { apiKey: 'pasted' }, values: { customerId: '..' }, fetch: world.fetch }))
+    .rejects.toThrow(new TypeError('base_value_invalid: mech {customerId}'));
+  expect(world.seen).toEqual([]);
+});
