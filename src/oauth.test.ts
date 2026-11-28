@@ -1215,6 +1215,22 @@ describe('a revoke the app\'s client signs', () => {
       .rejects.toMatchObject({ code: 'request_failed', status: 302 });
   });
 
+  test.each([[429, 'rate_limited', 2000], [503, 'unavailable', 2000], [302, 'request_failed', null]] as const)(
+    'a %i is read by its status alone, whatever revoked or gone code its body names', async (status, code, retryAfterMs) => {
+      const coded = defineProvider({ ...deleting, errors: { detail: 'error', revoked: ['token_revoked'] } });
+      for (const error of ['token_revoked', 'gone', 'invalid_grant']) {
+        const fake = answering(() => Response.json({ error }, { status, headers: { 'retry-after': '2', location: 'https://evil.test/' } }));
+        await expect(revokeGrant(coded, { ...grant, client, fetch: fake.fetch })).rejects.toMatchObject({ code, status, detail: null, retryAfterMs });
+        expect(fake.calls).toHaveLength(1);
+      }
+    });
+
+  test('a 2xx the entry marks failed is not done', async () => {
+    const marked = defineProvider({ ...deleting, errors: { detail: 'error', failed: { path: 'ok', equals: false } } });
+    const fake = answering(() => Response.json({ ok: false, error: 'not_revoked' }));
+    await expect(revokeGrant(marked, { ...grant, client, fetch: fake.fetch })).rejects.toMatchObject({ code: 'request_failed', status: 200, detail: 'not_revoked' });
+  });
+
   test('a connect whose identify fails revokes the fresh grant through it', async () => {
     const identified = defineProvider({ ...deleting, auth: [{ ...deleting.auth[0], pkce: false }], identify: { request: { path: '/me' }, id: 'id' } });
     const fake = fakeFetch([{ url: 'https://auth.test/token', respond: () => Response.json({ access_token: 'fresh' }) },

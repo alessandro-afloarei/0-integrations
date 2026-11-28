@@ -118,6 +118,13 @@ function context(entry: Entry, credentials: AnyClient, input: Sent, refresh = fa
 
 type Context = ReturnType<typeof context>;
 
+/** A limit or an outage, read by its status alone (a header's wait, on a 429): whatever the body says, no refusal of the grant. */
+function limitOrOutage(entry: Entry, status: number, headers: Headers): ProviderHttpError | null {
+  if (status !== 429 && status < 500) return null;
+  const stated = declaredWait(entry.http.retry?.wait, { status, headers, body: undefined }, Date.now());
+  return new ProviderHttpError(status === 429 ? 'rate_limited' : 'unavailable', status, null, { retryAfterMs: retryAfterMs(headers, Date.now(), stated) });
+}
+
 /** An OAuth refusal: `invalid_grant` or a revoked code is a gone grant; the detail never holds what the request sent. */
 function refusal(code: string, entry: Entry, status: number, secrets: readonly string[]): Error {
   const detail = safeDetail(code, secrets);
@@ -134,11 +141,8 @@ async function send(c: Context, entry: Entry, secrets: readonly string[], work: 
     throw new ProviderHttpError('unavailable', null);
   }
   if (exchange) return response; // the exchange reads every answer itself
-  // Whatever the body says: a limit or an outage is no refusal of the grant.
-  if (response.status === 429 || response.status >= 500) {
-    const stated = declaredWait(entry.http.retry?.wait, { status: response.status, headers: response.headers, body: undefined }, Date.now()); // a header's, on a 429
-    throw new ProviderHttpError(response.status === 429 ? 'rate_limited' : 'unavailable', response.status, null, { retryAfterMs: retryAfterMs(response.headers, Date.now(), stated) });
-  }
+  const limited = limitOrOutage(entry, response.status, response.headers);
+  if (limited) throw limited;
   // A refusal is read from its body: oauth4webapi reads a `WWW-Authenticate` challenge (Doorkeeper's on every error) first.
   if (!response.ok && response.headers.has('www-authenticate')) {
     return new Response(response.body, { status: response.status, headers: [...response.headers].filter(([name]) => name !== 'www-authenticate') });
@@ -213,8 +217,9 @@ async function revokeToken(c: Context, entry: Entry, token: string): Promise<voi
 }
 
 /** Revokes what the entry's `revoke` names. Done also when the entry declares none, when the grant lacks the token it
- * names once its URLs pass (each filled and checked before a token is read), and when the grant is already gone: a 2xx, `invalid_grant`, a revoked code, a `goneErrors` detail, and an RFC 7009
- * revoke's 404 (a request revoke's 404 is a missing route, not a gone token).
+ * names once its URLs pass (each filled and checked before a token is read), and when the grant is already gone: a 2xx,
+ * `invalid_grant`, a revoked code, a `goneErrors` detail, and an RFC 7009 revoke's 404 (a request or `client` revoke's
+ * 404 is a missing route, not a gone token); never a 3xx, a 429 or a 5xx, read by their status alone.
  * `client` is the OAuth app, sent by an RFC 7009 revoke and a `client` revoke, each refusing to start without it. */
 export async function revokeGrant<const E extends Entry>(entry: E, input: { accessToken?: string; refreshToken?: string | null;
   client?: OAuthClient<E>; fetch?: typeof globalThis.fetch } & ValuesOption<Kept<E>>): Promise<void> {
@@ -247,9 +252,15 @@ export async function revokeGrant<const E extends Entry>(entry: E, input: { acce
       const read = (name: string) => (Object.hasOwn(named, name) ? named[name] : plainValue(values, name));
       const { response } = await sendSigned(entry, url, signed, headers, read, name => name === 'token' || name === 'clientSecret',
         input.fetch ?? defaultFetch(entry), [token, clientSecret ?? '']);
-      // RFC 6749 §5.2: `invalid_grant` is a refusal (400 or 401), never a limit, an outage or a redirect.
-      if ((response.status >= 200 && response.status < 300) || ([400, 401].includes(response.status) && readPath(response.data, 'error') === 'invalid_grant')) return;
-      throw classify(entry, response) ?? new ProviderHttpError('request_failed', response.status);
+      // A limit, an outage or a redirect by its status alone, as an RFC 7009 revoke reads it: never a gone grant.
+      const { status } = response;
+      const unanswered = limitOrOutage(entry, status, response.headers) ?? (status >= 300 && status < 400 ? new ProviderHttpError('request_failed', status) : null);
+      if (unanswered) throw unanswered;
+      // RFC 6749 §5.2: `invalid_grant` is a refusal (400 or 401). A 2xx is done unless the entry's rules find it failed.
+      if ([400, 401].includes(status) && readPath(response.data, 'error') === 'invalid_grant') return;
+      const failed = classify(entry, response);
+      if (failed) throw failed;
+      return;
     }
     const http = createClient(entry, { token: () => Promise.resolve(accessToken ?? ''), fetch: input.fetch ?? defaultFetch(entry),
       values: input.values ?? {}, ...callBase(entry, revoke.request) });
