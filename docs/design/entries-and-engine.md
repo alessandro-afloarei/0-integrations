@@ -1024,6 +1024,14 @@ One table test, `src/catalogue/catalogue.test.ts`, runs over every entry in the 
    recording.
 4. **Module fake**, when the provider's module has one: its kit runs the same cases against the fake, so the fake is
    held to the recording.
+5. **End to end.** `pnpm e2e` runs every entry, each sign-in on its own, through a small reference app over real sockets
+   on 127.0.0.1, against the fake derived from the entry: connect (an OAuth 2 sign-in through its authorize redirect,
+   its state and its PKCE challenge), seal and store the secret, identify, call every operation with the arguments its
+   parameters require, walk every paged list over two pages to its end, refresh on expiry, retry a 429 that states its
+   wait, accept a webhook delivery signed as declared, refuse it tampered, read a replay by its delivery id, answer a
+   challenge, and revoke. It runs the built package by its own name, never `src/`. Every entry passes the end-to-end
+   sweep; an entry it cannot run is a finding, listed with its reason in the sweep's own table, never skipped in
+   silence.
 
 A recording is a real capture from a real account; a made-up one tests the code but leaves the entry `declared`. The
 recorder (`src/record.test.ts`) records an entry with no module that sends a request to sign in, and refuses any other

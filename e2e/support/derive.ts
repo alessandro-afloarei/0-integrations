@@ -1,12 +1,15 @@
 import { randomBytes } from 'node:crypto';
 import { once } from 'node:events';
 import type { AddressInfo } from 'node:net';
-import type { Entry } from '0-integrations/catalogue';
+import type { Entry, Operation, Shape } from '0-integrations/catalogue';
 import { memoryLock, memoryStores } from '0-integrations/testing';
 import { referenceApp, type AppConfig } from '../../examples/reference-app/app.js';
 import type { World } from './world.js';
 
 export const GOOD_KEY = 'kit-good-key';
+
+/** The entries, or sign-ins (`id (kind)`), the sweep cannot run, each with the reason: a finding, never a silent skip. */
+export const NOT_RUN: Readonly<Record<string, string>> = {};
 export const OAUTH_CLIENT = { clientId: 'kit-client', clientSecret: 'kit-secret' };
 
 /** The reference app on its own loopback port, calling the providers through the world. */
@@ -37,4 +40,31 @@ export async function browse(fetch: typeof globalThis.fetch, start: string): Pro
     if (location === null) return response;
     url = new URL(location, url).href;
   }
+}
+
+const SAMPLES: Readonly<Record<string, unknown>> = { string: 'kit-1', integer: 1, number: 1, boolean: true, unknown: 'kit-1' };
+/** A value of a shape with only what it requires: each type name a kit value, a literal itself, a list one element, an
+ * object its required keys. */
+function sampled(shape: Shape): unknown {
+  if (Array.isArray(shape)) return [sampled((shape as readonly [Shape])[0])];
+  if (typeof shape === 'object') return Object.fromEntries(Object.entries(shape).filter(([key]) => !key.endsWith('?')).map(([key, inner]) => [key, sampled(inner)]));
+  return typeof shape === 'string' && Object.hasOwn(SAMPLES, shape) ? SAMPLES[shape] : shape;
+}
+/** An operation's arguments as its parameters require: each required one (an `enum` its first value), and each path of
+ * its first `anyOf` set. */
+export function sampleArgs(op: Operation): Record<string, unknown> {
+  const params = Object.entries(op.params ?? {});
+  const args: Record<string, unknown> = Object.fromEntries(params.filter(([, param]) => param.required).map(([name, param]) => [name, param.enum?.[0] ?? sampled(param.type)]));
+  for (const path of op.anyOf?.[0] ?? []) {
+    const [name = '', ...keys] = path.split('.');
+    const param = op.params?.[name];
+    // The shape at the path (a key named with or without its `?`), written there inside what is already given.
+    const shape = keys.reduce<Shape | undefined>((at, key) => { const object = at as Readonly<Record<string, Shape>> | undefined;
+      return object?.[key] ?? object?.[`${key}?`]; }, param?.type);
+    const parents = [name, ...keys];
+    const leaf = parents.pop() ?? name;
+    const into = parents.reduce((at, key) => (at[key] ??= {}) as Record<string, unknown>, args);
+    into[leaf] ??= (keys.length === 0 ? param?.enum?.[0] : undefined) ?? sampled(shape ?? 'string');
+  }
+  return args;
 }

@@ -1,0 +1,148 @@
+// Every sign-in of every entry plays its whole life through the reference app and the world, on the fake derived from
+// it: no per-entry code. An entry it cannot run is listed with its reason in NOT_RUN.
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { afterAll, beforeAll, describe, expect, test } from 'vitest';
+import { signInWith, type Entry } from '0-integrations/catalogue';
+import { tokenSource } from '0-integrations/oauth';
+import { fakeDelivery, fakeProvider, kitValues, type RecordedCall } from '0-integrations/testing';
+import { createVault } from '0-integrations/vault';
+import { GOOD_KEY, NOT_RUN, openApp, sampleArgs } from './support/derive.js';
+import { openWorld, type World } from './support/world.js';
+
+const catalogue = JSON.parse(readFileSync(fileURLToPath(import.meta.resolve('0-integrations/catalogue.json')), 'utf8')) as Entry[];
+type SignIn = { entry: Entry; kind: Entry['auth'][number]['kind']; first: boolean; one: Entry; label: string };
+const signIns = catalogue.flatMap(entry => entry.auth.map(({ kind }, at): SignIn => ({ entry, kind, first: at === 0,
+  one: signInWith(entry, kind), label: entry.auth.length > 1 ? `${entry.id} (${kind})` : entry.id })));
+const refreshes = (call: RecordedCall) => /grant_type\W{0,3}refresh_token/u.test(call.body);
+
+test('every exception names an entry or one of its sign-ins', () => {
+  for (const name of Object.keys(NOT_RUN)) expect(signIns.some(({ entry, label }) => name === entry.id || name === label)).toBe(true);
+});
+
+describe.each(signIns)('$label', ({ entry, kind, first, one, label }) => {
+  const reason = NOT_RUN[label] ?? NOT_RUN[entry.id];
+  if (reason !== undefined) { test.skip(`is not run: ${reason}`); return; }
+  const values = kitValues(one);
+  const webhook = first ? entry.webhook : undefined; // the entry's, played once
+  const operations = Object.entries(one.operations ?? {});
+  const sendsToSignIn = one.identify?.request !== undefined || kind === 'token';
+  let world: World;
+  let app: Awaited<ReturnType<typeof openApp>>;
+  let connection = '';
+  const call = (id: string, args: unknown) => app.send('POST', `/connections/${connection}/calls/${id}`, args);
+  beforeAll(async () => {
+    world = await openWorld();
+    world.serve(fakeProvider(one, { key: GOOD_KEY, values, expiresIn: 30 }));
+    app = await openApp(world, [one], webhook ? { [entry.id]: fakeDelivery(webhook, { url: 'https://kit.test' }).secret } : {});
+  });
+  afterAll(async () => { await Promise.all([world.close(), app.close()]); });
+
+  test(kind === 'oauth2' ? 'connects through its authorize redirect, its state and its PKCE challenge'
+    : sendsToSignIn ? 'connects with the key, and refuses a bad one' : 'connects, though its sign-in sends nothing to check the key', async () => {
+    let done: Response;
+    if (kind === 'oauth2') {
+      const start = await fetch(`${app.url}/connect/${entry.id}?${new URLSearchParams(values).toString()}`, { redirect: 'manual' });
+      const authorize = new URL(start.headers.get('location') ?? '');
+      expect(authorize.searchParams.get('code_challenge_method')).toBe((one.auth[0] as { pkce?: false }).pkce === false ? null : 'S256');
+      const back = new URL((await world.fetch(authorize, { redirect: 'manual' })).headers.get('location') ?? '');
+      const cookie = start.headers.get('set-cookie')?.split(';')[0] ?? '';
+      const before = world.seen.length;
+      expect((await fetch(back.href.replace(/state=[^&]*/u, 'state=kit-other-state'), { headers: { cookie } })).status).toBe(400);
+      expect(world.seen.length).toBe(before);
+      done = await fetch(back, { headers: { cookie } });
+    } else {
+      if (sendsToSignIn) expect((await app.send('POST', `/connect/${entry.id}`, { secret: 'kit-bad-key', values })).status).toBe(401);
+      done = await app.send('POST', `/connect/${entry.id}`, { secret: GOOD_KEY, values });
+    }
+    const answer = await done.json() as { connection: string; account: unknown };
+    expect({ status: done.status, answer }).toMatchObject({ status: 201 });
+    connection = answer.connection;
+    expect(answer.account === null).toBe(one.identify?.id === undefined);
+  });
+
+  test('seals the secret in the store', async () => {
+    const row = await app.config.secrets.read(connection);
+    if (row === null) throw new Error('no secret row for the connection');
+    await expect(createVault({ tenantKeys: app.config.tenantKeys, keys: app.config.keys }).open(row.tenantId, connection, row.sealed)).resolves.toBeDefined();
+    expect(JSON.stringify(row)).not.toMatch(/kit-good-key|kit-token|kit-refresh/u);
+  });
+
+  const [firstOperation] = operations;
+  if (kind === 'oauth2' && firstOperation) {
+    test('refreshes the grant on expiry, before its first call', async () => {
+      const before = world.seen.length;
+      await call(firstOperation[0], sampleArgs(firstOperation[1]));
+      expect(world.seen.slice(before).filter(refreshes)).toHaveLength(1);
+      expect((await app.config.secrets.read(connection))?.version).toBe(2);
+    });
+  }
+  if (kind === 'token') {
+    test('requests a new token once the one held is near its end', async () => {
+      const secret = one.fields?.find(field => field.secret === true)?.name ?? '';
+      const token = tokenSource(one, { secret: { [secret]: GOOD_KEY }, values, fetch: world.fetch });
+      await token();
+      const before = world.seen.length;
+      await token();
+      expect(world.seen.length).toBe(before + 1);
+    });
+  }
+
+  for (const [id, op] of operations) {
+    test(`calls ${id}${op.paging === undefined ? '' : ', walking two pages to the end'}`, async () => {
+      const before = world.seen.length;
+      const response = await call(id, sampleArgs(op));
+      const answer: unknown = await response.json();
+      expect({ status: response.status, answer }).toMatchObject({ status: 200 });
+      if (op.paging !== undefined) expect([(answer as unknown[]).length >= 2, world.seen.length - before >= 2]).toEqual([true, true]);
+    });
+  }
+
+  // The first read: a GET the entry does not declare a write (a call that spends credits is never retried).
+  const read = operations.find(([, op]) => !('graphql' in op) && (op.method ?? 'GET') === 'GET' && (op.kind ?? 'read') === 'read');
+  if (read) {
+    const retries = one.http.retry !== undefined && one.http.retry.limit !== 0;
+    test(retries ? 'retries a 429 that states its wait' : 'reports a 429, declaring no retry', async () => {
+      world.script(asked => asked.method === 'GET', (_request, response) => {
+        response.writeHead(429, { 'retry-after': '0.01', 'content-type': 'application/json' }).end('{}');
+      });
+      const before = world.seen.length;
+      const response = await call(read[0], sampleArgs(read[1]));
+      if (retries) expect([response.status, world.seen.slice(before).filter(asked => asked.method === 'GET').length >= 2]).toEqual([200, true]);
+      else expect([response.status, await response.json()]).toEqual([429, { error: 'rate_limited' }]);
+    });
+  }
+
+  if (webhook) {
+    test('takes a delivery signed as declared, refuses it tampered, and reads a replay by its delivery id', async () => {
+      const { request } = fakeDelivery(webhook, { url: `${app.url}/webhooks/${entry.id}`, body: { kit: true } });
+      const body = new Uint8Array(await request.arrayBuffer());
+      const post = (bytes: Uint8Array, headers = request.headers) => fetch(request.url, { method: 'POST', headers, body: bytes });
+      expect(await (await post(body)).json()).toEqual({ duplicate: false });
+      // One body byte changed, or, where the body is not signed, the credential header.
+      const headers = new Headers(request.headers);
+      const credential = webhook.kind === 'token' ? webhook.header : webhook.kind === 'basic' ? 'authorization' : undefined;
+      if (credential !== undefined) headers.set(credential, `${headers.get(credential) ?? ''}x`);
+      expect((await post(credential === undefined ? body.map((byte, at) => (at === 1 ? byte ^ 1 : byte)) : body, headers)).status).toBe(401);
+      expect(await (await post(body)).json()).toEqual({ duplicate: webhook.deliveryId !== undefined });
+    });
+    if (webhook.challenge) {
+      test('answers its challenge', async () => {
+        const answer = await fetch(fakeDelivery(webhook, { url: `${app.url}/webhooks/${entry.id}`, challenge: true }).request);
+        expect([answer.status, /kit-challenge|"type":1/u.test(await answer.text())]).toEqual([200, true]);
+      });
+    }
+  }
+
+  const { revoke } = one;
+  if (revoke) {
+    test('revokes the grant, and forgets the connection', async () => {
+      const before = world.seen.length;
+      expect((await app.send('DELETE', `/connections/${connection}`)).status).toBe(204);
+      const sent = world.seen.slice(before).filter(asked => !refreshes(asked));
+      expect(sent).toHaveLength(1);
+      expect(JSON.stringify(sent[0])).toContain('url' in revoke && revoke.token[0] === 'refresh' ? 'kit-refresh' : GOOD_KEY);
+      expect((await call('none', {})).status).toBe(404);
+    });
+  }
+});
