@@ -1,9 +1,9 @@
 import { defineProvider } from '../catalogue.js';
 
-/** ChartMogul, revenue analytics: the API key as the Basic user (https://dev.chartmogul.com/docs/authentication). Lists
- * page by `cursor` while `has_more` holds (https://dev.chartmogul.com/docs/pagination); a 429 is retried with backoff:
- * https://dev.chartmogul.com/docs/rate-limits, https://dev.chartmogul.com/docs/response-codes. Its imports of invoices
- * and transactions record history for its metrics and are not declared; nothing here charges or emails anyone. */
+/** ChartMogul, revenue analytics: the API key as the Basic user (https://dev.chartmogul.com/docs/authentication); the
+ * account: https://dev.chartmogul.com/reference/retrieve-account/. Lists page by `cursor` while `has_more` holds; a 429
+ * is retried: https://dev.chartmogul.com/docs/pagination, https://dev.chartmogul.com/docs/response-codes. Its invoice
+ * and transaction imports record history for its metrics, not declared; nothing here charges or emails anyone. */
 const ref = 'https://dev.chartmogul.com/reference';
 const customer = { uuid: 'string', 'id?': 'integer', 'external_id?': 'string', 'name?': 'string', 'email?': 'string',
   'company?': 'string', 'status?': 'string', 'data_source_uuid?': 'string' } as const;
@@ -39,7 +39,8 @@ export const chartmogul = defineProvider({
       params: { data_source_uuid: { in: 'body', type: 'string', required: true, description: 'The source the customer is from.' },
         external_id: { in: 'body', type: 'string', required: true, description: 'Your own unique id for the customer.' },
         ...contact, ...address }, result: customer },
-    // Changes the customer's contact and address fields it is sent; it moves no money and reaches no one.
+    // Changes the customer's contact and address fields it is sent; it moves no money and reaches no one. A field the
+    // person overrode keeps its value: "an overridden value is protected" from API requests without an override flag.
     'customers.update': { docs: `${ref}/customers/update/`, method: 'PATCH', path: '/customers/{customer_uuid}', kind: 'write',
       params: { customer_uuid: customerUuid, ...contact, ...address }, result: customer },
     'invoices.list': { docs: `${ref}/invoices/list/`, path: '/invoices', paging: 'cursor', records: 'invoices',
