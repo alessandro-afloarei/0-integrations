@@ -48,6 +48,10 @@ const acme = defineProvider({
     'members.list': { path: '/members', paging: 'cursor', records: 'data.members', result: { 'data?': { 'members?': [{ id: 'string' }] } } },
     // A records list inside a list's element, by its index.
     'items.list': { path: '/items', paging: 'cursor', records: 'data.boards.0.page.items', result: { data: { boards: [{ page: { items: [{ id: 'integer' }] } }] } } },
+    // A records list that is itself a list's element, by its index at the path's end.
+    'nested.list': { path: '/nested', paging: 'cursor', records: 'pages.0', result: { pages: [[{ id: 'string' }]] } },
+    // An index that is not canonical names no element, as the client reads it: the path is refused.
+    'padded.list': { path: '/padded', paging: 'cursor', records: 'boards.01.items', result: { boards: [{ items: [{ id: 'integer' }] }] } },
     // A list at the answer's top level is the records themselves.
     'builds.list': { path: '/builds', paging: 'cursor', result: [{ id: 'string', 'number?': 'integer' }] },
     user: { path: '/user' },
@@ -70,6 +74,8 @@ function typed() {
   expectTypeOf<Yielded<ReturnType<typeof api.events.list>>>().branded.toEqualTypeOf<{ whole: string }>();
   expectTypeOf<Yielded<ReturnType<typeof api.members.list>>>().branded.toEqualTypeOf<{ id: string }>();
   expectTypeOf<Yielded<ReturnType<typeof api.items.list>>>().branded.toEqualTypeOf<{ id: number }>();
+  expectTypeOf<Yielded<ReturnType<typeof api.nested.list>>>().branded.toEqualTypeOf<{ id: string }>();
+  expectTypeOf<Yielded<ReturnType<typeof api.padded.list>>>().toEqualTypeOf<unknown>();
   expectTypeOf<Yielded<ReturnType<typeof api.pages.all>>>().branded.toEqualTypeOf<{ n: number; next?: string }>();
   expectTypeOf<Yielded<ReturnType<typeof api.builds.list>>>().branded.toEqualTypeOf<{ id: string; number?: number }>();
   expectTypeOf<Awaited<ReturnType<typeof api.issues.get>>>().branded.toEqualTypeOf<{ id: string; assignee?: string; raw: unknown } | null>();
