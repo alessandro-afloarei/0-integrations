@@ -314,9 +314,10 @@ export function fakeProvider<const E extends Entry>(entry: E, data: { key: strin
     routes.push(route('POST', target(new URL(filledBase(entry, values, request.url))), '', async (_call, sent) => {
       const [basic, body] = await (expected ??= capture());
       // RFC 6749 §5.2: a client whose Basic or body differs is refused, and so is one without a plain templated header the
-      // engine sends here, or with one naming a saved value, which comes only after this request.
+      // engine sends here, or with one naming a saved value, which comes only after this request (known here or not).
       if (sent.headers.get('authorization') !== basic || await sent.text() !== body
-        || !filledHeader.every(([name, value, saved]) => sent.headers.get(name) === (saved ? null : value))) return Response.json({ error: 'invalid_client' }, { status: 400 });
+        || !filledHeader.every(([name, value, saved]) => saved || sent.headers.get(name) === value)
+        || Object.entries(entry.http.headers ?? {}).some(([name, template]) => savedIn(template) && sent.headers.has(name))) return Response.json({ error: 'invalid_client' }, { status: 400 });
       return tokenAnswer(put(put({}, request.token ?? 'access_token', 'kit-token'), 'expires_in', expiresIn));
     }, true));
   }
