@@ -46,7 +46,7 @@ export const moneybird = defineProvider({
     'contacts.get': { docs: `${ref}/contacts`, path: '/contacts/{id}.json', notFound: 'null', params: id, result: contact },
     // Creates a contact; it reaches no one.
     'contacts.create': { docs: `${ref}/contacts`, kind: 'write', method: 'POST', path: '/contacts.json', params: contactBody,
-      anyOf: [['contact.company_name'], ['contact.firstname', 'contact.lastname']], result: contact },
+      anyOf: [['contact.company_name'], ['contact.firstname'], ['contact.lastname']], result: contact },
     // Changes the fields given; the others are not updated.
     'contacts.update': { docs: `${ref}/contacts`, kind: 'write', method: 'PATCH', path: '/contacts/{id}.json',
       params: { ...id, ...contactBody }, result: contact },
@@ -58,7 +58,7 @@ export const moneybird = defineProvider({
     'salesInvoices.create': { docs: 'https://developer.moneybird.com/integration/creating-sales-invoices.md', kind: 'write',
       method: 'POST', path: '/sales_invoices.json',
       params: { sales_invoice: { in: 'body', required: true, description: 'Prices and amounts as decimal strings ("299.00", "1").',
-        type: { 'contact_id?': 'string', 'reference?': 'string', 'invoice_date?': 'string', 'due_date?': 'string', 'currency?': 'string',
+        type: { contact_id: 'string', 'reference?': 'string', 'invoice_date?': 'string', 'due_date?': 'string', 'currency?': 'string',
           'details_attributes?': [{ 'description?': 'string', 'price?': 'string', 'amount?': 'string', 'tax_rate_id?': 'string',
             'ledger_account_id?': 'string', 'product_id?': 'string' }] } } },
       result: salesInvoice },
