@@ -387,9 +387,10 @@ type TokenRequest = { url: Template; body: Record<string, Template>; json?: true
   `OAuthClient<typeof entry>` has no `clientSecret` (Firecrawl, Brevo).
 - `oauth2.refreshUrl` is where a refresh posts (Figma's `/v1/oauth/refresh`); the code exchange still posts to
   `tokenUrl`. A refresh answer without a `refresh_token` keeps the one sent. A refresh and an RFC 7009 revoke answered
-  429 are `rate_limited`, carrying the answer's wait (its `Retry-After`, else the header the entry's `retry.wait`
-  names, as a call's 429 reads it), and a 5xx `unavailable` with its wait, whatever the body says: never
-  `GrantRevoked`. Neither is retried.
+  429 are `rate_limited`, carrying the answer's wait as a call's 429 with no body reads it (its `Retry-After`, the
+  header the entry's `retry.wait` names, a `rateLimit.when` rule that holds on the headers and its own wait), and a
+  5xx `unavailable` with its wait, whatever the body says, which is never read: never `GrantRevoked`. Neither is
+  retried.
 - A code exchange's answer is read and classified as a `token` sign-in's token answer is (below), by the same
   function, since no grant existed; a 200 the entry's `failed` marks is `rejected` too.
   `GrantRevoked` means a grant that existed (a refresh, a call). A refusal of the exchange, a refresh or a revoke is
@@ -405,10 +406,11 @@ type TokenRequest = { url: Template; body: Record<string, Template>; json?: true
   and keeps the token URL's host rule; `{clientSecret}` and `{token}` are never in it. A grant
   without that token is done with nothing sent. It is sent once, never retried and never redirected, with the entry's
   `http.headers`, which the code exchange, a refresh and an RFC 7009 revoke never carry. A 3xx, a 429 and a 5xx are
-  read by their status alone, before the body is read, as an RFC 7009 revoke's are (`request_failed`, `rate_limited`
-  and `unavailable` with the stated wait), whatever code the body names and however it breaks. A 2xx the entry's
-  `errors.failed` does not mark, `invalid_grant` on a 400 or a 401 (RFC 6749 §5.2), a revoked code and a `goneErrors`
-  code are done; `invalid_grant` on any other status never is; any other answer is classified as a call's is.
+  read by their status and headers alone, before the body is read, as an RFC 7009 revoke's are (`request_failed`,
+  `rate_limited` and `unavailable` with the wait the headers state), whatever code the body names and however it
+  breaks. A 2xx the entry's `errors.failed` does not mark, `invalid_grant` on a 400 or a 401 (RFC 6749 §5.2), a revoked
+  code and a `goneErrors` code are done; `invalid_grant` on any other status never is; any other answer is classified
+  as a call's is.
   No error detail holds the secret, the token or the client's Basic value, raw or form-encoded, whether it is sent
   or not. `{ url, token }` stays RFC 7009's default; `client` is for a page that differs from it (GitHub's DELETE of the
   one token, by Basic, the token in a JSON body).

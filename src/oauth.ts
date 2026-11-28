@@ -3,8 +3,7 @@ import { lookupNames } from './account.js';
 import type { Entry, Kept, Plain, Values, ValuesOption, When } from './catalogue.js';
 import { GrantRevoked, ProviderHttpError } from './errors.js';
 import { callBase, callRequest, createClient, defaultFetch, filledBase, filledHeaders, type ProviderResponse } from './http.js';
-import { classify, codeOf, declaredWait, readCappedBody, responseJson, safeDetail, sentWith } from './http-response.js';
-import { retryAfterMs } from './retry-after.js';
+import { classify, codeOf, readCappedBody, responseJson, safeDetail, sentWith } from './http-response.js';
 import { checkHosts, ENGINE_PARAMS, fill, holds, namedHosts, oauthUrls, parseJson, placeholders, plainFields, plainValue, readPath } from './rules.js';
 
 export type Grant = { accessToken: string; refreshToken: string | null; expiresAt: string | null };
@@ -127,11 +126,11 @@ function basicValues(clientId: string, secret: string | undefined): string[] {
   return [Buffer.from(`${clientId}:${secret}`).toString('base64'), sent.get('authorization')?.slice('Basic '.length) ?? ''];
 }
 
-/** A limit or an outage, read by its status alone (a header's wait, on a 429): whatever the body says, no refusal of the grant. */
-function limitOrOutage(entry: Entry, status: number, headers: Headers): ProviderHttpError | null {
-  if (status !== 429 && status < 500) return null;
-  const stated = declaredWait(entry.http.retry?.wait, { status, headers, body: undefined }, Date.now());
-  return new ProviderHttpError(status === 429 ? 'rate_limited' : 'unavailable', status, null, { retryAfterMs: retryAfterMs(headers, Date.now(), stated) });
+/** A limit or an outage, read by its status and headers alone, as a call's answer with no body and no error rules is (the
+ * wait `retry.wait` or a rate limit rule reads from a header, and `Retry-After`): whatever the body says, no refusal of
+ * the grant. */
+function limitOrOutage(entry: Entry, status: number, headers: Headers): Error | null {
+  return status === 429 || status >= 500 ? classify({ http: entry.http }, { status, headers, data: undefined }) : null;
 }
 
 /** Whether an answer is read by its status alone: a redirect, a limit or an outage. */

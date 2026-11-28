@@ -108,9 +108,10 @@ Nothing here is released yet.
 - Fix: a token answer is read as RFC 6749 §5.1 reads it: a `scope` of null is none, a list of strings is those scopes,
   and an `id_token` is ignored; PagerDuty's OAuth 2 and Linear's apps created before 1 December 2023 connect.
 - Breaking: GetResponse's first sign-in is OAuth 2; its key is `signInWith(getresponse, 'key')`.
-- Breaking: a refresh, an RFC 7009 revoke or a `client` revoke answered 429 is `rate_limited` with its wait (and a 5xx
-  carries its wait), never `GrantRevoked` or `request_failed`; a `client` revoke's and a request revoke's 3xx, 429 and
-  5xx are read by their status before the body (one that breaks mid-read keeps its status and wait) and are never done,
+- Breaking: a refresh, an RFC 7009 revoke or a `client` revoke answered 429 is `rate_limited` with its wait, read from
+  its headers as a call's is, a `rateLimit.when` rule's included (and a 5xx carries its wait), never `GrantRevoked` or
+  `request_failed`; a `client` revoke's and a request revoke's 3xx, 429 and 5xx are read by their status before the
+  body (one that breaks mid-read keeps its status and wait) and are never done,
   whatever code the body names; a `client` revoke's 2xx is done only when the entry's `errors.failed` does not mark it,
   and its `invalid_grant` only on a 400 or a 401, whatever `errors.revoked` or `goneErrors` list.
 - Fix: `startConnect` and `finishConnect` fill and check every URL the entry declares from the plain values (the base,

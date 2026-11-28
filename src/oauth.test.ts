@@ -166,6 +166,29 @@ test("a refresh answered 429 carries the wait the entry's `retry.wait` reads, as
   await expect(refreshGrant(getresponse, client, 'old', { fetch })).rejects.toEqual(new ProviderHttpError('rate_limited', 429, null, { retryAfterMs: 5000 }));
 });
 
+describe("a 429 read by its status keeps the wait the entry's rate limit reads from its headers, the body unread", () => {
+  /** GitHub's shape: a rule on the 429's headers, its own wait a reset header. */
+  const http = { baseUrl: 'https://api.auth.test', rateLimit: { defaultWaitMs: 60_000, when: [
+    { status: 429, header: 'x-ratelimit-remaining', equals: '0', wait: { header: 'x-ratelimit-reset-after', unit: 's' } }] } } as const;
+  const limited = defineProvider({ ...pkced, http });
+  test.each<[string, Entry, (entry: Entry, fetch: typeof globalThis.fetch) => Promise<unknown>]>([
+    ['a refresh', limited, (entry, fetch) => refreshGrant(entry, client, 'old', { fetch })],
+    ['an RFC 7009 revoke', defineProvider({ ...limited, revoke: { url: 'https://auth.test/revoke', token: ['refresh'] } }),
+      (entry, fetch) => revokeGrant(entry, { refreshToken: 'old', client, fetch })],
+    ['a revoke sent as a request', defineProvider({ ...limited, revoke: { request: { method: 'POST', path: '/revoke' } } }),
+      (entry, fetch) => revokeGrant(entry, { accessToken: 'a', fetch })],
+    ["a revoke the app's client signs", defineProvider({ ...limited, revoke: { client: { url: 'https://auth.test/disconnect', token: 'access',
+      body: { token: '{token}', client_id: '{clientId}', client_secret: '{clientSecret}' } } } }), (entry, fetch) => revokeGrant(entry, { accessToken: 'a', client, fetch })],
+  ])('%s', async (_, entry, run) => {
+    const headers = { 'x-ratelimit-remaining': '0', 'x-ratelimit-reset-after': '5' };
+    for (const [answer, retryAfterMs] of [[headers, 5000], [{ ...headers, 'retry-after': '7' }, 7000], [{ 'x-ratelimit-remaining': '1' }, null]] as const) {
+      const fake = fakeFetch([{ url: /https:/u, respond: () => new Response(cut(), { status: 429, headers: answer }) }]);
+      await expect(run(entry, fake.fetch)).rejects.toEqual(new ProviderHttpError('rate_limited', 429, null, { retryAfterMs }));
+      expect(fake.calls).toHaveLength(1);
+    }
+  });
+});
+
 test('a refresh and an RFC 7009 revoke answered 503 are `unavailable` and carry the wait', async () => {
   const fetch = fakeFetch([{ url: /https:/, respond: () => Response.json({ error: 'invalid_grant' }, { status: 503, headers: { 'retry-after': '3' } }) }]).fetch;
   const down = new ProviderHttpError('unavailable', 503, null, { retryAfterMs: 3000 });
