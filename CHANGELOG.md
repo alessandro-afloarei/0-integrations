@@ -11,7 +11,8 @@ Nothing here is released yet.
   subpath's types and checks that no declaration names zod. CI runs both as a job of their own, beside `pnpm check`, and before a release.
 - Breaking: `fakeProvider` answers every declared operation the app leaves out, from its `result` (each type name a
   kit value, a literal itself, a list one element, `{}` with no result); a paged one answers two pages by its shape,
-  then ends. An answer on identify's request also holds identify's answer, and a saved value `values` leaves out is the
+  then ends. An answer on identify's request also holds identify's answer (an `account` given wins at its own keys,
+  over the app's answer or the derived one), and a saved value `values` leaves out is the
   one the fake answers, so an entry whose base takes a saved id (AWeber's `{accountId}`) needs none given. An app's own
   answer still wins. An app's test that expected an operation it did not answer to fail (`fakeFetch: no route`) now
   answers it itself, `() => undefined` for a 404.

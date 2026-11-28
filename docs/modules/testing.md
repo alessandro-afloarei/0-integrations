@@ -56,7 +56,9 @@ password); for an OAuth 2 entry, the access token its token URL gives.
 - Each operation the app does not answer is answered from its `result`: each type name a kit value, a literal itself,
   a list one element, an operation with no `result` `{}`. A paged operation answers two pages by its shape and then
   ends: a cursor, a page number, an offset, the last record's value, a `Link` header or a next link, each where its
-  shape reads it. An answer on identify's method and path also holds identify's answer. A `save` key read from
+  shape reads it. An answer on identify's method and path, the app's or the derived one, also holds identify's answer,
+  since one request answers both: `account`, when given, wins at its own keys; else the default kit values fill only
+  the paths the answer leaves empty. A `save` key read from
   identify's answer that `values` leaves out is the value the fake answers there. `expiresIn` sets the token answers'
   `expires_in` (3600 by default). Each call is handed its request's `url`. `kitValues(entry)` gives the plain values the
   kit fills: a field's default, else its first choice, else the first host its `http.host` allows for a field that is

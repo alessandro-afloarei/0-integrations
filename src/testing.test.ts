@@ -816,6 +816,28 @@ describe('the answers a fake derives', () => {
       displayNames: [{ platform: 'kit-1', id: 'kit-1', displayName: 'kit-1', username: 'kit-1', profileUrl: 'kit-1', created: 'kit-1' }] });
   });
 
+  const shared = defineProvider({ id: 'shared', name: 'Shared', fields: [{ name: 'apiKey', title: 'API key', secret: true }],
+    auth: [{ kind: 'key' }], http: { baseUrl: 'https://api.shared.test' }, identify: { request: { path: '/me' }, id: 'id', name: 'name' },
+    operations: { 'me.get': { path: '/me', result: { id: 'string', name: 'string' } } } });
+
+  test("an explicit `account` holds on identify's request when an operation shares it", async () => {
+    const { fetch } = fakeFetch(fakeProvider(shared, { key: 'k', account: { id: 'acct', name: 'Alice' } }));
+    await expect(finishConnect(shared, { secret: { apiKey: 'k' }, fetch })).resolves.toMatchObject({ account: { id: 'acct', name: 'Alice' } });
+    await expect(client(shared, { token: 'k', fetch }).me.get()).resolves.toEqual({ id: 'acct', name: 'Alice' });
+  });
+
+  test("without an `account`, an operation on identify's request answers its derived defaults to both", async () => {
+    const { fetch } = fakeFetch(fakeProvider(shared, { key: 'k' }));
+    await expect(finishConnect(shared, { secret: { apiKey: 'k' }, fetch })).resolves.toMatchObject({ account: { id: 'kit-1', name: 'kit-1' } });
+    await expect(client(shared, { token: 'k', fetch }).me.get()).resolves.toEqual({ id: 'kit-1', name: 'kit-1' });
+  });
+
+  test("the app's answer on identify's request wins over the derived one, and `account` wins at its own keys", async () => {
+    const { fetch } = fakeFetch(fakeProvider(shared, { key: 'k', account: { id: 'acct', name: 'Alice' }, operations: { 'me.get': () => ({ id: 'own', plan: 'pro' }) } }));
+    await expect(finishConnect(shared, { secret: { apiKey: 'k' }, fetch })).resolves.toMatchObject({ account: { id: 'acct', name: 'Alice' } });
+    await expect(client(shared, { token: 'k', fetch }).json('/me')).resolves.toEqual({ id: 'acct', name: 'Alice', plan: 'pro' });
+  });
+
   test('`expiresIn` sets the token answers\' `expires_in`', async () => {
     const values = { accountId: 'acc', clientId: 'c' };
     const { fetch } = fakeFetch(fakeProvider(zoom, { key: 'k', values, expiresIn: 30 }));

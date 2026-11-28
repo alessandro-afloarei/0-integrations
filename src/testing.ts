@@ -175,7 +175,7 @@ export function fakeProvider<const E extends Entry>(entry: E, data: { key: strin
   const pairs = [...answerPaths(id).map(path => [path, 'kit-account'] as const), ...answerPaths(name).map(path => [path, 'kit-name'] as const),
     ...Object.entries(entry.save ?? {}).flatMap(([saved, value]) => answerPaths(value).map(path => [path, `kit-${saved}`] as const))];
   const identified = (into: Record<string, unknown> = {}) => (data.account === undefined
-    ? pairs.reduce((answer, [path, value]) => put(answer, path, value), into) : { ...data.account as object, ...into });
+    ? pairs.reduce((answer, [path, value]) => put(answer, path, value), into) : { ...into, ...data.account as object });
   const values: Values = { ...Object.fromEntries(Object.entries(entry.save ?? {}).map(([saved, value]): [string, unknown] => [saved, readPath(identified(), answerPaths(value)[0] ?? '')])
     .filter(([, value]) => value !== undefined)), ...data.values };
   const { clientId, clientSecret = 'kit-secret' }: { clientId: string; clientSecret?: string } = data.client ?? { clientId: 'kit-client' };
@@ -238,7 +238,8 @@ export function fakeProvider<const E extends Entry>(entry: E, data: { key: strin
   const paths: [method: string, path: string, op: Operation, answer: Answer][] = [];
   for (const [id, op] of Object.entries(entry.operations ?? {})) {
     const own = (Object.hasOwn(operations, id) ? operations[id] : undefined) ?? derived(op);
-    // An answer on identify's request holds identify's answer too, so the sign-in it shares reads its account.
+    // An answer on identify's request holds identify's answer too, so the sign-in it shares reads its account: `account`
+    // over it at its own keys, else the default kit values where it holds none.
     const onIdentify = identify !== undefined && identify.base === undefined && ('graphql' in op ? op.graphql === identify.graphql
       : identify.graphql === undefined && (op.method ?? 'GET') === (identify.method ?? 'GET') && op.path === (identify.path ?? ''));
     const answer: Answer = onIdentify ? async call => { const value = await own(call);
