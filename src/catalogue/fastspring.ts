@@ -23,7 +23,7 @@ export const fastspring = defineProvider({
   { name: 'password', title: 'API password', secret: true,
     help: 'From Developer Tools, APIs, API Credentials, where Create generates a username and password; the password is shown once.' }],
   auth: [{ kind: 'key', send: { basic: ['{username}', '{password}'] } }],
-  http: { baseUrl: 'https://api.fastspring.com', headers: { 'user-agent': '0-integrations', 'content-type': 'application/json' },
+  http: { baseUrl: 'https://api.fastspring.com', headers: { 'user-agent': '0-integrations (https://www.npmjs.com/package/0-integrations)', 'content-type': 'application/json' },
     retry: {} },
   errors: { detail: 'code' },
   // No endpoint names the store: a page of account ids checks the credentials.
@@ -44,7 +44,7 @@ export const fastspring = defineProvider({
       params: { account_id: { in: 'path', type: 'string', required: true } }, result: account },
     // Creates an account with contact fields alone: nothing is charged.
     'accounts.create': { docs: `${ref}/create-an-account`, method: 'POST', path: '/accounts', kind: 'write',
-      params: { contact: { in: 'body', required: true, type: { first: 'string', last: 'string', email: 'string', ...contact } },
+      params: { contact: { in: 'body', type: { first: 'string', last: 'string', email: 'string', ...contact } },
         country: { in: 'body', type: 'string', description: 'Two letters (ISO 3166-1 alpha-2); FastSpring recommends it.' },
         language: { in: 'body', type: 'string', description: 'Two letters (ISO 639).' } },
       result: { id: 'string', 'account?': 'string', 'result?': 'string' } },
