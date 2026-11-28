@@ -19,7 +19,7 @@ export const qonto = defineProvider({
   auth: [{ kind: 'oauth2', authorizeUrl: 'https://oauth.qonto.com/oauth2/auth', tokenUrl: 'https://oauth.qonto.com/oauth2/token',
     authorizeParams: { response_type: 'code' } },
   { kind: 'key', fields: [{ name: 'login', title: 'Login',
-    help: 'For your own Qonto organization: an app for other organizations connects with the OAuth 2 sign-in. Find the login and the secret key in Qonto under Integrations and Partnerships, then API key. The key reads transactions, memberships and SEPA beneficiaries; the bank account and card lists need OAuth 2.' },
+    help: 'For your own Qonto organization: an app for other organizations connects with the OAuth 2 sign-in. Find the login and the secret key in Qonto under Integrations and Partnerships, then API key. The key reads transactions, memberships and SEPA beneficiaries; bank accounts (list and get) and cards need OAuth 2.' },
   { name: 'secretKey', title: 'Secret key', secret: true }],
   // The login and the secret key joined by a colon, not Basic: "no Base64 encoding involved".
   send: { header: 'authorization', value: '{login}:{secretKey}' } }],
