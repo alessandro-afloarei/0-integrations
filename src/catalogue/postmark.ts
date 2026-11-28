@@ -21,9 +21,10 @@ export const postmark = defineProvider({
   // `user:password` as the secret; X-PM-Webhook-Trace-Id stays the same across retries of one event:
   // https://postmarkapp.com/developer/webhooks/webhooks-overview
   webhook: { kind: 'basic', deliveryId: { header: 'x-pm-webhook-trace-id' } },
-  // The offset is required on the first request too ("offset required Number of messages to skip"), so it sends 0 first,
-  // and the walk ends at `TotalCount`. "Count + Offset cannot exceed 10,000 messages", with no status named for a request
-  // past it: a longer walk fails on the provider's error at the first request whose count plus offset passes 10,000.
+  // The offset is required on the first request too ("offset required Number of messages to skip"), so it sends 0
+  // first, and the walk ends at `TotalCount`. "Count + Offset cannot exceed 10,000 messages", with no status named for
+  // a request past it: a longer walk fails on the provider's error at the first request whose count plus offset
+  // passes 10,000.
   paging: { messages: { kind: 'offset', send: { query: 'offset' }, list: 'Messages', first: 0, total: { entries: 'TotalCount' } } },
   operations: {
     'messages.list': { docs: `${ref}/messages-api#outbound-message-search`, path: '/messages/outbound', paging: 'messages', records: 'Messages',
