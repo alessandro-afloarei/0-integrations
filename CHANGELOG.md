@@ -4,6 +4,9 @@
 
 Nothing here is released yet.
 
+- Breaking: an `offset` walk may stop at the answer's count (`total`), and with a `total` a missing or null list is an
+  empty page; Mailchimp's `members.list` and `campaigns.list` return an async iterator of records, not one page, and
+  lose their `offset` parameter.
 - For contributors: `pnpm e2e` builds the package and runs the end-to-end suite in `e2e/` against the build, by the
   package's own name: a sweep that plays every sign-in of every entry through a reference app
   (`examples/reference-app`) over real sockets on 127.0.0.1, and one file per engine mechanism. `pnpm consumer` packs
