@@ -25,7 +25,7 @@ export const edesk = defineProvider({
   http: { baseUrl: 'https://api.edesk.com/v1', retry: {} },
   identify: { request: { path: '/whoami' }, id: '{data.token.client_id}:{data.user.id}', name: ['data.user.name', 'data.user.email'] },
   paging: { cursor: { kind: 'cursor', next: 'paginator.nextCursor', send: { query: 'cursor' } },
-    page: { kind: 'page', send: { query: 'page' }, list: 'data', total: { entries: 'paginator.totalItemsCount' } },
+    page: { kind: 'page', send: { query: 'page' }, list: 'data' },
     channels: { kind: 'page', send: { query: 'page' }, list: 'data', total: { entries: 'paginator.totalItemsCount' } } },
   operations: {
     'tickets.list': { docs: `${ref}/listtickets`, path: '/tickets', paging: 'cursor', records: 'data',
