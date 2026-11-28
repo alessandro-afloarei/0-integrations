@@ -38,10 +38,14 @@ export const chargebee = defineProvider({
     'customers.get': { docs: `${ref}/customers/retrieve-a-customer`, path: '/customers/{customer_id}', notFound: 'null',
       params: { customer_id: { in: 'path', type: 'string', required: true } }, result: { customer } },
     // Creates a customer with contact fields alone: no card, payment method or payment source, so nothing is charged.
+    // The site's own email notifications, such as the "Customer created" welcome email when the site has switched it on,
+    // go to `email`; the create takes no parameter that stops them:
+    // https://www.chargebee.com/docs/billing/2.0/customers/email-notifications-list
     'customers.create': { docs: `${ref}/customers/create-a-customer`, method: 'POST', path: '/customers', kind: 'write',
       params: { id: { in: 'form', type: 'string', description: 'Chargebee makes one when left out.' },
         first_name: { in: 'form', type: 'string' }, last_name: { in: 'form', type: 'string' },
-        email: { in: 'form', type: 'string' }, phone: { in: 'form', type: 'string' }, company: { in: 'form', type: 'string' } },
+        email: { in: 'form', type: 'string', description: 'Configured email notifications are sent to this email address: a site that has switched on its "Customer created" welcome email (Welcome email for customer creation) emails it when this call creates the customer.' },
+        phone: { in: 'form', type: 'string' }, company: { in: 'form', type: 'string' } },
       result: { customer } },
     'invoices.list': { docs: `${ref}/invoices/list-invoices`, path: '/invoices', paging: 'nextOffset', records: 'list',
       params: limit, result: { list: [{ invoice }] } },
