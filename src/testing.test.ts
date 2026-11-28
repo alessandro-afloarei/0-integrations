@@ -432,7 +432,8 @@ describe('fakeProvider', () => {
   /** The consent the fake must see before it grants a code: its authorize URL visited for the client; the verifier. */
   const consent = async (entry: Entry, fetch: typeof globalThis.fetch, clientId = 'kit-client') => {
     const { verifier, challenge } = await pkcePair();
-    await fetch(authorizeUrl(entry, { clientId, redirectUri, state: 's', scopes: [], codeChallenge: challenge, values: kitValues(entry) }).href, { redirect: 'manual' });
+    await fetch(authorizeUrl(entry, { clientId, redirectUri, state: 's', scopes: entry.scopes?.default ?? [], codeChallenge: challenge, values: kitValues(entry) }).href,
+      { redirect: 'manual' });
     return verifier;
   };
 
@@ -829,6 +830,21 @@ describe('the answers a fake derives', () => {
   });
 });
 
+describe('a declaration naming an object key', () => {
+  test('a delivery id path through `__proto__` is written as an own key, never onto the prototype', async () => {
+    const webhook = { kind: 'hmac', header: 'x-sig', deliveryId: { body: ['__proto__.polluted'] } } as const;
+    const { request } = fakeDelivery(webhook, { url: 'https://app.example.test/hook' });
+    expect([({} as Record<string, unknown>).polluted, await request.text()]).toEqual([undefined, '{"__proto__":{"polluted":"kit-delivery"}}']);
+  });
+
+  test('an operation named like an object method is derived, never answered by the method', async () => {
+    const odd = defineProvider({ id: 'odd', name: 'Odd', fields: [{ name: 'apiKey', title: 'Key', secret: true }], auth: [{ kind: 'key' }],
+      http: { baseUrl: 'https://api.odd.test' }, operations: { toString: { path: '/x', result: { a: 'string' } } } });
+    const { fetch } = fakeFetch(fakeProvider(odd, { key: 'k' }));
+    expect(await (await fetch('https://api.odd.test/x', { headers: { authorization: 'Bearer k' } })).json()).toEqual({ a: 'kit-1' });
+  });
+});
+
 describe("the fake's authorize step", () => {
   const client = { clientId: 'kit-client', clientSecret: 'kit-secret' };
   const redirectUri = 'https://app.example.test/callback';
@@ -863,12 +879,13 @@ describe("the fake's authorize step", () => {
     await expect(exchangeCode(linear, client, { code: 'kit-code', redirectUri, codeVerifier: 'kit-verifier', fetch })).rejects.toEqual(refused);
   });
 
-  test('an authorize request for another client, with no redirect URI or with no S256 challenge, is 400 invalid_request', async () => {
+  test('an authorize request for another client, with no redirect URI or one that is no URL, with no S256 challenge, or for other scopes than the entry asks, is 400 invalid_request', async () => {
     const { fetch } = fakeFetch(fakeProvider(linear, { key: 'k' }));
     const { url } = await startConnect(linear, { clientId: 'kit-client', redirectUri, state: 'kit-state' });
     const changed = (name: string, value?: string) => { const next = new URL(url);
       if (value === undefined) next.searchParams.delete(name); else next.searchParams.set(name, value); return next.href; };
-    for (const sent of [changed('client_id', 'other'), changed('redirect_uri'), changed('code_challenge'), changed('code_challenge_method', 'plain')]) {
+    for (const sent of [changed('client_id', 'other'), changed('redirect_uri'), changed('redirect_uri', 'not a url'), changed('code_challenge'),
+      changed('code_challenge_method', 'plain'), changed('scope'), changed('scope', 'read')]) {
       const response = await fetch(sent, { redirect: 'manual' });
       expect([response.status, await response.json()]).toEqual([400, { error: 'invalid_request' }]);
     }

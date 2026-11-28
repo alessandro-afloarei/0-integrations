@@ -102,11 +102,15 @@ const moreSpecific = (a: readonly number[], b: readonly number[]) => {
   const at = a.findIndex((segment, index) => segment !== b[index]);
   return at === -1 || at >= b.length ? a.length - b.length : (a[at] ?? 0) - (b[at] ?? 0);
 };
+/** `value` as an own key of `into`: a key named `__proto__` is a key, never the object's prototype. */
+const setOwn = (into: Record<string, unknown>, key: string, value: unknown) => {
+  Object.defineProperty(into, key, { value, enumerable: true, writable: true, configurable: true });
+};
 /** `value` at a dotted path of `into`, the objects on the way made; never over a value already there. */
 function put(into: Record<string, unknown>, path: string, value: unknown): Record<string, unknown> {
   const [head = '', ...rest] = path.split('.');
   const inner = into[head];
-  if (!Object.hasOwn(into, head)) into[head] = rest.length === 0 ? value : put({}, rest.join('.'), value);
+  if (!Object.hasOwn(into, head)) setOwn(into, head, rest.length === 0 ? value : put({}, rest.join('.'), value));
   else if (rest.length > 0 && typeof inner === 'object' && inner !== null) put(inner as Record<string, unknown>, rest.join('.'), value);
   return into;
 }
@@ -114,8 +118,8 @@ function put(into: Record<string, unknown>, path: string, value: unknown): Recor
 function write(into: unknown, path: string, value: unknown): void {
   const object = into as Record<string, unknown>;
   const [head = '', ...rest] = path.split('.');
-  if (rest.length === 0 || Object.hasOwn(object, path)) { object[path] = value; return; }
-  if (typeof object[head] !== 'object' || object[head] === null) object[head] = {};
+  if (rest.length === 0 || Object.hasOwn(object, path)) { setOwn(object, path, value); return; }
+  if (!Object.hasOwn(object, head) || typeof object[head] !== 'object' || object[head] === null) setOwn(object, head, {});
   write(object[head], rest.join('.'), value);
 }
 /** A value of a shape as the kit fills one for page `n`: `kit-<n>` for a string or `unknown`, `n` for a number, `true`
@@ -233,7 +237,7 @@ export function fakeProvider<const E extends Entry>(entry: E, data: { key: strin
   const graphql: [at: string, query: string, answer: Answer][] = [];
   const paths: [method: string, path: string, op: Operation, answer: Answer][] = [];
   for (const [id, op] of Object.entries(entry.operations ?? {})) {
-    const own = operations[id] ?? derived(op);
+    const own = (Object.hasOwn(operations, id) ? operations[id] : undefined) ?? derived(op);
     // An answer on identify's request holds identify's answer too, so the sign-in it shares reads its account.
     const onIdentify = identify !== undefined && identify.base === undefined && ('graphql' in op ? op.graphql === identify.graphql
       : identify.graphql === undefined && (op.method ?? 'GET') === (identify.method ?? 'GET') && op.path === (identify.path ?? ''));
@@ -305,8 +309,12 @@ export function fakeProvider<const E extends Entry>(entry: E, data: { key: strin
     // with (RFC 7636 §4.3), until it is granted once.
     let issued: { redirectUri: string; challenge: string | undefined } | undefined;
     routes.push(route('GET', target(new URL(filledBase(entry, values, urls.authorize))), '', ({ query }) => {
-      const { client_id: id, redirect_uri: redirectUri, state, code_challenge: challenge, code_challenge_method: method } = query;
-      if (id !== clientId || !redirectUri || (auth.pkce !== false && (method !== 'S256' || !challenge))) return Response.json({ error: 'invalid_request' }, { status: 400 });
+      const { client_id: id, redirect_uri: redirectUri = '', state, code_challenge: challenge, code_challenge_method: method } = query;
+      // The scopes the entry asks for, where it asks for any, joined as it declares.
+      const scopes = entry.scopes?.default.join(auth.scopeSeparator ?? ' ') ?? '';
+      if (id !== clientId || !URL.canParse(redirectUri) || (auth.pkce !== false && (method !== 'S256' || !challenge)) || (scopes !== '' && query.scope !== scopes)) {
+        return Response.json({ error: 'invalid_request' }, { status: 400 });
+      }
       issued = { redirectUri, challenge };
       const back = new URL(redirectUri);
       for (const [name, value] of Object.entries({ code, state })) if (value !== undefined) back.searchParams.set(name, value);

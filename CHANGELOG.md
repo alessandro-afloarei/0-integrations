@@ -21,6 +21,11 @@ Nothing here is released yet.
   `code_challenge`, and the token URL grants that code once, to the same `redirect_uri` and a `code_verifier` whose
   S256 is that challenge. An app's test that exchanged `kit-code` directly first fetches `start.url` on the fake (the
   OAuth example in `testing` shows it); a wrong verifier, another redirect URI and a code used twice are `rejected`.
+- Breaking: the derived fake's authorize URL also refuses (400 `invalid_request`) a `scope` other than the entry's
+  default scopes, joined as it declares, and a `redirect_uri` that is no URL. An app's test that builds its own
+  authorize URL asks for the entry's scopes, as `startConnect` does. A path a declaration names through `__proto__`
+  is written as an own key, and an operation named like an object method (`toString`) is derived, never answered by
+  the method.
 - New: `fakeDelivery(webhook, { url, body?, at?, challenge? })` in `testing`: a delivery signed as the webhook
   declares, and the secret to configure, for an app's own webhook route; with `challenge`, the handshake the webhook
   declares. The table test now proves every entry's webhook accepts one and refuses it tampered.

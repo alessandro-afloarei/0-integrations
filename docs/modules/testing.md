@@ -27,11 +27,12 @@ password); for an OAuth 2 entry, the access token its token URL gives.
   - A grant whose `content-type` is not the entry's encoding (`application/x-www-form-urlencoded`, or
     `application/json` with `json`) is 400 `{ "error": "invalid_request" }`, before its client is checked.
   - An OAuth 2 entry's authorize URL answers a 302 to the `redirect_uri` with the `code` and the `state` sent, for the
-    client's `client_id`, a `redirect_uri` and, unless the entry turns PKCE off, an S256 `code_challenge`; any other
-    is 400 `{ "error": "invalid_request" }`. The token URL grants that code (by default `kit-code`) once, to the same
-    `redirect_uri` and a `code_verifier` whose S256 is that challenge (RFC 7636 §4.6); a code never authorized is
-    `invalid_grant`. The refresh URL (the token URL unless the entry names one) answers a `refresh_token` grant of
-    `kit-refresh`. Any other grant is 400 `{ "error": "invalid_grant" }`.
+    client's `client_id`, a `redirect_uri` that is a URL, the entry's default scopes as its `scope` (joined as it
+    declares; none asked where it declares none) and, unless the entry turns PKCE off, an S256 `code_challenge`; any
+    other is 400 `{ "error": "invalid_request" }`. The last authorize request binds the code: the token URL grants it
+    (by default `kit-code`) once, to the same `redirect_uri` and a `code_verifier` whose S256 is that challenge (RFC
+    7636 §4.6); a code never authorized is `invalid_grant`. The refresh URL (the token URL unless the entry names
+    one) answers a `refresh_token` grant of `kit-refresh`. Any other grant is 400 `{ "error": "invalid_grant" }`.
   - Both answer `{ access_token: key, token_type: 'bearer', refresh_token: 'kit-refresh', expires_in }`, with
     every `tokenAnswer.<path>` the entry reads, as a `token` entry's answer holds them, and, with `requireGranted`, the
     default scopes as `scope`.

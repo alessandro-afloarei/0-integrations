@@ -1022,8 +1022,8 @@ One table test, `src/catalogue/catalogue.test.ts`, runs over every entry in the 
    comparing a token request with the one the engine sends for the good key. Every sign-in of an entry that sends a
    request to sign in (an identify request, or a `token` sign-in's token request) signs in on it with a good key and is
    `rejected` with a bad one, and every OAuth 2 sign-in connects through its authorize URL with the code it gives (bound
-   to the redirect URI and the PKCE challenge) and is refused with a bad one (`rejected`, `invalid_grant`), with no
-   recording.
+   to the redirect URI, the scopes and the PKCE challenge) and is refused with a bad one (`rejected`, `invalid_grant`),
+   with no recording.
 4. **Module fake**, when the provider's module has one: its kit runs the same cases against the fake, so the fake is
    held to the recording.
 5. **End to end.** `pnpm e2e` runs every entry, each sign-in on its own, through a small reference app over real sockets
