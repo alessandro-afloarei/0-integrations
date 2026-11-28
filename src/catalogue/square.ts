@@ -44,7 +44,13 @@ export const square = defineProvider({
   // https://developer.squareup.com/docs/build-basics/versioning-overview
   http: { baseUrl: 'https://{host}/v2', host: hosts, headers: { 'square-version': '2026-11-18' }, retry: {} },
   errors: { detail: 'errors.0.code', revoked: ['ACCESS_TOKEN_REVOKED'] },
+  // https://developer.squareup.com/reference/square/merchants-api/retrieve-merchant
   identify: { request: { path: '/merchants/me' }, id: 'merchant.id', name: 'merchant.business_name' },
+  // The page's worked example signs the notification URL, then the body, its HMAC in base64; each notification's
+  // `event_id` is its idempotency value: https://developer.squareup.com/docs/webhooks/step3validate
+  // https://developer.squareup.com/docs/webhooks/step4manage
+  webhook: { kind: 'hmac', header: 'x-square-hmacsha256-signature', signed: '{url}{body}', encoding: 'base64',
+    deliveryId: { body: ['event_id'] } },
   // Every list answers one page, its cursor an ordinary parameter: "If there are no objects for a list call to return,
   // it returns an empty JSON object", with no list, which a walk reads as a broken answer:
   // https://developer.squareup.com/docs/build-basics/general-considerations/using-rest-api
