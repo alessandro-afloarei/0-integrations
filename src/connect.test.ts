@@ -1099,6 +1099,14 @@ describe('a value the callback carries, as one segment of the base', () => {
     expect(onRevokeFailed).toHaveBeenCalledOnce();
   });
 
+  it('sends identify, and needs it to succeed, before a value is kept, even where identify reads nothing from the answer', async () => {
+    const bare = defineProvider({ ...realm, identify: { request: { path: '/query' }, id: 'callback.realmId' } });
+    const fake = routes(() => Response.json({ error: 'forbidden' }, { status: 403 }));
+    await expect(finishConnect(bare, { client, code: 'c', redirectUri: 'https://app.test/cb', callback: new URLSearchParams({ realmId: 'other' }),
+      fetch: fake.fetch, onRevokeFailed: vi.fn() })).rejects.toMatchObject({ code: 'rejected', status: 403 });
+    expect(fake.calls.map(call => call.url)).toEqual(['https://realm.test/token', 'https://api.realm.test/v3/company/other/query', 'https://realm.test/revoke']);
+  });
+
   it("QuickBooks never keeps a company whose read answers a 200 holding a Fault: the grant is revoked once", async () => {
     const fake = fakeFetch([
       { url: 'https://oauth.platform.intuit.com/oauth2/v1/tokens/bearer', respond: () => Response.json({ access_token: 'a', refresh_token: 'r' }) },
