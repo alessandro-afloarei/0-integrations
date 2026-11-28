@@ -66,8 +66,9 @@ export const pennylane = defineProvider({
       params: limit, result: { items: [invoice] } },
     'invoices.get': { docs: `${ref}/getcustomerinvoice`, path: '/customer_invoices/{id}', notFound: 'null', params: id,
       result: invoice },
-    // Creates a draft invoice and sends and charges nothing: `draft` is fixed to `true` (not finalized); finalizing and
-    // sending are their own endpoints, never declared.
+    // Creates a draft invoice and sends and charges nothing: `draft` is fixed to `true` (not finalized). Its scope also
+    // lets a token finalize and send invoices: those endpoints say "This endpoint requires the following scope:
+    // `customer_invoices:all`". The entry declares neither.
     'invoices.create': { docs: `${ref}/postcustomerinvoices`, method: 'POST', path: '/customer_invoices', kind: 'write',
       params: { draft: { in: 'body', type: true, required: true },
         customer_id: { in: 'body', type: 'integer', required: true },
