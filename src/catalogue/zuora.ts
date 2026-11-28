@@ -51,6 +51,8 @@ export const zuora = defineProvider({
         billToContact: { in: 'body', required: true, type: { firstName: 'string', lastName: 'string', 'workEmail?': 'string',
           'personalEmail?': 'string', ...contact } },
         autoPay: { in: 'body', type: false, required: true, description: 'Fixed: future payments are not billed automatically when due.' },
+        billCycleDay: { in: 'body', type: 'integer', required: true,
+          description: 'The day bill runs invoice the account: 1 to 31 (31 the month\'s end), or 0 to set it automatically.' },
         accountNumber: { in: 'body', type: 'string', description: 'Zuora makes one when left out.' } },
       result: { 'success?': 'boolean', 'accountId?': 'string', 'accountNumber?': 'string' } },
     // Changes only the fields sent. The contact's email addresses are left out: setting one turns on emailed invoices.
