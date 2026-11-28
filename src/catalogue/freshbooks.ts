@@ -2,8 +2,8 @@ import { defineProvider } from '../catalogue.js';
 
 /** FreshBooks on OAuth 2, a self-serve app (an App Store listing is reviewed). The account is the first business
  * membership's accounting account: its id is saved and fills the base. Token requests are sent as JSON, as FreshBooks'
- * samples send them. An invoice create is a draft (the entry offers no status): it sends and charges nothing. The webhook
- * signs re-serialised parameters and its revoke states no end, so neither is declared. */
+ * samples send them. An invoice create is a draft (the entry offers no status): it sends and charges nothing. The
+ * webhook signs re-serialised parameters and its revoke states no end, so neither is declared. */
 const ref = 'https://www.freshbooks.com/api';
 const money = { 'amount?': 'string', 'code?': 'string' } as const;
 const client = { id: 'integer', 'fname?': 'string', 'lname?': 'string', 'organization?': 'string', 'email?': 'string',

@@ -35,9 +35,11 @@ export const quickbooks = defineProvider({
   // "If the query contains an error, the <QueryResponse> element will contain <Fault>".
   identify: { request: { path: '/query', query: { query: 'select * from CompanyInfo' } }, id: 'callback.realmId',
     name: 'QueryResponse.CompanyInfo.0.CompanyName', rejectWhen: [{ path: 'Fault' }, { path: 'QueryResponse.Fault' }] },
-  // A query's Fault inside a 200 is a failure; any other 200 holding a Fault lacks the entity it answers, so it fails too.
+  // A query's Fault inside a 200 is a failure; any other 200 holding a Fault lacks the entity it answers, so it fails
+  // too.
   errors: { detail: ['Fault.Error.0.code', 'QueryResponse.Fault.Error.0.code'], failed: { path: 'QueryResponse.Fault' } },
-  // A list is one query statement, fixed by the entry: at most 1,000 entities, one page (paging sits inside the statement).
+  // A list is one query statement, fixed by the entry: at most 1,000 entities, one page (paging sits inside the
+  // statement).
   operations: {
     'customers.list': { docs: queries, path: '/query',
       params: { query: { in: 'query', type: 'SELECT * FROM Customer MAXRESULTS 1000', required: true,
@@ -48,8 +50,8 @@ export const quickbooks = defineProvider({
     // https://developer.intuit.com/app/developer/qbo/docs/develop/troubleshooting/error-codes
     'customers.create': { docs: `${ref}/learn/rest-api-features`, kind: 'write', method: 'POST', path: '/customer', params: contactFields,
       anyOf: [['DisplayName'], ['GivenName'], ['FamilyName']], result: { Customer: customer } },
-    // A sparse update (`sparse: true`, with the customer's SyncToken): "Nothing else gets updated. Missing attributes also
-    // aren't updated or cleared."
+    // A sparse update (`sparse: true`, with the customer's SyncToken): "Nothing else gets updated. Missing attributes
+    // also aren't updated or cleared."
     // https://developer.intuit.com/app/developer/qbo/docs/learn/explore-the-quickbooks-online-api
     'customers.update': { docs: `${ref}/learn/explore-the-quickbooks-online-api`, kind: 'write', method: 'POST', path: '/customer',
       params: { Id: { in: 'body', type: 'string', required: true }, SyncToken: { in: 'body', type: 'string', required: true,

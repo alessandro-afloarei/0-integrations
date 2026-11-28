@@ -1,9 +1,9 @@
 import { defineProvider } from '../catalogue.js';
 
-/** Harvest (API v2) on OAuth 2, a self-serve app made in Harvest ID's Developers section; register it for Harvest alone.
- * The account is the first account the grant reaches: its id is saved and sent as `Harvest-Account-Id`. Every request
- * names its client in `User-Agent` (an app names itself on its own calls) and a 429 states its wait in `Retry-After`:
- * https://help.getharvest.com/api-v2/introduction/overview/general/ */
+/** Harvest (API v2) on OAuth 2, a self-serve app made in Harvest ID's Developers section; register it for Harvest
+ * alone. The account is the first account the grant reaches: its id is saved and sent as `Harvest-Account-Id`. Every
+ * request names its client in `User-Agent` (an app names itself on its own calls) and a 429 states its wait in
+ * `Retry-After`: https://help.getharvest.com/api-v2/introduction/overview/general/ */
 const ref = 'https://help.getharvest.com/api-v2';
 const client = { id: 'integer', 'name?': 'string', 'is_active?': 'boolean', 'address?': 'string', 'currency?': 'string',
   'created_at?': 'string', 'updated_at?': 'string' } as const;

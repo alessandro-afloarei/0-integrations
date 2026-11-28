@@ -1,9 +1,9 @@
 import { defineProvider } from '../catalogue.js';
 
-/** Moneybird (API v2) on OAuth 2, a self-serve app, or a personal API token. The account is the first administration the
- * credential reaches: its id is saved and fills the base. A sales invoice create is a draft: the call sends nothing and
- * charges nothing (a separate send turns it open). The API throttles per IP address, and a 429 is retried only after its
- * `Retry-After`: https://developer.moneybird.com/introduction.md */
+/** Moneybird (API v2) on OAuth 2, a self-serve app, or a personal API token. The account is the first administration
+ * the credential reaches: its id is saved and fills the base. A sales invoice create is a draft: the call sends
+ * nothing and charges nothing (a separate send turns it open). The API throttles per IP address, and a 429 is retried
+ * only after its `Retry-After`: https://developer.moneybird.com/introduction.md */
 const ref = 'https://developer.moneybird.com/api';
 const id = { id: { in: 'path', type: 'string', required: true } } as const;
 const contact = { id: 'string', 'company_name?': 'string', 'firstname?': 'string', 'lastname?': 'string', 'email?': 'string',
@@ -36,7 +36,8 @@ export const moneybird = defineProvider({
     retry: { onlyStated: true } },
   identify: { request: { base: 'api', path: '/administrations.json' }, id: '0.id', name: '0.name' },
   save: { administrationId: '0.id' },
-  // `t=` and `v1=` pieces, `{t}.{body}` signed, 5 minutes: https://developer.moneybird.com/webhooks/verifying-signatures.md
+  // `t=` and `v1=` pieces, `{t}.{body}` signed, 5 minutes:
+  // https://developer.moneybird.com/webhooks/verifying-signatures.md
   webhook: { kind: 'hmac', header: 'moneybird-signature', part: 'v1', timestamp: { part: 't' }, signed: '{timestamp}.{body}' },
   // Pages from 1, each answer a list: https://developer.moneybird.com/introduction.md
   paging: { page: { kind: 'page', send: { query: 'page' } } },

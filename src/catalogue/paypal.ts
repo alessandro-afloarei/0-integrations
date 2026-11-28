@@ -18,8 +18,7 @@ const ref = 'https://developer.paypal.com/api';
 /** PayPal's REST API with an app's client ID and secret: a token from `/v1/oauth2/token`, live or sandbox, requested
  * again when it runs out. It reaches the account that owns the app (the token answer names the app); for other
  * merchants PayPal asks for its partner network (https://developer.paypal.com/api/transaction-search/v1). Errors name
- * their code in `name` (https://developer.paypal.com/api/rest/responses/). PayPal requires `Accept: application/json`
- * on a call that answers a body (https://developer.paypal.com/api/rest/requests/). */
+ * their code in `name`: https://developer.paypal.com/api/rest/responses/ */
 export const paypal = defineProvider({
   id: 'paypal', name: 'PayPal', docs: 'https://developer.paypal.com/api/rest/authentication/',
   categories: ['finance'],
@@ -29,6 +28,8 @@ export const paypal = defineProvider({
     help: 'Your own app\'s secret, for your own PayPal account: to use the API on behalf of other merchants, PayPal asks you to be part of its partner network.' }],
   auth: [{ kind: 'token', request: { url: 'https://{apiHost}/v1/oauth2/token', body: { grant_type: 'client_credentials' },
     basic: ['{clientId}', '{clientSecret}'] } }],
+  // PayPal requires `Accept: application/json` on a call that answers a body:
+  // https://developer.paypal.com/api/rest/requests/
   http: { baseUrl: 'https://{apiHost}', host: hosts, headers: { accept: 'application/json' },
     retry: { onlyStated: true } },
   errors: { detail: 'name' },

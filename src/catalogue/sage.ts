@@ -1,9 +1,9 @@
 import { defineProvider } from '../catalogue.js';
 
 /** Sage Accounting (API v3.1) on OAuth 2, a self-serve app. The account is the person's lead business: its id is saved
- * and sent as `X-Business` on every call, as Sage asks of production apps (a lead business can change); an app may name
- * another business in its own headers. A sales invoice create is a DRAFT: it sends nothing, charges nothing and posts no
- * transaction. Lists answer `id` and `displayed_as` unless `attributes` names more. */
+ * and sent as `X-Business` on every call, as Sage asks of production apps (a lead business can change); an app may
+ * name another business in its own headers. A sales invoice create is a DRAFT: it sends nothing, charges nothing and
+ * posts no transaction. Lists answer `id` and `displayed_as` unless `attributes` names more. */
 const ref = 'https://developer.sage.com/accounting/apis/sagebusinesscloudaccounting/3.1.0/accounting/groups';
 const named = { id: 'string', 'displayed_as?': 'string' } as const;
 const contact = { ...named, 'name?': 'string', 'reference?': 'string', 'email?': 'string', 'contact_types?': [{ 'id?': 'string' }],
@@ -59,7 +59,8 @@ export const sage = defineProvider({
     'salesInvoices.get': { docs: `${ref}/sales-transactions/tags/sales-invoices/paths/getsalesinvoiceskey.md`, path: '/sales_invoices/{key}',
       params: { ...key, mark_as_sent: { in: 'query', type: false, required: true, description: 'Always false: the read marks nothing as sent.' } },
       result: salesInvoice },
-    // Creates a DRAFT sales invoice: no transaction is made, nothing is sent, and only a separate release turns it into an invoice.
+    // Creates a DRAFT sales invoice: no transaction is made, nothing is sent, and only a separate release turns it into
+    // an invoice.
     'salesInvoices.create': { docs: `${ref}/sales-transactions/tags/sales-invoices/paths/postsalesinvoices.md`, kind: 'write', method: 'POST',
       path: '/sales_invoices',
       params: { sales_invoice: { in: 'body', required: true,

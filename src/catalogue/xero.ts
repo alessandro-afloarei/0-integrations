@@ -39,7 +39,8 @@ export const xero = defineProvider({
   identify: { request: { base: 'api', path: '/connections' }, id: '0.tenantId', name: '0.tenantName' },
   save: { tenantId: '0.tenantId' },
   errors: { detail: 'Type' },
-  // HMAC-SHA256 of the body with the app's webhook key, base64: https://developer.xero.com/documentation/guides/webhooks/overview
+  // HMAC-SHA256 of the body with the app's webhook key, base64:
+  // https://developer.xero.com/documentation/guides/webhooks/overview
   webhook: { kind: 'hmac', header: 'x-xero-signature', encoding: 'base64' },
   paging: {
     contacts: { kind: 'page', first: 1, send: { query: 'page' }, list: 'Contacts', total: { pages: 'pagination.pageCount' } },
