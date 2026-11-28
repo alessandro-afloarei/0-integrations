@@ -21,6 +21,10 @@ packs the package, installs the tarball in a scratch folder with no network, imp
 consumer file and checks that no declaration file names zod. CI runs `pnpm check`, then `pnpm e2e` and `pnpm consumer`
 as a job of their own.
 
+An engine mechanism adds its end-to-end case in the pull request that builds it: a file under `e2e/mechanisms/` for what
+only a real exchange shows (a wire behaviour, a wait, a stream), on an inline entry. A new entry adds no test code: the
+sweep runs it.
+
 ## A provider
 
 A provider is one file, its entry: `src/catalogue/<id>.ts`, exporting `defineProvider({ id: '<id>', … })` under the
