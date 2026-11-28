@@ -75,7 +75,7 @@ export const zuora = defineProvider({
         invoiceItems: { in: 'body', type: [{ amount: 'number', serviceStartDate: 'string', 'chargeName?': 'string',
           'productRatePlanChargeId?': 'string', 'description?': 'string', 'quantity?': 'number', 'unitPrice?': 'number' }],
           description: 'At most 1,000; chargeName is needed on an item without productRatePlanChargeId.' } },
-      result: { 'success?': 'boolean', ...invoice } },
+      result: invoice },
     'payments.list': { docs: `${ref}/object-queries/querypayments`, path: '/object-query/payments', paging: 'cursor', records: 'data',
       params: pageSize, result: { data: [payment] } },
     'payments.get': { docs: `${ref}/object-queries/querypaymentbykey`, path: '/object-query/payments/{key}', params: key,
