@@ -993,6 +993,9 @@ describe('fakeDelivery', () => {
   test.each([
     [{ kind: 'token', header: 'x-token', challenge: { when: { path: 'type', in: ['sync', 'check-ping'], startsWith: 'check' }, echo: 'challenge' } }, '{"challenge":"kit-challenge"}'],
     [{ kind: 'token', header: 'x-token', challenge: { when: { header: 'x-check', equals: 'ping' }, echo: { header: 'x-check' }, text: true } }, 'ping'],
+    // On the header that supplies the echo, the value among `in` the engine can echo, whichever comes first.
+    [{ kind: 'token', header: 'x-token', challenge: { when: { header: 'x-check', in: ['kit challenge', 'kit-challenge'], startsWith: 'kit' }, echo: { header: 'x-check' }, text: true } }, 'kit-challenge'],
+    [{ kind: 'token', header: 'x-token', challenge: { when: { header: 'x-check', in: ['kit-challenge', 'kit challenge'], startsWith: 'kit' }, echo: { header: 'x-check' }, text: true } }, 'kit-challenge'],
   ] as const satisfies readonly (readonly [Webhook, string])[])('a challenge whose `when` is %j is answered', async (webhook, expected) => {
     const { secret, request } = fakeDelivery(webhook, { url, challenge: true });
     expect(await challengeAnswer(webhook, await received(request), secret)?.text()).toBe(expected);

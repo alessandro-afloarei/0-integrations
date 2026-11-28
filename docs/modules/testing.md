@@ -111,7 +111,7 @@ isolated existing connection fixture and a tenant with no key; it restores the c
 `fakeDelivery(webhook, { url, body?, at?, challenge? })` returns a secret and a delivery signed as the webhook declares,
 for an app's own webhook route: the kit chooses the secret, an Ed25519 pair's public key where the scheme verifies with
 one. The body holds `kit-delivery` at each body path `deliveryId` names. With `challenge`, it is the handshake the
-webhook declares instead, each condition of its `when` met at its body path or in its header, by one value that holds all of them, kept where that field also carries the echo. `at` is the delivery's time in epoch milliseconds (now by default), written in the unit the
+webhook declares instead, each condition of its `when` met at its body path or in its header, by one value that holds all of them, kept where that field also carries the echo, and there one the engine echoes. `at` is the delivery's time in epoch milliseconds (now by default), written in the unit the
 webhook declares; the secret is the same on every call for one webhook.
 
 ## End to end

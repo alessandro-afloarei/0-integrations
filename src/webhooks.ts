@@ -1,7 +1,7 @@
 import { createHash, createHmac, createPublicKey, timingSafeEqual, verify } from 'node:crypto';
 import type { Webhook } from './catalogue.js';
 import { instantMs } from './http-response.js';
-import { holds, parseJson, readPath } from './rules.js';
+import { echoable, holds, parseJson, readPath } from './rules.js';
 
 export { readCappedBody } from './http-response.js';
 
@@ -107,7 +107,7 @@ export function challengeAnswer(webhook: Webhook, request: WebhookRequest, secre
     : request.rawBody.byteLength > 0 ? null : new URLSearchParams(/^[^#?]*\?([^#]*)/u.exec(request.url)?.[1]).get(name);
   // A body path answers only where `when` holds; a query parameter or a header, wherever it is present.
   const asked = when === undefined ? typeof echo !== 'string' : holds(when, { status: 200, headers: request.headers, body });
-  const safe = typeof value === 'string' ? /^[!-;=?-~]{1,512}$/u.test(value) && (text || typeof echo === 'string')
+  const safe = typeof value === 'string' ? echoable(value) && (text || typeof echo === 'string')
     : !text && typeof value === 'number' && Number.isFinite(value);
   // Verified last, so a delivery that is no handshake is verified once, by the app's own `verifyWebhook`.
   if (!asked || !safe || !(challenge.unsigned ?? verifyWebhook(webhook, request, secret))) return null;

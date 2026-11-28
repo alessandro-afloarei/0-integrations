@@ -6,7 +6,7 @@ import type { Entry, Operation, Shape, Value, Values, Webhook } from './catalogu
 import type { WithLock } from './credentials.js';
 import { callBase, credentialOf, filledBase } from './http.js';
 import { requestToken, type OAuthClient } from './oauth.js';
-import { isLiteral, namedHosts, oauthUrls, parseJson, placeholders, readPath, textOf } from './rules.js';
+import { echoable, isLiteral, namedHosts, oauthUrls, parseJson, placeholders, readPath, textOf } from './rules.js';
 import type { Sealed, SecretStore, TenantKeyStore } from './vault.js';
 
 export function memoryStores(): {
@@ -377,8 +377,11 @@ export function fakeDelivery(webhook: Webhook, input: { url: string; body?: unkn
     if (typeof echo === 'string') write(body, echo, 'kit-challenge');
     if (typeof echo === 'object' && 'header' in echo) headers.set(echo.header, 'kit-challenge');
     if (typeof echo === 'object' && 'query' in echo) url.searchParams.set(echo.query, 'kit-challenge');
-    // A value that holds every comparison `when` declares, at its body path or in its header.
-    const fits = (value: string) => value.startsWith(when?.startsWith ?? '') && value.toLowerCase().includes(when?.contains?.toLowerCase() ?? '');
+    // A value that holds every comparison `when` declares, at its body path or in its header; where that field also
+    // supplies the echo, one the engine echoes.
+    const echoed = when?.path === echo || (typeof echo === 'object' && 'header' in echo && when?.header === echo.header);
+    const fits = (value: string) => value.startsWith(when?.startsWith ?? '') && value.toLowerCase().includes(when?.contains?.toLowerCase() ?? '')
+      && (!echoed || echoable(value));
     const met = when?.equals ?? when?.in?.find(fits) ?? `${when?.startsWith ?? ''}kit-challenge${when?.contains ?? ''}`;
     if (when?.path !== undefined) write(body, when.path, met);
     if (when?.header !== undefined) headers.set(when.header, String(met));
