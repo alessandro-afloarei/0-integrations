@@ -1,8 +1,9 @@
 import { defineProvider } from '../catalogue.js';
 
-/** Fortnox: OAuth 2 alone, its app made in the Developer portal; each scope reads and writes, and the company needs
- * the licence it names: https://www.fortnox.se/developer/guides-and-good-to-know/scopes. No invoice is created,
- * booked or sent here. */
+/** Fortnox: OAuth 2 alone, its app made in the Developer portal and published on the Fortnox platform only after
+ * Fortnox reviews it, if at all (https://www.fortnox.se/developer/checklist); the customer orders an integration
+ * licence (https://www.fortnox.se/developer/faq). Each scope reads and writes, and needs the licence it names:
+ * https://www.fortnox.se/developer/guides-and-good-to-know/scopes. No invoice is created, booked or sent here. */
 const ref = 'https://apps.fortnox.se/apidocs#tag';
 const customer = { CustomerNumber: 'string', Name: 'string', 'Email?': 'string', 'OrganisationNumber?': 'string',
   'City?': 'string', 'ZipCode?': 'string', 'Active?': 'boolean', '@url?': 'string' } as const;
@@ -17,13 +18,18 @@ const limit = { limit: { in: 'query', type: 'integer', description: '100 by defa
 const lastModified = { lastmodified: { in: 'query', type: 'string', description: 'Records changed since this time, such as 2019-03-10 12:30.' } } as const;
 const customerNumber = { CustomerNumber: { in: 'path', type: 'string', required: true } } as const;
 const typeNote = 'Type is PRIVATE or COMPANY.';
+/** "Only one resource specific filter can be used at a time": the parameters guide. */
+const one = 'One resource-specific filter at a time; lastmodified combines with it.';
+const search = { in: 'query', type: 'string', description: one } as const;
 
 export const fortnox = defineProvider({
   id: 'fortnox', name: 'Fortnox', docs: 'https://www.fortnox.se/developer/authorization',
   categories: ['finance'],
+  // access_type and S256: https://www.fortnox.se/developer/authorization/get-authorization-code
   auth: [{ kind: 'oauth2', authorizeUrl: 'https://apps.fortnox.se/oauth-v1/auth', tokenUrl: 'https://apps.fortnox.se/oauth-v1/token',
     clientAuth: 'basic', authorizeParams: { response_type: 'code', access_type: 'offline' } }],
   scopes: { default: ['companyinformation', 'customer', 'invoice', 'bookkeeping', 'supplierinvoice', 'article'] },
+  // The refresh token's revoke: https://www.fortnox.se/developer/authorization/revoke-access-token
   revoke: { url: 'https://apps.fortnox.se/oauth-v1/revoke', token: ['refresh'] },
   // 25 requests every 5 seconds per token:
   // https://www.fortnox.se/developer/guides-and-good-to-know/rate-limits-for-fortnox-api
@@ -41,8 +47,8 @@ export const fortnox = defineProvider({
   operations: {
     'customers.list': { docs: `${ref}/fortnox_Customers/operation/CustomerController_doIndex`, path: '/customers', paging: 'customers',
       records: 'Customers',
-      params: { filter: { in: 'query', type: 'string', enum: ['active', 'inactive'] }, name: { in: 'query', type: 'string' },
-        email: { in: 'query', type: 'string' }, organisationnumber: { in: 'query', type: 'string' }, ...lastModified, ...limit },
+      params: { filter: { in: 'query', type: 'string', enum: ['active', 'inactive'], description: one }, name: search,
+        email: search, organisationnumber: search, ...lastModified, ...limit },
       result: { Customers: [customer] } },
     'customers.get': { docs: `${ref}/fortnox_Customers/operation/CustomerController_doShow`, path: '/customers/{CustomerNumber}',
       notFound: 'null', params: customerNumber, result: { Customer: customer } },
@@ -59,8 +65,8 @@ export const fortnox = defineProvider({
       result: { Customer: customer } },
     'invoices.list': { docs: `${ref}/fortnox_Invoices/operation/InvoiceController_doIndex`, path: '/invoices', paging: 'invoices',
       records: 'Invoices',
-      params: { filter: { in: 'query', type: 'string', enum: ['cancelled', 'fullypaid', 'unpaid', 'unpaidoverdue', 'unbooked'] },
-        customernumber: { in: 'query', type: 'string' }, fromdate: { in: 'query', type: 'string' }, todate: { in: 'query', type: 'string' },
+      params: { filter: { in: 'query', type: 'string', enum: ['cancelled', 'fullypaid', 'unpaid', 'unpaidoverdue', 'unbooked'],
+        description: one }, customernumber: search, fromdate: { in: 'query', type: 'string' }, todate: { in: 'query', type: 'string' },
         ...lastModified, ...limit },
       result: { Invoices: [invoice] } },
     'invoices.get': { docs: `${ref}/fortnox_Invoices/operation/InvoiceController_doShow`, path: '/invoices/{DocumentNumber}',
@@ -72,8 +78,8 @@ export const fortnox = defineProvider({
     'supplierInvoices.list': { docs: `${ref}/fortnox_SupplierInvoices/operation/SupplierInvoiceController_doIndex`,
       path: '/supplierinvoices', paging: 'supplierInvoices', records: 'SupplierInvoices',
       params: { filter: { in: 'query', type: 'string',
-        enum: ['cancelled', 'fullypaid', 'unpaid', 'unpaidoverdue', 'unbooked', 'pendingpayment', 'authorizepending'] },
-      suppliernumber: { in: 'query', type: 'string' }, fromdate: { in: 'query', type: 'string' }, todate: { in: 'query', type: 'string' },
+        enum: ['cancelled', 'fullypaid', 'unpaid', 'unpaidoverdue', 'unbooked', 'pendingpayment', 'authorizepending'], description: one },
+      suppliernumber: search, fromdate: { in: 'query', type: 'string' }, todate: { in: 'query', type: 'string' },
       ...lastModified, ...limit },
       result: { SupplierInvoices: [supplierInvoice] } },
     'supplierInvoices.get': { docs: `${ref}/fortnox_SupplierInvoices/operation/SupplierInvoiceController_doShow`,
@@ -81,7 +87,7 @@ export const fortnox = defineProvider({
       result: { SupplierInvoice: supplierInvoice } },
     'articles.list': { docs: `${ref}/fortnox_Articles/operation/ArticleController_doIndex`, path: '/articles', paging: 'articles',
       records: 'Articles',
-      params: { filter: { in: 'query', type: 'string', enum: ['active', 'inactive'] }, description: { in: 'query', type: 'string' },
+      params: { filter: { in: 'query', type: 'string', enum: ['active', 'inactive'], description: one }, description: search,
         ...lastModified, ...limit },
       result: { Articles: [{ ArticleNumber: 'string', Description: 'string', 'SalesPrice?': 'string', 'Unit?': 'string',
         'Active?': 'boolean', 'Type?': 'string', '@url?': 'string' }] } },
