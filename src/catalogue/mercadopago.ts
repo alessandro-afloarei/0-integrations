@@ -38,7 +38,7 @@ export const mercadopago = defineProvider({
     // Creates a customer record with contact and address fields only (no card): it charges nothing and sends nothing.
     'customers.create': { docs: `${ref}/checkout-api-payments/customers/create-customer/post`, method: 'POST', path: '/v1/customers',
       kind: 'write',
-      params: { email: { in: 'body', type: 'string' }, first_name: { in: 'body', type: 'string' }, last_name: { in: 'body', type: 'string' },
+      params: { email: { in: 'body', type: 'string', required: true }, first_name: { in: 'body', type: 'string' }, last_name: { in: 'body', type: 'string' },
         phone: { in: 'body', type: { 'area_code?': 'string', 'number?': 'string' } },
         identification: { in: 'body', type: { 'type?': 'string', 'number?': 'string' } },
         address: { in: 'body', type: { 'zip_code?': 'string', 'street_name?': 'string', 'street_number?': 'number' } },
