@@ -1,19 +1,27 @@
 import { createHash } from 'node:crypto';
-import { afterEach, expect, test, vi } from 'vitest';
+import { afterEach, describe, expect, test, vi } from 'vitest';
 import { GrantRevoked, ProviderHttpError } from './errors.js';
 import { authorizeUrl, exchangeCode, pkcePair, refreshGrant, requestToken, revokeGrant, tokenSource } from './oauth.js';
 import { defineProvider, type Entry } from './catalogue.js';
 import { figma } from './catalogue/figma.js';
+import { getresponse } from './catalogue/getresponse.js';
+import { github } from './catalogue/github.js';
 import { google } from './catalogue/google.js';
 import { hubspot } from './catalogue/hubspot.js';
 import { microsoft } from './catalogue/microsoft.js';
 import { slack } from './catalogue/slack.js';
 import { zoom } from './catalogue/zoom.js';
 import { client as apiClient } from './client.js';
+import { finishConnect } from './connect.js';
 import { fakeFetch } from './testing.js';
 import { slackClient } from './slack/slack.js';
 
 const client = { clientId: 'id', clientSecret: 'private-client-secret' };
+/** A body whose read breaks after its first bytes: the connection dropped mid-answer. */
+const cut = () => new ReadableStream<Uint8Array>({ start(controller) {
+  controller.enqueue(new TextEncoder().encode('{"error":"tok'));
+  controller.error(new Error('connection reset'));
+} });
 const exchange = { code: 'private-authorization-code', redirectUri: 'https://app.test/cb' };
 const token = { access_token: 'a', refresh_token: 'r', expires_in: 1800, token_type: 'bearer' };
 function endpoint(body: unknown, status = 200) {
@@ -105,6 +113,111 @@ test("the Bearer default reads only a 2xx token answer: a 5xx and a revoke's 200
   await expect(refreshGrant(hubspot, client, 'old', { fetch: endless(500).fetch })).rejects.toMatchObject({ code: 'unavailable', status: 500 });
   await expect(revokeGrant(hubspot, { refreshToken: 'old', client, fetch: endless(200).fetch })).resolves.toBeUndefined();
 }, 2000);
+
+/** A JWT's three parts, unsigned: a token answer's `id_token` as an OpenID provider would send it. */
+const jwt = (header: object, claims: object) => [header, claims, 'sig'].map(part => Buffer.from(typeof part === 'string' ? part : JSON.stringify(part)).toString('base64url')).join('.');
+test.each([['no JWT', '{id_token}'], ['another issuer', jwt({ alg: 'RS256' }, { iss: 'https://elsewhere.test', aud: 'id', sub: 's', iat: 1, exp: 2 })],
+  ['a list audience', jwt({ alg: 'RS256' }, { iss: 'https://auth.test', aud: ['https://api.auth.test', 'id'], azp: 'other' })],
+  ['alg none', jwt({ alg: 'none' }, {})]])('an `id_token` (%s) nobody asked for is ignored by an exchange and a refresh', async (_, idToken) => {
+  // An app's own entry may name it; the table refuses that, and the engine never hands it on.
+  const reads = defineProvider({ ...pkced, save: { claims: 'tokenAnswer.id_token' } });
+  const answer = { ...token, id_token: idToken };
+  await expect(exchangeCode(reads, client, { ...exchange, codeVerifier: 'v', fetch: endpoint(answer).fetch }))
+    .resolves.toEqual({ grant: expect.objectContaining({ accessToken: 'a', refreshToken: 'r' }) as unknown, extras: {} });
+  await expect(refreshGrant(reads, client, 'old', { fetch: endpoint(answer).fetch })).resolves.toMatchObject({ accessToken: 'a', refreshToken: 'r' });
+});
+
+test("a token answer's `scope` read as RFC 6749 reads it: null is none, a list of strings those scopes, anything else refused", async () => {
+  const granted = defineProvider({ ...pkced, auth: [{ ...pkced.auth[0], scopeSeparator: ',' }], scopes: { default: ['read'], requireGranted: true } });
+  const extras = async (scope: unknown) => (await exchangeCode(granted, client, { ...exchange, codeVerifier: 'v', fetch: endpoint({ ...token, scope }).fetch })).extras;
+  await expect(extras(null)).resolves.toEqual({});
+  await expect(extras(['read', 'write'])).resolves.toEqual({ scope: 'read,write' });
+  for (const scope of [['read', 1], 5, {}]) {
+    await expect(extras(scope)).rejects.toMatchObject({ code: 'invalid_response', status: 200 });
+    await expect(refreshGrant(granted, client, 'old', { fetch: endpoint({ ...token, scope }).fetch })).rejects.toMatchObject({ code: 'invalid_response' });
+  }
+  await expect(refreshGrant(granted, client, 'old', { fetch: endpoint({ ...token, scope: null }).fetch })).resolves.toMatchObject({ accessToken: 'a' });
+  // The rest is kept: the refresh token, and Constant Contact's `expires_in` as a string.
+  vi.useFakeTimers();
+  vi.setSystemTime(new Date('2026-10-24T12:00:00Z'));
+  await expect(refreshGrant(granted, client, 'old', { fetch: endpoint({ access_token: 'n', refresh_token: 'r2', expires_in: '28800', scope: null }).fetch }))
+    .resolves.toEqual({ accessToken: 'n', refreshToken: 'r2', expiresAt: '2026-10-24T20:00:00.000Z' });
+});
+
+test('a token answer that is no JSON, or holds no `access_token`, is refused as before', async () => {
+  const text = fakeFetch([{ url: /https:/, respond: () => new Response('access_token=a', { headers: { 'content-type': 'application/json' } }) }]);
+  await expect(exchangeCode(pkced, client, { ...exchange, codeVerifier: 'v', fetch: text.fetch })).rejects.toMatchObject({ code: 'invalid_response', status: 200 });
+  await expect(refreshGrant(pkced, client, 'old', { fetch: endpoint({ scope: null, id_token: 'x' }).fetch })).rejects.toMatchObject({ code: 'invalid_response' });
+});
+
+test.each([['an OAuth body', () => Response.json({ error: 'invalid_grant' }, { status: 429, headers: { 'retry-after': '2' } })],
+  ['an HTML body', () => new Response('<html>slow down</html>', { status: 429, headers: { 'retry-after': '2', 'content-type': 'text/html' } })]])(
+  'a refresh and an RFC 7009 revoke answered 429 with %s are `rate_limited` with the wait, never a revoked grant, sent once', async (_, respond) => {
+  const limited = new ProviderHttpError('rate_limited', 429, null, { retryAfterMs: 2000 });
+  const refresh = fakeFetch([{ url: /https:/, respond }]);
+  await expect(refreshGrant(hubspot, client, 'old', { fetch: refresh.fetch })).rejects.toEqual(limited);
+  const revoke = fakeFetch([{ url: /https:/, respond }]);
+  await expect(revokeGrant(hubspot, { refreshToken: 'old', client, fetch: revoke.fetch })).rejects.toEqual(limited);
+  expect([refresh.calls.length, revoke.calls.length]).toEqual([1, 1]);
+});
+
+test("a refresh answered 429 carries the wait the entry's `retry.wait` reads, as a call's 429 does (GetResponse's reset header)", async () => {
+  const fetch = fakeFetch([{ url: /https:/, respond: () => Response.json({}, { status: 429, headers: { 'x-ratelimit-reset': '5' } }) }]).fetch;
+  await expect(refreshGrant(getresponse, client, 'old', { fetch })).rejects.toEqual(new ProviderHttpError('rate_limited', 429, null, { retryAfterMs: 5000 }));
+});
+
+describe("a 429 read by its status keeps the wait the entry's rate limit reads from its headers, the body unread", () => {
+  /** GitHub's shape: a rule on the 429's headers, its own wait a reset header. */
+  const http = { baseUrl: 'https://api.auth.test', rateLimit: { defaultWaitMs: 60_000, when: [
+    { status: 429, header: 'x-ratelimit-remaining', equals: '0', wait: { header: 'x-ratelimit-reset-after', unit: 's' } }] } } as const;
+  const limited = defineProvider({ ...pkced, http });
+  test.each<[string, Entry, (entry: Entry, fetch: typeof globalThis.fetch) => Promise<unknown>]>([
+    ['a refresh', limited, (entry, fetch) => refreshGrant(entry, client, 'old', { fetch })],
+    ['an RFC 7009 revoke', defineProvider({ ...limited, revoke: { url: 'https://auth.test/revoke', token: ['refresh'] } }),
+      (entry, fetch) => revokeGrant(entry, { refreshToken: 'old', client, fetch })],
+    ['a revoke sent as a request', defineProvider({ ...limited, revoke: { request: { method: 'POST', path: '/revoke' } } }),
+      (entry, fetch) => revokeGrant(entry, { accessToken: 'a', fetch })],
+    ["a revoke the app's client signs", defineProvider({ ...limited, revoke: { client: { url: 'https://auth.test/disconnect', token: 'access',
+      body: { token: '{token}', client_id: '{clientId}', client_secret: '{clientSecret}' } } } }), (entry, fetch) => revokeGrant(entry, { accessToken: 'a', client, fetch })],
+  ])('%s', async (_, entry, run) => {
+    const headers = { 'x-ratelimit-remaining': '0', 'x-ratelimit-reset-after': '5' };
+    for (const [answer, retryAfterMs] of [[headers, 5000], [{ ...headers, 'retry-after': '7' }, 7000], [{ 'x-ratelimit-remaining': '1' }, null]] as const) {
+      const fake = fakeFetch([{ url: /https:/u, respond: () => new Response(cut(), { status: 429, headers: answer }) }]);
+      await expect(run(entry, fake.fetch)).rejects.toEqual(new ProviderHttpError('rate_limited', 429, null, { retryAfterMs }));
+      expect(fake.calls).toHaveLength(1);
+    }
+  });
+});
+
+describe('a 5xx read by its status is an outage, whatever rate limit rule its headers match, the body unread', () => {
+  /** Rules on any status: a header the answer carries, and a 503 named outright, each with its own wait. */
+  const http = { baseUrl: 'https://api.auth.test', rateLimit: { defaultWaitMs: 60_000, when: [
+    { header: 'x-ratelimit-remaining', equals: '0', wait: { header: 'x-ratelimit-reset-after', unit: 's' } }, { status: 503 }] } } as const;
+  const limited = defineProvider({ ...pkced, http });
+  test.each<[string, Entry, (entry: Entry, fetch: typeof globalThis.fetch) => Promise<unknown>]>([
+    ['a refresh', limited, (entry, fetch) => refreshGrant(entry, client, 'old', { fetch })],
+    ['an RFC 7009 revoke', defineProvider({ ...limited, revoke: { url: 'https://auth.test/revoke', token: ['refresh'] } }),
+      (entry, fetch) => revokeGrant(entry, { refreshToken: 'old', client, fetch })],
+    ['a revoke sent as a request', defineProvider({ ...limited, revoke: { request: { method: 'POST', path: '/revoke' } } }),
+      (entry, fetch) => revokeGrant(entry, { accessToken: 'a', fetch })],
+    ["a revoke the app's client signs", defineProvider({ ...limited, revoke: { client: { url: 'https://auth.test/disconnect', token: 'access',
+      body: { token: '{token}', client_id: '{clientId}', client_secret: '{clientSecret}' } } } }), (entry, fetch) => revokeGrant(entry, { accessToken: 'a', client, fetch })],
+  ])('%s', async (_, entry, run) => {
+    const headers = { 'x-ratelimit-remaining': '0', 'x-ratelimit-reset-after': '5' };
+    for (const [status, answer, retryAfterMs] of [[503, headers, null], [502, headers, null], [503, { ...headers, 'retry-after': '7' }, 7000]] as const) {
+      const fake = fakeFetch([{ url: /https:/u, respond: () => new Response(cut(), { status, headers: answer }) }]);
+      await expect(run(entry, fake.fetch)).rejects.toEqual(new ProviderHttpError('unavailable', status, null, { retryAfterMs }));
+      expect(fake.calls).toHaveLength(1);
+    }
+  });
+});
+
+test('a refresh and an RFC 7009 revoke answered 503 are `unavailable` and carry the wait', async () => {
+  const fetch = fakeFetch([{ url: /https:/, respond: () => Response.json({ error: 'invalid_grant' }, { status: 503, headers: { 'retry-after': '3' } }) }]).fetch;
+  const down = new ProviderHttpError('unavailable', 503, null, { retryAfterMs: 3000 });
+  await expect(refreshGrant(hubspot, client, 'old', { fetch })).rejects.toEqual(down);
+  await expect(revokeGrant(hubspot, { refreshToken: 'old', client, fetch })).rejects.toEqual(down);
+});
 
 test('a refresh without a new refresh token keeps the old one', async () => {
   const fake = endpoint({ access_token: 'new', token_type: 'bearer' });
@@ -1084,4 +1197,201 @@ test("an entry's authorizeParams still replace a parameter its authorize URL car
     authorizeParams: { prompt: 'consent' } }] });
   const url = authorizeUrl(prompted, { clientId: 'id', redirectUri: exchange.redirectUri, scopes: [], state: 's', codeChallenge: 'challenge' });
   expect(url.searchParams.getAll('prompt')).toEqual(['consent']);
+});
+
+describe('a revoke sent as a request', () => {
+  const requested = defineProvider({ id: 'requested', name: 'Requested', auth: [{ kind: 'oauth2', authorizeUrl: 'https://auth.test/authorize',
+    tokenUrl: 'https://auth.test/token' }], http: { baseUrl: 'https://api.auth.test' }, errors: { detail: 'error', revoked: ['token_revoked'] },
+    revoke: { request: { method: 'POST', path: '/revoke' }, goneErrors: ['gone'] } });
+
+  test.each([[429, 'rate_limited', 3000], [503, 'unavailable', 3000], [302, 'request_failed', null]] as const)(
+    'a %i is read by its status alone, whatever revoked or gone code its body names, and when its body breaks mid-read', async (status, code, retryAfterMs) => {
+      const headers = { 'retry-after': '3', location: 'https://evil.test/' };
+      for (const body of [() => JSON.stringify({ error: 'token_revoked' }), () => JSON.stringify({ error: 'gone' }), cut]) {
+        const fake = fakeFetch([{ url: /https:/u, respond: () => new Response(body(), { status, headers }) }]);
+        await expect(revokeGrant(requested, { accessToken: 'a', fetch: fake.fetch })).rejects.toMatchObject({ code, status, detail: null, retryAfterMs });
+        expect(fake.calls).toHaveLength(1);
+      }
+    });
+});
+
+describe('a revoke the app\'s client signs', () => {
+  /** GitHub's shape: a DELETE whose JSON body names the token, the client by Basic, `{clientId}` in the path. */
+  const deleting = defineProvider({ ...pkced, http: { baseUrl: 'https://api.auth.test', headers: { 'user-agent': 'kit-agent' } }, errors: { detail: 'error' },
+    revoke: { client: { url: 'https://api.auth.test/applications/{clientId}/grant', method: 'DELETE', token: 'access',
+      body: { access_token: '{token}' }, json: true, basic: ['{clientId}', '{clientSecret}'] }, goneErrors: ['gone'] } });
+  /** Acuity's shape: a form POST, the client in the body. */
+  const posting = defineProvider({ ...pkced, auth: [{ kind: 'oauth2', authorizeUrl: 'https://auth.test/authorize', tokenUrl: 'https://auth.test/token' }],
+    revoke: { client: { url: 'https://auth.test/disconnect', token: 'refresh', body: { token: '{token}', client_id: '{clientId}', client_secret: '{clientSecret}' } } } });
+  const grant = { accessToken: 'private-access', refreshToken: 'private-refresh' };
+  const answering = (respond: () => Response) => fakeFetch([{ url: /https:/, respond }]);
+
+  test('a DELETE carries its JSON body, its content type, the Basic client and the entry\'s headers; a form POST its form', async () => {
+    const fake = answering(() => new Response(null, { status: 204 }));
+    await revokeGrant(deleting, { ...grant, client, fetch: fake.fetch });
+    await revokeGrant(posting, { ...grant, client, fetch: fake.fetch });
+    expect(fake.calls.map(call => [call.method, call.url, call.headers['content-type'], call.headers.authorization, call.headers['user-agent'], call.body])).toEqual([
+      ['DELETE', 'https://api.auth.test/applications/id/grant', 'application/json', `Basic ${Buffer.from('id:private-client-secret').toString('base64')}`, 'kit-agent',
+        '{"access_token":"private-access"}'],
+      ['POST', 'https://auth.test/disconnect', 'application/x-www-form-urlencoded;charset=UTF-8', undefined, undefined,
+        'token=private-refresh&client_id=id&client_secret=private-client-secret']]);
+  });
+
+  test("GitHub's revoke deletes the one token this connection holds, never the grant with the person's other tokens of the app", async () => {
+    const fake = answering(() => new Response(null, { status: 204 }));
+    await revokeGrant(github, { ...grant, client, fetch: fake.fetch });
+    expect(fake.calls.map(call => [call.method, call.url, call.headers.authorization, call.body])).toEqual([['DELETE',
+      'https://api.github.com/applications/id/token', `Basic ${Buffer.from('id:private-client-secret').toString('base64')}`, '{"access_token":"private-access"}']]);
+  });
+
+  test('without the client it is `oauth_client_required`, before a token is read or anything is sent', async () => {
+    const fake = answering(() => new Response(null, { status: 204 }));
+    await expect(revokeGrant(deleting, { refreshToken: 'r', get accessToken(): string { throw new Error('token read'); }, fetch: fake.fetch }))
+      .rejects.toThrow(new TypeError('oauth_client_required'));
+    expect(fake.calls).toEqual([]);
+  });
+
+  test('the client id is one encoded path segment', async () => {
+    const fake = answering(() => new Response(null, { status: 204 }));
+    await revokeGrant(deleting, { ...grant, client: { clientId: 'a/b', clientSecret: 's' }, fetch: fake.fetch });
+    expect(fake.calls[0]?.url).toBe('https://api.auth.test/applications/a%2Fb/grant');
+  });
+
+  test('a 3xx is not followed: one request, refused', async () => {
+    const fake = answering(() => new Response(null, { status: 302, headers: { location: 'https://evil.test/grant' } }));
+    await expect(revokeGrant(deleting, { ...grant, client, fetch: fake.fetch })).rejects.toMatchObject({ code: 'request_failed', status: 302 });
+    expect(fake.calls.map(call => call.url)).toEqual(['https://api.auth.test/applications/id/grant']);
+  });
+
+  test.each([401, 500])('a %i carries no secret, token or Basic value in its detail', async status => {
+    const basic = Buffer.from('id:private-client-secret').toString('base64');
+    for (const echoed of ['private-client-secret', 'private-access', basic]) {
+      const refused = revokeGrant(deleting, { ...grant, client, fetch: answering(() => Response.json({ error: echoed }, { status })).fetch });
+      await expect(refused).rejects.toMatchObject({ detail: null });
+    }
+  });
+
+  test('a 2xx with no body, `invalid_grant` and a `goneErrors` code are done; a grant without the token sends nothing', async () => {
+    for (const answer of [() => new Response(null, { status: 204 }), () => Response.json({ error: 'invalid_grant' }, { status: 400 }),
+      () => Response.json({ error: 'gone' }, { status: 404 })]) {
+      await expect(revokeGrant(deleting, { ...grant, client, fetch: answering(answer).fetch })).resolves.toBeUndefined();
+    }
+    const none = answering(() => new Response(null, { status: 204 }));
+    await revokeGrant(deleting, { refreshToken: 'r', client, fetch: none.fetch });
+    expect(none.calls).toEqual([]);
+  });
+
+  test('`invalid_grant` is done only on a 400 or a 401: on a 429, a 5xx or a 3xx it is reported as an RFC 7009 revoke reports it', async () => {
+    const answer = (status: number, headers = {}) => answering(() => Response.json({ error: 'invalid_grant' }, { status, headers })).fetch;
+    await expect(revokeGrant(deleting, { ...grant, client, fetch: answer(401) })).resolves.toBeUndefined();
+    await expect(revokeGrant(deleting, { ...grant, client, fetch: answer(429, { 'retry-after': '2' }) })).rejects.toMatchObject({ code: 'rate_limited', status: 429 });
+    await expect(revokeGrant(deleting, { ...grant, client, fetch: answer(503) })).rejects.toMatchObject({ code: 'unavailable', status: 503 });
+    await expect(revokeGrant(deleting, { ...grant, client, fetch: answer(302, { location: 'https://evil.test/' }) }))
+      .rejects.toMatchObject({ code: 'request_failed', status: 302 });
+  });
+
+  test.each([[429, 'rate_limited', 2000], [503, 'unavailable', 2000], [302, 'request_failed', null]] as const)(
+    'a %i is read by its status alone, whatever revoked or gone code its body names', async (status, code, retryAfterMs) => {
+      const coded = defineProvider({ ...deleting, errors: { detail: 'error', revoked: ['token_revoked'] } });
+      for (const error of ['token_revoked', 'gone', 'invalid_grant']) {
+        const fake = answering(() => Response.json({ error }, { status, headers: { 'retry-after': '2', location: 'https://evil.test/' } }));
+        await expect(revokeGrant(coded, { ...grant, client, fetch: fake.fetch })).rejects.toMatchObject({ code, status, detail: null, retryAfterMs });
+        expect(fake.calls).toHaveLength(1);
+      }
+    });
+
+  test.each([[429, 'rate_limited', 3000], [503, 'unavailable', 3000], [302, 'request_failed', null]] as const)(
+    'a %i whose body breaks mid-read keeps its status and wait, one request', async (status, code, retryAfterMs) => {
+      const fake = answering(() => new Response(cut(), { status, headers: { 'retry-after': '3', location: 'https://evil.test/' } }));
+      await expect(revokeGrant(deleting, { ...grant, client, fetch: fake.fetch })).rejects.toMatchObject({ code, status, detail: null, retryAfterMs });
+      expect(fake.calls).toHaveLength(1);
+    });
+
+  test.each([403, 404, 409])('`invalid_grant` on a %i is never done, even where `errors.revoked` and `goneErrors` list it', async status => {
+    const listed = defineProvider({ ...deleting, errors: { detail: 'error', revoked: ['invalid_grant'] },
+      revoke: { ...deleting.revoke, goneErrors: ['invalid_grant'] } });
+    const fake = answering(() => Response.json({ error: 'invalid_grant' }, { status }));
+    await expect(revokeGrant(listed, { ...grant, client, fetch: fake.fetch })).rejects.toBeInstanceOf(ProviderHttpError);
+    expect(fake.calls).toHaveLength(1);
+  });
+
+  test.each(['invalid_grant', 'invalid_client'])('a 200 naming the OAuth error %s is not done: `request_failed`, its detail that code, even where `goneErrors` lists it', async error => {
+    const listed = defineProvider({ ...deleting, revoke: { ...deleting.revoke, goneErrors: [error] } });
+    for (const named of [deleting, listed]) {
+      const fake = answering(() => Response.json({ error }));
+      await expect(revokeGrant(named, { ...grant, client, fetch: fake.fetch })).rejects.toEqual(new ProviderHttpError('request_failed', 200, error));
+      expect(fake.calls).toHaveLength(1);
+    }
+  });
+
+  test.each(['invalid_grant', 'invalid_client'])("a 200 naming %s is `request_failed` with that code before the entry's `errors.failed` and rules read it", async error => {
+    const failed = { path: 'error', equals: error };
+    for (const errors of [{ detail: 'message', failed }, { detail: 'error', failed, rules: [{ when: failed, code: 'rejected' as const, detail: 'other' }] },
+      { detail: 'error', failed, revoked: [error] }]) {
+      const marked = defineProvider({ ...deleting, errors, revoke: { ...deleting.revoke, goneErrors: [error, 'other'] } });
+      const fake = answering(() => Response.json({ error, message: 'a sentence' }));
+      await expect(revokeGrant(marked, { ...grant, client, fetch: fake.fetch })).rejects.toEqual(new ProviderHttpError('request_failed', 200, error));
+      expect(fake.calls).toHaveLength(1);
+    }
+  });
+
+  test("`invalid_grant` in the entry's own code is done only on a 400 or a 401, even where `errors.revoked` lists it", async () => {
+    const own = defineProvider({ ...deleting, errors: { detail: 'code', revoked: ['invalid_grant'] } });
+    const answer = (status: number) => answering(() => Response.json({ code: 'invalid_grant' }, { status })).fetch;
+    await expect(revokeGrant(own, { ...grant, client, fetch: answer(400) })).resolves.toBeUndefined();
+    for (const status of [200, 403, 404]) {
+      await expect(revokeGrant(own, { ...grant, client, fetch: answer(status) })).rejects.toBeInstanceOf(ProviderHttpError);
+    }
+  });
+
+  test('a 2xx the entry marks failed is not done', async () => {
+    const marked = defineProvider({ ...deleting, errors: { detail: 'error', failed: { path: 'ok', equals: false } } });
+    const fake = answering(() => Response.json({ ok: false, error: 'not_revoked' }));
+    await expect(revokeGrant(marked, { ...grant, client, fetch: fake.fetch })).rejects.toMatchObject({ code: 'request_failed', status: 200, detail: 'not_revoked' });
+  });
+
+  test("a client sent in the body is never a detail as its Basic value, raw or form-encoded as an RFC 7009 revoke sends it", async () => {
+    const odd = { clientId: 'my client', clientSecret: 'secretvalue' };
+    for (const echoed of ['my client:secretvalue', 'my+client:secretvalue'].map(text => Buffer.from(text).toString('base64'))) {
+      const refused = revokeGrant(defineProvider({ ...posting, errors: { detail: 'error' } }), { ...grant, client: odd, fetch: answering(() => Response.json({ error: echoed }, { status: 400 })).fetch });
+      await expect(refused).rejects.toMatchObject({ detail: null });
+    }
+  });
+
+  test('a plain value its URL refuses is refused as a connect starts, and at its finish before the code is read or anything sent', async () => {
+    const pathed = defineProvider({ ...posting, fields: [{ name: 'tenant', title: 'Tenant' }],
+      revoke: { client: { ...posting.revoke.client, url: 'https://auth.test/{tenant}/disconnect' } } });
+    const values = { tenant: '..' };
+    expect(() => authorizeUrl(pathed, { clientId: 'id', redirectUri: exchange.redirectUri, scopes: [], state: 's', codeChallenge: 'c', values }))
+      .toThrow(new TypeError('base_value_invalid: pkced {tenant}'));
+    let reads = 0;
+    const fake = answering(() => Response.json({ access_token: 'fresh' }));
+    await expect(finishConnect(pathed, { client, get code() { reads += 1; return 'c'; }, codeVerifier: 'v'.repeat(43), redirectUri: exchange.redirectUri,
+      values, fetch: fake.fetch, onRevokeFailed: vi.fn() })).rejects.toThrow(new TypeError('base_value_invalid: pkced {tenant}'));
+    expect([reads, fake.calls]).toEqual([0, []]);
+  });
+
+  test('a connect whose identify fails revokes the fresh grant through it', async () => {
+    const identified = defineProvider({ ...deleting, auth: [{ ...deleting.auth[0], pkce: false }], identify: { request: { path: '/me' }, id: 'id' } });
+    const fake = fakeFetch([{ url: 'https://auth.test/token', respond: () => Response.json({ access_token: 'fresh' }) },
+      { url: 'https://api.auth.test/me', respond: () => Response.json({}, { status: 401 }) },
+      { url: 'https://api.auth.test/applications/id/grant', respond: () => new Response(null, { status: 204 }) }]);
+    await expect(finishConnect(identified, { client, code: 'c', redirectUri: exchange.redirectUri, fetch: fake.fetch, onRevokeFailed: vi.fn() }))
+      .rejects.toMatchObject({ code: 'rejected' });
+    expect(fake.calls.map(call => [call.method, call.url, call.body])).toEqual([['POST', 'https://auth.test/token', expect.any(String)],
+      ['GET', 'https://api.auth.test/me', ''], ['DELETE', 'https://api.auth.test/applications/id/grant', '{"access_token":"fresh"}']]);
+  });
+
+  test('on a typed host it goes to that host, and a fixed one beside typed sign-in URLs is a split, before anything is sent', async () => {
+    const typed = defineProvider({ id: 'typed', name: 'Typed', fields: [{ name: 'host', title: 'Host' }], scopes: { default: [] },
+      auth: [{ kind: 'oauth2', authorizeUrl: 'https://{host}/authorize', tokenUrl: 'https://{host}/token' }],
+      revoke: { client: { url: 'https://{host}/revoke', token: 'access', body: { token: '{token}' }, basic: ['{clientId}', '{clientSecret}'] } },
+      http: { baseUrl: 'https://{host}/api', host: '*.k.test' } });
+    const fake = answering(() => new Response(null, { status: 204 }));
+    await revokeGrant(typed, { ...grant, client, values: { host: 'a.k.test' }, fetch: fake.fetch });
+    expect(fake.calls.map(call => call.url)).toEqual(['https://a.k.test/revoke']);
+    const split = defineProvider({ ...typed, revoke: { client: { ...typed.revoke.client, url: 'https://fixed.k.test/revoke' } } });
+    await expect(revokeGrant(split, { ...grant, client, values: { host: 'a.k.test' }, fetch: fake.fetch })).rejects.toThrow(new TypeError('host_split: typed'));
+    expect(fake.calls).toHaveLength(1);
+  });
 });
