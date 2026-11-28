@@ -252,8 +252,8 @@ placeholder in its host needs no `http.host`. Jira's is the first: `baseUrl:
 - **A host chosen from a field's own list.** A placeholder that is a URL's whole host (`https://{name}`) and names a
   plain field with a list of `choices` is a *chosen* host: the entry wrote every host it may take. It is no typed host:
   beside fixed OAuth 2 URLs and a fixed token request URL, and beside the other URLs the same field fills, it is no
-  split (`hostSplit`). On each sign-in, at most one plain field with `choices` fills a host: two would let a live
-  sign-in pair with a sandbox base. An environment that moves two hosts (a sign-in host and an API host) waits; the
+  split (`hostSplit`); two different chosen fields are no split either. On each sign-in, at most one plain field with
+  `choices` fills a host, which the table checks: two would let a live sign-in pair with a sandbox base. An environment that moves two hosts (a sign-in host and an API host) waits; the
   entry declares its live hosts. Beside a named host or an `http.bases` value, or composed into another host
   (`https://api.{region}.example.com`), it splits. Intercom's OAuth 2 sign-in is the first: `authorizeUrl:
   'https://{appHost}/oauth'` beside its fixed token URL and base.
@@ -394,7 +394,7 @@ type TokenRequest = { url: Template; body: Record<string, Template>; json?: true
   `{clientSecret}` and the plain fields. Its URL is filled by the OAuth 2 URL rule (plain values; `{clientId}` one
   encoded path segment) and keeps the token URL's host rule; `{clientSecret}` and `{token}` are never in it. A grant
   without that token is done with nothing sent. It is sent once, never retried and never redirected, with the entry's
-  `http.headers`. A 2xx, `invalid_grant` on a 400 or a 401 (RFC 6749 §5.2) and a `goneErrors` code are done; any other
+  `http.headers`, which the code exchange, a refresh and an RFC 7009 revoke never carry. A 2xx, `invalid_grant` on a 400 or a 401 (RFC 6749 §5.2) and a `goneErrors` code are done; any other
   answer is classified as a call's is. No error detail holds the secret, the token or the Basic value. `{ url, token }`
   stays RFC 7009's default; `client` is for a page that differs from it (GitHub's DELETE of the grant, by Basic, the
   token in a JSON body).
@@ -910,10 +910,11 @@ wrong shape, and the mechanism it needs goes on the [waiting list](../waiting-li
 it; its own fields, base and `identify` when they differ from OAuth 2's), then a documented one-request token (`token`)
 after the key, where the provider documents both. An OAuth 2 sign-in whose client the provider issues only after a
 partner review is declared when the provider's public pages document the whole flow (the authorize and token URLs,
-the scopes, how a token is refreshed): the entry's leading comment and the sign-in's help say the provider issues the
-client after its partner review, as a paid-only API names its plan. A URL or a scope given only after onboarding is
-not declared: the provider then waits, or declares its key alone where its pages do not bar the key for apps that
-serve other people. The key is the second sign-in, its help saying it is for your own account where the page says so.
+the scopes, how a token is refreshed): the entry's leading comment says the provider issues the client after its
+partner review, as a paid-only API names its plan (an OAuth 2 sign-in has no `help`). A URL or a scope given only after
+onboarding is not declared: the provider then waits, or declares its key alone where its pages do not bar the key for
+apps that serve other people. The key is the second sign-in, its field's help saying it is for your own account where
+the page says so.
 [Sign-in alternatives](#sign-in-alternatives) gives the rules. When the provider's
 own rules say an app for other people must use OAuth, the key's `help` says the key is for the person's own account, and
 a provider whose OAuth 2 cannot be declared yet is not declared with a key alone: it goes on the waiting list.
