@@ -791,6 +791,17 @@ describe('the answers a fake derives', () => {
       expect(fake.calls).toHaveLength(requests);
     });
 
+  test('a paged shape whose first or total holds undefined is answered as one without the key', async () => {
+    // What an app compiled without exactOptionalPropertyTypes, or written in JavaScript, may declare.
+    const unset = { kind: 'offset', send: { query: 'offset' }, list: 'items', first: undefined, total: undefined } as unknown as { kind: 'offset'; send: { query: string }; list: string };
+    const loose = defineProvider({ id: 'loose', name: 'Loose', auth: [{ kind: 'key' }], http: { baseUrl: 'https://api.loose.test' },
+      paging: { items: unset }, operations: { 'items.list': { path: '/items', paging: 'items', records: 'items', result: { items: [{ id: 'string' }] } } } });
+    const fake = fakeFetch(fakeProvider(loose, { key: 'k' }));
+    const walked = [];
+    for await (const record of client(loose, { token: 'k', fetch: fake.fetch }).items.list()) walked.push(record);
+    expect([walked.length, fake.calls.map(call => new URL(call.url).search)]).toEqual([2, ['', '?offset=1', '?offset=2']]);
+  });
+
   test('an operation that is not paged answers its result, each type name a kit value; one with no result `{}`', async () => {
     const api = client(pages, { token: 'k', fetch: fakeFetch(fakeProvider(pages, { key: 'k' })).fetch });
     await expect(api.a.one()).resolves.toEqual({ name: 'kit-1', count: 1, ok: true, kind: 'fixed', tags: ['kit-1'], note: 'kit-1' });

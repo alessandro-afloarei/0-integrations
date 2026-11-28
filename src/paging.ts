@@ -80,19 +80,21 @@ function listed(http: HttpClient, shape: Listed, path: string, options: RequestO
   let previous: string | undefined;
   let first: string | undefined;
   let read = 0;
+  // Read by value: a key that holds undefined is the key left out.
+  const start = 'first' in shape ? shape.first : undefined;
+  const total = 'total' in shape ? shape.total : undefined;
   return async (page: string | undefined) => {
-    const sent = page ?? ('first' in shape ? String(shape.first) : undefined); // nothing first unless the shape names it
+    const sent = page ?? (start === undefined ? undefined : String(start)); // nothing first unless the shape names it
     const answer = await http.json(path, sent === undefined ? options
       : withCursor(shape.send, options, shape.kind === 'last' ? sent : Number(sent)));
     const found = shape.list === undefined ? answer : readPath(answer, shape.list);
-    const list = (found === undefined || found === null) && 'total' in shape ? [] : found; // the count decides
+    const list = (found === undefined || found === null) && total !== undefined ? [] : found; // the count decides
     if (!Array.isArray(list)) throw new ProviderHttpError('invalid_response', null, 'missing_fields');
     const seen = JSON.stringify(list);
     if (previous !== undefined && (seen === previous || seen === first)) throw new ProviderHttpError('invalid_response', null, 'page_repeated');
     previous = seen;
     first ??= seen;
     if (shape.kind === 'last') return { items: [answer], skipped: [], cursor: list.length === 0 ? null : nextCursor(shape, answer, list.at(-1)) };
-    const { total } = shape;
     const count = total && readPath(answer, 'pages' in total ? total.pages : total.entries);
     read += total && 'pages' in total ? 1 : list.length;
     // A count that is no count, or an empty page before it is reached, would end the walk short.

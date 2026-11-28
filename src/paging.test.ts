@@ -409,6 +409,19 @@ test('with total, a list missing or null on the page that reaches the count ends
     expect([malformed.urls.length, malformed.pages, malformed.error]).toEqual([1, [], missingFields]);
   }
 });
+// What an app compiled without exactOptionalPropertyTypes, or written in JavaScript, may declare.
+test('a first key that holds undefined sends nothing first, as the key left out', async () => {
+  const firstUnset = { kind: 'offset', send: { query: 'offset' }, list: 'items', first: undefined } as unknown as Paging;
+  const sent = await pageWalk(firstUnset, [{ items: [1] }, { items: [2] }, { items: [] }]);
+  expect([sent.urls, sent.error]).toEqual([['https://api.acme.test/items', 'https://api.acme.test/items?offset=1', 'https://api.acme.test/items?offset=2'], undefined]);
+});
+test('a total key that holds undefined reads a missing or null list as malformed, as the key left out', async () => {
+  const totalUnset = { kind: 'offset', send: { query: 'offset' }, list: 'items', total: undefined } as unknown as Paging;
+  for (const gone of [{}, { items: null }]) {
+    const walked = await pageWalk(totalUnset, [{ items: [1] }, gone]);
+    expect([walked.urls.length, walked.pages.length, walked.error]).toEqual([2, 1, missingFields]);
+  }
+});
 test('without total, a missing or null list is still missing_fields on page and offset', async () => {
   for (const kind of ['page', 'offset'] as const) {
     for (const answer of [{ total_items: 0 }, { items: null, total_items: 0 }]) {
