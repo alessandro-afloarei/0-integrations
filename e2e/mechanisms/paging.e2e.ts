@@ -49,3 +49,18 @@ test('a null list before the count is invalid_response, after the requests alrea
     .rejects.toMatchObject({ code: 'invalid_response', detail: 'missing_fields' });
   expect([seen, world.seen.length]).toEqual([[{ id: 'a' }], 2]);
 });
+
+const boards = defineProvider({ id: 'mech', name: 'Mechanism', auth: [{ kind: 'key' }], http: { baseUrl: 'https://api.mech.test/v2' },
+  paging: { items: { kind: 'cursor', next: 'data.boards.0.items_page.cursor', send: { variables: 'cursor' } } },
+  operations: { 'items.list': { kind: 'read', paging: 'items', records: 'data.boards.0.items_page.items',
+    graphql: 'query Items($cursor: String) { boards { items_page(cursor: $cursor) { cursor items { id } } } }',
+    params: { limit: { in: 'variables', type: 'integer', required: true } },
+    result: { data: { boards: [{ items_page: { 'cursor?': 'string', items: [{ id: 'string' }] } }] } } } } });
+
+test('a GraphQL walk reads its records inside a list element and sends the cursor as a JSON variable, until a null one', async () => {
+  world.script(any, body('{"data":{"boards":[{"items_page":{"cursor":"c-2","items":[{"id":"a"}]}}]}}'),
+    body('{"data":{"boards":[{"items_page":{"cursor":null,"items":[{"id":"b"}]}}]}}'));
+  await expect(read(client(boards, { token: 'k', fetch: world.fetch }).items.list({ limit: 1 }))).resolves.toEqual([{ id: 'a' }, { id: 'b' }]);
+  expect(world.seen.map(call => [call.method, (JSON.parse(call.body) as { variables: unknown }).variables]))
+    .toEqual([['POST', { limit: 1 }], ['POST', { limit: 1, cursor: 'c-2' }]]);
+});

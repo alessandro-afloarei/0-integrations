@@ -797,7 +797,10 @@ type Shape = 'string' | 'integer' | 'number' | 'boolean' | 'unknown' | (string &
 - A paged operation yields the records at `records`, page by page, each checked against the element of `result` there;
   a record that does not fit is skipped, and the call's `onSkipped(ids)` option hears once from each page that skipped
   any, with their `id`s (or `null`). Without `records`, a list `result` is the records themselves (a list at the answer's
-  top level, Buildkite's) and is read the same way; any other `result` yields each page's whole answer.
+  top level, Buildkite's) and is read the same way; any other `result` yields each page's whole answer. A `records` path
+  is read as every path is: at a list, a segment that is an index reads that element (`data.boards.0.items_page.items`);
+  a `key?` is named without its `?` (`data.thread.timelineEntries.edges` through `thread?`). A missing optional parent on
+  a page reads as no records list: `invalid_response`, as for any missing list.
 - There are no sync concepts here: no parent and child streams, no incremental cursors, no transforms. An app calls an
   operation with the parent's id.
 

@@ -26,13 +26,17 @@ export const textOf = (value: unknown) => typeof value === 'string' && value !==
 /** A handshake value an answer may echo: printable ASCII with no space, `<` or `>`, at most 512 characters. */
 export const echoable = (value: string) => /^[!-;=?-~]{1,512}$/u.test(value);
 
-/** The shape at a dotted path through an object shape's keys (a `key?` named without its `?`), the whole rest tried as
- * one key first, as `readPath` reads. */
+/** The shape at a dotted path as `readPath` reads an answer: an object's key (a `key?` named without its `?`), the whole
+ * rest tried as one key first, or a list's element by a canonical index (`0`, `12`; never `01`, `-1`, `1e0`). */
 export function shapeAt(shape: Shape | undefined, path: Path): Shape | undefined {
-  if (typeof shape !== 'object' || Array.isArray(shape)) return undefined;
+  if (typeof shape !== 'object') return undefined;
+  const dot = path.indexOf('.');
+  if (Array.isArray(shape)) {
+    const element = /^(?:0|[1-9]\d*)$/u.test(dot === -1 ? path : path.slice(0, dot)) ? (shape as readonly [Shape])[0] : undefined;
+    return dot === -1 ? element : shapeAt(element, path.slice(dot + 1));
+  }
   const keys = shape as { readonly [key: string]: Shape }; // `isArray` does not narrow a readonly tuple away
   const own = (key: string) => key.endsWith('?') ? undefined : Object.hasOwn(keys, key) ? keys[key] : Object.hasOwn(keys, `${key}?`) ? keys[`${key}?`] : undefined;
-  const dot = path.indexOf('.');
   return own(path) ?? (dot === -1 ? undefined : shapeAt(own(path.slice(0, dot)), path.slice(dot + 1)));
 }
 
