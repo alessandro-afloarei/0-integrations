@@ -164,7 +164,7 @@ Only `id`, `name`, `auth` and `http.baseUrl` are required. Everything else has a
 | `scopes` | `{ default, requireGranted? }`. `requireGranted` refuses a grant that lacks a requested scope. | none |
 | `identify` | How to learn the account, and so also the credential check (below). | no check |
 | `save` | Values kept on the connection after sign-in: `{ hubId: 'tokenAnswer.hub_id' }`. | none |
-| `revoke` | `{ url, token: ['refresh', 'access'] }` (RFC 7009) or `{ request }`, each with `goneErrors?`. | none |
+| `revoke` | `{ url, token: ['refresh', 'access'] }` (RFC 7009), `{ request }`, or `{ client: { url, method?, token, body, json?, basic? } }` (a request the app's client signs), each with `goneErrors?`. | none |
 | `http` | `baseUrl`, `host?` (the hosts a templated URL of the entry may have: the base's, an OAuth 2 URL's, a token request's; a name, a list of hosts, or `*`: any, address-guarded), `bases?` (named extra base URLs), `headers?` (templates over the plain fields and the `save` keys), `timeoutMs?`, `minIntervalMs?`, `retry?`, `rateLimit?`. | 30 s, no pacing |
 | `errors` | Where the provider's error code is, and how answers map to error codes (below). | status only |
 | `paging` | Named paging shapes (below). | none |
@@ -386,6 +386,14 @@ type TokenRequest = { url: Template; body: Record<string, Template>; json?: true
 - `oauth2.json`: the code exchange, the refresh and an RFC 7009 revoke send the same parameters as one JSON object
   (Atlassian) with `content-type: application/json`, the client's parameters in it as `clientAuth` says (Basic stays a
   header). The answer is read as a form-bodied one is.
+- A `client` revoke is one request the app's OAuth client signs, sent as a form, or as JSON with `json`, by POST or
+  `method: 'DELETE'`. Its templates name `{token}` (the grant's access or refresh token, as `token` says), `{clientId}`,
+  `{clientSecret}` and the plain fields. Its URL is filled by the OAuth 2 URL rule (plain values; `{clientId}` one
+  encoded path segment) and keeps the token URL's host rule; `{clientSecret}` and `{token}` are never in it. A grant
+  without that token is done with nothing sent. It is sent once, never retried and never redirected, with the entry's
+  `http.headers`. A 2xx, `invalid_grant` and a `goneErrors` code are done; any other answer is classified as a call's
+  is. No error detail holds the secret, the token or the Basic value. `{ url, token }` stays RFC 7009's default;
+  `client` is for a page that differs from it (GitHub's DELETE of the grant, by Basic, the token in a JSON body).
 - `token` turns what the person entered into a short-lived token with one request: client credentials (Zoom, PayPal) or
   a session sign-in (Metabase). It has no refresh: a new request is the refresh.
   - The request's URL is filled by the base rule from the plain values alone (a host placeholder's result must match
@@ -1054,7 +1062,7 @@ The core functions keep their names and take an entry. `ProviderDefinition`, `./
 | `catalogue` (new) | `defineProvider`, the entry types, the template and path helpers. |
 | `http` (internal) | `createClient(entry, options)` reads `auth.send`, `http`, `errors`, `rateLimit` from the entry, and `classify` interprets the declared rules. `./http` is no longer a subpath: `client` is the public client. |
 | `connect` | `startConnect(entry, …)` and `finishConnect(entry, …)` run any entry: a form or OAuth 2; an OAuth 2 start takes and returns the plain `values`, and its finish takes them back. The scopes are the entry's; `requireGranted` compares the grant with them and refuses a short one as `rejected` (`scope_missing`). Identify is generic. A failed identify revokes the fresh grant unless `reusesGrant`. `finishConnect` returns `{ secret, values, account }`, typed from the entry. Its `fetch` is optional, defaulting as `client`'s. |
-| `oauth`, `credentials` | Driven by the entry. `refreshGrant(entry, client, refreshToken, { values, fetch? })`. `revokeGrant(entry, { accessToken?, refreshToken?, client?, values, fetch? })` is the one revoke (`client` only for an RFC 7009 revoke); both take the connection's `values`, required for an entry with a plain field, optional with only saved keys, empty with neither: by RFC 7009 or by request, as the entry declares; a 2xx, `invalid_grant`, a revoked grant and the entry's `goneErrors` are done, and an RFC 7009 revoke's 404 (a request revoke's 404 is a missing route). |
+| `oauth`, `credentials` | Driven by the entry. `refreshGrant(entry, client, refreshToken, { values, fetch? })`. `revokeGrant(entry, { accessToken?, refreshToken?, client?, values, fetch? })` is the one revoke (`client` only for an RFC 7009 or a `client` revoke); both take the connection's `values`, required for an entry with a plain field, optional with only saved keys, empty with neither: by RFC 7009, by request or signed by the client, as the entry declares; a 2xx, `invalid_grant`, a revoked grant and the entry's `goneErrors` are done, and an RFC 7009 revoke's 404 (a request revoke's 404 is a missing route). |
 | `paginate` | Unchanged. The walker for the declared shapes is built on it. |
 | `webhooks` | `challengeAnswer(entry.webhook, request, secret)`, then `verifyWebhook(entry.webhook, request, secret)` and `deliveryId(entry.webhook, request)`, or `eventIds` for a delivery of many events. |
 | `client` (new) | `client(entry, options)` takes the HTTP client's options (`token`, `values?`, `baseUrl?`, `headers?`, `minIntervalMs?`, `beforeRequest?`, `fetch?`) and returns the typed operations, plus `json`, `request` and `paginate` for raw calls. `token` is a string or a function that renews it; a missing or blank one is refused when a request needs it (`token_missing`). `fetch` is the global one by default, or `guardedFetch` for an entry whose host is typed. |

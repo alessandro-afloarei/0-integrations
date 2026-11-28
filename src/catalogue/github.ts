@@ -15,6 +15,10 @@ export const github = defineProvider({
     tokenUrl: 'https://github.com/login/oauth/access_token', authorizeParams: { response_type: 'code' } },
   { kind: 'key' }],
   scopes: { default: [] },
+  // Deletes the grant, and with it every token of the app for the person, signed by the app's client:
+  // https://docs.github.com/en/rest/apps/oauth-applications#delete-an-app-authorization
+  revoke: { client: { url: 'https://api.github.com/applications/{clientId}/grant', method: 'DELETE', token: 'access',
+    body: { access_token: '{token}' }, json: true, basic: ['{clientId}', '{clientSecret}'] } },
   // The latest API version: it drops `assignee` and `merge_commit_sha`, which the client never reads. GitHub refuses a
   // request without a User-Agent.
   http: { baseUrl: 'https://api.github.com',

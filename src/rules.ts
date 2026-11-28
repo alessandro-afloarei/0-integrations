@@ -158,11 +158,12 @@ export function hostSplit(entry: Entry): boolean {
     || ((Object.keys(named).length > 0 || Object.keys(entry.http.bases ?? {}).length > 0) && hosts.some(host => placeholders(host).some(chosen)));
 }
 
-/** Every URL an entry declares: the base, `http.bases`, the OAuth 2 URLs (an RFC 7009 revoke's too) and a token request's. */
+/** Every URL an entry declares: the base, `http.bases`, the OAuth 2 URLs (a revoke's too, RFC 7009's or the client's)
+ * and a token request's. */
 export function declaredUrls(entry: Entry): string[] {
   const [auth] = entry.auth;
   return [entry.http.baseUrl, ...Object.values(entry.http.bases ?? {}), ...Object.values(oauthUrls(entry) ?? {}),
-    ...auth.kind === 'token' ? [auth.request.url] : []];
+    ...auth.kind === 'token' ? [auth.request.url] : [], ...entry.revoke && 'client' in entry.revoke ? [entry.revoke.client.url] : []];
 }
 
 /** The authorize URL's parameters the engine writes itself: an entry's `authorizeParams` never replace one. */

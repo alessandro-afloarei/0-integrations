@@ -41,8 +41,12 @@ export type Value = Path | readonly Path[];
 export type Identify = { request?: Call; id?: Value; name?: Value; lowercase?: true;
   /** Answers that mean a bad credential whatever their status; `detail` is the detail the error reports. */
   rejectWhen?: readonly (Omit<When, 'detail'> & { detail?: string })[] };
-export type Revoke = ({ url: string; token: readonly ('refresh' | 'access')[] } | { request: Call })
-  & { goneErrors?: readonly string[] };
+/** `url`: RFC 7009's revoke. `request`: a call carrying the access token. `client`: one request the app's OAuth client
+ * signs, a form (JSON with `json`) by POST or DELETE, its templates naming `{token}` (the grant's `token`), `{clientId}`,
+ * `{clientSecret}` and the plain fields. */
+export type Revoke = ({ url: string; token: readonly ('refresh' | 'access')[] } | { request: Call }
+  | { client: { url: Template; method?: 'DELETE'; token: 'access' | 'refresh'; body: Readonly<Record<string, Template>>; json?: true;
+    basic?: readonly [Template, Template] } }) & { goneErrors?: readonly string[] };
 /** A wait an answer states: a header's positive decimal number (of several, the longest present) or a body's number, a
  * duration (`s`, `ms`) or an instant (`epochSeconds`, `epochMs`); or an ISO 8601 instant with its zone (`iso8601`). */
 export type Wait = ({ header: string | readonly string[] } | { path: Path }) & { unit: 's' | 'ms' | 'epochSeconds' | 'epochMs' | 'iso8601' };

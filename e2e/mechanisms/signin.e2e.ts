@@ -2,7 +2,7 @@
 import { afterEach, beforeEach, expect, test } from 'vitest';
 import { defineProvider, signInWith } from '0-integrations/catalogue';
 import { finishConnect } from '0-integrations/connect';
-import { refreshGrant } from '0-integrations/oauth';
+import { refreshGrant, revokeGrant } from '0-integrations/oauth';
 import { openWorld, type World } from '../support/world.js';
 
 const base = 'https://api.mech.test/v1';
@@ -105,4 +105,22 @@ test("a value the callback carries fills one segment of the base, identify prove
     ['POST', tokenUrl, 'Basic'], ['GET', `${base}/company/R/query?query=select`, 'Bearer t1'],
     ['POST', tokenUrl, 'Basic'], ['GET', `${base}/company/a%2Fb/query?query=select`, 'Bearer t2'], ['POST', 'https://auth.mech.test/revoke', 'Basic']]);
   expect(sent.filter(call => call.url === tokenUrl).map(call => call.body.includes('realm'))).toEqual([false, false]);
+});
+
+test("a revoke the client signs leaves as declared: a DELETE with a JSON body and Basic, a form POST, and a 302 not followed", async () => {
+  const deleting = defineProvider({ ...oauth, revoke: { client: { url: 'https://auth.mech.test/applications/{clientId}/grant', method: 'DELETE', token: 'access',
+    body: { access_token: '{token}' }, json: true, basic: ['{clientId}', '{clientSecret}'] } } });
+  const posting = defineProvider({ ...oauth, revoke: { client: { url: 'https://auth.mech.test/disconnect', token: 'refresh',
+    body: { token: '{token}', client_id: '{clientId}', client_secret: '{clientSecret}' } } } });
+  world.script(call => call.url.includes('/applications/') || call.url.endsWith('/disconnect'),
+    (_request, response) => { response.writeHead(204).end(); }, (_request, response) => { response.writeHead(204).end(); },
+    (_request, response) => { response.writeHead(302, { location: 'https://auth.mech.test/elsewhere' }).end(); });
+  const grant = { accessToken: 'at', refreshToken: 'rt', client, fetch: world.fetch };
+  await revokeGrant(deleting, grant);
+  await revokeGrant(posting, grant);
+  await expect(revokeGrant(deleting, grant)).rejects.toMatchObject({ code: 'request_failed', status: 302 });
+  expect(world.seen.map(call => [call.method, call.url, call.headers['content-type'], call.headers.authorization, call.body])).toEqual([
+    ['DELETE', 'https://auth.mech.test/applications/cid/grant', 'application/json', `Basic ${Buffer.from('cid:shh').toString('base64')}`, '{"access_token":"at"}'],
+    ['POST', 'https://auth.mech.test/disconnect', 'application/x-www-form-urlencoded;charset=UTF-8', undefined, 'token=rt&client_id=cid&client_secret=shh'],
+    ['DELETE', 'https://auth.mech.test/applications/cid/grant', 'application/json', `Basic ${Buffer.from('cid:shh').toString('base64')}`, '{"access_token":"at"}']]);
 });

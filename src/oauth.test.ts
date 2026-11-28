@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { afterEach, expect, test, vi } from 'vitest';
+import { afterEach, describe, expect, test, vi } from 'vitest';
 import { GrantRevoked, ProviderHttpError } from './errors.js';
 import { authorizeUrl, exchangeCode, pkcePair, refreshGrant, requestToken, revokeGrant, tokenSource } from './oauth.js';
 import { defineProvider, type Entry } from './catalogue.js';
@@ -10,6 +10,7 @@ import { microsoft } from './catalogue/microsoft.js';
 import { slack } from './catalogue/slack.js';
 import { zoom } from './catalogue/zoom.js';
 import { client as apiClient } from './client.js';
+import { finishConnect } from './connect.js';
 import { fakeFetch } from './testing.js';
 import { slackClient } from './slack/slack.js';
 
@@ -1138,4 +1139,81 @@ test("an entry's authorizeParams still replace a parameter its authorize URL car
     authorizeParams: { prompt: 'consent' } }] });
   const url = authorizeUrl(prompted, { clientId: 'id', redirectUri: exchange.redirectUri, scopes: [], state: 's', codeChallenge: 'challenge' });
   expect(url.searchParams.getAll('prompt')).toEqual(['consent']);
+});
+
+describe('a revoke the app\'s client signs', () => {
+  /** GitHub's shape: a DELETE whose JSON body names the token, the client by Basic, `{clientId}` in the path. */
+  const deleting = defineProvider({ ...pkced, http: { baseUrl: 'https://api.auth.test', headers: { 'user-agent': 'kit-agent' } }, errors: { detail: 'error' },
+    revoke: { client: { url: 'https://api.auth.test/applications/{clientId}/grant', method: 'DELETE', token: 'access',
+      body: { access_token: '{token}' }, json: true, basic: ['{clientId}', '{clientSecret}'] }, goneErrors: ['gone'] } });
+  /** Acuity's shape: a form POST, the client in the body. */
+  const posting = defineProvider({ ...pkced, auth: [{ kind: 'oauth2', authorizeUrl: 'https://auth.test/authorize', tokenUrl: 'https://auth.test/token' }],
+    revoke: { client: { url: 'https://auth.test/disconnect', token: 'refresh', body: { token: '{token}', client_id: '{clientId}', client_secret: '{clientSecret}' } } } });
+  const grant = { accessToken: 'private-access', refreshToken: 'private-refresh' };
+  const answering = (respond: () => Response) => fakeFetch([{ url: /https:/, respond }]);
+
+  test('a DELETE carries its JSON body, its content type, the Basic client and the entry\'s headers; a form POST its form', async () => {
+    const fake = answering(() => new Response(null, { status: 204 }));
+    await revokeGrant(deleting, { ...grant, client, fetch: fake.fetch });
+    await revokeGrant(posting, { ...grant, client, fetch: fake.fetch });
+    expect(fake.calls.map(call => [call.method, call.url, call.headers['content-type'], call.headers.authorization, call.headers['user-agent'], call.body])).toEqual([
+      ['DELETE', 'https://api.auth.test/applications/id/grant', 'application/json', `Basic ${Buffer.from('id:private-client-secret').toString('base64')}`, 'kit-agent',
+        '{"access_token":"private-access"}'],
+      ['POST', 'https://auth.test/disconnect', 'application/x-www-form-urlencoded;charset=UTF-8', undefined, undefined,
+        'token=private-refresh&client_id=id&client_secret=private-client-secret']]);
+  });
+
+  test('the client id is one encoded path segment', async () => {
+    const fake = answering(() => new Response(null, { status: 204 }));
+    await revokeGrant(deleting, { ...grant, client: { clientId: 'a/b', clientSecret: 's' }, fetch: fake.fetch });
+    expect(fake.calls[0]?.url).toBe('https://api.auth.test/applications/a%2Fb/grant');
+  });
+
+  test('a 3xx is not followed: one request, refused', async () => {
+    const fake = answering(() => new Response(null, { status: 302, headers: { location: 'https://evil.test/grant' } }));
+    await expect(revokeGrant(deleting, { ...grant, client, fetch: fake.fetch })).rejects.toMatchObject({ code: 'request_failed', status: 302 });
+    expect(fake.calls.map(call => call.url)).toEqual(['https://api.auth.test/applications/id/grant']);
+  });
+
+  test.each([401, 500])('a %i carries no secret, token or Basic value in its detail', async status => {
+    const basic = Buffer.from('id:private-client-secret').toString('base64');
+    for (const echoed of ['private-client-secret', 'private-access', basic]) {
+      const refused = revokeGrant(deleting, { ...grant, client, fetch: answering(() => Response.json({ error: echoed }, { status })).fetch });
+      await expect(refused).rejects.toMatchObject({ detail: null });
+    }
+  });
+
+  test('a 2xx with no body, `invalid_grant` and a `goneErrors` code are done; a grant without the token sends nothing', async () => {
+    for (const answer of [() => new Response(null, { status: 204 }), () => Response.json({ error: 'invalid_grant' }, { status: 400 }),
+      () => Response.json({ error: 'gone' }, { status: 404 })]) {
+      await expect(revokeGrant(deleting, { ...grant, client, fetch: answering(answer).fetch })).resolves.toBeUndefined();
+    }
+    const none = answering(() => new Response(null, { status: 204 }));
+    await revokeGrant(deleting, { refreshToken: 'r', client, fetch: none.fetch });
+    expect(none.calls).toEqual([]);
+  });
+
+  test('a connect whose identify fails revokes the fresh grant through it', async () => {
+    const identified = defineProvider({ ...deleting, auth: [{ ...deleting.auth[0], pkce: false }], identify: { request: { path: '/me' }, id: 'id' } });
+    const fake = fakeFetch([{ url: 'https://auth.test/token', respond: () => Response.json({ access_token: 'fresh' }) },
+      { url: 'https://api.auth.test/me', respond: () => Response.json({}, { status: 401 }) },
+      { url: 'https://api.auth.test/applications/id/grant', respond: () => new Response(null, { status: 204 }) }]);
+    await expect(finishConnect(identified, { client, code: 'c', redirectUri: exchange.redirectUri, fetch: fake.fetch, onRevokeFailed: vi.fn() }))
+      .rejects.toMatchObject({ code: 'rejected' });
+    expect(fake.calls.map(call => [call.method, call.url, call.body])).toEqual([['POST', 'https://auth.test/token', expect.any(String)],
+      ['GET', 'https://api.auth.test/me', ''], ['DELETE', 'https://api.auth.test/applications/id/grant', '{"access_token":"fresh"}']]);
+  });
+
+  test('on a typed host it goes to that host, and a fixed one beside typed sign-in URLs is a split, before anything is sent', async () => {
+    const typed = defineProvider({ id: 'typed', name: 'Typed', fields: [{ name: 'host', title: 'Host' }], scopes: { default: [] },
+      auth: [{ kind: 'oauth2', authorizeUrl: 'https://{host}/authorize', tokenUrl: 'https://{host}/token' }],
+      revoke: { client: { url: 'https://{host}/revoke', token: 'access', body: { token: '{token}' }, basic: ['{clientId}', '{clientSecret}'] } },
+      http: { baseUrl: 'https://{host}/api', host: '*.k.test' } });
+    const fake = answering(() => new Response(null, { status: 204 }));
+    await revokeGrant(typed, { ...grant, client, values: { host: 'a.k.test' }, fetch: fake.fetch });
+    expect(fake.calls.map(call => call.url)).toEqual(['https://a.k.test/revoke']);
+    const split = defineProvider({ ...typed, revoke: { client: { ...typed.revoke.client, url: 'https://fixed.k.test/revoke' } } });
+    await expect(revokeGrant(split, { ...grant, client, values: { host: 'a.k.test' }, fetch: fake.fetch })).rejects.toThrow(new TypeError('host_split: typed'));
+    expect(fake.calls).toHaveLength(1);
+  });
 });

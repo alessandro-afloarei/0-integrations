@@ -228,6 +228,25 @@ export async function revokeGrant<const E extends Entry>(entry: E, input: { acce
       if (token !== undefined) await revokeToken(context(entry, client, input, false, urls), entry, token);
       return;
     }
+    if ('client' in revoke) {
+      const { client } = input;
+      if (client === undefined) throw new TypeError('oauth_client_required');
+      const { config } = endpoints(entry, input.values); // every URL filled and checked once, before a token is read
+      const { client: signed } = revoke;
+      // Plain values and `{clientId}` (one encoded path segment) fill its URL, never the secret or the token.
+      const values: Values = input.values ?? {};
+      const url = filledBase(entry, { ...Object.fromEntries(plainFields(entry).map(({ name }) => [name, values[name]])), clientId: client.clientId }, signed.url);
+      const headers = filledHeaders(entry, values); // checked, as a call's are, before the token is read
+      const token = signed.token === 'refresh' ? input.refreshToken : input.accessToken;
+      if (typeof token !== 'string' || token === '') return;
+      const clientSecret = config.clientAuth === 'none' ? undefined : (client as AnyClient).clientSecret; // read once; a public client has none
+      const named: Values = { token, clientId: client.clientId, clientSecret };
+      const read = (name: string) => (Object.hasOwn(named, name) ? named[name] : plainValue(values, name));
+      const { response } = await sendSigned(entry, url, signed, headers, read, name => name === 'token' || name === 'clientSecret',
+        input.fetch ?? defaultFetch(entry), [token, clientSecret ?? '']);
+      if ((response.status >= 200 && response.status < 300) || readPath(response.data, 'error') === 'invalid_grant') return;
+      throw classify(entry, response) ?? new ProviderHttpError('request_failed', response.status);
+    }
     const http = createClient(entry, { token: () => Promise.resolve(accessToken ?? ''), fetch: input.fetch ?? defaultFetch(entry),
       values: input.values ?? {}, ...callBase(entry, revoke.request) });
     // The base it is sent to, filled and checked as a call checks it (`baseUrl`), then the token, read once.
@@ -260,6 +279,30 @@ function firstTokenError(entry: Entry, response: ProviderResponse, secrets: read
   }
   return status >= 200 && status < 300 ? null : classify({ http: entry.http, errors: { ...entry.errors, revoked: [] } }, response);
 }
+/** One request the engine signs itself (a token request, a client revoke): its body's templates and Basic filled by
+ * `read`, sent once with the entry's `http.headers` as filled (`sent`), never retried or redirected. Its answer is read
+ * as a first token answer is, the `known` secrets, a body value filled from a `secret` name and the Basic value kept
+ * from any detail. */
+async function sendSigned(entry: Entry, url: string, signed: { method?: 'DELETE'; body: Readonly<Record<string, string>>; json?: true;
+  basic?: readonly [string, string] }, sent: [name: string, value: string][], read: (name: string) => unknown,
+  secret: (name: string) => boolean, fetch: typeof globalThis.fetch, known: readonly string[]): Promise<{ response: ProviderResponse; secrets: string[] }> {
+  const filled = (template: string) => fill(template, read, entry.id);
+  const body = Object.fromEntries(Object.entries(signed.body).map(([name, template]) => [name, filled(template)]));
+  const basic = signed.basic && Buffer.from(`${filled(signed.basic[0])}:${filled(signed.basic[1])}`).toString('base64');
+  const secrets = [...known, basic ?? '', ...Object.entries(signed.body)
+    .filter(([, template]) => placeholders(template).some(secret)).map(([name]) => body[name] ?? '')];
+  const headers = new Headers(sent);
+  headers.set('content-type', signed.json ? 'application/json' : 'application/x-www-form-urlencoded;charset=UTF-8');
+  if (basic !== undefined) headers.set('authorization', `Basic ${basic}`);
+  try {
+    const answer = await fetch(url, { method: signed.method ?? 'POST', headers, redirect: 'manual',
+      body: signed.json ? JSON.stringify(body) : new URLSearchParams(body), signal: AbortSignal.timeout(entry.http.timeoutMs ?? 30_000) });
+    return { response: await firstAnswer(answer, secrets), secrets };
+  } catch (error) {
+    if (error instanceof ProviderHttpError) throw error; // the address guard's refusal
+    throw new ProviderHttpError('unavailable', null);
+  }
+}
 type TokenInput = { secret: Readonly<Record<string, string>>; values?: Values; fetch?: typeof fetch };
 
 /** @internal Requests a token entry's token: the token, its expiry (ms since epoch) or null, and the answer's keys the
@@ -276,25 +319,11 @@ export async function requestToken(entry: Entry, input: TokenInput): Promise<{ t
   // The URL is filled from the plain fields only (a secret field's name there is missing, whatever `values` holds), and
   // checked before any secret is read.
   const url = filledBase(entry, Object.fromEntries(plainFields(entry).map(({ name }) => [name, values[name]])), request.url);
-  const headers = new Headers(filledHeaders(entry, values, true));
+  const headers = filledHeaders(entry, values, true);
   // One read of each secret (an app's may be a getter), so the value redacted is the value sent.
   const secret = { ...input.secret };
-  const filled = (template: string) => fill(template, name => plainValue(secretNames.has(name) ? secret : values, name), entry.id);
-  const body = Object.fromEntries(Object.entries(request.body).map(([name, template]) => [name, filled(template)]));
-  const basic = request.basic && Buffer.from(`${filled(request.basic[0])}:${filled(request.basic[1])}`).toString('base64');
-  const secrets = [...Object.values(secret), basic ?? '', ...Object.entries(request.body)
-    .filter(([, template]) => placeholders(template).some(name => secretNames.has(name))).map(([name]) => body[name] ?? '')];
-  headers.set('content-type', request.json ? 'application/json' : 'application/x-www-form-urlencoded;charset=UTF-8');
-  if (basic !== undefined) headers.set('authorization', `Basic ${basic}`);
-  let response: ProviderResponse;
-  try {
-    const answer = await (input.fetch ?? defaultFetch(entry))(url, { method: 'POST', headers, redirect: 'manual',
-      body: request.json ? JSON.stringify(body) : new URLSearchParams(body), signal: AbortSignal.timeout(entry.http.timeoutMs ?? 30_000) });
-    response = await firstAnswer(answer, secrets);
-  } catch (error) {
-    if (error instanceof ProviderHttpError) throw error; // the address guard's refusal
-    throw new ProviderHttpError('unavailable', null);
-  }
+  const { response, secrets } = await sendSigned(entry, url, request, headers, name => plainValue(secretNames.has(name) ? secret : values, name),
+    name => secretNames.has(name), input.fetch ?? defaultFetch(entry), Object.values(secret));
   const { status, data } = response;
   const error = firstTokenError(entry, response, secrets);
   if (error) throw error;

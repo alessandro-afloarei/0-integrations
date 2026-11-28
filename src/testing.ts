@@ -5,7 +5,7 @@ import { lookupNames } from './account.js';
 import type { Entry, Operation, Shape, Value, Values, Webhook } from './catalogue.js';
 import type { WithLock } from './credentials.js';
 import { callBase, credentialOf, filledBase, filledHeaders } from './http.js';
-import { requestToken, type OAuthClient } from './oauth.js';
+import { requestToken, revokeGrant, type OAuthClient } from './oauth.js';
 import { callbackNames, echoable, isLiteral, namedHosts, oauthUrls, parseJson, placeholders, readPath, textOf } from './rules.js';
 import type { Sealed, SecretStore, TenantKeyStore } from './vault.js';
 
@@ -304,16 +304,9 @@ export function fakeProvider<const E extends Entry>(entry: E, data: { key: strin
     const secret = entry.fields?.find(field => field.secret === true)?.name ?? '';
     // What the engine's own token request sends for the good key, its Basic and its body, captured once.
     let expected: Promise<[string | null, string]> | undefined;
-    const capture = () => new Promise<[string | null, string]>((resolve, reject) => {
-      requestToken(entry, { secret: { [secret]: key }, values, fetch: async (input, init) => {
-        const sent = new Request(input, init);
-        resolve([sent.headers.get('authorization'), await sent.text()]);
-        throw new Error('captured');
-      } }).catch(reject); // after a capture, a no-op
-    });
     // At the token URL exactly as `requestToken` sends it (its own `filledBase`), a trailing `/` included.
     routes.push(route('POST', target(new URL(filledBase(entry, values, request.url))), '', async (_call, sent) => {
-      const [basic, body] = await (expected ??= capture());
+      const [basic, body] = await (expected ??= captured(fetch => requestToken(entry, { secret: { [secret]: key }, values, fetch })));
       // RFC 6749 §5.2: a client whose Basic or body differs is refused, and so is one without a plain templated header the
       // engine sends here, or with one naming a saved value, which comes only after this request (known here or not).
       if (sent.headers.get('authorization') !== basic || await sent.text() !== body
@@ -378,6 +371,18 @@ export function fakeProvider<const E extends Entry>(entry: E, data: { key: strin
         return tokenAnswer({ access_token: key, token_type: 'bearer', refresh_token: 'kit-refresh', expires_in: expiresIn, ...scope });
       }, true));
     }
+    // A revoke the client signs: its declared method and URL, answered 204 to the request the engine builds for the kit's
+    // grant and the good client (its Basic and its body), as a token request is compared.
+    const signed = entry.revoke !== undefined && 'client' in entry.revoke ? entry.revoke.client : undefined;
+    if (signed !== undefined) {
+      let expected: Promise<[string | null, string]> | undefined;
+      routes.push(route(signed.method ?? 'POST', target(new URL(filledBase(entry, { ...values, clientId }, signed.url))), '', async (_call, sent) => {
+        const [basic, body] = await (expected ??= captured(fetch => revokeGrant(entry as Entry, { accessToken: key, refreshToken: 'kit-refresh',
+          client: { clientId, clientSecret }, values, fetch })));
+        if (sent.headers.get('authorization') !== basic || await sent.text() !== body) return Response.json({ error: 'invalid_client' }, { status: 401 });
+        return new Response(null, { status: 204 });
+      }, true));
+    }
   }
   // Stable: the more specific route first, and on a tie an operation beats identify. Where the callback carries a base
   // value, any other one on the base's origin is a company the grant was not given: 403.
@@ -385,6 +390,15 @@ export function fakeProvider<const E extends Entry>(entry: E, data: { key: strin
     : [{ url: url => url.origin === new URL(base()).origin, respond: () => Response.json({ error: 'forbidden' }, { status: 403 }) }];
   return [...routes.sort(([a], [b]) => moreSpecific(a, b)).map(([, route]) => route), ...foreign];
 }
+
+/** What the engine's own request sends (its Basic and its body), read from a fetch that answers nothing; a no-op after. */
+const captured = (send: (fetch: typeof globalThis.fetch) => Promise<unknown>) => new Promise<[string | null, string]>((resolve, reject) => {
+  send(async (input, init) => {
+    const sent = new Request(input, init);
+    resolve([sent.headers.get('authorization'), await sent.text()]);
+    throw new Error('captured');
+  }).catch(reject);
+});
 
 /** The bytes every kit secret holds: a secret that decodes (base64, hex, Standard Webhooks') is their encoding. */
 const KIT_SECRET = Buffer.from('kit-webhook-secret');
