@@ -42,7 +42,7 @@ export const confluence = defineProvider({
       params: { pageId, id: { in: 'body', type: 'string', required: true, description: 'The page\'s id, as in the path.' },
         status: { in: 'body', type: 'current', required: true, description: 'Publishes the content as the next version.' },
         title: { in: 'body', type: 'string', required: true }, body: { ...body, required: true },
-        version: { in: 'body', type: { 'number?': 'integer', 'message?': 'string' }, required: true,
+        version: { in: 'body', type: { number: 'integer', 'message?': 'string' }, required: true,
           description: 'The current version number plus one.' } },
       result: page },
     'spaces.list': { docs: `${ref}/api-group-space/#api-spaces-get`, path: '/wiki/api/v2/spaces', params: list,
