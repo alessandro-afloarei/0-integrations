@@ -2,7 +2,7 @@ import { identifyAccount, type Account } from './account.js';
 import type { Entered, Entry, Field, Kept, Plain, Secrets, Value, Values, ValuesOption } from './catalogue.js';
 import { ProviderHttpError } from './errors.js';
 import { defaultFetch, filledBase, filledHeaders } from './http.js';
-import { authorizeUrl, exchangeCode, pkcePair, requestToken, revokeGrant, type Grant, type OAuthClient } from './oauth.js';
+import { authorizeUrl, endpoints, exchangeCode, pkcePair, requestToken, revokeGrant, type Grant, type OAuthClient } from './oauth.js';
 import { checkHosts, hostPart, namedHosts, placeholders, plainFields, plainValue, readPath } from './rules.js';
 
 type Redirect<E extends Entry = Entry> = { kind: 'redirect'; url: string; codeVerifier?: string; values: Plain<E> };
@@ -91,6 +91,7 @@ export async function finishConnect(entry: Entry, input: Omit<OAuthFinish, 'clie
   if (!('code' in input)) throw new TypeError('oauth_options_required');
   // Read again, as a stored value is trusted no more than a typed one: the token URL is filled from these.
   const values = plainOf(entry, input.values ?? {});
+  endpoints(entry, values); // every OAuth 2 URL checked before the code or the verifier is read
   filledHeaders(entry, values, true); // as at the start: a hostile value never costs a grant cleanup cannot revoke
   const client = input.client as OAuthClient; // typed by its entry (a public client's has no secret), sent as it says
   const { grant, extras } = await exchangeCode(entry, client, { ...input, values, fetch });

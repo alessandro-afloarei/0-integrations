@@ -105,6 +105,9 @@ Nothing here is released yet.
 - Fix: a token answer is read as RFC 6749 §5.1 reads it: a `scope` of null is none, a list of strings is those scopes,
   and an `id_token` is ignored; PagerDuty's OAuth 2 and Linear's apps created before 1 December 2023 connect.
 - Breaking: GetResponse's first sign-in is OAuth 2; its key is `signInWith(getresponse, 'key')`.
+- Breaking: a refresh or an RFC 7009 revoke answered 429 is `rate_limited` with its wait (and a 5xx carries its wait),
+  never `GrantRevoked` or `request_failed`.
+- Fix: `finishConnect` checks every OAuth 2 URL before it reads the code.
 - New: a parameter's type may be a literal (`true`, `'agent'`), at the top level, inside an object or in each list
   element; an argument fits only that value. Missive sends mail (`messages.create`, `drafts.send: true`), naming its
   sender by address only (`from_field: { address }`). A boolean literal goes wherever `boolean` goes (a path, a

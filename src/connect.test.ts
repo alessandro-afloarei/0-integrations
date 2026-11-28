@@ -6,13 +6,16 @@ import { aircall } from './catalogue/aircall.js';
 import { apollo } from './catalogue/apollo.js';
 import { attio as attioEntry } from './catalogue/attio.js';
 import { github } from './catalogue/github.js';
+import { gitlab } from './catalogue/gitlab.js';
 import { google } from './catalogue/google.js';
 import { intercom } from './catalogue/intercom.js';
 import { jira } from './catalogue/jira.js';
+import { mattermost } from './catalogue/mattermost.js';
 import { metabase } from './catalogue/metabase.js';
 import { outline } from './catalogue/outline.js';
 import { paypal } from './catalogue/paypal.js';
 import { slack } from './catalogue/slack.js';
+import { zendesk } from './catalogue/zendesk.js';
 import { zoom } from './catalogue/zoom.js';
 import { client as apiClient } from './client.js';
 import { finishConnect, startConnect, type Connected, type ConnectStart } from './connect.js';
@@ -1026,4 +1029,17 @@ it('hostile: a plain header value holding CR LF is refused before the secret is 
   const secret = { get apiSecret(): string { throw new Error('the secret was read'); } };
   await expect(finishConnect(headed, { secret, values: { apiKey: 'k\r\nx-evil: 1' }, fetch })).rejects.toThrow(new TypeError('header_value_invalid: headed {apiKey}'));
   expect(fetch).not.toHaveBeenCalled();
+});
+
+it.each<[Entry, Record<string, string>, Error]>([
+  [gitlab, { host: '127.0.0.1' }, new ProviderHttpError('request_failed', null, 'address_blocked')],
+  [mattermost, { host: '127.0.0.1' }, new ProviderHttpError('request_failed', null, 'address_blocked')],
+  [zendesk, { subdomain: 'a_b' }, new TypeError('base_value_invalid: zendesk {subdomain}')],
+])('finishConnect refuses a typed host %# before it reads the code or the verifier, and sends nothing', async (entry, values, refused) => {
+  const read: string[] = [];
+  const { fetch, calls } = fakeFetch([]);
+  const input = { client, redirectUri: callback, values, fetch, onRevokeFailed: vi.fn(),
+    get code() { read.push('code'); return 'c'; }, get codeVerifier() { read.push('verifier'); return 'v'; } };
+  await expect(finishConnect(entry, input)).rejects.toEqual(refused);
+  expect([read, calls]).toEqual([[], []]);
 });

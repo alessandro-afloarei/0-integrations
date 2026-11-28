@@ -218,7 +218,8 @@ placeholder in its host needs no `http.host`. Jira's is the first: `baseUrl:
 - Every OAuth 2 URL (authorize, token, refresh, an RFC 7009 revoke) is filled by this rule, from the plain fields alone:
   a secret field or a `save` key named there is `template_missing`, since neither exists before the exchange. A URL
   with no placeholder is used as written. The refresh URL alone may also name a host the token answer names, as its whole host (below),
-  and is filled and checked when a refresh is sent.
+  and is filled and checked when a refresh is sent. In `finishConnect`, every OAuth 2 URL is filled and checked from
+  the values before the code or the verifier is read.
 - **On a typed host, a credential goes only to that host.** When the base, an `http.bases` value, an OAuth 2 URL or a
   token request's URL takes its host from a value the person types, every one of them has exactly the same host part
   (`https://{host}`): on a person's own server the registration, the sign-in and the calls all belong to that server. So
@@ -357,7 +358,9 @@ type TokenRequest = { url: Template; body: Record<string, Template>; json?: true
   by request included, `pkce_required: <entry id>`). How the app obtains its `client_id` is the app's (the engine registers no client), and
   `OAuthClient<typeof entry>` has no `clientSecret` (Firecrawl, Brevo).
 - `oauth2.refreshUrl` is where a refresh posts (Figma's `/v1/oauth/refresh`); the code exchange still posts to
-  `tokenUrl`. A refresh answer without a `refresh_token` keeps the one sent.
+  `tokenUrl`. A refresh answer without a `refresh_token` keeps the one sent. A refresh and an RFC 7009 revoke answered
+  429 are `rate_limited`, carrying the answer's wait, and a 5xx `unavailable` with its wait, whatever the body says:
+  never `GrantRevoked`. Neither is retried.
 - A code exchange's answer is read and classified as a `token` sign-in's token answer is (below), by the same
   function, since no grant existed; a 200 the entry's `failed` marks is `rejected` too.
   `GrantRevoked` means a grant that existed (a refresh, a call). A refusal of the exchange, a refresh or a revoke is

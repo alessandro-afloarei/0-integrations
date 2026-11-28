@@ -61,3 +61,22 @@ test('a token answer holding `scope: null` and an `id_token` from another issuer
     ['POST', tokenUrl, `Basic ${Buffer.from('cid:shh').toString('base64')}`], ['GET', `${base}/me`, 'Bearer first'],
     ['POST', tokenUrl, `Basic ${Buffer.from('cid:shh').toString('base64')}`]]);
 });
+
+test('a refresh answered 429 with `invalid_grant` is `rate_limited` with its wait, after one request, and the grant stands', async () => {
+  world.script(isToken, (_request, response) => {
+    response.writeHead(429, { 'content-type': 'application/json', 'retry-after': '0.2' }).end('{"error":"invalid_grant"}');
+  });
+  await expect(refreshGrant(oauth, client, 'r', { fetch: world.fetch })).rejects.toMatchObject({ code: 'rate_limited', status: 429, retryAfterMs: 200 });
+  expect(world.seen.map(call => call.url)).toEqual([tokenUrl]);
+});
+
+test('a typed host the engine refuses reaches nothing, and the code is never read', async () => {
+  const typed = defineProvider({ id: 'mech', name: 'Mechanism', fields: [{ name: 'host', title: 'Host' }], scopes: { default: [] },
+    auth: [{ kind: 'oauth2', authorizeUrl: 'https://{host}/authorize', tokenUrl: 'https://{host}/token', pkce: false }],
+    http: { baseUrl: 'https://{host}/api', host: '*' } });
+  let reads = 0;
+  const finish = { client, redirectUri: 'https://app.mech.test/cb', values: { host: '127.0.0.1' }, fetch: world.fetch, onRevokeFailed: () => undefined,
+    get code() { reads += 1; return 'the-code'; } };
+  await expect(finishConnect(typed, finish)).rejects.toMatchObject({ code: 'request_failed', detail: 'address_blocked' });
+  expect([reads, world.seen]).toEqual([0, []]);
+});

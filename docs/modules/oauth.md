@@ -11,6 +11,8 @@ is classified as a `token` sign-in's first request is (no grant existed): a 400,
 `failed` marks, are `rejected`, their detail the answer's `error` only when that is one of RFC 6749's codes; any other
 answer is classified as a call's is (a 404 `not_found`, a 429 `rate_limited` with its wait, a 408 or 5xx
 `unavailable`, the rest `request_failed`), never `GrantRevoked`, which means a grant that existed (a refresh, a call).
+A refresh and an RFC 7009 revoke answered 429 are `rate_limited` with the answer's wait, and a 5xx `unavailable` with
+its wait, whatever the body says; neither is retried.
 An exchange answer whose body breaks while it is read, refused or a 200, is `unavailable`. A refusal is read from its
 body even beside a `WWW-Authenticate` challenge, as Doorkeeper sends on every error. An entry's `authorizeParams` never
 replace a parameter the engine sends (`client_id`, `scope`, `redirect_uri`, `state`, `code_challenge`,

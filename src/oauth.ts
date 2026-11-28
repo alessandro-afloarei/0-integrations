@@ -4,6 +4,7 @@ import type { Entry, Kept, Plain, Values, ValuesOption, When } from './catalogue
 import { GrantRevoked, ProviderHttpError } from './errors.js';
 import { callBase, callRequest, createClient, defaultFetch, filledBase, filledHeaders, type ProviderResponse } from './http.js';
 import { classify, codeOf, readCappedBody, responseJson, safeDetail, sentWith } from './http-response.js';
+import { retryAfterMs } from './retry-after.js';
 import { checkHosts, ENGINE_PARAMS, fill, holds, namedHosts, oauthUrls, parseJson, placeholders, plainFields, plainValue, readPath } from './rules.js';
 
 export type Grant = { accessToken: string; refreshToken: string | null; expiresAt: string | null };
@@ -14,9 +15,9 @@ type AnyClient = { clientId: string; clientSecret?: string }; // an untyped call
 /** A refresh's input, which may be left out only when its values may. */
 type RefreshInput<E extends Entry, I = { fetch?: typeof globalThis.fetch } & ValuesOption<Kept<E>>> = Partial<I> extends I ? [input?: I] : [input: I];
 
-/** The entry's OAuth 2 URLs, each filled and checked by the base's rule from the plain fields alone (no secret, no saved
- * value: none exists before the exchange); the refresh URL as a refresh is sent, a named host also (Wrike's). */
-function endpoints(entry: Entry, values: Values = {}) {
+/** @internal The entry's OAuth 2 URLs, each filled and checked by the base's rule from the plain fields alone (no secret,
+ * no saved value: none exists before the exchange); the refresh URL as a refresh is sent, a named host also (Wrike's). */
+export function endpoints(entry: Entry, values: Values = {}) {
   const [auth] = entry.auth;
   const urls = oauthUrls(entry);
   if (auth.kind !== 'oauth2' || urls === undefined) throw new TypeError('oauth_unsupported');
@@ -133,7 +134,8 @@ async function send(c: Context, entry: Entry, secrets: readonly string[], work: 
     throw new ProviderHttpError('unavailable', null);
   }
   if (exchange) return response; // the exchange reads every answer itself
-  if (response.status >= 500) throw new ProviderHttpError('unavailable', response.status);
+  // Whatever the body says: a limit or an outage is no refusal of the grant.
+  if (response.status === 429 || response.status >= 500) throw new ProviderHttpError(response.status === 429 ? 'rate_limited' : 'unavailable', response.status, null, { retryAfterMs: retryAfterMs(response.headers, Date.now()) });
   // A refusal is read from its body: oauth4webapi reads a `WWW-Authenticate` challenge (Doorkeeper's on every error) first.
   if (!response.ok && response.headers.has('www-authenticate')) {
     return new Response(response.body, { status: response.status, headers: [...response.headers].filter(([name]) => name !== 'www-authenticate') });

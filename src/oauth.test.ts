@@ -142,6 +142,24 @@ test('a token answer that is no JSON, or holds no `access_token`, is refused as 
   await expect(refreshGrant(pkced, client, 'old', { fetch: endpoint({ scope: null, id_token: 'x' }).fetch })).rejects.toMatchObject({ code: 'invalid_response' });
 });
 
+test.each([['an OAuth body', () => Response.json({ error: 'invalid_grant' }, { status: 429, headers: { 'retry-after': '2' } })],
+  ['an HTML body', () => new Response('<html>slow down</html>', { status: 429, headers: { 'retry-after': '2', 'content-type': 'text/html' } })]])(
+  'a refresh and an RFC 7009 revoke answered 429 with %s are `rate_limited` with the wait, never a revoked grant, sent once', async (_, respond) => {
+  const limited = new ProviderHttpError('rate_limited', 429, null, { retryAfterMs: 2000 });
+  const refresh = fakeFetch([{ url: /https:/, respond }]);
+  await expect(refreshGrant(hubspot, client, 'old', { fetch: refresh.fetch })).rejects.toEqual(limited);
+  const revoke = fakeFetch([{ url: /https:/, respond }]);
+  await expect(revokeGrant(hubspot, { refreshToken: 'old', client, fetch: revoke.fetch })).rejects.toEqual(limited);
+  expect([refresh.calls.length, revoke.calls.length]).toEqual([1, 1]);
+});
+
+test('a refresh and an RFC 7009 revoke answered 503 are `unavailable` and carry the wait', async () => {
+  const fetch = fakeFetch([{ url: /https:/, respond: () => Response.json({ error: 'invalid_grant' }, { status: 503, headers: { 'retry-after': '3' } }) }]).fetch;
+  const down = new ProviderHttpError('unavailable', 503, null, { retryAfterMs: 3000 });
+  await expect(refreshGrant(hubspot, client, 'old', { fetch })).rejects.toEqual(down);
+  await expect(revokeGrant(hubspot, { refreshToken: 'old', client, fetch })).rejects.toEqual(down);
+});
+
 test('a refresh without a new refresh token keeps the old one', async () => {
   const fake = endpoint({ access_token: 'new', token_type: 'bearer' });
   expect(await refreshGrant(hubspot, client, 'old', { fetch: fake.fetch }))
