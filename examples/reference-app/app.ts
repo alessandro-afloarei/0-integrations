@@ -1,0 +1,137 @@
+// The smallest HTTP app that wires the library as the README says: connect, call, disconnect and take webhooks.
+import { randomUUID } from 'node:crypto';
+import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
+import { Readable } from 'node:stream';
+import type { Entry } from '0-integrations/catalogue';
+import { client } from '0-integrations/client';
+import { finishConnect, startConnect } from '0-integrations/connect';
+import { accessToken, readSecret, type WithLock } from '0-integrations/credentials';
+import { ProviderHttpError } from '0-integrations/errors';
+import { refreshGrant, revokeGrant, tokenSource, type Grant } from '0-integrations/oauth';
+import { createVault, type KeySource, type Sealed, type SecretStore, type TenantKeyStore } from '0-integrations/vault';
+import { challengeAnswer, deliveryId, readCappedBody, verifyWebhook } from '0-integrations/webhooks';
+
+export type AppConfig = {
+  entries: readonly Entry[];
+  /** The app's own origin, for its redirect URIs and webhook URLs. */
+  baseUrl: string;
+  oauthClient: { clientId: string; clientSecret: string };
+  keys: KeySource;
+  secrets: SecretStore & { put(connectionId: string, tenantId: string, sealed: Sealed): void };
+  tenantKeys: TenantKeyStore;
+  withLock: WithLock;
+  /** Each entry's webhook secret, by entry id. */
+  webhookSecrets: Readonly<Record<string, string>>;
+  /** None in production: the engine's own fetch, the address guard included. */
+  fetch?: typeof fetch;
+};
+
+const TENANT = 'app';
+/** The app's webhook body cap: its own choice, which the library takes as an argument. */
+const MAX_WEBHOOK_BYTES = 1024 * 1024;
+type Connection = { entry: Entry; values: Readonly<Record<string, unknown>>; token?: (rejected?: string) => Promise<string> };
+
+const json = (res: ServerResponse, status: number, body?: unknown, headers: Record<string, string> = {}) => {
+  res.writeHead(status, body === undefined ? headers : { 'content-type': 'application/json', ...headers }).end(body === undefined ? undefined : JSON.stringify(body));
+};
+const bodyOf = async (req: IncomingMessage): Promise<Record<string, unknown>> => {
+  const chunks: Buffer[] = [];
+  for await (const chunk of req) chunks.push(chunk as Buffer);
+  return chunks.length === 0 ? {} : JSON.parse(Buffer.concat(chunks).toString('utf8')) as Record<string, unknown>;
+};
+/** An error as its status family, with its code alone: never a provider body or a secret. */
+function fail(res: ServerResponse, error: unknown): void {
+  if (error instanceof ProviderHttpError) {
+    const status = { rejected: 401, rate_limited: 429, not_found: 404 }[error.code as string] ?? 502;
+    json(res, status, { error: error.code }, error.code === 'rate_limited' && error.retryAfterMs !== null ? { 'retry-after': String(Math.ceil(error.retryAfterMs / 1000)) } : {});
+  } else if (error instanceof TypeError) json(res, 400, { error: error.message });
+  else json(res, 500, { error: error instanceof Error ? error.name : 'error' });
+}
+
+export function referenceApp(config: AppConfig): Server {
+  const { secrets, tenantKeys, withLock, oauthClient, fetch } = config;
+  const vault = createVault({ tenantKeys, keys: config.keys });
+  const options = fetch === undefined ? {} : { fetch };
+  // The app's own records: a connect in flight by its state, a connection by its id, and the deliveries handled.
+  const pending = new Map<string, { entry: Entry; codeVerifier: string | undefined; values: Readonly<Record<string, string>> }>();
+  const connections = new Map<string, Connection>();
+  const delivered = new Set<string>();
+  const entryOf = (id: string) => config.entries.find(entry => entry.id === id);
+
+  async function keep(entry: Entry, secret: unknown, values: Readonly<Record<string, unknown>>) {
+    const connection = randomUUID();
+    secrets.put(connection, TENANT, await vault.seal(TENANT, connection, secret));
+    const [auth] = entry.auth;
+    const token = auth.kind === 'oauth2' ? (rejected?: string) => accessToken({ connectionId: connection, secrets, vault, withLock, provider: entry, rejected,
+      refresh: (refreshToken: string) => refreshGrant(entry, oauthClient, refreshToken, { ...options, values }) })
+      : auth.kind === 'token' ? tokenSource(entry, { secret: secret as Record<string, string>, values, ...options }) : undefined;
+    connections.set(connection, { entry, values, ...(token ? { token } : {}) });
+    return connection;
+  }
+
+  async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
+    const url = new URL(req.url ?? '/', config.baseUrl);
+    const [, area = '', id = '', part, op = ''] = url.pathname.split('/').map(decodeURIComponent);
+    const entry = entryOf(id);
+    if (area === 'connect' && entry && req.method === 'GET') {
+      // OAuth 2: the state and the verifier stay on the server, the state bound to this browser by a cookie.
+      const state = randomUUID();
+      const start = await startConnect(entry, { clientId: oauthClient.clientId, redirectUri: `${config.baseUrl}/callback/${id}`, state,
+        values: Object.fromEntries(url.searchParams) });
+      if (start.kind !== 'redirect') { json(res, 400, { error: 'not_oauth' }); return; }
+      pending.set(state, { entry, codeVerifier: start.codeVerifier, values: start.values });
+      json(res, 302, undefined, { location: start.url, 'set-cookie': `state=${state}; HttpOnly; Path=/; SameSite=Lax` });
+    } else if (area === 'connect' && entry && req.method === 'POST') {
+      const { secret, values = {} } = await bodyOf(req) as { secret: string; values?: Record<string, string> };
+      const field = entry.fields?.find(each => each.secret === true)?.name ?? '';
+      const done = await finishConnect(entry, { secret: { [field]: secret }, values, ...options });
+      json(res, 201, { connection: await keep(entry, done.secret, done.values), account: done.account });
+    } else if (area === 'callback' && entry) {
+      const state = url.searchParams.get('state') ?? '';
+      const kept = pending.get(state);
+      if (kept === undefined || kept.entry !== entry || !(req.headers.cookie ?? '').split(/;\s*/u).includes(`state=${state}`)) { json(res, 400, { error: 'state_mismatch' }); return; }
+      pending.delete(state);
+      const done = await finishConnect(entry, { client: oauthClient, code: url.searchParams.get('code') ?? '', redirectUri: `${config.baseUrl}/callback/${id}`,
+        codeVerifier: kept.codeVerifier, values: kept.values, onRevokeFailed: () => undefined, ...options });
+      json(res, 201, { connection: await keep(entry, done.secret, done.values), account: done.account });
+    } else if (area === 'connections') {
+      const connection = connections.get(id);
+      if (connection === undefined) { json(res, 404, { error: 'connection_unknown' }); return; }
+      const { entry: provider, values } = connection;
+      if (req.method === 'DELETE') {
+        if (provider.auth[0].kind === 'oauth2' && provider.revoke !== undefined) {
+          const grant = (await readSecret({ connectionId: id, secrets, vault })).value as Grant;
+          await revokeGrant(provider, { ...grant, client: oauthClient, values, ...options });
+        }
+        connections.delete(id);
+        json(res, 204);
+        return;
+      }
+      const token = connection.token ?? (async () => Object.values((await readSecret({ connectionId: id, secrets, vault })).value as Record<string, string>)[0] ?? '');
+      const api = client(provider, { token, values, ...options }) as unknown as Record<string, unknown>;
+      const method = op.split('.').reduce<unknown>((at, name) => (at as Record<string, unknown> | undefined)?.[name], api);
+      if (part !== 'calls' || typeof method !== 'function') { json(res, 404, { error: 'operation_unknown' }); return; }
+      const answer = (method as (args: unknown) => unknown)(await bodyOf(req));
+      if (provider.operations?.[op]?.paging === undefined) { json(res, 200, await answer); return; }
+      // A paged operation answers every record as one list.
+      const records: unknown[] = [];
+      for await (const record of answer as AsyncIterable<unknown>) records.push(record);
+      json(res, 200, records);
+    } else if (area === 'webhooks' && entry?.webhook) {
+      const { webhook } = entry;
+      const rawBody = await readCappedBody({ body: Readable.toWeb(req) as ReadableStream<Uint8Array> }, MAX_WEBHOOK_BYTES);
+      if (rawBody === null) { json(res, 413, undefined, { connection: 'close' }); return; }
+      const delivery = { method: req.method ?? 'POST', url: url.href, headers: new Headers(req.headers as Record<string, string>), rawBody };
+      const secret = config.webhookSecrets[id] ?? '';
+      const answer = challengeAnswer(webhook, delivery, secret);
+      if (answer !== null) { res.writeHead(answer.status, Object.fromEntries(answer.headers)).end(await answer.text()); return; }
+      if (!verifyWebhook(webhook, delivery, secret)) { json(res, 401); return; }
+      const key = deliveryId(webhook, delivery);
+      const duplicate = key !== null && delivered.has(`${id}:${key}`);
+      if (key !== null) delivered.add(`${id}:${key}`);
+      json(res, 200, { duplicate });
+    } else json(res, 404, { error: 'route_unknown' });
+  }
+
+  return createServer((req, res) => { route(req, res).catch((error: unknown) => { fail(res, error); }); });
+}
