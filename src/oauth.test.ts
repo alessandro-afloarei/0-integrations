@@ -1193,6 +1193,15 @@ describe('a revoke the app\'s client signs', () => {
     expect(none.calls).toEqual([]);
   });
 
+  test('`invalid_grant` is done only on a 400 or a 401: on a 429, a 5xx or a 3xx it is reported as an RFC 7009 revoke reports it', async () => {
+    const answer = (status: number, headers = {}) => answering(() => Response.json({ error: 'invalid_grant' }, { status, headers })).fetch;
+    await expect(revokeGrant(deleting, { ...grant, client, fetch: answer(401) })).resolves.toBeUndefined();
+    await expect(revokeGrant(deleting, { ...grant, client, fetch: answer(429, { 'retry-after': '2' }) })).rejects.toMatchObject({ code: 'rate_limited', status: 429 });
+    await expect(revokeGrant(deleting, { ...grant, client, fetch: answer(503) })).rejects.toMatchObject({ code: 'unavailable', status: 503 });
+    await expect(revokeGrant(deleting, { ...grant, client, fetch: answer(302, { location: 'https://evil.test/' }) }))
+      .rejects.toMatchObject({ code: 'request_failed', status: 302 });
+  });
+
   test('a connect whose identify fails revokes the fresh grant through it', async () => {
     const identified = defineProvider({ ...deleting, auth: [{ ...deleting.auth[0], pkce: false }], identify: { request: { path: '/me' }, id: 'id' } });
     const fake = fakeFetch([{ url: 'https://auth.test/token', respond: () => Response.json({ access_token: 'fresh' }) },

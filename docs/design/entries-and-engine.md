@@ -393,9 +393,10 @@ type TokenRequest = { url: Template; body: Record<string, Template>; json?: true
   `{clientSecret}` and the plain fields. Its URL is filled by the OAuth 2 URL rule (plain values; `{clientId}` one
   encoded path segment) and keeps the token URL's host rule; `{clientSecret}` and `{token}` are never in it. A grant
   without that token is done with nothing sent. It is sent once, never retried and never redirected, with the entry's
-  `http.headers`. A 2xx, `invalid_grant` and a `goneErrors` code are done; any other answer is classified as a call's
-  is. No error detail holds the secret, the token or the Basic value. `{ url, token }` stays RFC 7009's default;
-  `client` is for a page that differs from it (GitHub's DELETE of the grant, by Basic, the token in a JSON body).
+  `http.headers`. A 2xx, `invalid_grant` on a 400 or a 401 (RFC 6749 §5.2) and a `goneErrors` code are done; any other
+  answer is classified as a call's is. No error detail holds the secret, the token or the Basic value. `{ url, token }`
+  stays RFC 7009's default; `client` is for a page that differs from it (GitHub's DELETE of the grant, by Basic, the
+  token in a JSON body).
 - `token` turns what the person entered into a short-lived token with one request: client credentials (Zoom, PayPal) or
   a session sign-in (Metabase). It has no refresh: a new request is the refresh.
   - The request's URL is filled by the base rule from the plain values alone (a host placeholder's result must match

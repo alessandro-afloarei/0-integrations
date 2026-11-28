@@ -244,7 +244,8 @@ export async function revokeGrant<const E extends Entry>(entry: E, input: { acce
       const read = (name: string) => (Object.hasOwn(named, name) ? named[name] : plainValue(values, name));
       const { response } = await sendSigned(entry, url, signed, headers, read, name => name === 'token' || name === 'clientSecret',
         input.fetch ?? defaultFetch(entry), [token, clientSecret ?? '']);
-      if ((response.status >= 200 && response.status < 300) || readPath(response.data, 'error') === 'invalid_grant') return;
+      // RFC 6749 §5.2: `invalid_grant` is a refusal (400 or 401), never a limit, an outage or a redirect.
+      if ((response.status >= 200 && response.status < 300) || ([400, 401].includes(response.status) && readPath(response.data, 'error') === 'invalid_grant')) return;
       throw classify(entry, response) ?? new ProviderHttpError('request_failed', response.status);
     }
     const http = createClient(entry, { token: () => Promise.resolve(accessToken ?? ''), fetch: input.fetch ?? defaultFetch(entry),
