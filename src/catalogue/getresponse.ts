@@ -1,7 +1,8 @@
 import { defineProvider } from '../catalogue.js';
 
-/** GetResponse API v3 (retail accounts; GetResponse MAX's hosts and `X-Domain` header are left out), its API key, "our
- * primary method". Its OAuth 2 waits: its token answers hold `"scope": null`. A 429 is retried only after the wait its
+/** GetResponse API v3 (retail accounts; GetResponse MAX's hosts and `X-Domain` header are left out): OAuth 2 for an app
+ * registered at https://app.getresponse.com/authorizations (its token answers hold `"scope": null`, no scope asked:
+ * https://apidocs.getresponse.com/v3/authentication/oauth2), or its API key, "our primary method". A 429 is retried only after the wait its
  * `X-RateLimit-Reset` states (10-minute time frames). Limits and errors:
  * https://apidocs.getresponse.com/v3/limits https://apidocs.getresponse.com/v3/errors */
 const contact = { contactId: 'string', email: 'string', 'name?': 'string', 'campaign?': { campaignId: 'string', 'name?': 'string' },
@@ -18,7 +19,10 @@ export const getresponse = defineProvider({
   categories: ['marketing'],
   fields: [{ name: 'apiKey', title: 'API key', secret: true,
     help: 'Find it at https://app.getresponse.com/api. GetResponse calls the API key its primary method, to be used in most cases. An API key unused for 90 days expires.' }],
-  auth: [{ kind: 'key', send: { header: 'x-auth-token', value: 'api-key {apiKey}' } }],
+  auth: [{ kind: 'oauth2', authorizeUrl: 'https://app.getresponse.com/oauth2_authorize.html', tokenUrl: 'https://api.getresponse.com/v3/token',
+    clientAuth: 'basic', authorizeParams: { response_type: 'code' } },
+  { kind: 'key', send: { header: 'x-auth-token', value: 'api-key {apiKey}' } }],
+  scopes: { default: [] },
   http: { baseUrl: 'https://api.getresponse.com/v3', headers: { 'content-type': 'application/json' },
     retry: { onlyStated: true, wait: { header: 'x-ratelimit-reset', unit: 's' } } },
   identify: { request: { path: '/accounts' }, id: 'accountId', name: ['companyName', 'email'] },

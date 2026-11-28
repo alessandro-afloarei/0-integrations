@@ -634,6 +634,12 @@ describe('connect review regressions', () => {
     // RFC 6749 §5.1: an answer without `scope` granted the scopes requested.
     await expect(finish()).resolves.toEqual(connected);
     await expect(finish('read')).rejects.toEqual(new ProviderHttpError('rejected', null, 'scope_missing'));
+    // GetResponse's null is none, so granted as asked; Linear's older apps answer a list.
+    const answering = (scope: unknown) => finishConnect(commas, { client, code: 'c', redirectUri: callback, onRevokeFailed: vi.fn(),
+      fetch: fakeFetch([{ url: 'https://commas.test/token', respond: () => Response.json({ access_token: 'a', scope }) }]).fetch });
+    await expect(answering(null)).resolves.toEqual(connected);
+    await expect(answering(['write', 'read'])).resolves.toEqual(connected);
+    await expect(answering(['read'])).rejects.toEqual(new ProviderHttpError('rejected', null, 'scope_missing'));
   });
 
   it.each([undefined, '/relative', 'https://attacker.test/callback', 'javascript:alert(1)', 'data:text/plain,hello'])

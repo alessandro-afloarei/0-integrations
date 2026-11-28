@@ -4,7 +4,9 @@
 on `oauth4webapi`, each driven by a catalogue entry whose sign-in is OAuth 2. `pkcePair` supplies PKCE where the entry
 uses it. The app owns the state nonce. The scopes asked are joined by the entry's `scopeSeparator` (a space by
 default); none asked sends no `scope` parameter. `exchangeCode` returns only the token-answer fields the entry reads
-(`identify`, `save`, and `scope` when every scope must be granted), never the rest. A code exchange the server refuses
+(`identify`, `save`, and `scope` when every scope must be granted), never the rest. An exchange's and a refresh's
+2xx answer is read as RFC 6749 §5.1 reads it: no `token_type` is Bearer, an `id_token` is ignored (the engine asks no
+`openid`), a `null` scope is none (granted as asked) and a list of strings is those scopes. A code exchange the server refuses
 is classified as a `token` sign-in's first request is (no grant existed): a 400, 401 or 403, and a 200 the entry's
 `failed` marks, are `rejected`, their detail the answer's `error` only when that is one of RFC 6749's codes; any other
 answer is classified as a call's is (a 404 `not_found`, a 429 `rate_limited` with its wait, a 408 or 5xx

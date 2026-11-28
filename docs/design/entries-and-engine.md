@@ -399,8 +399,13 @@ type TokenRequest = { url: Template; body: Record<string, Template>; json?: true
     whatever `values` holds.
 - A sign-in the provider hosts on its own page is not a kind: the entry is a `key` entry for the app's own key, and the
   provider's module offers the hosted link and the account lookup as calls.
-- A token answer that states no `token_type` is read as Bearer, as most OAuth clients read it (ClickUp's states none);
-  one that states another type is refused unless the entry lists it in `tokenTypes`.
+- A grant's 2xx answer (an exchange, a refresh) is read as RFC 6749 §5.1 reads it, before the OAuth library sees it: a
+  missing `token_type` is Bearer; an `id_token` is ignored, since the engine is an OAuth 2 client and never an OpenID
+  Connect relying party (it asks no `openid`, sends no `nonce`, reads no claim); a `scope` of `null` is absent, so it
+  granted what was requested; a `scope` that is a list of strings is those scopes, joined by the entry's separator.
+  Any other `scope` that is not a string is `invalid_response`. Every other key, the status and the headers but
+  `content-length` are kept. A token type other than Bearer is refused unless the entry lists it in `tokenTypes`
+  (ClickUp's answer states none).
 
 #### Sign-in alternatives
 

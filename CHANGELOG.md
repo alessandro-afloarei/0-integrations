@@ -102,6 +102,9 @@ Nothing here is released yet.
   with a host field.
 - New: an entry may hold a key sign-in and a token sign-in (OAuth 2 first, then the key, then the token); Brevo adds its
   machine-to-machine token.
+- Fix: a token answer is read as RFC 6749 §5.1 reads it: a `scope` of null is none, a list of strings is those scopes,
+  and an `id_token` is ignored; PagerDuty's OAuth 2 and Linear's apps created before 1 December 2023 connect.
+- Breaking: GetResponse's first sign-in is OAuth 2; its key is `signInWith(getresponse, 'key')`.
 - New: a parameter's type may be a literal (`true`, `'agent'`), at the top level, inside an object or in each list
   element; an argument fits only that value. Missive sends mail (`messages.create`, `drafts.send: true`), naming its
   sender by address only (`from_field: { address }`). A boolean literal goes wherever `boolean` goes (a path, a

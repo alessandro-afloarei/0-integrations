@@ -2,6 +2,7 @@
 import { afterEach, beforeEach, expect, test } from 'vitest';
 import { defineProvider, signInWith } from '0-integrations/catalogue';
 import { finishConnect } from '0-integrations/connect';
+import { refreshGrant } from '0-integrations/oauth';
 import { openWorld, type World } from '../support/world.js';
 
 const base = 'https://api.mech.test/v1';
@@ -28,4 +29,35 @@ test("a key sign-in and a token sign-in of one entry each send only their own se
     ['GET', `${base}/me`, undefined, '', undefined, 'pasted']]);
   const wire = JSON.stringify(world.seen);
   expect([wire.split('shh').length - 1, wire.split('pasted').length - 1]).toEqual([1, 1]);
+});
+
+/** An OAuth 2 entry on the world's hosts: PKCE off so a test needs no verifier, Basic client auth. */
+const oauth = defineProvider({ id: 'mech', name: 'Mechanism', auth: [{ kind: 'oauth2', authorizeUrl: 'https://auth.mech.test/authorize',
+  tokenUrl, pkce: false, clientAuth: 'basic' }], scopes: { default: ['read'], requireGranted: true }, http: { baseUrl: base },
+  identify: { request: { path: '/me' }, id: 'id' } });
+const client = { clientId: 'cid', clientSecret: 'shh' };
+const isToken = (call: { url: string }) => call.url === tokenUrl;
+/** An OpenID Connect ID token from an issuer the engine never asked: three base64url parts. */
+const idToken = [{ alg: 'none' }, { iss: 'https://elsewhere.test', aud: ['x', 'y'] }, 'sig'].map(part => Buffer.from(JSON.stringify(part)).toString('base64url')).join('.');
+
+test('a token answer holding `scope: null` and an `id_token` from another issuer connects and refreshes, sent whole or in chunks', async () => {
+  const answer = (token: string) => JSON.stringify({ access_token: token, refresh_token: `${token}-r`, expires_in: '3600', scope: null, id_token: idToken });
+  world.script(isToken, (_request, response) => {
+    const body = answer('first');
+    response.writeHead(200, { 'content-type': 'application/json', 'content-length': String(Buffer.byteLength(body)) }).end(body);
+  }, (_request, response) => {
+    // No content-length: chunked, three writes apart.
+    response.writeHead(200, { 'content-type': 'application/json' });
+    const body = answer('second');
+    const parts = [body.slice(0, 9), body.slice(9, 40), body.slice(40)];
+    const next = () => { const part = parts.shift(); if (part === undefined) response.end(); else { response.write(part); setTimeout(next, 5); } };
+    next();
+  });
+  world.serve([{ url: `${base}/me`, respond: request => Response.json(request.headers.get('authorization') === 'Bearer first' ? { id: 'acct' } : {}, { status: 200 }) }]);
+  const connected = await finishConnect(oauth, { client, code: 'the-code', redirectUri: 'https://app.mech.test/cb', fetch: world.fetch, onRevokeFailed: () => undefined });
+  expect(connected).toMatchObject({ secret: { accessToken: 'first', refreshToken: 'first-r' }, account: { id: 'acct' } });
+  await expect(refreshGrant(oauth, client, 'first-r', { fetch: world.fetch })).resolves.toMatchObject({ accessToken: 'second', refreshToken: 'second-r' });
+  expect(world.seen.map(call => [call.method, call.url, call.headers.authorization])).toEqual([
+    ['POST', tokenUrl, `Basic ${Buffer.from('cid:shh').toString('base64')}`], ['GET', `${base}/me`, 'Bearer first'],
+    ['POST', tokenUrl, `Basic ${Buffer.from('cid:shh').toString('base64')}`]]);
 });

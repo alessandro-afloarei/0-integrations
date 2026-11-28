@@ -106,6 +106,42 @@ test("the Bearer default reads only a 2xx token answer: a 5xx and a revoke's 200
   await expect(revokeGrant(hubspot, { refreshToken: 'old', client, fetch: endless(200).fetch })).resolves.toBeUndefined();
 }, 2000);
 
+/** A JWT's three parts, unsigned: a token answer's `id_token` as an OpenID provider would send it. */
+const jwt = (header: object, claims: object) => [header, claims, 'sig'].map(part => Buffer.from(typeof part === 'string' ? part : JSON.stringify(part)).toString('base64url')).join('.');
+test.each([['no JWT', '{id_token}'], ['another issuer', jwt({ alg: 'RS256' }, { iss: 'https://elsewhere.test', aud: 'id', sub: 's', iat: 1, exp: 2 })],
+  ['a list audience', jwt({ alg: 'RS256' }, { iss: 'https://auth.test', aud: ['https://api.auth.test', 'id'], azp: 'other' })],
+  ['alg none', jwt({ alg: 'none' }, {})]])('an `id_token` (%s) nobody asked for is ignored by an exchange and a refresh', async (_, idToken) => {
+  // An app's own entry may name it; the table refuses that, and the engine never hands it on.
+  const reads = defineProvider({ ...pkced, save: { claims: 'tokenAnswer.id_token' } });
+  const answer = { ...token, id_token: idToken };
+  await expect(exchangeCode(reads, client, { ...exchange, codeVerifier: 'v', fetch: endpoint(answer).fetch }))
+    .resolves.toEqual({ grant: expect.objectContaining({ accessToken: 'a', refreshToken: 'r' }) as unknown, extras: {} });
+  await expect(refreshGrant(reads, client, 'old', { fetch: endpoint(answer).fetch })).resolves.toMatchObject({ accessToken: 'a', refreshToken: 'r' });
+});
+
+test("a token answer's `scope` read as RFC 6749 reads it: null is none, a list of strings those scopes, anything else refused", async () => {
+  const granted = defineProvider({ ...pkced, auth: [{ ...pkced.auth[0], scopeSeparator: ',' }], scopes: { default: ['read'], requireGranted: true } });
+  const extras = async (scope: unknown) => (await exchangeCode(granted, client, { ...exchange, codeVerifier: 'v', fetch: endpoint({ ...token, scope }).fetch })).extras;
+  await expect(extras(null)).resolves.toEqual({});
+  await expect(extras(['read', 'write'])).resolves.toEqual({ scope: 'read,write' });
+  for (const scope of [['read', 1], 5, {}]) {
+    await expect(extras(scope)).rejects.toMatchObject({ code: 'invalid_response', status: 200 });
+    await expect(refreshGrant(granted, client, 'old', { fetch: endpoint({ ...token, scope }).fetch })).rejects.toMatchObject({ code: 'invalid_response' });
+  }
+  await expect(refreshGrant(granted, client, 'old', { fetch: endpoint({ ...token, scope: null }).fetch })).resolves.toMatchObject({ accessToken: 'a' });
+  // The rest is kept: the refresh token, and Constant Contact's `expires_in` as a string.
+  vi.useFakeTimers();
+  vi.setSystemTime(new Date('2026-10-24T12:00:00Z'));
+  await expect(refreshGrant(granted, client, 'old', { fetch: endpoint({ access_token: 'n', refresh_token: 'r2', expires_in: '28800', scope: null }).fetch }))
+    .resolves.toEqual({ accessToken: 'n', refreshToken: 'r2', expiresAt: '2026-10-24T20:00:00.000Z' });
+});
+
+test('a token answer that is no JSON, or holds no `access_token`, is refused as before', async () => {
+  const text = fakeFetch([{ url: /https:/, respond: () => new Response('access_token=a', { headers: { 'content-type': 'application/json' } }) }]);
+  await expect(exchangeCode(pkced, client, { ...exchange, codeVerifier: 'v', fetch: text.fetch })).rejects.toMatchObject({ code: 'invalid_response', status: 200 });
+  await expect(refreshGrant(pkced, client, 'old', { fetch: endpoint({ scope: null, id_token: 'x' }).fetch })).rejects.toMatchObject({ code: 'invalid_response' });
+});
+
 test('a refresh without a new refresh token keeps the old one', async () => {
   const fake = endpoint({ access_token: 'new', token_type: 'bearer' });
   expect(await refreshGrant(hubspot, client, 'old', { fetch: fake.fetch }))

@@ -76,16 +76,19 @@ type CustomFetch = NonNullable<oauth.HttpRequestOptions<'POST', URLSearchParams>
 const jsonBodies = (fetch: typeof globalThis.fetch): CustomFetch => (url, options) => fetch(url, { ...options,
   headers: { ...options.headers, 'content-type': 'application/json' }, body: JSON.stringify(Object.fromEntries(options.body)) });
 
-/** A token answer that states no `token_type` is read as Bearer, as most OAuth clients read it (ClickUp's states none).
- * Only a 2xx answer to a grant (an exchange or a refresh) is read; a revoke sends no `grant_type`. */
-const bearerByDefault = (send: CustomFetch): CustomFetch => async (url, options) => {
+/** A grant's 2xx answer (an exchange or a refresh; a revoke sends no `grant_type`) read as RFC 6749 §5.1 reads it, before
+ * oauth4webapi does: no `token_type` is Bearer (ClickUp's states none); an `id_token` is a name an OAuth 2 client that
+ * asked no `openid` ignores; a `null` scope is absent; a list of strings is those scopes, joined as the entry joins them. */
+const asRfc6749 = (send: CustomFetch, separator: string): CustomFetch => async (url, options) => {
   const response = await send(url, options);
   if (!response.ok || !options.body.has('grant_type')) return response;
   const body: unknown = await response.clone().json().catch(() => null);
-  if (typeof body !== 'object' || body === null || !('access_token' in body) || 'token_type' in body) return response;
+  if (typeof body !== 'object' || body === null || !('access_token' in body)) return response;
+  const { scope, ...rest } = Object.fromEntries(Object.entries(body).filter(([key]) => key !== 'id_token'));
+  const scopes = Array.isArray(scope) && scope.every(item => typeof item === 'string') ? scope.join(separator) : scope ?? undefined;
   const headers = new Headers(response.headers);
   headers.delete('content-length');
-  return Response.json({ ...body, token_type: 'bearer' }, { status: response.status, headers });
+  return Response.json({ token_type: 'bearer', ...rest, ...(scopes === undefined ? {} : { scope: scopes }) }, { status: response.status, headers });
 };
 
 type Sent = { values?: Values; fetch?: typeof globalThis.fetch };
@@ -107,7 +110,7 @@ function context(entry: Entry, credentials: AnyClient, input: Sent, refresh = fa
   const basic = sent.get('authorization')?.slice('Basic '.length);
   return {
     config, as, client, auth, secrets: [secret ?? '', ...(basic === undefined ? [] : [basic])],
-    options: { [oauth.customFetch]: bearerByDefault(config.json ? jsonBodies(fetch) : fetch), signal: AbortSignal.timeout(entry.http.timeoutMs ?? 30_000) },
+    options: { [oauth.customFetch]: asRfc6749(config.json ? jsonBodies(fetch) : fetch, config.scopeSeparator ?? ' '), signal: AbortSignal.timeout(entry.http.timeoutMs ?? 30_000) },
     processing: { recognizedTokenTypes: Object.fromEntries((config.tokenTypes ?? []).map(type => [type.toLowerCase(), () => undefined])) },
   };
 }
