@@ -20,7 +20,7 @@ export const brevo = defineProvider({
   { kind: 'key', send: { header: 'api-key' } },
   // One account per credential, a token of about an hour and no refresh token: https://developers.brevo.com/docs/oauth-m2m-authentication
   { kind: 'token', fields: [{ name: 'clientId', title: 'Client ID',
-    help: 'For your own Brevo account: the client ID of a machine-to-machine app (private, never public).' },
+    help: 'For your own Brevo account: the client ID of a machine-to-machine app (private, never public) granted account:read, transactional.email:read and transactional.email:write.' },
   { name: 'clientSecret', title: 'Client secret', secret: true, help: 'The same app\'s client secret. Every send uses the plan\'s email credits.' }],
   request: { url: 'https://api.brevo.com/realms/partner/oauth/token', body: { grant_type: 'client_credentials', client_id: '{clientId}',
     client_secret: '{clientSecret}', scope: 'account:read transactional.email:read transactional.email:write' } } }],
