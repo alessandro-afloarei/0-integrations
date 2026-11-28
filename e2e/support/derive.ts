@@ -61,12 +61,12 @@ const within = (shape: Shape | undefined, keys: readonly string[]) => keys.reduc
   const object = at as Readonly<Record<string, Shape>> | undefined;
   return object?.[key] ?? object?.[`${key}?`];
 }, shape);
-/** What the derived fake answers for a shape on page `n`, as a matcher: `kit-<n>` for a string or `unknown`, a number,
- * `true`, a literal itself, a list of one, an object holding each key (a `key?` too). */
+/** What the derived fake answers for a shape on page `n`, as a matcher: `kit-<n>` for a string or `unknown`, `n` for a
+ * number, `true`, a literal itself, a list of one, an object holding each key (a `key?` too). */
 function kitLike(shape: Shape, n: number): unknown {
   if (Array.isArray(shape)) return [kitLike((shape as readonly [Shape])[0], n)];
   if (typeof shape === 'object') return expect.objectContaining(Object.fromEntries(Object.entries(shape).map(([key, inner]) => [key.replace(/\?$/u, ''), kitLike(inner, n)])));
-  return shape === 'string' || shape === 'unknown' ? `kit-${String(n)}` : shape === 'integer' || shape === 'number' ? expect.any(Number)
+  return shape === 'string' || shape === 'unknown' ? `kit-${String(n)}` : shape === 'integer' || shape === 'number' ? n
     : shape === 'boolean' ? true : shape;
 }
 /** An operation's answer as the derived fake gives it, through the client: its result, or for a paged one its records
