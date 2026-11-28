@@ -23,7 +23,7 @@ export const chargebee = defineProvider({
   fields: [{ name: 'site', title: 'Site name',
     help: 'Your Chargebee site name, the part before .chargebee.com (such as acme-test). A test site and a live site are two sites, each with its own keys.' },
   { name: 'apiKey', title: 'API key', secret: true,
-    help: 'From Settings, Configure Chargebee, API Keys and Webhooks. A read-only key reads; creating a customer needs a full-access key that can create, and a full-access key reaches every resource, payments included.' }],
+    help: 'From Settings, Configure Chargebee, API Keys and Webhooks. A Read-only: All key reads everything here; a Read-only: Restricted key reads invoices and transactions only with read-only access to transactional data, and items with read-only access to the Product Catalog. Creating a customer needs a full-access key, which reaches every resource, payments included.' }],
   auth: [{ kind: 'key', send: { basic: ['{apiKey}', ''] } }],
   http: { baseUrl: 'https://{site}.chargebee.com/api/v2', host: '*.chargebee.com', retry: { defaultWaitMs: 60_000 } },
   errors: { detail: 'api_error_code' },
