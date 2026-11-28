@@ -62,6 +62,14 @@ test('an origin no route names is 404, and a request without its origin is 400',
   expect((await fetch(dialled)).status).toBe(400);
 });
 
+test("a route that throws resets the request, and its message reaches the test's output", async () => {
+  const world = await open();
+  const logged = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+  world.serve([{ url: 'https://api.example.test/boom', respond: () => { throw new Error('no answer for this query'); } }]);
+  await expect(world.fetch('https://api.example.test/boom')).rejects.toThrow();
+  expect(logged).toHaveBeenCalledWith('world: a route threw', new Error('no answer for this query'));
+});
+
 test('two worlds run at once, each on its own port', async () => {
   const [one, two] = await Promise.all([open(), open()]);
   one.serve([{ url: 'https://api.example.test/w', respond: () => Response.json('one') }]);

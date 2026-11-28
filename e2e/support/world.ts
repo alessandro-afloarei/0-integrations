@@ -41,7 +41,11 @@ export async function openWorld(): Promise<World> {
     res.writeHead(answer.status, [...answer.headers].flat());
     if (answer.body) Readable.fromWeb(answer.body).pipe(res);
     else res.end();
-  })().catch((error: unknown) => { res.destroy(error as Error); }));
+  })().catch((error: unknown) => {
+    // The client sees a reset alone: the route's own message goes to the test's output.
+    console.error('world: a route threw', error);
+    res.destroy(error as Error);
+  }));
   server.listen(0, '127.0.0.1');
   await once(server, 'listening');
   const at = `http://127.0.0.1:${String((server.address() as AddressInfo).port)}`;
