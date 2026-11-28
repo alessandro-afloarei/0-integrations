@@ -11,7 +11,8 @@ export const hubspot = defineProvider({
   scopes: { default: ['oauth', 'crm.objects.companies.read', 'crm.objects.contacts.read', 'crm.objects.deals.read', 'crm.objects.owners.read'] },
   // Only a refresh token is revoked: a grant with an access token alone expires on its own.
   revoke: { url: 'https://api.hubapi.com/oauth/2026-03/token/revoke', token: ['refresh'] },
-  // A daily 429 cannot have reset before a retry: reported at once. The secondly one waits out its 10-second window.
+  // A daily 429 cannot have reset before a retry: reported at once. The secondly one waits out its 10-second window:
+  // https://developers.hubspot.com/docs/developer-tooling/platform/usage-guidelines
   http: { baseUrl: 'https://api.hubapi.com', retry: { defaultWaitMs: 10_000, unless: [{ status: 429, path: 'policyName', equals: 'DAILY' }] } },
   // Known categories only: a credential can also look like a short error code.
   errors: { detail: 'category', allow: ['MISSING_SCOPES', 'VALIDATION_ERROR'] },
