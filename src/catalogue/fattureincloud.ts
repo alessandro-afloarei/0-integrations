@@ -20,9 +20,11 @@ export const fattureincloud = defineProvider({
   id: 'fattureincloud', name: 'Fatture in Cloud', docs: 'https://developers.fattureincloud.it/docs/authentication/code-flow/vanilla-code/',
   categories: ['finance'],
   fields: [{ name: 'companyId', title: 'Company ID',
-    help: 'The number of the company to work on, which List User Companies names; the token must reach it.' },
+    help: 'The company\'s number: in the Fatture in Cloud web app, at the top left of the page, next to the company name.' },
   { name: 'accessToken', title: 'Access token', secret: true,
-    help: 'Made in Fatture in Cloud under Settings, then Connected Applications, for the app\'s Client ID, with the company and the permissions it needs; it never expires.' }],
+    help: 'Made in Fatture in Cloud under Settings, then Connected Applications, for the app\'s Client ID, with the company and these permissions: clients read and write, issued invoices read, received documents read, products read and settings read. It never expires.' }],
+  // The apps (https://developers.fattureincloud.it/docs/basics/create-an-app/) and the person's token
+  // (https://developers.fattureincloud.it/docs/authentication/manual-authentication/).
   auth: [{ kind: 'oauth2', authorizeUrl: 'https://api-v2.fattureincloud.it/oauth/authorize',
     tokenUrl: 'https://api-v2.fattureincloud.it/oauth/token', authorizeParams: { response_type: 'code' } }, { kind: 'key' }],
   // https://developers.fattureincloud.it/docs/basics/scopes/
