@@ -1,5 +1,6 @@
 // Packs the package and checks it as a consumer installs it, with no network: every subpath imports, a consumer file
-// type-checks under nodenext, and no declaration file names zod, which stays private to the library.
+// naming every subpath's types type-checks under nodenext, and no declaration file names zod, which stays private to
+// the library.
 import { execFileSync } from 'node:child_process';
 import { globSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
@@ -22,7 +23,11 @@ try {
     : [key]));
   write('imports.mjs', subpaths.map(path => `await import('0-integrations${path.slice(1)}'${path.endsWith('.json') ? ", { with: { type: 'json' } }" : ''});`).join('\n'));
   run('node', ['imports.mjs']);
-  write('consumer.ts', `import { signInWith } from '0-integrations/catalogue';
+  // Every subpath's declarations, so one naming a package the tarball does not install fails the check.
+  const named = subpaths.map((path, at) => (path.endsWith('.json') ? `import m${String(at)} from '0-integrations${path.slice(1)}' with { type: 'json' };`
+    : `import type * as m${String(at)} from '0-integrations${path.slice(1)}';`)).join('\n');
+  write('consumer.ts', `${named}
+import { signInWith } from '0-integrations/catalogue';
 import { attio } from '0-integrations/catalogue/attio';
 import { notion } from '0-integrations/catalogue/notion';
 import { client } from '0-integrations/client';
@@ -32,11 +37,11 @@ export const connected = finishConnect(signInWith(attio, 'key'), { secret: { api
 export const page: Promise<{ markdown: string; truncated: boolean }> = client(notion, { token: 'a-key' }).pages.markdown({ pageId: 'p1' });
 `);
   write('tsconfig.json', JSON.stringify({ compilerOptions: { strict: true, module: 'nodenext', moduleResolution: 'nodenext',
-    target: 'es2023', types: ['node'], noEmit: true }, include: ['consumer.ts'] }));
+    target: 'es2023', types: ['node'], noEmit: true, resolveJsonModule: true }, include: ['consumer.ts'] }));
   run(join(root, 'node_modules/.bin/tsc'), ['-p', dir]);
   const zod = globSync('dist/**/*.d.ts', { cwd: installed }).filter(file => /["']zod(\/[^"']*)?["']/u.test(readFileSync(join(installed, file), 'utf8')));
   if (zod.length > 0) throw new Error(`these declaration files name zod: ${zod.join(', ')}`);
-  console.log(`consumer: ${subpaths.length} subpaths import, the consumer file type-checks, no declaration names zod`);
+  console.log(`consumer: ${subpaths.length} subpaths import, a consumer file naming them all type-checks, no declaration names zod`);
 } finally {
   rmSync(dir, { recursive: true, force: true });
 }

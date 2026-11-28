@@ -117,7 +117,8 @@ webhook declares; the secret is the same on every call for one webhook.
 
 `pnpm e2e` runs the end-to-end suite in `e2e/` against the built package, imported by its own name
 (`0-integrations/client`) as an app imports it, never from `src/`, with no network. `pnpm consumer` packs the package,
-installs the tarball offline in a scratch folder, imports every subpath and type-checks a consumer file.
+installs the tarball offline in a scratch folder, imports every subpath and type-checks a consumer file that names
+every subpath's types, so a declaration naming a package the tarball does not install fails it.
 
 The end-to-end world is one `node:http` server on 127.0.0.1, on a port the system picks, answering as the derived fakes
 of the entries under test. The app under test passes the world's `fetch`: it keeps every URL the library built and
