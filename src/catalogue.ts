@@ -81,17 +81,22 @@ export type Webhook = (
 export type Where = { query: string } | { body: Path } | { variables: string };
 /** `page`: no number first, then 2, 3 (`zeroBased`: 1, 2) in `send`'s place, until `more` is falsy, `list` (the
  * answer when absent) is empty, or the pages or entries read (a skipped record counted) reach each answer's `total`; a
- * missing or non-list `list`, or a `total` that is no non-negative safe integer, or an empty page before it, is `invalid_response`. `offset`: as
- * `page`, the next value the offset sent (0 first) plus the entries in `list`. `last`: as `page`, the next value read at `next` in the
- * list's last record, by the cursor's rules. `linkHeader`, `nextUrl`: the `Link` header's `rel="next"`, or
- * the value at `next`, read on the base's origin when a path, and kept under the base's path and `pathPrefix`. */
-export type Paging = { kind: 'cursor'; next: Path; more?: Path; send: Where }
-  | { kind: 'page'; send: Where; list?: Path; more?: Path; zeroBased?: true; total?: { pages: Path } | { entries: Path } }
-  | { kind: 'offset'; send: Where; list?: Path; more?: Path }
-  | { kind: 'last'; next: Path; send: Where; list?: Path; more?: Path }
-  | { kind: 'linkHeader'; pathPrefix?: string } | { kind: 'nextUrl'; next: Path;
+ * missing or non-list `list`, or a `total` that is no non-negative safe integer, or an empty page before it, is
+ * `invalid_response`; with `total`, a missing or null `list` is an empty page; with `first`, the first request sends
+ * it. `offset`: as `page`, `total` and `first` included, the next value the offset sent (0 when none was) plus the
+ * entries in `list`. `last`: as `page`, the next value read at `next` in the list's last record, by the cursor's
+ * rules. `linkHeader`, `nextUrl`: the `Link` header's `rel="next"`, or the value at `next`, read on the base's origin
+ * when a path, and kept under the base's path and `pathPrefix`. */
+export type Paging = ({ kind: 'cursor'; next: Path; more?: Path; send: Where } & Without<'first' | 'zeroBased' | 'total'>)
+  | ({ kind: 'page'; send: Where; list?: Path; more?: Path; total?: { pages: Path } | { entries: Path } }
+    & ({ zeroBased?: true } & Without<'first'> | { first?: 1 } & Without<'zeroBased'>))
+  | ({ kind: 'offset'; send: Where; list?: Path; more?: Path; first?: 0 | 1; total?: { pages: Path } | { entries: Path } } & Without<'zeroBased'>)
+  | ({ kind: 'last'; next: Path; send: Where; list?: Path; more?: Path } & Without<'first' | 'zeroBased' | 'total'>)
+  | ({ kind: 'linkHeader'; pathPrefix?: string } | { kind: 'nextUrl'; next: Path;
   /** A whole directory after the base's path, starting and ending with `/` (`/me/`). */
-  pathPrefix?: string };
+  pathPrefix?: string }) & Without<'first' | 'zeroBased' | 'total'>;
+/** Keys a paging kind never reads, so no entry declares one there. */
+type Without<K extends string> = { [P in K]?: never };
 /** A value's declared type: a type name, a literal (`true`, `false`, or another string: only that value), a list or an
  * object. In an object, a key ending in `?` may be missing or null, and is read as absent. */
 export type Shape = 'string' | 'integer' | 'number' | 'boolean' | 'unknown' | (string & {}) | boolean

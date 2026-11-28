@@ -1,5 +1,5 @@
 import { afterEach, expect, test, vi } from 'vitest';
-import { defineProvider, type Entry } from './catalogue.js';
+import { defineProvider, type Entry, type Paging } from './catalogue.js';
 import { helpscout } from './catalogue/helpscout.js';
 import { client } from './client.js';
 import { ProviderHttpError } from './errors.js';
@@ -612,4 +612,59 @@ test("an app's header parameter that could not be sent as its own header is refu
   }
   // Beside a credential sent in another header, `authorization` is the app's to name.
   expect(() => client(entry({ authorization: { in: 'header', type: 'string' } }, { header: 'x-api-key' }), { token: 'k' })).not.toThrow();
+});
+
+// A records path read as `readPath` reads an answer: through a list's element by its index, and through a `key?`.
+const boards = defineProvider({ id: 'boards', name: 'Boards', auth: [{ kind: 'key' }], http: { baseUrl: 'https://api.boards.test/v2' },
+  paging: { items: { kind: 'cursor', next: 'data.boards.0.items_page.cursor', send: { variables: 'cursor' } },
+    timeline: { kind: 'cursor', next: 'data.thread.entries.pageInfo.endCursor', more: 'data.thread.entries.pageInfo.hasNextPage', send: { variables: 'after' } } },
+  operations: {
+    'items.list': { kind: 'read', paging: 'items', records: 'data.boards.0.items_page.items',
+      graphql: 'query Items($cursor: String) { boards { items_page(cursor: $cursor) { cursor items { id } } } }',
+      result: { data: { boards: [{ items_page: { 'cursor?': 'string', items: [{ id: 'string' }] } }] } } },
+    'entries.list': { kind: 'read', paging: 'timeline', records: 'data.thread.entries.edges',
+      graphql: 'query Timeline($after: String) { thread { entries(after: $after) { edges { id } pageInfo { hasNextPage endCursor } } } }',
+      result: { data: { 'thread?': { entries: { edges: [{ id: 'string' }], pageInfo: { hasNextPage: 'boolean', 'endCursor?': 'string' } } } } } },
+  } });
+const walked = async (items: AsyncIterable<unknown>) => { const seen: unknown[] = []; let error: unknown;
+  try { for await (const item of items) seen.push(item); } catch (caught) { error = caught; } return { seen, error }; };
+
+test('a records path steps into a list by its index: two pages through boards[0], the cursor in variables, a null one ends', async () => {
+  const page = (cursor: string | null, id: string) => () => Response.json({ data: { boards: [{ items_page: { cursor, items: [{ id }] } }] } });
+  const fake = fakeFetch([{ url: /https:/, respond: sequence(page('c2', 'a'), page(null, 'b'), page(null, 'z')) }]);
+  expect(await walked(client(boards, { token: 'k', fetch: fake.fetch }).items.list())).toEqual({ seen: [{ id: 'a' }, { id: 'b' }], error: undefined });
+  expect(fake.calls.map(call => (JSON.parse(call.body) as { variables: unknown }).variables)).toEqual([{}, { cursor: 'c2' }]);
+  const none = fakeFetch([{ url: /https:/, respond: () => Response.json({ data: { boards: [] } }) }]);
+  const empty = await walked(client(boards, { token: 'k', fetch: none.fetch }).items.list());
+  expect([empty.seen, empty.error, none.calls.length]).toEqual([[], expect.objectContaining({ code: 'invalid_response' }), 1]);
+});
+
+test('a records path through a `key?` walks; a null parent is invalid_response after one request', async () => {
+  const page = (more: boolean, id: string) => () => Response.json({ data: { thread: { entries: { edges: [{ id }], pageInfo: { hasNextPage: more, endCursor: `after-${id}` } } } } });
+  const fake = fakeFetch([{ url: /https:/, respond: sequence(page(true, 'a'), page(false, 'b')) }]);
+  expect(await walked(client(boards, { token: 'k', fetch: fake.fetch }).entries.list())).toEqual({ seen: [{ id: 'a' }, { id: 'b' }], error: undefined });
+  expect(fake.calls).toHaveLength(2);
+  const gone = fakeFetch([{ url: /https:/, respond: () => Response.json({ data: { thread: null } }) }]);
+  const missing = await walked(client(boards, { token: 'k', fetch: gone.fetch }).entries.list());
+  expect([missing.seen, missing.error, gone.calls.length]).toEqual([[], expect.objectContaining({ code: 'invalid_response' }), 1]);
+});
+
+test("a records path that holds a `?`, a non-canonical index, or an index on an object is refused before a request", () => {
+  for (const [records, result] of [['members?', { 'members?': [{ id: 'string' }] }], ['boards.01.items', { boards: [{ items: ['string'] }] }],
+    ['boards.x.items', { boards: [{ items: ['string'] }] }], ['boards.-1.items', { boards: [{ items: ['string'] }] }],
+    ['boards.1e0.items', { boards: [{ items: ['string'] }] }], ['boards.0.items', { boards: { items: ['string'] } }]] as const) {
+    const bad: Entry = { id: 'bad', name: 'Bad', auth: [{ kind: 'key' }], http: { baseUrl: 'https://api.bad.test' },
+      paging: { c: { kind: 'cursor', next: 'next', send: { query: 'c' } } }, operations: { 'a.list': { path: '/a', paging: 'c', records, result } } };
+    expect(() => client(bad, { token: 'k' }), records).toThrow('records_unshaped: a.list');
+  }
+});
+
+// What a spread config, or JavaScript, may hand the engine: a `total` on a shape that reads none.
+test('a cursor shape holding a total key reads a page with no records list as invalid_response', async () => {
+  const stray = defineProvider({ id: 'stray', name: 'Stray', auth: [{ kind: 'key' }], http: { baseUrl: 'https://api.stray.test' },
+    paging: { c: { kind: 'cursor', next: 'next', send: { query: 'c' }, total: undefined } as unknown as Paging },
+    operations: { 'items.list': { path: '/items', paging: 'c', records: 'items', result: { 'items?': [{ id: 'string' }], 'next?': 'string' } } } });
+  const fake = fakeFetch([{ url: /https:/, respond: sequence(() => Response.json({ items: [{ id: 'a' }], next: 'c2' }), () => Response.json({})) }]);
+  const walk = await walked(client(stray, { token: 'k', fetch: fake.fetch }).items.list());
+  expect([walk.seen, walk.error, fake.calls.length]).toEqual([[{ id: 'a' }], expect.objectContaining({ code: 'invalid_response' }), 2]);
 });

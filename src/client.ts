@@ -21,8 +21,14 @@ type Args<O> = O extends { params: infer Ps }
 type Paged = { onSkipped?: (ids: (string | null)[]) => void };
 /** A call's arguments and options; the arguments may be left out when none is required. */
 type CallArgs<O> = [args: Args<O>, options?: Pick<RequestOptions, 'signal'> & (O extends { paging: string } ? Paged : unknown)];
-/** The type at a dotted path of object keys, the whole rest tried as one key first, as `readPath` reads keys. */
-type Get<T, P> = P extends keyof T ? T[P] : P extends `${infer H}.${infer R}` ? H extends keyof T ? Get<T[H], R> : never : never;
+/** Whether a segment is a canonical list index (`0`, `12`; never `01`, `-1`, `1e0`), as `shapeAt` reads one. */
+type Index<H> = H extends `-${string}` ? false : H extends `${infer N extends bigint}` ? `${N}` extends H ? true : false : false;
+/** The type at a dotted path: a list's element by a canonical index, the path's last segment too; else an object's key
+ * (a `key?` named without its `?`, its undefined dropped), the whole rest tried as one key first, as `readPath` reads
+ * keys. */
+type Get<T, P> = T extends readonly (infer E)[] ? P extends `${infer H}.${infer R}` ? Index<H> extends true ? Get<NonNullable<E>, R> : never
+  : Index<P> extends true ? NonNullable<E> : never
+  : P extends keyof T ? NonNullable<T[P]> : P extends `${infer H}.${infer R}` ? H extends keyof T ? Get<NonNullable<T[H]>, R> : never : never;
 /** An operation's answer: its `result`'s type, else unknown. */
 type Result<O> = O extends { result: infer S } ? TypeOf<S> : unknown;
 /** What a paged operation yields: an element of the list at `records`, else of a list `result`, else each page's whole
@@ -159,11 +165,13 @@ export function client<const E extends Entry>(entry: E, options: ClientOptions):
     // The records: the list at `records`, or a list `result` itself (a list at the answer's top level).
     const list = records === undefined ? result : result === undefined ? ['unknown'] as const : shapeAt(result, records);
     const item = Array.isArray(list) ? (list as readonly [Shape])[0] : records === undefined ? undefined : refuse(`records_unshaped: ${id}`);
+    const counted = (shape.kind === 'page' || shape.kind === 'offset') && shape.total !== undefined;
     // Each page's records, a bad one skipped and reported; with none, each page's whole answer.
     return async function* (args: Given = {}, { signal, onSkipped }: Pick<RequestOptions, 'signal'> & Paged = {}) {
       for await (const answer of walk(http, shape, ...operationRequest(id, op, args, signal))) {
         if (item === undefined) { yield result === undefined ? answer : parseAnswer(schemaOf(result), answer); continue; }
         const found = records === undefined ? answer : readPath(answer, records);
+        if ((found === undefined || found === null) && counted) continue; // an empty page the walk ended on
         if (!Array.isArray(found)) throw new ProviderHttpError('invalid_response', null);
         const page = parseEntries(schemaOf(item), found);
         if (page.skipped.length > 0) onSkipped?.(page.skipped);

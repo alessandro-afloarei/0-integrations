@@ -26,6 +26,22 @@ test('defineProvider keeps the literal', () => {
   defineProvider({ id: 'bad', name: 'Bad', categories: ['task'], auth: [{ kind: 'key' }], http: { baseUrl: 'https://x.test' } });
 });
 
+test('a paging key stands only on the kinds that read it', () => {
+  const base = { id: 'paged', name: 'Paged', auth: [{ kind: 'key' }], http: { baseUrl: 'https://x.test' } } as const;
+  defineProvider({ ...base, paging: { p: { kind: 'page', send: { query: 'page' }, first: 1, total: { pages: 'n' } }, z: { kind: 'page', send: { query: 'page' }, zeroBased: true },
+    o: { kind: 'offset', send: { query: 'offset' }, first: 0, total: { entries: 'n' } } } });
+  // @ts-expect-error `first` and `zeroBased` are never together
+  defineProvider({ ...base, paging: { p: { kind: 'page', send: { query: 'page' }, zeroBased: true, first: 1 } } });
+  // @ts-expect-error a last-record walk sends no first value
+  defineProvider({ ...base, paging: { l: { kind: 'last', next: 'id', send: { query: 'after' }, first: 1 } } });
+  // @ts-expect-error a cursor walk reads no count
+  defineProvider({ ...base, paging: { c: { kind: 'cursor', next: 'next', send: { query: 'c' }, total: { entries: 'n' } } } });
+  // @ts-expect-error a last-record walk reads no count
+  defineProvider({ ...base, paging: { l: { kind: 'last', next: 'id', send: { query: 'after' }, total: { entries: 'n' } } } });
+  // @ts-expect-error an offset counts from `first`, never zero-based pages
+  defineProvider({ ...base, paging: { o: { kind: 'offset', send: { query: 'offset' }, zeroBased: true } } });
+});
+
 /** Two sign-ins, OAuth 2 first: Linear's shape. */
 const both = defineProvider({ id: 'both', name: 'Both', fields: [{ name: 'apiKey', title: 'API key', secret: true }],
   auth: [{ kind: 'oauth2', authorizeUrl: 'https://both.test/authorize', tokenUrl: 'https://api.both.test/token', scopeSeparator: ',' },

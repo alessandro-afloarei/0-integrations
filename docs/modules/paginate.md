@@ -6,6 +6,8 @@ pages and refuses a repeated cursor; the app stops when its own budget says so. 
 no status and the library's own `detail` (`cursor_repeated`, `cursor_missing`), so it never reads as a provider's code.
 
 A client built from an entry pages by the entry's declared shapes instead: [client](client.md). There a page-number
-list may also stop at the count its answers name (`total`), as Smartsheet's do, and a GraphQL list pages through its
+or offset list may also stop at the count its answers name (`total`), as Smartsheet's and Mailchimp's do (with a
+count, a page that leaves its list out or answers it null is an empty page), and a GraphQL list pages through its
 query's variables (`send: { variables }`), as Linear's do; a value sent in the body may sit at a path inside it
-(`send: { body: 'pagination.cursor' }`), as Fellow's does.
+(`send: { body: 'pagination.cursor' }`), as Fellow's does; and a page or offset list whose provider requires a first
+value sends it (`first`), as Postmark's `offset=0` does.

@@ -1,8 +1,7 @@
 import { defineProvider } from '../catalogue.js';
 
 /** Mailchimp on the root its pages state (https://mailchimp.com/developer/marketing/docs/fundamentals/); a token never
- * expires. Over the limits "can result in your API access being disabled", so no retry: the members and campaigns
- * lists, whose record lists are optional, answer one page.
+ * expires. Over the limits "can result in your API access being disabled", so no retry.
  * https://mailchimp.com/developer/marketing/api-concepts/rate-limits-and-timeouts/ */
 const list = { id: 'string', 'name?': 'string', 'date_created?': 'string', 'double_optin?': 'boolean', 'has_welcome?': 'boolean',
   'subscribe_url_short?': 'string' } as const;
@@ -14,7 +13,6 @@ const listId = { list_id: { in: 'path', type: 'string', required: true } } as co
 const subscriberHash = { subscriber_hash: { in: 'path', type: 'string', required: true,
   description: 'The MD5 hash of the lowercase email address; the page also accepts the email address itself or the contact_id.' } } as const;
 const count = { count: { in: 'query', type: 'integer', description: '10 by default, at most 1000.' } } as const;
-const page = { ...count, offset: { in: 'query', type: 'integer', description: 'The number of records to skip, 0 by default.' } } as const;
 const written = { merge_fields: { in: 'body', type: 'unknown', description: 'Merge field values keyed by their merge tags.' },
   language: { in: 'body', type: 'string' }, vip: { in: 'body', type: 'boolean' } } as const;
 const ref = 'https://mailchimp.com/developer/marketing/api';
@@ -34,12 +32,16 @@ export const mailchimp = defineProvider({
   // `signing_secret` keys a hex HMAC-SHA256 of `{timestamp}.{raw_body}` (`t=…,v1=…`); no delivery id is named:
   // https://mailchimp.com/developer/marketing/api-concepts/webhooks/
   webhook: { kind: 'hmac', header: 'x-mailchimp-signature', part: 'v1', timestamp: { part: 't' }, signed: '{timestamp}.{body}' },
-  paging: { lists: { kind: 'offset', send: { query: 'offset' }, list: 'lists' } },
+  // Each walk ends at `total_items`, "the total number of items matching the query regardless of pagination", itself
+  // optional, so a page without it is `invalid_response`; the members and campaigns lists are optional too.
+  paging: { lists: { kind: 'offset', send: { query: 'offset' }, list: 'lists', total: { entries: 'total_items' } },
+    members: { kind: 'offset', send: { query: 'offset' }, list: 'members', total: { entries: 'total_items' } },
+    campaigns: { kind: 'offset', send: { query: 'offset' }, list: 'campaigns', total: { entries: 'total_items' } } },
   operations: {
     'lists.list': { docs: `${ref}/lists/list`, path: '/lists', paging: 'lists', records: 'lists', params: count,
       result: { lists: [list] } },
-    'members.list': { docs: `${ref}/lists/members/list-members`, path: '/lists/{list_id}/members',
-      params: { ...listId, ...page, status: { in: 'query', type: 'string',
+    'members.list': { docs: `${ref}/lists/members/list-members`, path: '/lists/{list_id}/members', paging: 'members', records: 'members',
+      params: { ...listId, ...count, status: { in: 'query', type: 'string',
         enum: ['subscribed', 'unsubscribed', 'cleaned', 'pending', 'transactional', 'archived'] } },
       result: { 'members?': [member], 'total_items?': 'integer' } },
     'members.get': { docs: `${ref}/lists/members/get-member`, path: '/lists/{list_id}/members/{subscriber_hash}', notFound: 'null',
@@ -56,8 +58,8 @@ export const mailchimp = defineProvider({
       params: { ...listId, ...subscriberHash, email_address: { in: 'body', type: 'string' },
         status: { in: 'body', type: 'string', enum: ['subscribed', 'unsubscribed', 'cleaned', 'transactional'],
           description: 'pending, which can send the confirmation email, is not offered; no page says whether subscribed re-subscribes a person who unsubscribed.' }, ...written }, result: member },
-    'campaigns.list': { docs: `${ref}/campaigns/list`, path: '/campaigns',
-      params: { ...page, list_id: { in: 'query', type: 'string' },
+    'campaigns.list': { docs: `${ref}/campaigns/list`, path: '/campaigns', paging: 'campaigns', records: 'campaigns',
+      params: { ...count, list_id: { in: 'query', type: 'string' },
         status: { in: 'query', type: 'string', enum: ['save', 'paused', 'schedule', 'sending', 'sent'] } },
       result: { 'campaigns?': [campaign], 'total_items?': 'integer' } },
     'campaigns.get': { docs: `${ref}/campaigns/get`, path: '/campaigns/{campaign_id}', notFound: 'null',

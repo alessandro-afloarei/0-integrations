@@ -1,0 +1,99 @@
+// Walks over real bodies: where a walk stops, what it sends, and what a page it cannot read does.
+import type { ServerResponse } from 'node:http';
+import { afterEach, beforeEach, expect, test } from 'vitest';
+import { defineProvider } from '0-integrations/catalogue';
+import { client } from '0-integrations/client';
+import { openWorld, type World } from '../support/world.js';
+
+let world: World;
+beforeEach(async () => { world = await openWorld(); });
+afterEach(() => world.close());
+const any = () => true;
+const body = (text: string) => (_request: unknown, response: ServerResponse) => {
+  response.writeHead(200, { 'content-type': 'application/json' }).end(text);
+};
+const read = async (items: AsyncIterable<unknown>) => { const seen = []; for await (const item of items) seen.push(item); return seen; };
+
+const members = defineProvider({ id: 'mech', name: 'Mechanism', auth: [{ kind: 'key' }], http: { baseUrl: 'https://api.mech.test/v1' },
+  paging: { members: { kind: 'offset', send: { query: 'offset' }, list: 'members', total: { entries: 'total_items' } } },
+  operations: { 'members.list': { path: '/members', paging: 'members', records: 'members',
+    result: { 'members?': [{ id: 'string' }], 'total_items?': 'integer' } } } });
+
+const api = () => client(members, { token: 'k', fetch: world.fetch });
+
+test('an offset walk stops at the count and asks nothing past it', async () => {
+  world.script(any, body('{"members":[{"id":"a"},{"id":"b"}],"total_items":3}'), body('{"members":[{"id":"c"}],"total_items":3}'), body('{"total_items":3}'));
+  await expect(read(api().members.list())).resolves.toEqual([{ id: 'a' }, { id: 'b' }, { id: 'c' }]);
+  expect(world.seen.map(call => new URL(call.url).search)).toEqual(['', '?offset=2']);
+});
+
+test('a page that leaves the list out, or answers it null, ends the walk once the count is reached', async () => {
+  // A member removed between pages: the second page counts 2, what was read, and holds no list.
+  for (const last of ['{"total_items":2}', '{"members":null,"total_items":2}']) {
+    world.seen.length = 0;
+    world.script(any, body('{"members":[{"id":"a"},{"id":"b"}],"total_items":3}'), body(last)); // a third request would find no route
+    await expect(read(api().members.list())).resolves.toEqual([{ id: 'a' }, { id: 'b' }]);
+    expect(world.seen).toHaveLength(2);
+  }
+  // An empty account.
+  world.seen.length = 0;
+  world.script(any, body('{"total_items":0}'));
+  await expect(read(api().members.list())).resolves.toEqual([]);
+  expect(world.seen).toHaveLength(1);
+});
+
+test('a null list before the count is invalid_response, after the requests already made', async () => {
+  world.script(any, body('{"members":[{"id":"a"}],"total_items":3}'), body('{"members":null,"total_items":3}'), body('{"members":[{"id":"b"}],"total_items":3}'));
+  const seen: unknown[] = [];
+  await expect((async () => { for await (const member of api().members.list()) seen.push(member); })())
+    .rejects.toMatchObject({ code: 'invalid_response', detail: 'missing_fields' });
+  expect([seen, world.seen.length]).toEqual([[{ id: 'a' }], 2]);
+});
+
+// The same walk with no count: only an empty list ends it, so a page that leaves the list out is malformed.
+const uncounted = defineProvider({ id: 'mech', name: 'Mechanism', auth: [{ kind: 'key' }], http: { baseUrl: 'https://api.mech.test/v1' },
+  paging: { members: { kind: 'offset', send: { query: 'offset' }, list: 'members' } },
+  operations: { 'members.list': { path: '/members', paging: 'members', records: 'members', result: { members: [{ id: 'string' }] } } } });
+
+test('without a count, a page that leaves the list out is invalid_response, never the end of the walk', async () => {
+  world.script(any, body('{"members":[{"id":"a"}]}'), body('{"total_items":1}'), body('{"members":[]}'));
+  const seen: unknown[] = [];
+  await expect((async () => { for await (const member of client(uncounted, { token: 'k', fetch: world.fetch }).members.list()) seen.push(member); })())
+    .rejects.toMatchObject({ code: 'invalid_response', detail: 'missing_fields' });
+  expect([seen, world.seen.length]).toEqual([[{ id: 'a' }], 2]);
+});
+
+const boards = defineProvider({ id: 'mech', name: 'Mechanism', auth: [{ kind: 'key' }], http: { baseUrl: 'https://api.mech.test/v2' },
+  paging: { items: { kind: 'cursor', next: 'data.boards.0.items_page.cursor', send: { variables: 'cursor' } } },
+  operations: { 'items.list': { kind: 'read', paging: 'items', records: 'data.boards.0.items_page.items',
+    graphql: 'query Items($cursor: String) { boards { items_page(cursor: $cursor) { cursor items { id } } } }',
+    params: { limit: { in: 'variables', type: 'integer', required: true } },
+    result: { data: { boards: [{ items_page: { 'cursor?': 'string', items: [{ id: 'string' }] } }] } } } } });
+
+test('a GraphQL walk reads its records inside a list element and sends the cursor as a JSON variable, until a null one', async () => {
+  world.script(any, body('{"data":{"boards":[{"items_page":{"cursor":"c-2","items":[{"id":"a"}]}}]}}'),
+    body('{"data":{"boards":[{"items_page":{"cursor":null,"items":[{"id":"b"}]}}]}}'));
+  await expect(read(client(boards, { token: 'k', fetch: world.fetch }).items.list({ limit: 1 }))).resolves.toEqual([{ id: 'a' }, { id: 'b' }]);
+  expect(world.seen.map(call => [call.method, (JSON.parse(call.body) as { variables: unknown }).variables]))
+    .toEqual([['POST', { limit: 1 }], ['POST', { limit: 1, cursor: 'c-2' }]]);
+});
+
+// A provider that answers its whole list when no first value arrives, and pages when one does.
+const messages = defineProvider({ id: 'mech', name: 'Mechanism', auth: [{ kind: 'key' }], http: { baseUrl: 'https://api.mech.test' },
+  paging: { query: { kind: 'offset', send: { query: 'offset' }, list: 'Messages', first: 0, total: { entries: 'TotalCount' } },
+    body: { kind: 'offset', send: { body: 'start' }, list: 'Messages', first: 1, total: { entries: 'TotalCount' } } },
+  operations: {
+    'messages.list': { path: '/messages', paging: 'query', records: 'Messages', result: { Messages: [{ id: 'string' }], TotalCount: 'integer' } },
+    'messages.search': { method: 'POST', kind: 'read', path: '/search', paging: 'body', records: 'Messages',
+      params: { size: { in: 'body', type: 'integer', required: true } }, result: { Messages: [{ id: 'string' }], TotalCount: 'integer' } } } });
+const all = ['a', 'b', 'c'].map(id => ({ id }));
+const pageOf = (from: number | undefined) => Response.json({ Messages: from === undefined ? all : all.slice(from, from + 2), TotalCount: 3 });
+
+test('a walk with first sends it on the first request, as a query string or a JSON number, and stops at the count', async () => {
+  world.serve([{ url: url => url.pathname === '/messages', respond: request => { const offset = new URL(request.url).searchParams.get('offset'); return pageOf(offset === null ? undefined : Number(offset)); } },
+    { url: url => url.pathname === '/search', respond: async request => { const { start } = await request.json() as { start?: number }; return pageOf(start === undefined ? undefined : start - 1); } }]);
+  const api = client(messages, { token: 'k', fetch: world.fetch });
+  await expect(read(api.messages.list())).resolves.toEqual(all);
+  await expect(read(api.messages.search({ size: 2 }))).resolves.toEqual(all);
+  expect(world.seen.map(call => `${new URL(call.url).search}${call.body}`)).toEqual(['?offset=0', '?offset=2', '{"size":2,"start":1}', '{"size":2,"start":3}']);
+});

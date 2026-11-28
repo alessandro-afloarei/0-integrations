@@ -215,15 +215,22 @@ export function fakeProvider<const E extends Entry>(entry: E, data: { key: strin
     const next = new URL(call.url);
     const linked = next.searchParams.has('kit-page');
     next.searchParams.set('kit-page', '2');
-    const n = shape.kind === 'offset' ? Number(sent ?? 0) + 1 : shape.kind === 'linkHeader' || shape.kind === 'nextUrl' ? Number(linked) + 1
+    // An offset counted from `first`: the first page sends it.
+    const n = shape.kind === 'offset' ? Number(sent ?? 0) - (shape.first ?? 0) + 1 : shape.kind === 'linkHeader' || shape.kind === 'nextUrl' ? Number(linked) + 1
       : sent === undefined ? 1 : shape.kind === 'cursor' ? 2 : Number((textOf(sent) ?? '').replace(/^kit-/u, '')) + (shape.kind === 'page' && !shape.zeroBased ? 0 : 1);
     const listed = shape.kind === 'page' || shape.kind === 'offset' || shape.kind === 'last';
     const body = sample(op.result ?? (op.records === undefined ? (listed ? ['unknown'] : {}) : put({}, op.records, ['unknown']) as Shape), n);
+    let at: unknown = body; // a records path through a later list element (`boards.1.items`): each list holds it
+    for (const key of op.records?.split('.') ?? []) {
+      while (Array.isArray(at) && /^[1-9]\d*$/u.test(key) && at.length <= Number(key)) at.push(structuredClone(at[0]));
+      at = readPath(at, key);
+    }
     const records = op.records === undefined ? body : readPath(body, op.records);
     if (shape.kind === 'last' && Array.isArray(records)) for (const record of records) if (readPath(record, shape.next) === undefined) write(record, shape.next, `kit-${String(n)}`);
     if (shape.kind === 'cursor') write(body, shape.next, n === 1 ? 'kit-cursor' : '');
     if ('more' in shape) write(body, shape.more, n === 1);
-    if (shape.kind === 'page' && shape.total) write(body, 'pages' in shape.total ? shape.total.pages : shape.total.entries, 2);
+    const total = shape.kind === 'page' || shape.kind === 'offset' ? shape.total : undefined;
+    if (total !== undefined) write(body, 'pages' in total ? total.pages : total.entries, 2);
     if (shape.kind === 'nextUrl') write(body, shape.next, n === 1 ? next.href : null);
     if (listed && n > 2) return op.records === undefined ? [] : (write(body, op.records, []), body);
     return shape.kind === 'linkHeader' && n === 1 ? Response.json(body, { headers: { link: `<${next.href}>; rel="next"` } }) : body;

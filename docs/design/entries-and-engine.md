@@ -548,8 +548,8 @@ So a failed 2xx can be a revoked grant, match a rule or be a rate limit before i
 ```ts
 type Paging =
   | { kind: 'cursor'; next: Path; more?: Path; send: Where; size?: Size }
-  | { kind: 'offset'; send: Where; list?: Path; more?: Path }
-  | { kind: 'page'; send: Where; list?: Path; more?: Path; zeroBased?: true; size?: Size;
+  | { kind: 'offset'; send: Where; list?: Path; more?: Path; first?: 0 | 1; total?: { pages: Path } | { entries: Path } }
+  | { kind: 'page'; send: Where; list?: Path; more?: Path; zeroBased?: true; first?: 1 /* never both */; size?: Size;
       total?: { pages: Path } | { entries: Path } }
   | { kind: 'last'; next: Path; send: Where; list?: Path; more?: Path }
   | { kind: 'linkHeader'; pathPrefix?: string; size?: Size }
@@ -566,8 +566,9 @@ a shape's `send` writes: the walk sends it.
   non-empty string, or a non-negative safe integer sent as a string of its digits, in the query and in a JSON body alike
   (Vercel's `pagination.next`), as `errors.detail` reads a code; any other value is blank.
 - `page`: sends nothing on the first request, then 2, 3 and so on (with `zeroBased`, 1, 2 and so on), in `send`'s
-  place; a page number in the body is a number. It stops on a falsy `more` when one is declared, and on a page whose
-  `list` (the answer itself when `list` is absent) is empty. A `list` that is missing or not a list is
+  place; a page number in the body is a number. With `first: 1`, the first request sends 1, then 2, 3, in `send`'s
+  place, for a provider whose list is unpaged without it. It stops on a falsy `more` when one is declared, and on a page
+  whose `list` (the answer itself when `list` is absent) is empty. A `list` that is missing or not a list is
   `invalid_response` (`missing_fields`): a malformed answer never reads as an empty list. A page whose list
   serialises to the same JSON text as the page before's or the walk's first page's is `invalid_response`
   (`page_repeated`) and is not yielded: a provider that ignores the page number, or answers its first page again past
@@ -587,16 +588,30 @@ a shape's `send` writes: the walk sends it.
   and a falsy `more` ends the walk where it stands. Declare `total` where a page past the last answers the last page
   again, or where no page states what it answers; cite the field's meaning. Pages counted from 1 are cited as for any
   `page` shape.
-- `offset`: the `page` kind's walk and stop rules, run by the same loader, with another next value: nothing on the first
-  request, then the offset sent (0 for the first page) plus the number of entries in the page's `list`, a record the
+  With `total`, a list that is missing or `null` counts as empty: on the page that reaches the count it ends the walk
+  (under `{ pages }` that page counts itself, so a provider may report one page for no results and leave its list out),
+  and on a page before the count it is `invalid_response` (`missing_fields`). Without `total`, a missing list is
+  malformed. A list of another type (a string, an object) is malformed either way. Declare it for a records list the
+  page marks optional or nullable, beside a count the page states.
+- `offset`: the `page` kind's walk and stop rules, run by the same loader, with another next value. `total` belongs to
+  `offset` as to `page`, with the same rules. The next value: nothing on the first
+  request, then the offset sent (0 when nothing was sent) plus the number of entries in the page's `list`, a record the
   parser skips included, in `send`'s place (a string in the query, a number in the body). The count is one rule for
   every provider and needs no page size, and no answer can move the walk backwards: an offset the answer names
   (`next_offset`, `pagination.offset + limit`) is spelt differently by each provider and is never read. A typed
   operation cannot set the offset itself (`param_paged`); a raw `paginate` whose own query or body sets it sends that
-  first, then counts from 0. A short page does not end the walk (the walker does not know the page size); the empty page
-  after it does. The offset grows on every page, so a provider that ignores it is `page_repeated`. An operation on an
-  `offset` shape names the shape's `list` as its `records`. Declare it only for an offset that counts the records
-  skipped from 0, cited (an example of `0`, or a starting record position); one counted from 1 waits.
+  first, then counts from 0. With `first`, the first request sends it, then the value sent plus the entries in the
+  page's list: 0, then 0 + n (Postmark), or 1, then 1 + n, an index counted from 1 (RocketReach). A short page does not
+  end the walk (the walker does not know the page size); the empty page after it does. The offset grows on every page,
+  so a provider that ignores it is `page_repeated`. An operation on an `offset` shape names the shape's `list` as its
+  `records`. Declare it only for an offset that counts the records skipped from 0, cited (an example of `0`, or a
+  starting record position); one counted from 1 declares `first: 1`.
+- `first` on a `page` or `offset` shape: declare it only where the page requires a first value or answers differently
+  without one, or, on `offset`, where the index counts from 1 (`first: 1`), cited. Without it, nothing is sent first, as
+  before; no other entry's requests change. A raw `paginate` sends the walk's `first` over a caller's own value of that
+  name, as every later page already does. `first` and `zeroBased` are never together, and `first`, `zeroBased` and
+  `total` stand only on the kinds the type lists them on: the types refuse any other, and the walk and the derived fake
+  read one that a wide or cast entry carries as the key left out (with `zeroBased`, `first` is that key).
 - A `page` or `offset` list whose page states where its numbering starts may be paged although no page says what a
   request past the end answers: the stop rules above end it.
 - `last`: the `page` kind's walk and stop rules, run by the same loader, with another next value: the value at `next`
@@ -792,7 +807,11 @@ type Shape = 'string' | 'integer' | 'number' | 'boolean' | 'unknown' | (string &
 - A paged operation yields the records at `records`, page by page, each checked against the element of `result` there;
   a record that does not fit is skipped, and the call's `onSkipped(ids)` option hears once from each page that skipped
   any, with their `id`s (or `null`). Without `records`, a list `result` is the records themselves (a list at the answer's
-  top level, Buildkite's) and is read the same way; any other `result` yields each page's whole answer.
+  top level, Buildkite's) and is read the same way; any other `result` yields each page's whole answer. A `records` path
+  is read as every path is: at a list, a segment that is an index reads that element (`data.boards.0.items_page.items`);
+  a `key?` is named without its `?` (`data.thread.timelineEntries.edges` through `thread?`). A missing optional parent on
+  a page reads as no records list, as the `paging` rules read one: `invalid_response`, and with a `total` an empty page
+  on the page that reaches the count.
 - There are no sync concepts here: no parent and child streams, no incremental cursors, no transforms. An app calls an
   operation with the parent's id.
 

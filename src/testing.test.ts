@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { defineProvider, signInWith, type Entry, type Webhook } from './catalogue.js';
+import { defineProvider, signInWith, type Entry, type Paging, type Webhook } from './catalogue.js';
 import { aircall } from './catalogue/aircall.js';
 import { aweber } from './catalogue/aweber.js';
 import { ayrshare } from './catalogue/ayrshare.js';
@@ -759,6 +759,9 @@ describe('the answers a fake derives', () => {
       cursor: { kind: 'cursor', next: 'meta.next', more: 'meta.more', send: { query: 'cursor' } },
       page: { kind: 'page', send: { query: 'page' }, list: 'items', total: { pages: 'meta.pages' } },
       offset: { kind: 'offset', send: { body: 'offset' }, list: 'items' },
+      counted: { kind: 'offset', send: { query: 'offset' }, list: 'members', total: { entries: 'total' } },
+      start: { kind: 'offset', send: { body: 'start' }, list: 'items', first: 1 },
+      numbered: { kind: 'page', send: { query: 'page' }, list: 'items', first: 1 },
       last: { kind: 'last', next: 'n', send: { query: 'after' }, list: 'items' },
       link: { kind: 'linkHeader' },
       next: { kind: 'nextUrl', next: 'links.next' },
@@ -768,6 +771,9 @@ describe('the answers a fake derives', () => {
       'a.page': { path: '/page', paging: 'page', records: 'items', result: { items: item } },
       'a.offset': { method: 'POST', kind: 'read', path: '/offset', paging: 'offset', records: 'items',
         params: { q: { in: 'body', type: 'string' } }, result: { items: item } },
+      'a.counted': { path: '/counted', paging: 'counted', records: 'members', result: { 'members?': item, 'total?': 'integer' } },
+      'a.start': { method: 'POST', kind: 'read', path: '/start', paging: 'start', records: 'items', params: { q: { in: 'body', type: 'string' } }, result: { items: item } },
+      'a.numbered': { path: '/numbered', paging: 'numbered', records: 'items', result: { items: item } },
       'a.last': { path: '/last', paging: 'last', records: 'items', result: { items: item } },
       'a.link': { path: '/link', paging: 'link', result: item },
       'a.next': { path: '/next', paging: 'next', records: 'data', result: { data: item } },
@@ -775,7 +781,7 @@ describe('the answers a fake derives', () => {
       'a.none': { method: 'DELETE', path: '/none' },
     } });
 
-  test.each([['cursor', 2], ['page', 2], ['offset', 3], ['last', 3], ['link', 2], ['next', 2]] as const)(
+  test.each([['cursor', 2], ['page', 2], ['offset', 3], ['counted', 2], ['start', 3], ['numbered', 3], ['last', 3], ['link', 2], ['next', 2]] as const)(
     'a %s operation answers two pages, then ends', async (kind, requests) => {
       const fake = fakeFetch(fakeProvider(pages, { key: 'k' }));
       const walked = [];
@@ -784,6 +790,41 @@ describe('the answers a fake derives', () => {
       expect(new Set(walked.map(record => JSON.stringify(record))).size).toBe(2);
       expect(fake.calls).toHaveLength(requests);
     });
+
+  test('a paged shape whose first or total holds undefined is answered as one without the key', async () => {
+    // What an app compiled without exactOptionalPropertyTypes, or written in JavaScript, may declare.
+    const unset = { kind: 'offset', send: { query: 'offset' }, list: 'items', first: undefined, total: undefined } as unknown as { kind: 'offset'; send: { query: string }; list: string };
+    const loose = defineProvider({ id: 'loose', name: 'Loose', auth: [{ kind: 'key' }], http: { baseUrl: 'https://api.loose.test' },
+      paging: { items: unset }, operations: { 'items.list': { path: '/items', paging: 'items', records: 'items', result: { items: [{ id: 'string' }] } } } });
+    const fake = fakeFetch(fakeProvider(loose, { key: 'k' }));
+    const walked = [];
+    for await (const record of client(loose, { token: 'k', fetch: fake.fetch }).items.list()) walked.push(record);
+    expect([walked.length, fake.calls.map(call => new URL(call.url).search)]).toEqual([2, ['', '?offset=1', '?offset=2']]);
+  });
+
+  test('a stray total on a cursor or last-record shape is answered as one without the key', async () => {
+    // What a spread config, or JavaScript, may declare: a count the walk never reads must not overwrite the records.
+    for (const shape of [{ kind: 'cursor', next: 'next', send: { query: 'c' }, total: { entries: 'items' } },
+      { kind: 'last', next: 'id', send: { query: 'after' }, list: 'items', total: { entries: 'items' } }]) {
+      const stray = defineProvider({ id: 'stray', name: 'Stray', auth: [{ kind: 'key' }], http: { baseUrl: 'https://api.stray.test' },
+        paging: { items: shape as unknown as Paging },
+        operations: { 'items.list': { path: '/items', paging: 'items', records: 'items', result: { items: [{ id: 'string' }], 'next?': 'string' } } } });
+      const walked = [];
+      for await (const record of client(stray, { token: 'k', fetch: fakeFetch(fakeProvider(stray, { key: 'k' })).fetch }).items.list()) walked.push(record);
+      expect(walked).toHaveLength(2);
+    }
+  });
+
+  test('a records path through a later list element is answered at that element', async () => {
+    const later = defineProvider({ id: 'later', name: 'Later', auth: [{ kind: 'key' }], http: { baseUrl: 'https://api.later.test' },
+      paging: { boards: { kind: 'cursor', next: 'boards.1.cursor', send: { query: 'cursor' } } },
+      operations: { 'items.list': { path: '/items', paging: 'boards', records: 'boards.1.items',
+        result: { boards: [{ items: [{ id: 'string' }], 'cursor?': 'string' }] } } } });
+    const fake = fakeFetch(fakeProvider(later, { key: 'k' }));
+    const walked = [];
+    for await (const record of client(later, { token: 'k', fetch: fake.fetch }).items.list()) walked.push(record);
+    expect([walked, fake.calls.length]).toEqual([[{ id: 'kit-1' }, { id: 'kit-2' }], 2]);
+  });
 
   test('an operation that is not paged answers its result, each type name a kit value; one with no result `{}`', async () => {
     const api = client(pages, { token: 'k', fetch: fakeFetch(fakeProvider(pages, { key: 'k' })).fetch });
