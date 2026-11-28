@@ -2,9 +2,8 @@ import { defineProvider } from '../catalogue.js';
 
 /** GetResponse API v3 (retail accounts; GetResponse MAX's hosts and `X-Domain` header are left out): OAuth 2 for an app
  * registered at https://app.getresponse.com/authorizations (its token answers hold `"scope": null`, no scope asked:
- * https://apidocs.getresponse.com/v3/authentication/oauth2), or its API key, "our primary method". A 429 is retried only after the wait its
- * `X-RateLimit-Reset` states (10-minute time frames). Limits and errors:
- * https://apidocs.getresponse.com/v3/limits https://apidocs.getresponse.com/v3/errors */
+ * https://apidocs.getresponse.com/v3/authentication/oauth2), or its API key, "our primary method". A 429 is retried
+ * only after the wait its `X-RateLimit-Reset` states (10-minute time frames). */
 const contact = { contactId: 'string', email: 'string', 'name?': 'string', 'campaign?': { campaignId: 'string', 'name?': 'string' },
   'origin?': 'string', 'createdOn?': 'string', 'changedOn?': 'string', href: 'string' } as const;
 const newsletter = { newsletterId: 'string', href: 'string', 'name?': 'string', 'subject?': 'string', 'type?': 'string',
@@ -23,6 +22,7 @@ export const getresponse = defineProvider({
     clientAuth: 'basic', authorizeParams: { response_type: 'code' } },
   { kind: 'key', send: { header: 'x-auth-token', value: 'api-key {apiKey}' } }],
   scopes: { default: [] },
+  // Limits and errors: https://apidocs.getresponse.com/v3/limits https://apidocs.getresponse.com/v3/errors
   http: { baseUrl: 'https://api.getresponse.com/v3', headers: { 'content-type': 'application/json' },
     retry: { onlyStated: true, wait: { header: 'x-ratelimit-reset', unit: 's' } } },
   identify: { request: { path: '/accounts' }, id: 'accountId', name: ['companyName', 'email'] },

@@ -1,10 +1,9 @@
 import { defineProvider } from '../catalogue.js';
 
 /** Brevo: OAuth 2 as a public app, which Brevo reviews before other accounts authorize it, or an API key or a
- * machine-to-machine token (client credentials, a private app) for your own account; its Developer Terms bar an app
- * from collecting other accounts' API keys:
- * https://developers.brevo.com/docs/apps-developer-terms. A send emails its recipients, spending the plan's email
- * credits: https://developers.brevo.com/reference/get-account */
+ * machine-to-machine token (a private app's client credentials) for your own account; its Developer Terms bar an app
+ * from collecting other accounts' API keys: https://developers.brevo.com/docs/apps-developer-terms. A send emails its
+ * recipients, spending email credits: https://developers.brevo.com/reference/get-account */
 const email = { 'uuid?': 'string', 'messageId?': 'string', 'email?': 'string', 'subject?': 'string', 'date?': 'string',
   'from?': 'string', 'templateId?': 'integer' } as const;
 const recipient = { email: 'string', 'name?': 'string' } as const;
@@ -18,7 +17,8 @@ export const brevo = defineProvider({
   auth: [{ kind: 'oauth2', authorizeUrl: 'https://oauth.brevo.com/realms/partner/oauth/authorize',
     tokenUrl: 'https://oauth.brevo.com/realms/partner/oauth/token', clientAuth: 'none', authorizeParams: { response_type: 'code' } },
   { kind: 'key', send: { header: 'api-key' } },
-  // One account per credential, a token of about an hour and no refresh token: https://developers.brevo.com/docs/oauth-m2m-authentication
+  // One account per credential, a token of about an hour and no refresh token:
+  // https://developers.brevo.com/docs/oauth-m2m-authentication
   { kind: 'token', fields: [{ name: 'clientId', title: 'Client ID',
     help: 'For your own Brevo account: the client ID of a machine-to-machine app (private, never public) granted account:read, transactional.email:read and transactional.email:write.' },
   { name: 'clientSecret', title: 'Client secret', secret: true, help: 'The same app\'s client secret. Every send uses the plan\'s email credits.' }],
