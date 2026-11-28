@@ -1231,6 +1231,14 @@ describe('a revoke the app\'s client signs', () => {
     await expect(revokeGrant(marked, { ...grant, client, fetch: fake.fetch })).rejects.toMatchObject({ code: 'request_failed', status: 200, detail: 'not_revoked' });
   });
 
+  test("a client sent in the body is never a detail as its Basic value, raw or form-encoded as an RFC 7009 revoke sends it", async () => {
+    const odd = { clientId: 'my client', clientSecret: 'secretvalue' };
+    for (const echoed of ['my client:secretvalue', 'my+client:secretvalue'].map(text => Buffer.from(text).toString('base64'))) {
+      const refused = revokeGrant(defineProvider({ ...posting, errors: { detail: 'error' } }), { ...grant, client: odd, fetch: answering(() => Response.json({ error: echoed }, { status: 400 })).fetch });
+      await expect(refused).rejects.toMatchObject({ detail: null });
+    }
+  });
+
   test('a connect whose identify fails revokes the fresh grant through it', async () => {
     const identified = defineProvider({ ...deleting, auth: [{ ...deleting.auth[0], pkce: false }], identify: { request: { path: '/me' }, id: 'id' } });
     const fake = fakeFetch([{ url: 'https://auth.test/token', respond: () => Response.json({ access_token: 'fresh' }) },

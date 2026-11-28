@@ -105,18 +105,23 @@ function context(entry: Entry, credentials: AnyClient, input: Sent, refresh = fa
   const client = { client_id: credentials.clientId };
   const secret = config.clientAuth === 'none' ? undefined : credentials.clientSecret ?? ''; // read once; a public client has none
   const auth = secret === undefined ? oauth.None() : (config.clientAuth === 'basic' ? oauth.ClientSecretBasic : oauth.ClientSecretPost)(secret);
-  // The secret's Basic value (id and secret form-encoded first): no error detail echoes it, whatever this request sends.
-  const sent = new Headers();
-  if (secret !== undefined) void oauth.ClientSecretBasic(secret)(as, client, new URLSearchParams(), sent);
-  const basic = sent.get('authorization')?.slice('Basic '.length);
   return {
-    config, as, client, auth, secrets: [secret ?? '', ...(basic === undefined ? [] : [basic])],
+    config, as, client, auth, secrets: [secret ?? '', ...basicValues(credentials.clientId, secret)],
     options: { [oauth.customFetch]: asRfc6749(config.json ? jsonBodies(fetch) : fetch, config.scopeSeparator ?? ' '), signal: AbortSignal.timeout(entry.http.timeoutMs ?? 30_000) },
     processing: { recognizedTokenTypes: Object.fromEntries((config.tokenTypes ?? []).map(type => [type.toLowerCase(), () => undefined])) },
   };
 }
 
 type Context = ReturnType<typeof context>;
+
+/** The client's Basic values, raw and form-encoded first (as oauth4webapi sends it): no error detail echoes either,
+ * whatever the request sends. None for a public client. */
+function basicValues(clientId: string, secret: string | undefined): string[] {
+  if (secret === undefined) return [];
+  const sent = new Headers();
+  void oauth.ClientSecretBasic(secret)({ issuer: 'https://client.invalid' }, { client_id: clientId }, new URLSearchParams(), sent);
+  return [Buffer.from(`${clientId}:${secret}`).toString('base64'), sent.get('authorization')?.slice('Basic '.length) ?? ''];
+}
 
 /** A limit or an outage, read by its status alone (a header's wait, on a 429): whatever the body says, no refusal of the grant. */
 function limitOrOutage(entry: Entry, status: number, headers: Headers): ProviderHttpError | null {
@@ -251,7 +256,7 @@ export async function revokeGrant<const E extends Entry>(entry: E, input: { acce
       const named: Values = { token, clientId: client.clientId, clientSecret };
       const read = (name: string) => (Object.hasOwn(named, name) ? named[name] : plainValue(values, name));
       const { response } = await sendSigned(entry, url, signed, headers, read, name => name === 'token' || name === 'clientSecret',
-        input.fetch ?? defaultFetch(entry), [token, clientSecret ?? '']);
+        input.fetch ?? defaultFetch(entry), [token, clientSecret ?? '', ...basicValues(client.clientId, clientSecret)]);
       // A limit, an outage or a redirect by its status alone, as an RFC 7009 revoke reads it: never a gone grant.
       const { status } = response;
       const unanswered = limitOrOutage(entry, status, response.headers) ?? (status >= 300 && status < 400 ? new ProviderHttpError('request_failed', status) : null);
