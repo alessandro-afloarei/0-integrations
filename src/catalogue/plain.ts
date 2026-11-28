@@ -1,7 +1,7 @@
 import { defineProvider } from '../catalogue.js';
 
-/** Plain, GraphQL: a machine user's API key; its reads only, a thread's timeline one page (pass `after` yourself). A
- * mutation reports its failure inside a 2xx, in its own output: https://www.plain.com/docs/graphql/error-handling
+/** Plain, GraphQL: a machine user's API key; its reads only. A mutation reports its failure inside a 2xx, in its own
+ * output: https://www.plain.com/docs/graphql/error-handling
  * Webhooks: hex HMAC-SHA256 of the body, once an admin sets a HMAC secret: https://www.plain.com/docs/request-signing;
  * the body's `id` is the event's, the same on every attempt: https://www.plain.com/docs/webhooks */
 const at = '{ iso8601 }';
@@ -12,7 +12,6 @@ const thread = { id: 'string', ref: 'string', title: 'string', status: 'string',
 const pageInfo = { hasNextPage: 'boolean', 'endCursor?': 'string' } as const;
 const first = { first: { in: 'variables', type: 'integer', description: '25 by default, at most 100.' } } as const;
 const size = { first: { ...first.first, required: true } } as const;
-const page = { ...first, after: { in: 'variables', type: 'string', description: 'The `endCursor` of the page before.' } } as const;
 const threadId = { threadId: { in: 'variables', type: 'string', required: true } } as const;
 const reference = 'https://www.plain.com/docs/graphql-reference/queries';
 
@@ -33,7 +32,11 @@ export const plain = defineProvider({
   // is sent, so the paged lists require it: https://relay.dev/graphql/connections.htm
   paging: { threads: { kind: 'cursor', next: 'data.threads.pageInfo.endCursor', more: 'data.threads.pageInfo.hasNextPage', send: { variables: 'after' } },
     search: { kind: 'cursor', next: 'data.searchThreads.pageInfo.endCursor', more: 'data.searchThreads.pageInfo.hasNextPage', send: { variables: 'after' } },
-    customers: { kind: 'cursor', next: 'data.customers.pageInfo.endCursor', more: 'data.customers.pageInfo.hasNextPage', send: { variables: 'after' } } },
+    customers: { kind: 'cursor', next: 'data.customers.pageInfo.endCursor', more: 'data.customers.pageInfo.hasNextPage', send: { variables: 'after' } },
+    // A thread that does not exist answers `thread: null` ("Returns null if no thread with that ID exists"): no records
+    // list, so `invalid_response`.
+    timeline: { kind: 'cursor', next: 'data.thread.timelineEntries.pageInfo.endCursor', more: 'data.thread.timelineEntries.pageInfo.hasNextPage',
+      send: { variables: 'after' } } },
   operations: {
     'threads.list': { docs: `${reference}/threads`, kind: 'read', paging: 'threads', records: 'data.threads.edges',
       graphql: `query Threads($filters: ThreadsFilter, $first: Int, $after: String) { threads(filters: $filters, first: $first, after: $after) { edges { node { ${threadFields} } } pageInfo { hasNextPage endCursor } } }`,
@@ -47,9 +50,9 @@ export const plain = defineProvider({
     'threads.get': { docs: `${reference}/thread`, kind: 'read',
       graphql: `query Thread($threadId: ID!) { thread(threadId: $threadId) { ${threadFields} } }`,
       params: threadId, result: { data: { 'thread?': thread } } },
-    'timelineEntries.list': { docs: `${reference}/thread`, kind: 'read',
+    'timelineEntries.list': { docs: `${reference}/thread`, kind: 'read', paging: 'timeline', records: 'data.thread.timelineEntries.edges',
       graphql: 'query ThreadTimeline($threadId: ID!, $filters: ThreadTimelineEntriesFilter, $first: Int, $after: String) { thread(threadId: $threadId) { timelineEntries(filters: $filters, first: $first, after: $after) { edges { node { id timestamp { iso8601 } entry { __typename ... on ChatEntry { chatText: text } ... on EmailEntry { textContent } ... on NoteEntry { noteText: text } } } } pageInfo { hasNextPage endCursor } } } }',
-      params: { ...threadId, filters: { in: 'variables', type: { 'isMessage?': 'boolean' }, description: '`isMessage: true` for messages only.' }, ...page },
+      params: { ...threadId, filters: { in: 'variables', type: { 'isMessage?': 'boolean' }, description: '`isMessage: true` for messages only.' }, ...size },
       result: { data: { 'thread?': { timelineEntries: { edges: [{ node: { id: 'string', timestamp: time, entry: 'unknown' } }], pageInfo } } } } },
     'customers.list': { docs: `${reference}/customers`, kind: 'read', paging: 'customers', records: 'data.customers.edges',
       graphql: `query Customers($first: Int, $after: String) { customers(first: $first, after: $after) { edges { node { id externalId fullName shortName email { email } createdAt ${at} updatedAt ${at} } } pageInfo { hasNextPage endCursor } } }`,

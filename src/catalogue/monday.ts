@@ -23,12 +23,14 @@ export const monday = defineProvider({
     retry: { onlyStated: true, wait: { path: 'errors.0.extensions.retry_in_seconds', unit: 's' } } },
   identify: { request: { graphql: 'query Me { me { id name email } }' }, id: 'data.me.id', name: ['data.me.name', 'data.me.email'] },
   errors: { detail: 'errors.0.extensions.code', failed: { path: 'errors.0' } },
-  paging: { boards: { kind: 'page', send: { variables: 'page' }, list: 'data.boards' } },
+  // "If the cursor is `null`, there are no more items to fetch." (the items page); an unknown board answers no board, so
+  // the first page is `invalid_response`.
+  paging: { boards: { kind: 'page', send: { variables: 'page' }, list: 'data.boards' },
+    items: { kind: 'cursor', next: 'data.boards.0.items_page.cursor', send: { variables: 'cursor' } } },
   operations: {
-    'items.list': { docs: `${reference}/items-page`, kind: 'read',
+    'items.list': { docs: `${reference}/items-page`, kind: 'read', paging: 'items', records: 'data.boards.0.items_page.items',
       graphql: `query Items($boardId: ID!, $limit: Int!, $cursor: String) { boards(ids: [$boardId]) { items_page(limit: $limit, cursor: $cursor) { cursor items { ${fields} } } } }`,
-      params: { boardId: { in: 'variables', type: 'string', required: true }, limit: { in: 'variables', type: 'integer', required: true },
-        cursor: { in: 'variables', type: 'string' } },
+      params: { boardId: { in: 'variables', type: 'string', required: true }, limit: { in: 'variables', type: 'integer', required: true } },
       result: { data: { boards: [{ items_page: { 'cursor?': 'string', items: [item] } }] } } },
     'items.get': { docs: `${reference}/items`, kind: 'read',
       graphql: `query Item($id: ID!) { items(ids: [$id]) { ${fields} } }`,
