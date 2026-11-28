@@ -17,6 +17,11 @@ import { fakeFetch } from './testing.js';
 import { slackClient } from './slack/slack.js';
 
 const client = { clientId: 'id', clientSecret: 'private-client-secret' };
+/** A body whose read breaks after its first bytes: the connection dropped mid-answer. */
+const cut = () => new ReadableStream<Uint8Array>({ start(controller) {
+  controller.enqueue(new TextEncoder().encode('{"error":"tok'));
+  controller.error(new Error('connection reset'));
+} });
 const exchange = { code: 'private-authorization-code', redirectUri: 'https://app.test/cb' };
 const token = { access_token: 'a', refresh_token: 'r', expires_in: 1800, token_type: 'bearer' };
 function endpoint(body: unknown, status = 200) {
@@ -1148,6 +1153,22 @@ test("an entry's authorizeParams still replace a parameter its authorize URL car
   expect(url.searchParams.getAll('prompt')).toEqual(['consent']);
 });
 
+describe('a revoke sent as a request', () => {
+  const requested = defineProvider({ id: 'requested', name: 'Requested', auth: [{ kind: 'oauth2', authorizeUrl: 'https://auth.test/authorize',
+    tokenUrl: 'https://auth.test/token' }], http: { baseUrl: 'https://api.auth.test' }, errors: { detail: 'error', revoked: ['token_revoked'] },
+    revoke: { request: { method: 'POST', path: '/revoke' }, goneErrors: ['gone'] } });
+
+  test.each([[429, 'rate_limited', 3000], [503, 'unavailable', 3000], [302, 'request_failed', null]] as const)(
+    'a %i is read by its status alone, whatever revoked or gone code its body names, and when its body breaks mid-read', async (status, code, retryAfterMs) => {
+      const headers = { 'retry-after': '3', location: 'https://evil.test/' };
+      for (const body of [() => JSON.stringify({ error: 'token_revoked' }), () => JSON.stringify({ error: 'gone' }), cut]) {
+        const fake = fakeFetch([{ url: /https:/u, respond: () => new Response(body(), { status, headers }) }]);
+        await expect(revokeGrant(requested, { accessToken: 'a', fetch: fake.fetch })).rejects.toMatchObject({ code, status, detail: null, retryAfterMs });
+        expect(fake.calls).toHaveLength(1);
+      }
+    });
+});
+
 describe('a revoke the app\'s client signs', () => {
   /** GitHub's shape: a DELETE whose JSON body names the token, the client by Basic, `{clientId}` in the path. */
   const deleting = defineProvider({ ...pkced, http: { baseUrl: 'https://api.auth.test', headers: { 'user-agent': 'kit-agent' } }, errors: { detail: 'error' },
@@ -1231,6 +1252,13 @@ describe('a revoke the app\'s client signs', () => {
         await expect(revokeGrant(coded, { ...grant, client, fetch: fake.fetch })).rejects.toMatchObject({ code, status, detail: null, retryAfterMs });
         expect(fake.calls).toHaveLength(1);
       }
+    });
+
+  test.each([[429, 'rate_limited', 3000], [503, 'unavailable', 3000], [302, 'request_failed', null]] as const)(
+    'a %i whose body breaks mid-read keeps its status and wait, one request', async (status, code, retryAfterMs) => {
+      const fake = answering(() => new Response(cut(), { status, headers: { 'retry-after': '3', location: 'https://evil.test/' } }));
+      await expect(revokeGrant(deleting, { ...grant, client, fetch: fake.fetch })).rejects.toMatchObject({ code, status, detail: null, retryAfterMs });
+      expect(fake.calls).toHaveLength(1);
     });
 
   test('a 2xx the entry marks failed is not done', async () => {

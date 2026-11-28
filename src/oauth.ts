@@ -134,6 +134,23 @@ function limitOrOutage(entry: Entry, status: number, headers: Headers): Provider
   return new ProviderHttpError(status === 429 ? 'rate_limited' : 'unavailable', status, null, { retryAfterMs: retryAfterMs(headers, Date.now(), stated) });
 }
 
+/** Whether an answer is read by its status alone: a redirect, a limit or an outage. */
+const byStatus = (status: number) => (status >= 300 && status < 400) || status === 429 || status >= 500;
+
+/** A revoke's answer read by its status alone (a 3xx `request_failed`, a 429 or a 5xx as `limitOrOutage` reads it), or
+ * null: whatever its body says, no refusal of the grant. */
+const unanswered = (entry: Entry, { status, headers }: { status: number; headers: Headers }) =>
+  byStatus(status) ? limitOrOutage(entry, status, headers) ?? new ProviderHttpError('request_failed', status) : null;
+
+/** The fetch a revoke sends through: an answer its status alone decides reaches no reader with its body, which is never
+ * read (one that breaks mid-read keeps its status and wait). */
+const statusFirst = (fetch: typeof globalThis.fetch): typeof globalThis.fetch => async (url, init) => {
+  const response = await fetch(url, init);
+  if (!byStatus(response.status)) return response;
+  void response.body?.cancel().catch(() => undefined);
+  return new Response(null, { status: response.status, headers: response.headers });
+};
+
 /** An OAuth refusal: `invalid_grant` or a revoked code is a gone grant; the detail never holds what the request sent. */
 function refusal(code: string, entry: Entry, status: number, secrets: readonly string[]): Error {
   const detail = safeDetail(code, secrets);
@@ -260,23 +277,25 @@ export async function revokeGrant<const E extends Entry>(entry: E, input: { acce
       const named: Values = { token, clientId: client.clientId, clientSecret };
       const read = (name: string) => (Object.hasOwn(named, name) ? named[name] : plainValue(values, name));
       const { response } = await sendSigned(entry, url, signed, headers, read, name => name === 'token' || name === 'clientSecret',
-        input.fetch ?? defaultFetch(entry), [token, clientSecret ?? '', ...basicValues(client.clientId, clientSecret)]);
+        statusFirst(input.fetch ?? defaultFetch(entry)), [token, clientSecret ?? '', ...basicValues(client.clientId, clientSecret)]);
       // A limit, an outage or a redirect by its status alone, as an RFC 7009 revoke reads it: never a gone grant.
-      const { status } = response;
-      const unanswered = limitOrOutage(entry, status, response.headers) ?? (status >= 300 && status < 400 ? new ProviderHttpError('request_failed', status) : null);
-      if (unanswered) throw unanswered;
+      const decided = unanswered(entry, response);
+      if (decided) throw decided;
       // RFC 6749 §5.2: `invalid_grant` is a refusal (400 or 401). A 2xx is done unless the entry's rules find it failed.
-      if ([400, 401].includes(status) && readPath(response.data, 'error') === 'invalid_grant') return;
+      if ([400, 401].includes(response.status) && readPath(response.data, 'error') === 'invalid_grant') return;
       const failed = classify(entry, response);
       if (failed) throw failed;
       return;
     }
-    const http = createClient(entry, { token: () => Promise.resolve(accessToken ?? ''), fetch: input.fetch ?? defaultFetch(entry),
+    const http = createClient(entry, { token: () => Promise.resolve(accessToken ?? ''), fetch: statusFirst(input.fetch ?? defaultFetch(entry)),
       values: input.values ?? {}, ...callBase(entry, revoke.request) });
     // The base it is sent to, filled and checked as a call checks it (`baseUrl`), then the token, read once.
     const accessToken = http.baseUrl && input.accessToken;
     if (accessToken === undefined) return;
-    responseJson(entry, await http.request(...callRequest(revoke.request)));
+    const response = await http.request(...callRequest(revoke.request));
+    const decided = unanswered(entry, response);
+    if (decided) throw decided;
+    responseJson(entry, response);
   } catch (error) {
     const gone = error instanceof GrantRevoked || (error instanceof ProviderHttpError && error.detail !== null
       && (revoke.goneErrors ?? []).includes(error.detail));
