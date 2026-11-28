@@ -90,6 +90,7 @@ export async function finishConnect(entry: Entry, input: Omit<OAuthFinish, 'clie
   if (!('code' in input)) throw new TypeError('oauth_options_required');
   // Read again, as a stored value is trusted no more than a typed one: the token URL is filled from these.
   const values = plainOf(entry, input.values ?? {});
+  filledHeaders(entry, values, true); // as at the start: a hostile value never costs a grant cleanup cannot revoke
   const client = input.client as OAuthClient; // typed by its entry (a public client's has no secret), sent as it says
   const { grant, extras } = await exchangeCode(entry, client, { ...input, values, fetch });
   // A host the token answer names (Wrike's data centre) is kept before identify, which sends to it; never a caller's.
