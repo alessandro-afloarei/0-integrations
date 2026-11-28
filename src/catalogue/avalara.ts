@@ -10,8 +10,8 @@ const hosts = ['rest.avatax.com', 'sandbox-rest.avatax.com'] as const;
 const list = { $filter: { in: 'query', type: 'string', description: 'A filter statement (Filtering in REST).' },
   $top: { in: 'query', type: 'integer', description: 'Records a page: 1,000 at most.' },
   $orderBy: { in: 'query', type: 'string', description: 'e.g. id ASC.' } } as const;
-const companyId = { in: 'path', type: 'integer', required: true, description: 'The AvaTax company\'s ID number.' } as const;
-const companyCode = { in: 'path', type: 'string', required: true, description: 'The AvaTax company\'s code.' } as const;
+const companyId = { in: 'path', type: 'integer', required: true, description: 'The AvaTax company\'s ID number: an id from companies.list.' } as const;
+const companyCode = { in: 'path', type: 'string', required: true, description: 'The AvaTax company\'s code: a companyCode from companies.list.' } as const;
 const customer = { id: 'integer', 'companyId?': 'integer', 'customerCode?': 'string', 'name?': 'string', 'emailAddress?': 'string',
   'country?': 'string', 'region?': 'string', 'modifiedDate?': 'string' } as const;
 const transaction = { id: 'integer', 'code?': 'string', 'companyId?': 'integer', 'date?': 'string', 'status?': 'string',
@@ -33,6 +33,9 @@ export const avalara = defineProvider({
     rejectWhen: [{ path: 'authenticated', equals: false }] },
   paging: { skip: { kind: 'offset', send: { query: '$skip' }, list: 'value', total: { entries: '@recordsetCount' } } },
   operations: {
+    // The list every company id and code is chosen from.
+    'companies.list': { docs: ref, path: '/companies', paging: 'skip', records: 'value', params: list,
+      result: { value: [{ id: 'integer', 'companyCode?': 'string', 'name?': 'string' }] } },
     'customers.list': { docs: ref, path: '/companies/{companyId}/customers', paging: 'skip', records: 'value',
       params: { companyId, ...list }, result: { value: [customer] } },
     'customers.get': { docs: ref, path: '/companies/{companyId}/customers/{customerCode}',
