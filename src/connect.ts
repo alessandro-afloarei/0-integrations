@@ -78,8 +78,10 @@ export async function finishConnect(entry: Entry, input: Omit<OAuthFinish, 'clie
     const [first, ...rest] = (entry.fields ?? []).filter(field => field.secret);
     if (first === undefined) throw new TypeError(`connect_secret_field_missing: ${entry.id}`);
     const values = plainOf(entry, form.values ?? {});
-    // The typed host is checked as a call checks it, before a secret is read: identify may send nothing on the base.
-    filledBase(entry, values, hostPart(entry.http.baseUrl) ?? '');
+    // The base is checked as a call checks it, before a secret is read: identify may send nothing on it, and a token
+    // request is sent first. A value `save` keeps (a token answer's) exists only after: then the host alone.
+    const { baseUrl } = entry.http;
+    filledBase(entry, values, placeholders(baseUrl).some(name => Object.hasOwn(entry.save ?? {}, name)) ? hostPart(baseUrl) ?? '' : baseUrl);
     filledHeaders(entry, values, true); // and so is a header identify sends
     const secrets = form.secret ?? {}; // read only now: a refused value never reads it
     const credential = read(first, secrets);

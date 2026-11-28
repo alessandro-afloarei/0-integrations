@@ -871,6 +871,22 @@ describe("a sign-in's own part", () => {
     expect([reads, http.calls]).toEqual([0, []]);
   });
 
+  it('a token sign-in fills and checks its whole base before its token request: a bad path value is refused with nothing sent', async () => {
+    // Sprout Social's shape: a customer id in the base's path, beside the client's id and secret the token request sends.
+    const pathed = defineProvider({ id: 'pathed', name: 'Pathed', fields: [{ name: 'clientId', title: 'Client ID' },
+      { name: 'clientSecret', title: 'Client secret', secret: true }, { name: 'customerId', title: 'Customer ID' }],
+      auth: [{ kind: 'token', request: { url: 'https://login.k.test/token', body: { client_id: '{clientId}', client_secret: '{clientSecret}' } } }],
+      http: { baseUrl: 'https://api.k.test/v1/{customerId}' }, identify: { request: { path: '/me' } } });
+    const http = anything();
+    let reads = 0;
+    const secret = { get clientSecret() { reads++; return 's'; } };
+    for (const customerId of ['..', '.']) {
+      await expect(finishConnect(pathed, { secret, values: { clientId: 'c', customerId }, fetch: http.fetch }))
+        .rejects.toThrow(new TypeError('base_value_invalid: pathed {customerId}'));
+    }
+    expect([reads, http.calls]).toEqual([0, []]);
+  });
+
   it("Outline narrowed to its key asks for the key's own fields, and refuses a host that is an address before the key is read", async () => {
     const key = signInWith(outline, 'key');
     expect(await startConnect(key)).toEqual({ kind: 'form', fields: key.fields });

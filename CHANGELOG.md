@@ -108,6 +108,8 @@ Nothing here is released yet.
 - Breaking: a refresh or an RFC 7009 revoke answered 429 is `rate_limited` with its wait (and a 5xx carries its wait),
   never `GrantRevoked` or `request_failed`.
 - Fix: `finishConnect` checks every OAuth 2 URL before it reads the code.
+- Fix: a key or token sign-in's `finishConnect` fills and checks its whole base before a secret is read, so a bad path
+  value (`..`) is refused before the token request, with nothing sent.
 - New: an OAuth 2 entry may keep a value the callback carries as one path segment of its base
   (`save: { realmId: 'callback.realmId' }`), proven by identify before it is kept; `finishConnect` takes `callback` for
   such an entry. QuickBooks Online is a new entry (sign-in, identify, `customers.get`).

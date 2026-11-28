@@ -18,7 +18,9 @@ none and starts with a form, and an entry whose kind is not known in the types (
   with `TypeError('connect_secret_field_missing: <entry id>')`. Then the entry's `identify` runs: with a request it
   checks the credential and learns the account; an entry that declares none sends nothing, and its `account` is `null`.
 - A token entry (Zoom, PayPal, Metabase) also starts as a form of its `fields`, and `finishConnect(entry, { secret,
-  values?, fetch? })` reads them as a key entry does (defaults, choices). It then requests a token with them, once and
+  values?, fetch? })` reads them as a key entry does (defaults, choices), and fills and checks its base with them before
+  a secret is read (a customer id of `..` in its path is `base_value_invalid`, nothing sent; a base that takes a value
+  `save` keeps is checked for its host alone). It then requests a token with them, once and
   never retried: that request is the credential check, and a refused one is `rejected`. Its URL may take its host from
   a field (PayPal's `'https://{apiHost}/v1/oauth2/token'`), filled and checked as a base's is. Identify runs with the
   token and reads only the token answer's keys the entry names (`tokenAnswer.*`, PayPal's `app_id`). The result's
