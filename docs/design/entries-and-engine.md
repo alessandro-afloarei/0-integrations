@@ -700,10 +700,11 @@ delivery id is null and the app decides, as for a missing id. A catalogue entry'
 signed content where the scheme signs anything: a body path for `hmac` and `ed25519`, the signed id header for
 `standard`. `basic` and `token` sign nothing, so a header is no weaker than the body there.
 With `each`, one delivery holds a list of events, at that path of the body or the body itself with `true`, and `body`
-names each event's id inside its event. `eventIds` gives one id per event, in the list's order, each read as a body id
-is read (a non-empty string, or a non-negative safe integer as its digits), null for an event without one; it is null
-when the list is missing or is no list. `deliveryId` is null for such a webhook. Read either only after `verifyWebhook`
-accepted the request.
+names each event's id inside its event, one path there (the table refuses several: joined with `:` as `deliveryId`
+joins them, two lists of parts could read alike). `eventIds` gives one id per event, in the list's order, each read as
+a body id is read (a non-empty string, or a non-negative safe integer as its digits), null for an event without one; it
+is null when the list is missing or is no list. `deliveryId` is null for such a webhook. Read either only after
+`verifyWebhook` accepted the request.
 
 1. `hmac` signs the filled `signed` (the raw body by default) with HMAC-SHA256, or HMAC-SHA1 with `hash: 'sha1'`
    (Intercom), and compares `prefix` and the hex digest (base64 with `encoding`). The key is the secret's bytes, or

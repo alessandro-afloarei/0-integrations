@@ -86,8 +86,10 @@ const timestamp = z.strictObject({ header: headerName, unit, toleranceSeconds })
 const partName = z.string().regex(/^[^\s,=]+$/u, 'a `part` names one `name=value` piece: give it a name with no `,`, `=` or space');
 /** What every webhook kind may declare. */
 const EACH_PATH = "a `deliveryId.each` is the events list's path (no empty segment), or `true` for a body that is the list";
+const EACH_ONE = "a `deliveryId` with `each` names one body path: `eventIds` joins several with `:`, so two lists of parts could read alike";
 const webhookParts = { deliveryId: z.union([z.strictObject({ header: headerName }), z.strictObject({ body: z.array(z.string()).min(1),
-  each: z.union([z.literal(true), z.string().refine(path => path.split('.').every(segment => segment !== ''), EACH_PATH)], EACH_PATH).optional() })]).optional(),
+  each: z.union([z.literal(true), z.string().refine(path => path.split('.').every(segment => segment !== ''), EACH_PATH)], EACH_PATH).optional() })
+  .refine(id => id.each === undefined || id.body.length <= 1, EACH_ONE)]).optional(),
   challenge: z.strictObject({ when: when.refine(item => item.equals !== undefined || item.in !== undefined, 'a `challenge.when` compares a value: give `equals` or `in`').optional(),
     echo: z.union([z.string().min(1), z.strictObject({ query: z.string().min(1, 'a challenge `query` names its parameter: give the name') }),
       z.strictObject({ header: headerName })]),
@@ -1330,6 +1332,7 @@ test.each<[string, Record<string, unknown>, string]>([
   ['standard', { deliveryld: { header: 'webhook-id' } }, 'Unrecognized key: "deliveryld"'],
   ...['', 'events.', 'a..b'].map((each): [string, Record<string, unknown>, string] => ['standard', { deliveryId: { each, body: ['id'] } }, EACH_PATH]),
   ['standard', { deliveryId: { each: 'events', body: [] } }, 'Too small: expected array to have >=1 items'],
+  ...[true, 'events'].map((each): [string, Record<string, unknown>, string] => ['standard', { deliveryId: { each, body: ['id', 'type'] } }, EACH_ONE]),
   ...['header', 'signed', 'timestamp', 'prefix', 'secret'].map((part): [string, Record<string, unknown>, string] => ['standard',
     { [part]: part === 'timestamp' ? { header: 'webhook-timestamp' } : 'x' },
     'a `standard` webhook takes no `header`, `signed`, `timestamp`, `prefix` or `secret`: Standard Webhooks fixes them']),
