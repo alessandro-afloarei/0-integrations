@@ -31,7 +31,7 @@ export const holded = defineProvider({
   id: 'holded', name: 'Holded', docs: 'https://www.holded.com/en-us/developers/authentication',
   categories: ['finance'],
   fields: [{ name: 'apiKey', title: 'API key', secret: true,
-    help: 'Under Settings, then API. Give it account:info.read, contacts:contacts.read and .write, sales:invoices.read, accounting:chart-of-accounts.read, accounting:purchases.read, accounting:taxes.read and inventory:products.read.' }],
+    help: 'Under Settings, then API. Give it account:info.read, contacts:contacts.read and .write, sales:invoices.read, accounting:chart-of-accounts.read, accounting:purchases.read, accounting:taxes.read and inventory:products.read. Every call counts against the plan\'s monthly quota (500 on Starter): past it, the excess is billed monthly, or a monthly plan moves up a plan automatically (two steps at most).' }],
   auth: [{ kind: 'key' }],
   http: { baseUrl: 'https://api.holded.com/api/v2', headers: { accept: 'application/json', 'content-type': 'application/json' },
     retry: { onlyStated: true } },
