@@ -21,7 +21,8 @@ Nothing here is released yet.
 - Breaking: a derived fake grants a code only after its authorize URL was asked for it: the URL answers a 302 to the
   `redirect_uri` with the `code` and the `state` for the client's `client_id` and, unless PKCE is off, an S256
   `code_challenge`, and the token URL grants that code once, to the same `redirect_uri` and a `code_verifier` whose
-  S256 is that challenge. An app's test that exchanged `kit-code` directly first fetches `start.url` on the fake (the
+  S256 is that challenge. Each authorize request issues its own code (`code` first, then `<code>-2` and on), so a
+  second consent neither revives a spent code nor rebinds one still pending. An app's test that exchanged `kit-code` directly first fetches `start.url` on the fake (the
   OAuth example in `testing` shows it); a wrong verifier, another redirect URI and a code used twice are `rejected`.
 - Breaking: the derived fake's authorize URL also refuses (400 `invalid_request`) a `scope` other than the entry's
   default scopes, joined as it declares, and a `redirect_uri` that is no URL. An app's test that builds its own
