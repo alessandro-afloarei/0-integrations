@@ -1239,6 +1239,19 @@ describe('a revoke the app\'s client signs', () => {
     }
   });
 
+  test('a plain value its URL refuses is refused as a connect starts, and at its finish before the code is read or anything sent', async () => {
+    const pathed = defineProvider({ ...posting, fields: [{ name: 'tenant', title: 'Tenant' }],
+      revoke: { client: { ...posting.revoke.client, url: 'https://auth.test/{tenant}/disconnect' } } });
+    const values = { tenant: '..' };
+    expect(() => authorizeUrl(pathed, { clientId: 'id', redirectUri: exchange.redirectUri, scopes: [], state: 's', codeChallenge: 'c', values }))
+      .toThrow(new TypeError('base_value_invalid: pkced {tenant}'));
+    let reads = 0;
+    const fake = answering(() => Response.json({ access_token: 'fresh' }));
+    await expect(finishConnect(pathed, { client, get code() { reads += 1; return 'c'; }, codeVerifier: 'v'.repeat(43), redirectUri: exchange.redirectUri,
+      values, fetch: fake.fetch, onRevokeFailed: vi.fn() })).rejects.toThrow(new TypeError('base_value_invalid: pkced {tenant}'));
+    expect([reads, fake.calls]).toEqual([0, []]);
+  });
+
   test('a connect whose identify fails revokes the fresh grant through it', async () => {
     const identified = defineProvider({ ...deleting, auth: [{ ...deleting.auth[0], pkce: false }], identify: { request: { path: '/me' }, id: 'id' } });
     const fake = fakeFetch([{ url: 'https://auth.test/token', respond: () => Response.json({ access_token: 'fresh' }) },

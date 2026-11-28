@@ -215,10 +215,11 @@ placeholder in its host needs no `http.host`. Jira's is the first: `baseUrl:
   refused before the token is read, whatever `fetch` the app passes. A name and a list keep the global `fetch`: each
   name in them is the provider's own, a domain name whose last label holds a letter, never an address (the table
   refuses `127.0.0.1` and `*.0.1`). A public suffix (`*.co.uk`) is not refused: that needs a suffix list.
-- Every OAuth 2 URL (authorize, token, refresh, an RFC 7009 revoke) is filled by this rule, from the plain fields alone:
-  a secret field or a `save` key named there is `template_missing`, since neither exists before the exchange. A URL
-  with no placeholder is used as written. The refresh URL alone may also name a host the token answer names, as its whole host (below),
-  and is filled and checked when a refresh is sent. In `finishConnect`, every OAuth 2 URL is filled and checked from
+- Every OAuth 2 URL (authorize, token, refresh, an RFC 7009 or a `client` revoke) is filled by this rule, from the
+  plain fields alone: a secret field or a `save` key named there is `template_missing`, since neither exists before the
+  exchange. A URL with no placeholder is used as written. A `client` revoke's `{clientId}` is filled with a stand-in
+  until the revoke is sent with the app's. The refresh URL alone may also name a host the token answer names, as its
+  whole host (below), and is filled and checked when a refresh is sent. In `finishConnect`, every OAuth 2 URL is filled and checked from
   the values before the code or the verifier is read.
 - **On a typed host, a credential goes only to that host.** When the base, an `http.bases` value, an OAuth 2 URL or a
   token request's URL takes its host from a value the person types, every one of them has exactly the same host part
@@ -393,7 +394,8 @@ type TokenRequest = { url: Template; body: Record<string, Template>; json?: true
 - A `client` revoke is one request the app's OAuth client signs, sent as a form, or as JSON with `json`, by POST or
   `method: 'DELETE'`. Its templates name `{token}` (the grant's access or refresh token, as `token` says), `{clientId}`,
   `{clientSecret}` and the plain fields. Its URL is filled by the OAuth 2 URL rule (plain values; `{clientId}` one
-  encoded path segment) and keeps the token URL's host rule; `{clientSecret}` and `{token}` are never in it. A grant
+  encoded path segment), checked with the other OAuth 2 URLs as a connect starts and before its finish reads the code,
+  and keeps the token URL's host rule; `{clientSecret}` and `{token}` are never in it. A grant
   without that token is done with nothing sent. It is sent once, never retried and never redirected, with the entry's
   `http.headers`, which the code exchange, a refresh and an RFC 7009 revoke never carry. A 3xx, a 429 and a 5xx are
   read by their status alone, as an RFC 7009 revoke's are (`request_failed`, `rate_limited` and `unavailable` with the

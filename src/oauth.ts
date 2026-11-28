@@ -25,9 +25,13 @@ export function endpoints(entry: Entry, values: Values = {}) {
   const pick = (names: string[]) => Object.fromEntries(names.map(name => [name, values[name]]));
   const plain = pick(plainFields(entry).map(({ name }) => name));
   const url = (template: string, from = plain) => new URL(filledBase(entry, from, template));
+  // A `client` revoke's URL, `{clientId}` one encoded segment: checked now with a stand-in id, the app's as it is sent.
+  const signed = entry.revoke !== undefined && 'client' in entry.revoke ? entry.revoke.client.url : undefined;
+  const clientRevoke = (clientId: string) => url(signed ?? '', { ...plain, clientId });
+  if (signed !== undefined) clientRevoke('client');
   return { config: auth, authorize: url(urls.authorize), token: url(urls.token),
     refresh: () => url(urls.refresh, { ...plain, ...pick(Object.keys(namedHosts(entry))) }),
-    revoke: urls.revoke === undefined ? undefined : url(urls.revoke) };
+    revoke: urls.revoke === undefined ? undefined : url(urls.revoke), clientRevoke };
 }
 
 /** The token answer's top-level keys the entry reads (`identify`, `save`), then `scope` when every scope must be granted.
@@ -47,7 +51,7 @@ function tokenAnswerOf(entry: Entry, answer: unknown): Record<string, unknown> {
 }
 
 /** The consent URL. Every OAuth 2 URL of the entry but the refresh URL is filled from `values` and checked first, so a
- * value its token or revoke URL would refuse is refused before the person is sent anywhere. */
+ * value its token or revoke URL (an RFC 7009 or a `client` revoke) would refuse is refused before the person is sent anywhere. */
 export function authorizeUrl<const E extends Entry>(entry: E, input: {
   clientId: string; redirectUri: string; scopes: readonly string[]; state: string; codeChallenge?: string } & ValuesOption<Plain<E>>): URL {
   const { config, authorize: url } = endpoints(entry, input.values);
@@ -244,11 +248,11 @@ export async function revokeGrant<const E extends Entry>(entry: E, input: { acce
     if ('client' in revoke) {
       const { client } = input;
       if (client === undefined) throw new TypeError('oauth_client_required');
-      const { config } = endpoints(entry, input.values); // every URL filled and checked once, before a token is read
+      const { config, clientRevoke } = endpoints(entry, input.values); // every URL filled and checked once, before a token is read
       const { client: signed } = revoke;
-      // Plain values and `{clientId}` (one encoded path segment) fill its URL, never the secret or the token.
+      // Plain values and `{clientId}` fill its URL, never the secret or the token.
+      const url = clientRevoke(client.clientId).href;
       const values: Values = input.values ?? {};
-      const url = filledBase(entry, { ...Object.fromEntries(plainFields(entry).map(({ name }) => [name, values[name]])), clientId: client.clientId }, signed.url);
       const headers = filledHeaders(entry, values); // checked, as a call's are, before the token is read
       const token = signed.token === 'refresh' ? input.refreshToken : input.accessToken;
       if (typeof token !== 'string' || token === '') return;
