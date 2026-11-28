@@ -160,17 +160,24 @@ export function filledBase(entry: Entry, values: Values, baseUrl = entry.http.ba
 }
 
 /** The entry's `http.headers`, each filled from the plain fields and the `save` keys, never a secret or the token; one
- * naming a `save` key left out `beforeSave` (identify's request and a token request, which come before the value). A
- * value holding anything but printable ASCII, space and tab would end or split the header: refused before it is sent. */
+ * naming a `save` key left out `beforeSave` (identify's request and a token request, which come before the value), its
+ * plain values still checked. A value holding anything but printable ASCII, space and tab would end or split the header:
+ * refused before it is sent, a character the template itself holds included. */
 export function filledHeaders(entry: Entry, values: Values, beforeSave = false): [name: string, value: string][] {
   const saved = Object.keys(entry.save ?? {});
   const named = [...plainFields(entry).map(field => field.name), ...saved];
-  return Object.entries(entry.http.headers ?? {}).filter(([, template]) => !beforeSave || !placeholders(template).some(name => saved.includes(name)))
-    .map(([header, template]) => [header, fill(template, name => {
-      const value = named.includes(name) ? plainValue(values, name) : undefined;
-      if (value !== undefined && !/^[\t\x20-\x7e]*$/u.test(String(value))) throw new TypeError(`header_value_invalid: ${entry.id} {${name}}`);
-      return value;
-    }, entry.id)]);
+  const printable = /^[\t\x20-\x7e]*$/u;
+  return Object.entries(entry.http.headers ?? {}).flatMap(([header, template]): [string, string][] => {
+    const later = beforeSave && placeholders(template).some(name => saved.includes(name));
+    const value = fill(template, name => {
+      if (later && saved.includes(name)) return '';
+      const given = named.includes(name) ? plainValue(values, name) : undefined;
+      if (given !== undefined && !printable.test(String(given))) throw new TypeError(`header_value_invalid: ${entry.id} {${name}}`);
+      return given;
+    }, entry.id);
+    if (!printable.test(value)) throw new TypeError(`header_value_invalid: ${entry.id} ${header}`);
+    return later ? [] : [[header, value]];
+  });
 }
 
 /** The base a declared call names (`Call.base`), as an app's own base: one of `http.bases`, used as written, so one with a

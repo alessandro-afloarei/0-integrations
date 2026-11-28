@@ -119,13 +119,16 @@ and raw calls.
     request, which makes the value, nor on a `token` sign-in's token request, which comes before it: there the header
     is left out whole. The place decides, never the value: a call whose `values` lack the key is `template_missing`. A
     filled value holding a character outside printable ASCII, space and tab (a CR, an LF, a NUL, `é`) is
-    `TypeError('header_value_invalid: <entry id> {<name>}')` before the token is read. Header order is unchanged: the
-    entry's, the app's `headers`, the operation's header arguments, the credential, a form's type. An app's header or
-    an operation argument of the same name replaces the filled one (an app may switch a tenant for one call); nothing
-    replaces the credential. The table refuses a template in a header the request's own sending owns: the
-    credential's, `authorization`, `proxy-authorization`, `cookie`, `host`, `content-type`, or one that frames or
-    routes the request (`content-length`, `transfer-encoding`, `connection`, `upgrade`, `expect`, `keep-alive`, `te`,
-    `trailer`, `proxy-connection`), in any letter case (an app's own entry is not checked).
+    `TypeError('header_value_invalid: <entry id> {<name>}')` before the token is read; the whole value is checked too,
+    so a character the template itself holds is `TypeError('header_value_invalid: <entry id> <header>')`. A header
+    left out before the save is still filled and checked, its saved values read as empty, before a secret or a code is
+    read. Header order is unchanged: the entry's, the app's `headers`, the operation's header arguments, the
+    credential, a form's type. An app's header or an operation argument of the same name replaces the filled one (an
+    app may switch a tenant for one call); nothing replaces the credential. The table refuses a template in a header
+    the request's own sending owns: the credential's, `authorization`, `proxy-authorization`, `cookie`, `host`,
+    `content-type`, or one that frames or routes the request (`content-length`, `transfer-encoding`, `connection`,
+    `upgrade`, `expect`, `keep-alive`, `te`, `trailer`, `proxy-connection`), in any letter case (an app's own entry is
+    not checked).
   - `identify` and `save` values: the lookup described under `identify`.
   - `webhook.signed`: `{body}`, `{timestamp}`, `{method}`, `{url}`.
   - an operation's `path`: its declared `path` parameters.

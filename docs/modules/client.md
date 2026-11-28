@@ -37,7 +37,8 @@ const me = await api.json('/users/me');
 - `headers` are merged with the entry's, a header of the same name winning; an operation's header parameters go over
   both, and the credential is set last. An entry's header may be a template over the plain fields and the `save` keys
   (Demio's `api-key: '{apiKey}'`), filled from `values` before the token is read: a missing or blank value is
-  `template_missing`, one holding a character outside printable ASCII, space and tab `header_value_invalid`, and
+  `template_missing`, a value (the template's own characters included) holding a character outside printable ASCII,
+  space and tab `header_value_invalid`, and
   nothing is sent. One naming a `save` key is left out of identify's request and of a token sign-in's token request.
 - `beforeRequest(url)` runs once per call before anything is sent (an app's metering). What it throws reaches the
   caller. The URL it sees never holds a credential sent in the query.

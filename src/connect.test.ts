@@ -726,6 +726,30 @@ describe('an OAuth 2 sign-in that reads plain fields', () => {
     expect(input.onRevokeFailed).not.toHaveBeenCalled();
   });
 
+  it.each(['a\r\nx-evil: 1', 'é'])('hostile: a plain value (%j) in a header that also names a saved value is refused at the start and the finish', async (account) => {
+    const mixed = defineProvider({ ...own, fields: [...own.fields, { name: 'account', title: 'Account' }], save: { tenant: 'tenant' },
+      http: { ...own.http, headers: { 'x-account': '{account}-{tenant}' } } });
+    await expect(startConnect(mixed, { ...start, values: { host: 'chat.k.test', account } }))
+      .rejects.toThrow(new TypeError('header_value_invalid: own {account}'));
+    const http = fakeFetch([{ url: /./u, respond: () => Response.json(tokenAnswer) }]);
+    let reads = 0;
+    const input = { client: { clientId: 'client', get clientSecret() { reads += 1; return 'secret'; } },
+      get code() { reads += 1; return 'code'; }, redirectUri: callback, codeVerifier: 'v'.repeat(43),
+      values: { host: 'chat.k.test', account }, fetch: http.fetch, onRevokeFailed: vi.fn() };
+    await expect(finishConnect(mixed, input)).rejects.toThrow(new TypeError('header_value_invalid: own {account}'));
+    expect([reads, http.calls.length]).toEqual([0, 0]);
+  });
+
+  it('a header that names a saved value is still left out of the token and identify requests', async () => {
+    const mixed = defineProvider({ ...own, fields: [...own.fields, { name: 'account', title: 'Account' }], save: { tenant: 'tenant' },
+      http: { ...own.http, headers: { 'x-account': '{account}-{tenant}' } } });
+    const http = fakeFetch([{ url: 'https://chat.k.test/oauth/access_token', respond: () => Response.json(tokenAnswer) },
+      { url: /users\/me/u, respond: () => Response.json({ id: 'u', tenant: 't' }) }]);
+    const { values } = await finishConnect(mixed, { client, code: 'code', redirectUri: callback, codeVerifier: 'v'.repeat(43),
+      values: { host: 'chat.k.test', account: 'acme' }, fetch: http.fetch, onRevokeFailed: vi.fn() });
+    expect([values, http.calls.map(call => call.headers['x-account'])]).toEqual([{ host: 'chat.k.test', team: 'main', account: 'acme', tenant: 't' }, [undefined, undefined]]);
+  });
+
   it('refuses a value outside its choices before a URL is returned', async () => {
     await expect(startConnect(own, { ...start, values: { host: 'chat.k.test', team: 'other' } }))
       .rejects.toThrow(new TypeError('connect_field_invalid: team'));

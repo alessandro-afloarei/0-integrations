@@ -1885,6 +1885,16 @@ test.each(['\r', '\n', '\0', 'é', '€'].flatMap(bad => [['apiKey', bad], ['ten
     expect(fake.calls).toHaveLength(0);
   });
 
+test.each([['x-label', 'café-{apiKey}'], ['x-raw', 'v1\r\nx-evil: 1'], ['x-nul', '\0']])(
+  "hostile: an app's own entry whose header template %s itself holds %j is refused before the token is read, nothing sent", async (name, template) => {
+    const own = defineProvider({ ...tenanted, http: { ...tenanted.http, headers: { [name]: template } } });
+    const fake = fakeFetch([{ url: /https:/, respond: ok }]);
+    const token = vi.fn(() => Promise.resolve('secret-value'));
+    await expect(createClient(own, { token, fetch: fake.fetch, values: { apiKey: 'k', tenantId: '1' } }).json('/a'))
+      .rejects.toThrow(new TypeError(`header_value_invalid: tenanted ${name}`));
+    expect([token.mock.calls.length, fake.calls.length]).toEqual([0, 0]);
+  });
+
 test('a header is filled from a plain field and a saved number, and sent on a same-origin hop too', async () => {
   const fake = tenantedClient({ apiKey: 'k', tenantId: 10254 });
   await fake.http.json('/a');

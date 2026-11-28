@@ -9,7 +9,8 @@ Nothing here is released yet.
 - New: `deliveryId.each` and `eventIds()` give each event's id in a delivery that holds many; EmailOctopus and Kit
   declare them. `fakeDelivery` writes two events there, and the reference app dedupes such a delivery event by event.
 - New: `http.headers` values are templates over the plain fields and the `save` keys, a saved one sent on every call
-  after identify; a filled value outside printable ASCII is `header_value_invalid`, nothing sent. For such an entry an
+  after identify; a filled value outside printable ASCII, the template's own characters included, is
+  `header_value_invalid`, nothing sent. For such an entry an
   app passes the connection's saved `values` to `client()`, as for a templated base. Demio is a new entry.
   `fakeProvider` answers 401 when a templated header differs from the one the engine fills (a saved one checked on
   operations alone).
