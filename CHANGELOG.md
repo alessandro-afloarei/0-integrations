@@ -34,6 +34,7 @@ Nothing here is released yet.
   webhook (Create or Update a webhook, `headers`) with its secret. Nothing is signed and no delivery id is read.
 - New: Confluence, on a member's OAuth 2 (3LO) grant (pages listed, read, created and updated; spaces listed). Its
   lists answer one page: pass back the `cursor` of the answer's `_links.next`.
+- New entries: Confluence (docs), Demio (meetings).
 - Breaking: a `page` or `offset` walk may send its first value (`first`); Postmark's `messages.list` returns an async
   iterator of records and loses its `offset` parameter; Postmark refuses a request whose `count` plus `offset` passes
   10,000, so its walk can fail before it has read 10,000 messages. `first` and `zeroBased` are never together, and
@@ -111,10 +112,9 @@ Nothing here is released yet.
   declare a one-value `enum`, which the engine reads as before.
 - For contributors: the table test refuses a one-value `enum`, an empty literal, a string literal one edit or a case
   change from a type name (`'strng'`, `'Integer'`), a `nullable` literal parameter, a literal in a `result`, two
-  GraphQL operations with one query text, and a `{placeholder}` in an `http.headers` value. It runs over this
-  library's entries only. The engine checks none of these in an app's own entry: an answer holding another value than
-  a `result` literal is `invalid_response` (a paged list skips that record), and a header's braces are sent as
-  written.
+  GraphQL operations with one query text. It runs over this library's entries only. The engine checks none of these in
+  an app's own entry: an answer holding another value than a `result` literal is `invalid_response` (a paged list
+  skips that record).
 - Help Scout creates drafts (`drafts.create`), Freshchat conversations as an agent (`conversations.create`, whose first
   message is always the agent's normal message, which reaches the user), Gist a teammate's reply or note
   (`messages.create`).

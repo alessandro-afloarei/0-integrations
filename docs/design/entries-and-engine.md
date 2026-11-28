@@ -122,10 +122,10 @@ and raw calls.
     `TypeError('header_value_invalid: <entry id> {<name>}')` before the token is read. Header order is unchanged: the
     entry's, the app's `headers`, the operation's header arguments, the credential, a form's type. An app's header or
     an operation argument of the same name replaces the filled one (an app may switch a tenant for one call); nothing
-    replaces the credential. No template fills a header the request's own sending owns: the credential's,
-    `authorization`, `proxy-authorization`, `cookie`, `host`, `content-type`, or one that frames or routes the request
-    (`content-length`, `transfer-encoding`, `connection`, `upgrade`, `expect`, `keep-alive`, `te`, `trailer`,
-    `proxy-connection`), in any letter case.
+    replaces the credential. The table refuses a template in a header the request's own sending owns: the
+    credential's, `authorization`, `proxy-authorization`, `cookie`, `host`, `content-type`, or one that frames or
+    routes the request (`content-length`, `transfer-encoding`, `connection`, `upgrade`, `expect`, `keep-alive`, `te`,
+    `trailer`, `proxy-connection`), in any letter case (an app's own entry is not checked).
   - `identify` and `save` values: the lookup described under `identify`.
   - `webhook.signed`: `{body}`, `{timestamp}`, `{method}`, `{url}`.
   - an operation's `path`: its declared `path` parameters.
@@ -1156,8 +1156,8 @@ Cut from Stage B: a DNS pre-check for an app's own `fetch` (the guarded fetch is
 and paging in the derived fake (an operation's function sees the raw request and answers each page itself); a
 skeleton per sign-in kind (one key skeleton; the guide says how to change `auth`).
 
-OAuth 1, JWT and service-account sign-in wait for the first provider that needs them; multipart bodies wait for three
-providers, as every mechanism does.
+OAuth 1, JWT and service-account sign-in wait for the first provider that needs them; every other mechanism, multipart
+bodies included, waits for three providers.
 
 ## Invariants this phase keeps
 
