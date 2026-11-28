@@ -414,9 +414,12 @@ export function fakeDelivery(webhook: Webhook, input: { url: string; body?: unkn
   const [ids, each] = dedupe !== undefined && 'body' in dedupe ? [dedupe.body, dedupe.each] : [[], undefined];
   const marked = (into: unknown, id: string) => { for (const path of ids) write(into, path, id); return into; };
   const events = [1, 2].map(n => marked({}, `kit-delivery-${String(n)}`));
+  // A handshake is no delivery of events: its body stays the challenge.
   if (each === undefined) marked(body, 'kit-delivery');
-  else if (each === true) body = events;
-  else write(body, each, events);
+  else if (asked === undefined) {
+    if (each === true) body = events;
+    else write(body, each, events);
+  }
   // A query handshake is a GET with no body.
   const method = typeof asked?.echo === 'object' && 'query' in asked.echo ? 'GET' : 'POST';
   const raw = method === 'GET' ? '' : JSON.stringify(body);

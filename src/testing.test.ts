@@ -1112,6 +1112,15 @@ test('the derived fake checks a saved header on a GraphQL operation, never on id
     call(entry.operations.items.graphql, { 'x-tenant': 'evil' })])).toEqual([200, 200, 401, 401]);
 });
 
+test('fakeDelivery with `challenge` on an `each` webhook makes the handshake, never a list of events', async () => {
+  for (const each of [true, 'events'] as const) {
+    const webhook = { kind: 'hmac', header: 'x-sig', deliveryId: { each, body: ['id'] },
+      challenge: { when: { path: 'type', equals: 'url_verification' }, echo: 'challenge' } } as const;
+    const { request } = fakeDelivery(webhook, { url: 'https://app.example.test/webhooks', challenge: true });
+    expect(JSON.parse(await request.text())).toEqual({ type: 'url_verification', challenge: 'kit-challenge' });
+  }
+});
+
 test('fakeDelivery writes a list of two events where `deliveryId.each` says, each with its own id, signed as declared', async () => {
   for (const webhook of [{ kind: 'hmac', header: 'x-sig', deliveryId: { each: 'events', body: ['id'] } },
     { kind: 'hmac', header: 'x-sig', prefix: 'sha256=', deliveryId: { each: true, body: ['event.id'] } }] as const) {
