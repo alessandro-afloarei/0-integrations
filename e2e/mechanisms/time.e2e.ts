@@ -34,12 +34,13 @@ test("a caller's abort closes the socket", async () => {
   await socketClosed();
 });
 
-test('`Retry-After: 0.2` waits 200 ms or more before the one retry', async () => {
+test('`Retry-After: 0.2` waits 200 ms or more before the one retry, not the 1 s default', async () => {
   const at: number[] = [];
   world.serve([{ url: `${base}/limited`, respond: () => { at.push(Date.now()); return Response.json({ ok: true }); } }]);
   world.script(any, (_request, response) => { at.push(Date.now()); response.writeHead(429, { 'retry-after': '0.2' }).end(); });
   await expect(client(mech({ retry: {} }), { token: 'k', fetch: world.fetch }).json('/limited')).resolves.toEqual({ ok: true });
-  expect((at[1] ?? 0) - (at[0] ?? 0)).toBeGreaterThanOrEqual(200);
+  const waited = (at[1] ?? 0) - (at[0] ?? 0);
+  expect([waited >= 200, waited < 1000]).toEqual([true, true]);
 });
 
 test('a `Retry-After` past `maxWaitMs` is reported with its wait, never retried', async () => {
