@@ -6,7 +6,7 @@ import type { Entry, Operation, Shape, Value, Values, Webhook } from './catalogu
 import type { WithLock } from './credentials.js';
 import { callBase, credentialOf, filledBase, filledHeaders } from './http.js';
 import { requestToken, type OAuthClient } from './oauth.js';
-import { echoable, isLiteral, namedHosts, oauthUrls, parseJson, placeholders, readPath, textOf } from './rules.js';
+import { callbackNames, echoable, isLiteral, namedHosts, oauthUrls, parseJson, placeholders, readPath, textOf } from './rules.js';
 import type { Sealed, SecretStore, TenantKeyStore } from './vault.js';
 
 export function memoryStores(): {
@@ -144,20 +144,21 @@ function literalsHeld(shape: Shape, value: unknown): number {
  * reads, else the first of a list of fallbacks. */
 const answerPaths = (value: Value | undefined) => {
   const paths = value === undefined ? [] : lookupNames({ identify: { id: value } })
-    .filter(name => !name.startsWith('tokenAnswer.') && !name.startsWith('connection.'));
+    .filter(name => !name.startsWith('tokenAnswer.') && !name.startsWith('connection.') && !name.startsWith('callback.'));
   return typeof value === 'string' && value.includes('{') ? paths : paths.slice(0, 1);
 };
 
 /** An entry's plain fields as the kit fills them: the default, else the first choice, else a field that is the base's
  * whole host the first name its `http.host` takes (`*.wrike.com`: `kit.wrike.com`; with `*`, as any field), else
- * `kit-<name>`; and each host the token answer names, that same first name. */
+ * `kit-<name>`; each host the token answer names, that same first name; and each value the callback carries, `kit-<name>`. */
 export function kitValues(entry: Entry): Record<string, string> {
   const first = String([entry.http.host].flat()[0]).replace(/^\*/u, 'kit');
   const wholeHost = /^https:\/\/\{([^}]+)\}(?:\/|$)/u.exec(entry.http.baseUrl)?.[1];
   const host = (name: string) => (name === wholeHost && entry.http.host !== '*' ? first : undefined);
   const named = Object.keys(namedHosts(entry)).map((name): [string, string] => [name, first]);
   return Object.fromEntries([...(entry.fields ?? []).filter(field => field.secret !== true)
-    .map(({ name, default: given, choices }): [string, string] => [name, given ?? choices?.[0] ?? host(name) ?? `kit-${name}`]), ...named]);
+    .map(({ name, default: given, choices }): [string, string] => [name, given ?? choices?.[0] ?? host(name) ?? `kit-${name}`]), ...named,
+    ...callbackNames(entry).map((name): [string, string] => [name, `kit-${name}`])]);
 }
 
 /** Routes that answer as the entry declares, for one credential: identify (by default an answer holding a kit account
@@ -177,7 +178,7 @@ export function fakeProvider<const E extends Entry>(entry: E, data: { key: strin
   const identified = (into: Record<string, unknown> = {}) => (data.account === undefined
     ? pairs.reduce((answer, [path, value]) => put(answer, path, value), into) : { ...into, ...data.account as object });
   const values: Values = { ...Object.fromEntries(Object.entries(entry.save ?? {}).map(([saved, value]): [string, unknown] => [saved, readPath(identified(), answerPaths(value)[0] ?? '')])
-    .filter(([, value]) => value !== undefined)), ...data.values };
+    .filter(([, value]) => value !== undefined)), ...Object.fromEntries(callbackNames(entry).map(name => [name, `kit-${name}`])), ...data.values };
   const { clientId, clientSecret = 'kit-secret' }: { clientId: string; clientSecret?: string } = data.client ?? { clientId: 'kit-client' };
   const operations = (data.operations ?? {}) as Readonly<Record<string, Answer | undefined>>;
   const [auth] = entry.auth;
@@ -343,7 +344,10 @@ export function fakeProvider<const E extends Entry>(entry: E, data: { key: strin
       const given = consents === 1 ? code : `${code}-${String(consents)}`;
       issued.set(given, { redirectUri, challenge });
       const back = new URL(redirectUri);
-      for (const [name, value] of Object.entries({ code: given, state })) if (value !== undefined) back.searchParams.set(name, value);
+      // Each value the callback carries beside the code: the one the base is filled with.
+      for (const [name, value] of Object.entries({ code: given, state, ...Object.fromEntries(callbackNames(entry).map(name => [name, String(values[name])])) })) {
+        if (value !== undefined) back.searchParams.set(name, value);
+      }
       return new Response(null, { status: 302, headers: { location: back.href } });
     }, true));
     for (const url of new Set([urls.token, urls.refresh, urls.revoke ?? urls.token])) {
@@ -375,8 +379,11 @@ export function fakeProvider<const E extends Entry>(entry: E, data: { key: strin
       }, true));
     }
   }
-  // Stable: the more specific route first, and on a tie an operation beats identify.
-  return routes.sort(([a], [b]) => moreSpecific(a, b)).map(([, route]) => route);
+  // Stable: the more specific route first, and on a tie an operation beats identify. Where the callback carries a base
+  // value, any other one on the base's origin is a company the grant was not given: 403.
+  const foreign: Route[] = callbackNames(entry).length === 0 ? []
+    : [{ url: url => url.origin === new URL(base()).origin, respond: () => Response.json({ error: 'forbidden' }, { status: 403 }) }];
+  return [...routes.sort(([a], [b]) => moreSpecific(a, b)).map(([, route]) => route), ...foreign];
 }
 
 /** The bytes every kit secret holds: a secret that decodes (base64, hex, Standard Webhooks') is their encoding. */

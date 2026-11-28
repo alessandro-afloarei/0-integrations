@@ -1043,3 +1043,85 @@ it.each<[Entry, Record<string, string>, Error]>([
   await expect(finishConnect(entry, input)).rejects.toEqual(refused);
   expect([read, calls]).toEqual([[], []]);
 });
+
+describe('a value the callback carries, as one segment of the base', () => {
+  /** QuickBooks' shape: the company id the redirect carries beside the code fills the base's path. */
+  const realm = defineProvider({ id: 'realm', name: 'Realm', auth: [{ kind: 'oauth2', authorizeUrl: 'https://realm.test/authorize',
+    tokenUrl: 'https://realm.test/token', pkce: false }], scopes: { default: [] }, save: { realmId: 'callback.realmId' },
+    revoke: { url: 'https://realm.test/revoke', token: ['refresh'] }, http: { baseUrl: 'https://api.realm.test/v3/company/{realmId}' },
+    identify: { request: { path: '/query', query: { query: 'select' } }, id: 'callback.realmId', name: 'name' } });
+  const routes = (identify = () => Response.json({ name: 'Acme' })) => fakeFetch([
+    { url: 'https://realm.test/token', respond: () => Response.json({ access_token: 'a', refresh_token: 'r' }) },
+    { url: 'https://realm.test/revoke', respond: () => new Response(null, { status: 503 }) },
+    { url: /^https:\/\/api\.realm\.test\//u, respond: identify }]);
+  const finish = (callback: URLSearchParams, fetch: typeof globalThis.fetch, onRevokeFailed = vi.fn()) =>
+    finishConnect(realm, { client, code: 'c', redirectUri: 'https://app.test/cb', callback, fetch, onRevokeFailed });
+
+  it('keeps the value, identifies on the base it fills, and never sends it to the token URL', async () => {
+    const fake = routes();
+    await expect(finish(new URLSearchParams({ code: 'c', state: 's', realmId: 'R1' }), fake.fetch))
+      .resolves.toMatchObject({ values: { realmId: 'R1' }, account: { id: 'R1', name: 'Acme' } });
+    expect(fake.calls.map(call => call.url)).toEqual(['https://realm.test/token', 'https://api.realm.test/v3/company/R1/query?query=select']);
+    expect(fake.calls[0]?.body).not.toContain('R1');
+  });
+
+  it.each(['a/b', 'a?b', 'a#b', '%2F'])('keeps %j one encoded segment on the wire', async value => {
+    const fake = routes();
+    await finish(new URLSearchParams({ realmId: value }), fake.fetch);
+    expect(fake.calls[1]?.url).toBe(`https://api.realm.test/v3/company/${encodeURIComponent(value)}/query?query=select`);
+  });
+
+  it.each(['.', '..'])('refuses %j as a base value before the code is read or anything is sent', async value => {
+    const fake = routes();
+    await expect(finish(new URLSearchParams({ realmId: value }), fake.fetch)).rejects.toThrow(new TypeError('base_value_invalid: realm {realmId}'));
+    expect(fake.calls).toEqual([]);
+  });
+
+  it.each([['missing', 'code=c'], ['blank', 'realmId=%20'], ['repeated', 'realmId=a&realmId=b']])('refuses a %s value before the exchange', async (_, query) => {
+    const fake = routes();
+    await expect(finish(new URLSearchParams(query), fake.fetch)).rejects.toEqual(new ProviderHttpError('invalid_response', null, 'missing_fields'));
+    expect(fake.calls).toEqual([]);
+  });
+
+  it("ignores a caller's value of that name: only the callback's is read", async () => {
+    const fake = routes();
+    const connected = await finishConnect(realm as Entry, { client, code: 'c', redirectUri: 'https://app.test/cb', callback: new URLSearchParams({ realmId: 'R1' }),
+      values: { realmId: 'evil' }, fetch: fake.fetch, onRevokeFailed: vi.fn() });
+    expect([connected.values, fake.calls[1]?.url]).toEqual([{ realmId: 'R1' }, 'https://api.realm.test/v3/company/R1/query?query=select']);
+  });
+
+  it('a value identify refuses fails the connect and revokes the fresh grant once, a failed revoke reported', async () => {
+    const fake = routes(() => Response.json({ error: 'forbidden' }, { status: 403 }));
+    const onRevokeFailed = vi.fn();
+    await expect(finish(new URLSearchParams({ realmId: 'other' }), fake.fetch, onRevokeFailed)).rejects.toMatchObject({ code: 'rejected', status: 403 });
+    expect(fake.calls.map(call => call.url)).toEqual(['https://realm.test/token', 'https://api.realm.test/v3/company/other/query?query=select', 'https://realm.test/revoke']);
+    expect(onRevokeFailed).toHaveBeenCalledOnce();
+  });
+
+  it('a client reads it from the kept values: none is template_missing, and it fills the segment', async () => {
+    const fake = routes();
+    await expect(apiClient(realm as Entry, { token: 't', fetch: fake.fetch }).request('/customer/1')).rejects.toThrow('template_missing: realm {realmId}');
+    await apiClient(realm, { token: 't', values: { realmId: 'R1' }, fetch: fake.fetch }).request('/customer/1');
+    expect(fake.calls.map(call => call.url)).toEqual(['https://api.realm.test/v3/company/R1/customer/1']);
+  });
+
+  it.each<[string, Entry]>([
+    ['a reserved name', defineProvider({ ...realm, save: { code: 'callback.code' }, http: { baseUrl: 'https://api.realm.test/v3/{code}' } })],
+    ['another key than its name', defineProvider({ ...realm, save: { company: 'callback.realmId' }, http: { baseUrl: 'https://api.realm.test/v3/{company}' } })],
+    // Every URL on that host, so no split refuses it first.
+    ['a host', defineProvider({ ...realm, auth: [{ ...realm.auth[0], authorizeUrl: 'https://{realmId}/authorize', tokenUrl: 'https://{realmId}/token' }],
+      revoke: { url: 'https://{realmId}/revoke', token: ['refresh'] }, http: { baseUrl: 'https://{realmId}/v3', host: '*.realm.test' } })],
+    ['no base placeholder', defineProvider({ ...realm, http: { baseUrl: 'https://api.realm.test/v3' } })],
+    ['an OAuth 2 URL', defineProvider({ ...realm, auth: [{ ...realm.auth[0], tokenUrl: 'https://realm.test/{realmId}/token' }] })],
+    ['identify on a second base', defineProvider({ ...realm, http: { ...realm.http, bases: { other: 'https://other.realm.test' } },
+      identify: { ...realm.identify, request: { ...realm.identify.request, base: 'other' } } })],
+    ['no identify request', defineProvider({ ...realm, identify: { id: 'callback.realmId' } })],
+    ['a key sign-in', signInWith(defineProvider({ ...realm, fields: [{ name: 'apiKey', title: 'Key', secret: true }], auth: [realm.auth[0], { kind: 'key' }] }), 'key')],
+  ])('refuses a callback value on %s before anything is read or sent', async (_, entry) => {
+    const fake = routes();
+    const name = Object.keys(entry.save ?? {})[0] ?? '';
+    await expect(finishConnect(entry, { client, code: 'c', redirectUri: 'https://app.test/cb', callback: new URLSearchParams({ [name]: 'R1' }),
+      fetch: fake.fetch, onRevokeFailed: vi.fn() })).rejects.toThrow(new TypeError(`callback_refused: ${entry.id} ${name}`));
+    expect(fake.calls).toEqual([]);
+  });
+});

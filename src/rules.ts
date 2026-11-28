@@ -168,6 +168,22 @@ export function declaredUrls(entry: Entry): string[] {
 /** The authorize URL's parameters the engine writes itself: an entry's `authorizeParams` never replace one. */
 export const ENGINE_PARAMS: readonly string[] = ['client_id', 'scope', 'redirect_uri', 'state', 'code_challenge', 'code_challenge_method'];
 
+/** The `save` keys a value the OAuth 2 callback carries fills: `realmId: 'callback.realmId'` (QuickBooks'). */
+export const callbackNames = (entry: Pick<Entry, 'save'>): string[] => Object.entries(entry.save ?? {})
+  .filter(([, value]) => typeof value === 'string' && value.startsWith('callback.')).map(([name]) => name);
+/** The protocol's own parameters: none is a value the callback carries. */
+const CALLBACK_RESERVED = ['code', 'state', 'error', 'error_description', 'error_uri', 'iss'];
+/** The first callback value the entry keeps where it must not: a callback value is the person's own input, kept under its
+ * name, by one OAuth 2 sign-in whose identify proves it on the base, filling one segment of the base's path, never a
+ * host or another URL. */
+export function callbackRefused(entry: Entry): string | undefined {
+  const { baseUrl } = entry.http;
+  const host = hostPart(baseUrl) ?? '';
+  return callbackNames(entry).find(name => entry.save?.[name] !== `callback.${name}` || CALLBACK_RESERVED.includes(name)
+    || entry.auth.length !== 1 || entry.auth[0].kind !== 'oauth2' || entry.identify?.request === undefined || entry.identify.request.base !== undefined
+    || !placeholders(baseUrl.slice(host.length)).includes(name) || [host, ...declaredUrls(entry).slice(1)].some(url => placeholders(url).includes(name)));
+}
+
 /** The one refusal every send runs first: a first sign-in that declares its own part (`sign_in_own_first`: an app's entry
  * built without the types), a public client without PKCE (`pkce_required`), a declared URL that is not a well-formed
  * template or a named host with no domain to match (`base_host_refused`), hosts that split (`host_split`), then a value
@@ -180,6 +196,8 @@ export function checkHosts(entry: Entry, values: Values = {}): void {
   const domainless = [entry.http.host ?? '*'].flat().every(host => host === '*' || host === ''); // an app's `[]` or `['*']` too
   if (Object.keys(namedHosts(entry)).length > 0 && domainless) throw new TypeError(`base_host_refused: ${entry.id}`);
   if (hostSplit(entry)) throw new TypeError(`host_split: ${entry.id}`);
+  const misplaced = callbackRefused(entry);
+  if (misplaced !== undefined) throw new TypeError(`callback_refused: ${entry.id} ${misplaced}`);
   const undeclared = Object.keys(values).find(name => !entry.fields?.some(field => field.name === name) && !Object.hasOwn(entry.save ?? {}, name));
   if (undeclared !== undefined) throw new TypeError(`value_undeclared: ${entry.id} ${undeclared}`);
 }

@@ -3,7 +3,7 @@ import type { Entered, Entry, Field, Kept, Plain, Secrets, Value, Values, Values
 import { ProviderHttpError } from './errors.js';
 import { defaultFetch, filledBase, filledHeaders } from './http.js';
 import { authorizeUrl, endpoints, exchangeCode, pkcePair, requestToken, revokeGrant, type Grant, type OAuthClient } from './oauth.js';
-import { checkHosts, hostPart, namedHosts, placeholders, plainFields, plainValue, readPath } from './rules.js';
+import { callbackNames, checkHosts, hostPart, namedHosts, placeholders, plainFields, plainValue, readPath } from './rules.js';
 
 type Redirect<E extends Entry = Entry> = { kind: 'redirect'; url: string; codeVerifier?: string; values: Plain<E> };
 type Form = { kind: 'form'; fields: readonly Field[] };
@@ -24,7 +24,9 @@ export type Connected<E extends Entry = Entry> = E extends Entry ? {
 type ValuesIn<E extends Entry> = E extends Entry ? ValuesOption<Entered<E>> : never;
 type OAuthStart<E extends Entry = Entry> = { clientId: string; redirectUri: string; state: string } & ValuesIn<E>;
 type OAuthFinish<E extends Entry = Entry> = { client: OAuthClient<E>; code: string; redirectUri: string; codeVerifier?: string | undefined;
-  fetch?: typeof fetch; onRevokeFailed: (error: unknown) => void } & ValuesIn<E>;
+  fetch?: typeof fetch; onRevokeFailed: (error: unknown) => void } & ValuesIn<E>
+  // The redirect's query as the app received it: required where the entry keeps a value it carries (QuickBooks' `realmId`).
+  & ([Extract<NonNullable<E['save']>[keyof NonNullable<E['save']>], `callback.${string}`>] extends [never] ? { callback?: URLSearchParams } : { callback: URLSearchParams });
 /** A form entry's finish (key or token): its secret fields by name, and its plain fields; one per form member of a union,
  * none for an OAuth 2 member. */
 type FormFinish<E extends Entry = Entry> = E extends Entry ? E['auth'][0]['kind'] extends 'oauth2' ? never
@@ -93,6 +95,13 @@ export async function finishConnect(entry: Entry, input: Omit<OAuthFinish, 'clie
   const values = plainOf(entry, input.values ?? {});
   endpoints(entry, values); // every OAuth 2 URL checked before the code or the verifier is read
   filledHeaders(entry, values, true); // as at the start: a hostile value never costs a grant cleanup cannot revoke
+  // A value the callback carries: exactly one, not blank, filling the base, before the code is read (a caller's is ignored).
+  const carried = Object.fromEntries(callbackNames(entry).map(name => {
+    const [value = '', ...more] = input.callback?.getAll(name) ?? [];
+    if (more.length > 0 || value.trim() === '') throw new ProviderHttpError('invalid_response', null, 'missing_fields');
+    return [name, value];
+  }));
+  if (Object.keys(carried).length > 0) filledBase(entry, { ...values, ...carried });
   const client = input.client as OAuthClient; // typed by its entry (a public client's has no secret), sent as it says
   const { grant, extras } = await exchangeCode(entry, client, { ...input, values, fetch });
   // A host the token answer names (Wrike's data centre) is kept before identify, which sends to it; never a caller's.
@@ -105,7 +114,7 @@ export async function finishConnect(entry: Entry, input: Omit<OAuthFinish, 'clie
     if (entry.scopes?.requireGranted && granted && !entry.scopes.default.every(scope => granted.has(scope))) {
       throw new ProviderHttpError('rejected', null, 'scope_missing');
     }
-    return { secret: grant, ...await identifyAccount(entry, { fetch, token: grant.accessToken, values: { ...values, ...named }, tokenAnswer: extras }) };
+    return { secret: grant, ...await identifyAccount(entry, { fetch, token: grant.accessToken, values: { ...values, ...named, ...carried }, tokenAnswer: extras }) };
   } catch (error) {
     // A reused grant may belong to a live connection; only the app can decide ownership.
     if (auth.reusesGrant) throw error;

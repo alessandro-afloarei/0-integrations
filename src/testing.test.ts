@@ -1140,3 +1140,20 @@ test('fakeDelivery writes a list of two events where `deliveryId.each` says, eac
     expect([verifyWebhook(webhook, delivery, secret), eventIds(webhook, delivery)]).toEqual([true, ['kit-delivery-1', 'kit-delivery-2']]);
   }
 });
+
+test('a value the callback carries comes back on the authorize redirect, and identify answers only on the base it fills', async () => {
+  const realm = defineProvider({ id: 'realm', name: 'Realm', auth: [{ kind: 'oauth2', authorizeUrl: 'https://realm.test/authorize',
+    tokenUrl: 'https://realm.test/token' }], scopes: { default: [] }, save: { realmId: 'callback.realmId' },
+    http: { baseUrl: 'https://api.realm.test/v3/company/{realmId}' }, identify: { request: { path: '/query' }, id: 'callback.realmId', name: 'name' } });
+  expect(kitValues(realm)).toEqual({ realmId: 'kit-realmId' });
+  const { fetch } = fakeFetch(fakeProvider(realm, { key: 'k' }));
+  const redirectUri = 'https://app.test/cb';
+  const start = await startConnect(realm, { clientId: 'kit-client', redirectUri, state: 's' });
+  const back = new URL((await fetch(start.url, { redirect: 'manual' })).headers.get('location') ?? '');
+  expect(back.searchParams.get('realmId')).toBe('kit-realmId');
+  await expect(finishConnect(realm, { client: { clientId: 'kit-client', clientSecret: 'kit-secret' }, code: back.searchParams.get('code') ?? '', redirectUri,
+    codeVerifier: start.codeVerifier, callback: back.searchParams, fetch, onRevokeFailed: () => undefined }))
+    .resolves.toMatchObject({ values: { realmId: 'kit-realmId' }, account: { id: 'kit-realmId', name: 'kit-name' } });
+  const asked = (realmId: string) => fetch(`https://api.realm.test/v3/company/${realmId}/query`, { headers: { authorization: 'Bearer k' } });
+  expect([(await asked('kit-realmId')).status, (await asked('other')).status]).toEqual([200, 403]);
+});

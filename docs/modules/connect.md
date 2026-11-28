@@ -45,7 +45,10 @@ none and starts with a form, and an entry whose kind is not known in the types (
   reported too). An entry whose `reusesGrant` says re-consent can return a live connection's grant skips the cleanup: only
   the app knows who owns it. Should a provider's server refuse PKCE before the catalogue says so, derive an entry
   whose sign-in says `pkce: false` and pass it to `startConnect` and `finishConnect` (not for a public client, which
-  needs PKCE).
+  needs PKCE). An entry that keeps a value the callback carries (QuickBooks' `save: { realmId: 'callback.realmId' }`)
+  needs `callback`, the redirect's query as the app received it (`url.searchParams`): the value must be there once and
+  not blank before the code is exchanged, else `invalid_response` (`missing_fields`) with nothing sent; it fills one
+  segment of the base, identify proves it on that base, and `values` returns it, for every later call.
 
 To ask for other scopes, derive an entry: `defineProvider({ ...google, scopes: { default: [...] } })`. `defineProvider`
 does not refuse a misspelled key at compile time (the catalogue test does, for the entries in this repository), so check

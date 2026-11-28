@@ -80,3 +80,29 @@ test('a typed host the engine refuses reaches nothing, and the code is never rea
   await expect(finishConnect(typed, finish)).rejects.toMatchObject({ code: 'request_failed', detail: 'address_blocked' });
   expect([reads, world.seen]).toEqual([0, []]);
 });
+
+test("a value the callback carries fills one segment of the base, identify proves it, and a foreign one is revoked once", async () => {
+  const realm = defineProvider({ id: 'mech', name: 'Mechanism', auth: [{ kind: 'oauth2', authorizeUrl: 'https://auth.mech.test/authorize', tokenUrl,
+    pkce: false, clientAuth: 'basic' }], scopes: { default: [] }, save: { realmId: 'callback.realmId' },
+    revoke: { url: 'https://auth.mech.test/revoke', token: ['refresh'] }, http: { baseUrl: `${base}/company/{realmId}` },
+    identify: { request: { path: '/query', query: { query: 'select' } }, id: 'callback.realmId', name: 'name' } });
+  let grants = 0;
+  world.serve([
+    { url: 'https://auth.mech.test/authorize', respond: request => new Response(null, { status: 302,
+      headers: { location: `https://app.mech.test/cb?code=c&state=s&realmId=${new URL(request.url).searchParams.get('realm') ?? ''}` } }) },
+    { url: tokenUrl, respond: () => Response.json({ access_token: `t${String(++grants)}`, refresh_token: 'r' }) },
+    { url: 'https://auth.mech.test/revoke', respond: () => new Response(null, { status: 200 }) },
+    { url: url => url.pathname.startsWith('/v1/company/'), respond: request => (request.url === `${base}/company/R/query?query=select`
+      ? Response.json({ name: 'Acme' }) : Response.json({ error: 'forbidden' }, { status: 403 })) }]);
+  const connect = async (realmId: string) => {
+    const back = new URL((await world.fetch(`https://auth.mech.test/authorize?realm=${realmId}`, { redirect: 'manual' })).headers.get('location') ?? '');
+    return finishConnect(realm, { client, code: 'c', redirectUri: 'https://app.mech.test/cb', callback: back.searchParams, fetch: world.fetch, onRevokeFailed: () => undefined });
+  };
+  await expect(connect('R')).resolves.toMatchObject({ values: { realmId: 'R' }, account: { id: 'R', name: 'Acme' } });
+  await expect(connect('a%252Fb')).rejects.toMatchObject({ code: 'rejected', status: 403 });
+  const sent = world.seen.filter(call => !call.url.includes('/authorize'));
+  expect(sent.map(call => [call.method, call.url, call.headers.authorization?.startsWith('Basic') ? 'Basic' : call.headers.authorization])).toEqual([
+    ['POST', tokenUrl, 'Basic'], ['GET', `${base}/company/R/query?query=select`, 'Bearer t1'],
+    ['POST', tokenUrl, 'Basic'], ['GET', `${base}/company/a%2Fb/query?query=select`, 'Bearer t2'], ['POST', 'https://auth.mech.test/revoke', 'Basic']]);
+  expect(sent.filter(call => call.url === tokenUrl).map(call => call.body.includes('realm'))).toEqual([false, false]);
+});

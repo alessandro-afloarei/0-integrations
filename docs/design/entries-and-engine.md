@@ -228,9 +228,26 @@ placeholder in its host needs no `http.host`. Jira's is the first: `baseUrl:
   `hostSplit(entry)` is the check: the engine refuses such an entry with `TypeError('host_split: <entry id>')` in
   `authorizeUrl`, before every exchange, refresh, revoke and token request, and where a call chooses a named base,
   before anything is built or sent, and the table runs it as a rule on every sign-in. An entry whose hosts are all fixed
-  (a value only in the base's path) is unaffected. No value is ever read from the callback's query: the callback is the
-  person's browser. An app's OAuth 2 client belongs to the host it was registered on: its secret goes only to that
-  host, so an app never takes an OAuth 2 host from a request without finding the client registered there.
+  (a value only in the base's path) is unaffected. No host is ever read from the callback's query: the callback is the
+  person's browser. A value the callback carries is read only as one path segment of the base, where the entry's `save`
+  names it `callback.<parameter>`. An app's OAuth 2 client belongs to the host it was registered on: its secret goes
+  only to that host, so an app never takes an OAuth 2 host from a request without finding the client registered there.
+- **A value the callback carries.** On an entry whose one sign-in is OAuth 2, `save: { realmId: 'callback.realmId' }`
+  keeps the redirect's `realmId` (QuickBooks') and fills the base's `{realmId}`, a path segment. `save` keeps it under
+  the parameter's own name.
+  - It is plain data, as trusted as a plain field: the person can edit their own callback. It is never a credential,
+    never in a header, an OAuth 2 URL, an `http.bases` value, identify's path or a host, and never in an error detail.
+    `code`, `state`, `error`, `error_description`, `error_uri` and `iss` are no callback value. An entry that keeps one
+    otherwise (on a host, under another key, beside another sign-in, with no identify request or one on `http.bases`)
+    is refused before anything is read or sent, `TypeError('callback_refused: <entry id> <name>')`, and the table
+    refuses it.
+  - `finishConnect` takes `callback`, the redirect's query, for such an entry. The value must be there exactly once and
+    not blank, and fill the base (`.` or `..` is `base_value_invalid`), before the code is exchanged, else
+    `ProviderHttpError('invalid_response', null, 'missing_fields')` and nothing is sent. A caller's `values` of that name
+    is ignored.
+  - It is proven before it is kept: identify's request is always sent, on the base it fills, with the fresh token. A
+    refusal fails the connect, and the engine attempts to revoke the fresh grant, as after any failure once the code is
+    exchanged. A client, a refresh and a revoke read it from the connection's `values`, as any saved value.
 - **A host chosen from a field's own list.** A placeholder that is a URL's whole host (`https://{name}`) and names a
   plain field with a list of `choices` is a *chosen* host: the entry wrote every host it may take. It is no typed host:
   beside fixed OAuth 2 URLs and a fixed token request URL, and beside other chosen hosts, it is no split
@@ -467,13 +484,14 @@ type Value = Path | readonly Path[] | Template;
 
 `id`, `name` and `save` read from one lookup: the answer's own keys at the root, `tokenAnswer.*` (the token answer,
 seen only inside the engine, never the token's own key: `access_token` and `refresh_token`, or a `token` entry's
-`token` path, read as missing) and `connection.*` (the plain values). `save` keeps only a string, a number or a
+`token` path, read as missing), `connection.*` (the plain values) and `callback.*` (a value the OAuth 2 callback carried,
+[a base filled from a value](#a-base-filled-from-a-value)). `save` keeps only a string, a number or a
 boolean: an object or a list, which may hold a second credential (`tokenAnswer.authed_user`), is not kept. An id must
 be a string or a number and a name a string, so neither can carry one either. A string with braces is a template over
 the same lookup, where `{id}` is the id already found: `'Portal {id}'`.
 
 - The request is sent only when a value needs the answer, or at once when there is no `id` and no `name` (a
-  credential check). Slack's identity is all `tokenAnswer.*`, so it sends none. HubSpot's
+  credential check), or when `save` keeps a callback value (its proof). Slack's identity is all `tokenAnswer.*`, so it sends none. HubSpot's
   `id: ['tokenAnswer.hub_id', 'portalId']` sends one only when the token answer has no `hub_id`.
 - Microsoft's account is the immutable Graph id, named by its address: `id: 'id'`, `name: ['mail',
   'userPrincipalName']`, `lowercase: true`. The rule that a mailbox has an address belongs to the mailbox reader, which

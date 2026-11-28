@@ -108,6 +108,9 @@ Nothing here is released yet.
 - Breaking: a refresh or an RFC 7009 revoke answered 429 is `rate_limited` with its wait (and a 5xx carries its wait),
   never `GrantRevoked` or `request_failed`.
 - Fix: `finishConnect` checks every OAuth 2 URL before it reads the code.
+- New: an OAuth 2 entry may keep a value the callback carries as one path segment of its base
+  (`save: { realmId: 'callback.realmId' }`), proven by identify before it is kept; `finishConnect` takes `callback` for
+  such an entry. QuickBooks Online is a new entry (sign-in, identify, `customers.get`).
 - New: a parameter's type may be a literal (`true`, `'agent'`), at the top level, inside an object or in each list
   element; an argument fits only that value. Missive sends mail (`messages.create`, `drafts.send: true`), naming its
   sender by address only (`from_field: { address }`). A boolean literal goes wherever `boolean` goes (a path, a

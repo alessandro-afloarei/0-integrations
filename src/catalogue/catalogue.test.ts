@@ -12,7 +12,7 @@ import { callBase, credentialOf, filledBase } from '../http.js';
 import { refreshGrant, revokeGrant } from '../oauth.js';
 import { retryPolicy } from '../http-response.js';
 import { BAD_KEY, catalogueEntries, catalogueRecordings, GOOD_KEY, recordedSignIn, replayProblem, signIn } from '../kit.test-support.js';
-import { argumentShape, clashing, declaredUrls, ENGINE_PARAMS, hostPart, hostSplit, isLiteral, namedHosts, oauthUrls, pagedParam, pagedRecords, pagingPlaced, placed, placeholders, shapeAt } from '../rules.js';
+import { argumentShape, callbackNames, callbackRefused, clashing, declaredUrls, ENGINE_PARAMS, hostPart, hostSplit, isLiteral, namedHosts, oauthUrls, pagedParam, pagedRecords, pagingPlaced, placed, placeholders, shapeAt } from '../rules.js';
 import { fakeDelivery, fakeFetch, fakeProvider, kitValues } from '../testing.js';
 import { tierOf } from '../tier.js';
 import { challengeAnswer, verifyWebhook } from '../webhooks.js';
@@ -265,6 +265,7 @@ const NEAR_TYPE_NAME = 'no string literal that differs from a type name by its c
 const NULLABLE_LITERAL = 'no `nullable` on a parameter whose type is a literal (it would send `null` beside the one value): leave `nullable` out';
 const ONE_QUERY_TEXT = 'each GraphQL operation its own query text: two with the same text are one operation, so declare one';
 const RESULT_LITERAL = "no literal type in an operation's `result` (a record holding another value would be skipped, silently): give the key its type name";
+const CALLBACK_VALUE = "a `callback.*` value kept by `save` under its own parameter's name (never `code`, `state`, `error`, `error_description`, `error_uri` or `iss`), on an entry whose one sign-in is OAuth 2 with an identify request on its own base, filling one segment of the base's path and no host or other URL";
 const PLACED = "a `params[].in` the operation's request has (a path parameter in its `path`, no body or form on a GET, never a body beside a form, only variables on GraphQL, a header a scalar, never `nullable`, never named `content-type`, `host` or a sign-in's credential header)";
 const runnable = {
   // The host the URL parser reads is then the host part every other rule reads.
@@ -370,7 +371,7 @@ const runnable = {
   },
   // No silent GET to the base URL.
   "an `identify.request` whenever a value reads identify's answer": (entry: Entry) => entry.identify?.request !== undefined
-    || lookupNames(entry).every(name => name.startsWith('tokenAnswer.') || name.startsWith('connection.')),
+    || lookupNames(entry).every(name => ['tokenAnswer.', 'connection.', 'callback.'].some(root => name.startsWith(root))),
   // The engine withholds these keys; an entry naming one would read nothing where it meant the token.
   'no `identify` or `save` value that reads a token from `tokenAnswer.*`, its own or one nested (never returned: read another key)': (entry: Entry) => {
     const auth = entry.auth[0];
@@ -492,6 +493,9 @@ const runnable = {
     .every(name => plainFields(entry).includes(name) || (which === 'refresh' && Object.hasOwn(namedHosts(entry), name)))),
   // The rule the engine runs before every OAuth 2 request and every call on a named base.
   [HOST_SPLIT]: (entry: Entry) => !hostSplit(entry),
+  // The callback is the person's browser: what it carries is plain data, proven by identify before it is kept.
+  [CALLBACK_VALUE]: (entry: Entry, whole: Entry = entry) => callbackRefused(whole) === undefined
+    && reads(entry, 'callback.').every(name => callbackNames(entry).includes(name.slice('callback.'.length))),
   // The walk stops on the shape's list; records read elsewhere would end the list after its first page, silently.
   "an operation on a `page`, `offset` or `last` shape whose `records` is the shape's `list` (both left out for a list at the answer's top level)": (entry: Entry) =>
     operations(entry).every(op => { const shape = op.paging === undefined ? undefined : entry.paging?.[op.paging];
@@ -555,7 +559,7 @@ describe.each(entries)('%s', (id, entry) => {
         const back = new URL((await fetch(start.url, { redirect: 'manual' })).headers.get('location') ?? '');
         expect([`${back.origin}${back.pathname}`, back.searchParams.get('state')]).toEqual([redirectUri, 'kit-state']);
         const connected = finishConnect(one, { client, code: code === 'good' ? back.searchParams.get('code') ?? '' : 'kit-bad-code',
-          redirectUri, codeVerifier: start.codeVerifier, values: start.values, fetch, onRevokeFailed: error => { throw error; } });
+          redirectUri, codeVerifier: start.codeVerifier, values: start.values, callback: back.searchParams, fetch, onRevokeFailed: error => { throw error; } });
         // A refused code connects nothing: no grant existed, so it is `rejected`, never a revoked grant.
         if (code === 'bad') return expect(connected).rejects.toEqual(new ProviderHttpError('rejected', 400, 'invalid_grant'));
         const { secret, values, account } = await connected;
@@ -1141,6 +1145,11 @@ test("pnpm new's unfilled skeleton breaks only rules that say what to fill: the 
   } finally { rmSync(folder, { recursive: true, force: true }); }
 });
 
+/** QuickBooks' shape: the company the redirect carries fills the base's path, identify on that base proving it. */
+const realmed = defineProvider({ ...oauth2, scopes: { default: [] }, save: { realmId: 'callback.realmId' },
+  http: { baseUrl: 'https://api.k.test/v3/{realmId}' }, identify: { request: { path: '/query' }, id: 'callback.realmId', name: 'name' } });
+test("QuickBooks' shape, a callback value in one segment of the base, breaks no rule", () => { expect(broken(realmed)).toEqual([]); });
+
 test.each<[string, Entry, string[]]>([
   // Narrowing a key entry would drop these: a one-sign-in entry is checked as it is.
   ['a key entry with scopes and an RFC 7009 revoke', defineProvider({ ...key, auth: [{ kind: 'key' }], fields: [secret], scopes: { default: ['read'] },
@@ -1170,6 +1179,22 @@ test.each<[string, Entry, string[]]>([
     auth: [oauth2.auth[0], { kind: 'key', send: { header: 'x-api-key' } }],
     operations: { add: { docs: 'https://k.test/docs/add', method: 'POST', path: '/items', params: { 'x-api-key': { in: 'header', type: 'string' } } } } }),
     [`${PLACED} (oauth2)`, `${PLACED} (key)`]],
+  ...([
+    ['the code itself', { save: { code: 'callback.code' }, http: { baseUrl: 'https://api.k.test/v3/{code}' } }],
+    ['a key other than its name', { save: { company: 'callback.realmId' }, http: { baseUrl: 'https://api.k.test/v3/{company}' } }],
+    ['a read it does not keep', { identify: { request: { path: '/me' }, id: 'callback.other' } }],
+    ['no base placeholder', { http: { baseUrl: 'https://api.k.test/v3' } }],
+    ['an OAuth 2 URL', { auth: [{ ...oauth2.auth[0], authorizeUrl: 'https://k.test/{realmId}/authorize' }] }],
+    ['an `http.bases` value', { http: { baseUrl: 'https://api.k.test/v3/{realmId}', bases: { other: 'https://other.k.test/{realmId}' } } }],
+    ['identify on a second base', { http: { baseUrl: 'https://api.k.test/v3/{realmId}', bases: { other: 'https://other.k.test' } },
+      identify: { request: { path: '/me', base: 'other' }, id: 'id' } }],
+    ['no identify request', { identify: { id: 'callback.realmId' } }],
+  ] as const).map(([what, part]): [string, Entry, string[]] => [`a callback value on ${what}`, defineProvider({ ...realmed, ...part }),
+    what === 'an OAuth 2 URL' ? [`${OAUTH_PLAIN_URLS} (oauth2)`, `${CALLBACK_VALUE} (oauth2)`]
+      : what === 'an `http.bases` value' ? ['`http.bases` written out in full, with no placeholder (none is ever filled) (oauth2)', `${CALLBACK_VALUE} (oauth2)`]
+        : [`${CALLBACK_VALUE} (oauth2)`]]),
+  ['a callback value beside a key sign-in', defineProvider({ ...realmed, fields: [secret], auth: [oauth2.auth[0], { kind: 'key' }] }),
+    [`${CALLBACK_VALUE} (oauth2)`, `${CALLBACK_VALUE} (key)`]],
 ])('%s breaks only its rule', (_, entry, rules) => { expect(broken(entry)).toEqual(rules); });
 
 test.each<[string, Entry]>([
