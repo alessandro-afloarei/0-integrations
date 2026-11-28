@@ -28,10 +28,12 @@ export const helpcrunch = defineProvider({
   errors: { detail: 'errors.0.code' },
   identify: { request: { path: '/organization' }, id: 'data.id', name: 'data.domain' },
   webhook: { kind: 'hmac', header: 'x-helpcrunch-signature', hash: 'sha1' },
-  paging: { offset: { kind: 'offset', send: { query: 'offset' }, list: 'data' },
+  // The chats walk ends at `meta.total`, the messages and customers walks at `total`: each page names its count.
+  paging: { chats: { kind: 'offset', send: { query: 'offset' }, list: 'data', total: { entries: 'meta.total' } },
+    offset: { kind: 'offset', send: { query: 'offset' }, list: 'data', total: { entries: 'total' } },
     search: { kind: 'offset', send: { body: 'offset' }, list: 'data' } },
   operations: {
-    'chats.list': { docs: `${ref}/get-chats-v1`, path: '/chats', paging: 'offset', records: 'data',
+    'chats.list': { docs: `${ref}/get-chats-v1`, path: '/chats', paging: 'chats', records: 'data',
       params: { sort: { in: 'query', type: 'string',
         enum: ['chats.createdAt', 'chats.lastCustomerMessageAt', 'chats.lastMessageAt', 'chats.closedAt'] }, order, ...limit },
       result: { data: [chat] } },
