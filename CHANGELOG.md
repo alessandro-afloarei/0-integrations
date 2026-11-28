@@ -83,6 +83,9 @@ Nothing here is released yet.
   answers it itself, `() => undefined` for a 404.
 - Breaking: a fake's operation function is handed its request's `url` (`FakeCall.url`, required), so an answer can name
   its next page; a test that builds a `FakeCall` by hand gives it one.
+- Fix: the derived fake compares a `token` entry's request and a revoke the app's client signs by their content type
+  and the entry's own `http.headers` too, as the engine sends them, beside the Basic and the body: GitHub's JSON revoke
+  labelled `text/plain`, or sent without its API version header, is now 401 `invalid_client`.
 - New: `fakeProvider`'s `expiresIn` sets the token answers' `expires_in` (3600 by default): a short one drives a refresh.
 - Breaking: a derived fake grants a code only after its authorize URL was asked for it: the URL answers a 302 to the
   `redirect_uri` with the `code` and the `state` for the client's `client_id` and, unless PKCE is off, an S256

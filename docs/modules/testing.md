@@ -19,9 +19,9 @@ password); for an OAuth 2 entry, the access token its token URL gives.
   `kit-name` at those of `name`: every path a template reads (`'{org.id}/{user.id}'`), else the first of a list.
 - A `token` entry's token request answers `kit-token` (at its `token` path), `expires_in` and, at every
   `tokenAnswer.<path>` the entry reads, `kit-<path>` or the value `values` gives the `save` key that reads it (never
-  over the token or `expires_in`). One whose Basic or body differs from the request the engine sends for `key`, that
-  lacks a plain templated header the engine sends there or carries one naming a saved value, is 400
-  `{ "error": "invalid_client" }`. Its calls then carry `kit-token`.
+  over the token or `expires_in`). One whose Basic, content type, the entry's own `http.headers` or body differs
+  from the request the engine sends for `key`, that lacks a plain templated header the engine sends there or carries
+  one naming a saved value, is 400 `{ "error": "invalid_client" }`. Its calls then carry `kit-token`.
 - An OAuth 2 entry's token, refresh and RFC 7009 revoke URLs, filled from `values`, take a form body, or a JSON one
   with `json`, and check the client authentication `clientAuth` declares (a Basic header and no `client_secret` in the
   body, `client_id` alone and no Basic header for a public client, `'none'`, else `client_id` and `client_secret` in the
@@ -44,7 +44,10 @@ password); for an OAuth 2 entry, the access token its token URL gives.
     default scopes as `scope`.
   - The revoke URL answers 200 to a request naming a `token`, and 400 `{ "error": "invalid_request" }` to one naming
     none; on a revoke URL that is also the token or refresh URL, a request with a `grant_type` is that grant. A revoke
-    the entry sends as a request (Slack's) carries the credential, as identify does, and is answered `{}`.
+    the entry sends as a request (Slack's) carries the credential, as identify does, and is answered `{}`. A revoke the
+    app's client signs (GitHub's) answers 204 at its method and URL to the request the engine sends for the kit's grant
+    and `client`, compared as a `token` entry's request is (Basic, content type, the entry's own headers, body); another
+    is 401 `{ "error": "invalid_client" }`.
 - Each operation is routed by its method and path (each `{name}` one segment, decoded into
   `call.path`), or for GraphQL by its query. When two paths match a request, the one whose first differing segment is
   literal answers: `/items/recent` before `/items/{id}`, and `/a/b/{y}` before `/a/{x}/c`. Of two operations on the

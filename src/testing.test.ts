@@ -8,6 +8,7 @@ import { fellow } from './catalogue/fellow.js';
 import { fireflies } from './catalogue/fireflies.js';
 import { folk } from './catalogue/folk.js';
 import { front } from './catalogue/front.js';
+import { github } from './catalogue/github.js';
 import { gitlab as gitlabEntry } from './catalogue/gitlab.js';
 import { helpscout } from './catalogue/helpscout.js';
 import { lemlist } from './catalogue/lemlist.js';
@@ -451,6 +452,20 @@ describe('fakeProvider', () => {
     await expect(refreshGrant(basicJson, kitClient, 'kit-refresh', { fetch })).resolves.toMatchObject({ accessToken: 'k' });
     await expect(refreshGrant(basicJson, kitClient, 'old', { fetch })).rejects.toBeInstanceOf(GrantRevoked);
     await expect(revokeGrant(basicJson, { refreshToken: 'kit-refresh', client: kitClient, fetch })).resolves.toBeUndefined();
+  });
+
+  test("a client-signed revoke is answered only with the content type and the entry's headers the engine sends (GitHub's)", async () => {
+    const { fetch } = fakeFetch(fakeProvider(github, { key: 'k' }));
+    const kitClient = { clientId: 'kit-client', clientSecret: 'kit-secret' };
+    await expect(revokeGrant(github, { accessToken: 'k', client: kitClient, fetch })).resolves.toBeUndefined();
+    const headers = { authorization: `Basic ${btoa('kit-client:kit-secret')}`, 'content-type': 'application/json', ...github.http.headers };
+    const sent = (changed: Record<string, string | undefined>) => fetch('https://api.github.com/applications/kit-client/token', { method: 'DELETE',
+      headers: Object.fromEntries(Object.entries({ ...headers, ...changed }).filter((pair): pair is [string, string] => pair[1] !== undefined)),
+      body: JSON.stringify({ access_token: 'k' }) });
+    expect((await sent({})).status).toBe(204);
+    for (const changed of [{ 'content-type': 'text/plain' }, { 'x-github-api-version': undefined }, { 'user-agent': 'other' }]) {
+      expect(await answer(await sent(changed))).toEqual({ status: 401, body: { error: 'invalid_client' } });
+    }
   });
 
   test('a wrong client is refused 401 invalid_client, at the token, refresh and revoke URLs alike', async () => {

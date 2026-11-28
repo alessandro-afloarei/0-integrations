@@ -302,14 +302,14 @@ export function fakeProvider<const E extends Entry>(entry: E, data: { key: strin
   if (auth.kind === 'token') {
     const { request } = auth;
     const secret = entry.fields?.find(field => field.secret === true)?.name ?? '';
-    // What the engine's own token request sends for the good key, its Basic and its body, captured once.
-    let expected: Promise<[string | null, string]> | undefined;
+    // What the engine's own token request sends for the good key, captured once.
+    let expected: Promise<string> | undefined;
     // At the token URL exactly as `requestToken` sends it (its own `filledBase`), a trailing `/` included.
     routes.push(route('POST', target(new URL(filledBase(entry, values, request.url))), '', async (_call, sent) => {
-      const [basic, body] = await (expected ??= captured(fetch => requestToken(entry, { secret: { [secret]: key }, values, fetch })));
-      // RFC 6749 §5.2: a client whose Basic or body differs is refused, and so is one without a plain templated header the
+      const built = await (expected ??= captured(entry, fetch => requestToken(entry, { secret: { [secret]: key }, values, fetch })));
+      // RFC 6749 §5.2: a client whose request differs is refused, and so is one without a plain templated header the
       // engine sends here, or with one naming a saved value, which comes only after this request (known here or not).
-      if (sent.headers.get('authorization') !== basic || await sent.text() !== body
+      if (await signature(entry, sent) !== built
         || !filledHeader.every(([name, value, saved]) => saved || sent.headers.get(name) === value)
         || Object.entries(entry.http.headers ?? {}).some(([name, template]) => savedIn(template) && sent.headers.has(name))) return Response.json({ error: 'invalid_client' }, { status: 400 });
       return tokenAnswer(put(put({}, request.token ?? 'access_token', 'kit-token'), 'expires_in', expiresIn));
@@ -372,14 +372,14 @@ export function fakeProvider<const E extends Entry>(entry: E, data: { key: strin
       }, true));
     }
     // A revoke the client signs: its declared method and URL, answered 204 to the request the engine builds for the kit's
-    // grant and the good client (its Basic and its body), as a token request is compared.
+    // grant and the good client, as a token request is compared.
     const signed = entry.revoke !== undefined && 'client' in entry.revoke ? entry.revoke.client : undefined;
     if (signed !== undefined) {
-      let expected: Promise<[string | null, string]> | undefined;
+      let expected: Promise<string> | undefined;
       routes.push(route(signed.method ?? 'POST', target(new URL(filledBase(entry, { ...values, clientId }, signed.url))), '', async (_call, sent) => {
-        const [basic, body] = await (expected ??= captured(fetch => revokeGrant(entry as Entry, { accessToken: key, refreshToken: 'kit-refresh',
+        const built = await (expected ??= captured(entry, fetch => revokeGrant(entry as Entry, { accessToken: key, refreshToken: 'kit-refresh',
           client: { clientId, clientSecret }, values, fetch })));
-        if (sent.headers.get('authorization') !== basic || await sent.text() !== body) return Response.json({ error: 'invalid_client' }, { status: 401 });
+        if (await signature(entry, sent) !== built) return Response.json({ error: 'invalid_client' }, { status: 401 });
         return new Response(null, { status: 204 });
       }, true));
     }
@@ -391,11 +391,15 @@ export function fakeProvider<const E extends Entry>(entry: E, data: { key: strin
   return [...routes.sort(([a], [b]) => moreSpecific(a, b)).map(([, route]) => route), ...foreign];
 }
 
-/** What the engine's own request sends (its Basic and its body), read from a fetch that answers nothing; a no-op after. */
-const captured = (send: (fetch: typeof globalThis.fetch) => Promise<unknown>) => new Promise<[string | null, string]>((resolve, reject) => {
+/** What a request the engine signs sends that the fake compares: its Basic, its content type, the entry's own headers
+ * and its body. */
+const signature = async (entry: Entry, sent: Request) =>
+  JSON.stringify([...['authorization', 'content-type', ...Object.keys(entry.http.headers ?? {})].map(name => sent.headers.get(name)), await sent.text()]);
+
+/** What the engine's own request sends, read from a fetch that answers nothing; a no-op after. */
+const captured = (entry: Entry, send: (fetch: typeof globalThis.fetch) => Promise<unknown>) => new Promise<string>((resolve, reject) => {
   send(async (input, init) => {
-    const sent = new Request(input, init);
-    resolve([sent.headers.get('authorization'), await sent.text()]);
+    resolve(await signature(entry, new Request(input, init)));
     throw new Error('captured');
   }).catch(reject);
 });
