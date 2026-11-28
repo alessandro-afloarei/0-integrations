@@ -2,8 +2,8 @@ import { defineProvider } from '../catalogue.js';
 
 /** Brevo: OAuth 2 as a public app, which Brevo reviews before other accounts authorize it, or an API key for your own
  * account; its Developer Terms bar an app from collecting other accounts' API keys:
- * https://developers.brevo.com/docs/apps-developer-terms. The email list answers one page; a send emails its
- * recipients, spending the plan's email credits: https://developers.brevo.com/reference/get-account */
+ * https://developers.brevo.com/docs/apps-developer-terms. A send emails its recipients, spending the plan's email
+ * credits: https://developers.brevo.com/reference/get-account */
 const email = { 'uuid?': 'string', 'messageId?': 'string', 'email?': 'string', 'subject?': 'string', 'date?': 'string',
   'from?': 'string', 'templateId?': 'integer' } as const;
 const recipient = { email: 'string', 'name?': 'string' } as const;
@@ -24,14 +24,16 @@ export const brevo = defineProvider({
   http: { baseUrl: 'https://api.brevo.com/v3', retry: { onlyStated: true } },
   errors: { detail: 'code' },
   identify: { request: { path: '/account' }, id: 'organization_id', name: ['companyName', 'email'] },
+  // The email list is optional in its answer: the walk ends at `count`, "Total number of transactional emails available
+  // on your account according to the passed filter", itself optional, so a page without it is `invalid_response`.
+  paging: { emails: { kind: 'offset', send: { query: 'offset' }, list: 'transactionalEmails', total: { entries: 'count' } } },
   operations: {
-    'emails.list': { docs: `${ref}/get-transac-emails-list`, path: '/smtp/emails',
+    'emails.list': { docs: `${ref}/get-transac-emails-list`, path: '/smtp/emails', paging: 'emails', records: 'transactionalEmails',
       params: { email: { in: 'query', type: 'string', description: 'The recipient.' }, templateId: { in: 'query', type: 'integer' },
         messageId: { in: 'query', type: 'string' },
         startDate: { in: 'query', type: 'string', description: 'YYYY-MM-DD; needs `endDate`, at most a month apart (else the last 30 days).' },
         endDate: { in: 'query', type: 'string', description: 'YYYY-MM-DD; needs `startDate`.' },
-        limit: { in: 'query', type: 'integer', description: '500 by default.' },
-        offset: { in: 'query', type: 'integer', description: 'The index of the first email, 0 by default.' } },
+        limit: { in: 'query', type: 'integer', description: '500 by default.' } },
       anyOf: [['email'], ['templateId'], ['messageId']],
       result: { 'count?': 'integer', 'transactionalEmails?': [email] } },
     'emails.get': { docs: `${ref}/get-transac-email-content`, path: '/smtp/emails/{uuid}', notFound: 'null',
