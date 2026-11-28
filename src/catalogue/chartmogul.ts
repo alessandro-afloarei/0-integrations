@@ -39,10 +39,6 @@ export const chartmogul = defineProvider({
       params: { data_source_uuid: { in: 'body', type: 'string', required: true, description: 'The source the customer is from.' },
         external_id: { in: 'body', type: 'string', required: true, description: 'Your own unique id for the customer.' },
         ...contact, ...address }, result: customer },
-    // Changes the customer's contact and address fields it is sent; it moves no money and reaches no one. A field the
-    // person overrode keeps its value: "an overridden value is protected" from API requests without an override flag.
-    'customers.update': { docs: `${ref}/customers/update/`, method: 'PATCH', path: '/customers/{customer_uuid}', kind: 'write',
-      params: { customer_uuid: customerUuid, ...contact, ...address }, result: customer },
     'invoices.list': { docs: `${ref}/invoices/list/`, path: '/invoices', paging: 'cursor', records: 'invoices',
       params: { customer_uuid: { in: 'query', type: 'string' }, data_source_uuid: { in: 'query', type: 'string' },
         external_id: { in: 'query', type: 'string' }, per_page: perPage },

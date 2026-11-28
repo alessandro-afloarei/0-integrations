@@ -86,12 +86,5 @@ export const ramp = defineProvider({
         state: { in: 'body', type: 'string', description: 'A two-letter US state, such as VA; ignored for non-US vendor countries.' },
         address },
       result: vendor },
-    // Changes a vendor's name, description, country and state only; never its address, where its checks are mailed.
-    'vendors.update': { docs: `${ref}/vendors#patch-developer-v1-vendors-vendor-id`, method: 'PATCH', path: '/vendors/{vendor_id}',
-      kind: 'write', params: { ...vendorId, name: { in: 'body', type: 'string' },
-        display_name: { in: 'body', type: 'string', description: 'An empty string clears it.' },
-        description: { in: 'body', type: 'string' }, country: { in: 'body', type: 'string', description: 'Two letters.' },
-        state: { in: 'body', type: 'string', description: 'A two-letter US state; required when the country is US.' } },
-      result: vendor },
   },
 });
