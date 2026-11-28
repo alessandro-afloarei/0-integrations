@@ -38,7 +38,14 @@ export const page: Promise<{ markdown: string; truncated: boolean }> = client(no
 `);
   write('tsconfig.json', JSON.stringify({ compilerOptions: { strict: true, module: 'nodenext', moduleResolution: 'nodenext',
     target: 'es2023', types: ['node'], noEmit: true, resolveJsonModule: true }, include: ['consumer.ts'] }));
-  run(join(root, 'node_modules/.bin/tsc'), ['-p', dir]);
+  const tsc = join(root, 'node_modules/.bin/tsc');
+  run(tsc, ['-p', dir]);
+  // The folder sits inside the repository, so TypeScript would find a package the tarball does not install in the
+  // repository's own node_modules: every file it reads, TypeScript's own libraries aside, is the consumer's install.
+  const typescript = realpathSync(join(root, 'node_modules/typescript'));
+  const outside = execFileSync(tsc, ['-p', dir, '--listFilesOnly'], { cwd: dir, encoding: 'utf8' }).split('\n')
+    .filter(file => file !== '' && !file.startsWith(dir) && !file.startsWith(typescript));
+  if (outside.length > 0) throw new Error(`these files are not in the tarball's install: ${outside.join(', ')}`);
   const zod = globSync('dist/**/*.d.ts', { cwd: installed }).filter(file => /["']zod(\/[^"']*)?["']/u.test(readFileSync(join(installed, file), 'utf8')));
   if (zod.length > 0) throw new Error(`these declaration files name zod: ${zod.join(', ')}`);
   console.log(`consumer: ${subpaths.length} subpaths import, a consumer file naming them all type-checks, no declaration names zod`);
