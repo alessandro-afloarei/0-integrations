@@ -3,7 +3,7 @@ import { defineProvider } from '../catalogue.js';
 /** Postmark: a server's Server Token, no OAuth 2; a third-party application that interacts with the Service needs
  * Postmark's prior written consent: https://postmarkapp.com/terms-of-service. Domains need the whole account's token,
  * so are left out; a 429 asks to slow down; ErrorCode is a number: https://postmarkapp.com/developer/api/overview
- * Lists are one page; a send emails its recipients, spending the plan's emails: https://postmarkapp.com/pricing.txt */
+ * A send emails its recipients, spending the plan's emails: https://postmarkapp.com/pricing.txt */
 const message = { MessageID: 'string', 'Subject?': 'string', 'From?': 'string', 'Recipients?': 'unknown', 'Status?': 'string',
   'ReceivedAt?': 'string', 'Tag?': 'string', 'MessageStream?': 'string' } as const;
 const ref = 'https://postmarkapp.com/developer/api';
@@ -21,10 +21,12 @@ export const postmark = defineProvider({
   // `user:password` as the secret; X-PM-Webhook-Trace-Id stays the same across retries of one event:
   // https://postmarkapp.com/developer/webhooks/webhooks-overview
   webhook: { kind: 'basic', deliveryId: { header: 'x-pm-webhook-trace-id' } },
+  // The offset is required on the first request too ("offset required Number of messages to skip"), so it sends 0 first,
+  // and the walk ends at `TotalCount`. "Count + Offset cannot exceed 10,000 messages": past that, the provider's 400.
+  paging: { messages: { kind: 'offset', send: { query: 'offset' }, list: 'Messages', first: 0, total: { entries: 'TotalCount' } } },
   operations: {
-    'messages.list': { docs: `${ref}/messages-api#outbound-message-search`, path: '/messages/outbound',
-      params: { count: { in: 'query', type: 'integer', required: true, description: 'At most 500; count and offset together at most 10,000.' },
-        offset: { in: 'query', type: 'integer', required: true, description: 'Messages to skip, 0 for the first page.' },
+    'messages.list': { docs: `${ref}/messages-api#outbound-message-search`, path: '/messages/outbound', paging: 'messages', records: 'Messages',
+      params: { count: { in: 'query', type: 'integer', required: true, description: 'At most 500; the walk ends at the 10,000th message.' },
         messagestream: { in: 'query', type: 'string', description: 'The stream; outbound, the transactional one, by default.' } },
       result: { 'TotalCount?': 'integer', Messages: [message] } },
     'messages.get': { docs: `${ref}/messages-api#outbound-message-details`, path: '/messages/outbound/{messageid}/details',
