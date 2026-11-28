@@ -1,8 +1,8 @@
 import { defineProvider } from '../catalogue.js';
 
-/** ChargeOver REST API v3: the API username and password as Basic, on the instance's host. Lists page by `offset`,
- * counted from 0: https://developer.chargeover.com/docs/api-information/querying/paging/. Webhooks carry the shared
- * secret token in `X-ChargeOver-Key`, nothing signed:
+/** ChargeOver REST API v3: Basic on the instance's host; lists page by `offset` from 0, and a 429 past 250 requests a
+ * minute waits it out: https://developer.chargeover.com/docs/api-information/querying/paging/
+ * https://developer.chargeover.com/docs/api-information/rate-limits/. Webhooks carry a shared token, X-ChargeOver-Key:
  * https://developer.chargeover.com/docs/webhooks-bottom/best-practices/verifying-and-validating-webhooks/ */
 const customer = { customer_id: 'integer', 'company?': 'string', 'superuser_name?': 'string', 'superuser_email?': 'string',
   'external_key?': 'string', 'customer_status_state?': 'string', 'write_datetime?': 'string', 'mod_datetime?': 'string' } as const;
@@ -25,7 +25,7 @@ export const chargeover = defineProvider({
   { name: 'username', title: 'API username' },
   { name: 'password', title: 'API password', secret: true, help: 'The password of your REST API credentials.' }],
   auth: [{ kind: 'key', send: { basic: ['{username}', '{password}'] } }],
-  http: { baseUrl: 'https://{instance}.chargeover.com/api/v3', host: '*.chargeover.com' },
+  http: { baseUrl: 'https://{instance}.chargeover.com/api/v3', host: '*.chargeover.com', retry: { defaultWaitMs: 60_000 } },
   // No endpoint names the instance: a list of one customer checks the credentials.
   identify: { request: { path: '/customer', query: { limit: '1' } } },
   paging: { offset: { kind: 'offset', send: { query: 'offset' }, list: 'response' } },
