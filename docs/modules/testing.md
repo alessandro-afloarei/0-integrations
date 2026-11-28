@@ -132,6 +132,18 @@ Beside the sweep, `e2e/mechanisms/` holds one file per engine concern that only 
 - `webhook-bytes`: a delivery verified over the bytes sent, and a body past the app's cap left unread;
 - `guard`: with no fetch of the app's, a typed host on the loopback refused before anything is sent.
 
+A sign-in with no operation is not refreshed through the app, and one with no read is not sent a 429: the sweep names
+each such step as skipped, with its reason.
+
+The sweep cannot catch a wrong fact. It runs each entry against a fake derived from that same entry, so where an entry
+is wrong but agrees with itself (a path, a method, a host, a header name, where the credential goes, a parameter's name
+or whether it is required, a paging key, a result key or type, a token, refresh or revoke URL, a webhook's header or
+delivery id path), the fake agrees with it and the sweep passes. Only the provider's page, a recording from a real
+account or a live check settles a fact. What the sweep finds is an entry whose facts contradict each other (a records
+path outside its result, a paging shape the engine cannot read, a placeholder with no value), an engine defect in code
+the fake does not share, and a defect of the reference app's wiring. The fake fills the base, the credential and a
+token request with the engine's own functions, so a defect in those is for their unit tests to find.
+
 ## The provider kit
 
 The tests of a provider module with pages run `providerKit(scenario, { recording, fake })` (`src/kit.test-support.ts`):

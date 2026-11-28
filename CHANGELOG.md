@@ -8,13 +8,15 @@ Nothing here is released yet.
   package's own name: a sweep that plays every sign-in of every entry through a reference app
   (`examples/reference-app`) over real sockets on 127.0.0.1, and one file per engine mechanism. `pnpm consumer` packs
   the package, installs the tarball offline, imports every subpath, type-checks a consumer file and checks that no
-  declaration names zod. CI runs both after `pnpm check`, as a job of their own, and before a release.
-- New: `fakeProvider` answers every declared operation the app leaves out, from its `result` (each type name a kit
-  value, a literal itself, a list one element, `{}` with no result); a paged one answers two pages by its shape, then
-  ends. An answer on identify's request also holds identify's answer, and a saved value `values` leaves out is the one
-  the fake answers, so an entry whose base takes a saved id (AWeber's `{accountId}`) needs none given. An app's own
-  answer still wins.
-- New: a fake's operation function is handed its request's `url` (`FakeCall.url`), so an answer can name its next page.
+  declaration names zod. CI runs both as a job of their own, beside `pnpm check`, and before a release.
+- Breaking: `fakeProvider` answers every declared operation the app leaves out, from its `result` (each type name a
+  kit value, a literal itself, a list one element, `{}` with no result); a paged one answers two pages by its shape,
+  then ends. An answer on identify's request also holds identify's answer, and a saved value `values` leaves out is the
+  one the fake answers, so an entry whose base takes a saved id (AWeber's `{accountId}`) needs none given. An app's own
+  answer still wins. An app's test that expected an operation it did not answer to fail (`fakeFetch: no route`) now
+  answers it itself, `() => undefined` for a 404.
+- Breaking: a fake's operation function is handed its request's `url` (`FakeCall.url`, required), so an answer can name
+  its next page; a test that builds a `FakeCall` by hand gives it one.
 - New: `fakeProvider`'s `expiresIn` sets the token answers' `expires_in` (3600 by default): a short one drives a refresh.
 - Breaking: a derived fake grants a code only after its authorize URL was asked for it: the URL answers a 302 to the
   `redirect_uri` with the `code` and the `state` for the client's `client_id` and, unless PKCE is off, an S256

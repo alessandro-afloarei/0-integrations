@@ -21,6 +21,18 @@ browser and a provider would.
 Every route reads at most 1 MiB of body, the app's own choice (the library takes the cap as an argument): past it the
 answer is 413, and a JSON body that does not parse is 400.
 
+This app is a wiring, not a product. A copy adds what it leaves out:
+
+- its own sign-in and tenants: here any caller holding a connection id can call or disconnect it, and every
+  connection belongs to the one tenant `app`;
+- durable stores, with an expiry, for what it keeps in memory: the connects in flight, the connections and the
+  delivery ids it has seen;
+- a delete in its secret store: `DELETE` here forgets the connection but leaves its sealed row, since the in-memory
+  store has none;
+- `Secure` on the state cookie behind TLS (here the app runs on plain HTTP on 127.0.0.1), and a clear of it after the
+  callback;
+- a limit on a paged call, whose records it collects in memory before it answers.
+
 A refused call answers its status family with the error's code alone (`rejected` 401, `rate_limited` 429 with
 `Retry-After`, `not_found` 404, the rest 502), never a provider's body. The app passes `fetch` only when its config
 gives one: in production, none.

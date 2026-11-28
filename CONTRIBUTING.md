@@ -18,12 +18,17 @@ Library tests use fake providers and in-memory stores, so they need no server, d
 `pnpm e2e` builds the package and runs the end-to-end suite in `e2e/` against the build, as an app would use it: it
 imports only the package's own subpaths (`0-integrations/client`), never `src/`, and needs no network. `pnpm consumer`
 packs the package, installs the tarball in a scratch folder with no network, imports every subpath, type-checks a
-consumer file and checks that no declaration file names zod. CI runs `pnpm check`, then `pnpm e2e` and `pnpm consumer`
-as a job of their own.
+consumer file and checks that no declaration file names zod. CI runs `pnpm e2e` and `pnpm consumer` as a job of their
+own, beside `pnpm check`.
 
 An engine mechanism adds its end-to-end case in the pull request that builds it: a file under `e2e/mechanisms/` for what
 only a real exchange shows (a wire behaviour, a wait, a stream), on an inline entry. A new entry adds no test code: the
-sweep runs it.
+sweep runs it. A sign-in's steps run in order, each on what the one before left (the connect first): to run one entry,
+filter by its label (`-t 'linear (oauth2)'`), never by one step's name.
+
+The sweep cannot catch a wrong fact: the fake is derived from the entry, so a fact that is wrong but agrees with itself
+(a path, a header, a paging key, a parameter's name) passes. Only the provider's page, a recording or a live check
+settles a fact; [testing](docs/modules/testing.md#end-to-end) says what the sweep does find.
 
 ## A provider
 
