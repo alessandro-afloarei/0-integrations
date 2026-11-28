@@ -117,7 +117,9 @@ Nothing here is released yet.
   `http.bases`, every OAuth 2 URL, the refresh URL and a revoke's included, a token request's) before the code, the
   client secret or a form secret is read: a bad path value (`..`) in the base or the refresh URL no longer connects,
   and one in a token request's URL is refused before the secret is read. A value the provider supplies later (one
-  `save` keeps, the callback's) is checked when it arrives, the rest of its URL now.
+  `save` keeps, the callback's) is checked when it arrives, the rest of its URL now. A `client` revoke's URL is checked
+  with the app's client id, so one it would refuse is refused before the code is read; `{clientId}` in any other URL
+  is `template_missing`.
 - New: an OAuth 2 entry may keep a value the callback carries as one path segment of its base
   (`save: { realmId: 'callback.realmId' }`), proven by identify before it is kept; `finishConnect` takes `callback` for
   such an entry. Its placeholder occurs once, as one whole segment of the base's path: one in a query, a `#` part, two

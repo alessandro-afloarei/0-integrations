@@ -182,15 +182,21 @@ export function filledHeaders(entry: Entry, values: Values, beforeSave = false):
 
 /** Every URL the entry declares (the base, `http.bases`, the OAuth 2 URLs, a revoke's, a token request's), filled and
  * checked as `filledBase` checks it from the plain values, before a credential is read. A value the provider supplies
- * later (a `save` key: identify's, the token answer's, the callback's; the app's `{clientId}`) stands in, and a host it
- * fills is checked when it arrives: the rest of its URL now. */
-export function checkUrls(entry: Entry, values: Values): void {
-  const later = [...Object.keys(entry.save ?? {}), 'clientId'].filter(name => plainValue(values, name) === undefined);
-  const stood = { ...values, ...Object.fromEntries(later.map(name => [name, 'later'])) };
-  for (const url of declaredUrls(entry)) {
+ * later (a `save` key: identify's, the token answer's, the callback's) stands in, and a host it fills is checked when it
+ * arrives: the rest of its URL now. `{clientId}` fills a `client` revoke's URL alone: the app's id where it is known (an
+ * OAuth 2 start and finish), else a stand-in. */
+export function checkUrls(entry: Entry, values: Values, clientId?: string): void {
+  const check = (url: string, given: Values, names: string[]) => {
+    const later = names.filter(name => plainValue(given, name) === undefined);
     const head = hostPart(url) ?? '';
-    filledBase(entry, stood, placeholders(head).some(name => later.includes(name)) ? `https://later.invalid${url.slice(head.length)}` : url);
-  }
+    filledBase(entry, { ...given, ...Object.fromEntries(later.map(name => [name, 'later'])) },
+      placeholders(head).some(name => later.includes(name)) ? `https://later.invalid${url.slice(head.length)}` : url);
+  };
+  const saved = Object.keys(entry.save ?? {});
+  const signed = entry.revoke !== undefined && 'client' in entry.revoke ? entry.revoke.client.url : undefined;
+  // `declaredUrls` ends with a `client` revoke's URL.
+  for (const url of declaredUrls(entry).slice(0, signed === undefined ? undefined : -1)) check(url, values, saved);
+  if (signed !== undefined) check(signed, clientId === undefined ? values : { ...values, clientId }, clientId === undefined ? [...saved, 'clientId'] : saved);
 }
 
 /** The base a declared call names (`Call.base`), as an app's own base: one of `http.bases`, used as written, so one with a

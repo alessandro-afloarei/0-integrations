@@ -5,7 +5,9 @@ import { defineProvider, signInWith, type Entry, type Field, type SignIn } from 
 import { aircall } from './catalogue/aircall.js';
 import { apollo } from './catalogue/apollo.js';
 import { attio as attioEntry } from './catalogue/attio.js';
+import { acuity } from './catalogue/acuity.js';
 import { github } from './catalogue/github.js';
+import { kit } from './catalogue/kit.js';
 import { gitlab } from './catalogue/gitlab.js';
 import { google } from './catalogue/google.js';
 import { intercom } from './catalogue/intercom.js';
@@ -1237,5 +1239,44 @@ describe('every URL a connect can fill from the plain values is checked before a
     await expect(finishConnect(entry, { get secret() { reads++; return { clientSecret: 's' }; }, values: { tenant: '..' }, fetch: http.fetch }))
       .rejects.toThrow(new TypeError('base_value_invalid: tenanted {tenant}'));
     expect([reads, http.calls]).toEqual([0, []]);
+  });
+});
+
+describe("the app's client id fills a client revoke's URL alone, checked with the app's own id", () => {
+  const answering = () => fakeFetch([{ url: /./u, respond: () => Response.json({ access_token: 'a', token_type: 'bearer', id: 'u' }) }]);
+  const signed = defineProvider({ id: 'signed', name: 'Signed', scopes: { default: [] },
+    auth: [{ kind: 'oauth2', authorizeUrl: 'https://auth.k.test/authorize', tokenUrl: 'https://auth.k.test/token', pkce: false }],
+    revoke: { client: { url: 'https://auth.k.test/apps/{clientId}/revoke', token: 'access', body: { token: '{token}' } } },
+    http: { baseUrl: 'https://api.k.test' }, identify: { request: { path: '/me' }, id: 'id' } });
+
+  it.each([['..', 'base_value_invalid'], ['.', 'base_value_invalid'], ['', 'template_missing']])(
+    'a client id the revoke URL refuses (%j) refuses the start, and the finish before the code or the secret is read', async (clientId, code) => {
+    const http = answering();
+    const reads: string[] = [];
+    const refused = new TypeError(`${code}: signed {clientId}`);
+    await expect(startConnect(signed, { ...start, clientId })).rejects.toThrow(refused);
+    await expect(finishConnect(signed, { client: { clientId, get clientSecret() { reads.push('secret'); return 's'; } },
+      get code() { reads.push('code'); return 'c'; }, redirectUri: callback, fetch: http.fetch, onRevokeFailed: vi.fn() })).rejects.toThrow(refused);
+    expect([reads, http.calls]).toEqual([[], []]);
+  });
+
+  it('a `{clientId}` in any other URL is unresolved: an OAuth 2 start and a form finish are template_missing, with nothing read or sent', async () => {
+    const based: Entry = { id: 'signed', name: 'Signed', scopes: { default: [] }, auth: signed.auth, http: { baseUrl: 'https://api.k.test/{clientId}' } };
+    await expect(startConnect(based, start)).rejects.toThrow(new TypeError('template_missing: signed {clientId}'));
+    const form: Entry = { id: 'signed', name: 'Signed', fields: [{ name: 'apiKey', title: 'Key', secret: true }], auth: [{ kind: 'key' }],
+      http: { baseUrl: 'https://api.k.test/{clientId}' } };
+    const http = answering();
+    let reads = 0;
+    await expect(finishConnect(form, { secret: { get apiKey() { reads++; return 'k'; } }, fetch: http.fetch }))
+      .rejects.toThrow(new TypeError('template_missing: signed {clientId}'));
+    expect([reads, http.calls]).toEqual([0, []]);
+  });
+
+  it.each([['GitHub', github], ['Acuity Scheduling', acuity], ['Kit', kit]] as const)('%s connects as before', async (_, entry) => {
+    const begun = await startConnect(entry, start);
+    const http = fakeFetch(fakeProvider(entry, { key: 'k', client }));
+    await http.fetch(begun.url);
+    await expect(finishConnect(entry, { client, code: 'kit-code', redirectUri: callback, codeVerifier: begun.codeVerifier, fetch: http.fetch,
+      onRevokeFailed: vi.fn() })).resolves.toMatchObject({ secret: { accessToken: 'k' } });
   });
 });

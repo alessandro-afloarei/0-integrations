@@ -57,7 +57,7 @@ export async function startConnect(entry: Entry, options?: OAuthStart): Promise<
   if (auth.kind !== 'oauth2') return { kind: 'form', fields: entry.fields ?? [] };
   if (!options) throw new TypeError('oauth_options_required');
   const values = plainOf(entry, options.values ?? {});
-  checkUrls(entry, values); // before the person leaves
+  checkUrls(entry, values, options.clientId); // before the person leaves
   const pkce = auth.pkce === false ? undefined : await pkcePair();
   const url = authorizeUrl(entry, { ...options, values, scopes: entry.scopes?.default ?? [], ...(pkce ? { codeChallenge: pkce.challenge } : {}) });
   filledHeaders(entry, values, true); // and the headers, the saved ones left out
@@ -91,7 +91,7 @@ export async function finishConnect(entry: Entry, input: Omit<OAuthFinish, 'clie
   if (!('code' in input)) throw new TypeError('oauth_options_required');
   // Read again, as a stored value is trusted no more than a typed one: the token URL is filled from these.
   const values = plainOf(entry, input.values ?? {});
-  checkUrls(entry, values); // every URL checked before the code, the verifier or the client secret is read
+  checkUrls(entry, values, input.client.clientId); // every URL checked before the code, the verifier or the client secret is read
   filledHeaders(entry, values, true); // as at the start: a hostile value never costs a grant cleanup cannot revoke
   // A value the callback carries: exactly one, not blank, filling the base, before the code is read (a caller's is ignored).
   const carried = Object.fromEntries(callbackNames(entry).map(name => {
