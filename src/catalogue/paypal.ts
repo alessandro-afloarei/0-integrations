@@ -16,23 +16,27 @@ const page = { in: 'query', type: 'integer', description: 'The page number, from
 const ref = 'https://developer.paypal.com/api';
 
 /** PayPal's REST API with an app's client ID and secret: a token from `/v1/oauth2/token`, live or sandbox, requested
- * again when it runs out. It reaches the account that owns the app, which the token answer names; for other merchants
- * PayPal asks for its partner network (https://developer.paypal.com/api/transaction-search/v1). PayPal requires
- * `Accept: application/json` on a call that answers a body (https://developer.paypal.com/api/rest/requests/). */
+ * again when it runs out. It reaches the account that owns the app (the token answer names the app); for other
+ * merchants PayPal asks for its partner network (https://developer.paypal.com/api/transaction-search/v1). Errors name
+ * their code in `name` (https://developer.paypal.com/api/rest/responses/). PayPal requires `Accept: application/json`
+ * on a call that answers a body (https://developer.paypal.com/api/rest/requests/). */
 export const paypal = defineProvider({
   id: 'paypal', name: 'PayPal', docs: 'https://developer.paypal.com/api/rest/authentication/',
   categories: ['finance'],
   fields: [{ name: 'apiHost', title: 'Environment', choices: hosts,
     default: 'api-m.paypal.com', help: 'Live, or the sandbox for testing.' },
-  { name: 'clientId', title: 'Client ID' }, { name: 'clientSecret', title: 'Secret', secret: true }],
+  { name: 'clientId', title: 'Client ID' }, { name: 'clientSecret', title: 'Secret', secret: true,
+    help: 'Your own app\'s secret, for your own PayPal account: to use the API on behalf of other merchants, PayPal asks you to be part of its partner network.' }],
   auth: [{ kind: 'token', request: { url: 'https://{apiHost}/v1/oauth2/token', body: { grant_type: 'client_credentials' },
     basic: ['{clientId}', '{clientSecret}'] } }],
   http: { baseUrl: 'https://{apiHost}', host: hosts, headers: { accept: 'application/json' },
     retry: { onlyStated: true } },
+  errors: { detail: 'name' },
   identify: { id: 'tokenAnswer.app_id' },
-  paging: { page: { kind: 'page', send: { query: 'page' }, list: 'items' } },
-  // PayPal's REST API has no customers object. Subscriptions, products and transactions answer one page each: their
-  // `page` and `page_size` are the caller's.
+  paging: { page: { kind: 'page', send: { query: 'page' }, list: 'items' },
+    subscriptions: { kind: 'page', send: { query: 'page' }, list: 'subscriptions' } },
+  // PayPal's REST API has no customers object. Products and transactions answer one page each (their records lists
+  // are never empty, so a page past the end would leave the list out): their `page` and `page_size` are the caller's.
   operations: {
     'invoices.list': { docs: `${ref}/invoicing/v2/invoices-list`, path: '/v2/invoicing/invoices', paging: 'page', records: 'items',
       params: { page_size: { in: 'query', type: 'integer', description: '1 to 100, 20 by default.' } },
@@ -57,10 +61,11 @@ export const paypal = defineProvider({
         page_size: { in: 'query', type: 'integer', description: '1 to 500, 100 by default.' } },
       result: { 'transaction_details?': [transaction], 'page?': 'integer', 'total_pages?': 'integer' } },
     'subscriptions.list': { docs: `${ref}/subscriptions/v1/subscriptions-list`, path: '/v1/billing/subscriptions',
+      paging: 'subscriptions', records: 'subscriptions',
       params: { statuses: { in: 'query', type: 'string', description: 'A comma-separated list of ACTIVE, SUSPENDED, CANCELLED and EXPIRED.' },
-        plan_ids: { in: 'query', type: 'string', description: 'A comma-separated list of up to 70 plan IDs.' }, page,
+        plan_ids: { in: 'query', type: 'string', description: 'A comma-separated list of up to 70 plan IDs.' },
         page_size: { in: 'query', type: 'integer', description: '1 to 20, 10 by default.' } },
-      result: { 'subscriptions?': [subscription] } },
+      result: { subscriptions: [subscription] } },
     'subscriptions.get': { docs: `${ref}/subscriptions/v1/subscriptions-get`, path: '/v1/billing/subscriptions/{id}',
       params: { id: { in: 'path', type: 'string', required: true } }, result: subscription },
     'products.list': { docs: `${ref}/catalog-products/v1/products-list`, path: '/v1/catalogs/products',
