@@ -401,7 +401,7 @@ type TokenRequest = { url: Template; body: Record<string, Template>; json?: true
   read by their status alone, before the body is read, as an RFC 7009 revoke's are (`request_failed`, `rate_limited`
   and `unavailable` with the stated wait), whatever code the body names and however it breaks. A 2xx the entry's
   `errors.failed` does not mark, `invalid_grant` on a 400 or a 401 (RFC 6749 §5.2), a revoked code and a `goneErrors`
-  code are done; any other answer is classified as a call's is.
+  code are done; `invalid_grant` on any other status never is; any other answer is classified as a call's is.
   No error detail holds the secret, the token or the client's Basic value, raw or form-encoded, whether it is sent
   or not. `{ url, token }` stays RFC 7009's default; `client` is for a page that differs from it (GitHub's DELETE of the
   one token, by Basic, the token in a JSON body).

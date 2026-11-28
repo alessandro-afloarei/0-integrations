@@ -252,6 +252,7 @@ export async function revokeGrant<const E extends Entry>(entry: E, input: { acce
   const { revoke } = entry;
   checkHosts(entry, input.values);
   if (revoke === undefined) return;
+  let refusedElsewhere = false;
   try {
     if ('url' in revoke) {
       const { client } = input;
@@ -281,9 +282,11 @@ export async function revokeGrant<const E extends Entry>(entry: E, input: { acce
       // A limit, an outage or a redirect by its status alone, as an RFC 7009 revoke reads it: never a gone grant.
       const decided = unanswered(entry, response);
       if (decided) throw decided;
-      // RFC 6749 §5.2: `invalid_grant` is a refusal (400 or 401). A 2xx is done unless the entry's rules find it failed.
-      if ([400, 401].includes(response.status) && readPath(response.data, 'error') === 'invalid_grant') return;
-      const failed = classify(entry, response);
+      // RFC 6749 §5.2: `invalid_grant` is a refusal (400 or 401), done there; on any other status no revoked code or
+      // `goneErrors` entry reads it as gone. A 2xx is done unless the entry's rules find it failed.
+      refusedElsewhere = readPath(response.data, 'error') === 'invalid_grant';
+      if (refusedElsewhere && [400, 401].includes(response.status)) return;
+      const failed = classify(refusedElsewhere ? { http: entry.http, errors: { ...entry.errors, revoked: [] } } : entry, response);
       if (failed) throw failed;
       return;
     }
@@ -297,8 +300,8 @@ export async function revokeGrant<const E extends Entry>(entry: E, input: { acce
     if (decided) throw decided;
     responseJson(entry, response);
   } catch (error) {
-    const gone = error instanceof GrantRevoked || (error instanceof ProviderHttpError && error.detail !== null
-      && (revoke.goneErrors ?? []).includes(error.detail));
+    const gone = !refusedElsewhere && (error instanceof GrantRevoked || (error instanceof ProviderHttpError && error.detail !== null
+      && (revoke.goneErrors ?? []).includes(error.detail)));
     if (!gone) throw error;
   }
 }

@@ -77,7 +77,8 @@ with no `revoke` or a grant without the token it names once its URLs pass: the r
 request revoke's base) are filled from `values` and checked before a token is read, so one given no token is
 `template_missing`, `base_value_invalid` or `base_host_refused` when its `values` are missing or refused. A request revoke's answer is read as any JSON call's: its 404
 is `not_found` (a missing route, not a gone token), and a 2xx without JSON is `invalid_response`; a 3xx it does not
-follow, a 429 and a 5xx are read by their status alone, before the body, as a `client` revoke's are.
+follow, a 429 and a 5xx are read by their status alone, before the body, as a `client` revoke's are. A `client` revoke
+counts `invalid_grant` as done only on a 400 or a 401.
 
 ## A `token` entry: `tokenSource`
 

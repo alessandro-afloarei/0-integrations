@@ -1261,6 +1261,14 @@ describe('a revoke the app\'s client signs', () => {
       expect(fake.calls).toHaveLength(1);
     });
 
+  test.each([403, 404, 409])('`invalid_grant` on a %i is never done, even where `errors.revoked` and `goneErrors` list it', async status => {
+    const listed = defineProvider({ ...deleting, errors: { detail: 'error', revoked: ['invalid_grant'] },
+      revoke: { ...deleting.revoke, goneErrors: ['invalid_grant'] } });
+    const fake = answering(() => Response.json({ error: 'invalid_grant' }, { status }));
+    await expect(revokeGrant(listed, { ...grant, client, fetch: fake.fetch })).rejects.toBeInstanceOf(ProviderHttpError);
+    expect(fake.calls).toHaveLength(1);
+  });
+
   test('a 2xx the entry marks failed is not done', async () => {
     const marked = defineProvider({ ...deleting, errors: { detail: 'error', failed: { path: 'ok', equals: false } } });
     const fake = answering(() => Response.json({ ok: false, error: 'not_revoked' }));
