@@ -80,17 +80,14 @@ export function verifyWebhook(webhook: Webhook, request: WebhookRequest, secret:
   });
 }
 
-/** What an app dedupes a delivery on: the declared header, or the body's paths joined with `:`; null when one is missing.
- * Read it only after `verifyWebhook` accepted the request. */
+/** What an app dedupes a delivery on: the declared header, or the body's paths joined with `:`, each a non-empty string
+ * or a non-negative safe integer as its digits; null when one is missing or is any other value (a number past 2^53
+ * would round into another event's id). Read it only after `verifyWebhook` accepted the request. */
 export function deliveryId(webhook: Webhook, request: WebhookRequest): string | null {
   const source = webhook.deliveryId;
   if (source === undefined) return null;
   if ('header' in source) return request.headers.get(source.header) || null;
-  if (source.each !== undefined) return null;
-  const body = parseJson(Buffer.from(request.rawBody).toString('utf8'));
-  const parts = source.body.map(path => readPath(body, path));
-  return parts.every((part): part is string | number => (typeof part === 'string' && part !== '') || typeof part === 'number')
-    ? parts.join(':') : null;
+  return source.each === undefined ? idOf(source.body, parseJson(Buffer.from(request.rawBody).toString('utf8'))) : null;
 }
 
 /** Each event's id in a delivery that holds a list of them (`deliveryId.each`), in the list's order: its `body` paths

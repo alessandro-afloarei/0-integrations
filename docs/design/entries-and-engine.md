@@ -686,7 +686,9 @@ type Webhook = (
 `verifyWebhook(entry.webhook, request, secret)` is a boolean over the raw body bytes: it never throws on a hostile
 request. Every comparison is constant time over buffers of equal length, a timestamp is inside its tolerance (item 3),
 and a signature header longer than 8 KiB is `false` before it is parsed.
-`deliveryId` is what an app dedupes on; several body paths are joined with `:`. A catalogue entry's `deliveryId` is
+`deliveryId` is what an app dedupes on; several body paths are joined with `:`. A body id is a non-empty string, or a
+non-negative safe integer as its digits; any other value (a number past 2^53, a fraction, a negative) is none, so the
+delivery id is null and the app decides, as for a missing id. A catalogue entry's `deliveryId` is
 signed content where the scheme signs anything: a body path for `hmac` and `ed25519`, the signed id header for
 `standard`. `basic` and `token` sign nothing, so a header is no weaker than the body there.
 With `each`, one delivery holds a list of events, at that path of the body or the body itself with `true`, and `body`

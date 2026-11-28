@@ -899,3 +899,15 @@ test('eventIds reads 1,000 events; deliveryId is null for a webhook whose events
   expect(deliveryId(batched, request({}, Buffer.from(thousand)))).toBeNull();
   expect(eventIds(stripe.webhook, request({}, Buffer.from('{"id":"evt_1"}')))).toBeNull();
 });
+
+test.each([['9007199254740993', null], ['9007199254740992', null], ['12', '12'], ['1.5', null], ['-1', null], ['1e21', null], ['1e400', null], ['"evt_1"', 'evt_1']])(
+  'a body delivery id %s reads %j: a number that is no non-negative safe integer is none, never a rounded id', (raw, id) => {
+    const numbered: Webhook = { kind: 'hmac', header: 'x-sig', deliveryId: { body: ['id'] } };
+    expect(deliveryId(numbered, request({}, Buffer.from(`{"id":${raw}}`)))).toBe(id);
+  });
+
+test('a body delivery id of two paths is null when one is no safe integer', () => {
+  const pair: Webhook = { kind: 'hmac', header: 'x-sig', deliveryId: { body: ['meta.version', 'meta.id'] } };
+  expect(deliveryId(pair, request({}, Buffer.from('{"meta":{"version":"2.0","id":9007199254740993}}')))).toBeNull();
+  expect(deliveryId(pair, request({}, Buffer.from('{"meta":{"version":"2.0","id":7}}')))).toBe('2.0:7');
+});
