@@ -1156,7 +1156,8 @@ Cut from Stage B: a DNS pre-check for an app's own `fetch` (the guarded fetch is
 and paging in the derived fake (an operation's function sees the raw request and answers each page itself); a
 skeleton per sign-in kind (one key skeleton; the guide says how to change `auth`).
 
-OAuth 1, JWT and service-account sign-in, and multipart bodies wait for the first provider that needs them.
+OAuth 1, JWT and service-account sign-in wait for the first provider that needs them; multipart bodies wait for three
+providers, as every mechanism does.
 
 ## Invariants this phase keeps
 
