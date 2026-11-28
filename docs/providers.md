@@ -1,7 +1,7 @@
 # Providers
 
-Generated from `src/catalogue/` by `pnpm providers`: do not edit. 164 providers: 164 declared, 0 recorded;
-752 typed operations; webhooks: basic 4, ed25519 1, hmac 54, standard 8, token 6. What waits is in the [waiting list](waiting-list.md).
+Generated from `src/catalogue/` by `pnpm providers`: do not edit. 165 providers: 165 declared, 0 recorded;
+758 typed operations; webhooks: basic 4, ed25519 1, hmac 54, standard 8, token 6. What waits is in the [waiting list](waiting-list.md).
 
 | Provider | Categories | Sign-in | Operations | Webhook | Tier |
 |---|---|---|---|---|---|
@@ -43,6 +43,7 @@ Generated from `src/catalogue/` by `pnpm providers`: do not edit. 164 providers:
 | [Superhuman Docs (formerly Coda)](https://docs.superhuman.com/developers/apis/v1#operation/whoami) | docs | key | pages.list, pages.get, pages.create, pages.update, docs.list | — | declared |
 | [Cognism](https://developers.cognism.com/#authentication) | sales | key | contacts.search, contacts.get, accounts.search, accounts.get | — | declared |
 | [Confluence](https://developer.atlassian.com/cloud/confluence/oauth-2-3lo-apps/) | docs | OAuth 2 | pages.list, pages.get, pages.create, pages.update, spaces.list | — | declared |
+| [Constant Contact](https://v3.developer.constantcontact.com/api_guide/oauth2-authorization/server-flow) | marketing | OAuth 2 | contactLists.list, contacts.list, contacts.get, contacts.create, emailCampaigns.list, emailCampaigns.get | — | declared |
 | [Crisp](https://docs.crisp.chat/guides/rest-api/authentication/website-token/) | support | key | conversations.list, conversations.get, conversations.create, conversations.update, messages.list, messages.create, people.list | — | declared |
 | [Customer.io](https://docs.customer.io/accounts/settings/managing-credentials) | marketing | key | segments.list, customers.search, customers.get, newsletters.list, newsletters.get | hmac | declared |
 | [Customerly](https://customerly.readme.io/reference/get_officialcustomerly_apipublic_v2_me_me_getme) | support | key | conversations.list, conversations.get, conversations.create, conversations.update, messages.list, messages.create, contacts.list | — | declared |
@@ -145,7 +146,7 @@ Generated from `src/catalogue/` by `pnpm providers`: do not edit. 164 providers:
 | [Slack](https://docs.slack.dev/authentication/installing-with-oauth) | chat | OAuth 2 | — | hmac | declared |
 | [Slite](https://developers.slite.com/docs/getting-started) | docs | key | notes.list, notes.get, notes.create, notes.update | — | declared |
 | [Smartsheet](https://developers.smartsheet.com/api/smartsheet/guides/basics/authentication.md) | tasks | key | rows.list, rows.get, rows.create, rows.update, sheets.list | — | declared |
-| [Sprout Social](https://api.sproutsocial.com/docs/#accessing-the-apis) | marketing | key | profiles.list, publishingPosts.get, publishingPosts.create | — | declared |
+| [Sprout Social](https://api.sproutsocial.com/docs/#accessing-the-apis) | marketing | key, token | profiles.list, publishingPosts.get, publishingPosts.create | — | declared |
 | [Stripe](https://docs.stripe.com/api/authentication) | finance | key | — | hmac | declared |
 | [SurveyMonkey](https://api.surveymonkey.com/v3/docs) | marketing | OAuth 2 | surveys.list, surveys.get, responses.list, responses.get | hmac | declared |
 | [Tally](https://developers.tally.so/api-reference/api-keys) | marketing | key | forms.list, forms.get, submissions.list, submissions.get | — | declared |

@@ -113,8 +113,14 @@ Nothing here is released yet.
 - New: an OAuth 2 entry may keep a value the callback carries as one path segment of its base
   (`save: { realmId: 'callback.realmId' }`), proven by identify before it is kept; `finishConnect` takes `callback` for
   such an entry. QuickBooks Online is a new entry (sign-in, identify, `customers.get`).
-- Breaking: a revoke may be one request the app's OAuth client signs (`revoke: { client }`); GitHub revokes its grant
-  this way, so `revokeGrant` needs `client` for it.
+- Breaking: a revoke may be one request the app's OAuth client signs (`revoke: { client }`); GitHub, Acuity Scheduling
+  and Kit revoke their grants, so `revokeGrant` needs `client` for them.
+- New: Sprout Social adds its machine-to-machine token (client credentials, `scope=organization_id`) as a second
+  sign-in, after its API token: `signInWith(sproutsocial, 'token')`, its fields `clientId`, `clientSecret` and
+  `customerId`.
+- New entry: Constant Contact (`marketing`, the audience half): OAuth 2 alone, its contact lists, contacts (list, get,
+  create) and email campaigns (list, get). A new app is private until Constant Contact approves it. Every entry is
+  `declared`.
 - New: a parameter's type may be a literal (`true`, `'agent'`), at the top level, inside an object or in each list
   element; an argument fits only that value. Missive sends mail (`messages.create`, `drafts.send: true`), naming its
   sender by address only (`from_field: { address }`). A boolean literal goes wherever `boolean` goes (a path, a
