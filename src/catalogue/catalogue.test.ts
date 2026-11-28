@@ -12,7 +12,7 @@ import { callBase, credentialOf, filledBase } from '../http.js';
 import { refreshGrant, revokeGrant } from '../oauth.js';
 import { retryPolicy } from '../http-response.js';
 import { BAD_KEY, catalogueEntries, catalogueRecordings, GOOD_KEY, recordedSignIn, replayProblem, signIn } from '../kit.test-support.js';
-import { argumentShape, clashing, declaredUrls, ENGINE_PARAMS, hostPart, hostSplit, isLiteral, namedHosts, oauthUrls, pagedParam, pagedRecords, pagingPlaced, placed, placeholders, shapeAt } from '../rules.js';
+import { argumentShape, callbackDerived, callbackNames, callbackRefused, clashing, declaredUrls, ENGINE_PARAMS, hostPart, hostSplit, isLiteral, namedHosts, oauthUrls, pagedParam, pagedRecords, pagingPlaced, placed, placeholders, shapeAt } from '../rules.js';
 import { fakeDelivery, fakeFetch, fakeProvider, kitValues } from '../testing.js';
 import { tierOf } from '../tier.js';
 import { challengeAnswer, verifyWebhook } from '../webhooks.js';
@@ -110,7 +110,7 @@ const PAGING_PLACED = 'a GraphQL operation paged only on a shape whose `send` is
 const ONE_OF_EACH = 'at most one sign-in of each kind in `auth`: an app picks one by its kind';
 const DELIVERY_SIGNED = 'no header `deliveryId` on a signed webhook (`hmac`, `ed25519`): its signature does not cover a header, so a replay renames it; read the id from the body';
 const RETRY_UNLESS = '`retry.unless` lists one or more conditions, each stating a part: an empty one would hold for every answer and stop every retry';
-const KEY_OR_TOKEN = 'a `key` or a `token` sign-in, never both: the key is the one the person enters';
+const KEY_THEN_TOKEN = 'the `key` sign-in before the `token` one: the recorder records the first that is not OAuth 2, the key a person pastes';
 const OAUTH_FIRST = 'OAuth 2 first, then the key or token: an entry used whole is its first sign-in, the one providers ask apps for other people to use';
 const OWN_FIRST = "no own `fields`, `http` or `identify` on the first sign-in: its part is the entry's top level";
 const CLIENT_AUTH = "`clientAuth` is `'basic'` or `'none'`, or left out (the client's id and secret in the body)";
@@ -145,14 +145,17 @@ const entrySchema = z.strictObject({
       token: z.string().regex(/\S/u, "a token request's `token` is the token's path in the answer: give it, or leave it out")
         .optional() }) }),
   ])).min(1).refine(auth => new Set(auth.map(item => item.kind)).size === auth.length, ONE_OF_EACH)
-    .refine(auth => !(auth.some(item => item.kind === 'key') && auth.some(item => item.kind === 'token')), KEY_OR_TOKEN)
+    .refine(auth => { const at = (kind: string) => auth.findIndex(item => item.kind === kind); return at('key') < at('token') || at('token') < 0; }, KEY_THEN_TOKEN)
     .refine(auth => auth[0]?.kind === 'oauth2' || !auth.some(item => item.kind === 'oauth2'), OAUTH_FIRST)
     .refine(([first]) => !Object.keys(own).some(name => first !== undefined && name in first), OWN_FIRST),
   scopes: z.strictObject({ default: z.array(z.string()), requireGranted: z.literal(true).optional() }).optional(),
   identify,
   save: z.record(z.string(), value).optional(),
   revoke: z.union([z.strictObject({ url: https, token: z.array(z.enum(['refresh', 'access'])), goneErrors: z.array(z.string()).optional() }),
-    z.strictObject({ request, goneErrors: z.array(z.string()).optional() })]).optional(),
+    z.strictObject({ request, goneErrors: z.array(z.string()).optional() }),
+    z.strictObject({ client: z.strictObject({ url: https, method: z.literal('DELETE', "a `client` revoke's `method` is 'DELETE' or left out (POST)").optional(),
+      token: z.enum(['access', 'refresh']), body: z.record(z.string(), z.string()), json: z.literal(true).optional(),
+      basic: z.tuple([template, template]).optional() }), goneErrors: z.array(z.string()).optional() })]).optional(),
   http: z.strictObject({ baseUrl: https, host: hostPatterns, bases: z.record(z.string(), https).optional(), headers: z.record(headerName, template.regex(/^\P{Cc}*$/u, 'an `http.headers` value holds no control character'), { error: issue => (issue.code === 'invalid_key' ? headerMessage : undefined) }).optional(),
     timeoutMs: z.number().int().positive().optional(), minIntervalMs: z.number().int().nonnegative().optional(),
     retry: z.strictObject({ limit: z.number().int().nonnegative().optional(), maxWaitMs: z.number().int().nonnegative().optional(),
@@ -265,6 +268,10 @@ const NEAR_TYPE_NAME = 'no string literal that differs from a type name by its c
 const NULLABLE_LITERAL = 'no `nullable` on a parameter whose type is a literal (it would send `null` beside the one value): leave `nullable` out';
 const ONE_QUERY_TEXT = 'each GraphQL operation its own query text: two with the same text are one operation, so declare one';
 const RESULT_LITERAL = "no literal type in an operation's `result` (a record holding another value would be skipped, silently): give the key its type name";
+const CALLBACK_VALUE = "a `callback.*` value kept by `save` under its own parameter's name (never `code`, `state`, `error`, `error_description`, `error_uri` or `iss`), on an entry whose one sign-in is OAuth 2 with an identify request on its own base, its placeholder once in the base, one whole segment of its path (never a host, a query, a `#` part or part of a segment) that no `.` or `..` segment of the base or identify's path removes, and in no other URL or header, every other placeholder of the base a plain field";
+const CALLBACK_HEADER = 'no `http.headers` value names a callback value or a saved value derived from it: one fills exactly one path segment of the base and nothing else';
+const CLIENT_REVOKE = "a `client` revoke on an OAuth 2 entry, its body naming `{token}`, its templates only `{token}`, `{clientId}`, `{clientSecret}` and plain fields, its URL no `{token}` or `{clientSecret}` and no `{clientId}` in its host, and `{clientSecret}` once (in `basic` or the body), never beside `clientAuth: 'none'`";
+const ONE_CHOSEN_HOST = 'at most one plain field with `choices` fills a host on each sign-in (two would let a live sign-in pair with a sandbox base): an environment that moves two hosts declares its live hosts';
 const PLACED = "a `params[].in` the operation's request has (a path parameter in its `path`, no body or form on a GET, never a body beside a form, only variables on GraphQL, a header a scalar, never `nullable`, never named `content-type`, `host` or a sign-in's credential header)";
 const runnable = {
   // The host the URL parser reads is then the host part every other rule reads.
@@ -370,7 +377,7 @@ const runnable = {
   },
   // No silent GET to the base URL.
   "an `identify.request` whenever a value reads identify's answer": (entry: Entry) => entry.identify?.request !== undefined
-    || lookupNames(entry).every(name => name.startsWith('tokenAnswer.') || name.startsWith('connection.')),
+    || lookupNames(entry).every(name => ['tokenAnswer.', 'connection.', 'callback.'].some(root => name.startsWith(root))),
   // The engine withholds these keys; an entry naming one would read nothing where it meant the token.
   'no `identify` or `save` value that reads a token from `tokenAnswer.*`, its own or one nested (never returned: read another key)': (entry: Entry) => {
     const auth = entry.auth[0];
@@ -492,6 +499,27 @@ const runnable = {
     .every(name => plainFields(entry).includes(name) || (which === 'refresh' && Object.hasOwn(namedHosts(entry), name)))),
   // The rule the engine runs before every OAuth 2 request and every call on a named base.
   [HOST_SPLIT]: (entry: Entry) => !hostSplit(entry),
+  // The client's secret and the grant's token travel only where the page puts them: never in a URL, never twice.
+  [CLIENT_REVOKE]: (entry: Entry) => {
+    const signed = entry.revoke !== undefined && 'client' in entry.revoke ? entry.revoke.client : undefined;
+    if (signed === undefined) return true;
+    const [auth] = entry.auth;
+    const inBody = Object.values(signed.body).flatMap(placeholders);
+    const named = [...inBody, ...(signed.basic ?? []).flatMap(placeholders), ...placeholders(signed.url)];
+    const secrets = [...inBody, ...(signed.basic ?? []).flatMap(placeholders)].filter(name => name === 'clientSecret').length;
+    return auth.kind === 'oauth2' && inBody.includes('token') && named.every(name => ['token', 'clientId', 'clientSecret', ...plainFields(entry)].includes(name))
+      && !placeholders(signed.url).some(name => name === 'token' || name === 'clientSecret') && !placeholders(hostPart(signed.url) ?? '').includes('clientId')
+      && secrets <= 1 && !(auth.clientAuth === 'none' && secrets > 0);
+  },
+  [ONE_CHOSEN_HOST]: (entry: Entry) => new Set(declaredUrls(entry).flatMap(url => placeholders(hostPart(url) ?? ''))
+    .filter(name => (entry.fields ?? []).some(field => field.name === name && field.choices !== undefined))).size <= 1,
+  // The callback is the person's browser: what it carries is plain data, proven by identify before it is kept.
+  // The base is filled to check the value before the exchange, so it names nothing the token answer or identify gives.
+  [CALLBACK_VALUE]: (entry: Entry, whole: Entry = entry) => callbackRefused(whole) === undefined
+    && reads(entry, 'callback.').every(name => callbackNames(entry).includes(name.slice('callback.'.length)))
+    && (callbackNames(entry).length === 0 || placeholders(entry.http.baseUrl).every(name => plainFields(entry).includes(name) || callbackNames(entry).includes(name))),
+  // A header is no path segment: a value the person can edit there would reach every request as they wrote it.
+  [CALLBACK_HEADER]: (entry: Entry) => Object.values(entry.http.headers ?? {}).every(template => !placeholders(template).some(name => callbackDerived(entry).has(name))),
   // The walk stops on the shape's list; records read elsewhere would end the list after its first page, silently.
   "an operation on a `page`, `offset` or `last` shape whose `records` is the shape's `list` (both left out for a list at the answer's top level)": (entry: Entry) =>
     operations(entry).every(op => { const shape = op.paging === undefined ? undefined : entry.paging?.[op.paging];
@@ -555,7 +583,7 @@ describe.each(entries)('%s', (id, entry) => {
         const back = new URL((await fetch(start.url, { redirect: 'manual' })).headers.get('location') ?? '');
         expect([`${back.origin}${back.pathname}`, back.searchParams.get('state')]).toEqual([redirectUri, 'kit-state']);
         const connected = finishConnect(one, { client, code: code === 'good' ? back.searchParams.get('code') ?? '' : 'kit-bad-code',
-          redirectUri, codeVerifier: start.codeVerifier, values: start.values, fetch, onRevokeFailed: error => { throw error; } });
+          redirectUri, codeVerifier: start.codeVerifier, values: start.values, callback: back.searchParams, fetch, onRevokeFailed: error => { throw error; } });
         // A refused code connects nothing: no grant existed, so it is `rejected`, never a revoked grant.
         if (code === 'bad') return expect(connected).rejects.toEqual(new ProviderHttpError('rejected', 400, 'invalid_grant'));
         const { secret, values, account } = await connected;
@@ -578,6 +606,11 @@ describe.each(entries)('%s', (id, entry) => {
           const json = one.auth[0].kind === 'oauth2' && one.auth[0].json === true;
           expect(new URLSearchParams(json ? JSON.parse(body) as Record<string, string> : body).get('token'))
             .toBe(revoke.token[0] === 'refresh' ? grant.refreshToken : grant.accessToken);
+        } else if ('client' in revoke) {
+          // A client revoke carries the grant's token its `token` names, and the client's credentials as declared.
+          expect(sent.map(call => [call.method, call.url])).toEqual([[revoke.client.method ?? 'POST',
+            new URL(filledBase(one, { ...values, clientId: client.clientId }, revoke.client.url)).href]]);
+          expect(sent[0]?.body).toContain(revoke.client.token === 'refresh' ? grant.refreshToken : grant.accessToken);
         } else {
           const base = filledBase(one, values, callBase(one, revoke.request).baseUrl).replace(/\/+$/u, '');
           expect(sent.map(call => call.url)).toEqual([`${base}${revoke.request.path ?? ''}`]);
@@ -1079,14 +1112,53 @@ test.each(['', '  '])('a token request whose `token` path is %j fails the schema
 test.each<[string, Record<string, unknown>, string]>([
   ['a key before OAuth 2', { fields: [secret], scopes: { default: [] }, auth: [{ kind: 'key' }, oauth2.auth[0]] }, OAUTH_FIRST],
   ['two key sign-ins', { fields: [secret], auth: [{ kind: 'key' }, { kind: 'key', send: { header: 'x-api-key' } }] }, ONE_OF_EACH],
-  ['a key beside a token', { fields: [secret], auth: [{ kind: 'key' },
-    { kind: 'token', request: { url: 'https://k.test/token', body: { key: '{apiKey}' } } }] }, KEY_OR_TOKEN],
+  ['a token before a key', { fields: [secret], auth: [{ kind: 'token', request: { url: 'https://k.test/token', body: { key: '{apiKey}' } } },
+    { kind: 'key' }] }, KEY_THEN_TOKEN],
   ['an own base on its first sign-in', { fields: [secret], auth: [{ kind: 'key', http: { baseUrl: 'https://k.test/api' } }] }, OWN_FIRST],
   ['own fields on its first sign-in', { auth: [{ kind: 'key', fields: [secret] }] }, OWN_FIRST],
   ['a later sign-in\'s own headers', { fields: [secret], scopes: { default: [] },
     auth: [oauth2.auth[0], { kind: 'key', http: { baseUrl: 'https://k.test/api', headers: { a: 'b' } } }] }, 'Unrecognized key: "headers"'],
 ])('an entry with %s fails the schema, with what to fix', (_, parts, message) => {
   expect(entrySchema.safeParse({ ...key, ...parts }).error?.issues.map(issue => issue.message)).toEqual([message]);
+});
+
+/** Brevo's shape: OAuth 2 first, then the key the person pastes, then a client-credentials token on its own fields. */
+const three = defineProvider({ ...key, fields: [secret], scopes: { default: [] }, identify: { request: { path: '/me' }, id: 'id' },
+  auth: [oauth2.auth[0], { kind: 'key', send: { header: 'api-key' } }, { kind: 'token',
+    fields: [{ name: 'clientId', title: 'Client ID' }, { name: 'clientSecret', title: 'Client secret', secret: true }],
+    request: { url: 'https://k.test/token', body: { grant_type: 'client_credentials', client_id: '{clientId}', client_secret: '{clientSecret}' } } }] });
+test('an OAuth 2, a key and a token sign-in, in that order, pass the schema and every rule, and each signs in on its derived fake', async () => {
+  expect(entrySchema.safeParse(three).error).toBeUndefined();
+  expect(broken(three)).toEqual([]);
+  for (const kind of ['key', 'token'] as const) {
+    const one = signInWith(three, kind);
+    const { fetch } = fakeFetch(fakeProvider(one, { key: GOOD_KEY, values: kitValues(one) }));
+    expect((await signIn(one, GOOD_KEY, fetch)).account).not.toBeNull();
+  }
+  expect(recordedSignIn(three).auth[0].kind).toBe('key');
+});
+
+test("a token sign-in never reads or sends the key's field, and a key sign-in never reads a token sign-in's", async () => {
+  const reads: string[] = [];
+  const counted = (values: Record<string, string>) => Object.defineProperties({}, Object.fromEntries(Object.entries(values)
+    .map(([name, value]) => [name, { enumerable: true, get: () => { reads.push(name); return value; } }]))) as Record<string, string>;
+  const { fetch, calls } = fakeFetch([{ url: /./u, respond: () => Response.json({ access_token: GOOD_KEY, id: 'k' }) }]);
+  // Untyped, as an app's stored connection is: the types would refuse each of these.
+  const token: Entry = signInWith(three, 'token');
+  const keyed: Entry = signInWith(three, 'key');
+  // The key's field in `values` is no value of the token sign-in; in `secret` it is never read.
+  await expect(finishConnect(token, { secret: { clientSecret: 's' }, values: { clientId: 'c', apiKey: 'k' }, fetch }))
+    .rejects.toThrow(new TypeError('value_undeclared: k apiKey'));
+  await finishConnect(token, { secret: counted({ clientSecret: 's', apiKey: 'leaked' }), values: { clientId: 'c' }, fetch });
+  expect(reads).toEqual(['clientSecret']);
+  expect(calls.map(call => [call.body, call.headers['api-key']])).toEqual([['grant_type=client_credentials&client_id=c&client_secret=s', undefined], ['', undefined]]);
+  calls.length = 0;
+  reads.length = 0;
+  await expect(finishConnect(keyed, { secret: counted({ clientSecret: 's' }), fetch })).rejects.toThrow(new TypeError('connect_field_required: apiKey'));
+  // A connection kept from the token sign-in is refused on the key's before its secret is read.
+  await expect(finishConnect(keyed, { secret: counted({ apiKey: 'k' }), values: { clientId: 'c' }, fetch }))
+    .rejects.toThrow(new TypeError('value_undeclared: k clientId'));
+  expect([reads, calls]).toEqual([[], []]);
 });
 
 test("pnpm new's unfilled skeleton breaks only rules that say what to fill: the TODOs and the categories", async () => {
@@ -1100,6 +1172,21 @@ test("pnpm new's unfilled skeleton breaks only rules that say what to fill: the 
     expect(entrySchema.safeParse(acme).error).toBeUndefined();
     expect(broken(acme)).toEqual([`${TODO_RULE} (key)`, '`categories`: one or two unique values of the `Category` type in src/catalogue.ts, the first the main one (key)']);
   } finally { rmSync(folder, { recursive: true, force: true }); }
+});
+
+/** GitHub's shape: a DELETE the app's client signs by Basic, the access token in a JSON body, `{clientId}` in the path. */
+const clientRevoked = defineProvider({ ...oauth2, scopes: { default: [] }, revoke: { client: { url: 'https://api.k.test/applications/{clientId}/grant',
+  method: 'DELETE', token: 'access', body: { access_token: '{token}' }, json: true, basic: ['{clientId}', '{clientSecret}'] } } });
+test("GitHub's shape, a revoke the app's client signs, matches the schema and breaks no rule", () => {
+  expect([entrySchema.safeParse(clientRevoked).error, broken(clientRevoked)]).toEqual([undefined, []]);
+});
+/** QuickBooks' shape: the company the redirect carries fills the base's path, identify on that base proving it. */
+const realmed = defineProvider({ ...oauth2, scopes: { default: [] }, save: { realmId: 'callback.realmId' },
+  http: { baseUrl: 'https://api.k.test/v3/{realmId}' }, identify: { request: { path: '/query' }, id: 'callback.realmId', name: 'name' } });
+test("QuickBooks' shape, a callback value in one segment of the base, breaks no rule", () => { expect(broken(realmed)).toEqual([]); });
+test('a header naming a saved value no callback value fills breaks no rule', () => {
+  expect(broken(defineProvider({ ...realmed, save: { realmId: 'callback.realmId', company: 'name' },
+    http: { ...realmed.http, headers: { 'x-company': '{company}' } } }))).toEqual([]);
 });
 
 test.each<[string, Entry, string[]]>([
@@ -1131,6 +1218,63 @@ test.each<[string, Entry, string[]]>([
     auth: [oauth2.auth[0], { kind: 'key', send: { header: 'x-api-key' } }],
     operations: { add: { docs: 'https://k.test/docs/add', method: 'POST', path: '/items', params: { 'x-api-key': { in: 'header', type: 'string' } } } } }),
     [`${PLACED} (oauth2)`, `${PLACED} (key)`]],
+  ...([
+    ['the code itself', { save: { code: 'callback.code' }, http: { baseUrl: 'https://api.k.test/v3/{code}' } }],
+    ['a key other than its name', { save: { company: 'callback.realmId' }, http: { baseUrl: 'https://api.k.test/v3/{company}' } }],
+    ['a read it does not keep', { identify: { request: { path: '/me' }, id: 'callback.other' } }],
+    ['no base placeholder', { http: { baseUrl: 'https://api.k.test/v3' } }],
+    ['an OAuth 2 URL', { auth: [{ ...oauth2.auth[0], authorizeUrl: 'https://k.test/{realmId}/authorize' }] }],
+    ['an `http.bases` value', { http: { baseUrl: 'https://api.k.test/v3/{realmId}', bases: { other: 'https://other.k.test/{realmId}' } } }],
+    ['identify on a second base', { http: { baseUrl: 'https://api.k.test/v3/{realmId}', bases: { other: 'https://other.k.test' } },
+      identify: { request: { path: '/me', base: 'other' }, id: 'id' } }],
+    ['no identify request', { identify: { id: 'callback.realmId' } }],
+    ['a host', { http: { baseUrl: 'https://{realmId}.k.test/v3/{realmId}', host: '*.k.test' } }],
+    ['a query', { http: { baseUrl: 'https://api.k.test/v3?company={realmId}' } }],
+    ['a query beside its segment', { http: { baseUrl: 'https://api.k.test/v3/{realmId}?company={realmId}' } }],
+    ['a `#` part beside its segment', { http: { baseUrl: 'https://api.k.test/v3/{realmId}#{realmId}' } }],
+    ['two path segments', { http: { baseUrl: 'https://api.k.test/v3/{realmId}/sub/{realmId}' } }],
+    ['part of a segment', { http: { baseUrl: 'https://api.k.test/v3/company-{realmId}' } }],
+    // The URL parser removes a dot segment, and a `..` the segment before it: what identify sends must keep the value's.
+    ['a `..` segment after it', { http: { baseUrl: 'https://api.k.test/v3/{realmId}/../x' } }],
+    ['a `.` segment after it', { http: { baseUrl: 'https://api.k.test/v3/{realmId}/./x' } }],
+    ['an encoded `%2e%2e` after it', { http: { baseUrl: 'https://api.k.test/v3/{realmId}/%2e%2e/x' } }],
+    ['an identify path that climbs out of it', { identify: { request: { path: '/../query' }, id: 'callback.realmId', name: 'name' } }],
+    // The base is filled to check the value before the exchange, when no token answer exists yet.
+    ['a base whose host the token answer names', { save: { realmId: 'callback.realmId', host: 'tokenAnswer.host' },
+      http: { baseUrl: 'https://{host}/v3/{realmId}', host: '*.k.test' } }],
+    ['a header', { http: { baseUrl: 'https://api.k.test/v3/{realmId}', headers: { 'x-realm': '{realmId}' } } }],
+    ['a header through `connection.*`', { save: { realmId: 'callback.realmId', realm: 'connection.realmId' },
+      http: { baseUrl: 'https://api.k.test/v3/{realmId}', headers: { 'x-realm': '{realm}' } } }],
+    ['a header through the account id', { save: { realmId: 'callback.realmId', realm: 'Company {id}' },
+      http: { baseUrl: 'https://api.k.test/v3/{realmId}', headers: { 'x-realm': '{realm}' } } }],
+    ['a header through the id and a second key', { save: { realmId: 'callback.realmId', tag: '{id}', realm: '{connection.tag}' },
+      identify: { request: { path: '/query' }, id: '{connection.realmId}', name: 'name' }, http: { baseUrl: 'https://api.k.test/v3/{realmId}', headers: { 'x-realm': '{realm}' } } }],
+  ] as const).map(([what, part]): [string, Entry, string[]] => [`a callback value on ${what}`, defineProvider({ ...realmed, ...part }),
+    what === 'an OAuth 2 URL' ? [`${OAUTH_PLAIN_URLS} (oauth2)`, `${CALLBACK_VALUE} (oauth2)`]
+      : what === 'a host' ? [`${HOST_SPLIT} (oauth2)`, `${CALLBACK_VALUE} (oauth2)`]
+      : what === 'an `http.bases` value' ? ['`http.bases` written out in full, with no placeholder (none is ever filled) (oauth2)', `${CALLBACK_VALUE} (oauth2)`]
+      : what.startsWith('a header') ? [`${CALLBACK_VALUE} (oauth2)`, `${CALLBACK_HEADER} (oauth2)`]
+        : [`${CALLBACK_VALUE} (oauth2)`]]),
+  ...([
+    ['the token in its URL', { url: 'https://k.test/revoke/{token}' }],
+    ['the client secret in its URL', { url: 'https://k.test/revoke/{clientSecret}' }],
+    ['the client id in its host', { url: 'https://{clientId}.k.test/revoke' }],
+    ['no token in its body', { body: { client_id: '{clientId}' } }],
+    ['the client secret twice', { body: { token: '{token}', client_secret: '{clientSecret}' } }],
+    ['a name it cannot fill', { body: { token: '{token}', other: '{secretKey}' } }],
+  ] as const).map(([what, part]): [string, Entry, string[]] => [`a client revoke with ${what}`, defineProvider({ ...clientRevoked,
+    revoke: { client: { ...clientRevoked.revoke.client, ...part } } }), what === 'the client id in its host' ? [`${HOST_PATTERN} (oauth2)`, `${HOST_SPLIT} (oauth2)`, `${CLIENT_REVOKE} (oauth2)`] : [`${CLIENT_REVOKE} (oauth2)`]]),
+  ['a client revoke on a public client naming the secret', defineProvider({ ...clientRevoked, auth: [{ ...oauth2.auth[0], clientAuth: 'none' }] }),
+    [`${CLIENT_REVOKE} (oauth2)`]],
+  ['a client revoke on a key entry', defineProvider({ ...key, auth: [{ kind: 'key' }], fields: [secret], revoke: clientRevoked.revoke }),
+    [`${CLIENT_REVOKE} (key)`]],
+  // A live sign-in host beside a sandbox base: two chosen fields on one sign-in.
+  ['two chosen hosts on one sign-in', defineProvider({ ...oauth2, scopes: { default: [] },
+    fields: [{ name: 'appHost', title: 'Sign-in', choices: ['app.k.test', 'app.sandbox.k.test'] }, { name: 'apiHost', title: 'API', choices: ['api.k.test', 'api.sandbox.k.test'] }],
+    auth: [{ ...oauth2.auth[0], authorizeUrl: 'https://{appHost}/authorize' }], http: { baseUrl: 'https://{apiHost}', host: '*.k.test' } }),
+    [`${ONE_CHOSEN_HOST} (oauth2)`]],
+  ['a callback value beside a key sign-in', defineProvider({ ...realmed, fields: [secret], auth: [oauth2.auth[0], { kind: 'key' }] }),
+    [`${CALLBACK_VALUE} (oauth2)`, `${CALLBACK_VALUE} (key)`]],
 ])('%s breaks only its rule', (_, entry, rules) => { expect(broken(entry)).toEqual(rules); });
 
 test.each<[string, Entry]>([

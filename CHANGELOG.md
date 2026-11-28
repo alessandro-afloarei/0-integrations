@@ -83,6 +83,9 @@ Nothing here is released yet.
   answers it itself, `() => undefined` for a 404.
 - Breaking: a fake's operation function is handed its request's `url` (`FakeCall.url`, required), so an answer can name
   its next page; a test that builds a `FakeCall` by hand gives it one.
+- Fix: the derived fake compares a `token` entry's request and a revoke the app's client signs by their content type
+  and the entry's own `http.headers` too, as the engine sends them, beside the Basic and the body: GitHub's JSON revoke
+  labelled `text/plain`, or sent without its API version header, is now 401 `invalid_client`.
 - New: `fakeProvider`'s `expiresIn` sets the token answers' `expires_in` (3600 by default): a short one drives a refresh.
 - Breaking: a derived fake grants a code only after its authorize URL was asked for it: the URL answers a 302 to the
   `redirect_uri` with the `code` and the `state` for the client's `client_id` and, unless PKCE is off, an S256
@@ -100,6 +103,45 @@ Nothing here is released yet.
   declares, each condition of its `when` met at its body path or in its header, by one value that holds all of them, kept where that field also carries the echo, and there one the engine echoes. The table test now proves every entry's webhook accepts one and refuses it tampered.
 - New: `kitValues(entry)` in `testing`: an entry's plain values as the kit fills them, for an app's own test of an entry
   with a host field.
+- New: an entry may hold a key sign-in and a token sign-in (OAuth 2 first, then the key, then the token); Brevo adds its
+  machine-to-machine token.
+- Fix: a token answer is read as RFC 6749 §5.1 reads it: a `scope` of null is none, a list of strings is those scopes,
+  and an `id_token` is ignored; PagerDuty's OAuth 2 and Linear's apps created before 1 December 2023 connect.
+- Breaking: GetResponse's first sign-in is OAuth 2; its key is `signInWith(getresponse, 'key')`.
+- Breaking: a refresh, an RFC 7009 revoke or a `client` revoke answered 429 is `rate_limited` with its wait, read from
+  its headers as a call's is, a `rateLimit.when` rule's included (and a 5xx is `unavailable`, whatever rule its
+  headers match, carrying its `Retry-After`), never `GrantRevoked` or
+  `request_failed`; a `client` revoke's and a request revoke's 3xx, 429 and 5xx are read by their status before the
+  body (one that breaks mid-read keeps its status and wait) and are never done,
+  whatever code the body names; a `client` revoke's 2xx is done only when the entry's `errors.failed` does not mark it,
+  and its `invalid_grant` (in `error` or the entry's own code) only on a 400 or a 401, whatever `errors.revoked` or
+  `goneErrors` list; a 2xx naming an RFC 6749 error code is `request_failed` with that code, never done, whatever
+  the entry's `errors` rules make of it.
+- Fix: `startConnect` and `finishConnect` fill and check every URL the entry declares from the plain values (the base,
+  `http.bases`, every OAuth 2 URL, the refresh URL and a revoke's included, a token request's) before the code, the
+  client secret or a form secret is read: a bad path value (`..`) in the base or the refresh URL no longer connects,
+  and one in a token request's URL (or a value its own answer saves there, which it never has) is refused before the
+  secret is read. A value the provider supplies later (one
+  `save` keeps, the callback's) is checked when it arrives, the rest of its URL now. A `client` revoke's URL is checked
+  with the app's client id, read once by each call, so one it would refuse is refused before the code is read and the
+  id checked is the id sent; `{clientId}` in any other URL is `template_missing`.
+- New: an OAuth 2 entry may keep a value the callback carries as one path segment of its base
+  (`save: { realmId: 'callback.realmId' }`), proven by identify before it is kept; `finishConnect` takes `callback` for
+  such an entry. Its placeholder occurs once, as one whole segment of the base's path: one in a query, a `#` part, two
+  segments, part of a segment, or beside a `.` or `..` segment (raw or encoded) in the base or identify's path, which
+  the URL parser would remove it with, is `callback_refused`.
+- Breaking: a revoke may be one request the app's OAuth client signs (`revoke: { client }`); GitHub (the one token a
+  connection holds, never the person's other tokens of the app), Acuity Scheduling and Kit revoke their grants, so
+  `revokeGrant` needs `client` for them.
+- New: Sprout Social adds its machine-to-machine token (client credentials, `scope=organization_id`) as a second
+  sign-in, after its API token: `signInWith(sproutsocial, 'token')`, its fields `clientId`, `clientSecret` and
+  `customerId`.
+- New entry: QuickBooks Online (`finance`): OAuth 2 alone, its company (`realmId`) kept from the callback and proven by
+  identify (a 200 holding a `Fault` is refused), and `customers.get`. Production keys need Intuit's app assessment.
+  Every entry is `declared`.
+- New entry: Constant Contact (`marketing`, the audience half): OAuth 2 alone, its contact lists, contacts (list, get,
+  create) and email campaigns (list, get). A new app is private until Constant Contact approves it. Every entry is
+  `declared`.
 - New: a parameter's type may be a literal (`true`, `'agent'`), at the top level, inside an object or in each list
   element; an argument fits only that value. Missive sends mail (`messages.create`, `drafts.send: true`), naming its
   sender by address only (`from_field: { address }`). A boolean literal goes wherever `boolean` goes (a path, a

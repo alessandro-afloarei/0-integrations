@@ -4,11 +4,16 @@
 on `oauth4webapi`, each driven by a catalogue entry whose sign-in is OAuth 2. `pkcePair` supplies PKCE where the entry
 uses it. The app owns the state nonce. The scopes asked are joined by the entry's `scopeSeparator` (a space by
 default); none asked sends no `scope` parameter. `exchangeCode` returns only the token-answer fields the entry reads
-(`identify`, `save`, and `scope` when every scope must be granted), never the rest. A code exchange the server refuses
-is classified as a `token` sign-in's first request is (no grant existed): a 400, 401 or 403, and a 200 the entry's
-`failed` marks, are `rejected`, their detail the answer's `error` only when that is one of RFC 6749's codes; any other
-answer is classified as a call's is (a 404 `not_found`, a 429 `rate_limited` with its wait, a 408 or 5xx
+(`identify`, `save`, and `scope` when every scope must be granted), never the rest. An exchange's and a refresh's
+2xx answer is read as RFC 6749 §5.1 reads it: no `token_type` is Bearer, an `id_token` is ignored (the engine asks no
+`openid`), a `null` scope is none (granted as asked) and a list of strings is those scopes. A code exchange the server
+refuses is classified as a `token` sign-in's first request is (no grant existed): a 400, 401 or 403, and a 200 the
+entry's `failed` marks, are `rejected`, their detail the answer's `error` only when that is one of RFC 6749's codes; any
+other answer is classified as a call's is (a 404 `not_found`, a 429 `rate_limited` with its wait, a 408 or 5xx
 `unavailable`, the rest `request_failed`), never `GrantRevoked`, which means a grant that existed (a refresh, a call).
+A refresh and an RFC 7009 revoke answered 429 are `rate_limited` with the answer's wait (its `Retry-After`, the header
+the entry's `retry.wait` names, or a `rateLimit.when` rule's that holds on the headers), and a 5xx `unavailable` with
+its wait, whatever the body says, which is never read; neither is retried.
 An exchange answer whose body breaks while it is read, refused or a 200, is `unavailable`. A refusal is read from its
 body even beside a `WWW-Authenticate` challenge, as Doorkeeper sends on every error. An entry's `authorizeParams` never
 replace a parameter the engine sends (`client_id`, `scope`, `redirect_uri`, `state`, `code_challenge`,
@@ -36,7 +41,12 @@ one of the choices is `base_host_refused` before the client secret or a token is
 `revokeGrant` sends nothing). `exchangeCode`, `refreshGrant` and
 `revokeGrant` default `fetch` to `guardedFetch` for an entry whose host is typed, else the global one. The exchange, a
 refresh and an RFC 7009 revoke never follow a redirect (a 3xx is `request_failed`); a revoke by request is an ordinary
-call, which follows a redirect only on the same origin, never to another host.
+call, which follows a redirect only on the same origin, never to another host. A `client` revoke (GitHub's
+`DELETE /applications/{clientId}/token`, Basic, the access token in a JSON body) is one request the app's client signs:
+its templates name `{token}`, `{clientId}`, `{clientSecret}` and the plain fields, `{clientId}` is one encoded segment
+of its URL, it is sent once with the entry's `http.headers` and never redirected, and no error detail holds the secret,
+the token or the client's Basic value, raw or form-encoded, whether it is sent or not; `revokeGrant` needs `client` for
+it.
 
 `refreshGrant` posts to the entry's `refreshUrl` when it names one (Figma), else to `tokenUrl`; a refresh answer
 without a `refresh_token` keeps the one sent. The refresh URL alone may be on the host the token answer named (Wrike's
@@ -66,7 +76,10 @@ first token the entry's `revoke.token` names (it needs `client`, else `oauth_cli
 with no `revoke` or a grant without the token it names once its URLs pass: the revoke's URLs (an RFC 7009 revoke's, a
 request revoke's base) are filled from `values` and checked before a token is read, so one given no token is
 `template_missing`, `base_value_invalid` or `base_host_refused` when its `values` are missing or refused. A request revoke's answer is read as any JSON call's: its 404
-is `not_found` (a missing route, not a gone token), and a 2xx without JSON is `invalid_response`.
+is `not_found` (a missing route, not a gone token), and a 2xx without JSON is `invalid_response`; a 3xx it does not
+follow, a 429 and a 5xx are read by their status alone, before the body, as a `client` revoke's are. A `client` revoke
+counts `invalid_grant` (its `error` or the entry's own code) as done only on a 400 or a 401, and a 2xx naming an RFC
+6749 error is `request_failed` with that code, never done, whatever the entry's `errors` rules make of it.
 
 ## A `token` entry: `tokenSource`
 
