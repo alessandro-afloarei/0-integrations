@@ -1001,6 +1001,17 @@ describe('a host the token answer names', () => {
   });
 });
 
+it("hostile: a form finish refuses a header's value before the input's secret is read", async () => {
+  const headed = defineProvider({ id: 'headed', name: 'Headed', fields: [{ name: 'apiKey', title: 'API key' }, { name: 'apiSecret', title: 'Secret', secret: true }],
+    auth: [{ kind: 'key', send: { header: 'api-secret' } }], identify: { request: { path: '/ping' } },
+    http: { baseUrl: 'https://api.headed.test', headers: { 'api-key': '{apiKey}' } } });
+  const fetch = vi.fn<typeof globalThis.fetch>();
+  let reads = 0;
+  const input = { get secret() { reads += 1; return { apiSecret: 's' }; }, values: { apiKey: 'é' }, fetch };
+  await expect(finishConnect(headed, input)).rejects.toThrow(new TypeError('header_value_invalid: headed {apiKey}'));
+  expect([reads, fetch.mock.calls.length]).toEqual([0, 0]);
+});
+
 it('hostile: a plain header value holding CR LF is refused before the secret is read, nothing sent', async () => {
   const headed = defineProvider({ id: 'headed', name: 'Headed', fields: [{ name: 'apiKey', title: 'API key' }, { name: 'apiSecret', title: 'Secret', secret: true }],
     auth: [{ kind: 'key', send: { header: 'api-secret' } }], identify: { request: { path: '/ping' } },
