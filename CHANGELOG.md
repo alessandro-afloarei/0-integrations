@@ -4,6 +4,22 @@
 
 Nothing here is released yet.
 
+- Breaking: Stripe sends `Stripe-Version: 2026-11-18.endive` on every request. Its sign-in check (`GET /v1/balance`)
+  now carries it; an app's own raw calls through the library get this version instead of the account's default; a
+  call that passes its own `stripe-version` header overrides it. Webhook payloads keep the endpoint's version.
+- New entries: 45 finance providers (avalara, baremetrics, braintree, brex, chargebee, chargeover, chartmogul,
+  donorbox, fastspring, fattureincloud, flutterwave, fortnox, freeagent, freshbooks, givebutter, gocardless, harvest,
+  holded, invoiceninja, lago, lexware, maxio, mercadopago, mollie, moneybird, orb, paddle, patreon, payhawk, pennylane,
+  pleo, polar, qonto, ramp, razorpay, recurly, revenuecat, sage, sevdesk, spendesk, square, taxjar, xendit, xero,
+  zuora), each with its category's operations. Every entry is `declared`.
+- Stripe and PayPal declare their finance operations. Stripe: customers (list by `email`, get, create, update),
+  invoices (list, get, and a draft create: `auto_advance` is the literal `false`), charges, subscriptions and products,
+  every list walked by `starting_after` while `has_more`; its key's help names the permissions these calls need.
+  PayPal: invoices (list, get, a create that is always a draft), Transaction Search's `transactions.list`,
+  subscriptions (list, get) and Catalog Products' `products.list`; an error's code is read from `name`, and its
+  secret's help says the credential is for your own PayPal account.
+- QuickBooks Online declares its finance half: customers (list, get, a create that names a customer, a sparse update),
+  invoices (list, get), accounts, bills (list, get), items and tax rates. Each list answers one page of at most 1,000.
 - Fix: a numeric body delivery id that is no non-negative safe integer reads as none (`deliveryId()` answers null),
   never a rounded or `Infinity` id.
 - New: `deliveryId.each` and `eventIds()` give each event's id in a delivery that holds many; EmailOctopus and Kit
