@@ -9,8 +9,8 @@ const named = { id: 'string', 'displayed_as?': 'string' } as const;
 const contact = { ...named, 'name?': 'string', 'reference?': 'string', 'email?': 'string', 'contact_types?': [{ 'id?': 'string' }],
   'created_at?': 'string', 'updated_at?': 'string' } as const;
 const party = { 'contact?': named, 'date?': 'string', 'due_date?': 'string', 'status?': { 'id?': 'string', 'displayed_as?': 'string' } } as const;
-const salesInvoice = { ...named, 'invoice_number?': 'string', 'reference?': 'string', ...party, 'total_amount?': 'number' } as const;
-const purchaseInvoice = { ...named, 'vendor_reference?': 'string', 'reference?': 'string', ...party, 'total_amount?': 'unknown' } as const;
+const salesInvoice = { ...named, 'invoice_number?': 'string', ...party, 'total_amount?': 'number' } as const;
+const purchaseInvoice = { ...named, 'vendor_reference?': 'string', ...party, 'total_amount?': 'unknown' } as const;
 const list = { items_per_page: { in: 'query', type: 'integer', description: '20 by default, at most 200.' },
   attributes: { in: 'query', type: 'string', description: 'Attributes to answer beside id and displayed_as, comma-separated, or all.' } } as const;
 const key = { key: { in: 'path', type: 'string', required: true } } as const;
@@ -52,8 +52,10 @@ export const sage = defineProvider({
       result: contact },
     'salesInvoices.list': { docs: `${ref}/sales-transactions/tags/sales-invoices/paths/getsalesinvoices.md`, path: '/sales_invoices',
       paging: 'items', records: '$items', params: { ...filters, ...list }, result: { $items: [salesInvoice] } },
+    // Sage marks a read invoice as sent unless told not to ("Defaulted to 'true'"): a read here never marks it.
     'salesInvoices.get': { docs: `${ref}/sales-transactions/tags/sales-invoices/paths/getsalesinvoiceskey.md`, path: '/sales_invoices/{key}',
-      params: key, result: salesInvoice },
+      params: { ...key, mark_as_sent: { in: 'query', type: false, required: true, description: 'Always false: the read marks nothing as sent.' } },
+      result: salesInvoice },
     // Creates a DRAFT sales invoice: no transaction is made, nothing is sent, and only a separate release turns it into an invoice.
     'salesInvoices.create': { docs: `${ref}/sales-transactions/tags/sales-invoices/paths/postsalesinvoices.md`, kind: 'write', method: 'POST',
       path: '/sales_invoices',
