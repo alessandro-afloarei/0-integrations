@@ -244,7 +244,8 @@ placeholder in its host needs no `http.host`. Jira's is the first: `baseUrl:
   - `finishConnect` takes `callback`, the redirect's query, for such an entry. The value must be there exactly once and
     not blank, and fill the base (`.` or `..` is `base_value_invalid`), before the code is exchanged, else
     `ProviderHttpError('invalid_response', null, 'missing_fields')` and nothing is sent. A caller's `values` of that name
-    is ignored.
+    is ignored. Every other placeholder of that base is a plain field, which the table checks: the base is filled before
+    the exchange, when no host the token answer names and no value identify reads exists yet.
   - It is proven before it is kept: identify's request is always sent, on the base it fills, with the fresh token. A
     refusal fails the connect, and the engine attempts to revoke the fresh grant, as after any failure once the code is
     exchanged. A client, a refresh and a revoke read it from the connection's `values`, as any saved value.

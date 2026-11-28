@@ -268,7 +268,7 @@ const NEAR_TYPE_NAME = 'no string literal that differs from a type name by its c
 const NULLABLE_LITERAL = 'no `nullable` on a parameter whose type is a literal (it would send `null` beside the one value): leave `nullable` out';
 const ONE_QUERY_TEXT = 'each GraphQL operation its own query text: two with the same text are one operation, so declare one';
 const RESULT_LITERAL = "no literal type in an operation's `result` (a record holding another value would be skipped, silently): give the key its type name";
-const CALLBACK_VALUE = "a `callback.*` value kept by `save` under its own parameter's name (never `code`, `state`, `error`, `error_description`, `error_uri` or `iss`), on an entry whose one sign-in is OAuth 2 with an identify request on its own base, filling one segment of the base's path and no host or other URL";
+const CALLBACK_VALUE = "a `callback.*` value kept by `save` under its own parameter's name (never `code`, `state`, `error`, `error_description`, `error_uri` or `iss`), on an entry whose one sign-in is OAuth 2 with an identify request on its own base, filling one segment of the base's path and no host or other URL, every other placeholder of the base a plain field";
 const CLIENT_REVOKE = "a `client` revoke on an OAuth 2 entry, its body naming `{token}`, its templates only `{token}`, `{clientId}`, `{clientSecret}` and plain fields, its URL no `{token}` or `{clientSecret}` and no `{clientId}` in its host, and `{clientSecret}` once (in `basic` or the body), never beside `clientAuth: 'none'`";
 const ONE_CHOSEN_HOST = 'at most one plain field with `choices` fills a host on each sign-in (two would let a live sign-in pair with a sandbox base): an environment that moves two hosts declares its live hosts';
 const PLACED = "a `params[].in` the operation's request has (a path parameter in its `path`, no body or form on a GET, never a body beside a form, only variables on GraphQL, a header a scalar, never `nullable`, never named `content-type`, `host` or a sign-in's credential header)";
@@ -513,8 +513,10 @@ const runnable = {
   [ONE_CHOSEN_HOST]: (entry: Entry) => new Set(declaredUrls(entry).flatMap(url => placeholders(hostPart(url) ?? ''))
     .filter(name => (entry.fields ?? []).some(field => field.name === name && field.choices !== undefined))).size <= 1,
   // The callback is the person's browser: what it carries is plain data, proven by identify before it is kept.
+  // The base is filled to check the value before the exchange, so it names nothing the token answer or identify gives.
   [CALLBACK_VALUE]: (entry: Entry, whole: Entry = entry) => callbackRefused(whole) === undefined
-    && reads(entry, 'callback.').every(name => callbackNames(entry).includes(name.slice('callback.'.length))),
+    && reads(entry, 'callback.').every(name => callbackNames(entry).includes(name.slice('callback.'.length)))
+    && (callbackNames(entry).length === 0 || placeholders(entry.http.baseUrl).every(name => plainFields(entry).includes(name) || callbackNames(entry).includes(name))),
   // The walk stops on the shape's list; records read elsewhere would end the list after its first page, silently.
   "an operation on a `page`, `offset` or `last` shape whose `records` is the shape's `list` (both left out for a list at the answer's top level)": (entry: Entry) =>
     operations(entry).every(op => { const shape = op.paging === undefined ? undefined : entry.paging?.[op.paging];
@@ -1219,8 +1221,13 @@ test.each<[string, Entry, string[]]>([
     ['identify on a second base', { http: { baseUrl: 'https://api.k.test/v3/{realmId}', bases: { other: 'https://other.k.test' } },
       identify: { request: { path: '/me', base: 'other' }, id: 'id' } }],
     ['no identify request', { identify: { id: 'callback.realmId' } }],
+    ['a host', { http: { baseUrl: 'https://{realmId}.k.test/v3/{realmId}', host: '*.k.test' } }],
+    // The base is filled to check the value before the exchange, when no token answer exists yet.
+    ['a base whose host the token answer names', { save: { realmId: 'callback.realmId', host: 'tokenAnswer.host' },
+      http: { baseUrl: 'https://{host}/v3/{realmId}', host: '*.k.test' } }],
   ] as const).map(([what, part]): [string, Entry, string[]] => [`a callback value on ${what}`, defineProvider({ ...realmed, ...part }),
     what === 'an OAuth 2 URL' ? [`${OAUTH_PLAIN_URLS} (oauth2)`, `${CALLBACK_VALUE} (oauth2)`]
+      : what === 'a host' ? [`${HOST_SPLIT} (oauth2)`, `${CALLBACK_VALUE} (oauth2)`]
       : what === 'an `http.bases` value' ? ['`http.bases` written out in full, with no placeholder (none is ever filled) (oauth2)', `${CALLBACK_VALUE} (oauth2)`]
         : [`${CALLBACK_VALUE} (oauth2)`]]),
   ...([
