@@ -122,7 +122,10 @@ and raw calls.
     `TypeError('header_value_invalid: <entry id> {<name>}')` before the token is read. Header order is unchanged: the
     entry's, the app's `headers`, the operation's header arguments, the credential, a form's type. An app's header or
     an operation argument of the same name replaces the filled one (an app may switch a tenant for one call); nothing
-    replaces the credential.
+    replaces the credential. No template fills a header the request's own sending owns: the credential's,
+    `authorization`, `proxy-authorization`, `cookie`, `host`, `content-type`, or one that frames or routes the request
+    (`content-length`, `transfer-encoding`, `connection`, `upgrade`, `expect`, `keep-alive`, `te`, `trailer`,
+    `proxy-connection`), in any letter case.
   - `identify` and `save` values: the lookup described under `identify`.
   - `webhook.signed`: `{body}`, `{timestamp}`, `{method}`, `{url}`.
   - an operation's `path`: its declared `path` parameters.

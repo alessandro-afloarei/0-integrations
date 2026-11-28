@@ -143,8 +143,9 @@ entry:
   answer names, which only the refresh URL among the OAuth 2 URLs may also name), or as one segment of its path; `http.bases`
   hold no placeholder, and a call's `base` names one of them; each placeholder in `http.headers` names a plain field or a
   `save` key (never a secret field or `{token}`), none in the credential's header, `authorization`, `proxy-authorization`,
-  `cookie`, `host` or `content-type`, a saved one never beside a request revoke, and a fixed value holds no control
-  character; a token request names only the entry's fields (a plain
+  `cookie`, `host`, `content-type` or a header that frames or routes the request (`content-length`, `transfer-encoding`,
+  `connection`, `upgrade`, `expect`, `keep-alive`, `te`, `trailer`, `proxy-connection`), in any letter case, a saved one
+  never beside a request revoke, and a fixed value holds no control character; a token request names only the entry's fields (a plain
   one in its `url`, whose host placeholder needs `http.host`), sends the secret field in its body or Basic, and its
   `send` names no secret field; a sign-in's field names are unique; a field's `choices` are a non-empty list of
   unique values holding its `default`, each of them and the `default` fills every declared URL to a host `http.host`

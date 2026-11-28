@@ -257,7 +257,7 @@ const OAUTH_PLAIN_URLS = 'an `oauth2` URL that names only plain fields (no secre
 const HOST_SPLIT = 'the base, `http.bases`, the OAuth 2 URLs and a token request\'s URL on one host when any of them is typed (`hostSplit`): on a typed host a credential goes only to that host';
 const WELL_FORMED_URLS = 'every URL a well-formed template (`hostPart`): `https://`, then letters, digits, `.`, `-` and `{name}`s with an optional literal port, then `/` or the end';
 const HEADER_NAMES = "`http.headers` placeholders that name a plain field or a `save` key (never a secret field or `{token}`: a header's value is no credential, and an error may echo it)";
-const HEADER_PLACE = 'no templated `http.headers` value named `authorization`, `proxy-authorization`, `cookie`, `host`, `content-type` or a sign-in\'s credential header';
+const HEADER_PLACE = 'no templated `http.headers` value named, in any letter case, `authorization`, `proxy-authorization`, `cookie`, `host`, `content-type`, a header that frames or routes the request (`content-length`, `transfer-encoding`, `connection`, `upgrade`, `expect`, `keep-alive`, `te`, `trailer`, `proxy-connection`) or a sign-in\'s credential header';
 const HEADER_SAVED_REVOKE = 'no `http.headers` value naming a `save` key beside a request revoke (the revoke after a failed identify has no saved value yet)';
 const NEAR_TYPE_NAME = 'no string literal that differs from a type name by its case or one edit (`strng`, `Integer`): write the type name, or another literal';
 const NULLABLE_LITERAL = 'no `nullable` on a parameter whose type is a literal (it would send `null` beside the one value): leave `nullable` out';
@@ -321,7 +321,9 @@ const runnable = {
   [HEADER_NAMES]: (entry: Entry) => headerReads(entry).every(name => plainFields(entry).includes(name) || Object.hasOwn(entry.save ?? {}, name)),
   // The credential's place stays the credential's, and the request's own headers stay the engine's.
   [HEADER_PLACE]: (entry: Entry, whole: Entry = entry) => Object.entries(entry.http.headers ?? {}).every(([name, value]) => placeholders(value).length === 0
-    || !['authorization', 'proxy-authorization', 'cookie', 'host', 'content-type', ...whole.auth.flatMap(auth => ('send' in auth && 'header' in auth.send ? [auth.send.header] : []))].includes(name)),
+    || !['authorization', 'proxy-authorization', 'cookie', 'host', 'content-type', 'content-length', 'transfer-encoding', 'connection', 'upgrade', 'expect',
+      'keep-alive', 'te', 'trailer', 'proxy-connection', ...whole.auth.flatMap(auth => ('send' in auth && 'header' in auth.send ? [auth.send.header] : []))]
+      .includes(name.toLowerCase())),
   [HEADER_SAVED_REVOKE]: (entry: Entry) => entry.revoke === undefined || 'url' in entry.revoke
     || !headerReads(entry).some(name => Object.hasOwn(entry.save ?? {}, name)),
   // Otherwise the call is refused, `base_unknown`, when it is made.
@@ -833,7 +835,8 @@ test.each<[Rule, Entry]>([
     fields: [secret, { name: 'region', title: 'Region' }], http: { ...key.http, bases: { api: 'https://{region}.k.test' } } })],
   ...(['Key {apiKey}', '{token}', '{regoin}'] as const).map((value): [Rule, Entry] => [HEADER_NAMES, defineProvider({ ...key, auth: [{ kind: 'key' }],
     fields: [secret, { name: 'region', title: 'Region' }], http: { ...key.http, headers: { 'x-region': value } } })]),
-  ...(['authorization', 'proxy-authorization', 'cookie', 'host', 'content-type', 'x-api-key'] as const).map((name): [Rule, Entry] => [HEADER_PLACE,
+  ...(['authorization', 'proxy-authorization', 'cookie', 'host', 'content-type', 'x-api-key', 'content-length', 'transfer-encoding', 'connection',
+    'upgrade', 'expect', 'keep-alive', 'te', 'trailer', 'proxy-connection', 'Content-Length', 'TE', 'X-Api-Key'] as const).map((name): [Rule, Entry] => [HEADER_PLACE,
     defineProvider({ ...key, auth: [{ kind: 'key', send: { header: 'x-api-key' } }], fields: [secret, { name: 'region', title: 'Region' }],
       http: { ...key.http, headers: { [name]: '{region}' } } })]),
   [HEADER_PLACE, defineProvider({ ...oauth2, scopes: { default: [] }, fields: [secret, { name: 'region', title: 'Region' }],
