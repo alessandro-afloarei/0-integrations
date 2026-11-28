@@ -705,6 +705,13 @@ describe('an OAuth 2 sign-in that reads plain fields', () => {
     expect((await startConnect(jira, start)).values).toEqual({});
   });
 
+  it.each(['a\r\nx-evil: 1', 'é'])('hostile: refuses a value only a header reads (%j) before a URL is returned', async (account) => {
+    const headed = defineProvider({ ...own, fields: [...own.fields, { name: 'account', title: 'Account' }],
+      http: { ...own.http, headers: { 'x-account': '{account}' } } });
+    await expect(startConnect(headed, { ...start, values: { host: 'chat.k.test', account } }))
+      .rejects.toThrow(new TypeError('header_value_invalid: own {account}'));
+  });
+
   it('refuses a value outside its choices before a URL is returned', async () => {
     await expect(startConnect(own, { ...start, values: { host: 'chat.k.test', team: 'other' } }))
       .rejects.toThrow(new TypeError('connect_field_invalid: team'));
