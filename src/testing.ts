@@ -292,7 +292,9 @@ export function fakeProvider<const E extends Entry>(entry: E, data: { key: strin
     routes.push(route('POST', at, '', call => {
       const found = graphql.find(([where, text]) => where === at && text === readPath(call.body, 'query'));
       if (found === undefined) throw new Error(`fakeProvider: no answer for this GraphQL query at POST ${at}`);
-      return found[2](call);
+      // A saved header is checked per query, as on an operation's route: identify's never carries one.
+      const unsaved = found[1] !== identify?.graphql && filledHeader.some(([name, value, saved]) => saved && call.headers[name.toLowerCase()] !== value);
+      return unsaved ? Response.json({ error: 'unauthorized' }, { status: 401 }) : found[2](call);
     }));
   }
   if (auth.kind === 'token') {

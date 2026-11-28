@@ -1077,6 +1077,18 @@ test("the derived fake checks a templated header as the engine fills it: a plain
     .toEqual([200, 200, 401, 200, 401, 401]);
 });
 
+test('the derived fake checks a saved header on a GraphQL operation, never on identify\'s query', async () => {
+  const me = 'query Me { me { id tenant } }';
+  const entry = defineProvider({ id: 'tenanted', name: 'Tenanted', auth: [{ kind: 'key' }], save: { tenantId: 'data.me.tenant' },
+    identify: { request: { graphql: me }, id: 'data.me.id' }, http: { baseUrl: 'https://api.tenanted.test/graphql', headers: { 'x-tenant': '{tenantId}' } },
+    operations: { items: { docs: 'https://tenanted.test/docs', graphql: 'query Items { items { id } }' } } });
+  const { fetch } = fakeFetch(fakeProvider(entry, { key: 'k' }));
+  const call = (query: string, headers: Record<string, string>) => fetch('https://api.tenanted.test/graphql',
+    { method: 'POST', headers: { authorization: 'Bearer k', 'content-type': 'application/json', ...headers }, body: JSON.stringify({ query }) }).then(answer => answer.status);
+  expect(await Promise.all([call(me, {}), call(entry.operations.items.graphql, { 'x-tenant': 'kit-tenantId' }), call(entry.operations.items.graphql, {}),
+    call(entry.operations.items.graphql, { 'x-tenant': 'evil' })])).toEqual([200, 200, 401, 401]);
+});
+
 test('fakeDelivery writes a list of two events where `deliveryId.each` says, each with its own id, signed as declared', async () => {
   for (const webhook of [{ kind: 'hmac', header: 'x-sig', deliveryId: { each: 'events', body: ['id'] } },
     { kind: 'hmac', header: 'x-sig', prefix: 'sha256=', deliveryId: { each: true, body: ['event.id'] } }] as const) {
