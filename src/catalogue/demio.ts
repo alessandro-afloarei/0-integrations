@@ -17,7 +17,7 @@ export const demio = defineProvider({
   operations: {
     'events.list': { docs: ref, path: '/events',
       params: { type: { in: 'query', type: 'string', enum: ['upcoming', 'past', 'automated'], description: 'Omit it for every event with its nearest date.' } },
-      result: [{ id: 'integer', name: 'string', 'labeled_name?': 'string', 'description?': 'string', date_id: 'integer', status: 'string',
+      result: [{ id: 'integer', name: 'string', 'description?': 'string', date_id: 'integer', status: 'string',
         timestamp: 'integer', 'zone?': 'string', registration_url: 'string' }] },
     'events.get': { docs: ref, path: '/event/{id}',
       params: { id: { in: 'path', type: 'integer', required: true },
