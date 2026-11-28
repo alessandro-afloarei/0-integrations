@@ -1,6 +1,6 @@
-// Real waits, measured at the world: a timeout, an abort, a stated wait, one past the cap, and pacing.
+// Real waits, measured at the world: a timeout, an abort, a stated wait, one past the cap; and pacing, on the engine's clock.
 import type { IncomingMessage } from 'node:http';
-import { afterEach, beforeEach, expect, test } from 'vitest';
+import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { defineProvider, type Http } from '0-integrations/catalogue';
 import { client } from '0-integrations/client';
 import { openWorld, type World } from '../support/world.js';
@@ -10,7 +10,7 @@ const mech = (http: Omit<Http, 'baseUrl'> = {}) => defineProvider({ id: 'mech', 
   fields: [{ name: 'apiKey', title: 'API key', secret: true }], auth: [{ kind: 'key' }], http: { baseUrl: base, ...http } });
 let world: World;
 beforeEach(async () => { world = await openWorld(); });
-afterEach(() => world.close());
+afterEach(() => { vi.useRealTimers(); return world.close(); });
 const any = () => true;
 /** An answer that never comes; resolves once the caller closed the socket. */
 const held = () => {
@@ -50,11 +50,18 @@ test('a `Retry-After` past `maxWaitMs` is reported with its wait, never retried'
   expect(world.seen).toHaveLength(1);
 });
 
-test('`minIntervalMs: 50` spaces three calls 50 ms apart, as they arrive', async () => {
-  const at: number[] = [];
-  world.serve([{ url: `${base}/paced`, respond: () => { at.push(performance.now()); return Response.json({}); } }]);
-  const api = client(mech({ minIntervalMs: 50 }), { token: 'k', fetch: world.fetch });
-  await Promise.all([api.json('/paced'), api.json('/paced'), api.json('/paced')]);
-  // A millisecond or two of the first request's connection is the loopback's, not the pacing's.
-  expect(at.slice(1).map((time, index) => time - (at[index] ?? 0) >= 48)).toEqual([true, true]);
+test('`minIntervalMs: 50` sends three calls 50 ms apart', async () => {
+  // The engine's clock and timers, faked: real timers set at once may fire early (a stale loop clock) or late (load),
+  // so only the clock the engine paces by shows its spacing exactly. The requests still cross the world.
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+  const sent: number[] = [];
+  world.serve([{ url: `${base}/paced`, respond: () => Response.json({}) }]);
+  const api = client(mech({ minIntervalMs: 50 }), { token: 'k', fetch: (input, init) => { sent.push(Date.now()); return world.fetch(input, init); } });
+  const start = Date.now();
+  const calls = Promise.all([api.json('/paced'), api.json('/paced'), api.json('/paced')]);
+  await vi.advanceTimersByTimeAsync(49);
+  expect(sent.map(at => at - start)).toEqual([0]);
+  await vi.advanceTimersByTimeAsync(51);
+  await calls;
+  expect([sent.map(at => at - start), world.seen.length]).toEqual([[0, 50, 100], 3]);
 });
