@@ -1,7 +1,7 @@
 # Providers
 
-Generated from `src/catalogue/` by `pnpm providers`: do not edit. 163 providers: 163 declared, 0 recorded;
-751 typed operations; webhooks: basic 4, ed25519 1, hmac 54, standard 8, token 6. What waits is in the [waiting list](waiting-list.md).
+Generated from `src/catalogue/` by `pnpm providers`: do not edit. 165 providers: 165 declared, 0 recorded;
+758 typed operations; webhooks: basic 4, ed25519 1, hmac 54, standard 8, token 6. What waits is in the [waiting list](waiting-list.md).
 
 | Provider | Categories | Sign-in | Operations | Webhook | Tier |
 |---|---|---|---|---|---|
@@ -25,7 +25,7 @@ Generated from `src/catalogue/` by `pnpm providers`: do not edit. 163 providers:
 | [Bitbucket](https://developer.atlassian.com/cloud/bitbucket/rest/intro/#authentication) | code | OAuth 2, key | repositories.list, repositories.get, pullRequests.list, pullRequests.get, pullRequests.create | hmac | declared |
 | [Braze](https://www.braze.com/docs/api/basics) | marketing | key | segments.list, users.search, users.create, campaigns.list, campaigns.get | — | declared |
 | [Breakcold](https://docs.breakcold.com/api/authentication) | crm | key | — | hmac | declared |
-| [Brevo](https://developers.brevo.com/docs/apps-public-apps) | mail | OAuth 2, key | emails.list, emails.get, domains.list, emails.create | token | declared |
+| [Brevo](https://developers.brevo.com/docs/apps-public-apps) | mail | OAuth 2, key, token | emails.list, emails.get, domains.list, emails.create | token | declared |
 | [Buffer](https://developers.buffer.com/guides/authentication.html) | marketing | OAuth 2, key | channels.list, posts.list, posts.get | — | declared |
 | [Buildkite](https://buildkite.com/docs/apis/rest-api#authentication) | code | key | builds.list, builds.get, builds.create, pipelines.list | hmac | declared |
 | [Buttondown](https://docs.buttondown.com/api-authentication) | marketing | key | tags.list, subscribers.list, subscribers.get, subscribers.create, subscribers.update, emails.list, emails.get, emails.create | hmac | declared |
@@ -43,6 +43,7 @@ Generated from `src/catalogue/` by `pnpm providers`: do not edit. 163 providers:
 | [Superhuman Docs (formerly Coda)](https://docs.superhuman.com/developers/apis/v1#operation/whoami) | docs | key | pages.list, pages.get, pages.create, pages.update, docs.list | — | declared |
 | [Cognism](https://developers.cognism.com/#authentication) | sales | key | contacts.search, contacts.get, accounts.search, accounts.get | — | declared |
 | [Confluence](https://developer.atlassian.com/cloud/confluence/oauth-2-3lo-apps/) | docs | OAuth 2 | pages.list, pages.get, pages.create, pages.update, spaces.list | — | declared |
+| [Constant Contact](https://v3.developer.constantcontact.com/api_guide/oauth2-authorization/server-flow) | marketing | OAuth 2 | contactLists.list, contacts.list, contacts.get, contacts.create, emailCampaigns.list, emailCampaigns.get | — | declared |
 | [Crisp](https://docs.crisp.chat/guides/rest-api/authentication/website-token/) | support | key | conversations.list, conversations.get, conversations.create, conversations.update, messages.list, messages.create, people.list | — | declared |
 | [Customer.io](https://docs.customer.io/accounts/settings/managing-credentials) | marketing | key | segments.list, customers.search, customers.get, newsletters.list, newsletters.get | hmac | declared |
 | [Customerly](https://customerly.readme.io/reference/get_officialcustomerly_apipublic_v2_me_me_getme) | support | key | conversations.list, conversations.get, conversations.create, conversations.update, messages.list, messages.create, contacts.list | — | declared |
@@ -66,7 +67,7 @@ Generated from `src/catalogue/` by `pnpm providers`: do not edit. 163 providers:
 | [Freshsales](https://developers.freshworks.com/crm/api/#authentication) | crm | key | contacts.list, contacts.search, contacts.get, contacts.create, contacts.update, accounts.list, deals.list | — | declared |
 | [Freshservice](https://api.freshservice.com/#authentication) | support | key | tickets.list, tickets.search, tickets.get, tickets.create, tickets.update, conversations.list, conversations.create, notes.create, requesters.list | — | declared |
 | [Front](https://dev.frontapp.com/docs/oauth) | support, mail | OAuth 2, key | conversations.list, conversations.search, conversations.get, inboxes.list, drafts.create, messages.create, conversations.update, messages.list, replies.create, comments.create, contacts.list | hmac | declared |
-| [GetResponse](https://apidocs.getresponse.com/v3/authentication) | marketing | key | campaigns.list, contacts.list, contacts.get, contacts.create, contacts.update, newsletters.list, newsletters.get | — | declared |
+| [GetResponse](https://apidocs.getresponse.com/v3/authentication) | marketing | OAuth 2, key | campaigns.list, contacts.list, contacts.get, contacts.create, contacts.update, newsletters.list, newsletters.get | — | declared |
 | [Gist](https://developers.getgist.com/docs/working-with-oauth) | support | OAuth 2, key | conversations.list, conversations.search, conversations.get, conversations.update, messages.list, messages.create, contacts.list | — | declared |
 | [GitBook](https://gitbook.com/docs/developers/gitbook-api/authentication) | docs | key | pages.list, pages.get, spaces.list | — | declared |
 | [GitHub](https://docs.github.com/en/rest/authentication/authenticating-to-the-rest-api) | code | OAuth 2, key | — | — | declared |
@@ -126,6 +127,7 @@ Generated from `src/catalogue/` by `pnpm providers`: do not edit. 163 providers:
 | [Plain](https://www.plain.com/docs/graphql/authentication) | support | key | threads.list, threads.search, threads.get, timelineEntries.list, customers.list | hmac | declared |
 | [Postmark](https://postmarkapp.com/developer/api/overview) | mail | key | messages.list, messages.get, messages.create | basic | declared |
 | [Pylon](https://docs.usepylon.com/pylon-docs/developer/api/authentication) | support | key | issues.list, issues.search, issues.get, issues.create, issues.update, messages.list, messages.create, notes.create, contacts.list, contacts.search | hmac | declared |
+| [QuickBooks Online](https://developer.intuit.com/app/developer/qbo/docs/develop/authentication-and-authorization/oauth-2.0) | finance | OAuth 2 | customers.get | — | declared |
 | [Re:amaze](https://www.reamaze.com/api) | support | key | conversations.list, conversations.get, conversations.create, conversations.update, messages.list, messages.create, contacts.list | — | declared |
 | [Recall.ai](https://docs.recall.ai/reference/authentication) | meetings | key | recordings.list, recordings.get, transcripts.get | standard | declared |
 | [Render](https://api-docs.render.com/reference/authentication) | code | key | deploys.list, deploys.get, deploys.create, services.list | standard | declared |
@@ -144,7 +146,7 @@ Generated from `src/catalogue/` by `pnpm providers`: do not edit. 163 providers:
 | [Slack](https://docs.slack.dev/authentication/installing-with-oauth) | chat | OAuth 2 | — | hmac | declared |
 | [Slite](https://developers.slite.com/docs/getting-started) | docs | key | notes.list, notes.get, notes.create, notes.update | — | declared |
 | [Smartsheet](https://developers.smartsheet.com/api/smartsheet/guides/basics/authentication.md) | tasks | key | rows.list, rows.get, rows.create, rows.update, sheets.list | — | declared |
-| [Sprout Social](https://api.sproutsocial.com/docs/#accessing-the-apis) | marketing | key | profiles.list, publishingPosts.get, publishingPosts.create | — | declared |
+| [Sprout Social](https://api.sproutsocial.com/docs/#accessing-the-apis) | marketing | key, token | profiles.list, publishingPosts.get, publishingPosts.create | — | declared |
 | [Stripe](https://docs.stripe.com/api/authentication) | finance | key | — | hmac | declared |
 | [SurveyMonkey](https://api.surveymonkey.com/v3/docs) | marketing | OAuth 2 | surveys.list, surveys.get, responses.list, responses.get | hmac | declared |
 | [Tally](https://developers.tally.so/api-reference/api-keys) | marketing | key | forms.list, forms.get, submissions.list, submissions.get | — | declared |

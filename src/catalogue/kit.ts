@@ -19,11 +19,14 @@ export const kit = defineProvider({
   categories: ['marketing'],
   fields: [{ name: 'apiKey', title: 'V4 API key', secret: true,
     help: 'For your own Kit account, from the Developer tab of your account settings: Kit supports no app that relies on API keys, and an app for other creators connects with the OAuth 2 sign-in. The account\'s plan must be eligible for the API.' }],
-  // The token requests are JSON (https://developers.kit.com/api-reference/oauth-refresh-token-flow); the RFC 7009
-  // revoke takes a form, which beside them this entry cannot send, so it declares none.
+  // The token requests are JSON: https://developers.kit.com/api-reference/oauth-refresh-token-flow
   auth: [{ kind: 'oauth2', authorizeUrl: 'https://api.kit.com/v4/oauth/authorize', tokenUrl: 'https://api.kit.com/v4/oauth/token',
     json: true, authorizeParams: { response_type: 'code' } }, { kind: 'key', send: { header: 'x-kit-api-key' } }],
   scopes: { default: [] },
+  // A form, the client in its body: revokes the access token and its refresh token, and the app's authorization:
+  // https://developers.kit.com/api-reference/oauth-token-revocation
+  revoke: { client: { url: 'https://api.kit.com/v4/oauth/revoke', token: 'access',
+    body: { token: '{token}', client_id: '{clientId}', client_secret: '{clientSecret}' } } },
   http: { baseUrl: 'https://api.kit.com/v4', retry: { defaultWaitMs: 60_000 } },
   identify: { request: { path: '/account' }, id: 'account.id', name: ['account.name', 'user.email'] },
   // `v1` is a hex HMAC-SHA256 of `{t}.{raw_body}` keyed with the endpoint's secret. Kit says to dedupe on each event's

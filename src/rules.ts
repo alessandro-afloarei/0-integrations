@@ -1,4 +1,4 @@
-import type { Entry, Field, Operation, Paging, Param, Path, Shape, Template, Values, When } from './catalogue.js';
+import type { Entry, Field, Operation, Paging, Param, Path, Shape, Template, Value, Values, When } from './catalogue.js';
 
 /** The text as JSON, or undefined when it is none. */
 export function parseJson(text: string): unknown {
@@ -158,15 +158,54 @@ export function hostSplit(entry: Entry): boolean {
     || ((Object.keys(named).length > 0 || Object.keys(entry.http.bases ?? {}).length > 0) && hosts.some(host => placeholders(host).some(chosen)));
 }
 
-/** Every URL an entry declares: the base, `http.bases`, the OAuth 2 URLs (an RFC 7009 revoke's too) and a token request's. */
+/** Every URL an entry declares: the base, `http.bases`, the OAuth 2 URLs (a revoke's too, RFC 7009's or the client's)
+ * and a token request's. */
 export function declaredUrls(entry: Entry): string[] {
   const [auth] = entry.auth;
   return [entry.http.baseUrl, ...Object.values(entry.http.bases ?? {}), ...Object.values(oauthUrls(entry) ?? {}),
-    ...auth.kind === 'token' ? [auth.request.url] : []];
+    ...auth.kind === 'token' ? [auth.request.url] : [], ...entry.revoke && 'client' in entry.revoke ? [entry.revoke.client.url] : []];
 }
 
 /** The authorize URL's parameters the engine writes itself: an entry's `authorizeParams` never replace one. */
 export const ENGINE_PARAMS: readonly string[] = ['client_id', 'scope', 'redirect_uri', 'state', 'code_challenge', 'code_challenge_method'];
+
+/** The `save` keys a value the OAuth 2 callback carries fills: `realmId: 'callback.realmId'` (QuickBooks'). */
+export const callbackNames = (entry: Pick<Entry, 'save'>): string[] => Object.entries(entry.save ?? {})
+  .filter(([, value]) => typeof value === 'string' && value.startsWith('callback.')).map(([name]) => name);
+/** The `save` keys whose value derives from a callback value: each callback name, then each key whose value reads one of
+ * them (`callback.*` or `connection.*`), or reads the id (`{id}`) where the id does, followed to the end. */
+export function callbackDerived(entry: Pick<Entry, 'save' | 'identify'>): Set<string> {
+  const derived = new Set(callbackNames(entry));
+  const reads = (value: Value | undefined, id: boolean) => [value ?? []].flat().some(each => (each.includes('{') ? placeholders(each) : [each])
+    .some(name => (id && each.includes('{') && name === 'id') || (/^(?:callback|connection)\./u.test(name) && derived.has(name.slice(name.indexOf('.') + 1)))));
+  for (let size = -1; size !== derived.size;) {
+    size = derived.size;
+    const id = reads(entry.identify?.id, false);
+    for (const [key, value] of Object.entries(entry.save ?? {})) if (reads(value, id)) derived.add(key);
+  }
+  return derived;
+}
+/** The protocol's own parameters: none is a value the callback carries. */
+const CALLBACK_RESERVED = ['code', 'state', 'error', 'error_description', 'error_uri', 'iss'];
+/** A URL's path as written, before `?` or `#`. */
+const pathOf = (url: string) => url.slice((hostPart(url) ?? '').length).split(/[?#]/u)[0] ?? '';
+/** The first callback value the entry keeps where it must not: a callback value is the person's own input, kept under its
+ * name, by one OAuth 2 sign-in whose identify proves it on the base, its placeholder once in the base and there one whole
+ * segment of the path, never a host, a query, a `#` part, part of a segment, another URL or a header (directly or through
+ * a saved value derived from it). Identify's URL (the base, then its path, as a client composes them) is the path the URL
+ * parser reads, so no dot segment, raw or encoded, removes it. */
+export function callbackRefused(entry: Entry): string | undefined {
+  const { baseUrl } = entry.http;
+  const sent = `${baseUrl.replace(/\/+$/u, '')}${entry.identify?.request?.path ?? ''}`.replaceAll(PLACEHOLDER, 'v');
+  const kept = URL.canParse(sent) && new URL(sent).pathname === (pathOf(sent) || '/');
+  const derived = callbackDerived(entry);
+  const headed = Object.values(entry.http.headers ?? {}).some(template => placeholders(template).some(name => derived.has(name)));
+  return callbackNames(entry).find(name => entry.save?.[name] !== `callback.${name}` || CALLBACK_RESERVED.includes(name)
+    || entry.auth.length !== 1 || entry.auth[0].kind !== 'oauth2' || entry.identify?.request === undefined || entry.identify.request.base !== undefined
+    || placeholders(baseUrl).filter(each => each === name).length !== 1 || !pathOf(baseUrl).split('/').includes(`{${name}}`) || !kept
+    || declaredUrls(entry).slice(1).some(url => placeholders(url).includes(name))
+    || headed);
+}
 
 /** The one refusal every send runs first: a first sign-in that declares its own part (`sign_in_own_first`: an app's entry
  * built without the types), a public client without PKCE (`pkce_required`), a declared URL that is not a well-formed
@@ -180,6 +219,8 @@ export function checkHosts(entry: Entry, values: Values = {}): void {
   const domainless = [entry.http.host ?? '*'].flat().every(host => host === '*' || host === ''); // an app's `[]` or `['*']` too
   if (Object.keys(namedHosts(entry)).length > 0 && domainless) throw new TypeError(`base_host_refused: ${entry.id}`);
   if (hostSplit(entry)) throw new TypeError(`host_split: ${entry.id}`);
+  const misplaced = callbackRefused(entry);
+  if (misplaced !== undefined) throw new TypeError(`callback_refused: ${entry.id} ${misplaced}`);
   const undeclared = Object.keys(values).find(name => !entry.fields?.some(field => field.name === name) && !Object.hasOwn(entry.save ?? {}, name));
   if (undeclared !== undefined) throw new TypeError(`value_undeclared: ${entry.id} ${undeclared}`);
 }

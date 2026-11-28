@@ -5,7 +5,7 @@ import { ProviderHttpError } from './errors.js';
 import { blockedHost, guardedFetch, refusal } from './guard.js';
 import { backoffMs, classify, codeOf, declaredLimit, declaredWait, emptyAnswers, responseJson, retryPolicy, sentWith } from './http-response.js';
 import { retryAfterMs } from './retry-after.js';
-import { checkHosts, fill, holds, hostPart, namedHosts, parseJson, placeholders, plainFields, plainValue } from './rules.js';
+import { checkHosts, declaredUrls, fill, holds, hostPart, namedHosts, parseJson, placeholders, plainFields, plainValue } from './rules.js';
 
 /** A call holds one body at most: a JSON one or a form. */
 export type RequestOptions = {
@@ -178,6 +178,32 @@ export function filledHeaders(entry: Entry, values: Values, beforeSave = false):
     if (!printable.test(value)) throw new TypeError(`header_value_invalid: ${entry.id} ${header}`);
     return later ? [] : [[header, value]];
   });
+}
+
+/** Every URL the entry declares (the base, `http.bases`, the OAuth 2 URLs, a revoke's, a token request's), filled and
+ * checked as `filledBase` checks it from the plain values, before a credential is read. A value the provider supplies
+ * later (a `save` key: identify's, the token answer's, the callback's) stands in, and a host it fills is checked when it
+ * arrives: the rest of its URL now; never in a token request's URL, sent before any of them exists. `{clientId}` fills a `client` revoke's URL alone: the app's id where it is known (an
+ * OAuth 2 start and finish), else a stand-in. */
+export function checkUrls(entry: Entry, values: Values, clientId?: string): void {
+  const check = (url: string, given: Values, names: string[]) => {
+    const later = names.filter(name => plainValue(given, name) === undefined);
+    const head = hostPart(url) ?? '';
+    filledBase(entry, { ...given, ...Object.fromEntries(later.map(name => [name, 'later'])) },
+      placeholders(head).some(name => later.includes(name)) ? `https://later.invalid${url.slice(head.length)}` : url);
+  };
+  const saved = Object.keys(entry.save ?? {});
+  const signed = entry.revoke !== undefined && 'client' in entry.revoke ? entry.revoke.client.url : undefined;
+  // A token request's URL is filled from the plain fields alone, as it is sent: no saved value exists before its answer.
+  const [auth] = entry.auth;
+  const token = auth.kind === 'token' ? auth.request.url : undefined;
+  // A connect revokes its fresh grant after a failed identify, before any value is saved: a revoke carrying a header
+  // that names one would fail unsent and leave the grant live.
+  if (auth.kind === 'oauth2' && entry.revoke !== undefined && !('url' in entry.revoke) && Object.values(entry.http.headers ?? {})
+    .some(template => placeholders(template).some(name => saved.includes(name)))) throw new TypeError(`revoke_header_saved: ${entry.id}`);
+  // `declaredUrls` ends with a `client` revoke's URL.
+  for (const url of declaredUrls(entry).slice(0, signed === undefined ? undefined : -1)) check(url, values, url === token ? [] : saved);
+  if (signed !== undefined) check(signed, clientId === undefined ? values : { ...values, clientId }, clientId === undefined ? [...saved, 'clientId'] : saved);
 }
 
 /** The base a declared call names (`Call.base`), as an app's own base: one of `http.bases`, used as written, so one with a
