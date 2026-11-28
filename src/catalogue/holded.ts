@@ -1,9 +1,9 @@
 import { defineProvider } from '../catalogue.js';
 
-/** Holded: an API key as Bearer, its permissions scoped (https://www.holded.com/en-us/developers/authentication); every
- * call counts against the account's monthly quota, and past it Premium bills each call and a monthly plan moves up a
- * plan (https://www.holded.com/en-us/developers/rate-limiting). Lists page by cursor. No invoice is created here: an
- * account's settings may approve it; sending, approving and payments are left out too. */
+/** Holded: a scoped API key as Bearer (https://www.holded.com/en-us/developers/authentication). Every call counts
+ * against the monthly quota; past it a yearly plan pays for the extra calls, and a monthly plan moves up a plan (two
+ * steps at most), answering 429 if that does not reach Premium: https://www.holded.com/en-us/developers/rate-limiting.
+ * Lists page by cursor. No invoice is created (settings may approve it), sent, approved or paid here. */
 const ref = 'https://www.holded.com/en-us/developers/api-reference';
 const contact = { id: 'string', 'name?': 'string', 'code?': 'string', 'email?': 'string', 'type?': 'string',
   'is_person?': 'boolean', 'created_at?': 'string', 'updated_at?': 'string' } as const;
