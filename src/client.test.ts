@@ -668,3 +668,12 @@ test('a cursor shape holding a total key reads a page with no records list as in
   const walk = await walked(client(stray, { token: 'k', fetch: fake.fetch }).items.list());
   expect([walk.seen, walk.error, fake.calls.length]).toEqual([[{ id: 'a' }], expect.objectContaining({ code: 'invalid_response' }), 2]);
 });
+
+test("an app's client sends every header naming a saved value, whatever options it is given", async () => {
+  const tenanted = defineProvider({ id: 'tenanted', name: 'Tenanted', auth: [{ kind: 'key' }], save: { tenantId: 'id' },
+    identify: { request: { path: '/me' }, id: 'id' }, http: { baseUrl: BASE, headers: { 'x-tenant': '{tenantId}' } } });
+  const fake = fakeFetch([{ url: /https:/, respond: () => Response.json({}) }]);
+  const options = { token: 'k', fetch: fake.fetch, values: { tenantId: 'abc' }, beforeSave: true as const };
+  await client(tenanted, options).json('/x');
+  expect(fake.calls.map(call => call.headers['x-tenant'])).toEqual(['abc']);
+});

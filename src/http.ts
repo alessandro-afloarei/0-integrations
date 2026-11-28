@@ -195,11 +195,10 @@ export type HttpOptions = {
   baseUrl?: string; headers?: Readonly<Record<string, string>>; minIntervalMs?: number;
   /** Runs once per call, before anything is sent (an app's metering); what it throws reaches the caller unchanged. */
   beforeRequest?: (url: URL) => void | Promise<void>;
-  /** Identify's client: a header naming a `save` key is left out, since identify makes the value. */
-  beforeSave?: true;
 };
 
-export function createClient(entry: Entry, input: HttpOptions): HttpClient {
+/** `beforeSave`: identify's client, which leaves out a header naming a `save` key, since identify makes the value. */
+export function createClient(entry: Entry, input: HttpOptions, beforeSave = false): HttpClient {
   // Filled once, on the first read: a wrong value throws before it is sent, never when the client is built. An app's
   // own base is used as given. Read without a trailing slash, so a path after it never makes `//` (`https://x/v1/` + `/a`).
   let base: { url: string; origin: string; headers: [string, string][] } | undefined;
@@ -212,7 +211,7 @@ export function createClient(entry: Entry, input: HttpOptions): HttpClient {
     const authority = hostPart(entry.http.baseUrl) ?? ''; // well formed: `checkHosts` ran
     if (input.baseUrl !== undefined && placeholders(authority).length > 0
       && origin !== new URL(filledBase(entry, input.values ?? {}, authority)).origin) throw new TypeError(`base_host_refused: ${entry.id}`);
-    return (base = { url, origin, headers: filledHeaders(entry, input.values ?? {}, input.beforeSave) });
+    return (base = { url, origin, headers: filledHeaders(entry, input.values ?? {}, beforeSave) });
   };
   const [auth] = entry.auth;
   const queried = 'send' in auth && 'query' in auth.send ? Object.keys(auth.send.query) : [];

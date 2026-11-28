@@ -50,8 +50,8 @@ export async function identifyAccount(entry: Entry, input: { fetch: typeof fetch
   const { identify = {}, save = {} } = entry;
   const values = input.values ?? {};
   // A call on a second base never fills the entry's own: Jira identifies before the cloud id its base takes exists.
-  const http = createClient(entry, { token: () => Promise.resolve(input.token), fetch: input.fetch, values, beforeSave: true,
-    ...callBase(entry, identify.request ?? {}) });
+  const http = createClient(entry, { token: () => Promise.resolve(input.token), fetch: input.fetch, values,
+    ...callBase(entry, identify.request ?? {}) }, true);
   let answer: Promise<{ status: number; body: unknown }> | undefined;
   const answered = () => (answer ??= ask(entry, http, identify));
   let id: string | undefined;
