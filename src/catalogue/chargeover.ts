@@ -36,10 +36,13 @@ export const chargeover = defineProvider({
     'customers.get': { docs: `${ref}/get-a-specific-customer`, path: '/customer/{customer_id}', notFound: 'null',
       params: { customer_id: { in: 'path', type: 'integer', required: true } }, result: { response: customer } },
     // Creates a customer with contact and billing address fields alone: no payment method is sent, nothing is charged.
+    // An instance's own custom automation on "Customer is created" can email the new customer; the create takes no
+    // parameter that stops it: https://help.chargeover.com/docs/add-ons/custom-events/
     'customers.create': { docs: `${ref}/create-a-customer`, method: 'POST', path: '/customer', kind: 'write',
       params: { company: { in: 'body', type: 'string', required: true }, external_key: { in: 'body', type: 'string' },
         superuser_name: { in: 'body', type: 'string' }, superuser_first_name: { in: 'body', type: 'string' },
-        superuser_last_name: { in: 'body', type: 'string' }, superuser_email: { in: 'body', type: 'string' },
+        superuser_last_name: { in: 'body', type: 'string' },
+        superuser_email: { in: 'body', type: 'string', description: 'Main contact e-mail address. Where the instance has a custom automation on "Customer is created" that sends an email (it can "send a new customer your link to the customer portal"), this create triggers it.' },
         superuser_phone: { in: 'body', type: 'string' }, bill_addr1: { in: 'body', type: 'string' },
         bill_addr2: { in: 'body', type: 'string' }, bill_city: { in: 'body', type: 'string' }, bill_state: { in: 'body', type: 'string' },
         bill_postcode: { in: 'body', type: 'string' }, bill_country: { in: 'body', type: 'string' } },
