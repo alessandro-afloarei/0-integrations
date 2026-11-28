@@ -19,8 +19,9 @@ password); for an OAuth 2 entry, the access token its token URL gives.
   `kit-name` at those of `name`: every path a template reads (`'{org.id}/{user.id}'`), else the first of a list.
 - A `token` entry's token request answers `kit-token` (at its `token` path), `expires_in` and, at every
   `tokenAnswer.<path>` the entry reads, `kit-<path>` or the value `values` gives the `save` key that reads it (never
-  over the token or `expires_in`). One whose Basic or body differs
-  from the request the engine sends for `key` is 400 `{ "error": "invalid_client" }`. Its calls then carry `kit-token`.
+  over the token or `expires_in`). One whose Basic or body differs from the request the engine sends for `key`, that
+  lacks a plain templated header the engine sends there or carries one naming a saved value, is 400
+  `{ "error": "invalid_client" }`. Its calls then carry `kit-token`.
 - An OAuth 2 entry's token, refresh and RFC 7009 revoke URLs, filled from `values`, take a form body, or a JSON one
   with `json`, and check the client authentication `clientAuth` declares (a Basic header and no `client_secret` in the
   body, `client_id` alone and no Basic header for a public client, `'none'`, else `client_id` and `client_secret` in the

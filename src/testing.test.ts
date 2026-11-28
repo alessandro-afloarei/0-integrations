@@ -1088,6 +1088,18 @@ test("the derived fake compares a templated header as `Headers` sends it: a plai
   expect(await fetch('https://api.spaced.test/me', { headers: { 'api-secret': 'k', 'api-key': 'other' } }).then(answer => answer.status)).toBe(401);
 });
 
+test("the derived fake checks a token sign-in's token request for its plain templated header, and refuses a saved one there", async () => {
+  const entry = defineProvider({ id: 'tokened', name: 'Tokened', fields: [{ name: 'apiKey', title: 'API key' }, { name: 'apiSecret', title: 'Secret', secret: true }],
+    auth: [{ kind: 'token', request: { url: 'https://api.tokened.test/token', body: { secret: '{apiSecret}' } } }], save: { tenantId: 'tenant' },
+    identify: { request: { path: '/me' } }, http: { baseUrl: 'https://api.tokened.test', headers: { 'api-key': '{apiKey}', 'x-tenant': '{tenantId}' } } });
+  const { fetch } = fakeFetch(fakeProvider(entry, { key: 'k', values: { apiKey: 'plain' } }));
+  expect(await tokenSource(entry, { secret: { apiSecret: 'k' }, values: { apiKey: 'plain' }, fetch })()).toBe('kit-token');
+  const post = (headers: Record<string, string>) => fetch('https://api.tokened.test/token', { method: 'POST',
+    headers: { 'content-type': 'application/x-www-form-urlencoded;charset=UTF-8', ...headers }, body: new URLSearchParams({ secret: 'k' }) }).then(answer => answer.status);
+  expect(await Promise.all([post({ 'api-key': 'plain' }), post({}), post({ 'api-key': 'other' }), post({ 'api-key': 'plain', 'x-tenant': 'kit-tenantId' })]))
+    .toEqual([200, 400, 400, 400]);
+});
+
 test('the derived fake checks a saved header on a GraphQL operation, never on identify\'s query', async () => {
   const me = 'query Me { me { id tenant } }';
   const entry = defineProvider({ id: 'tenanted', name: 'Tenanted', auth: [{ kind: 'key' }], save: { tenantId: 'data.me.tenant' },
