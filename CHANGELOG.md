@@ -9,9 +9,13 @@ Nothing here is released yet.
 - New: `deliveryId.each` and `eventIds()` give each event's id in a delivery that holds many; EmailOctopus declares
   them. `fakeDelivery` writes two events there, and the reference app dedupes such a delivery event by event.
 - New: `http.headers` values are templates over the plain fields and the `save` keys, a saved one sent on every call
-  after identify; a filled value outside printable ASCII is `header_value_invalid`, nothing sent. Demio is a new entry.
+  after identify; a filled value outside printable ASCII is `header_value_invalid`, nothing sent. For such an entry an
+  app passes the connection's saved `values` to `client()`, as for a templated base. Demio is a new entry.
   `fakeProvider` answers 401 when a templated header differs from the one the engine fills (a saved one checked on
   operations alone).
+- Breaking: an app's own entry whose `http.headers` value holds a brace pair (a JSON literal such as `{"a":1}`) is now
+  a template, and every call fails with `template_missing`; before, it was sent as written. Write such a value without
+  braces, or send it as the app's own `headers`.
 - New: `http.retry.unless` names answers never retried; HubSpot's daily 429 is reported at once (MeetGeek's daily
   429, Notion's blocked connection and Stripe's `Stripe-Should-Retry: false` can be declared the same way).
 - Breaking: a `page` or `offset` walk may send its first value (`first`); Postmark's `messages.list` returns an async
