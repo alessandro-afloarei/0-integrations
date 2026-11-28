@@ -760,6 +760,8 @@ describe('the answers a fake derives', () => {
       page: { kind: 'page', send: { query: 'page' }, list: 'items', total: { pages: 'meta.pages' } },
       offset: { kind: 'offset', send: { body: 'offset' }, list: 'items' },
       counted: { kind: 'offset', send: { query: 'offset' }, list: 'members', total: { entries: 'total' } },
+      start: { kind: 'offset', send: { body: 'start' }, list: 'items', first: 1 },
+      numbered: { kind: 'page', send: { query: 'page' }, list: 'items', first: 1 },
       last: { kind: 'last', next: 'n', send: { query: 'after' }, list: 'items' },
       link: { kind: 'linkHeader' },
       next: { kind: 'nextUrl', next: 'links.next' },
@@ -770,6 +772,8 @@ describe('the answers a fake derives', () => {
       'a.offset': { method: 'POST', kind: 'read', path: '/offset', paging: 'offset', records: 'items',
         params: { q: { in: 'body', type: 'string' } }, result: { items: item } },
       'a.counted': { path: '/counted', paging: 'counted', records: 'members', result: { 'members?': item, 'total?': 'integer' } },
+      'a.start': { method: 'POST', kind: 'read', path: '/start', paging: 'start', records: 'items', params: { q: { in: 'body', type: 'string' } }, result: { items: item } },
+      'a.numbered': { path: '/numbered', paging: 'numbered', records: 'items', result: { items: item } },
       'a.last': { path: '/last', paging: 'last', records: 'items', result: { items: item } },
       'a.link': { path: '/link', paging: 'link', result: item },
       'a.next': { path: '/next', paging: 'next', records: 'data', result: { data: item } },
@@ -777,7 +781,7 @@ describe('the answers a fake derives', () => {
       'a.none': { method: 'DELETE', path: '/none' },
     } });
 
-  test.each([['cursor', 2], ['page', 2], ['offset', 3], ['counted', 2], ['last', 3], ['link', 2], ['next', 2]] as const)(
+  test.each([['cursor', 2], ['page', 2], ['offset', 3], ['counted', 2], ['start', 3], ['numbered', 3], ['last', 3], ['link', 2], ['next', 2]] as const)(
     'a %s operation answers two pages, then ends', async (kind, requests) => {
       const fake = fakeFetch(fakeProvider(pages, { key: 'k' }));
       const walked = [];

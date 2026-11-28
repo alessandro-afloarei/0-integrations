@@ -548,8 +548,8 @@ So a failed 2xx can be a revoked grant, match a rule or be a rate limit before i
 ```ts
 type Paging =
   | { kind: 'cursor'; next: Path; more?: Path; send: Where; size?: Size }
-  | { kind: 'offset'; send: Where; list?: Path; more?: Path; total?: { pages: Path } | { entries: Path } }
-  | { kind: 'page'; send: Where; list?: Path; more?: Path; zeroBased?: true; size?: Size;
+  | { kind: 'offset'; send: Where; list?: Path; more?: Path; first?: 0 | 1; total?: { pages: Path } | { entries: Path } }
+  | { kind: 'page'; send: Where; list?: Path; more?: Path; zeroBased?: true; first?: 1; size?: Size;
       total?: { pages: Path } | { entries: Path } }
   | { kind: 'last'; next: Path; send: Where; list?: Path; more?: Path }
   | { kind: 'linkHeader'; pathPrefix?: string; size?: Size }
@@ -566,7 +566,8 @@ a shape's `send` writes: the walk sends it.
   non-empty string, or a non-negative safe integer sent as a string of its digits, in the query and in a JSON body alike
   (Vercel's `pagination.next`), as `errors.detail` reads a code; any other value is blank.
 - `page`: sends nothing on the first request, then 2, 3 and so on (with `zeroBased`, 1, 2 and so on), in `send`'s
-  place; a page number in the body is a number. It stops on a falsy `more` when one is declared, and on a page whose
+  place; a page number in the body is a number. With `first: 1`, the first request sends 1, then 2, 3, in `send`'s
+  place, for a provider whose list is unpaged without it (Xero). It stops on a falsy `more` when one is declared, and on a page whose
   `list` (the answer itself when `list` is absent) is empty. A `list` that is missing or not a list is
   `invalid_response` (`missing_fields`): a malformed answer never reads as an empty list. A page whose list
   serialises to the same JSON text as the page before's or the walk's first page's is `invalid_response`
@@ -598,10 +599,14 @@ a shape's `send` writes: the walk sends it.
   every provider and needs no page size, and no answer can move the walk backwards: an offset the answer names
   (`next_offset`, `pagination.offset + limit`) is spelt differently by each provider and is never read. A typed
   operation cannot set the offset itself (`param_paged`); a raw `paginate` whose own query or body sets it sends that
-  first, then counts from 0. A short page does not end the walk (the walker does not know the page size); the empty page
+  first, then counts from 0. With `first`, the first request sends it, then the value sent plus the entries in the
+  page's list: 0, then 0 + n (Postmark), or 1, then 1 + n, an index counted from 1 (RocketReach). A short page does not end the walk (the walker does not know the page size); the empty page
   after it does. The offset grows on every page, so a provider that ignores it is `page_repeated`. An operation on an
   `offset` shape names the shape's `list` as its `records`. Declare it only for an offset that counts the records
-  skipped from 0, cited (an example of `0`, or a starting record position); one counted from 1 waits.
+  skipped from 0, cited (an example of `0`, or a starting record position); one counted from 1 declares `first: 1`.
+- `first` on a `page` or `offset` shape: declare it only where the page requires a first value or answers differently
+  without one, cited. Without it, nothing is sent first, as before; no other entry's requests change. A raw `paginate`
+  sends the walk's `first` over a caller's own value of that name, as every later page already does.
 - A `page` or `offset` list whose page states where its numbering starts may be paged although no page says what a
   request past the end answers: the stop rules above end it.
 - `last`: the `page` kind's walk and stop rules, run by the same loader, with another next value: the value at `next`

@@ -67,10 +67,10 @@ function withCursor(where: Where, options: RequestOptions, cursor: string | numb
   return { ...options, json: written(options.json, 'body' in where ? where.body.split('.') : ['variables', where.variables], cursor) };
 }
 
-/** A page-number, offset or last-record list's loader: nothing first, then each next value, until the list is empty or
- * `more` is falsy; without `more`, a last-record list also ends on a blank value (`nextCursor`). An offset grows by the
- * entries the list holds, a skipped record included, never a number the answer names; a last-record value is read from
- * the answer's own last entry, so a skipped record still gives it. A missing list, or one that is no list, is
+/** A page-number, offset or last-record list's loader: nothing first (or the shape's `first`), then each next value,
+ * until the list is empty or `more` is falsy; without `more`, a last-record list also ends on a blank value
+ * (`nextCursor`). An offset grows by the entries the list holds, a skipped record included, never a number the answer
+ * names; a last-record value is read from the answer's own last entry, so a skipped record still gives it. A missing list, or one that is no list, is
  * `invalid_response`: a malformed answer never reads as an empty list. A list with the same JSON text as the page
  * before's or the first page's is `page_repeated`: the provider ignores the value, or answers its first page past the
  * end, and would never end. A `page` or `offset` list with `total` also ends once the pages, or the entries (a skipped
@@ -81,8 +81,9 @@ function listed(http: HttpClient, shape: Listed, path: string, options: RequestO
   let first: string | undefined;
   let read = 0;
   return async (page: string | undefined) => {
-    const answer = await http.json(path, page === undefined ? options
-      : withCursor(shape.send, options, shape.kind === 'last' ? page : Number(page)));
+    const sent = page ?? ('first' in shape ? String(shape.first) : undefined); // nothing first unless the shape names it
+    const answer = await http.json(path, sent === undefined ? options
+      : withCursor(shape.send, options, shape.kind === 'last' ? sent : Number(sent)));
     const found = shape.list === undefined ? answer : readPath(answer, shape.list);
     const list = (found === undefined || found === null) && 'total' in shape ? [] : found; // the count decides
     if (!Array.isArray(list)) throw new ProviderHttpError('invalid_response', null, 'missing_fields');
@@ -97,8 +98,8 @@ function listed(http: HttpClient, shape: Listed, path: string, options: RequestO
     // A count that is no count, or an empty page before it is reached, would end the walk short.
     if (total && !(Number.isSafeInteger(count) && Number(count) >= 0 && (list.length > 0 || read >= Number(count)))) throw new ProviderHttpError('invalid_response', null, 'missing_fields');
     const end = list.length === 0 || (shape.more !== undefined && !readPath(answer, shape.more)) || (total !== undefined && read >= Number(count));
-    const next = shape.kind === 'offset' ? Number(page ?? 0) + list.length
-      : Number(page ?? (shape.zeroBased ? 0 : 1)) + 1;
+    const next = shape.kind === 'offset' ? Number(sent ?? 0) + list.length
+      : Number(sent ?? (shape.zeroBased ? 0 : 1)) + 1;
     return { items: [answer], skipped: [], cursor: end ? null : String(next) };
   };
 }

@@ -440,6 +440,26 @@ test('a paged operation whose last page leaves its list out yields nothing for t
   expect([seen.length, empty.calls.length]).toEqual([1, 1]);
 });
 
+test('page with first sends 1, then 2, 3; a provider that ignores it is page_repeated on the second page', async () => {
+  const walked = await pageWalk({ kind: 'page', send: { query: 'page' }, list: 'data', first: 1 }, [{ data: [1] }, { data: [2] }, { data: [] }]);
+  expect(walked.urls).toEqual(['https://api.acme.test/items?page=1', 'https://api.acme.test/items?page=2', 'https://api.acme.test/items?page=3']);
+  const ignored = await pageWalk({ kind: 'page', send: { query: 'page' }, list: 'data', first: 1 }, [{ data: [1] }, { data: [1] }]);
+  expect([ignored.urls.length, ignored.pages.length, ignored.error]).toEqual([2, 1, expect.objectContaining({ detail: 'page_repeated' })]);
+});
+test('offset with first sends it, then it plus the entries read, a skipped record counted; a body value is a number', async () => {
+  const zero = await pageWalk({ kind: 'offset', send: { query: 'offset' }, list: 'data', first: 0 }, [{ data: [1, 2] }, { data: [3] }, { data: [] }]);
+  expect(zero.urls).toEqual(['https://api.acme.test/items?offset=0', 'https://api.acme.test/items?offset=2', 'https://api.acme.test/items?offset=3']);
+  const one = await pageWalk({ kind: 'offset', send: { body: 'start' }, list: 'data', first: 1 }, [{ data: [1, 2] }, { data: [3] }, { data: [] }],
+    { method: 'POST', json: { size: 2 } });
+  expect(one.bodies).toEqual(['{"size":2,"start":1}', '{"size":2,"start":3}', '{"size":2,"start":4}']);
+  const counted = await pageWalk({ kind: 'offset', send: { query: 'offset' }, list: 'data', first: 0, total: { entries: 'total' } }, [{ data: [1, 2], total: 2 }, { data: [9], total: 2 }]);
+  expect([counted.urls, counted.error]).toEqual([['https://api.acme.test/items?offset=0'], undefined]);
+});
+test("a raw walk with first sends it over the caller's own value of that name", async () => {
+  const walked = await pageWalk({ kind: 'offset', send: { query: 'offset' }, list: 'data', first: 0 }, [{ data: [1] }, { data: [] }], { query: { offset: '7' } });
+  expect(walked.urls).toEqual(['https://api.acme.test/items?offset=0', 'https://api.acme.test/items?offset=1']);
+});
+
 const render = { kind: 'last', next: 'cursor', send: { query: 'cursor' } } as const;
 test('last: the first request sends no cursor, then the last record\'s; an empty list ends the walk', async () => {
   const walked = await pageWalk(render, [[{ deploy: { id: 'd1' }, cursor: 'c1' }, { deploy: { id: 'd2' }, cursor: 'c2' }],

@@ -183,8 +183,11 @@ const entrySchema = z.strictObject({
   paging: z.record(z.string(), z.discriminatedUnion('kind', [
     z.strictObject({ kind: z.literal('cursor'), next: z.string(), more: z.string().optional(), send: where }),
     z.strictObject({ kind: z.literal('page'), send: where, list: z.string().optional(), more: z.string().optional(),
-      zeroBased: z.literal(true, '`zeroBased` is `true` or left out (the first page is 1)').optional(), total: total.optional() }),
-    z.strictObject({ kind: z.literal('offset'), send: where, list: z.string().optional(), more: z.string().optional(), total: total.optional() }),
+      zeroBased: z.literal(true, '`zeroBased` is `true` or left out (the first page is 1)').optional(),
+      first: z.literal(1, "a `page` shape's `first` is `1`: a walk counted from 0 sends nothing first").optional(), total: total.optional() })
+      .refine(shape => shape.first === undefined || shape.zeroBased === undefined, '`first` and `zeroBased` are never together: `first: 1` counts from 1'),
+    z.strictObject({ kind: z.literal('offset'), send: where, list: z.string().optional(), more: z.string().optional(),
+      first: z.literal([0, 1], "an `offset` shape's `first` is `0` or `1`, the value its page names first").optional(), total: total.optional() }),
     z.strictObject({ kind: z.literal('last'), next: z.string().min(1, "a `last` shape's `next` is the key of the last record that holds the next value: give it one"),
       send: where, list: z.string().optional(), more: z.string().optional() }),
     z.strictObject({ kind: z.literal('linkHeader'), pathPrefix }),
@@ -1253,6 +1256,11 @@ test.each<[Record<string, unknown>, string]>([
   [{ kind: 'page', send: { query: 'page' }, zeroBased: false }, '`zeroBased` is `true` or left out (the first page is 1)'],
   [{ kind: 'offset', send: { query: 'offset' }, zeroBased: true }, 'Unrecognized key: "zeroBased"'],
   [{ kind: 'linkHeader', zeroBased: true }, 'Unrecognized key: "zeroBased"'],
+  [{ kind: 'page', send: { query: 'page' }, first: 1, zeroBased: true }, '`first` and `zeroBased` are never together: `first: 1` counts from 1'],
+  [{ kind: 'page', send: { query: 'page' }, first: 0 }, "a `page` shape's `first` is `1`: a walk counted from 0 sends nothing first"],
+  [{ kind: 'offset', send: { query: 'offset' }, first: 2 }, "an `offset` shape's `first` is `0` or `1`, the value its page names first"],
+  ...[{ kind: 'cursor', next: 'next', send: { query: 'cursor' } }, { kind: 'last', next: 'id', send: { query: 'after' } }, { kind: 'linkHeader' }, { kind: 'nextUrl', next: 'next' }]
+    .map((shape): [Record<string, unknown>, string] => [{ ...shape, first: 1 }, 'Unrecognized key: "first"']),
   [{ kind: 'last', next: 'cursor', send: { query: 'cursor' }, zeroBased: true }, 'Unrecognized key: "zeroBased"'],
   [{ kind: 'last', next: 'cursor', send: { query: 'cursor' }, pathPrefix: '/me/' }, 'Unrecognized key: "pathPrefix"'],
   [{ kind: 'last', next: '', send: { query: 'cursor' } }, "a `last` shape's `next` is the key of the last record that holds the next value: give it one"],

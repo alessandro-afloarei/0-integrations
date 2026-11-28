@@ -64,3 +64,23 @@ test('a GraphQL walk reads its records inside a list element and sends the curso
   expect(world.seen.map(call => [call.method, (JSON.parse(call.body) as { variables: unknown }).variables]))
     .toEqual([['POST', { limit: 1 }], ['POST', { limit: 1, cursor: 'c-2' }]]);
 });
+
+// A provider that answers its whole list when no first value arrives, and pages when one does.
+const messages = defineProvider({ id: 'mech', name: 'Mechanism', auth: [{ kind: 'key' }], http: { baseUrl: 'https://api.mech.test' },
+  paging: { query: { kind: 'offset', send: { query: 'offset' }, list: 'Messages', first: 0, total: { entries: 'TotalCount' } },
+    body: { kind: 'offset', send: { body: 'start' }, list: 'Messages', first: 1, total: { entries: 'TotalCount' } } },
+  operations: {
+    'messages.list': { path: '/messages', paging: 'query', records: 'Messages', result: { Messages: [{ id: 'string' }], TotalCount: 'integer' } },
+    'messages.search': { method: 'POST', kind: 'read', path: '/search', paging: 'body', records: 'Messages',
+      params: { size: { in: 'body', type: 'integer', required: true } }, result: { Messages: [{ id: 'string' }], TotalCount: 'integer' } } } });
+const all = ['a', 'b', 'c'].map(id => ({ id }));
+const pageOf = (from: number | undefined) => Response.json({ Messages: from === undefined ? all : all.slice(from, from + 2), TotalCount: 3 });
+
+test('a walk with first sends it on the first request, as a query string or a JSON number, and stops at the count', async () => {
+  world.serve([{ url: url => url.pathname === '/messages', respond: request => { const offset = new URL(request.url).searchParams.get('offset'); return pageOf(offset === null ? undefined : Number(offset)); } },
+    { url: url => url.pathname === '/search', respond: async request => { const { start } = await request.json() as { start?: number }; return pageOf(start === undefined ? undefined : start - 1); } }]);
+  const api = client(messages, { token: 'k', fetch: world.fetch });
+  await expect(read(api.messages.list())).resolves.toEqual(all);
+  await expect(read(api.messages.search({ size: 2 }))).resolves.toEqual(all);
+  expect(world.seen.map(call => `${new URL(call.url).search}${call.body}`)).toEqual(['?offset=0', '?offset=2', '{"size":2,"start":1}', '{"size":2,"start":3}']);
+});

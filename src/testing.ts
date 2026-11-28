@@ -215,7 +215,8 @@ export function fakeProvider<const E extends Entry>(entry: E, data: { key: strin
     const next = new URL(call.url);
     const linked = next.searchParams.has('kit-page');
     next.searchParams.set('kit-page', '2');
-    const n = shape.kind === 'offset' ? Number(sent ?? 0) + 1 : shape.kind === 'linkHeader' || shape.kind === 'nextUrl' ? Number(linked) + 1
+    // An offset counted from `first`: the first page sends it.
+    const n = shape.kind === 'offset' ? Number(sent ?? 0) - (shape.first ?? 0) + 1 : shape.kind === 'linkHeader' || shape.kind === 'nextUrl' ? Number(linked) + 1
       : sent === undefined ? 1 : shape.kind === 'cursor' ? 2 : Number((textOf(sent) ?? '').replace(/^kit-/u, '')) + (shape.kind === 'page' && !shape.zeroBased ? 0 : 1);
     const listed = shape.kind === 'page' || shape.kind === 'offset' || shape.kind === 'last';
     const body = sample(op.result ?? (op.records === undefined ? (listed ? ['unknown'] : {}) : put({}, op.records, ['unknown']) as Shape), n);
