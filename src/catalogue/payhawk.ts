@@ -15,7 +15,7 @@ const written = { contactName: { in: 'body', type: 'string' }, contactEmail: { i
   contactPhone: { in: 'body', type: 'string' }, address: { in: 'body', type: 'string' },
   countryCode: { in: 'body', type: 'string', description: 'The short code of its country.' },
   postalAddress: { in: 'body', type: { 'address?': 'string', 'address2?': 'string', 'city?': 'string', 'state?': 'string',
-    'postalCode?': 'string' }, description: 'Replaces the stored address whole: parts left out are cleared.' } } as const;
+    'postalCode?': 'string' }, description: 'Its country is taken from countryCode.' } } as const;
 const supplierId = { supplierId: { in: 'path', type: 'string', required: true } } as const;
 const ref = 'https://developers.payhawk.com/#';
 
@@ -25,7 +25,7 @@ export const payhawk = defineProvider({
   fields: [{ name: 'accountId', title: 'Account ID',
     help: 'The account parameter of your Payhawk Web Portal address, as payhawk_demo_6fc0db9a in https://portal.payhawk.com/?account=payhawk_demo_6fc0db9a.' },
   { name: 'apiKey', title: 'API key', secret: true,
-    help: 'Made in the Payhawk Web Portal under Settings, Integrations, Available integrations, API connection, by a Payhawk Administrator or IT Administrator. Choose Full access: a Read-only key cannot create or update suppliers.' }],
+    help: 'Made in the Payhawk Web Portal under Settings, Integrations, Available integrations, API connection, by a Payhawk Administrator or IT Administrator. Choose Full access: a Read-only key cannot create suppliers.' }],
   auth: [{ kind: 'key', send: { header: 'x-payhawk-apikey' } }],
   // The 429's `Retry-After` and each answer's `code`: the API definition at https://developers.payhawk.com/
   http: { baseUrl: 'https://api.payhawk.io/api/v3/accounts/{accountId}', retry: {} },
@@ -60,9 +60,5 @@ export const payhawk = defineProvider({
     // Adds a supplier with its contact and address; no bank account is offered, and it pays no one.
     'suppliers.create': { docs: `${ref}/Suppliers/post_api_v3_accounts__accountId__suppliers`, method: 'POST', path: '/suppliers',
       kind: 'write', params: { name: { in: 'body', type: 'string', required: true }, ...written }, result: supplier },
-    // Changes a supplier's name, contact and address only.
-    'suppliers.update': { docs: `${ref}/Suppliers/patch_api_v3_accounts__accountId__suppliers__supplierId_`, method: 'PATCH',
-      path: '/suppliers/{supplierId}', kind: 'write',
-      params: { ...supplierId, name: { in: 'body', type: 'string' }, ...written }, result: supplier },
   },
 });
