@@ -183,7 +183,7 @@ export function filledHeaders(entry: Entry, values: Values, beforeSave = false):
 /** Every URL the entry declares (the base, `http.bases`, the OAuth 2 URLs, a revoke's, a token request's), filled and
  * checked as `filledBase` checks it from the plain values, before a credential is read. A value the provider supplies
  * later (a `save` key: identify's, the token answer's, the callback's) stands in, and a host it fills is checked when it
- * arrives: the rest of its URL now. `{clientId}` fills a `client` revoke's URL alone: the app's id where it is known (an
+ * arrives: the rest of its URL now; never in a token request's URL, sent before any of them exists. `{clientId}` fills a `client` revoke's URL alone: the app's id where it is known (an
  * OAuth 2 start and finish), else a stand-in. */
 export function checkUrls(entry: Entry, values: Values, clientId?: string): void {
   const check = (url: string, given: Values, names: string[]) => {
@@ -194,8 +194,11 @@ export function checkUrls(entry: Entry, values: Values, clientId?: string): void
   };
   const saved = Object.keys(entry.save ?? {});
   const signed = entry.revoke !== undefined && 'client' in entry.revoke ? entry.revoke.client.url : undefined;
+  // A token request's URL is filled from the plain fields alone, as it is sent: no saved value exists before its answer.
+  const [auth] = entry.auth;
+  const token = auth.kind === 'token' ? auth.request.url : undefined;
   // `declaredUrls` ends with a `client` revoke's URL.
-  for (const url of declaredUrls(entry).slice(0, signed === undefined ? undefined : -1)) check(url, values, saved);
+  for (const url of declaredUrls(entry).slice(0, signed === undefined ? undefined : -1)) check(url, values, url === token ? [] : saved);
   if (signed !== undefined) check(signed, clientId === undefined ? values : { ...values, clientId }, clientId === undefined ? [...saved, 'clientId'] : saved);
 }
 

@@ -1244,6 +1244,17 @@ describe('every URL a connect can fill from the plain values is checked before a
       .rejects.toThrow(new TypeError('base_value_invalid: tenanted {tenant}'));
     expect([reads, http.calls]).toEqual([0, []]);
   });
+
+  it("a token request's URL is checked with the plain fields alone, as it is sent: a value its own answer saves is missing before any read", async () => {
+    const entry: Entry = { id: 'tenanted', name: 'Tenanted', fields: [{ name: 'clientSecret', title: 'Secret', secret: true }],
+      auth: [{ kind: 'token', request: { url: 'https://login.k.test/{site}/token', body: { secret: '{clientSecret}' } } }], save: { site: 'tokenAnswer.site' },
+      http: { baseUrl: 'https://api.k.test' }, identify: { request: { path: '/me' }, id: 'id' } };
+    const http = answering();
+    const reads: string[] = [];
+    await expect(finishConnect(entry, { get secret() { reads.push('secret'); return { get clientSecret() { reads.push('field'); return 's'; } }; }, fetch: http.fetch }))
+      .rejects.toThrow(new TypeError('template_missing: tenanted {site}'));
+    expect([reads, http.calls]).toEqual([[], []]);
+  });
 });
 
 describe("the app's client id fills a client revoke's URL alone, checked with the app's own id", () => {

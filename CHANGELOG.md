@@ -120,7 +120,8 @@ Nothing here is released yet.
 - Fix: `startConnect` and `finishConnect` fill and check every URL the entry declares from the plain values (the base,
   `http.bases`, every OAuth 2 URL, the refresh URL and a revoke's included, a token request's) before the code, the
   client secret or a form secret is read: a bad path value (`..`) in the base or the refresh URL no longer connects,
-  and one in a token request's URL is refused before the secret is read. A value the provider supplies later (one
+  and one in a token request's URL (or a value its own answer saves there, which it never has) is refused before the
+  secret is read. A value the provider supplies later (one
   `save` keeps, the callback's) is checked when it arrives, the rest of its URL now. A `client` revoke's URL is checked
   with the app's client id, read once by each call, so one it would refuse is refused before the code is read and the
   id checked is the id sent; `{clientId}` in any other URL is `template_missing`.

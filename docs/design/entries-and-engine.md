@@ -223,7 +223,8 @@ placeholder in its host needs no `http.host`. Jira's is the first: `baseUrl:
   fill and check every URL the entry declares (the base, `http.bases`, the OAuth 2 URLs, a revoke's, a token request's)
   from the plain values before the person is sent anywhere and before the code, the verifier or a secret is read, a
   `client` revoke's with the app's client id (a form's, which has none, with a stand-in): a value the provider
-  supplies later (a `save` key) stands in, and a host it fills is checked when it arrives.
+  supplies later (a `save` key) stands in, and a host it fills is checked when it arrives; a token request's URL is
+  checked with the plain values alone, as it is sent, since no value its answer saves exists before it.
 - **On a typed host, a credential goes only to that host.** When the base, an `http.bases` value, an OAuth 2 URL or a
   token request's URL takes its host from a value the person types, every one of them has exactly the same host part
   (`https://{host}`): on a person's own server the registration, the sign-in and the calls all belong to that server. So
