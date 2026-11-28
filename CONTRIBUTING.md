@@ -88,7 +88,10 @@ one takes five steps:
      a write that reaches people;
    - a `page` or `offset` list is paged once its page states where its numbering starts, even when no page says what a
      request past the end answers: the walk ends on an empty list, and fails on a page whose list has the same JSON
-     text as the one before's or the first's (`page_repeated`) or on the provider's own error;
+     text as the one before's or the first's (`page_repeated`) or on the provider's own error. It declares `first`
+     only where the page requires a first value or answers differently without one (cited), and a `total` (on
+     `offset` as on `page`) where the answer states a count; a records list the page marks optional or nullable needs
+     that `total`;
    - every header the docs say each request needs is in `http.headers`, `content-type` included;
    - when the provider says an app for other people must use OAuth, the key's `help` says the key is for the person's
      own account, and a provider whose OAuth 2 cannot be declared yet waits instead of being declared with a key alone;
@@ -159,9 +162,12 @@ entry:
   literal type, no literal is empty or differs from a type name by its case or one edit (`'strng'`, `'Integer'`), no
   parameter whose type is a literal is `nullable` (it would send `null` beside its one value), a paged operation names
   a declared shape and no `notFound` (a GraphQL one, a shape sent in `variables`; an operation with a path, never
-  one), a records path leads to a list (on a `page`, `offset` or `last` shape, the shape's `list`), an `anyOf` has two
-  or more sets whose paths name declared arguments and no `required` parameter, no two GraphQL operations share one
-  query text (declare one), and no id is a client call or a dotted prefix of another;
+  one), a records path leads to a list (on a `page`, `offset` or `last` shape, the shape's `list`) through object keys
+  (a `key?` named without its `?`; a `?` in the path is refused) and canonical list indexes (`boards.0`, never `01`),
+  one through a `key?` on a `page` or `offset` shape declares a `total`, `first` is `1` on `page` and `0` or `1` on
+  `offset`, never beside `zeroBased`, an `anyOf` has two or more sets whose paths name declared arguments and no
+  `required` parameter, no two GraphQL operations share one query text (declare one), and no id is a client call or a
+  dotted prefix of another;
 - has an `oauth2` sign-in that reads every plain field (its connect asks for each), whose URLs name only plain fields
   (the refresh URL may also name a host the token answer names), and whose URLs, base and `http.bases` share one host
   when any of them is typed: a token goes only to the host that issued it; a public client (`clientAuth: 'none'`)
