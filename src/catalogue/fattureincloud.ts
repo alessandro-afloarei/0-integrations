@@ -26,7 +26,7 @@ export const fattureincloud = defineProvider({
   // The apps (https://developers.fattureincloud.it/docs/basics/create-an-app/) and the person's token
   // (https://developers.fattureincloud.it/docs/authentication/manual-authentication/).
   auth: [{ kind: 'oauth2', authorizeUrl: 'https://api-v2.fattureincloud.it/oauth/authorize',
-    tokenUrl: 'https://api-v2.fattureincloud.it/oauth/token', authorizeParams: { response_type: 'code' } }, { kind: 'key' }],
+    tokenUrl: 'https://api-v2.fattureincloud.it/oauth/token', json: true, authorizeParams: { response_type: 'code' } }, { kind: 'key' }],
   // https://developers.fattureincloud.it/docs/basics/scopes/
   scopes: { default: ['entity.clients:r', 'entity.clients:a', 'issued_documents.invoices:r', 'received_documents:r', 'products:r',
     'settings:r'] },
