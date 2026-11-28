@@ -11,9 +11,9 @@ import { ProviderHttpError } from '../errors.js';
 import { callBase, credentialOf, filledBase } from '../http.js';
 import { refreshGrant, revokeGrant } from '../oauth.js';
 import { retryPolicy } from '../http-response.js';
-import { BAD_KEY, catalogueEntries, catalogueRecordings, GOOD_KEY, kitValues, recordedSignIn, replayProblem, signIn } from '../kit.test-support.js';
+import { BAD_KEY, catalogueEntries, catalogueRecordings, GOOD_KEY, recordedSignIn, replayProblem, signIn } from '../kit.test-support.js';
 import { argumentShape, clashing, declaredUrls, ENGINE_PARAMS, hostPart, hostSplit, isLiteral, namedHosts, oauthUrls, pagedParam, pagedRecords, pagingPlaced, placed, placeholders, shapeAt } from '../rules.js';
-import { fakeFetch, fakeProvider } from '../testing.js';
+import { fakeFetch, fakeProvider, kitValues } from '../testing.js';
 import { tierOf } from '../tier.js';
 
 const entries = await catalogueEntries();

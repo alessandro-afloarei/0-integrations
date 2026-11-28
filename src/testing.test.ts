@@ -1,12 +1,15 @@
 import { describe, expect, test } from 'vitest';
 import { defineProvider, signInWith } from './catalogue.js';
 import { aircall } from './catalogue/aircall.js';
+import { aweber } from './catalogue/aweber.js';
+import { ayrshare } from './catalogue/ayrshare.js';
 import { discord } from './catalogue/discord.js';
 import { fireflies } from './catalogue/fireflies.js';
 import { folk } from './catalogue/folk.js';
 import { gitlab as gitlabEntry } from './catalogue/gitlab.js';
 import { helpscout } from './catalogue/helpscout.js';
 import { lemlist } from './catalogue/lemlist.js';
+import { linear } from './catalogue/linear.js';
 import { metabase } from './catalogue/metabase.js';
 import { missive } from './catalogue/missive.js';
 import { notion } from './catalogue/notion.js';
@@ -17,9 +20,8 @@ import { zoom } from './catalogue/zoom.js';
 import { client } from './client.js';
 import { finishConnect, startConnect } from './connect.js';
 import { GrantRevoked, ProviderHttpError } from './errors.js';
-import { kitValues } from './kit.test-support.js';
 import { exchangeCode, refreshGrant, requestToken, revokeGrant, tokenSource } from './oauth.js';
-import { checkCredentialStore, fakeFetch, fakeProvider, memoryStores, respondFrom, sequence, type FakeCall } from './testing.js';
+import { checkCredentialStore, fakeFetch, fakeProvider, kitValues, memoryStores, respondFrom, sequence, type FakeCall } from './testing.js';
 import type { Sealed } from './vault.js';
 
 /** GitLab's personal access token sign-in: these tests send `private-token`. */
@@ -113,7 +115,7 @@ describe('fakeProvider', () => {
     const api = client(notion, { token: 'k', fetch: fake.fetch });
     await expect(api.pages.markdown({ pageId: 'p 1' })).resolves.toEqual({ markdown: '# Plan', truncated: false });
     expect(fake.calls[0]?.url).toBe('https://api.notion.com/v1/pages/p%201/markdown?markdown_version=v2');
-    expect(calls).toEqual([{ path: { pageId: 'p 1' }, query: { markdown_version: 'v2' }, body: undefined,
+    expect(calls).toEqual([{ url: 'https://api.notion.com/v1/pages/p%201/markdown?markdown_version=v2', path: { pageId: 'p 1' }, query: { markdown_version: 'v2' }, body: undefined,
       headers: { authorization: 'Bearer k', 'content-type': 'application/json', 'notion-version': '2026-03-11' } }]);
     await expect(client(notion, { token: 'x', fetch: fake.fetch }).pages.markdown({ pageId: 'p' })).rejects.toMatchObject({ code: 'rejected' });
   });
@@ -137,7 +139,7 @@ describe('fakeProvider', () => {
     const user = { user_id: 'u1', email: 'kit@example.test', name: 'Kit' };
     const { fetch } = fakeFetch(fakeProvider(fireflies, { key: 'k', operations: { user: call => { calls.push(call); return { data: { user } }; } } }));
     await expect(client(fireflies, { token: 'k', fetch }).user()).resolves.toEqual({ data: { user } });
-    expect(calls).toEqual([{ path: {}, query: {}, body: { query: fireflies.operations.user.graphql, variables: {} },
+    expect(calls).toEqual([{ url: 'https://api.fireflies.ai/graphql', path: {}, query: {}, body: { query: fireflies.operations.user.graphql, variables: {} },
       headers: { authorization: 'Bearer k', 'content-type': 'application/json' } }]);
     await expect(fetch('https://api.fireflies.ai/graphql', { method: 'POST', headers: { authorization: 'Bearer k' },
       body: JSON.stringify({ query: 'query Other { other }' }) }))
@@ -146,8 +148,7 @@ describe('fakeProvider', () => {
 
   test('a request no route matches is fakeFetch\'s own "no route" error', async () => {
     const { fetch } = fakeFetch(fakeProvider(notion, { key: 'k' }));
-    await expect(client(notion, { token: 'k', fetch }).pages.markdown({ pageId: 'p' }))
-      .rejects.toThrow('fakeFetch: no route for GET https://api.notion.com/v1/pages/p/markdown?markdown_version=v2');
+    await expect(client(notion, { token: 'k', fetch }).json('/nope')).rejects.toThrow('fakeFetch: no route for GET https://api.notion.com/v1/nope');
   });
 
   test("Zoom's fake answers the token request to the right Basic, and invalid_client to another", async () => {
@@ -239,7 +240,7 @@ describe('fakeProvider', () => {
     const { fetch } = fakeFetch(fakeProvider(slashed, { key: 'k', operations: { 'items.bare': () => ({ bare: true }) } }));
     const api = client(slashed, { token: 'k', fetch });
     await expect(api.items.bare()).resolves.toEqual({ bare: true });
-    await expect(api.items.slashed()).rejects.toThrow('fakeFetch: no route for GET https://api.slashed.test/items/');
+    await expect(api.items.slashed()).resolves.toEqual({});
   });
 
   test('a token URL that ends in `/` is answered as the engine sends it', async () => {
@@ -299,7 +300,7 @@ describe('fakeProvider', () => {
     const api = client(formed, { token: 'k', fetch });
     await expect(api.notes.create({ text: 'a & b', pinned: true })).resolves.toEqual({ by: 'create' });
     await expect(api.notes.update({ id: 7 })).resolves.toEqual({ by: 'update' });
-    expect(calls).toEqual([{ path: {}, query: {}, body: { text: 'a & b', pinned: 'true' },
+    expect(calls).toEqual([{ url: 'https://api.formed.test/notes', path: {}, query: {}, body: { text: 'a & b', pinned: 'true' },
       headers: { authorization: 'Bearer k', 'content-type': 'application/x-www-form-urlencoded;charset=UTF-8' } }]);
   });
 
@@ -726,4 +727,80 @@ test('names the scenario that failed, not the restore that followed', async () =
   const secrets = { ...input.secrets, replace: () => Promise.resolve(false) };
   await expect(checkCredentialStore({ ...input, secrets }))
     .rejects.toThrow('checkCredentialStore: a replace at the current version was refused');
+});
+
+describe('the answers a fake derives', () => {
+  const item = [{ id: 'string', 'n?': 'integer' }] as const;
+  const pages = defineProvider({ id: 'pages', name: 'Pages', fields: [{ name: 'apiKey', title: 'API key', secret: true }],
+    auth: [{ kind: 'key' }], http: { baseUrl: 'https://api.pages.test/v1' },
+    paging: {
+      cursor: { kind: 'cursor', next: 'meta.next', more: 'meta.more', send: { query: 'cursor' } },
+      page: { kind: 'page', send: { query: 'page' }, list: 'items', total: { pages: 'meta.pages' } },
+      offset: { kind: 'offset', send: { body: 'offset' }, list: 'items' },
+      last: { kind: 'last', next: 'n', send: { query: 'after' }, list: 'items' },
+      link: { kind: 'linkHeader' },
+      next: { kind: 'nextUrl', next: 'links.next' },
+    },
+    operations: {
+      'a.cursor': { path: '/cursor', paging: 'cursor', records: 'items', result: { items: item } },
+      'a.page': { path: '/page', paging: 'page', records: 'items', result: { items: item } },
+      'a.offset': { method: 'POST', kind: 'read', path: '/offset', paging: 'offset', records: 'items',
+        params: { q: { in: 'body', type: 'string' } }, result: { items: item } },
+      'a.last': { path: '/last', paging: 'last', records: 'items', result: { items: item } },
+      'a.link': { path: '/link', paging: 'link', result: item },
+      'a.next': { path: '/next', paging: 'next', records: 'data', result: { data: item } },
+      'a.one': { path: '/one', result: { name: 'string', count: 'integer', ok: 'boolean', kind: 'fixed', tags: ['string'], 'note?': 'string' } },
+      'a.none': { method: 'DELETE', path: '/none' },
+    } });
+
+  test.each([['cursor', 2], ['page', 2], ['offset', 3], ['last', 3], ['link', 2], ['next', 2]] as const)(
+    'a %s operation answers two pages, then ends', async (kind, requests) => {
+      const fake = fakeFetch(fakeProvider(pages, { key: 'k' }));
+      const walked = [];
+      for await (const record of client(pages, { token: 'k', fetch: fake.fetch }).a[kind]({}, { onSkipped: ids => { throw new Error(`skipped ${String(ids)}`); } })) walked.push(record);
+      expect(walked).toHaveLength(2);
+      expect(new Set(walked.map(record => JSON.stringify(record))).size).toBe(2);
+      expect(fake.calls).toHaveLength(requests);
+    });
+
+  test('an operation that is not paged answers its result, each type name a kit value; one with no result `{}`', async () => {
+    const api = client(pages, { token: 'k', fetch: fakeFetch(fakeProvider(pages, { key: 'k' })).fetch });
+    await expect(api.a.one()).resolves.toEqual({ name: 'kit-1', count: 1, ok: true, kind: 'fixed', tags: ['kit-1'], note: 'kit-1' });
+    await expect(api.a.none()).resolves.toEqual({});
+  });
+
+  test("an app's own answer wins over the derived one, and its call holds the request's URL", async () => {
+    const calls: FakeCall[] = [];
+    const { fetch } = fakeFetch(fakeProvider(pages, { key: 'k', operations: { 'a.one': call => { calls.push(call);
+      return { name: 'own', count: 7, ok: false, kind: 'fixed', tags: [] }; } } }));
+    await expect(client(pages, { token: 'k', fetch }).a.one()).resolves.toMatchObject({ name: 'own', count: 7 });
+    expect(calls[0]?.url).toBe('https://api.pages.test/v1/one');
+  });
+
+  test("AWeber's fake is made without its saved account id, and its calls go under the one it answers", async () => {
+    const { fetch } = fakeFetch(fakeProvider(aweber, { key: 'k' }));
+    const { values } = await finishConnect(aweber, { client: { clientId: 'kit-client', clientSecret: 'kit-secret' }, code: 'kit-code',
+      redirectUri: 'https://app.example.test/callback', fetch, onRevokeFailed: () => undefined });
+    const lists = [];
+    for await (const list of client(aweber, { token: 'k', values, fetch }).lists.list()) lists.push(list);
+    expect(lists).toHaveLength(2);
+  });
+
+  test("Ayrshare signs in beside its `accounts.list`, which shares identify's request", async () => {
+    const { fetch } = fakeFetch(fakeProvider(ayrshare, { key: 'k' }));
+    await expect(finishConnect(ayrshare, { secret: { apiKey: 'k' }, fetch })).resolves.toMatchObject({ account: { id: 'kit-account' } });
+    await expect(client(ayrshare, { token: 'k', fetch }).accounts.list()).resolves.toEqual({ activeSocialAccounts: ['kit-1'],
+      displayNames: [{ platform: 'kit-1', id: 'kit-1', displayName: 'kit-1', username: 'kit-1', profileUrl: 'kit-1', created: 'kit-1' }] });
+  });
+
+  test('`expiresIn` sets the token answers\' `expires_in`', async () => {
+    const values = { accountId: 'acc', clientId: 'c' };
+    const { fetch } = fakeFetch(fakeProvider(zoom, { key: 'k', values, expiresIn: 30 }));
+    const { expiresAt } = await requestToken(zoom, { secret: { clientSecret: 'k' }, values, fetch });
+    expect(Number(expiresAt) - Date.now()).toBeLessThanOrEqual(30_000);
+    const oauth = fakeFetch(fakeProvider(linear, { key: 'k', expiresIn: 30 }));
+    const { grant } = await exchangeCode(linear, { clientId: 'kit-client', clientSecret: 'kit-secret' },
+      { code: 'kit-code', redirectUri: 'https://app.example.test/callback', codeVerifier: 'kit-verifier', fetch: oauth.fetch });
+    expect(Date.parse(grant.expiresAt ?? '') - Date.now()).toBeLessThanOrEqual(30_000);
+  });
 });

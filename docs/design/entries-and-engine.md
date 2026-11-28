@@ -1016,7 +1016,7 @@ One table test, `src/catalogue/catalogue.test.ts`, runs over every entry in the 
    and revoke, and webhook samples join the table's replay with the first entry that has them and no module.
 3. **Derived fake.** Every entry signs in on a fake derived from it: `fakeProvider(entry, { key, values })` (from
    `./testing`) answers identify, a `token` entry's token request, an OAuth 2 entry's token, refresh and revoke URLs,
-   and each operation the app answers, filling the base and the credential with the engine's own functions, and
+   and each operation, as the app answers it or else from its `result` (a paged one over two pages), filling the base and the credential with the engine's own functions, and
    comparing a token request with the one the engine sends for the good key. Every sign-in of an entry that sends a
    request to sign in (an identify request, or a `token` sign-in's token request) signs in on it with a good key and is
    `rejected` with a bad one, and every OAuth 2 sign-in connects with a good code and is refused with a bad one

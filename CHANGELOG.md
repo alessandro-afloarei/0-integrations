@@ -4,6 +4,15 @@
 
 Nothing here is released yet.
 
+- New: `fakeProvider` answers every declared operation the app leaves out, from its `result` (each type name a kit
+  value, a literal itself, a list one element, `{}` with no result); a paged one answers two pages by its shape, then
+  ends. An answer on identify's request also holds identify's answer, and a saved value `values` leaves out is the one
+  the fake answers, so an entry whose base takes a saved id (AWeber's `{accountId}`) needs none given. An app's own
+  answer still wins.
+- New: a fake's operation function is handed its request's `url` (`FakeCall.url`), so an answer can name its next page.
+- New: `fakeProvider`'s `expiresIn` sets the token answers' `expires_in` (3600 by default): a short one drives a refresh.
+- New: `kitValues(entry)` in `testing`: an entry's plain values as the kit fills them, for an app's own test of an entry
+  with a host field.
 - New: a parameter's type may be a literal (`true`, `'agent'`), at the top level, inside an object or in each list
   element; an argument fits only that value. Missive sends mail (`messages.create`, `drafts.send: true`), naming its
   sender by address only (`from_field: { address }`). A boolean literal goes wherever `boolean` goes (a path, a

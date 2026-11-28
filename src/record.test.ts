@@ -11,10 +11,10 @@ import { zoom } from './catalogue/zoom.js';
 import { ProviderHttpError } from './errors.js';
 import { classify } from './http-response.js';
 import { defaultFetch, filledBase } from './http.js';
-import { answerReads, BAD_KEY, GOOD_KEY, kitValues, onlyRead, playScenario, recordedSignIn, recorder, replay, replayProblem, scrub, signIn, type Exchange,
+import { answerReads, BAD_KEY, GOOD_KEY, onlyRead, playScenario, recordedSignIn, recorder, replay, replayProblem, scrub, signIn, type Exchange,
   type KitScenario, type Recording, type Swap, waitHeaders } from './kit.test-support.js';
 import { parseJson, placeholders, readPath } from './rules.js';
-import { fakeFetch, fakeProvider } from './testing.js';
+import { fakeFetch, fakeProvider, kitValues } from './testing.js';
 import { tierOf } from './tier.js';
 
 /**

@@ -5,7 +5,7 @@ import type { Entry, Operation, Shape, Value, Values } from './catalogue.js';
 import type { WithLock } from './credentials.js';
 import { callBase, credentialOf, filledBase } from './http.js';
 import { requestToken, type OAuthClient } from './oauth.js';
-import { isLiteral, oauthUrls, parseJson, placeholders, readPath } from './rules.js';
+import { isLiteral, namedHosts, oauthUrls, parseJson, placeholders, readPath, textOf } from './rules.js';
 import type { Sealed, SecretStore, TenantKeyStore } from './vault.js';
 
 export function memoryStores(): {
@@ -82,9 +82,9 @@ export function fakeFetch(routes: readonly Route[]): { fetch: typeof fetch; call
   };
 }
 
-/** What a derived fake hands an operation's answer function: the request's path parameters, query, body (JSON, or a
- * form's fields as strings) and headers. */
-export type FakeCall = { path: Readonly<Record<string, string>>; query: Readonly<Record<string, string>>; body: unknown;
+/** What a derived fake hands an operation's answer function: the request's URL (its credential's query left out), so an
+ * answer can name its next page, its path parameters, query, body (JSON, or a form's fields as strings) and headers. */
+export type FakeCall = { url: string; path: Readonly<Record<string, string>>; query: Readonly<Record<string, string>>; body: unknown;
   headers: Readonly<Record<string, string>> };
 type Answer = (call: FakeCall) => unknown;
 
@@ -109,6 +109,22 @@ function put(into: Record<string, unknown>, path: string, value: unknown): Recor
   else if (rest.length > 0 && typeof inner === 'object' && inner !== null) put(inner as Record<string, unknown>, rest.join('.'), value);
   return into;
 }
+/** `value` at a dotted path of `into`, over what is there: a key holding the whole rest first, as `readPath` reads one. */
+function write(into: unknown, path: string, value: unknown): void {
+  const object = into as Record<string, unknown>;
+  const [head = '', ...rest] = path.split('.');
+  if (rest.length === 0 || Object.hasOwn(object, path)) { object[path] = value; return; }
+  if (typeof object[head] !== 'object' || object[head] === null) object[head] = {};
+  write(object[head], rest.join('.'), value);
+}
+/** A value of a shape as the kit fills one for page `n`: `kit-<n>` for a string or `unknown`, `n` for a number, `true`
+ * for a boolean, a literal itself, a list one element, an object every key (a `key?` too). */
+function sample(shape: Shape, n: number): unknown {
+  if (Array.isArray(shape)) return [sample((shape as readonly [Shape])[0], n)];
+  if (typeof shape === 'object') return Object.fromEntries(Object.entries(shape).map(([key, inner]) => [key.replace(/\?$/u, ''), sample(inner, n)]));
+  if (isLiteral(shape)) return shape;
+  return shape === 'integer' || shape === 'number' ? n : shape === 'boolean' ? true : `kit-${String(n)}`;
+}
 /** How many of a shape's literals a value sent holds, or -1 when it breaks one or lacks a required key: an object's at
  * each key (a `key?` missing or null, or a null for a type name, holds none), a list's in every element. */
 function literalsHeld(shape: Shape, value: unknown): number {
@@ -127,13 +143,36 @@ const answerPaths = (value: Value | undefined) => {
   return typeof value === 'string' && value.includes('{') ? paths : paths.slice(0, 1);
 };
 
+/** An entry's plain fields as the kit fills them: the default, else the first choice, else a field that is the base's
+ * whole host the first name its `http.host` takes (`*.wrike.com`: `kit.wrike.com`; with `*`, as any field), else
+ * `kit-<name>`; and each host the token answer names, that same first name. */
+export function kitValues(entry: Entry): Record<string, string> {
+  const first = String([entry.http.host].flat()[0]).replace(/^\*/u, 'kit');
+  const wholeHost = /^https:\/\/\{([^}]+)\}(?:\/|$)/u.exec(entry.http.baseUrl)?.[1];
+  const host = (name: string) => (name === wholeHost && entry.http.host !== '*' ? first : undefined);
+  const named = Object.keys(namedHosts(entry)).map((name): [string, string] => [name, first]);
+  return Object.fromEntries([...(entry.fields ?? []).filter(field => field.secret !== true)
+    .map(({ name, default: given, choices }): [string, string] => [name, given ?? choices?.[0] ?? host(name) ?? `kit-${name}`]), ...named]);
+}
+
 /** Routes that answer as the entry declares, for one credential: identify (by default an answer holding a kit account
  * at the entry's id and name paths), a token request for a `token` entry, an OAuth 2 entry's token, refresh and revoke
- * URLs for `client` and `code`, and each declared operation the app answers. A request without the credential the entry
- * sends is 401. Of two routes that match, the one whose first differing segment is literal answers. */
+ * URLs for `client` and `code`, and each declared operation, as the app answers it or else from its `result`. A request
+ * without the credential the entry sends is 401. Of two routes that match, the one whose first differing segment is
+ * literal answers. */
 export function fakeProvider<const E extends Entry>(entry: E, data: { key: string; values?: Values; account?: unknown; client?: OAuthClient<E>; code?: string;
+  /** The token answers' `expires_in`: under the 15-minute margin, the next call refreshes. */
+  expiresIn?: number;
   operations?: E extends { operations: infer O } ? { [K in keyof O]?: Answer } : Record<string, never> }): Route[] {
-  const { key, values = {}, code = 'kit-code' } = data;
+  const { key, code = 'kit-code', expiresIn = 3600 } = data;
+  const { request: identify, id, name } = entry.identify ?? {};
+  // Identify's answer, each `save` path it reads holding `kit-<key>`; a saved value `values` leaves out is the one answered.
+  const pairs = [...answerPaths(id).map(path => [path, 'kit-account'] as const), ...answerPaths(name).map(path => [path, 'kit-name'] as const),
+    ...Object.entries(entry.save ?? {}).flatMap(([saved, value]) => answerPaths(value).map(path => [path, `kit-${saved}`] as const))];
+  const identified = (into: Record<string, unknown> = {}) => (data.account === undefined
+    ? pairs.reduce((answer, [path, value]) => put(answer, path, value), into) : { ...data.account as object, ...into });
+  const values: Values = { ...Object.fromEntries(Object.entries(entry.save ?? {}).map(([saved, value]): [string, unknown] => [saved, readPath(identified(), answerPaths(value)[0] ?? '')])
+    .filter(([, value]) => value !== undefined)), ...data.values };
   const { clientId, clientSecret = 'kit-secret' }: { clientId: string; clientSecret?: string } = data.client ?? { clientId: 'kit-client' };
   const operations = (data.operations ?? {}) as Readonly<Record<string, Answer | undefined>>;
   const [auth] = entry.auth;
@@ -156,11 +195,33 @@ export function fakeProvider<const E extends Entry>(entry: E, data: { key: strin
       const params = pattern.exec(target(url))?.slice(1) ?? [];
       const text = await request.clone().text();
       const form = request.headers.get('content-type')?.startsWith('application/x-www-form-urlencoded');
-      const value = await answer({ path: Object.fromEntries(placeholders(template).map((name, at) => [name, decodeURIComponent(params[at] ?? '')])),
+      const value = await answer({ url: url.href, path: Object.fromEntries(placeholders(template).map((name, at) => [name, decodeURIComponent(params[at] ?? '')])),
         query: Object.fromEntries(url.searchParams), body: form ? Object.fromEntries(new URLSearchParams(text)) : parseJson(text),
         headers: Object.fromEntries(request.headers) }, request);
       return value instanceof Response ? value : value === undefined ? Response.json({ error: 'not_found' }, { status: 404 }) : Response.json(value);
     } }];
+  };
+  /** An operation's answer from its `result` (none is `{}`); a paged one's page by its shape: two pages, then the end. */
+  const derived = (op: Operation): Answer => call => {
+    const shape = op.paging === undefined ? undefined : entry.paging?.[op.paging];
+    if (shape === undefined) return sample(op.result ?? {}, 1);
+    const send = 'send' in shape ? shape.send : undefined;
+    const sent = send === undefined ? undefined : 'query' in send ? call.query[send.query] : readPath(call.body, 'body' in send ? send.body : `variables.${send.variables}`);
+    const next = new URL(call.url);
+    const linked = next.searchParams.has('kit-page');
+    next.searchParams.set('kit-page', '2');
+    const n = shape.kind === 'offset' ? Number(sent ?? 0) + 1 : shape.kind === 'linkHeader' || shape.kind === 'nextUrl' ? Number(linked) + 1
+      : sent === undefined ? 1 : shape.kind === 'cursor' ? 2 : Number((textOf(sent) ?? '').replace(/^kit-/u, '')) + (shape.kind === 'page' && !shape.zeroBased ? 0 : 1);
+    const listed = shape.kind === 'page' || shape.kind === 'offset' || shape.kind === 'last';
+    const body = sample(op.result ?? (op.records === undefined ? (listed ? ['unknown'] : {}) : put({}, op.records, ['unknown']) as Shape), n);
+    const records = op.records === undefined ? body : readPath(body, op.records);
+    if (shape.kind === 'last' && Array.isArray(records)) for (const record of records) if (readPath(record, shape.next) === undefined) write(record, shape.next, `kit-${String(n)}`);
+    if (shape.kind === 'cursor') write(body, shape.next, n === 1 ? 'kit-cursor' : '');
+    if ('more' in shape) write(body, shape.more, n === 1);
+    if (shape.kind === 'page' && shape.total) write(body, 'pages' in shape.total ? shape.total.pages : shape.total.entries, 2);
+    if (shape.kind === 'nextUrl') write(body, shape.next, n === 1 ? next.href : null);
+    if (listed && n > 2) return op.records === undefined ? [] : (write(body, op.records, []), body);
+    return shape.kind === 'linkHeader' && n === 1 ? Response.json(body, { headers: { link: `<${next.href}>; rel="next"` } }) : body;
   };
   // At each `tokenAnswer.<path>` the entry reads: the value given for the `save` key reading it, else `kit-<path>`.
   const saved = new Map(Object.entries(entry.save ?? {}).map(([name, read]) => [read, values[name]]));
@@ -171,8 +232,13 @@ export function fakeProvider<const E extends Entry>(entry: E, data: { key: strin
   const graphql: [at: string, query: string, answer: Answer][] = [];
   const paths: [method: string, path: string, op: Operation, answer: Answer][] = [];
   for (const [id, op] of Object.entries(entry.operations ?? {})) {
-    const answer = operations[id];
-    if (answer === undefined) continue;
+    const own = operations[id] ?? derived(op);
+    // An answer on identify's request holds identify's answer too, so the sign-in it shares reads its account.
+    const onIdentify = identify !== undefined && identify.base === undefined && ('graphql' in op ? op.graphql === identify.graphql
+      : identify.graphql === undefined && (op.method ?? 'GET') === (identify.method ?? 'GET') && op.path === (identify.path ?? ''));
+    const answer: Answer = onIdentify ? async call => { const value = await own(call);
+      return typeof value === 'object' && value !== null && !Array.isArray(value) && !(value instanceof Response)
+        ? identified(structuredClone(value) as Record<string, unknown>) : value; } : own;
     if ('graphql' in op) graphql.push([base(), op.graphql, answer]);
     else paths.push([op.method ?? 'GET', op.path, op, answer]);
   }
@@ -191,11 +257,9 @@ export function fakeProvider<const E extends Entry>(entry: E, data: { key: strin
       return [held, held < 0 ? 0 : params.filter(([, param]) => param.required).length, answer] as const;
     }).reduce((best, next) => (next[0] > best[0] || (next[0] === best[0] && next[1] > best[1]) ? next : best))[2](call)));
   }
-  const { request: identify, id, name } = entry.identify ?? {};
   if (identify !== undefined) {
     const at = base(callBase(entry, identify).baseUrl);
-    const answer = () => data.account ?? [...answerPaths(id).map(path => [path, 'kit-account'] as const),
-      ...answerPaths(name).map(path => [path, 'kit-name'] as const)].reduce((answer, [path, value]) => put(answer, path, value), {});
+    const answer = () => data.account ?? identified();
     if (identify.graphql === undefined) routes.push(route(identify.method ?? 'GET', at, identify.path ?? '', answer));
     else graphql.push([at, identify.graphql, answer]);
   }
@@ -226,7 +290,7 @@ export function fakeProvider<const E extends Entry>(entry: E, data: { key: strin
       const [basic, body] = await (expected ??= capture());
       // RFC 6749 §5.2: a client whose Basic or body differs is refused.
       if (sent.headers.get('authorization') !== basic || await sent.text() !== body) return Response.json({ error: 'invalid_client' }, { status: 400 });
-      return tokenAnswer(put(put({}, request.token ?? 'access_token', 'kit-token'), 'expires_in', 3600));
+      return tokenAnswer(put(put({}, request.token ?? 'access_token', 'kit-token'), 'expires_in', expiresIn));
     }, true));
   }
   const urls = oauthUrls(entry);
@@ -256,7 +320,7 @@ export function fakeProvider<const E extends Entry>(entry: E, data: { key: strin
           && (auth.pkce === false || body.get('code_verifier')?.trim());
         if (!granted) return Response.json({ error: 'invalid_grant' }, { status: 400 });
         const scope = entry.scopes?.requireGranted ? { scope: entry.scopes.default.join(auth.scopeSeparator ?? ' ') } : {};
-        return tokenAnswer({ access_token: key, token_type: 'bearer', refresh_token: 'kit-refresh', expires_in: 3600, ...scope });
+        return tokenAnswer({ access_token: key, token_type: 'bearer', refresh_token: 'kit-refresh', expires_in: expiresIn, ...scope });
       }, true));
     }
   }
