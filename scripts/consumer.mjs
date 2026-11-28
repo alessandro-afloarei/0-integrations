@@ -4,13 +4,15 @@
 import { execFileSync } from 'node:child_process';
 import { globSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join, relative, resolve } from 'node:path';
+import { isAbsolute, join, relative, resolve, sep } from 'node:path';
 
 const root = realpathSync(resolve(import.meta.dirname, '..'));
 // Outside the checkout (the system's temporary folder, `TMPDIR` honoured), so neither Node nor TypeScript can find a
 // package in the checkout's own node_modules that the tarball does not install.
 const temporary = realpathSync(tmpdir());
-if (!relative(root, temporary).startsWith('..')) {
+// `..`, or `..` and a separator: a folder of the checkout named `..scratch` is inside it.
+const up = relative(root, temporary);
+if (up !== '..' && !up.startsWith(`..${sep}`) && !isAbsolute(up)) {
   console.error(`consumer: the temporary folder ${temporary} is inside the checkout, where the checkout's own packages would be found; set TMPDIR to a folder outside it`);
   process.exit(1);
 }
