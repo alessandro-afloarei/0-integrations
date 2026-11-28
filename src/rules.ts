@@ -176,7 +176,7 @@ export const callbackNames = (entry: Pick<Entry, 'save'>): string[] => Object.en
 const CALLBACK_RESERVED = ['code', 'state', 'error', 'error_description', 'error_uri', 'iss'];
 /** The first callback value the entry keeps where it must not: a callback value is the person's own input, kept under its
  * name, by one OAuth 2 sign-in whose identify proves it on the base, its placeholder once in the base and there one whole
- * segment of the path, never a host, a query, a fragment, part of a segment or another URL. */
+ * segment of the path, never a host, a query, a `#` part, part of a segment or another URL. */
 export function callbackRefused(entry: Entry): string | undefined {
   const { baseUrl } = entry.http;
   const segments = baseUrl.slice((hostPart(baseUrl) ?? '').length).split(/[?#]/u)[0]?.split('/') ?? [];

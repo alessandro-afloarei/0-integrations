@@ -1165,7 +1165,7 @@ describe('a value the callback carries, as one segment of the base', () => {
     ['no base placeholder', defineProvider({ ...realm, http: { baseUrl: 'https://api.realm.test/v3' } })],
     ['a query', defineProvider({ ...realm, http: { baseUrl: 'https://api.realm.test/v3/company?id={realmId}' } })],
     ['a query beside its segment', defineProvider({ ...realm, http: { baseUrl: 'https://api.realm.test/v3/company/{realmId}?id={realmId}' } })],
-    ['a fragment beside its segment', defineProvider({ ...realm, http: { baseUrl: 'https://api.realm.test/v3/company/{realmId}#{realmId}' } })],
+    ['a `#` part beside its segment', defineProvider({ ...realm, http: { baseUrl: 'https://api.realm.test/v3/company/{realmId}#{realmId}' } })],
     ['two path segments', defineProvider({ ...realm, http: { baseUrl: 'https://api.realm.test/v3/{realmId}/company/{realmId}' } })],
     ['part of a segment', defineProvider({ ...realm, http: { baseUrl: 'https://api.realm.test/v3/company-{realmId}' } })],
     ['an OAuth 2 URL', defineProvider({ ...realm, auth: [{ ...realm.auth[0], tokenUrl: 'https://realm.test/{realmId}/token' }] })],
