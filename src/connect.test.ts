@@ -23,7 +23,7 @@ import { filledBase } from './http.js';
 import { authorizeUrl as consentUrl, exchangeCode, refreshGrant, revokeGrant, tokenSource } from './oauth.js';
 import { hubspot } from './catalogue/hubspot.js';
 import { fakeSlack } from './slack/fake.js';
-import { fakeFetch, fakeProvider, type Route } from './testing.js';
+import { fakeFetch, fakeProvider, kitValues, type Route } from './testing.js';
 
 const callback = 'https://app.test/api/integrations/slack/callback';
 const start = { clientId: 'client', redirectUri: callback, state: 'state' };
@@ -109,10 +109,11 @@ describe('connect', () => {
     const begun = await startConnect(noPkce, start);
     expect(begun.codeVerifier).toBeUndefined();
     expect(new URL(begun.url).searchParams.has('code_challenge')).toBe(false);
-    const http = fakeFetch(fakeProvider(noPkce, { key: 'k', client }));
+    const http = fakeFetch(fakeProvider(noPkce, { key: 'k', client, values: kitValues(noPkce) }));
+    await http.fetch(begun.url);
     await expect(finishConnect(noPkce, { client, code: 'kit-code', redirectUri: callback, fetch: http.fetch, onRevokeFailed: vi.fn() }))
       .resolves.toMatchObject({ secret: { accessToken: 'k' } });
-    expect(new URLSearchParams(http.calls[0]?.body).has('code_verifier')).toBe(false);
+    expect(new URLSearchParams(http.calls[1]?.body).has('code_verifier')).toBe(false);
   });
 
   it("returns a key entry's fields and verifies a refused key", async () => {
@@ -560,11 +561,12 @@ describe('connect review regressions', () => {
     const http = fakeFetch([{ url: 'https://api.open.test/me', respond: () => Response.json({}, { status: 401 }) },
       ...fakeProvider(open, { key: 'k', client: { clientId: 'client' } })]);
     const onRevokeFailed = vi.fn();
-    const { codeVerifier } = await startConnect(open, { clientId: 'client', redirectUri: callback, state: 's' });
+    const { codeVerifier, url } = await startConnect(open, { clientId: 'client', redirectUri: callback, state: 's' });
+    await http.fetch(url);
     await expect(finishConnect(open, { client: { clientId: 'client' }, code: 'kit-code', redirectUri: callback, codeVerifier, fetch: http.fetch, onRevokeFailed }))
       .rejects.toMatchObject({ code: 'rejected' });
     expect(onRevokeFailed).not.toHaveBeenCalled();
-    const [exchanged, , revoked] = http.calls;
+    const [, exchanged, , revoked] = http.calls;
     expect([exchanged?.url, revoked?.url]).toEqual(['https://open.test/token', 'https://open.test/revoke']);
     expect([exchanged?.headers.authorization, revoked?.headers.authorization]).toEqual([undefined, undefined]);
     expect(new URLSearchParams(exchanged?.body).get('client_id')).toBe('client');
@@ -766,18 +768,19 @@ describe("a sign-in's own part", () => {
     const oauth = signInWith(outline, 'oauth2');
     const kit = { clientId: 'kit-client', clientSecret: 'kit-secret' };
     const http = fakeFetch(fakeProvider(oauth, { key: 'kit', code: 'c', operations: { 'documents.get': () => ({ data: { id: 'd' } }) } }));
-    const started = await startConnect(oauth, start);
+    const started = await startConnect(oauth, { ...start, clientId: kit.clientId });
     expect(new URL(started.url).host).toBe('app.getoutline.com');
+    await http.fetch(started.url);
     const { secret } = await finishConnect(oauth, { client: kit, code: 'c', redirectUri: callback, codeVerifier: started.codeVerifier,
       fetch: http.fetch, onRevokeFailed: vi.fn() });
     await refreshGrant(oauth, kit, secret.refreshToken ?? '', { fetch: http.fetch });
     await revokeGrant(oauth, { ...secret, client: kit, fetch: http.fetch });
     await apiClient(oauth, { token: 'kit', fetch: http.fetch }).documents.get({ id: 'd' });
     expect(new Set(http.calls.map(call => new URL(call.url).host))).toEqual(new Set(['app.getoutline.com']));
-    expect(http.calls.map(call => new URL(call.url).pathname)).toEqual(['/oauth/token', '/api/auth.info', '/oauth/token', '/oauth/revoke',
+    expect(http.calls.map(call => new URL(call.url).pathname)).toEqual(['/oauth/authorize', '/oauth/token', '/api/auth.info', '/oauth/token', '/oauth/revoke',
       '/api/documents.info']);
     // The refresh token is the one revoked.
-    expect(new URLSearchParams(http.calls[3]?.body).get('token')).toBe(secret.refreshToken);
+    expect(new URLSearchParams(http.calls[4]?.body).get('token')).toBe(secret.refreshToken);
     http.calls.length = 0;
     // A key connection's values, which a call on the whole entry would have sent to the cloud.
     const typed = { values: { host: 'docs.example.com' } } as object;

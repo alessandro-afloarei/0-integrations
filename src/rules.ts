@@ -23,6 +23,9 @@ export function readPath(value: unknown, path: Path): unknown {
 /** A value as text: a non-empty string, or a non-negative safe integer as its digits; null for any other (a cursor, a code). */
 export const textOf = (value: unknown) => typeof value === 'string' && value !== '' ? value : Number.isSafeInteger(value) && Number(value) >= 0 ? String(value) : null;
 
+/** A handshake value an answer may echo: printable ASCII with no space, `<` or `>`, at most 512 characters. */
+export const echoable = (value: string) => /^[!-;=?-~]{1,512}$/u.test(value);
+
 /** The shape at a dotted path through an object shape's keys, the whole rest tried as one key first, as `readPath` reads. */
 export function shapeAt(shape: Shape | undefined, path: Path): Shape | undefined {
   if (typeof shape !== 'object' || Array.isArray(shape)) return undefined;

@@ -1,17 +1,36 @@
 # Contributing to 0-integrations
 
-Thank you for helping. This page covers setup, the one check, and what a change must carry.
+Thank you for helping. This page covers setup, the checks, and what a change must carry.
 
 ## Setup and the check
 
 ```sh
 pnpm install
 pnpm check
+pnpm e2e
+pnpm consumer
 ```
 
-`pnpm check` is the one command: typecheck, ESLint with zero warnings, knip and Vitest. It must pass before you open a
-pull request, and CI runs the same command. Library tests use fake providers and in-memory stores, so they need no
-server, database or provider account. Run `pnpm build` for ESM and declarations, or `pnpm pack` for a local install.
+`pnpm check` is typecheck, ESLint with zero warnings, knip and Vitest. It must pass before you open a pull request.
+Library tests use fake providers and in-memory stores, so they need no server, database or provider account. Run
+`pnpm build` for ESM and declarations, or `pnpm pack` for a local install.
+
+`pnpm e2e` builds the package and runs the end-to-end suite in `e2e/` against the build, as an app would use it: it
+imports only the package's own subpaths (`0-integrations/client`), never `src/`, and needs no network. `pnpm consumer`
+packs the package, installs the tarball as a consumer would, from the local store first and fetching only
+what it lacks from the registry, in a scratch folder outside the checkout (the system's
+temporary folder, `TMPDIR` honoured, removed at the end; one inside the checkout is refused), imports every subpath, type-checks a
+consumer file that names every subpath's types and checks that no declaration file names zod. CI runs `pnpm e2e` and `pnpm consumer` as a job of their
+own, beside `pnpm check`.
+
+An engine mechanism adds its end-to-end case in the pull request that builds it: a file under `e2e/mechanisms/` for what
+only a real exchange shows (a wire behaviour, a wait, a stream), on an inline entry. A new entry adds no test code: the
+sweep runs it. A sign-in's steps run in order, each on what the one before left (the connect first): to run one entry,
+filter by its label (`-t 'linear (oauth2)'`), never by one step's name.
+
+The sweep cannot catch a wrong fact: the fake is derived from the entry, so a fact that is wrong but agrees with itself
+(a path, a header, a paging key, a parameter's name) passes. Only the provider's page, a recording or a live check
+settles a fact; [testing](docs/modules/testing.md#end-to-end) says what the sweep does find.
 
 ## A provider
 
@@ -83,7 +102,8 @@ one takes five steps:
      expiry default) when the docs make it matter.
 
    The design's [Breadth entries](docs/design/entries-and-engine.md#breadth-entries) gives the templates and the rules.
-3. `pnpm providers`, which writes the entry's row into [`docs/providers.md`](docs/providers.md), then `pnpm check`.
+3. `pnpm providers`, which writes the entry's row into [`docs/providers.md`](docs/providers.md), then `pnpm check`,
+   then `pnpm e2e`, whose sweep runs the entry's whole life through a reference app, with no test code of yours.
    The table test below says what to fix, a `TODO` left included, and signs the entry in on the fake derived from it
    (`fakeProvider`, from `0-integrations/testing`) with a good key and a bad one, whenever the entry has an identify
    request or a token request, and connects an OAuth 2 sign-in on it with a good code and a bad one; an entry with two sign-ins runs the rules and the sign-in once for each. `pnpm check` also fails while the committed page differs from the entries.

@@ -159,3 +159,13 @@ async function receive(webhook: Webhook, request: Request, secret: string,
 // receive(slack.webhook, request, signingSecret, …), receive(discord.webhook, request, publicKey, …),
 // or receive(nylas.webhook, request, webhookSecret, …)
 ```
+
+To test the route, [`fakeDelivery`](testing.md#a-delivery-for-a-webhook-route) signs a delivery as the entry declares:
+
+```ts
+import { slack } from '0-integrations/catalogue/slack';
+import { fakeDelivery } from '0-integrations/testing';
+
+const { secret, request } = fakeDelivery(slack.webhook, { url: 'https://app.example.test/webhooks/slack', body: { type: 'event_callback' } });
+const response = await receive(slack.webhook, request, secret, handle); // verified, so handled
+```

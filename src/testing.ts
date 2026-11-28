@@ -1,11 +1,12 @@
+import { createHash, createHmac, createPrivateKey, createPublicKey, sign } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import * as oauth from 'oauth4webapi';
 import { lookupNames } from './account.js';
-import type { Entry, Operation, Shape, Value, Values } from './catalogue.js';
+import type { Entry, Operation, Shape, Value, Values, Webhook } from './catalogue.js';
 import type { WithLock } from './credentials.js';
 import { callBase, credentialOf, filledBase } from './http.js';
 import { requestToken, type OAuthClient } from './oauth.js';
-import { isLiteral, oauthUrls, parseJson, placeholders, readPath } from './rules.js';
+import { echoable, isLiteral, namedHosts, oauthUrls, parseJson, placeholders, readPath, textOf } from './rules.js';
 import type { Sealed, SecretStore, TenantKeyStore } from './vault.js';
 
 export function memoryStores(): {
@@ -82,9 +83,9 @@ export function fakeFetch(routes: readonly Route[]): { fetch: typeof fetch; call
   };
 }
 
-/** What a derived fake hands an operation's answer function: the request's path parameters, query, body (JSON, or a
- * form's fields as strings) and headers. */
-export type FakeCall = { path: Readonly<Record<string, string>>; query: Readonly<Record<string, string>>; body: unknown;
+/** What a derived fake hands an operation's answer function: the request's URL (its credential's query left out), so an
+ * answer can name its next page, its path parameters, query, body (JSON, or a form's fields as strings) and headers. */
+export type FakeCall = { url: string; path: Readonly<Record<string, string>>; query: Readonly<Record<string, string>>; body: unknown;
   headers: Readonly<Record<string, string>> };
 type Answer = (call: FakeCall) => unknown;
 
@@ -101,13 +102,33 @@ const moreSpecific = (a: readonly number[], b: readonly number[]) => {
   const at = a.findIndex((segment, index) => segment !== b[index]);
   return at === -1 || at >= b.length ? a.length - b.length : (a[at] ?? 0) - (b[at] ?? 0);
 };
+/** `value` as an own key of `into`: a key named `__proto__` is a key, never the object's prototype. */
+const setOwn = (into: Record<string, unknown>, key: string, value: unknown) => {
+  Object.defineProperty(into, key, { value, enumerable: true, writable: true, configurable: true });
+};
 /** `value` at a dotted path of `into`, the objects on the way made; never over a value already there. */
 function put(into: Record<string, unknown>, path: string, value: unknown): Record<string, unknown> {
   const [head = '', ...rest] = path.split('.');
   const inner = into[head];
-  if (!Object.hasOwn(into, head)) into[head] = rest.length === 0 ? value : put({}, rest.join('.'), value);
+  if (!Object.hasOwn(into, head)) setOwn(into, head, rest.length === 0 ? value : put({}, rest.join('.'), value));
   else if (rest.length > 0 && typeof inner === 'object' && inner !== null) put(inner as Record<string, unknown>, rest.join('.'), value);
   return into;
+}
+/** `value` at a dotted path of `into`, over what is there: a key holding the whole rest first, as `readPath` reads one. */
+function write(into: unknown, path: string, value: unknown): void {
+  const object = into as Record<string, unknown>;
+  const [head = '', ...rest] = path.split('.');
+  if (rest.length === 0 || Object.hasOwn(object, path)) { setOwn(object, path, value); return; }
+  if (!Object.hasOwn(object, head) || typeof object[head] !== 'object' || object[head] === null) setOwn(object, head, {});
+  write(object[head], rest.join('.'), value);
+}
+/** A value of a shape as the kit fills one for page `n`: `kit-<n>` for a string or `unknown`, `n` for a number, `true`
+ * for a boolean, a literal itself, a list one element, an object every key (a `key?` too). */
+function sample(shape: Shape, n: number): unknown {
+  if (Array.isArray(shape)) return [sample((shape as readonly [Shape])[0], n)];
+  if (typeof shape === 'object') return Object.fromEntries(Object.entries(shape).map(([key, inner]) => [key.replace(/\?$/u, ''), sample(inner, n)]));
+  if (isLiteral(shape)) return shape;
+  return shape === 'integer' || shape === 'number' ? n : shape === 'boolean' ? true : `kit-${String(n)}`;
 }
 /** How many of a shape's literals a value sent holds, or -1 when it breaks one or lacks a required key: an object's at
  * each key (a `key?` missing or null, or a null for a type name, holds none), a list's in every element. */
@@ -127,13 +148,36 @@ const answerPaths = (value: Value | undefined) => {
   return typeof value === 'string' && value.includes('{') ? paths : paths.slice(0, 1);
 };
 
+/** An entry's plain fields as the kit fills them: the default, else the first choice, else a field that is the base's
+ * whole host the first name its `http.host` takes (`*.wrike.com`: `kit.wrike.com`; with `*`, as any field), else
+ * `kit-<name>`; and each host the token answer names, that same first name. */
+export function kitValues(entry: Entry): Record<string, string> {
+  const first = String([entry.http.host].flat()[0]).replace(/^\*/u, 'kit');
+  const wholeHost = /^https:\/\/\{([^}]+)\}(?:\/|$)/u.exec(entry.http.baseUrl)?.[1];
+  const host = (name: string) => (name === wholeHost && entry.http.host !== '*' ? first : undefined);
+  const named = Object.keys(namedHosts(entry)).map((name): [string, string] => [name, first]);
+  return Object.fromEntries([...(entry.fields ?? []).filter(field => field.secret !== true)
+    .map(({ name, default: given, choices }): [string, string] => [name, given ?? choices?.[0] ?? host(name) ?? `kit-${name}`]), ...named]);
+}
+
 /** Routes that answer as the entry declares, for one credential: identify (by default an answer holding a kit account
  * at the entry's id and name paths), a token request for a `token` entry, an OAuth 2 entry's token, refresh and revoke
- * URLs for `client` and `code`, and each declared operation the app answers. A request without the credential the entry
- * sends is 401. Of two routes that match, the one whose first differing segment is literal answers. */
+ * URLs for `client` and `code`, and each declared operation, as the app answers it or else from its `result`. A request
+ * without the credential the entry sends is 401. Of two routes that match, the one whose first differing segment is
+ * literal answers. */
 export function fakeProvider<const E extends Entry>(entry: E, data: { key: string; values?: Values; account?: unknown; client?: OAuthClient<E>; code?: string;
+  /** The token answers' `expires_in`: under the 15-minute margin, the next call refreshes. */
+  expiresIn?: number;
   operations?: E extends { operations: infer O } ? { [K in keyof O]?: Answer } : Record<string, never> }): Route[] {
-  const { key, values = {}, code = 'kit-code' } = data;
+  const { key, code = 'kit-code', expiresIn = 3600 } = data;
+  const { request: identify, id, name } = entry.identify ?? {};
+  // Identify's answer, each `save` path it reads holding `kit-<key>`; a saved value `values` leaves out is the one answered.
+  const pairs = [...answerPaths(id).map(path => [path, 'kit-account'] as const), ...answerPaths(name).map(path => [path, 'kit-name'] as const),
+    ...Object.entries(entry.save ?? {}).flatMap(([saved, value]) => answerPaths(value).map(path => [path, `kit-${saved}`] as const))];
+  const identified = (into: Record<string, unknown> = {}) => (data.account === undefined
+    ? pairs.reduce((answer, [path, value]) => put(answer, path, value), into) : { ...into, ...data.account as object });
+  const values: Values = { ...Object.fromEntries(Object.entries(entry.save ?? {}).map(([saved, value]): [string, unknown] => [saved, readPath(identified(), answerPaths(value)[0] ?? '')])
+    .filter(([, value]) => value !== undefined)), ...data.values };
   const { clientId, clientSecret = 'kit-secret' }: { clientId: string; clientSecret?: string } = data.client ?? { clientId: 'kit-client' };
   const operations = (data.operations ?? {}) as Readonly<Record<string, Answer | undefined>>;
   const [auth] = entry.auth;
@@ -156,11 +200,33 @@ export function fakeProvider<const E extends Entry>(entry: E, data: { key: strin
       const params = pattern.exec(target(url))?.slice(1) ?? [];
       const text = await request.clone().text();
       const form = request.headers.get('content-type')?.startsWith('application/x-www-form-urlencoded');
-      const value = await answer({ path: Object.fromEntries(placeholders(template).map((name, at) => [name, decodeURIComponent(params[at] ?? '')])),
+      const value = await answer({ url: url.href, path: Object.fromEntries(placeholders(template).map((name, at) => [name, decodeURIComponent(params[at] ?? '')])),
         query: Object.fromEntries(url.searchParams), body: form ? Object.fromEntries(new URLSearchParams(text)) : parseJson(text),
         headers: Object.fromEntries(request.headers) }, request);
       return value instanceof Response ? value : value === undefined ? Response.json({ error: 'not_found' }, { status: 404 }) : Response.json(value);
     } }];
+  };
+  /** An operation's answer from its `result` (none is `{}`); a paged one's page by its shape: two pages, then the end. */
+  const derived = (op: Operation): Answer => call => {
+    const shape = op.paging === undefined ? undefined : entry.paging?.[op.paging];
+    if (shape === undefined) return sample(op.result ?? {}, 1);
+    const send = 'send' in shape ? shape.send : undefined;
+    const sent = send === undefined ? undefined : 'query' in send ? call.query[send.query] : readPath(call.body, 'body' in send ? send.body : `variables.${send.variables}`);
+    const next = new URL(call.url);
+    const linked = next.searchParams.has('kit-page');
+    next.searchParams.set('kit-page', '2');
+    const n = shape.kind === 'offset' ? Number(sent ?? 0) + 1 : shape.kind === 'linkHeader' || shape.kind === 'nextUrl' ? Number(linked) + 1
+      : sent === undefined ? 1 : shape.kind === 'cursor' ? 2 : Number((textOf(sent) ?? '').replace(/^kit-/u, '')) + (shape.kind === 'page' && !shape.zeroBased ? 0 : 1);
+    const listed = shape.kind === 'page' || shape.kind === 'offset' || shape.kind === 'last';
+    const body = sample(op.result ?? (op.records === undefined ? (listed ? ['unknown'] : {}) : put({}, op.records, ['unknown']) as Shape), n);
+    const records = op.records === undefined ? body : readPath(body, op.records);
+    if (shape.kind === 'last' && Array.isArray(records)) for (const record of records) if (readPath(record, shape.next) === undefined) write(record, shape.next, `kit-${String(n)}`);
+    if (shape.kind === 'cursor') write(body, shape.next, n === 1 ? 'kit-cursor' : '');
+    if ('more' in shape) write(body, shape.more, n === 1);
+    if (shape.kind === 'page' && shape.total) write(body, 'pages' in shape.total ? shape.total.pages : shape.total.entries, 2);
+    if (shape.kind === 'nextUrl') write(body, shape.next, n === 1 ? next.href : null);
+    if (listed && n > 2) return op.records === undefined ? [] : (write(body, op.records, []), body);
+    return shape.kind === 'linkHeader' && n === 1 ? Response.json(body, { headers: { link: `<${next.href}>; rel="next"` } }) : body;
   };
   // At each `tokenAnswer.<path>` the entry reads: the value given for the `save` key reading it, else `kit-<path>`.
   const saved = new Map(Object.entries(entry.save ?? {}).map(([name, read]) => [read, values[name]]));
@@ -171,8 +237,14 @@ export function fakeProvider<const E extends Entry>(entry: E, data: { key: strin
   const graphql: [at: string, query: string, answer: Answer][] = [];
   const paths: [method: string, path: string, op: Operation, answer: Answer][] = [];
   for (const [id, op] of Object.entries(entry.operations ?? {})) {
-    const answer = operations[id];
-    if (answer === undefined) continue;
+    const own = (Object.hasOwn(operations, id) ? operations[id] : undefined) ?? derived(op);
+    // An answer on identify's request holds identify's answer too, so the sign-in it shares reads its account: `account`
+    // over it at its own keys, else the default kit values where it holds none.
+    const onIdentify = identify !== undefined && identify.base === undefined && ('graphql' in op ? op.graphql === identify.graphql
+      : identify.graphql === undefined && (op.method ?? 'GET') === (identify.method ?? 'GET') && op.path === (identify.path ?? ''));
+    const answer: Answer = onIdentify ? async call => { const value = await own(call);
+      return typeof value === 'object' && value !== null && !Array.isArray(value) && !(value instanceof Response)
+        ? identified(structuredClone(value) as Record<string, unknown>) : value; } : own;
     if ('graphql' in op) graphql.push([base(), op.graphql, answer]);
     else paths.push([op.method ?? 'GET', op.path, op, answer]);
   }
@@ -191,11 +263,9 @@ export function fakeProvider<const E extends Entry>(entry: E, data: { key: strin
       return [held, held < 0 ? 0 : params.filter(([, param]) => param.required).length, answer] as const;
     }).reduce((best, next) => (next[0] > best[0] || (next[0] === best[0] && next[1] > best[1]) ? next : best))[2](call)));
   }
-  const { request: identify, id, name } = entry.identify ?? {};
   if (identify !== undefined) {
     const at = base(callBase(entry, identify).baseUrl);
-    const answer = () => data.account ?? [...answerPaths(id).map(path => [path, 'kit-account'] as const),
-      ...answerPaths(name).map(path => [path, 'kit-name'] as const)].reduce((answer, [path, value]) => put(answer, path, value), {});
+    const answer = () => data.account ?? identified();
     if (identify.graphql === undefined) routes.push(route(identify.method ?? 'GET', at, identify.path ?? '', answer));
     else graphql.push([at, identify.graphql, answer]);
   }
@@ -226,7 +296,7 @@ export function fakeProvider<const E extends Entry>(entry: E, data: { key: strin
       const [basic, body] = await (expected ??= capture());
       // RFC 6749 §5.2: a client whose Basic or body differs is refused.
       if (sent.headers.get('authorization') !== basic || await sent.text() !== body) return Response.json({ error: 'invalid_client' }, { status: 400 });
-      return tokenAnswer(put(put({}, request.token ?? 'access_token', 'kit-token'), 'expires_in', 3600));
+      return tokenAnswer(put(put({}, request.token ?? 'access_token', 'kit-token'), 'expires_in', expiresIn));
     }, true));
   }
   const urls = oauthUrls(entry);
@@ -236,6 +306,24 @@ export function fakeProvider<const E extends Entry>(entry: E, data: { key: strin
     const client = { headers: new Headers(), body: new URLSearchParams() };
     void (auth.clientAuth === 'none' ? oauth.None() : (auth.clientAuth === 'basic' ? oauth.ClientSecretBasic : oauth.ClientSecretPost)(clientSecret))(
       { issuer: '' }, { client_id: clientId }, client.body, client.headers);
+    // Each consent (RFC 6749 §4.1.1) issues its own code for the client, `code` first, then `<code>-2` and on, bound to the
+    // redirect URI and the S256 challenge it was asked with (RFC 7636 §4.3), until it is granted once.
+    const issued = new Map<string, { redirectUri: string; challenge: string | undefined }>();
+    let consents = 0;
+    routes.push(route('GET', target(new URL(filledBase(entry, values, urls.authorize))), '', ({ query }) => {
+      const { client_id: id, redirect_uri: redirectUri = '', state, code_challenge: challenge, code_challenge_method: method } = query;
+      // The scopes the entry asks for, where it asks for any, joined as it declares.
+      const scopes = entry.scopes?.default.join(auth.scopeSeparator ?? ' ') ?? '';
+      if (id !== clientId || !URL.canParse(redirectUri) || (auth.pkce !== false && (method !== 'S256' || !challenge)) || (scopes !== '' && query.scope !== scopes)) {
+        return Response.json({ error: 'invalid_request' }, { status: 400 });
+      }
+      consents += 1;
+      const given = consents === 1 ? code : `${code}-${String(consents)}`;
+      issued.set(given, { redirectUri, challenge });
+      const back = new URL(redirectUri);
+      for (const [name, value] of Object.entries({ code: given, state })) if (value !== undefined) back.searchParams.set(name, value);
+      return new Response(null, { status: 302, headers: { location: back.href } });
+    }, true));
     for (const url of new Set([urls.token, urls.refresh, urls.revoke ?? urls.token])) {
       routes.push(route('POST', target(new URL(filledBase(entry, values, url))), '', async (_call, sent) => {
         // A grant comes in the encoding the entry declares, as the engine sends it: checked before its body is read.
@@ -251,17 +339,87 @@ export function fakeProvider<const E extends Entry>(entry: E, data: { key: strin
         if (url === urls.revoke && !body.has('grant_type')) {
           return body.has('token') ? new Response(null, { status: 200 }) : Response.json({ error: 'invalid_request' }, { status: 400 });
         }
-        const granted = body.get('grant_type') === 'refresh_token' ? url === urls.refresh && body.get('refresh_token') === 'kit-refresh' : url === urls.token
-          && body.get('grant_type') === 'authorization_code' && body.get('code') === code && body.has('redirect_uri')
-          && (auth.pkce === false || body.get('code_verifier')?.trim());
+        const verifier = body.get('code_verifier');
+        const sentCode = body.get('code') ?? '';
+        const bound = issued.get(sentCode);
+        const refresh = body.get('grant_type') === 'refresh_token';
+        const granted = refresh ? url === urls.refresh && body.get('refresh_token') === 'kit-refresh' : url === urls.token
+          && body.get('grant_type') === 'authorization_code' && body.get('redirect_uri') === bound?.redirectUri
+          && (auth.pkce === false || (verifier !== null && createHash('sha256').update(verifier).digest('base64url') === bound.challenge));
         if (!granted) return Response.json({ error: 'invalid_grant' }, { status: 400 });
+        if (!refresh) issued.delete(sentCode); // RFC 6749 §4.1.2: a code is used once, by its own exchange
         const scope = entry.scopes?.requireGranted ? { scope: entry.scopes.default.join(auth.scopeSeparator ?? ' ') } : {};
-        return tokenAnswer({ access_token: key, token_type: 'bearer', refresh_token: 'kit-refresh', expires_in: 3600, ...scope });
+        return tokenAnswer({ access_token: key, token_type: 'bearer', refresh_token: 'kit-refresh', expires_in: expiresIn, ...scope });
       }, true));
     }
   }
   // Stable: the more specific route first, and on a tie an operation beats identify.
   return routes.sort(([a], [b]) => moreSpecific(a, b)).map(([, route]) => route);
+}
+
+/** The bytes every kit secret holds: a secret that decodes (base64, hex, Standard Webhooks') is their encoding. */
+const KIT_SECRET = Buffer.from('kit-webhook-secret');
+/** The kit's Ed25519 pair, the same on every call: a PKCS #8 prefix (RFC 8410) and a fixed 32-byte seed. */
+const kitPair = () => createPrivateKey({ key: Buffer.concat([Buffer.from('302e020100300506032b657004220420', 'hex'),
+  createHash('sha256').update('kit').digest()]), format: 'der', type: 'pkcs8' });
+
+/** A delivery signed as the webhook declares, for an app's webhook route: the secret to configure, and the request. The
+ * kit chooses the secret (an Ed25519 pair's public key, a `user:password`, base64 or hex where the scheme decodes one).
+ * The body holds `kit-delivery` at each body `deliveryId` path; `challenge` makes the handshake instead. */
+export function fakeDelivery(webhook: Webhook, input: { url: string; body?: unknown; at?: number; challenge?: true }): { secret: string; request: Request } {
+  const { at = Date.now() } = input;
+  const url = new URL(input.url);
+  const headers = new Headers({ 'content-type': 'application/json' });
+  const body = structuredClone(input.body ?? {});
+  const asked = input.challenge ? webhook.challenge : undefined;
+  if (asked !== undefined) {
+    const { when, echo } = asked;
+    // The echo first, so a condition on the same field keeps its value there.
+    if (typeof echo === 'string') write(body, echo, 'kit-challenge');
+    if (typeof echo === 'object' && 'header' in echo) headers.set(echo.header, 'kit-challenge');
+    if (typeof echo === 'object' && 'query' in echo) url.searchParams.set(echo.query, 'kit-challenge');
+    // A value that holds every comparison `when` declares, at its body path or in its header; where that field also
+    // supplies the echo, one the engine echoes.
+    const echoed = when?.path === echo || (typeof echo === 'object' && 'header' in echo && when?.header === echo.header);
+    const fits = (value: string) => value.startsWith(when?.startsWith ?? '') && value.toLowerCase().includes(when?.contains?.toLowerCase() ?? '')
+      && (!echoed || echoable(value));
+    const met = when?.equals ?? when?.in?.find(fits) ?? `${when?.startsWith ?? ''}kit-challenge${when?.contains ?? ''}`;
+    if (when?.path !== undefined) write(body, when.path, met);
+    if (when?.header !== undefined) headers.set(when.header, String(met));
+  }
+  const dedupe = webhook.deliveryId;
+  if (dedupe !== undefined && 'header' in dedupe) headers.set(dedupe.header, 'kit-delivery');
+  for (const path of dedupe !== undefined && 'body' in dedupe ? dedupe.body : []) write(body, path, 'kit-delivery');
+  // A query handshake is a GET with no body.
+  const method = typeof asked?.echo === 'object' && 'query' in asked.echo ? 'GET' : 'POST';
+  const raw = method === 'GET' ? '' : JSON.stringify(body);
+  const secret = webhook.kind === 'basic' ? 'kit-user:kit-password' : webhook.kind === 'standard' ? `whsec_${KIT_SECRET.toString('base64')}`
+    : webhook.kind === 'ed25519' ? Buffer.from(createPublicKey(kitPair()).export({ format: 'jwk' }).x ?? '', 'base64url').toString('hex')
+      : KIT_SECRET.toString(webhook.kind === 'hmac' ? webhook.secret ?? 'utf8' : 'utf8');
+  // A Request copies its headers when it is made: made last.
+  const delivery = () => ({ secret, request: new Request(url, { method, headers, ...(method === 'GET' ? {} : { body: raw }) }) });
+  if (asked?.unsigned) return delivery();
+  const seconds = String(Math.floor(at / 1000));
+  if (webhook.kind === 'token') headers.set(webhook.header, secret);
+  else if (webhook.kind === 'basic') headers.set('authorization', `Basic ${btoa(secret)}`);
+  else if (webhook.kind === 'standard') {
+    // The set an entry dedupes on, else Standard Webhooks' own; the id is the delivery's.
+    const set = dedupe !== undefined && 'header' in dedupe && dedupe.header === 'svix-id' ? 'svix' : 'webhook';
+    headers.set(`${set}-id`, 'kit-delivery');
+    headers.set(`${set}-timestamp`, seconds);
+    headers.set(`${set}-signature`, `v1,${createHmac('sha256', KIT_SECRET).update(`kit-delivery.${seconds}.${raw}`).digest('base64')}`);
+  } else {
+    const stamp = webhook.timestamp;
+    const timestamp = stamp === undefined ? '' : stamp.unit === 'epochMs' ? String(at) : stamp.unit === 'iso8601' ? new Date(at).toISOString() : seconds;
+    if (stamp !== undefined && 'header' in stamp) headers.set(stamp.header, timestamp);
+    const parts = new Map([['{body}', raw], ['{timestamp}', timestamp], ['{method}', method], ['{url}', url.href]]);
+    const content = (webhook.signed ?? '{body}').split(/(\{body\}|\{timestamp\}|\{method\}|\{url\})/u).map(piece => parts.get(piece) ?? piece).join('');
+    const signature = webhook.kind === 'ed25519' ? sign(null, Buffer.from(content), kitPair()).toString('hex')
+      : (webhook.prefix ?? '') + createHmac(webhook.hash ?? 'sha256', KIT_SECRET).update(content).digest(webhook.encoding ?? 'hex');
+    headers.set(webhook.header, webhook.kind === 'ed25519' || webhook.part === undefined ? signature
+      : [...stamp !== undefined && 'part' in stamp ? [`${stamp.part}=${timestamp}`] : [], `${webhook.part}=${signature}`].join(','));
+  }
+  return delivery();
 }
 
 export function sequence(...responses: readonly (() => Response)[]): () => Response {

@@ -19,7 +19,8 @@ Five rules decide every choice below:
 2. An app integrates with a few lines.
 3. What repeats is abstracted once, in the engine.
 4. Adding a provider is easy: one file, no test code, no registry to edit.
-5. It is easy to maintain and test: one check command, and every entry is exercised automatically.
+5. It is easy to maintain and test: one check, one end-to-end run and one install check, and every entry is exercised
+   automatically, end to end.
 
 ## Goals
 
@@ -210,7 +211,8 @@ placeholder in its host needs no `http.host`. Jira's is the first: `baseUrl:
   `authorizeUrl`, before every exchange, refresh, revoke and token request, and where a call chooses a named base,
   before anything is built or sent, and the table runs it as a rule on every sign-in. An entry whose hosts are all fixed
   (a value only in the base's path) is unaffected. No value is ever read from the callback's query: the callback is the
-  person's browser.
+  person's browser. An app's OAuth 2 client belongs to the host it was registered on: its secret goes only to that
+  host, so an app never takes an OAuth 2 host from a request without finding the client registered there.
 - **A host chosen from a field's own list.** A placeholder that is a URL's whole host (`https://{name}`) and names a
   plain field with a list of `choices` is a *chosen* host: the entry wrote every host it may take. It is no typed host:
   beside fixed OAuth 2 URLs and a fixed token request URL, and beside other chosen hosts, it is no split
@@ -1016,13 +1018,25 @@ One table test, `src/catalogue/catalogue.test.ts`, runs over every entry in the 
    and revoke, and webhook samples join the table's replay with the first entry that has them and no module.
 3. **Derived fake.** Every entry signs in on a fake derived from it: `fakeProvider(entry, { key, values })` (from
    `./testing`) answers identify, a `token` entry's token request, an OAuth 2 entry's token, refresh and revoke URLs,
-   and each operation the app answers, filling the base and the credential with the engine's own functions, and
+   and each operation, as the app answers it or else from its `result` (a paged one over two pages), filling the base and the credential with the engine's own functions, and
    comparing a token request with the one the engine sends for the good key. Every sign-in of an entry that sends a
    request to sign in (an identify request, or a `token` sign-in's token request) signs in on it with a good key and is
-   `rejected` with a bad one, and every OAuth 2 sign-in connects with a good code and is refused with a bad one
-   (`rejected`, `invalid_grant`), with no recording.
+   `rejected` with a bad one, and every OAuth 2 sign-in connects through its authorize URL with the code it gives (bound
+   to the redirect URI, the scopes and the PKCE challenge) and is refused with a bad one (`rejected`, `invalid_grant`),
+   with no recording.
 4. **Module fake**, when the provider's module has one: its kit runs the same cases against the fake, so the fake is
    held to the recording.
+5. **End to end.** `pnpm e2e` runs every entry, each sign-in on its own, through a small reference app over real sockets
+   on 127.0.0.1, against the fake derived from the entry: connect (an OAuth 2 sign-in through its authorize redirect,
+   its state and its PKCE challenge), seal and store the secret, identify, call every operation with the arguments its
+   parameters require, walk every paged list over two pages to its end, refresh on expiry before a first call where the
+   sign-in has an operation to call, retry a 429 that states its wait on a first read where it has one, accept a
+   webhook delivery signed as declared, refuse it tampered, read a replay by its delivery id, answer a challenge, and
+   revoke. It runs the built package by its own name, never `src/`. Every entry passes the end-to-end sweep; an entry
+   it cannot run is a finding, listed with its reason in the sweep's own table, and a step a sign-in has nothing to run
+   on is named in the sweep's output with its reason: never skipped in silence. The fake is derived from the entry it
+   checks, so a fact that is wrong but agrees with itself (a path, a header, a paging key, a parameter's name) passes:
+   only the provider's page, a recording or a live check settles a fact.
 
 A recording is a real capture from a real account; a made-up one tests the code but leaves the entry `declared`. The
 recorder (`src/record.test.ts`) records an entry with no module that sends a request to sign in, and refuses any other
@@ -1037,7 +1051,8 @@ test's own replay check: the key signs in (to an account when the entry names an
 each sending no more requests than the file holds. The module kits stay for what an entry cannot know, such as
 incremental reads.
 
-`pnpm check` remains the one gate, with no network.
+`pnpm check`, then `pnpm e2e` and `pnpm consumer`, are the gate; only the consumer's install may fetch from the
+registry, what the local store lacks.
 
 ## What an app developer learns
 

@@ -1,0 +1,38 @@
+// A credential never leaves its provider's origin: redirects followed by hand, on the same origin, at most five hops.
+import { afterEach, beforeEach, expect, test } from 'vitest';
+import { defineProvider } from '0-integrations/catalogue';
+import { client } from '0-integrations/client';
+import { openWorld, type World } from '../support/world.js';
+
+const base = 'https://api.mech.test/v1';
+const mech = defineProvider({ id: 'mech', name: 'Mechanism', fields: [{ name: 'apiKey', title: 'API key', secret: true }],
+  auth: [{ kind: 'key' }], http: { baseUrl: base } });
+const moved = (status: number, location: string) => () => new Response(null, { status, headers: { location } });
+let world: World;
+beforeEach(async () => { world = await openWorld(); });
+afterEach(() => world.close());
+
+test('a same-origin 307 of a POST is followed with its body and its credential', async () => {
+  world.serve([{ url: `${base}/a`, respond: moved(307, `${base}/b`) }, { url: `${base}/b`, respond: async request => Response.json(await request.json()) }]);
+  await expect(client(mech, { token: 'k', fetch: world.fetch }).json('/a', { method: 'POST', json: { x: 1 } })).resolves.toEqual({ x: 1 });
+  expect(world.seen.map(call => [call.url, call.body, call.headers.authorization])).toEqual([[`${base}/a`, '{"x":1}', 'Bearer k'], [`${base}/b`, '{"x":1}', 'Bearer k']]);
+});
+
+test('a redirect to another origin is not followed, and nothing reaches it', async () => {
+  world.serve([{ url: `${base}/c`, respond: moved(302, 'https://other.mech.test/x') }]);
+  await expect(client(mech, { token: 'k', fetch: world.fetch }).request('/c')).resolves.toMatchObject({ status: 302 });
+  expect(world.seen.map(call => call.url)).toEqual([`${base}/c`]);
+});
+
+test('a sixth hop is not followed', async () => {
+  world.serve([{ url: url => url.pathname.startsWith('/v1/hop/'), respond: request => moved(302, `${base}/hop/${String(Number(request.url.split('/').at(-1)) + 1)}`)() }]);
+  await expect(client(mech, { token: 'k', fetch: world.fetch }).request('/hop/0')).resolves.toMatchObject({ status: 302 });
+  expect(world.seen).toHaveLength(6);
+});
+
+test('a query credential is set on each hop, over the one a Location names', async () => {
+  const queried = defineProvider({ ...mech, auth: [{ kind: 'key', send: { query: { api_key: '{apiKey}' } } }] });
+  world.serve([{ url: `${base}/q`, respond: moved(302, `${base}/r?api_key=evil`) }, { url: `${base}/r`, respond: () => Response.json({}) }]);
+  await client(queried, { token: 'k', fetch: world.fetch }).json('/q');
+  expect(world.seen.map(call => new URL(call.url).searchParams.getAll('api_key'))).toEqual([['k'], ['k']]);
+});

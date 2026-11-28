@@ -4,6 +4,37 @@
 
 Nothing here is released yet.
 
+- For contributors: `pnpm e2e` builds the package and runs the end-to-end suite in `e2e/` against the build, by the
+  package's own name: a sweep that plays every sign-in of every entry through a reference app
+  (`examples/reference-app`) over real sockets on 127.0.0.1, and one file per engine mechanism. `pnpm consumer` packs
+  the package, installs the tarball as a consumer would (from the local store first, fetching only what it lacks), imports every subpath, type-checks a consumer file that names every
+  subpath's types and checks that no declaration names zod. CI runs both as a job of their own, beside `pnpm check`, and before a release.
+- Breaking: `fakeProvider` answers every declared operation the app leaves out, from its `result` (each type name a
+  kit value, a literal itself, a list one element, `{}` with no result); a paged one answers two pages by its shape,
+  then ends. An answer on identify's request also holds identify's answer (an `account` given wins at its own keys,
+  over the app's answer or the derived one), and a saved value `values` leaves out is the
+  one the fake answers, so an entry whose base takes a saved id (AWeber's `{accountId}`) needs none given. An app's own
+  answer still wins. An app's test that expected an operation it did not answer to fail (`fakeFetch: no route`) now
+  answers it itself, `() => undefined` for a 404.
+- Breaking: a fake's operation function is handed its request's `url` (`FakeCall.url`, required), so an answer can name
+  its next page; a test that builds a `FakeCall` by hand gives it one.
+- New: `fakeProvider`'s `expiresIn` sets the token answers' `expires_in` (3600 by default): a short one drives a refresh.
+- Breaking: a derived fake grants a code only after its authorize URL was asked for it: the URL answers a 302 to the
+  `redirect_uri` with the `code` and the `state` for the client's `client_id` and, unless PKCE is off, an S256
+  `code_challenge`, and the token URL grants that code once, to the same `redirect_uri` and a `code_verifier` whose
+  S256 is that challenge. Each authorize request issues its own code (`code` first, then `<code>-2` and on), so a
+  second consent neither revives a spent code nor rebinds one still pending. An app's test that exchanged `kit-code` directly first fetches `start.url` on the fake (the
+  OAuth example in `testing` shows it); a wrong verifier, another redirect URI and a code used twice are `rejected`.
+- Breaking: the derived fake's authorize URL also refuses (400 `invalid_request`) a `scope` other than the entry's
+  default scopes, joined as it declares, and a `redirect_uri` that is no URL. An app's test that builds its own
+  authorize URL asks for the entry's scopes, as `startConnect` does. A path a declaration names through `__proto__`
+  is written as an own key, and an operation named like an object method (`toString`) is derived, never answered by
+  the method.
+- New: `fakeDelivery(webhook, { url, body?, at?, challenge? })` in `testing`: a delivery signed as the webhook
+  declares, and the secret to configure, for an app's own webhook route; with `challenge`, the handshake the webhook
+  declares, each condition of its `when` met at its body path or in its header, by one value that holds all of them, kept where that field also carries the echo, and there one the engine echoes. The table test now proves every entry's webhook accepts one and refuses it tampered.
+- New: `kitValues(entry)` in `testing`: an entry's plain values as the kit fills them, for an app's own test of an entry
+  with a host field.
 - New: a parameter's type may be a literal (`true`, `'agent'`), at the top level, inside an object or in each list
   element; an argument fits only that value. Missive sends mail (`messages.create`, `drafts.send: true`), naming its
   sender by address only (`from_field: { address }`). A boolean literal goes wherever `boolean` goes (a path, a

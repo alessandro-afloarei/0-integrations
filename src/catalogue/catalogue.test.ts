@@ -11,10 +11,11 @@ import { ProviderHttpError } from '../errors.js';
 import { callBase, credentialOf, filledBase } from '../http.js';
 import { refreshGrant, revokeGrant } from '../oauth.js';
 import { retryPolicy } from '../http-response.js';
-import { BAD_KEY, catalogueEntries, catalogueRecordings, GOOD_KEY, kitValues, recordedSignIn, replayProblem, signIn } from '../kit.test-support.js';
+import { BAD_KEY, catalogueEntries, catalogueRecordings, GOOD_KEY, recordedSignIn, replayProblem, signIn } from '../kit.test-support.js';
 import { argumentShape, clashing, declaredUrls, ENGINE_PARAMS, hostPart, hostSplit, isLiteral, namedHosts, oauthUrls, pagedParam, pagedRecords, pagingPlaced, placed, placeholders, shapeAt } from '../rules.js';
-import { fakeFetch, fakeProvider } from '../testing.js';
+import { fakeDelivery, fakeFetch, fakeProvider, kitValues } from '../testing.js';
 import { tierOf } from '../tier.js';
+import { challengeAnswer, verifyWebhook } from '../webhooks.js';
 
 const entries = await catalogueEntries();
 const recordings = catalogueRecordings();
@@ -513,8 +514,9 @@ describe.each(entries)('%s', (id, entry) => {
         else expect((await signedIn).account === null).toBe(one.identify?.id === undefined);
       });
     }
-    // Every OAuth 2 sign-in connects on its derived fake (the kit's client, the consent's code and verifier), keeps the
-    // grant and each `save` value the fake answered, then refreshes, and revokes where the entry declares a revoke.
+    // Every OAuth 2 sign-in connects on its derived fake (the kit's client, the code its authorize URL gives and the
+    // verifier), keeps the grant and each `save` value the fake answered, then refreshes, and revokes where the entry
+    // declares a revoke.
     if (one.auth[0].kind === 'oauth2') {
       test.each(['good', 'bad'] as const)(`connects on its derived fake with a %s code${named}`, async code => {
         const { fetch, calls } = fakeFetch(fakeProvider(one, { key: GOOD_KEY, values: kitValues(one) }));
@@ -522,7 +524,10 @@ describe.each(entries)('%s', (id, entry) => {
         const redirectUri = 'https://app.example.test/callback';
         const start = await startConnect(one, { clientId: 'kit-client', redirectUri, state: 'kit-state', values: kitValues(one) });
         if (start.kind !== 'redirect') throw new Error('an OAuth 2 sign-in starts with a redirect');
-        const connected = finishConnect(one, { client, code: code === 'good' ? 'kit-code' : 'kit-bad-code',
+        // The person's consent: the authorize URL sends the browser back with the code it binds to the verifier.
+        const back = new URL((await fetch(start.url, { redirect: 'manual' })).headers.get('location') ?? '');
+        expect([`${back.origin}${back.pathname}`, back.searchParams.get('state')]).toEqual([redirectUri, 'kit-state']);
+        const connected = finishConnect(one, { client, code: code === 'good' ? back.searchParams.get('code') ?? '' : 'kit-bad-code',
           redirectUri, codeVerifier: start.codeVerifier, values: start.values, fetch, onRevokeFailed: error => { throw error; } });
         // A refused code connects nothing: no grant existed, so it is `rejected`, never a revoked grant.
         if (code === 'bad') return expect(connected).rejects.toEqual(new ProviderHttpError('rejected', 400, 'invalid_grant'));
@@ -569,6 +574,29 @@ describe.each(entries)('%s', (id, entry) => {
           codeVerifier: start.codeVerifier, values: start.values, fetch, onRevokeFailed: () => undefined })).rejects.toThrow(new TypeError(`base_host_refused: ${one.id}`));
         const revoke = one.revoke !== undefined && 'url' in one.revoke ? [new URL(filledBase(one, values, one.revoke.url)).href] : [];
         expect(calls.map(call => call.url)).toEqual([token, ...revoke]);
+      });
+    }
+  }
+  // A delivery the kit signs from the declaration, as the provider's page says it is signed: the engine accepts it, and
+  // refuses it with one body byte changed (or, where the body is not signed, its credential header).
+  const { webhook } = entry;
+  if (webhook !== undefined) {
+    test('accepts a delivery signed as its webhook declares, and refuses it tampered', async () => {
+      const { secret, request } = fakeDelivery(webhook, { url: 'https://app.example.test/webhooks', body: { kit: true } });
+      const rawBody = new Uint8Array(await request.arrayBuffer());
+      expect(verifyWebhook(webhook, { method: request.method, url: request.url, headers: request.headers, rawBody }, secret)).toBe(true);
+      const headers = new Headers(request.headers);
+      const credential = webhook.kind === 'token' ? webhook.header : webhook.kind === 'basic' ? 'authorization' : undefined;
+      if (credential !== undefined) headers.set(credential, `${headers.get(credential) ?? ''}x`);
+      const changed = credential === undefined ? rawBody.map((byte, at) => (at === 1 ? byte ^ 1 : byte)) : rawBody;
+      expect(verifyWebhook(webhook, { method: request.method, url: request.url, headers, rawBody: changed }, secret)).toBe(false);
+    });
+    if (webhook.challenge !== undefined) {
+      test('answers the handshake fakeDelivery makes for its challenge', async () => {
+        const { secret, request } = fakeDelivery(webhook, { url: 'https://app.example.test/webhooks', challenge: true });
+        const answer = challengeAnswer(webhook, { method: request.method, url: request.url, headers: request.headers,
+          rawBody: new Uint8Array(await request.arrayBuffer()) }, secret);
+        expect(answer?.status).toBe(200);
       });
     }
   }

@@ -14,8 +14,15 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm check
-      - run: pnpm build
-      - name: No declaration file names zod, which stays private to the library
-        run: |
-          test -d dist
-          ! grep -rlE "[\"']zod(/[^\"']*)?[\"']" dist --include='*.d.ts'
+  e2e:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm e2e
+      - run: pnpm consumer

@@ -1,0 +1,66 @@
+// Packs the package and checks it as a consumer installs it: every subpath imports, a consumer file
+// naming every subpath's types type-checks under nodenext, and no declaration file names zod, which stays private to
+// the library.
+import { execFileSync } from 'node:child_process';
+import { globSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { isAbsolute, join, relative, resolve, sep } from 'node:path';
+
+const root = realpathSync(resolve(import.meta.dirname, '..'));
+// Outside the checkout (the system's temporary folder, `TMPDIR` honoured), so neither Node nor TypeScript can find a
+// package in the checkout's own node_modules that the tarball does not install.
+const temporary = realpathSync(tmpdir());
+// `..`, or `..` and a separator: a folder of the checkout named `..scratch` is inside it.
+const up = relative(root, temporary);
+if (up !== '..' && !up.startsWith(`..${sep}`) && !isAbsolute(up)) {
+  console.error(`consumer: the temporary folder ${temporary} is inside the checkout, where the checkout's own packages would be found; set TMPDIR to a folder outside it`);
+  process.exit(1);
+}
+const dir = realpathSync(mkdtempSync(join(temporary, '0-integrations-consumer-')));
+const run = (command, args, cwd = dir) => execFileSync(command, args, { cwd, stdio: 'inherit' });
+const write = (name, text) => writeFileSync(join(dir, name), text);
+try {
+  run('pnpm', ['pack', '--pack-destination', dir], root);
+  const tarball = readdirSync(dir).find(file => file.endsWith('.tgz'));
+  const types = JSON.parse(readFileSync(join(root, 'node_modules/@types/node/package.json'), 'utf8')).version;
+  // The checkout's own pnpm, so the install prefers the store the checkout installed from and fetches only what it
+  // lacks, as a consumer's install does (a fresh machine's metadata cache is empty, where `--offline` cannot resolve).
+  const { packageManager } = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'));
+  write('package.json', JSON.stringify({ name: 'consumer', private: true, type: 'module', packageManager }));
+  run('pnpm', ['add', '--prefer-offline', `./${tarball}`, `@types/node@${types}`]);
+  const installed = realpathSync(join(dir, 'node_modules/0-integrations'));
+  const { exports } = JSON.parse(readFileSync(join(installed, 'package.json'), 'utf8'));
+  // Each key of `exports`, the wildcard as each built catalogue file.
+  const subpaths = Object.keys(exports).flatMap(key => (key === './catalogue/*'
+    ? readdirSync(join(installed, 'dist/catalogue')).filter(file => file.endsWith('.js')).map(file => `./catalogue/${file.slice(0, -3)}`)
+    : [key]));
+  write('imports.mjs', subpaths.map(path => `await import('0-integrations${path.slice(1)}'${path.endsWith('.json') ? ", { with: { type: 'json' } }" : ''});`).join('\n'));
+  run('node', ['imports.mjs']);
+  // Every subpath's declarations, so one naming a package the tarball does not install fails the check.
+  const named = subpaths.map((path, at) => (path.endsWith('.json') ? `import m${String(at)} from '0-integrations${path.slice(1)}' with { type: 'json' };`
+    : `import type * as m${String(at)} from '0-integrations${path.slice(1)}';`)).join('\n');
+  write('consumer.ts', `${named}
+import { signInWith } from '0-integrations/catalogue';
+import { attio } from '0-integrations/catalogue/attio';
+import { notion } from '0-integrations/catalogue/notion';
+import { client } from '0-integrations/client';
+import { finishConnect } from '0-integrations/connect';
+
+export const connected = finishConnect(signInWith(attio, 'key'), { secret: { apiKey: 'a-key' } });
+export const page: Promise<{ markdown: string; truncated: boolean }> = client(notion, { token: 'a-key' }).pages.markdown({ pageId: 'p1' });
+`);
+  write('tsconfig.json', JSON.stringify({ compilerOptions: { strict: true, module: 'nodenext', moduleResolution: 'nodenext',
+    target: 'es2023', types: ['node'], noEmit: true, resolveJsonModule: true }, include: ['consumer.ts'] }));
+  const tsc = join(root, 'node_modules/.bin/tsc');
+  run(tsc, ['-p', dir]);
+  // Every file TypeScript reads, its own libraries aside, is the consumer's install: none is found further up the tree.
+  const typescript = realpathSync(join(root, 'node_modules/typescript'));
+  const outside = execFileSync(tsc, ['-p', dir, '--listFilesOnly'], { cwd: dir, encoding: 'utf8' }).split('\n')
+    .filter(file => file !== '' && !file.startsWith(dir) && !file.startsWith(typescript));
+  if (outside.length > 0) throw new Error(`these files are not in the tarball's install: ${outside.join(', ')}`);
+  const zod = globSync('dist/**/*.d.ts', { cwd: installed }).filter(file => /["']zod(\/[^"']*)?["']/u.test(readFileSync(join(installed, file), 'utf8')));
+  if (zod.length > 0) throw new Error(`these declaration files name zod: ${zod.join(', ')}`);
+  console.log(`consumer: ${subpaths.length} subpaths import, a consumer file naming them all type-checks, no declaration names zod`);
+} finally {
+  rmSync(dir, { recursive: true, force: true });
+}
