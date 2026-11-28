@@ -65,9 +65,13 @@ test('three calls at once on an expiring grant refresh it once, under the lock',
   const get = linear.operations['issues.get'];
   const sent = sentFor(get);
   // The first refresh is held until the two other calls, finding the lock taken, have called on the grant still held;
-  // it then answers a grant that lives past the 15-minute refresh margin, so no call refreshes again.
+  // it then answers a grant that lives past the 15-minute refresh margin, so no call refreshes again. The wait ends at
+  // 2 s, failing the held call, or once the response closes (a failed test's sockets), so no timer outlives the test.
   world.script(call => call.body.includes('grant_type=refresh_token'), (_request, response) => void (async () => {
-    while (world.seen.slice(before).filter(sent).length < 2) await new Promise(resolve => { setTimeout(resolve, 5); });
+    const until = Date.now() + 2000;
+    const waiting = () => world.seen.slice(before).filter(sent).length < 2;
+    while (!response.closed && Date.now() < until && waiting()) await new Promise(resolve => { setTimeout(resolve, 5); });
+    if (waiting()) { response.destroy(); return; }
     response.writeHead(200, { 'content-type': 'application/json' })
       .end(JSON.stringify({ access_token: GOOD_KEY, token_type: 'bearer', refresh_token: 'kit-refresh', expires_in: 3600 }));
   })());
