@@ -1,9 +1,7 @@
 import { defineProvider } from '../catalogue.js';
 
 /** QuickBooks Online Accounting API, by OAuth 2. The redirect carries the company (`realmId`) beside the code, and every
- * call's path names it; a person not signed in to the company "the realmId won’t be presented back in the redirect URI"
- * (https://developer.intuit.com/app/developer/qbo/docs/develop/authentication-and-authorization/faq), and the connect
- * then fails. Production keys are shown only "after the App Assessment Questionnaire is approved"
+ * call's path names it. Production keys are shown only "after the App Assessment Questionnaire is approved"
  * (https://developer.intuit.com/app/developer/qbo/docs/go-live/publish-app), and the free Builder tier caps CorePlus
  * calls at 500,000 a month (https://developer.intuit.com/app/developer/qbo/docs/get-started/partner-faq). */
 const ref = 'https://developer.intuit.com/app/developer/qbo/docs';
