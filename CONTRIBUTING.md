@@ -7,11 +7,19 @@ Thank you for helping. This page covers setup, the one check, and what a change 
 ```sh
 pnpm install
 pnpm check
+pnpm e2e
+pnpm consumer
 ```
 
-`pnpm check` is the one command: typecheck, ESLint with zero warnings, knip and Vitest. It must pass before you open a
-pull request, and CI runs the same command. Library tests use fake providers and in-memory stores, so they need no
-server, database or provider account. Run `pnpm build` for ESM and declarations, or `pnpm pack` for a local install.
+`pnpm check` is typecheck, ESLint with zero warnings, knip and Vitest. It must pass before you open a pull request.
+Library tests use fake providers and in-memory stores, so they need no server, database or provider account. Run
+`pnpm build` for ESM and declarations, or `pnpm pack` for a local install.
+
+`pnpm e2e` builds the package and runs the end-to-end suite in `e2e/` against the build, as an app would use it: it
+imports only the package's own subpaths (`0-integrations/client`), never `src/`, and needs no network. `pnpm consumer`
+packs the package, installs the tarball in a scratch folder with no network, imports every subpath, type-checks a
+consumer file and checks that no declaration file names zod. CI runs `pnpm check`, then `pnpm e2e` and `pnpm consumer`
+as a job of their own.
 
 ## A provider
 

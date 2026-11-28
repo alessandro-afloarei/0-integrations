@@ -94,6 +94,12 @@ const { account } = await finishConnect(linear, { client: { clientId: 'kit-clien
 Run `checkCredentialStore` against each real store adapter in the app's database test tier, using an
 isolated existing connection fixture and a tenant with no key; it restores the connection's original sealed secret.
 
+## End to end
+
+`pnpm e2e` runs the end-to-end suite in `e2e/` against the built package, imported by its own name
+(`0-integrations/client`) as an app imports it, never from `src/`, with no network. `pnpm consumer` packs the package,
+installs the tarball offline in a scratch folder, imports every subpath and type-checks a consumer file.
+
 ## The provider kit
 
 The tests of a provider module with pages run `providerKit(scenario, { recording, fake })` (`src/kit.test-support.ts`):
