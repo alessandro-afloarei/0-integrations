@@ -1029,11 +1029,14 @@ One table test, `src/catalogue/catalogue.test.ts`, runs over every entry in the 
 5. **End to end.** `pnpm e2e` runs every entry, each sign-in on its own, through a small reference app over real sockets
    on 127.0.0.1, against the fake derived from the entry: connect (an OAuth 2 sign-in through its authorize redirect,
    its state and its PKCE challenge), seal and store the secret, identify, call every operation with the arguments its
-   parameters require, walk every paged list over two pages to its end, refresh on expiry, retry a 429 that states its
-   wait, accept a webhook delivery signed as declared, refuse it tampered, read a replay by its delivery id, answer a
-   challenge, and revoke. It runs the built package by its own name, never `src/`. Every entry passes the end-to-end
-   sweep; an entry it cannot run is a finding, listed with its reason in the sweep's own table, never skipped in
-   silence.
+   parameters require, walk every paged list over two pages to its end, refresh on expiry before a first call where the
+   sign-in has an operation to call, retry a 429 that states its wait on a first read where it has one, accept a
+   webhook delivery signed as declared, refuse it tampered, read a replay by its delivery id, answer a challenge, and
+   revoke. It runs the built package by its own name, never `src/`. Every entry passes the end-to-end sweep; an entry
+   it cannot run is a finding, listed with its reason in the sweep's own table, and a step a sign-in has nothing to run
+   on is named in the sweep's output with its reason: never skipped in silence. The fake is derived from the entry it
+   checks, so a fact that is wrong but agrees with itself (a path, a header, a paging key, a parameter's name) passes:
+   only the provider's page, a recording or a live check settles a fact.
 
 A recording is a real capture from a real account; a made-up one tests the code but leaves the entry `declared`. The
 recorder (`src/record.test.ts`) records an entry with no module that sends a request to sign in, and refuses any other

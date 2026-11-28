@@ -82,7 +82,7 @@ describe.each(signIns)('$label', ({ entry, kind, first, one, label }) => {
       expect(world.seen.slice(before).filter(refreshes)).toHaveLength(1);
       expect((await app.config.secrets.read(connection))?.version).toBe(2);
     });
-  }
+  } else if (kind === 'oauth2') test.skip('is not refreshed through the app: the sign-in has no operation to call');
   if (kind === 'token') {
     test('requests a new token once the one held is near its end', async () => {
       const secret = one.fields?.find(field => field.secret === true)?.name ?? '';
@@ -120,7 +120,7 @@ describe.each(signIns)('$label', ({ entry, kind, first, one, label }) => {
       if (retries) expect([response.status, world.seen.slice(before).filter(asked => asked.method === 'GET').length >= 2]).toEqual([200, true]);
       else expect([response.status, await response.json()]).toEqual([429, { error: 'rate_limited' }]);
     });
-  }
+  } else test.skip('is not sent a 429: the sign-in has no read to call');
 
   if (webhook) {
     test('takes a delivery signed as declared, refuses it tampered, and reads a replay by its delivery id', async () => {
