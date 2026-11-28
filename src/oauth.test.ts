@@ -1163,6 +1163,13 @@ describe('a revoke the app\'s client signs', () => {
         'token=private-refresh&client_id=id&client_secret=private-client-secret']]);
   });
 
+  test('without the client it is `oauth_client_required`, before a token is read or anything is sent', async () => {
+    const fake = answering(() => new Response(null, { status: 204 }));
+    await expect(revokeGrant(deleting, { refreshToken: 'r', get accessToken(): string { throw new Error('token read'); }, fetch: fake.fetch }))
+      .rejects.toThrow(new TypeError('oauth_client_required'));
+    expect(fake.calls).toEqual([]);
+  });
+
   test('the client id is one encoded path segment', async () => {
     const fake = answering(() => new Response(null, { status: 204 }));
     await revokeGrant(deleting, { ...grant, client: { clientId: 'a/b', clientSecret: 's' }, fetch: fake.fetch });

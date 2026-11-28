@@ -212,7 +212,7 @@ async function revokeToken(c: Context, entry: Entry, token: string): Promise<voi
 /** Revokes what the entry's `revoke` names. Done also when the entry declares none, when the grant lacks the token it
  * names once its URLs pass (each filled and checked before a token is read), and when the grant is already gone: a 2xx, `invalid_grant`, a revoked code, a `goneErrors` detail, and an RFC 7009
  * revoke's 404 (a request revoke's 404 is a missing route, not a gone token).
- * `client` is the OAuth app, sent only by an RFC 7009 revoke, which refuses to start without it. */
+ * `client` is the OAuth app, sent by an RFC 7009 revoke and a `client` revoke, each refusing to start without it. */
 export async function revokeGrant<const E extends Entry>(entry: E, input: { accessToken?: string; refreshToken?: string | null;
   client?: OAuthClient<E>; fetch?: typeof globalThis.fetch } & ValuesOption<Kept<E>>): Promise<void> {
   const { revoke } = entry;
