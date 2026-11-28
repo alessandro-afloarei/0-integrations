@@ -341,11 +341,12 @@ export function fakeProvider<const E extends Entry>(entry: E, data: { key: strin
         const verifier = body.get('code_verifier');
         const sentCode = body.get('code') ?? '';
         const bound = issued.get(sentCode);
-        const granted = body.get('grant_type') === 'refresh_token' ? url === urls.refresh && body.get('refresh_token') === 'kit-refresh' : url === urls.token
+        const refresh = body.get('grant_type') === 'refresh_token';
+        const granted = refresh ? url === urls.refresh && body.get('refresh_token') === 'kit-refresh' : url === urls.token
           && body.get('grant_type') === 'authorization_code' && body.get('redirect_uri') === bound?.redirectUri
           && (auth.pkce === false || (verifier !== null && createHash('sha256').update(verifier).digest('base64url') === bound.challenge));
         if (!granted) return Response.json({ error: 'invalid_grant' }, { status: 400 });
-        issued.delete(sentCode); // RFC 6749 §4.1.2: a code is used once
+        if (!refresh) issued.delete(sentCode); // RFC 6749 §4.1.2: a code is used once, by its own exchange
         const scope = entry.scopes?.requireGranted ? { scope: entry.scopes.default.join(auth.scopeSeparator ?? ' ') } : {};
         return tokenAnswer({ access_token: key, token_type: 'bearer', refresh_token: 'kit-refresh', expires_in: expiresIn, ...scope });
       }, true));

@@ -894,6 +894,13 @@ describe("the fake's authorize step", () => {
     await expect(finish()).rejects.toEqual(refused);
   });
 
+  test('a refresh grant that names a code leaves that code pending: only its own exchange spends it', async () => {
+    const { fetch, finish } = await connect(undefined);
+    const body = new URLSearchParams({ grant_type: 'refresh_token', refresh_token: 'kit-refresh', code: 'kit-code', client_id: 'kit-client', client_secret: 'kit-secret' });
+    expect((await fetch('https://api.linear.app/oauth/token', { method: 'POST', body })).status).toBe(200);
+    await expect(finish()).resolves.toMatchObject({ secret: { accessToken: 'k' } });
+  });
+
   test('a code with no authorize before it is refused', async () => {
     const { fetch } = fakeFetch(fakeProvider(linear, { key: 'k' }));
     await expect(exchangeCode(linear, client, { code: 'kit-code', redirectUri, codeVerifier: 'kit-verifier', fetch })).rejects.toEqual(refused);
