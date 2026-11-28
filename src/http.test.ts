@@ -1866,3 +1866,66 @@ test('with `unless`, a network failure is retried as before and a write is never
   await expect(write.client.json('/items', { method: 'POST', json: {} })).rejects.toMatchObject({ code: 'unavailable' });
   expect(write.calls).toHaveLength(1);
 });
+
+/** A key in a plain header beside the secret's, and a tenant identify saves, sent on every later call. */
+const tenanted = defineProvider({ id: 'tenanted', name: 'Tenanted', fields: [{ name: 'apiKey', title: 'API key' }, { name: 'apiSecret', title: 'API secret', secret: true }],
+  auth: [{ kind: 'key', send: { header: 'api-secret' } }], save: { tenantId: 'tenants.0.id' }, identify: { request: { path: '/connections' }, id: 'tenants.0.id' },
+  http: { baseUrl: 'https://api.tenanted.test', headers: { 'api-key': '{apiKey}', 'x-tenant': 'tenant-{tenantId}', 'x-fixed': 'v1' } } });
+const tenantedClient = (values: Record<string, unknown>, extra: { headers?: Record<string, string> } = {}) => {
+  const fake = fakeFetch([{ url: 'https://api.tenanted.test/a', respond: moved('https://api.tenanted.test/b') }, { url: /https:/, respond: ok }]);
+  const token = vi.fn(() => Promise.resolve('secret-value'));
+  return { ...fake, token, http: createClient(tenanted, { token, fetch: fake.fetch, values, ...extra }) };
+};
+
+test.each(['\r', '\n', '\0', 'é', '€'].flatMap(bad => [['apiKey', bad], ['tenantId', bad]]))(
+  'hostile: a header value %s holding %j is refused before the token is read, nothing sent', async (name, bad) => {
+    const fake = tenantedClient({ apiKey: 'k', tenantId: '1', [name]: `x${bad}y` });
+    await expect(fake.http.json('/a')).rejects.toThrow(new TypeError(`header_value_invalid: tenanted {${name}}`));
+    expect(fake.token).not.toHaveBeenCalled();
+    expect(fake.calls).toHaveLength(0);
+  });
+
+test('a header is filled from a plain field and a saved number, and sent on a same-origin hop too', async () => {
+  const fake = tenantedClient({ apiKey: 'k', tenantId: 10254 });
+  await fake.http.json('/a');
+  expect(fake.calls.map(call => [call.url, call.headers['api-key'], call.headers['x-tenant'], call.headers['x-fixed'], call.headers['api-secret']]))
+    .toEqual([['https://api.tenanted.test/a', 'k', 'tenant-10254', 'v1', 'secret-value'], ['https://api.tenanted.test/b', 'k', 'tenant-10254', 'v1', 'secret-value']]);
+});
+
+test.each([[{ apiKey: ' ', tenantId: '1' }, 'apiKey'], [{ apiKey: 'k' }, 'tenantId'], [{ apiKey: 'k', tenantId: { id: 1 } }, 'tenantId']])(
+  'a header whose value is missing or blank (%j) is template_missing, the token unread and nothing sent', async (values, name) => {
+    const fake = tenantedClient(values);
+    await expect(fake.http.json('/x')).rejects.toThrow(new TypeError(`template_missing: tenanted {${name}}`));
+    expect(fake.token).not.toHaveBeenCalled();
+    expect(fake.calls).toHaveLength(0);
+  });
+
+test("an app's header of the same name replaces a filled one; nothing replaces the credential", async () => {
+  const fake = tenantedClient({ apiKey: 'k', tenantId: '1' }, { headers: { 'x-tenant': 'other', 'api-secret': 'app' } });
+  await fake.http.json('/x', { headers: { 'api-key': 'call' } });
+  expect([fake.calls[0]?.headers['x-tenant'], fake.calls[0]?.headers['api-key'], fake.calls[0]?.headers['api-secret']]).toEqual(['other', 'call', 'secret-value']);
+});
+
+test('identify sends no header naming a saved value, and keeps the value a later call sends', async () => {
+  const fake = fakeFetch([{ url: 'https://api.tenanted.test/connections', respond: () => Response.json({ tenants: [{ id: 'abc' }] }) }, { url: /https:/, respond: ok }]);
+  const { values } = await identifyAccount(tenanted, { fetch: fake.fetch, token: 'secret-value', values: { apiKey: 'k' } });
+  await createClient(tenanted, { token: () => Promise.resolve('secret-value'), fetch: fake.fetch, values }).json('/x');
+  expect(fake.calls.map(call => [call.headers['api-key'], call.headers['x-tenant']])).toEqual([['k', undefined], ['k', 'tenant-abc']]);
+});
+
+test('hostile: a saved value an identify answer gives holding CR LF is refused on the next call, nothing sent', async () => {
+  const fake = fakeFetch([{ url: 'https://api.tenanted.test/connections', respond: () => Response.json({ tenants: [{ id: 'a\r\nx-evil: 1' }] }) }, { url: /https:/, respond: ok }]);
+  const { values } = await identifyAccount(tenanted, { fetch: fake.fetch, token: 'secret-value', values: { apiKey: 'k' } });
+  const token = vi.fn(() => Promise.resolve('secret-value'));
+  await expect(createClient(tenanted, { token, fetch: fake.fetch, values }).json('/x')).rejects.toThrow(new TypeError('header_value_invalid: tenanted {tenantId}'));
+  expect([token.mock.calls.length, fake.calls.length]).toEqual([0, 1]);
+});
+
+test("a token sign-in's token request carries a plain-field header and no saved one", async () => {
+  const tokened = defineProvider({ id: 'tokened', name: 'Tokened', fields: [{ name: 'apiKey', title: 'API key' }, { name: 'apiSecret', title: 'Secret', secret: true }],
+    auth: [{ kind: 'token', request: { url: 'https://api.tokened.test/token', body: { key: '{apiKey}', secret: '{apiSecret}' } } }], save: { tenantId: 'id' },
+    identify: { request: { path: '/me' }, id: 'id' }, http: { baseUrl: 'https://api.tokened.test', headers: { 'api-key': '{apiKey}', 'x-tenant': '{tenantId}' } } });
+  const fake = fakeFetch([{ url: 'https://api.tokened.test/token', respond: () => Response.json({ access_token: 'tok' }) }, { url: /https:/, respond: ok }]);
+  await tokenSource(tokened, { secret: { apiSecret: 's' }, values: { apiKey: 'k', tenantId: 't' }, fetch: fake.fetch })();
+  expect(fake.calls.map(call => [call.headers['api-key'], call.headers['x-tenant']])).toEqual([['k', undefined]]);
+});

@@ -1,7 +1,7 @@
 # Providers
 
-Generated from `src/catalogue/` by `pnpm providers`: do not edit. 161 providers: 161 declared, 0 recorded;
-744 typed operations; webhooks: basic 4, ed25519 1, hmac 54, standard 8, token 5. What waits is in the [waiting list](waiting-list.md).
+Generated from `src/catalogue/` by `pnpm providers`: do not edit. 162 providers: 162 declared, 0 recorded;
+746 typed operations; webhooks: basic 4, ed25519 1, hmac 54, standard 8, token 5. What waits is in the [waiting list](waiting-list.md).
 
 | Provider | Categories | Sign-in | Operations | Webhook | Tier |
 |---|---|---|---|---|---|
@@ -46,6 +46,7 @@ Generated from `src/catalogue/` by `pnpm providers`: do not edit. 161 providers:
 | [Customer.io](https://docs.customer.io/accounts/settings/managing-credentials) | marketing | key | segments.list, customers.search, customers.get, newsletters.list, newsletters.get | hmac | declared |
 | [Customerly](https://customerly.readme.io/reference/get_officialcustomerly_apipublic_v2_me_me_getme) | support | key | conversations.list, conversations.get, conversations.create, conversations.update, messages.list, messages.create, contacts.list | — | declared |
 | [Daily](https://docs.daily.co/docs/rest-api/authentication) | meetings | key | rooms.list, rooms.get, recordings.list, rooms.create, rooms.update | — | declared |
+| [Demio](https://api-docs.demio.com/) | meetings | key | events.list, events.get | — | declared |
 | [DevRev](https://developer.devrev.ai/about/authentication) | support | key | works.list, works.get, works.create, works.update, timelineEntries.list, timelineEntries.create, revUsers.list | — | declared |
 | [Discord](https://docs.discord.com/developers/reference) | chat | key | — | ed25519 | declared |
 | [Dixa](https://docs.dixa.io/openapi/dixa-api/v1/organization/getorganization) | support | key | conversations.search, conversations.get, conversations.create, messages.list, messages.create, notes.create, endUsers.list | — | declared |

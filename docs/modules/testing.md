@@ -10,7 +10,8 @@ pin its exact requests. `respondFrom(routes)` answers a request from routes or r
 Any entry, with no module, gives an app a fake: `fakeProvider(entry, { key, values?, account?, client?, code?,
 expiresIn?, operations? })` returns routes for `fakeFetch`. They answer for one credential, `key`, sent as the entry sends it (a
 header, Basic or the query, the base filled from `values` with the engine's own rules): a request without it is 401
-`{ "error": "unauthorized" }`. For a `token` entry, `key` is the value of its secret field (a client secret, a
+`{ "error": "unauthorized" }`, and so is one whose templated `http.headers` differ from those the engine fills from
+`values` (one naming a saved value is checked on operations alone: identify makes the value). For a `token` entry, `key` is the value of its secret field (a client secret, a
 password); for an OAuth 2 entry, the access token its token URL gives.
 
 - Identify's request answers `account`, or by default `kit-account` at the answer paths of `identify.id` and

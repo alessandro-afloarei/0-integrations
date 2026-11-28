@@ -112,6 +112,16 @@ and raw calls.
     secret field, and a key or token entry exactly one. A plain value that is blank fills no template: it is missing,
     and nothing is sent.
   - `http.baseUrl`: every plain field and every `save` key by its name. See "A base filled from a value" below.
+  - `http.headers` values: every plain field and every `save` key by its name. Each is filled from the connection's
+    `values` on every request the entry's headers go to (a call, its redirect hops, a request revoke, a `token`
+    sign-in's token request), before the token is read and before anything is sent; a missing or blank value is
+    `template_missing`, as in a base, and nothing is sent. A header that names a `save` key is not sent on identify's
+    request, which makes the value, nor on a `token` sign-in's token request, which comes before it: there the header
+    is left out whole. The place decides, never the value: a call whose `values` lack the key is `template_missing`. A
+    filled value holding a character outside printable ASCII, space and tab (a CR, an LF, a NUL, `é`) is
+    `TypeError('header_value_invalid: <entry id> {<name>}')` before the token is read. An app's header or an operation
+    argument of the same name replaces the filled one (an app may switch a tenant for one call); nothing replaces the
+    credential.
   - `identify` and `save` values: the lookup described under `identify`.
   - `webhook.signed`: `{body}`, `{timestamp}`, `{method}`, `{url}`.
   - an operation's `path`: its declared `path` parameters.
@@ -148,7 +158,7 @@ Only `id`, `name`, `auth` and `http.baseUrl` are required. Everything else has a
 | `identify` | How to learn the account, and so also the credential check (below). | no check |
 | `save` | Values kept on the connection after sign-in: `{ hubId: 'tokenAnswer.hub_id' }`. | none |
 | `revoke` | `{ url, token: ['refresh', 'access'] }` (RFC 7009) or `{ request }`, each with `goneErrors?`. | none |
-| `http` | `baseUrl`, `host?` (the hosts a templated URL of the entry may have: the base's, an OAuth 2 URL's, a token request's; a name, a list of hosts, or `*`: any, address-guarded), `bases?` (named extra base URLs), `headers?`, `timeoutMs?`, `minIntervalMs?`, `retry?`, `rateLimit?`. | 30 s, no pacing |
+| `http` | `baseUrl`, `host?` (the hosts a templated URL of the entry may have: the base's, an OAuth 2 URL's, a token request's; a name, a list of hosts, or `*`: any, address-guarded), `bases?` (named extra base URLs), `headers?` (templates over the plain fields and the `save` keys), `timeoutMs?`, `minIntervalMs?`, `retry?`, `rateLimit?`. | 30 s, no pacing |
 | `errors` | Where the provider's error code is, and how answers map to error codes (below). | status only |
 | `paging` | Named paging shapes (below). | none |
 | `webhook` | The signature scheme (below). | none |
@@ -850,7 +860,7 @@ own rules say an app for other people must use OAuth, the key's `help` says the 
 a provider whose OAuth 2 cannot be declared yet is not declared with a key alone: it goes on the waiting list.
 
 - `fields`: the secret named as the docs name it (`apiKey`, `accessToken`, `apiToken`); a plain field only for what the
-  credential or the base needs. The key's `help` names the credential the declared operations need (a token type,
+  credential, the base or a header every request needs. The key's `help` names the credential the declared operations need (a token type,
   scopes, an access level, a role, an expiry default) when the docs make it matter. A host the person types is `host`,
   `http.host` the domains its pages name (Freshsales' two), else `'*'`; a documented list of regional hosts is
   `choices` with `http.host` those names (Intercom's three API hosts on its key, its three authorize hosts on OAuth 2),
@@ -862,7 +872,8 @@ a provider whose OAuth 2 cannot be declared yet is not declared with a key alone
   authorization, the refresh token goes first.
 - `identify`: the documented request that answers who the credential is, `id` its id path, `name` its display name,
   then its email. With none, a credential check with no `id` on the cheapest read the credential can always make.
-- `http`: `headers` for every header the docs say each request needs, `content-type` included, and no other. `retry`
+- `http`: `headers` for every header the docs say each request needs, `content-type` included, and no other; one
+  that carries a value the person enters or the connection saves names it (Demio's `api-key: '{apiKey}'`). `retry`
   as the docs say: no limit status stated, or a limit that blocks a caller who keeps calling with no stated wait, no
   `retry`; "retry only with `Retry-After`" or "wait until the reset", `onlyStated: true` (with `wait` when another header
   or field states it); a wait in another header or a body field, `wait` with the page's unit; a window of at most 60

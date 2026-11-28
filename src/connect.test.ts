@@ -955,3 +955,13 @@ describe('a host the token answer names', () => {
     expect(http.calls.map(call => new URL(call.url).host)).toEqual(['login.named.test', 'a.named.test']);
   });
 });
+
+it('hostile: a plain header value holding CR LF is refused before the secret is read, nothing sent', async () => {
+  const headed = defineProvider({ id: 'headed', name: 'Headed', fields: [{ name: 'apiKey', title: 'API key' }, { name: 'apiSecret', title: 'Secret', secret: true }],
+    auth: [{ kind: 'key', send: { header: 'api-secret' } }], identify: { request: { path: '/ping' } },
+    http: { baseUrl: 'https://api.headed.test', headers: { 'api-key': '{apiKey}' } } });
+  const fetch = vi.fn<typeof globalThis.fetch>();
+  const secret = { get apiSecret(): string { throw new Error('the secret was read'); } };
+  await expect(finishConnect(headed, { secret, values: { apiKey: 'k\r\nx-evil: 1' }, fetch })).rejects.toThrow(new TypeError('header_value_invalid: headed {apiKey}'));
+  expect(fetch).not.toHaveBeenCalled();
+});

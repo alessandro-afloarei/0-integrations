@@ -2,7 +2,7 @@ import * as oauth from 'oauth4webapi';
 import { lookupNames } from './account.js';
 import type { Entry, Kept, Plain, Values, ValuesOption, When } from './catalogue.js';
 import { GrantRevoked, ProviderHttpError } from './errors.js';
-import { callBase, callRequest, createClient, defaultFetch, filledBase, type ProviderResponse } from './http.js';
+import { callBase, callRequest, createClient, defaultFetch, filledBase, filledHeaders, type ProviderResponse } from './http.js';
 import { classify, codeOf, readCappedBody, responseJson, safeDetail, sentWith } from './http-response.js';
 import { checkHosts, ENGINE_PARAMS, fill, holds, namedHosts, oauthUrls, parseJson, placeholders, plainFields, plainValue, readPath } from './rules.js';
 
@@ -271,6 +271,7 @@ export async function requestToken(entry: Entry, input: TokenInput): Promise<{ t
   // The URL is filled from the plain fields only (a secret field's name there is missing, whatever `values` holds), and
   // checked before any secret is read.
   const url = filledBase(entry, Object.fromEntries(plainFields(entry).map(({ name }) => [name, values[name]])), request.url);
+  const headers = new Headers(filledHeaders(entry, values, true));
   // One read of each secret (an app's may be a getter), so the value redacted is the value sent.
   const secret = { ...input.secret };
   const filled = (template: string) => fill(template, name => plainValue(secretNames.has(name) ? secret : values, name), entry.id);
@@ -278,7 +279,6 @@ export async function requestToken(entry: Entry, input: TokenInput): Promise<{ t
   const basic = request.basic && Buffer.from(`${filled(request.basic[0])}:${filled(request.basic[1])}`).toString('base64');
   const secrets = [...Object.values(secret), basic ?? '', ...Object.entries(request.body)
     .filter(([, template]) => placeholders(template).some(name => secretNames.has(name))).map(([name]) => body[name] ?? '')];
-  const headers = new Headers(entry.http.headers);
   headers.set('content-type', request.json ? 'application/json' : 'application/x-www-form-urlencoded;charset=UTF-8');
   if (basic !== undefined) headers.set('authorization', `Basic ${basic}`);
   let response: ProviderResponse;

@@ -4,7 +4,7 @@ import * as oauth from 'oauth4webapi';
 import { lookupNames } from './account.js';
 import type { Entry, Operation, Shape, Value, Values, Webhook } from './catalogue.js';
 import type { WithLock } from './credentials.js';
-import { callBase, credentialOf, filledBase } from './http.js';
+import { callBase, credentialOf, filledBase, filledHeaders } from './http.js';
 import { requestToken, type OAuthClient } from './oauth.js';
 import { echoable, isLiteral, namedHosts, oauthUrls, parseJson, placeholders, readPath, textOf } from './rules.js';
 import type { Sealed, SecretStore, TenantKeyStore } from './vault.js';
@@ -184,16 +184,23 @@ export function fakeProvider<const E extends Entry>(entry: E, data: { key: strin
   // The engine's own rules fill the base and the credential, so the fake and the engine never disagree.
   const { header, query = [] } = credentialOf(entry, auth.kind === 'token' ? 'kit-token' : key, values);
   const base = (url?: string) => target(new URL(filledBase(entry, values, url).replace(/\/+$/u, '')));
+  // Each templated header as the engine fills it: one naming a plain field checked on every guarded route, one naming a
+  // saved value on an operation's alone (identify makes the value, so never sees it), unless the value is unknown here.
+  const savedIn = (template: string) => placeholders(template).some(name => Object.hasOwn(entry.save ?? {}, name));
+  const filledHeader = Object.entries(entry.http.headers ?? {}).filter(([, template]) => placeholders(template).length > 0
+    && !(savedIn(template) && placeholders(template).some(name => values[name] === undefined)))
+    .map(([name, template]) => [name, filledHeaders({ ...entry, http: { ...entry.http, headers: { [name]: template } } }, values)[0]?.[1], savedIn(template)] as const);
   /** A route for a path template under a base, each `{name}` one segment, and its specificity; an API route answers
    * 401 to a request without the credential. */
-  const route = (method: string, at: string, path: string, answer: (call: FakeCall, sent: Request) => unknown, open = false): [number[], Route] => {
+  const route = (method: string, at: string, path: string, answer: (call: FakeCall, sent: Request) => unknown, open = false, operation = false): [number[], Route] => {
     // Compared as `target` reads a URL: `/` on a bare origin is the origin; any other `/` is the path's own.
     const template = (path.split('?')[0] ?? '').replace(/^\/$/u, at === new URL(at).origin ? '' : '/');
     const pattern = new RegExp(`^${escaped(at)}${template.split(/\{[^{}]+\}/u).map(literal).join('([^/]+)')}$`, 'u');
     return [specificity(template), { method, url: url => pattern.test(target(url)), async respond(request) {
       const url = new URL(request.url);
       if (!open && !((header === undefined || request.headers.get(header[0]) === header[1])
-        && query.every(([name, value]) => url.searchParams.get(name) === value))) {
+        && query.every(([name, value]) => url.searchParams.get(name) === value)
+        && filledHeader.every(([name, value, saved]) => (saved && !operation) || request.headers.get(name) === value))) {
         return Response.json({ error: 'unauthorized' }, { status: 401 });
       }
       for (const [name] of query) url.searchParams.delete(name);
@@ -258,6 +265,8 @@ export function fakeProvider<const E extends Entry>(entry: E, data: { key: strin
   // One route per method and path: of its operations, one whose required path, query, body, form and header parameters
   // the call all carries and whose literals all hold in it, the most literals first, then the most required parameters.
   for (const [method, path] of paths.filter(([method, path], at) => paths.findIndex(([m, p]) => m === method && p === path) === at)) {
+    const identifies = identify !== undefined && identify.base === undefined && identify.graphql === undefined
+      && method === (identify.method ?? 'GET') && path === (identify.path ?? '');
     routes.push(route(method, base(), path, call => paths.filter(([m, p]) => m === method && p === path).map(([, , op, answer]) => {
       const params = Object.entries(op.params ?? {});
       // The call's arguments as one object of the parameters, `name?` for an optional one; a boolean literal outside the
@@ -268,7 +277,7 @@ export function fakeProvider<const E extends Entry>(entry: E, data: { key: strin
         Object.fromEntries(params.map(([name, param]) => [name, param.in === 'path' || param.in === 'query' ? readPath(call[param.in], name)
           : param.in === 'header' ? readPath(call.headers, name.toLowerCase()) : readPath(call.body, name)])));
       return [held, held < 0 ? 0 : params.filter(([, param]) => param.required).length, answer] as const;
-    }).reduce((best, next) => (next[0] > best[0] || (next[0] === best[0] && next[1] > best[1]) ? next : best))[2](call)));
+    }).reduce((best, next) => (next[0] > best[0] || (next[0] === best[0] && next[1] > best[1]) ? next : best))[2](call), false, !identifies));
   }
   if (identify !== undefined) {
     const at = base(callBase(entry, identify).baseUrl);

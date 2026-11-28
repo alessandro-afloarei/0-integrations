@@ -4,6 +4,10 @@
 
 Nothing here is released yet.
 
+- New: `http.headers` values are templates over the plain fields and the `save` keys, a saved one sent on every call
+  after identify; a filled value outside printable ASCII is `header_value_invalid`, nothing sent. Demio is a new entry.
+  `fakeProvider` answers 401 when a templated header differs from the one the engine fills (a saved one checked on
+  operations alone).
 - New: `http.retry.unless` names answers never retried; HubSpot's daily 429 is reported at once (MeetGeek's daily
   429, Notion's blocked connection and Stripe's `Stripe-Should-Retry: false` can be declared the same way).
 - Breaking: a `page` or `offset` walk may send its first value (`first`); Postmark's `messages.list` returns an async

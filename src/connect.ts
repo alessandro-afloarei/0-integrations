@@ -1,7 +1,7 @@
 import { identifyAccount, type Account } from './account.js';
 import type { Entered, Entry, Field, Kept, Plain, Secrets, Value, Values, ValuesOption } from './catalogue.js';
 import { ProviderHttpError } from './errors.js';
-import { defaultFetch, filledBase } from './http.js';
+import { defaultFetch, filledBase, filledHeaders } from './http.js';
 import { authorizeUrl, exchangeCode, pkcePair, requestToken, revokeGrant, type Grant, type OAuthClient } from './oauth.js';
 import { checkHosts, hostPart, namedHosts, placeholders, plainFields, plainValue, readPath } from './rules.js';
 
@@ -77,6 +77,7 @@ export async function finishConnect(entry: Entry, input: Omit<OAuthFinish, 'clie
     const values = plainOf(entry, plain);
     // The typed host is checked as a call checks it, before a secret is read: identify may send nothing on the base.
     filledBase(entry, values, hostPart(entry.http.baseUrl) ?? '');
+    filledHeaders(entry, values, true); // and so is a header identify sends
     const credential = read(first, secrets);
     const secret = Object.fromEntries([credential, ...rest.map(field => read(field, secrets))]);
     if (auth.kind === 'key') return { secret, ...await identifyAccount(entry, { fetch, token: credential[1], values }) };

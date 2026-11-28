@@ -1064,3 +1064,15 @@ describe('fakeDelivery', () => {
     expect(await challengeAnswer(webhook, await received(request), secret)?.text()).toBe(expected);
   });
 });
+
+test("the derived fake checks a templated header as the engine fills it: a plain one everywhere, a saved one on operations alone", async () => {
+  const entry = defineProvider({ id: 'tenanted', name: 'Tenanted', fields: [{ name: 'apiKey', title: 'API key' }, { name: 'apiSecret', title: 'Secret', secret: true }],
+    auth: [{ kind: 'key', send: { header: 'api-secret' } }], save: { tenantId: 'tenant' }, identify: { request: { path: '/me' } },
+    http: { baseUrl: 'https://api.tenanted.test', headers: { 'api-key': '{apiKey}', 'x-tenant': '{tenantId}' } },
+    operations: { 'items.list': { docs: 'https://tenanted.test/docs', path: '/items' } } });
+  const { fetch } = fakeFetch(fakeProvider(entry, { key: 'k', values: { apiKey: 'plain' } }));
+  const call = (path: string, headers: Record<string, string>) => fetch(`https://api.tenanted.test${path}`, { headers: { 'api-secret': 'k', ...headers } }).then(answer => answer.status);
+  expect(await Promise.all([call('/me', { 'api-key': 'plain' }), call('/me', { 'api-key': 'plain', 'x-tenant': 'kit-tenantId' }), call('/me', { 'api-key': 'other' }),
+    call('/items', { 'api-key': 'plain', 'x-tenant': 'kit-tenantId' }), call('/items', { 'api-key': 'plain' }), call('/items', { 'api-key': 'plain', 'x-tenant': 'evil' })]))
+    .toEqual([200, 200, 401, 200, 401, 401]);
+});

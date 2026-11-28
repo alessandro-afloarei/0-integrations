@@ -5,7 +5,7 @@ import { ProviderHttpError } from './errors.js';
 import { blockedHost, guardedFetch, refusal } from './guard.js';
 import { backoffMs, classify, codeOf, declaredLimit, declaredWait, emptyAnswers, responseJson, retryPolicy, sentWith } from './http-response.js';
 import { retryAfterMs } from './retry-after.js';
-import { checkHosts, fill, holds, hostPart, namedHosts, parseJson, placeholders, plainValue } from './rules.js';
+import { checkHosts, fill, holds, hostPart, namedHosts, parseJson, placeholders, plainFields, plainValue } from './rules.js';
 
 /** A call holds one body at most: a JSON one or a form. */
 export type RequestOptions = {
@@ -159,6 +159,20 @@ export function filledBase(entry: Entry, values: Values, baseUrl = entry.http.ba
   return filled;
 }
 
+/** The entry's `http.headers`, each filled from the plain fields and the `save` keys, never a secret or the token; one
+ * naming a `save` key left out `beforeSave` (identify's request and a token request, which come before the value). A
+ * value holding anything but printable ASCII, space and tab would end or split the header: refused before it is sent. */
+export function filledHeaders(entry: Entry, values: Values, beforeSave = false): [name: string, value: string][] {
+  const saved = Object.keys(entry.save ?? {});
+  const named = [...plainFields(entry).map(field => field.name), ...saved];
+  return Object.entries(entry.http.headers ?? {}).filter(([, template]) => !beforeSave || !placeholders(template).some(name => saved.includes(name)))
+    .map(([header, template]) => [header, fill(template, name => {
+      const value = named.includes(name) ? plainValue(values, name) : undefined;
+      if (value !== undefined && !/^[\t\x20-\x7e]*$/u.test(String(value))) throw new TypeError(`header_value_invalid: ${entry.id} {${name}}`);
+      return value;
+    }, entry.id)]);
+}
+
 /** The base a declared call names (`Call.base`), as an app's own base: one of `http.bases`, used as written, so one with a
  * placeholder is refused; the client checks every declared URL before it sends (`checkHosts`). */
 export function callBase(entry: Entry, { base }: Call): { baseUrl?: string } {
@@ -181,12 +195,14 @@ export type HttpOptions = {
   baseUrl?: string; headers?: Readonly<Record<string, string>>; minIntervalMs?: number;
   /** Runs once per call, before anything is sent (an app's metering); what it throws reaches the caller unchanged. */
   beforeRequest?: (url: URL) => void | Promise<void>;
+  /** Identify's client: a header naming a `save` key is left out, since identify makes the value. */
+  beforeSave?: true;
 };
 
 export function createClient(entry: Entry, input: HttpOptions): HttpClient {
   // Filled once, on the first read: a wrong value throws before it is sent, never when the client is built. An app's
   // own base is used as given. Read without a trailing slash, so a path after it never makes `//` (`https://x/v1/` + `/a`).
-  let base: { url: string; origin: string } | undefined;
+  let base: { url: string; origin: string; headers: [string, string][] } | undefined;
   const based = () => {
     if (base) return base;
     checkHosts(entry, input.values); // every declared URL well formed, the hosts one: before an own base or a named one is used
@@ -196,7 +212,7 @@ export function createClient(entry: Entry, input: HttpOptions): HttpClient {
     const authority = hostPart(entry.http.baseUrl) ?? ''; // well formed: `checkHosts` ran
     if (input.baseUrl !== undefined && placeholders(authority).length > 0
       && origin !== new URL(filledBase(entry, input.values ?? {}, authority)).origin) throw new TypeError(`base_host_refused: ${entry.id}`);
-    return (base = { url, origin });
+    return (base = { url, origin, headers: filledHeaders(entry, input.values ?? {}, input.beforeSave) });
   };
   const [auth] = entry.auth;
   const queried = 'send' in auth && 'query' in auth.send ? Object.keys(auth.send.query) : [];
@@ -245,7 +261,7 @@ export function createClient(entry: Entry, input: HttpOptions): HttpClient {
     const limit = (options.idempotent ?? method === 'GET') && !options.signal ? retry.limit : 0;
     let headers: Headers;
     try {
-      headers = new Headers(entry.http.headers);
+      headers = new Headers(based().headers);
       for (const [key, header] of [...Object.entries(input.headers ?? {}), ...Object.entries(options.headers ?? {})]) headers.set(key, header);
       if (credential) headers.set(...credential);
       // A form's type over the entry's and the app's.
