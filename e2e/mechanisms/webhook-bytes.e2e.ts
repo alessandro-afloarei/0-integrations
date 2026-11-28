@@ -1,17 +1,21 @@
-// A webhook is verified over the bytes sent, never JSON read back, and a body past the app's cap is not read.
+// A webhook is verified over the bytes sent, never JSON read back, within its timestamp's tolerance, and a body past
+// the app's cap is not read.
 import { createHmac } from 'node:crypto';
 import { request as send } from 'node:http';
 import { afterEach, beforeEach, expect, test } from 'vitest';
 import { defineProvider } from '0-integrations/catalogue';
+import { fakeDelivery } from '0-integrations/testing';
 import { openApp } from '../support/derive.js';
 import { openWorld, type World } from '../support/world.js';
 
 const hooked = defineProvider({ id: 'hooked', name: 'Hooked', fields: [{ name: 'apiKey', title: 'API key', secret: true }],
   auth: [{ kind: 'key' }], http: { baseUrl: 'https://api.hooked.test' }, webhook: { kind: 'hmac', header: 'x-sig' } });
+const stamped = defineProvider({ ...hooked, id: 'stamped', webhook: { kind: 'hmac', header: 'x-sig', signed: '{timestamp}.{body}',
+  timestamp: { header: 'x-ts', toleranceSeconds: 60 } } });
 const SECRET = 'kit-webhook-secret';
 let world: World;
 let app: Awaited<ReturnType<typeof openApp>>;
-beforeEach(async () => { world = await openWorld(); app = await openApp(world, [hooked], { hooked: SECRET }); });
+beforeEach(async () => { world = await openWorld(); app = await openApp(world, [hooked, stamped], { hooked: SECRET, stamped: SECRET }); });
 afterEach(() => Promise.all([app.close(), world.close()]));
 
 /** Posts `parts` one at a time, each after the last was written; ends early once the app answered. */
@@ -48,4 +52,9 @@ test('a body over 1 MiB is 413, and the app stops reading it', async () => {
   const refused = await post(`${app.url}/webhooks/hooked`, { 'x-sig': 'x' }, parts);
   expect(refused.status).toBe(413);
   expect(refused.sent).toBeLessThan(total);
+});
+
+test('a delivery signed past its tolerance is refused; one signed now is taken', async () => {
+  const sent = async (at: number) => (await fetch(fakeDelivery(stamped.webhook, { url: `${app.url}/webhooks/stamped`, at }).request)).status;
+  expect([await sent(Date.now() - 61_000), await sent(Date.now())]).toEqual([401, 200]);
 });
