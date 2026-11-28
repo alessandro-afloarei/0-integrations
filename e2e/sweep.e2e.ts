@@ -1,5 +1,6 @@
 // Every sign-in of every entry plays its whole life through the reference app and the world, on the fake derived from
 // it: no per-entry code. An entry it cannot run is listed with its reason in NOT_RUN.
+import { randomBytes } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
@@ -7,7 +8,7 @@ import { signInWith, type Entry } from '0-integrations/catalogue';
 import { tokenSource } from '0-integrations/oauth';
 import { fakeDelivery, fakeProvider, kitValues, type RecordedCall } from '0-integrations/testing';
 import { createVault } from '0-integrations/vault';
-import { GOOD_KEY, NOT_RUN, openApp, sampleArgs } from './support/derive.js';
+import { answerLike, GOOD_KEY, NOT_RUN, openApp, sampleArgs } from './support/derive.js';
 import { openWorld, type World } from './support/world.js';
 
 const catalogue = JSON.parse(readFileSync(fileURLToPath(import.meta.resolve('0-integrations/catalogue.json')), 'utf8')) as Entry[];
@@ -64,8 +65,13 @@ describe.each(signIns)('$label', ({ entry, kind, first, one, label }) => {
   test('seals the secret in the store', async () => {
     const row = await app.config.secrets.read(connection);
     if (row === null) throw new Error('no secret row for the connection');
-    await expect(createVault({ tenantKeys: app.config.tenantKeys, keys: app.config.keys }).open(row.tenantId, connection, row.sealed)).resolves.toBeDefined();
-    expect(JSON.stringify(row)).not.toMatch(/kit-good-key|kit-token|kit-refresh/u);
+    const open = (keys: typeof app.config.keys) => createVault({ tenantKeys: app.config.tenantKeys, keys }).open(row.tenantId, connection, row.sealed);
+    await expect(open(app.config.keys)).resolves.toBeDefined();
+    await expect(open({ ...app.config.keys, get: () => Promise.resolve(randomBytes(32)) })).rejects.toThrow();
+    // Neither the secret nor a plain encoding of it: each stored value read as base64 and as hex too.
+    const stored = Object.values(row.sealed).filter(value => typeof value === 'string');
+    const texts = [JSON.stringify(row), ...stored.flatMap(value => ['base64', 'hex'].map(encoding => Buffer.from(value, encoding as BufferEncoding).toString('latin1')))];
+    expect(texts.join('\n')).not.toMatch(/kit-good-key|kit-token|kit-refresh/u);
   });
 
   const [firstOperation] = operations;
@@ -94,6 +100,9 @@ describe.each(signIns)('$label', ({ entry, kind, first, one, label }) => {
       const response = await call(id, sampleArgs(op));
       const answer: unknown = await response.json();
       expect({ status: response.status, answer }).toMatchObject({ status: 200 });
+      // What the fake derived from the entry answers, at each path of the result (a paged call, in each record).
+      const like = answerLike(op);
+      expect(answer).toEqual(op.paging === undefined ? like : (answer as unknown[]).map(() => like));
       if (op.paging !== undefined) expect([(answer as unknown[]).length >= 2, world.seen.length - before >= 2]).toEqual([true, true]);
     });
   }
@@ -142,7 +151,9 @@ describe.each(signIns)('$label', ({ entry, kind, first, one, label }) => {
       const sent = world.seen.slice(before).filter(asked => !refreshes(asked));
       expect(sent).toHaveLength(1);
       expect(JSON.stringify(sent[0])).toContain('url' in revoke && revoke.token[0] === 'refresh' ? 'kit-refresh' : GOOD_KEY);
-      expect((await call('none', {})).status).toBe(404);
+      // An operation that answered before is now the forgotten connection's; with none, a second disconnect is.
+      const again = firstOperation ? await call(firstOperation[0], sampleArgs(firstOperation[1])) : await app.send('DELETE', `/connections/${connection}`);
+      expect([again.status, await again.json()]).toEqual([404, { error: 'connection_unknown' }]);
     });
   }
 });

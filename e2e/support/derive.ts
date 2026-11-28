@@ -1,6 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import { once } from 'node:events';
 import type { AddressInfo } from 'node:net';
+import { expect } from 'vitest';
 import type { Entry, Operation, Shape } from '0-integrations/catalogue';
 import { kitValues, memoryLock, memoryStores } from '0-integrations/testing';
 import { referenceApp, type AppConfig } from '../../examples/reference-app/app.js';
@@ -52,6 +53,26 @@ function sampled(shape: Shape): unknown {
   if (typeof shape === 'object') return Object.fromEntries(Object.entries(shape).filter(([key]) => !key.endsWith('?')).map(([key, inner]) => [key, sampled(inner)]));
   return typeof shape === 'string' && Object.hasOwn(SAMPLES, shape) ? SAMPLES[shape] : shape;
 }
+/** The shape at a path of keys, each named with or without its `?`. */
+const within = (shape: Shape | undefined, keys: readonly string[]) => keys.reduce<Shape | undefined>((at, key) => {
+  const object = at as Readonly<Record<string, Shape>> | undefined;
+  return object?.[key] ?? object?.[`${key}?`];
+}, shape);
+/** What the derived fake answers for a shape, as a matcher: a kit string for a string or `unknown`, a number, `true`, a
+ * literal itself, a list of one, an object holding each key (a `key?` too). */
+function kitLike(shape: Shape): unknown {
+  if (Array.isArray(shape)) return [kitLike((shape as readonly [Shape])[0])];
+  if (typeof shape === 'object') return expect.objectContaining(Object.fromEntries(Object.entries(shape).map(([key, inner]) => [key.replace(/\?$/u, ''), kitLike(inner)])));
+  return shape === 'string' || shape === 'unknown' ? expect.stringMatching(/^kit-\d+$/u) : shape === 'integer' || shape === 'number' ? expect.any(Number)
+    : shape === 'boolean' ? true : shape;
+}
+/** An operation's answer as the derived fake gives it, through the client: its result, or for a paged one each record
+ * (an element of the list at `records`, else of a list result, else each page's whole answer). */
+export function answerLike(op: Operation): unknown {
+  if (op.paging === undefined) return kitLike(op.result ?? {});
+  const list = op.records === undefined ? op.result : op.result === undefined ? ['unknown'] as const : within(op.result, op.records.split('.'));
+  return kitLike(Array.isArray(list) ? (list as readonly [Shape])[0] : op.result ?? {});
+}
 /** An operation's arguments as its parameters require: each required one (an `enum` its first value), and each path of
  * its first `anyOf` set. */
 export function sampleArgs(op: Operation): Record<string, unknown> {
@@ -60,9 +81,8 @@ export function sampleArgs(op: Operation): Record<string, unknown> {
   for (const path of op.anyOf?.[0] ?? []) {
     const [name = '', ...keys] = path.split('.');
     const param = op.params?.[name];
-    // The shape at the path (a key named with or without its `?`), written there inside what is already given.
-    const shape = keys.reduce<Shape | undefined>((at, key) => { const object = at as Readonly<Record<string, Shape>> | undefined;
-      return object?.[key] ?? object?.[`${key}?`]; }, param?.type);
+    // The shape at the path, written there inside what is already given.
+    const shape = within(param?.type, keys);
     const parents = [name, ...keys];
     const leaf = parents.pop() ?? name;
     const into = parents.reduce((at, key) => (at[key] ??= {}) as Record<string, unknown>, args);
