@@ -24,6 +24,8 @@ export const brex = defineProvider({
   // `offline_access` asks for a refresh token; each refresh returns a new one.
   scopes: { default: ['offline_access', 'companies.readonly', 'accounts.cash.readonly', 'transactions.cash.readonly',
     'cards.readonly', 'users.readonly', 'vendors.readonly', 'vendors'] },
+  // No revoke: its endpoint revokes the refresh token, and no page says the access token ends with it:
+  // https://developer.brex.com/guides/partner_authentication
   // The user token and the one production host: https://developer.brex.com/guides/authentication
   http: { baseUrl: 'https://api.brex.com', retry: { defaultWaitMs: 60_000 } },
   identify: { request: { path: '/v2/company' }, id: 'id', name: 'legal_name' },
