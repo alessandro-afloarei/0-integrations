@@ -239,12 +239,14 @@ placeholder in its host needs no `http.host`. Jira's is the first: `baseUrl:
 - **A value the callback carries.** On an entry whose one sign-in is OAuth 2, `save: { realmId: 'callback.realmId' }`
   keeps the redirect's `realmId` (QuickBooks') and fills the base's `{realmId}`, a path segment. `save` keeps it under
   the parameter's own name. Its placeholder occurs once in the base, as one whole segment of its path: never in a
-  query, a `#` part, a host or part of a segment, so what identify sends is one encoded segment equal to the value.
+  query, a `#` part, a host or part of a segment, and the URL identify sends (the base, then its path) is the path
+  the URL parser reads, with no `.` or `..` segment, raw or encoded, that would remove it: so what identify sends is one
+  encoded segment equal to the value.
   - It is plain data, as trusted as a plain field: the person can edit their own callback. It is never a credential,
     never in a header, an OAuth 2 URL, an `http.bases` value, identify's path or a host, and never in an error detail.
     `code`, `state`, `error`, `error_description`, `error_uri` and `iss` are no callback value. An entry that keeps one
-    otherwise (on a host, in a query, a `#` part, two segments or part of one, under another key, beside another
-    sign-in, with no identify request or one on `http.bases`)
+    otherwise (on a host, in a query, a `#` part, two segments or part of one, beside a dot segment in the base or
+    identify's path, under another key, beside another sign-in, with no identify request or one on `http.bases`)
     is refused before anything is read or sent, `TypeError('callback_refused: <entry id> <name>')`, and the table
     refuses it.
   - `finishConnect` takes `callback`, the redirect's query, for such an entry. The value must be there exactly once and

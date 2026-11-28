@@ -123,7 +123,8 @@ Nothing here is released yet.
 - New: an OAuth 2 entry may keep a value the callback carries as one path segment of its base
   (`save: { realmId: 'callback.realmId' }`), proven by identify before it is kept; `finishConnect` takes `callback` for
   such an entry. Its placeholder occurs once, as one whole segment of the base's path: one in a query, a `#` part, two
-  segments or part of a segment is `callback_refused`.
+  segments, part of a segment, or beside a `.` or `..` segment (raw or encoded) in the base or identify's path, which
+  the URL parser would remove it with, is `callback_refused`.
 - Breaking: a revoke may be one request the app's OAuth client signs (`revoke: { client }`); GitHub (the one token a
   connection holds, never the person's other tokens of the app), Acuity Scheduling and Kit revoke their grants, so
   `revokeGrant` needs `client` for them.
