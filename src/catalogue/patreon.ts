@@ -21,8 +21,9 @@ export const patreon = defineProvider({
   // Patreon adds new scopes to the ones a person approved before, never fewer: https://docs.patreon.com/#apiv2-oauth
   scopes: { default: ['identity', 'campaigns', 'campaigns.members'] },
   // A call without a User-Agent "may be dropped with a 403 response"; an app may send its own on its calls.
-  http: { baseUrl: 'https://www.patreon.com/api/oauth2/v2', headers: { 'user-agent': '0-integrations' }, retry: { defaultWaitMs: 60_000,
-    wait: { path: 'errors.0.retry_after_seconds', unit: 's' } } },
+  http: { baseUrl: 'https://www.patreon.com/api/oauth2/v2',
+    headers: { 'user-agent': '0-integrations (https://www.npmjs.com/package/0-integrations)' },
+    retry: { defaultWaitMs: 60_000, wait: { path: 'errors.0.retry_after_seconds', unit: 's' } } },
   errors: { detail: 'errors.0.code_name' },
   identify: { request: { path: '/identity', query: { 'fields[user]': 'full_name' } }, id: 'data.id', name: 'data.attributes.full_name' },
   paging: { cursor: { kind: 'cursor', next: 'meta.pagination.cursors.next', send: { query: 'page[cursor]' } } },
