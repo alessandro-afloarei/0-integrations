@@ -1107,6 +1107,16 @@ describe('a value the callback carries, as one segment of the base', () => {
     expect(fake.calls.map(call => call.url)).toEqual(['https://realm.test/token', 'https://api.realm.test/v3/company/other/query', 'https://realm.test/revoke']);
   });
 
+  it('the cleanup revoke after a refused identify reads the value where its request on the base needs it', async () => {
+    const byRequest = defineProvider({ ...realm, revoke: { request: { method: 'DELETE', path: '/connection' } } });
+    const fake = routes(() => Response.json({ error: 'forbidden' }, { status: 403 }));
+    const onRevokeFailed = vi.fn();
+    await expect(finishConnect(byRequest, { client, code: 'c', redirectUri: 'https://app.test/cb', callback: new URLSearchParams({ realmId: 'other' }),
+      fetch: fake.fetch, onRevokeFailed })).rejects.toMatchObject({ code: 'rejected', status: 403 });
+    expect(fake.calls.map(call => [call.method, call.url])).toEqual([['POST', 'https://realm.test/token'],
+      ['GET', 'https://api.realm.test/v3/company/other/query?query=select'], ['DELETE', 'https://api.realm.test/v3/company/other/connection']]);
+  });
+
   it("QuickBooks never keeps a company whose read answers a 200 holding a Fault: the grant is revoked once", async () => {
     const fake = fakeFetch([
       { url: 'https://oauth.platform.intuit.com/oauth2/v1/tokens/bearer', respond: () => Response.json({ access_token: 'a', refresh_token: 'r' }) },

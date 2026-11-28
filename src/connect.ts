@@ -120,7 +120,7 @@ export async function finishConnect(entry: Entry, input: Omit<OAuthFinish, 'clie
     if (auth.reusesGrant) throw error;
     // Cleanup must not hide the original refusal.
     try {
-      await revokeGrant(entry, { ...grant, client, values: { ...values, ...named }, fetch });
+      await revokeGrant(entry, { ...grant, client, values: { ...values, ...named, ...carried }, fetch });
     } catch (revokeError) { input.onRevokeFailed(revokeError); }
     throw error;
   }
