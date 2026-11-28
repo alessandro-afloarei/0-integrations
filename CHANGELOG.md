@@ -9,9 +9,11 @@ Nothing here is released yet.
 - Breaking: a `records` path names an optional key without its `?` and reads a list element by its index; Plain's
   `timelineEntries.list` and monday.com's `items.list` return an async iterator of records and lose their `after` and
   `cursor` variables, and Plain's needs `first`.
-- Breaking: an `offset` walk may stop at the answer's count (`total`), and with a `total` a missing or null list is an
-  empty page; Mailchimp's `members.list` and `campaigns.list` return an async iterator of records, not one page, and
-  lose their `offset` parameter.
+- Breaking: an `offset` walk may stop at the answer's count (`total`), and with a `total`, on `page` as on `offset`, a
+  missing or null list is an empty page on the page that meets the count (before it, still `invalid_response`): the
+  `page` lists of Campaign Monitor, eDesk, Freshdesk, Freshservice, HappyFox, Sender, Smartsheet, Typeform and ZoomInfo
+  now end there where they failed. Mailchimp's `members.list` and `campaigns.list` return an async iterator of records,
+  not one page, and lose their `offset` parameter.
 - For contributors: `pnpm e2e` builds the package and runs the end-to-end suite in `e2e/` against the build, by the
   package's own name: a sweep that plays every sign-in of every entry through a reference app
   (`examples/reference-app`) over real sockets on 127.0.0.1, and one file per engine mechanism. `pnpm consumer` packs
