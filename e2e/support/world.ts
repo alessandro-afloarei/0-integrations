@@ -18,6 +18,15 @@ export type World = {
   close(): Promise<void>;
 };
 
+/** The suite's own requests, to the app on loopback: any other origin is refused before anything is sent, and no
+ * redirect is followed, so a Location a fake answers never takes a request, or a cookie it carries, off loopback. */
+export function loopbackFetch(input: string | URL | Request, init?: RequestInit): Promise<Response> {
+  const request = new Request(input, init);
+  const { hostname, origin } = new URL(request.url);
+  if (hostname !== '127.0.0.1' && hostname !== 'localhost') return Promise.reject(new Error(`suite: ${origin} is not loopback; nothing sent`));
+  return globalThis.fetch(request, { redirect: 'manual' });
+}
+
 const HOP = new Set(['host', 'connection', 'keep-alive', 'content-length', 'transfer-encoding', 'x-world-origin']);
 
 export async function openWorld(): Promise<World> {
@@ -58,7 +67,7 @@ export async function openWorld(): Promise<World> {
       const url = new URL(request.url);
       const body = ['GET', 'HEAD'].includes(request.method) ? undefined : await request.arrayBuffer();
       const loopback = url.hostname === '127.0.0.1' || url.hostname === 'localhost';
-      const answer = await (loopback ? globalThis.fetch(input, { ...init, redirect: 'manual' })
+      const answer = await (loopback ? loopbackFetch(input, init)
         : globalThis.fetch(at + url.pathname + url.search, { method: request.method, headers: [...request.headers, ['x-world-origin', url.origin]],
           redirect: 'manual', signal: request.signal, ...(body ? { body } : {}) }));
       const location = answer.headers.get('location');

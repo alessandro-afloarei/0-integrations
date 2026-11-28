@@ -6,7 +6,7 @@ import { afterEach, beforeEach, expect, test } from 'vitest';
 import { defineProvider } from '0-integrations/catalogue';
 import { fakeDelivery } from '0-integrations/testing';
 import { openApp } from '../support/derive.js';
-import { openWorld, type World } from '../support/world.js';
+import { loopbackFetch, openWorld, type World } from '../support/world.js';
 
 const hooked = defineProvider({ id: 'hooked', name: 'Hooked', fields: [{ name: 'apiKey', title: 'API key', secret: true }],
   auth: [{ kind: 'key' }], http: { baseUrl: 'https://api.hooked.test' }, webhook: { kind: 'hmac', header: 'x-sig' } });
@@ -55,6 +55,6 @@ test('a body over 1 MiB is 413, and the app stops reading it', async () => {
 });
 
 test('a delivery signed past its tolerance is refused; one signed now is taken', async () => {
-  const sent = async (at: number) => (await fetch(fakeDelivery(stamped.webhook, { url: `${app.url}/webhooks/stamped`, at }).request)).status;
+  const sent = async (at: number) => (await loopbackFetch(fakeDelivery(stamped.webhook, { url: `${app.url}/webhooks/stamped`, at }).request)).status;
   expect([await sent(Date.now() - 61_000), await sent(Date.now())]).toEqual([401, 200]);
 });

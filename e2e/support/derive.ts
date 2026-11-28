@@ -5,7 +5,7 @@ import { expect } from 'vitest';
 import type { Entry, Operation, Shape } from '0-integrations/catalogue';
 import { kitValues, memoryLock, memoryStores } from '0-integrations/testing';
 import { referenceApp, type AppConfig } from '../../examples/reference-app/app.js';
-import type { World } from './world.js';
+import { loopbackFetch, type World } from './world.js';
 
 export const GOOD_KEY = 'kit-good-key';
 
@@ -24,7 +24,7 @@ export async function openApp(world: World, entries: readonly Entry[], webhookSe
   server.listen(0, '127.0.0.1');
   await once(server, 'listening');
   config.baseUrl = `http://127.0.0.1:${String((server.address() as AddressInfo).port)}`;
-  const send = (method: string, path: string, body?: unknown) => fetch(config.baseUrl + path,
+  const send = (method: string, path: string, body?: unknown) => loopbackFetch(config.baseUrl + path,
     { method, ...(body === undefined ? {} : { headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }) });
   return { url: config.baseUrl, config, send, close() {
     server.closeAllConnections();
@@ -32,13 +32,16 @@ export async function openApp(world: World, entries: readonly Entry[], webhookSe
   } };
 }
 
-/** A browser: follows each redirect by hand, through the world's fetch, carrying the cookie a page set. */
+/** A browser: follows each redirect by hand, through the world's fetch, carrying the cookie a page set back to that
+ * page's origin alone. */
 export async function browse(fetch: typeof globalThis.fetch, start: string): Promise<Response> {
   let url = start;
-  let cookie = '';
+  let cookie: { origin: string; value: string } | undefined;
   for (;;) {
-    const response = await fetch(url, { redirect: 'manual', headers: cookie === '' ? {} : { cookie } });
-    cookie = response.headers.get('set-cookie')?.split(';')[0] ?? cookie;
+    const { origin } = new URL(url);
+    const response = await fetch(url, { redirect: 'manual', headers: cookie?.origin === origin ? { cookie: cookie.value } : {} });
+    const set = response.headers.get('set-cookie')?.split(';')[0];
+    if (set !== undefined) cookie = { origin, value: set };
     const location = response.headers.get('location');
     if (location === null) return response;
     url = new URL(location, url).href;

@@ -13,4 +13,6 @@ export default tseslint.config(
   // The suite runs the package as an app does: by its own name, never its source.
   { files: suite, languageOptions: { parserOptions: { project: 'e2e/tsconfig.json', tsconfigRootDir: import.meta.dirname } },
     rules: { 'no-restricted-imports': ['error', { patterns: ['**/src/**'] }] } },
+  { files: ['e2e/**/*.ts'], rules: { 'no-restricted-globals': ['error',
+    { name: 'fetch', message: "The suite's own requests go through loopbackFetch (e2e/support/world.ts): loopback only, no redirect followed." }] } },
 );

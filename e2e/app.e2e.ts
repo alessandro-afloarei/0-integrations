@@ -7,7 +7,7 @@ import { zoominfo } from '0-integrations/catalogue/zoominfo';
 import { fakeDelivery, fakeProvider, kitValues } from '0-integrations/testing';
 import { stateCookie } from '../examples/reference-app/app.js';
 import { browse, GOOD_KEY, openApp } from './support/derive.js';
-import { openWorld, type World } from './support/world.js';
+import { loopbackFetch, openWorld, type World } from './support/world.js';
 
 let world: World;
 const apps: { close(): Promise<void> }[] = [];
@@ -23,19 +23,20 @@ const asked = (part: string) => world.seen.filter(call => call.url.includes(part
 test('a callback with another state, without its cookie, or a second time, is 400 and sends nothing to the token URL', async () => {
   world.serve(fakeProvider(linear, { key: GOOD_KEY }));
   const app = await open([linear]);
-  const start = await fetch(`${app.url}/connect/linear`, { redirect: 'manual' });
+  const start = await loopbackFetch(`${app.url}/connect/linear`);
   const consent = await world.fetch(start.headers.get('location') ?? '', { redirect: 'manual' });
   const back = new URL(consent.headers.get('location') ?? '');
+  expect(back.origin).toBe(app.url);
   const cookie = start.headers.get('set-cookie')?.split(';')[0] ?? '';
-  expect((await fetch(back)).status).toBe(400);
+  expect((await loopbackFetch(back)).status).toBe(400);
   const other = new URL(back);
   other.searchParams.set('state', 'kit-other-state');
-  expect((await fetch(other, { headers: { cookie } })).status).toBe(400);
+  expect((await loopbackFetch(other, { headers: { cookie } })).status).toBe(400);
   expect(asked('grant_type=authorization_code')).toBe(0);
-  const done = await fetch(back, { headers: { cookie } });
+  const done = await loopbackFetch(back, { headers: { cookie } });
   expect([done.status, done.headers.get('set-cookie')]).toEqual([201, 'state=; Max-Age=0; HttpOnly; Path=/; SameSite=Lax']);
   // The state is used once: the same callback again never reaches the token URL.
-  expect((await fetch(back, { headers: { cookie } })).status).toBe(400);
+  expect((await loopbackFetch(back, { headers: { cookie } })).status).toBe(400);
   expect(asked('grant_type=authorization_code')).toBe(1);
 });
 
@@ -75,7 +76,7 @@ test('the call route reaches declared operations only, and reads a capped JSON b
   }
   expect(world.seen.length).toBe(before);
   const large = await app.send('POST', '/connect/linear', { secret: GOOD_KEY, pad: 'x'.repeat(1024 * 1024) });
-  const malformed = await fetch(`${app.url}/connect/linear`, { method: 'POST', body: '{not json' });
+  const malformed = await loopbackFetch(`${app.url}/connect/linear`, { method: 'POST', body: '{not json' });
   expect([large.status, malformed.status, await malformed.json()]).toEqual([413, 400, { error: 'invalid_json' }]);
 });
 
@@ -99,7 +100,7 @@ test('a delivery is verified before its id is remembered: a tampered one neither
   const { request } = fakeDelivery(hooked.webhook, { url: `${app.url}/webhooks/hooked`, body: { kit: true } });
   const body = await request.text();
   const post = async (sent: string) => {
-    const answer = await fetch(request.url, { method: 'POST', headers: request.headers, body: sent });
+    const answer = await loopbackFetch(request.url, { method: 'POST', headers: request.headers, body: sent });
     return [answer.status, answer.status === 200 ? await answer.json() : null];
   };
   const tampered = body.replace('true', 'false');

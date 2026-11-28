@@ -9,7 +9,7 @@ import { tokenSource } from '0-integrations/oauth';
 import { fakeDelivery, fakeProvider, kitValues, type RecordedCall } from '0-integrations/testing';
 import { createVault } from '0-integrations/vault';
 import { answerLike, GOOD_KEY, NOT_RUN, openApp, sampleArgs } from './support/derive.js';
-import { openWorld, type World } from './support/world.js';
+import { loopbackFetch, openWorld, type World } from './support/world.js';
 
 const catalogue = JSON.parse(readFileSync(fileURLToPath(import.meta.resolve('0-integrations/catalogue.json')), 'utf8')) as Entry[];
 type SignIn = { entry: Entry; kind: Entry['auth'][number]['kind']; first: boolean; one: Entry; label: string };
@@ -43,15 +43,17 @@ describe.each(signIns)('$label', ({ entry, kind, first, one, label }) => {
     : sendsToSignIn ? 'connects with the key, and refuses a bad one' : 'connects, though its sign-in sends nothing to check the key', async () => {
     let done: Response;
     if (kind === 'oauth2') {
-      const start = await fetch(`${app.url}/connect/${entry.id}`, { redirect: 'manual' });
+      const start = await loopbackFetch(`${app.url}/connect/${entry.id}`);
       const authorize = new URL(start.headers.get('location') ?? '');
       expect(authorize.searchParams.get('code_challenge_method')).toBe((one.auth[0] as { pkce?: false }).pkce === false ? null : 'S256');
       const back = new URL((await world.fetch(authorize, { redirect: 'manual' })).headers.get('location') ?? '');
+      // The cookie goes back only to the app that set it.
+      expect(back.origin).toBe(app.url);
       const cookie = start.headers.get('set-cookie')?.split(';')[0] ?? '';
       const before = world.seen.length;
-      expect((await fetch(back.href.replace(/state=[^&]*/u, 'state=kit-other-state'), { headers: { cookie } })).status).toBe(400);
+      expect((await loopbackFetch(back.href.replace(/state=[^&]*/u, 'state=kit-other-state'), { headers: { cookie } })).status).toBe(400);
       expect(world.seen.length).toBe(before);
-      done = await fetch(back, { headers: { cookie } });
+      done = await loopbackFetch(back, { headers: { cookie } });
     } else {
       if (sendsToSignIn) expect((await app.send('POST', `/connect/${entry.id}`, { secret: 'kit-bad-key', values })).status).toBe(401);
       done = await app.send('POST', `/connect/${entry.id}`, { secret: GOOD_KEY, values });
@@ -126,7 +128,7 @@ describe.each(signIns)('$label', ({ entry, kind, first, one, label }) => {
     test('takes a delivery signed as declared, refuses it tampered, and reads a replay by its delivery id', async () => {
       const { request } = fakeDelivery(webhook, { url: `${app.url}/webhooks/${entry.id}`, body: { kit: true } });
       const body = new Uint8Array(await request.arrayBuffer());
-      const post = (bytes: Uint8Array, headers = request.headers) => fetch(request.url, { method: 'POST', headers, body: bytes });
+      const post = (bytes: Uint8Array, headers = request.headers) => loopbackFetch(request.url, { method: 'POST', headers, body: bytes });
       expect(await (await post(body)).json()).toEqual({ duplicate: false });
       // One body byte changed, or, where the body is not signed, the credential header.
       const headers = new Headers(request.headers);
@@ -137,7 +139,7 @@ describe.each(signIns)('$label', ({ entry, kind, first, one, label }) => {
     });
     if (webhook.challenge) {
       test('answers its challenge', async () => {
-        const answer = await fetch(fakeDelivery(webhook, { url: `${app.url}/webhooks/${entry.id}`, challenge: true }).request);
+        const answer = await loopbackFetch(fakeDelivery(webhook, { url: `${app.url}/webhooks/${entry.id}`, challenge: true }).request);
         expect([answer.status, /kit-challenge|"type":1/u.test(await answer.text())]).toEqual([200, true]);
       });
     }

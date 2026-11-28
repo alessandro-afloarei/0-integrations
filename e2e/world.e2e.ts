@@ -2,7 +2,7 @@ import { once } from 'node:events';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { afterEach, expect, test, vi } from 'vitest';
-import { openWorld, type World } from './support/world.js';
+import { loopbackFetch, openWorld, type World } from './support/world.js';
 
 const worlds: World[] = [];
 const open = async () => { const world = await openWorld(); worlds.push(world); return world; };
@@ -59,7 +59,7 @@ test('an origin no route names is 404, and a request without its origin is 400',
   await world.fetch('https://unknown.example.test/b');
   const dialled = dial.mock.calls[0]?.[0] as string;
   dial.mockRestore();
-  expect((await fetch(dialled)).status).toBe(400);
+  expect((await loopbackFetch(dialled)).status).toBe(400);
 });
 
 test("a route that throws resets the request, and its message reaches the test's output", async () => {
@@ -82,6 +82,26 @@ test('a loopback URL, the app under test, goes through untouched', async () => {
   const world = await open();
   const dial = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response('app'));
   expect(await (await world.fetch('http://127.0.0.1:9/x')).text()).toBe('app');
-  expect(dial).toHaveBeenCalledWith('http://127.0.0.1:9/x', { redirect: 'manual' });
+  expect([(dial.mock.calls[0]?.[0] as Request).url, dial.mock.calls[0]?.[1]]).toEqual(['http://127.0.0.1:9/x', { redirect: 'manual' }]);
   expect(world.seen).toEqual([]);
+});
+
+test("the suite's own request to a host off loopback is refused, with nothing sent", async () => {
+  const dial = vi.spyOn(globalThis, 'fetch');
+  // A Location a fake answered, on another host, with the state cookie the app set.
+  await expect(loopbackFetch('https://kit.test/callback/linear?code=kit-code', { headers: { cookie: 'state=kit-state' } }))
+    .rejects.toThrow(new Error('suite: https://kit.test is not loopback; nothing sent'));
+  expect(dial).not.toHaveBeenCalled();
+});
+
+test("the suite's own request follows no redirect", async () => {
+  const reached: string[] = [];
+  const outside = createServer((req, res) => { reached.push(req.url ?? ''); res.end(); }).listen(0, '127.0.0.1');
+  await once(outside, 'listening');
+  const escape = `http://127.0.0.1:${String((outside.address() as AddressInfo).port)}/escaped`;
+  const app = createServer((_req, res) => { res.writeHead(302, { location: escape }).end(); }).listen(0, '127.0.0.1');
+  await once(app, 'listening');
+  const answer = await loopbackFetch(`http://127.0.0.1:${String((app.address() as AddressInfo).port)}/moved`);
+  await Promise.all([app, outside].map(server => new Promise(resolve => { server.close(resolve); })));
+  expect([answer.status, answer.headers.get('location'), reached]).toEqual([302, escape, []]);
 });
