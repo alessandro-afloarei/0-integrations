@@ -1,3 +1,6 @@
+import { once } from 'node:events';
+import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import { afterEach, expect, test, vi } from 'vitest';
 import { openWorld, type World } from './support/world.js';
 
@@ -34,6 +37,19 @@ test('a scripted answer is used once, then the routes answer', async () => {
   expect(await (await world.fetch('https://api.example.test/a')).json()).toEqual({ from: 'route' });
 });
 
+test('a redirect the caller asks to follow fails loudly, and nothing past the world is dialled', async () => {
+  const world = await open();
+  // A second loopback server stands in for a host outside the world.
+  const outside: string[] = [];
+  const server = createServer((req, res) => { outside.push(req.url ?? ''); res.end('outside'); }).listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  const escape = `http://127.0.0.1:${String((server.address() as AddressInfo).port)}/escaped`;
+  world.serve([{ url: 'https://api.example.test/moved', respond: () => new Response(null, { status: 302, headers: { location: escape } }) }]);
+  const followed = await world.fetch('https://api.example.test/moved').then(() => 'followed', (error: unknown) => String(error));
+  await new Promise(resolve => { server.close(resolve); });
+  expect([followed, outside]).toEqual([`Error: world: a redirect to ${escape} was asked to be followed; follow it by hand`, []]);
+});
+
 test('an origin no route names is 404, and a request without its origin is 400', async () => {
   const world = await open();
   const unknown = await world.fetch('https://unknown.example.test/a');
@@ -58,6 +74,6 @@ test('a loopback URL, the app under test, goes through untouched', async () => {
   const world = await open();
   const dial = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response('app'));
   expect(await (await world.fetch('http://127.0.0.1:9/x')).text()).toBe('app');
-  expect(dial).toHaveBeenCalledWith('http://127.0.0.1:9/x', undefined);
+  expect(dial).toHaveBeenCalledWith('http://127.0.0.1:9/x', { redirect: 'manual' });
   expect(world.seen).toEqual([]);
 });

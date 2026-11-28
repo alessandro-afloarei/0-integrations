@@ -8,7 +8,7 @@ type Raw = (request: IncomingMessage, response: ServerResponse) => void;
 /** A loopback server answering as the given routes, and the fetch that sends every provider URL to it. */
 export type World = {
   /** Keeps the URL the library built and sends it to the world, the asked origin in `x-world-origin`; a loopback URL
-   * (the app under test) goes through untouched. */
+   * (the app under test) goes through untouched. Node follows no redirect: a caller asking it to fails loudly. */
   fetch: typeof fetch;
   serve(routes: readonly Route[]): void;
   /** Every request the world was asked, as asked. */
@@ -52,10 +52,15 @@ export async function openWorld(): Promise<World> {
     async fetch(input, init) {
       const request = new Request(input, init);
       const url = new URL(request.url);
-      if (url.hostname === '127.0.0.1' || url.hostname === 'localhost') return globalThis.fetch(input, init);
       const body = ['GET', 'HEAD'].includes(request.method) ? undefined : await request.arrayBuffer();
-      return globalThis.fetch(at + url.pathname + url.search, { method: request.method, headers: [...request.headers, ['x-world-origin', url.origin]],
-        redirect: request.redirect, signal: request.signal, ...(body ? { body } : {}) });
+      const answer = url.hostname === '127.0.0.1' || url.hostname === 'localhost' ? await globalThis.fetch(input, { ...init, redirect: 'manual' })
+        : await globalThis.fetch(at + url.pathname + url.search, { method: request.method, headers: [...request.headers, ['x-world-origin', url.origin]],
+          redirect: 'manual', signal: request.signal, ...(body ? { body } : {}) });
+      const location = answer.headers.get('location');
+      if (request.redirect !== 'manual' && answer.status >= 300 && answer.status < 400 && location !== null) {
+        throw new Error(`world: a redirect to ${location} was asked to be followed; follow it by hand`);
+      }
+      return answer;
     },
     close() {
       server.closeAllConnections();
