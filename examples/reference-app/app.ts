@@ -29,19 +29,27 @@ export type AppConfig = {
 };
 
 const TENANT = 'app';
-/** The app's webhook body cap: its own choice, which the library takes as an argument. */
-const MAX_WEBHOOK_BYTES = 1024 * 1024;
+/** The app's cap on every body it reads, a webhook's or a JSON route's: its own choice, which the library takes as an
+ * argument. */
+const MAX_BODY_BYTES = 1024 * 1024;
 type Client = { clientId: string; clientSecret: string };
 type Connection = { entry: Entry; values: Readonly<Record<string, unknown>>; client?: Client; token?: (rejected?: string) => Promise<string> };
 
 const json = (res: ServerResponse, status: number, body?: unknown, headers: Record<string, string> = {}) => {
   res.writeHead(status, body === undefined ? headers : { 'content-type': 'application/json', ...headers }).end(body === undefined ? undefined : JSON.stringify(body));
 };
-const bodyOf = async (req: IncomingMessage): Promise<Record<string, unknown>> => {
-  const chunks: Buffer[] = [];
-  for await (const chunk of req) chunks.push(chunk as Buffer);
-  return chunks.length === 0 ? {} : JSON.parse(Buffer.concat(chunks).toString('utf8')) as Record<string, unknown>;
-};
+const capped = (req: IncomingMessage) => readCappedBody({ body: Readable.toWeb(req) as ReadableStream<Uint8Array> }, MAX_BODY_BYTES);
+/** A JSON body read up to the cap; past it 413 and unparsable 400, each answered here (then undefined). */
+async function bodyOf(req: IncomingMessage, res: ServerResponse): Promise<Record<string, unknown> | undefined> {
+  const raw = await capped(req);
+  if (raw === null) { json(res, 413, undefined, { connection: 'close' }); return undefined; }
+  try {
+    return raw.length === 0 ? {} : JSON.parse(Buffer.from(raw).toString('utf8')) as Record<string, unknown>;
+  } catch {
+    json(res, 400, { error: 'invalid_json' });
+    return undefined;
+  }
+}
 /** An error as its status family, with its code alone: never a provider body or a secret. */
 function fail(res: ServerResponse, error: unknown): void {
   if (error instanceof ProviderHttpError) {
@@ -89,7 +97,9 @@ export function referenceApp(config: AppConfig): Server {
       pending.set(state, { entry, codeVerifier: start.codeVerifier, values: start.values });
       json(res, 302, undefined, { location: start.url, 'set-cookie': `state=${state}; HttpOnly; Path=/; SameSite=Lax` });
     } else if (area === 'connect' && entry && req.method === 'POST') {
-      const { secret, values = {} } = await bodyOf(req) as { secret: string; values?: Record<string, string> };
+      const body = await bodyOf(req, res);
+      if (body === undefined) return;
+      const { secret, values = {} } = body as { secret: string; values?: Record<string, string> };
       const field = entry.fields?.find(each => each.secret === true)?.name ?? '';
       const done = await finishConnect(entry, { secret: { [field]: secret }, values, ...options });
       json(res, 201, { connection: await keep(entry, done.secret, done.values), account: done.account });
@@ -114,11 +124,14 @@ export function referenceApp(config: AppConfig): Server {
         json(res, 204);
         return;
       }
+      // A declared operation only: never the client's raw methods, which reach any path with the credential.
+      if (part !== 'calls' || !Object.hasOwn(provider.operations ?? {}, op)) { json(res, 404, { error: 'operation_unknown' }); return; }
+      const args = await bodyOf(req, res);
+      if (args === undefined) return;
       const token = connection.token ?? (async () => Object.values((await readSecret({ connectionId: id, secrets, vault })).value as Record<string, string>)[0] ?? '');
       const api = client(provider, { token, values, ...options }) as unknown as Record<string, unknown>;
-      const method = op.split('.').reduce<unknown>((at, name) => (at as Record<string, unknown> | undefined)?.[name], api);
-      if (part !== 'calls' || typeof method !== 'function') { json(res, 404, { error: 'operation_unknown' }); return; }
-      const answer = (method as (args: unknown) => unknown)(await bodyOf(req));
+      const method = op.split('.').reduce<unknown>((at, name) => (at as Record<string, unknown>)[name], api) as (args: unknown) => unknown;
+      const answer = method(args);
       if (provider.operations?.[op]?.paging === undefined) { json(res, 200, await answer); return; }
       // A paged operation answers every record as one list.
       const records: unknown[] = [];
@@ -126,7 +139,7 @@ export function referenceApp(config: AppConfig): Server {
       json(res, 200, records);
     } else if (area === 'webhooks' && entry?.webhook) {
       const { webhook } = entry;
-      const rawBody = await readCappedBody({ body: Readable.toWeb(req) as ReadableStream<Uint8Array> }, MAX_WEBHOOK_BYTES);
+      const rawBody = await capped(req);
       if (rawBody === null) { json(res, 413, undefined, { connection: 'close' }); return; }
       const delivery = { method: req.method ?? 'POST', url: url.href, headers: new Headers(req.headers as Record<string, string>), rawBody };
       const secret = config.webhookSecrets[id] ?? '';

@@ -11,11 +11,15 @@ browser and a provider would.
   it on, so the route reads nothing from the browser's query. `POST /connect/:id` connects a key
   or token entry from `{ secret, values }`.
 - `GET /callback/:id` finishes it: the state must match the cookie, and is used once. The secret is sealed and stored.
-- `POST /connections/:connection/calls/:operation` calls an operation with a JSON body of its arguments; a paged one
-  answers every record as one list. `DELETE /connections/:connection` revokes the grant where the entry declares a
+- `POST /connections/:connection/calls/:operation` calls an operation the entry declares, never one of the client's own
+  methods (`json`, `request`, `paginate`), with a JSON body of its arguments; a paged one answers every record as one
+  list. `DELETE /connections/:connection` revokes the grant where the entry declares a
   revoke, and forgets the connection.
-- `POST /webhooks/:id` (or `GET`, for a handshake) reads at most 1 MiB, the app's own choice (the library takes the cap
-  as an argument), answers a challenge, verifies the delivery and reports a repeat of a delivery id.
+- `POST /webhooks/:id` (or `GET`, for a handshake) answers a challenge, verifies the delivery and only then reports a
+  repeat of its delivery id.
+
+Every route reads at most 1 MiB of body, the app's own choice (the library takes the cap as an argument): past it the
+answer is 413, and a JSON body that does not parse is 400.
 
 A refused call answers its status family with the error's code alone (`rejected` 401, `rate_limited` 429 with
 `Retry-After`, `not_found` 404, the rest 502), never a provider's body. The app passes `fetch` only when its config
