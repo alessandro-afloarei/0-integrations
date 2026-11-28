@@ -43,7 +43,7 @@ export const sevdesk = defineProvider({
       familyname: { in: 'body', type: 'string', description: 'A person\'s last name.' },
       name2: { in: 'body', type: 'string' }, titel: { in: 'body', type: 'string' }, academicTitle: { in: 'body', type: 'string' },
       customerNumber: { in: 'body', type: 'string' },
-      status: { in: 'body', type: 'integer', description: '100 lead (the default), 500 pending, 1000 active.' },
+      status: { in: 'body', type: 'integer', description: '100 lead, 500 pending, 1000 active.' },
       description: { in: 'body', type: 'string' }, vatNumber: { in: 'body', type: 'string' }, taxNumber: { in: 'body', type: 'string' } },
       result: { objects: [contact] } },
     'invoices.list': { docs: `${ref}/Invoice/operation/getInvoices`, path: '/Invoice', paging: 'offset', records: 'objects',
