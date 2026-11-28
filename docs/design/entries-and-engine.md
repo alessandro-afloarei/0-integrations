@@ -588,13 +588,14 @@ a shape's `send` writes: the walk sends it.
   and a falsy `more` ends the walk where it stands. Declare `total` where a page past the last answers the last page
   again, or where no page states what it answers; cite the field's meaning. Pages counted from 1 are cited as for any
   `page` shape.
-  With `total`, a list that is missing or `null` counts as empty: the walk ends there only once the count is reached,
-  and before it the page is `invalid_response` (`missing_fields`). Without `total`, a missing list is malformed. A list
-  of another type (a string, an object) is malformed either way. Declare it for a records list the page marks optional
-  or nullable, beside a count the page states.
+  With `total`, a list that is missing or `null` counts as empty: on the page that reaches the count it ends the walk
+  (under `{ pages }` that page counts itself, so a provider may report one page for no results and leave its list out),
+  and on a page before the count it is `invalid_response` (`missing_fields`). Without `total`, a missing list is
+  malformed. A list of another type (a string, an object) is malformed either way. Declare it for a records list the
+  page marks optional or nullable, beside a count the page states.
 - `offset`: the `page` kind's walk and stop rules, run by the same loader, with another next value. `total` belongs to
   `offset` as to `page`, with the same rules. The next value: nothing on the first
-  request, then the offset sent (0 for the first page) plus the number of entries in the page's `list`, a record the
+  request, then the offset sent (0 when nothing was sent) plus the number of entries in the page's `list`, a record the
   parser skips included, in `send`'s place (a string in the query, a number in the body). The count is one rule for
   every provider and needs no page size, and no answer can move the walk backwards: an offset the answer names
   (`next_offset`, `pagination.offset + limit`) is spelt differently by each provider and is never read. A typed
@@ -805,7 +806,8 @@ type Shape = 'string' | 'integer' | 'number' | 'boolean' | 'unknown' | (string &
   top level, Buildkite's) and is read the same way; any other `result` yields each page's whole answer. A `records` path
   is read as every path is: at a list, a segment that is an index reads that element (`data.boards.0.items_page.items`);
   a `key?` is named without its `?` (`data.thread.timelineEntries.edges` through `thread?`). A missing optional parent on
-  a page reads as no records list: `invalid_response`, as for any missing list.
+  a page reads as no records list, as the `paging` rules read one: `invalid_response`, and with a `total` an empty page
+  on the page that reaches the count.
 - There are no sync concepts here: no parent and child streams, no incremental cursors, no transforms. An app calls an
   operation with the parent's id.
 

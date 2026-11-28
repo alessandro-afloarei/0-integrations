@@ -409,6 +409,15 @@ test('with total, a list missing or null on the page that reaches the count ends
     expect([malformed.urls.length, malformed.pages, malformed.error]).toEqual([1, [], missingFields]);
   }
 });
+test('with a count of pages, the page that reaches it may leave its list out; a page before it may not', async () => {
+  for (const kind of ['page', 'offset'] as const) for (const last of [{ totalPages: 2 }, { items: null, totalPages: 2 }]) {
+    const pages = { kind, send: { query: kind }, list: 'items', total: { pages: 'totalPages' } } as const;
+    const ended = await pageWalk(pages, [{ items: [1], totalPages: 2 }, last, { items: [9], totalPages: 2 }]);
+    expect([ended.urls.length, ended.pages.length, ended.error]).toEqual([2, 2, undefined]);
+    const early = await pageWalk(pages, [last, { items: [9], totalPages: 2 }]);
+    expect([early.urls.length, early.pages, early.error]).toEqual([1, [], missingFields]);
+  }
+});
 // What an app compiled without exactOptionalPropertyTypes, or written in JavaScript, may declare.
 test('a first key that holds undefined sends nothing first, as the key left out', async () => {
   const firstUnset = { kind: 'offset', send: { query: 'offset' }, list: 'items', first: undefined } as unknown as Paging;
