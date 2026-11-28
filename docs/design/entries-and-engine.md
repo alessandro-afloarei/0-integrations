@@ -117,7 +117,10 @@ and raw calls.
     sign-in's token request), before the token is read and before anything is sent; a missing or blank value is
     `template_missing`, as in a base, and nothing is sent. A header that names a `save` key is not sent on identify's
     request, which makes the value, nor on a `token` sign-in's token request, which comes before it: there the header
-    is left out whole. The place decides, never the value: a call whose `values` lack the key is `template_missing`. A
+    is left out whole. The place decides, never the value: a call whose `values` lack the key is `template_missing`. An
+    OAuth 2 entry whose request or `client` revoke would carry a header naming a `save` key is refused when a connect
+    starts and before its finish reads the code, `TypeError('revoke_header_saved: <entry id>')`, as the table refuses
+    it: the revoke after a failed identify has no saved value yet, so it would fail unsent and leave the grant live. A
     filled value holding a character outside printable ASCII, space and tab (a CR, an LF, a NUL, `é`) is
     `TypeError('header_value_invalid: <entry id> {<name>}')` before the token is read; the whole value is checked too,
     so a character the template itself holds is `TypeError('header_value_invalid: <entry id> <header>')`. A header
@@ -164,7 +167,7 @@ Only `id`, `name`, `auth` and `http.baseUrl` are required. Everything else has a
 | `scopes` | `{ default, requireGranted? }`. `requireGranted` refuses a grant that lacks a requested scope. | none |
 | `identify` | How to learn the account, and so also the credential check (below). | no check |
 | `save` | Values kept on the connection after sign-in: `{ hubId: 'tokenAnswer.hub_id' }`. | none |
-| `revoke` | `{ url, token: ['refresh', 'access'] }` (RFC 7009) or `{ request }`, each with `goneErrors?`. | none |
+| `revoke` | `{ url, token: ['refresh', 'access'] }` (RFC 7009), `{ request }`, or `{ client: { url, method?, token, body, json?, basic? } }` (a request the app's client signs), each with `goneErrors?`. | none |
 | `http` | `baseUrl`, `host?` (the hosts a templated URL of the entry may have: the base's, an OAuth 2 URL's, a token request's; a name, a list of hosts, or `*`: any, address-guarded), `bases?` (named extra base URLs), `headers?` (templates over the plain fields and the `save` keys), `timeoutMs?`, `minIntervalMs?`, `retry?`, `rateLimit?`. | 30 s, no pacing |
 | `errors` | Where the provider's error code is, and how answers map to error codes (below). | status only |
 | `paging` | Named paging shapes (below). | none |
@@ -215,10 +218,16 @@ placeholder in its host needs no `http.host`. Jira's is the first: `baseUrl:
   refused before the token is read, whatever `fetch` the app passes. A name and a list keep the global `fetch`: each
   name in them is the provider's own, a domain name whose last label holds a letter, never an address (the table
   refuses `127.0.0.1` and `*.0.1`). A public suffix (`*.co.uk`) is not refused: that needs a suffix list.
-- Every OAuth 2 URL (authorize, token, refresh, an RFC 7009 revoke) is filled by this rule, from the plain fields alone:
-  a secret field or a `save` key named there is `template_missing`, since neither exists before the exchange. A URL
-  with no placeholder is used as written. The refresh URL alone may also name a host the token answer names, as its whole host (below),
-  and is filled and checked when a refresh is sent.
+- Every OAuth 2 URL (authorize, token, refresh, an RFC 7009 or a `client` revoke) is filled by this rule, from the
+  plain fields alone: a secret field or a `save` key named there is `template_missing`, since neither exists before the
+  exchange. A URL with no placeholder is used as written. A `client` revoke's `{clientId}` is filled with the app's
+  client id, and no other URL takes one. The refresh URL alone may also name a host the token answer names, as its
+  whole host (below), and is filled and checked when a refresh is sent. `startConnect` and `finishConnect` (every kind)
+  fill and check every URL the entry declares (the base, `http.bases`, the OAuth 2 URLs, a revoke's, a token request's)
+  from the plain values before the person is sent anywhere and before the code, the verifier or a secret is read, a
+  `client` revoke's with the app's client id (a form's, which has none, with a stand-in): a value the provider
+  supplies later (a `save` key) stands in, and a host it fills is checked when it arrives; a token request's URL is
+  checked with the plain values alone, as it is sent, since no value its answer saves exists before it.
 - **On a typed host, a credential goes only to that host.** When the base, an `http.bases` value, an OAuth 2 URL or a
   token request's URL takes its host from a value the person types, every one of them has exactly the same host part
   (`https://{host}`): on a person's own server the registration, the sign-in and the calls all belong to that server. So
@@ -227,15 +236,42 @@ placeholder in its host needs no `http.host`. Jira's is the first: `baseUrl:
   `hostSplit(entry)` is the check: the engine refuses such an entry with `TypeError('host_split: <entry id>')` in
   `authorizeUrl`, before every exchange, refresh, revoke and token request, and where a call chooses a named base,
   before anything is built or sent, and the table runs it as a rule on every sign-in. An entry whose hosts are all fixed
-  (a value only in the base's path) is unaffected. No value is ever read from the callback's query: the callback is the
-  person's browser. An app's OAuth 2 client belongs to the host it was registered on: its secret goes only to that
-  host, so an app never takes an OAuth 2 host from a request without finding the client registered there.
+  (a value only in the base's path) is unaffected. No host is ever read from the callback's query: the callback is the
+  person's browser. A value the callback carries is read only as one path segment of the base, where the entry's `save`
+  names it `callback.<parameter>`. An app's OAuth 2 client belongs to the host it was registered on: its secret goes
+  only to that host, so an app never takes an OAuth 2 host from a request without finding the client registered there.
+- **A value the callback carries.** On an entry whose one sign-in is OAuth 2, `save: { realmId: 'callback.realmId' }`
+  keeps the redirect's `realmId` (QuickBooks') and fills the base's `{realmId}`, a path segment. `save` keeps it under
+  the parameter's own name. Its placeholder occurs once in the base, as one whole segment of its path: never in a
+  query, a `#` part, a host or part of a segment, and the URL identify sends (the base, then its path) is the path
+  the URL parser reads, with no `.` or `..` segment, raw or encoded, that would remove it: so what identify sends is one
+  encoded segment equal to the value. Though an `http.headers` template may name a `save` key, a header never holds a
+  callback value, directly or through a saved value derived from it (a `save` key reading it as `callback.*` or
+  `connection.*`, or reading an id that does as `{id}`, at any remove): an entry whose header names one is refused as one
+  placed anywhere else is.
+  - It is plain data, as trusted as a plain field: the person can edit their own callback. It is never a credential,
+    never in a header, an OAuth 2 URL, an `http.bases` value, identify's path or a host, and never in an error detail.
+    `code`, `state`, `error`, `error_description`, `error_uri` and `iss` are no callback value. An entry that keeps one
+    otherwise (on a host, in a query, a `#` part, two segments or part of one, beside a dot segment in the base or
+    identify's path, under another key, beside another sign-in, with no identify request or one on `http.bases`)
+    is refused before anything is read or sent, `TypeError('callback_refused: <entry id> <name>')`, and the table
+    refuses it.
+  - `finishConnect` takes `callback`, the redirect's query, for such an entry. The value must be there exactly once and
+    not blank, and fill the base (`.` or `..` is `base_value_invalid`), before the code is exchanged, else
+    `ProviderHttpError('invalid_response', null, 'missing_fields')` and nothing is sent. A caller's `values` of that
+    name is ignored. Every other placeholder of that base is a plain field, which the table checks: the base is filled
+    before the exchange, when no host the token answer names and no value identify reads exists yet.
+  - It is proven before it is kept: identify's request is always sent, on the base it fills, with the fresh token. A
+    refusal fails the connect, and the engine attempts to revoke the fresh grant, as after any failure once the code is
+    exchanged. A client, a refresh and a revoke read it from the connection's `values`, as any saved value.
 - **A host chosen from a field's own list.** A placeholder that is a URL's whole host (`https://{name}`) and names a
   plain field with a list of `choices` is a *chosen* host: the entry wrote every host it may take. It is no typed host:
-  beside fixed OAuth 2 URLs and a fixed token request URL, and beside other chosen hosts, it is no split
-  (`hostSplit`). Beside a named host or an `http.bases` value, or composed into another host
-  (`https://api.{region}.example.com`), it splits. Intercom's OAuth 2 sign-in is the first: `authorizeUrl:
-  'https://{appHost}/oauth'` beside its fixed token URL and base.
+  beside fixed OAuth 2 URLs and a fixed token request URL, and beside the other URLs the same field fills, it is no
+  split (`hostSplit`); two different chosen fields are no split either. On each sign-in, at most one plain field with
+  `choices` fills a host, which the table checks: two would let a live sign-in pair with a sandbox base. An environment
+  that moves two hosts (a sign-in host and an API host) waits; the entry declares its live hosts. Beside a named host or
+  an `http.bases` value, or composed into another host (`https://api.{region}.example.com`), it splits. Intercom's
+  OAuth 2 sign-in is the first: `authorizeUrl: 'https://{appHost}/oauth'` beside its fixed token URL and base.
   - Its value must be exactly one of the field's choices, a string, case included, wherever it fills a host: the base,
     an OAuth 2 URL, a token request's URL. `filledBase` checks it on every send whose URL it fills (a call, identify,
     an authorize URL, an exchange, a refresh, a revoke, a token request), not only when the person connects. A value
@@ -357,7 +393,11 @@ type TokenRequest = { url: Template; body: Record<string, Template>; json?: true
   by request included, `pkce_required: <entry id>`). How the app obtains its `client_id` is the app's (the engine registers no client), and
   `OAuthClient<typeof entry>` has no `clientSecret` (Firecrawl, Brevo).
 - `oauth2.refreshUrl` is where a refresh posts (Figma's `/v1/oauth/refresh`); the code exchange still posts to
-  `tokenUrl`. A refresh answer without a `refresh_token` keeps the one sent.
+  `tokenUrl`. A refresh answer without a `refresh_token` keeps the one sent. A refresh and an RFC 7009 revoke answered
+  429 are `rate_limited`, carrying the answer's wait as a call's 429 with no body reads it (its `Retry-After`, the
+  header the entry's `retry.wait` names, a `rateLimit.when` rule that holds on the headers and its own wait), and a
+  5xx `unavailable`, whatever rate limit rule its headers match, with the wait a call's 5xx no rule matches carries
+  (its `Retry-After`), whatever the body says, which is never read: never `GrantRevoked`. Neither is retried.
 - A code exchange's answer is read and classified as a `token` sign-in's token answer is (below), by the same
   function, since no grant existed; a 200 the entry's `failed` marks is `rejected` too.
   `GrantRevoked` means a grant that existed (a refresh, a call). A refusal of the exchange, a refresh or a revoke is
@@ -366,6 +406,22 @@ type TokenRequest = { url: Template; body: Record<string, Template>; json?: true
 - `oauth2.json`: the code exchange, the refresh and an RFC 7009 revoke send the same parameters as one JSON object
   (Atlassian) with `content-type: application/json`, the client's parameters in it as `clientAuth` says (Basic stays a
   header). The answer is read as a form-bodied one is.
+- A `client` revoke is one request the app's OAuth client signs, sent as a form, or as JSON with `json`, by POST or
+  `method: 'DELETE'`. Its templates name `{token}` (the grant's access or refresh token, as `token` says), `{clientId}`,
+  `{clientSecret}` and the plain fields. Its URL is filled by the OAuth 2 URL rule (plain values; `{clientId}` one
+  encoded path segment), checked with the other OAuth 2 URLs as a connect starts and before its finish reads the code,
+  and keeps the token URL's host rule; `{clientSecret}` and `{token}` are never in it. A grant
+  without that token is done with nothing sent. It is sent once, never retried and never redirected, with the entry's
+  `http.headers`, which the code exchange, a refresh and an RFC 7009 revoke never carry. A 3xx, a 429 and a 5xx are
+  read by their status and headers alone, before the body is read, as an RFC 7009 revoke's are (`request_failed`,
+  `rate_limited` and `unavailable` with the wait the headers state, a 5xx never a rate limit), whatever code the body
+  names and however it breaks. A 2xx the entry's `errors.failed` does not mark, `invalid_grant` on a 400 or a 401 (RFC 6749 §5.2), a revoked
+  code and a `goneErrors` code are done; `invalid_grant` (in the OAuth `error` or the entry's own code) on any other
+  status never is, and a 2xx naming one of RFC 6749's error codes there is a refusal, not done: `request_failed`, its
+  detail that code, before the entry's `errors` rules read it; any other answer is classified as a call's is.
+  No error detail holds the secret, the token or the client's Basic value, raw or form-encoded, whether it is sent
+  or not. `{ url, token }` stays RFC 7009's default; `client` is for a page that differs from it (GitHub's DELETE of the
+  one token, by Basic, the token in a JSON body).
 - `token` turns what the person entered into a short-lived token with one request: client credentials (Zoom, PayPal) or
   a session sign-in (Metabase). It has no refresh: a new request is the refresh.
   - The request's URL is filled by the base rule from the plain values alone (a host placeholder's result must match
@@ -399,8 +455,13 @@ type TokenRequest = { url: Template; body: Record<string, Template>; json?: true
     whatever `values` holds.
 - A sign-in the provider hosts on its own page is not a kind: the entry is a `key` entry for the app's own key, and the
   provider's module offers the hosted link and the account lookup as calls.
-- A token answer that states no `token_type` is read as Bearer, as most OAuth clients read it (ClickUp's states none);
-  one that states another type is refused unless the entry lists it in `tokenTypes`.
+- A grant's 2xx answer (an exchange, a refresh) is read as RFC 6749 §5.1 reads it, before the OAuth library sees it: a
+  missing `token_type` is Bearer; an `id_token` is ignored, since the engine is an OAuth 2 client and never an OpenID
+  Connect relying party (it asks no `openid`, sends no `nonce`, reads no claim); a `scope` of `null` is absent, so it
+  granted what was requested; a `scope` that is a list of strings is those scopes, joined by the entry's separator.
+  Any other `scope` that is not a string is `invalid_response`. Every other key, the status and the headers but
+  `content-length` are kept. A token type other than Bearer is refused unless the entry lists it in `tokenTypes`
+  (ClickUp's answer states none).
 
 #### Sign-in alternatives
 
@@ -412,8 +473,7 @@ is not a second sign-in.
 1. `signInWith(entry, kind)` (from `0-integrations/catalogue`) returns a new entry whose `auth` is the one sign-in of
    that `kind`, else throws `TypeError('sign_in_unknown: <entry id> <kind>')`. Nothing else in the engine changes: every
    engine function keeps reading `entry.auth[0]`, so a narrowed entry is a one-sign-in entry.
-2. An alternative is chosen by its `kind`. An entry holds at most one sign-in of each kind, and never `key` beside
-   `token`.
+2. An alternative is chosen by its `kind`. An entry holds at most one sign-in of each kind.
 3. An entry used whole is its first sign-in. Library entries list OAuth 2 first, then the key or token: the library is
    for apps that connect other people's accounts, which is what providers ask OAuth 2 for (ClickUp: "OAuth 2.0:
    Required for building apps for other users"). The key is `signInWith(entry, 'key')`. The rule constrains only an
@@ -436,8 +496,8 @@ is not a second sign-in.
 6. The table test runs the schema once, and every rule and the derived fake's sign-in (a good key and a bad one) once
    per sign-in: an entry with several on `signInWith(entry, kind)`, each test named with its kind, and an entry with
    one as it is. The replay runs on the recorded sign-in only (rule 9).
-7. The schema takes `auth` of one or more sign-ins with unique kinds, not `key` with `token`, and OAuth 2 first when
-   there is one, and an own part only on a later key or token sign-in, its `http` only `baseUrl` and `host`.
+7. The schema takes `auth` of one or more sign-ins with unique kinds, OAuth 2 first when there is one and a token
+   after a key, and an own part only on a later key or token sign-in, its `http` only `baseUrl` and `host`.
 8. `catalogue.json` holds the entry as declared, every sign-in in its order; the providers page's Sign-in column lists
    their kinds in that order.
 9. A recording is of the entry's key or token sign-in when it has one, else of its first (`recordedSignIn`, in the
@@ -460,14 +520,15 @@ type Value = Path | readonly Path[] | Template;
 
 `id`, `name` and `save` read from one lookup: the answer's own keys at the root, `tokenAnswer.*` (the token answer,
 seen only inside the engine, never the token's own key: `access_token` and `refresh_token`, or a `token` entry's
-`token` path, read as missing) and `connection.*` (the plain values). `save` keeps only a string, a number or a
+`token` path, read as missing), `connection.*` (the plain values) and `callback.*` (a value the OAuth 2 callback
+carried, [a base filled from a value](#a-base-filled-from-a-value)). `save` keeps only a string, a number or a
 boolean: an object or a list, which may hold a second credential (`tokenAnswer.authed_user`), is not kept. An id must
 be a string or a number and a name a string, so neither can carry one either. A string with braces is a template over
 the same lookup, where `{id}` is the id already found: `'Portal {id}'`.
 
 - The request is sent only when a value needs the answer, or at once when there is no `id` and no `name` (a
-  credential check). Slack's identity is all `tokenAnswer.*`, so it sends none. HubSpot's
-  `id: ['tokenAnswer.hub_id', 'portalId']` sends one only when the token answer has no `hub_id`.
+  credential check), or when `save` keeps a callback value (its proof). Slack's identity is all `tokenAnswer.*`, so it
+  sends none. HubSpot's `id: ['tokenAnswer.hub_id', 'portalId']` sends one only when the token answer has no `hub_id`.
 - Microsoft's account is the immutable Graph id, named by its address: `id: 'id'`, `name: ['mail',
   'userPrincipalName']`, `lowercase: true`. The rule that a mailbox has an address belongs to the mailbox reader, which
   needs one.
@@ -482,7 +543,8 @@ the same lookup, where `{id}` is the id already found: `'Portal {id}'`.
   Jira's identify goes to `api.atlassian.com` while its own base still waits for the `cloudId` it saves: a call on a
   second base never fills the entry's own. A request revoke on a second base needs no `values`; one on a templated
   own base needs the connection's `values`, which `revokeGrant` takes; without them it fails closed (`template_missing`)
-  with nothing sent.
+  with nothing sent. Its answer is read as a call's, but a 3xx it does not follow, a 429 and a 5xx by their status
+  alone, before the body, as a `client` revoke's are: never done, whatever code the body names.
 - With no `id`, identify is only a credential check. There is no separate `verify`: none of the 17 providers needs
   the two apart.
 - Only the paths an entry names leave the token answer. Nothing else of it is returned or stored.
@@ -870,8 +932,15 @@ wrong shape, and the mechanism it needs goes on the [waiting list](../waiting-li
 
 **Sign-in.** Every sign-in the provider documents, in one pass: its self-serve OAuth 2 authorization code grant
 (`oauth2`) first, when its hosts keep the host rule, then its personal key or token (`key`, its `send` as the docs show
-it; its own fields, base and `identify` when they differ from OAuth 2's); a documented one-request token (`token`) takes
-the key's place when there is no key. [Sign-in alternatives](#sign-in-alternatives) gives the rules. When the provider's
+it; its own fields, base and `identify` when they differ from OAuth 2's), then a documented one-request token (`token`)
+after the key, where the provider documents both. An OAuth 2 sign-in whose client the provider issues only after a
+partner review is declared when the provider's public pages document the whole flow (the authorize and token URLs,
+the scopes, how a token is refreshed): the entry's leading comment says the provider issues the client after its
+partner review, as a paid-only API names its plan (an OAuth 2 sign-in has no `help`). A URL or a scope given only after
+onboarding is not declared: the provider then waits, or declares its key alone where its pages do not bar the key for
+apps that serve other people. The key is the second sign-in, its field's help saying it is for your own account where
+the page says so.
+[Sign-in alternatives](#sign-in-alternatives) gives the rules. When the provider's
 own rules say an app for other people must use OAuth, the key's `help` says the key is for the person's own account, and
 a provider whose OAuth 2 cannot be declared yet is not declared with a key alone: it goes on the waiting list.
 
@@ -1029,7 +1098,7 @@ The core functions keep their names and take an entry. `ProviderDefinition`, `./
 | `catalogue` (new) | `defineProvider`, the entry types, the template and path helpers. |
 | `http` (internal) | `createClient(entry, options)` reads `auth.send`, `http`, `errors`, `rateLimit` from the entry, and `classify` interprets the declared rules. `./http` is no longer a subpath: `client` is the public client. |
 | `connect` | `startConnect(entry, …)` and `finishConnect(entry, …)` run any entry: a form or OAuth 2; an OAuth 2 start takes and returns the plain `values`, and its finish takes them back. The scopes are the entry's; `requireGranted` compares the grant with them and refuses a short one as `rejected` (`scope_missing`). Identify is generic. A failed identify revokes the fresh grant unless `reusesGrant`. `finishConnect` returns `{ secret, values, account }`, typed from the entry. Its `fetch` is optional, defaulting as `client`'s. |
-| `oauth`, `credentials` | Driven by the entry. `refreshGrant(entry, client, refreshToken, { values, fetch? })`. `revokeGrant(entry, { accessToken?, refreshToken?, client?, values, fetch? })` is the one revoke (`client` only for an RFC 7009 revoke); both take the connection's `values`, required for an entry with a plain field, optional with only saved keys, empty with neither: by RFC 7009 or by request, as the entry declares; a 2xx, `invalid_grant`, a revoked grant and the entry's `goneErrors` are done, and an RFC 7009 revoke's 404 (a request revoke's 404 is a missing route). |
+| `oauth`, `credentials` | Driven by the entry. `refreshGrant(entry, client, refreshToken, { values, fetch? })`. `revokeGrant(entry, { accessToken?, refreshToken?, client?, values, fetch? })` is the one revoke (`client` only for an RFC 7009 or a `client` revoke); both take the connection's `values`, required for an entry with a plain field, optional with only saved keys, empty with neither: by RFC 7009, by request or signed by the client, as the entry declares; a 2xx, `invalid_grant`, a revoked grant and the entry's `goneErrors` are done, and an RFC 7009 revoke's 404 (a request or `client` revoke's 404 is a missing route, `not_found`); a `client` revoke counts `invalid_grant` only on a 400 or a 401 and a 2xx naming an RFC 6749 error as `request_failed`, and it and a request revoke read a 3xx, a 429 and a 5xx by their status and headers alone, before the body. |
 | `paginate` | Unchanged. The walker for the declared shapes is built on it. |
 | `webhooks` | `challengeAnswer(entry.webhook, request, secret)`, then `verifyWebhook(entry.webhook, request, secret)` and `deliveryId(entry.webhook, request)`, or `eventIds` for a delivery of many events. |
 | `client` (new) | `client(entry, options)` takes the HTTP client's options (`token`, `values?`, `baseUrl?`, `headers?`, `minIntervalMs?`, `beforeRequest?`, `fetch?`) and returns the typed operations, plus `json`, `request` and `paginate` for raw calls. `token` is a string or a function that renews it; a missing or blank one is refused when a request needs it (`token_missing`). `fetch` is the global one by default, or `guardedFetch` for an entry whose host is typed. |

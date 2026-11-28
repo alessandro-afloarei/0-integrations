@@ -2,7 +2,7 @@ import type { Entry, Identify, Value, Values } from './catalogue.js';
 import { ProviderHttpError } from './errors.js';
 import { callBase, callRequest, createClient, type HttpClient } from './http.js';
 import { responseJson } from './http-response.js';
-import { fill, holds, placeholders, readPath } from './rules.js';
+import { callbackNames, fill, holds, placeholders, readPath } from './rules.js';
 
 export type Account = { id: string; name: string };
 type Read = (name: string) => Promise<unknown>;
@@ -57,10 +57,12 @@ export async function identifyAccount(entry: Entry, input: { fetch: typeof fetch
   let id: string | undefined;
   const read: Read = async name => {
     if (name.startsWith('tokenAnswer.')) return readPath(input.tokenAnswer, name.slice('tokenAnswer.'.length));
-    if (name.startsWith('connection.')) return values[name.slice('connection.'.length)];
+    // A value the callback carried is in `values` under its own name, as finishConnect checked it.
+    if (name.startsWith('connection.') || name.startsWith('callback.')) return values[name.slice(name.indexOf('.') + 1)];
     return readPath((await answered()).body, name);
   };
-  if (identify.request !== undefined && identify.id === undefined && identify.name === undefined) await answered();
+  // Sent also when a callback value is kept: identify on the base it fills is its proof.
+  if (identify.request !== undefined && ((identify.id === undefined && identify.name === undefined) || callbackNames(entry).length > 0)) await answered();
   const text = (value: unknown) => (identify.lowercase && typeof value === 'string' ? value.trim().toLowerCase() : value);
   if (identify.id !== undefined) {
     const found = text(await valueOf(identify.id, read, entry.id));
