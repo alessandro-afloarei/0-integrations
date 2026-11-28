@@ -1,0 +1,150 @@
+// Sign-in and tokens on a real exchange: what each sign-in writes on the wire, and what it never writes.
+import { afterEach, beforeEach, expect, test } from 'vitest';
+import { defineProvider, signInWith } from '0-integrations/catalogue';
+import { finishConnect } from '0-integrations/connect';
+import { refreshGrant, revokeGrant } from '0-integrations/oauth';
+import { openWorld, type World } from '../support/world.js';
+
+const base = 'https://api.mech.test/v1';
+const tokenUrl = 'https://api.mech.test/oauth/token';
+let world: World;
+beforeEach(async () => { world = await openWorld(); });
+afterEach(() => world.close());
+
+test("a key sign-in and a token sign-in of one entry each send only their own secret, one after the other", async () => {
+  const mech = defineProvider({ id: 'mech', name: 'Mechanism', fields: [{ name: 'apiKey', title: 'API key', secret: true }],
+    auth: [{ kind: 'key', send: { header: 'api-key' } }, { kind: 'token', fields: [{ name: 'clientId', title: 'Client ID' },
+      { name: 'clientSecret', title: 'Client secret', secret: true }],
+    request: { url: tokenUrl, body: { grant_type: 'client_credentials', client_id: '{clientId}', client_secret: '{clientSecret}' } } }],
+    http: { baseUrl: base }, identify: { request: { path: '/me' }, id: 'id' } });
+  world.serve([{ url: tokenUrl, respond: () => Response.json({ access_token: 'minted', expires_in: 3600 }) },
+    { url: `${base}/me`, respond: request => (request.headers.get('authorization') === 'Bearer minted' || request.headers.get('api-key') === 'pasted'
+      ? Response.json({ id: 'acct' }) : Response.json({}, { status: 401 })) }]);
+  await expect(finishConnect(signInWith(mech, 'token'), { secret: { clientSecret: 'shh' }, values: { clientId: 'cid' }, fetch: world.fetch }))
+    .resolves.toMatchObject({ account: { id: 'acct' } });
+  await expect(finishConnect(signInWith(mech, 'key'), { secret: { apiKey: 'pasted' }, fetch: world.fetch })).resolves.toMatchObject({ account: { id: 'acct' } });
+  expect(world.seen.map(call => [call.method, call.url, call.headers['content-type'], call.body, call.headers.authorization, call.headers['api-key']])).toEqual([
+    ['POST', tokenUrl, 'application/x-www-form-urlencoded;charset=UTF-8', 'grant_type=client_credentials&client_id=cid&client_secret=shh', undefined, undefined],
+    ['GET', `${base}/me`, undefined, '', 'Bearer minted', undefined],
+    ['GET', `${base}/me`, undefined, '', undefined, 'pasted']]);
+  const wire = JSON.stringify(world.seen);
+  expect([wire.split('shh').length - 1, wire.split('pasted').length - 1]).toEqual([1, 1]);
+});
+
+/** An OAuth 2 entry on the world's hosts: PKCE off so a test needs no verifier, Basic client auth. */
+const oauth = defineProvider({ id: 'mech', name: 'Mechanism', auth: [{ kind: 'oauth2', authorizeUrl: 'https://auth.mech.test/authorize',
+  tokenUrl, pkce: false, clientAuth: 'basic' }], scopes: { default: ['read'], requireGranted: true }, http: { baseUrl: base },
+  identify: { request: { path: '/me' }, id: 'id' } });
+const client = { clientId: 'cid', clientSecret: 'shh' };
+const isToken = (call: { url: string }) => call.url === tokenUrl;
+/** An OpenID Connect ID token from an issuer the engine never asked: three base64url parts. */
+const idToken = [{ alg: 'none' }, { iss: 'https://elsewhere.test', aud: ['x', 'y'] }, 'sig'].map(part => Buffer.from(JSON.stringify(part)).toString('base64url')).join('.');
+
+test('a token answer holding `scope: null` and an `id_token` from another issuer connects and refreshes, sent whole or in chunks', async () => {
+  const answer = (token: string) => JSON.stringify({ access_token: token, refresh_token: `${token}-r`, expires_in: '3600', scope: null, id_token: idToken });
+  world.script(isToken, (_request, response) => {
+    const body = answer('first');
+    response.writeHead(200, { 'content-type': 'application/json', 'content-length': String(Buffer.byteLength(body)) }).end(body);
+  }, (_request, response) => {
+    // No content-length: chunked, three writes apart.
+    response.writeHead(200, { 'content-type': 'application/json' });
+    const body = answer('second');
+    const parts = [body.slice(0, 9), body.slice(9, 40), body.slice(40)];
+    const next = () => { const part = parts.shift(); if (part === undefined) response.end(); else { response.write(part); setTimeout(next, 5); } };
+    next();
+  });
+  world.serve([{ url: `${base}/me`, respond: request => Response.json(request.headers.get('authorization') === 'Bearer first' ? { id: 'acct' } : {}, { status: 200 }) }]);
+  const connected = await finishConnect(oauth, { client, code: 'the-code', redirectUri: 'https://app.mech.test/cb', fetch: world.fetch, onRevokeFailed: () => undefined });
+  expect(connected).toMatchObject({ secret: { accessToken: 'first', refreshToken: 'first-r' }, account: { id: 'acct' } });
+  await expect(refreshGrant(oauth, client, 'first-r', { fetch: world.fetch })).resolves.toMatchObject({ accessToken: 'second', refreshToken: 'second-r' });
+  expect(world.seen.map(call => [call.method, call.url, call.headers.authorization])).toEqual([
+    ['POST', tokenUrl, `Basic ${Buffer.from('cid:shh').toString('base64')}`], ['GET', `${base}/me`, 'Bearer first'],
+    ['POST', tokenUrl, `Basic ${Buffer.from('cid:shh').toString('base64')}`]]);
+});
+
+test('a refresh answered 429 with `invalid_grant` is `rate_limited` with its wait, after one request, and the grant stands', async () => {
+  world.script(isToken, (_request, response) => {
+    response.writeHead(429, { 'content-type': 'application/json', 'retry-after': '0.2' }).end('{"error":"invalid_grant"}');
+  });
+  await expect(refreshGrant(oauth, client, 'r', { fetch: world.fetch })).rejects.toMatchObject({ code: 'rate_limited', status: 429, retryAfterMs: 200 });
+  expect(world.seen.map(call => call.url)).toEqual([tokenUrl]);
+});
+
+test('a typed host the engine refuses reaches nothing, and the code is never read', async () => {
+  const typed = defineProvider({ id: 'mech', name: 'Mechanism', fields: [{ name: 'host', title: 'Host' }], scopes: { default: [] },
+    auth: [{ kind: 'oauth2', authorizeUrl: 'https://{host}/authorize', tokenUrl: 'https://{host}/token', pkce: false }],
+    http: { baseUrl: 'https://{host}/api', host: '*' } });
+  let reads = 0;
+  const finish = { client, redirectUri: 'https://app.mech.test/cb', values: { host: '127.0.0.1' }, fetch: world.fetch, onRevokeFailed: () => undefined,
+    get code() { reads += 1; return 'the-code'; } };
+  await expect(finishConnect(typed, finish)).rejects.toMatchObject({ code: 'request_failed', detail: 'address_blocked' });
+  expect([reads, world.seen]).toEqual([0, []]);
+});
+
+test("a value the callback carries fills one segment of the base, identify proves it, and a foreign one is revoked once", async () => {
+  const realm = defineProvider({ id: 'mech', name: 'Mechanism', auth: [{ kind: 'oauth2', authorizeUrl: 'https://auth.mech.test/authorize', tokenUrl,
+    pkce: false, clientAuth: 'basic' }], scopes: { default: [] }, save: { realmId: 'callback.realmId' },
+    revoke: { url: 'https://auth.mech.test/revoke', token: ['refresh'] }, http: { baseUrl: `${base}/company/{realmId}` },
+    identify: { request: { path: '/query', query: { query: 'select' } }, id: 'callback.realmId', name: 'name' } });
+  let grants = 0;
+  world.serve([
+    { url: 'https://auth.mech.test/authorize', respond: request => new Response(null, { status: 302,
+      headers: { location: `https://app.mech.test/cb?code=c&state=s&realmId=${new URL(request.url).searchParams.get('realm') ?? ''}` } }) },
+    { url: tokenUrl, respond: () => Response.json({ access_token: `t${String(++grants)}`, refresh_token: 'r' }) },
+    { url: 'https://auth.mech.test/revoke', respond: () => new Response(null, { status: 200 }) },
+    { url: url => url.pathname.startsWith('/v1/company/'), respond: request => (request.url === `${base}/company/R/query?query=select`
+      ? Response.json({ name: 'Acme' }) : Response.json({ error: 'forbidden' }, { status: 403 })) }]);
+  const connect = async (realmId: string) => {
+    const back = new URL((await world.fetch(`https://auth.mech.test/authorize?realm=${realmId}`, { redirect: 'manual' })).headers.get('location') ?? '');
+    return finishConnect(realm, { client, code: 'c', redirectUri: 'https://app.mech.test/cb', callback: back.searchParams, fetch: world.fetch, onRevokeFailed: () => undefined });
+  };
+  await expect(connect('R')).resolves.toMatchObject({ values: { realmId: 'R' }, account: { id: 'R', name: 'Acme' } });
+  await expect(connect('a%252Fb')).rejects.toMatchObject({ code: 'rejected', status: 403 });
+  const sent = world.seen.filter(call => !call.url.includes('/authorize'));
+  expect(sent.map(call => [call.method, call.url, call.headers.authorization?.startsWith('Basic') ? 'Basic' : call.headers.authorization])).toEqual([
+    ['POST', tokenUrl, 'Basic'], ['GET', `${base}/company/R/query?query=select`, 'Bearer t1'],
+    ['POST', tokenUrl, 'Basic'], ['GET', `${base}/company/a%2Fb/query?query=select`, 'Bearer t2'], ['POST', 'https://auth.mech.test/revoke', 'Basic']]);
+  expect(sent.filter(call => call.url === tokenUrl).map(call => call.body.includes('realm'))).toEqual([false, false]);
+});
+
+test("a revoke the client signs leaves as declared: a DELETE with a JSON body and Basic, a form POST, and a 302 not followed", async () => {
+  const deleting = defineProvider({ ...oauth, revoke: { client: { url: 'https://auth.mech.test/applications/{clientId}/grant', method: 'DELETE', token: 'access',
+    body: { access_token: '{token}' }, json: true, basic: ['{clientId}', '{clientSecret}'] } } });
+  const posting = defineProvider({ ...oauth, revoke: { client: { url: 'https://auth.mech.test/disconnect', token: 'refresh',
+    body: { token: '{token}', client_id: '{clientId}', client_secret: '{clientSecret}' } } } });
+  world.script(call => call.url.includes('/applications/') || call.url.endsWith('/disconnect'),
+    (_request, response) => { response.writeHead(204).end(); }, (_request, response) => { response.writeHead(204).end(); },
+    (_request, response) => { response.writeHead(302, { location: 'https://auth.mech.test/elsewhere' }).end(); });
+  const grant = { accessToken: 'at', refreshToken: 'rt', client, fetch: world.fetch };
+  await revokeGrant(deleting, grant);
+  await revokeGrant(posting, grant);
+  await expect(revokeGrant(deleting, grant)).rejects.toMatchObject({ code: 'request_failed', status: 302 });
+  expect(world.seen.map(call => [call.method, call.url, call.headers['content-type'], call.headers.authorization, call.body])).toEqual([
+    ['DELETE', 'https://auth.mech.test/applications/cid/grant', 'application/json', `Basic ${Buffer.from('cid:shh').toString('base64')}`, '{"access_token":"at"}'],
+    ['POST', 'https://auth.mech.test/disconnect', 'application/x-www-form-urlencoded;charset=UTF-8', undefined, 'token=rt&client_id=cid&client_secret=shh'],
+    ['DELETE', 'https://auth.mech.test/applications/cid/grant', 'application/json', `Basic ${Buffer.from('cid:shh').toString('base64')}`, '{"access_token":"at"}']]);
+});
+
+test('a revoke the client signs, answered 429 with `invalid_grant`, is `rate_limited` after one request: the grant stands', async () => {
+  const deleting = defineProvider({ ...oauth, revoke: { client: { url: 'https://auth.mech.test/applications/{clientId}/grant', method: 'DELETE', token: 'access',
+    body: { access_token: '{token}' }, json: true, basic: ['{clientId}', '{clientSecret}'] } } });
+  world.script(call => call.url.includes('/applications/'), (_request, response) => {
+    response.writeHead(429, { 'content-type': 'application/json', 'retry-after': '0.2' }).end('{"error":"invalid_grant"}');
+  });
+  await expect(revokeGrant(deleting, { accessToken: 'at', client, fetch: world.fetch })).rejects.toMatchObject({ code: 'rate_limited', status: 429, retryAfterMs: 200 });
+  expect(world.seen.map(call => [call.method, call.url])).toEqual([['DELETE', 'https://auth.mech.test/applications/cid/grant']]);
+});
+
+test('a key or a token sign-in whose base holds `..` in a path value is refused with nothing sent', async () => {
+  const pathed = defineProvider({ id: 'mech', name: 'Mechanism', fields: [{ name: 'apiKey', title: 'API key', secret: true },
+    { name: 'customerId', title: 'Customer ID' }], auth: [{ kind: 'key', send: { header: 'api-key' } }, { kind: 'token',
+    fields: [{ name: 'clientId', title: 'Client ID' }, { name: 'clientSecret', title: 'Client secret', secret: true }, { name: 'customerId', title: 'Customer ID' }],
+    request: { url: tokenUrl, body: { grant_type: 'client_credentials', client_id: '{clientId}', client_secret: '{clientSecret}' } } }],
+    http: { baseUrl: `${base}/{customerId}` }, identify: { request: { path: '/me' }, id: 'id' } });
+  world.serve([{ url: /./u, respond: () => Response.json({ access_token: 'minted', id: 'acct' }) }]);
+  await expect(finishConnect(signInWith(pathed, 'token'), { secret: { clientSecret: 'shh' }, values: { clientId: 'cid', customerId: '..' }, fetch: world.fetch }))
+    .rejects.toThrow(new TypeError('base_value_invalid: mech {customerId}'));
+  await expect(finishConnect(signInWith(pathed, 'key'), { secret: { apiKey: 'pasted' }, values: { customerId: '..' }, fetch: world.fetch }))
+    .rejects.toThrow(new TypeError('base_value_invalid: mech {customerId}'));
+  expect(world.seen).toEqual([]);
+});

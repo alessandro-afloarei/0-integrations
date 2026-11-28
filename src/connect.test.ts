@@ -5,14 +5,20 @@ import { defineProvider, signInWith, type Entry, type Field, type SignIn } from 
 import { aircall } from './catalogue/aircall.js';
 import { apollo } from './catalogue/apollo.js';
 import { attio as attioEntry } from './catalogue/attio.js';
+import { acuity } from './catalogue/acuity.js';
 import { github } from './catalogue/github.js';
+import { kit } from './catalogue/kit.js';
+import { gitlab } from './catalogue/gitlab.js';
 import { google } from './catalogue/google.js';
 import { intercom } from './catalogue/intercom.js';
 import { jira } from './catalogue/jira.js';
+import { mattermost } from './catalogue/mattermost.js';
 import { metabase } from './catalogue/metabase.js';
 import { outline } from './catalogue/outline.js';
 import { paypal } from './catalogue/paypal.js';
+import { quickbooks } from './catalogue/quickbooks.js';
 import { slack } from './catalogue/slack.js';
+import { zendesk } from './catalogue/zendesk.js';
 import { zoom } from './catalogue/zoom.js';
 import { client as apiClient } from './client.js';
 import { finishConnect, startConnect, type Connected, type ConnectStart } from './connect.js';
@@ -634,6 +640,12 @@ describe('connect review regressions', () => {
     // RFC 6749 §5.1: an answer without `scope` granted the scopes requested.
     await expect(finish()).resolves.toEqual(connected);
     await expect(finish('read')).rejects.toEqual(new ProviderHttpError('rejected', null, 'scope_missing'));
+    // GetResponse's null is none, so granted as asked; Linear's older apps answer a list.
+    const answering = (scope: unknown) => finishConnect(commas, { client, code: 'c', redirectUri: callback, onRevokeFailed: vi.fn(),
+      fetch: fakeFetch([{ url: 'https://commas.test/token', respond: () => Response.json({ access_token: 'a', scope }) }]).fetch });
+    await expect(answering(null)).resolves.toEqual(connected);
+    await expect(answering(['write', 'read'])).resolves.toEqual(connected);
+    await expect(answering(['read'])).rejects.toEqual(new ProviderHttpError('rejected', null, 'scope_missing'));
   });
 
   it.each([undefined, '/relative', 'https://attacker.test/callback', 'javascript:alert(1)', 'data:text/plain,hello'])
@@ -861,6 +873,22 @@ describe("a sign-in's own part", () => {
     expect([reads, http.calls]).toEqual([0, []]);
   });
 
+  it('a token sign-in fills and checks its whole base before its token request: a bad path value is refused with nothing sent', async () => {
+    // Sprout Social's shape: a customer id in the base's path, beside the client's id and secret the token request sends.
+    const pathed = defineProvider({ id: 'pathed', name: 'Pathed', fields: [{ name: 'clientId', title: 'Client ID' },
+      { name: 'clientSecret', title: 'Client secret', secret: true }, { name: 'customerId', title: 'Customer ID' }],
+      auth: [{ kind: 'token', request: { url: 'https://login.k.test/token', body: { client_id: '{clientId}', client_secret: '{clientSecret}' } } }],
+      http: { baseUrl: 'https://api.k.test/v1/{customerId}' }, identify: { request: { path: '/me' } } });
+    const http = anything();
+    let reads = 0;
+    const secret = { get clientSecret() { reads++; return 's'; } };
+    for (const customerId of ['..', '.']) {
+      await expect(finishConnect(pathed, { secret, values: { clientId: 'c', customerId }, fetch: http.fetch }))
+        .rejects.toThrow(new TypeError('base_value_invalid: pathed {customerId}'));
+    }
+    expect([reads, http.calls]).toEqual([0, []]);
+  });
+
   it("Outline narrowed to its key asks for the key's own fields, and refuses a host that is an address before the key is read", async () => {
     const key = signInWith(outline, 'key');
     expect(await startConnect(key)).toEqual({ kind: 'form', fields: key.fields });
@@ -1020,4 +1048,307 @@ it('hostile: a plain header value holding CR LF is refused before the secret is 
   const secret = { get apiSecret(): string { throw new Error('the secret was read'); } };
   await expect(finishConnect(headed, { secret, values: { apiKey: 'k\r\nx-evil: 1' }, fetch })).rejects.toThrow(new TypeError('header_value_invalid: headed {apiKey}'));
   expect(fetch).not.toHaveBeenCalled();
+});
+
+it.each<[Entry, Record<string, string>, Error]>([
+  [gitlab, { host: '127.0.0.1' }, new ProviderHttpError('request_failed', null, 'address_blocked')],
+  [mattermost, { host: '127.0.0.1' }, new ProviderHttpError('request_failed', null, 'address_blocked')],
+  [zendesk, { subdomain: 'a_b' }, new TypeError('base_value_invalid: zendesk {subdomain}')],
+])('finishConnect refuses a typed host %# before it reads the code or the verifier, and sends nothing', async (entry, values, refused) => {
+  const read: string[] = [];
+  const { fetch, calls } = fakeFetch([]);
+  const input = { client, redirectUri: callback, values, fetch, onRevokeFailed: vi.fn(),
+    get code() { read.push('code'); return 'c'; }, get codeVerifier() { read.push('verifier'); return 'v'; } };
+  await expect(finishConnect(entry, input)).rejects.toEqual(refused);
+  expect([read, calls]).toEqual([[], []]);
+});
+
+describe('a value the callback carries, as one segment of the base', () => {
+  /** QuickBooks' shape: the company id the redirect carries beside the code fills the base's path. */
+  const realm = defineProvider({ id: 'realm', name: 'Realm', auth: [{ kind: 'oauth2', authorizeUrl: 'https://realm.test/authorize',
+    tokenUrl: 'https://realm.test/token', pkce: false }], scopes: { default: [] }, save: { realmId: 'callback.realmId' },
+    revoke: { url: 'https://realm.test/revoke', token: ['refresh'] }, http: { baseUrl: 'https://api.realm.test/v3/company/{realmId}' },
+    identify: { request: { path: '/query', query: { query: 'select' } }, id: 'callback.realmId', name: 'name' } });
+  const routes = (identify = () => Response.json({ name: 'Acme' })) => fakeFetch([
+    { url: 'https://realm.test/token', respond: () => Response.json({ access_token: 'a', refresh_token: 'r' }) },
+    { url: 'https://realm.test/revoke', respond: () => new Response(null, { status: 503 }) },
+    { url: /^https:\/\/api\.realm\.test\//u, respond: identify }]);
+  const finish = (callback: URLSearchParams, fetch: typeof globalThis.fetch, onRevokeFailed = vi.fn()) =>
+    finishConnect(realm, { client, code: 'c', redirectUri: 'https://app.test/cb', callback, fetch, onRevokeFailed });
+
+  it('keeps the value, identifies on the base it fills, and never sends it to the token URL', async () => {
+    const fake = routes();
+    await expect(finish(new URLSearchParams({ code: 'c', state: 's', realmId: 'R1' }), fake.fetch))
+      .resolves.toMatchObject({ values: { realmId: 'R1' }, account: { id: 'R1', name: 'Acme' } });
+    expect(fake.calls.map(call => call.url)).toEqual(['https://realm.test/token', 'https://api.realm.test/v3/company/R1/query?query=select']);
+    expect(fake.calls[0]?.body).not.toContain('R1');
+  });
+
+  it.each(['a/b', 'a?b', 'a#b', '%2F', '%2e', '%2E%2e', '.%2e', '..a', 'a\\b', 'a b', 'a;b', "'()*!~", 'é'])('keeps %j one encoded segment on the wire', async value => {
+    const fake = routes();
+    await finish(new URLSearchParams({ realmId: value }), fake.fetch);
+    const sent = new URL(fake.calls[1]?.url ?? '');
+    expect([sent.href, decodeURIComponent(sent.pathname.split('/')[3] ?? '')])
+      .toEqual([`https://api.realm.test/v3/company/${encodeURIComponent(value)}/query?query=select`, value]);
+  });
+
+  it.each(['.', '..'])('refuses %j as a base value before the code is read or anything is sent', async value => {
+    const fake = routes();
+    await expect(finish(new URLSearchParams({ realmId: value }), fake.fetch)).rejects.toThrow(new TypeError('base_value_invalid: realm {realmId}'));
+    expect(fake.calls).toEqual([]);
+  });
+
+  it.each([['missing', 'code=c'], ['blank', 'realmId=%20'], ['repeated', 'realmId=a&realmId=b']])('refuses a %s value before the exchange', async (_, query) => {
+    const fake = routes();
+    await expect(finish(new URLSearchParams(query), fake.fetch)).rejects.toEqual(new ProviderHttpError('invalid_response', null, 'missing_fields'));
+    expect(fake.calls).toEqual([]);
+  });
+
+  it("ignores a caller's value of that name: only the callback's is read", async () => {
+    const fake = routes();
+    const connected = await finishConnect(realm as Entry, { client, code: 'c', redirectUri: 'https://app.test/cb', callback: new URLSearchParams({ realmId: 'R1' }),
+      values: { realmId: 'evil' }, fetch: fake.fetch, onRevokeFailed: vi.fn() });
+    expect([connected.values, fake.calls[1]?.url]).toEqual([{ realmId: 'R1' }, 'https://api.realm.test/v3/company/R1/query?query=select']);
+  });
+
+  it('a value identify refuses fails the connect and revokes the fresh grant once, a failed revoke reported', async () => {
+    const fake = routes(() => Response.json({ error: 'forbidden' }, { status: 403 }));
+    const onRevokeFailed = vi.fn();
+    await expect(finish(new URLSearchParams({ realmId: 'other' }), fake.fetch, onRevokeFailed)).rejects.toMatchObject({ code: 'rejected', status: 403 });
+    expect(fake.calls.map(call => call.url)).toEqual(['https://realm.test/token', 'https://api.realm.test/v3/company/other/query?query=select', 'https://realm.test/revoke']);
+    expect(onRevokeFailed).toHaveBeenCalledOnce();
+  });
+
+  it('sends identify, and needs it to succeed, before a value is kept, even where identify reads nothing from the answer', async () => {
+    const bare = defineProvider({ ...realm, identify: { request: { path: '/query' }, id: 'callback.realmId' } });
+    const fake = routes(() => Response.json({ error: 'forbidden' }, { status: 403 }));
+    await expect(finishConnect(bare, { client, code: 'c', redirectUri: 'https://app.test/cb', callback: new URLSearchParams({ realmId: 'other' }),
+      fetch: fake.fetch, onRevokeFailed: vi.fn() })).rejects.toMatchObject({ code: 'rejected', status: 403 });
+    expect(fake.calls.map(call => call.url)).toEqual(['https://realm.test/token', 'https://api.realm.test/v3/company/other/query', 'https://realm.test/revoke']);
+  });
+
+  it('the cleanup revoke after a refused identify reads the value where its request on the base needs it', async () => {
+    const byRequest = defineProvider({ ...realm, revoke: { request: { method: 'DELETE', path: '/connection' } } });
+    const fake = routes(() => Response.json({ error: 'forbidden' }, { status: 403 }));
+    const onRevokeFailed = vi.fn();
+    await expect(finishConnect(byRequest, { client, code: 'c', redirectUri: 'https://app.test/cb', callback: new URLSearchParams({ realmId: 'other' }),
+      fetch: fake.fetch, onRevokeFailed })).rejects.toMatchObject({ code: 'rejected', status: 403 });
+    expect(fake.calls.map(call => [call.method, call.url])).toEqual([['POST', 'https://realm.test/token'],
+      ['GET', 'https://api.realm.test/v3/company/other/query?query=select'], ['DELETE', 'https://api.realm.test/v3/company/other/connection']]);
+  });
+
+  const fault = { Fault: { Error: [{ code: '3100' }], type: 'AuthorizationFault' } };
+  it.each([['at the top', fault], ['inside its QueryResponse', { QueryResponse: fault }]])(
+    "QuickBooks never keeps a company whose read answers a 200 holding a Fault %s: the grant is revoked once", async (_where, answer) => {
+    const fake = fakeFetch([
+      { url: 'https://oauth.platform.intuit.com/oauth2/v1/tokens/bearer', respond: () => Response.json({ access_token: 'a', refresh_token: 'r' }) },
+      { url: 'https://developer.api.intuit.com/v2/oauth2/tokens/revoke', respond: () => new Response(null, { status: 200 }) },
+      { url: /^https:\/\/quickbooks\.api\.intuit\.com\//u, respond: () => Response.json(answer) }]);
+    await expect(finishConnect(quickbooks, { client, code: 'c', redirectUri: 'https://app.test/cb', codeVerifier: 'v'.repeat(43),
+      callback: new URLSearchParams({ realmId: 'SOMEONE-ELSE' }), fetch: fake.fetch, onRevokeFailed: vi.fn() }))
+      .rejects.toMatchObject({ code: 'rejected', status: 200 });
+    expect(fake.calls.map(call => new URL(call.url).origin)).toEqual(['https://oauth.platform.intuit.com', 'https://quickbooks.api.intuit.com',
+      'https://developer.api.intuit.com']);
+  });
+
+  it('a client reads it from the kept values: none is template_missing, and it fills the segment', async () => {
+    const fake = routes();
+    await expect(apiClient(realm as Entry, { token: 't', fetch: fake.fetch }).request('/customer/1')).rejects.toThrow('template_missing: realm {realmId}');
+    await apiClient(realm, { token: 't', values: { realmId: 'R1' }, fetch: fake.fetch }).request('/customer/1');
+    expect(fake.calls.map(call => call.url)).toEqual(['https://api.realm.test/v3/company/R1/customer/1']);
+  });
+
+  it.each<[string, Entry]>([
+    ['a reserved name', defineProvider({ ...realm, save: { code: 'callback.code' }, http: { baseUrl: 'https://api.realm.test/v3/{code}' } })],
+    ['another key than its name', defineProvider({ ...realm, save: { company: 'callback.realmId' }, http: { baseUrl: 'https://api.realm.test/v3/{company}' } })],
+    // Every URL on that host, so no split refuses it first.
+    ['a host', defineProvider({ ...realm, auth: [{ ...realm.auth[0], authorizeUrl: 'https://{realmId}/authorize', tokenUrl: 'https://{realmId}/token' }],
+      revoke: { url: 'https://{realmId}/revoke', token: ['refresh'] }, http: { baseUrl: 'https://{realmId}/v3', host: '*.realm.test' } })],
+    ['no base placeholder', defineProvider({ ...realm, http: { baseUrl: 'https://api.realm.test/v3' } })],
+    ['a query', defineProvider({ ...realm, http: { baseUrl: 'https://api.realm.test/v3/company?id={realmId}' } })],
+    ['a query beside its segment', defineProvider({ ...realm, http: { baseUrl: 'https://api.realm.test/v3/company/{realmId}?id={realmId}' } })],
+    ['a `#` part beside its segment', defineProvider({ ...realm, http: { baseUrl: 'https://api.realm.test/v3/company/{realmId}#{realmId}' } })],
+    ['two path segments', defineProvider({ ...realm, http: { baseUrl: 'https://api.realm.test/v3/{realmId}/company/{realmId}' } })],
+    ['part of a segment', defineProvider({ ...realm, http: { baseUrl: 'https://api.realm.test/v3/company-{realmId}' } })],
+    ['a `..` segment after it', defineProvider({ ...realm, http: { baseUrl: 'https://api.realm.test/v3/company/{realmId}/../x' } })],
+    ['a `.` segment after it', defineProvider({ ...realm, http: { baseUrl: 'https://api.realm.test/v3/company/{realmId}/./x' } })],
+    ['an encoded `%2e%2e` after it', defineProvider({ ...realm, http: { baseUrl: 'https://api.realm.test/v3/company/{realmId}/%2E%2e/x' } })],
+    ['an identify path that climbs out of it', defineProvider({ ...realm, identify: { ...realm.identify, request: { path: '/../../query' } } })],
+    ['an OAuth 2 URL', defineProvider({ ...realm, auth: [{ ...realm.auth[0], tokenUrl: 'https://realm.test/{realmId}/token' }] })],
+    ['identify on a second base', defineProvider({ ...realm, http: { ...realm.http, bases: { other: 'https://other.realm.test' } },
+      identify: { ...realm.identify, request: { ...realm.identify.request, base: 'other' } } })],
+    ['no identify request', defineProvider({ ...realm, identify: { id: 'callback.realmId' } })],
+    ['a key sign-in', signInWith(defineProvider({ ...realm, fields: [{ name: 'apiKey', title: 'Key', secret: true }], auth: [realm.auth[0], { kind: 'key' }] }), 'key')],
+  ])('refuses a callback value on %s before anything is read or sent', async (_, entry) => {
+    const fake = routes();
+    const name = Object.keys(entry.save ?? {})[0] ?? '';
+    await expect(finishConnect(entry, { client, code: 'c', redirectUri: 'https://app.test/cb', callback: new URLSearchParams({ [name]: 'R1' }),
+      fetch: fake.fetch, onRevokeFailed: vi.fn() })).rejects.toThrow(new TypeError(`callback_refused: ${entry.id} ${name}`));
+    expect(fake.calls).toEqual([]);
+  });
+
+  // A header is sent on every request as filled: a saved value read from the callback value would carry it there.
+  it.each<[string, { save: Record<string, string>; id: string }]>([
+    ['by its own name', { save: { realmId: 'callback.realmId' }, id: 'callback.realmId' }],
+    ['through `connection.*`', { save: { realmId: 'callback.realmId', realm: 'connection.realmId' }, id: 'name' }],
+    ['through the account id', { save: { realmId: 'callback.realmId', realm: 'Company {id}' }, id: 'callback.realmId' }],
+    ['through the id and a second key', { save: { realmId: 'callback.realmId', tag: '{id}', realm: '{connection.tag}' }, id: '{connection.realmId}' }],
+  ])('hostile: an app entry with a header naming the callback value %s is refused at the start and before the code is read', async (_, { save, id }) => {
+    const header = save.realm === undefined ? '{realmId}' : '{realm}';
+    const headed = defineProvider({ ...realm, save, identify: { ...realm.identify, id },
+      http: { ...realm.http, headers: { 'x-realm': header } } });
+    const refused = new TypeError('callback_refused: realm realmId');
+    await expect(startConnect(headed, { clientId: 'id', redirectUri: 'https://app.test/cb', state: 's' })).rejects.toThrow(refused);
+    const fake = routes();
+    const read: string[] = [];
+    const input = { redirectUri: 'https://app.test/cb', fetch: fake.fetch, onRevokeFailed: vi.fn(),
+      client: { clientId: 'client', get clientSecret() { read.push('secret'); return 'secret'; } },
+      get code() { read.push('code'); return 'c'; }, get callback() { read.push('callback'); return new URLSearchParams({ realmId: 'R1' }); } };
+    await expect(finishConnect(headed, input)).rejects.toThrow(refused);
+    expect([read, fake.calls]).toEqual([[], []]);
+  });
+
+  it('connects with a header naming a saved value no callback value fills', async () => {
+    const headed = defineProvider({ ...realm, save: { realmId: 'callback.realmId', company: 'name' }, http: { ...realm.http, headers: { 'x-company': '{company}' } } });
+    const fake = routes();
+    const { values } = await finishConnect(headed, { client, code: 'c', redirectUri: 'https://app.test/cb',
+      callback: new URLSearchParams({ realmId: 'R1' }), fetch: fake.fetch, onRevokeFailed: vi.fn() });
+    expect(values).toEqual({ realmId: 'R1', company: 'Acme' });
+  });
+});
+
+describe('every URL a connect can fill from the plain values is checked before a credential is read', () => {
+  const answering = () => fakeFetch([{ url: /./u, respond: () => Response.json({ access_token: 'a', token_type: 'bearer', id: 'u', site: 's' }) }]);
+  /** A plain `tenant` that only the URL named fills; a value identify saves (`site`) is filled later, its URL's rest now. */
+  const tenanted = defineProvider({ id: 'tenanted', name: 'Tenanted', fields: [{ name: 'tenant', title: 'Tenant' }], scopes: { default: [] },
+    auth: [{ kind: 'oauth2', authorizeUrl: 'https://auth.k.test/authorize', tokenUrl: 'https://auth.k.test/token', pkce: false }],
+    http: { baseUrl: 'https://api.k.test', bases: { me: 'https://me.k.test' } }, identify: { request: { path: '/me', base: 'me' }, id: 'id' } });
+  const oauth2 = tenanted.auth[0];
+  const entries: [string, Entry][] = [
+    ['the base', defineProvider({ ...tenanted, http: { ...tenanted.http, baseUrl: 'https://api.k.test/{tenant}' } })],
+    ['the base beside a value identify saves', defineProvider({ ...tenanted, save: { site: 'site' }, http: { ...tenanted.http, baseUrl: 'https://api.k.test/{tenant}/{site}' } })],
+    ['the authorize URL', defineProvider({ ...tenanted, auth: [{ ...oauth2, authorizeUrl: 'https://auth.k.test/{tenant}/authorize' }] })],
+    ['the token URL', defineProvider({ ...tenanted, auth: [{ ...oauth2, tokenUrl: 'https://auth.k.test/{tenant}/token' }] })],
+    ['the refresh URL', defineProvider({ ...tenanted, auth: [{ ...oauth2, refreshUrl: 'https://auth.k.test/{tenant}/refresh' }] })],
+    ['an RFC 7009 revoke', defineProvider({ ...tenanted, revoke: { url: 'https://auth.k.test/{tenant}/revoke', token: ['refresh'] } })],
+    ['a client revoke', defineProvider({ ...tenanted, revoke: { client: { url: 'https://auth.k.test/{tenant}/{clientId}', token: 'access', body: { token: '{token}' } } } })],
+  ];
+
+  it.each(entries)('a bad plain value in %s is refused as an OAuth 2 connect starts, and at its finish before the code or the secret is read', async (_, entry) => {
+    const http = answering();
+    const reads: string[] = [];
+    for (const tenant of ['..', '.']) {
+      const refused = new TypeError('base_value_invalid: tenanted {tenant}');
+      await expect(startConnect(entry, { ...start, values: { tenant } })).rejects.toThrow(refused);
+      await expect(finishConnect(entry, { client: { clientId: 'c', get clientSecret() { reads.push('secret'); return 's'; } },
+        get code() { reads.push('code'); return 'c'; }, redirectUri: callback, values: { tenant }, fetch: http.fetch, onRevokeFailed: vi.fn() })).rejects.toThrow(refused);
+    }
+    expect([reads, http.calls]).toEqual([[], []]);
+  });
+
+  it.each<[string, Entry]>([
+    ['a token sign-in\'s token URL', defineProvider({ id: 'tenanted', name: 'Tenanted', fields: [{ name: 'tenant', title: 'Tenant' }, { name: 'clientSecret', title: 'Secret', secret: true }],
+      auth: [{ kind: 'token', request: { url: 'https://login.k.test/{tenant}/token', body: { secret: '{clientSecret}' } } }],
+      http: { baseUrl: 'https://api.k.test' }, identify: { request: { path: '/me' }, id: 'id' } })],
+    ['a key sign-in\'s base beside a value identify saves', defineProvider({ id: 'tenanted', name: 'Tenanted', fields: [{ name: 'tenant', title: 'Tenant' },
+      { name: 'clientSecret', title: 'Key', secret: true }], auth: [{ kind: 'key' }], save: { site: 'site' },
+      http: { baseUrl: 'https://api.k.test/{tenant}/{site}', bases: { me: 'https://me.k.test' } }, identify: { request: { path: '/me', base: 'me' }, id: 'id' } })],
+  ])('a bad plain value in %s is refused before the form secret is read or anything sent', async (_, entry) => {
+    const http = answering();
+    let reads = 0;
+    for (const tenant of ['..', '.']) {
+      await expect(finishConnect(entry, { secret: { get clientSecret() { reads++; return 's'; } }, values: { tenant }, fetch: http.fetch }))
+        .rejects.toThrow(new TypeError('base_value_invalid: tenanted {tenant}'));
+    }
+    expect([reads, http.calls]).toEqual([0, []]);
+  });
+
+  it('a form\'s `secret` itself is read only after every URL is checked: a getter for it is never read', async () => {
+    const entry = defineProvider({ id: 'tenanted', name: 'Tenanted', fields: [{ name: 'tenant', title: 'Tenant' }, { name: 'clientSecret', title: 'Secret', secret: true }],
+      auth: [{ kind: 'token', request: { url: 'https://login.k.test/{tenant}/token', body: { secret: '{clientSecret}' } } }],
+      http: { baseUrl: 'https://api.k.test' }, identify: { request: { path: '/me' }, id: 'id' } });
+    const http = answering();
+    let reads = 0;
+    await expect(finishConnect(entry, { get secret() { reads++; return { clientSecret: 's' }; }, values: { tenant: '..' }, fetch: http.fetch }))
+      .rejects.toThrow(new TypeError('base_value_invalid: tenanted {tenant}'));
+    expect([reads, http.calls]).toEqual([0, []]);
+  });
+
+  it("a token request's URL is checked with the plain fields alone, as it is sent: a value its own answer saves is missing before any read", async () => {
+    const entry: Entry = { id: 'tenanted', name: 'Tenanted', fields: [{ name: 'clientSecret', title: 'Secret', secret: true }],
+      auth: [{ kind: 'token', request: { url: 'https://login.k.test/{site}/token', body: { secret: '{clientSecret}' } } }], save: { site: 'tokenAnswer.site' },
+      http: { baseUrl: 'https://api.k.test' }, identify: { request: { path: '/me' }, id: 'id' } };
+    const http = answering();
+    const reads: string[] = [];
+    await expect(finishConnect(entry, { get secret() { reads.push('secret'); return { get clientSecret() { reads.push('field'); return 's'; } }; }, fetch: http.fetch }))
+      .rejects.toThrow(new TypeError('template_missing: tenanted {site}'));
+    expect([reads, http.calls]).toEqual([[], []]);
+  });
+});
+
+describe("the app's client id fills a client revoke's URL alone, checked with the app's own id", () => {
+  const answering = () => fakeFetch([{ url: /./u, respond: () => Response.json({ access_token: 'a', token_type: 'bearer', id: 'u' }) }]);
+  const signed = defineProvider({ id: 'signed', name: 'Signed', scopes: { default: [] },
+    auth: [{ kind: 'oauth2', authorizeUrl: 'https://auth.k.test/authorize', tokenUrl: 'https://auth.k.test/token', pkce: false }],
+    revoke: { client: { url: 'https://auth.k.test/apps/{clientId}/revoke', token: 'access', body: { token: '{token}' } } },
+    http: { baseUrl: 'https://api.k.test' }, identify: { request: { path: '/me' }, id: 'id' } });
+
+  it.each([['..', 'base_value_invalid'], ['.', 'base_value_invalid'], ['', 'template_missing']])(
+    'a client id the revoke URL refuses (%j) refuses the start, and the finish before the code or the secret is read', async (clientId, code) => {
+    const http = answering();
+    const reads: string[] = [];
+    const refused = new TypeError(`${code}: signed {clientId}`);
+    await expect(startConnect(signed, { ...start, clientId })).rejects.toThrow(refused);
+    await expect(finishConnect(signed, { client: { clientId, get clientSecret() { reads.push('secret'); return 's'; } },
+      get code() { reads.push('code'); return 'c'; }, redirectUri: callback, fetch: http.fetch, onRevokeFailed: vi.fn() })).rejects.toThrow(refused);
+    expect([reads, http.calls]).toEqual([[], []]);
+  });
+
+  // The cleanup revoke after a failed identify has no saved value yet: a header naming one would leave the grant live.
+  it.each<[string, NonNullable<Entry['revoke']>]>([['a client', signed.revoke], ['a request', { request: { method: 'POST', path: '/logout' } }]])(
+    'hostile: %s revoke beside a header naming a saved value refuses the start, and the finish before the code or the secret is read', async (_, revoke) => {
+    const headed = defineProvider({ ...signed, revoke, save: { tenant: 'id' }, http: { ...signed.http, headers: { 'x-tenant': '{tenant}' } } });
+    const http = answering();
+    const reads: string[] = [];
+    const refused = new TypeError('revoke_header_saved: signed');
+    await expect(startConnect(headed, start)).rejects.toThrow(refused);
+    await expect(finishConnect(headed, { client: { clientId: 'id', get clientSecret() { reads.push('secret'); return 's'; } },
+      get code() { reads.push('code'); return 'c'; }, redirectUri: callback, fetch: http.fetch, onRevokeFailed: vi.fn() })).rejects.toThrow(refused);
+    expect([reads, http.calls]).toEqual([[], []]);
+  });
+
+  it('a `{clientId}` in any other URL is unresolved: an OAuth 2 start and a form finish are template_missing, with nothing read or sent', async () => {
+    const based: Entry = { id: 'signed', name: 'Signed', scopes: { default: [] }, auth: signed.auth, http: { baseUrl: 'https://api.k.test/{clientId}' } };
+    await expect(startConnect(based, start)).rejects.toThrow(new TypeError('template_missing: signed {clientId}'));
+    const form: Entry = { id: 'signed', name: 'Signed', fields: [{ name: 'apiKey', title: 'Key', secret: true }], auth: [{ kind: 'key' }],
+      http: { baseUrl: 'https://api.k.test/{clientId}' } };
+    const http = answering();
+    let reads = 0;
+    await expect(finishConnect(form, { secret: { get apiKey() { reads++; return 'k'; } }, fetch: http.fetch }))
+      .rejects.toThrow(new TypeError('template_missing: signed {clientId}'));
+    expect([reads, http.calls]).toEqual([0, []]);
+  });
+
+  it('the client id is read once a start and once a finish: the id checked is the id each request is sent', async () => {
+    let reads = 0;
+    const changing = () => (++reads === 1 ? 'id' : '..');
+    const begun = await startConnect(signed, { redirectUri: callback, state: 'state', get clientId() { return changing(); } });
+    expect([reads, new URL(begun.url).searchParams.get('client_id')]).toEqual([1, 'id']);
+    reads = 0;
+    const http = fakeFetch([{ url: /\/token$/u, respond: () => Response.json({ access_token: 'a', token_type: 'bearer' }) },
+      { url: /\/me$/u, respond: () => new Response(null, { status: 500 }) }, { url: /\/revoke$/u, respond: () => new Response(null, { status: 204 }) }]);
+    await expect(finishConnect(signed, { client: { get clientId() { return changing(); }, clientSecret: 's' }, code: 'c', redirectUri: callback,
+      fetch: http.fetch, onRevokeFailed: vi.fn() })).rejects.toMatchObject({ code: 'unavailable', status: 500 });
+    expect(reads).toBe(1);
+    expect(http.calls.map(call => call.url)).toEqual(['https://auth.k.test/token', 'https://api.k.test/me', 'https://auth.k.test/apps/id/revoke']);
+    expect(JSON.stringify(http.calls)).not.toContain('..');
+  });
+
+  it.each([['GitHub', github], ['Acuity Scheduling', acuity], ['Kit', kit]] as const)('%s connects as before', async (_, entry) => {
+    const begun = await startConnect(entry, start);
+    const http = fakeFetch(fakeProvider(entry, { key: 'k', client }));
+    await http.fetch(begun.url);
+    await expect(finishConnect(entry, { client, code: 'kit-code', redirectUri: callback, codeVerifier: begun.codeVerifier, fetch: http.fetch,
+      onRevokeFailed: vi.fn() })).resolves.toMatchObject({ secret: { accessToken: 'k' } });
+  });
 });
