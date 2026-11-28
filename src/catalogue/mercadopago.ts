@@ -9,6 +9,9 @@ const customer = { id: 'string', 'email?': 'string', 'first_name?': 'string', 'l
   'date_last_updated?': 'string' } as const;
 const subscription = { id: 'string', 'status?': 'string', 'reason?': 'string', 'payer_id?': 'number',
   'preapproval_plan_id?': 'string', 'next_payment_date?': 'string', 'date_created?': 'string', 'last_modified?': 'string' } as const;
+const plan = { id: 'string', 'status?': 'string', 'reason?': 'string',
+  'auto_recurring?': { 'frequency?': 'number', 'frequency_type?': 'string', 'transaction_amount?': 'number', 'currency_id?': 'string' },
+  'subscribed?': 'number', 'date_created?': 'string', 'last_modified?': 'string' } as const;
 const ref = 'https://www.mercadopago.com.ar/developers/en/reference/online-payments';
 
 export const mercadopago = defineProvider({
@@ -59,6 +62,10 @@ export const mercadopago = defineProvider({
       params: { payer_email: { in: 'query', type: 'string' }, status: { in: 'query', type: 'string' },
         preapproval_plan_id: { in: 'query', type: 'string' }, limit: { in: 'query', type: 'number' } },
       result: { 'results?': [subscription] } },
+    'plans.search': { docs: `${ref}/subscriptions/search-preapproval-plan/get`, path: '/preapproval_plan/search', paging: 'offset',
+      records: 'results', params: { status: { in: 'query', type: 'string' }, q: { in: 'query', type: 'string', description: 'Free search.' },
+        limit: { in: 'query', type: 'number' } },
+      result: { 'results?': [plan] } },
     'preapprovals.get': { docs: `${ref}/subscriptions/get-preapproval/get`, path: '/preapproval/{id}',
       params: { id: { in: 'path', type: 'string', required: true } }, result: subscription },
   },
