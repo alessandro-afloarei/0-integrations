@@ -112,6 +112,23 @@ and raw calls.
     secret field, and a key or token entry exactly one. A plain value that is blank fills no template: it is missing,
     and nothing is sent.
   - `http.baseUrl`: every plain field and every `save` key by its name. See "A base filled from a value" below.
+  - `http.headers` values: every plain field and every `save` key by its name. Each is filled from the connection's
+    `values` on every request the entry's headers go to (a call, its redirect hops, a request revoke, a `token`
+    sign-in's token request), before the token is read and before anything is sent; a missing or blank value is
+    `template_missing`, as in a base, and nothing is sent. A header that names a `save` key is not sent on identify's
+    request, which makes the value, nor on a `token` sign-in's token request, which comes before it: there the header
+    is left out whole. The place decides, never the value: a call whose `values` lack the key is `template_missing`. A
+    filled value holding a character outside printable ASCII, space and tab (a CR, an LF, a NUL, `é`) is
+    `TypeError('header_value_invalid: <entry id> {<name>}')` before the token is read; the whole value is checked too,
+    so a character the template itself holds is `TypeError('header_value_invalid: <entry id> <header>')`. A header
+    left out before the save is still filled and checked, its saved values read as empty, before a secret or a code is
+    read. Header order is unchanged: the entry's, the app's `headers`, the operation's header arguments, the
+    credential, a form's type. An app's header or an operation argument of the same name replaces the filled one (an
+    app may switch a tenant for one call); nothing replaces the credential. The table refuses a template in a header
+    the request's own sending owns: the credential's, `authorization`, `proxy-authorization`, `cookie`, `host`,
+    `content-type`, or one that frames or routes the request (`content-length`, `transfer-encoding`, `connection`,
+    `upgrade`, `expect`, `keep-alive`, `te`, `trailer`, `proxy-connection`), in any letter case (an app's own entry is
+    not checked).
   - `identify` and `save` values: the lookup described under `identify`.
   - `webhook.signed`: `{body}`, `{timestamp}`, `{method}`, `{url}`.
   - an operation's `path`: its declared `path` parameters.
@@ -119,7 +136,7 @@ and raw calls.
   tried as one key first, so `@odata.nextLink` reads the key of that name. A list of paths means "the first one
   present". One helper reads them everywhere.
 
-A **condition** (`When`) is shared by error rules, rate-limit rules and `rejectWhen`:
+A **condition** (`When`) is shared by error rules, rate-limit rules, `retry.unless` and `rejectWhen`:
 
 ```ts
 type When = { status?: number | 'error'; header?: string; path?: Path; detail?: string | true;
@@ -148,7 +165,7 @@ Only `id`, `name`, `auth` and `http.baseUrl` are required. Everything else has a
 | `identify` | How to learn the account, and so also the credential check (below). | no check |
 | `save` | Values kept on the connection after sign-in: `{ hubId: 'tokenAnswer.hub_id' }`. | none |
 | `revoke` | `{ url, token: ['refresh', 'access'] }` (RFC 7009) or `{ request }`, each with `goneErrors?`. | none |
-| `http` | `baseUrl`, `host?` (the hosts a templated URL of the entry may have: the base's, an OAuth 2 URL's, a token request's; a name, a list of hosts, or `*`: any, address-guarded), `bases?` (named extra base URLs), `headers?`, `timeoutMs?`, `minIntervalMs?`, `retry?`, `rateLimit?`. | 30 s, no pacing |
+| `http` | `baseUrl`, `host?` (the hosts a templated URL of the entry may have: the base's, an OAuth 2 URL's, a token request's; a name, a list of hosts, or `*`: any, address-guarded), `bases?` (named extra base URLs), `headers?` (templates over the plain fields and the `save` keys), `timeoutMs?`, `minIntervalMs?`, `retry?`, `rateLimit?`. | 30 s, no pacing |
 | `errors` | Where the provider's error code is, and how answers map to error codes (below). | status only |
 | `paging` | Named paging shapes (below). | none |
 | `webhook` | The signature scheme (below). | none |
@@ -475,7 +492,8 @@ the same lookup, where `{id}` is the id already found: `'Portal {id}'`.
 ```ts
 type Wait = ({ header: string | readonly string[] } | { path: Path })
   & { unit: 's' | 'ms' | 'epochSeconds' | 'epochMs' | 'iso8601' };
-type Retry = { limit?: number; maxWaitMs?: number; defaultWaitMs?: number; onlyStated?: true; wait?: Wait };
+type Retry = { limit?: number; maxWaitMs?: number; defaultWaitMs?: number; onlyStated?: true; wait?: Wait;
+  unless?: readonly When[] };
 type RateLimit = { when: readonly (When & { wait?: Wait })[]; defaultWaitMs?: number };
 type Errors = { detail?: Path | readonly Path[]; allow?: readonly string[]; failed?: When;
   revoked?: readonly string[];
@@ -538,6 +556,14 @@ So a failed 2xx can be a revoked grant, match a rule or be a rate limit before i
   retry would only multiply it), a 501, any other 4xx, a 2xx that `errors.failed` marks, the guard's `address_blocked`,
   the OAuth token endpoint, a `token` entry's request and an RFC 7009 revoke. The last answer is classified as any
   other; a timeout, and a network failure after the last retry, are `unavailable`.
+- `retry.unless` lists answers that are never retried, whatever their status: an answer one of its conditions holds for
+  is classified at once, as the last answer is. A body path or a `detail` in a condition has the body read for the
+  statuses the condition names (any, without one), within `timeoutMs`, as a rate-limit rule's does; a body that does not
+  arrive in that time is not retried either. A 401 one names is not sent again with a renewed token either: the renewal
+  is never asked for.
+- A page that says which answers must not be retried (Stripe's `Stripe-Should-Retry: false`, Notion's
+  `public_api_request_blocked`), or whose limit cannot have reset before a retry (HubSpot's and MeetGeek's daily
+  limits), declares them in `retry.unless`. No wait is invented: the error carries the wait the answer states.
 - With no `http.retry` there is no retry. `retry: {}` means one retry, waits capped at 60 seconds and a default wait of
   1 second; the table refuses a `defaultWaitMs` above `maxWaitMs`. A `limit` of 0 means no retry; an error still carries
   the wait the provider names.
@@ -660,7 +686,7 @@ type Webhook = (
   | { kind: 'token'; header: string }
   | { kind: 'standard' }
   | { kind: 'basic' }
-) & { deliveryId?: { header: string } | { body: readonly Path[] };
+) & { deliveryId?: { header: string } | { body: readonly Path[]; each?: Path | true };
   challenge?: { unsigned?: true }
     & ({ when: When; echo: Path; text?: true } | { when?: When; echo: { query: string } | { header: string }; text: true }) };
 ```
@@ -668,9 +694,17 @@ type Webhook = (
 `verifyWebhook(entry.webhook, request, secret)` is a boolean over the raw body bytes: it never throws on a hostile
 request. Every comparison is constant time over buffers of equal length, a timestamp is inside its tolerance (item 3),
 and a signature header longer than 8 KiB is `false` before it is parsed.
-`deliveryId` is what an app dedupes on; several body paths are joined with `:`. A catalogue entry's `deliveryId` is
+`deliveryId` is what an app dedupes on; several body paths are joined with `:`. A body id is a non-empty string, or a
+non-negative safe integer as its digits; any other value (a number past 2^53, a fraction, a negative) is none, so the
+delivery id is null and the app decides, as for a missing id. A catalogue entry's `deliveryId` is
 signed content where the scheme signs anything: a body path for `hmac` and `ed25519`, the signed id header for
 `standard`. `basic` and `token` sign nothing, so a header is no weaker than the body there.
+With `each`, one delivery holds a list of events, at that path of the body or the body itself with `true`, and `body`
+names each event's id inside its event, one path there (the table refuses several: joined with `:` as `deliveryId`
+joins them, two lists of parts could read alike). `eventIds` gives one id per event, in the list's order, each read as
+a body id is read (a non-empty string, or a non-negative safe integer as its digits), null for an event without one; it
+is null when the list is missing or is no list. `deliveryId` is null for such a webhook. Read either only after
+`verifyWebhook` accepted the request.
 
 1. `hmac` signs the filled `signed` (the raw body by default) with HMAC-SHA256, or HMAC-SHA1 with `hash: 'sha1'`
    (Intercom), and compares `prefix` and the hex digest (base64 with `encoding`). The key is the secret's bytes, or
@@ -842,7 +876,7 @@ own rules say an app for other people must use OAuth, the key's `help` says the 
 a provider whose OAuth 2 cannot be declared yet is not declared with a key alone: it goes on the waiting list.
 
 - `fields`: the secret named as the docs name it (`apiKey`, `accessToken`, `apiToken`); a plain field only for what the
-  credential or the base needs. The key's `help` names the credential the declared operations need (a token type,
+  credential, the base or a header every request needs. The key's `help` names the credential the declared operations need (a token type,
   scopes, an access level, a role, an expiry default) when the docs make it matter. A host the person types is `host`,
   `http.host` the domains its pages name (Freshsales' two), else `'*'`; a documented list of regional hosts is
   `choices` with `http.host` those names (Intercom's three API hosts on its key, its three authorize hosts on OAuth 2),
@@ -854,7 +888,8 @@ a provider whose OAuth 2 cannot be declared yet is not declared with a key alone
   authorization, the refresh token goes first.
 - `identify`: the documented request that answers who the credential is, `id` its id path, `name` its display name,
   then its email. With none, a credential check with no `id` on the cheapest read the credential can always make.
-- `http`: `headers` for every header the docs say each request needs, `content-type` included, and no other. `retry`
+- `http`: `headers` for every header the docs say each request needs, `content-type` included, and no other; one
+  that carries a value the person enters or the connection saves names it (Demio's `api-key: '{apiKey}'`). `retry`
   as the docs say: no limit status stated, or a limit that blocks a caller who keeps calling with no stated wait, no
   `retry`; "retry only with `Retry-After`" or "wait until the reset", `onlyStated: true` (with `wait` when another header
   or field states it); a wait in another header or a body field, `wait` with the page's unit; a window of at most 60
@@ -996,7 +1031,7 @@ The core functions keep their names and take an entry. `ProviderDefinition`, `./
 | `connect` | `startConnect(entry, …)` and `finishConnect(entry, …)` run any entry: a form or OAuth 2; an OAuth 2 start takes and returns the plain `values`, and its finish takes them back. The scopes are the entry's; `requireGranted` compares the grant with them and refuses a short one as `rejected` (`scope_missing`). Identify is generic. A failed identify revokes the fresh grant unless `reusesGrant`. `finishConnect` returns `{ secret, values, account }`, typed from the entry. Its `fetch` is optional, defaulting as `client`'s. |
 | `oauth`, `credentials` | Driven by the entry. `refreshGrant(entry, client, refreshToken, { values, fetch? })`. `revokeGrant(entry, { accessToken?, refreshToken?, client?, values, fetch? })` is the one revoke (`client` only for an RFC 7009 revoke); both take the connection's `values`, required for an entry with a plain field, optional with only saved keys, empty with neither: by RFC 7009 or by request, as the entry declares; a 2xx, `invalid_grant`, a revoked grant and the entry's `goneErrors` are done, and an RFC 7009 revoke's 404 (a request revoke's 404 is a missing route). |
 | `paginate` | Unchanged. The walker for the declared shapes is built on it. |
-| `webhooks` | `challengeAnswer(entry.webhook, request, secret)`, then `verifyWebhook(entry.webhook, request, secret)` and `deliveryId(entry.webhook, request)`. |
+| `webhooks` | `challengeAnswer(entry.webhook, request, secret)`, then `verifyWebhook(entry.webhook, request, secret)` and `deliveryId(entry.webhook, request)`, or `eventIds` for a delivery of many events. |
 | `client` (new) | `client(entry, options)` takes the HTTP client's options (`token`, `values?`, `baseUrl?`, `headers?`, `minIntervalMs?`, `beforeRequest?`, `fetch?`) and returns the typed operations, plus `json`, `request` and `paginate` for raw calls. `token` is a string or a function that renews it; a missing or blank one is refused when a request needs it (`token_missing`). `fetch` is the global one by default, or `guardedFetch` for an entry whose host is typed. |
 | `vault` | Unchanged. A connection's plain values are the app's to keep. |
 
@@ -1126,7 +1161,8 @@ Cut from Stage B: a DNS pre-check for an app's own `fetch` (the guarded fetch is
 and paging in the derived fake (an operation's function sees the raw request and answers each page itself); a
 skeleton per sign-in kind (one key skeleton; the guide says how to change `auth`).
 
-OAuth 1, JWT and service-account sign-in, and multipart bodies wait for the first provider that needs them.
+OAuth 1, JWT and service-account sign-in wait for the first provider that needs them; every other mechanism, multipart
+bodies included, waits for three providers.
 
 ## Invariants this phase keeps
 

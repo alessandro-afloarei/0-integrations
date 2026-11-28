@@ -85,7 +85,11 @@ const timestamp = z.strictObject({ header: headerName, unit, toleranceSeconds })
 /** A piece's name in a `name=value,…` header: what splits the pieces never sits in it. */
 const partName = z.string().regex(/^[^\s,=]+$/u, 'a `part` names one `name=value` piece: give it a name with no `,`, `=` or space');
 /** What every webhook kind may declare. */
-const webhookParts = { deliveryId: z.union([z.strictObject({ header: headerName }), z.strictObject({ body: z.array(z.string()).min(1) })]).optional(),
+const EACH_PATH = "a `deliveryId.each` is the events list's path (no empty segment), or `true` for a body that is the list";
+const EACH_ONE = "a `deliveryId` with `each` names one body path: `eventIds` joins several with `:`, so two lists of parts could read alike";
+const webhookParts = { deliveryId: z.union([z.strictObject({ header: headerName }), z.strictObject({ body: z.array(z.string()).min(1),
+  each: z.union([z.literal(true), z.string().refine(path => path.split('.').every(segment => segment !== ''), EACH_PATH)], EACH_PATH).optional() })
+  .refine(id => id.each === undefined || id.body.length <= 1, EACH_ONE)]).optional(),
   challenge: z.strictObject({ when: when.refine(item => item.equals !== undefined || item.in !== undefined, 'a `challenge.when` compares a value: give `equals` or `in`').optional(),
     echo: z.union([z.string().min(1), z.strictObject({ query: z.string().min(1, 'a challenge `query` names its parameter: give the name') }),
       z.strictObject({ header: headerName })]),
@@ -105,6 +109,7 @@ const pathPrefix = z.string().regex(/^\/(?:.*\/)?$/u, '`pathPrefix` is a whole d
 const PAGING_PLACED = 'a GraphQL operation paged only on a shape whose `send` is `variables`, and a path operation never on one';
 const ONE_OF_EACH = 'at most one sign-in of each kind in `auth`: an app picks one by its kind';
 const DELIVERY_SIGNED = 'no header `deliveryId` on a signed webhook (`hmac`, `ed25519`): its signature does not cover a header, so a replay renames it; read the id from the body';
+const RETRY_UNLESS = '`retry.unless` lists one or more conditions, each stating a part: an empty one would hold for every answer and stop every retry';
 const KEY_OR_TOKEN = 'a `key` or a `token` sign-in, never both: the key is the one the person enters';
 const OAUTH_FIRST = 'OAuth 2 first, then the key or token: an entry used whole is its first sign-in, the one providers ask apps for other people to use';
 const OWN_FIRST = "no own `fields`, `http` or `identify` on the first sign-in: its part is the entry's top level";
@@ -148,10 +153,11 @@ const entrySchema = z.strictObject({
   save: z.record(z.string(), value).optional(),
   revoke: z.union([z.strictObject({ url: https, token: z.array(z.enum(['refresh', 'access'])), goneErrors: z.array(z.string()).optional() }),
     z.strictObject({ request, goneErrors: z.array(z.string()).optional() })]).optional(),
-  http: z.strictObject({ baseUrl: https, host: hostPatterns, bases: z.record(z.string(), https).optional(), headers: z.record(headerName, z.string(), { error: issue => (issue.code === 'invalid_key' ? headerMessage : undefined) }).optional(),
+  http: z.strictObject({ baseUrl: https, host: hostPatterns, bases: z.record(z.string(), https).optional(), headers: z.record(headerName, template.regex(/^\P{Cc}*$/u, 'an `http.headers` value holds no control character'), { error: issue => (issue.code === 'invalid_key' ? headerMessage : undefined) }).optional(),
     timeoutMs: z.number().int().positive().optional(), minIntervalMs: z.number().int().nonnegative().optional(),
     retry: z.strictObject({ limit: z.number().int().nonnegative().optional(), maxWaitMs: z.number().int().nonnegative().optional(),
-      defaultWaitMs: z.number().int().nonnegative().optional(), onlyStated: z.literal(true).optional(), wait: wait.optional() }).optional(),
+      defaultWaitMs: z.number().int().nonnegative().optional(), onlyStated: z.literal(true).optional(), wait: wait.optional(),
+      unless: z.array(when.refine(item => Object.keys(item).length > 0, RETRY_UNLESS)).min(1, RETRY_UNLESS).optional() }).optional(),
     rateLimit: z.strictObject({
       when: z.array(condition(whenObject.extend({ wait: wait.optional() }))),
       defaultWaitMs: z.number().int().nonnegative().optional() }).optional() }),
@@ -236,8 +242,10 @@ const sentTemplates = (entry: Entry) => {
 const hmac = (entry: Entry) => (entry.webhook?.kind === 'hmac' ? entry.webhook : undefined);
 /** A webhook whose entry declares what is signed: `hmac` or `ed25519`. */
 const signing = (entry: Entry) => (entry.webhook?.kind === 'hmac' || entry.webhook?.kind === 'ed25519' ? entry.webhook : undefined);
-/** The plain fields an entry reads: in its base, or as `connection.*` in identify and `save`. */
-const plainReads = (entry: Entry) => [...placeholders(entry.http.baseUrl), ...reads(entry, 'connection.')
+/** The names an entry's `http.headers` values read. */
+const headerReads = (entry: Entry) => Object.values(entry.http.headers ?? {}).flatMap(placeholders);
+/** The plain fields an entry reads: in its base or its headers, or as `connection.*` in identify and `save`. */
+const plainReads = (entry: Entry) => [...placeholders(entry.http.baseUrl), ...headerReads(entry), ...reads(entry, 'connection.')
   .map(name => name.slice('connection.'.length))].filter(name => plainFields(entry).includes(name));
 const secretField = (entry: Entry) => (entry.fields ?? []).find(field => field.secret === true)?.name;
 /** An OAuth 2 sign-in's URLs, as the engine reads them. */
@@ -246,11 +254,13 @@ const RETRY_DEFAULT = '`http.retry.defaultWaitMs` at most its `maxWaitMs` (1 000
 const RETRY_ONLY_STATED = "no `http.retry.defaultWaitMs` beside `onlyStated`: an answer that states no wait is not retried, so the default is never read";
 const HOST_PATTERN = "an `http.host` pattern (a domain name, never an address; `*.` and a domain; a non-empty list of those; or `*` alone) exactly when a host (the base's, an OAuth 2 URL's, a token request's) has a placeholder";
 const ANY_HOST = "`http.host: '*'` only on a base whose whole host is one placeholder a person types: a host the token answer names, or one chosen from `choices`, needs a domain";
-const OAUTH_READS = 'every plain field read by an `oauth2` sign-in (in its URLs, the base, or `connection.*`): its connect asks the person for each';
+const OAUTH_READS = 'every plain field read by an `oauth2` sign-in (in its URLs, the base, a header, or `connection.*`): its connect asks the person for each';
 const OAUTH_PLAIN_URLS = 'an `oauth2` URL that names only plain fields (no secret, and no saved value: none exists before the exchange); a refresh URL may name the host the token answer names';
 const HOST_SPLIT = 'the base, `http.bases`, the OAuth 2 URLs and a token request\'s URL on one host when any of them is typed (`hostSplit`): on a typed host a credential goes only to that host';
 const WELL_FORMED_URLS = 'every URL a well-formed template (`hostPart`): `https://`, then letters, digits, `.`, `-` and `{name}`s with an optional literal port, then `/` or the end';
-const HEADERS_WRITTEN_OUT = '`http.headers` values written out in full, with no placeholder (none is ever filled: the braces would be sent)';
+const HEADER_NAMES = "`http.headers` placeholders that name a plain field or a `save` key (never a secret field or `{token}`: a header's value is no credential, and an error may echo it)";
+const HEADER_PLACE = 'no templated `http.headers` value named, in any letter case, `authorization`, `proxy-authorization`, `cookie`, `host`, `content-type`, a header that frames or routes the request (`content-length`, `transfer-encoding`, `connection`, `upgrade`, `expect`, `keep-alive`, `te`, `trailer`, `proxy-connection`) or a sign-in\'s credential header';
+const HEADER_SAVED_REVOKE = 'no `http.headers` value naming a `save` key beside a request revoke (the revoke after a failed identify has no saved value yet)';
 const NEAR_TYPE_NAME = 'no string literal that differs from a type name by its case or one edit (`strng`, `Integer`): write the type name, or another literal';
 const NULLABLE_LITERAL = 'no `nullable` on a parameter whose type is a literal (it would send `null` beside the one value): leave `nullable` out';
 const ONE_QUERY_TEXT = 'each GraphQL operation its own query text: two with the same text are one operation, so declare one';
@@ -309,8 +319,15 @@ const runnable = {
   // A named base is used as written: a `{name}` in it would send the token to a host spelt with braces.
   '`http.bases` written out in full, with no placeholder (none is ever filled)': (entry: Entry) =>
     Object.values(entry.http.bases ?? {}).every(base => placeholders(base).length === 0),
-  // A header the entry sends on every call is sent as written: a `{name}` in it would send the braces.
-  [HEADERS_WRITTEN_OUT]: (entry: Entry) => Object.values(entry.http.headers ?? {}).every(value => placeholders(value).length === 0),
+  // A header is filled from what the connection keeps in plain view; a secret travels only through `send`.
+  [HEADER_NAMES]: (entry: Entry) => headerReads(entry).every(name => plainFields(entry).includes(name) || Object.hasOwn(entry.save ?? {}, name)),
+  // The credential's place stays the credential's, and the request's own headers stay the engine's.
+  [HEADER_PLACE]: (entry: Entry, whole: Entry = entry) => Object.entries(entry.http.headers ?? {}).every(([name, value]) => placeholders(value).length === 0
+    || !['authorization', 'proxy-authorization', 'cookie', 'host', 'content-type', 'content-length', 'transfer-encoding', 'connection', 'upgrade', 'expect',
+      'keep-alive', 'te', 'trailer', 'proxy-connection', ...whole.auth.flatMap(auth => ('send' in auth && 'header' in auth.send ? [auth.send.header] : []))]
+      .includes(name.toLowerCase())),
+  [HEADER_SAVED_REVOKE]: (entry: Entry) => entry.revoke === undefined || 'url' in entry.revoke
+    || !headerReads(entry).some(name => Object.hasOwn(entry.save ?? {}, name)),
   // Otherwise the call is refused, `base_unknown`, when it is made.
   "a call's `base` one of `http.bases`": (entry: Entry) => calls(entry).every(call => call?.base === undefined
     || Object.hasOwn(entry.http.bases ?? {}, call.base)),
@@ -818,9 +835,16 @@ test.each<[Rule, Entry]>([
     revoke: { request: { base: 'api', method: 'POST', path: '/revoke' } } })],
   ['`http.bases` written out in full, with no placeholder (none is ever filled)', defineProvider({ ...key, auth: [{ kind: 'key' }],
     fields: [secret, { name: 'region', title: 'Region' }], http: { ...key.http, bases: { api: 'https://{region}.k.test' } } })],
-  [HEADERS_WRITTEN_OUT, defineProvider({ ...key, auth: [{ kind: 'key' }], fields: [secret, { name: 'region', title: 'Region' }],
-    http: { ...key.http, headers: { 'x-region': '{region}' } } })],
-  [HEADERS_WRITTEN_OUT, defineProvider({ ...key, auth: [{ kind: 'key' }], fields: [secret], http: { ...key.http, headers: { 'x-api-key': 'Key {apiKey}' } } })],
+  ...(['Key {apiKey}', '{token}', '{regoin}'] as const).map((value): [Rule, Entry] => [HEADER_NAMES, defineProvider({ ...key, auth: [{ kind: 'key' }],
+    fields: [secret, { name: 'region', title: 'Region' }], http: { ...key.http, headers: { 'x-region': value } } })]),
+  ...(['authorization', 'proxy-authorization', 'cookie', 'host', 'content-type', 'x-api-key', 'content-length', 'transfer-encoding', 'connection',
+    'upgrade', 'expect', 'keep-alive', 'te', 'trailer', 'proxy-connection', 'Content-Length', 'TE', 'X-Api-Key'] as const).map((name): [Rule, Entry] => [HEADER_PLACE,
+    defineProvider({ ...key, auth: [{ kind: 'key', send: { header: 'x-api-key' } }], fields: [secret, { name: 'region', title: 'Region' }],
+      http: { ...key.http, headers: { [name]: '{region}' } } })]),
+  [HEADER_PLACE, defineProvider({ ...oauth2, scopes: { default: [] }, fields: [secret, { name: 'region', title: 'Region' }],
+    auth: [oauth2.auth[0], { kind: 'key', send: { header: 'x-api-key' } }], http: { ...key.http, headers: { 'x-api-key': '{region}' } } })],
+  [HEADER_SAVED_REVOKE, defineProvider({ ...oauth2, scopes: { default: [] }, save: { tenant: 'id' }, identify: { request: { path: '/me' } },
+    revoke: { request: { method: 'POST', path: '/logout' } }, http: { ...key.http, headers: { 'x-tenant': '{tenant}' } } })],
   ...(['strng', 'Integer', 'numbers', 'boolen', 'UNKNOWN', 'sting'] as const).map((name): [Rule, Entry] => [NEAR_TYPE_NAME, defineProvider({ ...key,
     auth: [{ kind: 'key' }], fields: [secret], operations: { add: { method: 'POST', path: '/items', params: { item: { in: 'body', type: [{ kind: name }] } } } } })]),
   ["`save` keys apart from the fields' names", defineProvider({ ...key, auth: [{ kind: 'key' }],
@@ -1210,6 +1234,8 @@ test.each<[string, Record<string, unknown>]>([
 test.each<[string, Record<string, unknown>, string]>([
   ['a send value with a control character', { auth: [{ kind: 'key', send: { header: 'x-api-key', value: 'k{token}\r\nx-evil: 1' } }] },
     'a header `value` holds no control character'],
+  ...['v1\r\nx-evil: 1', 'v\u00001', '\t'].map((value): [string, Record<string, unknown>, string] => [`an \`http.headers\` value ${JSON.stringify(value)}`,
+    { http: { ...key.http, headers: { 'x-version': value } } }, 'an `http.headers` value holds no control character']),
   ['a challenge that compares nothing', { webhook: { kind: 'ed25519', header: 'x-signature-ed25519', challenge: { when: { path: 'type' }, echo: 'type' } } },
     'a `challenge.when` compares a value: give `equals` or `in`'],
   ['a challenge from an empty query name', { webhook: { kind: 'hmac', header: 'x-signature', challenge: { echo: { query: '' }, text: true, unsigned: true } } },
@@ -1230,6 +1256,10 @@ test.each<[string, Record<string, unknown>, string]>([
   ['a wait with both a header and a path', { retry: { wait: { header: 'x-reset', path: 'wait', unit: 's' } } },
     'a `wait` reads one `header` (or a list of headers) or one `path`'],
   ['a wait in minutes', { retry: { wait: { header: 'x-reset', unit: 'min' } } }, "a wait's `unit` is 's', 'ms', 'epochSeconds', 'epochMs' or 'iso8601'"],
+  ['an empty `retry.unless`', { retry: { unless: [] } }, RETRY_UNLESS],
+  ['an empty `retry.unless` condition', { retry: { unless: [{ status: 429, path: 'policyName', equals: 'DAILY' }, {}] } }, RETRY_UNLESS],
+  ['a `retry.unless` condition on two values', { retry: { unless: [{ header: 'x-retry', path: 'retry', equals: 'false' }] } },
+    'a condition compares one header or one path, and a header only to a string'],
 ])('%s fails the schema, with what to fix', (_, http, message) => {
   const bad = { ...key, auth: [{ kind: 'key' }], fields: [secret], http: { ...key.http, ...http } };
   expect(entrySchema.safeParse(bad).error?.issues.map(issue => issue.message)).toEqual([message]);
@@ -1300,6 +1330,9 @@ test.each<[string, Record<string, unknown>, string]>([
     { deliveryld: { header: 'x-id' } }] as const).map((parts): [string, Record<string, unknown>, string] => ['basic', parts,
       'a `basic` webhook takes only `deliveryId` and `challenge`: its header is `authorization`, leave the rest out']),
   ['standard', { deliveryld: { header: 'webhook-id' } }, 'Unrecognized key: "deliveryld"'],
+  ...['', 'events.', 'a..b'].map((each): [string, Record<string, unknown>, string] => ['standard', { deliveryId: { each, body: ['id'] } }, EACH_PATH]),
+  ['standard', { deliveryId: { each: 'events', body: [] } }, 'Too small: expected array to have >=1 items'],
+  ...[true, 'events'].map((each): [string, Record<string, unknown>, string] => ['standard', { deliveryId: { each, body: ['id', 'type'] } }, EACH_ONE]),
   ...['header', 'signed', 'timestamp', 'prefix', 'secret'].map((part): [string, Record<string, unknown>, string] => ['standard',
     { [part]: part === 'timestamp' ? { header: 'webhook-timestamp' } : 'x' },
     'a `standard` webhook takes no `header`, `signed`, `timestamp`, `prefix` or `secret`: Standard Webhooks fixes them']),
@@ -1312,7 +1345,8 @@ test.each<[string, Record<string, unknown>, string]>([
 test('a header delivery id on a scheme whose id header is signed or that signs nothing, and a body id on a signed one, pass every rule', () => {
   for (const webhook of [{ kind: 'standard', deliveryId: { header: 'webhook-id' } }, { kind: 'basic', deliveryId: { header: 'x-pm-webhook-trace-id' } },
     { kind: 'token', header: 'x-token', deliveryId: { header: 'x-id' } }, { kind: 'hmac', header: 'x-signature', deliveryId: { body: ['id'] } },
-    { kind: 'ed25519', header: 'x-signature-ed25519', deliveryId: { body: ['event.id'] } }] as const) {
+    { kind: 'ed25519', header: 'x-signature-ed25519', deliveryId: { body: ['event.id'] } },
+    { kind: 'hmac', header: 'x-signature', deliveryId: { each: 'events', body: ['id'] } }, { kind: 'token', header: 'x-token', deliveryId: { each: true, body: ['event.id'] } }] as const) {
     const good = defineProvider({ ...key, auth: [{ kind: 'key' }], fields: [secret], webhook });
     expect(Object.keys(runnable).filter(rule => !runnable[rule as Rule](good))).toEqual([]);
     expect(entrySchema.safeParse(good).error).toBeUndefined();
@@ -1350,4 +1384,14 @@ test('an entry whose operations keep every rule passes them all', () => {
 test.each([['json', true], ['request.create', true], ['paginate.all', true], ['then', true],
   ['requests.create', false], ['pages.markdown', false], ['jsonish', false], ['then.later', false], ['thenable', false]])('operation id %s alone is refused: %s', (id, taken) => {
   expect(clashing([id]) !== undefined).toBe(taken);
+});
+
+test('a header filled from a plain field and a saved value, a field named `authorization` among them, passes the schema and every rule', () => {
+  const good = defineProvider({ ...key, fields: [{ name: 'authorization', title: 'Account' }, secret], auth: [{ kind: 'key', send: { header: 'x-api-key' } }],
+    save: { tenant: 'id' }, identify: { request: { path: '/me' } }, http: { ...key.http, headers: { 'x-account': '{authorization}', 'x-tenant': 't-{tenant}', 'x-version': '2' } } });
+  expect(Object.keys(runnable).filter(rule => !runnable[rule as Rule](good))).toEqual([]);
+  expect(entrySchema.safeParse(good).error).toBeUndefined();
+  // A plain field only a header reads is still one an OAuth 2 connect asks for.
+  expect(runnable[OAUTH_READS](defineProvider({ ...oauth2, scopes: { default: [] }, fields: [{ name: 'region', title: 'Region' }],
+    http: { ...key.http, headers: { 'x-region': '{region}' } } }))).toBe(true);
 });

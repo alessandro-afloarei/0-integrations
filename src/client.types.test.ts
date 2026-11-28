@@ -167,6 +167,12 @@ async function defaults(accessToken: string) {
   await finishConnect(signInWith(intercom, 'key'), { secret: { accessToken }, values: { apiHots: 'x' }, fetch });
 }
 
+// The headers naming a saved value go on every call of an app's client: no option leaves them out.
+function savedHeaders() {
+  // @ts-expect-error leaving saved headers out is identify's own request, never an app's option
+  client(acme, { token: 't', beforeSave: true });
+}
+
 // Intercom's OAuth 2 connection keeps its region: a refresh takes `values: { appHost }`, required.
 async function region(refreshToken: string) {
   const app = { clientId: 'c', clientSecret: 's' };
@@ -193,6 +199,7 @@ test('defineProvider keeps an entry with operations', () => {
   expect(defaults).toBeTypeOf('function');
   expect(tokenFinish).toBeTypeOf('function');
   expect(region).toBeTypeOf('function');
+  expect(savedHeaders).toBeTypeOf('function');
   expect(acme.id).toBe('acme');
   expect(typed).toBeTypeOf('function');
 });

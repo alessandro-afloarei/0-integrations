@@ -1,0 +1,62 @@
+// Requests: an answer `retry.unless` names is read whole off the socket, then reported at once, never sent again; a header
+// filled from a saved value goes on every call after identify, never on identify, and never with a CR or an LF in it.
+import type { ServerResponse } from 'node:http';
+import { afterEach, beforeEach, expect, test } from 'vitest';
+import { defineProvider } from '0-integrations/catalogue';
+import { client } from '0-integrations/client';
+import { finishConnect } from '0-integrations/connect';
+import { openWorld, type World } from '../support/world.js';
+
+const base = 'https://api.mech.test/v1';
+const mech = defineProvider({ id: 'mech', name: 'Mechanism', fields: [{ name: 'apiKey', title: 'API key', secret: true }],
+  auth: [{ kind: 'key' }], http: { baseUrl: base, retry: { defaultWaitMs: 300, unless: [{ status: 429, path: 'policyName', equals: 'DAILY' }] } } });
+let world: World;
+beforeEach(async () => { world = await openWorld(); });
+afterEach(() => world.close());
+
+/** A 429 whose body arrives in two chunks, 200 ms apart. */
+const limited = (policy: string) => (_: unknown, response: ServerResponse) => {
+  response.writeHead(429, { 'content-type': 'application/json' });
+  response.write('{"policyName":');
+  setTimeout(() => { response.end(`"${policy}"}`); }, 200);
+};
+
+test('a daily 429 is read whole, then reported: one request at the world', async () => {
+  world.serve([{ url: `${base}/items`, respond: () => Response.json({ ok: true }) }]);
+  world.script(call => call.url === `${base}/items`, limited('DAILY'));
+  const started = Date.now();
+  await expect(client(mech, { token: 'k', fetch: world.fetch }).json('/items')).rejects.toMatchObject({ code: 'rate_limited', status: 429 });
+  expect(Date.now() - started).toBeGreaterThanOrEqual(190);
+  expect(world.seen).toHaveLength(1);
+});
+
+test('a secondly 429 is sent again after the declared wait', async () => {
+  world.serve([{ url: `${base}/items`, respond: () => Response.json({ ok: true }) }]);
+  world.script(call => call.url === `${base}/items`, limited('TEN_SECONDLY_ROLLING'));
+  const started = Date.now();
+  await expect(client(mech, { token: 'k', fetch: world.fetch }).json('/items')).resolves.toEqual({ ok: true });
+  expect(Date.now() - started).toBeGreaterThanOrEqual(490);
+  expect(world.seen).toHaveLength(2);
+});
+
+const tenanted = defineProvider({ id: 'tenanted', name: 'Tenanted', fields: [{ name: 'apiKey', title: 'API key' }, { name: 'apiSecret', title: 'API secret', secret: true }],
+  auth: [{ kind: 'key', send: { header: 'api-secret' } }], save: { tenantId: 'tenants.0.id' }, identify: { request: { path: '/connections' }, id: 'tenants.0.id' },
+  http: { baseUrl: base, headers: { 'api-key': '{apiKey}', 'x-tenant': '{tenantId}' } } });
+const connect = () => finishConnect(tenanted, { secret: { apiSecret: 's' }, values: { apiKey: 'k' }, fetch: world.fetch });
+
+test('identify goes without the saved header; the call after it, and its same-origin hop, carry it', async () => {
+  world.serve([{ url: `${base}/connections`, respond: () => Response.json({ tenants: [{ id: 'tenant-1' }] }) },
+    { url: `${base}/a`, respond: () => new Response(null, { status: 307, headers: { location: `${base}/b` } }) },
+    { url: `${base}/b`, respond: request => (request.headers.get('x-tenant') === 'tenant-1' ? Response.json({ ok: true }) : Response.json({}, { status: 401 })) }]);
+  const { values } = await connect();
+  await expect(client(tenanted, { token: 's', fetch: world.fetch, values }).json('/a')).resolves.toEqual({ ok: true });
+  expect(world.seen.map(call => [call.url, call.headers['api-key'], call.headers['x-tenant'], call.headers['api-secret']]))
+    .toEqual([[`${base}/connections`, 'k', undefined, 's'], [`${base}/a`, 'k', 'tenant-1', 's'], [`${base}/b`, 'k', 'tenant-1', 's']]);
+});
+
+test.each(['tenant-1\r\nx-evil: 1', 'tenant-é'])('a saved value %j reaches no socket', async id => {
+  world.serve([{ url: `${base}/connections`, respond: () => Response.json({ tenants: [{ id }] }) }, { url: /./u, respond: () => Response.json({ ok: true }) }]);
+  const { values } = await connect();
+  await expect(client(tenanted, { token: 's', fetch: world.fetch, values }).json('/a')).rejects.toThrow('header_value_invalid: tenanted {tenantId}');
+  expect(world.seen.map(call => call.url)).toEqual([`${base}/connections`]);
+});

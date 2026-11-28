@@ -1,7 +1,7 @@
 import { identifyAccount, type Account } from './account.js';
 import type { Entered, Entry, Field, Kept, Plain, Secrets, Value, Values, ValuesOption } from './catalogue.js';
 import { ProviderHttpError } from './errors.js';
-import { defaultFetch, filledBase } from './http.js';
+import { defaultFetch, filledBase, filledHeaders } from './http.js';
 import { authorizeUrl, exchangeCode, pkcePair, requestToken, revokeGrant, type Grant, type OAuthClient } from './oauth.js';
 import { checkHosts, hostPart, namedHosts, placeholders, plainFields, plainValue, readPath } from './rules.js';
 
@@ -46,7 +46,7 @@ const plainOf = (entry: Entry, given: Values): Record<string, string> =>
   Object.fromEntries(plainFields(entry).map(field => read(field, given)));
 
 /** A form of the entry's fields, or the provider's authorization URL with the PKCE verifier and the plain values read,
- * every OAuth 2 URL but the refresh URL, and the base, filled and checked with them first. */
+ * every OAuth 2 URL but the refresh URL, the base and the headers, filled and checked with them first. */
 export function startConnect<const E extends Entry>(entry: E, ...options: ByKind<E, [options: OAuthStart<E>], []>):
   Promise<E extends Entry ? ByKind<E, Redirect<E>, Form> : never>;
 export async function startConnect(entry: Entry, options?: OAuthStart): Promise<ConnectStart> {
@@ -59,6 +59,7 @@ export async function startConnect(entry: Entry, options?: OAuthStart): Promise<
   const url = authorizeUrl(entry, { ...options, values, scopes: entry.scopes?.default ?? [], ...(pkce ? { codeChallenge: pkce.challenge } : {}) });
   // The base too, before the person leaves; a value it takes from `save` (Jira's `{cloudId}`) exists only after the exchange.
   if (!placeholders(entry.http.baseUrl).some(name => Object.hasOwn(entry.save ?? {}, name))) filledBase(entry, values);
+  filledHeaders(entry, values, true); // and the headers, the saved ones left out
   return { kind: 'redirect', url: url.toString(), ...(pkce ? { codeVerifier: pkce.verifier } : {}), values };
 }
 
@@ -68,15 +69,17 @@ export async function finishConnect(entry: Entry, input: Omit<OAuthFinish, 'clie
   const [auth] = entry.auth;
   const fetch = input.fetch ?? defaultFetch(entry);
   if (auth.kind !== 'oauth2') {
-    const { secret: secrets = {}, values: plain = {} }: Partial<FormFinish> = 'secret' in input ? input : {};
+    const form: Partial<FormFinish> = 'secret' in input ? input : {};
     // Only the declared fields, each filled, all checked before anything is sent: an entry's templates read them. Each
     // field is read once, so identify is sent the very credential returned. The first secret field is the credential;
     // an app's own entry may declare none, its fault before the caller's.
     const [first, ...rest] = (entry.fields ?? []).filter(field => field.secret);
     if (first === undefined) throw new TypeError(`connect_secret_field_missing: ${entry.id}`);
-    const values = plainOf(entry, plain);
+    const values = plainOf(entry, form.values ?? {});
     // The typed host is checked as a call checks it, before a secret is read: identify may send nothing on the base.
     filledBase(entry, values, hostPart(entry.http.baseUrl) ?? '');
+    filledHeaders(entry, values, true); // and so is a header identify sends
+    const secrets = form.secret ?? {}; // read only now: a refused value never reads it
     const credential = read(first, secrets);
     const secret = Object.fromEntries([credential, ...rest.map(field => read(field, secrets))]);
     if (auth.kind === 'key') return { secret, ...await identifyAccount(entry, { fetch, token: credential[1], values }) };
@@ -88,6 +91,7 @@ export async function finishConnect(entry: Entry, input: Omit<OAuthFinish, 'clie
   if (!('code' in input)) throw new TypeError('oauth_options_required');
   // Read again, as a stored value is trusted no more than a typed one: the token URL is filled from these.
   const values = plainOf(entry, input.values ?? {});
+  filledHeaders(entry, values, true); // as at the start: a hostile value never costs a grant cleanup cannot revoke
   const client = input.client as OAuthClient; // typed by its entry (a public client's has no secret), sent as it says
   const { grant, extras } = await exchangeCode(entry, client, { ...input, values, fetch });
   // A host the token answer names (Wrike's data centre) is kept before identify, which sends to it; never a caller's.

@@ -25,9 +25,9 @@ export const emailoctopus = defineProvider({
   http: { baseUrl: 'https://api.emailoctopus.com', retry: {} },
   identify: { request: { path: '/lists', query: { limit: '1' } } },
   // `EmailOctopus-Signature` is `sha256=` and the hex HMAC-SHA256 of the raw body, keyed by the endpoint's secret. No
-  // timestamp is signed. No delivery id: a request holds up to 1000 events, each `id` "can be used to ensure you only
+  // timestamp is signed. The body is a list of up to 1000 events, each `id` one that "can be used to ensure you only
   // process a certain event once": https://help.emailoctopus.com/article/314-webhooks
-  webhook: { kind: 'hmac', header: 'emailoctopus-signature', prefix: 'sha256=' },
+  webhook: { kind: 'hmac', header: 'emailoctopus-signature', prefix: 'sha256=', deliveryId: { each: true, body: ['id'] } },
   paging: { cursor: { kind: 'cursor', next: 'paging.next.starting_after', send: { query: 'starting_after' } } },
   operations: {
     'lists.list': { docs: `${ref}/List/operation/api_lists_get`, path: '/lists', paging: 'cursor', records: 'data', params: limit,

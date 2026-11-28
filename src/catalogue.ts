@@ -46,13 +46,18 @@ export type Revoke = ({ url: string; token: readonly ('refresh' | 'access')[] } 
 /** A wait an answer states: a header's positive decimal number (of several, the longest present) or a body's number, a
  * duration (`s`, `ms`) or an instant (`epochSeconds`, `epochMs`); or an ISO 8601 instant with its zone (`iso8601`). */
 export type Wait = ({ header: string | readonly string[] } | { path: Path }) & { unit: 's' | 'ms' | 'epochSeconds' | 'epochMs' | 'iso8601' };
-/** `onlyStated`: an answer that states no wait, and a network failure, are not retried. */
-export type Retry = { limit?: number; maxWaitMs?: number; defaultWaitMs?: number; onlyStated?: true; wait?: Wait };
+/** `onlyStated`: an answer that states no wait, and a network failure, are not retried. `unless`: answers never retried,
+ * whatever their status; one holds and the answer is classified at once. */
+export type Retry = { limit?: number; maxWaitMs?: number; defaultWaitMs?: number; onlyStated?: true; wait?: Wait;
+  unless?: readonly When[] };
 export type RateLimit = { when: readonly (When & { wait?: Wait })[]; defaultWaitMs?: number };
 export type Http = { baseUrl: Template;
   /** The hosts a templated URL of the entry may have (the base's, an OAuth 2 URL's, a token request's): a name, `*.` and
    * a domain, a list of those (one must match), or `*` (any) alone. */
-  host?: string | readonly string[]; bases?: Readonly<Record<string, string>>; headers?: Readonly<Record<string, string>>;
+  host?: string | readonly string[]; bases?: Readonly<Record<string, string>>;
+  /** Sent on every call. Each value is a template over the plain fields and the `save` keys; a header naming a saved
+   * value is left out of identify's request and of a token request. */
+  headers?: Readonly<Record<string, Template>>;
   timeoutMs?: number; minIntervalMs?: number; retry?: Retry; rateLimit?: RateLimit };
 export type Errors = { detail?: Path | readonly Path[]; allow?: readonly string[]; failed?: When;
   revoked?: readonly string[]; rules?: readonly { when: When; code: ProviderErrorCode; detail?: string }[] };
@@ -62,7 +67,9 @@ type Timestamp = { header: string; unit?: 'epochMs' | 'iso8601'; toleranceSecond
  * pieces, each piece named `part` a signature, any of which may match; `timestamp.part` reads the timestamp from the
  * same list. `ed25519`: the header is the hex signature of `signed`, the secret the provider's public key in hex.
  * `token`: the header is the secret itself. `basic`: `authorization` is HTTP Basic of the secret, `user:password`.
- * `standard`: Standard Webhooks, the secret base64 after an optional `whsec_`. `deliveryId` is what an app dedupes on.
+ * `standard`: Standard Webhooks, the secret base64 after an optional `whsec_`. `deliveryId` is what an app dedupes on:
+ * with `each`, the delivery is a list of events (at that path, or the body itself with `true`), each deduped on its own
+ * `body` paths.
  * `challenge`: a handshake, its value read at `echo` (a body path where `when` holds, a query parameter or a request
  * header), answered `{ [echo]: <the value> }`, or with `text` the value alone (a query or a header only as `text`;
  * Slack's `url_verification`, Discord's PING, Nylas' GET, Front's `x-front-challenge`); `unsigned`: the handshake
@@ -74,7 +81,7 @@ export type Webhook = (
   | { kind: 'token'; header: string }
   | { kind: 'standard' }
   | { kind: 'basic' }
-) & { deliveryId?: { header: string } | { body: readonly Path[] };
+) & { deliveryId?: { header: string } | { body: readonly Path[]; each?: Path | true };
   challenge?: { unsigned?: true } & ({ when: When; echo: Path; text?: true }
     | { when?: When; echo: { query: string } | { header: string }; text: true }) };
 /** Where a walk writes its next value: a query parameter, a path in a JSON body, or a GraphQL variable. */

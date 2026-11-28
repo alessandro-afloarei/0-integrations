@@ -705,6 +705,51 @@ describe('an OAuth 2 sign-in that reads plain fields', () => {
     expect((await startConnect(jira, start)).values).toEqual({});
   });
 
+  it.each(['a\r\nx-evil: 1', 'é'])('hostile: refuses a value only a header reads (%j) before a URL is returned', async (account) => {
+    const headed = defineProvider({ ...own, fields: [...own.fields, { name: 'account', title: 'Account' }],
+      http: { ...own.http, headers: { 'x-account': '{account}' } } });
+    await expect(startConnect(headed, { ...start, values: { host: 'chat.k.test', account } }))
+      .rejects.toThrow(new TypeError('header_value_invalid: own {account}'));
+  });
+
+  it.each(['a\r\nx-evil: 1', 'é'])('hostile: refuses at the finish a value only a header reads (%j), the code unread, nothing sent', async (account) => {
+    const headed = defineProvider({ ...own, fields: [...own.fields, { name: 'account', title: 'Account' }],
+      http: { ...own.http, headers: { 'x-account': '{account}' } } });
+    const http = fakeFetch([{ url: /./u, respond: () => Response.json(tokenAnswer) }]);
+    let reads = 0;
+    const input = { client: { clientId: 'client', get clientSecret() { reads += 1; return 'secret'; } },
+      get code() { reads += 1; return 'code'; }, redirectUri: callback, codeVerifier: 'v'.repeat(43),
+      values: { host: 'chat.k.test', account }, fetch: http.fetch, onRevokeFailed: vi.fn() };
+    await expect(finishConnect(headed, input)).rejects.toThrow(new TypeError('header_value_invalid: own {account}'));
+    expect(reads).toBe(0);
+    expect(http.calls).toEqual([]);
+    expect(input.onRevokeFailed).not.toHaveBeenCalled();
+  });
+
+  it.each(['a\r\nx-evil: 1', 'é'])('hostile: a plain value (%j) in a header that also names a saved value is refused at the start and the finish', async (account) => {
+    const mixed = defineProvider({ ...own, fields: [...own.fields, { name: 'account', title: 'Account' }], save: { tenant: 'tenant' },
+      http: { ...own.http, headers: { 'x-account': '{account}-{tenant}' } } });
+    await expect(startConnect(mixed, { ...start, values: { host: 'chat.k.test', account } }))
+      .rejects.toThrow(new TypeError('header_value_invalid: own {account}'));
+    const http = fakeFetch([{ url: /./u, respond: () => Response.json(tokenAnswer) }]);
+    let reads = 0;
+    const input = { client: { clientId: 'client', get clientSecret() { reads += 1; return 'secret'; } },
+      get code() { reads += 1; return 'code'; }, redirectUri: callback, codeVerifier: 'v'.repeat(43),
+      values: { host: 'chat.k.test', account }, fetch: http.fetch, onRevokeFailed: vi.fn() };
+    await expect(finishConnect(mixed, input)).rejects.toThrow(new TypeError('header_value_invalid: own {account}'));
+    expect([reads, http.calls.length]).toEqual([0, 0]);
+  });
+
+  it('a header that names a saved value is still left out of the token and identify requests', async () => {
+    const mixed = defineProvider({ ...own, fields: [...own.fields, { name: 'account', title: 'Account' }], save: { tenant: 'tenant' },
+      http: { ...own.http, headers: { 'x-account': '{account}-{tenant}' } } });
+    const http = fakeFetch([{ url: 'https://chat.k.test/oauth/access_token', respond: () => Response.json(tokenAnswer) },
+      { url: /users\/me/u, respond: () => Response.json({ id: 'u', tenant: 't' }) }]);
+    const { values } = await finishConnect(mixed, { client, code: 'code', redirectUri: callback, codeVerifier: 'v'.repeat(43),
+      values: { host: 'chat.k.test', account: 'acme' }, fetch: http.fetch, onRevokeFailed: vi.fn() });
+    expect([values, http.calls.map(call => call.headers['x-account'])]).toEqual([{ host: 'chat.k.test', team: 'main', account: 'acme', tenant: 't' }, [undefined, undefined]]);
+  });
+
   it('refuses a value outside its choices before a URL is returned', async () => {
     await expect(startConnect(own, { ...start, values: { host: 'chat.k.test', team: 'other' } }))
       .rejects.toThrow(new TypeError('connect_field_invalid: team'));
@@ -954,4 +999,25 @@ describe('a host the token answer names', () => {
     expect((await finish(http.fetch, offered)).values).toEqual({ host: 'a.named.test' });
     expect(http.calls.map(call => new URL(call.url).host)).toEqual(['login.named.test', 'a.named.test']);
   });
+});
+
+it("hostile: a form finish refuses a header's value before the input's secret is read", async () => {
+  const headed = defineProvider({ id: 'headed', name: 'Headed', fields: [{ name: 'apiKey', title: 'API key' }, { name: 'apiSecret', title: 'Secret', secret: true }],
+    auth: [{ kind: 'key', send: { header: 'api-secret' } }], identify: { request: { path: '/ping' } },
+    http: { baseUrl: 'https://api.headed.test', headers: { 'api-key': '{apiKey}' } } });
+  const fetch = vi.fn<typeof globalThis.fetch>();
+  let reads = 0;
+  const input = { get secret() { reads += 1; return { apiSecret: 's' }; }, values: { apiKey: 'é' }, fetch };
+  await expect(finishConnect(headed, input)).rejects.toThrow(new TypeError('header_value_invalid: headed {apiKey}'));
+  expect([reads, fetch.mock.calls.length]).toEqual([0, 0]);
+});
+
+it('hostile: a plain header value holding CR LF is refused before the secret is read, nothing sent', async () => {
+  const headed = defineProvider({ id: 'headed', name: 'Headed', fields: [{ name: 'apiKey', title: 'API key' }, { name: 'apiSecret', title: 'Secret', secret: true }],
+    auth: [{ kind: 'key', send: { header: 'api-secret' } }], identify: { request: { path: '/ping' } },
+    http: { baseUrl: 'https://api.headed.test', headers: { 'api-key': '{apiKey}' } } });
+  const fetch = vi.fn<typeof globalThis.fetch>();
+  const secret = { get apiSecret(): string { throw new Error('the secret was read'); } };
+  await expect(finishConnect(headed, { secret, values: { apiKey: 'k\r\nx-evil: 1' }, fetch })).rejects.toThrow(new TypeError('header_value_invalid: headed {apiKey}'));
+  expect(fetch).not.toHaveBeenCalled();
 });

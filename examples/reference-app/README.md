@@ -19,7 +19,8 @@ browser and a provider would.
   list. `DELETE /connections/:connection` revokes the grant where the entry declares a
   revoke, and forgets the connection.
 - `POST /webhooks/:id` (or `GET`, for a handshake) answers a challenge, verifies the delivery and only then reports a
-  repeat of its delivery id.
+  repeat of its delivery id (`{ "duplicate": true }`), or, for a delivery that holds many events, of each event's id,
+  in the list's order (`{ "duplicate": [true, false] }`).
 
 Every route reads at most 1 MiB of body, the app's own choice (the library takes the cap as an argument): past it the
 answer is 413, and a JSON body that does not parse is 400.

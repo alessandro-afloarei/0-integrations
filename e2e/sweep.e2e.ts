@@ -138,13 +138,16 @@ describe.each(signIns)('$label', ({ entry, kind, first, one, label }) => {
       const { request } = fakeDelivery(webhook, { url: `${app.url}/webhooks/${entry.id}`, body: { kit: true } });
       const body = new Uint8Array(await request.arrayBuffer());
       const post = (bytes: Uint8Array, headers = request.headers) => loopbackFetch(request.url, { method: 'POST', headers, body: bytes });
-      expect(await (await post(body)).json()).toEqual({ duplicate: false });
+      // A delivery of many events (the kit writes two) is answered event by event.
+      const each = webhook.deliveryId !== undefined && 'body' in webhook.deliveryId && webhook.deliveryId.each !== undefined;
+      const answer = (duplicate: boolean) => ({ duplicate: each ? [duplicate, duplicate] : duplicate });
+      expect(await (await post(body)).json()).toEqual(answer(false));
       // One body byte changed, or, where the body is not signed, the credential header.
       const headers = new Headers(request.headers);
       const credential = webhook.kind === 'token' ? webhook.header : webhook.kind === 'basic' ? 'authorization' : undefined;
       if (credential !== undefined) headers.set(credential, `${headers.get(credential) ?? ''}x`);
       expect((await post(credential === undefined ? body.map((byte, at) => (at === 1 ? byte ^ 1 : byte)) : body, headers)).status).toBe(401);
-      expect(await (await post(body)).json()).toEqual({ duplicate: webhook.deliveryId !== undefined });
+      expect(await (await post(body)).json()).toEqual(answer(webhook.deliveryId !== undefined));
     });
     if (webhook.challenge) {
       test('answers its challenge', async () => {

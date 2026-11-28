@@ -10,15 +10,18 @@ pin its exact requests. `respondFrom(routes)` answers a request from routes or r
 Any entry, with no module, gives an app a fake: `fakeProvider(entry, { key, values?, account?, client?, code?,
 expiresIn?, operations? })` returns routes for `fakeFetch`. They answer for one credential, `key`, sent as the entry sends it (a
 header, Basic or the query, the base filled from `values` with the engine's own rules): a request without it is 401
-`{ "error": "unauthorized" }`. For a `token` entry, `key` is the value of its secret field (a client secret, a
+`{ "error": "unauthorized" }`, and so is one whose templated `http.headers` differ from those the engine fills from
+`values`, compared as `Headers` sends them, outer spaces trimmed (one naming a saved value is checked on operations
+alone: identify makes the value). For a `token` entry, `key` is the value of its secret field (a client secret, a
 password); for an OAuth 2 entry, the access token its token URL gives.
 
 - Identify's request answers `account`, or by default `kit-account` at the answer paths of `identify.id` and
   `kit-name` at those of `name`: every path a template reads (`'{org.id}/{user.id}'`), else the first of a list.
 - A `token` entry's token request answers `kit-token` (at its `token` path), `expires_in` and, at every
   `tokenAnswer.<path>` the entry reads, `kit-<path>` or the value `values` gives the `save` key that reads it (never
-  over the token or `expires_in`). One whose Basic or body differs
-  from the request the engine sends for `key` is 400 `{ "error": "invalid_client" }`. Its calls then carry `kit-token`.
+  over the token or `expires_in`). One whose Basic or body differs from the request the engine sends for `key`, that
+  lacks a plain templated header the engine sends there or carries one naming a saved value, is 400
+  `{ "error": "invalid_client" }`. Its calls then carry `kit-token`.
 - An OAuth 2 entry's token, refresh and RFC 7009 revoke URLs, filled from `values`, take a form body, or a JSON one
   with `json`, and check the client authentication `clientAuth` declares (a Basic header and no `client_secret` in the
   body, `client_id` alone and no Basic header for a public client, `'none'`, else `client_id` and `client_secret` in the
@@ -113,9 +116,13 @@ isolated existing connection fixture and a tenant with no key; it restores the c
 
 `fakeDelivery(webhook, { url, body?, at?, challenge? })` returns a secret and a delivery signed as the webhook declares,
 for an app's own webhook route: the kit chooses the secret, an Ed25519 pair's public key where the scheme verifies with
-one. The body holds `kit-delivery` at each body path `deliveryId` names. With `challenge`, it is the handshake the
-webhook declares instead, each condition of its `when` met at its body path or in its header, by one value that holds all of them, kept where that field also carries the echo, and there one the engine echoes. `at` is the delivery's time in epoch milliseconds (now by default), written in the unit the
-webhook declares; the secret is the same on every call for one webhook.
+one. The body holds `kit-delivery` at each body path `deliveryId` names; with `deliveryId.each`, it holds a list of two
+events instead, at the `each` path or as the whole body (which replaces the `body` given), with `kit-delivery-1` and
+`kit-delivery-2` at those paths. With `challenge`, it is the handshake the webhook declares instead, never a list of
+events, each condition of its `when` met at its body path or in its header, by one value that holds all of them, kept
+where that field also carries the echo, and there one the engine echoes. `at` is the delivery's time in epoch
+milliseconds (now by default), written in the unit the webhook declares; the secret is the same on every call for one
+webhook.
 
 ## End to end
 

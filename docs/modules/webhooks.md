@@ -5,7 +5,11 @@
 `challengeAnswer` ([below](#receiving-a-delivery)). Use `readCappedBody(request, maxBytes)` before verification: it gives
 the raw bytes, or null past `maxBytes`, starting the stream's cancel without waiting on it.
 `deliveryId(entry.webhook, request)` reads what the entry declares an app dedupes on: a header, or body paths joined
-with `:`, null when one is missing. A catalogue entry on a signed scheme (`hmac`, `ed25519`) declares a body path,
+with `:`, null when one is missing or is no id (a body id is a non-empty string, or a non-negative safe integer as its
+digits: a number past 2^53 would round into another event's). A delivery that holds a list of events declares `deliveryId.each` (the list's path,
+or `true` when the body is the list: EmailOctopus's `{ each: true, body: ['id'] }`), and `eventIds(entry.webhook,
+request)` gives each event's id in the list's order, null for an event without one (null when the list is missing or
+no list); `deliveryId` is then null, and the app dedupes event by event. A catalogue entry on a signed scheme (`hmac`, `ed25519`) declares a body path,
 never a header (the table refuses a header id there): its signature covers no header, so a replay could rename one.
 Read it only after `verifyWebhook` accepted the request: a
 body id such as Stripe's event `id` is no secret, so deduplicating before verifying lets a forged post that copies it

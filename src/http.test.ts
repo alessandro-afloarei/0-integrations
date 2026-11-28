@@ -1808,3 +1808,149 @@ describe("a chosen host: a stored value that is not exactly one of its field's c
     expect({ reads, requests: fake.calls.length }).toEqual({ reads: [], requests: 0 });
   });
 });
+
+/** Stripe's shape: a header says not to retry, on any status. */
+const shouldRetry = defineProvider({ id: 'should-retry', name: 'Should retry', auth: [{ kind: 'key' }],
+  http: { baseUrl: 'https://api.should-retry.test/v1', retry: { unless: [{ header: 'stripe-should-retry', equals: 'false' }] } } });
+
+test("HubSpot's daily 429 is reported at once; its secondly one is retried after the default wait", async () => {
+  const daily = script(hubspot, () => Response.json({ policyName: 'DAILY' }, { status: 429 }), ok);
+  await expect(daily.client.json('/items')).rejects.toMatchObject({ code: 'rate_limited', status: 429 });
+  expect(daily.calls).toHaveLength(1);
+  const secondly = script(hubspot, () => Response.json({ policyName: 'TEN_SECONDLY_ROLLING' }, { status: 429 }), ok);
+  const result = secondly.client.json('/items');
+  await vi.advanceTimersByTimeAsync(9999);
+  expect(secondly.calls).toHaveLength(1);
+  await vi.advanceTimersByTimeAsync(1);
+  expect(await result).toEqual({ ok: true });
+  expect(secondly.calls).toHaveLength(2);
+});
+
+test('a 500 that says not to retry is one request, unavailable; one that says true, or nothing, is retried', async () => {
+  const no = script(shouldRetry, () => Response.json({}, { status: 500, headers: { 'stripe-should-retry': 'false' } }), ok);
+  await expect(no.client.json('/items')).rejects.toMatchObject({ code: 'unavailable', status: 500 });
+  expect(no.calls).toHaveLength(1);
+  for (const headers of [{ 'stripe-should-retry': 'true' }, {}]) {
+    const yes = script(shouldRetry, () => Response.json({}, { status: 500, headers }), ok);
+    const result = yes.client.json('/items');
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(await result).toEqual({ ok: true });
+    expect(yes.calls).toHaveLength(2);
+  }
+});
+
+test('an answer `unless` names carries the wait it states', async () => {
+  const fake = script(shouldRetry, () => Response.json({}, { status: 429, headers: { 'stripe-should-retry': 'false', 'retry-after': '1' } }), ok);
+  await expect(fake.client.json('/items')).rejects.toMatchObject({ code: 'rate_limited', retryAfterMs: 1000 });
+  expect(fake.calls).toHaveLength(1);
+});
+
+test("a body `unless` reads that never arrives within timeoutMs is not retried, and is classified by its status", async () => {
+  const endless = () => new Response(new ReadableStream({ pull: () => new Promise(() => undefined) }), { status: 429 });
+  const slow = { ...hubspot, http: { ...hubspot.http, timeoutMs: 20 } };
+  const fake = script(slow, endless, ok);
+  const result = fake.client.json('/items').catch((e: unknown) => e);
+  await vi.advanceTimersByTimeAsync(60);
+  expect(await result).toMatchObject({ code: 'rate_limited', status: 429 });
+  expect(fake.calls).toHaveLength(1);
+});
+
+test('with `unless`, a network failure is retried as before and a write is never retried', async () => {
+  let first = true;
+  const fake = fakeFetch([{ url: /https:/, respond: () => { if (first) { first = false; throw new TypeError('fetch failed'); } return ok(); } }]);
+  const result = createClient(shouldRetry, { token: () => Promise.resolve('t'), fetch: fake.fetch }).json('/items');
+  await vi.advanceTimersByTimeAsync(1000);
+  expect(await result).toEqual({ ok: true });
+  expect(fake.calls).toHaveLength(2);
+  const write = script(shouldRetry, () => Response.json({}, { status: 500 }), ok);
+  await expect(write.client.json('/items', { method: 'POST', json: {} })).rejects.toMatchObject({ code: 'unavailable' });
+  expect(write.calls).toHaveLength(1);
+});
+
+test('hostile: a 401 `unless` names is reported at once: no renewal, no resend, a write included', async () => {
+  const fake = fakeFetch([{ url: /https:/, respond: () => Response.json({}, { status: 401, headers: { 'stripe-should-retry': 'false' } }) }]);
+  const token = vi.fn((rejected?: string) => Promise.resolve(rejected === undefined ? 't' : 'renewed'));
+  await expect(createClient(shouldRetry, { token, fetch: fake.fetch }).json('/items', { method: 'POST', json: {} })).rejects.toMatchObject({ status: 401 });
+  expect([token.mock.calls, fake.calls.length]).toEqual([[[]], 1]);
+});
+
+test('a 401 `unless` does not name still renews the token and resends, a write included', async () => {
+  let first = true;
+  const fake = fakeFetch([{ url: /https:/, respond: () => { if (first) { first = false; return Response.json({}, { status: 401 }); } return ok(); } }]);
+  const token = vi.fn((rejected?: string) => Promise.resolve(rejected === undefined ? 't' : 'renewed'));
+  expect(await createClient(shouldRetry, { token, fetch: fake.fetch }).json('/items', { method: 'POST', json: {} })).toEqual({ ok: true });
+  expect([token.mock.calls, fake.calls.map(call => call.headers.authorization)]).toEqual([[[], ['t']], ['Bearer t', 'Bearer renewed']]);
+});
+
+/** A key in a plain header beside the secret's, and a tenant identify saves, sent on every later call. */
+const tenanted = defineProvider({ id: 'tenanted', name: 'Tenanted', fields: [{ name: 'apiKey', title: 'API key' }, { name: 'apiSecret', title: 'API secret', secret: true }],
+  auth: [{ kind: 'key', send: { header: 'api-secret' } }], save: { tenantId: 'tenants.0.id' }, identify: { request: { path: '/connections' }, id: 'tenants.0.id' },
+  http: { baseUrl: 'https://api.tenanted.test', headers: { 'api-key': '{apiKey}', 'x-tenant': 'tenant-{tenantId}', 'x-fixed': 'v1' } } });
+const tenantedClient = (values: Record<string, unknown>, extra: { headers?: Record<string, string> } = {}) => {
+  const fake = fakeFetch([{ url: 'https://api.tenanted.test/a', respond: moved('https://api.tenanted.test/b') }, { url: /https:/, respond: ok }]);
+  const token = vi.fn(() => Promise.resolve('secret-value'));
+  return { ...fake, token, http: createClient(tenanted, { token, fetch: fake.fetch, values, ...extra }) };
+};
+
+test.each(['\r', '\n', '\0', 'é', '€'].flatMap(bad => [['apiKey', bad], ['tenantId', bad]]))(
+  'hostile: a header value %s holding %j is refused before the token is read, nothing sent', async (name, bad) => {
+    const fake = tenantedClient({ apiKey: 'k', tenantId: '1', [name]: `x${bad}y` });
+    await expect(fake.http.json('/a')).rejects.toThrow(new TypeError(`header_value_invalid: tenanted {${name}}`));
+    expect(fake.token).not.toHaveBeenCalled();
+    expect(fake.calls).toHaveLength(0);
+  });
+
+test.each([['x-label', 'café-{apiKey}'], ['x-raw', 'v1\r\nx-evil: 1'], ['x-nul', '\0']])(
+  "hostile: an app's own entry whose header template %s itself holds %j is refused before the token is read, nothing sent", async (name, template) => {
+    const own = defineProvider({ ...tenanted, http: { ...tenanted.http, headers: { [name]: template } } });
+    const fake = fakeFetch([{ url: /https:/, respond: ok }]);
+    const token = vi.fn(() => Promise.resolve('secret-value'));
+    await expect(createClient(own, { token, fetch: fake.fetch, values: { apiKey: 'k', tenantId: '1' } }).json('/a'))
+      .rejects.toThrow(new TypeError(`header_value_invalid: tenanted ${name}`));
+    expect([token.mock.calls.length, fake.calls.length]).toEqual([0, 0]);
+  });
+
+test('a header is filled from a plain field and a saved number, and sent on a same-origin hop too', async () => {
+  const fake = tenantedClient({ apiKey: 'k', tenantId: 10254 });
+  await fake.http.json('/a');
+  expect(fake.calls.map(call => [call.url, call.headers['api-key'], call.headers['x-tenant'], call.headers['x-fixed'], call.headers['api-secret']]))
+    .toEqual([['https://api.tenanted.test/a', 'k', 'tenant-10254', 'v1', 'secret-value'], ['https://api.tenanted.test/b', 'k', 'tenant-10254', 'v1', 'secret-value']]);
+});
+
+test.each([[{ apiKey: ' ', tenantId: '1' }, 'apiKey'], [{ apiKey: 'k' }, 'tenantId'], [{ apiKey: 'k', tenantId: { id: 1 } }, 'tenantId']])(
+  'a header whose value is missing or blank (%j) is template_missing, the token unread and nothing sent', async (values, name) => {
+    const fake = tenantedClient(values);
+    await expect(fake.http.json('/x')).rejects.toThrow(new TypeError(`template_missing: tenanted {${name}}`));
+    expect(fake.token).not.toHaveBeenCalled();
+    expect(fake.calls).toHaveLength(0);
+  });
+
+test("an app's header of the same name replaces a filled one; nothing replaces the credential", async () => {
+  const fake = tenantedClient({ apiKey: 'k', tenantId: '1' }, { headers: { 'x-tenant': 'other', 'api-secret': 'app' } });
+  await fake.http.json('/x', { headers: { 'api-key': 'call' } });
+  expect([fake.calls[0]?.headers['x-tenant'], fake.calls[0]?.headers['api-key'], fake.calls[0]?.headers['api-secret']]).toEqual(['other', 'call', 'secret-value']);
+});
+
+test('identify sends no header naming a saved value, and keeps the value a later call sends', async () => {
+  const fake = fakeFetch([{ url: 'https://api.tenanted.test/connections', respond: () => Response.json({ tenants: [{ id: 'abc' }] }) }, { url: /https:/, respond: ok }]);
+  const { values } = await identifyAccount(tenanted, { fetch: fake.fetch, token: 'secret-value', values: { apiKey: 'k' } });
+  await createClient(tenanted, { token: () => Promise.resolve('secret-value'), fetch: fake.fetch, values }).json('/x');
+  expect(fake.calls.map(call => [call.headers['api-key'], call.headers['x-tenant']])).toEqual([['k', undefined], ['k', 'tenant-abc']]);
+});
+
+test('hostile: a saved value an identify answer gives holding CR LF is refused on the next call, nothing sent', async () => {
+  const fake = fakeFetch([{ url: 'https://api.tenanted.test/connections', respond: () => Response.json({ tenants: [{ id: 'a\r\nx-evil: 1' }] }) }, { url: /https:/, respond: ok }]);
+  const { values } = await identifyAccount(tenanted, { fetch: fake.fetch, token: 'secret-value', values: { apiKey: 'k' } });
+  const token = vi.fn(() => Promise.resolve('secret-value'));
+  await expect(createClient(tenanted, { token, fetch: fake.fetch, values }).json('/x')).rejects.toThrow(new TypeError('header_value_invalid: tenanted {tenantId}'));
+  expect([token.mock.calls.length, fake.calls.length]).toEqual([0, 1]);
+});
+
+test("a token sign-in's token request carries a plain-field header and no saved one", async () => {
+  const tokened = defineProvider({ id: 'tokened', name: 'Tokened', fields: [{ name: 'apiKey', title: 'API key' }, { name: 'apiSecret', title: 'Secret', secret: true }],
+    auth: [{ kind: 'token', request: { url: 'https://api.tokened.test/token', body: { key: '{apiKey}', secret: '{apiSecret}' } } }], save: { tenantId: 'id' },
+    identify: { request: { path: '/me' }, id: 'id' }, http: { baseUrl: 'https://api.tokened.test', headers: { 'api-key': '{apiKey}', 'x-tenant': '{tenantId}' } } });
+  const fake = fakeFetch([{ url: 'https://api.tokened.test/token', respond: () => Response.json({ access_token: 'tok' }) }, { url: /https:/, respond: ok }]);
+  await tokenSource(tokened, { secret: { apiSecret: 's' }, values: { apiKey: 'k', tenantId: 't' }, fetch: fake.fetch })();
+  expect(fake.calls.map(call => [call.headers['api-key'], call.headers['x-tenant']])).toEqual([['k', undefined]]);
+});

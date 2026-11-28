@@ -26,7 +26,7 @@ import { GrantRevoked, ProviderHttpError } from './errors.js';
 import { authorizeUrl, exchangeCode, pkcePair, refreshGrant, requestToken, revokeGrant, tokenSource } from './oauth.js';
 import { checkCredentialStore, fakeDelivery, fakeFetch, fakeProvider, kitValues, memoryStores, respondFrom, sequence, type FakeCall } from './testing.js';
 import type { Sealed } from './vault.js';
-import { challengeAnswer, deliveryId, verifyWebhook } from './webhooks.js';
+import { challengeAnswer, deliveryId, eventIds, verifyWebhook } from './webhooks.js';
 
 /** GitLab's personal access token sign-in: these tests send `private-token`. */
 const gitlab = signInWith(gitlabEntry, 'key');
@@ -1063,4 +1063,80 @@ describe('fakeDelivery', () => {
     const { secret, request } = fakeDelivery(webhook, { url, challenge: true });
     expect(await challengeAnswer(webhook, await received(request), secret)?.text()).toBe(expected);
   });
+});
+
+test("the derived fake checks a templated header as the engine fills it: a plain one everywhere, a saved one on operations alone", async () => {
+  const entry = defineProvider({ id: 'tenanted', name: 'Tenanted', fields: [{ name: 'apiKey', title: 'API key' }, { name: 'apiSecret', title: 'Secret', secret: true }],
+    auth: [{ kind: 'key', send: { header: 'api-secret' } }], save: { tenantId: 'tenant' }, identify: { request: { path: '/me' } },
+    http: { baseUrl: 'https://api.tenanted.test', headers: { 'api-key': '{apiKey}', 'x-tenant': '{tenantId}' } },
+    operations: { 'items.list': { docs: 'https://tenanted.test/docs', path: '/items' } } });
+  const { fetch } = fakeFetch(fakeProvider(entry, { key: 'k', values: { apiKey: 'plain' } }));
+  const call = (path: string, headers: Record<string, string>) => fetch(`https://api.tenanted.test${path}`, { headers: { 'api-secret': 'k', ...headers } }).then(answer => answer.status);
+  expect(await Promise.all([call('/me', { 'api-key': 'plain' }), call('/me', { 'api-key': 'plain', 'x-tenant': 'kit-tenantId' }), call('/me', { 'api-key': 'other' }),
+    call('/items', { 'api-key': 'plain', 'x-tenant': 'kit-tenantId' }), call('/items', { 'api-key': 'plain' }), call('/items', { 'api-key': 'plain', 'x-tenant': 'evil' })]))
+    .toEqual([200, 200, 401, 200, 401, 401]);
+});
+
+test("the derived fake compares a templated header as `Headers` sends it: a plain value's outer spaces trimmed", async () => {
+  const entry = defineProvider({ id: 'spaced', name: 'Spaced', fields: [{ name: 'apiKey', title: 'API key' }, { name: 'apiSecret', title: 'Secret', secret: true }],
+    auth: [{ kind: 'key', send: { header: 'api-secret' } }], identify: { request: { path: '/me' } },
+    http: { baseUrl: 'https://api.spaced.test', headers: { 'api-key': '{apiKey}' } } });
+  const values = { apiKey: ' local ' };
+  const { fetch } = fakeFetch(fakeProvider(entry, { key: 'k', values }));
+  const { account } = await finishConnect(entry, { secret: { apiSecret: 'k' }, values, fetch });
+  expect(account).toBeNull();
+  expect(await fetch('https://api.spaced.test/me', { headers: { 'api-secret': 'k', 'api-key': 'other' } }).then(answer => answer.status)).toBe(401);
+});
+
+test("the derived fake checks a token sign-in's token request for its plain templated header, and refuses a saved one there", async () => {
+  const entry = defineProvider({ id: 'tokened', name: 'Tokened', fields: [{ name: 'apiKey', title: 'API key' }, { name: 'apiSecret', title: 'Secret', secret: true }],
+    auth: [{ kind: 'token', request: { url: 'https://api.tokened.test/token', body: { secret: '{apiSecret}' } } }], save: { tenantId: 'tenant' },
+    identify: { request: { path: '/me' } }, http: { baseUrl: 'https://api.tokened.test', headers: { 'api-key': '{apiKey}', 'x-tenant': '{tenantId}' } } });
+  const { fetch } = fakeFetch(fakeProvider(entry, { key: 'k', values: { apiKey: 'plain' } }));
+  expect(await tokenSource(entry, { secret: { apiSecret: 'k' }, values: { apiKey: 'plain' }, fetch })()).toBe('kit-token');
+  const post = (headers: Record<string, string>) => fetch('https://api.tokened.test/token', { method: 'POST',
+    headers: { 'content-type': 'application/x-www-form-urlencoded;charset=UTF-8', ...headers }, body: new URLSearchParams({ secret: 'k' }) }).then(answer => answer.status);
+  expect(await Promise.all([post({ 'api-key': 'plain' }), post({}), post({ 'api-key': 'other' }), post({ 'api-key': 'plain', 'x-tenant': 'kit-tenantId' })]))
+    .toEqual([200, 400, 400, 400]);
+});
+
+test("the derived fake refuses a saved header on the token request when the token answer itself makes that value", async () => {
+  const entry = defineProvider({ id: 'tokened', name: 'Tokened', fields: [{ name: 'apiKey', title: 'API key' }, { name: 'apiSecret', title: 'Secret', secret: true }],
+    auth: [{ kind: 'token', request: { url: 'https://api.tokened.test/token', body: { secret: '{apiSecret}' } } }], save: { tenantId: 'tokenAnswer.tenant' },
+    identify: { request: { path: '/me' } }, http: { baseUrl: 'https://api.tokened.test', headers: { 'api-key': '{apiKey}', 'x-tenant': '{tenantId}' } } });
+  const { fetch } = fakeFetch(fakeProvider(entry, { key: 'k', values: { apiKey: 'plain' } }));
+  const post = (headers: Record<string, string>) => fetch('https://api.tokened.test/token', { method: 'POST',
+    headers: { 'content-type': 'application/x-www-form-urlencoded;charset=UTF-8', ...headers }, body: new URLSearchParams({ secret: 'k' }) }).then(answer => answer.status);
+  expect(await Promise.all([post({ 'api-key': 'plain' }), post({}), post({ 'api-key': 'other' }), post({ 'api-key': 'plain', 'x-tenant': 'kit-tenant' })]))
+    .toEqual([200, 400, 400, 400]);
+});
+
+test('the derived fake checks a saved header on a GraphQL operation, never on identify\'s query', async () => {
+  const me = 'query Me { me { id tenant } }';
+  const entry = defineProvider({ id: 'tenanted', name: 'Tenanted', auth: [{ kind: 'key' }], save: { tenantId: 'data.me.tenant' },
+    identify: { request: { graphql: me }, id: 'data.me.id' }, http: { baseUrl: 'https://api.tenanted.test/graphql', headers: { 'x-tenant': '{tenantId}' } },
+    operations: { items: { docs: 'https://tenanted.test/docs', graphql: 'query Items { items { id } }' } } });
+  const { fetch } = fakeFetch(fakeProvider(entry, { key: 'k' }));
+  const call = (query: string, headers: Record<string, string>) => fetch('https://api.tenanted.test/graphql',
+    { method: 'POST', headers: { authorization: 'Bearer k', 'content-type': 'application/json', ...headers }, body: JSON.stringify({ query }) }).then(answer => answer.status);
+  expect(await Promise.all([call(me, {}), call(entry.operations.items.graphql, { 'x-tenant': 'kit-tenantId' }), call(entry.operations.items.graphql, {}),
+    call(entry.operations.items.graphql, { 'x-tenant': 'evil' })])).toEqual([200, 200, 401, 401]);
+});
+
+test('fakeDelivery with `challenge` on an `each` webhook makes the handshake, never a list of events', async () => {
+  for (const each of [true, 'events'] as const) {
+    const webhook = { kind: 'hmac', header: 'x-sig', deliveryId: { each, body: ['id'] },
+      challenge: { when: { path: 'type', equals: 'url_verification' }, echo: 'challenge' } } as const;
+    const { request } = fakeDelivery(webhook, { url: 'https://app.example.test/webhooks', challenge: true });
+    expect(JSON.parse(await request.text())).toEqual({ type: 'url_verification', challenge: 'kit-challenge' });
+  }
+});
+
+test('fakeDelivery writes a list of two events where `deliveryId.each` says, each with its own id, signed as declared', async () => {
+  for (const webhook of [{ kind: 'hmac', header: 'x-sig', deliveryId: { each: 'events', body: ['id'] } },
+    { kind: 'hmac', header: 'x-sig', prefix: 'sha256=', deliveryId: { each: true, body: ['event.id'] } }] as const) {
+    const { secret, request } = fakeDelivery(webhook, { url: 'https://app.example.test/webhooks', body: { kit: true } });
+    const delivery = { method: 'POST', url: request.url, headers: request.headers, rawBody: new Uint8Array(await request.arrayBuffer()) };
+    expect([verifyWebhook(webhook, delivery, secret), eventIds(webhook, delivery)]).toEqual([true, ['kit-delivery-1', 'kit-delivery-2']]);
+  }
 });

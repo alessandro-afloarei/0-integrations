@@ -35,7 +35,11 @@ const me = await api.json('/users/me');
   (`TypeError('base_host_refused: <entry id>')`, before the token is read).
 - `minIntervalMs` replaces the entry's.
 - `headers` are merged with the entry's, a header of the same name winning; an operation's header parameters go over
-  both, and the credential is set last.
+  both, and the credential is set last. An entry's header may be a template over the plain fields and the `save` keys
+  (Demio's `api-key: '{apiKey}'`), filled from `values` before the token is read: a missing or blank value is
+  `template_missing`, a value (the template's own characters included) holding a character outside printable ASCII,
+  space and tab `header_value_invalid`, and
+  nothing is sent. One naming a `save` key is left out of identify's request and of a token sign-in's token request.
 - `beforeRequest(url)` runs once per call before anything is sent (an app's metering). What it throws reaches the
   caller. The URL it sees never holds a credential sent in the query.
 
@@ -69,13 +73,14 @@ a declared body wait counts on any answer that holds it; a wait already past, or
 rule's own `wait` (GitHub's reset) raises the wait to the later of the two, for the retry and the error; alone it does
 not satisfy `retry.onlyStated`. No wait is longer than `retry.maxWaitMs`, and a retry never comes before the wait an
 answer names: one longer than the cap is not retried, and its error carries it as `retryAfterMs`. With
-`retry.onlyStated` (Jira), an answer that names no wait and a network failure are not retried. A call not marked
-idempotent, a timeout (it is `unavailable` at once), a 501, any other 4xx no such rule marks and an `address_blocked`
-refusal are never retried; an idempotent DELETE is. A GET is idempotent unless `idempotent` says otherwise. The limit
-counts per request sent: a redirect hop and the resend after a 401 each get their own. An error answer is a
-`ProviderHttpError` or a `GrantRevoked` ([errors](errors.md)), classified by the entry's rules. An error the app's own
-`fetch` throws reaches the caller as it is, unless it is a network failure (`unavailable`); the library's own errors
-never hold the URL.
+`retry.onlyStated` (Jira), an answer that names no wait and a network failure are not retried. An answer
+`retry.unless` names (HubSpot's daily 429) is never retried, a 401 never renewed: its error is reported at once, with
+the wait it states. A call not marked idempotent, a timeout (it is `unavailable` at once), a 501, any other 4xx no such
+rule marks and an `address_blocked` refusal are never retried; an idempotent DELETE is. A GET is idempotent unless
+`idempotent` says otherwise. The limit counts per request sent: a redirect hop and the resend after a 401 each get
+their own. An error answer is a `ProviderHttpError` or a `GrantRevoked` ([errors](errors.md)), classified by the
+entry's rules. An error the app's own `fetch` throws reaches the caller as it is, unless it is a network failure
+(`unavailable`); the library's own errors never hold the URL.
 
 ## The address guard
 

@@ -1,7 +1,7 @@
 import { createHash, createHmac, createPublicKey, timingSafeEqual, verify } from 'node:crypto';
 import type { Webhook } from './catalogue.js';
 import { instantMs } from './http-response.js';
-import { echoable, holds, parseJson, readPath } from './rules.js';
+import { echoable, holds, parseJson, readPath, textOf } from './rules.js';
 
 export { readCappedBody } from './http-response.js';
 
@@ -80,16 +80,29 @@ export function verifyWebhook(webhook: Webhook, request: WebhookRequest, secret:
   });
 }
 
-/** What an app dedupes a delivery on: the declared header, or the body's paths joined with `:`; null when one is missing.
- * Read it only after `verifyWebhook` accepted the request. */
+/** What an app dedupes a delivery on: the declared header, or the body's id (`idOf`); null when it is missing, or with
+ * `each`. Read it only after `verifyWebhook` accepted the request. */
 export function deliveryId(webhook: Webhook, request: WebhookRequest): string | null {
   const source = webhook.deliveryId;
   if (source === undefined) return null;
   if ('header' in source) return request.headers.get(source.header) || null;
+  return source.each === undefined ? idOf(source.body, parseJson(Buffer.from(request.rawBody).toString('utf8'))) : null;
+}
+
+/** Each event's id in a `deliveryId.each` delivery, in the list's order, read as `deliveryId` reads one; null when the
+ * list is missing or no list. Read it only after `verifyWebhook` accepted the request. */
+export function eventIds(webhook: Webhook, request: WebhookRequest): readonly (string | null)[] | null {
+  const source = webhook.deliveryId;
+  if (source === undefined || 'header' in source || source.each === undefined) return null;
   const body = parseJson(Buffer.from(request.rawBody).toString('utf8'));
-  const parts = source.body.map(path => readPath(body, path));
-  return parts.every((part): part is string | number => (typeof part === 'string' && part !== '') || typeof part === 'number')
-    ? parts.join(':') : null;
+  const list = source.each === true ? body : readPath(body, source.each);
+  return Array.isArray(list) ? list.map(event => idOf(source.body, event)) : null;
+}
+
+/** The parts at `paths` in `value` joined with `:`, each a non-empty string or a non-negative safe integer; else null. */
+function idOf(paths: readonly string[], value: unknown): string | null {
+  const parts = paths.map(path => textOf(readPath(value, path)));
+  return parts.every(part => part !== null) ? parts.join(':') : null;
 }
 
 /** The answer to a handshake the entry declares, or null. The request is verified first unless the challenge is

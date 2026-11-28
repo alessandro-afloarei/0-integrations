@@ -26,7 +26,7 @@ import { stripe } from './catalogue/stripe.js';
 import { tidycal } from './catalogue/tidycal.js';
 import { todoist } from './catalogue/todoist.js';
 import { zendesk } from './catalogue/zendesk.js';
-import { challengeAnswer, deliveryId, readCappedBody, verifyWebhook, type WebhookRequest } from './webhooks.js';
+import { challengeAnswer, deliveryId, eventIds, readCappedBody, verifyWebhook, type WebhookRequest } from './webhooks.js';
 
 // The real comparison, watched: the Basic test reads what reached it.
 vi.mock('node:crypto', async original => {
@@ -871,4 +871,43 @@ test('a Basic header is compared as a digest: every length reaches the compariso
     verifyWebhook(mailjet.webhook, basic(header), 'user:pass');
     expect(compared.mock.calls.map(([a, b]) => [a.byteLength, b.byteLength])).toEqual([[32, 32]]);
   }
+});
+
+const batched: Webhook = { kind: 'hmac', header: 'x-sig', deliveryId: { each: 'events', body: ['id'] } };
+const listed: Webhook = { kind: 'hmac', header: 'x-sig', deliveryId: { each: true, body: ['event.id'] } };
+const events = (text: string, webhook = batched) => eventIds(webhook, request({}, Buffer.from(text)));
+
+test.each(['{"events":{}}', '{"events":null}', '{"events":"a"}', '{"events":1}', '{}', 'not json', '[{"id":"a"}]'])(
+  'eventIds is null when the list is missing or no list: %s', text => { expect(events(text)).toBeNull(); });
+
+test('eventIds gives each event its id, in order: null for an element that is no object or holds no id that reads as one', () => {
+  expect(events('{"events":[]}')).toEqual([]);
+  expect(events('{"events":[{"id":"a"},1,null,"x",[],{"id":12},{"id":9007199254740993},{"id":1.5},{"id":-1},{"id":""},{"id":"a"},{}]}'))
+    .toEqual(['a', null, null, null, null, '12', null, null, null, null, 'a', null]);
+});
+
+test('eventIds reads a nested path in each event of a top-level list, own keys only', () => {
+  expect(events('[{"event":{"id":"a"}},{"event":{}},{"constructor":{"id":"b"}}]', listed)).toEqual(['a', null, null]);
+  const own: Webhook = { kind: 'hmac', header: 'x-sig', deliveryId: { each: true, body: ['__proto__.id'] } };
+  expect(events('[{"__proto__":{"id":"p"}},{}]', own)).toEqual(['p', null]);
+  expect(events('{"events":[{"id":"a"}]}', listed)).toBeNull();
+});
+
+test('eventIds reads 1,000 events; deliveryId is null for a webhook whose events each carry an id', () => {
+  const thousand = JSON.stringify({ events: Array.from({ length: 1000 }, (_, n) => ({ id: `e${String(n)}` })) });
+  expect(events(thousand)?.length).toBe(1000);
+  expect(deliveryId(batched, request({}, Buffer.from(thousand)))).toBeNull();
+  expect(eventIds(stripe.webhook, request({}, Buffer.from('{"id":"evt_1"}')))).toBeNull();
+});
+
+test.each([['9007199254740993', null], ['9007199254740992', null], ['12', '12'], ['1.5', null], ['-1', null], ['1e21', null], ['1e400', null], ['"evt_1"', 'evt_1']])(
+  'a body delivery id %s reads %j: a number that is no non-negative safe integer is none, never a rounded id', (raw, id) => {
+    const numbered: Webhook = { kind: 'hmac', header: 'x-sig', deliveryId: { body: ['id'] } };
+    expect(deliveryId(numbered, request({}, Buffer.from(`{"id":${raw}}`)))).toBe(id);
+  });
+
+test('a body delivery id of two paths is null when one is no safe integer', () => {
+  const pair: Webhook = { kind: 'hmac', header: 'x-sig', deliveryId: { body: ['meta.version', 'meta.id'] } };
+  expect(deliveryId(pair, request({}, Buffer.from('{"meta":{"version":"2.0","id":9007199254740993}}')))).toBeNull();
+  expect(deliveryId(pair, request({}, Buffer.from('{"meta":{"version":"2.0","id":7}}')))).toBe('2.0:7');
 });

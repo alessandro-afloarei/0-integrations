@@ -3,9 +3,9 @@ import ky, { HTTPError, isNetworkError, isTimeoutError } from 'ky';
 import type { Call, Entry, Method, Values } from './catalogue.js';
 import { ProviderHttpError } from './errors.js';
 import { blockedHost, guardedFetch, refusal } from './guard.js';
-import { backoffMs, classify, declaredLimit, declaredWait, emptyAnswers, responseJson, retryPolicy, sentWith } from './http-response.js';
+import { backoffMs, classify, codeOf, declaredLimit, declaredWait, emptyAnswers, responseJson, retryPolicy, sentWith } from './http-response.js';
 import { retryAfterMs } from './retry-after.js';
-import { checkHosts, fill, hostPart, namedHosts, parseJson, placeholders, plainValue } from './rules.js';
+import { checkHosts, fill, holds, hostPart, namedHosts, parseJson, placeholders, plainFields, plainValue } from './rules.js';
 
 /** A call holds one body at most: a JSON one or a form. */
 export type RequestOptions = {
@@ -159,6 +159,27 @@ export function filledBase(entry: Entry, values: Values, baseUrl = entry.http.ba
   return filled;
 }
 
+/** The entry's `http.headers`, each filled from the plain fields and the `save` keys, never a secret or the token; one
+ * naming a `save` key left out `beforeSave` (identify's request and a token request, which come before the value), its
+ * plain values still checked. A value holding anything but printable ASCII, space and tab would end or split the header:
+ * refused before it is sent, a character the template itself holds included. */
+export function filledHeaders(entry: Entry, values: Values, beforeSave = false): [name: string, value: string][] {
+  const saved = Object.keys(entry.save ?? {});
+  const named = [...plainFields(entry).map(field => field.name), ...saved];
+  const printable = /^[\t\x20-\x7e]*$/u;
+  return Object.entries(entry.http.headers ?? {}).flatMap(([header, template]): [string, string][] => {
+    const later = beforeSave && placeholders(template).some(name => saved.includes(name));
+    const value = fill(template, name => {
+      if (later && saved.includes(name)) return '';
+      const given = named.includes(name) ? plainValue(values, name) : undefined;
+      if (given !== undefined && !printable.test(String(given))) throw new TypeError(`header_value_invalid: ${entry.id} {${name}}`);
+      return given;
+    }, entry.id);
+    if (!printable.test(value)) throw new TypeError(`header_value_invalid: ${entry.id} ${header}`);
+    return later ? [] : [[header, value]];
+  });
+}
+
 /** The base a declared call names (`Call.base`), as an app's own base: one of `http.bases`, used as written, so one with a
  * placeholder is refused; the client checks every declared URL before it sends (`checkHosts`). */
 export function callBase(entry: Entry, { base }: Call): { baseUrl?: string } {
@@ -183,10 +204,11 @@ export type HttpOptions = {
   beforeRequest?: (url: URL) => void | Promise<void>;
 };
 
-export function createClient(entry: Entry, input: HttpOptions): HttpClient {
+/** `beforeSave`: identify's client, which leaves out a header naming a `save` key, since identify makes the value. */
+export function createClient(entry: Entry, input: HttpOptions, beforeSave = false): HttpClient {
   // Filled once, on the first read: a wrong value throws before it is sent, never when the client is built. An app's
   // own base is used as given. Read without a trailing slash, so a path after it never makes `//` (`https://x/v1/` + `/a`).
-  let base: { url: string; origin: string } | undefined;
+  let base: { url: string; origin: string; headers: [string, string][] } | undefined;
   const based = () => {
     if (base) return base;
     checkHosts(entry, input.values); // every declared URL well formed, the hosts one: before an own base or a named one is used
@@ -196,7 +218,7 @@ export function createClient(entry: Entry, input: HttpOptions): HttpClient {
     const authority = hostPart(entry.http.baseUrl) ?? ''; // well formed: `checkHosts` ran
     if (input.baseUrl !== undefined && placeholders(authority).length > 0
       && origin !== new URL(filledBase(entry, input.values ?? {}, authority)).origin) throw new TypeError(`base_host_refused: ${entry.id}`);
-    return (base = { url, origin });
+    return (base = { url, origin, headers: filledHeaders(entry, input.values ?? {}, beforeSave) });
   };
   const [auth] = entry.auth;
   const queried = 'send' in auth && 'query' in auth.send ? Object.keys(auth.send.query) : [];
@@ -204,6 +226,10 @@ export function createClient(entry: Entry, input: HttpOptions): HttpClient {
   const onlyStated = entry.http.retry?.onlyStated === true;
   const wait = entry.http.retry?.wait;
   const limits = entry.http.rateLimit?.when ?? [];
+  const unless = entry.http.retry?.unless ?? [];
+  /** An answer `retry.unless` names: reported as it is, never sent again. */
+  const stops = (answer: { status: number; headers: Headers; body: unknown }) =>
+    unless.some(rule => holds(rule, { ...answer, code: codeOf(entry.errors, answer.body) }));
   const timeoutMs = entry.http.timeoutMs ?? 30_000;
   const minIntervalMs = input.minIntervalMs ?? entry.http.minIntervalMs ?? 0;
   let nextSend = 0;
@@ -244,7 +270,7 @@ export function createClient(entry: Entry, input: HttpOptions): HttpClient {
     const limit = (options.idempotent ?? method === 'GET') && !options.signal ? retry.limit : 0;
     let headers: Headers;
     try {
-      headers = new Headers(entry.http.headers);
+      headers = new Headers(based().headers);
       for (const [key, header] of [...Object.entries(input.headers ?? {}), ...Object.entries(options.headers ?? {})]) headers.set(key, header);
       if (credential) headers.set(...credential);
       // A form's type over the entry's and the app's.
@@ -272,11 +298,14 @@ export function createClient(entry: Entry, input: HttpOptions): HttpClient {
             const mayLimit = status >= 400 && limits.some(rule => [undefined, 'error', status].includes(rule.status));
             if ((!RETRIED.includes(status) && !mayLimit) || retryCount >= limit) return;
             const now = Date.now();
-            const read = mayLimit || (wait !== undefined && 'path' in wait && !retryAfterMs(headers, now));
+            // An `unless` condition reads the body only for a path or a provider code, on the statuses it names.
+            const mayStop = unless.some(rule => (rule.path !== undefined || rule.detail !== undefined) && [undefined, 'error', status].includes(rule.status));
+            const read = mayLimit || mayStop || (wait !== undefined && 'path' in wait && !retryAfterMs(headers, now));
             const text = read ? await retryBody(response, timeoutMs) : '';
             // A body that never arrives is not retried: the answer is classified by its status and headers.
             if (text === null) return;
             const body = parseJson(text);
+            if (stops({ status, headers, body })) return;
             const declared = mayLimit ? declaredLimit(classify(entry, { status, headers, data: body }, now)) : undefined;
             const limited = status === 429 || declared !== undefined;
             if (!limited && !RETRIED.includes(status)) return;
@@ -339,8 +368,10 @@ export function createClient(entry: Entry, input: HttpOptions): HttpClient {
     const sendAs = (bearer: string) => follow(url, bearer, credentialOf(entry, bearer, input.values ?? {}), options);
     const bearer = await token();
     const response = await sendAs(bearer);
-    // A 401 a rate-limit rule marks is a limit, not a refused token: never renewed and sent before its stated time.
-    if (response.status !== 401 || declaredLimit(classify(entry, response))) return response;
+    // A 401 a rate-limit rule marks is a limit, not a refused token: never renewed and sent before its stated time. One
+    // `retry.unless` names is reported as it is: neither renewed nor sent again.
+    if (response.status !== 401 || declaredLimit(classify(entry, response))
+      || stops({ status: 401, headers: response.headers, body: response.data })) return response;
     const renewed = await renew(bearer);
     return renewed === bearer ? response : sendAs(renewed);
   };
