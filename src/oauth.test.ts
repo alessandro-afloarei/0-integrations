@@ -4,6 +4,7 @@ import { GrantRevoked, ProviderHttpError } from './errors.js';
 import { authorizeUrl, exchangeCode, pkcePair, refreshGrant, requestToken, revokeGrant, tokenSource } from './oauth.js';
 import { defineProvider, type Entry } from './catalogue.js';
 import { figma } from './catalogue/figma.js';
+import { getresponse } from './catalogue/getresponse.js';
 import { google } from './catalogue/google.js';
 import { hubspot } from './catalogue/hubspot.js';
 import { microsoft } from './catalogue/microsoft.js';
@@ -152,6 +153,11 @@ test.each([['an OAuth body', () => Response.json({ error: 'invalid_grant' }, { s
   const revoke = fakeFetch([{ url: /https:/, respond }]);
   await expect(revokeGrant(hubspot, { refreshToken: 'old', client, fetch: revoke.fetch })).rejects.toEqual(limited);
   expect([refresh.calls.length, revoke.calls.length]).toEqual([1, 1]);
+});
+
+test("a refresh answered 429 carries the wait the entry's `retry.wait` reads, as a call's 429 does (GetResponse's reset header)", async () => {
+  const fetch = fakeFetch([{ url: /https:/, respond: () => Response.json({}, { status: 429, headers: { 'x-ratelimit-reset': '5' } }) }]).fetch;
+  await expect(refreshGrant(getresponse, client, 'old', { fetch })).rejects.toEqual(new ProviderHttpError('rate_limited', 429, null, { retryAfterMs: 5000 }));
 });
 
 test('a refresh and an RFC 7009 revoke answered 503 are `unavailable` and carry the wait', async () => {

@@ -3,7 +3,7 @@ import { lookupNames } from './account.js';
 import type { Entry, Kept, Plain, Values, ValuesOption, When } from './catalogue.js';
 import { GrantRevoked, ProviderHttpError } from './errors.js';
 import { callBase, callRequest, createClient, defaultFetch, filledBase, filledHeaders, type ProviderResponse } from './http.js';
-import { classify, codeOf, readCappedBody, responseJson, safeDetail, sentWith } from './http-response.js';
+import { classify, codeOf, declaredWait, readCappedBody, responseJson, safeDetail, sentWith } from './http-response.js';
 import { retryAfterMs } from './retry-after.js';
 import { checkHosts, ENGINE_PARAMS, fill, holds, namedHosts, oauthUrls, parseJson, placeholders, plainFields, plainValue, readPath } from './rules.js';
 
@@ -135,7 +135,10 @@ async function send(c: Context, entry: Entry, secrets: readonly string[], work: 
   }
   if (exchange) return response; // the exchange reads every answer itself
   // Whatever the body says: a limit or an outage is no refusal of the grant.
-  if (response.status === 429 || response.status >= 500) throw new ProviderHttpError(response.status === 429 ? 'rate_limited' : 'unavailable', response.status, null, { retryAfterMs: retryAfterMs(response.headers, Date.now()) });
+  if (response.status === 429 || response.status >= 500) {
+    const stated = declaredWait(entry.http.retry?.wait, { status: response.status, headers: response.headers, body: undefined }, Date.now()); // a header's, on a 429
+    throw new ProviderHttpError(response.status === 429 ? 'rate_limited' : 'unavailable', response.status, null, { retryAfterMs: retryAfterMs(response.headers, Date.now(), stated) });
+  }
   // A refusal is read from its body: oauth4webapi reads a `WWW-Authenticate` challenge (Doorkeeper's on every error) first.
   if (!response.ok && response.headers.has('www-authenticate')) {
     return new Response(response.body, { status: response.status, headers: [...response.headers].filter(([name]) => name !== 'www-authenticate') });

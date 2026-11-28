@@ -379,8 +379,9 @@ type TokenRequest = { url: Template; body: Record<string, Template>; json?: true
   `OAuthClient<typeof entry>` has no `clientSecret` (Firecrawl, Brevo).
 - `oauth2.refreshUrl` is where a refresh posts (Figma's `/v1/oauth/refresh`); the code exchange still posts to
   `tokenUrl`. A refresh answer without a `refresh_token` keeps the one sent. A refresh and an RFC 7009 revoke answered
-  429 are `rate_limited`, carrying the answer's wait, and a 5xx `unavailable` with its wait, whatever the body says:
-  never `GrantRevoked`. Neither is retried.
+  429 are `rate_limited`, carrying the answer's wait (its `Retry-After`, else the header the entry's `retry.wait`
+  names, as a call's 429 reads it), and a 5xx `unavailable` with its wait, whatever the body says: never
+  `GrantRevoked`. Neither is retried.
 - A code exchange's answer is read and classified as a `token` sign-in's token answer is (below), by the same
   function, since no grant existed; a 200 the entry's `failed` marks is `rejected` too.
   `GrantRevoked` means a grant that existed (a refresh, a call). A refusal of the exchange, a refresh or a revoke is
