@@ -50,6 +50,19 @@ test('a null list before the count is invalid_response, after the requests alrea
   expect([seen, world.seen.length]).toEqual([[{ id: 'a' }], 2]);
 });
 
+// The same walk with no count: only an empty list ends it, so a page that leaves the list out is malformed.
+const uncounted = defineProvider({ id: 'mech', name: 'Mechanism', auth: [{ kind: 'key' }], http: { baseUrl: 'https://api.mech.test/v1' },
+  paging: { members: { kind: 'offset', send: { query: 'offset' }, list: 'members' } },
+  operations: { 'members.list': { path: '/members', paging: 'members', records: 'members', result: { members: [{ id: 'string' }] } } } });
+
+test('without a count, a page that leaves the list out is invalid_response, never the end of the walk', async () => {
+  world.script(any, body('{"members":[{"id":"a"}]}'), body('{"total_items":1}'), body('{"members":[]}'));
+  const seen: unknown[] = [];
+  await expect((async () => { for await (const member of client(uncounted, { token: 'k', fetch: world.fetch }).members.list()) seen.push(member); })())
+    .rejects.toMatchObject({ code: 'invalid_response', detail: 'missing_fields' });
+  expect([seen, world.seen.length]).toEqual([[{ id: 'a' }], 2]);
+});
+
 const boards = defineProvider({ id: 'mech', name: 'Mechanism', auth: [{ kind: 'key' }], http: { baseUrl: 'https://api.mech.test/v2' },
   paging: { items: { kind: 'cursor', next: 'data.boards.0.items_page.cursor', send: { variables: 'cursor' } } },
   operations: { 'items.list': { kind: 'read', paging: 'items', records: 'data.boards.0.items_page.items',
