@@ -1,9 +1,9 @@
 import { defineProvider } from '../catalogue.js';
 
-/** Ramp: OAuth 2 for other businesses, its app made under Company, Developer; Ramp issues the client after its partner
- * review ("Approval is required before production access": https://docs.ramp.com/llms-guides/build-with-ramp.txt).
- * Live hosts only (https://docs.ramp.com/llms-guides/getting-started.txt). A 429 "can block subsequent requests for 60
- * seconds": https://docs.ramp.com/llms-guides/rate-limiting.txt */
+/** Ramp: OAuth 2 for other businesses, on an app the developer creates under Company, Developer, which Ramp approves
+ * before production access: https://docs.ramp.com/llms-guides/build-with-ramp.txt. Live hosts only
+ * (https://docs.ramp.com/llms-guides/getting-started.txt). A 429 "can block subsequent requests for 60 seconds":
+ * https://docs.ramp.com/llms-guides/rate-limiting.txt */
 const account = { id: 'string', 'account_name?': 'string', 'account_number_last_four?': 'string', 'account_subtype?': 'string',
   'connection_provider?': 'string', 'financial_institution_name?': 'string', 'has_ach_details?': 'boolean' } as const;
 const transaction = { id: 'string', 'state?': 'string', 'merchant_name?': 'string', 'memo?': 'string', 'card_id?': 'string',
@@ -12,9 +12,8 @@ const vendor = { id: 'string', 'name?': 'string', 'display_name?': 'string', 'co
   'vendor_owner_id?': 'string', 'created_at?': 'string', 'updated_at?': 'string' } as const;
 const pageSize = { page_size: { in: 'query', type: 'integer', description: '20 by default, from 2 to 100.' } } as const;
 const address = { in: 'body', type: { address_line_1: 'string', 'address_line_2?': 'string', city: 'string', country: 'string',
-  postal_code: 'string', 'state?': 'string' }, description: 'The state is required for addresses in US, CA and AU.' } as const;
-const written = { country: { in: 'body', type: 'string', description: 'Two letters; US when left out on a create.' },
-  state: { in: 'body', type: 'string', description: 'A two-letter US state; required when the country is US.' }, address } as const;
+  postal_code: 'string', 'state?': 'string' },
+  description: 'Ramp mails this vendor\'s check payments to its address on file. The state is required for addresses in US, CA and AU.' } as const;
 const vendorId = { vendor_id: { in: 'path', type: 'string', required: true } } as const;
 const ref = 'https://docs.ramp.com/developer-api/v1/api';
 
@@ -80,13 +79,17 @@ export const ramp = defineProvider({
     'vendors.create': { docs: `${ref}/vendors#post-developer-v1-vendors`, method: 'POST', path: '/vendors', kind: 'write',
       params: { name: { in: 'body', type: 'string' },
         business_vendor_contacts: { in: 'body', type: { email: 'string', 'first_name?': 'string', 'last_name?': 'string',
-          'phone?': 'string' }, required: true, description: 'The vendor\'s contact.' }, ...written },
+          'phone?': 'string' }, required: true, description: 'The vendor\'s contact.' },
+        country: { in: 'body', type: 'string', description: 'Two letters; US when left out.' },
+        state: { in: 'body', type: 'string', description: 'A two-letter US state, such as VA; ignored for non-US vendor countries.' },
+        address },
       result: vendor },
-    // Changes a vendor's name, description, country and address only.
+    // Changes a vendor's name, description, country and state only; never its address, where its checks are mailed.
     'vendors.update': { docs: `${ref}/vendors#patch-developer-v1-vendors-vendor-id`, method: 'PATCH', path: '/vendors/{vendor_id}',
       kind: 'write', params: { ...vendorId, name: { in: 'body', type: 'string' },
         display_name: { in: 'body', type: 'string', description: 'An empty string clears it.' },
-        description: { in: 'body', type: 'string' }, ...written },
+        description: { in: 'body', type: 'string' }, country: { in: 'body', type: 'string', description: 'Two letters.' },
+        state: { in: 'body', type: 'string', description: 'A two-letter US state; required when the country is US.' } },
       result: vendor },
   },
 });
