@@ -23,8 +23,8 @@ export const monday = defineProvider({
     retry: { onlyStated: true, wait: { path: 'errors.0.extensions.retry_in_seconds', unit: 's' } } },
   identify: { request: { graphql: 'query Me { me { id name email } }' }, id: 'data.me.id', name: ['data.me.name', 'data.me.email'] },
   errors: { detail: 'errors.0.extensions.code', failed: { path: 'errors.0' } },
-  // "If the cursor is `null`, there are no more items to fetch." (the items page); an unknown board answers no board, so
-  // the first page is `invalid_response`.
+  // "If the cursor is `null`, there are no more items to fetch." (the items page); a page that holds no board is
+  // `invalid_response`.
   paging: { boards: { kind: 'page', send: { variables: 'page' }, list: 'data.boards' },
     items: { kind: 'cursor', next: 'data.boards.0.items_page.cursor', send: { variables: 'cursor' } } },
   operations: {
