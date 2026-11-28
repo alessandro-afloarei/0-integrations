@@ -44,6 +44,8 @@ const acme = defineProvider({
       result: { 'a.b': [{ whole: 'string' }], a: { b: [{ split: 'string' }] } } },
     // Without `records`, a paged operation yields each page whole, as its `result` says.
     'pages.all': { path: '/pages', paging: 'cursor', result: { n: 'integer', 'next?': 'string' } },
+    // A records list under an optional key is named without its `?`.
+    'members.list': { path: '/members', paging: 'cursor', records: 'data.members', result: { 'data?': { 'members?': [{ id: 'string' }] } } },
     // A list at the answer's top level is the records themselves.
     'builds.list': { path: '/builds', paging: 'cursor', result: [{ id: 'string', 'number?': 'integer' }] },
     user: { path: '/user' },
@@ -64,6 +66,7 @@ function typed() {
   expectTypeOf<Yielded<ReturnType<typeof api.issues.list>>>().branded.toEqualTypeOf<Issue>();
   expectTypeOf(api.issues.list({ teamId: 'T1' })).toEqualTypeOf<AsyncGenerator<Yielded<ReturnType<typeof api.issues.list>>, void, undefined>>();
   expectTypeOf<Yielded<ReturnType<typeof api.events.list>>>().branded.toEqualTypeOf<{ whole: string }>();
+  expectTypeOf<Yielded<ReturnType<typeof api.members.list>>>().branded.toEqualTypeOf<{ id: string }>();
   expectTypeOf<Yielded<ReturnType<typeof api.pages.all>>>().branded.toEqualTypeOf<{ n: number; next?: string }>();
   expectTypeOf<Yielded<ReturnType<typeof api.builds.list>>>().branded.toEqualTypeOf<{ id: string; number?: number }>();
   expectTypeOf<Awaited<ReturnType<typeof api.issues.get>>>().branded.toEqualTypeOf<{ id: string; assignee?: string; raw: unknown } | null>();

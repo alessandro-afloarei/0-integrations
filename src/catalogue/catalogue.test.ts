@@ -184,7 +184,7 @@ const entrySchema = z.strictObject({
     z.strictObject({ kind: z.literal('cursor'), next: z.string(), more: z.string().optional(), send: where }),
     z.strictObject({ kind: z.literal('page'), send: where, list: z.string().optional(), more: z.string().optional(),
       zeroBased: z.literal(true, '`zeroBased` is `true` or left out (the first page is 1)').optional(), total: total.optional() }),
-    z.strictObject({ kind: z.literal('offset'), send: where, list: z.string().optional(), more: z.string().optional() }),
+    z.strictObject({ kind: z.literal('offset'), send: where, list: z.string().optional(), more: z.string().optional(), total: total.optional() }),
     z.strictObject({ kind: z.literal('last'), next: z.string().min(1, "a `last` shape's `next` is the key of the last record that holds the next value: give it one"),
       send: where, list: z.string().optional(), more: z.string().optional() }),
     z.strictObject({ kind: z.literal('linkHeader'), pathPrefix }),
@@ -476,6 +476,13 @@ const runnable = {
   "an operation on a `page`, `offset` or `last` shape whose `records` is the shape's `list` (both left out for a list at the answer's top level)": (entry: Entry) =>
     operations(entry).every(op => { const shape = op.paging === undefined ? undefined : entry.paging?.[op.paging];
       return shape === undefined || pagedRecords(op, shape); }),
+  // Without a count, a page that leaves the optional list out is malformed: the walk would fail at its last page.
+  "a `page` or `offset` operation whose `records` list is a `key?` in its `result` declares a `total`": (entry: Entry) =>
+    operations(entry).every(op => { const shape = op.paging === undefined ? undefined : entry.paging?.[op.paging];
+      if (!(shape?.kind === 'page' || shape?.kind === 'offset') || shape.total !== undefined || op.records === undefined) return true;
+      const dot = op.records.lastIndexOf('.');
+      const parent = dot === -1 ? op.result : shapeAt(op.result, op.records.slice(0, dot));
+      return typeof parent !== 'object' || !Object.hasOwn(parent, `${op.records.slice(dot + 1)}?`); }),
   // A GraphQL request has room only in its variables, and a path request has none there.
   [PAGING_PLACED]: (entry: Entry) => operations(entry).every(op => {
     const shape = op.paging === undefined ? undefined : entry.paging?.[op.paging];
@@ -838,6 +845,7 @@ test.each<[Rule, Entry]>([
     ['`notFound` only on an operation with no `paging`', { list: { path: '/items', paging: 'cursor', notFound: 'null' } }],
     ["an `operations[].records` path to a list in the operation's `result`", { list: { path: '/items', records: 'data.itemz', result: { data: { items: ['string'] } } } }],
     ["an `operations[].records` path to a list in the operation's `result`", { list: { path: '/items', records: 'data', result: { data: { items: ['string'] } } } }],
+    ["an `operations[].records` path to a list in the operation's `result`", { list: { path: '/items', records: 'members?', result: { 'members?': ['string'] } } }],
     ['`params[].enum` only on a `type: \'string\'` parameter', { list: { path: '/items', params: { n: { in: 'query', type: 'integer', enum: ['1', '2'] } } } }],
     [NULLABLE_LITERAL, { add: { method: 'POST', path: '/items', params: { flag: { in: 'body', type: true, required: true, nullable: true } } } }],
     [NULLABLE_LITERAL, { add: { method: 'POST', path: '/items', params: { kind: { in: 'body', type: 'reply', nullable: true } } } }],
@@ -889,6 +897,9 @@ test.each<[Rule, Entry]>([
     { echo: { query: 'challenge' }, when: { path: 'type', detail: 'ping' }, text: true, unsigned: true }] as const)
     .map((challenge): [Rule, Entry] => ["a `webhook.challenge.when` with no `status` or `detail`, reading a body `path` when `echo` is one (a query or a header may leave `when` out)",
       defineProvider({ ...key, auth: [{ kind: 'key' }], fields: [secret], webhook: { kind: 'standard', challenge } })]),
+  ...(['page', 'offset'] as const).map((kind): [Rule, Entry] => ["a `page` or `offset` operation whose `records` list is a `key?` in its `result` declares a `total`",
+    defineProvider({ ...key, auth: [{ kind: 'key' }], fields: [secret], paging: { list: { kind, send: { query: kind }, list: 'data.items' } },
+      operations: { 'items.list': { docs: 'https://k.test/docs/items', path: '/items', paging: 'list', records: 'data.items', result: { data: { 'items?': ['string'] } } } } })]),
   ["an operation on a `page`, `offset` or `last` shape whose `records` is the shape's `list` (both left out for a list at the answer's top level)", defineProvider({ ...key,
     auth: [{ kind: 'key' }], fields: [secret], paging: { page: { kind: 'page', send: { query: 'page' }, list: 'items' } },
     operations: { 'items.list': { docs: 'https://k.test/docs/items', path: '/items', paging: 'page', records: 'result.items',
@@ -1247,7 +1258,10 @@ test.each<[Record<string, unknown>, string]>([
   ...['a.__proto__.x', 'constructor', 'page.prototype', 'page..number', '', 'page.'].map((body): [Record<string, unknown>, string] => [{ kind: 'cursor', next: 'next', send: { body } },
     'a `body` place is a dotted path of keys: no empty segment, and no `__proto__`, `constructor` or `prototype`']),
   [{ kind: 'cursor', next: 'next', send: { query: 'cursor' }, total: { pages: 'pages' } }, 'Unrecognized key: "total"'],
-  [{ kind: 'offset', send: { query: 'offset' }, total: { entries: 'total' } }, 'Unrecognized key: "total"'],
+  [{ kind: 'last', next: 'id', send: { query: 'after' }, total: { entries: 'total' } }, 'Unrecognized key: "total"'],
+  [{ kind: 'nextUrl', next: 'next', total: { entries: 'total' } }, 'Unrecognized key: "total"'],
+  [{ kind: 'linkHeader', total: { entries: 'total' } }, 'Unrecognized key: "total"'],
+  [{ kind: 'offset', send: { query: 'offset' }, total: { pages: '' } }, "a `total` is a path to the answer's count: give it"],
   [{ kind: 'page', send: { query: 'page' }, total: { pages: 'pages', entries: 'total' } }, 'a `total` counts `pages` or `entries`: give one of them'],
   [{ kind: 'page', send: { query: 'page' }, total: {} }, 'a `total` counts `pages` or `entries`: give one of them'],
   [{ kind: 'page', send: { query: 'page' }, total: { entries: '' } }, "a `total` is a path to the answer's count: give it"],

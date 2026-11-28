@@ -548,7 +548,7 @@ So a failed 2xx can be a revoked grant, match a rule or be a rate limit before i
 ```ts
 type Paging =
   | { kind: 'cursor'; next: Path; more?: Path; send: Where; size?: Size }
-  | { kind: 'offset'; send: Where; list?: Path; more?: Path }
+  | { kind: 'offset'; send: Where; list?: Path; more?: Path; total?: { pages: Path } | { entries: Path } }
   | { kind: 'page'; send: Where; list?: Path; more?: Path; zeroBased?: true; size?: Size;
       total?: { pages: Path } | { entries: Path } }
   | { kind: 'last'; next: Path; send: Where; list?: Path; more?: Path }
@@ -587,7 +587,12 @@ a shape's `send` writes: the walk sends it.
   and a falsy `more` ends the walk where it stands. Declare `total` where a page past the last answers the last page
   again, or where no page states what it answers; cite the field's meaning. Pages counted from 1 are cited as for any
   `page` shape.
-- `offset`: the `page` kind's walk and stop rules, run by the same loader, with another next value: nothing on the first
+  With `total`, a list that is missing or `null` counts as empty: the walk ends there only once the count is reached,
+  and before it the page is `invalid_response` (`missing_fields`). Without `total`, a missing list is malformed. A list
+  of another type (a string, an object) is malformed either way. Declare it for a records list the page marks optional
+  or nullable, beside a count the page states.
+- `offset`: the `page` kind's walk and stop rules, run by the same loader, with another next value. `total` belongs to
+  `offset` as to `page`, with the same rules. The next value: nothing on the first
   request, then the offset sent (0 for the first page) plus the number of entries in the page's `list`, a record the
   parser skips included, in `send`'s place (a string in the query, a number in the body). The count is one rule for
   every provider and needs no page size, and no answer can move the walk backwards: an offset the answer names

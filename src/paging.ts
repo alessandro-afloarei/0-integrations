@@ -73,8 +73,9 @@ function withCursor(where: Where, options: RequestOptions, cursor: string | numb
  * the answer's own last entry, so a skipped record still gives it. A missing list, or one that is no list, is
  * `invalid_response`: a malformed answer never reads as an empty list. A list with the same JSON text as the page
  * before's or the first page's is `page_repeated`: the provider ignores the value, or answers its first page past the
- * end, and would never end. A `page` list with `total` also ends once the pages, or the entries (a skipped record
- * included), it read reach the number each answer names; an empty page before then is `invalid_response`. */
+ * end, and would never end. A `page` or `offset` list with `total` also ends once the pages, or the entries (a skipped
+ * record included), it read reach the number each answer names; an empty page before then is `invalid_response`, and
+ * a list missing or null is an empty page. */
 function listed(http: HttpClient, shape: Listed, path: string, options: RequestOptions) {
   let previous: string | undefined;
   let first: string | undefined;
@@ -82,14 +83,15 @@ function listed(http: HttpClient, shape: Listed, path: string, options: RequestO
   return async (page: string | undefined) => {
     const answer = await http.json(path, page === undefined ? options
       : withCursor(shape.send, options, shape.kind === 'last' ? page : Number(page)));
-    const list = shape.list === undefined ? answer : readPath(answer, shape.list);
+    const found = shape.list === undefined ? answer : readPath(answer, shape.list);
+    const list = (found === undefined || found === null) && 'total' in shape ? [] : found; // the count decides
     if (!Array.isArray(list)) throw new ProviderHttpError('invalid_response', null, 'missing_fields');
     const seen = JSON.stringify(list);
     if (previous !== undefined && (seen === previous || seen === first)) throw new ProviderHttpError('invalid_response', null, 'page_repeated');
     previous = seen;
     first ??= seen;
     if (shape.kind === 'last') return { items: [answer], skipped: [], cursor: list.length === 0 ? null : nextCursor(shape, answer, list.at(-1)) };
-    const total = shape.kind === 'page' ? shape.total : undefined;
+    const { total } = shape;
     const count = total && readPath(answer, 'pages' in total ? total.pages : total.entries);
     read += total && 'pages' in total ? 1 : list.length;
     // A count that is no count, or an empty page before it is reached, would end the walk short.

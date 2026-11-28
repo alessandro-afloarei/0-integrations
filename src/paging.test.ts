@@ -382,6 +382,64 @@ test('offset: a record the parser skips still counts, so the next offset never s
   expect(fake.calls.map(call => call.url)).toEqual(['https://api.acme.test/things', 'https://api.acme.test/things?offset=3']);
 });
 
+const counted = { kind: 'offset', send: { query: 'offset' }, list: 'items', total: { entries: 'total_items' } } as const;
+const missingFields: unknown = expect.objectContaining({ code: 'invalid_response', detail: 'missing_fields' });
+test('offset with total: stops at the entries the answer counts, the offset growing by each list', async () => {
+  const walked = await pageWalk(counted, [{ items: [1, 2], total_items: 5 }, { items: [3, 4], total_items: 5 }, { items: [5], total_items: 5 }, { items: [5], total_items: 5 }]);
+  expect(walked.urls).toEqual(['https://api.acme.test/items', 'https://api.acme.test/items?offset=2', 'https://api.acme.test/items?offset=4']);
+  expect([walked.pages.length, walked.error]).toEqual([3, undefined]);
+  const paged = await pageWalk({ kind: 'offset', send: { query: 'offset' }, list: 'items', total: { pages: 'totalPages' } },
+    [{ items: [1], totalPages: 2 }, { items: [2], totalPages: 2 }, { items: [3], totalPages: 2 }]);
+  expect([paged.urls.length, paged.error]).toEqual([2, undefined]);
+});
+test('with total, a list missing or null on the page that reaches the count ends the walk; before it, it is missing_fields', async () => {
+  for (const last of [{ total_items: 2 }, { items: null, total_items: 2 }]) {
+    // A record removed between pages: the count drops to what was read, on a page with no list.
+    const ended = await pageWalk(counted, [{ items: [1, 2], total_items: 3 }, last, { items: [9], total_items: 2 }]);
+    expect([ended.urls.length, ended.pages.length, ended.error]).toEqual([2, 2, undefined]);
+    const past = await pageWalk(counted, [{ items: [1, 2], total_items: 4 }, { items: [3, 4], total_items: 4 }, last]);
+    expect([past.urls.length, past.error]).toEqual([2, undefined]);
+    const empty = await pageWalk(counted, [{ ...last, total_items: 0 }, { items: [9], total_items: 0 }]);
+    expect([empty.urls.length, empty.pages.length, empty.error]).toEqual([1, 1, undefined]);
+    const early = await pageWalk(counted, [{ items: [1], total_items: 3 }, { ...last, total_items: 3 }, { items: [9], total_items: 3 }]);
+    expect([early.urls.length, early.pages.length, early.error]).toEqual([2, 1, missingFields]);
+  }
+  for (const answer of [{ items: 'x', total_items: 0 }, { items: {}, total_items: 0 }, {}, { items: null }]) {
+    const malformed = await pageWalk(counted, [answer, answer]);
+    expect([malformed.urls.length, malformed.pages, malformed.error]).toEqual([1, [], missingFields]);
+  }
+});
+test('without total, a missing or null list is still missing_fields on page and offset', async () => {
+  for (const kind of ['page', 'offset'] as const) {
+    for (const answer of [{ total_items: 0 }, { items: null, total_items: 0 }]) {
+      const walked = await pageWalk({ kind, send: { query: kind }, list: 'items' }, [answer, answer]);
+      expect([walked.urls.length, walked.error]).toEqual([1, missingFields]);
+    }
+  }
+});
+test('offset with total: a count that is no non-negative safe integer is missing_fields; a repeat is page_repeated', async () => {
+  for (const total of ['"3"', '-1', '1.5', String(2 ** 53), '1e400', 'null', 'true', undefined]) {
+    const answer = `{"items":[1]${total === undefined ? '' : `,"total_items":${total}`}}`;
+    const walked = await pageWalk(counted, [answer, answer]);
+    expect([walked.urls.length, walked.pages, walked.error], total).toEqual([1, [], missingFields]);
+  }
+  const repeated = await pageWalk(counted, [{ items: [1], total_items: 9 }, { items: [1], total_items: 9 }]);
+  expect([repeated.urls.length, repeated.error]).toEqual([2, expect.objectContaining({ code: 'invalid_response', detail: 'page_repeated' })]);
+});
+test('a paged operation whose last page leaves its list out yields nothing for that page and throws nothing', async () => {
+  const members = defineProvider({ id: 'members', name: 'Members', auth: [{ kind: 'key' }], http: { baseUrl: 'https://api.acme.test' },
+    paging: { members: { kind: 'offset', send: { query: 'offset' }, list: 'members', total: { entries: 'total_items' } } },
+    operations: { 'members.list': { path: '/members', paging: 'members', records: 'members', result: { 'members?': [{ id: 'string' }], 'total_items?': 'integer' } } } });
+  const fake = fakeFetch([{ url: /https:/, respond: sequence(() => Response.json({ members: [{ id: 'a' }], total_items: 1 }),
+    () => Response.json({ total_items: 1 })) }]);
+  const seen: unknown[] = [];
+  for await (const member of client(members, { token, fetch: fake.fetch }).members.list()) seen.push(member);
+  expect([seen, fake.calls.length]).toEqual([[{ id: 'a' }], 1]);
+  const empty = fakeFetch([{ url: /https:/, respond: () => Response.json({ members: null, total_items: 0 }) }]);
+  for await (const member of client(members, { token, fetch: empty.fetch }).members.list()) seen.push(member);
+  expect([seen.length, empty.calls.length]).toEqual([1, 1]);
+});
+
 const render = { kind: 'last', next: 'cursor', send: { query: 'cursor' } } as const;
 test('last: the first request sends no cursor, then the last record\'s; an empty list ends the walk', async () => {
   const walked = await pageWalk(render, [[{ deploy: { id: 'd1' }, cursor: 'c1' }, { deploy: { id: 'd2' }, cursor: 'c2' }],
