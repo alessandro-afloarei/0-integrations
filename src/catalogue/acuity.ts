@@ -17,6 +17,9 @@ export const acuity = defineProvider({
     { name: 'apiKey', title: 'API key', secret: true,
       help: 'Under Integrations in Acuity: for one Acuity account. An app that many Acuity users connect to uses the OAuth 2 sign-in, as Acuity recommends.' }] }],
   scopes: { default: ['api-v1'] },
+  // Disables the access token, the grant's one token; a form holding the client's id and secret.
+  revoke: { client: { url: 'https://acuityscheduling.com/oauth2/disconnect', token: 'access',
+    body: { access_token: '{token}', client_id: '{clientId}', client_secret: '{clientSecret}' } } },
   http: { baseUrl: 'https://acuityscheduling.com/api/v1', retry: { defaultWaitMs: 1_000 } },
   identify: { request: { path: '/me' }, id: 'id', name: ['name', 'email'] },
   errors: { detail: 'error' },
