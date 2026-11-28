@@ -6,7 +6,7 @@ import { linear } from '0-integrations/catalogue/linear';
 import { zoominfo } from '0-integrations/catalogue/zoominfo';
 import { fakeDelivery, fakeProvider, kitValues } from '0-integrations/testing';
 import { stateCookie } from '../examples/reference-app/app.js';
-import { browse, GOOD_KEY, openApp } from './support/derive.js';
+import { browse, GOOD_KEY, openApp, sampleArgs, sentFor } from './support/derive.js';
 import { loopbackFetch, openWorld, type World } from './support/world.js';
 
 let world: World;
@@ -60,7 +60,18 @@ test('three calls at once on an expiring grant refresh it once, under the lock',
   world.serve(fakeProvider(linear, { key: GOOD_KEY, expiresIn: 30 }));
   const app = await open([linear]);
   const { connection } = await (await browse(world.fetch, `${app.url}/connect/linear`)).json() as { connection: string };
-  const calls = await Promise.all([1, 2, 3].map(() => app.send('POST', `/connections/${connection}/calls/teams.list`, {})));
+  const before = world.seen.length;
+  // A call that is one request (no paging), so two requests at the world are the two other calls.
+  const get = linear.operations['issues.get'];
+  const sent = sentFor(get);
+  // The first refresh is held until the two other calls, finding the lock taken, have called on the grant still held;
+  // it then answers a grant that lives past the 15-minute refresh margin, so no call refreshes again.
+  world.script(call => call.body.includes('grant_type=refresh_token'), (_request, response) => void (async () => {
+    while (world.seen.slice(before).filter(sent).length < 2) await new Promise(resolve => { setTimeout(resolve, 5); });
+    response.writeHead(200, { 'content-type': 'application/json' })
+      .end(JSON.stringify({ access_token: GOOD_KEY, token_type: 'bearer', refresh_token: 'kit-refresh', expires_in: 3600 }));
+  })());
+  const calls = await Promise.all([1, 2, 3].map(() => app.send('POST', `/connections/${connection}/calls/issues.get`, sampleArgs(get))));
   expect([calls.map(call => call.status), asked('grant_type=refresh_token')]).toEqual([[200, 200, 200], 1]);
 });
 
