@@ -45,10 +45,14 @@ one takes five steps:
    design's [`auth` section](docs/design/entries-and-engine.md#auth) gives every sign-in rule. Declare every sign-in
    the provider documents in one pass: its OAuth 2 grant first, then its key or token, which may declare its own
    `fields`, `http.baseUrl` and `host`, and `identify` when they differ from OAuth 2's (Outline's key on a host the
-   person types; [sign-in alternatives](docs/design/entries-and-engine.md#sign-in-alternatives)). Start from
-   the entry of the same sign-ins: a key, `src/catalogue/serpapi.ts`; OAuth 2 and a key, `src/catalogue/linear.ts`; an
-   OAuth 2 grant alone, `src/catalogue/microsoft.ts` (drop the skeleton's secret field: the grant is the secret);
-   a token request, `src/catalogue/zoom.ts`. Write every header name
+   person types; [sign-in alternatives](docs/design/entries-and-engine.md#sign-in-alternatives)). An OAuth 2 whose
+   client the provider issues only after a partner review is declared when its public pages document the whole flow
+   (authorize and token URLs, scopes, refresh), its leading comment naming the review (an OAuth 2 sign-in has no
+   `help`); a URL or scope given only after onboarding is left out, and the provider waits or declares its key alone.
+   The key is then the second sign-in, its field's `help` saying "for your own account" where the page says so.
+   Start from the entry of the same sign-ins: a key, `src/catalogue/serpapi.ts`; OAuth 2 and a key,
+   `src/catalogue/linear.ts`; an OAuth 2 grant alone, `src/catalogue/microsoft.ts` (drop the skeleton's secret field:
+   the grant is the secret); a token request, `src/catalogue/zoom.ts`. Write every header name
    in lowercase (`x-api-key`). Pick one or two `categories`, the main one first; declare the operations of that
    category's template, each with its own `docs` page (`search` beside `list` when the docs give a search endpoint);
    follow the result-shape rules. A fact you cannot cite from the provider's page stays out. In short:
@@ -135,7 +139,7 @@ entry:
   the entry's fields; a send's `value` holds no control character and never spells out a default (`'{token}'`, or
   `authorization: Bearer {token}`), and no field is named `token`;
 - names in each template only what that place allows;
-- lists one or more sign-ins, at most one of each kind, never a key beside a token, OAuth 2 first when there is one,
+- lists one or more sign-ins, at most one of each kind, OAuth 2 first when there is one and a token after a key,
   and an own part (`fields`, `http` of only `baseUrl` and `host`, `identify`) only on a later key or token sign-in;
 - is one the engine can run, each sign-in on its own: a key or token entry has exactly one secret field, a key entry
   reads no token answer (except in an `id` or `name` list ending on a path of identify's requested answer, beside an
@@ -152,7 +156,8 @@ entry:
   one in its `url`, whose host placeholder needs `http.host`), sends the secret field in its body or Basic, and its
   `send` names no secret field; a sign-in's field names are unique; a field's `choices` are a non-empty list of
   unique values holding its `default`, each of them and the `default` fills every declared URL to a host `http.host`
-  takes, and a secret field has neither; a host chosen from `choices` needs a domain in `http.host`, never `'*'`;
+  takes, and a secret field has neither; a host chosen from `choices` needs a domain in `http.host`, never `'*'`, and
+  at most one such field fills a host on each sign-in (an environment that moves two hosts declares its live ones);
 - declares a webhook the engine can trust: `{body}` is signed (by default, or in `signed`), and `{timestamp}` exactly
   when a timestamp is declared, read apart from the signature (another `part` or header) and in the unit its page states
   (seconds unless `unit` is `epochMs` or `iso8601`), its `deliveryId` a body path the page names as the event's or the

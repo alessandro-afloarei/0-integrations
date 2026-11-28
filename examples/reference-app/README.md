@@ -13,7 +13,9 @@ browser and a provider would.
   come from the app's own `oauth` configuration, per entry: a client's secret goes only to the host the app registered
   it on, so the route reads nothing from the browser's query. `POST /connect/:id` connects a key
   or token entry from `{ secret, values }`.
-- `GET /callback/:id` finishes it: the state must match the cookie, and is used once; the answer clears the cookie. The secret is sealed and stored.
+- `GET /callback/:id` finishes it: the state must match the cookie, and is used once; the answer clears the cookie. The
+  query goes to `finishConnect` as `callback`, for an entry that keeps a value it carries. The secret is sealed and
+  stored.
 - `POST /connections/:connection/calls/:operation` calls an operation the entry declares, never one of the client's own
   methods (`json`, `request`, `paginate`), with a JSON body of its arguments; a paged one answers every record as one
   list. `DELETE /connections/:connection` revokes the grant where the entry declares a

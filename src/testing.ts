@@ -5,8 +5,8 @@ import { lookupNames } from './account.js';
 import type { Entry, Operation, Shape, Value, Values, Webhook } from './catalogue.js';
 import type { WithLock } from './credentials.js';
 import { callBase, credentialOf, filledBase, filledHeaders } from './http.js';
-import { requestToken, type OAuthClient } from './oauth.js';
-import { echoable, isLiteral, namedHosts, oauthUrls, parseJson, placeholders, readPath, textOf } from './rules.js';
+import { requestToken, revokeGrant, type OAuthClient } from './oauth.js';
+import { callbackNames, echoable, isLiteral, namedHosts, oauthUrls, parseJson, placeholders, readPath, textOf } from './rules.js';
 import type { Sealed, SecretStore, TenantKeyStore } from './vault.js';
 
 export function memoryStores(): {
@@ -144,20 +144,21 @@ function literalsHeld(shape: Shape, value: unknown): number {
  * reads, else the first of a list of fallbacks. */
 const answerPaths = (value: Value | undefined) => {
   const paths = value === undefined ? [] : lookupNames({ identify: { id: value } })
-    .filter(name => !name.startsWith('tokenAnswer.') && !name.startsWith('connection.'));
+    .filter(name => !name.startsWith('tokenAnswer.') && !name.startsWith('connection.') && !name.startsWith('callback.'));
   return typeof value === 'string' && value.includes('{') ? paths : paths.slice(0, 1);
 };
 
 /** An entry's plain fields as the kit fills them: the default, else the first choice, else a field that is the base's
  * whole host the first name its `http.host` takes (`*.wrike.com`: `kit.wrike.com`; with `*`, as any field), else
- * `kit-<name>`; and each host the token answer names, that same first name. */
+ * `kit-<name>`; each host the token answer names, that same first name; and each value the callback carries, `kit-<name>`. */
 export function kitValues(entry: Entry): Record<string, string> {
   const first = String([entry.http.host].flat()[0]).replace(/^\*/u, 'kit');
   const wholeHost = /^https:\/\/\{([^}]+)\}(?:\/|$)/u.exec(entry.http.baseUrl)?.[1];
   const host = (name: string) => (name === wholeHost && entry.http.host !== '*' ? first : undefined);
   const named = Object.keys(namedHosts(entry)).map((name): [string, string] => [name, first]);
   return Object.fromEntries([...(entry.fields ?? []).filter(field => field.secret !== true)
-    .map(({ name, default: given, choices }): [string, string] => [name, given ?? choices?.[0] ?? host(name) ?? `kit-${name}`]), ...named]);
+    .map(({ name, default: given, choices }): [string, string] => [name, given ?? choices?.[0] ?? host(name) ?? `kit-${name}`]), ...named,
+    ...callbackNames(entry).map((name): [string, string] => [name, `kit-${name}`])]);
 }
 
 /** Routes that answer as the entry declares, for one credential: identify (by default an answer holding a kit account
@@ -177,7 +178,7 @@ export function fakeProvider<const E extends Entry>(entry: E, data: { key: strin
   const identified = (into: Record<string, unknown> = {}) => (data.account === undefined
     ? pairs.reduce((answer, [path, value]) => put(answer, path, value), into) : { ...into, ...data.account as object });
   const values: Values = { ...Object.fromEntries(Object.entries(entry.save ?? {}).map(([saved, value]): [string, unknown] => [saved, readPath(identified(), answerPaths(value)[0] ?? '')])
-    .filter(([, value]) => value !== undefined)), ...data.values };
+    .filter(([, value]) => value !== undefined)), ...Object.fromEntries(callbackNames(entry).map(name => [name, `kit-${name}`])), ...data.values };
   const { clientId, clientSecret = 'kit-secret' }: { clientId: string; clientSecret?: string } = data.client ?? { clientId: 'kit-client' };
   const operations = (data.operations ?? {}) as Readonly<Record<string, Answer | undefined>>;
   const [auth] = entry.auth;
@@ -301,21 +302,14 @@ export function fakeProvider<const E extends Entry>(entry: E, data: { key: strin
   if (auth.kind === 'token') {
     const { request } = auth;
     const secret = entry.fields?.find(field => field.secret === true)?.name ?? '';
-    // What the engine's own token request sends for the good key, its Basic and its body, captured once.
-    let expected: Promise<[string | null, string]> | undefined;
-    const capture = () => new Promise<[string | null, string]>((resolve, reject) => {
-      requestToken(entry, { secret: { [secret]: key }, values, fetch: async (input, init) => {
-        const sent = new Request(input, init);
-        resolve([sent.headers.get('authorization'), await sent.text()]);
-        throw new Error('captured');
-      } }).catch(reject); // after a capture, a no-op
-    });
+    // What the engine's own token request sends for the good key, captured once.
+    let expected: Promise<string> | undefined;
     // At the token URL exactly as `requestToken` sends it (its own `filledBase`), a trailing `/` included.
     routes.push(route('POST', target(new URL(filledBase(entry, values, request.url))), '', async (_call, sent) => {
-      const [basic, body] = await (expected ??= capture());
-      // RFC 6749 §5.2: a client whose Basic or body differs is refused, and so is one without a plain templated header the
+      const built = await (expected ??= captured(entry, fetch => requestToken(entry, { secret: { [secret]: key }, values, fetch })));
+      // RFC 6749 §5.2: a client whose request differs is refused, and so is one without a plain templated header the
       // engine sends here, or with one naming a saved value, which comes only after this request (known here or not).
-      if (sent.headers.get('authorization') !== basic || await sent.text() !== body
+      if (await signature(entry, sent) !== built
         || !filledHeader.every(([name, value, saved]) => saved || sent.headers.get(name) === value)
         || Object.entries(entry.http.headers ?? {}).some(([name, template]) => savedIn(template) && sent.headers.has(name))) return Response.json({ error: 'invalid_client' }, { status: 400 });
       return tokenAnswer(put(put({}, request.token ?? 'access_token', 'kit-token'), 'expires_in', expiresIn));
@@ -343,7 +337,10 @@ export function fakeProvider<const E extends Entry>(entry: E, data: { key: strin
       const given = consents === 1 ? code : `${code}-${String(consents)}`;
       issued.set(given, { redirectUri, challenge });
       const back = new URL(redirectUri);
-      for (const [name, value] of Object.entries({ code: given, state })) if (value !== undefined) back.searchParams.set(name, value);
+      // Each value the callback carries beside the code: the one the base is filled with.
+      for (const [name, value] of Object.entries({ code: given, state, ...Object.fromEntries(callbackNames(entry).map(name => [name, String(values[name])])) })) {
+        if (value !== undefined) back.searchParams.set(name, value);
+      }
       return new Response(null, { status: 302, headers: { location: back.href } });
     }, true));
     for (const url of new Set([urls.token, urls.refresh, urls.revoke ?? urls.token])) {
@@ -374,10 +371,38 @@ export function fakeProvider<const E extends Entry>(entry: E, data: { key: strin
         return tokenAnswer({ access_token: key, token_type: 'bearer', refresh_token: 'kit-refresh', expires_in: expiresIn, ...scope });
       }, true));
     }
+    // A revoke the client signs: its declared method and URL, answered 204 to the request the engine builds for the kit's
+    // grant and the good client, as a token request is compared.
+    const signed = entry.revoke !== undefined && 'client' in entry.revoke ? entry.revoke.client : undefined;
+    if (signed !== undefined) {
+      let expected: Promise<string> | undefined;
+      routes.push(route(signed.method ?? 'POST', target(new URL(filledBase(entry, { ...values, clientId }, signed.url))), '', async (_call, sent) => {
+        const built = await (expected ??= captured(entry, fetch => revokeGrant(entry as Entry, { accessToken: key, refreshToken: 'kit-refresh',
+          client: { clientId, clientSecret }, values, fetch })));
+        if (await signature(entry, sent) !== built) return Response.json({ error: 'invalid_client' }, { status: 401 });
+        return new Response(null, { status: 204 });
+      }, true));
+    }
   }
-  // Stable: the more specific route first, and on a tie an operation beats identify.
-  return routes.sort(([a], [b]) => moreSpecific(a, b)).map(([, route]) => route);
+  // Stable: the more specific route first, and on a tie an operation beats identify. Where the callback carries a base
+  // value, any other one on the base's origin is a company the grant was not given: 403.
+  const foreign: Route[] = callbackNames(entry).length === 0 ? []
+    : [{ url: url => url.origin === new URL(base()).origin, respond: () => Response.json({ error: 'forbidden' }, { status: 403 }) }];
+  return [...routes.sort(([a], [b]) => moreSpecific(a, b)).map(([, route]) => route), ...foreign];
 }
+
+/** What a request the engine signs sends that the fake compares: its Basic, its content type, the entry's own headers
+ * and its body. */
+const signature = async (entry: Entry, sent: Request) =>
+  JSON.stringify([...['authorization', 'content-type', ...Object.keys(entry.http.headers ?? {})].map(name => sent.headers.get(name)), await sent.text()]);
+
+/** What the engine's own request sends, read from a fetch that answers nothing; a no-op after. */
+const captured = (entry: Entry, send: (fetch: typeof globalThis.fetch) => Promise<unknown>) => new Promise<string>((resolve, reject) => {
+  send(async (input, init) => {
+    resolve(await signature(entry, new Request(input, init)));
+    throw new Error('captured');
+  }).catch(reject);
+});
 
 /** The bytes every kit secret holds: a secret that decodes (base64, hex, Standard Webhooks') is their encoding. */
 const KIT_SECRET = Buffer.from('kit-webhook-secret');
