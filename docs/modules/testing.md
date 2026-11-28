@@ -54,7 +54,8 @@ password); for an OAuth 2 entry, the access token its token URL gives.
   (the request's URL without the credential's query, a form body as its fields, each a string; the request's headers,
   lowercase) and returns the JSON answered with 200, `undefined` for a 404, or a `Response` answered as it is.
 - Each operation the app does not answer is answered from its `result`: each type name a kit value, a literal itself,
-  a list one element, an operation with no `result` `{}`. A paged operation answers two pages by its shape and then
+  a list one element (enough elements for a `records` path through a later one, `boards.1.items`), an operation with
+  no `result` `{}`. A paged operation answers two pages by its shape and then
   ends: a cursor, a page number, an offset, the last record's value, a `Link` header or a next link, each where its
   shape reads it. An answer on identify's method and path, the app's or the derived one, also holds identify's answer,
   since one request answers both: `account`, when given, wins at its own keys; else the default kit values fill only

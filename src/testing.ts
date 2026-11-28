@@ -220,6 +220,11 @@ export function fakeProvider<const E extends Entry>(entry: E, data: { key: strin
       : sent === undefined ? 1 : shape.kind === 'cursor' ? 2 : Number((textOf(sent) ?? '').replace(/^kit-/u, '')) + (shape.kind === 'page' && !shape.zeroBased ? 0 : 1);
     const listed = shape.kind === 'page' || shape.kind === 'offset' || shape.kind === 'last';
     const body = sample(op.result ?? (op.records === undefined ? (listed ? ['unknown'] : {}) : put({}, op.records, ['unknown']) as Shape), n);
+    let at: unknown = body; // a records path through a later list element (`boards.1.items`): each list holds it
+    for (const key of op.records?.split('.') ?? []) {
+      while (Array.isArray(at) && /^[1-9]\d*$/u.test(key) && at.length <= Number(key)) at.push(structuredClone(at[0]));
+      at = readPath(at, key);
+    }
     const records = op.records === undefined ? body : readPath(body, op.records);
     if (shape.kind === 'last' && Array.isArray(records)) for (const record of records) if (readPath(record, shape.next) === undefined) write(record, shape.next, `kit-${String(n)}`);
     if (shape.kind === 'cursor') write(body, shape.next, n === 1 ? 'kit-cursor' : '');

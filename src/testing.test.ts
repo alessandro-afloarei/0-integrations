@@ -815,6 +815,17 @@ describe('the answers a fake derives', () => {
     }
   });
 
+  test('a records path through a later list element is answered at that element', async () => {
+    const later = defineProvider({ id: 'later', name: 'Later', auth: [{ kind: 'key' }], http: { baseUrl: 'https://api.later.test' },
+      paging: { boards: { kind: 'cursor', next: 'boards.1.cursor', send: { query: 'cursor' } } },
+      operations: { 'items.list': { path: '/items', paging: 'boards', records: 'boards.1.items',
+        result: { boards: [{ items: [{ id: 'string' }], 'cursor?': 'string' }] } } } });
+    const fake = fakeFetch(fakeProvider(later, { key: 'k' }));
+    const walked = [];
+    for await (const record of client(later, { token: 'k', fetch: fake.fetch }).items.list()) walked.push(record);
+    expect([walked, fake.calls.length]).toEqual([[{ id: 'kit-1' }, { id: 'kit-2' }], 2]);
+  });
+
   test('an operation that is not paged answers its result, each type name a kit value; one with no result `{}`', async () => {
     const api = client(pages, { token: 'k', fetch: fakeFetch(fakeProvider(pages, { key: 'k' })).fetch });
     await expect(api.a.one()).resolves.toEqual({ name: 'kit-1', count: 1, ok: true, kind: 'fixed', tags: ['kit-1'], note: 'kit-1' });
