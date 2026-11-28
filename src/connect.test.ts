@@ -14,6 +14,7 @@ import { mattermost } from './catalogue/mattermost.js';
 import { metabase } from './catalogue/metabase.js';
 import { outline } from './catalogue/outline.js';
 import { paypal } from './catalogue/paypal.js';
+import { quickbooks } from './catalogue/quickbooks.js';
 import { slack } from './catalogue/slack.js';
 import { zendesk } from './catalogue/zendesk.js';
 import { zoom } from './catalogue/zoom.js';
@@ -1096,6 +1097,18 @@ describe('a value the callback carries, as one segment of the base', () => {
     await expect(finish(new URLSearchParams({ realmId: 'other' }), fake.fetch, onRevokeFailed)).rejects.toMatchObject({ code: 'rejected', status: 403 });
     expect(fake.calls.map(call => call.url)).toEqual(['https://realm.test/token', 'https://api.realm.test/v3/company/other/query?query=select', 'https://realm.test/revoke']);
     expect(onRevokeFailed).toHaveBeenCalledOnce();
+  });
+
+  it("QuickBooks never keeps a company whose read answers a 200 holding a Fault: the grant is revoked once", async () => {
+    const fake = fakeFetch([
+      { url: 'https://oauth.platform.intuit.com/oauth2/v1/tokens/bearer', respond: () => Response.json({ access_token: 'a', refresh_token: 'r' }) },
+      { url: 'https://developer.api.intuit.com/v2/oauth2/tokens/revoke', respond: () => new Response(null, { status: 200 }) },
+      { url: /^https:\/\/quickbooks\.api\.intuit\.com\//u, respond: () => Response.json({ Fault: { Error: [{ code: '3100' }], type: 'AuthorizationFault' } }) }]);
+    await expect(finishConnect(quickbooks, { client, code: 'c', redirectUri: 'https://app.test/cb', codeVerifier: 'v'.repeat(43),
+      callback: new URLSearchParams({ realmId: 'SOMEONE-ELSE' }), fetch: fake.fetch, onRevokeFailed: vi.fn() }))
+      .rejects.toMatchObject({ code: 'rejected', status: 200 });
+    expect(fake.calls.map(call => new URL(call.url).origin)).toEqual(['https://oauth.platform.intuit.com', 'https://quickbooks.api.intuit.com',
+      'https://developer.api.intuit.com']);
   });
 
   it('a client reads it from the kept values: none is template_missing, and it fills the segment', async () => {

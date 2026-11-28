@@ -18,9 +18,10 @@ export const quickbooks = defineProvider({
   revoke: { url: 'https://developer.api.intuit.com/v2/oauth2/tokens/revoke', token: ['refresh'] },
   save: { realmId: 'callback.realmId' },
   http: { baseUrl: 'https://quickbooks.api.intuit.com/v3/company/{realmId}', headers: { accept: 'application/json' } },
-  // The company the redirect named, proven by a read of its own company record with the fresh token.
+  // The company the redirect named, proven by a read of its own company record with the fresh token. "200 OK The request
+  // succeeded. However, the response body may contain a <Fault> element that identifies the error."
   identify: { request: { path: '/query', query: { query: 'select * from CompanyInfo' } }, id: 'callback.realmId',
-    name: 'QueryResponse.CompanyInfo.0.CompanyName' },
+    name: 'QueryResponse.CompanyInfo.0.CompanyName', rejectWhen: [{ path: 'Fault' }] },
   operations: {
     'customers.get': { docs: `${ref}/learn/learn-basic-field-definitions`, path: '/customer/{id}',
       params: { id: { in: 'path', type: 'string', required: true, description: 'The customer\'s id, a string.' } },
