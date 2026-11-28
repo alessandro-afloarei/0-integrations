@@ -31,11 +31,15 @@ export const square = defineProvider({
   id: 'square', name: 'Square', docs: 'https://developer.squareup.com/docs/oauth-api/overview',
   categories: ['finance'],
   fields: [host],
-  // A challenge makes the authorization the PKCE flow, which takes no secret, and "You cannot mix and match OAuth
-  // flows": https://developer.squareup.com/docs/oauth-api/create-urls-for-square-authorization. `session=false` makes a
-  // seller sign in, as production requires. No revoke: RevokeToken takes `Authorization: Client <application secret>`.
+  // No PKCE: a `code_challenge` "indicates that you're using the PKCE flow", whose refresh tokens "are single-use
+  // tokens and expire after 90 days", and "You cannot mix and match OAuth flows"; the code flow's "don't expire":
+  // https://developer.squareup.com/docs/oauth-api/create-urls-for-square-authorization
+  // https://developer.squareup.com/docs/oauth-api/overview. `session=false` makes a seller sign in, as production
+  // requires. No revoke: RevokeToken takes `Authorization: Client <application secret>`.
   auth: [{ kind: 'oauth2', authorizeUrl: 'https://{host}/oauth2/authorize', tokenUrl: 'https://{host}/oauth2/token',
     json: true, pkce: false, authorizeParams: { session: 'false' } },
+  // Square forbids asking sellers for their personal access tokens:
+  // https://developer.squareup.com/docs/oauth-api/movetoprod
   { kind: 'key', fields: [host, { name: 'accessToken', title: 'Personal access token', secret: true,
     help: 'For your own Square account: the personal access token on your application\'s Credentials page in the Developer Console, for the environment chosen. It has every permission of the account. Square forbids asking sellers for theirs: an app for other sellers uses OAuth.' }] }],
   scopes: { default: ['MERCHANT_PROFILE_READ', 'CUSTOMERS_READ', 'CUSTOMERS_WRITE', 'INVOICES_READ', 'PAYMENTS_READ',
