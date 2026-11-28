@@ -26,9 +26,12 @@ export const patreon = defineProvider({
   identify: { request: { path: '/identity', query: { 'fields[user]': 'full_name' } }, id: 'data.id', name: 'data.attributes.full_name' },
   paging: { cursor: { kind: 'cursor', next: 'meta.pagination.cursors.next', send: { query: 'page[cursor]' } } },
   operations: {
+    // The campaigns the signed-in creator owns, which `members.list` is chosen from; one page (no paging is stated).
+    'campaigns.list': { docs: ref, path: '/campaigns',
+      params: { 'fields[campaign]': { in: 'query', type: 'string', description: 'The attributes to return, comma-separated: name, vanity.' } },
+      result: { data: [{ id: 'string', 'type?': 'string', 'attributes?': { 'name?': 'string', 'vanity?': 'string' } }] } },
     'members.list': { docs: ref, path: '/campaigns/{campaign_id}/members', paging: 'cursor', records: 'data',
-      params: { campaign_id: { in: 'path', type: 'string', required: true,
-        description: "A campaign's id: GET /campaigns lists those of the signed-in creator." }, ...fields,
+      params: { campaign_id: { in: 'path', type: 'string', required: true, description: "A campaign's id, from campaigns.list." }, ...fields,
       'page[count]': { in: 'query', type: 'integer', description: 'At most 1000 for most endpoints.' } },
       result: { data: [member] } },
     'members.get': { docs: ref, path: '/members/{member_id}',
