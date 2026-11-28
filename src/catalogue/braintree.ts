@@ -28,8 +28,13 @@ export const braintree = defineProvider({
   categories: ['finance'],
   fields: [{ name: 'apiHost', title: 'Environment', choices: hosts, default: 'payments.braintree-api.com',
     help: 'Production, or the sandbox for testing.' },
-  { name: 'publicKey', title: 'Public key', help: 'The public key of an API key.' },
-  { name: 'privateKey', title: 'Private key', secret: true, help: 'The private key of the same API key.' }],
+  // Each user has their own API keys, and the user's role decides what they reach:
+  // https://developer.paypal.com/braintree/articles/control-panel/important-gateway-credentials
+  // https://developer.paypal.com/braintree/articles/control-panel/users-roles/role-permissions
+  { name: 'publicKey', title: 'Public key',
+    help: 'Your API key\'s public key: in the Control Panel of the environment chosen, the gear icon, then API, then API Keys.' },
+  { name: 'privateKey', title: 'Private key', secret: true,
+    help: 'The same API key\'s private key (View in its Private Key column). The key acts with its user\'s role, which needs Download Vault Records with Masked Payment Data (customer searches), Manage Customers and Payment Methods (customer creates and updates), Download Transactions with Masked Payment Data (transaction searches) and Search Subscriptions (subscription searches).' }],
   auth: [{ kind: 'key', send: { basic: ['{publicKey}', '{privateKey}'] } }],
   // Every request names a Braintree-Version date (the guide's), and some calls take up to 60 seconds.
   http: { baseUrl: 'https://{apiHost}/graphql', host: hosts, timeoutMs: 60_000,
