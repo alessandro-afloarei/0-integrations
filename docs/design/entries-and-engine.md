@@ -19,7 +19,8 @@ Five rules decide every choice below:
 2. An app integrates with a few lines.
 3. What repeats is abstracted once, in the engine.
 4. Adding a provider is easy: one file, no test code, no registry to edit.
-5. It is easy to maintain and test: one check command, and every entry is exercised automatically.
+5. It is easy to maintain and test: one check, one end-to-end run and one install check, and every entry is exercised
+   automatically, end to end.
 
 ## Goals
 
@@ -1046,7 +1047,7 @@ test's own replay check: the key signs in (to an account when the entry names an
 each sending no more requests than the file holds. The module kits stay for what an entry cannot know, such as
 incremental reads.
 
-`pnpm check` remains the one gate, with no network.
+`pnpm check`, then `pnpm e2e` and `pnpm consumer`, are the gate, with no network.
 
 ## What an app developer learns
 

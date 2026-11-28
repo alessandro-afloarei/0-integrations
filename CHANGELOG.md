@@ -4,6 +4,11 @@
 
 Nothing here is released yet.
 
+- For contributors: `pnpm e2e` builds the package and runs the end-to-end suite in `e2e/` against the build, by the
+  package's own name: a sweep that plays every sign-in of every entry through a reference app
+  (`examples/reference-app`) over real sockets on 127.0.0.1, and one file per engine mechanism. `pnpm consumer` packs
+  the package, installs the tarball offline, imports every subpath, type-checks a consumer file and checks that no
+  declaration names zod. CI runs both after `pnpm check`, as a job of their own, and before a release.
 - New: `fakeProvider` answers every declared operation the app leaves out, from its `result` (each type name a kit
   value, a literal itself, a list one element, `{}` with no result); a paged one answers two pages by its shape, then
   ends. An answer on identify's request also holds identify's answer, and a saved value `values` leaves out is the one

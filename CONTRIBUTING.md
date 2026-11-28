@@ -1,6 +1,6 @@
 # Contributing to 0-integrations
 
-Thank you for helping. This page covers setup, the one check, and what a change must carry.
+Thank you for helping. This page covers setup, the checks, and what a change must carry.
 
 ## Setup and the check
 
