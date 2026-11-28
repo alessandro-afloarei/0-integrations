@@ -310,12 +310,13 @@ async function testingDerivedToken() {
   return account;
 }
 async function testingDerivedOAuth() {
-  // An OAuth 2 entry: the kit's client and code connect, and the grant holds `key` as its access token.
+  // An OAuth 2 entry: the kit's client, and the code its authorize URL sends back, connect; the grant holds `key`.
   const redirectUri = 'https://app.example.test/callback';
   const start = await startConnect(linear, { clientId: 'kit-client', redirectUri, state: 'kit-state' });
   const { fetch } = fakeFetch(fakeProvider(linear, { key: 'kit-token' }));
+  const code = new URL((await fetch(start.url)).headers.get('location') ?? '').searchParams.get('code') ?? '';
   const { account } = await finishConnect(linear, { client: { clientId: 'kit-client', clientSecret: 'kit-secret' },
-    code: 'kit-code', redirectUri, codeVerifier: start.codeVerifier, fetch, onRevokeFailed: () => undefined });
+    code, redirectUri, codeVerifier: start.codeVerifier, fetch, onRevokeFailed: () => undefined });
   return account;
 }
 

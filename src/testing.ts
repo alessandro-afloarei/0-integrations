@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import * as oauth from 'oauth4webapi';
 import { lookupNames } from './account.js';
@@ -300,6 +301,17 @@ export function fakeProvider<const E extends Entry>(entry: E, data: { key: strin
     const client = { headers: new Headers(), body: new URLSearchParams() };
     void (auth.clientAuth === 'none' ? oauth.None() : (auth.clientAuth === 'basic' ? oauth.ClientSecretBasic : oauth.ClientSecretPost)(clientSecret))(
       { issuer: '' }, { client_id: clientId }, client.body, client.headers);
+    // The consent (RFC 6749 §4.1.1): `code` for the client, bound to the redirect URI and the S256 challenge it was asked
+    // with (RFC 7636 §4.3), until it is granted once.
+    let issued: { redirectUri: string; challenge: string | undefined } | undefined;
+    routes.push(route('GET', target(new URL(filledBase(entry, values, urls.authorize))), '', ({ query }) => {
+      const { client_id: id, redirect_uri: redirectUri, state, code_challenge: challenge, code_challenge_method: method } = query;
+      if (id !== clientId || !redirectUri || (auth.pkce !== false && (method !== 'S256' || !challenge))) return Response.json({ error: 'invalid_request' }, { status: 400 });
+      issued = { redirectUri, challenge };
+      const back = new URL(redirectUri);
+      for (const [name, value] of Object.entries({ code, state })) if (value !== undefined) back.searchParams.set(name, value);
+      return new Response(null, { status: 302, headers: { location: back.href } });
+    }, true));
     for (const url of new Set([urls.token, urls.refresh, urls.revoke ?? urls.token])) {
       routes.push(route('POST', target(new URL(filledBase(entry, values, url))), '', async (_call, sent) => {
         // A grant comes in the encoding the entry declares, as the engine sends it: checked before its body is read.
@@ -315,10 +327,12 @@ export function fakeProvider<const E extends Entry>(entry: E, data: { key: strin
         if (url === urls.revoke && !body.has('grant_type')) {
           return body.has('token') ? new Response(null, { status: 200 }) : Response.json({ error: 'invalid_request' }, { status: 400 });
         }
+        const verifier = body.get('code_verifier');
         const granted = body.get('grant_type') === 'refresh_token' ? url === urls.refresh && body.get('refresh_token') === 'kit-refresh' : url === urls.token
-          && body.get('grant_type') === 'authorization_code' && body.get('code') === code && body.has('redirect_uri')
-          && (auth.pkce === false || body.get('code_verifier')?.trim());
+          && body.get('grant_type') === 'authorization_code' && body.get('code') === code && body.get('redirect_uri') === issued?.redirectUri
+          && (auth.pkce === false || (verifier !== null && createHash('sha256').update(verifier).digest('base64url') === issued.challenge));
         if (!granted) return Response.json({ error: 'invalid_grant' }, { status: 400 });
+        if (body.get('grant_type') !== 'refresh_token') issued = undefined; // RFC 6749 §4.1.2: a code is used once
         const scope = entry.scopes?.requireGranted ? { scope: entry.scopes.default.join(auth.scopeSeparator ?? ' ') } : {};
         return tokenAnswer({ access_token: key, token_type: 'bearer', refresh_token: 'kit-refresh', expires_in: expiresIn, ...scope });
       }, true));

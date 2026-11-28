@@ -11,6 +11,11 @@ Nothing here is released yet.
   answer still wins.
 - New: a fake's operation function is handed its request's `url` (`FakeCall.url`), so an answer can name its next page.
 - New: `fakeProvider`'s `expiresIn` sets the token answers' `expires_in` (3600 by default): a short one drives a refresh.
+- Breaking: a derived fake grants a code only after its authorize URL was asked for it: the URL answers a 302 to the
+  `redirect_uri` with the `code` and the `state` for the client's `client_id` and, unless PKCE is off, an S256
+  `code_challenge`, and the token URL grants that code once, to the same `redirect_uri` and a `code_verifier` whose
+  S256 is that challenge. An app's test that exchanged `kit-code` directly first fetches `start.url` on the fake (the
+  OAuth example in `testing` shows it); a wrong verifier, another redirect URI and a code used twice are `rejected`.
 - New: `kitValues(entry)` in `testing`: an entry's plain values as the kit fills them, for an app's own test of an entry
   with a host field.
 - New: a parameter's type may be a literal (`true`, `'agent'`), at the top level, inside an object or in each list

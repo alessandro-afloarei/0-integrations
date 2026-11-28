@@ -26,11 +26,12 @@ password); for an OAuth 2 entry, the access token its token URL gives.
   `{ clientId: 'kit-client', clientSecret: 'kit-secret' }`: another is 401 `{ "error": "invalid_client" }`.
   - A grant whose `content-type` is not the entry's encoding (`application/x-www-form-urlencoded`, or
     `application/json` with `json`) is 400 `{ "error": "invalid_request" }`, before its client is checked.
-  - The token URL answers an `authorization_code` grant of `code` (by default `kit-code`) with a `redirect_uri`, and a
-    `code_verifier` that is not blank unless `pkce: false`. The refresh URL (the token URL unless the entry names one)
-    answers a `refresh_token` grant of `kit-refresh`. Any other grant is 400 `{ "error": "invalid_grant" }`. The fake
-    checks only that a `redirect_uri` and a `code_verifier` are there: it never sees the authorize request, so it cannot
-    compare either with what that request sent.
+  - An OAuth 2 entry's authorize URL answers a 302 to the `redirect_uri` with the `code` and the `state` sent, for the
+    client's `client_id`, a `redirect_uri` and, unless the entry turns PKCE off, an S256 `code_challenge`; any other
+    is 400 `{ "error": "invalid_request" }`. The token URL grants that code (by default `kit-code`) once, to the same
+    `redirect_uri` and a `code_verifier` whose S256 is that challenge (RFC 7636 §4.6); a code never authorized is
+    `invalid_grant`. The refresh URL (the token URL unless the entry names one) answers a `refresh_token` grant of
+    `kit-refresh`. Any other grant is 400 `{ "error": "invalid_grant" }`.
   - Both answer `{ access_token: key, token_type: 'bearer', refresh_token: 'kit-refresh', expires_in }`, with
     every `tokenAnswer.<path>` the entry reads, as a `token` entry's answer holds them, and, with `requireGranted`, the
     default scopes as `scope`.
@@ -91,12 +92,13 @@ const { account } = await finishConnect(zoom, { secret: { clientSecret: 'kit-sec
 ```
 
 ```ts
-// An OAuth 2 entry: the kit's client and code connect, and the grant holds `key` as its access token.
+// An OAuth 2 entry: the kit's client, and the code its authorize URL sends back, connect; the grant holds `key`.
 const redirectUri = 'https://app.example.test/callback';
 const start = await startConnect(linear, { clientId: 'kit-client', redirectUri, state: 'kit-state' });
 const { fetch } = fakeFetch(fakeProvider(linear, { key: 'kit-token' }));
+const code = new URL((await fetch(start.url)).headers.get('location') ?? '').searchParams.get('code') ?? '';
 const { account } = await finishConnect(linear, { client: { clientId: 'kit-client', clientSecret: 'kit-secret' },
-  code: 'kit-code', redirectUri, codeVerifier: start.codeVerifier, fetch, onRevokeFailed: () => undefined });
+  code, redirectUri, codeVerifier: start.codeVerifier, fetch, onRevokeFailed: () => undefined });
 ```
 
 Run `checkCredentialStore` against each real store adapter in the app's database test tier, using an

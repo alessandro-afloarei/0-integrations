@@ -513,8 +513,9 @@ describe.each(entries)('%s', (id, entry) => {
         else expect((await signedIn).account === null).toBe(one.identify?.id === undefined);
       });
     }
-    // Every OAuth 2 sign-in connects on its derived fake (the kit's client, the consent's code and verifier), keeps the
-    // grant and each `save` value the fake answered, then refreshes, and revokes where the entry declares a revoke.
+    // Every OAuth 2 sign-in connects on its derived fake (the kit's client, the code its authorize URL gives and the
+    // verifier), keeps the grant and each `save` value the fake answered, then refreshes, and revokes where the entry
+    // declares a revoke.
     if (one.auth[0].kind === 'oauth2') {
       test.each(['good', 'bad'] as const)(`connects on its derived fake with a %s code${named}`, async code => {
         const { fetch, calls } = fakeFetch(fakeProvider(one, { key: GOOD_KEY, values: kitValues(one) }));
@@ -522,7 +523,10 @@ describe.each(entries)('%s', (id, entry) => {
         const redirectUri = 'https://app.example.test/callback';
         const start = await startConnect(one, { clientId: 'kit-client', redirectUri, state: 'kit-state', values: kitValues(one) });
         if (start.kind !== 'redirect') throw new Error('an OAuth 2 sign-in starts with a redirect');
-        const connected = finishConnect(one, { client, code: code === 'good' ? 'kit-code' : 'kit-bad-code',
+        // The person's consent: the authorize URL sends the browser back with the code it binds to the verifier.
+        const back = new URL((await fetch(start.url, { redirect: 'manual' })).headers.get('location') ?? '');
+        expect([`${back.origin}${back.pathname}`, back.searchParams.get('state')]).toEqual([redirectUri, 'kit-state']);
+        const connected = finishConnect(one, { client, code: code === 'good' ? back.searchParams.get('code') ?? '' : 'kit-bad-code',
           redirectUri, codeVerifier: start.codeVerifier, values: start.values, fetch, onRevokeFailed: error => { throw error; } });
         // A refused code connects nothing: no grant existed, so it is `rejected`, never a revoked grant.
         if (code === 'bad') return expect(connected).rejects.toEqual(new ProviderHttpError('rejected', 400, 'invalid_grant'));

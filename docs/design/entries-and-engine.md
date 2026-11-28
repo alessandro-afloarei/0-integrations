@@ -1019,8 +1019,9 @@ One table test, `src/catalogue/catalogue.test.ts`, runs over every entry in the 
    and each operation, as the app answers it or else from its `result` (a paged one over two pages), filling the base and the credential with the engine's own functions, and
    comparing a token request with the one the engine sends for the good key. Every sign-in of an entry that sends a
    request to sign in (an identify request, or a `token` sign-in's token request) signs in on it with a good key and is
-   `rejected` with a bad one, and every OAuth 2 sign-in connects with a good code and is refused with a bad one
-   (`rejected`, `invalid_grant`), with no recording.
+   `rejected` with a bad one, and every OAuth 2 sign-in connects through its authorize URL with the code it gives (bound
+   to the redirect URI and the PKCE challenge) and is refused with a bad one (`rejected`, `invalid_grant`), with no
+   recording.
 4. **Module fake**, when the provider's module has one: its kit runs the same cases against the fake, so the fake is
    held to the recording.
 

@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { defineProvider, signInWith } from './catalogue.js';
+import { defineProvider, signInWith, type Entry } from './catalogue.js';
 import { aircall } from './catalogue/aircall.js';
 import { aweber } from './catalogue/aweber.js';
 import { ayrshare } from './catalogue/ayrshare.js';
@@ -20,7 +20,7 @@ import { zoom } from './catalogue/zoom.js';
 import { client } from './client.js';
 import { finishConnect, startConnect } from './connect.js';
 import { GrantRevoked, ProviderHttpError } from './errors.js';
-import { exchangeCode, refreshGrant, requestToken, revokeGrant, tokenSource } from './oauth.js';
+import { authorizeUrl, exchangeCode, pkcePair, refreshGrant, requestToken, revokeGrant, tokenSource } from './oauth.js';
 import { checkCredentialStore, fakeFetch, fakeProvider, kitValues, memoryStores, respondFrom, sequence, type FakeCall } from './testing.js';
 import type { Sealed } from './vault.js';
 
@@ -90,12 +90,13 @@ describe('fakeProvider', () => {
     expect(kitValues(named)).toEqual({ host: 'kit.named.test' });
     const http = fakeFetch(fakeProvider(named, { key: 'k', values: { host: 'eu.named.test' } }));
     const oauthClient = { clientId: 'kit-client', clientSecret: 'kit-secret' };
-    const { values } = await finishConnect(named, { client: oauthClient, code: 'kit-code', redirectUri: 'https://app.test/cb', codeVerifier: 'v'.repeat(43),
+    const codeVerifier = await consent(named, http.fetch);
+    const { values } = await finishConnect(named, { client: oauthClient, code: 'kit-code', redirectUri, codeVerifier,
       fetch: http.fetch, onRevokeFailed: () => undefined });
     expect(values).toEqual({ host: 'eu.named.test' });
     await refreshGrant(named, oauthClient, 'kit-refresh', { values, fetch: http.fetch });
     await client(named, { token: 'k', values, fetch: http.fetch }).json('/me');
-    expect(http.calls.map(call => call.url)).toEqual(['https://login.named.test/token', 'https://eu.named.test/api/me', 'https://eu.named.test/token',
+    expect(http.calls.slice(1).map(call => call.url)).toEqual(['https://login.named.test/token', 'https://eu.named.test/api/me', 'https://eu.named.test/token',
       'https://eu.named.test/api/me']);
     expect(() => fakeProvider(named, { key: 'k' })).toThrow('template_missing: named {host}');
   });
@@ -424,14 +425,22 @@ describe('fakeProvider', () => {
     identify: { request: { path: '/me' }, id: 'id', name: 'tokenAnswer.workspace.name' } });
   const kitClient = { clientId: 'kit-client', clientSecret: 'kit-secret' };
   const redirectUri = 'https://app.test/callback';
+  /** The consent the fake must see before it grants a code: its authorize URL visited for the client; the verifier. */
+  const consent = async (entry: Entry, fetch: typeof globalThis.fetch, clientId = 'kit-client') => {
+    const { verifier, challenge } = await pkcePair();
+    await fetch(authorizeUrl(entry, { clientId, redirectUri, state: 's', scopes: [], codeChallenge: challenge, values: kitValues(entry) }).href, { redirect: 'manual' });
+    return verifier;
+  };
 
   test('an OAuth 2 entry with Basic client authentication, a JSON body and no PKCE connects on its fake', async () => {
     const { fetch, calls } = fakeFetch(fakeProvider(basicJson, { key: 'k' }));
     const start = await startConnect(basicJson, { clientId: 'kit-client', redirectUri, state: 's' });
+    await consent(basicJson, fetch);
     await expect(finishConnect(basicJson, { client: kitClient, code: 'kit-code', redirectUri, fetch, onRevokeFailed: () => undefined }))
       .resolves.toMatchObject({ secret: { accessToken: 'k', refreshToken: 'kit-refresh' }, account: { id: 'kit-account', name: 'kit-workspace.name' } });
     expect(start.codeVerifier).toBeUndefined();
-    expect(calls[0]).toMatchObject({ url: 'https://basicjson.test/token', body: JSON.stringify({ code: 'kit-code', redirect_uri: redirectUri, grant_type: 'authorization_code' }) });
+    expect(calls[1]).toMatchObject({ url: 'https://basicjson.test/token', body: JSON.stringify({ code: 'kit-code', redirect_uri: redirectUri, grant_type: 'authorization_code' }) });
+    await consent(basicJson, fetch);
     await expect(exchangeCode(basicJson, kitClient, { code: 'kit-code', redirectUri, fetch })).resolves.toMatchObject({ extras: { scope: 'read,write' } });
     await expect(exchangeCode(basicJson, kitClient, { code: 'other', redirectUri, fetch })).rejects.toEqual(new ProviderHttpError('rejected', 400, 'invalid_grant'));
     await expect(refreshGrant(basicJson, kitClient, 'kit-refresh', { fetch })).resolves.toMatchObject({ accessToken: 'k' });
@@ -462,6 +471,7 @@ describe('fakeProvider', () => {
     const pair = { client_id: 'kit-client', client_secret: 'kit-secret' };
     const requests = { exchange: [{ grant_type: 'authorization_code', code: 'kit-code', redirect_uri: redirectUri }, 'https://basicjson.test/token'],
       refresh: [{ grant_type: 'refresh_token', refresh_token: 'kit-refresh' }, 'https://basicjson.test/token'], revoke: [{ token: 'kit-refresh' }, revokeUrl] } as const;
+    await consent(split, fetch);
     for (const [params, url] of Object.values(requests)) {
       const sent = (byBasic: boolean, inBody: boolean) => fetch(url, { method: 'POST', ...byBasic && { headers: { authorization: basic } },
         body: new URLSearchParams({ ...params, ...inBody ? pair : { client_id: 'kit-client' } }) });
@@ -472,6 +482,7 @@ describe('fakeProvider', () => {
         expect(await answer(await sent(byBasic, inBody))).toEqual({ status: 401, body: { error: 'invalid_client' } });
       }
     }
+    await consent(split, fetch);
     await expect(exchangeCode(split, kitClient, { code: 'kit-code', redirectUri, fetch })).resolves.toMatchObject({ grant: { accessToken: 'k' } });
     await expect(refreshGrant(split, kitClient, 'kit-refresh', { fetch })).resolves.toMatchObject({ accessToken: 'k' });
     await expect(revokeGrant(split, { refreshToken: 'kit-refresh', client: kitClient, fetch })).resolves.toBeUndefined();
@@ -481,7 +492,8 @@ describe('fakeProvider', () => {
     const open = defineProvider({ ...basicJson, auth: [{ kind: 'oauth2', authorizeUrl: 'https://basicjson.test/authorize',
       tokenUrl: 'https://basicjson.test/token', clientAuth: 'none' }], revoke: { url: 'https://basicjson.test/revoke', token: ['refresh'] } });
     const { fetch } = fakeFetch(fakeProvider(open, { key: 'k', client: { clientId: 'app' } }));
-    const requests = { exchange: [{ grant_type: 'authorization_code', code: 'kit-code', redirect_uri: redirectUri, code_verifier: 'v' }, 'https://basicjson.test/token'],
+    const verifier = await consent(open, fetch, 'app');
+    const requests = { exchange: [{ grant_type: 'authorization_code', code: 'kit-code', redirect_uri: redirectUri, code_verifier: verifier }, 'https://basicjson.test/token'],
       refresh: [{ grant_type: 'refresh_token', refresh_token: 'kit-refresh' }, 'https://basicjson.test/token'],
       revoke: [{ token: 'kit-refresh' }, 'https://basicjson.test/revoke'] } as const;
     for (const [params, url] of Object.values(requests)) {
@@ -492,7 +504,7 @@ describe('fakeProvider', () => {
         expect(await answer(refused)).toEqual({ status: 401, body: { error: 'invalid_client' } });
       }
     }
-    await expect(exchangeCode(open, { clientId: 'app' }, { code: 'kit-code', redirectUri, codeVerifier: 'v', fetch })).resolves.toMatchObject({ grant: { accessToken: 'k' } });
+    await expect(exchangeCode(open, { clientId: 'app' }, { code: 'kit-code', redirectUri, codeVerifier: await consent(open, fetch, 'app'), fetch })).resolves.toMatchObject({ grant: { accessToken: 'k' } });
     await expect(refreshGrant(open, { clientId: 'app' }, 'kit-refresh', { fetch })).resolves.toMatchObject({ accessToken: 'k' });
     await expect(revokeGrant(open, { refreshToken: 'kit-refresh', client: { clientId: 'app' }, fetch })).resolves.toBeUndefined();
     await expect(exchangeCode(open, { clientId: 'other' }, { code: 'kit-code', redirectUri, codeVerifier: 'v', fetch })).rejects.toMatchObject({ status: 401 });
@@ -505,9 +517,10 @@ describe('fakeProvider', () => {
     const form = (parts: Record<string, string>) => fetch('https://basicjson.test/token', { method: 'POST',
       body: new URLSearchParams({ grant_type: 'authorization_code', code: 'c1', redirect_uri: redirectUri, client_id: 'app', client_secret: 'secret', ...parts }) });
     expect(await answer(await form({}))).toEqual({ status: 400, body: { error: 'invalid_grant' } });
+    const verifier = await consent(pkce, fetch, 'app');
     for (const blank of ['', '  ']) expect(await answer(await form({ code_verifier: blank }))).toEqual({ status: 400, body: { error: 'invalid_grant' } });
-    expect((await form({ code_verifier: 'v' })).status).toBe(200);
-    await expect(exchangeCode(pkce, client, { code: 'c1', redirectUri, codeVerifier: 'v', fetch })).resolves.toMatchObject({ grant: { accessToken: 'k' } });
+    expect((await form({ code_verifier: verifier })).status).toBe(200);
+    await expect(exchangeCode(pkce, client, { code: 'c1', redirectUri, codeVerifier: await consent(pkce, fetch, 'app'), fetch })).resolves.toMatchObject({ grant: { accessToken: 'k' } });
     await expect(exchangeCode(pkce, kitClient, { code: 'c1', redirectUri, codeVerifier: 'v', fetch })).rejects.toMatchObject({ status: 401 });
   });
 
@@ -520,6 +533,7 @@ describe('fakeProvider', () => {
     for (const [entry, right, wrong] of [[basicJson, 'application/json', 'application/x-www-form-urlencoded'],
       [form, 'application/x-www-form-urlencoded;charset=UTF-8', 'application/json']] as const) {
       const { fetch } = fakeFetch(fakeProvider(entry, { key: 'k' }));
+      await consent(entry, fetch);
       for (const [url, grant] of [['https://basicjson.test/token', code], ['https://basicjson.test/refresh', refresh]] as const) {
         const body = entry === basicJson ? JSON.stringify(grant) : new URLSearchParams(grant).toString();
         const sent = (type?: string) => fetch(url, { method: 'POST', headers: { authorization: basic, ...type ? { 'content-type': type } : {} }, body });
@@ -546,6 +560,7 @@ describe('fakeProvider', () => {
   test('an entry whose revoke URL is its token URL still connects, refreshes and revokes there', async () => {
     const shared = defineProvider({ ...basicJson, revoke: { url: 'https://basicjson.test/token', token: ['refresh'] } });
     const { fetch } = fakeFetch(fakeProvider(shared, { key: 'k' }));
+    await consent(shared, fetch);
     await expect(finishConnect(shared, { client: kitClient, code: 'kit-code', redirectUri, fetch, onRevokeFailed: () => undefined }))
       .resolves.toMatchObject({ secret: { accessToken: 'k' } });
     await expect(refreshGrant(shared, kitClient, 'kit-refresh', { fetch })).resolves.toMatchObject({ accessToken: 'k' });
@@ -557,6 +572,7 @@ describe('fakeProvider', () => {
     const sent = (body: Record<string, string>) => fetch('https://basicjson.test/token', { method: 'POST',
       headers: { authorization: `Basic ${btoa('kit%2Dclient:kit%2Dsecret')}`, 'content-type': 'application/json' },
       body: JSON.stringify({ grant_type: 'authorization_code', code: 'kit-code', redirect_uri: redirectUri, ...body }) });
+    await consent(basicJson, fetch);
     expect((await sent({})).status).toBe(200);
     expect(await answer(await sent({ client_id: 'kit-client', client_secret: 'kit-secret' }))).toEqual({ status: 401, body: { error: 'invalid_client' } });
   });
@@ -576,6 +592,7 @@ describe('fakeProvider', () => {
 
   test("Slack's token answer holds the value given for the `save` key that reads it, and its kit values elsewhere", async () => {
     const { fetch } = fakeFetch(fakeProvider(slack, { key: 'k', values: { domain: 'slack.com', botUserId: 'U1' } }));
+    await consent(slack, fetch);
     await expect(finishConnect(slack, { client: kitClient, code: 'kit-code', redirectUri, fetch, onRevokeFailed: () => undefined }))
       .resolves.toMatchObject({ values: { botUserId: 'U1' }, account: { id: 'kit-team.id', name: 'kit-team.name' } });
   });
@@ -779,6 +796,7 @@ describe('the answers a fake derives', () => {
 
   test("AWeber's fake is made without its saved account id, and its calls go under the one it answers", async () => {
     const { fetch } = fakeFetch(fakeProvider(aweber, { key: 'k' }));
+    await fetch((await startConnect(aweber, { clientId: 'kit-client', redirectUri: 'https://app.example.test/callback', state: 's' })).url);
     const { values } = await finishConnect(aweber, { client: { clientId: 'kit-client', clientSecret: 'kit-secret' }, code: 'kit-code',
       redirectUri: 'https://app.example.test/callback', fetch, onRevokeFailed: () => undefined });
     const lists = [];
@@ -799,8 +817,66 @@ describe('the answers a fake derives', () => {
     const { expiresAt } = await requestToken(zoom, { secret: { clientSecret: 'k' }, values, fetch });
     expect(Number(expiresAt) - Date.now()).toBeLessThanOrEqual(30_000);
     const oauth = fakeFetch(fakeProvider(linear, { key: 'k', expiresIn: 30 }));
+    const start = await startConnect(linear, { clientId: 'kit-client', redirectUri: 'https://app.example.test/callback', state: 's' });
+    await oauth.fetch(start.url, { redirect: 'manual' });
     const { grant } = await exchangeCode(linear, { clientId: 'kit-client', clientSecret: 'kit-secret' },
-      { code: 'kit-code', redirectUri: 'https://app.example.test/callback', codeVerifier: 'kit-verifier', fetch: oauth.fetch });
+      { code: 'kit-code', redirectUri: 'https://app.example.test/callback', codeVerifier: start.codeVerifier, fetch: oauth.fetch });
     expect(Date.parse(grant.expiresAt ?? '') - Date.now()).toBeLessThanOrEqual(30_000);
+  });
+});
+
+describe("the fake's authorize step", () => {
+  const client = { clientId: 'kit-client', clientSecret: 'kit-secret' };
+  const redirectUri = 'https://app.example.test/callback';
+  /** The browser's visit: the authorize URL, then the code and state the fake sends back. */
+  const authorize = async (fetch: typeof globalThis.fetch, url: string) => {
+    const response = await fetch(url, { redirect: 'manual' });
+    const back = new URL(response.headers.get('location') ?? 'https://none.test');
+    return { status: response.status, to: `${back.origin}${back.pathname}`, code: back.searchParams.get('code'), state: back.searchParams.get('state') };
+  };
+  const connect = async (codeVerifier: string | undefined, uri = redirectUri) => {
+    const { fetch } = fakeFetch(fakeProvider(linear, { key: 'k' }));
+    const start = await startConnect(linear, { clientId: 'kit-client', redirectUri, state: 'kit-state' });
+    expect(await authorize(fetch, start.url)).toEqual({ status: 302, to: redirectUri, code: 'kit-code', state: 'kit-state' });
+    return { fetch, start, finish: () => finishConnect(linear, { client, code: 'kit-code', redirectUri: uri,
+      codeVerifier: codeVerifier ?? start.codeVerifier, fetch, onRevokeFailed: () => undefined }) };
+  };
+  const refused = new ProviderHttpError('rejected', 400, 'invalid_grant');
+
+  test('the authorize URL answers the redirect URI with the code and state, and the code is granted once', async () => {
+    const { finish } = await connect(undefined);
+    await expect(finish()).resolves.toMatchObject({ secret: { accessToken: 'k' } });
+    await expect(finish()).rejects.toEqual(refused);
+  });
+
+  test('a verifier that is not the challenge\'s, or another redirect URI, is refused', async () => {
+    await expect((await connect('kit-other-verifier-kit-other-verifier-kit-other')).finish()).rejects.toEqual(refused);
+    await expect((await connect(undefined, 'https://app.example.test/other')).finish()).rejects.toEqual(refused);
+  });
+
+  test('a code with no authorize before it is refused', async () => {
+    const { fetch } = fakeFetch(fakeProvider(linear, { key: 'k' }));
+    await expect(exchangeCode(linear, client, { code: 'kit-code', redirectUri, codeVerifier: 'kit-verifier', fetch })).rejects.toEqual(refused);
+  });
+
+  test('an authorize request for another client, with no redirect URI or with no S256 challenge, is 400 invalid_request', async () => {
+    const { fetch } = fakeFetch(fakeProvider(linear, { key: 'k' }));
+    const { url } = await startConnect(linear, { clientId: 'kit-client', redirectUri, state: 'kit-state' });
+    const changed = (name: string, value?: string) => { const next = new URL(url);
+      if (value === undefined) next.searchParams.delete(name); else next.searchParams.set(name, value); return next.href; };
+    for (const sent of [changed('client_id', 'other'), changed('redirect_uri'), changed('code_challenge'), changed('code_challenge_method', 'plain')]) {
+      const response = await fetch(sent, { redirect: 'manual' });
+      expect([response.status, await response.json()]).toEqual([400, { error: 'invalid_request' }]);
+    }
+  });
+
+  test('Slack and AWeber, with PKCE off, still connect', async () => {
+    for (const entry of [slack, aweber]) {
+      const { fetch } = fakeFetch(fakeProvider(entry, { key: 'k', values: kitValues(entry) }));
+      const start = await startConnect(entry, { clientId: 'kit-client', redirectUri, state: 'kit-state' });
+      const { code } = await authorize(fetch, start.url);
+      await expect(finishConnect(entry, { client, code: code ?? '', redirectUri, fetch, onRevokeFailed: () => undefined }))
+        .resolves.toMatchObject({ secret: { accessToken: 'k' } });
+    }
   });
 });
