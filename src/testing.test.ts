@@ -458,13 +458,16 @@ describe('fakeProvider', () => {
     const { fetch } = fakeFetch(fakeProvider(github, { key: 'k' }));
     const kitClient = { clientId: 'kit-client', clientSecret: 'kit-secret' };
     await expect(revokeGrant(github, { accessToken: 'k', client: kitClient, fetch })).resolves.toBeUndefined();
-    const headers = { authorization: `Basic ${btoa('kit-client:kit-secret')}`, 'content-type': 'application/json', ...github.http.headers };
-    const sent = (changed: Record<string, string | undefined>) => fetch('https://api.github.com/applications/kit-client/token', { method: 'DELETE',
-      headers: Object.fromEntries(Object.entries({ ...headers, ...changed }).filter((pair): pair is [string, string] => pair[1] !== undefined)),
-      body: JSON.stringify({ access_token: 'k' }) });
-    expect((await sent({})).status).toBe(204);
-    for (const changed of [{ 'content-type': 'text/plain' }, { 'x-github-api-version': undefined }, { 'user-agent': 'other' }]) {
-      expect(await answer(await sent(changed))).toEqual({ status: 401, body: { error: 'invalid_client' } });
+    /** The engine's request with one header set to `value`, or left out without one. */
+    const sent = (name: string, value?: string) => {
+      const headers = new Headers({ authorization: `Basic ${btoa('kit-client:kit-secret')}`, 'content-type': 'application/json', ...github.http.headers });
+      if (value === undefined) headers.delete(name);
+      else headers.set(name, value);
+      return fetch('https://api.github.com/applications/kit-client/token', { method: 'DELETE', headers, body: JSON.stringify({ access_token: 'k' }) });
+    };
+    expect((await sent('content-type', 'application/json')).status).toBe(204);
+    for (const [name, value] of [['content-type', 'text/plain'], ['x-github-api-version'], ['user-agent', 'other']] as const) {
+      expect(await answer(await sent(name, value))).toEqual({ status: 401, body: { error: 'invalid_client' } });
     }
   });
 
