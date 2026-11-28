@@ -1,9 +1,9 @@
 import { defineProvider } from '../catalogue.js';
 
-/** Orb, usage-based billing: an API key as Bearer (https://api.withorb.com/spec.json); `GET /ping` checks it. Lists
- * page by `cursor` while `has_more` holds: https://docs.withorb.com/api-reference/pagination. A 429 is retried:
- * https://docs.withorb.com/api-reference/rate-limits. The invoice create makes a draft only (`will_auto_issue: false`):
- * the call itself issues, sends and charges nothing; issuing it is the person's step in Orb. */
+/** Orb, usage-based billing: an API key as Bearer, `GET /ping` checks it:
+ * https://docs.withorb.com/api-reference/orb-openapi.json. Lists page by `cursor` while `has_more` holds; a 429 is
+ * retried: https://docs.withorb.com/api-reference/pagination, https://docs.withorb.com/api-reference/rate-limits. The
+ * invoice create makes a draft only (`will_auto_issue: false`): the call issues, sends and charges nothing. */
 const ref = 'https://docs.withorb.com/api-reference';
 const customer = { id: 'string', 'external_customer_id?': 'string', 'name?': 'string', 'email?': 'string', 'currency?': 'string',
   'timezone?': 'string', 'created_at?': 'string', 'balance?': 'string' } as const;
@@ -43,7 +43,8 @@ export const orb = defineProvider({
       result: customer },
     'invoices.list': { docs: `${ref}/invoice/list-invoices`, path: '/invoices', paging: 'cursor', records: 'data',
       params: { ...byCustomer, subscription_id: { in: 'query', type: 'string' },
-        status: { in: 'query', type: 'string', enum: ['draft', 'issued', 'paid', 'synced', 'void'] }, limit },
+        status: { in: 'query', type: 'string', enum: ['draft', 'issued', 'paid', 'synced', 'void'],
+        description: 'Without it, "this only returns invoices that are issued, paid, or synced": drafts only with draft.' }, limit },
       result: { data: [invoice] } },
     'invoices.get': { docs: `${ref}/invoice/fetch-invoice`, path: '/invoices/{invoice_id}', notFound: 'null',
       params: { invoice_id: { in: 'path', type: 'string', required: true } }, result: invoice },
@@ -57,7 +58,7 @@ export const orb = defineProvider({
           description: 'An ISO 8601 date or timestamp in the customer\'s zone, at most a year ahead.' },
         line_items: { in: 'body', required: true, type: [{ name: 'string', quantity: 'number', start_date: 'string', end_date: 'string',
           item_id: 'string', model_type: 'unit', unit_config: { unit_amount: 'string' } }],
-          description: 'Each line\'s name, quantity, service dates, Orb item id and unit price (unit_amount, a decimal string).' },
+          description: 'At least one line: each its name, quantity, service dates, Orb item id and unit price (unit_amount, a decimal string).' },
         memo: { in: 'body', type: 'string' },
         will_auto_issue: { in: 'body', type: false, required: true, description: 'Always false: the invoice stays a draft.' } },
       result: invoice },
