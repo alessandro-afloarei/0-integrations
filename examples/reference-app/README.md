@@ -6,11 +6,14 @@ one calls an operation, one disconnects, one takes webhooks. The stores and the 
 browser and a provider would.
 
 - `GET /connect/:id` starts an OAuth 2 connect: the state and the PKCE verifier stay on the server, the state bound to
-  the browser by an `HttpOnly` cookie, and the answer is a redirect to the provider. The client and its host's values
+  the browser by an `HttpOnly`, `SameSite=Lax` cookie, and the answer is a redirect to the provider. Behind https the
+  cookie is `__Host-state` (`Secure`, `Path=/`, no `Domain`): a sibling subdomain can set a cookie for its parent
+  domain, and the prefix is the browser's promise that this host set this one. The plain name `state` is used only on
+  http on loopback, where the suite runs. The client and its host's values
   come from the app's own `oauth` configuration, per entry: a client's secret goes only to the host the app registered
   it on, so the route reads nothing from the browser's query. `POST /connect/:id` connects a key
   or token entry from `{ secret, values }`.
-- `GET /callback/:id` finishes it: the state must match the cookie, and is used once. The secret is sealed and stored.
+- `GET /callback/:id` finishes it: the state must match the cookie, and is used once; the answer clears the cookie. The secret is sealed and stored.
 - `POST /connections/:connection/calls/:operation` calls an operation the entry declares, never one of the client's own
   methods (`json`, `request`, `paginate`), with a JSON body of its arguments; a paged one answers every record as one
   list. `DELETE /connections/:connection` revokes the grant where the entry declares a
@@ -29,8 +32,6 @@ This app is a wiring, not a product. A copy adds what it leaves out:
   delivery ids it has seen;
 - a delete in its secret store: `DELETE` here forgets the connection but leaves its sealed row, since the in-memory
   store has none;
-- `Secure` on the state cookie behind TLS (here the app runs on plain HTTP on 127.0.0.1), and a clear of it after the
-  callback;
 - a limit on a paged call, whose records it collects in memory before it answers.
 
 A refused call answers its status family with the error's code alone (`rejected` 401, `rate_limited` 429 with

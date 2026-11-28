@@ -50,6 +50,16 @@ async function bodyOf(req: IncomingMessage, res: ServerResponse): Promise<Record
     return undefined;
   }
 }
+/** The cookie that binds a connect to the browser that started it. Behind https it is a `__Host-` cookie: `Secure`,
+ * `Path=/` and no `Domain`, so no sibling host can set one of that name; the plain name only on loopback http. */
+export function stateCookie(baseUrl: string): { name: string; set(state: string): string; clear: string } {
+  const { protocol, hostname } = new URL(baseUrl);
+  const secure = protocol === 'https:';
+  if (!secure && !['127.0.0.1', 'localhost', '[::1]'].includes(hostname)) throw new Error('the base URL is https, or http on loopback');
+  const name = secure ? '__Host-state' : 'state';
+  const attributes = `${secure ? 'Secure; ' : ''}HttpOnly; Path=/; SameSite=Lax`;
+  return { name, set: state => `${name}=${state}; ${attributes}`, clear: `${name}=; Max-Age=0; ${attributes}` };
+}
 /** An error as its status family, with its code alone: never a provider body or a secret. */
 function fail(res: ServerResponse, error: unknown): void {
   if (error instanceof ProviderHttpError) {
@@ -94,7 +104,7 @@ export function referenceApp(config: AppConfig): Server {
         values: own.values ?? {} });
       if (start.kind !== 'redirect') { json(res, 400, { error: 'not_oauth' }); return; }
       pending.set(state, { entry, codeVerifier: start.codeVerifier, values: start.values });
-      json(res, 302, undefined, { location: start.url, 'set-cookie': `state=${state}; HttpOnly; Path=/; SameSite=Lax` });
+      json(res, 302, undefined, { location: start.url, 'set-cookie': stateCookie(config.baseUrl).set(state) });
     } else if (area === 'connect' && entry && req.method === 'POST') {
       const body = await bodyOf(req, res);
       if (body === undefined) return;
@@ -105,11 +115,12 @@ export function referenceApp(config: AppConfig): Server {
     } else if (area === 'callback' && entry) {
       const state = url.searchParams.get('state') ?? '';
       const kept = pending.get(state);
-      if (kept === undefined || own === undefined || kept.entry !== entry || !(req.headers.cookie ?? '').split(/;\s*/u).includes(`state=${state}`)) { json(res, 400, { error: 'state_mismatch' }); return; }
+      const cookie = stateCookie(config.baseUrl);
+      if (kept === undefined || own === undefined || kept.entry !== entry || !(req.headers.cookie ?? '').split(/;\s*/u).includes(`${cookie.name}=${state}`)) { json(res, 400, { error: 'state_mismatch' }); return; }
       pending.delete(state);
       const done = await finishConnect(entry, { client: own.client, code: url.searchParams.get('code') ?? '', redirectUri: `${config.baseUrl}/callback/${id}`,
         codeVerifier: kept.codeVerifier, values: kept.values, onRevokeFailed: () => undefined, ...options });
-      json(res, 201, { connection: await keep(entry, done.secret, done.values, own.client), account: done.account });
+      json(res, 201, { connection: await keep(entry, done.secret, done.values, own.client), account: done.account }, { 'set-cookie': cookie.clear });
     } else if (area === 'connections') {
       const connection = connections.get(id);
       if (connection === undefined) { json(res, 404, { error: 'connection_unknown' }); return; }

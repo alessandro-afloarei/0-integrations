@@ -5,6 +5,7 @@ import { gitlab } from '0-integrations/catalogue/gitlab';
 import { linear } from '0-integrations/catalogue/linear';
 import { zoominfo } from '0-integrations/catalogue/zoominfo';
 import { fakeDelivery, fakeProvider, kitValues } from '0-integrations/testing';
+import { stateCookie } from '../examples/reference-app/app.js';
 import { browse, GOOD_KEY, openApp } from './support/derive.js';
 import { openWorld, type World } from './support/world.js';
 
@@ -31,10 +32,19 @@ test('a callback with another state, without its cookie, or a second time, is 40
   other.searchParams.set('state', 'kit-other-state');
   expect((await fetch(other, { headers: { cookie } })).status).toBe(400);
   expect(asked('grant_type=authorization_code')).toBe(0);
-  expect((await fetch(back, { headers: { cookie } })).status).toBe(201);
+  const done = await fetch(back, { headers: { cookie } });
+  expect([done.status, done.headers.get('set-cookie')]).toEqual([201, 'state=; Max-Age=0; HttpOnly; Path=/; SameSite=Lax']);
   // The state is used once: the same callback again never reaches the token URL.
   expect((await fetch(back, { headers: { cookie } })).status).toBe(400);
   expect(asked('grant_type=authorization_code')).toBe(1);
+});
+
+test('behind https the state cookie is a __Host- cookie, which no sibling host can set; on loopback http, its plain name', () => {
+  const secure = stateCookie('https://app.example.test');
+  expect([secure.set('kit-state'), secure.clear]).toEqual(['__Host-state=kit-state; Secure; HttpOnly; Path=/; SameSite=Lax',
+    '__Host-state=; Max-Age=0; Secure; HttpOnly; Path=/; SameSite=Lax']);
+  expect(stateCookie('http://127.0.0.1:8080').set('kit-state')).toBe('state=kit-state; HttpOnly; Path=/; SameSite=Lax');
+  expect(() => stateCookie('http://app.example.test')).toThrow(new Error('the base URL is https, or http on loopback'));
 });
 
 test('an OAuth 2 connect goes to the host its client was registered on, never one the browser names', async () => {
