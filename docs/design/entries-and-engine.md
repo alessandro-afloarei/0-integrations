@@ -219,8 +219,8 @@ placeholder in its host needs no `http.host`. Jira's is the first: `baseUrl:
   plain fields alone: a secret field or a `save` key named there is `template_missing`, since neither exists before the
   exchange. A URL with no placeholder is used as written. A `client` revoke's `{clientId}` is filled with a stand-in
   until the revoke is sent with the app's. The refresh URL alone may also name a host the token answer names, as its
-  whole host (below), and is filled and checked when a refresh is sent. In `finishConnect`, every OAuth 2 URL is filled and checked from
-  the values before the code or the verifier is read.
+  whole host (below), and is filled and checked when a refresh is sent. In `finishConnect`, every OAuth 2 URL is filled
+  and checked from the values before the code or the verifier is read.
 - **On a typed host, a credential goes only to that host.** When the base, an `http.bases` value, an OAuth 2 URL or a
   token request's URL takes its host from a value the person types, every one of them has exactly the same host part
   (`https://{host}`): on a person's own server the registration, the sign-in and the calls all belong to that server. So
@@ -244,9 +244,9 @@ placeholder in its host needs no `http.host`. Jira's is the first: `baseUrl:
     refuses it.
   - `finishConnect` takes `callback`, the redirect's query, for such an entry. The value must be there exactly once and
     not blank, and fill the base (`.` or `..` is `base_value_invalid`), before the code is exchanged, else
-    `ProviderHttpError('invalid_response', null, 'missing_fields')` and nothing is sent. A caller's `values` of that name
-    is ignored. Every other placeholder of that base is a plain field, which the table checks: the base is filled before
-    the exchange, when no host the token answer names and no value identify reads exists yet.
+    `ProviderHttpError('invalid_response', null, 'missing_fields')` and nothing is sent. A caller's `values` of that
+    name is ignored. Every other placeholder of that base is a plain field, which the table checks: the base is filled
+    before the exchange, when no host the token answer names and no value identify reads exists yet.
   - It is proven before it is kept: identify's request is always sent, on the base it fills, with the fresh token. A
     refusal fails the connect, and the engine attempts to revoke the fresh grant, as after any failure once the code is
     exchanged. A client, a refresh and a revoke read it from the connection's `values`, as any saved value.
@@ -254,10 +254,10 @@ placeholder in its host needs no `http.host`. Jira's is the first: `baseUrl:
   plain field with a list of `choices` is a *chosen* host: the entry wrote every host it may take. It is no typed host:
   beside fixed OAuth 2 URLs and a fixed token request URL, and beside the other URLs the same field fills, it is no
   split (`hostSplit`); two different chosen fields are no split either. On each sign-in, at most one plain field with
-  `choices` fills a host, which the table checks: two would let a live sign-in pair with a sandbox base. An environment that moves two hosts (a sign-in host and an API host) waits; the
-  entry declares its live hosts. Beside a named host or an `http.bases` value, or composed into another host
-  (`https://api.{region}.example.com`), it splits. Intercom's OAuth 2 sign-in is the first: `authorizeUrl:
-  'https://{appHost}/oauth'` beside its fixed token URL and base.
+  `choices` fills a host, which the table checks: two would let a live sign-in pair with a sandbox base. An environment
+  that moves two hosts (a sign-in host and an API host) waits; the entry declares its live hosts. Beside a named host or
+  an `http.bases` value, or composed into another host (`https://api.{region}.example.com`), it splits. Intercom's
+  OAuth 2 sign-in is the first: `authorizeUrl: 'https://{appHost}/oauth'` beside its fixed token URL and base.
   - Its value must be exactly one of the field's choices, a string, case included, wherever it fills a host: the base,
     an OAuth 2 URL, a token request's URL. `filledBase` checks it on every send whose URL it fills (a call, identify,
     an authorize URL, an exchange, a refresh, a revoke, a token request), not only when the person connects. A value
@@ -502,15 +502,15 @@ type Value = Path | readonly Path[] | Template;
 
 `id`, `name` and `save` read from one lookup: the answer's own keys at the root, `tokenAnswer.*` (the token answer,
 seen only inside the engine, never the token's own key: `access_token` and `refresh_token`, or a `token` entry's
-`token` path, read as missing), `connection.*` (the plain values) and `callback.*` (a value the OAuth 2 callback carried,
-[a base filled from a value](#a-base-filled-from-a-value)). `save` keeps only a string, a number or a
+`token` path, read as missing), `connection.*` (the plain values) and `callback.*` (a value the OAuth 2 callback
+carried, [a base filled from a value](#a-base-filled-from-a-value)). `save` keeps only a string, a number or a
 boolean: an object or a list, which may hold a second credential (`tokenAnswer.authed_user`), is not kept. An id must
 be a string or a number and a name a string, so neither can carry one either. A string with braces is a template over
 the same lookup, where `{id}` is the id already found: `'Portal {id}'`.
 
 - The request is sent only when a value needs the answer, or at once when there is no `id` and no `name` (a
-  credential check), or when `save` keeps a callback value (its proof). Slack's identity is all `tokenAnswer.*`, so it sends none. HubSpot's
-  `id: ['tokenAnswer.hub_id', 'portalId']` sends one only when the token answer has no `hub_id`.
+  credential check), or when `save` keeps a callback value (its proof). Slack's identity is all `tokenAnswer.*`, so it
+  sends none. HubSpot's `id: ['tokenAnswer.hub_id', 'portalId']` sends one only when the token answer has no `hub_id`.
 - Microsoft's account is the immutable Graph id, named by its address: `id: 'id'`, `name: ['mail',
   'userPrincipalName']`, `lowercase: true`. The rule that a mailbox has an address belongs to the mailbox reader, which
   needs one.

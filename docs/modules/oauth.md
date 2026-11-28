@@ -6,10 +6,10 @@ uses it. The app owns the state nonce. The scopes asked are joined by the entry'
 default); none asked sends no `scope` parameter. `exchangeCode` returns only the token-answer fields the entry reads
 (`identify`, `save`, and `scope` when every scope must be granted), never the rest. An exchange's and a refresh's
 2xx answer is read as RFC 6749 §5.1 reads it: no `token_type` is Bearer, an `id_token` is ignored (the engine asks no
-`openid`), a `null` scope is none (granted as asked) and a list of strings is those scopes. A code exchange the server refuses
-is classified as a `token` sign-in's first request is (no grant existed): a 400, 401 or 403, and a 200 the entry's
-`failed` marks, are `rejected`, their detail the answer's `error` only when that is one of RFC 6749's codes; any other
-answer is classified as a call's is (a 404 `not_found`, a 429 `rate_limited` with its wait, a 408 or 5xx
+`openid`), a `null` scope is none (granted as asked) and a list of strings is those scopes. A code exchange the server
+refuses is classified as a `token` sign-in's first request is (no grant existed): a 400, 401 or 403, and a 200 the
+entry's `failed` marks, are `rejected`, their detail the answer's `error` only when that is one of RFC 6749's codes; any
+other answer is classified as a call's is (a 404 `not_found`, a 429 `rate_limited` with its wait, a 408 or 5xx
 `unavailable`, the rest `request_failed`), never `GrantRevoked`, which means a grant that existed (a refresh, a call).
 A refresh and an RFC 7009 revoke answered 429 are `rate_limited` with the answer's wait (its `Retry-After`, else the
 header the entry's `retry.wait` names), and a 5xx `unavailable` with its wait, whatever the body says; neither is
@@ -43,8 +43,8 @@ one of the choices is `base_host_refused` before the client secret or a token is
 refresh and an RFC 7009 revoke never follow a redirect (a 3xx is `request_failed`); a revoke by request is an ordinary
 call, which follows a redirect only on the same origin, never to another host. A `client` revoke (GitHub's
 `DELETE /applications/{clientId}/grant`, Basic, the access token in a JSON body) is one request the app's client signs:
-its templates name `{token}`, `{clientId}`, `{clientSecret}` and the plain fields, `{clientId}` is one encoded segment of
-its URL, it is sent once with the entry's `http.headers` and never redirected, and no error detail holds the secret,
+its templates name `{token}`, `{clientId}`, `{clientSecret}` and the plain fields, `{clientId}` is one encoded segment
+of its URL, it is sent once with the entry's `http.headers` and never redirected, and no error detail holds the secret,
 the token or the client's Basic value, raw or form-encoded, whether it is sent or not; `revokeGrant` needs `client` for
 it.
 
