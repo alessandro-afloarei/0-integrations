@@ -1077,6 +1077,17 @@ test("the derived fake checks a templated header as the engine fills it: a plain
     .toEqual([200, 200, 401, 200, 401, 401]);
 });
 
+test("the derived fake compares a templated header as `Headers` sends it: a plain value's outer spaces trimmed", async () => {
+  const entry = defineProvider({ id: 'spaced', name: 'Spaced', fields: [{ name: 'apiKey', title: 'API key' }, { name: 'apiSecret', title: 'Secret', secret: true }],
+    auth: [{ kind: 'key', send: { header: 'api-secret' } }], identify: { request: { path: '/me' } },
+    http: { baseUrl: 'https://api.spaced.test', headers: { 'api-key': '{apiKey}' } } });
+  const values = { apiKey: ' local ' };
+  const { fetch } = fakeFetch(fakeProvider(entry, { key: 'k', values }));
+  const { account } = await finishConnect(entry, { secret: { apiSecret: 'k' }, values, fetch });
+  expect(account).toBeNull();
+  expect(await fetch('https://api.spaced.test/me', { headers: { 'api-secret': 'k', 'api-key': 'other' } }).then(answer => answer.status)).toBe(401);
+});
+
 test('the derived fake checks a saved header on a GraphQL operation, never on identify\'s query', async () => {
   const me = 'query Me { me { id tenant } }';
   const entry = defineProvider({ id: 'tenanted', name: 'Tenanted', auth: [{ kind: 'key' }], save: { tenantId: 'data.me.tenant' },

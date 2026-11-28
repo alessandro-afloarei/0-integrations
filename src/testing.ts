@@ -184,12 +184,13 @@ export function fakeProvider<const E extends Entry>(entry: E, data: { key: strin
   // The engine's own rules fill the base and the credential, so the fake and the engine never disagree.
   const { header, query = [] } = credentialOf(entry, auth.kind === 'token' ? 'kit-token' : key, values);
   const base = (url?: string) => target(new URL(filledBase(entry, values, url).replace(/\/+$/u, '')));
-  // Each templated header as the engine fills it: one naming a plain field checked on every guarded route, one naming a
-  // saved value on an operation's alone (identify makes the value, so never sees it), unless the value is unknown here.
+  // Each templated header as the engine fills it and `Headers` sends it (outer spaces trimmed): one naming a plain field
+  // checked on every guarded route, one naming a saved value on an operation's alone (identify makes the value, so never
+  // sees it), unless the value is unknown here.
   const savedIn = (template: string) => placeholders(template).some(name => Object.hasOwn(entry.save ?? {}, name));
   const filledHeader = Object.entries(entry.http.headers ?? {}).filter(([, template]) => placeholders(template).length > 0
     && !(savedIn(template) && placeholders(template).some(name => values[name] === undefined)))
-    .map(([name, template]) => [name, filledHeaders({ ...entry, http: { ...entry.http, headers: { [name]: template } } }, values)[0]?.[1], savedIn(template)] as const);
+    .map(([name, template]) => [name, new Headers(filledHeaders({ ...entry, http: { ...entry.http, headers: { [name]: template } } }, values)).get(name), savedIn(template)] as const);
   /** A route for a path template under a base, each `{name}` one segment, and its specificity; an API route answers
    * 401 to a request without the credential. */
   const route = (method: string, at: string, path: string, answer: (call: FakeCall, sent: Request) => unknown, open = false, operation = false): [number[], Route] => {
