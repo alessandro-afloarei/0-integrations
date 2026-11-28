@@ -28,7 +28,7 @@ none and starts with a form, and an entry whose kind is not known in the types (
 - An OAuth 2 entry starts with a redirect asking for the entry's `scopes.default`, with PKCE unless the entry says
   `pkce: false`. It reads the entry's plain fields from `values` as a key entry does (defaults, choices), fills and
   checks every URL the entry declares (the base, `http.bases`, every OAuth 2 URL, a revoke's, a `client` revoke's with
-  the app's client id) with them before the URL is returned, and again before `finishConnect` reads the code, a value
+  the app's client id, read once by each of the two calls: the id checked is the id sent) with them before the URL is returned, and again before `finishConnect` reads the code, a value
   the provider supplies later (one `save` keeps, such as Jira's cloud id, or the callback's) left for when it arrives
   and the rest of its URL checked now, and returns them in `values`
   ([on the person's own server](#oauth-2-on-the-persons-own-server)).

@@ -57,9 +57,10 @@ export async function startConnect(entry: Entry, options?: OAuthStart): Promise<
   if (auth.kind !== 'oauth2') return { kind: 'form', fields: entry.fields ?? [] };
   if (!options) throw new TypeError('oauth_options_required');
   const values = plainOf(entry, options.values ?? {});
-  checkUrls(entry, values, options.clientId); // before the person leaves
+  const { clientId, redirectUri, state } = options; // each read once: the client id checked is the id sent
+  checkUrls(entry, values, clientId); // before the person leaves
   const pkce = auth.pkce === false ? undefined : await pkcePair();
-  const url = authorizeUrl(entry, { ...options, values, scopes: entry.scopes?.default ?? [], ...(pkce ? { codeChallenge: pkce.challenge } : {}) });
+  const url = authorizeUrl(entry, { clientId, redirectUri, state, values, scopes: entry.scopes?.default ?? [], ...(pkce ? { codeChallenge: pkce.challenge } : {}) });
   filledHeaders(entry, values, true); // and the headers, the saved ones left out
   return { kind: 'redirect', url: url.toString(), ...(pkce ? { codeVerifier: pkce.verifier } : {}), values };
 }
@@ -91,7 +92,9 @@ export async function finishConnect(entry: Entry, input: Omit<OAuthFinish, 'clie
   if (!('code' in input)) throw new TypeError('oauth_options_required');
   // Read again, as a stored value is trusted no more than a typed one: the token URL is filled from these.
   const values = plainOf(entry, input.values ?? {});
-  checkUrls(entry, values, input.client.clientId); // every URL checked before the code, the verifier or the client secret is read
+  const { client: given } = input;
+  const { clientId } = given; // read once: the id checked is the id the exchange and the cleanup revoke send
+  checkUrls(entry, values, clientId); // every URL checked before the code, the verifier or the client secret is read
   filledHeaders(entry, values, true); // as at the start: a hostile value never costs a grant cleanup cannot revoke
   // A value the callback carries: exactly one, not blank, filling the base, before the code is read (a caller's is ignored).
   const carried = Object.fromEntries(callbackNames(entry).map(name => {
@@ -100,7 +103,8 @@ export async function finishConnect(entry: Entry, input: Omit<OAuthFinish, 'clie
     return [name, value];
   }));
   if (Object.keys(carried).length > 0) filledBase(entry, { ...values, ...carried });
-  const client = input.client as OAuthClient; // typed by its entry (a public client's has no secret), sent as it says
+  // Typed by its entry: a public client's has no secret, and an untyped caller's is never read for one.
+  const client = (auth.clientAuth === 'none' ? { clientId } : { clientId, clientSecret: (given as Partial<OAuthClient>).clientSecret }) as OAuthClient;
   const { grant, extras } = await exchangeCode(entry, client, { ...input, values, fetch });
   // A host the token answer names (Wrike's data centre) is kept before identify, which sends to it; never a caller's.
   const named = Object.fromEntries(Object.entries(namedHosts(entry)).map(([name, path]) => [name, readPath({ tokenAnswer: extras }, path)]));

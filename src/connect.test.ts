@@ -1276,6 +1276,21 @@ describe("the app's client id fills a client revoke's URL alone, checked with th
     expect([reads, http.calls]).toEqual([0, []]);
   });
 
+  it('the client id is read once a start and once a finish: the id checked is the id each request is sent', async () => {
+    let reads = 0;
+    const changing = () => (++reads === 1 ? 'id' : '..');
+    const begun = await startConnect(signed, { redirectUri: callback, state: 'state', get clientId() { return changing(); } });
+    expect([reads, new URL(begun.url).searchParams.get('client_id')]).toEqual([1, 'id']);
+    reads = 0;
+    const http = fakeFetch([{ url: /\/token$/u, respond: () => Response.json({ access_token: 'a', token_type: 'bearer' }) },
+      { url: /\/me$/u, respond: () => new Response(null, { status: 500 }) }, { url: /\/revoke$/u, respond: () => new Response(null, { status: 204 }) }]);
+    await expect(finishConnect(signed, { client: { get clientId() { return changing(); }, clientSecret: 's' }, code: 'c', redirectUri: callback,
+      fetch: http.fetch, onRevokeFailed: vi.fn() })).rejects.toMatchObject({ code: 'unavailable', status: 500 });
+    expect(reads).toBe(1);
+    expect(http.calls.map(call => call.url)).toEqual(['https://auth.k.test/token', 'https://api.k.test/me', 'https://auth.k.test/apps/id/revoke']);
+    expect(JSON.stringify(http.calls)).not.toContain('..');
+  });
+
   it.each([['GitHub', github], ['Acuity Scheduling', acuity], ['Kit', kit]] as const)('%s connects as before', async (_, entry) => {
     const begun = await startConnect(entry, start);
     const http = fakeFetch(fakeProvider(entry, { key: 'k', client }));
