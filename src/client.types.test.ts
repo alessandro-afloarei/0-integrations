@@ -2,6 +2,7 @@ import { expect, expectTypeOf, test } from 'vitest';
 import { defineProvider, signInWith, type Entry } from './catalogue.js';
 import { aircall } from './catalogue/aircall.js';
 import { attio } from './catalogue/attio.js';
+import { deel } from './catalogue/deel.js';
 import { intercom } from './catalogue/intercom.js';
 import { metabase } from './catalogue/metabase.js';
 import { paypal } from './catalogue/paypal.js';
@@ -185,6 +186,16 @@ async function region(refreshToken: string) {
   await refreshGrant(intercom, app, refreshToken);
 }
 
+// Deel's refresh sends the app's redirect URI again: a refresh takes `redirectUri`, required.
+async function repeated(refreshToken: string) {
+  const app = { clientId: 'c', clientSecret: 's' };
+  await refreshGrant(deel, app, refreshToken, { redirectUri: 'https://app.test/callback' });
+  // @ts-expect-error `redirectUri` is required: Deel checks it on a refresh
+  await refreshGrant(deel, app, refreshToken);
+  // @ts-expect-error `redirectUri` is required: Deel checks it on a refresh
+  await refreshGrant(deel, app, refreshToken, {});
+}
+
 // A token entry's finish is a form's: its secret fields, its plain fields unless each has a default, `fetch` optional.
 async function tokenFinish(clientSecret: string, password: string, host: string, username: string) {
   // @ts-expect-error Zoom's account and client ids have no default, so `values` is required
@@ -195,7 +206,23 @@ async function tokenFinish(clientSecret: string, password: string, host: string,
   await finishConnect(paypal, { secret: { clientSecret }, values: { clientId: 'c' } });
 }
 
+// The app's client id goes with an OAuth 2 sign-in whose headers name it, never with the key, and is a string.
+const clientIds = () => {
+  // @ts-expect-error Deel's OAuth 2 calls carry `x-client-id`: the client needs the app's client id
+  client(deel, { token: 't' });
+  client(deel, { token: 't', clientId: 'app' });
+  client(signInWith(deel, 'key'), { token: 't' });
+  // @ts-expect-error a key sign-in has no OAuth client
+  client(signInWith(deel, 'key'), { token: 't', clientId: 'app' });
+  // @ts-expect-error a client id is a string
+  client(deel, { token: 't', clientId: 7 });
+  // An entry typed `Entry` may take one.
+  client(deel as Entry, { token: 't', clientId: 'app' });
+};
+
 test('defineProvider keeps an entry with operations', () => {
+  expect(clientIds).toBeTypeOf('function');
+  expect(repeated).toBeTypeOf('function');
   expect(defaults).toBeTypeOf('function');
   expect(tokenFinish).toBeTypeOf('function');
   expect(region).toBeTypeOf('function');

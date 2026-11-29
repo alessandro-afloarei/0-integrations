@@ -33,6 +33,11 @@ const me = await api.json('/users/me');
   given, neither filled nor checked against `http.host`, but like every URL the library sends to it must parse and be
   https with no username or password, and for an entry whose host is templated it must keep the filled base's origin
   (`TypeError('base_host_refused: <entry id>')`, before the token is read).
+- `clientId`: the app's OAuth client id, for an entry whose sign-in is OAuth 2 and whose `http.headers` name
+  `{clientId}` (Deel's `x-client-id`): the types require it there and refuse it on a key or token sign-in and on an
+  OAuth 2 sign-in whose headers do not name it, and a client without it, or with a blank one, is `template_missing`
+  before the token is read. It is never read from `values`, where it is
+  `value_undeclared`.
 - `minIntervalMs` replaces the entry's.
 - `headers` are merged with the entry's, a header of the same name winning; an operation's header parameters go over
   both, and the credential is set last. An entry's header may be a template over the plain fields and the `save` keys

@@ -44,7 +44,7 @@ one takes five steps:
    State only what differs from the defaults: [catalogue](docs/modules/catalogue.md) lists every field, and the
    design's [`auth` section](docs/design/entries-and-engine.md#auth) gives every sign-in rule. Declare every sign-in
    the provider documents in one pass: its OAuth 2 grant first, then its key or token, which may declare its own
-   `fields`, `http.baseUrl` and `host`, and `identify` when they differ from OAuth 2's (Outline's key on a host the
+   `fields`, `http.baseUrl` and `host`, `identify` and `save` when they differ from OAuth 2's (Outline's key on a host the
    person types; [sign-in alternatives](docs/design/entries-and-engine.md#sign-in-alternatives)). An OAuth 2 whose
    client the provider issues only after a partner review is declared when its public pages document the whole flow
    (authorize and token URLs, scopes, refresh), its leading comment naming the review (an OAuth 2 sign-in has no
@@ -153,7 +153,8 @@ entry:
   `authorization: Bearer {token}`), and no field is named `token`;
 - names in each template only what that place allows;
 - lists one or more sign-ins, at most one of each kind, OAuth 2 first when there is one and a token after a key,
-  and an own part (`fields`, `http` of only `baseUrl` and `host`, `identify`) only on a later key or token sign-in;
+  and an own part (`fields`, `http` of only `baseUrl` and `host`, `identify`, `save`) only on a later key or token
+  sign-in, whose own `save` keeps no `callback.*` value;
 - is one the engine can run, each sign-in on its own: a key or token entry has exactly one secret field, a key entry
   reads no token answer (except in an `id` or `name` list ending on a path of identify's requested answer, beside an
   OAuth 2 or token sign-in), and neither declares scopes or an RFC 7009 revoke; an OAuth entry declares scopes; no `identify` or `save` value reads
@@ -170,7 +171,13 @@ entry:
   `send` names no secret field; a sign-in's field names are unique; a field's `choices` are a non-empty list of
   unique values holding its `default`, each of them and the `default` fills every declared URL to a host `http.host`
   takes, and a secret field has neither; a host chosen from `choices` needs a domain in `http.host`, never `'*'`, and
-  at most one such field fills a host on each sign-in (an environment that moves two hosts declares its live ones);
+  at most one such field fills a host on each sign-in (an environment that moves two hosts declares its live ones), and
+  may stand beside the API host the token answer names (Zoho's data centre), never beside an `http.bases` value; an
+  OAuth 2 sign-in's `send` is a header or Basic, never `query`, and names no secret field, and its `repeat` names
+  `scope` (beside a non-empty `scopes.default` and `scopes.requireGranted`) and `redirect_uri`, each once, where the
+  page says its token request includes them; `{clientId}`, the app's
+  client id, stands only in an OAuth 2 authorize URL's path on a fixed host, a `client` revoke's path (a segment no
+  dot segment removes) and `http.headers`, and no OAuth 2 sign-in has a field or a `save` key of that name;
 - declares a webhook the engine can trust: `{body}` is signed (by default, or in `signed`), and `{timestamp}` exactly
   when a timestamp is declared, read apart from the signature (another `part` or header) and in the unit its page states
   (seconds unless `unit` is `epochMs` or `iso8601`), or `unchecked: true` with no unit or tolerance where the page asks

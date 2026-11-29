@@ -22,7 +22,9 @@ export const freshbooks = defineProvider({
   id: 'freshbooks', name: 'FreshBooks', docs: `${ref}/authentication`,
   categories: ['finance'],
   auth: [{ kind: 'oauth2', authorizeUrl: 'https://auth.freshbooks.com/oauth/authorize/', tokenUrl: 'https://api.freshbooks.com/auth/oauth/token',
-    json: true, authorizeParams: { response_type: 'code' } }],
+    json: true, authorizeParams: { response_type: 'code' },
+    // A refresh follows the exchange's template, its `redirect_uri` included (the page's "same template").
+    repeat: ['redirect_uri'] }],
   // Each object's read and write scopes, beside the profile scope /users/me needs:
   // https://www.freshbooks.com/api/scopes. user:invoices:write also lets a token mark an invoice sent or send it by
   // email (`action_mark_as_sent`, `action_email`); the entry declares neither.

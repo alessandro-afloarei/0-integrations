@@ -1029,6 +1029,172 @@ describe('a host the token answer names', () => {
   });
 });
 
+describe('a chosen accounts host beside the API host the token answer names', () => {
+  /** Zoho's shape: consent on the fixed host, the token endpoint on the data centre the person picks, calls on the API
+   * host its token answer names, the token sent as `Zoho-oauthtoken`. */
+  const zoho = defineProvider({ id: 'zoho', name: 'Zoho', scopes: { default: ['a.READ', 'b.READ'] },
+    fields: [{ name: 'accountsHost', title: 'Data centre', choices: ['accounts.zoho.test', 'accounts.zoho.eu.test'], default: 'accounts.zoho.test' }],
+    auth: [{ kind: 'oauth2', authorizeUrl: 'https://accounts.zoho.test/oauth/v2/auth', tokenUrl: 'https://{accountsHost}/oauth/v2/token',
+      scopeSeparator: ',', send: { header: 'authorization', value: 'Zoho-oauthtoken {token}' } }],
+    save: { apiDomain: 'tokenAnswer.api_domain' }, identify: { request: { path: '/organizations' } },
+    http: { baseUrl: 'https://{apiDomain}/books/v3', host: ['www.zohoapis.test', 'www.zohoapis.eu.test', 'accounts.zoho.test', 'accounts.zoho.eu.test'] } });
+  const eu = { accountsHost: 'accounts.zoho.eu.test', apiDomain: 'https://www.zohoapis.eu.test' };
+  const answering = (apiDomain: unknown) => fakeFetch([
+    { url: url => url.pathname === '/oauth/v2/token', respond: () => Response.json({ access_token: 'a', refresh_token: 'r', token_type: 'bearer',
+      ...(apiDomain === undefined ? {} : { api_domain: apiDomain }) }) },
+    { url: /./u, respond: () => Response.json({ organizations: [] }) }]);
+  /** A client whose secret, and a refresh token whose text, count their reads. */
+  const counting = () => {
+    const reads = { clientId: 0, secret: 0, refresh: 0, token: 0 };
+    return { reads, client: { get clientId() { reads.clientId += 1; return 'client'; }, get clientSecret() { reads.secret += 1; return 'secret'; } },
+      refresh: { [Symbol.toPrimitive]: () => { reads.refresh += 1; return 'r'; } } as unknown as string,
+      token: () => { reads.token += 1; return Promise.resolve('a'); } };
+  };
+  const finish = (fetch: typeof globalThis.fetch, values: object = { accountsHost: eu.accountsHost }) => finishConnect(zoho, { client, code: 'c',
+    redirectUri: callback, codeVerifier: 'v'.repeat(43), values, fetch, onRevokeFailed: (error: unknown) => { throw error; } });
+
+  it('consents on the fixed host, exchanges on the chosen one, identifies on the named one, and refreshes on the chosen one', async () => {
+    const begun = await startConnect(zoho, { ...start, values: { accountsHost: eu.accountsHost } });
+    expect([new URL(begun.url).host, new URL(begun.url).searchParams.get('scope'), begun.values]).toEqual(['accounts.zoho.test', 'a.READ,b.READ', { accountsHost: eu.accountsHost }]);
+    const http = answering(eu.apiDomain);
+    const connected = await finish(http.fetch);
+    expect(connected.values).toEqual(eu);
+    await refreshGrant(zoho, client, 'r', { values: connected.values, fetch: http.fetch });
+    expect(http.calls.map(call => [call.url, call.headers.authorization])).toEqual([['https://accounts.zoho.eu.test/oauth/v2/token', undefined],
+      ['https://www.zohoapis.eu.test/books/v3/organizations', 'Zoho-oauthtoken a'], ['https://accounts.zoho.eu.test/oauth/v2/token', undefined]]);
+  });
+
+  it.each(['evil.test', 'ACCOUNTS.ZOHO.EU.TEST', 'www.zohoapis.test', 'accounts.zoho.eu.test.evil.test'])(
+    'hostile: a kept accounts host %j is base_host_refused on a refresh with zero client id, secret and refresh token reads and zero requests', async accountsHost => {
+      const http = answering(eu.apiDomain);
+      const { reads, client: counted, refresh } = counting();
+      await expect(refreshGrant(zoho, counted, refresh, { values: { ...eu, accountsHost }, fetch: http.fetch })).rejects.toThrow(new TypeError('base_host_refused: zoho'));
+      expect({ ...reads, requests: http.calls.length }).toEqual({ clientId: 0, secret: 0, refresh: 0, token: 0, requests: 0 });
+    });
+
+  it.each([['evil.test', 'base_host_refused: zoho'], ['https://www.zohoapis.eu.test/books', 'base_value_invalid: zoho {apiDomain}'],
+    ['www.zohoapis.eu.test:8443', 'base_value_invalid: zoho {apiDomain}']])(
+    'hostile: a kept API host %j is refused on a call with zero token reads and zero requests', async (apiDomain, refused) => {
+      const http = answering(eu.apiDomain);
+      const { reads, token } = counting();
+      await expect(apiClient(zoho, { token, values: { ...eu, apiDomain }, fetch: http.fetch }).request('/contacts')).rejects.toThrow(new TypeError(refused));
+      expect({ token: reads.token, requests: http.calls.length }).toEqual({ token: 0, requests: 0 });
+    });
+
+  it('hostile: a token answer naming an API host with a path is base_value_invalid after the exchange alone, the secret read once for it, one request and the access token sent nowhere: no revoke is declared', async () => {
+    const http = answering('https://www.zohoapis.eu.test/books');
+    const { reads, client: counted } = counting();
+    await expect(finishConnect(zoho, { client: counted, code: 'c', redirectUri: callback, codeVerifier: 'v'.repeat(43), values: { accountsHost: eu.accountsHost },
+      fetch: http.fetch, onRevokeFailed: (error: unknown) => { throw error; } })).rejects.toThrow(new TypeError('base_value_invalid: zoho {apiDomain}'));
+    expect({ secret: reads.secret, requests: http.calls.map(call => call.url), sentToken: http.calls.filter(call => call.headers.authorization === 'Zoho-oauthtoken a').length })
+      .toEqual({ secret: 1, requests: ['https://accounts.zoho.eu.test/oauth/v2/token'], sentToken: 0 });
+  });
+
+  it.each(['https://accounts.zoho.test', 'accounts.zoho.eu.test', 'https://ACCOUNTS.ZOHO.TEST/'])(
+    'hostile: a token answer naming a chosen accounts host (%j) as its API host is base_host_refused after the exchange alone, the secret read once for it, one request and the access token sent nowhere', async apiDomain => {
+      const http = answering(apiDomain);
+      const { reads, client: counted } = counting();
+      await expect(finishConnect(zoho, { client: counted, code: 'c', redirectUri: callback, codeVerifier: 'v'.repeat(43), values: { accountsHost: eu.accountsHost },
+        fetch: http.fetch, onRevokeFailed: (error: unknown) => { throw error; } })).rejects.toThrow(new TypeError('base_host_refused: zoho'));
+      expect({ secret: reads.secret, requests: http.calls.map(call => call.url), sentToken: http.calls.filter(call => call.headers.authorization === 'Zoho-oauthtoken a').length })
+        .toEqual({ secret: 1, requests: ['https://accounts.zoho.eu.test/oauth/v2/token'], sentToken: 0 });
+    });
+
+  it.each(['accounts.zoho.test', 'https://accounts.zoho.eu.test', 'Accounts.Zoho.Test'])(
+    'hostile: a kept API host that is a chosen accounts host (%j) is base_host_refused on a call with zero token reads and zero requests', async apiDomain => {
+      const http = answering(eu.apiDomain);
+      const { reads, token } = counting();
+      await expect(apiClient(zoho, { token, values: { ...eu, apiDomain }, fetch: http.fetch }).request('/contacts')).rejects.toThrow(new TypeError('base_host_refused: zoho'));
+      expect({ token: reads.token, requests: http.calls.length }).toEqual({ token: 0, requests: 0 });
+    });
+
+  it('a token answer without `api_domain` is invalid_response (missing_fields) after the exchange alone', async () => {
+    const http = answering(undefined);
+    await expect(finish(http.fetch)).rejects.toEqual(new ProviderHttpError('invalid_response', 200, 'missing_fields'));
+    expect(http.calls).toHaveLength(1);
+  });
+
+  it("hostile: a caller's `apiDomain` is ignored: identify goes where the token answer says, the client id and secret each read once, zero refresh token reads and two requests", async () => {
+    const http = answering(eu.apiDomain);
+    const { reads, client: counted } = counting();
+    const connected = await finishConnect(zoho, { client: counted, code: 'c', redirectUri: callback, codeVerifier: 'v'.repeat(43), values: { ...eu, apiDomain: 'evil.test' } as never,
+      fetch: http.fetch, onRevokeFailed: (error: unknown) => { throw error; } });
+    expect(connected.values).toEqual(eu);
+    expect({ clientId: reads.clientId, secret: reads.secret, refresh: reads.refresh, requests: http.calls.map(call => new URL(call.url).host) })
+      .toEqual({ clientId: 1, secret: 1, refresh: 0, requests: ['accounts.zoho.eu.test', 'www.zohoapis.eu.test'] });
+  });
+
+  it('beside an `http.bases` value it splits: host_split before anything is sent', async () => {
+    const based = defineProvider({ ...zoho, http: { ...zoho.http, bases: { other: 'https://www.zohoapis.test/other' } } });
+    const http = answering(eu.apiDomain);
+    await expect(refreshGrant(based, client, 'r', { values: eu, fetch: http.fetch })).rejects.toThrow(new TypeError('host_split: zoho'));
+    expect(http.calls).toHaveLength(0);
+  });
+
+  it.each([[{ header: 'authorization', value: 'Zoho-oauthtoken {token}' }, 'Zoho-oauthtoken a'], [{ basic: ['{token}', ''] }, `Basic ${Buffer.from('a:').toString('base64')}`]] as const)(
+    "an OAuth 2 sign-in's `send` %j goes on identify, a call and a request revoke; never on the exchange or the refresh", async (send, sent) => {
+      const revoked = defineProvider({ ...zoho, auth: [{ ...zoho.auth[0], send }], revoke: { request: { method: 'POST', path: '/revoke' } } });
+      const http = answering(eu.apiDomain);
+      const { values } = await finishConnect(revoked, { client, code: 'c', redirectUri: callback, codeVerifier: 'v'.repeat(43),
+        values: { accountsHost: eu.accountsHost }, fetch: http.fetch, onRevokeFailed: vi.fn() });
+      await apiClient(revoked, { token: 'a', values, fetch: http.fetch }).request('/contacts');
+      await refreshGrant(revoked, client, 'r', { values, fetch: http.fetch });
+      await revokeGrant(revoked, { accessToken: 'a', values, fetch: http.fetch });
+      expect(http.calls.map(call => [new URL(call.url).pathname, call.headers.authorization])).toEqual([['/oauth/v2/token', undefined],
+        ['/books/v3/organizations', sent], ['/books/v3/contacts', sent], ['/oauth/v2/token', undefined], ['/books/v3/revoke', sent]]);
+    });
+});
+
+describe('an OAuth 2 `send` naming `query`', () => {
+  /** An app's entry built without the types: its token would go in every call's URL. */
+  const queried = (send: object) => ({ id: 'queried', name: 'Queried', scopes: { default: [] },
+    auth: [{ kind: 'oauth2', authorizeUrl: 'https://id.queried.test/authorize', tokenUrl: 'https://id.queried.test/token', send }],
+    http: { baseUrl: 'https://api.queried.test' }, identify: { request: { path: '/me' }, id: 'id' } }) as unknown as Entry;
+  it.each([{ query: { access_token: '{token}' } }, { basic: ['{token}', ''], query: { access_token: '{token}' } }, { header: 'x-token', query: { t: '{token}' } }])(
+    'hostile: %j is oauth_send_query on a call, a refresh and at the finish, with zero token, refresh token, client id, secret and code reads and zero requests', async send => {
+      const entry = queried(send);
+      const refused = new TypeError('oauth_send_query: queried');
+      const http = fakeFetch([{ url: /./u, respond: () => Response.json({ id: 'x', access_token: 'a', refresh_token: 'r', token_type: 'bearer' }) }]);
+      const reads = { token: 0, refresh: 0, clientId: 0, secret: 0, code: 0 };
+      const app = { get clientId() { reads.clientId += 1; return 'client'; }, get clientSecret() { reads.secret += 1; return 'secret'; } };
+      await expect(Promise.resolve().then(() => apiClient(entry, { token: () => { reads.token += 1; return Promise.resolve('a'); }, fetch: http.fetch }).request('/x')))
+        .rejects.toThrow(refused);
+      await expect(refreshGrant(entry, app, { [Symbol.toPrimitive]: () => { reads.refresh += 1; return 'r'; } } as unknown as string, { fetch: http.fetch })).rejects.toThrow(refused);
+      await expect(finishConnect(entry, { client: app, get code() { reads.code += 1; return 'c'; }, codeVerifier: 'v'.repeat(43), redirectUri: callback,
+        fetch: http.fetch, onRevokeFailed: vi.fn() })).rejects.toThrow(refused);
+      expect({ ...reads, requests: http.calls.length }).toEqual({ token: 0, refresh: 0, clientId: 0, secret: 0, code: 0, requests: 0 });
+    });
+});
+
+describe("a `send` template reading a plain field, checked with a stand-in token before a secret is read", () => {
+  const regioned = defineProvider({ id: 'regioned', name: 'Regioned', scopes: { default: [] }, fields: [{ name: 'region', title: 'Region' }],
+    auth: [{ kind: 'oauth2', authorizeUrl: 'https://id.regioned.test/authorize', tokenUrl: 'https://id.regioned.test/token', send: { header: 'authorization', value: 'R {region} {token}' } }],
+    http: { baseUrl: 'https://api.regioned.test' }, identify: { request: { path: '/me' }, id: 'id' } });
+  const keyed = defineProvider({ id: 'keyed', name: 'Keyed', fields: [{ name: 'region', title: 'Region' }, { name: 'apiKey', title: 'API key', secret: true }],
+    auth: [{ kind: 'key', send: { header: 'authorization', value: 'K {region} {apiKey}' } }], http: { baseUrl: 'https://api.keyed.test' }, identify: { request: { path: '/me' }, id: 'id' } });
+  const answering = () => fakeFetch([{ url: /./u, respond: () => Response.json({ id: 'x', access_token: 'a', refresh_token: 'r', token_type: 'bearer' }) }]);
+
+  it.each([[{}, 'template_missing: regioned {region}'], [{ region: 'eu\r\nx-evil: 1' }, 'header_value_invalid: regioned {region}'], [{ region: 'eu\n' }, 'header_value_invalid: regioned {region}']])(
+    'hostile: a call given %j is refused with zero token reads and zero requests', async (values, refused) => {
+      const http = answering();
+      let token = 0;
+      await expect(apiClient(regioned, { token: () => { token += 1; return Promise.resolve('a'); }, values, fetch: http.fetch }).request('/x')).rejects.toThrow(new TypeError(refused));
+      expect({ token, requests: http.calls.length }).toEqual({ token: 0, requests: 0 });
+    });
+
+  it('hostile: a region holding CR LF is header_value_invalid at the start (zero client id reads), at the finish (zero client id, client secret, code and verifier reads) and at a form finish (zero secret reads), with zero requests', async () => {
+    const refused = (id: string) => new TypeError(`header_value_invalid: ${id} {region}`);
+    const values = { region: 'eu\r\nx-evil: 1' };
+    const http = answering();
+    const reads = { clientId: 0, secret: 0, code: 0, verifier: 0, apiKey: 0 };
+    await expect(startConnect(regioned, { ...start, get clientId() { reads.clientId += 1; return 'client'; }, values })).rejects.toThrow(refused('regioned'));
+    await expect(finishConnect(regioned, { client: { get clientId() { reads.clientId += 1; return 'client'; }, get clientSecret() { reads.secret += 1; return 'secret'; } }, get code() { reads.code += 1; return 'c'; },
+      get codeVerifier() { reads.verifier += 1; return 'v'.repeat(43); }, redirectUri: callback, values, fetch: http.fetch, onRevokeFailed: vi.fn() })).rejects.toThrow(refused('regioned'));
+    await expect(finishConnect(keyed, { secret: { get apiKey() { reads.apiKey += 1; return 'k'; } }, values, fetch: http.fetch })).rejects.toThrow(refused('keyed'));
+    expect({ ...reads, requests: http.calls.length }).toEqual({ clientId: 0, secret: 0, code: 0, verifier: 0, apiKey: 0, requests: 0 });
+  });
+});
+
 it("hostile: a form finish refuses a header's value before the input's secret is read", async () => {
   const headed = defineProvider({ id: 'headed', name: 'Headed', fields: [{ name: 'apiKey', title: 'API key' }, { name: 'apiSecret', title: 'Secret', secret: true }],
     auth: [{ kind: 'key', send: { header: 'api-secret' } }], identify: { request: { path: '/ping' } },
@@ -1037,6 +1203,15 @@ it("hostile: a form finish refuses a header's value before the input's secret is
   let reads = 0;
   const input = { get secret() { reads += 1; return { apiSecret: 's' }; }, values: { apiKey: 'é' }, fetch };
   await expect(finishConnect(headed, input)).rejects.toThrow(new TypeError('header_value_invalid: headed {apiKey}'));
+  expect([reads, fetch.mock.calls.length]).toEqual([0, 0]);
+});
+
+it("hostile: a form finish whose credential header's own text holds `€` is header_value_invalid with zero secret reads and zero requests", async () => {
+  const euro = defineProvider({ id: 'euro', name: 'Euro', fields: [{ name: 'apiKey', title: 'API key', secret: true }],
+    auth: [{ kind: 'key', send: { header: 'x-key', value: '€{apiKey}' } }], identify: { request: { path: '/ping' } }, http: { baseUrl: 'https://api.euro.test' } });
+  const fetch = vi.fn<typeof globalThis.fetch>();
+  let reads = 0;
+  await expect(finishConnect(euro, { secret: { get apiKey() { reads += 1; return 'k'; } }, fetch })).rejects.toThrow(new TypeError('header_value_invalid: euro x-key'));
   expect([reads, fetch.mock.calls.length]).toEqual([0, 0]);
 });
 
@@ -1075,6 +1250,15 @@ describe('a value the callback carries, as one segment of the base', () => {
     { url: /^https:\/\/api\.realm\.test\//u, respond: identify }]);
   const finish = (callback: URLSearchParams, fetch: typeof globalThis.fetch, onRevokeFailed = vi.fn()) =>
     finishConnect(realm, { client, code: 'c', redirectUri: 'https://app.test/cb', callback, fetch, onRevokeFailed });
+
+  it.each([['missing', ''], ['twice', 'realmId=R1&realmId=R2'], ['a dot segment', 'realmId=..']])(
+    'hostile: a callback value %s is refused with zero client id, client secret and code reads and zero requests', async (_, query) => {
+      const fake = routes();
+      const reads = { clientId: 0, secret: 0, code: 0 };
+      await expect(finishConnect(realm, { client: { get clientId() { reads.clientId += 1; return 'c'; }, get clientSecret() { reads.secret += 1; return 's'; } },
+        get code() { reads.code += 1; return 'c'; }, redirectUri: 'https://app.test/cb', callback: new URLSearchParams(query), fetch: fake.fetch, onRevokeFailed: vi.fn() })).rejects.toThrow();
+      expect({ ...reads, requests: fake.calls.length }).toEqual({ clientId: 0, secret: 0, code: 0, requests: 0 });
+    });
 
   it('keeps the value, identifies on the base it fills, and never sends it to the token URL', async () => {
     const fake = routes();
@@ -1350,5 +1534,176 @@ describe("the app's client id fills a client revoke's URL alone, checked with th
     await http.fetch(begun.url);
     await expect(finishConnect(entry, { client, code: 'kit-code', redirectUri: callback, codeVerifier: begun.codeVerifier, fetch: http.fetch,
       onRevokeFailed: vi.fn() })).resolves.toMatchObject({ secret: { accessToken: 'k' } });
+  });
+});
+
+describe("the app's client id in an authorize URL's path and in a header every call carries", () => {
+  /** Checkr's shape: the client id one segment of the authorize path. */
+  const pathed = defineProvider({ id: 'pathed', name: 'Pathed', scopes: { default: [] },
+    auth: [{ kind: 'oauth2', authorizeUrl: 'https://partners.pathed.test/authorize/{clientId}', tokenUrl: 'https://api.pathed.test/oauth/tokens' }],
+    http: { baseUrl: 'https://api.pathed.test' }, identify: { request: { path: '/v1/account' }, id: 'id' } });
+  /** Deel's shape: OAuth 2 needs the app's client id in `x-client-id` beside the token; the organization token does not. */
+  const headed = defineProvider({ id: 'headed', name: 'Headed', scopes: { default: [] },
+    auth: [{ kind: 'oauth2', authorizeUrl: 'https://app.headed.test/oauth2/authorize', tokenUrl: 'https://app.headed.test/oauth2/tokens', clientAuth: 'basic' },
+      { kind: 'key', fields: [{ name: 'apiToken', title: 'Organization token', secret: true }] }],
+    revoke: { request: { method: 'POST', path: '/revoke' } },
+    http: { baseUrl: 'https://api.headed.test/rest', headers: { 'x-client-id': '{clientId}' } }, identify: { request: { path: '/organizations' }, id: 'id' } });
+  const routes = () => fakeFetch([
+    { url: 'https://app.headed.test/oauth2/tokens', respond: () => Response.json({ access_token: 'a', refresh_token: 'r', token_type: 'bearer' }) },
+    { url: 'https://api.headed.test/rest/moved', respond: () => new Response(null, { status: 307, headers: { location: '/rest/people' } }) },
+    { url: /./u, respond: () => Response.json({ id: 'org' }) }]);
+  const counting = () => { const reads = { token: 0 }; return { reads, token: () => { reads.token += 1; return Promise.resolve('a'); } }; };
+  /** A finish whose client id, client secret, code and verifier count their reads. */
+  const countedFinish = (entry: Entry, clientId: string, fetch: typeof globalThis.fetch) => {
+    const reads = { clientId: 0, secret: 0, code: 0, verifier: 0 };
+    const finished = finishConnect(entry, { fetch, redirectUri: callback, onRevokeFailed: vi.fn(),
+      client: { get clientId() { reads.clientId += 1; return clientId; }, get clientSecret() { reads.secret += 1; return 'secret'; } },
+      get code() { reads.code += 1; return 'c'; }, get codeVerifier() { reads.verifier += 1; return 'v'.repeat(43); } });
+    return { reads, finished };
+  };
+
+  it('hostile: a finish without its verifier is code_verifier_required with the client id read once, zero client secret and code reads and zero requests', async () => {
+    const http = routes();
+    const reads = { clientId: 0, secret: 0, code: 0 };
+    await expect(finishConnect(pathed, { fetch: http.fetch, redirectUri: callback, onRevokeFailed: vi.fn(),
+      client: { get clientId() { reads.clientId += 1; return 'kit-client'; }, get clientSecret() { reads.secret += 1; return 'secret'; } },
+      get code() { reads.code += 1; return 'c'; } })).rejects.toThrow(new TypeError('code_verifier_required'));
+    expect({ ...reads, requests: http.calls.length }).toEqual({ clientId: 1, secret: 0, code: 0, requests: 0 });
+  });
+
+  it.each([['a/b', 'a%2Fb'], ['a?b', 'a%3Fb'], ['a b', 'a%20b'], ['kit-client', 'kit-client']])(
+    'a client id %j fills the authorize path as one encoded segment', async (clientId, segment) => {
+      const begun = await startConnect(pathed, { ...start, clientId });
+      const url = new URL(begun.url);
+      expect([url.origin, url.pathname, url.searchParams.get('client_id')]).toEqual(['https://partners.pathed.test', `/authorize/${segment}`, clientId]);
+    });
+
+  it.each(['.', '..'])('hostile: a client id %j in the authorize path is base_value_invalid at the start, and at the finish with the client id read once, zero secret, code and verifier reads and zero requests', async clientId => {
+    const refused = new TypeError('base_value_invalid: pathed {clientId}');
+    await expect(startConnect(pathed, { ...start, clientId })).rejects.toThrow(refused);
+    expect(() => consentUrl(pathed, { clientId, redirectUri: callback, scopes: [], state: 's', codeChallenge: 'c' })).toThrow(refused);
+    const http = routes();
+    const { reads, finished } = countedFinish(pathed, clientId, http.fetch);
+    await expect(finished).rejects.toThrow(refused);
+    expect({ ...reads, requests: http.calls.length }).toEqual({ clientId: 1, secret: 0, code: 0, verifier: 0, requests: 0 });
+  });
+
+  it.each([['a\r\nx-evil: 1', 'header_value_invalid'], ['a\nb', 'header_value_invalid'], ['é', 'header_value_invalid'], ['', 'template_missing'],
+    ['   ', 'template_missing'], ['\t', 'template_missing']])(
+    'hostile: a client id %j in a header is %s on a call (zero token reads), at the start, and at the finish (the client id read once, zero secret, code and verifier reads), with zero requests', async (clientId, code) => {
+      const refused = new TypeError(`${code}: headed {clientId}`);
+      const http = routes();
+      const { reads, token } = counting();
+      await expect(apiClient(headed, { token, clientId, fetch: http.fetch }).request('/people')).rejects.toThrow(refused);
+      await expect(startConnect(headed, { ...start, clientId })).rejects.toThrow(refused);
+      const { reads: finish, finished } = countedFinish(headed, clientId, http.fetch);
+      await expect(finished).rejects.toThrow(refused);
+      expect({ ...reads, ...finish, requests: http.calls.length }).toEqual({ token: 0, clientId: 1, secret: 0, code: 0, verifier: 0, requests: 0 });
+    });
+
+  it("hostile: `values.clientId` beside an OAuth 2 entry is value_undeclared with zero token, client id and secret reads and zero requests", async () => {
+    const http = routes();
+    const { reads, token } = counting();
+    const app = { id: 0, secret: 0 };
+    const counted = { get clientId() { app.id += 1; return 'client'; }, get clientSecret() { app.secret += 1; return 'secret'; } };
+    const values = { clientId: 'evil' } as never;
+    expect(() => apiClient(headed, { token, get clientId() { app.id += 1; return 'client'; }, values, fetch: http.fetch })).toThrow(new TypeError('value_undeclared: headed clientId'));
+    await expect(refreshGrant(headed, counted, 'r', { values, fetch: http.fetch })).rejects.toThrow(new TypeError('value_undeclared: headed clientId'));
+    expect({ ...reads, clientId: app.id, secret: app.secret, requests: http.calls.length }).toEqual({ token: 0, clientId: 0, secret: 0, requests: 0 });
+  });
+
+  it('hostile: a client without `clientId` on an entry whose header names it is template_missing with zero token reads and zero requests', async () => {
+    const http = routes();
+    const { reads, token } = counting();
+    await expect(apiClient(headed as Entry, { token, fetch: http.fetch }).request('/people')).rejects.toThrow(new TypeError('template_missing: headed {clientId}'));
+    expect({ ...reads, requests: http.calls.length }).toEqual({ token: 0, requests: 0 });
+  });
+
+  it('the header goes on identify, every call, its redirect hop and a request revoke; never on the exchange or the refresh', async () => {
+    const http = routes();
+    const { values } = await finishConnect(headed, { client, code: 'c', redirectUri: callback, codeVerifier: 'v'.repeat(43), fetch: http.fetch, onRevokeFailed: vi.fn() });
+    await apiClient(headed, { token: 'a', clientId: 'client', values, fetch: http.fetch }).request('/moved');
+    await refreshGrant(headed, client, 'r', { fetch: http.fetch });
+    await revokeGrant(headed, { accessToken: 'a', client, values, fetch: http.fetch });
+    expect(http.calls.map(call => [new URL(call.url).pathname, call.headers['x-client-id']])).toEqual([['/oauth2/tokens', undefined], ['/rest/organizations', 'client'],
+      ['/rest/moved', 'client'], ['/rest/people', 'client'], ['/oauth2/tokens', undefined], ['/rest/revoke', 'client']]);
+  });
+
+  it("an RFC 7009 revoke never carries it", async () => {
+    const revoked = defineProvider({ ...headed, revoke: { url: 'https://app.headed.test/oauth2/revoke', token: ['refresh'] } });
+    const http = fakeFetch([{ url: /./u, respond: () => new Response(null, { status: 200 }) }]);
+    await revokeGrant(revoked, { refreshToken: 'r', client, fetch: http.fetch });
+    expect(http.calls.map(call => [call.url, call.headers['x-client-id']])).toEqual([['https://app.headed.test/oauth2/revoke', undefined]]);
+  });
+
+  it('the key narrowing sends no `x-client-id` and needs no client id', async () => {
+    const http = routes();
+    const key = signInWith(headed, 'key');
+    await finishConnect(key, { secret: { apiToken: 't' }, fetch: http.fetch });
+    await apiClient(key, { token: 't', fetch: http.fetch }).request('/people');
+    expect(http.calls.map(call => [new URL(call.url).pathname, call.headers['x-client-id']])).toEqual([['/rest/organizations', undefined], ['/rest/people', undefined]]);
+  });
+});
+
+describe("a later sign-in's own `save`", () => {
+  /** Pipedrive's shape: OAuth 2's base on the host its token answer names; the API token's on the company's own domain,
+   * keeping nothing. */
+  const piped = defineProvider({ id: 'piped', name: 'Piped', scopes: { default: [] }, save: { apiDomain: 'tokenAnswer.api_domain' },
+    auth: [{ kind: 'oauth2', authorizeUrl: 'https://oauth.piped.test/authorize', tokenUrl: 'https://oauth.piped.test/token' },
+      { kind: 'key', fields: [{ name: 'companyDomain', title: 'Company domain' }, { name: 'apiToken', title: 'API token', secret: true }],
+        http: { baseUrl: 'https://{companyDomain}.piped.test/api', host: '*.piped.test' }, send: { header: 'x-api-token' }, save: {} }],
+    http: { baseUrl: 'https://{apiDomain}/api', host: '*.piped.test' }, identify: { request: { path: '/v1/users/me' }, id: 'data.id' } });
+  /** Harvest's shape: OAuth 2 saves the account id from identify's answer; the personal token types it, with its own identify. */
+  const harvested = defineProvider({ id: 'harvested', name: 'Harvested', scopes: { default: [] }, save: { accountId: 'accounts.0.id' },
+    auth: [{ kind: 'oauth2', authorizeUrl: 'https://id.harvested.test/authorize', tokenUrl: 'https://id.harvested.test/token' },
+      { kind: 'key', fields: [{ name: 'accountId', title: 'Account ID' }, { name: 'pat', title: 'Personal access token', secret: true }],
+        identify: { request: { path: '/v2/users/me' }, id: 'id' }, save: {} }],
+    http: { baseUrl: 'https://api.harvested.test', headers: { 'harvest-account-id': '{accountId}' } },
+    identify: { request: { path: '/accounts' }, id: 'user.id' } });
+  const answering = () => fakeFetch([
+    { url: 'https://oauth.piped.test/token', respond: () => Response.json({ access_token: 'a', token_type: 'bearer', api_domain: 'https://c.piped.test' }) },
+    { url: 'https://id.harvested.test/token', respond: () => Response.json({ access_token: 'a', token_type: 'bearer' }) },
+    { url: /./u, respond: () => Response.json({ data: { id: 7 }, id: 7, user: { id: 7 }, accounts: [{ id: 11 }] }) }]);
+
+  it("signInWith puts a later sign-in's own `save` in place of the entry's, `{}` keeping nothing", () => {
+    expect([signInWith(piped, 'key').save, signInWith(piped, 'oauth2').save]).toEqual([{}, { apiDomain: 'tokenAnswer.api_domain' }]);
+  });
+
+  it("the key narrowing keeps only its own values: no `apiDomain`, its own header to its own base", async () => {
+    const http = answering();
+    const key = signInWith(piped, 'key');
+    const connected = await finishConnect(key, { secret: { apiToken: 't' }, values: { companyDomain: 'acme' }, fetch: http.fetch });
+    expect(connected.values).toEqual({ companyDomain: 'acme' });
+    expect(http.calls.map(call => [call.url, call.headers['x-api-token'], call.headers.authorization])).toEqual([['https://acme.piped.test/api/v1/users/me', 't', undefined]]);
+  });
+
+  it("hostile: an OAuth 2 connection's values given to the key narrowing are value_undeclared with zero secret reads and zero requests", async () => {
+    const http = answering();
+    let reads = 0;
+    const secret = { get apiToken() { reads += 1; return 't'; } };
+    const values = { companyDomain: 'acme', apiDomain: 'https://c.piped.test' } as never;
+    await expect(finishConnect(signInWith(piped, 'key'), { secret, values, fetch: http.fetch })).rejects.toThrow(new TypeError('value_undeclared: piped apiDomain'));
+    expect(() => apiClient(signInWith(piped, 'key'), { token: 't', values, fetch: http.fetch })).toThrow(new TypeError('value_undeclared: piped apiDomain'));
+    expect({ reads, requests: http.calls.length }).toEqual({ reads: 0, requests: 0 });
+  });
+
+  it('a value saved on OAuth 2 and typed on the key fills the shared header on both, left out of identify only on OAuth 2', async () => {
+    const http = answering();
+    const { values } = await finishConnect(harvested, { client, code: 'c', redirectUri: callback, codeVerifier: 'v'.repeat(43), fetch: http.fetch, onRevokeFailed: vi.fn() });
+    expect(values).toEqual({ accountId: 11 });
+    await apiClient(harvested, { token: 'a', values, fetch: http.fetch }).request('/v2/projects');
+    const key = signInWith(harvested, 'key');
+    const typed = await finishConnect(key, { secret: { pat: 'p' }, values: { accountId: '12' }, fetch: http.fetch });
+    expect(typed.values).toEqual({ accountId: '12' });
+    expect(http.calls.map(call => [new URL(call.url).pathname, call.headers['harvest-account-id']])).toEqual([['/token', undefined],
+      ['/accounts', undefined], ['/v2/projects', '11'], ['/v2/users/me', '12']]);
+  });
+
+  it('refuses an own `save` on the first sign-in, as any own part there, with zero client id reads and zero requests', async () => {
+    const first = { ...piped, auth: [{ ...piped.auth[0], save: {} }] } as unknown as Entry;
+    const http = answering();
+    let reads = 0;
+    await expect(startConnect(first, { ...start, get clientId() { reads += 1; return 'client'; } })).rejects.toThrow(new TypeError('sign_in_own_first: piped'));
+    expect({ reads, requests: http.calls.length }).toEqual({ reads: 0, requests: 0 });
   });
 });

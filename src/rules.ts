@@ -76,9 +76,10 @@ export function pagedRecords(op: Operation, shape: Paging): boolean {
 }
 
 /** Whether a paged operation's request has room where its shape writes: a GraphQL one only in its variables, a path one
- * never there. */
+ * never there, nor in a body when it is a GET. */
 export function pagingPlaced(op: Operation, shape: Paging): boolean {
-  return ('graphql' in op) === ('send' in shape && 'variables' in shape.send);
+  return ('graphql' in op) === ('send' in shape && 'variables' in shape.send)
+    && ('graphql' in op || !('send' in shape && 'body' in shape.send) || (op.method ?? 'GET') !== 'GET');
 }
 
 /** The parameter an operation declares in the place its paging shape's `send` writes, if any: the walk sends that value
@@ -150,8 +151,7 @@ export function namedHosts(entry: Entry): Readonly<Record<string, Path>> {
  * part when any of them takes its host from a typed value, or a typed host sits beside a named one: on a typed host a
  * credential goes only to that host, and a cloud's never reaches it. A named host, or a chosen one (a field with
  * `choices`, whose every host the entry wrote), the whole host of each URL that names it, beside fixed URLs is no split;
- * composed into another host it is typed. A chosen host beside a named one or an `http.bases` value is a split (no
- * entry needs it). */
+ * composed into another host it is typed. A chosen host beside an `http.bases` value is a split (no entry needs it). */
 export function hostSplit(entry: Entry): boolean {
   // One not well formed is kept whole: never equal to a host part, so it counts as another host.
   const hosts = declaredUrls(entry).map(url => hostPart(url) ?? url);
@@ -159,7 +159,7 @@ export function hostSplit(entry: Entry): boolean {
   const chosen = (name: string) => Array.isArray(entry.fields?.find(field => field.name === name)?.choices); // the field filledBase reads
   const typed = hosts.some(host => placeholders(host).some(name => !(Object.hasOwn(named, name) || chosen(name)) || host !== `https://{${name}}`));
   return (typed && (new Set(hosts).size > 1 || Object.keys(named).length > 0))
-    || ((Object.keys(named).length > 0 || Object.keys(entry.http.bases ?? {}).length > 0) && hosts.some(host => placeholders(host).some(chosen)));
+    || (Object.keys(entry.http.bases ?? {}).length > 0 && hosts.some(host => placeholders(host).some(chosen)));
 }
 
 /** Every URL an entry declares: the base, `http.bases`, the OAuth 2 URLs (a revoke's too, RFC 7009's or the client's)
@@ -193,6 +193,12 @@ export function callbackDerived(entry: Pick<Entry, 'save' | 'identify'>): Set<st
 const CALLBACK_RESERVED = ['code', 'state', 'error', 'error_description', 'error_uri', 'iss'];
 /** A URL's path as written, before `?` or `#`. */
 const pathOf = (url: string) => url.slice((hostPart(url) ?? '').length).split(/[?#]/u)[0] ?? '';
+/** Whether the URL parser reads a template's path as written, each placeholder one plain segment: no dot segment, raw or
+ * encoded, removes one. */
+export function keepsPath(template: string): boolean {
+  const sent = template.replaceAll(PLACEHOLDER, 'v');
+  return URL.canParse(sent) && new URL(sent).pathname === (pathOf(sent) || '/');
+}
 /** The first callback value the entry keeps where it must not: a callback value is the person's own input, kept under its
  * name, by one OAuth 2 sign-in whose identify proves it on the base, its placeholder once in the base and there one whole
  * segment of the path, never a host, a query, a `#` part, part of a segment, another URL or a header (directly or through
@@ -200,8 +206,7 @@ const pathOf = (url: string) => url.slice((hostPart(url) ?? '').length).split(/[
  * parser reads, so no dot segment, raw or encoded, removes it. */
 export function callbackRefused(entry: Entry): string | undefined {
   const { baseUrl } = entry.http;
-  const sent = `${baseUrl.replace(/\/+$/u, '')}${entry.identify?.request?.path ?? ''}`.replaceAll(PLACEHOLDER, 'v');
-  const kept = URL.canParse(sent) && new URL(sent).pathname === (pathOf(sent) || '/');
+  const kept = keepsPath(`${baseUrl.replace(/\/+$/u, '')}${entry.identify?.request?.path ?? ''}`);
   const derived = callbackDerived(entry);
   const headed = Object.values(entry.http.headers ?? {}).some(template => placeholders(template).some(name => derived.has(name)));
   return callbackNames(entry).find(name => entry.save?.[name] !== `callback.${name}` || CALLBACK_RESERVED.includes(name)
@@ -212,13 +217,15 @@ export function callbackRefused(entry: Entry): string | undefined {
 }
 
 /** The one refusal every send runs first: a first sign-in that declares its own part (`sign_in_own_first`: an app's entry
- * built without the types), a public client without PKCE (`pkce_required`), a declared URL that is not a well-formed
+ * built without the types), a public client without PKCE (`pkce_required`), an OAuth 2 token sent in the query
+ * (`oauth_send_query`: it would be in every call's URL), a declared URL that is not a well-formed
  * template or a named host with no domain to match (`base_host_refused`), hosts that split (`host_split`), then a value
  * that is neither a field nor a `save` key (`value_undeclared`: a connection kept from another sign-in), each before a
  * credential is read or anything is sent. */
 export function checkHosts(entry: Entry, values: Values = {}): void {
-  if (['fields', 'http', 'identify'].some(name => name in entry.auth[0])) throw new TypeError(`sign_in_own_first: ${entry.id}`);
+  if (['fields', 'http', 'identify', 'save'].some(name => name in entry.auth[0])) throw new TypeError(`sign_in_own_first: ${entry.id}`);
   if (entry.auth[0].kind === 'oauth2' && entry.auth[0].clientAuth === 'none' && entry.auth[0].pkce === false) throw new TypeError(`pkce_required: ${entry.id}`);
+  if (entry.auth[0].kind === 'oauth2' && entry.auth[0].send !== undefined && 'query' in entry.auth[0].send) throw new TypeError(`oauth_send_query: ${entry.id}`);
   if (declaredUrls(entry).some(url => hostPart(url) === undefined)) throw new TypeError(`base_host_refused: ${entry.id}`);
   const domainless = [entry.http.host ?? '*'].flat().every(host => host === '*' || host === ''); // an app's `[]` or `['*']` too
   if (Object.keys(namedHosts(entry)).length > 0 && domainless) throw new TypeError(`base_host_refused: ${entry.id}`);
@@ -228,6 +235,17 @@ export function checkHosts(entry: Entry, values: Values = {}): void {
   const undeclared = Object.keys(values).find(name => !entry.fields?.some(field => field.name === name) && !Object.hasOwn(entry.save ?? {}, name));
   if (undeclared !== undefined) throw new TypeError(`value_undeclared: ${entry.id} ${undeclared}`);
 }
+
+/** A step's one read of the values it is given, at its top: `checkHosts` over their names, then each plain field and
+ * `save` key given read once, never a secret field's name. The step checks this copy and sends it. */
+export function readValues(entry: Entry, given: Values = {}): Values {
+  checkHosts(entry, given);
+  return Object.fromEntries([...plainFields(entry).map(({ name }) => name), ...Object.keys(entry.save ?? {})]
+    .filter(name => Object.hasOwn(given, name)).map(name => [name, given[name]]));
+}
+
+/** A caller's list read once: its length, then each item (an iterator reads the length again at every step). */
+export const listOf = <T>(list: readonly T[]): T[] => Array.from({ length: list.length }, (_, index) => list[index] as T);
 
 /** Replaces each `{name}` with a string or a finite number; anything else throws, naming `where` and the key. */
 export function fill(template: Template, lookup: (name: string) => unknown, where: string): string {

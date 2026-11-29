@@ -23,15 +23,15 @@ export const zendesk = defineProvider({
   id: 'zendesk', name: 'Zendesk', docs: 'https://developer.zendesk.com/api-reference/introduction/security-and-auth/',
   categories: ['support'],
   fields: [subdomain],
-  // The token request as JSON, the client's secret in it, PKCE S256:
-  // https://support.zendesk.com/hc/en-us/articles/4408845965210
+  // The token request as JSON, the client's secret in it, PKCE S256; the exchange and the refresh name the scope again
+  // ("You must specify a scope"): https://support.zendesk.com/hc/en-us/articles/4408845965210
   auth: [{ kind: 'oauth2', authorizeUrl: 'https://{subdomain}.zendesk.com/oauth/authorizations/new',
-    tokenUrl: 'https://{subdomain}.zendesk.com/oauth/tokens', json: true, authorizeParams: { response_type: 'code' } },
+    tokenUrl: 'https://{subdomain}.zendesk.com/oauth/tokens', json: true, authorizeParams: { response_type: 'code' }, repeat: ['scope'] },
   { kind: 'key', send: { basic: ['{email}/token', '{token}'] }, fields: [subdomain,
     { name: 'email', title: 'Email address', help: 'The email address of the agent or admin you sign in as: the token acts with that user\'s role.' },
     { name: 'apiToken', title: 'API token', secret: true,
       help: 'For your own Zendesk instance: an app for other Zendesk customers connects with the OAuth 2 sign-in, as Zendesk requires. An admin makes it in Admin Center under Apps and integrations, APIs, Zendesk API. Zendesk has deprecated API tokens.' }] }],
-  scopes: { default: ['tickets:read', 'tickets:write', 'users:read'] },
+  scopes: { default: ['tickets:read', 'tickets:write', 'users:read'], requireGranted: true },
   // A 429 waits `Retry-After`: https://developer.zendesk.com/api-reference/introduction/rate-limits/
   http: { baseUrl: 'https://{subdomain}.zendesk.com/api/v2', host: '*.zendesk.com', headers: { accept: 'application/json' }, retry: {} },
   identify: { request: { path: '/users/me' }, id: 'user.id', name: ['user.name', 'user.email'] },
