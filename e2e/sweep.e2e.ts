@@ -140,8 +140,8 @@ describe.each(signIns)('$label', ({ entry, kind, first, one, label }) => {
   // included; a call that spends credits is a write, never retried).
   const reads = ([, op]: [string, Operation]) => (op.kind === undefined ? !('graphql' in op) && (op.method ?? 'GET') === 'GET' : op.kind === 'read');
   const read = operations.find(reads);
+  const retries = one.http.retry !== undefined && one.http.retry.limit !== 0;
   if (read) {
-    const retries = one.http.retry !== undefined && one.http.retry.limit !== 0;
     test(retries ? 'retries a 429 that states its wait' : 'reports a 429, declaring no retry', async () => {
       // The read's own first request is answered 429: a 200 after it is the read sent again.
       let played = false;
@@ -159,7 +159,7 @@ describe.each(signIns)('$label', ({ entry, kind, first, one, label }) => {
   // The first write by the same rule, answered 429 with a short stated wait: reported, and never sent again.
   const write = operations.find(entry => !reads(entry));
   if (write) {
-    test('reports a 429 on its first write, sent once', async () => {
+    test(retries ? 'reports a 429 on its first write, sent once' : 'reports a 429 on its first write, declaring no retry', async () => {
       const own = (asked: RecordedCall) => !credential(asked) && sentFor(write[1])(asked);
       let played = 0;
       world.script(own, (_request, response) => {
