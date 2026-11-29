@@ -91,6 +91,9 @@ type Answer = (call: FakeCall) => unknown;
 
 /** A URL as a route compares it: no query, and a bare origin without its `/`. */
 const target = (url: URL) => `${url.origin}${url.pathname === '/' ? '' : url.pathname}`;
+/** A media type as a body is compared by it: its type and subtype in lower case, without parameters (`charset`). */
+const mediaOf = (type: string | null | undefined) => type?.split(';')[0]?.trim().toLowerCase();
+const FORM = 'application/x-www-form-urlencoded';
 const escaped = (text: string) => text.replace(/[.*+?^${}()|[\]\\/]/gu, '\\$&');
 /** A path's literal part as a pattern: percent-encoded as a request's URL is, then escaped. Read after a `_`, so `URL`
  * never takes a part for a dot segment and drops it (`.` in `/files/{name}.{ext}`). */
@@ -208,7 +211,7 @@ export function fakeProvider<const E extends Entry>(entry: E, data: { key: strin
       for (const [name] of query) url.searchParams.delete(name);
       const params = pattern.exec(target(url))?.slice(1) ?? [];
       const text = await request.clone().text();
-      const form = request.headers.get('content-type')?.startsWith('application/x-www-form-urlencoded');
+      const form = mediaOf(request.headers.get('content-type')) === FORM;
       const value = await answer({ url: url.href, path: Object.fromEntries(placeholders(template).map((name, at) => [name, decodeURIComponent(params[at] ?? '')])),
         query: Object.fromEntries(url.searchParams), body: form ? Object.fromEntries(new URLSearchParams(text)) : parseJson(text),
         headers: Object.fromEntries(request.headers) }, request);
@@ -277,10 +280,15 @@ export function fakeProvider<const E extends Entry>(entry: E, data: { key: strin
     if ('graphql' in op) graphql.push([base(), op.graphql, answer, op]);
     else paths.push([op.method ?? 'GET', op.path, op, answer]);
   }
-  const isForm = (call: FakeCall) => call.headers['content-type']?.startsWith('application/x-www-form-urlencoded') === true;
+  // A body is read under the one media type the engine sends it with: a form as `application/x-www-form-urlencoded`,
+  // JSON as the entry's own `content-type` header names, else `application/json`.
+  const declaredType = mediaOf(Object.entries(entry.http.headers ?? {}).find(([name]) => name.toLowerCase() === 'content-type')?.[1]);
+  const jsonType = declaredType ?? 'application/json';
+  const isForm = (call: FakeCall) => mediaOf(call.headers['content-type']) === FORM;
+  const isJson = (call: FakeCall) => mediaOf(call.headers['content-type']) === jsonType;
   /** How many of an operation's literals a call holds, or -1 when it breaks one or leaves out a required parameter, and
    * whether it breaks a header literal. A body parameter is read only from a JSON body, a form one only from a form, a
-   * variable from the GraphQL body's `variables`. */
+   * variable from the GraphQL body's `variables`, each under its media type: a body that does not parse carries none. */
   const fit = (op: Operation, call: FakeCall) => {
     const params = Object.entries(op.params ?? {});
     // The call's arguments as one object of the parameters, `name?` for an optional one; a boolean literal outside a
@@ -289,8 +297,8 @@ export function fakeProvider<const E extends Entry>(entry: E, data: { key: strin
     const args = params.map(([name, param]) => {
       const value = param.in === 'path' || param.in === 'query' ? readPath(call[param.in], name)
         : param.in === 'header' ? readPath(call.headers, name.toLowerCase())
-        : param.in === 'variables' ? readPath(readPath(call.body, 'variables'), name)
-        : (param.in === 'form') === isForm(call) ? readPath(call.body, name) : undefined;
+        : param.in === 'variables' ? (isJson(call) ? readPath(readPath(call.body, 'variables'), name) : undefined)
+        : (param.in === 'form' ? isForm(call) : isJson(call)) ? readPath(call.body, name) : undefined;
       const type = param.nullable && value === null ? 'unknown'
         : param.in === 'body' || param.in === 'variables' || typeof param.type !== 'boolean' ? param.type : String(param.type);
       return [name, param, type, value === null && param.required && !param.nullable ? undefined : value] as const;
@@ -302,16 +310,18 @@ export function fakeProvider<const E extends Entry>(entry: E, data: { key: strin
   };
   // One route per method and path: of its operations, one whose required path, query, body, form and header parameters
   // the call all carries and whose literals all hold in it, the most literals first, then the most required parameters.
-  // A call that fits none is 400, as a provider refuses it, unless it is identify's own: on its route, at its query, with
-  // the body identify sends (none, or `{}` with `json`), and breaking no header literal of an operation there.
+  // A call that fits none is 400, as a provider refuses it, unless it is identify's own: at its base, on its route, at its
+  // query, carrying exactly the body identify sends (no bytes, or `{}` with `json`) under the media type it sends it
+  // with, and breaking no header literal of an operation there.
   for (const [method, path] of paths.filter(([method, path], at) => paths.findIndex(([m, p]) => m === method && p === path) === at)) {
     const identifies = identify !== undefined && identify.base === undefined && identify.graphql === undefined
       && method === (identify.method ?? 'GET') && path === (identify.path ?? '');
-    routes.push(route(method, base(), path, call => {
+    routes.push(route(method, base(), path, async (call, sent) => {
       const candidates = paths.filter(([m, p]) => m === method && p === path).map(([, , op, answer]) => [...fit(op, call), answer] as const);
       const [held, , , answer] = candidates.reduce((best, next) => (next[0] > best[0] || (next[0] === best[0] && next[1] > best[1]) ? next : best));
       const own = identifies && new URL(call.url).searchParams.toString() === identifyQuery.toString()
-        && !isForm(call) && isDeepStrictEqual(call.body, identify.json ? {} : undefined) && !candidates.some(([, , breaks]) => breaks);
+        && await sent.text() === (identify.json ? '{}' : '') && mediaOf(call.headers['content-type']) === (identify.json ? jsonType : declaredType)
+        && !candidates.some(([, , breaks]) => breaks);
       return held < 0 && !own ? Response.json({ error: 'invalid_request' }, { status: 400 }) : answer(call);
     }, false, !identifies));
   }
@@ -328,11 +338,14 @@ export function fakeProvider<const E extends Entry>(entry: E, data: { key: strin
     routes.push(route('POST', at, '', call => {
       const found = graphql.find(([where, text]) => where === at && text === readPath(call.body, 'query'));
       if (found === undefined) throw new Error(`fakeProvider: no answer for this GraphQL query at POST ${at}`);
+      // Identify's query at identify's own base.
+      const identifies = identify !== undefined && found[1] === identify.graphql && at === base(callBase(entry, identify).baseUrl);
       // A saved header is checked per query, as on an operation's route: identify's never carries one.
-      const unsaved = found[1] !== identify?.graphql && filledHeader.some(([name, value, saved]) => saved && call.headers[name.toLowerCase()] !== value);
+      const unsaved = !identifies && filledHeader.some(([name, value, saved]) => saved && call.headers[name.toLowerCase()] !== value);
       if (unsaved) return Response.json({ error: 'unauthorized' }, { status: 401 });
-      // Its variables are held as an operation's route holds its parameters, unless the request is identify's own body.
-      const own = found[1] === identify?.graphql && isDeepStrictEqual(call.body, { query: found[1], variables: {} });
+      // Its variables are held as an operation's route holds its parameters, unless the request is identify's own body
+      // under the media type the engine sends it with.
+      const own = identifies && isJson(call) && isDeepStrictEqual(call.body, { query: found[1], variables: {} });
       return found[3] !== undefined && !own && fit(found[3], call)[0] < 0 ? Response.json({ error: 'invalid_request' }, { status: 400 }) : found[2](call);
     }));
   }

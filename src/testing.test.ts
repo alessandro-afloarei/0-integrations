@@ -380,7 +380,7 @@ describe('fakeProvider', () => {
     const api = client(missive, { token: 'k', fetch });
     await expect(api.drafts.create({ drafts: { subject: 'Hi' } })).resolves.toEqual({ by: 'draft' });
     await expect(api.messages.create({ drafts: { send: true, subject: 'Hi' } })).resolves.toEqual({ by: 'send' });
-    const sent = (drafts: unknown) => fetch('https://public.missiveapp.com/v1/drafts', { method: 'POST', headers: { authorization: 'Bearer k' },
+    const sent = (drafts: unknown) => fetch('https://public.missiveapp.com/v1/drafts', { method: 'POST', headers: { authorization: 'Bearer k', 'content-type': 'application/json' },
       body: JSON.stringify({ drafts }) }).then(answer);
     for (const drafts of [{ send: false }, { send: 'true' }, {}]) await expect(sent(drafts)).resolves.toEqual({ status: 200, body: { by: 'draft' } });
   });
@@ -391,7 +391,7 @@ describe('fakeProvider', () => {
         'replies.create': { method: 'POST', path: '/threads', params: { messages: { in: 'body', required: true, type: [{ actor: 'agent', 'draft?': true }] } } } } });
     const { fetch } = fakeFetch(fakeProvider(authored, { key: 'k', operations: {
       'threads.create': () => ({ by: 'thread' }), 'replies.create': () => ({ by: 'reply' }) } }));
-    const sent = (messages: unknown) => fetch('https://api.authored.test/threads', { method: 'POST', headers: { authorization: 'Bearer k' },
+    const sent = (messages: unknown) => fetch('https://api.authored.test/threads', { method: 'POST', headers: { authorization: 'Bearer k', 'content-type': 'application/json' },
       body: JSON.stringify({ messages }) }).then(answer).then(({ body }) => (body as { by: string }).by);
     expect(await Promise.all([[{ actor: 'agent' }, { actor: 'agent', draft: true }], [{ actor: 'agent' }, { actor: 'user' }],
       [{ actor: 'agent', draft: false }], [{ actor: 'agent ' }], ['agent']].map(sent))).toEqual(['reply', 'thread', 'thread', 'thread', 'thread']);
@@ -410,13 +410,13 @@ describe('fakeProvider', () => {
   test("a null is no literal's value: Help Scout's thread with `draft: null` is the create's, not the draft's", async () => {
     const { fetch } = fakeFetch(fakeProvider(helpscout, { key: 'k', operations: {
       'conversations.create': () => ({ by: 'create' }), 'drafts.create': () => ({ by: 'draft' }) } }));
-    const sent = (draft: unknown) => fetch('https://api.helpscout.net/v2/conversations', { method: 'POST', headers: { authorization: 'Bearer k' },
+    const sent = (draft: unknown) => fetch('https://api.helpscout.net/v2/conversations', { method: 'POST', headers: { authorization: 'Bearer k', 'content-type': 'application/json' },
       body: JSON.stringify({ subject: 'Hi', type: 'email', mailboxId: 1, status: 'active', customer: { id: 1 },
         threads: [{ type: 'reply', text: 'Hi', customer: { id: 1 }, draft }] }) }).then(answer);
     await expect(sent(null)).resolves.toEqual({ status: 200, body: { by: 'create' } });
     await expect(sent(true)).resolves.toEqual({ status: 200, body: { by: 'draft' } });
     // A null for the required list of threads gives neither operation its threads: refused, as the provider refuses it.
-    await expect(fetch('https://api.helpscout.net/v2/conversations', { method: 'POST', headers: { authorization: 'Bearer k' },
+    await expect(fetch('https://api.helpscout.net/v2/conversations', { method: 'POST', headers: { authorization: 'Bearer k', 'content-type': 'application/json' },
       body: JSON.stringify({ subject: 'Hi', type: 'email', mailboxId: 1, status: 'active', customer: { id: 1 }, threads: null }) }).then(answer))
       .resolves.toEqual({ status: 400, body: { error: 'invalid_request' } });
   });
@@ -426,7 +426,7 @@ describe('fakeProvider', () => {
       'notes.create': { method: 'POST', path: '/notes', params: { name: { in: 'body', type: 'string', required: true },
         ids: { in: 'body', type: ['string'], required: true } } } } });
     const { fetch } = fakeFetch(fakeProvider(named, { key: 'k', operations: { 'notes.create': () => ({}) } }));
-    const sent = (body: unknown) => fetch('https://api.named.test/notes', { method: 'POST', headers: { authorization: 'Bearer k' },
+    const sent = (body: unknown) => fetch('https://api.named.test/notes', { method: 'POST', headers: { authorization: 'Bearer k', 'content-type': 'application/json' },
       body: JSON.stringify(body) }).then(response => response.status);
     expect(await Promise.all([{ name: 'a', ids: ['b'] }, { name: null, ids: ['b'] }, { name: 'a', ids: null }].map(sent))).toEqual([200, 400, 400]);
   });
@@ -438,7 +438,8 @@ describe('fakeProvider', () => {
         'me.fast': { method: 'POST', path: '/me', params: { 'x-mode': { in: 'header', type: 'fast', required: true } } } } });
     const { fetch } = fakeFetch(fakeProvider(shared, { key: 'k' }));
     const sent = (init: { body?: unknown; mode?: string }) => fetch('https://api.shared.test/me', { method: 'POST',
-      headers: { authorization: 'Bearer k', ...(init.mode === undefined ? {} : { 'x-mode': init.mode }) },
+      headers: { authorization: 'Bearer k', ...(init.mode === undefined ? {} : { 'x-mode': init.mode }),
+        ...(init.body === undefined ? {} : { 'content-type': 'application/json' }) },
       ...(init.body === undefined ? {} : { body: JSON.stringify(init.body) }) }).then(response => response.status);
     expect(await Promise.all([{}, { body: { mode: 'search' } }, { mode: 'fast' }, { body: { mode: 'other' } }, { mode: 'slow' }].map(sent)))
       .toEqual([200, 200, 200, 400, 400]);
@@ -460,7 +461,7 @@ describe('fakeProvider', () => {
       identify: { request: { method: 'POST', path: '/me' }, id: 'id' }, operations: {
         'me.add': { method: 'POST', path: '/me', params: { name: { in: 'body', type: 'string', required: true }, tag: { in: 'body', type: 'string' } } } } });
     const { fetch } = fakeFetch(fakeProvider(shared, { key: 'k' }));
-    const sent = (body?: unknown) => fetch('https://api.shared.test/me', { method: 'POST', headers: { authorization: 'Bearer k' },
+    const sent = (body?: unknown) => fetch('https://api.shared.test/me', { method: 'POST', headers: { authorization: 'Bearer k', ...(body === undefined ? {} : { 'content-type': 'application/json' }) },
       ...(body === undefined ? {} : { body: JSON.stringify(body) }) }).then(response => response.status);
     expect(await Promise.all([undefined, { name: 'a', tag: 'x' }, { tag: 'x' }].map(sent))).toEqual([200, 200, 400]);
   });
@@ -503,6 +504,44 @@ describe('fakeProvider', () => {
       sent('query Me { me { id } }', { scope: 'a' })])).toEqual([200, 200, 400, 400, 200, 400, 200]);
   });
 
+  test("hostile: a GraphQL operation sharing identify's query at another base than identify's is held to its variables: 400 invalid_request; identify's own at its base is answered", async () => {
+    const query = 'query Me { me { id } }';
+    const graph = defineProvider({ id: 'graph', name: 'Graph', auth: [{ kind: 'key' }],
+      http: { baseUrl: 'https://api.graph.test/graphql', bases: { account: 'https://api.graph.test/account' } },
+      identify: { request: { graphql: query, base: 'account' }, id: 'me.id' }, operations: {
+        'me.get': { graphql: query, params: { scope: { in: 'variables', type: 'string', required: true } } } } });
+    const { fetch } = fakeFetch(fakeProvider(graph, { key: 'k' }));
+    const sent = (path: string, variables: unknown) => fetch(`https://api.graph.test${path}`, { method: 'POST',
+      headers: { authorization: 'Bearer k', 'content-type': 'application/json' }, body: JSON.stringify({ query, variables }) }).then(response => response.status);
+    expect(await Promise.all([sent('/account', {}), sent('/graphql', {}), sent('/graphql', { scope: 'a' })])).toEqual([200, 400, 200]);
+  });
+
+  test("hostile: on identify's route and query, a request that carries a body identify does not send is an operation's: one that does not parse, or a content type with no bytes, is 400 invalid_request", async () => {
+    const shared = (json?: true) => defineProvider({ id: 'shared', name: 'Shared', auth: [{ kind: 'key' }], http: { baseUrl: 'https://api.shared.test' },
+      identify: { request: { method: 'POST', path: '/me', ...(json ? { json } : {}) }, id: 'id' }, operations: {
+        'me.add': { method: 'POST', path: '/me', params: { name: { in: 'body', type: 'string', required: true } } } } });
+    const sent = (entry: Entry, body: string | undefined, type?: string) => fakeFetch(fakeProvider(entry, { key: 'k' })).fetch('https://api.shared.test/me', {
+      method: 'POST', headers: { authorization: 'Bearer k', ...(type === undefined ? {} : { 'content-type': type }) }, ...(body === undefined ? {} : { body }) })
+      .then(response => response.status);
+    const json = 'application/json';
+    expect(await Promise.all([sent(shared(), undefined), sent(shared(), '{"name":', json), sent(shared(), undefined, json),
+      sent(shared(true), '{}', json), sent(shared(true), '{', json), sent(shared(), '{"name":"a"}', json)])).toEqual([200, 400, 400, 200, 400, 200]);
+  });
+
+  test("hostile: a body or form parameter is carried only under its place's own media type, compared exactly: 400 invalid_request under text/plain or a longer form type", async () => {
+    const encoded = (type?: string) => defineProvider({ id: 'encoded', name: 'Encoded', auth: [{ kind: 'key' }],
+      http: { baseUrl: 'https://api.encoded.test', ...(type === undefined ? {} : { headers: { 'content-type': type } }) }, operations: {
+        'notes.create': { method: 'POST', path: '/notes', params: { name: { in: 'body', type: 'string', required: true } } },
+        'tags.create': { method: 'POST', path: '/tags', params: { name: { in: 'form', type: 'string', required: true } } } } });
+    const sent = (entry: Entry, path: string, body: string, type: string) => fakeFetch(fakeProvider(entry, { key: 'k' })).fetch(`https://api.encoded.test${path}`, {
+      method: 'POST', headers: { authorization: 'Bearer k', 'content-type': type }, body }).then(response => response.status);
+    const [note, tag, api] = ['{"name":"a"}', 'name=a', encoded('application/vnd.api+json')];
+    expect(await Promise.all([sent(encoded(), '/notes', note, 'text/plain'), sent(encoded(), '/notes', note, 'Application/JSON; charset=utf-8'),
+      sent(encoded(), '/notes', note, 'application/vnd.api+json'), sent(api, '/notes', note, 'application/vnd.api+json'), sent(api, '/notes', note, 'application/json'),
+      sent(encoded(), '/tags', tag, 'application/x-www-form-urlencoded-other'), sent(encoded(), '/tags', tag, 'application/x-www-form-urlencoded;charset=UTF-8'),
+      sent(encoded(), '/tags', tag, 'APPLICATION/X-WWW-FORM-URLENCODED')])).toEqual([400, 200, 400, 200, 400, 400, 200, 200]);
+  });
+
   test('a null for a parameter the entry declares nullable is carried, with no literal counted', async () => {
     const nullable = defineProvider({ id: 'nullable', name: 'Nullable', auth: [{ kind: 'key' }], http: { baseUrl: 'https://api.nullable.test' }, operations: {
       'notes.create': { method: 'POST', path: '/notes', params: { kind: { in: 'body', type: 'string', required: true } } },
@@ -518,7 +557,7 @@ describe('fakeProvider', () => {
       'drafts.create': { method: 'POST', path: '/notes', params: { kind: { in: 'body', type: 'draft', required: true },
         labels: { in: 'body', type: [{ by: 'agent' }] } } } } });
     const { fetch } = fakeFetch(fakeProvider(labelled, { key: 'k', operations: { 'notes.create': () => ({ by: 'note' }), 'drafts.create': () => ({ by: 'draft' }) } }));
-    await expect(fetch('https://api.labelled.test/notes', { method: 'POST', headers: { authorization: 'Bearer k' },
+    await expect(fetch('https://api.labelled.test/notes', { method: 'POST', headers: { authorization: 'Bearer k', 'content-type': 'application/json' },
       body: JSON.stringify({ kind: 'draft', labels: null }) }).then(answer)).resolves.toEqual({ status: 200, body: { by: 'draft' } });
   });
 

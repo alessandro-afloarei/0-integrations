@@ -61,9 +61,12 @@ password); for an OAuth 2 entry, the access token its token URL gives.
   counted once for each of its elements (Missive's `messages.create`, `drafts.send: true`, before its `drafts.create`),
   then the most such parameters, the first declared on a tie. The derived fake answers a request that breaks every
   candidate's literals, or leaves out a required parameter (a `null` for one not `nullable` leaves it out), with 400
-  `invalid_request`, as a provider refuses it; a body or form parameter is carried only in its own encoding (a JSON
-  body, or a form). Identify's own request, on the route it shares at its own query, with the body identify sends
-  (none, or `{}` with `json`) and breaking no header literal of an operation there, is still answered.
+  `invalid_request`, as a provider refuses it; a body or form parameter, or a GraphQL variable, is carried only in a
+  body that parses in its own encoding, under the media type the engine sends it with (a form as
+  `application/x-www-form-urlencoded`, JSON as the entry's own `content-type` names, else `application/json`; any
+  letter case, parameters such as `charset` aside). Identify's own request, at its base, on the route it shares at its
+  own query, carrying exactly the body identify sends (none, or `{}` with `json`) under that media type and breaking no
+  header literal of an operation there, is still answered.
   GraphQL operations are told apart by their query alone: of two with the same query, the first declared answers, and
   its variables are held to its required parameters and literals as above, except on identify's own request.
   An app's function for an operation gets `{ url, path, query, body, headers }`
