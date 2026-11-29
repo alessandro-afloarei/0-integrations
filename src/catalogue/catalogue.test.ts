@@ -313,6 +313,7 @@ const STORAGE_RESULT = "a `result` on every `storage` operation: without one the
 const STORAGE_UNKNOWN = "no `'unknown'` in a `storage` operation's `result`, which would pass its whole subtree unread: type the key from a read's sample, or leave it out";
 const STORAGE_LINK = "no `storage` result key, at any depth (lowercased, `?` dropped), that is or ends in `url`, `uri`, `href` or `link`, or holds `download`, `preview`, `thumbnail`, `playback`, `signed`, `share` or `embed`, but an upload ticket's key on its `kind: 'write'` listed in `UPLOAD_TICKETS`: leave the link out";
 const STORAGE_GUARD = "in a `storage` entry a literal is a guard: its parameter is `required` and no key above it ends in `?`, so every call sends it";
+const STORAGE_DOWNLOAD = "a `storage` operation id ending in `.download` exactly when its `result` is `'bytes'`: a download hands the caller a file's bytes, and nothing else does";
 const STORAGE_DELETE = "no `storage` operation that deletes (`kind: 'delete'` or `method: 'DELETE'`): a delete destroys someone's data";
 const STORAGE_ACT_AS = "no `dropbox-api-select-user`, `dropbox-api-select-admin` or `as-user` header in a `storage` entry, in `http.headers` or as a `header` parameter: no request acts as another user or as an admin";
 const runnable = {
@@ -616,6 +617,7 @@ const runnable = {
   [STORAGE_LINK]: (entry: Entry) => !stores(entry) || contentLinks(entry).length === 0,
   // A write that never overwrites and stays private says so on every call: a guard the caller could leave out is none.
   [STORAGE_GUARD]: (entry: Entry) => !stores(entry) || params(entry).every(param => !literalIn(param.type) || (param.required === true && guarded(param.type))),
+  [STORAGE_DOWNLOAD]: (entry: Entry) => !stores(entry) || Object.entries(entry.operations ?? {}).every(([id, op]) => id.endsWith('.download') === (op.result === 'bytes')),
   [STORAGE_DELETE]: (entry: Entry) => !stores(entry) || !operations(entry).some(op => op.kind === 'delete' || ('method' in op && op.method === 'DELETE')),
   [STORAGE_ACT_AS]: (entry: Entry) => !stores(entry) || ![...Object.keys(entry.http.headers ?? {}), ...operations(entry)
     .flatMap(op => Object.entries(op.params ?? {}).filter(([, param]) => param.in === 'header').map(([name]) => name))]
@@ -1229,6 +1231,10 @@ test.each<[Rule, Entry]>([
       params: { 'if-none-match': { in: 'header', type: '*' } } } }],
     [STORAGE_GUARD, { 'files.create': { docs: 'https://k.test/docs/files', method: 'POST', path: '/files', kind: 'write', json: true, result: { id: 'string' },
       params: { replace: { in: 'query', type: '0' } } } }],
+    [STORAGE_DOWNLOAD, { 'files.download': { docs: 'https://k.test/docs/files', path: '/files/{id}/content', result: { id: 'string' },
+      params: { id: { in: 'path', type: 'string', required: true } } } }],
+    [STORAGE_DOWNLOAD, { 'files.content': { docs: 'https://k.test/docs/files', path: '/files/{id}/content', result: 'bytes',
+      params: { id: { in: 'path', type: 'string', required: true } } } }],
     [STORAGE_DELETE, { 'files.remove': { docs: 'https://k.test/docs/files', method: 'POST', path: '/files/delete', kind: 'delete', json: true, result: {} } }],
     [STORAGE_DELETE, { 'files.trash': { docs: 'https://k.test/docs/files', method: 'DELETE', path: '/files/{id}', kind: 'write', result: {},
       params: { id: { in: 'path', type: 'string', required: true } } } }],
@@ -1250,6 +1256,7 @@ test('a storage entry whose reads answer names, ids, sizes, times, hashes and co
         'if-none-match': { in: 'header', type: '*', required: true }, items: { in: 'body', type: [{ mode: 'add' }], required: true } } },
     'files.create': { docs: 'https://k.test/docs/files', method: 'POST', path: '/files', kind: 'write', json: true, result: {},
       params: { replace: { in: 'query', type: '0', required: true } } },
+    'files.download': { docs: 'https://k.test/docs/files', path: '/files/{id}/content', result: 'bytes', params: { id: { in: 'path', type: 'string', required: true } } },
   } });
   expect(broken(good)).toEqual([]);
   expect(entrySchema.safeParse(good).error).toBeUndefined();
