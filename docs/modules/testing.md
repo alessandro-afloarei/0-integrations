@@ -73,8 +73,9 @@ password); for an OAuth 2 entry, the access token its token URL gives.
   a list one element (enough elements for a `records` path through a later one, `boards.1.items`), an operation with
   no `result` `{}`. A paged operation answers two pages by its shape and then
   ends: a cursor, a page number, an offset, the last record's value, a `Link` header or a next link, each where its
-  shape reads it. With `noContent`, page two names a third and the third answers an empty 204; an unpaged one answers
-  its sample. Without `noContent`, a next link's page two with `more` keeps its link and sets the flag false, so only
+  shape reads it. With `noContent`, page two names a third and the third answers an empty 204, unless the shape reads
+  a `total`: that walk ends at the two pages the fake states, before a third request. An unpaged one answers its
+  sample. Without `noContent`, a next link's page two with `more` keeps its link and sets the flag false, so only
   the flag ends the walk. A request declared `json` (an operation, identify, a request revoke) is answered only when its
   body is a JSON object sent with a JSON content type, else 400 `{ "error": "invalid_request" }`. An answer on
   identify's method and path, the app's or the derived one, also holds identify's answer,

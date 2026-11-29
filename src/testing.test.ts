@@ -960,7 +960,7 @@ describe('the answers a fake derives', () => {
     });
 
   test.each([['cursor', 3], ['page', 2], ['offset', 3], ['counted', 2], ['start', 3], ['numbered', 3], ['last', 3], ['link', 3], ['next', 3], ['flagged', 3]] as const)(
-    'a %s operation with `noContent` answers two pages, then an empty 204 where it ends', async (kind, requests) => {
+    'a %s operation with `noContent` answers two pages, then an empty 204, or ends at the total its shape reads', async (kind, requests) => {
       const quiet = { ...pages, operations: Object.fromEntries(Object.entries(pages.operations).map(([id, op]) => [id, 'paging' in op ? { ...op, noContent: 'null' } : op])) } as Entry;
       const { fetch } = fakeFetch(fakeProvider(quiet, { key: 'k' }));
       const statuses: number[] = [];
