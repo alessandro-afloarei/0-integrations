@@ -12,6 +12,11 @@ Nothing here is released yet.
   (`signInWith(pipedrive, 'key')`).
 - Fix: a `token` sign-in's token function checks every URL of the entry before it reads a secret or sends its token
   request.
+- New: `oauth2.repeat` sends an authorize parameter again on the token requests: `scope` on the code exchange and the
+  refresh, `redirect_uri` on the refresh, which then takes the app's `redirectUri` (`refreshGrant(entry, client,
+  refreshToken, { values, redirectUri, fetch? })`).
+- Breaking: Zendesk's code exchange and refresh send the scopes the consent asked, as its page requires, and a grant
+  that lacks one is refused at connect (`scope_missing`).
 
 - Breaking: Stripe sends `Stripe-Version: 2026-11-18.endive` on every request. Its sign-in check (`GET /v1/balance`)
   now carries it; an app's own raw calls through the library get this version instead of the account's default. An
