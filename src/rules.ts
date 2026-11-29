@@ -1,4 +1,4 @@
-import type { Entry, Field, Operation, Paging, Param, Path, Shape, Template, Value, Values, When } from './catalogue.js';
+import type { Call, Entry, Field, Operation, Paging, Param, Path, Shape, Template, Value, Values, When } from './catalogue.js';
 
 /** The text as JSON, or undefined when it is none. */
 export function parseJson(text: string): unknown {
@@ -64,6 +64,10 @@ export function placed(entry: Entry, op: Operation, name: string, param: Param):
       && ((param.in !== 'body' && param.in !== 'form') || ((op.method ?? 'GET') !== 'GET'
         && !Object.values(op.params ?? {}).some(each => each.in === (param.in === 'body' ? 'form' : 'body'))));
 }
+
+/** Whether a request's `json` has a place: a path request that is no GET, with no body or form parameter. */
+export const jsonPlaced = (call: Call | Operation) => call.json === undefined || (!('graphql' in call) && (call.method ?? 'GET') !== 'GET'
+  && !Object.values(('params' in call ? call.params : undefined) ?? {}).some(param => param.in === 'body' || param.in === 'form'));
 
 /** Whether a paged operation reads its records where its shape walks: on a `page`, `offset` or `last` shape, at the
  * shape's `list` (both left out for a list at the answer's top level), else the walk and the records read two lists. */

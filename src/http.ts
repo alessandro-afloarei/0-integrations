@@ -23,7 +23,8 @@ export type ProviderResponse = { status: number; headers: Headers; data: unknown
 export function callRequest(call: Call, extra: RequestOptions & { variables?: Values } = {}): [path: string, options: RequestOptions] {
   const { variables = {}, ...options } = extra;
   return call.graphql === undefined
-    ? [call.path ?? '', { method: call.method ?? 'GET', ...(call.query ? { query: call.query } : {}), ...options }]
+    ? [call.path ?? '', { method: call.method ?? 'GET', ...(call.query ? { query: call.query } : {}),
+      ...(call.json ? { ...options, json: {}, form: undefined } : options) }]
     : ['', { method: 'POST', json: { query: call.graphql, variables }, ...options, form: undefined }];
 }
 export type HttpClient = {

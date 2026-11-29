@@ -44,6 +44,61 @@ describe('fakeProvider', () => {
     expect(await answer(await fetch('https://serpapi.com/account?api_key=x'))).toEqual(unauthorized);
   });
 
+  test('a request declared `json` is answered only with a JSON object body sent as JSON, else 400 (a form, `{}` as text): identify, an operation, one sharing identify\'s path, a revoke', async () => {
+    const entry = defineProvider({ id: 'bodied', name: 'Bodied', auth: [{ kind: 'key' }], http: { baseUrl: 'https://api.bodied.test' },
+      identify: { request: { method: 'POST', path: '/me', json: true }, id: 'id' }, revoke: { request: { method: 'POST', path: '/logout', json: true } },
+      operations: { 'items.get': { method: 'POST', kind: 'read', path: '/items/{id}', json: true, params: { id: { in: 'path', type: 'string', required: true } } },
+        'me.read': { method: 'POST', kind: 'read', path: '/me', params: { q: { in: 'body', type: 'string' } } } } });
+    const { fetch } = fakeFetch(fakeProvider(entry, { key: 'k' }));
+    const post = (path: string, body?: string, type = 'application/json') => fetch(`https://api.bodied.test${path}`, { method: 'POST',
+      headers: { authorization: 'Bearer k', 'content-type': type }, ...(body === undefined ? {} : { body }) });
+    for (const path of ['/me', '/items/a', '/logout']) {
+      expect([path, (await post(path, '{}')).status, (await post(path, '{}', 'application/vnd.api+json')).status, (await post(path)).status,
+        (await post(path, '[]')).status, (await post(path, 'null')).status, (await post(path, 'a=b', 'application/x-www-form-urlencoded')).status,
+        (await post(path, '{}', 'text/plain')).status]).toEqual([path, 200, 200, 400, 400, 400, 400, 400]);
+    }
+  });
+
+  test("identify's `json` holds only on a call carrying identify's query: a form operation on its method and path at another query is answered", async () => {
+    const entry = defineProvider({ id: 'moded', name: 'Moded', auth: [{ kind: 'key' }], http: { baseUrl: 'https://api.moded.test' },
+      identify: { request: { method: 'POST', path: '/x', query: { mode: 'identify' }, json: true }, id: 'id' },
+      operations: { 'items.search': { method: 'POST', kind: 'read', path: '/x', params: { mode: { in: 'query', type: 'search', required: true },
+        q: { in: 'form', type: 'string', required: true } } } } });
+    const { fetch } = fakeFetch(fakeProvider(entry, { key: 'k' }));
+    const post = (mode: string, body: string, type: string) => fetch(`https://api.moded.test/x?mode=${mode}`, { method: 'POST',
+      headers: { authorization: 'Bearer k', 'content-type': type }, body });
+    expect([(await post('identify', '{}', 'application/json')).status, (await post('identify', 'q=a', 'application/x-www-form-urlencoded')).status,
+      (await post('search', 'q=a', 'application/x-www-form-urlencoded')).status]).toEqual([200, 400, 200]);
+  });
+
+  test("identify's `json` with no query of its own never holds on a call carrying one: a form operation on its method and path at a query is answered", async () => {
+    const entry = defineProvider({ id: 'bare', name: 'Bare', auth: [{ kind: 'key' }], http: { baseUrl: 'https://api.bare.test' },
+      identify: { request: { method: 'POST', path: '/x', json: true }, id: 'id' },
+      operations: { 'items.search': { method: 'POST', kind: 'read', path: '/x', params: { mode: { in: 'query', type: 'search', required: true },
+        q: { in: 'form', type: 'string', required: true } } } } });
+    const { fetch } = fakeFetch(fakeProvider(entry, { key: 'k', operations: { 'items.search': call => call.body } }));
+    const post = (query: string, body: string, type: string) => fetch(`https://api.bare.test/x${query}`, { method: 'POST',
+      headers: { authorization: 'Bearer k', 'content-type': type }, body });
+    expect(await answer(await post('?mode=search', 'q=a', 'application/x-www-form-urlencoded'))).toMatchObject({ status: 200, body: { q: 'a' } });
+    expect(await answer(await post('', '{}', 'application/json'))).toMatchObject({ status: 200, body: { id: 'kit-account' } });
+    expect((await post('', 'q=a', 'application/x-www-form-urlencoded')).status).toBe(400);
+  });
+
+  // Identify's path holds its whole query, a value's `?` included (`b?c`, never `b`), and each pair of a repeated name
+  // (`mode=a&mode=b`, never `mode=b` alone): a form operation on that path setting `mode=b` is not identify's call.
+  test.each([['a `?` in a value', '/x?mode=b?c'], ['a repeated parameter', '/x?mode=a&mode=b']])(
+    "identify's `json` holds only on identify's complete query: a form operation on its path, identify's path holding %s, is answered", async (_, path) => {
+      const entry = defineProvider({ id: 'pathed', name: 'Pathed', fields: [{ name: 'apiKey', title: 'API key', secret: true }], auth: [{ kind: 'key' }],
+        http: { baseUrl: 'https://api.pathed.test' }, identify: { request: { method: 'POST', path, json: true }, id: 'id' },
+        operations: { 'items.search': { method: 'POST', kind: 'read', path, params: { mode: { in: 'query', type: 'b', required: true },
+          q: { in: 'form', type: 'string', required: true } } } } });
+      const { fetch } = fakeFetch(fakeProvider(entry, { key: 'k', operations: { 'items.search': call => call.body } }));
+      await expect(client(entry, { token: 'k', fetch }).items.search({ mode: 'b', q: 'z' })).resolves.toMatchObject({ q: 'z' });
+      await expect(finishConnect(entry, { secret: { apiKey: 'k' }, fetch })).resolves.toMatchObject({ account: { id: 'kit-account' } });
+      expect((await fetch(`https://api.pathed.test${path}`, { method: 'POST',
+        headers: { authorization: 'Bearer k', 'content-type': 'application/x-www-form-urlencoded' }, body: 'q=z' })).status).toBe(400);
+    });
+
   test("Trello's fake checks its `OAuth …` header, the app's key and the person's token", async () => {
     const { fetch } = fakeFetch(fakeProvider(trello, { key: 'k', values: { apiKey: 'a' } }));
     const sent = (apiKey: string, token: string) => fetch('https://api.trello.com/1/members/me',
@@ -375,7 +430,7 @@ describe('fakeProvider', () => {
   });
 
   test('a path literal chooses its operation on a shared route, as its text', async () => {
-    const pathed = defineProvider({ id: 'pathed', name: 'Pathed', auth: [{ kind: 'key' }], http: { baseUrl: 'https://api.pathed.test' }, operations: {
+    const pathed = defineProvider({ id: 'pathed', name: 'Pathed', fields: [{ name: 'apiKey', title: 'API key', secret: true }], auth: [{ kind: 'key' }], http: { baseUrl: 'https://api.pathed.test' }, operations: {
       'x.get': { path: '/x/{mode}', params: { mode: { in: 'path', type: 'string', required: true } } },
       'x.on': { path: '/x/{mode}', params: { mode: { in: 'path', type: true, required: true } } },
       'x.archived': { path: '/x/{mode}', params: { mode: { in: 'path', type: 'archived', required: true } } } } });
@@ -783,6 +838,7 @@ describe('the answers a fake derives', () => {
       last: { kind: 'last', next: 'n', send: { query: 'after' }, list: 'items' },
       link: { kind: 'linkHeader' },
       next: { kind: 'nextUrl', next: 'links.next' },
+      flagged: { kind: 'nextUrl', next: 'next', more: 'has_more' },
     },
     operations: {
       'a.cursor': { path: '/cursor', paging: 'cursor', records: 'items', result: { items: item } },
@@ -795,11 +851,12 @@ describe('the answers a fake derives', () => {
       'a.last': { path: '/last', paging: 'last', records: 'items', result: { items: item } },
       'a.link': { path: '/link', paging: 'link', result: item },
       'a.next': { path: '/next', paging: 'next', records: 'data', result: { data: item } },
+      'a.flagged': { path: '/flagged', paging: 'flagged', records: 'data', result: { data: item } },
       'a.one': { path: '/one', result: { name: 'string', count: 'integer', ok: 'boolean', kind: 'fixed', tags: ['string'], 'note?': 'string' } },
       'a.none': { method: 'DELETE', path: '/none' },
     } });
 
-  test.each([['cursor', 2], ['page', 2], ['offset', 3], ['counted', 2], ['start', 3], ['numbered', 3], ['last', 3], ['link', 2], ['next', 2]] as const)(
+  test.each([['cursor', 2], ['page', 2], ['offset', 3], ['counted', 2], ['start', 3], ['numbered', 3], ['last', 3], ['link', 2], ['next', 2], ['flagged', 2]] as const)(
     'a %s operation answers two pages, then ends', async (kind, requests) => {
       const fake = fakeFetch(fakeProvider(pages, { key: 'k' }));
       const walked = [];
@@ -808,6 +865,13 @@ describe('the answers a fake derives', () => {
       expect(new Set(walked.map(record => JSON.stringify(record))).size).toBe(2);
       expect(fake.calls).toHaveLength(requests);
     });
+
+  test('a `nextUrl` shape with `more` answers page two with the flag false and its link still there', async () => {
+    const { fetch } = fakeFetch(fakeProvider(pages, { key: 'k' }));
+    const read = async (url: string) => (await fetch(url, { headers: { authorization: 'Bearer k' } })).json() as Promise<{ has_more: boolean; next: string }>;
+    const first = await read('https://api.pages.test/v1/flagged');
+    expect([first.has_more, (await read(first.next)).has_more, (await read(first.next)).next]).toEqual([true, false, first.next]);
+  });
 
   test('a paged shape whose first or total holds undefined is answered as one without the key', async () => {
     // What an app compiled without exactOptionalPropertyTypes, or written in JavaScript, may declare.
@@ -1028,6 +1092,8 @@ describe('fakeDelivery', () => {
     ['hmac, a hex secret', { kind: 'hmac', header: 'x-sig', secret: 'hex', signed: '{timestamp}{body}', timestamp: ts }],
     ['hmac, a part', { kind: 'hmac', header: 'x-sig', part: 'v1' }],
     ['hmac, a part and its timestamp', { kind: 'hmac', header: 'x-sig', part: 'v1', signed: '{timestamp}.{body}', timestamp: { part: 't' } }],
+    ['hmac, pieces split on `;`', { kind: 'hmac', header: 'x-sig', part: 'h1', between: ';', signed: '{timestamp}:{body}', timestamp: { part: 'ts' } }],
+    ['hmac, a bare list split on a space', { kind: 'hmac', header: 'x-sig', between: ' ', prefix: 'sha256=' }],
     ['hmac, a timestamp in seconds', { kind: 'hmac', header: 'x-sig', signed: 'v0:{timestamp}:{body}', prefix: 'v0=', timestamp: ts }],
     ['hmac, a timestamp in milliseconds', { kind: 'hmac', header: 'x-sig', signed: '{timestamp}:{body}', timestamp: { ...ts, unit: 'epochMs' } }],
     ['hmac, an ISO 8601 timestamp', { kind: 'hmac', header: 'x-sig', signed: '{timestamp}{body}', timestamp: { ...ts, unit: 'iso8601' } }],
@@ -1048,6 +1114,32 @@ describe('fakeDelivery', () => {
     if (webhook.kind === 'standard' || 'timestamp' in webhook) {
       const old = fakeDelivery(webhook, { url, at: Date.now() - 400_000 });
       expect(verifyWebhook(webhook, await received(old.request), old.secret)).toBe(false);
+    }
+  });
+
+  test('an unchecked timestamp, in a header or a part: what fakeDelivery signs verifies now and a year old, tampered refused', async () => {
+    for (const webhook of [{ kind: 'hmac', header: 'x-sig', signed: '{timestamp}{body}', timestamp: { header: 'x-ts', unchecked: true } },
+      { kind: 'hmac', header: 'x-sig', part: 'v1', signed: '{timestamp}.{body}', timestamp: { part: 't', unchecked: true } }] as const) {
+      for (const at of [Date.now(), Date.now() - 365 * 24 * 3600 * 1000]) {
+        const { secret, request } = fakeDelivery(webhook, { url, at });
+        expect(verifyWebhook(webhook, await received(request), secret)).toBe(true);
+        expect(verifyWebhook(webhook, await received(request, true), secret)).toBe(false);
+      }
+    }
+  });
+
+  test('with `between`, the pieces are joined by it and a wrong signature comes first: the right one alone verifies', async () => {
+    for (const webhook of [{ kind: 'hmac', header: 'x-sig', part: 'h1', between: ';', signed: '{timestamp}:{body}', timestamp: { part: 'ts' } },
+      { kind: 'hmac', header: 'x-sig', between: ',' }] as const) {
+      const { secret, request } = fakeDelivery(webhook, { url });
+      const pieces = (request.headers.get('x-sig') ?? '').split(webhook.between);
+      expect(pieces).toHaveLength(webhook.between === ';' ? 3 : 2);
+      const alone = async (piece: string) => {
+        const headers = new Headers(request.headers);
+        headers.set('x-sig', [...pieces.filter(one => one.startsWith('ts=')), piece].join(webhook.between));
+        return verifyWebhook(webhook, { ...await received(request), headers }, secret);
+      };
+      expect(await Promise.all(pieces.filter(one => !one.startsWith('ts=')).map(alone))).toEqual([false, true]);
     }
   });
 

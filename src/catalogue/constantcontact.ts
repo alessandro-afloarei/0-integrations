@@ -1,9 +1,8 @@
 import { defineProvider } from '../catalogue.js';
 
 /** Constant Contact V3, OAuth 2 alone. A new app is private: only the Constant Contact user who created it can grant
- * it access, other accounts once Constant Contact approves it. No retry: a 429 is the second's or the day's quota.
- * https://v3.developer.constantcontact.com/api_guide/oauth2-authorization/auth-overview
- * https://v3.developer.constantcontact.com/api_guide/getting-started/rate-limits */
+ * it access, other accounts once Constant Contact approves it.
+ * https://v3.developer.constantcontact.com/api_guide/oauth2-authorization/auth-overview */
 const contact = { contact_id: 'string', 'email_address?': { address: 'string', 'permission_to_send?': 'string', 'confirm_status?': 'string' },
   'first_name?': 'string', 'last_name?': 'string', 'company_name?': 'string', 'created_at?': 'string', 'updated_at?': 'string' } as const;
 const campaign = { campaign_id: 'string', 'name?': 'string', 'current_status?': 'string', 'type?': 'string',
@@ -21,7 +20,10 @@ export const constantcontact = defineProvider({
   scopes: { default: ['account_read', 'contact_data', 'campaign_data', 'offline_access'] },
   // Base, paging and the error body:
   // https://v3.developer.constantcontact.com/api_guide/getting-started/v3-technical-overview
-  http: { baseUrl: 'https://api.cc.email/v3' },
+  // A 429 of the 4 requests a second waits a second; the day's quota (`quota_exceeded`, reset at 00:00 UTC) cannot
+  // have reset before a retry: reported at once.
+  // https://v3.developer.constantcontact.com/api_guide/getting-started/rate-limits
+  http: { baseUrl: 'https://api.cc.email/v3', retry: { defaultWaitMs: 1_000, unless: [{ status: 429, path: 'error_key', equals: 'quota_exceeded' }] } },
   // https://v3.developer.constantcontact.com/api_guide/account-services/account-get-details
   identify: { request: { path: '/account/summary' }, id: 'encoded_account_id', name: ['organization_name', 'contact_email'] },
   errors: { detail: ['0.error_key', 'error_key'] },

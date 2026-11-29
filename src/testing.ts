@@ -240,10 +240,15 @@ export function fakeProvider<const E extends Entry>(entry: E, data: { key: strin
     if ('more' in shape) write(body, shape.more, n === 1);
     const total = shape.kind === 'page' || shape.kind === 'offset' ? shape.total : undefined;
     if (total !== undefined) write(body, 'pages' in total ? total.pages : total.entries, 2);
-    if (shape.kind === 'nextUrl') write(body, shape.next, n === 1 ? next.href : null);
+    // With `more`, page two keeps its link, so only the flag can end the walk.
+    if (shape.kind === 'nextUrl') write(body, shape.next, n === 1 || shape.more !== undefined ? next.href : null);
     if (listed && n > 2) return op.records === undefined ? [] : (write(body, op.records, []), body);
     return shape.kind === 'linkHeader' && n === 1 ? Response.json(body, { headers: { link: `<${next.href}>; rel="next"` } }) : body;
   };
+  /** With `json`, a request is answered only when its body is a JSON object sent as JSON, as a provider that requires one answers. */
+  const bodied = (json: true | undefined, answer: Answer): Answer => call => (json && (typeof call.body !== 'object' || call.body === null
+    || Array.isArray(call.body) || !/^application\/(.+\+)?json(;|$)/u.test(call.headers['content-type'] ?? ''))
+    ? Response.json({ error: 'invalid_request' }, { status: 400 }) : answer(call));
   // At each `tokenAnswer.<path>` the entry reads: the value given for the `save` key reading it, else `kit-<path>`.
   const saved = new Map(Object.entries(entry.save ?? {}).map(([name, read]) => [read, values[name]]));
   const tokenAnswer = (answer: Record<string, unknown>) => lookupNames(entry).filter(read => read.startsWith('tokenAnswer.'))
@@ -252,15 +257,20 @@ export function fakeProvider<const E extends Entry>(entry: E, data: { key: strin
   // GraphQL posts every query to its base; the app's answers come first, so an operation sharing identify's request answers it.
   const graphql: [at: string, query: string, answer: Answer][] = [];
   const paths: [method: string, path: string, op: Operation, answer: Answer][] = [];
+  // Identify's query as the engine sends it, its path's then its declared one set over it: a call carrying any other is an operation's.
+  const identifyQuery = new URL(`https://kit.test${identify?.path ?? ''}`).searchParams;
+  for (const [name, value] of Object.entries(identify?.query ?? {})) identifyQuery.set(name, value);
   for (const [id, op] of Object.entries(entry.operations ?? {})) {
     const own = (Object.hasOwn(operations, id) ? operations[id] : undefined) ?? derived(op);
     // An answer on identify's request holds identify's answer too, so the sign-in it shares reads its account: `account`
     // over it at its own keys, else the default kit values where it holds none.
     const onIdentify = identify !== undefined && identify.base === undefined && ('graphql' in op ? op.graphql === identify.graphql
       : identify.graphql === undefined && (op.method ?? 'GET') === (identify.method ?? 'GET') && op.path === (identify.path ?? ''));
-    const answer: Answer = onIdentify ? async call => { const value = await own(call);
+    // Identify's `json` holds on identify's own call, never on an operation's at another query.
+    const answer: Answer = call => bodied(op.json ?? (onIdentify && new URL(call.url).searchParams.toString() === identifyQuery.toString() ? identify.json : undefined),
+      onIdentify ? async call => { const value = await own(call);
       return typeof value === 'object' && value !== null && !Array.isArray(value) && !(value instanceof Response)
-        ? identified(structuredClone(value) as Record<string, unknown>) : value; } : own;
+        ? identified(structuredClone(value) as Record<string, unknown>) : value; } : own)(call);
     if ('graphql' in op) graphql.push([base(), op.graphql, answer]);
     else paths.push([op.method ?? 'GET', op.path, op, answer]);
   }
@@ -283,13 +293,13 @@ export function fakeProvider<const E extends Entry>(entry: E, data: { key: strin
   }
   if (identify !== undefined) {
     const at = base(callBase(entry, identify).baseUrl);
-    const answer = () => data.account ?? identified();
+    const answer = bodied(identify.json, () => data.account ?? identified());
     if (identify.graphql === undefined) routes.push(route(identify.method ?? 'GET', at, identify.path ?? '', answer));
     else graphql.push([at, identify.graphql, answer]);
   }
   // A revoke the entry sends as a request carries the credential, as identify does, and is answered `{}`.
   const revoke = entry.revoke !== undefined && 'request' in entry.revoke ? entry.revoke.request : undefined;
-  if (revoke !== undefined) routes.push(route(revoke.method ?? 'GET', base(callBase(entry, revoke).baseUrl), revoke.path ?? '', () => ({})));
+  if (revoke !== undefined) routes.push(route(revoke.method ?? 'GET', base(callBase(entry, revoke).baseUrl), revoke.path ?? '', bodied(revoke.json, () => ({}))));
   for (const at of new Set(graphql.map(([at]) => at))) {
     routes.push(route('POST', at, '', call => {
       const found = graphql.find(([where, text]) => where === at && text === readPath(call.body, 'query'));
@@ -470,10 +480,13 @@ export function fakeDelivery(webhook: Webhook, input: { url: string; body?: unkn
     if (stamp !== undefined && 'header' in stamp) headers.set(stamp.header, timestamp);
     const parts = new Map([['{body}', raw], ['{timestamp}', timestamp], ['{method}', method], ['{url}', url.href]]);
     const content = (webhook.signed ?? '{body}').split(/(\{body\}|\{timestamp\}|\{method\}|\{url\})/u).map(piece => parts.get(piece) ?? piece).join('');
-    const signature = webhook.kind === 'ed25519' ? sign(null, Buffer.from(content), kitPair()).toString('hex')
-      : (webhook.prefix ?? '') + createHmac(webhook.hash ?? 'sha256', KIT_SECRET).update(content).digest(webhook.encoding ?? 'hex');
-    headers.set(webhook.header, webhook.kind === 'ed25519' || webhook.part === undefined ? signature
-      : [...stamp !== undefined && 'part' in stamp ? [`${stamp.part}=${timestamp}`] : [], `${webhook.part}=${signature}`].join(','));
+    const signature = (key: Buffer) => (webhook.kind === 'ed25519' ? sign(null, Buffer.from(content), kitPair()).toString('hex')
+      : (webhook.prefix ?? '') + createHmac(webhook.hash ?? 'sha256', key).update(content).digest(webhook.encoding ?? 'hex'));
+    // With `between`, a wrong signature comes first: any one of the pieces may match.
+    const wrong = webhook.kind === 'hmac' && webhook.between !== undefined ? [signature(Buffer.from('kit-wrong'))] : [];
+    headers.set(webhook.header, webhook.kind === 'ed25519' || (webhook.part === undefined && webhook.between === undefined) ? signature(KIT_SECRET)
+      : [...stamp !== undefined && 'part' in stamp ? [`${stamp.part}=${timestamp}`] : [],
+        ...[...wrong, signature(KIT_SECRET)].map(one => (webhook.part === undefined ? one : `${webhook.part}=${one}`))].join(webhook.between ?? ','));
   }
   return delivery();
 }
