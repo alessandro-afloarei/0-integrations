@@ -2224,3 +2224,65 @@ describe("a request whose body is a file's bytes is a write, whatever it is call
     } finally { rmSync(folder, { recursive: true, force: true }); }
   }, 30_000);
 });
+
+describe("an optional field's header: sent when the field is given, left out whole when it is blank", () => {
+  const tenancy = defineProvider({ id: 'tenancy', name: 'Tenancy', fields: [{ name: 'apiKey', title: 'Key', secret: true },
+    { name: 'orgId', title: 'Organization', optional: true }], auth: [{ kind: 'key', send: { header: 'x-api-key' } }],
+  http: { baseUrl: 'https://api.tenancy.test', headers: { 'x-org-id': '{orgId}', 'x-fixed': 'v1' } }, identify: { request: { path: '/me' }, id: 'id' } });
+  const answering = () => fakeFetch([{ url: /https:/, respond: () => Response.json({ id: 'a1' }) }]);
+  const sent = (fake: ReturnType<typeof fakeFetch>) => fake.calls.map(call => [call.headers['x-org-id'] ?? 'none', call.headers['x-fixed']]);
+  const counting = () => { const reads = { token: 0 }; return { reads, token: () => { reads.token += 1; return Promise.resolve('k'); } }; };
+
+  test.each([[{}], [{ orgId: '' }], [{ orgId: '  ' }]])('blank (%j): no header of that name on identify and on a call, the rest as declared', async values => {
+    const fake = answering();
+    const connected = await finishConnect(tenancy, { secret: { apiKey: 'k' }, values, fetch: fake.fetch });
+    expect(connected.values).toEqual({ orgId: '' });
+    await client(tenancy, { token: 'k', values, fetch: fake.fetch }).request('/items');
+    expect(sent(fake)).toEqual([['none', 'v1'], ['none', 'v1']]);
+  });
+
+  test('given: its value on identify and on a call; a number as its text; given at connect, blank on a later client, left out', async () => {
+    const fake = answering();
+    const { values } = await finishConnect(tenancy, { secret: { apiKey: 'k' }, values: { orgId: 'org-1' }, fetch: fake.fetch });
+    await client(tenancy, { token: 'k', values, fetch: fake.fetch }).request('/items');
+    await client(tenancy, { token: 'k', values: { orgId: 7 }, fetch: fake.fetch }).request('/items');
+    await client(tenancy, { token: 'k', values: { orgId: '' }, fetch: fake.fetch }).request('/items');
+    expect(sent(fake)).toEqual([['org-1', 'v1'], ['org-1', 'v1'], ['7', 'v1'], ['none', 'v1']]);
+  });
+
+  test.each(['constructor', 'toString', '__proto__'])('left out, an optional field named %s is blank: never a value an object inherits', async name => {
+    const named = defineProvider({ ...tenancy, fields: [{ name: 'apiKey', title: 'Key', secret: true }, { name, title: 'Inherited', optional: true }],
+      http: { baseUrl: 'https://api.tenancy.test', headers: { 'x-inherited': `{${name}}` } } });
+    const fake = answering();
+    await client(named, { token: 'k', values: {}, fetch: fake.fetch }).request('/items');
+    expect(fake.calls.map(call => call.headers['x-inherited'] ?? 'none')).toEqual(['none']);
+  });
+
+  test("given, it is sent to the provider and never on a download's hop to another origin: one token read, two requests", async () => {
+    const stored = defineProvider({ ...tenancy, operations: { 'files.download': { path: '/files/f', result: 'bytes' } } });
+    const fake = fakeFetch([{ url: 'https://api.tenancy.test/files/f', respond: () => new Response(null, { status: 302, headers: { location: 'https://signed.files.test/f' } }) },
+      { url: /signed/u, respond: () => new Response('bytes') }]);
+    const { reads, token } = counting();
+    await expect((await client(stored, { token, values: { orgId: 'org-1' }, fetch: fake.fetch }).files.download()).text()).resolves.toBe('bytes');
+    expect({ ...reads, sent: fake.calls.map(call => [call.url, call.headers['x-org-id'] ?? 'none', call.headers['x-fixed'] ?? 'none']) }).toEqual({ token: 1,
+      sent: [['https://api.tenancy.test/files/f', 'org-1', 'v1'], ['https://signed.files.test/f', 'none', 'none']] });
+  });
+
+  test("an app's header of the same name replaces it, blank or given", async () => {
+    const fake = answering();
+    for (const orgId of ['', 'org-1']) await client(tenancy, { token: 'k', values: { orgId }, headers: { 'x-org-id': 'app' }, fetch: fake.fetch }).request('/items');
+    expect(sent(fake)).toEqual([['app', 'v1'], ['app', 'v1']]);
+  });
+
+  test.each([['o\nrg', 'header_value_invalid: tenancy {orgId}'], ['o\r\nx-evil: 1', 'header_value_invalid: tenancy {orgId}'], [{ id: 1 }, 'template_missing: tenancy {orgId}']])(
+    'hostile: %j on a call is refused with zero token reads and zero requests, and at a finish with zero secret reads and zero requests', async (orgId, message) => {
+      const fake = answering();
+      const { reads, token } = counting();
+      await expect(client(tenancy, { token, values: { orgId }, fetch: fake.fetch }).request('/items')).rejects.toThrow(new TypeError(message));
+      let secret = 0;
+      if (typeof orgId === 'string') {
+        await expect(finishConnect(tenancy, { secret: { get apiKey() { secret += 1; return 'k'; } }, values: { orgId }, fetch: fake.fetch })).rejects.toThrow(new TypeError(message));
+      }
+      expect({ ...reads, secret, requests: fake.calls.length }).toEqual({ token: 0, secret: 0, requests: 0 });
+    });
+});

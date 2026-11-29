@@ -109,3 +109,20 @@ test('a next-link walk with `more` stops on `has_more: false` though page two st
   await expect(read(client(flagged, { token: 'k', fetch: world.fetch }).accounts.list())).resolves.toEqual([{ id: 'a' }, { id: 'b' }]);
   expect(world.seen.map(call => call.url)).toEqual(['https://api.mech.test/accounts', 'https://api.mech.test/accounts?cursor=c2']);
 });
+
+const quiet = defineProvider({ id: 'quiet', name: 'Quiet', auth: [{ kind: 'key' }], http: { baseUrl: 'https://api.mech.test' },
+  paging: { cursor: { kind: 'cursor', next: 'next', send: { query: 'cursor' } } },
+  operations: { 'rooms.list': { path: '/rooms', paging: 'cursor', records: 'rooms', noContent: 'null', result: { 'next?': 'string', rooms: [{ id: 'string' }] } },
+    'rooms.get': { path: '/room', noContent: 'null', result: { id: 'string' } } } });
+/** An answer with no body: its status and an explicit zero length, as a provider frames a 204. */
+const empty = (status: number) => (_request: unknown, response: ServerResponse) => { response.writeHead(status, { 'content-length': '0' }).end(); };
+
+test('noContent: a walk whose second page is a real 204 yields the first page, after two requests; unpaged, a 204 is null and an empty 200 is not', async () => {
+  world.script(any, body('{"next":"c2","rooms":[{"id":"a"}]}'), empty(204), empty(204), empty(200));
+  const api = client(quiet, { token: 'k', fetch: world.fetch });
+  await expect(read(api.rooms.list())).resolves.toEqual([{ id: 'a' }]);
+  expect(world.seen.map(call => new URL(call.url).search)).toEqual(['', '?cursor=c2']);
+  await expect(api.rooms.get()).resolves.toBeNull();
+  await expect(api.rooms.get()).rejects.toMatchObject({ code: 'invalid_response', status: 200 });
+  expect(world.seen).toHaveLength(4);
+});

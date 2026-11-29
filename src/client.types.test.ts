@@ -56,6 +56,8 @@ const acme = defineProvider({
     // A list at the answer's top level is the records themselves.
     'builds.list': { path: '/builds', paging: 'cursor', result: [{ id: 'string', 'number?': 'integer' }] },
     user: { path: '/user' },
+    // An empty 204 answers null, whatever the result.
+    'rooms.list': { path: '/rooms', noContent: 'null', result: [{ id: 'string' }] },
     viewer: {
       kind: 'read', graphql: 'query Viewer($first: Int) { viewer { id name teams(first: $first) { nodes { id } } } }',
       params: { first: { in: 'variables', type: 'integer' } },
@@ -80,6 +82,7 @@ function typed() {
   expectTypeOf<Yielded<ReturnType<typeof api.pages.all>>>().branded.toEqualTypeOf<{ n: number; next?: string }>();
   expectTypeOf<Yielded<ReturnType<typeof api.builds.list>>>().branded.toEqualTypeOf<{ id: string; number?: number }>();
   expectTypeOf<Awaited<ReturnType<typeof api.issues.get>>>().branded.toEqualTypeOf<{ id: string; assignee?: string; raw: unknown } | null>();
+  expectTypeOf<Awaited<ReturnType<typeof api.rooms.list>>>().branded.toEqualTypeOf<{ id: string }[] | null>();
   expectTypeOf<Awaited<ReturnType<typeof api.issues.create>>>().branded.toEqualTypeOf<{ id: string; url: string }>();
   expectTypeOf<Awaited<ReturnType<typeof api.viewer>>>()
     .branded.toEqualTypeOf<{ viewer: { id: string; name: string; teams: { nodes: { id: string }[] } } }>();

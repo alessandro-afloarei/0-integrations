@@ -4,7 +4,7 @@ import { callBase, callRequest, createClient, defaultFetch, type CallOptions, ty
 import { classify, emptyAnswers, responseJson } from './http-response.js';
 import { walk } from './paging.js';
 import { parseAnswer, parseEntries } from './parse.js';
-import { argumentShape, bytesPlaced, checkHosts, clashing, fill, isLiteral, jsonPlaced, listOf, multipartPlaced, pagedParam, pagedRecords, pagingPlaced, placed, readPath, shapeAt } from './rules.js';
+import { argumentShape, bytesPlaced, checkHosts, clashing, fill, isLiteral, isRead, jsonPlaced, listOf, multipartPlaced, pagedParam, pagedRecords, pagingPlaced, placed, readPath, shapeAt } from './rules.js';
 
 export type { ProviderResponse, RequestOptions };
 export { guardedFetch } from './guard.js';
@@ -37,7 +37,7 @@ type Item<O> = O extends { records: infer P } ? Get<Result<O>, P> extends readon
   : O extends { result: readonly [infer S] } ? TypeOf<S> : Result<O>;
 /** An operation as a method: a paged one yields its records. */
 type MethodOf<O> = (...call: Record<string, never> extends Args<O> ? Partial<CallArgs<O>> : CallArgs<O>) => O extends { paging: string }
-  ? AsyncGenerator<Item<O>, void, undefined> : Promise<Result<O> | (O extends { notFound: 'null' } ? null : never)>;
+  ? AsyncGenerator<Item<O>, void, undefined> : Promise<Result<O> | (O extends { notFound: 'null' } | { noContent: 'null' } ? null : never)>;
 /** Dotted ids as nested objects, by each id's first segment: `'issues.list'` is `issues.list`. */
 type Nest<T> = { [K in keyof T as K extends `${infer H}.${string}` ? H : K]: K extends `${infer H}.${string}`
   ? Nest<{ [J in keyof T as J extends `${H}.${infer R}` ? R : never]: T[J] }> : T[K] };
@@ -141,8 +141,6 @@ function operationRequest(id: string, op: Operation, args: Given, signal?: Abort
   }
   const blank = (value: unknown) => value === undefined || value === null || (typeof value === 'string' && value.trim() === '');
   if (op.anyOf !== undefined && !op.anyOf.some(set => set.every(path => !blank(readPath(given, path))))) refuse(`param_group_missing: ${id}`);
-  // A read is what the engine retries: a GET unless `kind` says otherwise (GraphQL is a POST, so a write by default).
-  const read = op.kind === undefined ? !('graphql' in op) && (op.method ?? 'GET') === 'GET' : op.kind === 'read';
   return callRequest('graphql' in op ? { graphql: op.graphql }
     : { method: op.method ?? 'GET', path: fill(op.path, name => at.path[name] ?? refuse(`param_missing: ${name}`), id) }, {
     ...(Object.keys(at.query).length > 0 ? { query: at.query as Record<string, string> } : {}),
@@ -151,7 +149,7 @@ function operationRequest(id: string, op: Operation, args: Given, signal?: Abort
     // One operation never declares both (`param_unplaced`).
     ...(op.multipart ? { parts } : file ? { file } : op.json || Object.values(op.params ?? {}).some(param => param.in === 'body') ? { json: at.body }
       : Object.values(op.params ?? {}).some(param => param.in === 'form') ? { form: at.form as Record<string, string> } : {}),
-    variables: at.variables, idempotent: read, ...(signal ? { signal } : {}) });
+    variables: at.variables, idempotent: isRead(op), ...(signal ? { signal } : {}) });
 }
 
 /** The client of an entry: its operations, nested by id, and `json`, `request` and `paginate` for raw calls. A wrong
@@ -169,6 +167,8 @@ export function client<const E extends Entry>(entry: E, options: ClientOptions &
     if (!jsonPlaced(op)) refuse(`json_unplaced: ${id}`);
     if (!bytesPlaced(op)) refuse(`bytes_unplaced: ${id}`);
     if (!multipartPlaced(op)) refuse(`multipart_unplaced: ${id}`);
+    // A download hands its 2xx over unread, so it has no empty 204 to read.
+    if (op.noContent !== undefined && (!isRead(op) || op.result === undefined || op.result === 'bytes')) refuse(`no_content_unplaced: ${id}`);
   }
   const { clientId, token } = options;
   const http = createClient(entry, { values, clientId, baseUrl, headers, minIntervalMs, beforeRequest,
@@ -187,10 +187,12 @@ export function client<const E extends Entry>(entry: E, options: ClientOptions &
       return async (args: Given = {}, { signal }: Pick<RequestOptions, 'signal'> = {}) => {
         try {
           const request = operationRequest(id, op, args, signal);
-          // A download's 2xx is the platform Response, handed over unread.
+          // A download's 2xx is the platform Response, handed over unread: never read as empty or as JSON.
           const response = await (result === 'bytes' ? on.download(...request) : on.request(...request));
-          // An empty 2xx answers null when no result is declared; any other answer without JSON is `invalid_response`.
-          if (result === undefined && emptyAnswers.has(response) && classify(entry, response) === null) return null;
+          // An empty 2xx answers null when no result is declared, and an empty 204 with `noContent`; any other answer
+          // without JSON is `invalid_response`.
+          if ((result === undefined || (op.noContent !== undefined && response.status === 204)) && emptyAnswers.has(response)
+            && classify(entry, response) === null) return null;
           const answer = responseJson(entry, response);
           return result === undefined || result === 'bytes' ? answer : parseAnswer(schemaOf(result), answer);
         } catch (error) {
@@ -210,7 +212,7 @@ export function client<const E extends Entry>(entry: E, options: ClientOptions &
     const counted = (shape.kind === 'page' || shape.kind === 'offset') && shape.total !== undefined;
     // Each page's records, a bad one skipped and reported; with none, each page's whole answer.
     return async function* (args: Given = {}, { signal, onSkipped }: Pick<RequestOptions, 'signal'> & Paged = {}) {
-      for await (const answer of walk(on, shape, ...operationRequest(id, op, args, signal))) {
+      for await (const answer of walk(on, shape, ...operationRequest(id, op, args, signal), op.noContent && entry)) {
         if (item === undefined) { yield result === undefined ? answer : parseAnswer(schemaOf(result), answer); continue; }
         const found = records === undefined ? answer : readPath(answer, records);
         if ((found === undefined || found === null) && counted) continue; // an empty page the walk ended on

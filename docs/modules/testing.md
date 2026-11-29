@@ -14,7 +14,8 @@ expiresIn?, operations? })` returns routes for `fakeFetch`. They answer for one 
 header, Basic or the query, the base filled from `values` with the engine's own rules): a request without it is 401
 `{ "error": "unauthorized" }`, and so is one whose templated `http.headers` differ from those the engine fills from
 `values`, compared as `Headers` sends them, outer spaces trimmed (one naming a saved value is checked on operations
-alone: identify makes the value). For a `token` entry, `key` is the value of its secret field (a client secret, a
+alone: identify makes the value). A `content-type` filled from a value is not compared: its label is the engine's or
+the app's to set. For a `token` entry, `key` is the value of its secret field (a client secret, a
 password); for an OAuth 2 entry, the access token its token URL gives.
 
 - Identify's request answers `account`, or by default `kit-account` at the answer paths of `identify.id` and
@@ -61,9 +62,18 @@ password); for an OAuth 2 entry, the access token its token URL gives.
   literals in those places all hold in it (in each list element; a `null` is no literal's value, nor a list's or an
   object's, but is carried for a `nullable` parameter), answers: the one with the most literals held first, a list's
   counted once for each of its elements (Missive's `messages.create`, `drafts.send: true`, before its `drafts.create`),
-  then the most such parameters, the first declared on a tie; when none carries its own, the first declared answers.
-  GraphQL operations are told apart by their query alone: of two with the same query, the first declared answers,
-  whatever literals their variables fix. An app's function for an operation gets `{ url, path, query, body, headers }`
+  then the most such parameters, the first declared on a tie. The derived fake answers a request that breaks every
+  candidate's literals, or leaves out a required parameter (a `null` for one not `nullable` leaves it out), with 400
+  `invalid_request`, as a provider refuses it; a body parameter, or a GraphQL variable, is carried only in a body that
+  parses as JSON, and a form parameter only in a form (a body that does not parse as JSON, under a type that starts
+  `application/x-www-form-urlencoded`) or as a multipart body's part (an object or a list as its JSON text); a body
+  parameter of type `'bytes'` is carried by a body of one byte or more. The type is never checked beyond that and a
+  multipart body's boundary: an entry's `content-type` template and an app's headers may name another. Identify's own
+  request, at its base, by its method, on the route it shares at its own query, carrying exactly the bytes identify
+  sends (none, or `{}` with `json`, compared byte for byte), is still answered, whatever its headers.
+  GraphQL operations are told apart by their query alone: of two with the same query, the first declared answers, and
+  its variables are held to its required parameters and literals as above, except on identify's own request.
+  An app's function for an operation gets `{ url, path, query, body, headers }`
   (the request's URL without the credential's query, a form body as its fields, each a string; the request's headers,
   lowercase) and returns the JSON answered with 200, `undefined` for a 404, or a `Response` answered as it is.
 - Each operation the app does not answer is answered from its `result`: each type name a kit value, a literal itself,
@@ -78,9 +88,12 @@ password); for an OAuth 2 entry, the access token its token URL gives.
   or more; each keeps its file's bytes for its object. An app's function gets a multipart body's parts by
   name as `call.body`, and every body's raw bytes as `call.bytes`. A paged operation answers two pages by its shape and then
   ends: a cursor, a page number, an offset, the last record's value, a `Link` header or a next link, each where its
-  shape reads it. With `more`, a next link's page two keeps its link and sets the flag false, so only the flag ends
-  the walk. A request declared `json` (an operation, identify, a request revoke) is answered only when its body is a
-  JSON object sent with a JSON content type, else 400 `{ "error": "invalid_request" }`. An answer on identify's method and path, the app's or the derived one, also holds identify's answer,
+  shape reads it. With `noContent`, page two names a third and the third answers an empty 204, unless the shape reads
+  a `total`: that walk ends at the two pages the fake states, before a third request. An unpaged one answers its
+  sample. Without `noContent`, a next link's page two with `more` keeps its link and sets the flag false, so only
+  the flag ends the walk. A request declared `json` (an operation, identify, a request revoke) is answered only when its
+  body is a JSON object, whatever its content type names, else 400 `{ "error": "invalid_request" }`. An answer on
+  identify's method and path, the app's or the derived one, also holds identify's answer,
   since one request answers both: `account`, when given, wins at its own keys; else the default kit values fill only
   the paths the answer leaves empty. A `save` key read from
   identify's answer that `values` leaves out is the value the fake answers there. `expiresIn` sets the token answers'
@@ -169,12 +182,21 @@ Beside the sweep, `e2e/mechanisms/` holds one file per engine concern that only 
 - `downloads`: a file's bytes read whole by the caller however slowly they arrive, 64 MiB read through without the
   memory growing by its size, and a body cut short an error;
 - `time`: a timeout and an abort that close the socket, a stated wait, a wait past the cap, pacing;
-- `webhook-bytes`: a delivery verified over the bytes sent, and a body past the app's cap left unread;
+- `webhook-bytes`: a delivery verified over the bytes sent, a body time a minute old refused (the sweep sends only
+  fresh deliveries, so this case is what refuses a stale one), and a body past the app's cap left unread;
 - `guard`: with no fetch of the app's, a typed host on the loopback refused before anything is sent.
+
+For every operation, every literal at any path of a parameter's type (through list elements and optional keys alike),
+the sweep calls through the app with the parameter filled whole and that literal changed, and expects 400
+`param_invalid: <name>` with no request at the world.
 
 The 429 step plays the first operation the engine reads as a read: its `kind`, else a GET; a POST or a GraphQL read
 included. A sign-in with no operation is not refreshed through the app, and one with no read (every operation a write,
 such as a call that spends credits) is not sent a 429: the sweep names each such step as skipped, with its reason.
+The write step answers the first write the engine reads as a write with a 429 that states a short wait, and expects it
+reported with one request: only a call marked idempotent is retried.
+The revoke step finds the token in the request: as a Basic credential's user or password, compared whole, or anywhere
+else in the request (a Basic header is read only decoded, so a pair sent unencoded is not found).
 
 The bytes step uploads a file's bytes and downloads the same bytes back: the digests match; the upload reached the
 world once, its file whole (by its digest), with its content type and every fixed value; an upload answered 429 or 5xx

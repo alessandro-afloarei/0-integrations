@@ -629,9 +629,10 @@ test("a token answer refused inside a 200 is read through the entry's own condit
     .rejects.toMatchObject({ code: 'rejected', detail: null });
 });
 
-test('an error never carries the Basic client credential the request sent, form-encoded as on the wire', async () => {
+test('an error never carries the Basic client credential the request sent, form-encoded as on the wire: one secret read and one request a step', async () => {
   // `id:abcdef` encodes to base64 without padding, so an echo of it would pass the detail pattern.
-  const basicClient = { clientId: 'id', clientSecret: 'abcdef' };
+  let secretReads = 0;
+  const basicClient = { clientId: 'id', get clientSecret() { secretReads += 1; return 'abcdef'; } };
   const sent = Buffer.from('id:abcdef').toString('base64');
   const basic = defineProvider({ id: 'basic', name: 'Basic', auth: [{ kind: 'oauth2', authorizeUrl: 'https://basic.test/authorize',
     tokenUrl: 'https://basic.test/token', pkce: false, clientAuth: 'basic' }], scopes: { default: [] },
@@ -643,7 +644,7 @@ test('an error never carries the Basic client credential the request sent, form-
     [() => refreshGrant(basic, basicClient, 'r', { fetch: echo.fetch }), 'request_failed'],
     [() => revokeGrant(basic, { refreshToken: 'r', client: basicClient, fetch: echo.fetch }), 'request_failed'],
   ] as const) await expect(run()).rejects.toMatchObject({ code, detail: null });
-  expect(echo.calls.map(call => call.headers.authorization)).toEqual(Array(3).fill(`Basic ${sent}`));
+  expect({ secretReads, sent: echo.calls.map(call => call.headers.authorization) }).toEqual({ secretReads: 3, sent: Array(3).fill(`Basic ${sent}`) });
 });
 
 /** The client in the body (no `clientAuth`), an RFC 7009 revoke, no PKCE. */
@@ -724,6 +725,94 @@ test("clientAuth 'none' beside `pkce: false` is refused before anything is sent:
   const byRequest = defineProvider({ ...bare, revoke: { request: { method: 'POST', path: '/revoke' } } });
   await expect(revokeGrant(byRequest, { accessToken: 'a', fetch: fake.fetch })).rejects.toThrow('pkce_required: publicclient');
   expect(fake.calls).toEqual([]);
+});
+
+/** Raw HTTP Basic client authentication (Remote's shape): the pair as given, no form encoding first. */
+const rawBasic = defineProvider({ id: 'rawbasic', name: 'Raw Basic', auth: [{ kind: 'oauth2', authorizeUrl: 'https://raw.test/authorize',
+  tokenUrl: 'https://raw.test/token', pkce: false, clientAuth: 'basicRaw' }], scopes: { default: [] },
+  revoke: { url: 'https://raw.test/revoke', token: ['refresh'] }, http: { baseUrl: 'https://api.raw.test' } });
+const encodedBasic = defineProvider({ ...rawBasic, id: 'encodedbasic', auth: [{ ...rawBasic.auth[0], clientAuth: 'basic' }] });
+/** A client and its inputs whose secret reads count; `+`, `-`, `/` and `=` all change under form encoding. */
+const countedRaw = (id: string | (() => string) = 'kit+client-1') => {
+  const reads = { id: 0, secret: 0, code: 0, verifier: 0, refresh: 0 };
+  const app = { get clientId() { reads.id += 1; return typeof id === 'string' ? id : id(); }, get clientSecret() { reads.secret += 1; return 's+e/c='; } };
+  const code = (fetch: typeof globalThis.fetch) => ({ get code() { reads.code += 1; return 'k'; }, get codeVerifier() { reads.verifier += 1; return undefined; },
+    redirectUri: exchange.redirectUri, fetch });
+  const refresh = (fetch: typeof globalThis.fetch) => ({ get refreshToken() { reads.refresh += 1; return 'r'; }, client: app, fetch });
+  return { reads, app, code, refresh };
+};
+const rawPair = (pair: string) => `Basic ${Buffer.from(pair).toString('base64')}`;
+
+test("clientAuth 'basicRaw': the exchange, the refresh and an RFC 7009 revoke send the pair raw in Basic, byte for byte, and 'basic' form-encodes it: two secret reads a step, one code and one refresh token read each, six requests", async () => {
+  const fake = endpoint(token);
+  const { reads, app, code, refresh } = countedRaw();
+  for (const entry of [rawBasic, encodedBasic]) {
+    await exchangeCode(entry, app, code(fake.fetch));
+    await refreshGrant(entry, app, 'r', { fetch: fake.fetch });
+    await revokeGrant(entry, refresh(fake.fetch));
+  }
+  const [raw, encoded] = [rawPair('kit+client-1:s+e/c='), rawPair('kit%2Bclient%2D1:s%2Be%2Fc%3D')];
+  expect({ secret: reads.secret, code: reads.code, refresh: reads.refresh, requests: fake.calls.length, sent: fake.calls.map(call => call.headers.authorization) })
+    .toEqual({ secret: 6, code: 2, refresh: 2, requests: 6, sent: [raw, raw, raw, encoded, encoded, encoded] });
+  // The pair is the header alone: no body names the client.
+  for (const call of fake.calls) expect([...new URLSearchParams(call.body).keys()]).not.toContain('client_secret');
+});
+
+test("hostile: under 'basicRaw' a client id holding `:` is client_id_invalid on an exchange, a refresh, an RFC 7009 revoke, a finish and a consent URL, with zero secret, code, verifier and refresh token reads and zero requests", async () => {
+  const fake = endpoint(token);
+  const { reads, app, code, refresh } = countedRaw('kit:client');
+  const refused = new TypeError('client_id_invalid: rawbasic');
+  await expect(exchangeCode(rawBasic, app, code(fake.fetch))).rejects.toThrow(refused);
+  await expect(refreshGrant(rawBasic, app, 'r', { fetch: fake.fetch })).rejects.toThrow(refused);
+  await expect(revokeGrant(rawBasic, refresh(fake.fetch))).rejects.toThrow(refused);
+  await expect(finishConnect(rawBasic, Object.assign(code(fake.fetch), { client: app, onRevokeFailed: () => undefined }))).rejects.toThrow(refused);
+  expect(() => authorizeUrl(rawBasic, { clientId: 'kit:client', redirectUri: exchange.redirectUri, scopes: [], state: 's' })).toThrow(refused);
+  expect({ ...reads, requests: fake.calls.length }).toEqual({ id: 4, secret: 0, code: 0, verifier: 0, refresh: 0, requests: 0 });
+  // The secret may hold one, and the 'basic' entry's id may: neither is Basic's split there.
+  await exchangeCode(encodedBasic, { clientId: 'kit:client', clientSecret: 's:e' }, { ...exchange, fetch: fake.fetch });
+  await exchangeCode(rawBasic, { clientId: 'kit-client', clientSecret: 's:e' }, { ...exchange, fetch: fake.fetch });
+  expect(fake.calls.map(call => call.headers.authorization)).toEqual([rawPair('kit%3Aclient:s%3Ae'), rawPair('kit-client:s:e')]);
+});
+
+test("hostile: under 'basicRaw' a getter client id that answers `:` after its check sends the id checked: one id read a step and three requests", async () => {
+  const fake = endpoint(token);
+  let answers = 0;
+  const { reads, app, code, refresh } = countedRaw(() => (answers++ % 2 === 0 ? 'kit-client' : 'kit:client'));
+  await exchangeCode(rawBasic, app, code(fake.fetch));
+  answers = 0;
+  await refreshGrant(rawBasic, app, 'r', { fetch: fake.fetch });
+  answers = 0;
+  await revokeGrant(rawBasic, refresh(fake.fetch));
+  expect({ id: reads.id, requests: fake.calls.length, sent: fake.calls.map(call => call.headers.authorization) })
+    .toEqual({ id: 3, requests: 3, sent: Array(3).fill(rawPair('kit-client:s+e/c=')) });
+});
+
+test("under 'basicRaw' a refused exchange, refresh or revoke echoing the raw or the encoded pair keeps both out of its detail: three requests", async () => {
+  for (const echoed of [Buffer.from('id:abcdef').toString('base64'), Buffer.from('id:abcdef').toString('base64url')]) {
+    const echo = endpoint({ error: echoed, error_description: echoed }, 400);
+    const app = { clientId: 'id', clientSecret: 'abcdef' };
+    for (const [run, code] of [
+      [() => exchangeCode(rawBasic, app, { ...exchange, fetch: echo.fetch }), 'rejected'],
+      [() => refreshGrant(rawBasic, app, 'r', { fetch: echo.fetch }), 'request_failed'],
+      [() => revokeGrant(rawBasic, { refreshToken: 'r', client: app, fetch: echo.fetch }), 'request_failed'],
+    ] as const) await expect(run()).rejects.toMatchObject({ code, detail: null });
+    expect(echo.calls.map(call => call.headers.authorization)).toEqual(Array(3).fill(rawPair('id:abcdef')));
+  }
+});
+
+test.each([['an empty secret', 'three secret reads (one a step)', 'kit-client', '', 'template_missing: rawbasic {clientSecret}', 3],
+  ['a secret holding a lone surrogate', 'three secret reads (one a step)', 'kit-client', 's\uDFFF', 'header_value_invalid: rawbasic {clientSecret}', 3],
+  ['a client id holding a lone surrogate', 'zero secret reads', 'kit\uD800', 's', 'header_value_invalid: rawbasic {clientId}', 0]] as const)(
+  "hostile: under 'basicRaw' %s is refused on an exchange, a refresh and an RFC 7009 revoke with %s and zero requests, as 'basic' refuses it", async (_name, _reads, id, given, refused, secretReads) => {
+  const fake = endpoint(token);
+  let reads = 0;
+  const app = { clientId: id, get clientSecret() { reads += 1; return given; } };
+  const steps = (entry: Entry) => [() => exchangeCode(entry, app, { ...exchange, fetch: fake.fetch }), () => refreshGrant(entry, app, 'r', { fetch: fake.fetch }),
+    () => revokeGrant(entry, { refreshToken: 'r', client: app, fetch: fake.fetch })];
+  for (const step of steps(rawBasic)) await expect(step()).rejects.toThrow(new TypeError(refused));
+  expect({ reads, requests: fake.calls.length }).toEqual({ reads: secretReads, requests: 0 });
+  for (const step of steps(encodedBasic)) await expect(step()).rejects.toThrow();
+  expect(fake.calls.length).toBe(0);
 });
 
 /** A token endpoint that takes JSON (Atlassian's shape), the client id and secret in the body, no PKCE. */

@@ -53,12 +53,21 @@ export const KIT_FILE = new Uint8Array(96 * 1024).map((_, at) => (at * 31 + 255)
 /** A file goes to the reference app as its base64 text, and on to the provider as those bytes. */
 const SAMPLES: Readonly<Record<string, unknown>> = { string: 'kit-1', integer: 1, number: 1, boolean: true, unknown: 'kit-1',
   bytes: Buffer.from(KIT_FILE).toString('base64') };
-/** A value of a shape with only what it requires: each type name a kit value (a file the kit's), a literal itself, a list
- * one element, an object its required keys. */
-function sampled(shape: Shape): unknown {
-  if (Array.isArray(shape)) return [sampled((shape as readonly [Shape])[0])];
-  if (typeof shape === 'object') return Object.fromEntries(Object.entries(shape).filter(([key]) => !key.endsWith('?')).map(([key, inner]) => [key, sampled(inner)]));
+/** A value of a shape with only what it requires, or with `whole` every key: each type name a kit value (a file the
+ * kit's), a literal itself, a list one element, an object its required keys (with `whole`, an optional one too, named
+ * without its `?`). */
+export function sampled(shape: Shape, whole = false): unknown {
+  if (Array.isArray(shape)) return [sampled((shape as readonly [Shape])[0], whole)];
+  if (typeof shape === 'object') return Object.fromEntries(Object.entries(shape).filter(([key]) => whole || !key.endsWith('?'))
+    .map(([key, inner]) => [key.replace(/\?$/u, ''), sampled(inner, whole)]));
   return typeof shape === 'string' && Object.hasOwn(SAMPLES, shape) ? SAMPLES[shape] : shape;
+}
+/** The path of each literal in a shape, through list elements (index 0) and optional keys alike, as `sampled` writes it
+ * whole. */
+export function literalPaths(shape: Shape): (string | number)[][] {
+  if (Array.isArray(shape)) return literalPaths((shape as readonly [Shape])[0]).map(path => [0, ...path]);
+  if (typeof shape === 'object') return Object.entries(shape).flatMap(([key, inner]) => literalPaths(inner).map(path => [key.replace(/\?$/u, ''), ...path]));
+  return typeof shape === 'string' && Object.hasOwn(SAMPLES, shape) ? [] : [[]];
 }
 /** The shape at a path of keys, each named with or without its `?`. */
 const within = (shape: Shape | undefined, keys: readonly string[]) => keys.reduce<Shape | undefined>((at, key) => {

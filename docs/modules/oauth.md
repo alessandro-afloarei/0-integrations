@@ -27,8 +27,9 @@ given is `template_missing` before anything is sent. Each function types `values
 and `exchangeCode(entry, client, { …, values })` take the plain fields, since nothing is saved before the exchange;
 `refreshGrant(entry, client, refreshToken, { values, redirectUri?, fetch? })`, `revokeGrant(entry, { …, values })` and `tokenSource`
 take the connection's `values` as `finishConnect` returned them, plain and saved. `values` is required when the entry
-declares a plain field; optional when it declares only `save` keys (for the three that take a connection's values) or
-when the entry is typed `Entry`; and otherwise empty, so a connection's own empty `values` may be handed back. A key the
+declares a plain field that is not `optional`; optional when it declares only optional fields or `save` keys (for the
+three that take a connection's values) or when the entry is typed `Entry`; and otherwise empty, so a connection's own
+empty `values` may be handed back. A key the
 entry does not declare is a compile error. A wrapper generic over the entry is typed as one over `startConnect` is: it
 takes `Entry` and `Values` and passes the app's redirect URI on every refresh, as in `(entry: Entry, values: Values) =>
 refreshGrant(entry, client, refreshToken, { values, redirectUri })`. An entry that repeats it (`repeat:
@@ -67,7 +68,12 @@ revoke send their parameters as one JSON object (`content-type: application/json
 header.
 
 The client sends its id and secret in the body unless the entry's `clientAuth` says otherwise: `'basic'` sends them by
-HTTP Basic on every request. No error detail echoes the secret or its Basic value, whichever a request sent.
+HTTP Basic on every request, each form-encoded first (RFC 6749 section 2.3.1), and `'basicRaw'` sends them by HTTP
+Basic as given (Remote's). Under `'basicRaw'` a client id holding `:` is refused before the client secret is read
+(`TypeError('client_id_invalid: <entry id>')`): Basic splits the user from the password at the first colon. An id or
+a secret holding a lone surrogate, which UTF-8 cannot carry, is `header_value_invalid`, and an empty secret
+`template_missing`, before anything is sent, where `'basic'` refuses them too. No error
+detail echoes the secret or its Basic value, raw or encoded, whichever a request sent.
 
 `clientAuth: 'none'` is a public client (Firecrawl's): the exchange, the refresh and an RFC 7009 revoke send its
 `client_id` in the body and no secret, even one an untyped caller passes. The app obtains its `client_id` itself (Dynamic

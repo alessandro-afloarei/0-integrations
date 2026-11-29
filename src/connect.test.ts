@@ -216,6 +216,17 @@ describe('field defaults and choices', () => {
     expect(fake.calls.map(call => call.url)).toEqual(['https://api.intercom.io/me']);
   });
 
+  it('an optional field left out or blank is kept blank, a given one as given, and the form carries `optional`', async () => {
+    const tenancy = defineProvider({ id: 'tenancy', name: 'Tenancy', fields: [{ name: 'apiKey', title: 'Key', secret: true },
+      { name: 'orgId', title: 'Organization', optional: true }], auth: [{ kind: 'key' }],
+    http: { baseUrl: 'https://api.tenancy.test', headers: { 'x-org-id': '{orgId}' } }, identify: { request: { path: '/me' } } });
+    const fake = fakeFetch([{ url: /https:/, respond: () => Response.json({}) }]);
+    const kept = await Promise.all([{}, { orgId: ' ' }, { orgId: 'org-1' }].map(async values => (await finishConnect(tenancy, { secret: { apiKey: 'k' }, values, fetch: fake.fetch })).values));
+    expect(kept).toEqual([{ orgId: '' }, { orgId: '' }, { orgId: 'org-1' }]);
+    expect(await startConnect(tenancy)).toEqual({ kind: 'form', fields: tenancy.fields });
+    expect(tenancy.fields[1]).toMatchObject({ optional: true });
+  });
+
   it('an own getter is a value given: a getter-backed region connects to its host', async () => {
     const fake = http();
     const values = { get apiHost() { return 'api.eu.intercom.io'; } };

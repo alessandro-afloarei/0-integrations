@@ -20,7 +20,7 @@ export type Connected<E extends Entry = Entry> = E extends Entry ? {
   values: Kept<E>;
   account: E['identify'] extends { id: Value } ? Account : Account | null;
 } : never;
-/** The plain fields an input takes: required unless each has a default, none for an entry that declares none. */
+/** The plain fields an input takes: required unless each has a default or is optional, none for an entry that declares none. */
 type ValuesIn<E extends Entry> = E extends Entry ? ValuesOption<Entered<E>> : never;
 type OAuthStart<E extends Entry = Entry> = { clientId: string; redirectUri: string; state: string } & ValuesIn<E>;
 type OAuthFinish<E extends Entry = Entry> = { client: OAuthClient<E>; code: string; redirectUri: string; codeVerifier?: string | undefined;
@@ -37,7 +37,7 @@ type FormFinish<E extends Entry = Entry> = E extends Entry ? E['auth'][0]['kind'
 function read(field: Field, source: Values): readonly [string, string] {
   const given: unknown = Object.hasOwn(source, field.name) ? source[field.name] : undefined;
   if (given !== undefined && typeof given !== 'string') throw new TypeError(`connect_field_invalid: ${field.name}`);
-  const value = given !== undefined && given.trim() !== '' ? given : field.secret ? undefined : field.default;
+  const value = given !== undefined && given.trim() !== '' ? given : field.secret ? undefined : field.optional ? '' : field.default;
   if (value === undefined) throw new TypeError(`connect_field_required: ${field.name}`);
   if (field.choices !== undefined && !field.choices.includes(value)) throw new TypeError(`connect_field_invalid: ${field.name}`);
   return [field.name, value];

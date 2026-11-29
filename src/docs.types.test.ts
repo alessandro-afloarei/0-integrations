@@ -15,6 +15,7 @@ import { notion } from './catalogue/notion.js';
 import { nylas } from './catalogue/nylas.js';
 import { aircall } from './catalogue/aircall.js';
 import { front } from './catalogue/front.js';
+import { toggl } from './catalogue/toggl.js';
 import { gitlab } from './catalogue/gitlab.js';
 import { metabase } from './catalogue/metabase.js';
 import { trello } from './catalogue/trello.js';
@@ -268,7 +269,10 @@ function webhooksDeclared() {
   const headed: Webhook = { kind: 'hmac', header: 'x-front-signature', signed: '{timestamp}:{body}', encoding: 'base64',
     timestamp: { header: 'x-front-request-timestamp', unit: 'epochMs' }, deliveryId: { body: ['payload.id'] },
     challenge: { when: { path: 'type', equals: 'sync' }, echo: { header: 'x-front-challenge' }, text: true } };
-  return [timestamped, pieces, signedWithKey, sharedToken, instant, decoded, credentials, standard, challenged, queried, headed];
+  // `hmac` of the body alone, its time read from the signed body and checked within a minute (Toggl Track)
+  const bodyTime: Webhook = { kind: 'hmac', header: 'x-webhook-signature-256', prefix: 'sha256=',
+    timestamp: { path: 'timestamp', unit: 'iso8601', toleranceSeconds: 60 } };
+  return [timestamped, pieces, signedWithKey, sharedToken, instant, decoded, credentials, standard, challenged, queried, headed, bodyTime];
 }
 
 // docs/modules/webhooks.md › Receiving a delivery (its last line, a comment there, is the three calls below).
@@ -338,7 +342,7 @@ test('every docs example compiles', () => {
 test("webhooks.md's declarations are the entries' own (Discord's without its challenge)", () => {
   // `toEqual` reads a property set to undefined as missing.
   expect(webhooksDeclared()).toEqual([breakcold.webhook, stripe.webhook, { ...discord.webhook, challenge: undefined }, google.webhook,
-    zendesk.webhook, close.webhook, mailjet.webhook, gitlab.webhook, slack.webhook, nylas.webhook, front.webhook]);
+    zendesk.webhook, close.webhook, mailjet.webhook, gitlab.webhook, slack.webhook, nylas.webhook, front.webhook, toggl.webhook]);
 });
 
 test("testing.md's derived-fake examples run", async () => {

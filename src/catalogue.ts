@@ -13,7 +13,9 @@ export type Values = Readonly<Record<string, unknown>>;
 export type When = { status?: number | 'error'; header?: string; path?: Path; detail?: string | true;
   equals?: string | number | boolean; in?: readonly string[]; startsWith?: string; contains?: string };
 /** What a person enters. `choices` lists every value a plain field accepts; `default` fills it when left blank. */
-export type Field = { name: string; title: string; secret?: true; default?: string; help?: string; choices?: readonly string[] };
+export type Field = { name: string; title: string; secret?: true; default?: string; help?: string; choices?: readonly string[];
+  /** May be left blank: its whole-value header is then not sent. */
+  optional?: true };
 /** How the credential travels. None: `authorization: Bearer {token}`. A header: its `value` filled (Discord's
  * `Bot {token}`), else the bare `{token}`. `query`: each parameter's template, set on the URL of every request and
  * redirect hop. */
@@ -26,12 +28,12 @@ export type TokenRequest = { url: Template; body: Readonly<Record<string, Templa
   basic?: readonly [Template, Template]; token?: Path };
 /** `oauth2.refreshUrl`: where a refresh posts (else `tokenUrl`). `json`: the token endpoint, its refresh and an RFC 7009
  * revoke take the parameters as one JSON object instead of a form. `clientAuth`: the client's id and secret go in the
- * body, unless `'basic'` sends them by HTTP Basic; `'none'` is a public client, its id alone in the body and PKCE
- * required. `token`: one declared request gives the token. */
+ * body, unless `'basic'` sends them by HTTP Basic, form-encoded first, or `'basicRaw'` as given; `'none'` is a public
+ * client, its id alone in the body and PKCE required. `token`: one declared request gives the token. */
 export type Auth =
   | { kind: 'key'; send?: Send }
   | { kind: 'oauth2'; authorizeUrl: string; tokenUrl: string; refreshUrl?: string; json?: true; pkce?: false;
-    clientAuth?: 'basic' | 'none'; scopeSeparator?: ','; authorizeParams?: Readonly<Record<string, string>>;
+    clientAuth?: 'basic' | 'basicRaw' | 'none'; scopeSeparator?: ','; authorizeParams?: Readonly<Record<string, string>>;
     tokenTypes?: readonly string[]; failed?: When; reusesGrant?: true;
     /** How the access token goes on a call: a header (its `value` filled) or HTTP Basic; Bearer when left out. Never in
      * the query, beside either or alone. */
@@ -74,12 +76,14 @@ export type Errors = { detail?: Path | readonly Path[]; allow?: readonly string[
 type Checked = { unit?: 'epochMs' | 'iso8601'; toleranceSeconds?: number; unchecked?: never };
 /** Signed as received and read as epoch digits, its age never compared. */
 type Unchecked = { unchecked: true; unit?: never; toleranceSeconds?: never };
-type Timestamp = { header: string } & Checked;
+/** Read from the signed body after the signature matches: a JSON number for an epoch unit, a string for `iso8601`. */
+type BodyTime = { path: Path; header?: never; part?: never } & Checked;
+type Timestamp = { header: string } & Checked | BodyTime;
 /** How a delivery is signed. `hmac`: `hash: 'sha1'` is HMAC-SHA1 (else SHA-256); `secret`: the key is the secret's
  * exact `base64` or `hex` decoding (else its bytes); `part`: the header is a list of `name=value` pieces split on
  * `between` (`,` by default), each piece named `part` a signature, any of which may match; `timestamp.part` reads the
- * timestamp from the same list; `between` without `part`: every piece is a signature. `ed25519`: the header is the
- * hex signature of `signed`, the secret the provider's public key in hex.
+ * timestamp from the same list, `timestamp.path` from the signed body; `between` without `part`: every piece is a
+ * signature. `ed25519`: the header is the hex signature of `signed`, the secret the provider's public key in hex.
  * `token`: the header is the secret itself. `basic`: `authorization` is HTTP Basic of the secret, `user:password`.
  * `standard`: Standard Webhooks, the secret base64 after an optional `whsec_`. `deliveryId` is what an app dedupes on:
  * with `each`, the delivery is a list of events (at that path, or the body itself with `true`), each deduped on its own
@@ -90,7 +94,7 @@ type Timestamp = { header: string } & Checked;
  * carries no signature. */
 export type Webhook = (
   | { kind: 'hmac'; header: string; signed?: Template; prefix?: string; encoding?: 'base64'; hash?: 'sha1';
-    secret?: 'base64' | 'hex'; part?: string; between?: ',' | ' ' | ';'; timestamp?: ({ header: string } | { part: string }) & (Checked | Unchecked) }
+    secret?: 'base64' | 'hex'; part?: string; between?: ',' | ' ' | ';'; timestamp?: ({ header: string } | { part: string }) & (Checked | Unchecked) | BodyTime }
   | { kind: 'ed25519'; header: string; signed?: Template; timestamp?: Timestamp }
   | { kind: 'token'; header: string }
   | { kind: 'standard' }
@@ -134,7 +138,9 @@ export type Param = { in: 'path' | 'query' | 'body' | 'form' | 'variables' | 'he
  * `anyOf`: sets of argument paths (`email`, `contact.email`), of which a call gives every one of at least one set. */
 export type Operation = ({ method?: Method; path: Template } | { graphql: string }) & { docs?: string;
   kind?: 'read' | 'write' | 'delete'; params?: Readonly<Record<string, Param>>; result?: Shape; records?: Path;
-  paging?: string; notFound?: 'null'; anyOf?: readonly (readonly Path[])[]; json?: true; base?: string; multipart?: true };
+  paging?: string; notFound?: 'null'; anyOf?: readonly (readonly Path[])[]; json?: true; base?: string; multipart?: true;
+  /** The page answers 204 with no body when there is nothing: `null` unpaged; in a walk, its end. */
+  noContent?: 'null' };
 /** What a provider is for: a closed list of 20; a new value arrives with the first entry that needs it. */
 export type Category = 'tasks' | 'docs' | 'chat' | 'code' | 'monitoring' | 'crm' | 'sales' | 'mail' | 'calendar' | 'meetings'
   | 'support' | 'marketing' | 'finance' | 'hr' | 'storage' | 'ecommerce' | 'phone' | 'design' | 'analytics' | 'search';
@@ -191,10 +197,14 @@ type Saved<E extends Entry> = E extends { save: infer S } ? keyof S & string : n
 /** A form entry's secret fields, and its plain fields, by name. */
 export type Secrets<E extends Entry> = Keyed<E, Extract<Fields<E>, { secret: true }>['name'], string>;
 type PlainFields<E extends Entry> = Exclude<Fields<E>, { secret: true }>;
-export type Plain<E extends Entry> = E extends Entry ? Keyed<E, PlainFields<E>['name'], string> : never;
-/** The plain values a finish takes: a field with a default may be left out. */
-export type Entered<E extends Entry> = Unnamed<E> extends true ? Values : Keyed<E, Exclude<PlainFields<E>, { default: string }>['name'], string>
-  & Partial<Keyed<E, Extract<PlainFields<E>, { default: string }>['name'], string>>;
+type Optional<E extends Entry> = Extract<PlainFields<E>, { optional: true }>;
+/** An optional field's key may be left out, so a call on an entry whose plain fields are all optional takes no `values`. */
+export type Plain<E extends Entry> = E extends Entry ? [Optional<E>] extends [never] ? Keyed<E, PlainFields<E>['name'], string>
+  : Keyed<E, Exclude<PlainFields<E>, Optional<E>>['name'], string> & Partial<Keyed<E, Optional<E>['name'], string>> : never;
+/** The plain values a finish takes: a field with a default, or an optional one, may be left out. */
+type Blankable = { default: string } | { optional: true };
+export type Entered<E extends Entry> = Unnamed<E> extends true ? Values : Keyed<E, Exclude<PlainFields<E>, Blankable>['name'], string>
+  & Partial<Keyed<E, Extract<PlainFields<E>, Blankable>['name'], string>>;
 export type Kept<E extends Entry> = E extends Entry ? Unnamed<E> extends true ? Values : Plain<E> & { readonly [K in Saved<E>]?: unknown } : never;
 /** `values` as an input takes them: required when one is, optional when none is or the names are unknown, else empty. */
 export type ValuesOption<V> = V extends unknown ? [keyof V] extends [never] ? { values?: Readonly<Record<string, never>> }

@@ -24,13 +24,16 @@ const deduped = defineProvider({ ...unchecked, id: 'deduped', name: 'Deduped', w
 const rotated = defineProvider({ ...hooked, id: 'rotated', name: 'Rotated', webhook: { kind: 'hmac', header: 'x-orb-signature', part: 'v1', between: ' ',
   signed: 'v1:{timestamp}:{body}', timestamp: { header: 'x-orb-timestamp', unit: 'iso8601' } } });
 const listed = defineProvider({ ...hooked, id: 'listed', name: 'Listed', webhook: { kind: 'hmac', header: 'x-sig', between: ',' } });
+/** Toggl Track's shape: the HMAC of the body alone, its time in the body, a minute's tolerance. */
+const timed = defineProvider({ ...hooked, id: 'timed', name: 'Timed', webhook: { kind: 'hmac', header: 'x-sig',
+  timestamp: { path: 'timestamp', unit: 'iso8601', toleranceSeconds: 60 } } });
 const SECRET = 'kit-webhook-secret';
 let world: World;
 let app: Awaited<ReturnType<typeof openApp>>;
 beforeEach(async () => {
   world = await openWorld();
-  app = await openApp(world, [hooked, stamped, batched, numbered, unchecked, deduped, rotated, listed],
-    { hooked: SECRET, stamped: SECRET, batched: SECRET, numbered: SECRET, unchecked: 'test-secret', deduped: SECRET, rotated: SECRET, listed: SECRET });
+  app = await openApp(world, [hooked, stamped, batched, numbered, unchecked, deduped, rotated, listed, timed],
+    { hooked: SECRET, stamped: SECRET, batched: SECRET, numbered: SECRET, unchecked: 'test-secret', deduped: SECRET, rotated: SECRET, listed: SECRET, timed: SECRET });
 });
 afterEach(() => Promise.all([app.close(), world.close()]));
 
@@ -73,6 +76,18 @@ test('a body over 1 MiB is 413, and the app stops reading it', async () => {
 test('a delivery signed past its tolerance is refused; one signed now is taken', async () => {
   const sent = async (at: number) => (await loopbackFetch(fakeDelivery(stamped.webhook, { url: `${app.url}/webhooks/stamped`, at }).request)).status;
   expect([await sent(Date.now() - 61_000), await sent(Date.now())]).toEqual([401, 200]);
+});
+
+test('a body time is read from the bytes the socket carried, after the signature: signed but a minute old is refused, signed now taken, tampered refused', async () => {
+  // Spaces JSON would drop, sent in chunks: a route that re-encoded the body would fail the signature before the time.
+  const delivery = (at: number, tamper = false) => {
+    const raw = Buffer.from(`{"kit": 1,  "timestamp":"${new Date(at).toISOString().replace('Z', '207Z')}"}`);
+    const headers = { 'x-sig': createHmac('sha256', SECRET).update(raw).digest('hex'), 'content-type': 'application/json' };
+    if (tamper) raw[7] = '2'.charCodeAt(0);
+    return post(`${app.url}/webhooks/timed`, headers, [raw.subarray(0, 9), raw.subarray(9, 30), raw.subarray(30)]);
+  };
+  const answers = await Promise.all([delivery(Date.now() - 61_000), delivery(Date.now()), delivery(Date.now(), true)]);
+  expect(answers.map(answer => answer.status)).toEqual([401, 200, 401]);
 });
 
 test('a list of events is verified from its raw bytes, and a replay is a duplicate event by event, an event with no id never', async () => {

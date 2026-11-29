@@ -161,6 +161,8 @@ An operation's dotted id is a path on the client: `'pages.markdown'` is `api.pag
 - The answer is read by the operation's `result`: undeclared keys are dropped, and an answer that does not fit is
   `invalid_response`. With no `result` the answer is `unknown`, and a 2xx with an empty body (a 202, a 201, a 204)
   answers `null`; any other answer without JSON is `invalid_response`. With `notFound: 'null'` a 404 answers `null`.
+  With `noContent: 'null'` an empty 204 answers `null` though a `result` is declared, and ends a paged operation's walk
+  as a page with no records; any other empty answer to it is still `invalid_response`.
 - An operation declared on a named base (`base: 'api'`, one of `http.bases`) is sent there with the same credential and
   headers; a redirect it answers is followed only on that base's origin, and a paged one's next links are read there.
   A name the entry does not declare, or a base with a placeholder, is `TypeError('base_unknown: <name>')` or
@@ -202,7 +204,8 @@ parameter with no place in the request, such as a body or form parameter on a GE
 header parameter on GraphQL, `nullable`, not a scalar or named `content-type`, `host` or a sign-in's credential header
 (`param_unplaced: <id> <name>`), `json: true` on a GET, a GraphQL operation or one with a body or form parameter
 (`json_unplaced: <id>`), `'bytes'` other than a download's whole `result` (`bytes_unplaced: <id>`), `multipart` on a GET, a GraphQL or a paged
-operation, a read, or beside `json` or a body parameter (`multipart_unplaced: <id>`), a paging
+operation, a read, or beside `json` or a body parameter (`multipart_unplaced: <id>`), `noContent` on an operation that is
+no read, has no `result` or is a download (`no_content_unplaced: <id>`), a paging
 shape the entry does not declare (`paging_unknown: <name>`), `notFound` on a paged operation (`not_found_paged: <id>`), a `records` path that leads
 to no list in the `result` (`records_unshaped: <id>`), an operation on a `page`, `offset` or `last` shape whose `records` is
 not the shape's `list` (`records_unpaged: <id>`), a GraphQL operation on a shape whose `send` is not `variables`, or

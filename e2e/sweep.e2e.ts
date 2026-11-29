@@ -8,7 +8,7 @@ import { signInWith, type Entry, type Operation } from '0-integrations/catalogue
 import { tokenSource } from '0-integrations/oauth';
 import { fakeDelivery, fakeProvider, kitValues, type RecordedCall } from '0-integrations/testing';
 import { createVault } from '0-integrations/vault';
-import { answerLike, GOOD_KEY, KIT_FILE, NOT_RUN, openApp, sampleArgs, sentFor } from './support/derive.js';
+import { answerLike, GOOD_KEY, KIT_FILE, literalPaths, NOT_RUN, openApp, sampleArgs, sampled, sentFor } from './support/derive.js';
 import { loopbackFetch, openWorld, type World } from './support/world.js';
 
 const catalogue = JSON.parse(readFileSync(fileURLToPath(import.meta.resolve('0-integrations/catalogue.json')), 'utf8')) as Entry[];
@@ -150,11 +150,30 @@ describe.each(signIns)('$label', ({ entry, kind, first, one, label }) => {
     });
   }
 
+  // Each fixed value changed in turn, its parameter filled whole: the client refuses the call, and nothing is sent.
+  for (const [id, op] of operations) {
+    for (const [name, param] of Object.entries(op.params ?? {})) {
+      for (const path of literalPaths(param.type)) {
+        test(`refuses ${id} with its fixed ${[name, ...path].join('.')} changed, sending nothing`, async () => {
+          const holder: Record<string | number, unknown> = { [name]: sampled(param.type, true) };
+          const at = [name, ...path];
+          const last = at.pop() ?? name;
+          const into = at.reduce<Record<string | number, unknown>>((value, key) => value[key] as Record<string | number, unknown>, holder);
+          into[last] = typeof into[last] === 'boolean' ? !into[last] : 'kit-changed';
+          const before = world.seen.length;
+          const response = await call(id, { ...sampleArgs(op), ...holder });
+          expect([response.status, await response.json(), world.seen.length - before]).toEqual([400, { error: `param_invalid: ${name}` }, 0]);
+        });
+      }
+    }
+  }
+
   // The first read by the engine's own rule: its `kind`, else a GET that is no GraphQL query (a POST or a GraphQL read
   // included; a call that spends credits is a write, never retried).
-  const read = operations.find(([, op]) => (op.kind === undefined ? !('graphql' in op) && (op.method ?? 'GET') === 'GET' : op.kind === 'read'));
+  const reads = ([, op]: [string, Operation]) => (op.kind === undefined ? !('graphql' in op) && (op.method ?? 'GET') === 'GET' : op.kind === 'read');
+  const read = operations.find(reads);
+  const retries = one.http.retry !== undefined && one.http.retry.limit !== 0;
   if (read) {
-    const retries = one.http.retry !== undefined && one.http.retry.limit !== 0;
     test(retries ? 'retries a 429 that states its wait' : 'reports a 429, declaring no retry', async () => {
       // The read's own first request is answered 429: a 200 after it is the read sent again.
       let played = false;
@@ -168,6 +187,22 @@ describe.each(signIns)('$label', ({ entry, kind, first, one, label }) => {
       else expect([response.status, await response.json()]).toEqual([429, { error: 'rate_limited' }]);
     });
   } else test.skip('is not sent a 429: the sign-in has no read to call');
+
+  // The first write by the same rule, answered 429 with a short stated wait: reported, and never sent again.
+  const write = operations.find(entry => !reads(entry));
+  if (write) {
+    test(retries ? 'reports a 429 on its first write, sent once' : 'reports a 429 on its first write, declaring no retry', async () => {
+      const own = (asked: RecordedCall) => !credential(asked) && sentFor(write[1])(asked);
+      let played = 0;
+      world.script(own, (_request, response) => {
+        played += 1;
+        response.writeHead(429, { 'retry-after': '0.01', 'content-type': 'application/json' }).end('{}');
+      });
+      const before = world.seen.length;
+      const response = await call(write[0], sampleArgs(write[1]));
+      expect([played, world.seen.slice(before).filter(own).length, response.status]).toEqual([1, 1, 429]);
+    });
+  } else test.skip('is not sent a 429 on a write: the sign-in has no write to call');
 
   const upload = operations.find(([, op]) => Object.values(op.params ?? {}).some(param => param.type === 'bytes'));
   const download = operations.find(([, op]) => op.result === 'bytes');
@@ -257,7 +292,13 @@ describe.each(signIns)('$label', ({ entry, kind, first, one, label }) => {
       const sent = world.seen.slice(before).filter(asked => !refreshes(asked));
       expect(sent).toHaveLength(1);
       const token = 'url' in revoke ? revoke.token[0] : 'client' in revoke ? revoke.client.token : 'access';
-      expect(JSON.stringify(sent[0])).toContain(token === 'refresh' ? 'kit-refresh' : GOOD_KEY);
+      const expected = token === 'refresh' ? 'kit-refresh' : GOOD_KEY;
+      // A Basic credential (RFC 7617) carries the token as its user or its password, compared whole; else anywhere else in
+      // the request, the Basic header left out, so a pair sent unencoded is never found there.
+      const basic = /^basic (\S+)$/iu.exec(sent[0]?.headers.authorization ?? '')?.[1];
+      const pair = basic === undefined ? [] : /^([^:]*):(.*)$/su.exec(Buffer.from(basic, 'base64').toString('utf8'))?.slice(1) ?? [];
+      const rest = JSON.stringify(sent[0], (name, value: unknown) => (basic !== undefined && name === 'authorization' ? undefined : value));
+      expect(pair.includes(expected) ? expected : rest).toContain(expected);
       // An operation that answered before is now the forgotten connection's; with none, a second disconnect is.
       const again = firstOperation ? await call(firstOperation[0], sampleArgs(firstOperation[1])) : await app.send('DELETE', `/connections/${connection}`);
       expect([again.status, await again.json()]).toEqual([404, { error: 'connection_unknown' }]);
