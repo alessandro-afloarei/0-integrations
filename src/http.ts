@@ -160,7 +160,7 @@ export function filledBase(entry: Entry, values: Values, baseUrl = entry.http.ba
 }
 
 /** The entry's `http.headers`, each filled from the plain fields and the `save` keys, never a secret or the token, and
- * on an OAuth 2 sign-in `{clientId}` from the app's client id; one naming a `save` key left out `beforeSave` (identify's
+ * on an OAuth 2 sign-in `{clientId}` from the app's client id (a blank one is missing); one naming a `save` key left out `beforeSave` (identify's
  * request and a token request, which come before the value), its plain values still checked, and one naming
  * `{clientId}` on a sign-in with neither left out whole. A value holding anything but printable ASCII, space and tab
  * would end or split the header: refused before it is sent, a character the template itself holds included. */
@@ -174,7 +174,7 @@ export function filledHeaders(entry: Entry, values: Values, beforeSave = false, 
     const later = beforeSave && placeholders(template).some(name => saved.includes(name));
     const value = fill(template, name => {
       if (later && saved.includes(name)) return '';
-      const given = oauth && name === 'clientId' ? clientId : named.includes(name) ? plainValue(values, name) : undefined;
+      const given = oauth && name === 'clientId' ? plainValue({ clientId }, name) : named.includes(name) ? plainValue(values, name) : undefined;
       if (given !== undefined && !printable.test(String(given))) throw new TypeError(`header_value_invalid: ${entry.id} {${name}}`);
       return given;
     }, entry.id);

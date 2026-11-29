@@ -1045,8 +1045,8 @@ describe('a chosen accounts host beside the API host the token answer names', ()
     { url: /./u, respond: () => Response.json({ organizations: [] }) }]);
   /** A client whose secret, and a refresh token whose text, count their reads. */
   const counting = () => {
-    const reads = { secret: 0, refresh: 0, token: 0 };
-    return { reads, client: { clientId: 'client', get clientSecret() { reads.secret += 1; return 'secret'; } },
+    const reads = { clientId: 0, secret: 0, refresh: 0, token: 0 };
+    return { reads, client: { get clientId() { reads.clientId += 1; return 'client'; }, get clientSecret() { reads.secret += 1; return 'secret'; } },
       refresh: { [Symbol.toPrimitive]: () => { reads.refresh += 1; return 'r'; } } as unknown as string,
       token: () => { reads.token += 1; return Promise.resolve('a'); } };
   };
@@ -1065,11 +1065,11 @@ describe('a chosen accounts host beside the API host the token answer names', ()
   });
 
   it.each(['evil.test', 'ACCOUNTS.ZOHO.EU.TEST', 'www.zohoapis.test', 'accounts.zoho.eu.test.evil.test'])(
-    'hostile: a kept accounts host %j is base_host_refused on a refresh with zero secret reads, zero refresh token reads and zero requests', async accountsHost => {
+    'hostile: a kept accounts host %j is base_host_refused on a refresh with zero client id, secret and refresh token reads and zero requests', async accountsHost => {
       const http = answering(eu.apiDomain);
       const { reads, client: counted, refresh } = counting();
       await expect(refreshGrant(zoho, counted, refresh, { values: { ...eu, accountsHost }, fetch: http.fetch })).rejects.toThrow(new TypeError('base_host_refused: zoho'));
-      expect({ ...reads, requests: http.calls.length }).toEqual({ secret: 0, refresh: 0, token: 0, requests: 0 });
+      expect({ ...reads, requests: http.calls.length }).toEqual({ clientId: 0, secret: 0, refresh: 0, token: 0, requests: 0 });
     });
 
   it.each([['evil.test', 'base_host_refused: zoho'], ['https://www.zohoapis.eu.test/books', 'base_value_invalid: zoho {apiDomain}'],
@@ -1081,10 +1081,13 @@ describe('a chosen accounts host beside the API host the token answer names', ()
       expect({ token: reads.token, requests: http.calls.length }).toEqual({ token: 0, requests: 0 });
     });
 
-  it('hostile: a token answer naming an API host with a path is base_value_invalid after the exchange alone: no revoke is declared, so one request', async () => {
+  it('hostile: a token answer naming an API host with a path is base_value_invalid after the exchange alone, the secret read once for it, one request and the access token sent nowhere: no revoke is declared', async () => {
     const http = answering('https://www.zohoapis.eu.test/books');
-    await expect(finish(http.fetch)).rejects.toThrow(new TypeError('base_value_invalid: zoho {apiDomain}'));
-    expect(http.calls.map(call => call.url)).toEqual(['https://accounts.zoho.eu.test/oauth/v2/token']);
+    const { reads, client: counted } = counting();
+    await expect(finishConnect(zoho, { client: counted, code: 'c', redirectUri: callback, codeVerifier: 'v'.repeat(43), values: { accountsHost: eu.accountsHost },
+      fetch: http.fetch, onRevokeFailed: (error: unknown) => { throw error; } })).rejects.toThrow(new TypeError('base_value_invalid: zoho {apiDomain}'));
+    expect({ secret: reads.secret, requests: http.calls.map(call => call.url), sentToken: http.calls.filter(call => call.headers.authorization === 'Zoho-oauthtoken a').length })
+      .toEqual({ secret: 1, requests: ['https://accounts.zoho.eu.test/oauth/v2/token'], sentToken: 0 });
   });
 
   it('a token answer without `api_domain` is invalid_response (missing_fields) after the exchange alone', async () => {
@@ -1460,6 +1463,14 @@ describe("the app's client id in an authorize URL's path and in a header every c
     { url: 'https://api.headed.test/rest/moved', respond: () => new Response(null, { status: 307, headers: { location: '/rest/people' } }) },
     { url: /./u, respond: () => Response.json({ id: 'org' }) }]);
   const counting = () => { const reads = { token: 0 }; return { reads, token: () => { reads.token += 1; return Promise.resolve('a'); } }; };
+  /** A finish whose client id, client secret, code and verifier count their reads. */
+  const countedFinish = (entry: Entry, clientId: string, fetch: typeof globalThis.fetch) => {
+    const reads = { clientId: 0, secret: 0, code: 0, verifier: 0 };
+    const finished = finishConnect(entry, { fetch, redirectUri: callback, onRevokeFailed: vi.fn(),
+      client: { get clientId() { reads.clientId += 1; return clientId; }, get clientSecret() { reads.secret += 1; return 'secret'; } },
+      get code() { reads.code += 1; return 'c'; }, get codeVerifier() { reads.verifier += 1; return 'v'.repeat(43); } });
+    return { reads, finished };
+  };
 
   it.each([['a/b', 'a%2Fb'], ['a?b', 'a%3Fb'], ['a b', 'a%20b'], ['kit-client', 'kit-client']])(
     'a client id %j fills the authorize path as one encoded segment', async (clientId, segment) => {
@@ -1468,28 +1479,38 @@ describe("the app's client id in an authorize URL's path and in a header every c
       expect([url.origin, url.pathname, url.searchParams.get('client_id')]).toEqual(['https://partners.pathed.test', `/authorize/${segment}`, clientId]);
     });
 
-  it.each(['.', '..'])('hostile: a client id %j is base_value_invalid before the person is sent anywhere', async clientId => {
-    await expect(startConnect(pathed, { ...start, clientId })).rejects.toThrow(new TypeError('base_value_invalid: pathed {clientId}'));
-    expect(() => consentUrl(pathed, { clientId, redirectUri: callback, scopes: [], state: 's', codeChallenge: 'c' })).toThrow(new TypeError('base_value_invalid: pathed {clientId}'));
+  it.each(['.', '..'])('hostile: a client id %j in the authorize path is base_value_invalid at the start, and at the finish with the client id read once, zero secret, code and verifier reads and zero requests', async clientId => {
+    const refused = new TypeError('base_value_invalid: pathed {clientId}');
+    await expect(startConnect(pathed, { ...start, clientId })).rejects.toThrow(refused);
+    expect(() => consentUrl(pathed, { clientId, redirectUri: callback, scopes: [], state: 's', codeChallenge: 'c' })).toThrow(refused);
+    const http = routes();
+    const { reads, finished } = countedFinish(pathed, clientId, http.fetch);
+    await expect(finished).rejects.toThrow(refused);
+    expect({ ...reads, requests: http.calls.length }).toEqual({ clientId: 1, secret: 0, code: 0, verifier: 0, requests: 0 });
   });
 
-  it.each(['a\r\nx-evil: 1', 'a\nb', 'é'])('hostile: a client id %j in a header is header_value_invalid with zero token reads and zero requests', async clientId => {
-    const http = routes();
-    const { reads, token } = counting();
-    await expect(apiClient(headed, { token, clientId, fetch: http.fetch }).request('/people')).rejects.toThrow(new TypeError('header_value_invalid: headed {clientId}'));
-    await expect(startConnect(headed, { ...start, clientId })).rejects.toThrow(new TypeError('header_value_invalid: headed {clientId}'));
-    expect({ ...reads, requests: http.calls.length }).toEqual({ token: 0, requests: 0 });
-  });
+  it.each([['a\r\nx-evil: 1', 'header_value_invalid'], ['a\nb', 'header_value_invalid'], ['é', 'header_value_invalid'], ['', 'template_missing'],
+    ['   ', 'template_missing'], ['\t', 'template_missing']])(
+    'hostile: a client id %j in a header is %s on a call (zero token reads), at the start, and at the finish (the client id read once, zero secret, code and verifier reads), with zero requests', async (clientId, code) => {
+      const refused = new TypeError(`${code}: headed {clientId}`);
+      const http = routes();
+      const { reads, token } = counting();
+      await expect(apiClient(headed, { token, clientId, fetch: http.fetch }).request('/people')).rejects.toThrow(refused);
+      await expect(startConnect(headed, { ...start, clientId })).rejects.toThrow(refused);
+      const { reads: finish, finished } = countedFinish(headed, clientId, http.fetch);
+      await expect(finished).rejects.toThrow(refused);
+      expect({ ...reads, ...finish, requests: http.calls.length }).toEqual({ token: 0, clientId: 1, secret: 0, code: 0, verifier: 0, requests: 0 });
+    });
 
-  it("hostile: `values.clientId` beside an OAuth 2 entry is value_undeclared with zero token reads, zero secret reads and zero requests", async () => {
+  it("hostile: `values.clientId` beside an OAuth 2 entry is value_undeclared with zero token, client id and secret reads and zero requests", async () => {
     const http = routes();
     const { reads, token } = counting();
-    let secretReads = 0;
-    const counted = { clientId: 'client', get clientSecret() { secretReads += 1; return 'secret'; } };
+    const app = { id: 0, secret: 0 };
+    const counted = { get clientId() { app.id += 1; return 'client'; }, get clientSecret() { app.secret += 1; return 'secret'; } };
     const values = { clientId: 'evil' } as never;
-    expect(() => apiClient(headed, { token, clientId: 'client', values, fetch: http.fetch })).toThrow(new TypeError('value_undeclared: headed clientId'));
+    expect(() => apiClient(headed, { token, get clientId() { app.id += 1; return 'client'; }, values, fetch: http.fetch })).toThrow(new TypeError('value_undeclared: headed clientId'));
     await expect(refreshGrant(headed, counted, 'r', { values, fetch: http.fetch })).rejects.toThrow(new TypeError('value_undeclared: headed clientId'));
-    expect({ ...reads, secret: secretReads, requests: http.calls.length }).toEqual({ token: 0, secret: 0, requests: 0 });
+    expect({ ...reads, clientId: app.id, secret: app.secret, requests: http.calls.length }).toEqual({ token: 0, clientId: 0, secret: 0, requests: 0 });
   });
 
   it('hostile: a client without `clientId` on an entry whose header names it is template_missing with zero token reads and zero requests', async () => {

@@ -226,8 +226,8 @@ placeholder in its host needs no `http.host`. Jira's is the first: `baseUrl:
   exchange. A URL with no placeholder is used as written. `{clientId}` is the app's OAuth client id, filled from the
   client the app passes (`startConnect`'s `clientId`, `client()`'s `clientId`, `revokeGrant`'s `client`), never from
   `values`: one encoded path segment of an authorize URL on a fixed host (Checkr's `/authorize/{clientId}`) or of a
-  `client` revoke's URL, and a value in `http.headers` (Deel's `x-client-id`). An OAuth 2 sign-in declares no field of
-  that name. The refresh URL alone may also name a host the token answer names, as its
+  `client` revoke's URL, and a value in `http.headers` (Deel's `x-client-id`); a blank one is missing in either place,
+  `template_missing` before a secret or the token is read. An OAuth 2 sign-in declares no field of that name. The refresh URL alone may also name a host the token answer names, as its
   whole host (below), and is filled and checked when a refresh is sent. `startConnect` and `finishConnect` (every kind)
   fill and check every URL the entry declares (the base, `http.bases`, the OAuth 2 URLs, a revoke's, a token request's)
   from the plain values before the person is sent anywhere and before the code, the verifier or a secret is read, a
