@@ -3,12 +3,13 @@ import { defineProvider } from '../catalogue.js';
 /** Remote API v1: OAuth 2 for a partner's product (Remote's partnerships team provisions the client and its scopes, and
  * your callback URL is registered by Remote when your credentials are created), then a Customer API token for your own
  * company. Both act as a company admin and can read home addresses, bank and personal details; the entry declares
- * none. Limits per company (per client id for partners): https://developer.remote.com/docs/rate-limit */
+ * none. A time-off record's type is left out: its values name sick, pregnancy, maternity and medical leave. Limits per
+ * company (per client id for partners): https://developer.remote.com/docs/rate-limit */
 const hosts = ['gateway.remote.com', 'gateway.remote-sandbox.com'] as const;
 const employment = { id: 'string', full_name: 'string', status: 'string', type: 'string', 'job_title?': 'string',
   'employment_model?': 'string', 'work_email?': 'string', 'department_id?': 'string' } as const;
 const timeoff = { id: 'string', employment_id: 'string', status: 'string', start_date: 'string', end_date: 'string',
-  timeoff_type: 'string', 'leave_policy_variant_id?': 'string', 'updated_at?': 'string' } as const;
+  'leave_policy_variant_id?': 'string', 'updated_at?': 'string' } as const;
 const pageSize = { page_size: { in: 'query', type: 'integer', description: '20 by default, at most 100.' } } as const;
 const ref = 'https://developer.remote.com/reference';
 
