@@ -112,7 +112,10 @@ and raw calls.
     secret field, and a key or token entry exactly one. A plain value that is blank fills no template: it is missing,
     and nothing is sent.
   - `http.baseUrl`: every plain field and every `save` key by its name. See "A base filled from a value" below.
-  - `http.headers` values: every plain field and every `save` key by its name. Each is filled from the connection's
+  - `http.headers` values: every plain field and every `save` key by its name and, on an OAuth 2 sign-in,
+    `{clientId}` by its name. On a key or token sign-in `{clientId}` is a plain field of that name (Planday's customer
+    token); a header naming it on a sign-in that has neither is left out whole (Deel's organization token), as a header
+    naming a `save` key is left out of identify: the place decides, never the value. Each is filled from the connection's
     `values` on every request the entry's headers go to (a call, its redirect hops, a request revoke, a `token`
     sign-in's token request), before the token is read and before anything is sent; a missing or blank value is
     `template_missing`, as in a base, and nothing is sent. A header that names a `save` key is not sent on identify's
@@ -220,8 +223,11 @@ placeholder in its host needs no `http.host`. Jira's is the first: `baseUrl:
   refuses `127.0.0.1` and `*.0.1`). A public suffix (`*.co.uk`) is not refused: that needs a suffix list.
 - Every OAuth 2 URL (authorize, token, refresh, an RFC 7009 or a `client` revoke) is filled by this rule, from the
   plain fields alone: a secret field or a `save` key named there is `template_missing`, since neither exists before the
-  exchange. A URL with no placeholder is used as written. A `client` revoke's `{clientId}` is filled with the app's
-  client id, and no other URL takes one. The refresh URL alone may also name a host the token answer names, as its
+  exchange. A URL with no placeholder is used as written. `{clientId}` is the app's OAuth client id, filled from the
+  client the app passes (`startConnect`'s `clientId`, `client()`'s `clientId`, `revokeGrant`'s `client`), never from
+  `values`: one encoded path segment of an authorize URL on a fixed host (Checkr's `/authorize/{clientId}`) or of a
+  `client` revoke's URL, and a value in `http.headers` (Deel's `x-client-id`). An OAuth 2 sign-in declares no field of
+  that name. The refresh URL alone may also name a host the token answer names, as its
   whole host (below), and is filled and checked when a refresh is sent. `startConnect` and `finishConnect` (every kind)
   fill and check every URL the entry declares (the base, `http.bases`, the OAuth 2 URLs, a revoke's, a token request's)
   from the plain values before the person is sent anywhere and before the code, the verifier or a secret is read, a
@@ -378,6 +384,9 @@ type TokenRequest = { url: Template; body: Record<string, Template>; json?: true
   its `value` filled (Zoho's `Zoho-oauthtoken {token}`), or HTTP Basic (Checkr's token as the user, a blank password);
   never `query`, which would put the token in a URL. The code exchange, the refresh and an RFC 7009 revoke are OAuth
   2's own requests whatever `send` says.
+- The client id is public (every authorize URL hands it to the person's browser); a header carries it to the
+  provider's own origin only, with the credential. The code exchange, the refresh and an RFC 7009 revoke never carry
+  the entry's `http.headers`.
 - `query` sets each parameter, filled, on the URL of every request and every redirect hop, after the caller's query, so
   it replaces a value of the same name. It adds no header, and `beforeRequest` sees the URL without it. A query send
   names at least one parameter.

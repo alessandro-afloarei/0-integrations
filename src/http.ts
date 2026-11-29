@@ -159,19 +159,22 @@ export function filledBase(entry: Entry, values: Values, baseUrl = entry.http.ba
   return filled;
 }
 
-/** The entry's `http.headers`, each filled from the plain fields and the `save` keys, never a secret or the token; one
- * naming a `save` key left out `beforeSave` (identify's request and a token request, which come before the value), its
- * plain values still checked. A value holding anything but printable ASCII, space and tab would end or split the header:
- * refused before it is sent, a character the template itself holds included. */
-export function filledHeaders(entry: Entry, values: Values, beforeSave = false): [name: string, value: string][] {
+/** The entry's `http.headers`, each filled from the plain fields and the `save` keys, never a secret or the token, and
+ * on an OAuth 2 sign-in `{clientId}` from the app's client id; one naming a `save` key left out `beforeSave` (identify's
+ * request and a token request, which come before the value), its plain values still checked, and one naming
+ * `{clientId}` on a sign-in with neither left out whole. A value holding anything but printable ASCII, space and tab
+ * would end or split the header: refused before it is sent, a character the template itself holds included. */
+export function filledHeaders(entry: Entry, values: Values, beforeSave = false, clientId?: string): [name: string, value: string][] {
   const saved = Object.keys(entry.save ?? {});
   const named = [...plainFields(entry).map(field => field.name), ...saved];
+  const oauth = entry.auth[0].kind === 'oauth2';
   const printable = /^[\t\x20-\x7e]*$/u;
   return Object.entries(entry.http.headers ?? {}).flatMap(([header, template]): [string, string][] => {
+    if (!oauth && !named.includes('clientId') && placeholders(template).includes('clientId')) return [];
     const later = beforeSave && placeholders(template).some(name => saved.includes(name));
     const value = fill(template, name => {
       if (later && saved.includes(name)) return '';
-      const given = named.includes(name) ? plainValue(values, name) : undefined;
+      const given = oauth && name === 'clientId' ? clientId : named.includes(name) ? plainValue(values, name) : undefined;
       if (given !== undefined && !printable.test(String(given))) throw new TypeError(`header_value_invalid: ${entry.id} {${name}}`);
       return given;
     }, entry.id);
@@ -183,8 +186,9 @@ export function filledHeaders(entry: Entry, values: Values, beforeSave = false):
 /** Every URL the entry declares (the base, `http.bases`, the OAuth 2 URLs, a revoke's, a token request's), filled and
  * checked as `filledBase` checks it from the plain values, before a credential is read. A value the provider supplies
  * later (a `save` key: identify's, the token answer's, the callback's) stands in, and a host it fills is checked when it
- * arrives: the rest of its URL now; never in a token request's URL, sent before any of them exists. `{clientId}` fills a `client` revoke's URL alone: the app's id where it is known (an
- * OAuth 2 start and finish), else a stand-in. */
+ * arrives: the rest of its URL now; never in a token request's URL, sent before any of them exists. `{clientId}` fills
+ * an OAuth 2 authorize URL and a `client` revoke's URL alone: the app's id where it is known (an OAuth 2 start and
+ * finish), else a stand-in. */
 export function checkUrls(entry: Entry, values: Values, clientId?: string): void {
   const check = (url: string, given: Values, names: string[]) => {
     const later = names.filter(name => plainValue(given, name) === undefined);
@@ -193,17 +197,18 @@ export function checkUrls(entry: Entry, values: Values, clientId?: string): void
       placeholders(head).some(name => later.includes(name)) ? `https://later.invalid${url.slice(head.length)}` : url);
   };
   const saved = Object.keys(entry.save ?? {});
-  const signed = entry.revoke !== undefined && 'client' in entry.revoke ? entry.revoke.client.url : undefined;
-  // A token request's URL is filled from the plain fields alone, as it is sent: no saved value exists before its answer.
   const [auth] = entry.auth;
+  const signs = [auth.kind === 'oauth2' ? auth.authorizeUrl : undefined, entry.revoke !== undefined && 'client' in entry.revoke ? entry.revoke.client.url : undefined];
+  // A token request's URL is filled from the plain fields alone, as it is sent: no saved value exists before its answer.
   const token = auth.kind === 'token' ? auth.request.url : undefined;
   // A connect revokes its fresh grant after a failed identify, before any value is saved: a revoke carrying a header
   // that names one would fail unsent and leave the grant live.
   if (auth.kind === 'oauth2' && entry.revoke !== undefined && !('url' in entry.revoke) && Object.values(entry.http.headers ?? {})
     .some(template => placeholders(template).some(name => saved.includes(name)))) throw new TypeError(`revoke_header_saved: ${entry.id}`);
-  // `declaredUrls` ends with a `client` revoke's URL.
-  for (const url of declaredUrls(entry).slice(0, signed === undefined ? undefined : -1)) check(url, values, url === token ? [] : saved);
-  if (signed !== undefined) check(signed, clientId === undefined ? values : { ...values, clientId }, clientId === undefined ? [...saved, 'clientId'] : saved);
+  for (const url of declaredUrls(entry)) {
+    if (!signs.includes(url)) check(url, values, url === token ? [] : saved);
+    else check(url, clientId === undefined ? values : { ...values, clientId }, clientId === undefined ? [...saved, 'clientId'] : saved);
+  }
 }
 
 /** The base a declared call names (`Call.base`), as an app's own base: one of `http.bases`, used as written, so one with a
@@ -225,6 +230,8 @@ export type HttpOptions = {
   token: (rejected?: string) => Promise<string>; fetch: typeof fetch;
   /** The connection's plain values, for a credential or a base built from them (Aircall's `{apiId}`, Intercom's `{apiHost}`). */
   values?: Values;
+  /** The app's OAuth client id, for an `http.headers` value naming `{clientId}` (Deel's `x-client-id`). */
+  clientId?: string;
   baseUrl?: string; headers?: Readonly<Record<string, string>>; minIntervalMs?: number;
   /** Runs once per call, before anything is sent (an app's metering); what it throws reaches the caller unchanged. */
   beforeRequest?: (url: URL) => void | Promise<void>;
@@ -244,7 +251,7 @@ export function createClient(entry: Entry, input: HttpOptions, beforeSave = fals
     const authority = hostPart(entry.http.baseUrl) ?? ''; // well formed: `checkHosts` ran
     if (input.baseUrl !== undefined && placeholders(authority).length > 0
       && origin !== new URL(filledBase(entry, input.values ?? {}, authority)).origin) throw new TypeError(`base_host_refused: ${entry.id}`);
-    return (base = { url, origin, headers: filledHeaders(entry, input.values ?? {}, beforeSave) });
+    return (base = { url, origin, headers: filledHeaders(entry, input.values ?? {}, beforeSave, input.clientId) });
   };
   const [auth] = entry.auth;
   const queried = 'send' in auth && 'query' in auth.send ? Object.keys(auth.send.query) : [];

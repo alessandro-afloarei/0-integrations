@@ -259,10 +259,11 @@ const RETRY_ONLY_STATED = "no `http.retry.defaultWaitMs` beside `onlyStated`: an
 const HOST_PATTERN = "an `http.host` pattern (a domain name, never an address; `*.` and a domain; a non-empty list of those; or `*` alone) exactly when a host (the base's, an OAuth 2 URL's, a token request's) has a placeholder";
 const ANY_HOST = "`http.host: '*'` only on a base whose whole host is one placeholder a person types: a host the token answer names, or one chosen from `choices`, needs a domain";
 const OAUTH_READS = 'every plain field read by an `oauth2` sign-in (in its URLs, the base, a header, or `connection.*`): its connect asks the person for each';
-const OAUTH_PLAIN_URLS = 'an `oauth2` URL that names only plain fields (no secret, and no saved value: none exists before the exchange); a refresh URL may name the host the token answer names';
+const OAUTH_PLAIN_URLS = 'an `oauth2` URL that names only plain fields (no secret, and no saved value: none exists before the exchange); a refresh URL may name the host the token answer names, and an authorize URL `{clientId}`';
 const HOST_SPLIT = 'the base, `http.bases`, the OAuth 2 URLs and a token request\'s URL on one host when any of them is typed (`hostSplit`): on a typed host a credential goes only to that host';
 const WELL_FORMED_URLS = 'every URL a well-formed template (`hostPart`): `https://`, then letters, digits, `.`, `-` and `{name}`s with an optional literal port, then `/` or the end';
-const HEADER_NAMES = "`http.headers` placeholders that name a plain field or a `save` key (never a secret field or `{token}`: a header's value is no credential, and an error may echo it)";
+const HEADER_NAMES = "`http.headers` placeholders that name a plain field, a `save` key or `{clientId}` (never a secret field or `{token}`: a header's value is no credential, and an error may echo it)";
+const CLIENT_ID = "`{clientId}` on an `oauth2` sign-in only as whole path segments of its authorize URL, on a fixed host, or of a `client` revoke's URL (never a host, a query or part of a segment), and no field named `clientId` there: the app's client id fills it, never a value";
 const HEADER_PLACE = 'no templated `http.headers` value named, in any letter case, `authorization`, `proxy-authorization`, `cookie`, `host`, `content-type`, a header that frames or routes the request (`content-length`, `transfer-encoding`, `connection`, `upgrade`, `expect`, `keep-alive`, `te`, `trailer`, `proxy-connection`) or a sign-in\'s credential header';
 const HEADER_SAVED_REVOKE = 'no `http.headers` value naming a `save` key beside a request revoke (the revoke after a failed identify has no saved value yet)';
 const NEAR_TYPE_NAME = 'no string literal that differs from a type name by its case or one edit (`strng`, `Integer`): write the type name, or another literal';
@@ -328,7 +329,18 @@ const runnable = {
   '`http.bases` written out in full, with no placeholder (none is ever filled)': (entry: Entry) =>
     Object.values(entry.http.bases ?? {}).every(base => placeholders(base).length === 0),
   // A header is filled from what the connection keeps in plain view; a secret travels only through `send`.
-  [HEADER_NAMES]: (entry: Entry) => headerReads(entry).every(name => plainFields(entry).includes(name) || Object.hasOwn(entry.save ?? {}, name)),
+  [HEADER_NAMES]: (entry: Entry) => headerReads(entry).every(name => name === 'clientId' || plainFields(entry).includes(name) || Object.hasOwn(entry.save ?? {}, name)),
+  [CLIENT_ID]: (entry: Entry) => {
+    if (entry.auth[0].kind !== 'oauth2') return true;
+    const authorize = oauthUrls(entry)?.authorize;
+    const signs = [authorize, entry.revoke !== undefined && 'client' in entry.revoke ? entry.revoke.client.url : undefined];
+    const named = (template: string) => placeholders(template).filter(name => name === 'clientId').length;
+    const whole = (url: string) => { const head = hostPart(url) ?? ''; const [path = '', ...after] = url.slice(head.length).split(/[?#]/u);
+      return named(head) + named(after.join('')) === 0 && path.split('/').filter(segment => segment === '{clientId}').length === named(path)
+        && (url !== authorize || placeholders(head).length === 0); };
+    return declaredUrls(entry).every(url => named(url) === 0 || (signs.includes(url) && whole(url)))
+      && !(entry.fields ?? []).some(field => field.name === 'clientId');
+  },
   // The credential's place stays the credential's, and the request's own headers stay the engine's.
   [HEADER_PLACE]: (entry: Entry, whole: Entry = entry) => Object.entries(entry.http.headers ?? {}).every(([name, value]) => placeholders(value).length === 0
     || !['authorization', 'proxy-authorization', 'cookie', 'host', 'content-type', 'content-length', 'transfer-encoding', 'connection', 'upgrade', 'expect',
@@ -497,7 +509,7 @@ const runnable = {
     || plainFields(entry).every(name => [...oauthUrlList(entry).flatMap(placeholders), ...plainReads(entry)].includes(name)),
   // What the engine cannot fill is `template_missing` at the start.
   [OAUTH_PLAIN_URLS]: (entry: Entry) => Object.entries(oauthUrls(entry) ?? {}).every(([which, url]) => placeholders(url)
-    .every(name => plainFields(entry).includes(name) || (which === 'refresh' && Object.hasOwn(namedHosts(entry), name)))),
+    .every(name => plainFields(entry).includes(name) || (which === 'refresh' && Object.hasOwn(namedHosts(entry), name)) || (which === 'authorize' && name === 'clientId'))),
   // The rule the engine runs before every OAuth 2 request and every call on a named base.
   [HOST_SPLIT]: (entry: Entry) => !hostSplit(entry),
   // The client's secret and the grant's token travel only where the page puts them: never in a URL, never twice.
@@ -776,6 +788,17 @@ test.each<[Rule, Entry]>([
     auth: [{ ...named.auth[0], send: { header: 'authorization', value: 'T {token} {host}' } }] })],
   ["`auth.send` header `value` other than a default: not '{token}' (leave `value` out), not `authorization: Bearer {token}` (leave `send` out)",
     defineProvider({ ...oauth2, scopes: { default: [] }, auth: [{ ...oauth2.auth[0], send: { header: 'x-token', value: '{token}' } }] })],
+  // The app's client id, never a value: one segment of the authorize path on a fixed host, never anywhere else.
+  ...(['https://{clientId}.k.test/authorize', 'https://k.test/authorize?app={clientId}', 'https://k.test/authorize/app-{clientId}',
+    'https://{region}/authorize/{clientId}'] as const).map((authorizeUrl): [Rule, Entry] => [CLIENT_ID, defineProvider({ ...oauth2, scopes: { default: [] },
+    fields: [{ name: 'region', title: 'Region', choices: ['k.test'] }], auth: [{ ...oauth2.auth[0], authorizeUrl }], http: { ...key.http, host: '*.k.test' } })]),
+  ...(['tokenUrl', 'refreshUrl'] as const).map((part): [Rule, Entry] => [CLIENT_ID, defineProvider({ ...oauth2, scopes: { default: [] },
+    auth: [{ ...oauth2.auth[0], [part]: 'https://k.test/{clientId}/token' }] })]),
+  [CLIENT_ID, defineProvider({ ...oauth2, scopes: { default: [] }, revoke: { url: 'https://k.test/{clientId}/revoke', token: ['refresh'] } })],
+  [CLIENT_ID, defineProvider({ ...oauth2, scopes: { default: [] }, fields: [{ name: 'clientId', title: 'Client ID' }],
+    http: { ...key.http, headers: { 'x-client-id': '{clientId}' } } })],
+  ["`auth.send` templates: name only the entry's fields and {token}", defineProvider({ ...oauth2, scopes: { default: [] },
+    auth: [{ ...oauth2.auth[0], send: { header: 'authorization', value: 'T {token} {clientId}' } }] })],
   // A named host's placeholder that is also a field with choices would be a chosen host read from the token answer.
   ["`save` keys apart from the fields' names", defineProvider({ ...named, fields: [{ name: 'host', title: 'Host', choices: ['a.k.test'] }] })],
   ['at most one secret field in `fields`, exactly one on a key or token entry', defineProvider({ ...key, auth: [{ kind: 'key' }] })],
@@ -1271,7 +1294,7 @@ test.each<[string, Entry, string[]]>([
     ['the client secret twice', { body: { token: '{token}', client_secret: '{clientSecret}' } }],
     ['a name it cannot fill', { body: { token: '{token}', other: '{secretKey}' } }],
   ] as const).map(([what, part]): [string, Entry, string[]] => [`a client revoke with ${what}`, defineProvider({ ...clientRevoked,
-    revoke: { client: { ...clientRevoked.revoke.client, ...part } } }), what === 'the client id in its host' ? [`${HOST_PATTERN} (oauth2)`, `${HOST_SPLIT} (oauth2)`, `${CLIENT_REVOKE} (oauth2)`] : [`${CLIENT_REVOKE} (oauth2)`]]),
+    revoke: { client: { ...clientRevoked.revoke.client, ...part } } }), what === 'the client id in its host' ? [`${HOST_PATTERN} (oauth2)`, `${CLIENT_ID} (oauth2)`, `${HOST_SPLIT} (oauth2)`, `${CLIENT_REVOKE} (oauth2)`] : [`${CLIENT_REVOKE} (oauth2)`]]),
   ['a client revoke on a public client naming the secret', defineProvider({ ...clientRevoked, auth: [{ ...oauth2.auth[0], clientAuth: 'none' }] }),
     [`${CLIENT_REVOKE} (oauth2)`]],
   ['a client revoke on a key entry', defineProvider({ ...key, auth: [{ kind: 'key' }], fields: [secret], revoke: clientRevoked.revoke }),

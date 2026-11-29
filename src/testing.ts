@@ -191,7 +191,7 @@ export function fakeProvider<const E extends Entry>(entry: E, data: { key: strin
   const savedIn = (template: string) => placeholders(template).some(name => Object.hasOwn(entry.save ?? {}, name));
   const filledHeader = Object.entries(entry.http.headers ?? {}).filter(([, template]) => placeholders(template).length > 0
     && !(savedIn(template) && placeholders(template).some(name => values[name] === undefined)))
-    .map(([name, template]) => [name, new Headers(filledHeaders({ ...entry, http: { ...entry.http, headers: { [name]: template } } }, values)).get(name), savedIn(template)] as const);
+    .map(([name, template]) => [name, new Headers(filledHeaders({ ...entry, http: { ...entry.http, headers: { [name]: template } } }, values, false, clientId)).get(name), savedIn(template)] as const);
   /** A route for a path template under a base, each `{name}` one segment, and its specificity; an API route answers
    * 401 to a request without the credential. */
   const route = (method: string, at: string, path: string, answer: (call: FakeCall, sent: Request) => unknown, open = false, operation = false): [number[], Route] => {
@@ -326,7 +326,8 @@ export function fakeProvider<const E extends Entry>(entry: E, data: { key: strin
     // redirect URI and the S256 challenge it was asked with (RFC 7636 §4.3), until it is granted once.
     const issued = new Map<string, { redirectUri: string; challenge: string | undefined }>();
     let consents = 0;
-    routes.push(route('GET', target(new URL(filledBase(entry, values, urls.authorize))), '', ({ query }) => {
+    // At the authorize URL its path names, the registered client id in its `{clientId}` segment.
+    routes.push(route('GET', target(new URL(filledBase(entry, { ...values, clientId }, urls.authorize))), '', ({ query }) => {
       const { client_id: id, redirect_uri: redirectUri = '', state, code_challenge: challenge, code_challenge_method: method } = query;
       // The scopes the entry asks for, where it asks for any, joined as it declares.
       const scopes = entry.scopes?.default.join(auth.scopeSeparator ?? ' ') ?? '';

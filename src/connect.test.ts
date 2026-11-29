@@ -1443,3 +1443,84 @@ describe("the app's client id fills a client revoke's URL alone, checked with th
       onRevokeFailed: vi.fn() })).resolves.toMatchObject({ secret: { accessToken: 'k' } });
   });
 });
+
+describe("the app's client id in an authorize URL's path and in a header every call carries", () => {
+  /** Checkr's shape: the client id one segment of the authorize path. */
+  const pathed = defineProvider({ id: 'pathed', name: 'Pathed', scopes: { default: [] },
+    auth: [{ kind: 'oauth2', authorizeUrl: 'https://partners.pathed.test/authorize/{clientId}', tokenUrl: 'https://api.pathed.test/oauth/tokens' }],
+    http: { baseUrl: 'https://api.pathed.test' }, identify: { request: { path: '/v1/account' }, id: 'id' } });
+  /** Deel's shape: OAuth 2 needs the app's client id in `x-client-id` beside the token; the organization token does not. */
+  const headed = defineProvider({ id: 'headed', name: 'Headed', scopes: { default: [] },
+    auth: [{ kind: 'oauth2', authorizeUrl: 'https://app.headed.test/oauth2/authorize', tokenUrl: 'https://app.headed.test/oauth2/tokens', clientAuth: 'basic' },
+      { kind: 'key', fields: [{ name: 'apiToken', title: 'Organization token', secret: true }] }],
+    revoke: { request: { method: 'POST', path: '/revoke' } },
+    http: { baseUrl: 'https://api.headed.test/rest', headers: { 'x-client-id': '{clientId}' } }, identify: { request: { path: '/organizations' }, id: 'id' } });
+  const routes = () => fakeFetch([
+    { url: 'https://app.headed.test/oauth2/tokens', respond: () => Response.json({ access_token: 'a', refresh_token: 'r', token_type: 'bearer' }) },
+    { url: 'https://api.headed.test/rest/moved', respond: () => new Response(null, { status: 307, headers: { location: '/rest/people' } }) },
+    { url: /./u, respond: () => Response.json({ id: 'org' }) }]);
+  const counting = () => { const reads = { token: 0 }; return { reads, token: () => { reads.token += 1; return Promise.resolve('a'); } }; };
+
+  it.each([['a/b', 'a%2Fb'], ['a?b', 'a%3Fb'], ['a b', 'a%20b'], ['kit-client', 'kit-client']])(
+    'a client id %j fills the authorize path as one encoded segment', async (clientId, segment) => {
+      const begun = await startConnect(pathed, { ...start, clientId });
+      const url = new URL(begun.url);
+      expect([url.origin, url.pathname, url.searchParams.get('client_id')]).toEqual(['https://partners.pathed.test', `/authorize/${segment}`, clientId]);
+    });
+
+  it.each(['.', '..'])('hostile: a client id %j is base_value_invalid before the person is sent anywhere', async clientId => {
+    await expect(startConnect(pathed, { ...start, clientId })).rejects.toThrow(new TypeError('base_value_invalid: pathed {clientId}'));
+    expect(() => consentUrl(pathed, { clientId, redirectUri: callback, scopes: [], state: 's', codeChallenge: 'c' })).toThrow(new TypeError('base_value_invalid: pathed {clientId}'));
+  });
+
+  it.each(['a\r\nx-evil: 1', 'a\nb', 'é'])('hostile: a client id %j in a header is header_value_invalid with zero token reads and zero requests', async clientId => {
+    const http = routes();
+    const { reads, token } = counting();
+    await expect(apiClient(headed, { token, clientId, fetch: http.fetch }).request('/people')).rejects.toThrow(new TypeError('header_value_invalid: headed {clientId}'));
+    await expect(startConnect(headed, { ...start, clientId })).rejects.toThrow(new TypeError('header_value_invalid: headed {clientId}'));
+    expect({ ...reads, requests: http.calls.length }).toEqual({ token: 0, requests: 0 });
+  });
+
+  it("hostile: `values.clientId` beside an OAuth 2 entry is value_undeclared with zero token reads, zero secret reads and zero requests", async () => {
+    const http = routes();
+    const { reads, token } = counting();
+    let secretReads = 0;
+    const counted = { clientId: 'client', get clientSecret() { secretReads += 1; return 'secret'; } };
+    const values = { clientId: 'evil' } as never;
+    expect(() => apiClient(headed, { token, clientId: 'client', values, fetch: http.fetch })).toThrow(new TypeError('value_undeclared: headed clientId'));
+    await expect(refreshGrant(headed, counted, 'r', { values, fetch: http.fetch })).rejects.toThrow(new TypeError('value_undeclared: headed clientId'));
+    expect({ ...reads, secret: secretReads, requests: http.calls.length }).toEqual({ token: 0, secret: 0, requests: 0 });
+  });
+
+  it('hostile: a client without `clientId` on an entry whose header names it is template_missing with zero token reads and zero requests', async () => {
+    const http = routes();
+    const { reads, token } = counting();
+    await expect(apiClient(headed as Entry, { token, fetch: http.fetch }).request('/people')).rejects.toThrow(new TypeError('template_missing: headed {clientId}'));
+    expect({ ...reads, requests: http.calls.length }).toEqual({ token: 0, requests: 0 });
+  });
+
+  it('the header goes on identify, every call, its redirect hop and a request revoke; never on the exchange or the refresh', async () => {
+    const http = routes();
+    const { values } = await finishConnect(headed, { client, code: 'c', redirectUri: callback, codeVerifier: 'v'.repeat(43), fetch: http.fetch, onRevokeFailed: vi.fn() });
+    await apiClient(headed, { token: 'a', clientId: 'client', values, fetch: http.fetch }).request('/moved');
+    await refreshGrant(headed, client, 'r', { fetch: http.fetch });
+    await revokeGrant(headed, { accessToken: 'a', client, values, fetch: http.fetch });
+    expect(http.calls.map(call => [new URL(call.url).pathname, call.headers['x-client-id']])).toEqual([['/oauth2/tokens', undefined], ['/rest/organizations', 'client'],
+      ['/rest/moved', 'client'], ['/rest/people', 'client'], ['/oauth2/tokens', undefined], ['/rest/revoke', 'client']]);
+  });
+
+  it("an RFC 7009 revoke never carries it", async () => {
+    const revoked = defineProvider({ ...headed, revoke: { url: 'https://app.headed.test/oauth2/revoke', token: ['refresh'] } });
+    const http = fakeFetch([{ url: /./u, respond: () => new Response(null, { status: 200 }) }]);
+    await revokeGrant(revoked, { refreshToken: 'r', client, fetch: http.fetch });
+    expect(http.calls.map(call => [call.url, call.headers['x-client-id']])).toEqual([['https://app.headed.test/oauth2/revoke', undefined]]);
+  });
+
+  it('the key narrowing sends no `x-client-id` and needs no client id', async () => {
+    const http = routes();
+    const key = signInWith(headed, 'key');
+    await finishConnect(key, { secret: { apiToken: 't' }, fetch: http.fetch });
+    await apiClient(key, { token: 't', fetch: http.fetch }).request('/people');
+    expect(http.calls.map(call => [new URL(call.url).pathname, call.headers['x-client-id']])).toEqual([['/rest/organizations', undefined], ['/rest/people', undefined]]);
+  });
+});

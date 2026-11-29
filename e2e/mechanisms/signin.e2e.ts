@@ -2,7 +2,7 @@
 import { afterEach, beforeEach, expect, test } from 'vitest';
 import { defineProvider, signInWith } from '0-integrations/catalogue';
 import { client as apiClient } from '0-integrations/client';
-import { finishConnect } from '0-integrations/connect';
+import { finishConnect, startConnect } from '0-integrations/connect';
 import { refreshGrant, revokeGrant } from '0-integrations/oauth';
 import { openWorld, type World } from '../support/world.js';
 
@@ -164,6 +164,29 @@ test("a chosen accounts host beside the API host the token answer names: each re
     ['GET', 'https://accounts.mech.test/oauth/v2/auth?client_id=cid', undefined], ['POST', 'https://accounts.mech.eu.test/oauth/v2/token', undefined],
     ['GET', 'https://api.mech.eu.test/books/v3/organizations', 'Zoho-oauthtoken z'], ['GET', 'https://api.mech.eu.test/books/v3/contacts', 'Zoho-oauthtoken z'],
     ['POST', 'https://accounts.mech.eu.test/oauth/v2/token', undefined]]);
+});
+
+test("the app's client id: one encoded segment of the authorize path, and a header on every call and hop, never on a token request", async () => {
+  const pathed = defineProvider({ id: 'mech', name: 'Mechanism', scopes: { default: [] },
+    auth: [{ kind: 'oauth2', authorizeUrl: 'https://auth.mech.test/authorize/{clientId}', tokenUrl, pkce: false },
+      { kind: 'key', fields: [{ name: 'apiKey', title: 'API key', secret: true }] }],
+    http: { baseUrl: base, headers: { 'x-client-id': '{clientId}' } }, identify: { request: { path: '/me' }, id: 'id' } });
+  const app = { clientId: 'c/i d', clientSecret: 'shh' };
+  world.serve([
+    { url: url => url.pathname.startsWith('/authorize/'), respond: () => new Response(null, { status: 302, headers: { location: 'https://app.mech.test/cb?code=c&state=s' } }) },
+    { url: tokenUrl, respond: () => Response.json({ access_token: 'a', refresh_token: 'r' }) },
+    { url: `${base}/moved`, respond: () => new Response(null, { status: 307, headers: { location: '/v1/me' } }) },
+    { url: `${base}/me`, respond: request => Response.json(request.headers.get('x-client-id') === app.clientId || request.headers.get('authorization') === 'Bearer k'
+      ? { id: 'acct' } : {}, { status: request.headers.has('x-client-id') || request.headers.get('authorization') === 'Bearer k' ? 200 : 401 }) }]);
+  const start = await startConnect(pathed, { clientId: app.clientId, redirectUri: 'https://app.mech.test/cb', state: 's' });
+  await world.fetch(start.url, { redirect: 'manual' });
+  const { values } = await finishConnect(pathed, { client: app, code: 'c', redirectUri: 'https://app.mech.test/cb', fetch: world.fetch, onRevokeFailed: () => undefined });
+  await apiClient(pathed, { token: 'a', clientId: app.clientId, values, fetch: world.fetch }).request('/moved');
+  await refreshGrant(pathed, app, 'r', { fetch: world.fetch });
+  await finishConnect(signInWith(pathed, 'key'), { secret: { apiKey: 'k' }, fetch: world.fetch });
+  expect(world.seen.map(call => [call.method, new URL(call.url).pathname, call.headers['x-client-id']])).toEqual([
+    ['GET', '/authorize/c%2Fi%20d', undefined], ['POST', '/oauth/token', undefined], ['GET', '/v1/me', app.clientId],
+    ['GET', '/v1/moved', app.clientId], ['GET', '/v1/me', app.clientId], ['POST', '/oauth/token', undefined], ['GET', '/v1/me', undefined]]);
 });
 
 test('a key or a token sign-in whose base holds `..` in a path value is refused with nothing sent', async () => {

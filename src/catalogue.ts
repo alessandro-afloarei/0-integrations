@@ -61,8 +61,8 @@ export type Http = { baseUrl: Template;
   /** The hosts a templated URL of the entry may have (the base's, an OAuth 2 URL's, a token request's): a name, `*.` and
    * a domain, a list of those (one must match), or `*` (any) alone. */
   host?: string | readonly string[]; bases?: Readonly<Record<string, string>>;
-  /** Sent on every call. Each value is a template over the plain fields and the `save` keys; a header naming a saved
-   * value is left out of identify's request and of a token request. */
+  /** Sent on every call. Each value is a template over the plain fields, the `save` keys and, on OAuth 2, the app's
+   * `{clientId}`; a header naming a saved value is left out of identify's request and of a token request. */
   headers?: Readonly<Record<string, Template>>;
   timeoutMs?: number; minIntervalMs?: number; retry?: Retry; rateLimit?: RateLimit };
 export type Errors = { detail?: Path | readonly Path[]; allow?: readonly string[]; failed?: When;

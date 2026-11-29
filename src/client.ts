@@ -51,6 +51,12 @@ export type Client<E extends Entry> = Nest<{ [K in keyof E['operations']]: Metho
 /** `createClient`'s options, with `token` also a plain string (a missing or blank one is refused when a request needs it)
  * and `fetch` by default the global one, or `guardedFetch` for an entry whose host is typed (`http.host: '*'`). */
 export type ClientOptions = Omit<HttpOptions, 'token' | 'fetch'> & { token: string | undefined | HttpOptions['token']; fetch?: typeof fetch };
+/** `clientId` is required where the entry's sign-in is OAuth 2 and its headers name `{clientId}`, refused on a key or
+ * token sign-in, and optional where the types cannot tell (an entry typed `Entry`). */
+type Headed<E extends Entry> = E['http'] extends { headers: infer H } ? H[keyof H] : never;
+type ClientIdOption<E extends Entry> = [E['auth'][0]['kind']] extends ['oauth2'] ? string extends Headed<E> ? { clientId?: string }
+  : [Extract<Headed<E>, `${string}{clientId}${string}`>] extends [never] ? { clientId?: never } : { clientId: string }
+  : [E['auth'][0]['kind']] extends ['key' | 'token'] ? { clientId?: never } : { clientId?: string };
 type Given = Readonly<Record<string, unknown>>;
 
 const INVALID = Symbol('invalid');
@@ -126,7 +132,7 @@ function operationRequest(id: string, op: Operation, args: Given, signal?: Abort
 
 /** The client of an entry: its operations, nested by id, and `json`, `request` and `paginate` for raw calls. A wrong
  * entry throws here, as the table test refuses one of this library's; a wrong argument throws when it is called. */
-export function client<const E extends Entry>(entry: E, options: ClientOptions): Client<E> {
+export function client<const E extends Entry>(entry: E, options: ClientOptions & ClientIdOption<E>): Client<E> {
   checkHosts(entry, options.values); // before the token is read
   const { token } = options;
   const operations = Object.entries(entry.operations ?? {});

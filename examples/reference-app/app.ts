@@ -139,7 +139,7 @@ export function referenceApp(config: AppConfig): Server {
       const args = await bodyOf(req, res);
       if (args === undefined) return;
       const token = connection.token ?? (async () => Object.values((await readSecret({ connectionId: id, secrets, vault })).value as Record<string, string>)[0] ?? '');
-      const api = client(provider, { token, values, ...options }) as unknown as Record<string, unknown>;
+      const api = client(provider, { token, values, ...held && { clientId: held.clientId }, ...options }) as unknown as Record<string, unknown>;
       const method = op.split('.').reduce<unknown>((at, name) => (at as Record<string, unknown>)[name], api) as (args: unknown) => unknown;
       const answer = method(args);
       if (provider.operations?.[op]?.paging === undefined) { json(res, 200, await answer); return; }
