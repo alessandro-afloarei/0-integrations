@@ -435,8 +435,9 @@ type TokenRequest = { url: Template; body: Record<string, Template>; json?: true
   the app's own configuration, the very URI its authorize request and code exchange sent, passed by the app, never
   read from `values` (it is no value of the connection); one left out or blank is
   `TypeError('redirect_uri_required: <entry id>')` before the refresh token is read. A wrong redirect URI on a refresh
-  is answered `invalid_grant` (RFC 6749 §5.2), which the engine reads as a revoked grant (`GrantRevoked`): an app that
-  changes its redirect URI must keep sending the one each connection was made with.
+  is answered `invalid_grant` (RFC 6749 §5.2), which the engine reads as a revoked grant (`GrantRevoked` from
+  `refreshGrant`, and from `accessToken` when no newer grant was saved in its 5-second re-read): an app that changes
+  its redirect URI must keep sending the one each connection was made with.
 - A code exchange's answer is read and classified as a `token` sign-in's token answer is (below), by the same
   function, since no grant existed; a 200 the entry's `failed` marks is `rejected` too.
   `GrantRevoked` means a grant that existed (a refresh, a call). A refusal of the exchange, a refresh or a revoke is

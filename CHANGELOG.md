@@ -38,8 +38,9 @@ Nothing here is released yet.
   the authorization request's; FreshBooks builds its refresh from the exchange's template): an app passes its
   `redirectUri` to `refreshGrant` for either, the one each connection was made with. A wrapper typed over any entry
   passes it on every refresh: the type requires it only on an entry narrowed to one that repeats it, and an entry that
-  does not ignores it. A different one is answered `invalid_grant`, which the engine reads as a revoked grant: it throws
-  `GrantRevoked` and deletes nothing.
+  does not ignores it. A different one is answered `invalid_grant`, which the engine reads as a revoked grant:
+  `refreshGrant` throws `GrantRevoked`, and so does `accessToken` when no newer grant was saved in its 5-second
+  re-read; nothing is deleted.
 - Breaking: a `nextUrl` walk may end on a `more` flag. Recurly's lists now walk every page and return an async
   iterator of records: an app reads them with `for await` where it read `data`, `has_more` and `next` before.
 - New: `json: true` sends `{}` on a declared request with no body parameter (identify, a request revoke, an

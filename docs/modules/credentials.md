@@ -7,6 +7,8 @@ A busy lock can serve a still-valid token; `RefreshBusy` asks the app to retry l
 
 An entry whose refresh repeats the redirect URI (`oauth2.repeat` naming `'redirect_uri'`) is refreshed with the app's
 `redirectUri`, passed in the refresh function. A wrong one is answered `invalid_grant`, which the engine reads as a
-revoked grant: `accessToken` re-reads the row for those 5 seconds, then throws `GrantRevoked`. It deletes nothing and
+revoked grant: `accessToken` re-reads the row for up to those 5 seconds, and throws `GrantRevoked` only when the row's
+version is still the one it refreshed from; when another caller saved a newer row meanwhile, it returns that row's token,
+or throws `RefreshBusy` when that token has expired too. It deletes nothing and
 leaves the stored grant as it was; an app that deletes or disconnects a connection on `GrantRevoked` would drop every
 such connection after changing its redirect URI, so it keeps sending the one each connection was made with.
