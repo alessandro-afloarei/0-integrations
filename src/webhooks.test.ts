@@ -1188,6 +1188,9 @@ function counted(webhook: Webhook, delivery: WebhookRequest) {
 const refusedAfterSignature = { verified: false, secretReads: 1, requests: 0 };
 const refusedBeforeSecret = { verified: false, secretReads: 0, requests: 0 };
 const verifiedOnce = { verified: true, secretReads: 1, requests: 0 };
+/** A delivery to `url` by `method` whose signature is the HMAC of `text`. */
+const signedAs = (text: string, headers: Record<string, string>, raw: string, url = 'https://app.test/webhook', method = 'POST') =>
+  ({ ...request({ 'x-s': createHmac('sha256', secret).update(text).digest('hex'), ...headers }, Buffer.from(raw)), url, method });
 const isoBody = inBody({ path: 'timestamp', unit: 'iso8601', toleranceSeconds: 60 });
 const msBody = inBody({ path: 'webhookTimestamp', unit: 'epochMs', toleranceSeconds: 60 });
 const secondsBody = inBody({ path: 'meta.sent' });
@@ -1344,4 +1347,20 @@ test("hostile: an app's own unchecked timestamp with a part of the request on bo
   // `/webhook`, `1730000000`, `5.a=1` also reads as `/webhook.1730000000`, `5`, `a=1`.
   expect([counted(declared, sent('https://app.test/webhook', '1730000000', '5.a=1')),
     counted(declared, sent('https://app.test/webhook.1730000000', '5', 'a=1'))]).toEqual([refusedBeforeSecret, refusedBeforeSecret]);
+});
+
+test("hostile: an app's own unchecked `{timestamp}{body}` followed by the URL or the method with only digits between is false, genuine or with an empty body: zero secret reads and zero requests", () => {
+  const unchecked = (signed: string): Webhook => ({ kind: 'hmac', header: 'x-s', signed, timestamp: { header: 'x-t', unchecked: true } });
+  // An empty body puts what follows it directly after the timestamp: `1730000000` + `{"a":1}` + `/h` also reads as
+  // `1` + `` + `730000000{"a":1}/h`, and `1730000000` + `x` + `0` + `POST` as `173` + `` + `0` + `000000x0POST`.
+  const cases = [
+    ['{timestamp}{body}{url}', signedAs('1730000000{"a":1}/h', { 'x-t': '1730000000' }, '{"a":1}', '/h'), signedAs('1730000000{"a":1}/h', { 'x-t': '1' }, '', '730000000{"a":1}/h')],
+    ['{timestamp}{body}0{method}', signedAs('1730000000x0POST', { 'x-t': '1730000000' }, 'x'), signedAs('1730000000x0POST', { 'x-t': '173' }, '', undefined, '000000x0POST')],
+  ] as const;
+  expect(cases.flatMap(([signed, genuine, forged]) => [counted(unchecked(signed), genuine), counted(unchecked(signed), forged)]))
+    .toEqual([refusedBeforeSecret, refusedBeforeSecret, refusedBeforeSecret, refusedBeforeSecret]);
+  // The body alone after the timestamp, and a literal that is not only digits before the URL, stand.
+  expect([counted(unchecked('{timestamp}{body}'), signedAs('1730000000a=1', { 'x-t': '1730000000' }, 'a=1')),
+    counted(unchecked('{timestamp}{body}.{url}'), signedAs('1730000000.https://app.test/webhook', { 'x-t': '1730000000' }, ''))])
+    .toEqual([verifiedOnce, verifiedOnce]);
 });

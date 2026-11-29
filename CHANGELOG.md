@@ -8,10 +8,11 @@ Nothing here is released yet.
   deliveries' age; Breezy HR verifies its webhook.
 - New: Checkr's deauthorize ends a connection's link to the app (`revokeGrant`).
 - Fix: a webhook declared with only digits between an unchecked timestamp and the body, the URL or the method is
-  refused (`{body}{timestamp}`, `{body}0{timestamp}`, `{timestamp}0{body}`, `{url}{timestamp}`), and so is one with
-  them on both its sides (`{url}.{timestamp}.{body}`); the body directly after the timestamp still verifies when it
-  begins with no digit. An app's own entry in one of these shapes now verifies no delivery: it declares that webhook
-  only with a checked timestamp, where the provider's page states a window (no release had `unchecked`).
+  refused (`{body}{timestamp}`, `{body}0{timestamp}`, `{timestamp}0{body}`, `{url}{timestamp}`), and so is one with the
+  URL or the method after the body with only digits between (`{timestamp}{body}{url}`), and one with them on both its
+  sides (`{url}.{timestamp}.{body}`); the body alone directly after the timestamp still verifies when it begins with no
+  digit. An app's own entry in one of these shapes now verifies no delivery: it declares that webhook only with a
+  checked timestamp, where the provider's page states a window (no release had `unchecked`).
 - Fix: a webhook timestamp read as epoch digits is `0` or begins with no `0`; one that begins with `0` is refused, so
   a body's trailing zeros cannot move into a timestamp signed directly after it. An app's own entry needs no change:
   only a provider that wrote its epoch with a leading `0` would be refused, and no declared provider does.

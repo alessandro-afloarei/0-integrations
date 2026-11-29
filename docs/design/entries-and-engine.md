@@ -889,12 +889,14 @@ is null when the list is missing or is no list. `deliveryId` is null for such a 
    `signed` puts `{timestamp}` directly before `{body}` (Close's recipe), a body that begins with a digit is `false`
    too, so the two cannot trade bytes; where a separator stands between them (`.` or `:`), nothing can trade. Beside an
    `unchecked` timestamp, any other place with only digits between it and the body, the URL or the method is refused
-   (`{body}{timestamp}`, `{body}0{timestamp}`, `{timestamp}0{body}`, `{url}{timestamp}`), and so is one of them on each
-   of its sides (`{url}.{timestamp}.{body}`: the URL or the body may hold `.` and digits itself); `verifyWebhook` is
-   `false` for an app's own such declaration, and the table refuses it. Each comes with the request, so one that ends or
-   begins in digits, or holds the separator, could trade bytes with the timestamp. An unchecked timestamp thus has them
-   on one side at most, apart from them by a literal that is not only digits or, signed directly before the body, by a
-   body that begins with no digit. Beside a checked timestamp `{body}{timestamp}` stands: epoch digits never begin with
+   (`{body}{timestamp}`, `{body}0{timestamp}`, `{timestamp}0{body}`, `{url}{timestamp}`), and so is the URL or the
+   method after the body with only digits between (`{timestamp}{body}{url}`: an empty body puts the URL directly after
+   the timestamp), as is one of them on each of its sides (`{url}.{timestamp}.{body}`: the URL or the body may hold `.`
+   and digits itself); `verifyWebhook` is `false` for an app's own such declaration, and the table refuses it. Each
+   comes with the request, so one that ends or begins in digits, or holds the separator, could trade bytes with the
+   timestamp. An unchecked timestamp thus has them on one side at most, apart from them by a literal that is not only
+   digits or, signed directly before the body, by a body that begins with no digit and is not followed by the URL or the
+   method with only digits between. Beside a checked timestamp `{body}{timestamp}` stands: epoch digits never begin with
    `0`, so a digit moved across the boundary multiplies or divides the epoch by ten or more, far outside any window, and
    an ISO 8601 value that gains or loses a byte at its start has a year of three or five digits, which is no instant.
    An app's own declaration with another value, or on `ed25519` (the table refuses both), is read as a time. It is

@@ -10,8 +10,9 @@ export type WebhookRequest = { method: string; url: string; headers: Headers; ra
 /** A signature header longer than this is refused before it is parsed. */
 const MAX_HEADER_BYTES = 8 * 1024;
 /** Where a timestamp could trade bytes with a part of the request: only digits between them (the body directly after
- * the timestamp excepted), or a part on both its sides, where the literals between may stand inside either part. */
-const TRADES_BYTES = /\{(?:body|url|method)\}\d*\{timestamp\}|\{timestamp\}(?:\d*\{(?:url|method)\}|\d+\{body\})|\{(?:body|url|method)\}.*\{timestamp\}.*\{(?:body|url|method)\}/su;
+ * the timestamp excepted, but an empty body puts what follows it there too), or a part on both its sides, where the
+ * literals between may stand inside either part. */
+const TRADES_BYTES = /\{(?:body|url|method)\}\d*\{timestamp\}|\{timestamp\}(?:\d*\{(?:url|method)\}|\d+\{body\}|\{body\}\d*\{(?:url|method)\})|\{(?:body|url|method)\}.*\{timestamp\}.*\{(?:body|url|method)\}/su;
 
 const sha256 = (value: string) => createHash('sha256').update(value).digest();
 /** Standard Webhooks read as the HMAC it is: `<set>-signature` lists `v1,<base64>` pieces with spaces between, over
@@ -51,8 +52,8 @@ export function verifyWebhook(given: Webhook, request: WebhookRequest, secret: s
   // Seconds, milliseconds or an ISO 8601 instant, within the tolerance unless an `hmac` timestamp is `unchecked: true`:
   // read as digits even then: `0`, or no leading zero, so a digit moved in or out always changes the number. An
   // unchecked timestamp has the body, the URL or the method on one side at most, and stands apart from them by a literal
-  // that is not only digits or, signed directly before the body, by a body that begins with no digit, so they trade no
-  // bytes. Beside a checked one,
+  // that is not only digits or, signed directly before the body, by a body that begins with no digit and is not followed
+  // by the URL or the method with only digits between, so they trade no bytes. Beside a checked one,
   // `{body}{timestamp}` stands: a moved digit scales the epoch by ten or more and leaves the window, and an ISO 8601
   // value moved by a byte has no four-digit year. The header's text is what is signed. A body time is the signed body's own: a JSON number for an
   // epoch unit, a string for `iso8601`, read only once the signature matches.
