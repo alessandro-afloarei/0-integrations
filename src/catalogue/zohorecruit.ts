@@ -11,8 +11,8 @@ const id = { id: { in: 'path', type: 'string', required: true } } as const;
 // No page states the type of a record's id.
 const candidate = { id: 'unknown', 'First_Name?': 'string', 'Last_Name?': 'string', 'Email?': 'string', 'Mobile?': 'string',
   'Current_Job_Title?': 'string', 'Current_Employer?': 'string' } as const;
-// A read's sample answers the title as `Potential_Name`; a create's sample writes `Job_Opening_Name`.
-const jobOpening = { id: 'unknown', 'Potential_Name?': 'string', 'Job_Opening_Name?': 'string', 'Job_Opening_Status?': 'string',
+// Get Associated Records' sample answers a job opening's title as `Potential_Name`.
+const jobOpening = { id: 'unknown', 'Potential_Name?': 'string', 'Job_Opening_Status?': 'string',
   'Job_Type?': 'string', 'Target_Date?': 'string', 'Remote_Job?': 'boolean',
   'Department_Name?': { 'id?': 'unknown', 'name?': 'string' } } as const;
 const named = { 'id?': 'unknown', 'name?': 'string' } as const;
