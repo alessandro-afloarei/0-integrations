@@ -29,7 +29,8 @@ table test refuses an entry that breaks either, and `verifyWebhook` is `false` f
 `signed` lacks `{body}`, or lacks `{timestamp}` beside a declared timestamp. A timestamp is epoch seconds unless its
 `unit` says `epochMs` (whole milliseconds) or `iso8601` (an instant with its zone, as Zendesk's
 `2021-03-25T05:09:27Z`, read as a `Wait` reads one); a value in another unit, a date alone or an instant with no zone
-is `false`, and the header's text as sent is what is signed. Zendesk states no window, so the five minutes apply.
+is `false`, and so are epoch digits that begin with `0` (other than `0` itself) or run past 15; the header's text as
+sent is what is signed. Zendesk states no window, so the five minutes apply.
 Where a page signs a timestamp and asks no check of it (Qonto's and Dixa's `t`), the entry declares
 `timestamp: { part: 't', unchecked: true }`: the timestamp is signed as sent and its age never compared, so a delivery
 of any age verifies; a missing one, or one that is not epoch digits, is `false`. Only `deliveryId` tells a replay apart
@@ -54,7 +55,9 @@ to 72 hours, so the entry declares it `unchecked`: a retry verifies whatever its
 same bytes. Close signs the timestamp directly before the body, so a body that begins with a digit is `false`: the
 timestamp is digits only, and the two cannot trade bytes. Where a separator stands between them (Qonto's `.`), nothing
 can trade; the reverse order with nothing between them (`{body}{timestamp}`) is `false` beside an unchecked timestamp,
-since a body that ends in digits could trade them, and stands beside a checked one.
+since a body that ends in digits could trade them, and stands beside a checked one: epoch digits never begin with
+`0`, so a digit moved across the boundary moves the time far outside the window, and an ISO 8601 value that gains or
+loses a byte at its start is no instant.
 Close names no delivery id, so nothing here tells a replay apart: read what you missed, or need to check, from Close's
 event log, which keeps events for 30 days.
 

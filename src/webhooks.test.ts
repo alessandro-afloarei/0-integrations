@@ -1276,3 +1276,22 @@ test("hostile: an app's own `{body}{timestamp}` beside an unchecked timestamp is
   expect([verifyWebhook(checked, sent('employees[0][id]=123', String(now)), secret), verifyWebhook(checked, sent('employees[0][id]=1231', '730000000'), secret)])
     .toEqual([true, false]);
 });
+
+test('hostile: a checked `{body}{timestamp}` refuses a timestamp that begins with `0`, so a body\'s trailing zeros cannot move into it: seconds, epochMs and a part are false', () => {
+  const hmacOf = (text: string) => createHmac('sha256', secret).update(text).digest('hex');
+  const ms = String(now * 1000);
+  const header = (unit?: 'epochMs'): Webhook => ({ kind: 'hmac', header: 'x-s', signed: '{body}{timestamp}', timestamp: unit ? { header: 'x-t', unit } : { header: 'x-t' } });
+  const parted: Webhook = { kind: 'hmac', header: 'x-s', part: 'v1', signed: '{body}{timestamp}', timestamp: { part: 't' } };
+  const viaHeader = (webhook: Webhook, raw: string, t: string, signature: string) => verifyWebhook(webhook, request({ 'x-s': signature, 'x-t': t }, Buffer.from(raw)), secret);
+  const viaPart = (raw: string, t: string, signature: string) => verifyWebhook(parted, request({ 'x-s': `t=${t},v1=${signature}` }, Buffer.from(raw)), secret);
+  // Each genuine delivery verifies; the same signature over the body with its trailing zeros moved into the timestamp does not.
+  const seconds = hmacOf(`amount=100000${String(now)}`);
+  const millis = hmacOf(`amount=100${ms}`);
+  expect([viaHeader(header(), 'amount=100000', String(now), seconds), viaHeader(header(), 'amount=1', `00000${String(now)}`, seconds),
+    viaHeader(header('epochMs'), 'amount=100', ms, millis), viaHeader(header('epochMs'), 'amount=1', `00${ms}`, millis),
+    viaPart('amount=10', String(now), hmacOf(`amount=10${String(now)}`)), viaPart('amount=1', `0${String(now)}`, hmacOf(`amount=10${String(now)}`))])
+    .toEqual([true, false, true, false, true, false]);
+  // Read as digits, an unchecked timestamp is held to the same digits.
+  const unchecked: Webhook = { kind: 'hmac', header: 'x-s', signed: '{timestamp}.{body}', timestamp: { header: 'x-t', unchecked: true } };
+  expect([String(now), `0${String(now)}`, '0'].map(t => viaHeader(unchecked, 'a=1', t, hmacOf(`${t}.a=1`)))).toEqual([true, false, true]);
+});

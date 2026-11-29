@@ -6,6 +6,8 @@ Nothing here is released yet.
 
 - New: Checkr's deauthorize ends a connection's link to the app (`revokeGrant`).
 - Fix: a webhook declared to sign the body then an unchecked timestamp, with nothing between them, is refused.
+- Fix: a webhook timestamp read as epoch digits is `0` or begins with no `0`; one that begins with `0` is refused, so
+  a body's trailing zeros cannot move into a timestamp signed directly after it.
 - New: a webhook timestamp may be read from the signed body (`timestamp.path`) where the page asks a check of it;
   Toggl Track checks its deliveries' age.
 - New: `clientAuth: 'basicRaw'` sends an OAuth 2 client's id and secret raw in HTTP Basic, where the provider's page

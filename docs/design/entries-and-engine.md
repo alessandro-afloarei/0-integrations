@@ -867,7 +867,8 @@ is null when the list is missing or is no list. `deliveryId` is null for such a 
    and the digest, computed once; a header longer than 8 KiB is `false` before it is split. A part's value is the
    signature alone, so the table refuses `prefix` beside `part`, and a `part` name holding the `between` character, a
    `,`, `=` or whitespace.
-3. A timestamp is plain epoch seconds by default; `unit: 'epochMs'` reads whole epoch milliseconds, and
+3. A timestamp is plain epoch seconds by default; `unit: 'epochMs'` reads whole epoch milliseconds (either written as
+   `0` or at most 15 digits with no leading zero: any other text is `false`), and
    `unit: 'iso8601'` an ISO 8601 instant with its zone, read as a `Wait` reads one (a fraction, `Z` or an offset; a date
    alone, no zone or a time the calendar lacks is none). Each is checked within `toleranceSeconds` (300 by default) of
    now, unless it is `unchecked`. The header's text, as received, is what is signed. Seconds are compared in whole
@@ -884,18 +885,19 @@ is null when the list is missing or is no list. `deliveryId` is null for such a 
    `verifyWebhook` is `false` for an app's own declaration whose `signed` lacks `{body}`, or lacks `{timestamp}` beside
    a timestamp; any other name in `signed` is signed as written. With `unchecked: true` (`hmac` only: Qonto's and Dixa's
    `t`, Close's header), the timestamp is signed as received and its age is never compared: no unit and no tolerance. It
-   is still read as epoch digits (seconds or milliseconds, 15 digits at most), and any other text is `false`. Where
+   is still read as epoch digits (seconds or milliseconds, written as above), and any other text is `false`. Where
    `signed` puts `{timestamp}` directly before `{body}` (Close's recipe), a body that begins with a digit is `false`
    too, so the two cannot trade bytes; where a separator stands between them (`.` or `:`), nothing can trade. The
    reverse order with nothing between them, `{body}{timestamp}`, is refused beside an `unchecked` timestamp
    (`verifyWebhook` is `false` for an app's own such declaration, and the table refuses it): a body that ends in digits
-   could trade them with the timestamp. Beside a checked timestamp it stands: a digit moved across the boundary
-   multiplies or divides an epoch by ten, far outside any window, and an ISO 8601 value is pinned by its four-digit
-   year. An app's own declaration with another value, or on `ed25519` (the
-   table refuses both), is read as a time. It is declared only where the provider's page signs a timestamp, asks no
-   check of it and states no window. A missing or empty timestamp is still `false`. Nothing then refuses a replay of the
-   same bytes, as for a signature over the body alone: an app dedupes on `deliveryId` where the entry has one, and the
-   entry's leading comment says it has none where it has none.
+   could trade them with the timestamp. Beside a checked timestamp it stands: epoch digits never begin with `0`, so a
+   digit moved across the boundary multiplies or divides the epoch by ten or more, far outside any window, and an
+   ISO 8601 value that gains or loses a byte at its start has a year of three or five digits, which is no instant. An
+   app's own declaration with another value, or on `ed25519` (the table refuses both), is read as a time. It is
+   declared only where the provider's page signs a timestamp, asks no check of it and states no window. A missing or
+   empty timestamp is still `false`. Nothing then refuses a replay of the same bytes, as for a signature over the body
+   alone: an app dedupes on `deliveryId` where the entry has one, and the entry's leading comment says it has none where
+   it has none.
 4. `ed25519` (Discord): the secret is the provider's public key as 64 hex characters; the header holds a
    128-hex-character signature over the filled `signed`. A bad key, a bad signature or a wrong length is `false`.
 5. `token` (Google Calendar push): the header must equal the secret, compared over the SHA-256 digests of both, so its

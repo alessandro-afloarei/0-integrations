@@ -45,13 +45,14 @@ export function verifyWebhook(given: Webhook, request: WebhookRequest, secret: s
   const inBody = stamp !== undefined && 'path' in stamp;
   const timestamp = stamp === undefined || inBody ? '' : 'part' in stamp ? named(stamp.part)[0] ?? '' : headers.get(stamp.header) ?? '';
   // Seconds, milliseconds or an ISO 8601 instant, within the tolerance unless an `hmac` timestamp is `unchecked: true`:
-  // read as digits even then. Signed directly before the body, a body that begins with a digit is refused, so the two
-  // trade no bytes; a separator between them leaves nothing to trade. `{body}{timestamp}` beside an unchecked timestamp
-  // is refused (a body that ends in digits could trade them); beside a checked one a moved digit leaves the window. The
-  // header's text is what is signed. A body time is the signed body's own: a JSON number for an epoch unit, a string for
-  // `iso8601`, read only once the signature matches.
+  // read as digits even then: `0`, or no leading zero, so a digit moved in or out always changes the number. Signed
+  // directly before the body, a body that begins with a digit is refused, so the two trade no bytes; a separator between
+  // them leaves nothing to trade. `{body}{timestamp}` beside an unchecked timestamp is refused (a body that ends in
+  // digits could trade them); beside a checked one a moved digit scales the epoch by ten or more and leaves the window,
+  // and an ISO 8601 value moved by a byte has no four-digit year. The header's text is what is signed. A body time is
+  // the signed body's own: a JSON number for an epoch unit, a string for `iso8601`, read only once the signature matches.
   const instant = (text: string) => (stamp?.unchecked !== true && stamp?.unit === 'iso8601' ? instantMs(text)
-    : /^\d{1,15}$/u.test(text) ? Number(text) * (stamp?.unit === 'epochMs' ? 1 : 1000) : undefined);
+    : /^(?:0|[1-9]\d{0,14})$/u.test(text) ? Number(text) * (stamp?.unit === 'epochMs' ? 1 : 1000) : undefined);
   const now = stamp?.unit === undefined ? Math.floor(Date.now() / 1000) * 1000 : Date.now();
   const fresh = (at: number | undefined) => at !== undefined
     && ((stamp?.unchecked === true && scheme.kind === 'hmac') || Math.abs(now - at) <= (stamp?.toleranceSeconds ?? 300) * 1000);
