@@ -13,11 +13,11 @@ export const bynder = defineProvider({
   id: 'bynder', name: 'Bynder', docs: 'https://developers.bynder.com/getting-started',
   categories: ['storage'],
   fields: [{ name: 'portal', title: 'Bynder portal',
-    help: 'The part before .bynder.com in your portal\'s address. A portal on its own domain cannot connect here.' }],
+    help: 'The part before .bynder.com in your portal\'s address. A portal at another address (on getbynder.com, or on a domain of its own) cannot connect here.' }],
   // The API terms license use "for Customer's internal business purposes" and bind the third parties and end users a
   // customer gives access: https://www.bynder.com/en/legal/api-terms-of-use/
   auth: [{ kind: 'oauth2', authorizeUrl: `${oauth}/auth`, tokenUrl: `${oauth}/token`, authorizeParams: { response_type: 'code' } }],
-  // `offline` returns a refresh token, as the OAuth 2.0 specification's examples ask it:
+  // `offline` as the OAuth 2.0 specification's examples ask it (`offline asset:read`); no page says what it grants:
   // https://developers.bynder.com/apis/o-auth-20-1/versions/09a25bc1-038b-40be-a677-10c314a6ec04
   // The others are the read scopes of https://developers.bynder.com/integrate
   scopes: { default: ['offline', 'current.user:read', 'asset:read', 'collection:read'] },
