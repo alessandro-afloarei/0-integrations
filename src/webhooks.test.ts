@@ -1186,6 +1186,8 @@ function counted(webhook: Webhook, delivery: WebhookRequest) {
   return { verified, secretReads, requests };
 }
 const refusedAfterSignature = { verified: false, secretReads: 1, requests: 0 };
+const refusedBeforeSecret = { verified: false, secretReads: 0, requests: 0 };
+const verifiedOnce = { verified: true, secretReads: 1, requests: 0 };
 const isoBody = inBody({ path: 'timestamp', unit: 'iso8601', toleranceSeconds: 60 });
 const msBody = inBody({ path: 'webhookTimestamp', unit: 'epochMs', toleranceSeconds: 60 });
 const secondsBody = inBody({ path: 'meta.sent' });
@@ -1229,14 +1231,14 @@ test('a body holding the time twice is read as JSON.parse reads it, the last: th
   expect(counted(isoBody, bodySigned(`{"timestamp":"${fresh}","timestamp":"${stale}"}`))).toEqual(refusedAfterSignature);
 });
 
-test('hostile: a tampered byte beside a fresh body time is false from the signature, the body never parsed', () => {
+test('hostile: a tampered byte beside a fresh body time is false from the signature, the body never parsed: one secret read and zero requests', () => {
   const delivery = bodySigned(`{"timestamp":"${iso(now * 1000)}","amount":1}`);
   const tampered = Buffer.from(delivery.rawBody);
   tampered[tampered.length - 2] = '9'.charCodeAt(0);
   const parse = vi.spyOn(JSON, 'parse');
-  expect(verifyWebhook(isoBody, { ...delivery, rawBody: tampered }, secret)).toBe(false);
+  expect(counted(isoBody, { ...delivery, rawBody: tampered })).toEqual(refusedAfterSignature);
   expect(parse).not.toHaveBeenCalled();
-  expect(verifyWebhook(isoBody, delivery, secret)).toBe(true);
+  expect(counted(isoBody, delivery)).toEqual(verifiedOnce);
   expect(parse).toHaveBeenCalledTimes(1);
   parse.mockRestore();
 });
@@ -1249,7 +1251,7 @@ test('an Ed25519 delivery with its time in the signed body: fresh true, stale fa
   expect(verifyWebhook(ed, { ...edSigned(`{"at":${String(now * 1000)}}`), rawBody: Buffer.from(`{"at":${String(now * 1000 + 1)}}`) }, publicKey)).toBe(false);
 });
 
-test('hostile: an app\'s own body time beside `unchecked`, with `{timestamp}` in `signed`, or beside a part or a header is false, though signed and fresh', () => {
+test('hostile: an app\'s own body time beside `unchecked`, with `{timestamp}` in `signed`, or beside a part or a header is false, though signed and fresh: zero secret reads and zero requests', () => {
   const raw = `{"timestamp":"${iso(now * 1000)}"}`;
   const declared = [inBody({ path: 'timestamp', unchecked: true }), { ...isoBody, signed: '{timestamp}.{body}' } as Webhook,
     inBody({ path: 'timestamp', unit: 'iso8601', part: 't' }), inBody({ path: 'timestamp', unit: 'iso8601', header: 'x-t' })];
@@ -1257,7 +1259,7 @@ test('hostile: an app\'s own body time beside `unchecked`, with `{timestamp}` in
     const signed = webhook.kind === 'hmac' && webhook.signed !== undefined ? `.${raw}` : raw;
     return request({ 'x-signature': createHmac('sha256', secret).update(signed).digest('hex'), 'x-t': iso(now * 1000) }, Buffer.from(raw));
   };
-  for (const webhook of declared) expect(verifyWebhook(webhook, sent(webhook), secret)).toBe(false);
+  expect(declared.map(webhook => counted(webhook, sent(webhook)))).toEqual(Array(4).fill(refusedBeforeSecret));
 });
 
 test("verifies Toggl Track's own sample delivery while its body time is within a minute, and refuses it after", () => {
@@ -1269,41 +1271,41 @@ test("verifies Toggl Track's own sample delivery while its body time is within a
   expect([at(sent), at(sent + 60_000), at(sent + 61_000), at(sent - 61_000)]).toEqual([true, true, false, false]);
 });
 
-test("hostile: an app's own `{body}{timestamp}` beside an unchecked timestamp is false: a body ending in digits could trade them, so a moved digit would verify", () => {
+test("hostile: an app's own `{body}{timestamp}` beside an unchecked timestamp is false: a body ending in digits could trade them, so a moved digit would verify; zero secret reads and zero requests", () => {
   // BambooHR's recipe, `hash_hmac('SHA256', $data . $timestamp, $privateKey)`, declared by an app with its age unchecked.
   const declared: Webhook = { kind: 'hmac', header: 'x-bamboohr-signature', signed: '{body}{timestamp}', timestamp: { header: 'x-bamboohr-timestamp', unchecked: true } };
   const signature = createHmac('sha256', secret).update('employees[0][id]=123').update('1730000000').digest('hex');
   const sent = (raw: string, timestamp: string) => request({ 'x-bamboohr-signature': signature, 'x-bamboohr-timestamp': timestamp }, Buffer.from(raw));
   // The genuine delivery, and the employee number changed by moving the timestamp's first digit into the body.
-  expect([verifyWebhook(declared, sent('employees[0][id]=123', '1730000000'), secret), verifyWebhook(declared, sent('employees[0][id]=1231', '730000000'), secret)])
-    .toEqual([false, false]);
+  expect([counted(declared, sent('employees[0][id]=123', '1730000000')), counted(declared, sent('employees[0][id]=1231', '730000000'))])
+    .toEqual([refusedBeforeSecret, refusedBeforeSecret]);
   // A separator between them, or a checked timestamp in that order, stands as before.
   const separated: Webhook = { ...declared, signed: '{body}.{timestamp}' };
   const dotted = createHmac('sha256', secret).update('employees[0][id]=123.1730000000').digest('hex');
-  expect(verifyWebhook(separated, request({ 'x-bamboohr-signature': dotted, 'x-bamboohr-timestamp': '1730000000' }, Buffer.from('employees[0][id]=123')), secret)).toBe(true);
+  expect(counted(separated, request({ 'x-bamboohr-signature': dotted, 'x-bamboohr-timestamp': '1730000000' }, Buffer.from('employees[0][id]=123')))).toEqual(verifiedOnce);
   const checked: Webhook = { kind: 'hmac', header: 'x-bamboohr-signature', signed: '{body}{timestamp}', timestamp: { header: 'x-bamboohr-timestamp' } };
   // Checked, the genuine delivery verifies, and the moved digit leaves the window.
-  expect([verifyWebhook(checked, sent('employees[0][id]=123', String(now)), secret), verifyWebhook(checked, sent('employees[0][id]=1231', '730000000'), secret)])
-    .toEqual([true, false]);
+  expect([counted(checked, sent('employees[0][id]=123', String(now))), counted(checked, sent('employees[0][id]=1231', '730000000'))])
+    .toEqual([verifiedOnce, refusedBeforeSecret]);
 });
 
-test('hostile: a checked `{body}{timestamp}` refuses a timestamp that begins with `0`, so a body\'s trailing zeros cannot move into it: seconds, epochMs and a part are false', () => {
+test('hostile: a checked `{body}{timestamp}` refuses a timestamp that begins with `0`, so a body\'s trailing zeros cannot move into it: seconds, epochMs and a part are false with zero secret reads and zero requests', () => {
   const hmacOf = (text: string) => createHmac('sha256', secret).update(text).digest('hex');
   const ms = String(now * 1000);
   const header = (unit?: 'epochMs'): Webhook => ({ kind: 'hmac', header: 'x-s', signed: '{body}{timestamp}', timestamp: unit ? { header: 'x-t', unit } : { header: 'x-t' } });
   const parted: Webhook = { kind: 'hmac', header: 'x-s', part: 'v1', signed: '{body}{timestamp}', timestamp: { part: 't' } };
-  const viaHeader = (webhook: Webhook, raw: string, t: string, signature: string) => verifyWebhook(webhook, request({ 'x-s': signature, 'x-t': t }, Buffer.from(raw)), secret);
-  const viaPart = (raw: string, t: string, signature: string) => verifyWebhook(parted, request({ 'x-s': `t=${t},v1=${signature}` }, Buffer.from(raw)), secret);
+  const viaHeader = (webhook: Webhook, raw: string, t: string, signature: string) => counted(webhook, request({ 'x-s': signature, 'x-t': t }, Buffer.from(raw)));
+  const viaPart = (raw: string, t: string, signature: string) => counted(parted, request({ 'x-s': `t=${t},v1=${signature}` }, Buffer.from(raw)));
   // Each genuine delivery verifies; the same signature over the body with its trailing zeros moved into the timestamp does not.
   const seconds = hmacOf(`amount=100000${String(now)}`);
   const millis = hmacOf(`amount=100${ms}`);
   expect([viaHeader(header(), 'amount=100000', String(now), seconds), viaHeader(header(), 'amount=1', `00000${String(now)}`, seconds),
     viaHeader(header('epochMs'), 'amount=100', ms, millis), viaHeader(header('epochMs'), 'amount=1', `00${ms}`, millis),
     viaPart('amount=10', String(now), hmacOf(`amount=10${String(now)}`)), viaPart('amount=1', `0${String(now)}`, hmacOf(`amount=10${String(now)}`))])
-    .toEqual([true, false, true, false, true, false]);
+    .toEqual([verifiedOnce, refusedBeforeSecret, verifiedOnce, refusedBeforeSecret, verifiedOnce, refusedBeforeSecret]);
   // Read as digits, an unchecked timestamp is held to the same digits.
   const unchecked: Webhook = { kind: 'hmac', header: 'x-s', signed: '{timestamp}.{body}', timestamp: { header: 'x-t', unchecked: true } };
-  expect([String(now), `0${String(now)}`, '0'].map(t => viaHeader(unchecked, 'a=1', t, hmacOf(`${t}.a=1`)))).toEqual([true, false, true]);
+  expect([String(now), `0${String(now)}`, '0'].map(t => viaHeader(unchecked, 'a=1', t, hmacOf(`${t}.a=1`)))).toEqual([verifiedOnce, refusedBeforeSecret, verifiedOnce]);
 });
 
 test('a declaration that writes `timestamp: undefined`, as an app built without exactOptionalPropertyTypes may, has no timestamp: the body alone verifies', () => {
@@ -1313,7 +1315,7 @@ test('a declaration that writes `timestamp: undefined`, as an app built without 
     .toEqual([true, false]);
 });
 
-test("hostile: an app's own unchecked timestamp with only digits between it and the body or the URL is false, genuine or moved: `{body}0{timestamp}`, `{timestamp}0{body}`, `{url}{timestamp}`", () => {
+test("hostile: an app's own unchecked timestamp with only digits between it and the body or the URL is false, genuine or moved: `{body}0{timestamp}`, `{timestamp}0{body}`, `{url}{timestamp}`; zero secret reads and zero requests", () => {
   const unchecked = (signed: string): Webhook => ({ kind: 'hmac', header: 'x-s', signed, timestamp: { header: 'x-t', unchecked: true } });
   const sent = (signature: string, raw: string, t: string, url = 'https://app.test/webhook') => ({ ...request({ 'x-s': signature, 'x-t': t }, Buffer.from(raw)), url });
   const signature = (text: string) => createHmac('sha256', secret).update(text).digest('hex');
@@ -1326,20 +1328,20 @@ test("hostile: an app's own unchecked timestamp with only digits between it and 
     ['{url}{timestamp}.{body}', sent(signature('https://app.test/webhook?c=121730000000.a=1'), 'a=1', '1730000000', 'https://app.test/webhook?c=12'),
       sent(signature('https://app.test/webhook?c=121730000000.a=1'), 'a=1', '730000000', 'https://app.test/webhook?c=121')],
   ] as const;
-  expect(cases.flatMap(([signed, genuine, moved]) => [verifyWebhook(unchecked(signed), genuine, secret), verifyWebhook(unchecked(signed), moved, secret)]))
-    .toEqual([false, false, false, false, false, false]);
+  expect(cases.flatMap(([signed, genuine, moved]) => [counted(unchecked(signed), genuine), counted(unchecked(signed), moved)]))
+    .toEqual(Array(6).fill(refusedBeforeSecret));
   // A literal that is not only digits stands, with the request on one side, and so does the body directly after the
   // timestamp, its first byte checked.
-  expect([verifyWebhook(unchecked('{body}0.{timestamp}'), sent(signature('a=10.1730000000'), 'a=1', '1730000000'), secret),
-    verifyWebhook(unchecked('v1:{timestamp}:{url}:{body}'), sent(signature('v1:1730000000:https://app.test/webhook:a=1'), 'a=1', '1730000000'), secret),
-    verifyWebhook(unchecked('{timestamp}{body}'), sent(signature('1730000000a=1'), 'a=1', '1730000000'), secret)]).toEqual([true, true, true]);
+  expect([counted(unchecked('{body}0.{timestamp}'), sent(signature('a=10.1730000000'), 'a=1', '1730000000')),
+    counted(unchecked('v1:{timestamp}:{url}:{body}'), sent(signature('v1:1730000000:https://app.test/webhook:a=1'), 'a=1', '1730000000')),
+    counted(unchecked('{timestamp}{body}'), sent(signature('1730000000a=1'), 'a=1', '1730000000'))]).toEqual([verifiedOnce, verifiedOnce, verifiedOnce]);
 });
 
-test("hostile: an app's own unchecked timestamp with a part of the request on both sides is false, genuine or moved: the separator may stand inside either part", () => {
+test("hostile: an app's own unchecked timestamp with a part of the request on both sides is false, genuine or moved: the separator may stand inside either part; zero secret reads and zero requests", () => {
   const declared: Webhook = { kind: 'hmac', header: 'x-s', signed: '{url}.{timestamp}.{body}', timestamp: { header: 'x-t', unchecked: true } };
   const signature = createHmac('sha256', secret).update('https://app.test/webhook.1730000000.5.a=1').digest('hex');
   const sent = (url: string, t: string, raw: string) => ({ ...request({ 'x-s': signature, 'x-t': t }, Buffer.from(raw)), url });
   // `/webhook`, `1730000000`, `5.a=1` also reads as `/webhook.1730000000`, `5`, `a=1`.
-  expect([verifyWebhook(declared, sent('https://app.test/webhook', '1730000000', '5.a=1'), secret),
-    verifyWebhook(declared, sent('https://app.test/webhook.1730000000', '5', 'a=1'), secret)]).toEqual([false, false]);
+  expect([counted(declared, sent('https://app.test/webhook', '1730000000', '5.a=1')),
+    counted(declared, sent('https://app.test/webhook.1730000000', '5', 'a=1'))]).toEqual([refusedBeforeSecret, refusedBeforeSecret]);
 });

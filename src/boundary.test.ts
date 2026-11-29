@@ -602,12 +602,27 @@ describe('verifyWebhook reads its declaration once, before the secret keys the s
     ['as `{url}{timestamp}.{body}` beside an `unchecked` header timestamp', { kind: 'hmac', header: 'x-signature', signed: '{url}{timestamp}.{body}',
       timestamp: { header: 'x-t', unchecked: true } }],
     ['as `{url}.{timestamp}.{body}` beside an `unchecked` header timestamp', { kind: 'hmac', header: 'x-signature', signed: '{url}.{timestamp}.{body}',
+      timestamp: { header: 'x-t', unchecked: true } }],
+    ['as `{url}{timestamp}{body}` beside an `unchecked` header timestamp', { kind: 'hmac', header: 'x-signature', signed: '{url}{timestamp}{body}',
+      timestamp: { header: 'x-t', unchecked: true } }],
+    ['as `{timestamp}{method}{body}` beside an `unchecked` header timestamp', { kind: 'hmac', header: 'x-signature', signed: '{timestamp}{method}{body}',
+      timestamp: { header: 'x-t', unchecked: true } }],
+    ['as `{body}:{timestamp}:{method}` beside an `unchecked` header timestamp', { kind: 'hmac', header: 'x-signature', signed: '{body}:{timestamp}:{method}',
       timestamp: { header: 'x-t', unchecked: true } }]])(
     "hostile: an app's own timestamp %s is false before the secret is read: zero secret reads and zero requests", async (_name, webhook) => {
     const { secret, request } = await delivered(bodyTime);
     request.headers.set('x-t', '1730000000'); // digits an unchecked timestamp takes: only the order refuses it
     const w = watcher([]);
     const verified = verifyWebhook(webhook as never, request, keyOf(w, secret));
+    expect({ verified, secrets: w.verdict().secrets, requests: w.verdict().requests }).toEqual({ verified: false, secrets: [], requests: 0 });
+  });
+
+  const seconds = () => String(Math.floor(Date.now() / 1000));
+  it("hostile: a checked `{body}{timestamp}` given `0<now>` is false before the secret is read: zero secret reads and zero requests", async () => {
+    const { secret, request } = await delivered(bodyTime);
+    request.headers.set('x-t', `0${seconds()}`); // a body's trailing zero moved into the timestamp
+    const w = watcher([]);
+    const verified = verifyWebhook({ kind: 'hmac', header: 'x-signature', signed: '{body}{timestamp}', timestamp: { header: 'x-t' } }, request, keyOf(w, secret));
     expect({ verified, secrets: w.verdict().secrets, requests: w.verdict().requests }).toEqual({ verified: false, secrets: [], requests: 0 });
   });
 });
