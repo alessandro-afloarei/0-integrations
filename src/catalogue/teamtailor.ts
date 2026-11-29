@@ -19,13 +19,13 @@ export const teamtailor = defineProvider({
   fields: [{ name: 'host', title: 'Region', choices: hosts, default: 'api.teamtailor.com',
     help: 'Where the account\'s data is stored: api.teamtailor.com for the EU stack, api.na.teamtailor.com for the NA stack.' },
   { name: 'apiKey', title: 'API key', secret: true,
-    help: 'From Settings > Integrations > API keys: an Admin key with read/write access (candidates, applications, stages and users need Admin; adding a candidate needs write).' }],
+    help: 'From Settings > Integrations > API keys: an Admin key with read access (candidates, applications, stages and users need Admin).' }],
   auth: [{ kind: 'key', send: { header: 'authorization', value: 'Token token={token}' } }],
-  // "The X-Api-Version header is required when making requests to the API"; writes send the JSON:API media type.
+  // "The X-Api-Version header is required when making requests to the API".
   // 50 requests every 10 seconds, then a 429 whose X-Rate-Limit-Reset is "The number of seconds left in the current
   // period" (Rate limits on the docs page).
   http: { baseUrl: 'https://{host}/v1', host: hosts,
-    headers: { 'x-api-version': '20240904', 'content-type': 'application/vnd.api+json' },
+    headers: { 'x-api-version': '20240904' },
     retry: { wait: { header: 'x-rate-limit-reset', unit: 's' } } },
   errors: { detail: 'errors.0.code' },
   identify: { request: { path: '/company' }, id: 'data.id', name: 'data.attributes.name' },
@@ -40,16 +40,8 @@ export const teamtailor = defineProvider({
     'candidates.list': { docs, path: '/candidates', paging: 'next', records: 'data',
       params: { 'filter[email]': { in: 'query', type: 'string' }, ...size }, result: { data: [candidate] } },
     'candidates.get': { docs, path: '/candidates/{id}', params: id, result: { data: candidate } },
-    // Adds a candidate to no job, so no stage's triggers run; "send-welcome-message" (the "Welcome to connect" email,
-    // "Default: false") is fixed false. `merge`, which would change an existing candidate, is left out.
-    'candidates.create': { docs, method: 'POST', kind: 'write', path: '/candidates',
-      params: { data: { in: 'body', required: true, type: { type: 'candidates', attributes: { email: 'string',
-        'first-name?': 'string', 'last-name?': 'string', 'phone?': 'string', 'pitch?': 'string', 'tags?': ['string'],
-        'send-welcome-message': false } },
-      description: 'email must be unique in the account; send-welcome-message: false sends no welcome email.' } },
-      result: { data: candidate } },
     'jobApplications.list': { docs, path: '/job-applications', paging: 'next', records: 'data',
-      params: { 'filter[stage-type]': { in: 'query', type: 'string', enum: ['Inbox', 'In process', 'Hired'] },
+      params: { 'filter[stage-type]': { in: 'query', type: 'string', description: 'The current stage type: Inbox, In process or Hired.' },
         'filter[updated-at][from]': { in: 'query', type: 'string', description: 'Only those updated after this date.' },
         ...size },
       result: { data: [{ id: 'string', 'attributes?': { 'created-at?': 'string', 'updated-at?': 'string',
