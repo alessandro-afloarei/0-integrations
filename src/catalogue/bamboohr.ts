@@ -21,6 +21,8 @@ export const bamboohr = defineProvider({
   { kind: 'key', send: { basic: ['{apiKey}', 'x'] }, fields: [domain,
     { name: 'apiKey', title: 'API key', secret: true,
       help: 'For your own company: BambooHR\'s developer terms allow API keys only for a customer\'s own internal systems, and an app for other companies signs in with OAuth. Find it under API Keys in the menu under your name; it reads what your BambooHR user can.' }] }],
+  // `employee`: the narrower scopes the list also takes, employee:name ("Includes Any Employee Name Details") and
+  // employee:job ("Employee Job Information"), name no work email, and no page maps a field to a scope.
   scopes: { default: ['company:info', 'employee', 'time_off', 'time_off:requests', 'time_off:requests.write', 'offline_access'] },
   // A 429 carries `Retry-After`: https://documentation.bamboohr.com/docs/api-details.md
   http: { baseUrl: 'https://{companyDomain}.bamboohr.com/api/v1', host: '*.bamboohr.com', retry: {} },
