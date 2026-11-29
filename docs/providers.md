@@ -1,7 +1,7 @@
 # Providers
 
 Generated from `src/catalogue/` by `pnpm providers`: do not edit. 210 providers: 210 declared, 0 recorded;
-1186 typed operations; webhooks: basic 6, ed25519 1, hmac 70, standard 11, token 8. What waits is in the [waiting list](waiting-list.md).
+1186 typed operations; webhooks: basic 6, ed25519 1, hmac 71, standard 11, token 8. What waits is in the [waiting list](waiting-list.md).
 
 | Provider | Categories | Sign-in | Operations | Webhook | Tier |
 |---|---|---|---|---|---|
@@ -199,7 +199,7 @@ Generated from `src/catalogue/` by `pnpm providers`: do not edit. 210 providers:
 | [Trello](https://developer.atlassian.com/cloud/trello/guides/rest-api/oauth-2-confidential-client-usage/) | tasks | OAuth 2, key | — | — | declared |
 | [Trengo](https://developers.trengo.com/docs/rate-limiting) | support | key | tickets.list, tickets.get, tickets.create, messages.list, messages.create, contacts.list | — | declared |
 | [Typeform](https://www.typeform.com/developers/get-started/applications/) | marketing | OAuth 2, key | forms.list, forms.get, responses.list | hmac | declared |
-| [Typefully](https://typefully.com/docs/api) | marketing | key | socialSets.list, drafts.list, drafts.get, drafts.create, drafts.update | — | declared |
+| [Typefully](https://typefully.com/docs/api) | marketing | key | socialSets.list, drafts.list, drafts.get, drafts.create, drafts.update | hmac | declared |
 | [Unipile](https://developer.unipile.com/v2.0/docs/api-keys) | mail, calendar | key | — | — | declared |
 | [Unthread](https://docs.unthread.io/docs/api-reference) | support | key | conversations.list, conversations.get, conversations.create, conversations.update, messages.list, messages.create | hmac | declared |
 | [Vercel](https://vercel.com/docs/rest-api#authentication) | code | key | deployments.list, deployments.get, deployments.create, projects.list | hmac | declared |
