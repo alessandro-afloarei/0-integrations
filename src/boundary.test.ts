@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest';
 import { defineProvider, type Entry } from './catalogue.js';
-import { supabasestorage } from './catalogue/supabasestorage.js';
 import { client } from './client.js';
 import { finishConnect, startConnect } from './connect.js';
 import { ProviderHttpError } from './errors.js';
@@ -97,6 +96,8 @@ const uploads = defineProvider({ ...keyed, http: { ...keyed.http, headers: { 'x-
 type Uploads = { files: { create: (args: unknown) => Promise<unknown> } };
 const rawly = defineProvider({ ...keyed, operations: { 'objects.create': { method: 'POST', kind: 'write', path: '/object/{path}', result: { id: 'string' },
   params: { path: { in: 'path', type: 'string', required: true, segments: true }, file: { in: 'body', type: 'bytes', required: true } } } } });
+const guarded = defineProvider({ ...keyed, operations: { 'objects.create': { ...rawly.operations['objects.create'],
+  params: { ...rawly.operations['objects.create'].params, 'x-overwrite': { in: 'header', type: 'false', required: true } } } } });
 const movedTo = (location: string, status = 302) => () => new Response(null, { status, headers: { location } });
 /** `onBase` with one operation on `base`, as an app's own entry built without the types. */
 const basedOn = (base: string) => ({ ...onBase, operations: { op: { base, path: '/a' } } }) as Entry;
@@ -592,13 +593,13 @@ describe('what a step sends is what it read once, and checked, before a secret',
     expect({ ...reads, requests: http.calls.length }).toEqual({ token: 0, requests: 0 });
   });
 
-  it("an operation's fixed header goes over the app's own: Supabase Storage's upload sends x-upsert: false under an app's x-upsert: true, one token read and one request", async () => {
-    const http = fakeFetch([{ url: /./u, respond: () => Response.json({ Key: 'b/a.bin' }) }]);
+  it("an operation's fixed header goes over the app's own: an upload sends x-overwrite: false under an app's x-overwrite: true, one token read and one request", async () => {
+    const http = fakeFetch([{ url: /./u, respond: () => Response.json({ id: 'x' }) }]);
     const { reads, token } = counting();
-    await client(supabasestorage, { token, values: { projectRef: 'abcd' }, headers: { 'x-upsert': 'true', 'X-Upsert': 'true' }, fetch: http.fetch })
-      .objects.create({ bucketName: 'b', path: 'a.bin', file: new Blob(['kit-bytes']), 'x-upsert': 'false' });
-    expect({ ...reads, sent: http.calls.map(sent => [sent.url, sent.headers['x-upsert']]) })
-      .toEqual({ token: 1, sent: [['https://abcd.supabase.co/storage/v1/object/b/a.bin', 'false']] });
+    await client(guarded, { token, values: { region: 'eu' }, headers: { 'x-overwrite': 'true', 'X-Overwrite': 'true' }, fetch: http.fetch })
+      .objects.create({ path: 'a.bin', file: new Blob(['kit-bytes']), 'x-overwrite': 'false' });
+    expect({ ...reads, sent: http.calls.map(sent => [sent.url, sent.headers['x-overwrite']]) })
+      .toEqual({ token: 1, sent: [['https://api.keyed.test/object/a.bin', 'false']] });
   });
 
   it('a raw upload refused with a 401 is sent again after the renewal with an identical body: two token reads and two requests', async () => {
