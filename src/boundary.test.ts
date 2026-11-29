@@ -124,6 +124,10 @@ const signed = defineProvider({ id: 'signed', name: 'Signed', fields: signedFiel
 const bucketed = defineProvider({ ...signed, fields: [...signedFields, { name: 'bucket', title: 'Bucket' }],
   http: { ...signed.http, baseUrl: 'https://{bucket}.s3.signed.test', host: '*.s3.signed.test' } });
 const signedValues = { region: 'fr-par', accessKeyId: 'AK' };
+/** A signed entry carrying a file, as an app's own entry the table would refuse. */
+const signedFiles = defineProvider({ ...signed, operations: {
+  'objects.raw': { method: 'POST', kind: 'write', path: '/a', params: { file: { in: 'body', type: 'bytes', required: true } } },
+  'objects.multipart': { method: 'POST', kind: 'write', path: '/a', multipart: true, params: { file: { in: 'form', type: 'bytes', required: true } } } } });
 /** A signed entry with a path-style bucket and an object read: path values a provider reads as the key's. */
 const pathStyled = defineProvider({ ...bucketed, http: { ...signed.http, baseUrl: 'https://s3.signed.test/{bucket}' },
   operations: { 'objects.get': { path: '/{prefix}', params: { prefix: { in: 'path', type: 'string', required: true } } } } });
@@ -378,6 +382,9 @@ const cases: Case[] = [
   ...['X-Amz-Signature', 'x-amz-credential'].map((name): Case => ({ name: `a signed call given the query parameter ${name}`, run: call(signed, { values: signedValues }, '/a', { query: { [name]: 'x' } }),
     refused: /request_failed/u })),
   { name: 'a signed call whose JSON body cannot be serialized, so is never hashed', run: call(signed, { values: signedValues }, '/a', { method: 'POST', json: { n: 1n } }), refused: /BigInt/u },
+  ...(['raw', 'multipart'] as const).map((body): Case => ({ name: `a signed upload with a ${body} file body, never hashed`,
+    run: async w => (built(w, signedFiles, { values: signedValues }) as unknown as { objects: Record<'raw' | 'multipart', (args: unknown) => Promise<unknown>> })
+      .objects[body](w.wrap({ file: new Blob(['kit']) }, 'args')), refused: /request_failed/u })),
   { name: 'a signed call given a bucket holding a dot', run: call(bucketed, { values: { ...signedValues, bucket: 'a.b' } }), refused: /base_value_invalid: signed \{bucket\}/u },
   { name: 'a signed operation given a path value holding a slash', run: async w => (built(w, pathStyled, { values: { ...signedValues, bucket: 'b' } }) as unknown as ReturnType<typeof client<typeof pathStyled>>)
     .objects.get(w.wrap({ prefix: 'a/b' }, 'args')), refused: /param_invalid: prefix/u },

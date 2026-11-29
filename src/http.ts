@@ -674,8 +674,9 @@ export function createClient(entry: Entry, input: HttpOptions, beforeSave = fals
     const boundary = parts === undefined ? undefined : `0-integrations-${randomUUID()}`;
     const body = form !== undefined ? new URLSearchParams(form).toString() : boundary !== undefined ? multipartBody(parts ?? [], boundary)
       : file ?? (json === undefined ? undefined : JSON.stringify(json));
-    // A GET holds none: the transport would refuse it only once the token is read.
-    if (body !== undefined && method === 'GET') throw new ProviderHttpError('request_failed', null);
+    // A GET holds none: the transport would refuse it only once the token is read. A signed request never carries a file
+    // (a raw or a multipart body): its payload hash would read the file before it is sent.
+    if ((body !== undefined && method === 'GET') || (sigv4 && body instanceof Blob)) throw new ProviderHttpError('request_failed', null);
     checkCredential(entry, values); // its templates and its header
     filledHeaders(entry, values, beforeSave, 'client'); // every other value first, before the client id is read
     const headers = headerSet(filledHeaders(entry, values, beforeSave, input.clientId), appHeaders, Object.entries(own));
@@ -691,7 +692,7 @@ export function createClient(entry: Entry, input: HttpOptions, beforeSave = fals
     }
     if (sigv4) {
       headers.delete('host'); // the signature covers the URL's host: an app's own fetch could send another
-      headers.set('x-amz-content-sha256', sha256(typeof body === 'string' ? body : '')); // the bytes sent, hashed once for every attempt
+      headers.set('x-amz-content-sha256', sha256(typeof body === 'string' ? body : '')); // the text sent, hashed once for every attempt
     }
     if (named === undefined) base ??= { url: baseUrl, origin }; // every check passed
     // A GET is a read unless the caller says otherwise (an operation declared a write). A file's bytes (a raw or a

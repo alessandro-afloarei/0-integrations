@@ -445,8 +445,10 @@ type TokenRequest = { url: Template; body: Record<string, Template>; json?: true
   - The access key id is 1 to 128 printable ASCII characters without a space, `,`, `/`, `;` or `=`, and the region 1 to
     64 of `a–z`, `0–9` and `-`: else `header_value_invalid` before the secret is read. A host placeholder no field
     chooses (a bucket) takes one DNS label: a value holding `.` is `base_value_invalid` before the secret is read. The
-    access key id and each signature are never an error detail. Temporary credentials, the query (pre-signed) form,
-    `UNSIGNED-PAYLOAD` and other services are not declared.
+    access key id and each signature are never an error detail. A signed request carries no file: a raw or a multipart
+    file body is `request_failed` before it is hashed and before the secret is read, and the table refuses a
+    `'bytes'` parameter, `multipart` and `result: 'bytes'` on a `sigv4` entry (a signed download or upload waits).
+    Temporary credentials, the query (pre-signed) form, `UNSIGNED-PAYLOAD` and other services are not declared.
 - `oauth2` states only what differs: PKCE on, the client secret in the body, scopes joined by a space. An entry turns
   PKCE off (`pkce: false`) only where the provider's page states that the server refuses it (Slack's
   `pkce_not_allowed`), or where a real sign-in fails with it on (the entry's comment then says what was seen). A page

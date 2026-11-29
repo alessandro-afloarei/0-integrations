@@ -240,6 +240,18 @@ describe('hostile: every refusal before the secret is read and before a byte is 
     expect([http.calls[0]?.url, http.calls[0] && valid(http.calls[0])]).toEqual(['https://s3.kit.test/kit/a%20b', true]);
   });
 
+  // An app's own entry the table would refuse: its payload hash would read the file before it is sent.
+  const filed = defineProvider({ ...signed, operations: {
+    'objects.put': { method: 'POST', kind: 'write', path: '/a', params: { file: { in: 'body', type: 'bytes', required: true } } },
+    'objects.post': { method: 'POST', kind: 'write', path: '/a', multipart: true, params: { name: { in: 'form', type: 'string', required: true } } } } });
+  test('a raw or a multipart file body is request_failed with zero token reads and zero requests: a signed request carries no file', async () => {
+    const { http, reads, token } = stub(() => Response.json({}));
+    const api = client(filed, { token, values, fetch: http.fetch });
+    await expect(api.objects.put({ file: new Blob(['kit']) })).rejects.toThrow(new ProviderHttpError('request_failed', null));
+    await expect(api.objects.post({ name: 'kit' })).rejects.toThrow(new ProviderHttpError('request_failed', null));
+    expect({ ...reads, requests: http.calls.length }).toEqual({ token: 0, requests: 0 });
+  });
+
   test('a bucket value holding a dot is base_value_invalid with zero token reads and zero requests: one DNS label', async () => {
     const { http, reads, token } = stub(() => Response.json({}));
     await expect(client(signed, { token, values: { ...values, bucket: 'a.b' }, fetch: http.fetch }).request('/')).rejects.toThrow(new TypeError('base_value_invalid: signed {bucket}'));

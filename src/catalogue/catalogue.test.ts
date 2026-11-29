@@ -292,6 +292,7 @@ const onePlain = (entry: Entry, template: string) => /^\{[^{}]+\}$/u.test(templa
 const SIGV4_ACCESS_KEY = "a `sigv4` `accessKey` that is exactly one plain field's placeholder (`{accessKeyId}`): the access key id travels in clear";
 const SIGV4_REGION = "a `sigv4` `region` that is a literal of 1 to 64 of `a–z`, `0–9` and `-`, or exactly one plain field's placeholder (never a secret field or a `save` key)";
 const SIGV4_XML = 'a `sigv4` entry reads its answers as XML: `http.xml: true`';
+const SIGV4_BYTES = "no file's bytes on a `sigv4` entry: no parameter of type `'bytes'`, no `multipart` and no `result: 'bytes'`: a signed download or upload waits";
 /** Every type name a shape holds. */
 const typeNames = (item: Shape): string[] => (typeof item === 'object' ? Object.values(item as Record<string, Shape>).flatMap(typeNames) : typeof item === 'string' ? [item] : []);
 const XML_TEXT = "no `integer`, `number` or `boolean` in an `xml` entry's `result`, which is an object of one key (the document element): XML is read as text";
@@ -647,7 +648,9 @@ const runnable = {
       && operations(entry).every(op => Object.entries(op.params ?? {}).every(([name, param]) => !['header', 'query'].includes(param.in) || !amz(name)));
   },
   [SIGV4_XML]: (entry: Entry) => sigv4Of(entry) === undefined || entry.http.xml === true,
-  [XML_TEXT]: (entry: Entry) => entry.http.xml !== true || operations(entry).every(({ result }) => result === undefined || (typeof result === 'object' && !Array.isArray(result)
+  [SIGV4_BYTES]: (entry: Entry) => sigv4Of(entry) === undefined || operations(entry).every(op => op.result !== 'bytes' && op.multipart !== true
+    && Object.values(op.params ?? {}).every(param => !typeNames(param.type).includes('bytes'))),
+  [XML_TEXT]: (entry: Entry) => entry.http.xml !== true || operations(entry).every(({ result }) => result === undefined || result === 'bytes' || (typeof result === 'object' && !Array.isArray(result)
     && Object.keys(result).length === 1 && !typeNames(result).some(name => ['integer', 'number', 'boolean'].includes(name)))),
   [XML_LEAVES]: (entry: Entry) => {
     if (entry.http.xml !== true) return true;
@@ -1354,6 +1357,11 @@ test.each<[Rule, Entry]>([
   [SIGV4_SIGNED, defineProvider({ ...s3, identify: { request: { path: '/', query: { 'X-Amz-Date': 'x' } } } })],
   [SIGV4_SIGNED, defineProvider({ ...s3, paging: { list: { kind: 'cursor', next: 'R.Next', send: { query: 'X-Amz-Date' } } } })],
   [SIGV4_XML, defineProvider({ ...s3, http: key.http })],
+  // Its payload hash would read the file before it is sent.
+  ...([{ 'objects.get': { path: '/a', result: 'bytes' } }, { 'objects.create': { method: 'POST', kind: 'write', path: '/a', result: { R: 'string' },
+    params: { file: { in: 'body', type: 'bytes', required: true } } } },
+  { 'objects.create': { method: 'POST', kind: 'write', path: '/a', multipart: true, result: { R: 'string' }, params: { name: { in: 'form', type: 'string', required: true } } } }] as const)
+    .map((operations): [Rule, Entry] => [SIGV4_BYTES, defineProvider({ ...s3, operations })]),
   // Every leaf is text, and a list of one is one element: a number or a boolean never equals one, an index reads nothing.
   ...([{ errors: { rules: [{ when: { path: 'Error.Retryable', equals: true }, code: 'unavailable' }] } }, { errors: { failed: { path: 'Error.Count', equals: 0 } } },
     { http: { ...s3.http, retry: { unless: [{ path: 'Error.Retryable', equals: false }] } } }, { http: { ...s3.http, rateLimit: { when: [{ status: 503, path: 'Error.Slow', equals: 1 }] } } },
