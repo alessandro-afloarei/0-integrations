@@ -1,7 +1,7 @@
 import { lookup, type LookupAddress, type LookupOptions } from 'node:dns';
 import { Agent, request as dial } from 'node:https';
 import { BlockList, isIP, type LookupFunction } from 'node:net';
-import { Readable, pipeline } from 'node:stream';
+import { Readable, Transform, pipeline } from 'node:stream';
 import type { ReadableStream as WebStream } from 'node:stream/web';
 import { ProviderHttpError } from './errors.js';
 
@@ -41,6 +41,19 @@ async function* bodyOf(incoming: AsyncIterable<Uint8Array>, signal: AbortSignal)
   } catch (error) {
     throw signal.aborted ? signal.reason as Error : new TypeError('terminated', { cause: error });
   }
+}
+
+/** A body's bytes passed on only up to its stated length, and failing short of it: a surplus written to a kept socket
+ * would be read as another request, and Node's own check throws where no stream sees it. */
+function exactly(length: number): Transform {
+  let passed = 0;
+  return new Transform({
+    transform(chunk: Buffer, _encoding, done) {
+      passed += chunk.length;
+      done(passed > length ? new TypeError('body_length_mismatch') : null, chunk);
+    },
+    flush(done) { done(passed === length ? null : new TypeError('body_length_mismatch')); },
+  });
 }
 
 /** `dns.lookup` that answers only when every resolved address is allowed: the lookup `guardedFetch` dials with. */
@@ -93,6 +106,7 @@ export const guardedFetch: typeof fetch = async (input, init) => {
       }
     });
     if (streamed === null) outgoing.end(body);
-    else pipeline(Readable.fromWeb(streamed as WebStream<Uint8Array>), outgoing, error => { if (error) outgoing.destroy(error); });
+    else pipeline(Readable.fromWeb(streamed as WebStream<Uint8Array>), exactly(Number(request.headers.get('content-length'))), outgoing,
+      error => { if (error) outgoing.destroy(error); });
   });
 };

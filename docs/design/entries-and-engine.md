@@ -341,7 +341,9 @@ placeholder in its host needs no `http.host`. Jira's is the first: `baseUrl:
 `ProviderHttpError('request_failed', null, 'address_blocked')`, never retried, for a URL that is not https, a host that
 is a blocked address, and a name whose lookup answers none or any blocked address. It is the default `fetch` of
 `client()`, `finishConnect`, `refreshGrant` and `revokeGrant` for an entry with `http.host: '*'`; every other entry
-keeps the global one.
+keeps the global one. A body of a stated `content-length` (a file's) streams as it is read and sends exactly that
+many bytes, or the request fails: a surplus is never written to the kept socket, where it would be read as another
+request.
 
 - The blocked ranges, in `node:net`'s `BlockList`. IPv4: `0.0.0.0/8`, `10.0.0.0/8`, `100.64.0.0/10`, `127.0.0.0/8`,
   `169.254.0.0/16` (the cloud metadata address), `172.16.0.0/12`, `192.0.0.0/24`, `192.0.2.0/24`, `192.88.99.0/24`,
@@ -977,8 +979,12 @@ type Shape = 'string' | 'integer' | 'number' | 'boolean' | 'unknown' | 'bytes' |
   the order the entry declares them; with no `form` parameter it sends an empty multipart body, as `json: true` sends
   `{}`. A `form` parameter of type `'bytes'` is a file part (a `Blob`; a `File`'s `name` is its filename, else the
   parameter's name); a scalar is a text part; an object or list shape is a text part holding its JSON text. A caller
-  passes bytes as a `Blob` only (immutable, sized, read again for a renewal or a same-origin 307 without being held in
-  memory; `fs.openAsBlob(path)` reads from disk); a stream is refused. A name or filename is escaped as the platform's
+  passes bytes as a `Blob` only (sized, read again for a renewal or a same-origin 307 without being held in memory;
+  `fs.openAsBlob(path)` reads from disk); a stream is refused. A `Blob` argument is copied once, where the argument is
+  read, into the platform's own `Blob` (or `File`) over the same bytes, which reads none of them (a file opened from disk
+  stays there): no `size`, `type`, `name` or `stream` of a subclass reaches the request, and one whose `size` or `type`
+  says other than the platform's (a length its bytes do not have, a type holding CR or LF) is `param_invalid` before
+  anything is read. A name or filename is escaped as the platform's
   form encoding does it (`"` as `%22`, CR as `%0D`, LF as `%0A`). The body is built once, one `Blob` with one boundary
   and its exact length, and a resend sends the same bytes. A multipart operation is a write, never retried. It is never
   a GET or GraphQL, and never beside `json` or a `body` parameter (the table test refuses each, and `client()` refuses

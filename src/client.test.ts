@@ -1,3 +1,6 @@
+import { closeSync, mkdtempSync, openAsBlob, openSync, rmSync, writeSync } from 'node:fs';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { afterEach, expect, test, vi } from 'vitest';
 import { defineProvider, type Entry, type Paging } from './catalogue.js';
 import { helpscout } from './catalogue/helpscout.js';
@@ -958,6 +961,63 @@ test('a raw upload refused with a 401 is sent again whole after the renewal: two
   const { sent, fetch } = recording(() => Response.json({}, { status: 401 }), () => Response.json({ Key: 'x' }));
   await client(raw, { token: () => Promise.resolve(tokens.shift() ?? 'k3'), fetch }).objects.create({ path: 'a', file: new Blob(['kit-bytes']) });
   expect([tokens.length, sent.map(one => one.key), sent[0]?.body.equals(sent[1]?.body ?? Buffer.alloc(0))]).toEqual([0, ['Bearer k1', 'Bearer k2'], true]);
+});
+
+/** A Blob subclass whose own getters say other than its bytes: what only an app's own code can make. */
+const lying = (lie: { size?: number; type?: string; name?: string; stream?: true }) => {
+  class Lying extends File {
+    override get size() { return lie.size ?? super.size; }
+    override get type() { return lie.type ?? super.type; }
+    override get name() { return lie.name ?? super.name; }
+    override stream() { return lie.stream ? new Blob(['other bytes']).stream() : super.stream(); }
+  }
+  return new Lying(['the real bytes'], 'real.txt', { type: 'text/plain' });
+};
+
+test.each([['a size', { size: 4 }], ['a type holding CR LF', { type: 'text/plain\r\ncontent-disposition: form-data; name="overwrite"' }], ['another type', { type: 'image/png' }]] as const)(
+  "hostile: a Blob whose own getters state %s its bytes do not have is param_invalid, raw or a file part, with zero token reads and zero requests", async (_, lie) => {
+    const reads = { token: 0 };
+    const token = () => { reads.token += 1; return Promise.resolve('k'); };
+    const { sent, fetch } = recording();
+    await expect(client(raw, { token, fetch }).objects.create({ path: 'a', file: lying(lie) })).rejects.toThrow(new TypeError('param_invalid: file'));
+    await expect(client(parted, { token, fetch }).files.create({ fileName: 'n', file: lying(lie), overwrite: false })).rejects.toThrow(new TypeError('param_invalid: file'));
+    await expect(client(raw, { token, fetch }).objects.create({ path: 'a', file: Object.create(Blob.prototype) as Blob })).rejects.toThrow(new TypeError('param_invalid: file'));
+    expect({ ...reads, requests: sent.length }).toEqual({ token: 0, requests: 0 });
+  });
+
+test('a file opened from disk is copied as an argument without its bytes read: 256 MiB sent whole with its length, the memory not grown by its size before or while it is sent', async () => {
+  const folder = mkdtempSync(fileURLToPath(new URL('../.bytes-test-', import.meta.url)));
+  try {
+    const path = join(folder, 'upload.bin');
+    const fd = openSync(path, 'w');
+    for (let mib = 0; mib < 256; mib++) writeSync(fd, Buffer.alloc(MIB, mib));
+    closeSync(fd);
+    const file = await openAsBlob(path);
+    const start = process.memoryUsage();
+    const seen = { length: '', read: 0, before: 0, peak: 0 };
+    const fetch = (async (input: Request) => {
+      seen.length = input.headers.get('content-length') ?? '';
+      seen.before = process.memoryUsage().rss - start.rss;
+      const reader = input.body?.getReader();
+      for (let next = await reader?.read(); next !== undefined && !next.done; next = await reader?.read()) {
+        seen.read += next.value.byteLength;
+        seen.peak = Math.max(seen.peak, process.memoryUsage().arrayBuffers - start.arrayBuffers);
+      }
+      return Response.json({ Key: 'x' });
+    }) as typeof globalThis.fetch;
+    await client(raw, { token: 'k', fetch }).objects.create({ path: 'big.bin', file });
+    expect({ length: seen.length, read: seen.read / MIB, before: seen.before < 128 * MIB, held: seen.peak < 128 * MIB })
+      .toEqual({ length: String(256 * MIB), read: 256, before: true, held: true });
+  } finally { rmSync(folder, { recursive: true, force: true }); }
+}, 30_000);
+
+test("a Blob whose own stream or name says otherwise is sent as the bytes it holds, with their length and its own filename: one request each", async () => {
+  const { sent, fetch } = recording(() => Response.json({ Key: 'x', id: 'x' }));
+  await client(raw, { token: 'k', fetch }).objects.create({ path: 'a', file: lying({ stream: true }) });
+  await client(parted, { token: 'k', fetch }).files.create({ fileName: 'n', file: lying({ stream: true, name: 'x\r\ncontent-type: a/b' }), overwrite: false });
+  expect([sent[0]?.body.toString('utf8'), sent[0]?.length, sent[0]?.type]).toEqual(['the real bytes', '14', 'text/plain']);
+  expect([sent[1]?.body.includes('the real bytes'), sent[1]?.body.includes('other bytes'), sent[1]?.body.includes('filename="real.txt"'),
+    sent[1]?.length === String(sent[1]?.body.length)]).toEqual([true, false, true, true]);
 });
 
 test("an app's raw body that is not the operation's only body, or beside `json` or `multipart`, is refused when its client is built", () => {

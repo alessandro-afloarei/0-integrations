@@ -97,7 +97,8 @@ address, and a name that resolves to one, as
 `ProviderHttpError('request_failed', null, 'address_blocked')`, never retried. It dials only an address its own lookup
 checked, and checks the connected address again before a byte is written, so a name rebound to a private address
 between the two is refused. It answers a redirect without following it, as `redirect: 'manual'` does. It asks for no
-compression (`accept-encoding: identity`, replacing a caller's), and decodes none.
+compression (`accept-encoding: identity`, replacing a caller's), and decodes none. A body of a stated length sends
+exactly that many bytes, or the request fails.
 
 An entry whose host the person types uses it when the app passes no `fetch`:
 
@@ -167,7 +168,8 @@ An operation's dotted id is a path on the client: `'pages.markdown'` is `api.pag
 - A multipart operation sends its form arguments as `multipart/form-data` parts in the order the entry declares them: a
   file part takes a `Blob` (a `File`'s name is its filename; `fs.openAsBlob(path)` reads one from disk without holding
   it in memory), any other a string, a number, a boolean, or an object or list sent as its JSON. A string, a byte array
-  or a stream given for a file part is `param_invalid`. The body is built once, with its exact length, and sent again as
+  or a stream given for a file part is `param_invalid`, and so is a `Blob` whose own `size` or `type` says other than
+  its bytes; the request is sent from a copy over the same bytes, read from disk only as it is sent. The body is built once, with its exact length, and sent again as
   the same bytes on a renewal or a same-origin 307; a multipart call is never retried.
 - A body parameter of type `'bytes'` sends a `Blob` as the whole body, with the `Blob`'s type (else
   `application/octet-stream`) over any other and its size as the length; a renewal or a same-origin 307 sends it again

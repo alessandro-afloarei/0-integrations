@@ -205,6 +205,19 @@ describe('guardedFetch is fetch for what the engine sends', () => {
     expect(answered).toEqual({ length: String(64 * MIB), chunked: null, bytes: 64 * MIB });
   });
 
+  test('hostile: a streamed body longer or shorter than its stated length fails as it is written, its surplus never sent on as a second request on the socket', async () => {
+    const urls: string[] = [];
+    answer = (request, response, body) => { urls.push(`${request.url ?? ''} ${body}`); response.end('ok'); };
+    for (const bytes of [['abcd', 'GET /smuggled HTTP/1.1\r\nhost: stand-in.test\r\n\r\n'], ['ab']]) {
+      const body = new Blob(bytes).stream();
+      await expect(guardedFetch(new Request(`${at}/upload`, { method: 'POST', body, duplex: 'half', headers: { 'content-length': '4' } })))
+        .rejects.toThrow(new TypeError('fetch failed'));
+    }
+    await settled();
+    // The server may read the stated four bytes as the request; nothing after them reaches it.
+    expect(urls.filter(url => url !== '/upload abcd')).toEqual([]);
+  });
+
   test('a Request, as ky sends one, with a JSON body', async () => {
     answer = (request, response, body) => { response.end(`${request.method ?? ''} ${request.url ?? ''} ${body}`); };
     const response = await guardedFetch(new Request(`${at}/items`, { method: 'PUT', body: JSON.stringify({ a: 1 }) }));

@@ -61,12 +61,29 @@ type ClientIdOption<E extends Entry> = [E['auth'][0]['kind']] extends ['oauth2']
 type Given = Readonly<Record<string, unknown>>;
 
 const INVALID = Symbol('invalid');
+/** A platform getter's answer for a value, never a subclass's own: it throws for an object that is no real Blob. */
+const own = (prototype: object, key: string, value: unknown) => Object.getOwnPropertyDescriptor(prototype, key)?.get?.call(value) as unknown;
+/** A `Blob` argument as the platform's own Blob (or File) over the same bytes, read once here: no getter or `stream` of a
+ * subclass reaches the request, and one whose `size` or `type` says other than its bytes is INVALID. A slice shares the
+ * bytes, so a file opened from disk stays there. */
+function platformBlob(value: unknown): Blob | typeof INVALID {
+  if (!(value instanceof Blob)) return INVALID;
+  try {
+    const [size, type] = [own(Blob.prototype, 'size', value), own(Blob.prototype, 'type', value)] as [number, string];
+    if (value.size !== size || value.type !== type) return INVALID;
+    const bytes = Blob.prototype.slice.call(value, 0, size, type);
+    return value instanceof File ? new File([bytes], own(File.prototype, 'name', value) as string, { type }) : bytes;
+  } catch {
+    return INVALID; // no real Blob: the platform's getter refused it
+  }
+}
 /** A value read by its shape: declared keys only, a `key?` missing or null left out, a literal only itself; INVALID when it
  * does not fit. */
 function shaped(shape: Shape, value: unknown): unknown {
+  if (shape === 'bytes') return platformBlob(value);
   if (typeof shape !== 'object') {
     const fits = shape === 'integer' ? Number.isSafeInteger(value) : shape === 'number' ? Number.isFinite(value)
-      : shape === 'bytes' ? value instanceof Blob : isLiteral(shape) ? value === shape : typeof value === shape;
+      : isLiteral(shape) ? value === shape : typeof value === shape;
     return shape === 'unknown' || fits ? value : INVALID;
   }
   if (Array.isArray(shape)) {
