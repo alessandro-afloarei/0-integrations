@@ -18,9 +18,9 @@ export type RequestOptions = {
   signal?: AbortSignal;
 } & ({ json?: unknown; form?: undefined } | { form: Readonly<Record<string, string>>; json?: undefined });
 export type ProviderResponse = { status: number; headers: Headers; data: unknown };
-/** A declared call's options: a raw call's, and an operation's multipart `parts` (in order, each a text or a file), one
- * body at most. */
-export type CallOptions = RequestOptions & { parts?: readonly (readonly [name: string, value: string | Blob])[] };
+/** A declared call's options: a raw call's, and an operation's multipart `parts` (in order, each a text or a file) or a
+ * `file` sent as the whole body; one body at most. */
+export type CallOptions = RequestOptions & { parts?: readonly (readonly [name: string, value: string | Blob])[]; file?: Blob };
 
 /** The request a declared call makes, with what the caller adds: GraphQL is a POST of the query and its variables to
  * the base. The one rule for every declared call (identify, a request revoke, an operation, a paged operation). */
@@ -483,7 +483,7 @@ export function createClient(entry: Entry, input: HttpOptions, beforeSave = fals
   const request = async (path: string, call: CallOptions = {}, { values, appHeaders } = appSide(), named?: string, download = false): Promise<ProviderResponse> => {
     // The call read once, here, and the app's values and headers once a call (a walk's once): what is checked below is
     // what every hop, retry and renewal sends, and nothing of the caller's is read once the token is.
-    const { method = 'GET', query = {}, headers: own = {}, idempotent, signal, json, form, parts } = call;
+    const { method = 'GET', query = {}, headers: own = {}, idempotent, signal, json, form, parts, file } = call;
     // A named base is a fixed URL of the entry: its origin is the call's, and no app's own base moves it.
     const { url: baseUrl, origin } = named === undefined ? based(values) : { url: named, origin: sendable(entry, named).origin };
     const url = new URL(baseUrl + path);
@@ -492,14 +492,14 @@ export function createClient(entry: Entry, input: HttpOptions, beforeSave = fals
     // A path is read after the base, so one without its `/` would run into the base's last segment (`/v1users`).
     if (path !== '' && !path.startsWith('/') && !path.startsWith('?')) throw new TypeError('url_path_relative');
     // A call holds one body: an untyped caller's second would go out under the other's type.
-    if ([json, form, parts].filter(body => body !== undefined).length > 1) throw new ProviderHttpError('request_failed', null);
+    if ([json, form, parts, file].filter(body => body !== undefined).length > 1) throw new ProviderHttpError('request_failed', null);
     for (const [key, value] of Object.entries(query)) url.searchParams.set(key, value);
     // A next link may echo a query credential: `beforeRequest` never sees one.
     for (const name of queried) url.searchParams.delete(name);
     // The body as the bytes sent; the entry's headers, the app's, the call's, then the body's type (JSON's unless one is set).
     const boundary = parts === undefined ? undefined : `0-integrations-${randomUUID()}`;
     const body = form !== undefined ? new URLSearchParams(form).toString() : boundary !== undefined ? multipartBody(parts ?? [], boundary)
-      : json === undefined ? undefined : JSON.stringify(json);
+      : file ?? (json === undefined ? undefined : JSON.stringify(json));
     // A GET holds none: the transport would refuse it only once the token is read.
     if (body !== undefined && method === 'GET') throw new ProviderHttpError('request_failed', null);
     checkCredential(entry, values); // its templates and its header
@@ -507,6 +507,7 @@ export function createClient(entry: Entry, input: HttpOptions, beforeSave = fals
     const headers = headerSet(filledHeaders(entry, values, beforeSave, input.clientId), appHeaders, Object.entries(own));
     if (form !== undefined) headers.set('content-type', 'application/x-www-form-urlencoded;charset=UTF-8');
     else if (boundary !== undefined) headers.set('content-type', `multipart/form-data; boundary=${boundary}`);
+    else if (file !== undefined) headers.set('content-type', file.type || 'application/octet-stream');
     else if (json !== undefined && !headers.has('content-type')) headers.set('content-type', 'application/json');
     // A file's body says its length, which a fetch that sees only a Request's stream cannot read (`guardedFetch`).
     if (body instanceof Blob) headers.set('content-length', String(body.size));

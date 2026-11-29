@@ -93,6 +93,8 @@ const uploads = defineProvider({ ...keyed, http: { ...keyed.http, headers: { 'x-
   operations: { 'files.create': { method: 'POST', path: '/files', multipart: true, result: { id: 'string' },
     params: { name: { in: 'form', type: 'string', required: true }, file: { in: 'form', type: 'bytes', required: true } } } } });
 type Uploads = { files: { create: (args: unknown) => Promise<unknown> } };
+const rawly = defineProvider({ ...keyed, operations: { 'objects.create': { method: 'POST', kind: 'write', path: '/object/{path}', result: { id: 'string' },
+  params: { path: { in: 'path', type: 'string', required: true, segments: true }, file: { in: 'body', type: 'bytes', required: true } } } } });
 const movedTo = (location: string, status = 302) => () => new Response(null, { status, headers: { location } });
 /** `onBase` with one operation on `base`, as an app's own entry built without the types. */
 const basedOn = (base: string) => ({ ...onBase, operations: { op: { base, path: '/a' } } }) as Entry;
@@ -550,6 +552,17 @@ describe('what a step sends is what it read once, and checked, before a secret',
     const api = client(uploads, { token, values: { region: 'eu' }, fetch: http.fetch });
     for (const file of ['kit-bytes', new Uint8Array([1]), new ReadableStream()]) await expect(api.files.create({ name: 'n', file: file as never })).rejects.toThrow(new TypeError('param_invalid: file'));
     expect({ ...reads, requests: http.calls.length }).toEqual({ token: 0, requests: 0 });
+  });
+
+  it('a raw upload refused with a 401 is sent again after the renewal with an identical body: two token reads and two requests', async () => {
+    let answered = 0;
+    const http = fakeFetch([{ url: /./u, respond: () => (answered++ === 0 ? Response.json({}, { status: 401 }) : Response.json({ id: 'x' })) }]);
+    const reads = { token: 0 };
+    const token = () => { reads.token += 1; return Promise.resolve(`tok${String(reads.token)}`); };
+    await client(rawly, { token, values: { region: 'eu' }, fetch: http.fetch }).objects.create({ path: 'a/b', file: new Blob([new Uint8Array([0, 255])]) });
+    expect({ ...reads, requests: http.calls.length, same: Buffer.from(http.calls[0]?.bytes ?? []).equals(Buffer.from(http.calls[1]?.bytes ?? [])),
+      bytes: [...(http.calls[1]?.bytes ?? [])], keys: http.calls.map(sent => sent.headers['x-auth']) })
+      .toEqual({ token: 2, requests: 2, same: true, bytes: [0, 255], keys: ['K eu tok1', 'K eu tok2'] });
   });
 
   it('startConnect reads and checks the client id before it awaits: one id read and zero requests, the id sent the id read and an id refused when read', async () => {

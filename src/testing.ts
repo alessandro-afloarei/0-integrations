@@ -85,9 +85,10 @@ export function fakeFetch(routes: readonly Route[]): { fetch: typeof fetch; call
 }
 
 /** What a derived fake hands an operation's answer function: the request's URL (its credential's query left out), so an
- * answer can name its next page, its path parameters, query, body (JSON, or a form's fields as strings) and headers. */
+ * answer can name its next page, its path parameters, query, body (JSON, a form's fields as strings, or a multipart
+ * body's parts by name), headers, and the body's raw bytes (a file's). */
 export type FakeCall = { url: string; path: Readonly<Record<string, string>>; query: Readonly<Record<string, string>>; body: unknown;
-  headers: Readonly<Record<string, string>> };
+  headers: Readonly<Record<string, string>>; bytes: Uint8Array };
 type Answer = (call: FakeCall) => unknown;
 
 /** Where the derived fake serves every download's bytes: a second origin, as a provider's signed storage host is. */
@@ -96,8 +97,8 @@ const DOWNLOADS = 'https://download.kit.test';
 const kitBytes = () => new Response('kit-bytes', { headers: { 'content-type': 'application/octet-stream', 'content-length': '9' } });
 /** A multipart body's parts by name, in the order sent, as a server's own parser reads them: a part with a filename a
  * File of its bytes, any other its text; a malformed body none. */
-async function partsOf(request: Request, boundary: string): Promise<Record<string, string | File>> {
-  const bytes = Buffer.from(await request.clone().arrayBuffer());
+function partsOf(body: Uint8Array, boundary: string): Record<string, string | File> {
+  const bytes = Buffer.from(body);
   const delimiter = `--${boundary}`;
   const parts: [string, string | File][] = [];
   for (let at = bytes.indexOf(delimiter); at !== -1 && !bytes.subarray(at + delimiter.length).toString('latin1').startsWith('--');) {
@@ -237,11 +238,12 @@ export function fakeProvider<const E extends Entry>(entry: E, data: { key: strin
       const type = request.headers.get('content-type') ?? '';
       // A multipart body as its parts by name, in the order sent: a file a File, a text a string.
       const boundary = /^multipart\/form-data; boundary=(.+)$/u.exec(type)?.[1];
-      const parts = boundary === undefined ? undefined : await partsOf(request, boundary);
-      const text = parts === undefined ? await request.clone().text() : '';
+      const bytes = new Uint8Array(await request.clone().arrayBuffer());
+      const parts = boundary === undefined ? undefined : partsOf(bytes, boundary);
+      const text = parts === undefined ? new TextDecoder().decode(bytes) : '';
       const value = await answer({ url: url.href, path: Object.fromEntries(placeholders(template).map((name, at) => [name, decodeURIComponent(params[at] ?? '')])),
         query: Object.fromEntries(url.searchParams), body: parts ?? (type.startsWith('application/x-www-form-urlencoded') ? Object.fromEntries(new URLSearchParams(text)) : parseJson(text)),
-        headers: Object.fromEntries(request.headers) }, request);
+        headers: Object.fromEntries(request.headers), bytes }, request);
       return value instanceof Response ? value : value === undefined ? Response.json({ error: 'not_found' }, { status: 404 }) : Response.json(value);
     } }];
   };
@@ -277,8 +279,8 @@ export function fakeProvider<const E extends Entry>(entry: E, data: { key: strin
     if (listed && n > 2) return op.records === undefined ? [] : (write(body, op.records, []), body);
     return shape.kind === 'linkHeader' && n === 1 ? Response.json(body, { headers: { link: `<${next.href}>; rel="next"` } }) : body;
   };
-  /** A multipart operation is answered only when every required part is there, each in the order the entry declares, a
-   * file part a File of `kit-bytes` and any other a string, as a provider that parses the form answers. */
+  /** A multipart operation is answered from its `result` only when every required part is there, each in the order the
+   * entry declares, a file part a File of `kit-bytes` and any other a string, as a provider that parses the form answers. */
   const parted = (op: Operation, answer: Answer): Answer => async call => {
     if (!op.multipart) return answer(call);
     const declared = Object.entries(op.params ?? {}).filter(([, param]) => param.in === 'form');
@@ -290,6 +292,11 @@ export function fakeProvider<const E extends Entry>(entry: E, data: { key: strin
       && Object.keys(sent).join('\n') === declared.map(([name]) => name).filter(name => Object.hasOwn(sent, name)).join('\n');
     return whole ? answer(call) : Response.json({ error: 'invalid_request' }, { status: 400 });
   };
+  /** A raw upload (a body parameter of type `'bytes'`) is answered from its `result` only when its body is `kit-bytes`,
+   * sent as `application/octet-stream` with its length. */
+  const whole = (op: Operation, answer: Answer): Answer => call => (!Object.values(op.params ?? {}).some(param => param.in === 'body' && param.type === 'bytes')
+    || (new TextDecoder().decode(call.bytes) === 'kit-bytes' && call.headers['content-type'] === 'application/octet-stream'
+      && call.headers['content-length'] === String(call.bytes.length)) ? answer(call) : Response.json({ error: 'invalid_request' }, { status: 400 }));
   /** With `json`, a request is answered only when its body is a JSON object sent as JSON, as a provider that requires one answers. */
   const bodied = (json: true | undefined, answer: Answer): Answer => call => (json && (typeof call.body !== 'object' || call.body === null
     || Array.isArray(call.body) || !/^application\/(.+\+)?json(;|$)/u.test(call.headers['content-type'] ?? ''))
@@ -306,16 +313,16 @@ export function fakeProvider<const E extends Entry>(entry: E, data: { key: strin
   const identifyQuery = new URL(`https://kit.test${identify?.path ?? ''}`).searchParams;
   for (const [name, value] of Object.entries(identify?.query ?? {})) identifyQuery.set(name, value);
   for (const [id, op] of Object.entries(entry.operations ?? {})) {
-    const own = (Object.hasOwn(operations, id) ? operations[id] : undefined) ?? derived(op);
+    const own = (Object.hasOwn(operations, id) ? operations[id] : undefined) ?? whole(op, parted(op, derived(op)));
     // An answer on identify's request holds identify's answer too, so the sign-in it shares reads its account: `account`
     // over it at its own keys, else the default kit values where it holds none.
     const onIdentify = identify !== undefined && identify.base === op.base && ('graphql' in op ? op.graphql === identify.graphql
       : identify.graphql === undefined && (op.method ?? 'GET') === (identify.method ?? 'GET') && op.path === (identify.path ?? ''));
     // Identify's `json` holds on identify's own call, never on an operation's at another query.
     const answer: Answer = call => bodied(op.json ?? (onIdentify && new URL(call.url).searchParams.toString() === identifyQuery.toString() ? identify.json : undefined),
-      parted(op, onIdentify ? async call => { const value = await own(call);
+      onIdentify ? async call => { const value = await own(call);
       return typeof value === 'object' && value !== null && !Array.isArray(value) && !(value instanceof Response)
-        ? identified(structuredClone(value) as Record<string, unknown>) : value; } : own))(call);
+        ? identified(structuredClone(value) as Record<string, unknown>) : value; } : own)(call);
     if ('graphql' in op) graphql.push([base(callBase(entry, op).baseUrl), op.graphql, answer]);
     else paths.push([base(callBase(entry, op).baseUrl), op.method ?? 'GET', op.path, op, answer]);
   }

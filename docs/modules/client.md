@@ -169,6 +169,9 @@ An operation's dotted id is a path on the client: `'pages.markdown'` is `api.pag
   it in memory), any other a string, a number, a boolean, or an object or list sent as its JSON. A string, a byte array
   or a stream given for a file part is `param_invalid`. The body is built once, with its exact length, and sent again as
   the same bytes on a renewal or a same-origin 307; a multipart call is never retried.
+- A body parameter of type `'bytes'` sends a `Blob` as the whole body, with the `Blob`'s type (else
+  `application/octet-stream`) over any other and its size as the length; a renewal or a same-origin 307 sends it again
+  whole.
 - A download (`result: 'bytes'`) answers the platform `Response`, its body unread: buffer it
   (`await response.arrayBuffer()`) or stream it (`response.body`); a body that breaks rejects that read with
   `TypeError('terminated')` and is never sent again. `timeoutMs` bounds the wait for the headers, and the call's

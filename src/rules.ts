@@ -63,10 +63,12 @@ export function argumentShape(op: Operation, path: Path): Shape | undefined {
  * the operation has no parameter of the other of the two, and a header one only as a scalar, never `nullable`, never
  * named `content-type`, `host` or a sign-in's credential header (`authorization` unless its `send` names another).
  * `segments` stands on a `path` parameter alone; a `form` one is a scalar, or under `multipart` a file part (`'bytes'`)
- * or an object or list sent as its JSON; no other parameter's type is or holds `'bytes'`. */
+ * or an object or list sent as its JSON; a `body` one of type `'bytes'` is the whole body, the operation's only body
+ * parameter; no other parameter's type is or holds `'bytes'`. */
 export function placed(entry: Entry, op: Operation, name: string, param: Param): boolean {
   const part = param.in === 'form' && op.multipart === true;
-  if ((param.segments !== undefined && param.in !== 'path') || (bytesIn(param.type) && !(part && param.type === 'bytes'))
+  const whole = param.in === 'body' && Object.values(op.params ?? {}).filter(each => each.in === 'body').length === 1;
+  if ((param.segments !== undefined && param.in !== 'path') || (bytesIn(param.type) && !((part || whole) && param.type === 'bytes'))
     || (param.in === 'form' && !part && typeof param.type === 'object')) return false;
   const credentials = entry.auth.map(auth => ('send' in auth && 'header' in auth.send ? auth.send.header : 'authorization').toLowerCase());
   if (param.in === 'header') return !('graphql' in op) && param.nullable === undefined && typeof param.type !== 'object'

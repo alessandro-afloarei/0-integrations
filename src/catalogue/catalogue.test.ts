@@ -1005,7 +1005,6 @@ test.each<[Rule, Entry]>([
   ] as const).map(([rule, operations]): [Rule, Entry] => [rule, defineProvider({ ...key, auth: [{ kind: 'key' }], fields: [secret], operations })]),
   ...([
     [PLACED, { get: { path: '/items', params: { q: { in: 'query', type: 'string', segments: true } } } }],
-    [PLACED, { add: { method: 'POST', path: '/items', params: { file: { in: 'body', type: 'bytes' } } } }],
     [PLACED, { add: { method: 'POST', path: '/items', params: { file: { in: 'body', type: { content: 'bytes' } } } } }],
     [BYTES_PLACED, { get: { path: '/items', result: { content: 'bytes' } } }],
     [BYTES_PLACED, { get: { path: '/items', result: ['bytes'] } }],
@@ -1019,6 +1018,9 @@ test.each<[Rule, Entry]>([
     [MULTIPART_PLACED, { add: { method: 'POST', kind: 'read', path: '/items', multipart: true } }],
     [MULTIPART_PLACED, { add: { method: 'POST', path: '/items', multipart: true, params: { 'a name': { in: 'form', type: 'string' } } } }],
     [PLACED, { add: { method: 'POST', path: '/items', params: { file: { in: 'form', type: 'bytes' } } } }],
+    [PLACED, { add: { method: 'POST', path: '/items', params: { file: { in: 'body', type: 'bytes' }, name: { in: 'body', type: 'string' } } } }],
+    [MULTIPART_PLACED, { add: { method: 'POST', path: '/items', multipart: true, params: { file: { in: 'body', type: 'bytes' } } } }],
+    [JSON_PLACED, { add: { method: 'POST', path: '/items', json: true, params: { file: { in: 'body', type: 'bytes' } } } }],
     [PLACED, { add: { method: 'POST', path: '/items', multipart: true, params: { file: { in: 'form', type: { inner: 'bytes' } } } } }],
   ] as const).map(([rule, operations]): [Rule, Entry] => [rule, { ...key, auth: [{ kind: 'key' }], fields: [secret], operations }]),
   ...([
@@ -1678,6 +1680,8 @@ test('an entry whose operations keep every rule passes them all', () => {
       'files.create': { docs: 'https://k.test/docs/files', method: 'POST', path: '/files', multipart: true, base: 'upload',
         params: { file: { in: 'form', type: 'bytes', required: true }, fileName: { in: 'form', type: 'string', required: true },
           tags: { in: 'form', type: ['string'] }, overwriteFile: { in: 'form', type: false, required: true } }, result: { fileId: 'string' } },
+      'objects.create': { docs: 'https://k.test/docs/objects-create', method: 'POST', path: '/objects/{key}', result: { key: 'string' },
+        params: { key: { in: 'path', type: 'string', required: true, segments: true }, file: { in: 'body', type: 'bytes', required: true } } },
       'objects.download': { docs: 'https://k.test/docs/objects', path: '/objects/{key}', result: 'bytes',
         params: { key: { in: 'path', type: 'string', required: true, segments: true } } },
     } });

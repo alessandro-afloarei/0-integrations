@@ -98,6 +98,7 @@ const bare = () => Object.create(null) as Record<string, unknown>;
 function operationRequest(id: string, op: Operation, args: Given, signal?: AbortSignal): [string, CallOptions] {
   const at = { path: bare(), query: bare(), body: bare(), form: bare(), variables: bare(), header: bare() };
   const parts: [string, string | Blob][] = []; // a multipart operation's form arguments, in declared order
+  let file: Blob | undefined; // a body parameter of type 'bytes': the whole body
   const given = bare(); // each argument as checked, for `anyOf`
   for (const [name, param] of Object.entries(op.params ?? {})) {
     const value = Object.hasOwn(args, name) ? args[name] : undefined;
@@ -117,6 +118,7 @@ function operationRequest(id: string, op: Operation, args: Given, signal?: Abort
     given[name] = checked;
     // A part is a file (a Blob), a scalar's text or an object's or a list's JSON text.
     if (param.in === 'form' && op.multipart) parts.push([name, checked instanceof Blob ? checked : scalar ? String(checked) : JSON.stringify(checked)]);
+    else if (checked instanceof Blob) file = checked;
     else at[param.in][name] = param.in === 'body' || param.in === 'variables' ? checked
       : param.in === 'path' ? segments.map(encodeURIComponent).join('/') : String(checked);
   }
@@ -130,7 +132,7 @@ function operationRequest(id: string, op: Operation, args: Given, signal?: Abort
     ...(Object.keys(at.header).length > 0 ? { headers: at.header as Record<string, string> } : {}),
     // A provider may require a JSON body: an operation with a body parameter, or `json`, always sends one.
     // One operation never declares both (`param_unplaced`).
-    ...(op.multipart ? { parts } : op.json || Object.values(op.params ?? {}).some(param => param.in === 'body') ? { json: at.body }
+    ...(op.multipart ? { parts } : file ? { file } : op.json || Object.values(op.params ?? {}).some(param => param.in === 'body') ? { json: at.body }
       : Object.values(op.params ?? {}).some(param => param.in === 'form') ? { form: at.form as Record<string, string> } : {}),
     variables: at.variables, idempotent: read, ...(signal ? { signal } : {}) });
 }

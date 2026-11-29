@@ -71,6 +71,7 @@ one takes five steps:
      `'bytes'`; a path value that holds an object key's `/` is a `path` parameter declared `segments`;
    - a request whose page requires a `multipart/form-data` body declares `multipart: true`, its `form` parameters its
      parts, in the page's order; a file part is a `form` parameter of type `'bytes'`;
+   - an upload whose page takes the file's bytes as the whole body declares one `body` parameter of type `'bytes'`;
    - an operation whose page puts it on another fixed base of the provider (another path outside a base that holds an
      id, or a second host) names that base, written out in `http.bases`, as its `base`;
    - a request with no body parameter whose page marks its body required, or states that every request carries a JSON

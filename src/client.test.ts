@@ -939,3 +939,32 @@ test("an app's multipart operation with no place for it is refused when its clie
   expect(() => client(entry({ method: 'POST', path: '/a', params: { f: { in: 'form', type: { a: 'string' } } } }), { token: 'k' })).toThrow(new TypeError('param_unplaced: op f'));
   expect(() => client(entry({ method: 'POST', path: '/a', multipart: true, params: { f: { in: 'form', type: { file: 'bytes' } } } }), { token: 'k' })).toThrow(new TypeError('param_unplaced: op f'));
 });
+
+const raw = defineProvider({ id: 'raw', name: 'Raw', auth: [{ kind: 'key' }], http: { baseUrl: BASE, headers: { 'content-type': 'application/vnd.api+json' } },
+  operations: { 'objects.create': { method: 'POST', kind: 'write', path: '/object/{path}', result: { Key: 'string' },
+    params: { path: { in: 'path', type: 'string', required: true, segments: true }, file: { in: 'body', type: 'bytes', required: true } } } } });
+
+test("a raw upload sends the Blob as the whole body, its own type over the entry's and the app's (else application/octet-stream) and its size", async () => {
+  const { sent, fetch } = recording(() => Response.json({ Key: 'x' }));
+  const api = client(raw, { token: 'k', fetch, headers: { 'content-type': 'text/xml' } });
+  await api.objects.create({ path: 'docs/a b.pdf', file: new Blob([new Uint8Array([0, 255, 7])], { type: 'application/pdf' }) });
+  await api.objects.create({ path: 'docs/c', file: new Blob(['kit-bytes']) });
+  expect(sent.map(one => [one.url, one.type, one.length, [...one.body]])).toEqual([[`${BASE}/object/docs/a%20b.pdf`, 'application/pdf', '3', [0, 255, 7]],
+    [`${BASE}/object/docs/c`, 'application/octet-stream', '9', [...Buffer.from('kit-bytes')]]]);
+});
+
+test('a raw upload refused with a 401 is sent again whole after the renewal: two token reads, two requests with identical bodies', async () => {
+  const tokens = ['k1', 'k2'];
+  const { sent, fetch } = recording(() => Response.json({}, { status: 401 }), () => Response.json({ Key: 'x' }));
+  await client(raw, { token: () => Promise.resolve(tokens.shift() ?? 'k3'), fetch }).objects.create({ path: 'a', file: new Blob(['kit-bytes']) });
+  expect([tokens.length, sent.map(one => one.key), sent[0]?.body.equals(sent[1]?.body ?? Buffer.alloc(0))]).toEqual([0, ['Bearer k1', 'Bearer k2'], true]);
+});
+
+test("an app's raw body that is not the operation's only body, or beside `json` or `multipart`, is refused when its client is built", () => {
+  const entry = (op: object) => ({ id: 'w', name: 'W', auth: [{ kind: 'key' }], http: { baseUrl: BASE }, operations: { op } }) as Entry;
+  const file = { in: 'body', type: 'bytes', required: true };
+  expect(() => client(entry({ method: 'POST', path: '/a', params: { file, name: { in: 'body', type: 'string' } } }), { token: 'k' })).toThrow(new TypeError('param_unplaced: op file'));
+  expect(() => client(entry({ method: 'POST', path: '/a', json: true, params: { file } }), { token: 'k' })).toThrow(TypeError);
+  expect(() => client(entry({ method: 'POST', path: '/a', multipart: true, params: { file } }), { token: 'k' })).toThrow(TypeError);
+  expect(() => client(entry({ method: 'POST', path: '/a', params: { file } }), { token: 'k' })).not.toThrow();
+});

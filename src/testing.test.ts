@@ -177,7 +177,7 @@ describe('fakeProvider', () => {
     await expect(api.pages.markdown({ pageId: 'p 1' })).resolves.toEqual({ markdown: '# Plan', truncated: false });
     expect(fake.calls[0]?.url).toBe('https://api.notion.com/v1/pages/p%201/markdown?markdown_version=v2');
     expect(calls).toEqual([{ url: 'https://api.notion.com/v1/pages/p%201/markdown?markdown_version=v2', path: { pageId: 'p 1' }, query: { markdown_version: 'v2' }, body: undefined,
-      headers: { authorization: 'Bearer k', 'content-type': 'application/json', 'notion-version': '2026-03-11' } }]);
+      headers: { authorization: 'Bearer k', 'content-type': 'application/json', 'notion-version': '2026-03-11' }, bytes: new Uint8Array() }]);
     await expect(client(notion, { token: 'x', fetch: fake.fetch }).pages.markdown({ pageId: 'p' })).rejects.toMatchObject({ code: 'rejected' });
   });
 
@@ -201,7 +201,8 @@ describe('fakeProvider', () => {
     const { fetch } = fakeFetch(fakeProvider(fireflies, { key: 'k', operations: { user: call => { calls.push(call); return { data: { user } }; } } }));
     await expect(client(fireflies, { token: 'k', fetch }).user()).resolves.toEqual({ data: { user } });
     expect(calls).toEqual([{ url: 'https://api.fireflies.ai/graphql', path: {}, query: {}, body: { query: fireflies.operations.user.graphql, variables: {} },
-      headers: { authorization: 'Bearer k', 'content-type': 'application/json' } }]);
+      headers: { authorization: 'Bearer k', 'content-type': 'application/json' },
+      bytes: new TextEncoder().encode(JSON.stringify({ query: fireflies.operations.user.graphql, variables: {} })) }]);
     await expect(fetch('https://api.fireflies.ai/graphql', { method: 'POST', headers: { authorization: 'Bearer k' },
       body: JSON.stringify({ query: 'query Other { other }' }) }))
       .rejects.toThrow('fakeProvider: no answer for this GraphQL query at POST https://api.fireflies.ai/graphql');
@@ -351,6 +352,22 @@ describe('fakeProvider', () => {
     expect([Object.keys(body ?? {}), body?.fileName, body?.file instanceof File, body?.overwrite]).toEqual([['fileName', 'file', 'overwrite'], 'n', true, 'false']);
   });
 
+  test("a raw upload is answered only with a body of `kit-bytes` as application/octet-stream and its length, else 400; an app's function gets its bytes", async () => {
+    const rawly = defineProvider({ id: 'rawly', name: 'Rawly', fields: [{ name: 'apiKey', title: 'API key', secret: true }], auth: [{ kind: 'key' }],
+      http: { baseUrl: 'https://api.rawly.test' },
+      operations: { 'objects.create': { method: 'POST', kind: 'write', path: '/object/{path}', result: { Key: 'string' },
+        params: { path: { in: 'path', type: 'string', required: true, segments: true }, file: { in: 'body', type: 'bytes', required: true } } } } });
+    const { fetch } = fakeFetch(fakeProvider(rawly, { key: 'k' }));
+    const api = client(rawly, { token: 'k', fetch });
+    await expect(api.objects.create({ path: 'a/b.bin', file: new Blob(['kit-bytes'], { type: 'application/octet-stream' }) })).resolves.toEqual({ Key: 'kit-1' });
+    await expect(api.objects.create({ path: 'a/b.bin', file: new Blob(['other']) })).rejects.toMatchObject({ code: 'request_failed', status: 400 });
+    await expect(api.objects.create({ path: 'a/b.bin', file: new Blob(['kit-bytes'], { type: 'text/plain' }) })).rejects.toMatchObject({ status: 400 });
+    const seen: number[][] = [];
+    const own = fakeFetch(fakeProvider(rawly, { key: 'k', operations: { 'objects.create': call => { seen.push([...call.bytes]); return { Key: 'own' }; } } }));
+    await client(rawly, { token: 'k', fetch: own.fetch }).objects.create({ path: 'a', file: new Blob([new Uint8Array([0, 255])]) });
+    expect(seen).toEqual([[0, 255]]);
+  });
+
   test('`/items` and `/items/` are two paths, as the engine sends them', async () => {
     const slashed = defineProvider({ id: 'slashed', name: 'Slashed', fields: [{ name: 'apiKey', title: 'API key', secret: true }],
       auth: [{ kind: 'key' }], http: { baseUrl: 'https://api.slashed.test' },
@@ -419,7 +436,7 @@ describe('fakeProvider', () => {
     await expect(api.notes.create({ text: 'a & b', pinned: true })).resolves.toEqual({ by: 'create' });
     await expect(api.notes.update({ id: 7 })).resolves.toEqual({ by: 'update' });
     expect(calls).toEqual([{ url: 'https://api.formed.test/notes', path: {}, query: {}, body: { text: 'a & b', pinned: 'true' },
-      headers: { authorization: 'Bearer k', 'content-type': 'application/x-www-form-urlencoded;charset=UTF-8' } }]);
+      headers: { authorization: 'Bearer k', 'content-type': 'application/x-www-form-urlencoded;charset=UTF-8' }, bytes: new TextEncoder().encode('text=a+%26+b&pinned=true') }]);
   });
 
   test("lemlist's create and update share a route: the update answers a body carrying its required contactId", async () => {

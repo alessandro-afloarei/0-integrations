@@ -1,4 +1,8 @@
 // What only a real stream shows: chunks, compression, a cut body, a reset, and bodies past the caps.
+import { createHash } from 'node:crypto';
+import { closeSync, mkdtempSync, openAsBlob, openSync, rmSync, writeSync } from 'node:fs';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { brotliCompressSync, deflateSync, gzipSync } from 'node:zlib';
 import { afterEach, beforeEach, expect, test } from 'vitest';
 import { defineProvider } from '0-integrations/catalogue';
@@ -87,4 +91,31 @@ test('a multipart body reaches a real parser with its parts in declared order, a
     length: arrived.map(one => one.length), chunked: arrived.map(one => one.chunked), same: first?.equals(second ?? Buffer.alloc(0)) })
     .toEqual({ ordered: true, file: true, length: Array(2).fill(String(first?.length)), chunked: [undefined, undefined], same: true });
   function api() { return client(parted, { token: 'k', fetch: world.fetch }); }
+});
+
+const rawly = defineProvider({ ...mech, http: { baseUrl: base },
+  operations: { 'objects.create': { method: 'POST', kind: 'write', path: '/object/{path}', result: { Key: 'string' },
+    params: { path: { in: 'path', type: 'string', required: true, segments: true }, file: { in: 'body', type: 'bytes', required: true } } } } });
+
+test('a disk-backed Blob of 64 MiB is sent as the whole body with its length, and a 401 renewal sends it again whole', async () => {
+  const folder = mkdtempSync(fileURLToPath(new URL('../../.bytes-test-', import.meta.url)));
+  try {
+    const path = join(folder, 'upload.bin');
+    const fd = openSync(path, 'w');
+    for (let mib = 0; mib < 64; mib++) writeSync(fd, Buffer.alloc(1024 * 1024, mib));
+    closeSync(fd);
+    const lengths: (string | undefined)[] = [];
+    const answer = (status: number, body: unknown) => (request: import('node:http').IncomingMessage, response: import('node:http').ServerResponse) => {
+      lengths.push(request.headers['content-length']);
+      response.writeHead(status, { 'content-type': 'application/json' }).end(JSON.stringify(body));
+    };
+    world.script(any, answer(401, {}), answer(200, { Key: 'k' }));
+    const tokens = ['k1', 'k2'];
+    await expect(client(rawly, { token: () => Promise.resolve(tokens.shift() ?? 'k3'), fetch: world.fetch })
+      .objects.create({ path: 'big/upload.bin', file: await openAsBlob(path) })).resolves.toEqual({ Key: 'k' });
+    const digest = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex');
+    expect({ lengths, sizes: world.seen.map(call => call.bytes.length), same: digest(world.seen[0]?.bytes ?? new Uint8Array()) === digest(world.seen[1]?.bytes ?? new Uint8Array()),
+      keys: world.seen.map(call => call.headers.authorization), type: world.seen[0]?.headers['content-type'] })
+      .toEqual({ lengths: Array(2).fill(String(64 * 1024 * 1024)), sizes: Array(2).fill(64 * 1024 * 1024), same: true, keys: ['Bearer k1', 'Bearer k2'], type: 'application/octet-stream' });
+  } finally { rmSync(folder, { recursive: true, force: true }); }
 });

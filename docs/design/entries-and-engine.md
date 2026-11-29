@@ -978,6 +978,9 @@ type Shape = 'string' | 'integer' | 'number' | 'boolean' | 'unknown' | 'bytes' |
   and its exact length, and a resend sends the same bytes. A multipart operation is a write, never retried. It is never
   a GET or GraphQL, and never beside `json` or a `body` parameter (the table test refuses each, and `client()` refuses
   an app's own with `multipart_unplaced: <id>`).
+- A `body` parameter of type `'bytes'` is the whole body: the operation's only `body` parameter, never beside `json` or
+  `multipart`, sent as the `Blob`'s bytes with `content-type` the `Blob`'s `type`, else `application/octet-stream`,
+  over the entry's and the app's, and `content-length` its size.
 - `segments: true` on a `path` parameter fills its placeholder with the value split on `/`, each part encoded, joined by
   `/`; an empty part, `.` or `..` is `param_invalid: <name>` before anything is sent.
 - A path's `{name}` must be a declared `path` parameter, and a shape constant is written `as const` (widened, its
