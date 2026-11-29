@@ -2245,6 +2245,37 @@ describe("a download's redirect to another origin", () => {
     expect([await answer.text(), clones.ok, reads.token, fake.calls.length]).toEqual(['bytes', 0, 1, 2]);
   });
 
+  /** A 2xx of `bytes` whose body records each `cancel()`, answered after `delayMs` whatever the request's signal says. */
+  const recorded = (delayMs: number) => {
+    const body = { cancels: 0 };
+    const fetch: typeof globalThis.fetch = () => new Promise(resolve => {
+      setTimeout(() => {
+        resolve(new Response(new ReadableStream({ start(controller) { controller.enqueue(new TextEncoder().encode('bytes')); }, cancel() { body.cancels += 1; } })));
+      }, delayMs);
+    });
+    return { body, fetch };
+  };
+
+  test("hostile: a download's 2xx that arrives after the call timed out has its body cancelled, never left open: one token read, one request", async () => {
+    const { reads, token } = counted();
+    const late = recorded(80);
+    const timed = defineProvider({ ...drive, http: { ...drive.http, timeoutMs: 20 } });
+    const fetch = vi.fn(late.fetch);
+    await expect(client(timed, { token, fetch }).items.download({ id: 'i1' })).rejects.toMatchObject({ code: 'unavailable' });
+    await vi.waitFor(() => { expect(late.body.cancels).toBe(1); }, { timeout: 500 });
+    expect({ ...reads, requests: fetch.mock.calls.length }).toEqual({ token: 1, requests: 1 });
+  });
+
+  test("a download's 2xx in time is handed over with its body, never cancelled: one token read, one request", async () => {
+    const { reads, token } = counted();
+    const prompt = recorded(0);
+    const fetch = vi.fn(prompt.fetch);
+    const answer = await client(drive, { token, fetch }).items.download({ id: 'i1' });
+    const reader = answer.body?.getReader();
+    const first = await reader?.read();
+    expect([Buffer.from(first?.value ?? []).toString(), prompt.body.cancels, reads.token, fetch.mock.calls.length]).toEqual(['bytes', 0, 1, 1]);
+  });
+
   test("a call that is no download keeps its redirect to another origin unfollowed: request_failed, one request", async () => {
     const fake = routes(moved(SIGNED));
     await expect(client(drive, { token: 'tok', fetch: fake.fetch }).items.get({ id: 'i1' })).rejects.toMatchObject({ code: 'request_failed', status: 302 });

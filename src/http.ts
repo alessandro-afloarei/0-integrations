@@ -421,12 +421,21 @@ export function createClient(entry: Entry, input: HttpOptions, beforeSave = fals
     const headers = headerSet(prepared, credential ? [credential] : []);
     // A download's 2xx is kept here as the transport answered it, and ky is handed a bodiless copy of its status and
     // headers: ky passes every response it gets to its hook as a clone, a tee of its body. Any other answer goes to ky
-    // as it is, so the hook below decides its retry.
+    // as it is, so the hook below decides its retry. A 2xx kept is handed to the caller or cancelled, on every path: one
+    // that arrives once this hop has ended (after its timeout or the caller's abort), and one this hop leaves for an
+    // error or another attempt, has its body cancelled, never left open.
     let kept: Response | undefined;
+    let ended = false;
+    const release = () => {
+      void kept?.body?.cancel().catch(() => undefined);
+      kept = undefined;
+    };
     const keeping: typeof globalThis.fetch = async (...args) => {
       const answer = await fetch(...args);
       if (answer.status < 200 || answer.status > 299) return answer;
+      release();
       kept = answer;
+      if (ended) release();
       return new Response(null, { status: answer.status, headers: answer.headers });
     };
     try {
@@ -473,7 +482,11 @@ export function createClient(entry: Entry, input: HttpOptions, beforeSave = fals
       const response = await pending;
       // Only a 2xx gets here. A download's goes over as a fresh Response over the body the transport answered, never read
       // or teed here: ky's own body reads race its timeout, which bounds the wait for the headers alone.
-      if (download && kept !== undefined) return { status: kept.status, headers: kept.headers, data: new Response(kept.body, kept) };
+      if (download && kept !== undefined) {
+        const handed = kept;
+        kept = undefined;
+        return { status: handed.status, headers: handed.headers, data: new Response(handed.body, handed) };
+      }
       const text = await pending.text();
       const answer = { status: response.status, headers: response.headers, data: parseJson(text) };
       if (text.trim() === '') emptyAnswers.add(answer);
@@ -485,6 +498,9 @@ export function createClient(entry: Entry, input: HttpOptions, beforeSave = fals
       }
       if (isNetworkError(error) || isTimeoutError(error) || signal?.aborted) throw new ProviderHttpError('unavailable', null);
       throw error;
+    } finally {
+      ended = true;
+      release();
     }
   }
 
