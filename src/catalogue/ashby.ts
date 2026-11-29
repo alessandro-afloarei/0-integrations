@@ -29,13 +29,15 @@ export const ashby = defineProvider({
   // The first page posts no cursor; "Continue using `nextCursor` until `moreDataAvailable` is `false`":
   // https://developers.ashbyhq.com/docs/pagination-and-incremental-sync
   paging: { cursor: { kind: 'cursor', next: 'nextCursor', more: 'moreDataAvailable', send: { body: 'cursor' } } },
-  // `sha256=` and the hex HMAC-SHA256 of the raw body, keyed with the webhook's secret token. Deduped on the event's
-  // `webhookActionId` with its `action`: related webhooks of one event "are generated with the same `webhookActionId`".
-  // A delivery may hold, whole, a candidate's email and phone numbers, custom field values, an offer's salary, file
+  // `sha256=` and the hex HMAC-SHA256 of the raw body, keyed with the webhook's secret token. No delivery id: the
+  // body's `webhookActionId` "will be the same across retries for a single event", and related webhooks of one event
+  // "are generated with the same `webhookActionId`", so an app that dedupes does so on its own reading of both. A
+  // delivery may hold, whole, a candidate's email and phone numbers, custom field values, an offer's salary, file
   // handles, survey answers and the IP an application came from:
   // https://developers.ashbyhq.com/docs/authenticating-webhooks
+  // https://developers.ashbyhq.com/docs/common-payload-data
   // https://developers.ashbyhq.com/docs/related-webhooks
-  webhook: { kind: 'hmac', header: 'ashby-signature', prefix: 'sha256=', deliveryId: { body: ['webhookActionId', 'action'] } },
+  webhook: { kind: 'hmac', header: 'ashby-signature', prefix: 'sha256=' },
   operations: {
     'jobs.list': { docs: `${ref}/joblist`, method: 'POST', kind: 'read', path: '/job.list', paging: 'cursor', records: 'results',
       params: { status: { in: 'body', type: ['string'], description: 'Draft, Open, Closed or Archived.' }, ...page },
