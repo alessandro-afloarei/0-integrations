@@ -437,11 +437,13 @@ type TokenRequest = { url: Template; body: Record<string, Template>; json?: true
     (every byte but `A–Z a–z 0–9 - . _ ~`, uppercase hex), the query's names and values encoded the same way and sorted
     by name, then value; a path with no segment is `/`. A path value (an operation's path parameter, a base's path
     placeholder) is one segment and holds no `/`, which would go as `%2F` where S3 reads an object key's `/` unencoded:
-    `param_invalid` or `base_value_invalid` before the secret is read. A part that does not decode, and a query
-    parameter named `x-amz-*` in any case (a pre-signed URL), are `request_failed` before the secret is read; a redirect
-    to such a URL is answered as it is. The signature is computed for each attempt, after `beforeRequest` and the one
+    `param_invalid` or `base_value_invalid` before the secret is read. An object key with `/` is a path parameter
+    declared `segments`: each part is encoded as above, the `/` between them kept, as S3 signs a key, so the path sent
+    is the canonical URI; an empty part, `.` or `..` is `param_invalid` before the secret is read. A part that does not
+    decode, and a query parameter named `x-amz-*` in any case (a pre-signed URL), are `request_failed` before the
+    secret is read; a same-origin redirect to such a URL is answered as it is. The signature is computed for each attempt, after `beforeRequest` and the one
     secret read, from the call's checked copy: a retry and a same-origin redirect hop are signed again with their own
-    time and URL; the body and every other header are the same bytes. A request is never signed for another origin: a
+    time and URL, an operation's named base for its own host (an app's `baseUrl` never moves it); the body and every other header are the same bytes. A request is never signed for another origin: a
     download's hop away is bare, as every entry's is.
   - The access key id is 1 to 128 printable ASCII characters without a space, `,`, `/`, `;` or `=`, and the region 1 to
     64 of `a–z`, `0–9` and `-`: else `header_value_invalid` before the secret is read. A host placeholder no field

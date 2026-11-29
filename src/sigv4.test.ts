@@ -332,6 +332,69 @@ describe("a signed download's hop to another origin", () => {
   });
 });
 
+describe('a signed entry with the bytes and request kinds of other entries', () => {
+  // Path-style: the bucket is the base's segment, and a key's `/` separate its segments.
+  const segmented = defineProvider({ ...signed, http: { ...signed.http, baseUrl: 'https://s3.kit.test/{bucket}', host: 's3.kit.test', xml: true,
+    bases: { upload: 'https://up.s3.kit.test' } }, errors: { detail: 'Error.Code' },
+  fields: [...fields, { name: 'tag', title: 'Tag', optional: true }],
+  operations: {
+    'objects.get': { path: '/{key}', result: { R: { Key: 'string' } }, params: { key: { in: 'path', type: 'string', required: true, segments: true } } },
+    'objects.find': { path: '/{key}', noContent: 'null', result: { R: { Key: 'string' } }, params: { key: { in: 'path', type: 'string', required: true } } },
+    'objects.download': { path: '/{key}', result: 'bytes', params: { key: { in: 'path', type: 'string', required: true, segments: true } } },
+    'objects.head': { base: 'upload', path: '/a' } } });
+  type Segmented = { objects: { get: (args: { key: string }) => Promise<unknown>; find: (args: { key: string }) => Promise<unknown>;
+    download: (args: { key: string }) => Promise<Response>; head: () => Promise<unknown> } };
+  const api = (http: ReturnType<typeof stub>, options: Record<string, unknown> = {}) =>
+    client(segmented, { token: http.token, values, fetch: http.http.fetch, ...options }) as unknown as Segmented;
+  const xml = (text: string, status = 200) => () => new Response(text, { status, headers: { 'content-type': 'application/xml' } });
+
+  test("a key's segments are each encoded as S3 signs a key, its `/` kept: the path sent is the path signed", async () => {
+    const http = stub(xml('<R><Key>k</Key></R>'), xml('<R><Key>k</Key></R>'), xml('<R><Key>k</Key></R>'));
+    await api(http).objects.get({ key: "photos/Jan/it's (1)*!~é.jpg" });
+    await api(http).objects.get({ key: 'a%2Fb/c+d' });
+    await api(http).objects.get({ key: 'a?b/c#d%e' });
+    expect(http.http.calls.map(call => [call.url, valid(call), canonicalRequest('GET', new URL(call.url), new Headers(call.headers), ['host']).split('\n')[1]]))
+      .toEqual([['https://s3.kit.test/kit/photos/Jan/it%27s%20%281%29%2A%21~%C3%A9.jpg', true, '/kit/photos/Jan/it%27s%20%281%29%2A%21~%C3%A9.jpg'],
+        ['https://s3.kit.test/kit/a%252Fb/c%2Bd', true, '/kit/a%252Fb/c%2Bd'], ['https://s3.kit.test/kit/a%3Fb/c%23d%25e', true, '/kit/a%3Fb/c%23d%25e']]);
+  });
+
+  test.each(['a//b', '/a', 'a/', '.', '..', 'a/./b', 'a/../b', ''])('a key %j is param_invalid with zero token reads and zero requests', async key => {
+    const http = stub(() => Response.json({}));
+    await expect(api(http).objects.get({ key })).rejects.toThrow(new TypeError('param_invalid: key'));
+    expect({ ...http.reads, requests: http.http.calls.length }).toEqual({ token: 0, requests: 0 });
+  });
+
+  test("an XML entry's download is handed over unread, whatever its bytes; its XML error is read as any error's", async () => {
+    const bytes = '<?xml no<<&\u0000﻿';
+    const http = stub(() => new Response(bytes), xml('<Error><Code>NoSuchKey</Code></Error>', 404));
+    expect(await (await api(http).objects.download({ key: 'a/b' })).text()).toBe(bytes);
+    await expect(api(http).objects.download({ key: 'a/b' })).rejects.toEqual(new ProviderHttpError('not_found', 404, 'NoSuchKey'));
+  });
+
+  test("an empty 204 on an XML read with noContent answers null, and an empty 200 stays invalid_response", async () => {
+    const http = stub(() => new Response(null, { status: 204 }), () => new Response('', { status: 200 }));
+    await expect(api(http).objects.find({ key: 'a' })).resolves.toBeNull();
+    await expect(api(http).objects.find({ key: 'a' })).rejects.toEqual(new ProviderHttpError('invalid_response', 200, null));
+  });
+
+  test("an optional field's header left out is neither sent nor signed; given, it is both", async () => {
+    const tagged = defineProvider({ ...segmented, http: { ...segmented.http, headers: { 'x-amz-meta-tag': '{tag}' } } });
+    const http = stub(() => Response.json({}), () => Response.json({}));
+    await client(tagged, { token: http.token, values, fetch: http.http.fetch }).request('/');
+    await client(tagged, { token: http.token, values: { ...values, tag: 't' }, fetch: http.http.fetch }).request('/');
+    expect(http.http.calls.map(call => [call.headers['x-amz-meta-tag'], /SignedHeaders=([^,]+)/u.exec(call.headers.authorization ?? '')?.[1], valid(call)]))
+      .toEqual([[undefined, 'host;x-amz-content-sha256;x-amz-date', true], ['t', 'host;x-amz-content-sha256;x-amz-date;x-amz-meta-tag', true]]);
+  });
+
+  test("an operation on a named base is signed for that base's host, whatever the app's baseUrl, with no host header of the app's or the call's", async () => {
+    const http = stub(() => new Response(null));
+    await api(http, { baseUrl: 'https://s3.kit.test/kit/v2', headers: { host: 'evil.example' } }).objects.head();
+    const [call] = http.http.calls;
+    expect([call?.url, call?.headers.host, call && valid(call), call && canonicalRequest('GET', new URL(call.url), new Headers(call.headers), ['host']).split('\n')[3]])
+      .toEqual(['https://up.s3.kit.test/a', undefined, true, 'host:up.s3.kit.test']);
+  });
+});
+
 describe("the derived fake checks the signature from the request as it received it", () => {
   const routes = () => fakeProvider(signed, { key: 'kit-secret', values });
   test('a sign-in signed as declared is answered; one with another secret is 403 SignatureDoesNotMatch', async () => {

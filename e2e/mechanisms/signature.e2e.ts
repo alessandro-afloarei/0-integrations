@@ -70,6 +70,20 @@ test('a 307 to another origin is answered, and no second request is sent', async
   expect(world.seen.map(call => call.url)).toEqual(['https://s3.sig.test/a']);
 });
 
+/** An object key as AWS's page encodes one in the canonical URI: every byte but `A–Z a–z 0–9 - . _ ~` as `%XX`, each `/`
+ * kept. */
+const keyPath = (key: string) => key.split('/').map(segment => [...Buffer.from(segment, 'utf8')]
+  .map(byte => (/[\w.~-]/u.test(String.fromCharCode(byte)) ? String.fromCharCode(byte) : `%${byte.toString(16).toUpperCase().padStart(2, '0')}`)).join('')).join('/');
+const keyed = defineProvider({ ...signed, operations: { 'objects.get': { path: '/b/{key}', params: { key: { in: 'path', type: 'string', required: true, segments: true } } } } });
+
+test("an object key's segments arrive as the page encodes a key, each `/` kept, and are signed so", async () => {
+  const seen: [string, boolean][] = [];
+  world.script(() => true, checked(seen));
+  const key = "photos/Jan/it's (1)*!+~é.jpg";
+  await client(keyed, { token: SECRET, values, fetch: world.fetch }).objects.get({ key });
+  expect(seen).toEqual([[`/b/${keyPath(key)}`, true]]);
+});
+
 const ported = defineProvider({ ...signed, http: { ...signed.http, baseUrl: 'https://s3.sig.test:8443' } });
 
 test("a non-default port is signed in host: the provider's side recomputes it from the URL as restored, never the loopback's own", async () => {
