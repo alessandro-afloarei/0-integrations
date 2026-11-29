@@ -45,7 +45,7 @@ describe('fakeProvider', () => {
     expect(await answer(await fetch('https://serpapi.com/account?api_key=x'))).toEqual(unauthorized);
   });
 
-  test('a request declared `json` is answered only with a JSON object body sent as JSON, else 400 (a form, `{}` as text): identify, an operation, one sharing identify\'s path, a revoke', async () => {
+  test('a request declared `json` is answered only with a JSON object body, whatever its type names, else 400 (a form, none, a list, `null`): identify, an operation, one sharing identify\'s path, a revoke', async () => {
     const entry = defineProvider({ id: 'bodied', name: 'Bodied', auth: [{ kind: 'key' }], http: { baseUrl: 'https://api.bodied.test' },
       identify: { request: { method: 'POST', path: '/me', json: true }, id: 'id' }, revoke: { request: { method: 'POST', path: '/logout', json: true } },
       operations: { 'items.get': { method: 'POST', kind: 'read', path: '/items/{id}', json: true, params: { id: { in: 'path', type: 'string', required: true } } },
@@ -56,7 +56,7 @@ describe('fakeProvider', () => {
     for (const path of ['/me', '/items/a', '/logout']) {
       expect([path, (await post(path, '{}')).status, (await post(path, '{}', 'application/vnd.api+json')).status, (await post(path)).status,
         (await post(path, '[]')).status, (await post(path, 'null')).status, (await post(path, 'a=b', 'application/x-www-form-urlencoded')).status,
-        (await post(path, '{}', 'text/plain')).status]).toEqual([path, 200, 200, 400, 400, 400, 400, 400]);
+        (await post(path, '{}', 'text/plain')).status]).toEqual([path, 200, 200, 400, 400, 400, 400, 200]);
     }
   });
 
@@ -504,6 +504,41 @@ describe('fakeProvider', () => {
       sent('query Me { me { id } }', { scope: 'a' })])).toEqual([200, 200, 400, 400, 200, 400, 200]);
   });
 
+  // The fake reads a body by what it is, never by the label the engine sends it under: an entry's own `content-type`
+  // is a template a value fills, and an app's client may set another.
+  test.each([['no body', {}], ['`json`', { json: true as const }]])(
+    "an entry whose `content-type` is a template is answered for the engine's requests: identify with %s on a route it shares, and an operation's JSON body", async (_, extra) => {
+      const typed = defineProvider({ id: 'typed', name: 'Typed', fields: [{ name: 'encoding', title: 'Encoding' }, { name: 'apiKey', title: 'API key', secret: true }],
+        auth: [{ kind: 'key' }], http: { baseUrl: 'https://api.typed.test', headers: { 'content-type': 'application/{encoding}' } },
+        identify: { request: { method: 'POST', path: '/me', ...extra }, id: 'id' }, operations: {
+          'me.add': { method: 'POST', kind: 'write', path: '/me', params: { name: { in: 'body', type: 'string', required: true } } } } });
+      const values = { encoding: 'kit-encoding' };
+      const { fetch, calls } = fakeFetch(fakeProvider(typed, { key: 'k', values, operations: { 'me.add': call => ({ added: call.body }) } }));
+      await expect(finishConnect(typed, { secret: { apiKey: 'k' }, values, fetch })).resolves.toMatchObject({ account: { id: 'kit-account' } });
+      await expect(client(typed, { token: 'k', values, fetch }).me.add({ name: 'a' })).resolves.toMatchObject({ added: { name: 'a' } });
+      expect(calls.map(call => call.headers['content-type'])).toEqual(['application/kit-encoding', 'application/kit-encoding']);
+    });
+
+  test("an entry whose `content-type` is a template is answered for the engine's GraphQL requests: identify, and an operation's variables", async () => {
+    const query = 'query Me { me { id } }';
+    const typed = defineProvider({ id: 'typed', name: 'Typed', fields: [{ name: 'encoding', title: 'Encoding' }, { name: 'apiKey', title: 'API key', secret: true }],
+      auth: [{ kind: 'key' }], http: { baseUrl: 'https://api.typed.test/graphql', headers: { 'content-type': 'application/{encoding}' } },
+      identify: { request: { graphql: query }, id: 'me.id' }, operations: {
+        'me.get': { graphql: query, params: { scope: { in: 'variables', type: 'string', required: true } } } } });
+    const values = { encoding: 'kit-encoding' };
+    const { fetch } = fakeFetch(fakeProvider(typed, { key: 'k', values, operations: { 'me.get': call => ({ asked: call.body }) } }));
+    await expect(finishConnect(typed, { secret: { apiKey: 'k' }, values, fetch })).resolves.toMatchObject({ account: { id: 'kit-account' } });
+    await expect(client(typed, { token: 'k', values, fetch }).me.get({ scope: 'a' })).resolves.toMatchObject({ asked: { variables: { scope: 'a' } } });
+  });
+
+  test("a client that sends its JSON under another `content-type` is answered: an operation's body, on an entry that declares none", async () => {
+    const plain = defineProvider({ id: 'plain', name: 'Plain', auth: [{ kind: 'key' }], http: { baseUrl: 'https://api.plain.test' }, operations: {
+      'notes.create': { method: 'POST', kind: 'write', path: '/notes', params: { name: { in: 'body', type: 'string', required: true } } } } });
+    const { fetch } = fakeFetch(fakeProvider(plain, { key: 'k', operations: { 'notes.create': call => ({ created: call.body }) } }));
+    await expect(client(plain, { token: 'k', headers: { 'content-type': 'application/vnd.api+json' }, fetch }).notes.create({ name: 'a' }))
+      .resolves.toEqual({ created: { name: 'a' } });
+  });
+
   test("hostile: a GraphQL operation sharing identify's query at another base than identify's is held to its variables: 400 invalid_request; identify's own at its base is answered", async () => {
     const query = 'query Me { me { id } }';
     const graph = defineProvider({ id: 'graph', name: 'Graph', auth: [{ kind: 'key' }],
@@ -516,7 +551,7 @@ describe('fakeProvider', () => {
     expect(await Promise.all([sent('/account', {}), sent('/graphql', {}), sent('/graphql', { scope: 'a' })])).toEqual([200, 400, 200]);
   });
 
-  test("hostile: on identify's route and query, a request that carries a body identify does not send is an operation's: one that does not parse, or a content type with no bytes, is 400 invalid_request", async () => {
+  test("hostile: on identify's route and query, a request that carries bytes identify does not send is an operation's: one that does not parse is 400 invalid_request, whatever its type names", async () => {
     const shared = (json?: true) => defineProvider({ id: 'shared', name: 'Shared', auth: [{ kind: 'key' }], http: { baseUrl: 'https://api.shared.test' },
       identify: { request: { method: 'POST', path: '/me', ...(json ? { json } : {}) }, id: 'id' }, operations: {
         'me.add': { method: 'POST', path: '/me', params: { name: { in: 'body', type: 'string', required: true } } } } });
@@ -525,10 +560,10 @@ describe('fakeProvider', () => {
       .then(response => response.status);
     const json = 'application/json';
     expect(await Promise.all([sent(shared(), undefined), sent(shared(), '{"name":', json), sent(shared(), undefined, json),
-      sent(shared(true), '{}', json), sent(shared(true), '{', json), sent(shared(), '{"name":"a"}', json)])).toEqual([200, 400, 400, 200, 400, 200]);
+      sent(shared(true), '{}', json), sent(shared(true), '{', json), sent(shared(), '{"name":"a"}', json)])).toEqual([200, 400, 200, 200, 400, 200]);
   });
 
-  test("hostile: a body or form parameter is carried only under its place's own media type, compared exactly: 400 invalid_request under text/plain or a longer form type", async () => {
+  test("a body parameter is carried in a body that parses as JSON and a form parameter in a form, whatever the type's label: an entry's or an app's own type is answered", async () => {
     const encoded = (type?: string) => defineProvider({ id: 'encoded', name: 'Encoded', auth: [{ kind: 'key' }],
       http: { baseUrl: 'https://api.encoded.test', ...(type === undefined ? {} : { headers: { 'content-type': type } }) }, operations: {
         'notes.create': { method: 'POST', path: '/notes', params: { name: { in: 'body', type: 'string', required: true } } },
@@ -539,7 +574,7 @@ describe('fakeProvider', () => {
     expect(await Promise.all([sent(encoded(), '/notes', note, 'text/plain'), sent(encoded(), '/notes', note, 'Application/JSON; charset=utf-8'),
       sent(encoded(), '/notes', note, 'application/vnd.api+json'), sent(api, '/notes', note, 'application/vnd.api+json'), sent(api, '/notes', note, 'application/json'),
       sent(encoded(), '/tags', tag, 'application/x-www-form-urlencoded-other'), sent(encoded(), '/tags', tag, 'application/x-www-form-urlencoded;charset=UTF-8'),
-      sent(encoded(), '/tags', tag, 'APPLICATION/X-WWW-FORM-URLENCODED')])).toEqual([400, 200, 400, 200, 400, 400, 200, 200]);
+      sent(encoded(), '/tags', tag, 'APPLICATION/X-WWW-FORM-URLENCODED')])).toEqual([200, 200, 200, 200, 200, 200, 200, 200]);
   });
 
   test('a null for a parameter the entry declares nullable is carried, with no literal counted', async () => {

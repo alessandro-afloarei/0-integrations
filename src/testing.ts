@@ -91,9 +91,6 @@ type Answer = (call: FakeCall) => unknown;
 
 /** A URL as a route compares it: no query, and a bare origin without its `/`. */
 const target = (url: URL) => `${url.origin}${url.pathname === '/' ? '' : url.pathname}`;
-/** A media type as a body is compared by it: its type and subtype in lower case, without parameters (`charset`). */
-const mediaOf = (type: string | null | undefined) => type?.split(';')[0]?.trim().toLowerCase();
-const FORM = 'application/x-www-form-urlencoded';
 const escaped = (text: string) => text.replace(/[.*+?^${}()|[\]\\/]/gu, '\\$&');
 /** A path's literal part as a pattern: percent-encoded as a request's URL is, then escaped. Read after a `_`, so `URL`
  * never takes a part for a dot segment and drops it (`.` in `/files/{name}.{ext}`). */
@@ -188,6 +185,10 @@ export function fakeProvider<const E extends Entry>(entry: E, data: { key: strin
   // The engine's own rules fill the base and the credential, so the fake and the engine never disagree.
   const { header, query = [] } = credentialOf(entry, auth.kind === 'token' ? 'kit-token' : key, values);
   const base = (url?: string) => target(new URL(filledBase(entry, values, url).replace(/\/+$/u, '')));
+  // A body is read by what it is: JSON when it parses as JSON, else a form under a form's type. Its type is a label the
+  // entry's template and the app's headers may set to anything, so it never decides more than that.
+  const forms = new WeakSet<FakeCall>();
+  const isForm = (call: FakeCall) => forms.has(call);
   // Each templated header as the engine fills it and `Headers` sends it (outer spaces trimmed): one naming a plain field
   // checked on every guarded route, one naming a saved value on an operation's alone (identify makes the value, so never
   // sees it), unless the value is unknown here.
@@ -211,10 +212,12 @@ export function fakeProvider<const E extends Entry>(entry: E, data: { key: strin
       for (const [name] of query) url.searchParams.delete(name);
       const params = pattern.exec(target(url))?.slice(1) ?? [];
       const text = await request.clone().text();
-      const form = mediaOf(request.headers.get('content-type')) === FORM;
-      const value = await answer({ url: url.href, path: Object.fromEntries(placeholders(template).map((name, at) => [name, decodeURIComponent(params[at] ?? '')])),
-        query: Object.fromEntries(url.searchParams), body: form ? Object.fromEntries(new URLSearchParams(text)) : parseJson(text),
-        headers: Object.fromEntries(request.headers) }, request);
+      const json = parseJson(text);
+      const form = json === undefined && request.headers.get('content-type')?.toLowerCase().startsWith('application/x-www-form-urlencoded');
+      const call = { url: url.href, path: Object.fromEntries(placeholders(template).map((name, at) => [name, decodeURIComponent(params[at] ?? '')])),
+        query: Object.fromEntries(url.searchParams), body: form ? Object.fromEntries(new URLSearchParams(text)) : json, headers: Object.fromEntries(request.headers) };
+      if (form) forms.add(call);
+      const value = await answer(call, request);
       return value instanceof Response ? value : value === undefined ? Response.json({ error: 'not_found' }, { status: 404 }) : Response.json(value);
     } }];
   };
@@ -251,9 +254,9 @@ export function fakeProvider<const E extends Entry>(entry: E, data: { key: strin
     if (listed && n > 2) return op.records === undefined ? [] : (write(body, op.records, []), body);
     return shape.kind === 'linkHeader' && (n === 1 || quiet) ? Response.json(body, { headers: { link: `<${next.href}>; rel="next"` } }) : body;
   };
-  /** With `json`, a request is answered only when its body is a JSON object sent as JSON, as a provider that requires one answers. */
-  const bodied = (json: true | undefined, answer: Answer): Answer => call => (json && (typeof call.body !== 'object' || call.body === null
-    || Array.isArray(call.body) || !/^application\/(.+\+)?json(;|$)/u.test(call.headers['content-type'] ?? ''))
+  /** With `json`, a request is answered only when its body is a JSON object, as a provider that requires one answers. */
+  const bodied = (json: true | undefined, answer: Answer): Answer => call => (json && (isForm(call) || typeof call.body !== 'object' || call.body === null
+    || Array.isArray(call.body))
     ? Response.json({ error: 'invalid_request' }, { status: 400 }) : answer(call));
   // At each `tokenAnswer.<path>` the entry reads: the value given for the `save` key reading it, else `kit-<path>`.
   const saved = new Map(Object.entries(entry.save ?? {}).map(([name, read]) => [read, values[name]]));
@@ -280,15 +283,9 @@ export function fakeProvider<const E extends Entry>(entry: E, data: { key: strin
     if ('graphql' in op) graphql.push([base(), op.graphql, answer, op]);
     else paths.push([op.method ?? 'GET', op.path, op, answer]);
   }
-  // A body is read under the one media type the engine sends it with: a form as `application/x-www-form-urlencoded`,
-  // JSON as the entry's own `content-type` header names, else `application/json`.
-  const declaredType = mediaOf(Object.entries(entry.http.headers ?? {}).find(([name]) => name.toLowerCase() === 'content-type')?.[1]);
-  const jsonType = declaredType ?? 'application/json';
-  const isForm = (call: FakeCall) => mediaOf(call.headers['content-type']) === FORM;
-  const isJson = (call: FakeCall) => mediaOf(call.headers['content-type']) === jsonType;
   /** How many of an operation's literals a call holds, or -1 when it breaks one or leaves out a required parameter, and
    * whether it breaks a header literal. A body parameter is read only from a JSON body, a form one only from a form, a
-   * variable from the GraphQL body's `variables`, each under its media type: a body that does not parse carries none. */
+   * variable from the GraphQL body's `variables`: a body that is neither carries none. */
   const fit = (op: Operation, call: FakeCall) => {
     const params = Object.entries(op.params ?? {});
     // The call's arguments as one object of the parameters, `name?` for an optional one; a boolean literal outside a
@@ -297,8 +294,8 @@ export function fakeProvider<const E extends Entry>(entry: E, data: { key: strin
     const args = params.map(([name, param]) => {
       const value = param.in === 'path' || param.in === 'query' ? readPath(call[param.in], name)
         : param.in === 'header' ? readPath(call.headers, name.toLowerCase())
-        : param.in === 'variables' ? (isJson(call) ? readPath(readPath(call.body, 'variables'), name) : undefined)
-        : (param.in === 'form' ? isForm(call) : isJson(call)) ? readPath(call.body, name) : undefined;
+        : param.in === 'variables' ? readPath(readPath(call.body, 'variables'), name)
+        : (param.in === 'form') === isForm(call) ? readPath(call.body, name) : undefined;
       const type = param.nullable && value === null ? 'unknown'
         : param.in === 'body' || param.in === 'variables' || typeof param.type !== 'boolean' ? param.type : String(param.type);
       return [name, param, type, value === null && param.required && !param.nullable ? undefined : value] as const;
@@ -311,8 +308,8 @@ export function fakeProvider<const E extends Entry>(entry: E, data: { key: strin
   // One route per method and path: of its operations, one whose required path, query, body, form and header parameters
   // the call all carries and whose literals all hold in it, the most literals first, then the most required parameters.
   // A call that fits none is 400, as a provider refuses it, unless it is identify's own: at its base, on its route, at its
-  // query, carrying exactly the body identify sends (no bytes, or `{}` with `json`) under the media type it sends it
-  // with, and breaking no header literal of an operation there.
+  // query, carrying exactly the bytes identify sends (none, or `{}` with `json`), and breaking no header literal of an
+  // operation there.
   for (const [method, path] of paths.filter(([method, path], at) => paths.findIndex(([m, p]) => m === method && p === path) === at)) {
     const identifies = identify !== undefined && identify.base === undefined && identify.graphql === undefined
       && method === (identify.method ?? 'GET') && path === (identify.path ?? '');
@@ -320,8 +317,7 @@ export function fakeProvider<const E extends Entry>(entry: E, data: { key: strin
       const candidates = paths.filter(([m, p]) => m === method && p === path).map(([, , op, answer]) => [...fit(op, call), answer] as const);
       const [held, , , answer] = candidates.reduce((best, next) => (next[0] > best[0] || (next[0] === best[0] && next[1] > best[1]) ? next : best));
       const own = identifies && new URL(call.url).searchParams.toString() === identifyQuery.toString()
-        && await sent.text() === (identify.json ? '{}' : '') && mediaOf(call.headers['content-type']) === (identify.json ? jsonType : declaredType)
-        && !candidates.some(([, , breaks]) => breaks);
+        && await sent.text() === (identify.json ? '{}' : '') && !candidates.some(([, , breaks]) => breaks);
       return held < 0 && !own ? Response.json({ error: 'invalid_request' }, { status: 400 }) : answer(call);
     }, false, !identifies));
   }
@@ -343,9 +339,8 @@ export function fakeProvider<const E extends Entry>(entry: E, data: { key: strin
       // A saved header is checked per query, as on an operation's route: identify's never carries one.
       const unsaved = !identifies && filledHeader.some(([name, value, saved]) => saved && call.headers[name.toLowerCase()] !== value);
       if (unsaved) return Response.json({ error: 'unauthorized' }, { status: 401 });
-      // Its variables are held as an operation's route holds its parameters, unless the request is identify's own body
-      // under the media type the engine sends it with.
-      const own = identifies && isJson(call) && isDeepStrictEqual(call.body, { query: found[1], variables: {} });
+      // Its variables are held as an operation's route holds its parameters, unless the request is identify's own body.
+      const own = identifies && isDeepStrictEqual(call.body, { query: found[1], variables: {} });
       return found[3] !== undefined && !own && fit(found[3], call)[0] < 0 ? Response.json({ error: 'invalid_request' }, { status: 400 }) : found[2](call);
     }));
   }
