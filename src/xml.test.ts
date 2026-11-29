@@ -24,8 +24,8 @@ describe('an element-only document read into the value every path reads', () => 
     expect(readXml(`<?xml version='1.0'?><Error xmlns="urn:x" kind='a &amp; b'><Code id="1">SlowDown</Code ></Error>`)).toEqual({ Error: { Code: 'SlowDown' } });
   });
 
-  test('one leading byte order mark is skipped, as a text decoder skips it', () => {
-    expect([readXml('\uFEFF<a>x</a>'), readXml('\uFEFF<?xml version="1.0"?><a/>'), readXml('\uFEFF\uFEFF<a/>')]).toEqual([{ a: 'x' }, { a: '' }, undefined]);
+  test("a byte order mark is no part of a document: the answer's decoding skips one before the reader", () => {
+    expect([readXml('\uFEFF<a>x</a>'), readXml('\uFEFF<?xml version="1.0"?><a/>'), readXml('<a>\uFEFF</a>')]).toEqual([undefined, undefined, { a: '\uFEFF' }]);
   });
 
   test('a document 32 elements deep is read', () => {

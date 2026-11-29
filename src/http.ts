@@ -49,6 +49,9 @@ export type HttpClient = {
   at(url: string): HttpClient;
 };
 
+/** An answer's text, the retry's and the final answer's alike, as the HTTP dependency decodes an error body: UTF-8, a bad
+ * byte replaced, one leading byte order mark skipped (the platform's `Response.text()` may skip two). */
+const TEXT = new TextDecoder();
 /** The body of an answer the retry reads, or null when it does not arrive within `timeoutMs`. */
 async function retryBody(response: Response, timeoutMs: number): Promise<string | null> {
   const reader = response.body?.getReader() as ReadableStreamDefaultReader<Uint8Array> | undefined;
@@ -61,7 +64,7 @@ async function retryBody(response: Response, timeoutMs: number): Promise<string 
     const chunks: Uint8Array[] = [];
     for (;;) {
       const { done, value } = await reader.read();
-      if (done) return Buffer.concat(chunks).toString('utf8');
+      if (done) return TEXT.decode(Buffer.concat(chunks));
       chunks.push(value);
     }
   })().catch(() => ''); // a body that fails as it is read states no wait, and its error is the provider's, never ours
@@ -568,7 +571,7 @@ export function createClient(entry: Entry, input: HttpOptions, beforeSave = fals
         kept = undefined;
         return handed;
       }
-      const text = await pending.text();
+      const text = TEXT.decode(await pending.arrayBuffer());
       const answer = { status: response.status, headers: response.headers, data: parse(text) };
       if (text.trim() === '') emptyAnswers.add(answer);
       return answer;

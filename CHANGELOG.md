@@ -61,6 +61,9 @@ Nothing here is released yet.
 - Lexware Office, Constant Contact and Deel send their client credentials raw; Linear and Plain check their
   deliveries' age; Breezy HR verifies its webhook.
 - New: Checkr's deauthorize ends a connection's link to the app (`revokeGrant`).
+- Fix: an answer's text skips one leading byte order mark, on a 2xx, an error and the body a retry rule reads alike,
+  so a rule reading a marked body holds as on the answer; a body that opens with two marks is refused on each (a 2xx
+  one was read).
 - Fix: a webhook declared with only digits between an unchecked timestamp and the body, the URL or the method is
   refused (`{body}{timestamp}`, `{body}0{timestamp}`, `{timestamp}0{body}`, `{url}{timestamp}`), and so is one with the
   URL or the method after the body with only digits between (`{timestamp}{body}{url}`); the body alone directly after

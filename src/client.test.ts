@@ -842,6 +842,37 @@ test('an XML error opening with a byte order mark is read the same by the retry 
   expect(calls).toHaveLength(1);
 });
 
+/** One leading byte order mark is skipped by the decoding the retry hook and the final answer share, and no more. */
+const MARK = '﻿';
+const marked = defineProvider({ ...listed, http: { ...listed.http, retry: { limit: 1, maxWaitMs: 10, unless: [{ path: 'Error.Code', equals: 'NoRetry' }] },
+  rateLimit: { when: [{ status: 403, path: 'Error.Code', equals: 'SlowDown' }], defaultWaitMs: 1 } } });
+const markedRun = async (body: string, status: number) => {
+  const { fetch, calls } = fakeFetch([{ url: /./u, respond: xml(body, status) }]);
+  const outcome = await client(marked, { token: 'k', fetch }).json('/x').catch((error: unknown) => error);
+  return { outcome, calls: calls.length };
+};
+
+test('a body with one byte order mark reads as without it, a 2xx and an error the retry reads', async () => {
+  const read = { '<a><b>1</b></a>': 200, '<Error><Code>NoRetry</Code></Error>': 503 };
+  const runs = await Promise.all(Object.entries(read).map(async ([body, status]) => [await markedRun(MARK + body, status), await markedRun(body, status)]));
+  expect(runs).toEqual([[{ outcome: { a: { b: '1' } }, calls: 1 }, { outcome: { a: { b: '1' } }, calls: 1 }],
+    [{ outcome: new ProviderHttpError('unavailable', 503, 'NoRetry'), calls: 1 }, { outcome: new ProviderHttpError('unavailable', 503, 'NoRetry'), calls: 1 }]]);
+});
+
+test('a body with two byte order marks is refused on both paths, as a body that is no XML', async () => {
+  const runs = await Promise.all(([[`${MARK}${MARK}<a/>`, 200], [`${MARK}${MARK}<Error><Code>NoRetry</Code></Error>`, 503], ['no xml', 503]] as const)
+    .map(([body, status]) => markedRun(body, status)));
+  expect(runs).toEqual([{ outcome: new ProviderHttpError('invalid_response', 200, null), calls: 1 },
+    { outcome: new ProviderHttpError('unavailable', 503, null), calls: 2 }, { outcome: new ProviderHttpError('unavailable', 503, null), calls: 2 }]);
+});
+
+test("an XML error with one byte order mark is classified as without it: the retry hook's rate limit and the final answer's", async () => {
+  const body = '<Error><Code>SlowDown</Code></Error>';
+  const [withMark, without] = [await markedRun(MARK + body, 403), await markedRun(body, 403)];
+  expect(withMark).toEqual(without);
+  expect(without.calls).toBe(2);
+});
+
 test('the derived fake answers an xml entry in XML: a page of records, the next one with no token, and a refusal as <Error><Code>', async () => {
   const { fetch, calls } = fakeFetch(fakeProvider(listed, { key: 'k' }));
   const items: unknown[] = [];

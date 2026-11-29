@@ -61,9 +61,8 @@ const decoded = (text: string) => {
  * element the one top key, an element with children an object, a name met twice in one parent a list in order, a leaf
  * its text, an empty element `''`. Attributes are skipped. One pass, each tag read by sticky patterns: no input makes
  * it backtrack. */
-export function readXml(answer: string): unknown {
-  // One leading byte order mark is skipped, as a response's text decoder skips it: a body read raw reads the same.
-  const text = answer.replace(/^\uFEFF/u, '');
+export function readXml(text: string): unknown {
+  // A leading byte order mark is skipped once by the answer's decoding, on every path: one left here is refused.
   if (Buffer.byteLength(text) > MAX_BYTES || NO_CHARACTER.test(text)) return undefined;
   type Open = { name: string; children: Record<string, unknown> | undefined; text: string };
   const stack: Open[] = [];
