@@ -245,9 +245,10 @@ export function fakeProvider<const E extends Entry>(entry: E, data: { key: strin
     if (listed && n > 2) return op.records === undefined ? [] : (write(body, op.records, []), body);
     return shape.kind === 'linkHeader' && n === 1 ? Response.json(body, { headers: { link: `<${next.href}>; rel="next"` } }) : body;
   };
-  /** With `json`, a request is answered only when its body is a JSON object, as a provider that requires one answers. */
+  /** With `json`, a request is answered only when its body is a JSON object sent as JSON, as a provider that requires one answers. */
   const bodied = (json: true | undefined, answer: Answer): Answer => call => (json && (typeof call.body !== 'object' || call.body === null
-    || Array.isArray(call.body)) ? Response.json({ error: 'invalid_request' }, { status: 400 }) : answer(call));
+    || Array.isArray(call.body) || !/^application\/(.+\+)?json(;|$)/u.test(call.headers['content-type'] ?? ''))
+    ? Response.json({ error: 'invalid_request' }, { status: 400 }) : answer(call));
   // At each `tokenAnswer.<path>` the entry reads: the value given for the `save` key reading it, else `kit-<path>`.
   const saved = new Map(Object.entries(entry.save ?? {}).map(([name, read]) => [read, values[name]]));
   const tokenAnswer = (answer: Record<string, unknown>) => lookupNames(entry).filter(read => read.startsWith('tokenAnswer.'))

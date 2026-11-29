@@ -44,17 +44,18 @@ describe('fakeProvider', () => {
     expect(await answer(await fetch('https://serpapi.com/account?api_key=x'))).toEqual(unauthorized);
   });
 
-  test('a request declared `json` is answered only with a JSON object body, else 400: identify, an operation, one sharing identify\'s path, a revoke', async () => {
+  test('a request declared `json` is answered only with a JSON object body sent as JSON, else 400 (a form, `{}` as text): identify, an operation, one sharing identify\'s path, a revoke', async () => {
     const entry = defineProvider({ id: 'bodied', name: 'Bodied', auth: [{ kind: 'key' }], http: { baseUrl: 'https://api.bodied.test' },
       identify: { request: { method: 'POST', path: '/me', json: true }, id: 'id' }, revoke: { request: { method: 'POST', path: '/logout', json: true } },
       operations: { 'items.get': { method: 'POST', kind: 'read', path: '/items/{id}', json: true, params: { id: { in: 'path', type: 'string', required: true } } },
         'me.read': { method: 'POST', kind: 'read', path: '/me', params: { q: { in: 'body', type: 'string' } } } } });
     const { fetch } = fakeFetch(fakeProvider(entry, { key: 'k' }));
-    const post = (path: string, body?: string) => fetch(`https://api.bodied.test${path}`, { method: 'POST',
-      headers: { authorization: 'Bearer k', 'content-type': 'application/json' }, ...(body === undefined ? {} : { body }) });
+    const post = (path: string, body?: string, type = 'application/json') => fetch(`https://api.bodied.test${path}`, { method: 'POST',
+      headers: { authorization: 'Bearer k', 'content-type': type }, ...(body === undefined ? {} : { body }) });
     for (const path of ['/me', '/items/a', '/logout']) {
-      expect([path, (await post(path, '{}')).status, (await post(path)).status, (await post(path, '[]')).status, (await post(path, 'null')).status])
-        .toEqual([path, 200, 400, 400, 400]);
+      expect([path, (await post(path, '{}')).status, (await post(path, '{}', 'application/vnd.api+json')).status, (await post(path)).status,
+        (await post(path, '[]')).status, (await post(path, 'null')).status, (await post(path, 'a=b', 'application/x-www-form-urlencoded')).status,
+        (await post(path, '{}', 'text/plain')).status]).toEqual([path, 200, 200, 400, 400, 400, 400, 400]);
     }
   });
 
