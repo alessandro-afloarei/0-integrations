@@ -92,7 +92,7 @@ the last page, an error `<Error><Code>…</Code></Error>`.
   a list one element (enough elements for a `records` path through a later one, `boards.1.items`), an operation with
   no `result` `{}`. A download (`result: 'bytes'`) answers a 302 to its path on a second origin,
   `https://download.kit.test`, as a provider's signed storage host does; there a GET with no credential and none of the
-  entry's headers is answered the bytes the last upload of its object put there (an object is its path values, so an
+  entry's headers (on a `sigv4` entry, no `authorization` and no `x-amz-*` header either) is answered the bytes the last upload of its object put there (an object is its path values, so an
   upload's and a download's of one key agree), else `kit-bytes` (`application/octet-stream`, its length), and one with
   any of them 400 `{ "error": "credential_sent" }`. A `segments` value's `/` is matched as itself, never encoded. A multipart operation is answered only when every required part is there, each in
   the order the entry declares, a file part a `File` of any size and any other part a string (a fixed text compared as

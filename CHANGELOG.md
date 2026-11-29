@@ -34,7 +34,7 @@ Nothing here is released yet.
   asks `cadences:write`.
 - Testing: `RecordedCall` and a derived fake's `FakeCall` carry a request's raw bytes (`bytes`). A derived fake parses
   a multipart body, keeps each upload's bytes for that object's download, and answers a download with a 302 to a
-  second origin that serves the bytes only to a request carrying no credential.
+  second origin that serves the bytes only to a request carrying no credential and, on a signed entry, no signature.
 - New for contributors: the end-to-end sweep's bytes step uploads a file's bytes to every entry that declares an upload
   and a download and downloads the same bytes back, checks that an upload answered 429 or 503 is never sent again, and
   that a download cut short is an error.

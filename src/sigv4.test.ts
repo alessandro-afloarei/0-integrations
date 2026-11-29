@@ -365,6 +365,15 @@ describe("the derived fake checks the signature from the request as it received 
     expect([await status("/it's"), await status('/it%27s')]).toEqual([403, 404]);
   });
 
+  test("a signed download is answered by a 302 to the second origin, which serves the bytes bare and refuses a hop that carries a signature", async () => {
+    const http = fakeFetch(fakeProvider(downloading, { key: 'kit-secret', values }));
+    const response = await (client(downloading, { token: 'kit-secret', values, fetch: http.fetch }) as unknown as Downloading).objects.download({ key: 'a/b' });
+    const [home, away] = http.calls;
+    const signedAway = new Request(away?.url ?? '', { headers: { authorization: home?.headers.authorization ?? '', 'x-amz-date': home?.headers['x-amz-date'] ?? '' } });
+    expect([await response.text(), new URL(away?.url ?? '').origin === new URL(BASE).origin, (await respondFrom(fakeProvider(downloading, { key: 'kit-secret', values }))(signedAway))?.status])
+      .toEqual(['kit-bytes', false, 400]);
+  });
+
   test('a path holding an encoded slash is refused as a provider reading the key decoded refuses it: 403', async () => {
     const url = new URL(`${BASE}/a%2Fb`);
     const headers = new Headers({ 'x-amz-content-sha256': EMPTY });

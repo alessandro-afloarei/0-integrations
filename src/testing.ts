@@ -541,8 +541,10 @@ export function fakeProvider<const E extends Entry>(entry: E, data: { key: strin
       }, true));
     }
   }
-  // The second origin answers a request that carries the credential, a credential query or an entry's header 400.
-  const bare = (request: Request) => header === undefined || !request.headers.has(header[0]);
+  // The second origin answers a request that carries the credential, a signature, a credential query or an entry's
+  // header 400.
+  const bare = (request: Request) => (header === undefined || !request.headers.has(header[0]))
+    && (signing === undefined || ![...request.headers.keys()].some(name => name === 'authorization' || name.startsWith('x-amz-')));
   const unheaded = (request: Request) => Object.keys(entry.http.headers ?? {}).every(name => !request.headers.has(name));
   if (Object.values(entry.operations ?? {}).some(op => op.result === 'bytes')) {
     routes.push([[], { method: 'GET', url: url => url.origin === DOWNLOADS, respond: request => (bare(request) && unheaded(request)
