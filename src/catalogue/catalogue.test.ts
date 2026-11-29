@@ -6,6 +6,7 @@ import { describe, expect, test } from 'vitest';
 import { z } from 'zod';
 import { lookupNames } from '../account.js';
 import { defineProvider, signInWith, type Category, type Entry, type Field, type Shape, type Value, type Webhook } from '../catalogue.js';
+import { client } from '../client.js';
 import { finishConnect, startConnect } from '../connect.js';
 import { ProviderHttpError } from '../errors.js';
 import { callBase, credentialOf, filledBase } from '../http.js';
@@ -15,6 +16,7 @@ import { BAD_KEY, catalogueEntries, catalogueRecordings, GOOD_KEY, recordedSignI
 import { argumentShape, callbackDerived, callbackNames, callbackRefused, clashing, declaredUrls, ENGINE_PARAMS, hostPart, hostSplit, isLiteral, jsonPlaced, namedHosts, oauthUrls, pagedParam, pagedRecords, pagingPlaced, placed, placeholders, shapeAt } from '../rules.js';
 import { fakeDelivery, fakeFetch, fakeProvider, kitValues } from '../testing.js';
 import { tierOf } from '../tier.js';
+import { anrok } from './anrok.js';
 import { challengeAnswer, verifyWebhook } from '../webhooks.js';
 
 const entries = await catalogueEntries();
@@ -702,6 +704,12 @@ test("Discord's User-Agent names the package's own version, which Discord asks o
   const { version } = JSON.parse(readFileSync('package.json', 'utf8')) as { version: string };
   expect(entries.find(([id]) => id === 'discord')?.[1].http.headers?.['user-agent'])
     .toBe(`DiscordBot (https://www.npmjs.com/package/0-integrations, ${version})`);
+});
+
+test("Anrok's customer create returns the empty object its page answers, in one request", async () => {
+  const { fetch, calls } = fakeFetch([{ url: /./u, respond: () => Response.json({}) }]);
+  await expect(client(anrok, { token: 'k', fetch }).customers.create({ id: 'c1', name: 'A' })).resolves.toEqual({});
+  expect(calls).toHaveLength(1);
 });
 
 test('every recording sits beside an entry', () => {

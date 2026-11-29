@@ -32,8 +32,7 @@ export const anrok = defineProvider({
     // sends nothing.
     'customers.create': { docs: `${ref}/Customers/operation/customersCreate`, method: 'POST', path: '/v1/seller/customers/create', kind: 'write',
       params: { id: { in: 'body', type: 'string', required: true }, name: { in: 'body', type: 'string', required: true },
-        emailAddress: { in: 'body', type: 'string' } },
-      result: customer },
+        emailAddress: { in: 'body', type: 'string' } } },
     // A premium feature, which Anrok enables on request (hello@anrok.com).
     'transactions.list': { docs: `${ref}/Transactions/operation/transactionsList`, method: 'POST', kind: 'read', path: '/v1/seller/transactions/list',
       paging: 'cursor', records: 'transactions',
