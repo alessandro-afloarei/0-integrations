@@ -25,8 +25,8 @@ export const revenuecat = defineProvider({
   scopes: { default: ['project_configuration:projects:read', 'customer_information:customers:read',
     'customer_information:subscriptions:read', 'customer_information:invoices:read', 'project_configuration:products:read'] },
   http: { baseUrl: 'https://api.revenuecat.com/v2', retry: {} },
-  // A credential check: a token reaches every project its developer owns or collaborates on, and no endpoint names
-  // the developer.
+  // A credential check: a token is the developer's, limited to the projects and scopes granted at consent, and no
+  // endpoint names the developer.
   identify: { request: { path: '/projects' } },
   errors: { detail: 'type' },
   // With HMAC signing on: `t=<seconds>,v1=<hex>` over `<t>.<raw body>`; retries keep the event's `id`. The other
