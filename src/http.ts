@@ -302,9 +302,9 @@ export type HttpOptions = {
 
 /** `beforeSave`: identify's client, which leaves out a header naming a `save` key, since identify makes the value. */
 export function createClient(entry: Entry, input: HttpOptions, beforeSave = false): HttpClient {
-  // Filled once, on the first call, from that call's values: a wrong value throws before it is sent, never when the client
-  // is built. An app's own base is used as given. Read without a trailing slash, so a path after it never makes `//`
-  // (`https://x/v1/` + `/a`).
+  // Kept from the first call whose checks pass, filled from that call's values: a wrong value throws before it is sent,
+  // never when the client is built, and a refused call keeps nothing. An app's own base is used as given. Read without a
+  // trailing slash, so a path after it never makes `//` (`https://x/v1/` + `/a`).
   let base: { url: string; origin: string } | undefined;
   const based = (values: Values) => {
     if (base) return base;
@@ -314,7 +314,7 @@ export function createClient(entry: Entry, input: HttpOptions, beforeSave = fals
     const authority = hostPart(entry.http.baseUrl) ?? ''; // well formed: `checkHosts` ran
     if (input.baseUrl !== undefined && placeholders(authority).length > 0
       && origin !== new URL(filledBase(entry, values, authority)).origin) throw new TypeError(`base_host_refused: ${entry.id}`);
-    return (base = { url, origin });
+    return { url, origin };
   };
   const [auth] = entry.auth;
   const queried = 'send' in auth && 'query' in auth.send ? Object.keys(auth.send.query) : [];
@@ -459,6 +459,7 @@ export function createClient(entry: Entry, input: HttpOptions, beforeSave = fals
     const headers = headerSet(filledHeaders(entry, values, beforeSave, input.clientId), Object.entries(input.headers ?? {}), Object.entries(own));
     if (form !== undefined) headers.set('content-type', 'application/x-www-form-urlencoded;charset=UTF-8');
     else if (json !== undefined && !headers.has('content-type')) headers.set('content-type', 'application/json');
+    base ??= { url: baseUrl, origin }; // every check passed
     // A GET is a read unless the caller says otherwise (an operation declared a write).
     const prepared = { method, headers, body, limit: (idempotent ?? method === 'GET') && !signal ? retry.limit : 0, signal };
     await input.beforeRequest?.(new URL(url));
@@ -478,7 +479,7 @@ export function createClient(entry: Entry, input: HttpOptions, beforeSave = fals
     return { data: responseJson(entry, response), headers: response.headers };
   };
   return {
-    get baseUrl() { return (base ?? based(readValues(entry, input.values))).url; },
+    get baseUrl() { return based(readValues(entry, input.values)).url; },
     request,
     answer,
     async json(path, options) { return (await answer(path, options)).data; },

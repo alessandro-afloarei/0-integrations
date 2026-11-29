@@ -75,6 +75,9 @@ const minted = defineProvider({ id: 'minted', name: 'Minted', fields: tokenField
   http: { baseUrl: 'https://api.minted.test', headers: { 'x-region': '{region}' } }, identify: { request: { path: '/me' }, id: 'id' } });
 const mintedHeaded = defineProvider({ ...minted, http: { ...minted.http, headers: { 'bad name': 'v' } } });
 const kept = defineProvider({ ...minted, save: { account: 'id' }, http: { baseUrl: 'https://api.minted.test/accounts/{account}' } });
+const regional = defineProvider({ id: 'regional', name: 'Regional', fields: [{ name: 'sub', title: 'Sub' }, { name: 'region', title: 'Region' }, { name: 'apiKey', title: 'Key', secret: true }],
+  auth: [{ kind: 'key', send: { header: 'x-auth' } }], http: { baseUrl: 'https://{sub}.regional.test', host: '*.regional.test', headers: { 'x-region': '{region}' } },
+  identify: { request: { path: '/me' } } });
 
 const CB = 'https://app.test/cb';
 type Api = ReturnType<typeof client<typeof keyed>>;
@@ -280,6 +283,20 @@ describe('what a step sends is what it read once, and checked, before a secret',
     await source({ region: 'eu' });
     await expect(source({ region: 'eu', account: '..' })).rejects.toThrow(new TypeError('base_value_invalid: minted {account}'));
     expect({ secret, requests: http.calls.length }).toEqual({ secret: 1, requests: 1 });
+  });
+
+  it('hostile: a call its headers refuse leaves no base behind: zero token reads and zero requests, then the corrected call goes to the corrected host, one and one', async () => {
+    const http = answering();
+    const { reads, token } = counting();
+    const values = { sub: 'first', region: 'e\r\nu' };
+    const api = client(regional, { token, values, fetch: http.fetch });
+    await expect(api.request('/a')).rejects.toThrow(new TypeError('header_value_invalid: regional {region}'));
+    const refused = { ...reads, requests: http.calls.length };
+    values.sub = 'second';
+    values.region = 'eu';
+    await api.request('/a');
+    expect({ refused, ...reads, requests: http.calls.length, sent: http.calls.map(sent => sent.url) })
+      .toEqual({ refused: { token: 0, requests: 0 }, token: 1, requests: 1, sent: ['https://second.regional.test/a'] });
   });
 
   it('a getter-backed client secret is read once a refresh, and a rotated one is sent by the next: two secret reads and two requests', async () => {
