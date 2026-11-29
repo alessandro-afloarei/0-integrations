@@ -5,20 +5,21 @@
 Nothing here is released yet.
 
 - New: a key sign-in may sign every request with AWS Signature Version 4 (`send: { sigv4 }`). A signed request carries
-  no file: a raw or a multipart file body is refused before the secret is read, and a signed download or upload is not
-  declared. An object key with `/` is a `segments` path parameter, each part encoded as S3 signs a key.
-- New: an entry's answers may be XML (`http.xml`), read strictly, every leaf as text; a download is handed over unread.
+  no file's bytes: a raw or a multipart file body is refused before the secret is read, and a signed download or upload
+  is not declared. A signed object key may hold several segments (`segments`), each encoded as S3 signs a key.
+- New: an entry's answers may be XML (`http.xml`), read strictly, every leaf as text; an XML entry's download is handed
+  over unread.
 - New: an operation may name a fixed base of `http.bases` (`base`): its request and the sign-in's credential go to that
   base, and an app's own `baseUrl` never moves it. OneSignal lists and reads its messages (`messages.list`,
   `messages.get`).
 - New: a download answers the platform `Response` with its body unread (`result: 'bytes'`); a path value may hold
   several segments (`segments`), an empty segment, `.` or `..` refused before anything is sent. The call's `signal`
   stops the body for as long as it can be read, once the call has returned too.
-- New: a download's redirect to another origin is followed with no credential and none of the entry's, the app's or
-  the call's headers, and no later hop carries the credential or a signature; a `Location` that holds the credential
-  in any form it was sent (on a signed request the access key id, each signature header and its parts too), compared as
-  bytes, is refused; an error the other host answers, and any failure of
-  that hop's fetch but an address refusal or the caller's abort, is `request_failed`.
+- New: a download's redirect to another origin is followed with no credential and none of the entry's, the app's or the
+  call's headers, and is never signed; no later hop carries the credential or a signature. A `Location` that holds the
+  credential in any form it was sent (on a signed request the access key id, each signature header and its parts too),
+  compared as bytes, is refused; an error the other host answers, and any failure of that hop's fetch but an address
+  refusal or the caller's abort, is `request_failed`.
 - New: `multipart: true` sends an operation's form parameters as parts, a file part from a `Blob`, and a `body`
   parameter of type `'bytes'` sends a file's bytes as the whole body. A file is passed as a `Blob` (a `File` is one),
   never a stream, and a request that carries one is a write: never retried after a 429, a 5xx or a network failure; a
@@ -29,6 +30,8 @@ Nothing here is released yet.
 - New entries: ImageKit (it uploads a private file that never overwrites), OneDrive (it downloads a file) and Supabase
   Storage (it lists buckets, uploads a new object and downloads one; a path in use is refused, and no `x-upsert` header
   is sent).
+- DigitalOcean Spaces is a new entry: one bucket per connection, every request signed, and it reads one page of
+  ListObjectsV2 (`objects.list`).
 - Hiver adds a note to a conversation (`notes.create`, a multipart body). Salesloft adds a person to a cadence
   (`cadenceMemberships.create`): the cadence's steps then run, and an email step may email the person; its sign-in also
   asks `cadences:write`.
