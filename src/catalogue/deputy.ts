@@ -2,8 +2,9 @@ import { defineProvider } from '../catalogue.js';
 
 /** Deputy (API v1, Resource API) on OAuth 2, a client set up in Deputy's Once area from a trial install; the token
  * answer names the one install the person chose; the exchange and the refresh send `scope` and `redirect_uri` again.
- * Then the permanent token, for your own install. Either can also read dates of birth, genders, home addresses, pay
- * rates and labor costs; the entry declares none, no `join` and no `search` (a clause on any field). */
+ * Then the permanent token, for your own install. Either reads as its user, and can also read dates of birth, genders,
+ * home addresses, pay rates and labor costs; the entry declares none, no `join` and no `search` (a clause on any
+ * field). */
 const ref = 'https://developer.deputy.com/reference';
 const query = { max: { in: 'body', type: 'integer', description: '100 by default, at most 500.' } } as const;
 const id = { id: { in: 'path', type: 'integer', required: true } } as const;
@@ -18,6 +19,7 @@ const leave = { Id: 'integer', 'Employee?': 'integer', 'Company?': 'integer', 'L
 export const deputy = defineProvider({
   id: 'deputy', name: 'Deputy', docs: 'https://developer.deputy.com/docs/using-oauth-20',
   categories: ['hr'],
+  // Each refresh returns a new refresh token, which replaces the old: https://developer.deputy.com/docs/using-oauth-20
   auth: [{ kind: 'oauth2', authorizeUrl: 'https://once.deputy.com/my/oauth/login',
     tokenUrl: 'https://once.deputy.com/my/oauth/access_token', refreshUrl: 'https://{endpoint}/oauth/access_token',
     authorizeParams: { response_type: 'code' }, repeat: ['scope', 'redirect_uri'] },
