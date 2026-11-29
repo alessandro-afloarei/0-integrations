@@ -4,19 +4,29 @@
 
 Nothing here is released yet.
 
-- New: a download answers the platform `Response` unread (`result: 'bytes'`); a path value may hold several segments
-  (`segments`). Supabase Storage is a new entry: it lists buckets, uploads a new object (a path in use is refused, and
-  no `x-upsert` header is sent) and downloads one.
-- New: a download's redirect to another origin is followed with no credential and none of the call's headers.
-  OneDrive is a new entry: it downloads a file.
-- New: `multipart: true` sends an operation's form parameters as parts, a file part from a `Blob`. Hiver's notes are
-  declared; ImageKit is a new entry: it uploads a private file that never overwrites.
-- New: a `body` parameter of type `'bytes'` sends a file's bytes as the whole body. `'bytes'` is now a type name: an
-  app's own entry that declared the string `'bytes'` as a literal now declares a file.
-- Fix: `client()` refuses an operation's parameter or body with no place (`param_unplaced`, `json_unplaced`,
-  `bytes_unplaced`, `multipart_unplaced`) before it reads the token option or the client id, as it refuses a base.
-- Testing: `RecordedCall` carries a request's raw bytes (`bytes`), and so does a derived fake's `FakeCall`.
-- New: an operation may name a fixed base of `http.bases` (`base`); OneSignal lists and reads its messages.
+- New: an operation may name a fixed base of `http.bases` (`base`): its request and the sign-in's credential go to that
+  base, and an app's own `baseUrl` never moves it. OneSignal lists and reads its messages.
+- New: a download answers the platform `Response` with its body unread (`result: 'bytes'`); a path value may hold
+  several segments (`segments`), an empty segment, `.` or `..` refused before anything is sent.
+- New: a download's redirect to another origin is followed with no credential and none of the entry's, the app's or
+  the call's headers, and no later hop carries the credential; an error the other host answers is `request_failed`.
+- New: `multipart: true` sends an operation's form parameters as parts, a file part from a `Blob`, and a `body`
+  parameter of type `'bytes'` sends a file's bytes as the whole body. A file is passed as a `Blob` (a `File` is one),
+  never a stream, and a request that carries one is a write, never retried or sent again.
+- New: the `storage` category (file storage and sync, object storage, media and asset storage): its entries declare
+  nothing that deletes, overwrites, moves, shares or publishes data, and no result names a link to content.
+- New entries: Supabase Storage (it lists buckets, uploads a new object and downloads one; a path in use is refused,
+  and no `x-upsert` header is sent), OneDrive (it downloads a file) and ImageKit (it uploads a private file that never
+  overwrites).
+- Hiver adds a note to a conversation (`notes.create`, a multipart body). Salesloft adds a person to a cadence
+  (`cadenceMemberships.create`): the cadence's steps then run, and an email step may email the person; its sign-in also
+  asks `cadences:write`.
+- Testing: `RecordedCall` and a derived fake's `FakeCall` carry a request's raw bytes (`bytes`). A derived fake parses
+  a multipart body, keeps each upload's bytes for that object's download, and answers a download with a 302 to a
+  second origin that serves the bytes only to a request carrying no credential.
+- New for contributors: the end-to-end sweep's bytes step uploads a file's bytes to every entry that declares an upload
+  and a download and downloads the same bytes back, checks that an upload answered 429 or 503 is never sent again, and
+  that a download cut short is an error.
 - New: a sign-in host chosen from a field's list may stand beside an API host the token answer names; an OAuth 2
   sign-in may say how its token travels (`send`: a header or Basic, never the query, which an entry built without the
   types is refused before the token is read: `oauth_send_query`).
