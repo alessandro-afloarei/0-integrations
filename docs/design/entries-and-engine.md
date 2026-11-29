@@ -384,6 +384,9 @@ type TokenRequest = { url: Template; body: Record<string, Template>; json?: true
 
 - `send` says how the credential travels. With no `send` it is `{ header: 'authorization', value: 'Bearer {token}' }`.
   A `send` with a header and no `value` sends the bare `{token}`, so the table refuses a `value` of exactly `'{token}'`.
+- `send`'s templates are filled from the plain values with a stand-in token at a connect's start and finish and before
+  a client reads its token: a value missing is `template_missing`, one its header cannot hold (anything but printable
+  ASCII, space and tab) `header_value_invalid`, before a secret is read, a code exchanged or a byte sent.
 - `key` covers API keys, bearer tokens and basic auth: `{ basic: ['{apiId}', '{apiToken}'] }`.
 - On an OAuth 2 sign-in, `send` says how the access token goes on a call and on a revoke sent as a request: a header,
   its `value` filled (Zoho's `Zoho-oauthtoken {token}`), or HTTP Basic (Checkr's token as the user, a blank password);

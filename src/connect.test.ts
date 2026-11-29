@@ -1166,6 +1166,35 @@ describe('an OAuth 2 `send` naming `query`', () => {
     });
 });
 
+describe("a `send` template reading a plain field, checked with a stand-in token before a secret is read", () => {
+  const regioned = defineProvider({ id: 'regioned', name: 'Regioned', scopes: { default: [] }, fields: [{ name: 'region', title: 'Region' }],
+    auth: [{ kind: 'oauth2', authorizeUrl: 'https://id.regioned.test/authorize', tokenUrl: 'https://id.regioned.test/token', send: { header: 'authorization', value: 'R {region} {token}' } }],
+    http: { baseUrl: 'https://api.regioned.test' }, identify: { request: { path: '/me' }, id: 'id' } });
+  const keyed = defineProvider({ id: 'keyed', name: 'Keyed', fields: [{ name: 'region', title: 'Region' }, { name: 'apiKey', title: 'API key', secret: true }],
+    auth: [{ kind: 'key', send: { header: 'authorization', value: 'K {region} {apiKey}' } }], http: { baseUrl: 'https://api.keyed.test' }, identify: { request: { path: '/me' }, id: 'id' } });
+  const answering = () => fakeFetch([{ url: /./u, respond: () => Response.json({ id: 'x', access_token: 'a', refresh_token: 'r', token_type: 'bearer' }) }]);
+
+  it.each([[{}, 'template_missing: regioned {region}'], [{ region: 'eu\r\nx-evil: 1' }, 'header_value_invalid: regioned {region}'], [{ region: 'eu\n' }, 'header_value_invalid: regioned {region}']])(
+    'hostile: a call given %j is refused with zero token reads and zero requests', async (values, refused) => {
+      const http = answering();
+      let token = 0;
+      await expect(apiClient(regioned, { token: () => { token += 1; return Promise.resolve('a'); }, values, fetch: http.fetch }).request('/x')).rejects.toThrow(new TypeError(refused));
+      expect({ token, requests: http.calls.length }).toEqual({ token: 0, requests: 0 });
+    });
+
+  it('hostile: a region holding CR LF is header_value_invalid at the start, at the finish (zero client secret, code and verifier reads) and at a form finish (zero secret reads), with zero requests', async () => {
+    const refused = (id: string) => new TypeError(`header_value_invalid: ${id} {region}`);
+    const values = { region: 'eu\r\nx-evil: 1' };
+    const http = answering();
+    const reads = { secret: 0, code: 0, verifier: 0, apiKey: 0 };
+    await expect(startConnect(regioned, { ...start, values })).rejects.toThrow(refused('regioned'));
+    await expect(finishConnect(regioned, { client: { clientId: 'client', get clientSecret() { reads.secret += 1; return 'secret'; } }, get code() { reads.code += 1; return 'c'; },
+      get codeVerifier() { reads.verifier += 1; return 'v'.repeat(43); }, redirectUri: callback, values, fetch: http.fetch, onRevokeFailed: vi.fn() })).rejects.toThrow(refused('regioned'));
+    await expect(finishConnect(keyed, { secret: { get apiKey() { reads.apiKey += 1; return 'k'; } }, values, fetch: http.fetch })).rejects.toThrow(refused('keyed'));
+    expect({ ...reads, requests: http.calls.length }).toEqual({ secret: 0, code: 0, verifier: 0, apiKey: 0, requests: 0 });
+  });
+});
+
 it("hostile: a form finish refuses a header's value before the input's secret is read", async () => {
   const headed = defineProvider({ id: 'headed', name: 'Headed', fields: [{ name: 'apiKey', title: 'API key' }, { name: 'apiSecret', title: 'Secret', secret: true }],
     auth: [{ kind: 'key', send: { header: 'api-secret' } }], identify: { request: { path: '/ping' } },

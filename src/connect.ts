@@ -1,7 +1,7 @@
 import { identifyAccount, type Account } from './account.js';
 import type { Entered, Entry, Field, Kept, Plain, Secrets, Value, Values, ValuesOption } from './catalogue.js';
 import { ProviderHttpError } from './errors.js';
-import { checkUrls, defaultFetch, filledBase, filledHeaders } from './http.js';
+import { checkUrls, credentialOf, defaultFetch, filledBase, filledHeaders } from './http.js';
 import { authorizeUrl, exchangeCode, pkcePair, requestToken, revokeGrant, type Grant, type OAuthClient } from './oauth.js';
 import { callbackNames, checkHosts, hostPart, namedHosts, plainFields, plainValue, readPath } from './rules.js';
 
@@ -62,6 +62,7 @@ export async function startConnect(entry: Entry, options?: OAuthStart): Promise<
   const pkce = auth.pkce === false ? undefined : await pkcePair();
   const url = authorizeUrl(entry, { clientId, redirectUri, state, values, scopes: entry.scopes?.default ?? [], ...(pkce ? { codeChallenge: pkce.challenge } : {}) });
   filledHeaders(entry, values, true, clientId); // and the headers, the saved ones left out
+  credentialOf(entry, 'token', values); // and the credential's templates, with a stand-in token
   return { kind: 'redirect', url: url.toString(), ...(pkce ? { codeVerifier: pkce.verifier } : {}), values };
 }
 
@@ -80,6 +81,7 @@ export async function finishConnect(entry: Entry, input: Omit<OAuthFinish, 'clie
     // Every URL, the base and a token request's, before the secrets are read: identify may send nothing on the base.
     checkUrls(entry, values);
     filledHeaders(entry, values, true); // and so is a header identify sends
+    credentialOf(entry, 'token', values); // and the credential's templates, with a stand-in token
     const secrets: Values = 'secret' in input ? input.secret : {}; // read only now: a refused value never reads it
     const credential = read(first, secrets);
     const secret = Object.fromEntries([credential, ...rest.map(field => read(field, secrets))]);
@@ -96,6 +98,7 @@ export async function finishConnect(entry: Entry, input: Omit<OAuthFinish, 'clie
   const { clientId } = given; // read once: the id checked is the id the exchange and the cleanup revoke send
   checkUrls(entry, values, clientId); // every URL checked before the code, the verifier or the client secret is read
   filledHeaders(entry, values, true, clientId); // as at the start: a hostile value never costs a grant cleanup cannot revoke
+  credentialOf(entry, 'token', values);
   // A value the callback carries: exactly one, not blank, filling the base, before the code is read (a caller's is ignored).
   const carried = Object.fromEntries(callbackNames(entry).map(name => {
     const [value = '', ...more] = input.callback?.getAll(name) ?? [];

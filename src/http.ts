@@ -88,8 +88,12 @@ function redirectTarget(url: URL, method: string, response: ProviderResponse): U
  * took, which a provider code may echo. */
 type Credential = { header?: [name: string, value: string]; query?: [name: string, value: string][]; taken?: string[] };
 
+/** What a header's value may hold: printable ASCII, space and tab. Anything else would end or split the header. */
+const PRINTABLE = /^[\t\x20-\x7e]*$/u;
+
 /** Bearer by default, a header's bare token or its `value` filled, Basic from a template, or the query's parameters from
- * templates. */
+ * templates. A plain value its header cannot hold is `header_value_invalid`: filled with a stand-in token (a client's
+ * first request, a connect's start and finish), it is refused before the token or a secret is read. */
 export function credentialOf(entry: Entry, token: string, values: Values): Credential {
   const [auth] = entry.auth;
   const send = 'send' in auth ? auth.send : undefined;
@@ -98,7 +102,9 @@ export function credentialOf(entry: Entry, token: string, values: Values): Crede
   // Only a key entry's secret field is its credential: any other kind's never goes with a call, whatever `values` holds.
   const taken: string[] = [];
   const lookup = (name: string) => {
-    const value = name === 'token' ? token : name === secret ? (auth.kind === 'key' ? token : undefined) : plainValue(values, name);
+    const plain = name !== 'token' && name !== secret;
+    const value = !plain ? (name === 'token' || auth.kind === 'key' ? token : undefined) : plainValue(values, name);
+    if (plain && 'header' in send && value !== undefined && !PRINTABLE.test(String(value))) throw new TypeError(`header_value_invalid: ${entry.id} {${name}}`);
     if (value !== undefined) taken.push(String(value));
     return value;
   };
@@ -171,17 +177,16 @@ export function filledHeaders(entry: Entry, values: Values, beforeSave = false, 
   const saved = Object.keys(entry.save ?? {});
   const named = [...plainFields(entry).map(field => field.name), ...saved];
   const oauth = entry.auth[0].kind === 'oauth2';
-  const printable = /^[\t\x20-\x7e]*$/u;
   return Object.entries(entry.http.headers ?? {}).flatMap(([header, template]): [string, string][] => {
     if (!oauth && !named.includes('clientId') && placeholders(template).includes('clientId')) return [];
     const later = beforeSave && placeholders(template).some(name => saved.includes(name));
     const value = fill(template, name => {
       if (later && saved.includes(name)) return '';
       const given = oauth && name === 'clientId' ? plainValue({ clientId }, name) : named.includes(name) ? plainValue(values, name) : undefined;
-      if (given !== undefined && !printable.test(String(given))) throw new TypeError(`header_value_invalid: ${entry.id} {${name}}`);
+      if (given !== undefined && !PRINTABLE.test(String(given))) throw new TypeError(`header_value_invalid: ${entry.id} {${name}}`);
       return given;
     }, entry.id);
-    if (!printable.test(value)) throw new TypeError(`header_value_invalid: ${entry.id} ${header}`);
+    if (!PRINTABLE.test(value)) throw new TypeError(`header_value_invalid: ${entry.id} ${header}`);
     return later ? [] : [[header, value]];
   });
 }
@@ -254,7 +259,9 @@ export function createClient(entry: Entry, input: HttpOptions, beforeSave = fals
     const authority = hostPart(entry.http.baseUrl) ?? ''; // well formed: `checkHosts` ran
     if (input.baseUrl !== undefined && placeholders(authority).length > 0
       && origin !== new URL(filledBase(entry, input.values ?? {}, authority)).origin) throw new TypeError(`base_host_refused: ${entry.id}`);
-    return (base = { url, origin, headers: filledHeaders(entry, input.values ?? {}, beforeSave, input.clientId) });
+    const headers = filledHeaders(entry, input.values ?? {}, beforeSave, input.clientId);
+    credentialOf(entry, 'token', input.values ?? {}); // its templates too, before the token is read
+    return (base = { url, origin, headers });
   };
   const [auth] = entry.auth;
   const queried = 'send' in auth && 'query' in auth.send ? Object.keys(auth.send.query) : [];

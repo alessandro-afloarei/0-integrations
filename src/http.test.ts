@@ -648,11 +648,12 @@ test('`{token}` is the token even when the secret field is named `token`', async
   expect(fake.calls[0]?.headers['x-api-key']).toBe('t');
 });
 
-test("a plain field that would split Trello's header is refused before anything is sent", async () => {
+test("hostile: a plain field that would split Trello's header is header_value_invalid with zero token reads and zero requests", async () => {
   const fake = fakeFetch([{ url: /https:/, respond: ok }]);
-  await expect(createClient(trello, { token: () => Promise.resolve('tok'), values: { apiKey: 'k\r\nX-Evil: 1' }, fetch: fake.fetch })
-    .json('/members/me')).rejects.toMatchObject({ code: 'request_failed', detail: null });
-  expect(fake.calls).toHaveLength(0);
+  let reads = 0;
+  await expect(createClient(trello, { token: () => { reads += 1; return Promise.resolve('tok'); }, values: { apiKey: 'k\r\nX-Evil: 1' }, fetch: fake.fetch })
+    .json('/members/me')).rejects.toThrow(new TypeError('header_value_invalid: trello {apiKey}'));
+  expect({ reads, requests: fake.calls.length }).toEqual({ reads: 0, requests: 0 });
 });
 
 test('a code that echoes any value a credential template took is no detail: a header value, Basic, a query', async () => {
