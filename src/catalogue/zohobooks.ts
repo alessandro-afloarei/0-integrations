@@ -12,11 +12,13 @@ const apis = ['www.zohoapis.com', 'www.zohoapis.eu', 'www.zohoapis.in', 'www.zoh
   'www.zohoapis.ca', 'www.zohoapis.sa'] as const;
 const org = { organization_id: { in: 'query', type: 'string', required: true, description: 'An `organization_id` from GET /organizations.' } } as const;
 const perPage = { per_page: { in: 'query', type: 'integer', description: 'Records per page.' } } as const;
-const contact = { contact_id: 'integer', 'contact_name?': 'string', 'company_name?': 'string', 'contact_type?': 'string',
+// Zoho Books describes every id as a string ("a set of numeric characters") but its examples show some as bare numbers:
+// those ids are 'unknown', so either form is read.
+const contact = { contact_id: 'unknown', 'contact_name?': 'string', 'company_name?': 'string', 'contact_type?': 'string',
   'status?': 'string', 'email?': 'string', 'last_modified_time?': 'string' } as const;
 const address = { 'attention?': 'string', 'address?': 'string', 'street2?': 'string', 'city?': 'string', 'state?': 'string',
   'zip?': 'string', 'country?': 'string', 'phone?': 'string' } as const;
-const invoice = { invoice_id: 'integer', 'invoice_number?': 'string', 'customer_id?': 'integer', 'customer_name?': 'string',
+const invoice = { invoice_id: 'unknown', 'invoice_number?': 'string', 'customer_id?': 'unknown', 'customer_name?': 'string',
   'status?': 'string', 'date?': 'string', 'due_date?': 'string', 'total?': 'number' } as const;
 const bill = { bill_id: 'string', 'bill_number?': 'string', 'vendor_id?': 'string', 'vendor_name?': 'string', 'status?': 'string',
   'date?': 'string', 'due_date?': 'string', 'total?': 'number' } as const;
@@ -53,8 +55,7 @@ export const zohobooks = defineProvider({
       params: { organization_id: { in: 'query', type: 'string', required: true, description: 'An `organization_id` from GET /organizations.' },
         contact_type: { in: 'query', type: 'string', enum: ['customer', 'vendor'] },
         per_page: { in: 'query', type: 'integer', description: 'Records per page.' } },
-      result: { contacts: [{ contact_id: 'integer', 'contact_name?': 'string', 'company_name?': 'string', 'contact_type?': 'string',
-        'status?': 'string', 'email?': 'string', 'last_modified_time?': 'string' }] } },
+      result: { contacts: [contact] } },
     'contacts.get': { docs: `${ref}/contacts/`, path: '/contacts/{contact_id}',
       params: { contact_id: { in: 'path', type: 'string', required: true }, ...org }, result: { contact } },
     // Creates a customer or a vendor with its names and addresses; it reaches no one.
@@ -82,8 +83,8 @@ export const zohobooks = defineProvider({
     'bills.get': { docs: `${ref}/bills/`, path: '/bills/{bill_id}',
       params: { bill_id: { in: 'path', type: 'string', required: true }, ...org }, result: { bill } },
     'items.list': { docs: `${ref}/items/`, path: '/items', paging: 'items', records: 'items', params: { ...org, ...perPage },
-      result: { items: [{ item_id: 'integer', 'name?': 'string', 'status?': 'string', 'description?': 'string', 'rate?': 'number',
-        'sku?': 'string', 'product_type?': 'string', 'tax_id?': 'integer' }] } },
+      result: { items: [{ item_id: 'unknown', 'name?': 'string', 'status?': 'string', 'description?': 'string', 'rate?': 'number',
+        'sku?': 'string', 'product_type?': 'string', 'tax_id?': 'unknown' }] } },
     'taxes.list': { docs: `${ref}/taxes/`, path: '/settings/taxes', paging: 'taxes', records: 'taxes', params: { ...org, ...perPage },
       result: { taxes: [{ tax_id: 'string', 'tax_name?': 'string', 'tax_percentage?': 'number', 'tax_type?': 'string',
         'is_default_tax?': 'boolean' }] } },
