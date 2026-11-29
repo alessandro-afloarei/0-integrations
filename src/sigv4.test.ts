@@ -220,6 +220,15 @@ describe('a key sign-in that signs every request', () => {
     await expect(api.json('/')).rejects.toEqual(new ProviderHttpError('rejected', 403, null));
     await expect(api.json('/')).rejects.toEqual(new ProviderHttpError('rejected', 403, null));
   });
+
+  test.each<[string, (request: Request) => string]>([['the session token', () => 'kit-session-token'], ['the session token inside a longer code', () => 'x-kit-session-token-y'],
+    ['the access key id', () => 'KITACCESSKEY'], ['the secret', () => 'kit-secret'], ['the signature', request => request.headers.get('authorization')?.slice(-64) ?? '']])(
+    'a provider code echoing %s, of the request it answers, is no detail', async (_, echoed) => {
+      const echoing = defineProvider({ ...signed, errors: { detail: 'code' } });
+      const http = fakeFetch([{ url: /./u, respond: request => Response.json({ code: echoed(request) }, { status: 403 }) }]);
+      const api = client(echoing, { token: 'kit-secret', values, headers: { 'x-amz-security-token': 'kit-session-token' }, fetch: http.fetch });
+      await expect(api.json('/')).rejects.toEqual(new ProviderHttpError('rejected', 403, null));
+    });
 });
 
 describe('hostile: every refusal before the secret is read and before a byte is sent', () => {

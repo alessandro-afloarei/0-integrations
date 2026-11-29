@@ -141,11 +141,11 @@ const signatureForms = (value: string) => {
   return [value, rest, ...rest.split(', ').flatMap(part => [part, part.slice(part.indexOf('=') + 1)])];
 };
 /** Every form in which a request's credential travels, read from what it sends: the token, the credential header's whole
- * value and its part after the scheme word (a Basic pair's base64), each query value, and each signature header's forms
- * with the access key id; each without a base64 padding, which a reader adds back. A form that changes how the credential
- * is sent is in here by construction. */
-const sentForms = (token: string, { header, query = [], signed = [] }: Credential) =>
-  [token, ...header ? [header[1], header[1].slice(header[1].indexOf(' ') + 1)] : [], ...query.map(([, value]) => value), ...signed.flatMap(signatureForms)]
+ * value and its part after the scheme word (a Basic pair's base64), each query value, and a signed request's forms
+ * (`signed`); each without a base64 padding, which a reader adds back. A form that changes how the credential is sent is
+ * in here by construction. */
+const sentForms = (token: string, { header, query = [] }: Credential, signed: readonly string[]) =>
+  [token, ...header ? [header[1], header[1].slice(header[1].indexOf(' ') + 1)] : [], ...query.map(([, value]) => value), ...signed]
     .map(form => form.replace(/=+$/u, '')).filter(form => form.trim() !== '');
 /** A call as every hop, retry and renewal sends it: its body's bytes and every header but the credential; `download`
  * hands a 2xx over unread. */
@@ -619,10 +619,13 @@ export function createClient(entry: Entry, input: HttpOptions, beforeSave = fals
   }
 
   async function follow(start: URL, bearer: string, credential: Credential, prepared: Prepared): Promise<ProviderResponse> {
-    // A code echoing a value the credential rendered (each form `sentForms` reads, each value a template took or signature
-    // made) is no detail. Read once answered, as each attempt adds its signature.
-    const rendered = () => [...sentForms(bearer, credential), ...credential.taken ?? []];
     const { header, query = [], sign, signed = [] } = credential;
+    // A signed request's forms, known once it has left with every attempt home signed: each signature header's forms, the
+    // access key id, and a session token it carries.
+    const signedForms = () => (sign === undefined ? [] : [...signed.flatMap(signatureForms), prepared.headers.get('x-amz-security-token') ?? '']);
+    // A code echoing a value the credential rendered (each form `sentForms` reads, the signed ones among them, each value a
+    // template took or signature made) is no detail. Read once answered, as each attempt adds its signature.
+    const rendered = () => [...sentForms(bearer, credential, signedForms()), ...credential.taken ?? []];
     // The forms as sent, read back after `Headers` and the URL serializer took them (a header value trimmed, a query
     // value encoded): the token, the header's whole value and its part after the scheme word, each query value as the
     // URL holds it and as a host decodes it. They are normalised only at the call's first hop away, once: a call that
@@ -634,9 +637,6 @@ export function createClient(entry: Entry, input: HttpOptions, beforeSave = fals
     const asSent = [bearer, ...headed === undefined ? [] : [headed, headed.slice(headed.indexOf(' ') + 1)],
       ...query.flatMap(([name]) => [home.searchParams.get(name) ?? '', ...pairs.filter(pair => new URLSearchParams(pair).has(name)).map(pair => pair.slice(pair.indexOf('=') + 1))])];
     let forms: (readonly [raw: string, readings: Buffer[]])[] | undefined;
-    // A signed request's forms, known once it has left with every attempt home signed: each signature header's forms, the
-    // access key id, and a session token it carries.
-    const signedForms = () => (sign === undefined ? [] : [...signed.flatMap(signatureForms), prepared.headers.get('x-amz-security-token') ?? '']);
     // A download's hop that has left the origin, and every hop after it, even one that comes back: a bodiless GET with
     // no header at all, sent once by the app's own fetch, else through the address guard.
     const away = { ...prepared, method: 'GET' as const, headers: new Headers(), body: undefined, limit: 0 };
