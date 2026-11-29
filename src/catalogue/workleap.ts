@@ -15,7 +15,7 @@ export const workleap = defineProvider({
   id: 'workleap', name: 'Workleap', docs: 'https://docs.api.workleap.com/docs/getting-started.md',
   categories: ['hr'],
   fields: [{ name: 'apiKey', title: 'API key', secret: true,
-    help: 'An administrator creates it in Settings, then API: Global scope, so it reaches both APIs; Read only is enough.' }],
+    help: 'An administrator creates it in Settings, then API: Global scope, so it reaches both APIs.' }],
   auth: [{ kind: 'key', send: { header: 'workleap-subscription-key' } }],
   http: { baseUrl: 'https://api.workleap.com' },
   errors: { detail: 'error.code' },
