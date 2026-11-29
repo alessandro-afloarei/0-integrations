@@ -1,10 +1,9 @@
 import { defineProvider } from '../catalogue.js';
 
-/** Anrok, sales tax and VAT: an API key as Bearer; every request is a POST with a JSON body, the reads too (`{}` where
- * none is named), and a 429 waits
- * its `Retry-After` (https://apidocs.anrok.com/openapi.yaml). No endpoint names the seller, so sign-in only checks the
- * key on the customers list. Its transaction writes feed tax filings and are not declared; nothing here moves money or
- * sends anything. A sandbox is another seller account with its own keys: https://apidocs.anrok.com/tutorials */
+/** Anrok, sales tax and VAT: an API key as Bearer; every request a POST with a JSON body (`{}` where none is named); a
+ * 429 waits its `Retry-After`: https://apidocs.anrok.com/openapi.yaml. No endpoint names the seller: sign-in checks the
+ * key on the customers list. Transaction writes feed tax filings and are left out; nothing here moves money or sends
+ * anything. A sandbox is a seller account with its own keys: https://apidocs.anrok.com/tutorials */
 const ref = 'https://apidocs.anrok.com/#tag';
 const customer = { id: 'string', 'name?': 'string', 'emailAddress?': 'string' } as const;
 const product = { name: 'string', 'externalId?': 'string', 'productType?': 'string', 'description?': 'string',

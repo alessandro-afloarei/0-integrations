@@ -2,8 +2,7 @@ import { defineProvider } from '../catalogue.js';
 
 /** Recurly API v3, version v2021-02-25 (every request names it in `Accept`): a site's private API key as the Basic
  * user, on one of the API's two hosts; a 429's wait is `X-RateLimit-Reset`. Lists follow `next` until `has_more` is
- * false: https://docs.recurly.com/recurly-subscriptions/docs/pagination-guide. Webhooks are checked by the endpoint's
- * Basic credentials, `recurly-notification-id` the same on every retry:
+ * false. Webhooks are checked by the endpoint's Basic credentials, `recurly-notification-id` the same on every retry:
  * https://docs.recurly.com/recurly-subscriptions/docs/overview-webhooks */
 const hosts = ['v3.recurly.com', 'v3.eu.recurly.com'] as const;
 const accountMini = { 'id?': 'string', 'code?': 'string' } as const;
