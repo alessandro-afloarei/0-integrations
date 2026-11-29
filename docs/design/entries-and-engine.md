@@ -1220,11 +1220,13 @@ internal to your team"). A note's text may hold a mention the caller writes, whi
 (Lever's `value`; the entry's field says so). A write that records an author is declared only where the author is the
 credential's own user or its service account, never a field that names another (Workable's comment requires a
 `member_id`, so it is not declared). A `<goals>.create` is declared only as a forced draft. A `<timeEntries>.create`
-is declared only where it touches the credential's own person, naming no other: it records hours and moves no money.
-A time entry update by id is not declared: it reaches whatever entries the token's role allows. No write takes a free
-custom-field input (an id and a value the entry cannot describe), and no read takes a generic search or filter object
-that can name a sensitive field (a clause on a date of birth finds a person by it). A read is declared with any
-parameter that would make it act fixed by a literal.
+is declared only where it records the credential's own hours, naming no other person, and changes no existing record
+and no membership, a literal fixing the form where the page offers one (Timely's `project_join_mode: 'log_once'`: an
+entry on a project the person is not in keeps no membership); a create that changes an existing record (an upsert) is
+not declared. It moves no money. A time entry update by id is not declared: it reaches whatever entries the token's
+role allows. No write takes a free custom-field input (an id and a value the entry cannot describe), and no read takes
+a generic search or filter object that can name a sensitive field (a clause on a date of birth finds a person by it). A
+read is declared with any parameter that would make it act fixed by a literal.
 
 No result declares sensitive personal data: a national id or social security number, bank details, a salary or any pay
 amount, a date of birth, a home address, health data, a background check's result, an equal-opportunity or demographic
