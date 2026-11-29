@@ -11,7 +11,9 @@ import { createVault } from '0-integrations/vault';
 import { answerLike, GOOD_KEY, KIT_FILE, literalPaths, NOT_RUN, openApp, sampleArgs, sampled, sentFor } from './support/derive.js';
 import { loopbackFetch, openWorld, type World } from './support/world.js';
 
-/** A signed entry the sweep plays while the catalogue holds none: S3's shape, every request signed and every answer XML. */
+/** A signed entry the sweep plays beside the catalogue's: S3's shape, every request signed and every answer XML, with a
+ * path value, a fixed value and a write, so each step a signed request needs runs whatever the catalogue's signed
+ * entries declare. */
 const signedKit = defineProvider({ id: 'kitsigned', name: 'Kit signed', docs: 'https://kit.test/docs', categories: ['storage'],
   fields: [{ name: 'region', title: 'Region', choices: ['kit-1', 'kit-2'] }, { name: 'accessKeyId', title: 'Access key' }, { name: 'secretAccessKey', title: 'Secret key', secret: true }],
   auth: [{ kind: 'key', send: { sigv4: { accessKey: '{accessKeyId}', region: '{region}', service: 's3' } } }],
@@ -25,7 +27,7 @@ const signedKit = defineProvider({ id: 'kitsigned', name: 'Kit signed', docs: 'h
     'buckets.create': { method: 'PUT', kind: 'write', path: '/{bucket}', params: { bucket: { in: 'path', type: 'string', required: true } } } } });
 const signs = (one: Entry) => one.auth[0].send !== undefined && 'sigv4' in one.auth[0].send;
 const listed = JSON.parse(readFileSync(fileURLToPath(import.meta.resolve('0-integrations/catalogue.json')), 'utf8')) as Entry[];
-const catalogue = listed.some(signs) ? listed : [...listed, signedKit];
+const catalogue = [...listed, signedKit];
 type SignIn = { entry: Entry; kind: Entry['auth'][number]['kind']; first: boolean; one: Entry; label: string };
 const signIns = catalogue.flatMap(entry => entry.auth.map(({ kind }, at): SignIn => ({ entry, kind, first: at === 0,
   one: signInWith(entry, kind), label: entry.auth.length > 1 ? `${entry.id} (${kind})` : entry.id })));
