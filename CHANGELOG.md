@@ -18,6 +18,25 @@ Nothing here is released yet.
   (`rate_limited`); before, every 429 was reported at once. A read's 408, 500, 502, 503 or 504 (a 501 or a 505 is
   reported at once) or dropped connection is now retried once too. An app that retried a read's per-second 429 itself
   may stop: such a read now answers after that wait, or fails after the library's one retry.
+- New: a webhook may sign a timestamp whose age it never compares (`timestamp.unchecked`), where the page asks no check;
+  the timestamp must still be epoch digits (15 at most), and any other text is refused. A replay of the same bytes then
+  verifies: an app dedupes on `deliveryId` where the entry declares one. Qonto and Dixa verify their webhooks.
+- New: `webhook.between` reads a signature header that carries several signatures, any of which may match; Orb and
+  Paddle verify their webhooks, a secret rotation included. A header sent as several lines is read as the platform
+  joins them, with `, `; with another separator only what that separator splits is compared.
+- Breaking: Close's webhook no longer refuses a delivery older than 300 seconds: its page asks no check
+  (`timestamp.unchecked`). It signs its timestamp directly before the body, so a body that begins with a digit is
+  refused: the timestamp is digits only, and the two cannot trade bytes. The guard covers only that order: a recipe
+  that signs `{body}{timestamp}` with nothing between them is not guarded, and no entry declares one. Close names no
+  delivery id: a replay of the same bytes verifies. An app that must not act twice keeps its own record of the
+  deliveries it handled. Close's event log, which keeps events for 30 days, is where an app recovers events it missed.
+- Breaking: Breakcold's webhook no longer refuses a delivery older than 300 seconds: its page asks no check
+  (`timestamp.unchecked`). An app dedupes on `deliveryId` (the signed body's `eventId`).
+- Breaking: Customer.io's webhook no longer refuses a delivery older than 300 seconds: its page asks no check
+  (`timestamp.unchecked`). An app dedupes on `deliveryId` (the signed body's `event_id`).
+- New: Typefully verifies its webhook (`X-Typefully-Signature`, `sha256=` and the hex HMAC-SHA256 of
+  `{timestamp}.{body}`), its timestamp checked within the library's 300 seconds: its page asks for a recent one and
+  states no window. It names no delivery id.
 - Breaking: Stripe sends `Stripe-Version: 2026-11-18.endive` on every request. Its sign-in check (`GET /v1/balance`)
   now carries it; an app's own raw calls through the library get this version instead of the account's default. An
   app that needs another version on a call passes its own `stripe-version` header on that call, which overrides it.

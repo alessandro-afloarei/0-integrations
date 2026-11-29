@@ -130,7 +130,8 @@ events instead, at the `each` path or as the whole body (which replaces the `bod
 events, each condition of its `when` met at its body path or in its header, by one value that holds all of them, kept
 where that field also carries the echo, and there one the engine echoes. `at` is the delivery's time in epoch
 milliseconds (now by default), written in the unit the webhook declares; the secret is the same on every call for one
-webhook.
+webhook. With `between`, the header's pieces are joined by it, a wrong signature before the right one, so a route that
+reads only the first piece is refused.
 
 ## End to end
 

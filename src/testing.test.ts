@@ -1092,6 +1092,8 @@ describe('fakeDelivery', () => {
     ['hmac, a hex secret', { kind: 'hmac', header: 'x-sig', secret: 'hex', signed: '{timestamp}{body}', timestamp: ts }],
     ['hmac, a part', { kind: 'hmac', header: 'x-sig', part: 'v1' }],
     ['hmac, a part and its timestamp', { kind: 'hmac', header: 'x-sig', part: 'v1', signed: '{timestamp}.{body}', timestamp: { part: 't' } }],
+    ['hmac, pieces split on `;`', { kind: 'hmac', header: 'x-sig', part: 'h1', between: ';', signed: '{timestamp}:{body}', timestamp: { part: 'ts' } }],
+    ['hmac, a bare list split on a space', { kind: 'hmac', header: 'x-sig', between: ' ', prefix: 'sha256=' }],
     ['hmac, a timestamp in seconds', { kind: 'hmac', header: 'x-sig', signed: 'v0:{timestamp}:{body}', prefix: 'v0=', timestamp: ts }],
     ['hmac, a timestamp in milliseconds', { kind: 'hmac', header: 'x-sig', signed: '{timestamp}:{body}', timestamp: { ...ts, unit: 'epochMs' } }],
     ['hmac, an ISO 8601 timestamp', { kind: 'hmac', header: 'x-sig', signed: '{timestamp}{body}', timestamp: { ...ts, unit: 'iso8601' } }],
@@ -1112,6 +1114,32 @@ describe('fakeDelivery', () => {
     if (webhook.kind === 'standard' || 'timestamp' in webhook) {
       const old = fakeDelivery(webhook, { url, at: Date.now() - 400_000 });
       expect(verifyWebhook(webhook, await received(old.request), old.secret)).toBe(false);
+    }
+  });
+
+  test('an unchecked timestamp, in a header or a part: what fakeDelivery signs verifies now and a year old, tampered refused', async () => {
+    for (const webhook of [{ kind: 'hmac', header: 'x-sig', signed: '{timestamp}{body}', timestamp: { header: 'x-ts', unchecked: true } },
+      { kind: 'hmac', header: 'x-sig', part: 'v1', signed: '{timestamp}.{body}', timestamp: { part: 't', unchecked: true } }] as const) {
+      for (const at of [Date.now(), Date.now() - 365 * 24 * 3600 * 1000]) {
+        const { secret, request } = fakeDelivery(webhook, { url, at });
+        expect(verifyWebhook(webhook, await received(request), secret)).toBe(true);
+        expect(verifyWebhook(webhook, await received(request, true), secret)).toBe(false);
+      }
+    }
+  });
+
+  test('with `between`, the pieces are joined by it and a wrong signature comes first: the right one alone verifies', async () => {
+    for (const webhook of [{ kind: 'hmac', header: 'x-sig', part: 'h1', between: ';', signed: '{timestamp}:{body}', timestamp: { part: 'ts' } },
+      { kind: 'hmac', header: 'x-sig', between: ',' }] as const) {
+      const { secret, request } = fakeDelivery(webhook, { url });
+      const pieces = (request.headers.get('x-sig') ?? '').split(webhook.between);
+      expect(pieces).toHaveLength(webhook.between === ';' ? 3 : 2);
+      const alone = async (piece: string) => {
+        const headers = new Headers(request.headers);
+        headers.set('x-sig', [...pieces.filter(one => one.startsWith('ts=')), piece].join(webhook.between));
+        return verifyWebhook(webhook, { ...await received(request), headers }, secret);
+      };
+      expect(await Promise.all(pieces.filter(one => !one.startsWith('ts=')).map(alone))).toEqual([false, true]);
     }
   });
 
