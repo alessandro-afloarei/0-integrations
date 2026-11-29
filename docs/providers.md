@@ -1,7 +1,7 @@
 # Providers
 
 Generated from `src/catalogue/` by `pnpm providers`: do not edit. 252 providers: 252 declared, 0 recorded;
-1441 typed operations; webhooks: basic 6, ed25519 1, hmac 81, standard 13, token 12. What waits is in the [waiting list](waiting-list.md).
+1440 typed operations; webhooks: basic 6, ed25519 1, hmac 81, standard 13, token 12. What waits is in the [waiting list](waiting-list.md).
 
 | Provider | Categories | Sign-in | Operations | Webhook | Tier |
 |---|---|---|---|---|---|
@@ -75,7 +75,7 @@ Generated from `src/catalogue/` by `pnpm providers`: do not edit. 252 providers:
 | [eDesk](https://developers.edesk.com/reference/whoami) | support | key | tickets.list, tickets.get, tickets.create, tickets.update, messages.list, messages.create, contacts.list, channels.list | — | declared |
 | [EmailOctopus](https://emailoctopus.com/api-documentation/v2) | marketing | key | lists.list, contacts.list, contacts.get, contacts.create, contacts.update, campaigns.list, campaigns.get | hmac | declared |
 | [Employment Hero](https://developer.employmenthero.com/api-references/authentication/obtain-access-token.md) | hr | OAuth 2 | organisations.list, employees.list, employees.get, teams.list, workLocations.list, leaveRequests.list, leaveRequests.get, leaveCategories.list | — | declared |
-| [Everhour](https://developers.everhour.com/oauth-reference.md) | hr | OAuth 2, key | users.list, projects.list, clients.list, timeRecords.list, timeRecords.create, assignments.list, timeOffTypes.list | — | declared |
+| [Everhour](https://developers.everhour.com/oauth-reference.md) | hr | OAuth 2, key | users.list, projects.list, clients.list, timeRecords.list, assignments.list, timeOffTypes.list | — | declared |
 | [Exa](https://exa.ai/docs/reference/search) | search | key | — | — | declared |
 | [Factorial](https://apidoc.factorialhr.com/docs/authentication) | hr | OAuth 2, key | employees.list, employees.get, teams.list, locations.list, leaves.list, leaves.get, leaveTypes.list | token | declared |
 | [FastSpring](https://developer.fastspring.com/reference/api-overview) | finance | key | accounts.list, accounts.get, accounts.create, accounts.update, orders.list, orders.get, subscriptions.list, subscriptions.get, products.list, invoices.get | hmac | declared |
