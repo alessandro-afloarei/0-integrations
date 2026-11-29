@@ -5,7 +5,7 @@
 Nothing here is released yet.
 
 - New: a sign-in host chosen from a field's list may stand beside an API host the token answer names; an OAuth 2
-  sign-in may say how its token travels (`send`: a header or Basic). Zoho Books is a new entry.
+  sign-in may say how its token travels (`send`: a header or Basic).
 - New: `{clientId}`, the app's OAuth client id, fills an authorize URL's path segment and an `http.headers` value;
   `client()` takes `clientId` for an entry whose headers name it. Deel and Checkr are new entries; Deel's refresh sends
   the app's redirect URI again, so an app passes its `redirectUri` to `refreshGrant` for Deel (the type of Deel's entry
@@ -22,10 +22,9 @@ Nothing here is released yet.
   Zendesk, the same scopes reordered included, throws `scopes_fixed: zendesk`: an app asks `scopes.default` (as
   `startConnect` does), and reconnects a connection made with other scopes, whose refresh now names scopes its grant
   may lack.
-- New: Zoho Books declares its accounting half: contacts get and create (names and addresses), invoices list and
-  get, the chart of accounts, bills list and get, items and taxes, each with a required `organization_id`. Its
-  authorize request asks four more scopes (`ZohoBooks.contacts.CREATE`, `ZohoBooks.invoices.READ`,
-  `ZohoBooks.accountants.READ`, `ZohoBooks.bills.READ`).
+- New: Zoho Books is a new entry: OAuth 2 on the chosen Zoho Accounts host, calls on the token answer's `api_domain`;
+  its accounting half: contacts get and create (names and addresses), invoices list and get, the chart of accounts,
+  bills list and get, items and taxes, each with a required `organization_id`.
 - New: Zoho CRM is a new entry: OAuth 2 for its US and EU data centres (the consent on accounts.zoho.com, the token
   requests on the chosen Zoho Accounts host, calls on the token answer's `api_domain`), contacts list and get, accounts
   and deals read.
