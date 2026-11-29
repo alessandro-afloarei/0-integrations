@@ -1,13 +1,11 @@
 import { defineProvider } from '../catalogue.js';
 
 /** Deputy (API v1, Resource API) on a permanent token, on the install's own host. The token can also read dates of
- * birth, genders, home addresses, pay rates and labor costs; the entry declares none, and no `join`. A webhook's
- * signature is for Enterprise installs and its encoding is not stated:
+ * birth, genders, home addresses, pay rates and labor costs; the entry declares none, no `join` and no `search`
+ * (a clause on any field). A webhook's signature is for Enterprise installs and its encoding is not stated:
  * https://developer.deputy.com/docs/webhook-overview */
 const ref = 'https://developer.deputy.com/reference';
-const query = { search: { in: 'body', type: 'unknown',
-  description: 'Search clauses keyed by any id, each { field, data, type }, such as {"s1":{"field":"Id","data":1,"type":"eq"}}.' },
-max: { in: 'body', type: 'integer', description: '100 by default, at most 500.' } } as const;
+const query = { max: { in: 'body', type: 'integer', description: '100 by default, at most 500.' } } as const;
 const id = { id: { in: 'path', type: 'integer', required: true } } as const;
 const timesheet = { Id: 'integer', 'Employee?': 'integer', 'Date?': 'string', 'StartTime?': 'integer', 'EndTime?': 'integer',
   'TotalTime?': 'number', 'OperationalUnit?': 'integer', 'TimeApproved?': 'boolean' } as const;
