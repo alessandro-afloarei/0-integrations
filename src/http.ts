@@ -127,7 +127,7 @@ export function credentialOf(entry: Entry, token: string, values: Values): Crede
 
 /** The credential with a stand-in token, its header's whole value (the template's own text too) as the transport carries
  * it: checked before the token or a secret is read. */
-export function checkCredential(entry: Entry, values: Values): void {
+function checkCredential(entry: Entry, values: Values): void {
   const { header } = credentialOf(entry, 'token', values);
   if (header !== undefined && !carried(header[1])) throw new TypeError(`header_value_invalid: ${entry.id} ${header[0]}`);
 }
@@ -216,7 +216,7 @@ export function filledHeaders(entry: Entry, values: Values, beforeSave = false, 
  * given is checked as given, whatever its type. `{clientId}` fills
  * an OAuth 2 authorize URL and a `client` revoke's URL alone: the app's id where it is known (an OAuth 2 start and
  * finish), else a stand-in. */
-export function checkUrls(entry: Entry, values: Values, clientId?: string): void {
+function checkUrls(entry: Entry, values: Values, clientId?: string): void {
   const check = (url: string, given: Values, names: string[]) => {
     const later = names.filter(name => given[name] === undefined);
     const head = hostPart(url) ?? '';
@@ -236,6 +236,16 @@ export function checkUrls(entry: Entry, values: Values, clientId?: string): void
     if (!signs.includes(url)) check(url, values, url === token ? [] : saved);
     else check(url, clientId === undefined ? values : { ...values, clientId }, clientId === undefined ? [...saved, 'clientId'] : saved);
   }
+}
+
+/** The check a sign-in step (a connect's start and finish, a token request) runs over its values before it reads the client
+ * id (a stand-in where none is given), a secret or the token: every URL the entry declares (`checkUrls`), its
+ * `http.headers` (the saved ones left out) and its credential, each as it will be sent. The headers, filled. */
+export function preflight(entry: Entry, values: Values, clientId?: string): [name: string, value: string][] {
+  checkUrls(entry, values, clientId);
+  const headers = filledHeaders(entry, values, true, clientId ?? 'client');
+  checkCredential(entry, values);
+  return headers;
 }
 
 /** The base a declared call names (`Call.base`), as an app's own base: one of `http.bases`, used as written, so one with a

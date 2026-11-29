@@ -2,7 +2,7 @@ import * as oauth from 'oauth4webapi';
 import { lookupNames } from './account.js';
 import type { Entry, Kept, Plain, Values, ValuesOption, When } from './catalogue.js';
 import { GrantRevoked, ProviderHttpError } from './errors.js';
-import { callBase, callRequest, checkUrls, createClient, defaultFetch, filledBase, filledHeaders, type ProviderResponse } from './http.js';
+import { callBase, callRequest, createClient, defaultFetch, filledBase, filledHeaders, preflight, type ProviderResponse } from './http.js';
 import { classify, codeOf, readCappedBody, responseJson, safeDetail, sentWith } from './http-response.js';
 import { checkHosts, ENGINE_PARAMS, fill, holds, namedHosts, oauthUrls, parseJson, placeholders, plainFields, plainValue, readPath, readValues } from './rules.js';
 
@@ -397,11 +397,11 @@ export async function requestToken(entry: Entry, input: TokenInput): Promise<{ t
   // The plain and saved values given, each read once, for the URLs, the body and Basic; never a secret field's name.
   const values = readValues(entry, input.values);
   const secretNames = new Set((entry.fields ?? []).filter(field => field.secret).map(field => field.name));
-  // Every URL of the entry, its base included, is checked before any secret is read, with the saved values given; the
-  // token request's is filled from the plain fields only (no saved value exists before its answer).
-  checkUrls(entry, values);
+  // Every URL of the entry, its base included, its headers and its credential are checked before any secret is read, with
+  // the saved values given; the token request's URL is filled from the plain fields only (no saved value exists before
+  // its answer).
+  const headers = preflight(entry, values);
   const url = filledBase(entry, Object.fromEntries(plainFields(entry).map(({ name }) => [name, values[name]])), request.url);
-  const headers = filledHeaders(entry, values, true);
   // One read of each secret (an app's may be a getter), so the value redacted is the value sent.
   const secret = { ...input.secret };
   const { response, secrets } = await sendSigned(entry, url, request, headers, name => plainValue(secretNames.has(name) ? secret : values, name),

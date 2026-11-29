@@ -18,8 +18,9 @@ Nothing here is released yet.
   or a template's own text the transport cannot carry (a CR, an LF, a NUL, a character past U+00FF) is
   `header_value_invalid` (it was `request_failed`, after the token was read). A call's other headers are set before its
   token is read.
-- Fix: a `token` sign-in's token function checks every URL of the entry, with the saved values it is given, before it
-  reads a secret or sends its token request, and reads no value but a declared plain or saved one.
+- Fix: a `token` sign-in's token function checks every URL of the entry, with the saved values it is given (a stand-in
+  only for one absent), its headers and its credential template before it reads a secret or sends its token request,
+  and reads no value but a declared plain or saved one, once.
 - New: `oauth2.repeat` sends an authorize parameter again on the token requests: `scope` on the code exchange and the
   refresh, `redirect_uri` on the refresh, which then takes the app's `redirectUri` (`refreshGrant(entry, client,
   refreshToken, { values, redirectUri, fetch? })`).

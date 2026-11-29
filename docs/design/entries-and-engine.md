@@ -385,8 +385,8 @@ type TokenRequest = { url: Template; body: Record<string, Template>; json?: true
 
 - `send` says how the credential travels. With no `send` it is `{ header: 'authorization', value: 'Bearer {token}' }`.
   A `send` with a header and no `value` sends the bare `{token}`, so the table refuses a `value` of exactly `'{token}'`.
-- `send`'s templates are filled from the plain values with a stand-in token at a connect's start and finish and before
-  a client reads its token: a value missing is `template_missing`; a header value, a value filled into it or the whole,
+- `send`'s templates are filled from the plain values with a stand-in token at a connect's start and finish, before a
+  token function requests a token and before a client reads its token: a value missing is `template_missing`; a header value, a value filled into it or the whole,
   the template's own text included, that the transport cannot carry (a CR, an LF, a NUL or a character past U+00FF; `é`
   is carried) `header_value_invalid`, before a secret is read, a code exchanged or a byte sent. A call's other headers
   (the entry's, the app's, the call's) are set before its token is read: one the transport refuses is `request_failed`,
