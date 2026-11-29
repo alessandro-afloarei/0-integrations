@@ -85,6 +85,26 @@ const rejecting = (fetch: typeof globalThis.fetch): typeof globalThis.fetch => a
   }
 };
 
+/** A caller's signal's one relay, made at its first hop away and kept exactly as long as that signal: what the HTTP
+ * dependency is handed instead of it, with nothing of the caller's, neither the signal nor its reason. `follower` is
+ * aborted by the platform itself as the caller's signal aborts (no listener on the caller's signal, so no app's listener
+ * can stop it and none piles up there); it then aborts `relay` with the engine's own reason. The pair is held here, by
+ * the caller's signal alone: `follower` keeps only a weak link to it. Shared by every hop of every call on that signal,
+ * so its abort stops every download of the signal still being read, which is what a caller's abort means. */
+const relays = new WeakMap<AbortSignal, { follower: AbortSignal; relay: AbortController }>();
+const relayOf = (caller: AbortSignal): AbortSignal => {
+  let held = relays.get(caller);
+  if (held === undefined) {
+    const follower = AbortSignal.any([caller]);
+    const relay = new AbortController();
+    if (follower.aborted) relay.abort();
+    else follower.addEventListener('abort', () => { relay.abort(); }, { once: true });
+    held = { follower, relay };
+    relays.set(caller, held);
+  }
+  return held.relay.signal;
+};
+
 const MAX_REDIRECTS = 5;
 /** The statuses a read is retried after: a 429, a 408 (the server's request timeout) and the passing server failures
  * (never 501). */
@@ -539,26 +559,15 @@ export function createClient(entry: Entry, input: HttpOptions, beforeSave = fals
     // `redirect_host_answered` with no status. Only two are kept, each known without reading or running anything of the
     // rejection's own (its type, a getter, a prototype): the caller's abort by the caller's signal, `unavailable` as any
     // call's abort, and the address guard's refusal by being one the guard made. Nothing of the caller's reaches the HTTP
-    // dependency either: it gets a signal the engine made, aborted with the engine's own reason as the caller's aborts.
+    // dependency either: it gets the caller's signal's relay (`relayOf`), none without one.
     const foreign = async (sent: URL): Promise<ProviderResponse> => {
       const caller = prepared.signal;
-      const own = new AbortController();
-      const stop = () => { own.abort(); };
-      if (caller?.aborted === true) own.abort();
-      else caller?.addEventListener('abort', stop, { once: true });
-      // The link is released at once when the hop fails, is refused or answers other than a 2xx, and never for a 2xx, a
-      // download handed over whose body the caller's signal must still stop, so it lives as long as that signal: one
-      // listener a hop, on a signal the caller owns and discards, so none is kept past it or shared across calls.
-      const release = () => { caller?.removeEventListener('abort', stop); };
-      const response = await send(sent, undefined, { ...away, signal: own.signal }, rejecting(input.foreignFetch ?? guardedFetch)).catch((error: unknown) => {
-        release();
+      return send(sent, undefined, { ...away, signal: caller && relayOf(caller) }, rejecting(input.foreignFetch ?? guardedFetch)).catch((error: unknown) => {
         if (caller?.aborted === true) throw new ProviderHttpError('unavailable', null);
         const reason = rejections.get(error as object);
         if (refused(reason)) throw reason;
         throw new ProviderHttpError('request_failed', null, 'redirect_host_answered');
       });
-      if (response.status < 200 || response.status > 299) release();
-      return response;
     };
     let url = start;
     let left = false;

@@ -1,3 +1,4 @@
+import { getEventListeners } from 'node:events';
 import { closeSync, mkdtempSync, openAsBlob, openSync, rmSync, writeSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -32,6 +33,18 @@ import { authorizeUrl, exchangeCode, refreshGrant, requestToken, revokeGrant, to
 import { fill, hostPart } from './rules.js';
 import { walk } from './paging.js';
 import { fakeFetch, sequence } from './testing.js';
+
+/** What the HTTP dependency is handed, each call's URL and signal: the dependency itself runs unchanged. */
+const handed = vi.hoisted(() => [] as { url: string; signal: AbortSignal | undefined }[]);
+vi.mock('ky', async original => {
+  const real = await original<typeof import('ky')>();
+  const ky = new Proxy(real.default, { apply(target, _, args: Parameters<typeof real.default>) {
+    const [input, options] = args;
+    handed.push({ url: input instanceof Request ? input.url : input.toString(), signal: options?.signal ?? undefined });
+    return target(...args);
+  } });
+  return { ...real, default: ky };
+});
 
 /** GitLab's personal access token sign-in: these tests send `private-token`. */
 const gitlab = signInWith(gitlabEntry, 'key');
@@ -2355,6 +2368,103 @@ describe("a download's redirect to another origin", () => {
     expect({ aborted: stopped instanceof DOMException && stopped.name === 'AbortError', callers: stopped === reason || seen[0]?.reason === reason })
       .toEqual({ aborted: true, callers: false });
     expect({ ...reads, requests: fake.calls.length }).toEqual({ token: 1, requests: 2 });
+  });
+
+  /** A fetch whose other host's body sends `bytes` and stays open until that hop's signal aborts, which errors it. */
+  const held = () => {
+    const fake = routes(moved(SIGNED));
+    const fetch: typeof globalThis.fetch = async (input, init) => {
+      const request = new Request(input, init);
+      const answer = await fake.fetch(input, init);
+      if (new URL(request.url).origin === new URL(BASE).origin) return answer;
+      return new Response(new ReadableStream({ start(stream) {
+        stream.enqueue(new TextEncoder().encode('bytes'));
+        request.signal.addEventListener('abort', () => { stream.error(request.signal.reason); });
+      } }));
+    };
+    return { fetch, calls: fake.calls };
+  };
+  /** Whether a handed-over body is stopped: its next read rejects, or is still open 50 ms later. */
+  const stopped = (reader: ReadableStreamDefaultReader<Uint8Array> | undefined) => Promise.race([
+    reader?.read().then(() => 'read', () => 'stopped'), new Promise(resolve => { setTimeout(() => { resolve('open'); }, 50); })]);
+  /** The signals the HTTP dependency was handed for the other host's hops. */
+  const away = () => handed.filter(call => new URL(call.url).origin !== new URL(BASE).origin).map(call => call.signal);
+
+  test.each([1, 12, 100])(
+    "hostile: %i downloads through a hop away on one caller's signal, each body read to its end, leave no listener on that signal and no warning: one token read, two requests a download", async count => {
+      const { reads, token } = counted();
+      const fake = routes(moved(SIGNED));
+      const warnings: Error[] = [];
+      const warned = (warning: Error) => { warnings.push(warning); };
+      process.on('warning', warned);
+      const controller = new AbortController();
+      const api = client(drive, { token, fetch: fake.fetch });
+      for (let index = 0; index < count; index++) await expect((await api.items.download({ id: 'i1' }, { signal: controller.signal })).text()).resolves.toBe('bytes');
+      await new Promise(resolve => { setTimeout(resolve, 10); });
+      process.off('warning', warned);
+      expect({ listeners: getEventListeners(controller.signal, 'abort').length, warnings, ...reads, requests: fake.calls.length })
+        .toEqual({ listeners: 0, warnings: [], token: 1, requests: 2 * count });
+    });
+
+  test("one relay a caller's signal: every hop away of every call on one signal is handed the same signal the engine made, another signal another, no signal none: one token read a client, three requests a download", async () => {
+    const { reads, token } = counted();
+    const fake = routes(moved(SIGNED), ['https://signed.files.test', moved('https://other.files.test/y')]);
+    const api = client(drive, { token, fetch: fake.fetch });
+    const [first, second] = [new AbortController(), new AbortController()];
+    handed.length = 0;
+    for (const signal of [first.signal, first.signal, second.signal, undefined]) await (await api.items.download({ id: 'i1' }, signal && { signal })).text();
+    await (await client(drive, { token, fetch: fake.fetch }).items.download({ id: 'i1' }, { signal: first.signal })).text();
+    const signals = away();
+    const [a, b] = [signals[0], signals[4]];
+    expect({ relays: signals.map(signal => signal === undefined ? 'none' : signal === a ? 'A' : signal === b ? 'B' : 'other'), distinct: a !== b,
+      callers: signals.filter(signal => signal === first.signal || signal === second.signal).length })
+      .toEqual({ relays: ['A', 'A', 'A', 'A', 'B', 'B', 'none', 'none', 'A', 'A'], distinct: true, callers: 0 });
+    expect({ ...reads, requests: fake.calls.length }).toEqual({ token: 2, requests: 15 });
+  });
+
+  test("hostile: a listener the app added to its signal before the call, stopping the abort event's propagation, does not keep the abort from stopping a handed-over body: one token read, two requests", async () => {
+    const { reads, token } = counted();
+    const { fetch, calls } = held();
+    const controller = new AbortController();
+    controller.signal.addEventListener('abort', event => { event.stopImmediatePropagation(); });
+    const reader = (await client(drive, { token, fetch }).items.download({ id: 'i1' }, { signal: controller.signal })).body?.getReader();
+    expect(Buffer.from((await reader?.read())?.value ?? []).toString()).toBe('bytes');
+    controller.abort();
+    expect(await stopped(reader)).toBe('stopped');
+    expect({ ...reads, requests: calls.length }).toEqual({ token: 1, requests: 2 });
+  });
+
+  test.each([['an object', () => ({ why: 'app' })], ["the HTTP dependency's own error around a 404", () => new HTTPError(new Response('tok', { status: 404 }), new Request(SIGNED), {} as ConstructorParameters<typeof HTTPError>[2])],
+    ['a revoked Proxy', revoked]] as [string, () => unknown][])(
+    "hostile: the signal the HTTP dependency is handed for a hop away is never the caller's and never carries the caller's reason, %s, before or after the abort: one token read, two requests", async (_, make) => {
+      const { reads, token } = counted();
+      const { fetch, calls } = held();
+      const controller = new AbortController();
+      handed.length = 0;
+      const reader = (await client(drive, { token, fetch }).items.download({ id: 'i1' }, { signal: controller.signal })).body?.getReader();
+      await reader?.read();
+      const reason = make();
+      controller.abort(reason);
+      expect(await stopped(reader)).toBe('stopped');
+      const [signal] = away();
+      expect({ caller: signal === controller.signal, aborted: signal?.aborted, callers: signal?.reason === reason, engines: signal?.reason instanceof DOMException && signal.reason.name === 'AbortError' })
+        .toEqual({ caller: false, aborted: true, callers: false, engines: true });
+      expect({ ...reads, requests: calls.length }).toEqual({ token: 1, requests: 2 });
+    });
+
+  test("a caller's abort stops every handed-over body of that signal still being read, and none of another signal: one token read, six requests", async () => {
+    const { reads, token } = counted();
+    const { fetch, calls } = held();
+    const api = client(drive, { token, fetch });
+    const [shared, other] = [new AbortController(), new AbortController()];
+    const readers = [];
+    for (const signal of [shared.signal, shared.signal, other.signal]) {
+      const reader = (await api.items.download({ id: 'i1' }, { signal })).body?.getReader();
+      readers.push(reader);
+    }
+    shared.abort();
+    expect(await Promise.all(readers.map(stopped))).toEqual(['stopped', 'stopped', 'read']);
+    expect({ ...reads, requests: calls.length }).toEqual({ token: 1, requests: 6 });
   });
 
   test("a 2xx the other host answers is handed over as it is, never read by the entry's error rules: one token read, two requests", async () => {
