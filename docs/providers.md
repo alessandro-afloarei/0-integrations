@@ -1,7 +1,7 @@
 # Providers
 
-Generated from `src/catalogue/` by `pnpm providers`: do not edit. 255 providers: 255 declared, 0 recorded;
-1458 typed operations; webhooks: basic 6, ed25519 1, hmac 83, standard 13, token 12. What waits is in the [waiting list](waiting-list.md).
+Generated from `src/catalogue/` by `pnpm providers`: do not edit. 256 providers: 256 declared, 0 recorded;
+1459 typed operations; webhooks: basic 6, ed25519 1, hmac 83, standard 13, token 12. What waits is in the [waiting list](waiting-list.md).
 
 | Provider | Categories | Sign-in | Operations | Webhook | Tier |
 |---|---|---|---|---|---|
@@ -123,6 +123,7 @@ Generated from `src/catalogue/` by `pnpm providers`: do not edit. 255 providers:
 | [Hubstaff](https://developer.hubstaff.com/authentication/) | hr | key | organizations.list, members.list, projects.list, clients.list, timeOffRequests.list, timeOffRequests.get, timeOffPolicies.list, attendanceShifts.list | hmac | declared |
 | [Humaans](https://docs.humaans.io/api/#authentication) | hr | key | people.list, people.get, orgUnits.list, locations.list, timeAway.list, timeAway.get, timeAwayTypes.list | standard | declared |
 | [Hunter](https://hunter.io/api-documentation/v2#authentication) | sales | key | people.search, people.get, companies.search, companies.get | — | declared |
+| [ImageKit](https://imagekit.io/docs/api-overview) | storage | key | files.create | — | declared |
 | [incident.io](https://docs.incident.io/api-reference/introduction) | monitoring | key | incidents.list, incidents.get, incidents.create, incidents.update, severities.list | — | declared |
 | [Insightly](https://api.insightly.com/v3.1/Help) | crm | key | contacts.list, contacts.search, contacts.get, contacts.create, contacts.update, organisations.list, opportunities.list | — | declared |
 | [Instantly](https://developer.instantly.ai/getting-started/authorization) | sales | key | campaigns.list, leads.list, leads.get, leads.create, leads.update | — | declared |
