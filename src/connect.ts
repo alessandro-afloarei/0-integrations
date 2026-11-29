@@ -113,9 +113,10 @@ export async function finishConnect(entry: Entry, input: Omit<OAuthFinish, 'clie
   preflight(entry, values, clientId);
   const { codeVerifier } = input; // read once, before the client secret and the code: a missing one is refused unread
   if (auth.pkce !== false && !codeVerifier?.trim()) throw new TypeError('code_verifier_required');
+  const { code } = input; // then the code, the client secret last, as the exchange reads them
   // Typed by its entry: a public client's has no secret, and an untyped caller's is never read for one.
   const client = (auth.clientAuth === 'none' ? { clientId } : { clientId, clientSecret: (app as Partial<OAuthClient>).clientSecret }) as OAuthClient;
-  const { grant, extras } = await exchangeCode(entry, client, { code: input.code, codeVerifier, redirectUri, values, fetch });
+  const { grant, extras } = await exchangeCode(entry, client, { code, codeVerifier, redirectUri, values, fetch });
   // A host the token answer names (Wrike's data centre) is kept before identify, which sends to it; never a caller's.
   const named = Object.fromEntries(Object.entries(namedHosts(entry)).map(([name, path]) => [name, readPath({ tokenAnswer: extras }, path)]));
   try {

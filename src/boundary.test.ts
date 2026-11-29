@@ -460,6 +460,15 @@ describe('what a step sends is what it read once, and checked, before a secret',
     expect({ ...reads, requests: http.calls.length }).toEqual({ verifier: 0, code: 0, secret: 0, token: 0, requests: 0 });
   });
 
+  it('finishConnect reads the public client id, the verifier, the code, and the client secret last, as the exchange does: one read each and two requests', async () => {
+    const http = answering();
+    const order: string[] = [];
+    await finishConnect(hosted, { client: { get clientId() { order.push('id'); return 'c'; }, get clientSecret() { order.push('secret'); return 's'; } },
+      get code() { order.push('code'); return 'k'; }, get codeVerifier() { order.push('verifier'); return 'v'; }, redirectUri: CB, values: { sub: 'acme' },
+      fetch: http.fetch, onRevokeFailed: () => undefined });
+    expect([...order, http.calls.length]).toEqual(['id', 'verifier', 'code', 'secret', 2]);
+  });
+
   it('a getter-backed client secret is read once a refresh, and a rotated one is sent by the next: two secret reads and two requests', async () => {
     const http = answering();
     let reads = 0;
