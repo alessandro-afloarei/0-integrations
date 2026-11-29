@@ -379,6 +379,16 @@ describe('fakeProvider', () => {
     expect(seen).toEqual([[0, 255]]);
   });
 
+  test("identify on a download's route, carrying none of the download's required query arguments, is answered identify's account; the download still answers its bytes", async () => {
+    const shared = defineProvider({ id: 'shared', name: 'Shared', fields: [{ name: 'apiKey', title: 'API key', secret: true }], auth: [{ kind: 'key' }],
+      http: { baseUrl: 'https://api.shared.test' }, identify: { request: { path: '/files' }, id: 'id' },
+      operations: { 'files.download': { path: '/files', result: 'bytes', params: { id: { in: 'query', type: 'string', required: true } } } } });
+    const { fetch, calls } = fakeFetch(fakeProvider(shared, { key: 'kit-key' }));
+    await expect(finishConnect(shared, { secret: { apiKey: 'kit-key' }, fetch })).resolves.toMatchObject({ account: { id: 'kit-account' } });
+    await expect((await client(shared, { token: 'kit-key', fetch }).files.download({ id: 'f1' })).text()).resolves.toBe('kit-bytes');
+    expect(calls.map(call => call.url)).toEqual(['https://api.shared.test/files', 'https://api.shared.test/files?id=f1', 'https://download.kit.test/files?kit-download=0']);
+  });
+
   test('an optional raw file left out is answered, and nothing is kept for its object: the download answers kit-bytes', async () => {
     const optional = defineProvider({ id: 'optional', name: 'Optional', fields: [{ name: 'apiKey', title: 'API key', secret: true }], auth: [{ kind: 'key' }],
       http: { baseUrl: 'https://api.optional.test' },

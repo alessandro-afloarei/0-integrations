@@ -387,10 +387,13 @@ export function fakeProvider<const E extends Entry>(entry: E, data: { key: strin
     const held = literalsHeld(Object.fromEntries(args.map(([name, param, type]) => [param.required ? name : `${name}?`, type])), sent);
     return [held, held < 0 ? 0 : params.filter(([, param]) => param.required).length] as const;
   };
+  // Identify's own answer: the app's account, else the kit one.
+  const identifyAnswer = bodied(identify?.json, () => data.account ?? identified());
   // One route per base, method and path: of its operations, one whose required path, query, body, form and header
   // parameters the call all carries and whose literals all hold in it, the most literals first, then the most required
   // parameters. A call that fits none is 400, as a provider refuses it, unless it is identify's own: at its base, on its
-  // route, at its query, carrying exactly the bytes identify sends (none, or `{}` with `json`), whatever its headers.
+  // route, at its query, carrying exactly the bytes identify sends (none, or `{}` with `json`), whatever its headers,
+  // answered identify's answer.
   const same = (at: string, method: string, path: string) => ([a, m, p]: (typeof paths)[number]) => a === at && m === method && p === path;
   for (const [at, method, path] of paths.filter(([at, method, path], index) => paths.findIndex(same(at, method, path)) === index)) {
     const identifies = identify !== undefined && identify.graphql === undefined && at === base(callBase(entry, identify).baseUrl)
@@ -400,15 +403,14 @@ export function fakeProvider<const E extends Entry>(entry: E, data: { key: strin
       const [held, , answer] = candidates.reduce((best, next) => (next[0] > best[0] || (next[0] === best[0] && next[1] > best[1]) ? next : best));
       const own = identifies && new URL(call.url).searchParams.toString() === identifyQuery.toString()
         && Buffer.from(call.bytes).equals(Buffer.from(identify.json ? '{}' : ''));
-      return held < 0 && !own ? Response.json({ error: 'invalid_request' }, { status: 400 }) : answer(call);
+      return held >= 0 ? answer(call) : own ? identifyAnswer(call) : Response.json({ error: 'invalid_request' }, { status: 400 });
     }, false, !identifies,
     paths.filter(same(at, method, path)).flatMap(([, , , op]) => Object.entries(op.params ?? {}).filter(([, param]) => param.segments).map(([name]) => name))));
   }
   if (identify !== undefined) {
     const at = base(callBase(entry, identify).baseUrl);
-    const answer = bodied(identify.json, () => data.account ?? identified());
-    if (identify.graphql === undefined) routes.push(route(identify.method ?? 'GET', at, identify.path ?? '', answer));
-    else graphql.push([at, identify.graphql, answer]);
+    if (identify.graphql === undefined) routes.push(route(identify.method ?? 'GET', at, identify.path ?? '', identifyAnswer));
+    else graphql.push([at, identify.graphql, identifyAnswer]);
   }
   // A revoke the entry sends as a request carries the credential, as identify does, and is answered `{}`.
   const revoke = entry.revoke !== undefined && 'request' in entry.revoke ? entry.revoke.request : undefined;
