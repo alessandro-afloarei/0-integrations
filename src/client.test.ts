@@ -1124,3 +1124,24 @@ test.each([['a write', { method: 'POST', kind: 'write', path: '/a' }], ['a POST 
   expect(() => client(entry, { token: () => { reads.token += 1; return Promise.resolve('k'); }, fetch })).toThrow(new TypeError('bytes_unplaced: op'));
   expect({ ...reads, requests: sent.length }).toEqual({ token: 0, requests: 0 });
 });
+
+test('an optional raw file left out sends no body and no content type; given, it is the whole body: one request each', async () => {
+  const optional = defineProvider({ id: 'opt', name: 'Opt', auth: [{ kind: 'key' }], http: { baseUrl: BASE },
+    operations: { 'objects.create': { method: 'POST', kind: 'write', path: '/object/{path}', result: { Key: 'string' },
+      params: { path: { in: 'path', type: 'string', required: true }, file: { in: 'body', type: 'bytes' } } } } });
+  const { sent, fetch } = recording(() => Response.json({ Key: 'x' }));
+  const api = client(optional, { token: 'k', fetch });
+  await api.objects.create({ path: 'a' });
+  await api.objects.create({ path: 'b', file: new Blob(['kit-bytes']) });
+  expect(sent.map(one => [one.type, one.length, one.body.toString('utf8')])).toEqual([[null, null, ''], ['application/octet-stream', '9', 'kit-bytes']]);
+});
+
+test("hostile: an app's nullable 'bytes' parameter, raw or a file part, is refused when its client is built with zero token reads and zero requests", () => {
+  const reads = { token: 0 };
+  const { sent, fetch } = recording();
+  const token = () => { reads.token += 1; return Promise.resolve('k'); };
+  const entry = (op: object) => ({ id: 'w', name: 'W', auth: [{ kind: 'key' }], http: { baseUrl: BASE }, operations: { op } }) as Entry;
+  expect(() => client(entry({ method: 'POST', path: '/a', params: { file: { in: 'body', type: 'bytes', nullable: true } } }), { token, fetch })).toThrow(new TypeError('param_unplaced: op file'));
+  expect(() => client(entry({ method: 'POST', path: '/a', multipart: true, params: { file: { in: 'form', type: 'bytes', nullable: true } } }), { token, fetch })).toThrow(new TypeError('param_unplaced: op file'));
+  expect({ ...reads, requests: sent.length }).toEqual({ token: 0, requests: 0 });
+});

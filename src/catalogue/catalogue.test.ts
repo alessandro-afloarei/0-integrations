@@ -314,7 +314,7 @@ const CALLBACK_VALUE = "a `callback.*` value kept by `save` under its own parame
 const CALLBACK_HEADER = 'no `http.headers` value names a callback value or a saved value derived from it: one fills exactly one path segment of the base and nothing else';
 const CLIENT_REVOKE = "a `client` revoke on an OAuth 2 entry, its body naming `{token}`, its templates only `{token}`, `{clientId}`, `{clientSecret}` and plain fields, its URL no `{token}` or `{clientSecret}` and no `{clientId}` in its host, and `{clientSecret}` once (in `basic` or the body), never beside `clientAuth: 'none'`";
 const ONE_CHOSEN_HOST = 'at most one plain field with `choices` fills a host on each sign-in (two would let a live sign-in pair with a sandbox base): an environment that moves two hosts declares its live hosts';
-const PLACED = "a `params[].in` the operation's request has (a path parameter in its `path`, no body or form on a GET, never a body beside a form, only variables on GraphQL, a header a scalar, never `nullable`, never named `content-type`, `host` or a sign-in's credential header, `segments` on a path parameter alone, no `'bytes'` in a parameter's type, nor on a `kind: 'read'` operation)";
+const PLACED = "a `params[].in` the operation's request has (a path parameter in its `path`, no body or form on a GET, never a body beside a form, only variables on GraphQL, a header a scalar, never `nullable`, never named `content-type`, `host` or a sign-in's credential header, `segments` on a path parameter alone, no `'bytes'` in a parameter's type, nor on a `kind: 'read'` operation, nor `nullable`)";
 const MULTIPART_PLACED = '`multipart` only on a write with a path and a `method` other than GET, never paged, with no `json` or `body` parameter, its part names HTTP tokens (`form` parameters are its parts)';
 const BYTES_PLACED = "`'bytes'` only as a read's whole `result` (a download: a GET, or a POST declared `kind: 'read'`), never paged, beside `records` or on GraphQL, and inside no other shape; an upload (a parameter of type `'bytes'`) never paged";
 const NO_CONTENT_READ = "`noContent` only on a read (a GET, or `kind: 'read'`)";
@@ -1122,6 +1122,8 @@ test.each<[Rule, Entry]>([
     [PLACED, { add: { method: 'POST', path: '/items', params: { file: { in: 'form', type: 'bytes' } } } }],
     [PLACED, { add: { method: 'POST', path: '/items', params: { file: { in: 'body', type: 'bytes' }, name: { in: 'body', type: 'string' } } } }],
     [PLACED, { add: { method: 'POST', kind: 'read', path: '/items', params: { file: { in: 'body', type: 'bytes' } } } }],
+    [PLACED, { add: { method: 'POST', path: '/items', params: { file: { in: 'body', type: 'bytes', nullable: true } } } }],
+    [PLACED, { add: { method: 'POST', path: '/items', multipart: true, params: { file: { in: 'form', type: 'bytes', nullable: true } } } }],
     [MULTIPART_PLACED, { add: { method: 'POST', path: '/items', multipart: true, params: { file: { in: 'body', type: 'bytes' } } } }],
     [JSON_PLACED, { add: { method: 'POST', path: '/items', json: true, params: { file: { in: 'body', type: 'bytes' } } } }],
     [PLACED, { add: { method: 'POST', path: '/items', multipart: true, params: { file: { in: 'form', type: { inner: 'bytes' } } } } }],

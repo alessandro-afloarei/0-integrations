@@ -173,7 +173,8 @@ An operation's dotted id is a path on the client: `'pages.markdown'` is `api.pag
   or a stream given for a file part is `param_invalid`, and so is a `Blob` whose own `size` or `type` says other than
   its bytes; the request is sent from a copy over the same bytes, read from disk only as it is sent. The body is built once, with its exact length, and sent again as
   the same bytes on a renewal or a same-origin 307 or 308; a multipart call is never retried.
-- A body parameter of type `'bytes'` sends a `Blob` as the whole body, with the `Blob`'s type (else
+- A body parameter of type `'bytes'` (never `nullable`) sends a `Blob` as the whole body, or, left out where it is
+  optional, no body and no content type; given, the body has the `Blob`'s type (else
   `application/octet-stream`) over any other and its size as the length (an app's or a call's own `transfer-encoding`
   is dropped); a renewal or a same-origin 307 or 308 sends it again
   whole. A file's bytes, raw or multipart, are never sent again after a 429, a 5xx or a network failure, whatever the

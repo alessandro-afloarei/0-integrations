@@ -133,9 +133,10 @@ function operationRequest(id: string, op: Operation, args: Given, signal?: Abort
       || (param.in === 'header' && !/^[\t\x20-\x7e]*$/u.test(String(checked)))
       || (param.in === 'path' && segments.some(segment => ['', '.', '..'].includes(segment)))) refuse(`param_invalid: ${name}`);
     given[name] = checked;
-    // A part is a file (a Blob), a scalar's text or an object's or a list's JSON text.
-    if (param.in === 'form' && op.multipart) parts.push([name, checked instanceof Blob ? checked : scalar ? String(checked) : JSON.stringify(checked)]);
-    else if (checked instanceof Blob) file = checked;
+    // A part is a file (a `'bytes'` one's Blob), a scalar's text or an object's or a list's JSON text; a `'bytes'` body
+    // parameter is the whole body. Chosen by the declared type, never by what the value is.
+    if (param.in === 'form' && op.multipart) parts.push([name, param.type === 'bytes' ? checked as Blob : scalar ? String(checked) : JSON.stringify(checked)]);
+    else if (param.type === 'bytes') file = checked as Blob;
     else at[param.in][name] = param.in === 'body' || param.in === 'variables' ? checked
       : param.in === 'path' ? segments.map(encodeURIComponent).join('/') : String(checked);
   }
@@ -145,9 +146,9 @@ function operationRequest(id: string, op: Operation, args: Given, signal?: Abort
     : { method: op.method ?? 'GET', path: fill(op.path, name => at.path[name] ?? refuse(`param_missing: ${name}`), id) }, {
     ...(Object.keys(at.query).length > 0 ? { query: at.query as Record<string, string> } : {}),
     ...(Object.keys(at.header).length > 0 ? { headers: at.header as Record<string, string> } : {}),
-    // A provider may require a JSON body: an operation with a body parameter, or `json`, always sends one.
-    // One operation never declares both (`param_unplaced`).
-    ...(op.multipart ? { parts } : file ? { file } : op.json || Object.values(op.params ?? {}).some(param => param.in === 'body') ? { json: at.body }
+    // A provider may require a JSON body: an operation with a JSON body parameter, or `json`, always sends one. A raw
+    // file left out sends no body. One operation never declares both (`param_unplaced`).
+    ...(op.multipart ? { parts } : file ? { file } : op.json || Object.values(op.params ?? {}).some(param => param.in === 'body' && param.type !== 'bytes') ? { json: at.body }
       : Object.values(op.params ?? {}).some(param => param.in === 'form') ? { form: at.form as Record<string, string> } : {}),
     variables: at.variables, idempotent: isRead(op), ...(signal ? { signal } : {}) });
 }
