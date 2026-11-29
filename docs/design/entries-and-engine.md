@@ -351,7 +351,8 @@ is a blocked address, and a name whose lookup answers none or any blocked addres
 `client()`, `finishConnect`, `refreshGrant` and `revokeGrant` for an entry with `http.host: '*'`; every other entry
 keeps the global one. A body of a stated `content-length` (a file's) streams as it is read and sends exactly that
 many bytes, or the request fails: a surplus is never written to the kept socket, where it would be read as another
-request.
+request. Such a request is answered only after the whole body was sent and its count checked: a length that differs
+fails the call even when the server answered before the end (a 2xx after the first chunk).
 
 - The blocked ranges, in `node:net`'s `BlockList`. IPv4: `0.0.0.0/8`, `10.0.0.0/8`, `100.64.0.0/10`, `127.0.0.0/8`,
   `169.254.0.0/16` (the cloud metadata address), `172.16.0.0/12`, `192.0.0.0/24`, `192.0.2.0/24`, `192.88.99.0/24`,

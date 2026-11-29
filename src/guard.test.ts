@@ -50,9 +50,12 @@ const silent = createServer((socket: Socket) => { seen.connections++; socket.on(
 /** The stand-in's server: what each test makes it answer. */
 let answer: (request: IncomingMessage, response: ServerResponse, body: string) => void = (_request, response) => { response.end(); };
 let hits = 0;
+/** When set, answers on a body's first chunk, before the rest is read. */
+let early: ((response: ServerResponse) => void) | undefined;
 const server = createHttpServer((request, response) => {
   hits++;
   const chunks: Buffer[] = [];
+  request.once('data', () => early?.(response));
   request.on('data', (chunk: Buffer) => chunks.push(chunk));
   request.on('end', () => { answer(request, response, Buffer.concat(chunks).toString('utf8')); });
 });
@@ -70,6 +73,7 @@ beforeEach(() => {
   seen.connections = 0;
   seen.bytes = 0;
   hits = 0;
+  early = undefined;
   answers.clear();
   lookup.mockClear();
 });
@@ -217,6 +221,35 @@ describe('guardedFetch is fetch for what the engine sends', () => {
     await settled();
     // The server may read the stated four bytes as the request; nothing after them reaches it.
     expect(urls.filter(url => url !== '/upload abcd')).toEqual([]);
+  });
+
+  /** A body that sends `first`, waits for the server to answer, then sends `rest` and ends. */
+  const afterAnswer = (first: string, rest: string) => {
+    let answered = false;
+    early = response => { response.writeHead(200).end('ok'); answered = true; };
+    let step = 0;
+    return new ReadableStream<Uint8Array>({ async pull(controller) {
+      step += 1;
+      if (step === 1) { controller.enqueue(new TextEncoder().encode(first)); return; }
+      while (!answered) await new Promise(resolve => { setTimeout(resolve, 5); });
+      await new Promise(resolve => { setTimeout(resolve, 20); }); // the answer has reached the client
+      if (rest !== '' && step === 2) { controller.enqueue(new TextEncoder().encode(rest)); return; }
+      controller.close();
+    } }, { highWaterMark: 0 });
+  };
+
+  test.each([['longer', 'cdef'], ['shorter', '']])(
+    'hostile: a streamed body %s than its stated length fails the call even when the server answered 200 after its first chunk: one request', async (_, rest) => {
+      const body = afterAnswer('ab', rest);
+      await expect(guardedFetch(new Request(`${at}/upload`, { method: 'POST', body, duplex: 'half', headers: { 'content-length': '4' } })))
+        .rejects.toThrow(new TypeError('fetch failed'));
+      expect(hits).toBe(1);
+    });
+
+  test('a streamed body of its stated length answered 200 after its first chunk is answered once all of it was sent: one request', async () => {
+    const body = afterAnswer('ab', 'cd');
+    const response = await guardedFetch(new Request(`${at}/upload`, { method: 'POST', body, duplex: 'half', headers: { 'content-length': '4' } }));
+    expect([response.status, await response.text(), hits]).toEqual([200, 'ok', 1]);
   });
 
   test('a Request, as ky sends one, with a JSON body', async () => {

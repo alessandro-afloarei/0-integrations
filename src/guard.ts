@@ -82,31 +82,40 @@ export const guardedFetch: typeof fetch = async (input, init) => {
   return new Promise<Response>((resolve, reject) => {
     const outgoing = dial(url, { method: request.method, headers: Object.fromEntries(request.headers), signal: request.signal,
       agent, lookup: guardedLookup as LookupFunction });
+    // A body of a stated length is answered only once all of it was sent and its count checked: a server that answers
+    // before the end (a 2xx after the first chunk) never hides a length that differs: it fails the call as fetch would.
+    const uploaded = streamed === null ? Promise.resolve() : new Promise<void>((sent, failed) => {
+      pipeline(Readable.fromWeb(streamed as WebStream<Uint8Array>), exactly(Number(request.headers.get('content-length'))), outgoing,
+        error => { if (error) { outgoing.destroy(error); failed(error); } else sent(); });
+    });
+    uploaded.catch(() => undefined);
     // A reused socket is checked again; a new one as it connects, before TLS or the request writes anything.
     outgoing.on('socket', socket => {
       const check = () => { if (blockedAddress(socket.remoteAddress ?? '')) outgoing.destroy(refusal()); };
       if (socket.connecting) socket.prependOnceListener('connect', check); else check();
     });
-    outgoing.on('error', error => {
-      // As fetch does: an abort rejects with the signal's reason, a refusal as it is, anything else as `fetch failed`.
+    // As fetch does: an abort rejects with the signal's reason, a refusal as it is, anything else as `fetch failed`.
+    const fail = (error: unknown) => {
       reject(request.signal.aborted ? request.signal.reason as Error
         : error instanceof ProviderHttpError ? error : new TypeError('fetch failed', { cause: error }));
-    });
+    };
+    outgoing.on('error', fail);
     outgoing.on('response', incoming => {
       const headers = new Headers();
       for (let at = 0; at < incoming.rawHeaders.length; at += 2) headers.append(incoming.rawHeaders[at] ?? '', incoming.rawHeaders[at + 1] ?? '');
       const status = incoming.statusCode ?? 0;
       const empty = request.method === 'HEAD' || [204, 205, 304].includes(status);
       if (empty) incoming.resume();
+      let response: Response;
       try {
-        resolve(new Response(empty ? null : ReadableStream.from(bodyOf(incoming, request.signal)), { status, headers }));
+        response = new Response(empty ? null : ReadableStream.from(bodyOf(incoming, request.signal)), { status, headers });
       } catch (error) {
         outgoing.destroy();
         reject(new TypeError('fetch failed', { cause: error }));
+        return;
       }
+      uploaded.then(() => { resolve(response); }, (error: unknown) => { incoming.destroy(); fail(error); });
     });
     if (streamed === null) outgoing.end(body);
-    else pipeline(Readable.fromWeb(streamed as WebStream<Uint8Array>), exactly(Number(request.headers.get('content-length'))), outgoing,
-      error => { if (error) outgoing.destroy(error); });
   });
 };
