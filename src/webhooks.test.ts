@@ -28,10 +28,10 @@ import { todoist } from './catalogue/todoist.js';
 import { zendesk } from './catalogue/zendesk.js';
 import { challengeAnswer, deliveryId, eventIds, readCappedBody, verifyWebhook, type WebhookRequest } from './webhooks.js';
 
-// The real comparison, watched: the Basic test reads what reached it.
+// The real comparison and HMAC, watched: the Basic test reads what reached the comparison, a list of pieces counts digests.
 vi.mock('node:crypto', async original => {
   const crypto = await original<typeof import('node:crypto')>();
-  return { ...crypto, timingSafeEqual: vi.fn(crypto.timingSafeEqual) };
+  return { ...crypto, timingSafeEqual: vi.fn(crypto.timingSafeEqual), createHmac: vi.fn(crypto.createHmac) };
 });
 
 const now = 1730000000;
@@ -305,6 +305,92 @@ test('an unchecked timestamp is the first `t`: a second one signs nothing', () =
 test('an unchecked timestamp refuses no replay: the same bytes verify twice', () => {
   const delivery = uncheckedSigned('1704110400');
   expect([verifyWebhook(unchecked, delivery, secret), verifyWebhook(unchecked, delivery, secret)]).toEqual([true, true]);
+});
+
+const digestOf = (content: string) => createHmac('sha256', secret).update(content).update(body).digest('hex');
+/** Orb's shape: `v1=<hex>` pieces split on a space, over `v1:<ISO timestamp>:<body>`. */
+const orbShaped: Webhook = { kind: 'hmac', header: 'x-orb-signature', part: 'v1', between: ' ', signed: 'v1:{timestamp}:{body}',
+  timestamp: { header: 'x-orb-timestamp', unit: 'iso8601' } };
+const orbTime = new Date(now * 1000).toISOString();
+const orbRequest = (signature: string) => request({ 'x-orb-signature': signature, 'x-orb-timestamp': orbTime });
+/** Paddle's shape: `ts=…;h1=…` pieces split on `;`, over `<ts>:<body>`. */
+const paddleShaped: Webhook = { kind: 'hmac', header: 'paddle-signature', part: 'h1', between: ';', signed: '{timestamp}:{body}',
+  timestamp: { part: 'ts', toleranceSeconds: 5 } };
+/** A bare list: every piece a signature of the body. */
+const bare: Webhook = { kind: 'hmac', header: 'x-sig', between: ',' };
+const wrong = 'f'.repeat(64);
+
+test('one valid signature among wrong ones passes, in either order; only wrong ones fail', () => {
+  const orb = digestOf(`v1:${orbTime}:`);
+  expect([`v1=${wrong} v1=${orb}`, `v1=${orb} v1=${wrong}`, `v1=${wrong} v1=${wrong}`].map(header => verifyWebhook(orbShaped, orbRequest(header), secret)))
+    .toEqual([true, true, false]);
+  const paddle = digestOf(`${t}:`);
+  expect([`ts=${t};h1=${wrong};h1=${paddle}`, `ts=${t};h1=${paddle};h1=${wrong}`, `h1=${paddle};ts=${t}`, `ts=${t};h1=${wrong}`]
+    .map(header => verifyWebhook(paddleShaped, request({ 'paddle-signature': header }), secret))).toEqual([true, true, true, false]);
+  const plain = digestOf('');
+  expect([`${wrong},${plain}`, `${plain},${wrong}`, `${wrong},${wrong}`].map(header => verifyWebhook(bare, request({ 'x-sig': header }), secret)))
+    .toEqual([true, true, false]);
+});
+
+test('empty pieces, only separators, and a signature split by a separator are false', () => {
+  const plain = digestOf('');
+  for (const header of [',,', ',', ' , ', `${plain.slice(0, 32)},${plain.slice(32)}`]) expect(verifyWebhook(bare, request({ 'x-sig': header }), secret)).toBe(false);
+  expect(verifyWebhook(bare, request({ 'x-sig': `,,${plain},,` }), secret)).toBe(true);
+  const paddle = digestOf(`${t}:`);
+  for (const header of [`ts=${t};;`, `ts=${t};h1=${paddle.slice(0, 32)};${paddle.slice(32)}`, ';;;']) {
+    expect(verifyWebhook(paddleShaped, request({ 'paddle-signature': header }), secret)).toBe(false);
+  }
+});
+
+test('4,000 pieces under 8 KiB take one digest and are all compared; over 8 KiB is false before the split', () => {
+  const plain = digestOf('');
+  const many = `${'a,'.repeat(4_000)}${plain}`;
+  expect(many.length).toBeLessThan(8 * 1024);
+  vi.mocked(createHmac).mockClear();
+  expect(verifyWebhook(bare, request({ 'x-sig': many }), secret)).toBe(true);
+  expect(vi.mocked(createHmac)).toHaveBeenCalledTimes(1);
+  // Pieces of the digest's length reach the constant-time comparison, each of them.
+  vi.mocked(timingSafeEqual).mockClear();
+  expect(verifyWebhook(bare, request({ 'x-sig': Array.from({ length: 120 }, () => wrong).join(',') }), secret)).toBe(false);
+  expect(vi.mocked(timingSafeEqual)).toHaveBeenCalledTimes(120);
+  vi.mocked(createHmac).mockClear();
+  expect(verifyWebhook(bare, request({ 'x-sig': `${'a,'.repeat(4_200)}${plain}` }), secret)).toBe(false);
+  expect(vi.mocked(createHmac)).not.toHaveBeenCalled();
+});
+
+test('a piece holding another separator is no signature: `a, b;c` split on `,` gives `b;c`', () => {
+  const plain = digestOf('');
+  expect(verifyWebhook(bare, request({ 'x-sig': `${wrong}, ${plain};c` }), secret)).toBe(false);
+  expect(verifyWebhook(bare, request({ 'x-sig': `${wrong}; ${plain}` }), secret)).toBe(false);
+  expect(verifyWebhook(bare, request({ 'x-sig': `${wrong},\t${plain} ` }), secret)).toBe(true);
+});
+
+test('uppercase hex is false; a `prefix` is compared on each bare piece', () => {
+  const plain = digestOf('');
+  expect(verifyWebhook(bare, request({ 'x-sig': `${wrong},${plain.toUpperCase()}` }), secret)).toBe(false);
+  const prefixed: Webhook = { ...bare, prefix: 'sha256=' };
+  expect(verifyWebhook(prefixed, request({ 'x-sig': `sha256=${wrong},sha256=${plain}` }), secret)).toBe(true);
+  expect(verifyWebhook(prefixed, request({ 'x-sig': `sha256=${wrong},${plain}` }), secret)).toBe(false);
+});
+
+test('with `part`, only its pieces are signatures: the timestamp piece, a bare piece and another name are not', () => {
+  const paddle = digestOf(`${t}:`);
+  for (const header of [`ts=${t};${paddle}`, `ts=${t};h2=${paddle}`, `ts=${t};h1=${wrong};x=${paddle}`]) {
+    expect(verifyWebhook(paddleShaped, request({ 'paddle-signature': header }), secret)).toBe(false);
+  }
+});
+
+test('a header sent twice reads as its values joined by `, `: two pieces', () => {
+  const headers = new Headers();
+  headers.append('x-sig', wrong);
+  headers.append('x-sig', digestOf(''));
+  expect(verifyWebhook(bare, { method: 'POST', url: 'https://app.test/webhook', headers, rawBody: body }, secret)).toBe(true);
+});
+
+test("Stripe's pieces read as before, and around its `,` spaces and tabs are trimmed, as an HTTP list is read", () => {
+  expect(verifyWebhook(stripe.webhook, request({ 'stripe-signature': `t=${t}, v1=${wrong},\tv1=${stripeDigest(t)}` }), secret)).toBe(true);
+  expect(verifyWebhook(stripe.webhook, request({ 'stripe-signature': `t=${t} v1=${stripeDigest(t)}` }), secret)).toBe(false);
+  expect(verifyWebhook(stripe.webhook, request({ 'stripe-signature': `t=${t};v1=${stripeDigest(t)}` }), secret)).toBe(false);
 });
 
 test('a signature header over 8 KiB is false before it is parsed', () => {

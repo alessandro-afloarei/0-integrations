@@ -745,7 +745,7 @@ type Unchecked = { unchecked: true; unit?: never; toleranceSeconds?: never };
 type Timestamp = { header: string } & Checked;
 type Webhook = (
   | { kind: 'hmac'; header: string; signed?: Template; prefix?: string; encoding?: 'base64'; hash?: 'sha1';
-      secret?: 'base64' | 'hex'; part?: string;
+      secret?: 'base64' | 'hex'; part?: string; between?: ',' | ' ' | ';';
       timestamp?: ({ header: string } | { part: string }) & (Checked | Unchecked) }
   | { kind: 'ed25519'; header: string; signed?: Template; timestamp?: Timestamp }
   | { kind: 'token'; header: string }
@@ -777,11 +777,14 @@ is null when the list is missing or is no list. `deliveryId` is null for such a 
    exactly the secret (hex in either case, base64's `=` padding optional): loose base64 (another alphabet, whitespace,
    unused bits set), hex of odd length or with another character, and a key of only zero bytes (HMAC pads a key with
    zeros, so it is the empty key) are `false`, never the secret's text.
-2. `hmac` with `part` (Stripe's `t=…,v1=…,v1=…`): the header is split on `,`, each piece on its first `=`. Every value
-   whose name is `part` is a signature, the other pieces (another scheme, debug entries) are ignored, and the request
-   passes when one of them equals the digest. A part's value is the signature alone, so the table refuses `prefix`
-   beside it (an app's own entry with both compares `prefix` and the digest inside the piece) and a `part` name holding
-   a `,`, `=` or whitespace.
+2. `hmac` with `part` (Stripe's `t=…,v1=…,v1=…`) or `between`: the header is split into pieces on `between` (`,` by
+   default; a space for Orb's rotation, `;` for Paddle's `ts=…;h1=…`), each trimmed of spaces and tabs, as an HTTP list
+   is read (a header sent twice reads as its values joined by `, `). With `part`, each piece is split on its first `=`,
+   and every value whose name is `part` is a signature; the other pieces (another scheme, debug entries, the timestamp)
+   are ignored. Without `part`, every piece is a signature (Personio's and Justworks' comma-separated digests). The
+   request passes when one of them equals `prefix` and the digest, computed once; a header longer than 8 KiB is `false`
+   before it is split. A part's value is the signature alone, so the table refuses `prefix` beside `part`, and a `part`
+   name holding the `between` character, a `,`, `=` or whitespace.
 3. A timestamp is plain epoch seconds by default; `unit: 'epochMs'` reads whole epoch milliseconds, and
    `unit: 'iso8601'` an ISO 8601 instant with its zone, read as a `Wait` reads one (a fraction, `Z` or an offset; a date
    alone, no zone or a time the calendar lacks is none). Each is checked within `toleranceSeconds` (300 by default) of
@@ -824,8 +827,8 @@ is null when the list is missing or is no list. `deliveryId` is null for such a 
    `content-length` (Nylas refuses a chunked answer) and `x-content-type-options: nosniff`. A challenge answer changes
    nothing and holds nothing secret; an app calls it first, and verifies every other request.
 
-In the code today: `hmac` (Breakcold, Fireflies, Slack), with `hash` (Intercom), `part` (Stripe) and `secret` (Airtable,
-Chatwork, Close), `ed25519` and `Send.value` (Discord, Trello), `token` (Google; on `authorization`: Krisp),
+In the code today: `hmac` (Breakcold, Fireflies, Slack), with `hash` (Intercom), `part` (Stripe), `between` (Orb's
+space, Paddle's `;`) and `secret` (Airtable, Chatwork, Close), `ed25519` and `Send.value` (Discord, Trello), `token` (Google; on `authorization`: Krisp),
 `standard` (GitLab; Svix's names: AgentMail, Resend, Fellow, Recall.ai's older accounts), `basic` (Mailjet, Pipedrive,
 Postmark) and `challenge` (Slack, Discord; as text: Front from a header, and `unsigned`, Fellow from the body and Nylas
 from a query). Timestamps are seconds but for Zendesk (`iso8601`) and Front (`epochMs`), and an unchecked timestamp
@@ -839,7 +842,7 @@ header, so a replay renames it) (a body `echo` without a `when` does not compile
 
 Left as code in a module, not data: Twilio (sorted form parameters), HubSpot v3 (URI decoding), PayPal (a certificate
 chain), SendGrid (ECDSA DER), Microsoft Graph rich notifications and Jira app tokens (JWT). Not declared until a
-provider needs them: Paddle's `;` separator, the challenges of providers not declared yet (Microsoft Graph's
+provider needs them: the challenges of providers not declared yet (Microsoft Graph's
 `validationToken`, Zoom's `endpoint.url_validation`, Dropbox's GET, Asana's `X-Hook-Secret`) and a default `deliveryId`
 for `standard`.
 

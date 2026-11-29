@@ -19,7 +19,9 @@ Routing, replay protection, dedupe and the inbox remain in the app.
 An entry's `webhook` declares the scheme: the header, what is signed, SHA-256 or SHA-1 (`hash: 'sha1'`, Intercom), and
 for a header of `name=value` pieces such as Stripe's `t=…,v1=…` the piece that holds a signature (`part`) and the one
 that holds the timestamp (`timestamp: { part }`). Any `v1` may match, so Stripe's rolling secrets pass, and other pieces
-are ignored. A timestamp outside its tolerance (five minutes by default) and a signature header over 8 KiB are
+are ignored. The pieces are split on `between`: `,` by default, a space for Orb's `v1=… v1=…` during a secret rotation,
+`;` for Paddle's `ts=…;h1=…`; each is trimmed of spaces and tabs, so a header sent twice (joined by `, `) is read as
+two pieces. With `between` and no `part`, every piece is a signature (a comma-separated list of digests). A timestamp outside its tolerance (five minutes by default) and a signature header over 8 KiB are
 `false`. `{timestamp}` is signed exactly when a timestamp is declared, and `{body}` is always signed: the catalogue's
 table test refuses an entry that breaks either, and `verifyWebhook` is `false` for an app's own declaration whose
 `signed` lacks `{body}`, or lacks `{timestamp}` beside a declared timestamp. A timestamp is epoch seconds unless its

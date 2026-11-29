@@ -20,18 +20,22 @@ const numbered = defineProvider({ ...hooked, id: 'numbered', name: 'Numbered', w
 const unchecked = defineProvider({ ...hooked, id: 'unchecked', name: 'Unchecked', webhook: { kind: 'hmac', header: 'x-qonto-signature', part: 'v1',
   timestamp: { part: 't', unchecked: true }, signed: '{timestamp}.{body}' } });
 const deduped = defineProvider({ ...unchecked, id: 'deduped', name: 'Deduped', webhook: { ...unchecked.webhook, deliveryId: { body: ['id'] } } });
+/** Orb's shape: `v1=` pieces split on a space; `listed` is a bare list split on `,`. */
+const rotated = defineProvider({ ...hooked, id: 'rotated', name: 'Rotated', webhook: { kind: 'hmac', header: 'x-orb-signature', part: 'v1', between: ' ',
+  signed: 'v1:{timestamp}:{body}', timestamp: { header: 'x-orb-timestamp', unit: 'iso8601' } } });
+const listed = defineProvider({ ...hooked, id: 'listed', name: 'Listed', webhook: { kind: 'hmac', header: 'x-sig', between: ',' } });
 const SECRET = 'kit-webhook-secret';
 let world: World;
 let app: Awaited<ReturnType<typeof openApp>>;
 beforeEach(async () => {
   world = await openWorld();
-  app = await openApp(world, [hooked, stamped, batched, numbered, unchecked, deduped],
-    { hooked: SECRET, stamped: SECRET, batched: SECRET, numbered: SECRET, unchecked: 'test-secret', deduped: SECRET });
+  app = await openApp(world, [hooked, stamped, batched, numbered, unchecked, deduped, rotated, listed],
+    { hooked: SECRET, stamped: SECRET, batched: SECRET, numbered: SECRET, unchecked: 'test-secret', deduped: SECRET, rotated: SECRET, listed: SECRET });
 });
 afterEach(() => Promise.all([app.close(), world.close()]));
 
 /** Posts `parts` one at a time, each after the last was written; ends early once the app answered. */
-function post(url: string, headers: Record<string, string>, parts: Iterable<Buffer>) {
+function post(url: string, headers: Record<string, string | string[]>, parts: Iterable<Buffer>) {
   return new Promise<{ status: number; body: string; sent: number }>((resolve, reject) => {
     let sent = 0;
     const outgoing = send(url, { method: 'POST', headers }, response => {
@@ -108,4 +112,21 @@ test('an unchecked timestamp takes the same bytes twice; the delivery id dedupes
   const again = await post(`${app.url}/webhooks/deduped`, headers, [raw]);
   expect([id(), id(), first.status, first.body, again.status, again.body])
     .toEqual(['evt-1', 'evt-1', 200, '{"duplicate":false}', 200, '{"duplicate":true}']);
+});
+
+test('a header of several signatures is taken when any one matches, also sent as two header lines; only wrong ones are refused', async () => {
+  const raw = Buffer.from('{"event":"rotated"}');
+  const at = new Date().toISOString();
+  const right = createHmac('sha256', SECRET).update(`v1:${at}:`).update(raw).digest('hex');
+  const plain = createHmac('sha256', SECRET).update(raw).digest('hex');
+  const wrong = 'f'.repeat(64);
+  const status = async (id: string, headers: Record<string, string | string[]>) =>
+    (await post(`${app.url}/webhooks/${id}`, { ...headers, 'content-type': 'application/json' }, [raw])).status;
+  expect([
+    await status('rotated', { 'x-orb-signature': `v1=${wrong} v1=${right}`, 'x-orb-timestamp': at }),
+    await status('rotated', { 'x-orb-signature': `v1=${wrong} v1=${wrong}`, 'x-orb-timestamp': at }),
+    await status('listed', { 'x-sig': `${wrong},${plain}` }),
+    await status('listed', { 'x-sig': [wrong, plain] }),
+    await status('listed', { 'x-sig': [wrong, wrong] }),
+  ]).toEqual([200, 401, 200, 200, 401]);
 });

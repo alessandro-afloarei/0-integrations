@@ -178,7 +178,7 @@ const entrySchema = z.strictObject({
     z.strictObject({ kind: z.literal('hmac'), header: headerName, signed: template.optional(), prefix: z.string().optional(),
       encoding: z.literal('base64').optional(), hash: z.literal('sha1', "`hash` is 'sha1' or left out (SHA-256)").optional(),
       secret: z.enum(['base64', 'hex'], "`secret` is 'base64', 'hex' or left out (the key is the secret's own bytes)").optional(),
-      part: partName.optional(),
+      part: partName.optional(), between: z.enum([',', ' ', ';'], "`between` is ',', ' ' or ';', or left out (',' with `part`)").optional(),
       timestamp: hmacTimestamp.optional(),
       ...webhookParts }),
     // A signature checked with a public key: no digest to prefix, encode, hash or pick from a list.
@@ -445,6 +445,12 @@ const runnable = {
   "no `webhook.prefix` beside `webhook.part`": (entry: Entry) => {
     const webhook = hmac(entry);
     return webhook?.part === undefined || webhook.prefix === undefined;
+  },
+  // The pieces are split on `between`, so a name holding it would never be one piece.
+  "no `webhook.between` character in a `webhook.part` or `webhook.timestamp.part` name": (entry: Entry) => {
+    const webhook = hmac(entry);
+    const stamp = webhook?.timestamp;
+    return [webhook?.part, stamp !== undefined && 'part' in stamp ? stamp.part : undefined].every(name => !name?.includes(webhook?.between ?? ','));
   },
   // The timestamp is read from the same header's pieces, which only `part` splits.
   "a `webhook.timestamp.part` only beside `webhook.part`": (entry: Entry) => {
@@ -931,6 +937,9 @@ test.each<[Rule, Entry]>([
   ] as const).map(([rule, operations]): [Rule, Entry] => [rule, defineProvider({ ...key, auth: [{ kind: 'key' }], fields: [secret], operations })]),
   ...([
     ["no `webhook.prefix` beside `webhook.part`", { kind: 'hmac', header: 'stripe-signature', part: 'v1', prefix: 'v1=' }],
+    ["no `webhook.between` character in a `webhook.part` or `webhook.timestamp.part` name", { kind: 'hmac', header: 'paddle-signature', part: 'h;1', between: ';' }],
+    ["no `webhook.between` character in a `webhook.part` or `webhook.timestamp.part` name", { kind: 'hmac', header: 'paddle-signature', part: 'h1', between: ';',
+      signed: '{timestamp}:{body}', timestamp: { part: 't;s' } }],
     ["a `webhook.timestamp.part` only beside `webhook.part`", { kind: 'hmac', header: 'stripe-signature', signed: '{timestamp}.{body}',
       timestamp: { part: 't' } }],
     ['`{timestamp}` in `webhook.signed` exactly when a `webhook.timestamp` is declared', { kind: 'hmac', header: 'x-signature', signed: '{timestamp}.{body}' }],
@@ -1365,6 +1374,16 @@ test.each<[string, Record<string, unknown>, string]>([
     timestamp: { header: 'x-t', unchecked: value } }, '`unchecked` is `true` or left out (the timestamp is checked)']),
   ['ed25519', { header: 'x-signature-ed25519', signed: '{timestamp}{body}', timestamp: { header: 'x-t', unchecked: true } }, 'Unrecognized key: "unchecked"'],
 ])('a `%s` webhook timestamp %j fails the schema, with what to fix', (kind, parts, message) => {
+  const bad = { ...key, auth: [{ kind: 'key' }], fields: [secret], webhook: { kind, ...parts } };
+  expect(entrySchema.safeParse(bad).error?.issues.map(issue => issue.message)).toEqual([message]);
+});
+
+test.each<[string, Record<string, unknown>, string]>([
+  ...['\t', '|', ',;', ''].map((between): [string, Record<string, unknown>, string] => ['hmac', { header: 'x-signature', part: 'v1', between },
+    "`between` is ',', ' ' or ';', or left out (',' with `part`)"]),
+  ['ed25519', { header: 'x-signature-ed25519', between: ' ' }, 'Unrecognized key: "between"'],
+  ['token', { header: 'x-token', between: ' ' }, 'a `token` webhook takes only its `header` (and `deliveryId` and `challenge`): leave the rest out'],
+])('a `%s` webhook with the separator %j fails the schema, with what to fix', (kind, parts, message) => {
   const bad = { ...key, auth: [{ kind: 'key' }], fields: [secret], webhook: { kind, ...parts } };
   expect(entrySchema.safeParse(bad).error?.issues.map(issue => issue.message)).toEqual([message]);
 });

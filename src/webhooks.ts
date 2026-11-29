@@ -32,10 +32,12 @@ export function verifyWebhook(webhook: Webhook, request: WebhookRequest, secret:
   // with no password keys nothing.
   if (scheme.kind === 'basic') return /^[^:]*:./su.test(secret) && /^basic /iu.test(received)
     && timingSafeEqual(sha256(received.slice(6)), sha256(Buffer.from(secret).toString('base64')));
-  // With `part`, the header is `name=value` pieces split on `,` (Standard Webhooks: `name,value` on spaces). A name holds
-  // neither separator (the table's rule), so a piece is that name's exactly when it starts with the name and `assign`.
-  const [between, assign] = standard ? [' ', ','] : [',', '='];
-  const named = (name: string) => received.split(between).filter(piece => piece.startsWith(name + assign)).map(piece => piece.slice(name.length + 1));
+  // With `part`, the header is `name=value` pieces split on `between` (Standard Webhooks: `name,value` on spaces), each
+  // trimmed of spaces and tabs as an HTTP list is read. A name holds neither separator (the table's rule), so a piece is
+  // that name's exactly when it starts with the name and `assign`.
+  const [between, assign] = standard ? [' ', ','] : [scheme.kind === 'hmac' ? scheme.between ?? ',' : ',', '='];
+  const pieces = received.split(between).map(piece => piece.replace(/^[ \t]+|[ \t]+$/gu, ''));
+  const named = (name: string) => pieces.filter(piece => piece.startsWith(name + assign)).map(piece => piece.slice(name.length + 1));
   const stamp = scheme.timestamp;
   const timestamp = stamp === undefined ? '' : 'part' in stamp ? named(stamp.part)[0] ?? '' : request.headers.get(stamp.header) ?? '';
   // Seconds, milliseconds or an ISO 8601 instant within the tolerance, or with `unchecked` any text but blank; the
@@ -75,7 +77,7 @@ export function verifyWebhook(webhook: Webhook, request: WebhookRequest, secret:
   if (!exact || key.every(byte => byte === 0)) return false;
   const hmac = createHmac(scheme.hash ?? 'sha256', key).update(content);
   const expected = Buffer.from((scheme.prefix ?? '') + hmac.digest(scheme.encoding ?? 'hex'));
-  return (scheme.part === undefined ? [received] : named(scheme.part)).some(candidate => {
+  return (scheme.part !== undefined ? named(scheme.part) : scheme.between === undefined ? [received] : pieces).some(candidate => {
     const actual = Buffer.from(candidate);
     return actual.length === expected.length && timingSafeEqual(actual, expected);
   });

@@ -1028,6 +1028,8 @@ describe('fakeDelivery', () => {
     ['hmac, a hex secret', { kind: 'hmac', header: 'x-sig', secret: 'hex', signed: '{timestamp}{body}', timestamp: ts }],
     ['hmac, a part', { kind: 'hmac', header: 'x-sig', part: 'v1' }],
     ['hmac, a part and its timestamp', { kind: 'hmac', header: 'x-sig', part: 'v1', signed: '{timestamp}.{body}', timestamp: { part: 't' } }],
+    ['hmac, pieces split on `;`', { kind: 'hmac', header: 'x-sig', part: 'h1', between: ';', signed: '{timestamp}:{body}', timestamp: { part: 'ts' } }],
+    ['hmac, a bare list split on a space', { kind: 'hmac', header: 'x-sig', between: ' ', prefix: 'sha256=' }],
     ['hmac, a timestamp in seconds', { kind: 'hmac', header: 'x-sig', signed: 'v0:{timestamp}:{body}', prefix: 'v0=', timestamp: ts }],
     ['hmac, a timestamp in milliseconds', { kind: 'hmac', header: 'x-sig', signed: '{timestamp}:{body}', timestamp: { ...ts, unit: 'epochMs' } }],
     ['hmac, an ISO 8601 timestamp', { kind: 'hmac', header: 'x-sig', signed: '{timestamp}{body}', timestamp: { ...ts, unit: 'iso8601' } }],
@@ -1048,6 +1050,21 @@ describe('fakeDelivery', () => {
     if (webhook.kind === 'standard' || 'timestamp' in webhook) {
       const old = fakeDelivery(webhook, { url, at: Date.now() - 400_000 });
       expect(verifyWebhook(webhook, await received(old.request), old.secret)).toBe(false);
+    }
+  });
+
+  test('with `between`, the pieces are joined by it and a wrong signature comes first: the right one alone verifies', async () => {
+    for (const webhook of [{ kind: 'hmac', header: 'x-sig', part: 'h1', between: ';', signed: '{timestamp}:{body}', timestamp: { part: 'ts' } },
+      { kind: 'hmac', header: 'x-sig', between: ',' }] as const) {
+      const { secret, request } = fakeDelivery(webhook, { url });
+      const pieces = (request.headers.get('x-sig') ?? '').split(webhook.between);
+      expect(pieces).toHaveLength(webhook.between === ';' ? 3 : 2);
+      const alone = async (piece: string) => {
+        const headers = new Headers(request.headers);
+        headers.set('x-sig', [...pieces.filter(one => one.startsWith('ts=')), piece].join(webhook.between));
+        return verifyWebhook(webhook, { ...await received(request), headers }, secret);
+      };
+      expect(await Promise.all(pieces.filter(one => !one.startsWith('ts=')).map(alone))).toEqual([false, true]);
     }
   });
 
