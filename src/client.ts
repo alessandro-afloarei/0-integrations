@@ -145,7 +145,14 @@ export function client<const E extends Entry>(entry: E, options: ClientOptions &
   const operations = Object.entries(entry.operations ?? {});
   const clash = clashing(operations.map(([id]) => id));
   if (clash !== undefined) refuse(`operation_clash: ${clash}`);
-  for (const [, op] of operations) callBase(entry, op); // a named base that is no fixed URL: before the client id and the token
+  // A named base that is no fixed URL, and a parameter or a body with no place: before the client id and the token.
+  for (const [id, op] of operations) {
+    callBase(entry, op);
+    for (const [name, param] of Object.entries(op.params ?? {})) if (!placed(entry, op, name, param)) refuse(`param_unplaced: ${id} ${name}`);
+    if (!jsonPlaced(op)) refuse(`json_unplaced: ${id}`);
+    if (!bytesPlaced(op)) refuse(`bytes_unplaced: ${id}`);
+    if (!multipartPlaced(op)) refuse(`multipart_unplaced: ${id}`);
+  }
   const { clientId, token } = options;
   const http = createClient(entry, { values, clientId, baseUrl, headers, minIntervalMs, beforeRequest,
     token: typeof token === 'function' ? token : () => Promise.resolve(token ?? ''), fetch: fetch ?? defaultFetch(entry), foreignFetch: fetch });
@@ -156,10 +163,6 @@ export function client<const E extends Entry>(entry: E, options: ClientOptions &
     const { paging, records, result } = op;
     const { baseUrl } = callBase(entry, op);
     const on = baseUrl === undefined ? http : http.at(baseUrl);
-    for (const [name, param] of Object.entries(op.params ?? {})) if (!placed(entry, op, name, param)) refuse(`param_unplaced: ${id} ${name}`);
-    if (!jsonPlaced(op)) refuse(`json_unplaced: ${id}`);
-    if (!bytesPlaced(op)) refuse(`bytes_unplaced: ${id}`);
-    if (!multipartPlaced(op)) refuse(`multipart_unplaced: ${id}`);
     for (const path of op.anyOf?.flat() ?? []) if (argumentShape(op, path) === undefined) refuse(`param_group_unknown: ${id} ${path}`);
     // An empty set is always given whole, so it would let every call through.
     if (op.anyOf?.length === 0 || op.anyOf?.some(set => set.length === 0)) refuse(`param_group_unknown: ${id}`);

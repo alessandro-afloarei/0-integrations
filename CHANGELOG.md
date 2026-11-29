@@ -11,6 +11,8 @@ Nothing here is released yet.
 - New: `multipart: true` sends an operation's form parameters as parts, a file part from a `Blob`. Hiver's notes are
   declared; ImageKit is a new entry: it uploads a private file that never overwrites.
 - New: a `body` parameter of type `'bytes'` sends a file's bytes as the whole body.
+- Fix: `client()` refuses an operation's parameter or body with no place (`param_unplaced`, `json_unplaced`,
+  `bytes_unplaced`, `multipart_unplaced`) before it reads the token option or the client id, as it refuses a base.
 - Testing: `RecordedCall` carries a request's raw bytes (`bytes`), and so does a derived fake's `FakeCall`.
 - New: an operation may name a fixed base of `http.bases` (`base`); OneSignal lists and reads its messages.
 - New: a sign-in host chosen from a field's list may stand beside an API host the token answer names; an OAuth 2
