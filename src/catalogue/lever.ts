@@ -51,9 +51,9 @@ export const lever = defineProvider({
     // `perform_as`, the page's default (null).
     'notes.create': { docs: `${ref}#create-a-note`, method: 'POST', path: '/opportunities/{opportunity}/notes', kind: 'write',
       params: { opportunity: { in: 'path', type: 'string', required: true },
-        value: { in: 'body', type: 'string', required: true, description: 'The note. A user named with @username is notified.' },
+        value: { in: 'body', type: 'string', required: true, description: 'The note. Users @-mentioned in it by username receive notifications about the note.' },
         secret: { in: 'body', type: true, required: true,
-          description: 'Seen only by users with Sensitive Information Privileges for its postings, and those @-mentioned.' },
+          description: 'Seen only by users with Sensitive Information Privileges for its postings and users who have been @-mentioned.' },
         notifyFollowers: { in: 'body', type: false, required: true } },
       result: { data: { noteId: 'string' } } },
   },
