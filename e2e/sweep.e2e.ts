@@ -170,10 +170,12 @@ describe.each(signIns)('$label', ({ entry, kind, first, one, label }) => {
       expect(sent).toHaveLength(1);
       const token = 'url' in revoke ? revoke.token[0] : 'client' in revoke ? revoke.client.token : 'access';
       const expected = token === 'refresh' ? 'kit-refresh' : GOOD_KEY;
-      // A Basic credential (RFC 7617) carries the token as its user or its password, compared whole; else anywhere in it.
+      // A Basic credential (RFC 7617) carries the token as its user or its password, compared whole; else anywhere else in
+      // the request, the Basic header left out, so a pair sent unencoded is never found there.
       const basic = /^basic (\S+)$/iu.exec(sent[0]?.headers.authorization ?? '')?.[1];
       const pair = basic === undefined ? [] : /^([^:]*):(.*)$/su.exec(Buffer.from(basic, 'base64').toString('utf8'))?.slice(1) ?? [];
-      expect(pair.includes(expected) ? expected : JSON.stringify(sent[0])).toContain(expected);
+      const rest = JSON.stringify(sent[0], (name, value: unknown) => (basic !== undefined && name === 'authorization' ? undefined : value));
+      expect(pair.includes(expected) ? expected : rest).toContain(expected);
       // An operation that answered before is now the forgotten connection's; with none, a second disconnect is.
       const again = firstOperation ? await call(firstOperation[0], sampleArgs(firstOperation[1])) : await app.send('DELETE', `/connections/${connection}`);
       expect([again.status, await again.json()]).toEqual([404, { error: 'connection_unknown' }]);

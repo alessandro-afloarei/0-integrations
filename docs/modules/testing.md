@@ -161,7 +161,7 @@ The 429 step plays the first operation the engine reads as a read: its `kind`, e
 included. A sign-in with no operation is not refreshed through the app, and one with no read (every operation a write,
 such as a call that spends credits) is not sent a 429: the sweep names each such step as skipped, with its reason.
 The revoke step finds the token in the request: as a Basic credential's user or password, compared whole, or anywhere
-in the request.
+else in the request (a Basic header is read only decoded, so a pair sent unencoded is not found).
 
 The sweep cannot catch a wrong fact. It runs each entry against a fake derived from that same entry, so where an entry
 is wrong but agrees with itself (a path, a method, a host, a header name, where the credential goes, a parameter's name
