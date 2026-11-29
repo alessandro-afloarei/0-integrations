@@ -353,6 +353,13 @@ test.each(['1'.repeat(16), `1704110400${'0'.repeat(30)}`])('an unchecked timesta
   expect(verifyWebhook(unchecked, uncheckedSigned(timestamp), secret)).toBe(false);
 });
 
+test("an app's own unchecked timestamp that also names `iso8601` (the types and the table refuse it) is still read as digits", () => {
+  // @ts-expect-error An unchecked timestamp takes no `unit`.
+  const loose: Webhook = { ...unchecked, timestamp: { part: 't', unchecked: true, unit: 'iso8601' } };
+  expect(verifyWebhook(loose, uncheckedSigned('2024-01-01T12:00:00Z'), secret)).toBe(false);
+  expect(verifyWebhook(loose, uncheckedSigned('1704110400'), secret)).toBe(true);
+});
+
 test('an unchecked timestamp is the first `t`: a second one signs nothing', () => {
   const digest = (timestamp: string) => createHmac('sha256', secret).update(`${timestamp}.`).update(body).digest('hex');
   expect(verifyWebhook(unchecked, request({ 'x-qonto-signature': `t=1,t=2,v1=${digest('1')}` }), secret)).toBe(true);
