@@ -49,13 +49,13 @@ export const bamboohr = defineProvider({
     // records it as REQUESTED. Its scope, time_off:requests.write, also lets a token approve and deny requests: the
     // entry declares neither.
     'timeOffRequests.create': { docs: `${ref}/create-time-off-request-v1.md`, method: 'POST', path: '/time-off/requests',
-      kind: 'write', anyOf: [['amount'], ['dailyAmounts']],
+      kind: 'write',
       params: { employeeId: { in: 'body', type: 'integer', required: true },
         categoryId: { in: 'body', type: 'integer', required: true, description: 'A time off type\'s id.' },
         startDate: { in: 'body', type: 'string', required: true, description: 'YYYY-MM-DD.' },
         endDate: { in: 'body', type: 'string', required: true, description: 'YYYY-MM-DD, inclusive.' },
-        amount: { in: 'body', type: 'number', description: 'The whole range\'s amount in the type\'s unit, or give dailyAmounts.' },
-        dailyAmounts: { in: 'body', type: [{ date: 'string', amount: 'number' }] },
+        amount: { in: 'body', type: 'number', required: true,
+          description: 'The whole range\'s amount in the type\'s unit, split evenly across its days with default hours.' },
         employeeNote: { in: 'body', type: 'string', description: 'At most 1024 characters.' } },
       result: request },
     'timeOffTypes.list': { docs: `${ref}/list-time-off-types.md`, path: '/meta/time_off/types',
