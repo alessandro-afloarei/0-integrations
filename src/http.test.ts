@@ -2220,6 +2220,21 @@ describe("a download's redirect to another origin", () => {
     expect({ ...reads, requests: fake.calls.length }).toEqual({ token: 1, requests: 2 });
   });
 
+  test("a download's 2xx is handed over untouched, never cloned or read by the engine's HTTP dependency, and a 503 before it is still retried: one token read, two requests", async () => {
+    const { reads, token } = counted();
+    const retrying = defineProvider({ ...drive, http: { ...drive.http, retry: { limit: 2, maxWaitMs: 10 } } });
+    const clones = { failed: 0, ok: 0 };
+    const counting = (response: Response, key: keyof typeof clones) => {
+      const own = response.clone.bind(response);
+      Object.defineProperty(response, 'clone', { value: () => { clones[key] += 1; return own(); } });
+      return response;
+    };
+    const fake = routes(sequence(() => counting(Response.json({}, { status: 503, headers: { 'retry-after': '0' } }), 'failed'),
+      () => counting(new Response('bytes'), 'ok')));
+    const answer = await client(retrying, { token, fetch: fake.fetch }).items.download({ id: 'i1' });
+    expect([await answer.text(), clones.ok, reads.token, fake.calls.length]).toEqual(['bytes', 0, 1, 2]);
+  });
+
   test("a call that is no download keeps its redirect to another origin unfollowed: request_failed, one request", async () => {
     const fake = routes(moved(SIGNED));
     await expect(client(drive, { token: 'tok', fetch: fake.fetch }).items.get({ id: 'i1' })).rejects.toMatchObject({ code: 'request_failed', status: 302 });

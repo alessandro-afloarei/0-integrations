@@ -419,10 +419,20 @@ export function createClient(entry: Entry, input: HttpOptions, beforeSave = fals
   async function send(url: URL, credential: [string, string] | undefined, { method, headers: prepared, body, limit, signal, download }: Prepared,
     fetch = input.fetch): Promise<ProviderResponse> {
     const headers = headerSet(prepared, credential ? [credential] : []);
+    // A download's 2xx is kept here as the transport answered it, and ky is handed a bodiless copy of its status and
+    // headers: ky passes every response it gets to its hook as a clone, a tee of its body. Any other answer goes to ky
+    // as it is, so the hook below decides its retry.
+    let kept: Response | undefined;
+    const keeping: typeof globalThis.fetch = async (...args) => {
+      const answer = await fetch(...args);
+      if (answer.status < 200 || answer.status > 299) return answer;
+      kept = answer;
+      return new Response(null, { status: answer.status, headers: answer.headers });
+    };
     try {
       const pending = ky(url, {
         // Redirects are followed by `follow`, which never sends the credential to another host.
-        method, headers, timeout: timeoutMs, fetch, redirect: 'manual',
+        method, headers, timeout: timeoutMs, fetch: download ? keeping : fetch, redirect: 'manual',
         ...(signal ? { signal } : {}),
         ...(body !== undefined ? { body } : {}),
         // A status is retried by the hook below; ky retries only a network failure, after the backoff, on the request's
@@ -461,9 +471,9 @@ export function createClient(entry: Entry, input: HttpOptions, beforeSave = fals
         },
       });
       const response = await pending;
-      // Only a 2xx gets here. A download's goes over as a fresh Response over its body stream, never read here: ky's own
-      // body reads race its timeout, which bounds the wait for the headers alone.
-      if (download) return { status: response.status, headers: response.headers, data: new Response(response.body, response) };
+      // Only a 2xx gets here. A download's goes over as a fresh Response over the body the transport answered, never read
+      // or teed here: ky's own body reads race its timeout, which bounds the wait for the headers alone.
+      if (download && kept !== undefined) return { status: kept.status, headers: kept.headers, data: new Response(kept.body, kept) };
       const text = await pending.text();
       const answer = { status: response.status, headers: response.headers, data: parseJson(text) };
       if (text.trim() === '') emptyAnswers.add(answer);

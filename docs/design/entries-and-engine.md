@@ -1020,7 +1020,9 @@ type Shape = 'string' | 'integer' | 'number' | 'boolean' | 'unknown' | 'bytes' |
   hands any 2xx over unread, a 204 included), where the page states the 204 for that operation. The table test
   refuses it elsewhere, and `client()` refuses an app's own with `no_content_unplaced: <id>`.
 - `result: 'bytes'` says the answer is a file's bytes: a 2xx answers the platform `Response`, its body unread and
-  streamed, with the `content-type` and `content-length` the provider sent; every other answer is classified as a
+  streamed, never teed (the engine keeps a download's 2xx from its HTTP dependency, which hands every answer it gets to
+  its retry hook as a clone, and gives it a bodiless copy of the status and headers instead), with the `content-type`
+  and `content-length` the provider sent; every other answer is classified as a
   call's is, its body read up to 10 MiB as any call's. A download is a read, retried as any read before its 2xx is
   handed over; once handed over, a broken body is the caller's `TypeError('terminated')`, never retried or resumed.
   `timeoutMs` bounds the wait for headers; the caller's `signal` bounds the body. It stands only on a read (a GET, or a
