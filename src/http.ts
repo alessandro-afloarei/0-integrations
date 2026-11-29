@@ -7,6 +7,7 @@ import { backoffMs, classify, codeOf, declaredLimit, declaredWait, emptyAnswers,
 import { retryAfterMs } from './retry-after.js';
 import { declaredUrls, fill, holds, hostPart, namedHosts, parseJson, placeholders, plainFields, plainValue, readValues } from './rules.js';
 import { canonicalize, sha256, signedHeaders } from './sigv4.js';
+import { readXml } from './xml.js';
 
 /** A call holds one body at most: a JSON one or a form. */
 export type RequestOptions = {
@@ -361,6 +362,9 @@ export function createClient(entry: Entry, input: HttpOptions, beforeSave = fals
   const [auth] = entry.auth;
   const queried = 'send' in auth && 'query' in auth.send ? Object.keys(auth.send.query) : [];
   const sigv4 = signsEach(entry);
+  // An entry's answers are read one way: XML, error bodies included, or JSON.
+  const xml = entry.http.xml === true;
+  const parse = xml ? readXml : parseJson;
   const retry = retryPolicy(entry.http.retry);
   const onlyStated = entry.http.retry?.onlyStated === true;
   const wait = entry.http.retry?.wait;
@@ -435,7 +439,7 @@ export function createClient(entry: Entry, input: HttpOptions, beforeSave = fals
             const text = read ? await retryBody(response, timeoutMs) : '';
             // A body that never arrives is not retried: the answer is classified by its status and headers.
             if (text === null) return;
-            const body = parseJson(text);
+            const body = parse(text);
             if (stops({ status, headers, body })) return;
             const declared = mayLimit ? declaredLimit(classify(entry, { status, headers, data: body }, now)) : undefined;
             const limited = status === 429 || declared !== undefined;
@@ -453,13 +457,13 @@ export function createClient(entry: Entry, input: HttpOptions, beforeSave = fals
       });
       const response = await pending;
       const text = await pending.text();
-      const answer = { status: response.status, headers: response.headers, data: parseJson(text) };
+      const answer = { status: response.status, headers: response.headers, data: parse(text) };
       if (text.trim() === '') emptyAnswers.add(answer);
       return answer;
     } catch (error) {
       if (error instanceof HTTPError) {
         return { status: error.response.status, headers: error.response.headers,
-          data: typeof error.data === 'string' ? parseJson(error.data) : error.data };
+          data: typeof error.data === 'string' ? parse(error.data) : xml ? undefined : error.data };
       }
       if (isNetworkError(error) || isTimeoutError(error) || signal?.aborted) throw new ProviderHttpError('unavailable', null);
       throw error;

@@ -3,7 +3,7 @@ import { defineProvider, type Entry, type Paging } from './catalogue.js';
 import { helpscout } from './catalogue/helpscout.js';
 import { client, type ClientOptions } from './client.js';
 import { ProviderHttpError } from './errors.js';
-import { fakeFetch, sequence } from './testing.js';
+import { fakeFetch, fakeProvider, sequence } from './testing.js';
 
 const BASE = 'https://api.acme.test/v1';
 const acme = defineProvider({
@@ -721,4 +721,53 @@ test("an app's `json` operation with no place for it is refused when its client 
     expect(() => client(entry(op), { token: 'k' })).toThrow(new TypeError('json_unplaced: op'));
   }
   expect(() => client(entry({ method: 'DELETE', path: '/a', json: true }), { token: 'k' })).not.toThrow();
+});
+
+/** An entry whose answers are XML: a list of objects, one read whole, and errors at `Error.Code`. */
+const listed = defineProvider({ id: 'listed', name: 'Listed', auth: [{ kind: 'key' }], http: { baseUrl: BASE, xml: true }, errors: { detail: 'Error.Code' },
+  paging: { token: { kind: 'cursor', next: 'ListBucketResult.NextContinuationToken', send: { query: 'continuation-token' } } },
+  operations: {
+    'objects.list': { path: '/b', paging: 'token', records: 'ListBucketResult.Contents',
+      result: { ListBucketResult: { Contents: [{ Key: 'string', Size: 'string' }], 'NextContinuationToken?': 'string' } } },
+    'objects.page': { path: '/b', result: { ListBucketResult: { Prefix: { 'Name?': 'string' }, Name: 'string', Contents: [{ Key: 'string' }] } } } } });
+const xml = (text: string, status = 200) => () => new Response(text, { status, headers: { 'content-type': 'application/xml' } });
+
+test('an XML list reads one element as a list of one and none as an empty list, and an empty element as an empty object under an object shape', async () => {
+  const { fetch } = fakeFetch([{ url: /./u, respond: sequence(xml('<ListBucketResult><Name></Name><Prefix/><Contents><Key>a</Key></Contents></ListBucketResult>'),
+    xml('<ListBucketResult><Name>  </Name><Prefix/></ListBucketResult>')) }]);
+  const api = client(listed, { token: 'k', fetch });
+  await expect(api.objects.page()).resolves.toEqual({ ListBucketResult: { Prefix: {}, Name: '', Contents: [{ Key: 'a' }] } });
+  await expect(api.objects.page()).resolves.toEqual({ ListBucketResult: { Prefix: {}, Name: '  ', Contents: [] } });
+});
+
+test('an XML walk reads each page\'s records as a list, one or several or none, and ends on the absent token', async () => {
+  const { fetch, calls } = fakeFetch([{ url: /./u, respond: sequence(
+    xml('<ListBucketResult><Contents><Key>a</Key><Size>1</Size></Contents><NextContinuationToken>t/1=</NextContinuationToken></ListBucketResult>'),
+    xml('<ListBucketResult><Contents><Key>b</Key><Size>2</Size></Contents><Contents><Key>c</Key><Size>3</Size></Contents><NextContinuationToken>t2</NextContinuationToken></ListBucketResult>'),
+    xml('<ListBucketResult><Prefix/></ListBucketResult>')) }]);
+  const keys: string[] = [];
+  for await (const item of client(listed, { token: 'k', fetch }).objects.list()) keys.push(item.Key);
+  expect([keys, calls.map(call => new URL(call.url).searchParams.get('continuation-token'))]).toEqual([['a', 'b', 'c'], [null, 't/1=', 't2']]);
+});
+
+test("an XML error's code is its detail; a refused document is invalid_response on a 2xx and classified by its status on an error; raw json() is the reader's value", async () => {
+  const { fetch } = fakeFetch([{ url: /./u, respond: sequence(xml('<Error><Code>SlowDown</Code></Error>', 503), xml('<!DOCTYPE a><a/>'),
+    xml('<!DOCTYPE a><Error><Code>SlowDown</Code></Error>', 404), () => Response.json({ Error: { Code: 'SlowDown' } }, { status: 400 }), xml('<a><b>1</b><b>2</b></a>')) }]);
+  const api = client(listed, { token: 'k', fetch });
+  await expect(api.json('/x')).rejects.toEqual(new ProviderHttpError('unavailable', 503, 'SlowDown'));
+  await expect(api.json('/x')).rejects.toEqual(new ProviderHttpError('invalid_response', 200, null));
+  await expect(api.json('/x')).rejects.toEqual(new ProviderHttpError('not_found', 404, null));
+  await expect(api.json('/x')).rejects.toEqual(new ProviderHttpError('request_failed', 400, null));
+  await expect(api.json('/x')).resolves.toEqual({ a: { b: ['1', '2'] } });
+});
+
+test('the derived fake answers an xml entry in XML: a page of records, the next one with no token, and a refusal as <Error><Code>', async () => {
+  const { fetch, calls } = fakeFetch(fakeProvider(listed, { key: 'k' }));
+  const items: unknown[] = [];
+  for await (const item of client(listed, { token: 'k', fetch }).objects.list()) items.push(item);
+  const texts = await Promise.all(calls.map(async call => (await fetch(call.url, { headers: call.headers })).text()));
+  expect({ items, texts }).toEqual({ items: [{ Key: 'kit-1', Size: 'kit-1' }, { Key: 'kit-2', Size: 'kit-2' }],
+    texts: ['<ListBucketResult><Contents><Key>kit-1</Key><Size>kit-1</Size></Contents><NextContinuationToken>kit-cursor</NextContinuationToken></ListBucketResult>',
+      '<ListBucketResult><Contents><Key>kit-2</Key><Size>kit-2</Size></Contents></ListBucketResult>'] });
+  await expect(client(listed, { token: 'bad', fetch }).objects.page()).rejects.toEqual(new ProviderHttpError('rejected', 401, 'unauthorized'));
 });

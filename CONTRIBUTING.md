@@ -154,7 +154,9 @@ entry:
 - signs each request (`send: { sigv4 }`) only on a key sign-in, for `s3`, its `accessKey` exactly one plain field's
   placeholder and its `region` a literal of `a–z`, `0–9` and `-` or one plain field (never a secret field or a `save`
   key), and then sets no `http.headers` named `authorization`, `host` or `x-amz-*` and declares no `x-amz-*` header or
-  query parameter, in any case: the engine signs and sets those, and a signed query is a pre-signed URL;
+  query parameter, in any case: the engine signs and sets those, and a signed query is a pre-signed URL; such an entry
+  reads its answers as XML (`http.xml`), whose every `result` is an object of one key holding no `integer`, `number`
+  or `boolean` (XML is text) and whose paging is `cursor`, `nextUrl` or `linkHeader` with no `more`;
 - names in each template only what that place allows;
 - lists one or more sign-ins, at most one of each kind, OAuth 2 first when there is one and a token after a key,
   and an own part (`fields`, `http` of only `baseUrl` and `host`, `identify`, `save`) only on a later key or token

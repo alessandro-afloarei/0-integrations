@@ -69,7 +69,9 @@ export type Http = { baseUrl: Template;
   /** Sent on every call. Each value is a template over the plain fields, the `save` keys and, on OAuth 2, the app's
    * `{clientId}`; a header naming a saved value is left out of identify's request and of a token request. */
   headers?: Readonly<Record<string, Template>>;
-  timeoutMs?: number; minIntervalMs?: number; retry?: Retry; rateLimit?: RateLimit };
+  timeoutMs?: number; minIntervalMs?: number; retry?: Retry; rateLimit?: RateLimit;
+  /** Every answer of this entry, an error body included, is XML, each leaf read as text. */
+  xml?: true };
 export type Errors = { detail?: Path | readonly Path[]; allow?: readonly string[]; failed?: When;
   revoked?: readonly string[]; rules?: readonly { when: When; code: ProviderErrorCode; detail?: string }[] };
 type Checked = { unit?: 'epochMs' | 'iso8601'; toleranceSeconds?: number; unchecked?: never };

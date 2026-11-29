@@ -5,6 +5,7 @@
 Nothing here is released yet.
 
 - New: a key sign-in may sign every request with AWS Signature Version 4 (`send: { sigv4 }`).
+- New: an entry's answers may be XML (`http.xml`), read strictly, every leaf as text.
 - New: a sign-in host chosen from a field's list may stand beside an API host the token answer names; an OAuth 2
   sign-in may say how its token travels (`send`: a header or Basic, never the query, which an entry built without the
   types is refused before the token is read: `oauth_send_query`).

@@ -171,7 +171,7 @@ Only `id`, `name`, `auth` and `http.baseUrl` are required. Everything else has a
 | `identify` | How to learn the account, and so also the credential check (below). | no check |
 | `save` | Values kept on the connection after sign-in: `{ hubId: 'tokenAnswer.hub_id' }`. | none |
 | `revoke` | `{ url, token: ['refresh', 'access'] }` (RFC 7009), `{ request }`, or `{ client: { url, method?, token, body, json?, basic? } }` (a request the app's client signs), each with `goneErrors?`. | none |
-| `http` | `baseUrl`, `host?` (the hosts a templated URL of the entry may have: the base's, an OAuth 2 URL's, a token request's; a name, a list of hosts, or `*`: any, address-guarded), `bases?` (named extra base URLs), `headers?` (templates over the plain fields and the `save` keys), `timeoutMs?`, `minIntervalMs?`, `retry?`, `rateLimit?`. | 30 s, no pacing |
+| `http` | `baseUrl`, `host?` (the hosts a templated URL of the entry may have: the base's, an OAuth 2 URL's, a token request's; a name, a list of hosts, or `*`: any, address-guarded), `bases?` (named extra base URLs), `headers?` (templates over the plain fields and the `save` keys), `timeoutMs?`, `minIntervalMs?`, `retry?`, `rateLimit?`, `xml?` (every answer is XML, below). | 30 s, no pacing |
 | `errors` | Where the provider's error code is, and how answers map to error codes (below). | status only |
 | `paging` | Named paging shapes (below). | none |
 | `webhook` | The signature scheme (below). | none |
@@ -972,6 +972,20 @@ type Shape = 'string' | 'integer' | 'number' | 'boolean' | 'unknown' | (string &
 - `result` is checked by a small walker that drops undeclared keys. Without `result` the answer is `unknown`, and a 2xx
   with an empty body (a 202, a 201, a 204) answers `null`, which `unknown` already covers. Any other answer without
   JSON, and an empty 2xx to an operation with a `result`, is `invalid_response`.
+- With `http.xml: true` every answer of the entry, an error body included, is read by a strict reader of element-only
+  XML into the plain value every path reads: the document element is the one top key, an element with child elements
+  an object, a name met more than once in one parent a list in order, a leaf its text exactly (whitespace kept), an
+  empty element `''`. Attributes are skipped, a default `xmlns` among them; text is decoded for the five predefined
+  entities and character references only. The reader refuses a DOCTYPE, an entity declaration, a processing
+  instruction other than the leading XML declaration (UTF-8 only), CDATA, a comment, an undefined entity, a prefixed
+  name or an `xmlns:` declaration, text beside child elements, a second root, a name outside `[A-Za-z_][A-Za-z0-9._-]*`
+  or `__proto__`, `constructor`, `prototype`, depth past 32 and a body past 10 MiB: such an answer is
+  `invalid_response` on a 2xx, and classified by its status on an error. Read against a declared shape, a list reads an
+  absent element as `[]` and a single one as `[it]`, and an object reads `''` as `{}`, for a `result` and a `records`
+  path alike. Every leaf is text, so an `xml` entry's results declare strings only (a size is `'string'`), each
+  `result` is an object of one key (the document element), and its paging is `cursor`, `nextUrl` or `linkHeader` with
+  no `more` (a `false` read as text is truthy, and a page of one record is no list). A raw `json()` returns the
+  reader's value as it is.
 - A path's `{name}` must be a declared `path` parameter, and a shape constant is written `as const` (widened, its
   `string` or `boolean` is no type name or literal); the compiler refuses the entry otherwise.
 - An operation id's first dot-separated segment is never `json`, `request` or `paginate` (compared for equality, so

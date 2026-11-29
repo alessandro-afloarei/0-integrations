@@ -191,6 +191,9 @@ export function fakeProvider<const E extends Entry>(entry: E, data: { key: strin
   /** A signed entry's request as the provider checks it, before anything else: refused 403 unless signed right. */
   const unsigned = async (request: Request) => signing !== undefined && !signedRight(signing, request, new Uint8Array(await request.clone().arrayBuffer()));
   const base = (url?: string) => target(new URL(filledBase(entry, values, url).replace(/\/+$/u, '')));
+  /** An `xml` entry's answer written as XML (an error as `<Error><Code>`), as its provider writes one. */
+  const written = async (response: Response) => (entry.http.xml === true && response.headers.get('content-type')?.startsWith('application/json') === true
+    ? xmlAnswer(await response.json(), response) : response);
   // Each templated header as the engine fills it and `Headers` sends it (outer spaces trimmed): one naming a plain field
   // checked on every guarded route, one naming a saved value on an operation's alone (identify makes the value, so never
   // sees it), unless the value is unknown here.
@@ -204,7 +207,7 @@ export function fakeProvider<const E extends Entry>(entry: E, data: { key: strin
     // Compared as `target` reads a URL: `/` on a bare origin is the origin; any other `/` is the path's own.
     const template = (path.split('?')[0] ?? '').replace(/^\/$/u, at === new URL(at).origin ? '' : '/');
     const pattern = new RegExp(`^${escaped(at)}${template.split(/\{[^{}]+\}/u).map(literal).join('([^/]+)')}$`, 'u');
-    return [specificity(template), { method, url: url => pattern.test(target(url)), async respond(request) {
+    return [specificity(template), { method, url: url => pattern.test(target(url)), respond: async request => written(await (async () => {
       const url = new URL(request.url);
       if (!open && await unsigned(request)) return SIGNATURE_REFUSED();
       if (!open && !((header === undefined || request.headers.get(header[0]) === header[1])
@@ -220,7 +223,7 @@ export function fakeProvider<const E extends Entry>(entry: E, data: { key: strin
         query: Object.fromEntries(url.searchParams), body: form ? Object.fromEntries(new URLSearchParams(text)) : parseJson(text),
         headers: Object.fromEntries(request.headers) }, request);
       return value instanceof Response ? value : value === undefined ? Response.json({ error: 'not_found' }, { status: 404 }) : Response.json(value);
-    } }];
+    })()) }];
   };
   /** An operation's answer from its `result` (none is `{}`); a paged one's page by its shape: two pages, then the end. */
   const derived = (op: Operation): Answer => call => {
@@ -243,7 +246,7 @@ export function fakeProvider<const E extends Entry>(entry: E, data: { key: strin
     }
     const records = op.records === undefined ? body : readPath(body, op.records);
     if (shape.kind === 'last' && Array.isArray(records)) for (const record of records) if (readPath(record, shape.next) === undefined) write(record, shape.next, `kit-${String(n)}`);
-    if (shape.kind === 'cursor') write(body, shape.next, n === 1 ? 'kit-cursor' : '');
+    if (shape.kind === 'cursor') write(body, shape.next, n === 1 ? 'kit-cursor' : entry.http.xml ? undefined : ''); // XML's last page names none
     if ('more' in shape) write(body, shape.more, n === 1);
     const total = shape.kind === 'page' || shape.kind === 'offset' ? shape.total : undefined;
     if (total !== undefined) write(body, 'pages' in total ? total.pages : total.entries, 2);
@@ -416,10 +419,17 @@ export function fakeProvider<const E extends Entry>(entry: E, data: { key: strin
     : [{ url: url => url.origin === new URL(base()).origin, respond: () => Response.json({ error: 'forbidden' }, { status: 403 }) }];
   // A signed entry's provider checks the signature before the path: a request no route takes is refused first.
   const unrouted: Route[] = signing === undefined ? [] : [{ url: url => url.origin === new URL(base()).origin,
-    respond: async request => (await unsigned(request) ? SIGNATURE_REFUSED() : Response.json({ error: 'not_found' }, { status: 404 })) }];
+    respond: async request => (await unsigned(request) ? SIGNATURE_REFUSED() : written(Response.json({ error: 'not_found' }, { status: 404 }))) }];
   return [...routes.sort(([a], [b]) => moreSpecific(a, b)).map(([, route]) => route), ...foreign, ...unrouted];
 }
 
+/** A value as XML, each key an element, a list's items its element repeated, a leaf its text escaped; nothing for an
+ * absent value. */
+const toXml = (value: unknown): string => Object.entries(value as Record<string, unknown>).flatMap(([name, inner]) => [inner].flat()
+  .filter(item => item !== undefined && item !== null).map(item => `<${name}>${typeof item === 'object' ? toXml(item)
+    : String(item as string | number | boolean).replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;')}</${name}>`)).join('');
+const xmlAnswer = (value: unknown, { status, headers }: Response) => new Response(status >= 400 ? toXml({ Error: { Code: readPath(value, 'error') ?? 'error' } }) : toXml(value),
+  { status, headers: [...[...headers].filter(([name]) => !['content-type', 'content-length'].includes(name)), ['content-type', 'application/xml']] });
 const SIGNATURE_REFUSED = () => new Response('<Error><Code>SignatureDoesNotMatch</Code></Error>', { status: 403, headers: { 'content-type': 'application/xml' } });
 
 /** Whether a request is signed as a `sigv4` entry declares it, checked as AWS's page says a provider checks one: its
