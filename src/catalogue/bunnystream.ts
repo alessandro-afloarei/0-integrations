@@ -14,9 +14,10 @@ const pageSize = { itemsPerPage: { in: 'query', type: 'integer', description: '1
 export const bunnystream = defineProvider({
   id: 'bunnystream', name: 'Bunny Stream', docs: 'https://bunny.net/docs/stream/authentication',
   categories: ['storage'],
+  // The Read-Only key: https://bunny.net/docs/api-reference/core/stream-video-library/get-video-library
   fields: [{ name: 'libraryId', title: 'Library ID', help: 'The video library\'s ID, a number, under Stream > your library > API.' },
     { name: 'apiKey', title: 'Stream API key', secret: true,
-      help: 'The library\'s Stream API key, under Stream > your library > API: each library has its own. It reaches every video and collection of that library, and can also delete them.' }],
+      help: 'The library\'s Stream API key, under Stream > your library > API: each library has its own. The library\'s Read-Only API key is enough to list and read its videos and collections; making a collection needs the Stream API key, which can also update and delete every video.' }],
   auth: [{ kind: 'key', send: { header: 'accesskey', value: '{apiKey}' } }],
   http: { baseUrl: 'https://video.bunnycdn.com/library/{libraryId}' },
   identify: { request: { path: '/videos', query: { itemsPerPage: '1' } } },
