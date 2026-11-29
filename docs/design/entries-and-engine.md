@@ -969,8 +969,10 @@ type Shape = 'string' | 'integer' | 'number' | 'boolean' | 'unknown' | 'bytes' |
   case) is `redirect_refused`, nothing sent there. The hop is `https` with no username or password,
   goes through the address guard unless the app passes its own `fetch` (a blocked address literal is refused whatever
   fetch sends it), and counts toward the five hops; once a hop has
-  left the origin, no later hop carries the credential, even one that comes back. A 307 or 308 of a non-GET download to
-  another origin is refused. Any other call's redirect to another origin is answered unfollowed, as before.
+  left the origin, no later hop carries the credential, even one that comes back. Such a hop is sent once, never
+  retried, and a non-2xx it answers is `request_failed`, its status kept, detail `redirect_host_answered`: never
+  `rejected`, `not_found` (a `notFound: 'null'` operation's `null`) or `rate_limited`, since that host is not the
+  provider. A 307 or 308 of a non-GET download to another origin is refused. Any other call's redirect to another origin is answered unfollowed, as before.
 - `multipart: true` sends an operation's `form` parameters as `multipart/form-data` instead of a URL-encoded form, in
   the order the entry declares them; with no `form` parameter it sends an empty multipart body, as `json: true` sends
   `{}`. A `form` parameter of type `'bytes'` is a file part (a `Blob`; a `File`'s `name` is its filename, else the

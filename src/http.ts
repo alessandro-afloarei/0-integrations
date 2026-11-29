@@ -363,9 +363,6 @@ export function createClient(entry: Entry, input: HttpOptions, beforeSave = fals
   let nextSend = 0;
   let cachedToken: Promise<string> | undefined;
   const renewals = new Map<string, Promise<string>>();
-  /** The answers of a host a download's redirect led to: no 401 there renews the token, which never went there. */
-  const foreigners = new WeakSet<ProviderResponse>();
-  const foreign = (response: ProviderResponse) => { foreigners.add(response); return response; };
 
   /** A blank token is never sent: it would be an empty credential. */
   const nonBlank = (value: string) => {
@@ -464,8 +461,8 @@ export function createClient(entry: Entry, input: HttpOptions, beforeSave = fals
     // holds a space.
     const rendered = [bearer, ...taken, ...query.map(([, value]) => value), ...header ? [header[1].slice(header[1].indexOf(' ') + 1)] : []];
     // A download's hop that has left the origin, and every hop after it, even one that comes back: a bodiless GET with
-    // no header at all, sent by the app's own fetch, else through the address guard.
-    const away = { ...prepared, method: 'GET' as const, headers: new Headers(), body: undefined };
+    // no header at all, sent once by the app's own fetch, else through the address guard.
+    const away = { ...prepared, method: 'GET' as const, headers: new Headers(), body: undefined, limit: 0 };
     let url = start;
     let left = false;
     for (let hop = 0; ; hop++) {
@@ -476,7 +473,9 @@ export function createClient(entry: Entry, input: HttpOptions, beforeSave = fals
       else if (query.length > 0) sent.search = sent.search.slice(1).split('&').filter(pair => !query.some(([name]) => new URLSearchParams(pair).has(name))).join('&');
       const response: ProviderResponse = await (left ? send(sent, undefined, away, input.foreignFetch ?? guardedFetch) : send(sent, header, prepared));
       const next: URL | null = hop < MAX_REDIRECTS ? redirectTarget(url, left ? 'GET' : prepared.method, response, prepared.download) : null;
-      if (next === null) return sentWith(left ? foreign(response) : response, rendered);
+      // What another host answers is never the provider's: no refused credential, missing file or rate limit of its.
+      if (next === null && left && (response.status < 200 || response.status > 299)) throw new ProviderHttpError('request_failed', response.status, 'redirect_host_answered');
+      if (next === null) return sentWith(response, rendered);
       left ||= next.origin !== start.origin;
       // A Location away that holds the token itself, anywhere, raw or percent-encoded, in any case: no hop can strip it.
       if (left && [next.href, response.headers.get('location') ?? ''].some(text => decoded(text).toLowerCase().includes(bearer.toLowerCase()))) {
@@ -529,7 +528,7 @@ export function createClient(entry: Entry, input: HttpOptions, beforeSave = fals
     const response = await sendAs(bearer);
     // A 401 a rate-limit rule marks is a limit, not a refused token: never renewed and sent before its stated time. One
     // `retry.unless` names is reported as it is: neither renewed nor sent again.
-    if (response.status !== 401 || foreigners.has(response) || declaredLimit(classify(entry, response))
+    if (response.status !== 401 || declaredLimit(classify(entry, response))
       || stops({ status: 401, headers: response.headers, body: response.data })) return response;
     const renewed = await renew(bearer);
     return renewed === bearer ? response : sendAs(renewed);

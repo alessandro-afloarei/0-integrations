@@ -2108,14 +2108,24 @@ describe("a download's redirect to another origin", () => {
       .toEqual({ token: 1, sent: [[`${BASE}/items/i1/content`, 'K tok', 'e'], [SIGNED, undefined, undefined], [`${BASE}/items/i1/raw`, undefined, undefined]] });
   });
 
-  test('the hops count toward five, and a 401 on the other origin renews nothing: one token read each', async () => {
+  test('the hops count toward five, the sixth answered as the other host answered it: one token read, six requests', async () => {
     const { reads, token } = counted();
     const far = fakeFetch([{ url: /./u, respond: sequence(moved(SIGNED), moved(SIGNED), moved(SIGNED), moved(SIGNED), moved(SIGNED), moved(SIGNED)) }]);
-    await expect(client(drive, { token, fetch: far.fetch }).items.download({ id: 'i1' })).rejects.toMatchObject({ code: 'request_failed', status: 302 });
-    const refused = routes(moved(SIGNED), ['https://signed.files.test', () => Response.json({}, { status: 401 })]);
-    await expect(client(drive, { token, fetch: refused.fetch }).items.download({ id: 'i1' })).rejects.toMatchObject({ code: 'rejected', status: 401 });
-    expect({ ...reads, requests: [far.calls.length, refused.calls.length] }).toEqual({ token: 2, requests: [6, 2] });
+    await expect(client(drive, { token, fetch: far.fetch }).items.download({ id: 'i1' }))
+      .rejects.toMatchObject({ code: 'request_failed', status: 302, detail: 'redirect_host_answered' });
+    expect({ ...reads, requests: far.calls.length }).toEqual({ token: 1, requests: 6 });
   });
+
+  test.each([401, 403, 404, 429, 503])(
+    "hostile: a %i the other host of a download's hop answers is request_failed redirect_host_answered, never the provider's code, never renewed, waited on or sent again: one token read, two requests", async status => {
+      const { reads, token } = counted();
+      const retrying = defineProvider({ ...drive, http: { ...drive.http, retry: { limit: 2 } },
+        operations: { 'items.download': { ...drive.operations['items.download'], notFound: 'null' } } });
+      const fake = routes(moved(SIGNED), ['https://signed.files.test', () => Response.json({ error: 'tok' }, { status, headers: { 'retry-after': '0' } })]);
+      const error: unknown = await client(retrying, { token, fetch: fake.fetch }).items.download({ id: 'i1' }).then(() => 'answered', (thrown: unknown) => thrown);
+      expect(error).toEqual(new ProviderHttpError('request_failed', status, 'redirect_host_answered'));
+      expect({ ...reads, requests: fake.calls.map(call => call.url) }).toEqual({ token: 1, requests: [`${BASE}/items/i1/content`, SIGNED] });
+    });
 
   test("a call that is no download keeps its redirect to another origin unfollowed: request_failed, one request", async () => {
     const fake = routes(moved(SIGNED));
