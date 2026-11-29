@@ -1285,6 +1285,18 @@ describe('a revoke the app\'s client signs', () => {
       sent: [['https://api.auth.test/applications/id1/grant', 'id1', '{"access_token":"private-access","client_id":"id1"}', `Basic ${Buffer.from('id1:s').toString('base64')}`]] });
   });
 
+  test('hostile: a revoke sent as a request whose headers name `{clientId}`, given a plain header value its header cannot hold, is header_value_invalid with zero client id, client secret and token reads and zero requests', async () => {
+    const headed = defineProvider({ id: 'headed', name: 'Headed', fields: [{ name: 'tenant', title: 'Tenant' }],
+      auth: [{ kind: 'oauth2', authorizeUrl: 'https://auth.test/authorize', tokenUrl: 'https://auth.test/token' }],
+      http: { baseUrl: 'https://api.auth.test', headers: { 'x-client-id': '{clientId}', 'x-tenant': '{tenant}' } }, revoke: { request: { method: 'POST', path: '/revoke' } } });
+    const reads = { clientId: 0, clientSecret: 0, token: 0 };
+    const fake = answering(() => new Response(null, { status: 204 }));
+    await expect(revokeGrant(headed, { values: { tenant: 'a\r\nb' }, fetch: fake.fetch, get accessToken() { reads.token += 1; return 'a'; },
+      client: { get clientId() { reads.clientId += 1; return 'id'; }, get clientSecret() { reads.clientSecret += 1; return 's'; } } }))
+      .rejects.toThrow(new TypeError('header_value_invalid: headed {tenant}'));
+    expect({ ...reads, requests: fake.calls.length }).toEqual({ clientId: 0, clientSecret: 0, token: 0, requests: 0 });
+  });
+
   test('the client id is one encoded path segment', async () => {
     const fake = answering(() => new Response(null, { status: 204 }));
     await revokeGrant(deleting, { ...grant, client: { clientId: 'a/b', clientSecret: 's' }, fetch: fake.fetch });
