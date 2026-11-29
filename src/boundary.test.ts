@@ -95,6 +95,10 @@ const rawSigning = defineProvider({ ...signing, auth: [{ ...oauthAuth, clientAut
 const rawRequesting = defineProvider({ ...requesting, auth: [{ ...requesting.auth[0], clientAuth: 'basicRaw' }] });
 const COLON_ID = /client_id_invalid: hosted/u;
 const colonClient = { clientId: 'c:x', clientSecret: 's' };
+/** Raw Basic sends the pair as UTF-8, which has no bytes for a lone surrogate; an empty secret is no secret. */
+const SURROGATE_ID = /header_value_invalid: hosted \{clientId\}/u;
+const SURROGATE_SECRET = /header_value_invalid: hosted \{clientSecret\}/u;
+const EMPTY_SECRET = /template_missing: hosted \{clientSecret\}/u;
 
 const CB = 'https://app.test/cb';
 type Api = ReturnType<typeof client<typeof keyed>>;
@@ -227,6 +231,18 @@ const cases: Case[] = [
   { name: 'a revoke sent as a request under raw Basic given a client id holding `:`', run: async w => revokeGrant(rawRequesting, w.wrap({ accessToken: 'a', client: colonClient, fetch: w.fetch, values: { sub: 'acme' } }, 'input')),
     refused: COLON_ID },
   { name: 'startConnect under raw Basic given a client id holding `:`', run: async w => startConnect(raw, w.wrap({ clientId: 'c:x', redirectUri: CB, state: 's', values: { sub: 'acme' } }, 'input')), refused: COLON_ID },
+  { name: 'exchangeCode under raw Basic given a client id holding a lone surrogate', run: async w => exchangeCode(raw, w.wrap({ clientId: 'c\uD800', clientSecret: 's' }, 'client'),
+    w.wrap({ code: 'k', redirectUri: CB, codeVerifier: 'v', fetch: w.fetch, values: { sub: 'acme' } }, 'input')), refused: SURROGATE_ID },
+  { name: 'authorizeUrl under raw Basic given a client id holding a lone surrogate', run: w => authorizeUrl(raw, w.wrap({ clientId: 'c\uD800', redirectUri: CB, scopes: ['a'], state: 's',
+    codeChallenge: 'x', values: { sub: 'acme' } }, 'input')), refused: SURROGATE_ID },
+  { name: 'exchangeCode under raw Basic given an empty secret', run: async w => exchangeCode(raw, w.wrap({ clientId: 'c', clientSecret: '' }, 'client'),
+    w.wrap({ code: 'k', redirectUri: CB, codeVerifier: 'v', fetch: w.fetch, values: { sub: 'acme' } }, 'input')), refused: EMPTY_SECRET, allowed: ['input.codeVerifier', 'input.code', 'client.clientSecret'] },
+  { name: 'refreshGrant under raw Basic given a secret holding a lone surrogate', run: async w => refreshGrant(raw, w.wrap({ clientId: 'c', clientSecret: 's\uDFFF' }, 'client'), 'r',
+    w.wrap({ fetch: w.fetch, values: { sub: 'acme' } }, 'input')), refused: SURROGATE_SECRET, allowed: ['client.clientSecret'] },
+  { name: 'an RFC 7009 revoke under raw Basic given an empty secret', run: async w => revokeGrant(raw, w.wrap({ accessToken: 'a', refreshToken: 'r', client: { clientId: 'c', clientSecret: '' },
+    fetch: w.fetch, values: { sub: 'acme' } }, 'input')), refused: EMPTY_SECRET, allowed: ['input.refreshToken', 'input.client.clientSecret'] },
+  { name: 'a client revoke under raw Basic given a secret holding a lone surrogate', run: async w => revokeGrant(rawSigning, w.wrap({ accessToken: 'a', client: { clientId: 'c', clientSecret: 's\uDFFF' },
+    fetch: w.fetch, values: { sub: 'acme' } }, 'input')), refused: SURROGATE_SECRET, allowed: ['input.accessToken', 'input.client.clientSecret'] },
   { name: 'a token finish whose header has a name the transport refuses', run: async w => finishConnect(mintedHeaded, w.wrap({ secret: { clientSecret: 's' }, fetch: w.fetch, values: { region: 'eu' } }, 'input')),
     refused: /invalid header name|request_failed/u },
 ];

@@ -800,6 +800,21 @@ test("under 'basicRaw' a refused exchange, refresh or revoke echoing the raw or 
   }
 });
 
+test.each([['an empty secret', 'three secret reads (one a step)', 'kit-client', '', 'template_missing: rawbasic {clientSecret}', 3],
+  ['a secret holding a lone surrogate', 'three secret reads (one a step)', 'kit-client', 's\uDFFF', 'header_value_invalid: rawbasic {clientSecret}', 3],
+  ['a client id holding a lone surrogate', 'zero secret reads', 'kit\uD800', 's', 'header_value_invalid: rawbasic {clientId}', 0]] as const)(
+  "hostile: under 'basicRaw' %s is refused on an exchange, a refresh and an RFC 7009 revoke with %s and zero requests, as 'basic' refuses it", async (_name, _reads, id, given, refused, secretReads) => {
+  const fake = endpoint(token);
+  let reads = 0;
+  const app = { clientId: id, get clientSecret() { reads += 1; return given; } };
+  const steps = (entry: Entry) => [() => exchangeCode(entry, app, { ...exchange, fetch: fake.fetch }), () => refreshGrant(entry, app, 'r', { fetch: fake.fetch }),
+    () => revokeGrant(entry, { refreshToken: 'r', client: app, fetch: fake.fetch })];
+  for (const step of steps(rawBasic)) await expect(step()).rejects.toThrow(new TypeError(refused));
+  expect({ reads, requests: fake.calls.length }).toEqual({ reads: secretReads, requests: 0 });
+  for (const step of steps(encodedBasic)) await expect(step()).rejects.toThrow();
+  expect(fake.calls.length).toBe(0);
+});
+
 /** A token endpoint that takes JSON (Atlassian's shape), the client id and secret in the body, no PKCE. */
 const jsonBodied = defineProvider({ id: 'jsonbodied', name: 'JSON', auth: [{ kind: 'oauth2', authorizeUrl: 'https://json.test/authorize',
   tokenUrl: 'https://json.test/token', json: true, pkce: false }], scopes: { default: [] },

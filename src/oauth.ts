@@ -11,12 +11,16 @@ export type Grant = { accessToken: string; refreshToken: string | null; expiresA
 export type OAuthClient<E extends Entry = Entry> = E['auth'][0] extends { clientAuth: 'none' } ? { clientId: string }
   : { clientId: string; clientSecret: string };
 type AnyClient = { clientId: string; clientSecret?: string }; // an untyped caller's secret for a public client is never sent
+const rawBasic = (entry: Entry) => entry.auth[0].kind === 'oauth2' && entry.auth[0].clientAuth === 'basicRaw';
 /** @internal The app's client id, checked as a `{clientId}` template checks it (a string, not blank), before a credential
  * is read: an entry whose URLs and headers name none still sends it. Raw Basic splits the user from the password at the
- * first colon, so under `'basicRaw'` the id holds none (the secret may). */
+ * first colon, so under `'basicRaw'` the id holds none (the secret may), and sends it as UTF-8, which has no bytes for a
+ * lone surrogate: `header_value_invalid`, as a header refuses a value it cannot carry. */
 export function clientIdOf(entry: Entry, clientId: unknown): string {
   const id = fill('{clientId}', () => (typeof clientId === 'string' ? plainValue({ clientId }, 'clientId') : undefined), entry.id);
-  if (entry.auth[0].kind === 'oauth2' && entry.auth[0].clientAuth === 'basicRaw' && id.includes(':')) throw new TypeError(`client_id_invalid: ${entry.id}`);
+  if (!rawBasic(entry)) return id;
+  if (id.includes(':')) throw new TypeError(`client_id_invalid: ${entry.id}`);
+  if (!id.isWellFormed()) throw new TypeError(`header_value_invalid: ${entry.id} {clientId}`);
   return id;
 }
 /** HTTP Basic's value of a user and a password as given (RFC 7617), UTF-8. */
@@ -138,7 +142,7 @@ function context(entry: Entry, credentials: AnyClient, given: typeof globalThis.
     ? (_as, { client_id: id }, _body, headers) => { headers.set('authorization', `Basic ${basic(id, secret)}`); }
     : (config.clientAuth === 'basic' ? oauth.ClientSecretBasic : oauth.ClientSecretPost)(secret);
   return {
-    config, as, client, auth, secrets: [secret ?? '', ...basicValues(clientId, secret)],
+    config, as, client, auth, secrets: [secret ?? '', ...basicValues(entry, clientId, secret)],
     options: { [oauth.customFetch]: asRfc6749(config.json ? jsonBodies(fetch) : fetch, config.scopeSeparator ?? ' '), signal: AbortSignal.timeout(entry.http.timeoutMs ?? 30_000) },
     processing: { recognizedTokenTypes: Object.fromEntries((config.tokenTypes ?? []).map(type => [type.toLowerCase(), () => undefined])) },
   };
@@ -147,9 +151,16 @@ function context(entry: Entry, credentials: AnyClient, given: typeof globalThis.
 type Context = ReturnType<typeof context>;
 
 /** The client's Basic values, raw and form-encoded first (as oauth4webapi sends it): no error detail echoes either,
- * whatever the request sends. None for a public client. */
-function basicValues(clientId: string, secret: string | undefined): string[] {
+ * whatever the request sends. None for a public client. Under `'basicRaw'`, the raw pair alone, its secret refused as
+ * `'basic'` refuses it, before anything is sent: empty is `template_missing`, as a blank client id is, and a lone
+ * surrogate `header_value_invalid`, as for the id. */
+function basicValues(entry: Entry, clientId: string, secret: string | undefined): string[] {
   if (secret === undefined) return [];
+  if (rawBasic(entry)) {
+    if (secret === '') throw new TypeError(`template_missing: ${entry.id} {clientSecret}`);
+    if (!secret.isWellFormed()) throw new TypeError(`header_value_invalid: ${entry.id} {clientSecret}`);
+    return [basic(clientId, secret)];
+  }
   const sent = new Headers();
   void oauth.ClientSecretBasic(secret)({ issuer: 'https://client.invalid' }, { client_id: clientId }, new URLSearchParams(), sent);
   return [basic(clientId, secret), sent.get('authorization')?.slice('Basic '.length) ?? ''];
@@ -327,7 +338,7 @@ export async function revokeGrant<const E extends Entry>(entry: E, input: { acce
       const named: Values = { token, clientId, clientSecret };
       const read = (name: string) => (Object.hasOwn(named, name) ? named[name] : plainValue(values, name));
       const { response, secrets } = await sendSigned(entry, url, signed, headers, read, name => name === 'token' || name === 'clientSecret',
-        statusFirst(fetch ?? defaultFetch(entry)), [token, clientSecret ?? '', ...basicValues(clientId, clientSecret)]);
+        statusFirst(fetch ?? defaultFetch(entry)), [token, clientSecret ?? '', ...basicValues(entry, clientId, clientSecret)]);
       // A limit, an outage or a redirect by its status alone, as an RFC 7009 revoke reads it: never a gone grant.
       const decided = unanswered(entry, response);
       if (decided) throw decided;

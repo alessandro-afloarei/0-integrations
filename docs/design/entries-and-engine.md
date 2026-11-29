@@ -430,7 +430,11 @@ type TokenRequest = { url: Template; body: Record<string, Template>; json?: true
   provider's page says the header takes the raw value (Remote's "use the raw unencoded value"), or writes the header as
   `base64(client_id:client_secret)` with no encoding step; a sample's command alone states nothing. A client id holding
   `:` is refused under it (`client_id_invalid: <entry id>`) before the client secret is read: Basic splits the user
-  from the password at the first colon; the secret may hold one. No error detail holds the raw or the encoded pair.
+  from the password at the first colon; the secret may hold one. The pair is sent as UTF-8, which has no bytes for a
+  lone surrogate: an id holding one is `header_value_invalid: <entry id> {clientId}`, also before the secret is read,
+  and a secret holding one `header_value_invalid: <entry id> {clientSecret}`, an empty secret
+  `template_missing: <entry id> {clientSecret}`, once it is read and before anything is sent, where `'basic'` refuses
+  the same inputs. No error detail holds the pair sent.
   `'none'` is a public client (Dynamic Client Registration, a client ID metadata document, or an app registered with
   the provider): every request sends `client_id` in the body and no secret, whatever the app passes; it needs PKCE
   (the table refuses it beside `pkce: false`, and the engine refuses such an entry before anything is sent, a revoke

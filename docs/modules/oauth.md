@@ -69,7 +69,9 @@ header.
 The client sends its id and secret in the body unless the entry's `clientAuth` says otherwise: `'basic'` sends them by
 HTTP Basic on every request, each form-encoded first (RFC 6749 section 2.3.1), and `'basicRaw'` sends them by HTTP
 Basic as given (Remote's). Under `'basicRaw'` a client id holding `:` is refused before the client secret is read
-(`TypeError('client_id_invalid: <entry id>')`): Basic splits the user from the password at the first colon. No error
+(`TypeError('client_id_invalid: <entry id>')`): Basic splits the user from the password at the first colon. An id or
+a secret holding a lone surrogate, which UTF-8 cannot carry, is `header_value_invalid`, and an empty secret
+`template_missing`, before anything is sent, where `'basic'` refuses them too. No error
 detail echoes the secret or its Basic value, raw or encoded, whichever a request sent.
 
 `clientAuth: 'none'` is a public client (Firecrawl's): the exchange, the refresh and an RFC 7009 revoke send its
