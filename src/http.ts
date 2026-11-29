@@ -71,6 +71,9 @@ async function retryBody(response: Response, timeoutMs: number): Promise<string 
   }
 }
 
+/** Text as a host reads it: each `%XX` its byte, the bytes as UTF-8 (a header's and a URL's text is Latin-1 code units). */
+const decoded = (text: string) => Buffer.from(text.replace(/%([0-9a-f]{2})/giu, (_, hex: string) => String.fromCharCode(Number.parseInt(hex, 16))), 'latin1').toString('utf8');
+
 const MAX_REDIRECTS = 5;
 /** The statuses a read is retried after: a 429, a 408 (the server's request timeout) and the passing server failures
  * (never 501). */
@@ -466,13 +469,19 @@ export function createClient(entry: Entry, input: HttpOptions, beforeSave = fals
     let url = start;
     let left = false;
     for (let hop = 0; ; hop++) {
-      // Set on each hop's copy, replacing the caller's or a Location's value; `start` never holds it.
+      // Set on each hop's copy, replacing the caller's or a Location's value; `start` never holds it. Away, a name of the
+      // credential's that a Location echoes is dropped, the rest of its query kept as written (a signed URL's bytes).
       const sent = new URL(url);
       if (!left) for (const [name, value] of query) sent.searchParams.set(name, value);
+      else if (query.length > 0) sent.search = sent.search.slice(1).split('&').filter(pair => !query.some(([name]) => new URLSearchParams(pair).has(name))).join('&');
       const response: ProviderResponse = await (left ? send(sent, undefined, away, input.foreignFetch ?? guardedFetch) : send(sent, header, prepared));
       const next: URL | null = hop < MAX_REDIRECTS ? redirectTarget(url, left ? 'GET' : prepared.method, response, prepared.download) : null;
       if (next === null) return sentWith(left ? foreign(response) : response, rendered);
       left ||= next.origin !== start.origin;
+      // A Location away that holds the token itself, anywhere, raw or percent-encoded, in any case: no hop can strip it.
+      if (left && [next.href, response.headers.get('location') ?? ''].some(text => decoded(text).toLowerCase().includes(bearer.toLowerCase()))) {
+        throw new ProviderHttpError('request_failed', null, 'redirect_refused');
+      }
       url = next;
     }
   }

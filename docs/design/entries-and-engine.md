@@ -963,7 +963,10 @@ type Shape = 'string' | 'integer' | 'number' | 'boolean' | 'unknown' | 'bytes' |
   `bytes_unplaced: <id>`). A download sent with a request body is still `kind: 'read'`.
 - A 301, 302 or 303 (or a 307 or 308 of a GET) to another origin, answering a download, is followed as a bodiless GET
   carrying nothing the call set: no credential (no header, no Basic, no query parameter), none of the entry's
-  `http.headers`, the app's `headers` or the call's header arguments. The hop is `https` with no username or password,
+  `http.headers`, the app's `headers` or the call's header arguments. A name of the query credential that the
+  provider's `Location` repeats is dropped from the hop's URL, the rest of its query sent as written, and a `Location`
+  to another origin that holds the token itself (in its query, path, fragment or host, raw or percent-encoded, in any
+  case) is `redirect_refused`, nothing sent there. The hop is `https` with no username or password,
   goes through the address guard unless the app passes its own `fetch` (a blocked address literal is refused whatever
   fetch sends it), and counts toward the five hops; once a hop has
   left the origin, no later hop carries the credential, even one that comes back. A 307 or 308 of a non-GET download to

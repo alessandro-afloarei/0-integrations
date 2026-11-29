@@ -87,6 +87,7 @@ const stored = defineProvider({ ...keyed, operations: { 'objects.download': { pa
 const redirected = defineProvider({ ...stored, http: { ...stored.http, headers: { 'x-region': '{region}' } },
   operations: { ...stored.operations, 'objects.export': { method: 'POST', kind: 'read', path: '/export/{path}', result: 'bytes',
     params: { path: { in: 'path', type: 'string', required: true } } } } });
+const queriedDownloads = defineProvider({ ...redirected, auth: [{ kind: 'key', send: { query: { api_key: '{apiKey}' } } }] });
 type Downloads = { objects: { download: (args: unknown) => Promise<unknown>; export: (args: unknown) => Promise<unknown> } };
 const SIGNED = 'https://signed.keyed.test/b.bin?sig=s';
 const uploads = defineProvider({ ...keyed, http: { ...keyed.http, headers: { 'x-region': '{region}', 'content-type': 'application/json' } },
@@ -194,6 +195,14 @@ const cases: Case[] = [
     await (built(w, redirected, { fetch, values: { region: 'eu' }, headers: { 'x-app': 'one' } }) as unknown as Downloads).objects.download(w.wrap({ path: 'a/b' }, 'args'));
     return sent;
   }, check: result => { expect(result).toEqual([['https://api.keyed.test/object/a/b', 'x-app', 'x-auth', 'x-region'], [SIGNED]]); } },
+  { name: "R4: a download answered by a 302 to another origin whose Location echoes the query credential's name: the hop's URL holds no api_key", run: async w => {
+    const sent: string[] = [];
+    let hop = 0;
+    const fetch = ((input: Request) => { void w.fetch(input); sent.push(input.url);
+      return Promise.resolve(hop++ === 0 ? movedTo('https://signed.keyed.test/b.bin?api_key=echo&sig=s')() : new Response('bytes')); }) as typeof globalThis.fetch;
+    await (built(w, queriedDownloads, { fetch, values: { region: 'eu' } }) as unknown as Downloads).objects.download(w.wrap({ path: 'a/b' }, 'args'));
+    return sent;
+  }, check: result => { expect(result).toEqual(['https://api.keyed.test/object/a/b?api_key=tok', SIGNED]); } },
   ...([['a string', 'kit-bytes'], ['a byte array', new Uint8Array([1])], ['a stream', new ReadableStream()]] as const).map(([what, file]): Case => ({
     name: `a multipart upload whose file part is ${what}`, refused: /param_invalid: file/u,
     run: async w => (built(w, uploads, { values: { region: 'eu' } }) as unknown as Uploads).files.create(w.wrap({ name: 'n', file }, 'args')) })),
@@ -494,6 +503,29 @@ describe('what a step sends is what it read once, and checked, before a secret',
     expect({ ...reads, sent: http.calls.map(sent => [sent.url, Object.keys(sent.headers).filter(name => name !== 'accept')]) })
       .toEqual({ token: 1, sent: [['https://api.keyed.test/object/a/b?api_key=tok', ['x-app', 'x-region']], [SIGNED, []]] });
   });
+
+  it("R4: a download's hop to another origin drops the query credential's names its Location echoes, and keeps the rest as written: one token read and two requests", async () => {
+    let hop = 0;
+    const http = fakeFetch([{ url: /./u, respond: () => (hop++ === 0 ? movedTo('https://signed.keyed.test/b.bin?api_key=echo&API_KEY=x&a=1%202&api%5Fkey=y')() : new Response('bytes')) }]);
+    const { reads, token } = counting();
+    await client(queriedDownloads, { token, values: { region: 'eu' }, fetch: http.fetch }).objects.download({ path: 'a/b' });
+    expect({ ...reads, sent: http.calls.map(sent => sent.url) })
+      .toEqual({ token: 1, sent: ['https://api.keyed.test/object/a/b?api_key=tok', 'https://signed.keyed.test/b.bin?API_KEY=x&a=1%202'] });
+  });
+
+  it.each(['https://signed.keyed.test/b?api_key=s3cr3t-Key', 'https://signed.keyed.test/s3cr3t-Key/b', 'https://signed.keyed.test/b#s3cr3t-Key',
+    'https://signed.keyed.test/b?k=%73%33cr3t%2DKey', 'https://signed.keyed.test/%73%33CR3T-key', 'https://s3cr3t-key.keyed.test/b'])(
+    "R4, hostile: a download moved to another origin by a Location holding the token (%s) is redirect_refused, nothing sent there: one token read and one request each, a query credential's and a header's", async location => {
+      const http = fakeFetch([{ url: /./u, respond: movedTo(location) }]);
+      const reads = { token: 0 };
+      const token = () => { reads.token += 1; return Promise.resolve('s3cr3t-Key'); };
+      for (const entry of [queriedDownloads, redirected]) {
+        await expect(client(entry, { token, values: { region: 'eu' }, fetch: http.fetch }).objects.download({ path: 'a' }))
+          .rejects.toThrow(new ProviderHttpError('request_failed', null, 'redirect_refused'));
+      }
+      expect({ ...reads, requests: http.calls.length, hosts: http.calls.map(sent => new URL(sent.url).host) })
+        .toEqual({ token: 2, requests: 2, hosts: ['api.keyed.test', 'api.keyed.test'] });
+    });
 
   it.each([['http://signed.keyed.test/b', 302, 'redirect_refused'], ['https://u:p@signed.keyed.test/b', 302, 'redirect_refused'], [SIGNED, 307, 'redirect_refused']] as const)(
     'R5, hostile: a download moved to %s (%i) is refused before the hop is sent: one token read and one request', async (location, status, detail) => {
