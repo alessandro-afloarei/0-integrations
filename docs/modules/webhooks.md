@@ -21,8 +21,9 @@ for a header of `name=value` pieces such as Stripe's `t=…,v1=…` the piece th
 that holds the timestamp (`timestamp: { part }`). Any `v1` may match, so Stripe's rolling secrets pass, and other pieces
 are ignored. The pieces are split on `between`: `,` by default, a space for Orb's `v1=… v1=…` during a secret rotation,
 `;` for Paddle's `ts=…;h1=…`. With `between` and no `part`, every piece is a signature (a comma-separated list of
-digests), trimmed of spaces and tabs. A header sent as several lines is read as the platform joins them, with `, `;
-with another separator only what that separator splits is compared. A timestamp outside its tolerance (five minutes by default) and a signature header over 8 KiB are
+digests), trimmed of spaces and tabs. A header sent as several lines is read as the platform joins them, with `, `; with
+another separator only what that separator splits is compared. A timestamp outside its tolerance (five minutes by
+default) and a signature header over 8 KiB are
 `false`. `{timestamp}` is signed exactly when a timestamp is declared, and `{body}` is always signed: the catalogue's
 table test refuses an entry that breaks either, and `verifyWebhook` is `false` for an app's own declaration whose
 `signed` lacks `{body}`, or lacks `{timestamp}` beside a declared timestamp. A timestamp is epoch seconds unless its
@@ -30,9 +31,9 @@ table test refuses an entry that breaks either, and `verifyWebhook` is `false` f
 `2021-03-25T05:09:27Z`, read as a `Wait` reads one); a value in another unit, a date alone or an instant with no zone
 is `false`, and the header's text as sent is what is signed. Zendesk states no window, so the five minutes apply.
 Where a page signs a timestamp and asks no check of it (Qonto's and Dixa's `t`), the entry declares
-`timestamp: { part: 't', unchecked: true }`: the timestamp is signed as sent and its age never compared, so a delivery of
-any age verifies; a missing one, or one that is not epoch digits, is `false`. Only `deliveryId` tells a replay apart there (Dixa's
-`event_id`; Qonto names none).
+`timestamp: { part: 't', unchecked: true }`: the timestamp is signed as sent and its age never compared, so a delivery
+of any age verifies; a missing one, or one that is not epoch digits, is `false`. Only `deliveryId` tells a replay apart
+there (Dixa's `event_id`; Qonto names none).
 
 `secret: 'base64'` or `'hex'` keys the HMAC with the secret's decoding instead of its text: pass the secret as the
 provider gives it, never decoded. The decoding is strict: base64 must encode back to exactly the secret (the `+` and `/`
