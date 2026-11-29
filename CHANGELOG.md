@@ -5,7 +5,8 @@
 Nothing here is released yet.
 
 - New: an operation may name a fixed base of `http.bases` (`base`): its request and the sign-in's credential go to that
-  base, and an app's own `baseUrl` never moves it. OneSignal lists and reads its messages.
+  base, and an app's own `baseUrl` never moves it. OneSignal lists and reads its messages (`messages.list`,
+  `messages.get`).
 - New: a download answers the platform `Response` with its body unread (`result: 'bytes'`); a path value may hold
   several segments (`segments`), an empty segment, `.` or `..` refused before anything is sent.
 - New: a download's redirect to another origin is followed with no credential and none of the entry's, the app's or

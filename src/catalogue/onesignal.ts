@@ -44,11 +44,11 @@ export const onesignal = defineProvider({
       result: { segments: [{ id: 'string', 'name?': 'string', 'description?': 'string', 'is_active?': 'boolean', 'read_only?': 'boolean',
         'created_at?': 'string', 'updated_at?': 'string' }] } },
     // Journey-sent messages are not listed, and one sent through the API is kept 30 days.
-    'campaigns.list': { docs: `${ref}/view-messages`, base: 'api', path: '/notifications', paging: 'messages', records: 'notifications',
+    'messages.list': { docs: `${ref}/view-messages`, base: 'api', path: '/notifications', paging: 'messages', records: 'notifications',
       params: { ...appId, limit: { in: 'query', type: 'integer', description: '50 by default, at most 50.' },
         kind: { in: 'query', type: 'integer', description: 'How the messages were made: 0 in the dashboard, 1 by the API, 3 by an automation; every kind by default.' } },
       result: { notifications: [message] } },
-    'campaigns.get': { docs: `${ref}/view-message`, base: 'api', path: '/notifications/{message_id}',
+    'messages.get': { docs: `${ref}/view-message`, base: 'api', path: '/notifications/{message_id}',
       params: { message_id: { in: 'path', type: 'string', required: true }, ...appId }, result: message },
     'users.get': { docs: `${ref}/view-user`, path: '/users/by/{alias_label}/{alias_id}', notFound: 'null', params: alias, result: user },
     // A user it creates or changes can enter a Journey by its segment and be messaged; an email or SMS subscription it
