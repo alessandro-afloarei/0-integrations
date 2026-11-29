@@ -1031,10 +1031,13 @@ type Shape = 'string' | 'integer' | 'number' | 'boolean' | 'unknown' | 'bytes' |
   `http.headers`, the app's `headers` or the call's header arguments. A name of the query credential that the
   provider's `Location` repeats is dropped from the hop's URL, the rest of its query sent as written, and a `Location`
   to another origin that holds the credential in any form the request sent it (the token itself; the credential
-  header's whole value and its part after the scheme word, a Basic pair's base64; each query credential's value; with or
-  without a base64 padding), in its query, its path, after its `#` or in its host, raw or percent-encoded, in any case,
-  is `redirect_refused`, nothing sent there. The forms are read from what the request carries, never from the kind of
-  sign-in, so a new way of sending a credential is covered as it is added. The hop is `https` with no username or password,
+  header's whole value and its part after the scheme word, a Basic pair's base64; each query credential's value as the
+  URL holds it and as a host decodes it), in its query, its path, after its `#` or in its host, is `redirect_refused`,
+  nothing sent there. The forms are read back as sent, after `Headers` and the URL serializer took them (a header value
+  trimmed, a query value encoded), never from the kind of sign-in, so a new way of sending a credential is covered as it
+  is added. The `Location` is compared raw against the raw forms, and, in one normalisation applied to both sides
+  (percent-decoded until stable, four times at most; case-folded; each `+` a space; surrounding whitespace and a base64
+  padding dropped), against the forms normalised the same way; a form that is empty once normalised is skipped. The hop is `https` with no username or password,
   goes through the address guard unless the app passes its own `fetch` (a blocked address literal is refused whatever
   fetch sends it), and counts toward the five hops; once a hop has
   left the origin, no later hop carries the credential, even one that comes back. Such a hop is sent once, never

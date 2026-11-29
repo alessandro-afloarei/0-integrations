@@ -98,3 +98,10 @@ test("a download's hop whose other host resets the connection is request_failed 
     .rejects.toMatchObject({ code: 'request_failed', status: null, detail: 'redirect_host_answered' });
   expect(world.seen.map(call => call.url)).toEqual([`${base}/items/i7/content`, signed]);
 });
+
+test.each([['a percent escape', 'k%2Fy', `${signed}?t=k%2Fy`], ['surrounding whitespace, which the header drops', ' k3y ', `${signed}?t=k3y`]])(
+  'a download whose credential holds %s, moved away by a Location holding it as sent, is refused, and that host is never dialled', async (_, token, location) => {
+    world.serve([{ url: `${base}/items/i8/content`, respond: moved(302, location) }, { url: signed, respond: () => new Response('the bytes') }]);
+    await expect(client(drive, { token, fetch: world.fetch }).items.download({ id: 'i8' })).rejects.toMatchObject({ code: 'request_failed', detail: 'redirect_refused' });
+    expect(world.seen.map(call => call.url)).toEqual([`${base}/items/i8/content`]);
+  });

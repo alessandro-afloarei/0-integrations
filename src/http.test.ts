@@ -2041,7 +2041,7 @@ describe("a download's redirect to another origin", () => {
         format: { in: 'body', type: 'string' } } },
       'items.get': { path: '/items/{id}', params: { id: { in: 'path', type: 'string', required: true } } },
     } });
-  const queried = defineProvider({ ...drive, auth: [{ kind: 'key', send: { query: { key: '{token}' } } }] });
+  const keyQueried = defineProvider({ ...drive, auth: [{ kind: 'key', send: { query: { key: '{token}' } } }] });
   const SIGNED = 'https://signed.files.test/x/b.bin?sig=s1';
   const moved = (location: string, status = 302) => () => new Response(null, { status, headers: { location } });
   const routes = (first: () => Response, ...more: [string, () => Response][]) => fakeFetch([{ url: url => url.origin === new URL(BASE).origin, respond: sequence(first) },
@@ -2109,6 +2109,32 @@ describe("a download's redirect to another origin", () => {
       await expect(client(entry, { token, fetch: fake.fetch }).items.download({ id: 'i1' })).rejects.toThrow(new ProviderHttpError('request_failed', null, 'redirect_refused'));
       expect({ ...reads, requests: fake.calls.map(call => call.headers.authorization) }).toEqual({ token: 1, requests: [entry === basic ? 'Basic dG9rOg==' : 'Basic dTp0b2s='] });
     });
+
+  // A credential holding a percent escape, a `+` or surrounding whitespace, echoed raw, encoded again, decoded, in
+  // another hex case, or as `Headers` and the URL serializer sent it: each form is compared as sent.
+  const plain = defineProvider({ ...drive, auth: [{ kind: 'key', send: { header: 'x-auth' } }] });
+  const queried = defineProvider({ ...drive, auth: [{ kind: 'key', send: { query: { key: '{token}' } } }] });
+  const sending = { 'a header': drive, 'a bare header': plain, 'a query': keyQueried } as const;
+  test.each([['a header', 'a%2Fb', 'a%2Fb'], ['a header', 'a%2Fb', 'a%252Fb'], ['a header', 'a%2Fb', 'a/b'], ['a header', 'a%25b', 'a%25b'], ['a header', 'a%25b', 'a%b'],
+    ['a header', 'a+b', 'a+b'], ['a header', 'a+b', 'a%2Bb'], ['a header', 'a%2fb', 'a%2Fb'], ['a header', 'a%2Fb', 'A%2fB'], ['a header', 'a b', 'a+b'], ['a bare header', ' tok3n ', 'tok3n'], ['a bare header', '\ttok3n\t', 'tok3n'],
+    ['a query', 'a b', 'a+b'], ['a query', 'a b', 'a%20b'], ['a query', 'a+b', 'a%2Bb'], ['a query', 'a/b', 'a%2Fb'], ['a query', 'a%2Fb', 'a%252Fb']] as const)(
+    "R4, hostile: a download sending its credential in %s as %j, moved away by a Location holding %j, is redirect_refused, nothing sent there: one token read, one request", async (place, value, held) => {
+      const entry = sending[place];
+      const reads = { token: 0 };
+      const token = () => { reads.token += 1; return Promise.resolve(value); };
+      const fake = routes(moved(`https://signed.files.test/x?t=${held}`));
+      await expect(client(entry, { token, fetch: fake.fetch }).items.download({ id: 'i1' })).rejects.toThrow(new ProviderHttpError('request_failed', null, 'redirect_refused'));
+      expect({ ...reads, requests: fake.calls.length }).toEqual({ token: 1, requests: 1 });
+    });
+
+  test('R4: a Location holding none of the forms sent is followed, a credential that is whitespace or an escape of it alone included: one token read, two requests each', async () => {
+    for (const [entry, value, location] of [[drive, 'a%2Fb', 'https://signed.files.test/x?t=a%2Fc'], [plain, 'tok3n', 'https://signed.files.test/x?t=tok3m'],
+      [keyQueried, 'a b', 'https://signed.files.test/x?t=a-b']] as const) {
+      const fake = routes(moved(location));
+      await expect((await client(entry, { token: value, fetch: fake.fetch }).items.download({ id: 'i1' })).text()).resolves.toBe('bytes');
+      expect(fake.calls).toHaveLength(2);
+    }
+  });
 
   test('R4: a Location holding a Basic value this request did not send is followed: a header sign-in moved by base64(tok:), a Basic one by another pair: one token read, two requests each', async () => {
     const { reads, token } = counted();

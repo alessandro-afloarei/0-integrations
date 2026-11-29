@@ -178,7 +178,8 @@ suite proves; their own tests prove them.
 Beside the sweep, `e2e/mechanisms/` holds one file per engine concern that only a real exchange shows:
 
 - `redirects`: a same-origin 307 followed with its body and credential, another origin never but for a download's bare
-  hop (no query credential on it, a `Location` holding the token or the Basic value refused, the other host's error
+  hop (no query credential on it, a `Location` holding the token, the Basic value or a credential's form as sent
+  refused, the other host's error
   never the provider's, nor a reset there, a POST download's 307 refused), five hops at most;
 - `bodies`: chunks, compression, a body cut midway, a reset retried on a read alone, error bodies past 10 MiB, a
   multipart body and a 64 MiB file sent with their lengths and sent again whole;

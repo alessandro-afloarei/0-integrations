@@ -73,6 +73,14 @@ async function retryBody(response: Response, timeoutMs: number): Promise<string 
 
 /** Text as a host reads it: each `%XX` its byte, the bytes as UTF-8 (a header's and a URL's text is Latin-1 code units). */
 const decoded = (text: string) => Buffer.from(text.replace(/%([0-9a-f]{2})/giu, (_, hex: string) => String.fromCharCode(Number.parseInt(hex, 16))), 'latin1').toString('utf8');
+/** The one normalisation a foreign `Location` and the credential's forms are compared in: percent-decoded until stable
+ * (four times at most: `%252F` is `/`), case-folded, each `+` a space (as a query is read), without surrounding
+ * whitespace or a base64 padding. */
+const normal = (text: string) => {
+  let out = text;
+  for (let pass = 0; pass < 4 && /%[0-9a-f]{2}/iu.test(out); pass++) out = decoded(out);
+  return out.toLowerCase().replaceAll('+', ' ').trim().replace(/=+$/u, '');
+};
 
 const MAX_REDIRECTS = 5;
 /** The statuses a read is retried after: a 429, a 408 (the server's request timeout) and the passing server failures
@@ -471,10 +479,19 @@ export function createClient(entry: Entry, input: HttpOptions, beforeSave = fals
   }
 
   async function follow(start: URL, bearer: string, credential: Credential, prepared: Prepared): Promise<ProviderResponse> {
-    const secrets = sentForms(bearer, credential);
-    // A code echoing a value the credential rendered (each form above, each value a template took) is no detail.
-    const rendered = [...secrets, ...credential.taken ?? []];
+    // A code echoing a value the credential rendered (each form `sentForms` reads, each value a template took) is no detail.
+    const rendered = [...sentForms(bearer, credential), ...credential.taken ?? []];
     const { header, query = [] } = credential;
+    // The forms as sent, read back after `Headers` and the URL serializer took them (a header value trimmed, a query
+    // value encoded): the token, the header's whole value and its part after the scheme word, each query value as the
+    // URL holds it and as a host decodes it. A form that is empty once normalised is no form.
+    const home = new URL(start);
+    for (const [name, value] of query) home.searchParams.set(name, value);
+    const headed = header === undefined ? undefined : headerSet([header]).get(header[0]) ?? '';
+    const pairs = home.search.slice(1).split('&');
+    const forms = [bearer, ...headed === undefined ? [] : [headed, headed.slice(headed.indexOf(' ') + 1)],
+      ...query.flatMap(([name]) => [home.searchParams.get(name) ?? '', ...pairs.filter(pair => new URLSearchParams(pair).has(name)).map(pair => pair.slice(pair.indexOf('=') + 1))])]
+      .map(form => [form, normal(form)] as const).filter(([, folded]) => folded !== '');
     // A download's hop that has left the origin, and every hop after it, even one that comes back: a bodiless GET with
     // no header at all, sent once by the app's own fetch, else through the address guard.
     const away = { ...prepared, method: 'GET' as const, headers: new Headers(), body: undefined, limit: 0 };
@@ -500,10 +517,11 @@ export function createClient(entry: Entry, input: HttpOptions, beforeSave = fals
         return sentWith(response, rendered);
       }
       left ||= next.origin !== start.origin;
-      // A Location away that holds the credential in any form it was sent, anywhere, raw or percent-encoded, in any case:
-      // no hop can strip it.
-      const texts = [next.href, response.headers.get('location') ?? ''].map(text => decoded(text).toLowerCase());
-      if (left && secrets.some(secret => texts.some(text => text.includes(secret.toLowerCase())))) {
+      // A Location away that holds the credential in any form it was sent, anywhere: raw against raw, and normalised
+      // against normalised (encoded again, decoded, in any case): no hop can strip it.
+      const texts = [next.href, response.headers.get('location') ?? ''];
+      const folded = texts.map(normal);
+      if (left && forms.some(([raw, form]) => texts.some(text => text.includes(raw)) || folded.some(text => text.includes(form)))) {
         throw new ProviderHttpError('request_failed', null, 'redirect_refused');
       }
       url = next;
