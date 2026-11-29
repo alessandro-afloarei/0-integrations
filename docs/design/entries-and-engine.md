@@ -441,7 +441,8 @@ type TokenRequest = { url: Template; body: Record<string, Template>; json?: true
     parameter named `x-amz-*` in any case (a pre-signed URL), are `request_failed` before the secret is read; a redirect
     to such a URL is answered as it is. The signature is computed for each attempt, after `beforeRequest` and the one
     secret read, from the call's checked copy: a retry and a same-origin redirect hop are signed again with their own
-    time and URL; the body and every other header are the same bytes. A request is never signed for another origin.
+    time and URL; the body and every other header are the same bytes. A request is never signed for another origin: a
+    download's hop away is bare, as every entry's is.
   - The access key id is 1 to 128 printable ASCII characters without a space, `,`, `/`, `;` or `=`, and the region 1 to
     64 of `a–z`, `0–9` and `-`: else `header_value_invalid` before the secret is read. A host placeholder no field
     chooses (a bucket) takes one DNS label: a value holding `.` is `base_value_invalid` before the secret is read. The
@@ -1087,7 +1088,9 @@ type Shape = 'string' | 'integer' | 'number' | 'boolean' | 'unknown' | 'bytes' |
   provider's `Location` repeats is dropped from the hop's URL, the rest of its query sent as written, and a `Location`
   to another origin that holds the credential in any form the request sent it (the token itself; the credential
   header's whole value and its part after the scheme word, a Basic pair's base64; each query credential's value as the
-  URL holds it and as a host decodes it), in its query, its path, after its `#` or in its host, is `redirect_refused`,
+  URL holds it and as a host decodes it; on a signed request, the access key id, each `authorization` its attempts were
+  sent with, whole, after its scheme word and each of its parts with its value alone, and an `x-amz-security-token` it
+  carries), in its query, its path, after its `#` or in its host, is `redirect_refused`,
   nothing sent there. The forms are read back as sent, after `Headers` and the URL serializer took them (a header value
   trimmed, a query value encoded), never from the kind of sign-in, so a new way of sending a credential is covered as it
   is added. The `Location` is compared raw against the raw forms, and, in one normalisation applied to both sides,

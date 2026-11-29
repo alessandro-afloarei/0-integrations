@@ -121,14 +121,22 @@ function redirectTarget(url: URL, method: string, response: ProviderResponse, do
 }
 
 /** What a request's credential adds: a header, query parameters set on every hop, or the headers that sign one attempt;
- * `taken`, each value its templates took (and each signature made), which a provider code may echo. */
+ * `taken`, each value its templates took (and each signature made), which a provider code may echo; `signed`, the access
+ * key id and each `authorization` a signature was sent with. */
 type Credential = { header?: [name: string, value: string]; query?: [name: string, value: string][]; taken?: string[];
-  sign?: (method: string, url: URL, headers: Headers) => [string, string][] };
+  sign?: (method: string, url: URL, headers: Headers) => [string, string][]; signed?: string[] };
+/** A signature header's forms: its whole value, its part after the scheme word, and each of its parts with its value
+ * alone (the credential scope with the access key id, the signature). */
+const signatureForms = (value: string) => {
+  const rest = value.slice(value.indexOf(' ') + 1);
+  return [value, rest, ...rest.split(', ').flatMap(part => [part, part.slice(part.indexOf('=') + 1)])];
+};
 /** Every form in which a request's credential travels, read from what it sends: the token, the credential header's whole
- * value and its part after the scheme word (a Basic pair's base64), each query value; each without a base64 padding, which
- * a reader adds back. A form that changes how the credential is sent is in here by construction. */
-const sentForms = (token: string, { header, query = [] }: Credential) =>
-  [token, ...header ? [header[1], header[1].slice(header[1].indexOf(' ') + 1)] : [], ...query.map(([, value]) => value)]
+ * value and its part after the scheme word (a Basic pair's base64), each query value, and each signature header's forms
+ * with the access key id; each without a base64 padding, which a reader adds back. A form that changes how the credential
+ * is sent is in here by construction. */
+const sentForms = (token: string, { header, query = [], signed = [] }: Credential) =>
+  [token, ...header ? [header[1], header[1].slice(header[1].indexOf(' ') + 1)] : [], ...query.map(([, value]) => value), ...signed.flatMap(signatureForms)]
     .map(form => form.replace(/=+$/u, '')).filter(form => form.trim() !== '');
 /** A call as every hop, retry and renewal sends it: its body's bytes and every header but the credential; `download`
  * hands a 2xx over unread. */
@@ -199,9 +207,11 @@ export function credentialOf(entry: Entry, token: string, values: Values): Crede
     };
     const signing = { accessKey: plain(send.sigv4.accessKey, ACCESS_KEY), region: plain(send.sigv4.region, REGION), service: send.sigv4.service, secret: token };
     const taken = [signing.accessKey];
-    return { taken, sign: (method, url, headers) => {
+    const signed = [signing.accessKey];
+    return { taken, signed, sign: (method, url, headers) => {
       const [date, authorization] = signedHeaders(signing, method, url, headers, new Date());
       taken.push(authorization[1].slice(-64)); // the signature, which ends the header
+      signed.push(authorization[1]);
       return [date, authorization];
     } };
   }
@@ -579,7 +589,7 @@ export function createClient(entry: Entry, input: HttpOptions, beforeSave = fals
     // A code echoing a value the credential rendered (each form `sentForms` reads, each value a template took or signature
     // made) is no detail. Read once answered, as each attempt adds its signature.
     const rendered = () => [...sentForms(bearer, credential), ...credential.taken ?? []];
-    const { header, query = [], sign } = credential;
+    const { header, query = [], sign, signed = [] } = credential;
     // The forms as sent, read back after `Headers` and the URL serializer took them (a header value trimmed, a query
     // value encoded): the token, the header's whole value and its part after the scheme word, each query value as the
     // URL holds it and as a host decodes it. They are normalised only at the call's first hop away, once: a call that
@@ -591,6 +601,9 @@ export function createClient(entry: Entry, input: HttpOptions, beforeSave = fals
     const asSent = [bearer, ...headed === undefined ? [] : [headed, headed.slice(headed.indexOf(' ') + 1)],
       ...query.flatMap(([name]) => [home.searchParams.get(name) ?? '', ...pairs.filter(pair => new URLSearchParams(pair).has(name)).map(pair => pair.slice(pair.indexOf('=') + 1))])];
     let forms: (readonly [raw: string, readings: Buffer[]])[] | undefined;
+    // A signed request's forms, known once it has left with every attempt home signed: each signature header's forms, the
+    // access key id, and a session token it carries.
+    const signedForms = () => (sign === undefined ? [] : [...signed.flatMap(signatureForms), prepared.headers.get('x-amz-security-token') ?? '']);
     // A download's hop that has left the origin, and every hop after it, even one that comes back: a bodiless GET with
     // no header at all, sent once by the app's own fetch, else through the address guard.
     const away = { ...prepared, method: 'GET' as const, headers: new Headers(), body: undefined, limit: 0 };
@@ -639,7 +652,7 @@ export function createClient(entry: Entry, input: HttpOptions, beforeSave = fals
       // A Location away that holds the credential in any form it was sent, anywhere: raw against raw, and normalised
       // against normalised, byte for byte (encoded again, decoded, in any case, in any byte form): no hop can strip it.
       if (left) {
-        forms ??= asSent.map(form => [form, normal(form).filter(bytes => bytes.length > 0)] as const).filter(([, folded]) => folded.length > 0);
+        forms ??= [...asSent, ...signedForms()].map(form => [form, normal(form).filter(bytes => bytes.length > 0)] as const).filter(([, folded]) => folded.length > 0);
         const texts = [next.href, response.headers.get('location') ?? ''];
         const folded = texts.flatMap(normal);
         if (forms.some(([raw, readings]) => texts.some(text => text.includes(raw)) || folded.some(bytes => readings.some(form => bytes.includes(form))))) {

@@ -15,8 +15,9 @@ Nothing here is released yet.
   several segments (`segments`), an empty segment, `.` or `..` refused before anything is sent. The call's `signal`
   stops the body for as long as it can be read, once the call has returned too.
 - New: a download's redirect to another origin is followed with no credential and none of the entry's, the app's or
-  the call's headers, and no later hop carries the credential; a `Location` that holds the credential in any form
-  it was sent, compared as bytes, is refused; an error the other host answers, and any failure of
+  the call's headers, and no later hop carries the credential or a signature; a `Location` that holds the credential
+  in any form it was sent (on a signed request the access key id, each signature header and its parts too), compared as
+  bytes, is refused; an error the other host answers, and any failure of
   that hop's fetch but an address refusal or the caller's abort, is `request_failed`.
 - New: `multipart: true` sends an operation's form parameters as parts, a file part from a `Blob`, and a `body`
   parameter of type `'bytes'` sends a file's bytes as the whole body. A file is passed as a `Blob` (a `File` is one),

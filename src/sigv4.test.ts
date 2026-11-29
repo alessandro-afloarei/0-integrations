@@ -274,6 +274,64 @@ describe('hostile: every refusal before the secret is read and before a byte is 
   });
 });
 
+// A download on a signed entry: an app's own entry the table would refuse, whose redirects follow a download's rule.
+const downloading = defineProvider({ ...signed, http: { ...signed.http, headers: { 'x-entry': 'e' } },
+  operations: { 'objects.download': { path: '/{key}', result: 'bytes', params: { key: { in: 'path', type: 'string', required: true, segments: true } } } } });
+type Downloading = { objects: { download: (args: { key: string }) => Promise<Response> } };
+describe("a signed download's hop to another origin", () => {
+  const moved = (location: string) => new Response(null, { status: 302, headers: { location } });
+  /** A first answer built from the request it answers, then the file's bytes. */
+  const answering = (first: (request: Request) => Response) => {
+    const http = fakeFetch([{ url: /./u, respond: request => (http.calls.length === 1 ? first(request) : new Response('kit-bytes')) }]);
+    const reads = { token: 0 };
+    const token = () => { reads.token += 1; return Promise.resolve('kit-secret'); };
+    const api = client(downloading, { token, values, headers: { 'x-app': 'a', 'x-amz-security-token': 'kit-session-token' }, fetch: http.fetch }) as unknown as Downloading;
+    return { http, reads, api };
+  };
+  const bare = (call: { headers: Record<string, string>; url: string }) => Object.keys(call.headers).filter(name => name === 'authorization' || name.startsWith('x-'))
+    .concat([...new URL(call.url).searchParams.keys()].filter(name => name.toLowerCase().startsWith('x-amz-')));
+
+  test('is never signed: no authorization, no x-amz-* header and none of the entry, the app or the call; one token read and two requests', async () => {
+    const { http, reads, api } = answering(() => moved('https://cdn.other.test/f?sig=1'));
+    const response = await api.objects.download({ key: 'a/b' });
+    expect({ ...reads, text: await response.text(), sent: http.calls.map(call => [call.url, bare(call)]), valid: http.calls[0] && valid(http.calls[0]) })
+      .toEqual({ token: 1, text: 'kit-bytes', valid: true, sent: [[`${BASE}/a/b`, ['authorization', 'x-amz-content-sha256', 'x-amz-date', 'x-amz-security-token', 'x-app', 'x-entry']],
+        ['https://cdn.other.test/f?sig=1', []]] });
+  });
+
+  test('a same-origin hop first is signed again for its own URL, and the hop away after it is bare', async () => {
+    let n = 0;
+    const http = fakeFetch([{ url: /./u, respond: () => [moved("/c/it's"), moved('https://cdn.other.test/f'), new Response('kit-bytes')][n++] ?? new Response('', { status: 500 }) }]);
+    await (client(downloading, { token: 'kit-secret', values, fetch: http.fetch }) as unknown as Downloading).objects.download({ key: 'a' });
+    expect(http.calls.map(call => [call.url, call.headers.authorization !== undefined && valid(call), bare(call)]))
+      .toEqual([[`${BASE}/a`, true, ['authorization', 'x-amz-content-sha256', 'x-amz-date', 'x-entry']], [`${BASE}/c/it%27s`, true, ['authorization', 'x-amz-content-sha256', 'x-amz-date', 'x-entry']],
+        ['https://cdn.other.test/f', false, []]]);
+  });
+
+  /** What a first request's own authorization holds. */
+  const parts = (request: Request) => {
+    const authorization = request.headers.get('authorization') ?? '';
+    return { authorization, signature: authorization.slice(-64), scope: /Credential=([^,]+)/u.exec(authorization)?.[1] ?? '' };
+  };
+  test.each<[string, (request: Request) => string]>([
+    ['the access key id', () => 'KITACCESSKEY'], ['the access key id in lower case', () => 'kitaccesskey'], ['the secret', () => 'kit-secret'],
+    ['the signature', request => parts(request).signature], ['the signature in upper case', request => parts(request).signature.toUpperCase()],
+    ['the credential scope, encoded', request => encodeURIComponent(parts(request).scope)], ['the whole authorization, encoded', request => encodeURIComponent(parts(request).authorization)],
+    ['the authorization after its scheme word, encoded twice', request => encodeURIComponent(encodeURIComponent(parts(request).authorization.slice(17)))],
+    ['the session token the request carries', () => 'kit-session-token']])('a Location away holding %s is redirect_refused: one token read and one request', async (_, held) => {
+    const { http, reads, api } = answering(request => moved(`https://cdn.other.test/f?x=${held(request)}`));
+    await expect(api.objects.download({ key: 'a' })).rejects.toThrow(new ProviderHttpError('request_failed', null, 'redirect_refused'));
+    expect({ ...reads, requests: http.calls.length }).toEqual({ token: 1, requests: 1 });
+  });
+
+  test("a pre-signed Location away of another key, dated the same second, is followed as written, bare", async () => {
+    const location = `https://cdn.other.test/f?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=OTHERKEY%2F20261129%2Ffr-par%2Fs3%2Faws4_request&X-Amz-Date=20261129T120000Z&X-Amz-Expires=60&X-Amz-SignedHeaders=host&X-Amz-Signature=${'a'.repeat(64)}`;
+    const { http, reads, api } = answering(() => moved(location));
+    expect([await (await api.objects.download({ key: 'a' })).text(), reads.token, http.calls.map(call => call.url), http.calls[1] && Object.keys(http.calls[1].headers)])
+      .toEqual(['kit-bytes', 1, [`${BASE}/a`, location], []]);
+  });
+});
+
 describe("the derived fake checks the signature from the request as it received it", () => {
   const routes = () => fakeProvider(signed, { key: 'kit-secret', values });
   test('a sign-in signed as declared is answered; one with another secret is 403 SignatureDoesNotMatch', async () => {
