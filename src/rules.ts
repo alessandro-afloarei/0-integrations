@@ -235,6 +235,14 @@ export function checkHosts(entry: Entry, values: Values = {}): void {
   if (undeclared !== undefined) throw new TypeError(`value_undeclared: ${entry.id} ${undeclared}`);
 }
 
+/** A step's one read of the values it is given, at its top: `checkHosts` over their names, then each plain field and
+ * `save` key given read once, never a secret field's name. The step checks this copy and sends it. */
+export function readValues(entry: Entry, given: Values = {}): Values {
+  checkHosts(entry, given);
+  return Object.fromEntries([...plainFields(entry).map(({ name }) => name), ...Object.keys(entry.save ?? {})]
+    .filter(name => Object.hasOwn(given, name)).map(name => [name, given[name]]));
+}
+
 /** Replaces each `{name}` with a string or a finite number; anything else throws, naming `where` and the key. */
 export function fill(template: Template, lookup: (name: string) => unknown, where: string): string {
   return template.replaceAll(PLACEHOLDER, (_, name: string) => {

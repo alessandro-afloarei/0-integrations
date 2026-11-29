@@ -1950,3 +1950,29 @@ test("a token sign-in's token request carries a plain-field header and no saved 
   await tokenSource(tokened, { secret: { apiSecret: 's' }, values: { apiKey: 'k', tenantId: 't' }, fetch: fake.fetch })();
   expect(fake.calls.map(call => [call.headers['api-key'], call.headers['x-tenant']])).toEqual([['k', undefined]]);
 });
+
+describe('a client reads its values once, before the first token read', () => {
+  const regioned = defineProvider({ id: 'regioned', name: 'Regioned', scopes: { default: [] }, fields: [{ name: 'region', title: 'Region' }],
+    auth: [{ kind: 'oauth2', authorizeUrl: 'https://id.reg.test/a', tokenUrl: 'https://id.reg.test/t', send: { header: 'authorization', value: 'R {region} {token}' } }],
+    http: { baseUrl: 'https://api.reg.test' } });
+  const answering = () => fakeFetch([{ url: /https:/, respond: () => Response.json({}) }]);
+
+  test('hostile: a request hook that clears a field the credential needs changes nothing sent: one token read and two requests, each carrying the field as first read', async () => {
+    const http = answering();
+    const token = vi.fn(() => Promise.resolve('a'));
+    const values: Record<string, string> = { region: 'eu' };
+    const api = createClient(regioned, { token, values, fetch: http.fetch, beforeRequest: () => { delete values.region; } });
+    await api.request('/x');
+    await api.request('/y');
+    expect({ token: token.mock.calls.length, sent: http.calls.map(call => call.headers.authorization) }).toEqual({ token: 1, sent: ['R eu a', 'R eu a'] });
+  });
+
+  test('hostile: a field whose getter answers once, then nothing, is read once: one token read and one request carrying it', async () => {
+    const http = answering();
+    const token = vi.fn(() => Promise.resolve('a'));
+    let reads = 0;
+    const values = { get region() { reads += 1; return reads === 1 ? 'eu' : undefined; } };
+    await createClient(regioned, { token, values, fetch: http.fetch }).request('/x');
+    expect({ reads, token: token.mock.calls.length, sent: http.calls.map(call => call.headers.authorization) }).toEqual({ reads: 1, token: 1, sent: ['R eu a'] });
+  });
+});

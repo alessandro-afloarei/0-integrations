@@ -1602,3 +1602,30 @@ test('revokeGrant: a request revoke declared `json` sends `{}`, and is read as b
   await expect(revokeGrant(bodied, { accessToken: 'a', fetch: fake.fetch })).resolves.toBeUndefined();
   expect(fake.calls.map(call => [call.method, call.body, call.headers['content-type']])).toEqual([['POST', '{}', 'application/json']]);
 });
+
+describe('each OAuth 2 step reads each input once, before the secrets it refuses for', () => {
+  const hosted = defineProvider({ id: 'hosted', name: 'Hosted', scopes: { default: [] }, fields: [{ name: 'sub', title: 'Sub' }],
+    auth: [{ kind: 'oauth2', authorizeUrl: 'https://{sub}.hosted.test/a', tokenUrl: 'https://{sub}.hosted.test/t' }],
+    http: { baseUrl: 'https://{sub}.hosted.test', host: '*.hosted.test' } });
+  const once = <T>(first: T, then: T) => { let reads = 0; return { get reads() { return reads; }, read: () => (reads++ === 0 ? first : then) }; };
+
+  test('hostile: a value, the state and the challenge whose getters answer once, then blank, are each read once and sent as read: the client id read once, zero requests', () => {
+    const sent = vi.spyOn(globalThis, 'fetch');
+    const [sub, state, challenge] = [once('acme', ''), once('s', ''), once('c', '')];
+    let clientId = 0;
+    const url = authorizeUrl(hosted, { get clientId() { clientId += 1; return 'cid'; }, redirectUri: 'https://app.test/cb', scopes: [],
+      get state() { return state.read(); }, get codeChallenge() { return challenge.read(); }, values: { get sub() { return sub.read(); } } });
+    expect({ url: [url.host, url.searchParams.get('state'), url.searchParams.get('code_challenge')], reads: [sub.reads, state.reads, challenge.reads, clientId], requests: sent.mock.calls.length })
+      .toEqual({ url: ['acme.hosted.test', 's', 'c'], reads: [1, 1, 1, 1], requests: 0 });
+    sent.mockRestore();
+  });
+
+  test('hostile: an exchange without its verifier is code_verifier_required with zero client id, client secret and code reads and zero requests', async () => {
+    const http = fakeFetch([]);
+    const reads = { clientId: 0, secret: 0, code: 0 };
+    const client = { get clientId() { reads.clientId += 1; return 'cid'; }, get clientSecret() { reads.secret += 1; return 's'; } };
+    await expect(exchangeCode(hosted, client, { get code() { reads.code += 1; return 'c'; }, redirectUri: 'https://app.test/cb', values: { sub: 'acme' }, fetch: http.fetch }))
+      .rejects.toThrow(new TypeError('code_verifier_required'));
+    expect({ ...reads, requests: http.calls.length }).toEqual({ clientId: 0, secret: 0, code: 0, requests: 0 });
+  });
+});

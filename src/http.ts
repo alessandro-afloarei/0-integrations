@@ -5,7 +5,7 @@ import { ProviderHttpError } from './errors.js';
 import { blockedHost, guardedFetch, refusal } from './guard.js';
 import { backoffMs, classify, codeOf, declaredLimit, declaredWait, emptyAnswers, responseJson, retryPolicy, sentWith } from './http-response.js';
 import { retryAfterMs } from './retry-after.js';
-import { checkHosts, declaredUrls, fill, holds, hostPart, namedHosts, parseJson, placeholders, plainFields, plainValue } from './rules.js';
+import { declaredUrls, fill, holds, hostPart, namedHosts, parseJson, placeholders, plainFields, plainValue, readValues } from './rules.js';
 
 /** A call holds one body at most: a JSON one or a form. */
 export type RequestOptions = {
@@ -249,20 +249,21 @@ export type HttpOptions = {
 export function createClient(entry: Entry, input: HttpOptions, beforeSave = false): HttpClient {
   // Filled once, on the first read: a wrong value throws before it is sent, never when the client is built. An app's
   // own base is used as given. Read without a trailing slash, so a path after it never makes `//` (`https://x/v1/` + `/a`).
-  let base: { url: string; origin: string; headers: [string, string][] } | undefined;
+  // The values are read once, here: every request checks and sends this copy, whatever a hook does to the app's.
+  let base: { url: string; origin: string; headers: [string, string][]; values: Values } | undefined;
   const based = () => {
     if (base) return base;
-    checkHosts(entry, input.values); // every declared URL well formed, the hosts one: before an own base or a named one is used
-    const url = (input.baseUrl ?? filledBase(entry, input.values ?? {})).replace(/\/+$/u, '');
+    const values = readValues(entry, input.values); // every declared URL well formed, the hosts one: before an own base or a named one is used
+    const url = (input.baseUrl ?? filledBase(entry, values)).replace(/\/+$/u, '');
     // An app's own base passes the same check as the entry's; on a typed host it may move the path, never the origin.
     const origin = sendable(entry, url).origin;
     const authority = hostPart(entry.http.baseUrl) ?? ''; // well formed: `checkHosts` ran
     if (input.baseUrl !== undefined && placeholders(authority).length > 0
-      && origin !== new URL(filledBase(entry, input.values ?? {}, authority)).origin) throw new TypeError(`base_host_refused: ${entry.id}`);
-    filledHeaders(entry, input.values ?? {}, beforeSave, 'client'); // every other value first, before the client id is read
-    const headers = filledHeaders(entry, input.values ?? {}, beforeSave, input.clientId);
-    credentialOf(entry, 'token', input.values ?? {}); // its templates too, before the token is read
-    return (base = { url, origin, headers });
+      && origin !== new URL(filledBase(entry, values, authority)).origin) throw new TypeError(`base_host_refused: ${entry.id}`);
+    filledHeaders(entry, values, beforeSave, 'client'); // every other value first, before the client id is read
+    const headers = filledHeaders(entry, values, beforeSave, input.clientId);
+    credentialOf(entry, 'token', values); // its templates too, before the token is read
+    return (base = { url, origin, headers, values });
   };
   const [auth] = entry.auth;
   const queried = 'send' in auth && 'query' in auth.send ? Object.keys(auth.send.query) : [];
@@ -397,7 +398,7 @@ export function createClient(entry: Entry, input: HttpOptions, beforeSave = fals
   }
 
   const request = async (path: string, options: RequestOptions = {}): Promise<ProviderResponse> => {
-    const { url: baseUrl, origin } = based();
+    const { url: baseUrl, origin, values } = based();
     const url = new URL(baseUrl + path);
     // The credential never leaves the base's origin, the first request included (`https://api.x.test` + `@evil.test`).
     if (url.origin !== origin) throw new TypeError('url_outside_origin');
@@ -409,7 +410,7 @@ export function createClient(entry: Entry, input: HttpOptions, beforeSave = fals
     // A next link may echo a query credential: `beforeRequest` never sees one.
     for (const name of queried) url.searchParams.delete(name);
     await input.beforeRequest?.(new URL(url));
-    const sendAs = (bearer: string) => follow(url, bearer, credentialOf(entry, bearer, input.values ?? {}), options);
+    const sendAs = (bearer: string) => follow(url, bearer, credentialOf(entry, bearer, values), options);
     const bearer = await token();
     const response = await sendAs(bearer);
     // A 401 a rate-limit rule marks is a limit, not a refused token: never renewed and sent before its stated time. One
