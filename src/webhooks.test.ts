@@ -1258,3 +1258,21 @@ test("verifies Toggl Track's own sample delivery while its body time is within a
   const at = (ms: number) => { vi.setSystemTime(ms); return verifyWebhook(toggl.webhook, delivery, 'PGuRrhCFajIyEvFlreKL'); };
   expect([at(sent), at(sent + 60_000), at(sent + 61_000), at(sent - 61_000)]).toEqual([true, true, false, false]);
 });
+
+test("hostile: an app's own `{body}{timestamp}` beside an unchecked timestamp is false: a body ending in digits could trade them, so a moved digit would verify", () => {
+  // BambooHR's recipe, `hash_hmac('SHA256', $data . $timestamp, $privateKey)`, declared by an app with its age unchecked.
+  const declared: Webhook = { kind: 'hmac', header: 'x-bamboohr-signature', signed: '{body}{timestamp}', timestamp: { header: 'x-bamboohr-timestamp', unchecked: true } };
+  const signature = createHmac('sha256', secret).update('employees[0][id]=123').update('1730000000').digest('hex');
+  const sent = (raw: string, timestamp: string) => request({ 'x-bamboohr-signature': signature, 'x-bamboohr-timestamp': timestamp }, Buffer.from(raw));
+  // The genuine delivery, and the employee number changed by moving the timestamp's first digit into the body.
+  expect([verifyWebhook(declared, sent('employees[0][id]=123', '1730000000'), secret), verifyWebhook(declared, sent('employees[0][id]=1231', '730000000'), secret)])
+    .toEqual([false, false]);
+  // A separator between them, or a checked timestamp in that order, stands as before.
+  const separated: Webhook = { ...declared, signed: '{body}.{timestamp}' };
+  const dotted = createHmac('sha256', secret).update('employees[0][id]=123.1730000000').digest('hex');
+  expect(verifyWebhook(separated, request({ 'x-bamboohr-signature': dotted, 'x-bamboohr-timestamp': '1730000000' }, Buffer.from('employees[0][id]=123')), secret)).toBe(true);
+  const checked: Webhook = { kind: 'hmac', header: 'x-bamboohr-signature', signed: '{body}{timestamp}', timestamp: { header: 'x-bamboohr-timestamp' } };
+  // Checked, the genuine delivery verifies, and the moved digit leaves the window.
+  expect([verifyWebhook(checked, sent('employees[0][id]=123', String(now)), secret), verifyWebhook(checked, sent('employees[0][id]=1231', '730000000'), secret)])
+    .toEqual([true, false]);
+});

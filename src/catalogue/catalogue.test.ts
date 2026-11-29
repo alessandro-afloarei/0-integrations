@@ -88,6 +88,7 @@ const timestamp = z.strictObject({ header: headerName, unit, toleranceSeconds })
 const partName = z.string().regex(/^[^\s,=]+$/u, 'a `part` names one `name=value` piece: give it a name with no `,`, `=` or space');
 /** A refinement, as `unit` is, so the union of the two timestamp forms names this message. */
 const unchecked = z.unknown().refine(value => value === true, '`unchecked` is `true` or left out (the timestamp is checked)').optional();
+const BODY_THEN_UNCHECKED = 'no `{body}` directly before `{timestamp}` in `webhook.signed` beside an `unchecked` timestamp';
 const BODY_TIME = 'a webhook `timestamp` is read from one place, a `header`, a `part` or a body `path`, and a body `path` is always checked: leave out `unchecked`';
 const BODY_PATH = 'a body `timestamp.path` is a dotted path of keys: no empty segment, and no `__proto__`, `constructor` or `prototype`';
 /** A timestamp read from the signed body: checked, from no header or piece. */
@@ -490,6 +491,12 @@ const runnable = {
   '`{timestamp}` in `webhook.signed` exactly when a `webhook.timestamp` is read from a header or a part': (entry: Entry) => {
     const webhook = signing(entry);
     return (webhook?.timestamp !== undefined && !('path' in webhook.timestamp)) === placeholders(webhook?.signed ?? '').includes('timestamp');
+  },
+  // A body that ends in digits could trade them with an unchecked timestamp signed right after it.
+  [BODY_THEN_UNCHECKED]: (entry: Entry) => {
+    const webhook = hmac(entry);
+    return !(webhook?.timestamp !== undefined && 'unchecked' in webhook.timestamp
+      && (webhook.signed ?? '').includes('{body}{timestamp}'));
   },
   // A signature that does not cover the body lets a forged body through.
   '`{body}` in `webhook.signed` (left out, `signed` is the body)': (entry: Entry) => placeholders(signing(entry)?.signed ?? '{body}').includes('body'),
@@ -1025,6 +1032,8 @@ test.each<[Rule, Entry]>([
       signed: '{body}', timestamp: { header: 'x-t' } }],
     ['a `webhook.challenge.echo` with no `.` (a top-level key of the body)', { kind: 'ed25519', header: 'x-signature-ed25519',
       challenge: { when: { path: 'type', equals: 1 }, echo: 'a.b' } }],
+    [BODY_THEN_UNCHECKED, { kind: 'hmac', header: 'x-bamboohr-signature', signed: '{body}{timestamp}', timestamp: { header: 'x-bamboohr-timestamp', unchecked: true } }],
+    [BODY_THEN_UNCHECKED, { kind: 'hmac', header: 'x-signature', part: 'v1', signed: 'v1:{body}{timestamp}', timestamp: { part: 't', unchecked: true } }],
     [DELIVERY_SIGNED, { kind: 'hmac', header: 'x', deliveryId: { header: 'x-id' } }],
     [DELIVERY_SIGNED, { kind: 'ed25519', header: 'x-signature-ed25519', deliveryId: { header: 'x-id' } }],
     ...([{ kind: 'hmac', header: 'x-front-signature', signed: '{timestamp}:{body}', timestamp: { header: 'x-front-request-timestamp', unit: 'epochMs' },

@@ -46,9 +46,10 @@ export function verifyWebhook(given: Webhook, request: WebhookRequest, secret: s
   const timestamp = stamp === undefined || inBody ? '' : 'part' in stamp ? named(stamp.part)[0] ?? '' : headers.get(stamp.header) ?? '';
   // Seconds, milliseconds or an ISO 8601 instant, within the tolerance unless an `hmac` timestamp is `unchecked: true`:
   // read as digits even then. Signed directly before the body, a body that begins with a digit is refused, so the two
-  // trade no bytes; a separator between them leaves nothing to trade. `{body}{timestamp}` is not guarded (a body that
-  // ends in digits could trade them), and no entry declares it. The header's text is what is signed. A body time is the
-  // signed body's own: a JSON number for an epoch unit, a string for `iso8601`, read only once the signature matches.
+  // trade no bytes; a separator between them leaves nothing to trade. `{body}{timestamp}` beside an unchecked timestamp
+  // is refused (a body that ends in digits could trade them); beside a checked one a moved digit leaves the window. The
+  // header's text is what is signed. A body time is the signed body's own: a JSON number for an epoch unit, a string for
+  // `iso8601`, read only once the signature matches.
   const instant = (text: string) => (stamp?.unchecked !== true && stamp?.unit === 'iso8601' ? instantMs(text)
     : /^\d{1,15}$/u.test(text) ? Number(text) * (stamp?.unit === 'epochMs' ? 1 : 1000) : undefined);
   const now = stamp?.unit === undefined ? Math.floor(Date.now() / 1000) * 1000 : Date.now();
@@ -65,7 +66,8 @@ export function verifyWebhook(given: Webhook, request: WebhookRequest, secret: s
   const signed = scheme.signed ?? '{body}';
   if (!signed.includes('{body}') || (stamp !== undefined && signed.includes('{timestamp}') === inBody)
     || (inBody && ('unchecked' in stamp || 'part' in stamp || 'header' in stamp))
-    || (stamp?.unchecked === true && signed.includes('{timestamp}{body}') && /^\d/u.test(String.fromCharCode(rawBody[0] ?? 0)))) return false;
+    || (stamp?.unchecked === true && (signed.includes('{body}{timestamp}')
+      || (signed.includes('{timestamp}{body}') && /^\d/u.test(String.fromCharCode(rawBody[0] ?? 0)))))) return false;
   const id = standard ? headers.get(`${set}-id`) || null : '';
   // The specification bars a `.` from the id: `a.<t>` and a body starting `<digits>.` would sign the same bytes.
   if (id === null || id.includes('.')) return false;

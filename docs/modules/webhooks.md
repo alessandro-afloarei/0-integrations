@@ -53,7 +53,8 @@ Close signs `close-sig-timestamp` and the body, asks no check of the timestamp, 
 to 72 hours, so the entry declares it `unchecked`: a retry verifies whatever its timestamp, and so does a replay of the
 same bytes. Close signs the timestamp directly before the body, so a body that begins with a digit is `false`: the
 timestamp is digits only, and the two cannot trade bytes. Where a separator stands between them (Qonto's `.`), nothing
-can trade; the reverse order with nothing between them (`{body}{timestamp}`) is not guarded, and no entry declares it.
+can trade; the reverse order with nothing between them (`{body}{timestamp}`) is `false` beside an unchecked timestamp,
+since a body that ends in digits could trade them, and stands beside a checked one.
 Close names no delivery id, so nothing here tells a replay apart: read what you missed, or need to check, from Close's
 event log, which keeps events for 30 days.
 

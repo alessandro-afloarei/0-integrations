@@ -4,6 +4,7 @@
 
 Nothing here is released yet.
 
+- Fix: a webhook declared to sign the body then an unchecked timestamp, with nothing between them, is refused.
 - New: a webhook timestamp may be read from the signed body (`timestamp.path`) where the page asks a check of it;
   Toggl Track checks its deliveries' age.
 - New: `clientAuth: 'basicRaw'` sends an OAuth 2 client's id and secret raw in HTTP Basic, where the provider's page

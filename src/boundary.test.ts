@@ -584,9 +584,12 @@ describe('verifyWebhook reads its declaration once, before the secret keys the s
   it.each([['beside `unchecked`', { ...bodyTime, timestamp: { path: 'timestamp', unchecked: true } }],
     ['with `{timestamp}` in `signed`', { ...bodyTime, signed: '{timestamp}{body}' }],
     ['beside a `part`', { ...bodyTime, part: 'v1', timestamp: { ...bodyTime.timestamp, part: 't' } }],
-    ['beside a `header`', { ...bodyTime, timestamp: { ...bodyTime.timestamp, header: 'x-t' } }]])(
-    "hostile: an app's own body time %s is false before the secret is read: zero secret reads and zero requests", async (_name, webhook) => {
+    ['beside a `header`', { ...bodyTime, timestamp: { ...bodyTime.timestamp, header: 'x-t' } }],
+    ['as `{body}{timestamp}` beside an `unchecked` header timestamp', { kind: 'hmac', header: 'x-signature', signed: '{body}{timestamp}',
+      timestamp: { header: 'x-t', unchecked: true } }]])(
+    "hostile: an app's own timestamp %s is false before the secret is read: zero secret reads and zero requests", async (_name, webhook) => {
     const { secret, request } = await delivered(bodyTime);
+    request.headers.set('x-t', '1730000000'); // digits an unchecked timestamp takes: only the order refuses it
     const w = watcher([]);
     const verified = verifyWebhook(webhook as never, request, keyOf(w, secret));
     expect({ verified, secrets: w.verdict().secrets, requests: w.verdict().requests }).toEqual({ verified: false, secrets: [], requests: 0 });

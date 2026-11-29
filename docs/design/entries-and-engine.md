@@ -887,8 +887,11 @@ is null when the list is missing or is no list. `deliveryId` is null for such a 
    is still read as epoch digits (seconds or milliseconds, 15 digits at most), and any other text is `false`. Where
    `signed` puts `{timestamp}` directly before `{body}` (Close's recipe), a body that begins with a digit is `false`
    too, so the two cannot trade bytes; where a separator stands between them (`.` or `:`), nothing can trade. The
-   reverse order with nothing between them, `{body}{timestamp}`, is not guarded: a body that ends in digits could trade
-   them with the timestamp, and no entry declares it. An app's own declaration with another value, or on `ed25519` (the
+   reverse order with nothing between them, `{body}{timestamp}`, is refused beside an `unchecked` timestamp
+   (`verifyWebhook` is `false` for an app's own such declaration, and the table refuses it): a body that ends in digits
+   could trade them with the timestamp. Beside a checked timestamp it stands: a digit moved across the boundary
+   multiplies or divides an epoch by ten, far outside any window, and an ISO 8601 value is pinned by its four-digit
+   year. An app's own declaration with another value, or on `ed25519` (the
    table refuses both), is read as a time. It is declared only where the provider's page signs a timestamp, asks no
    check of it and states no window. A missing or empty timestamp is still `false`. Nothing then refuses a replay of the
    same bytes, as for a signature over the body alone: an app dedupes on `deliveryId` where the entry has one, and the
