@@ -8,7 +8,8 @@ import { defineProvider } from '../catalogue.js';
 export const deel = defineProvider({
   id: 'deel', name: 'Deel', docs: 'https://developer.deel.com/api/oauth',
   categories: ['hr'],
-  auth: [{ kind: 'oauth2', authorizeUrl: 'https://app.deel.com/oauth2/authorize', tokenUrl: 'https://app.deel.com/oauth2/tokens', clientAuth: 'basic' },
+  auth: [{ kind: 'oauth2', authorizeUrl: 'https://app.deel.com/oauth2/authorize', tokenUrl: 'https://app.deel.com/oauth2/tokens', clientAuth: 'basic',
+    repeat: ['redirect_uri'] },
     { kind: 'key', fields: [{ name: 'apiToken', title: 'Organization token', secret: true,
       help: 'An organization token, from Organization settings, Developer, Tokens: it acts for the whole organization.' }] }],
   // The organization, and the people list, which names both people:read and worker:read.

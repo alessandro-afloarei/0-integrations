@@ -186,6 +186,16 @@ async function region(refreshToken: string) {
   await refreshGrant(intercom, app, refreshToken);
 }
 
+// Deel's refresh sends the app's redirect URI again: a refresh takes `redirectUri`, required.
+async function repeated(refreshToken: string) {
+  const app = { clientId: 'c', clientSecret: 's' };
+  await refreshGrant(deel, app, refreshToken, { redirectUri: 'https://app.test/callback' });
+  // @ts-expect-error `redirectUri` is required: Deel checks it on a refresh
+  await refreshGrant(deel, app, refreshToken);
+  // @ts-expect-error `redirectUri` is required: Deel checks it on a refresh
+  await refreshGrant(deel, app, refreshToken, {});
+}
+
 // A token entry's finish is a form's: its secret fields, its plain fields unless each has a default, `fetch` optional.
 async function tokenFinish(clientSecret: string, password: string, host: string, username: string) {
   // @ts-expect-error Zoom's account and client ids have no default, so `values` is required
@@ -212,6 +222,7 @@ const clientIds = () => {
 
 test('defineProvider keeps an entry with operations', () => {
   expect(clientIds).toBeTypeOf('function');
+  expect(repeated).toBeTypeOf('function');
   expect(defaults).toBeTypeOf('function');
   expect(tokenFinish).toBeTypeOf('function');
   expect(region).toBeTypeOf('function');
