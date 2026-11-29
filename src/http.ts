@@ -1,11 +1,13 @@
+import { randomUUID } from 'node:crypto';
 import type { ReadableStreamDefaultReader } from 'node:stream/web';
 import ky, { HTTPError, isNetworkError, isTimeoutError } from 'ky';
 import type { Call, Entry, Method, Values } from './catalogue.js';
 import { ProviderHttpError } from './errors.js';
-import { blockedHost, guardedFetch, refusal } from './guard.js';
-import { backoffMs, classify, codeOf, declaredLimit, declaredWait, emptyAnswers, responseJson, retryPolicy, sentWith } from './http-response.js';
+import { blockedHost, guardedFetch, refusal, refused } from './guard.js';
+import { backoffMs, classify, codeOf, declaredLimit, declaredWait, emptyAnswers, foreignAnswers, responseJson, retryPolicy, sentWith } from './http-response.js';
+import { normal } from './normal.js';
 import { retryAfterMs } from './retry-after.js';
-import { declaredUrls, fill, holds, hostPart, namedHosts, parseJson, placeholders, plainFields, plainValue, readValues } from './rules.js';
+import { declaredUrls, fill, holds, hostPart, namedHosts, optionalIn, parseJson, placeholders, plainFields, plainValue, readValues } from './rules.js';
 import { canonicalize, sha256, signedHeaders } from './sigv4.js';
 import { readXml } from './xml.js';
 
@@ -19,10 +21,13 @@ export type RequestOptions = {
   signal?: AbortSignal;
 } & ({ json?: unknown; form?: undefined } | { form: Readonly<Record<string, string>>; json?: undefined });
 export type ProviderResponse = { status: number; headers: Headers; data: unknown };
+/** A declared call's options: a raw call's, and an operation's multipart `parts` (in order, each a text or a file) or a
+ * `file` sent as the whole body; one body at most. */
+export type CallOptions = RequestOptions & { parts?: readonly (readonly [name: string, value: string | Blob])[]; file?: Blob };
 
 /** The request a declared call makes, with what the caller adds: GraphQL is a POST of the query and its variables to
  * the base. The one rule for every declared call (identify, a request revoke, an operation, a paged operation). */
-export function callRequest(call: Call, extra: RequestOptions & { variables?: Values } = {}): [path: string, options: RequestOptions] {
+export function callRequest(call: Call, extra: CallOptions & { variables?: Values } = {}): [path: string, options: CallOptions] {
   const { variables = {}, ...options } = extra;
   return call.graphql === undefined
     ? [call.path ?? '', { method: call.method ?? 'GET', ...(call.query ? { query: call.query } : {}),
@@ -35,9 +40,13 @@ export type HttpClient = {
   json(path: string, options?: RequestOptions): Promise<unknown>;
   /** `json`'s answer with the response's headers (a `Link` header). */
   answer(path: string, options?: RequestOptions): Promise<{ data: unknown; headers: Headers }>;
-  request(path: string, options?: RequestOptions): Promise<ProviderResponse>;
+  request(path: string, options?: CallOptions): Promise<ProviderResponse>;
+  /** `request` for a file's bytes: a 2xx answers the platform `Response` as its `data`, its body unread. */
+  download(path: string, options?: CallOptions): Promise<ProviderResponse>;
   /** This client with the app's values and headers read now, once, for every call it makes: a walk's pages. */
   once(): HttpClient;
+  /** This client on a fixed URL in place of the base, whatever base the app gave: an operation's named base. */
+  at(url: string): HttpClient;
 };
 
 /** The body of an answer the retry reads, or null when it does not arrive within `timeoutMs`. */
@@ -65,35 +74,79 @@ async function retryBody(response: Response, timeoutMs: number): Promise<string 
   }
 }
 
+/** What a foreign hop's fetch rejected with, whatever it was, kept unread under a marker the engine made: no value of the
+ * app's reaches the HTTP dependency, which could read it as an answer, or any code that would read it. */
+const rejections = new WeakMap<object, unknown>();
+const rejecting = (fetch: typeof globalThis.fetch): typeof globalThis.fetch => async (...args) => {
+  try {
+    return await fetch(...args);
+  } catch (reason) {
+    const marker = new Error('rejected');
+    rejections.set(marker, reason);
+    throw marker;
+  }
+};
+
+/** What a body handed over keeps alive for as long as it lives, out of sight of all other code: what carries an abort to
+ * its transport (`send`). */
+const keeps = new WeakMap<ReadableStream, unknown>();
+
 const MAX_REDIRECTS = 5;
 /** The statuses a read is retried after: a 429, a 408 (the server's request timeout) and the passing server failures
  * (never 501). */
 const RETRIED = [408, 429, 500, 502, 503, 504];
 
 /**
- * The redirect to follow, as fetch would: only to the same origin, since the credential must not reach another host,
- * and only when it keeps the request as it was (307/308, or 301–303 for a GET). Breakcold's universal endpoint
- * redirects a signed-in request to its region this way.
+ * The redirect to follow, as fetch would: on the same origin, carrying the credential, only when it keeps the request as
+ * it was (307/308, or 301–303 for a GET). Breakcold's universal endpoint redirects a signed-in request to its region this
+ * way. A download's 301–303 (or 307/308 of a GET) to another origin is followed too, as a bodiless GET carrying nothing
+ * the call set (`follow`): one to http, with a username or a password, or a 307/308 that would resend a body there, is
+ * `redirect_refused`, and one to an address the guard blocks is refused whatever fetch sends it, since an app's own
+ * cannot be seen to dial.
  */
-function redirectTarget(url: URL, method: string, response: ProviderResponse): URL | null {
-  const keepsRequest = response.status === 307 || response.status === 308
-    || (method === 'GET' && (response.status === 301 || response.status === 302 || response.status === 303));
+function redirectTarget(url: URL, method: string, response: ProviderResponse, download: boolean): URL | null {
+  const { status } = response;
+  // A Location is read only for a redirect: no other answer's header is read here, a 2xx handed over included.
+  if (![301, 302, 303, 307, 308].includes(status)) return null;
+  const keepsRequest = status === 307 || status === 308 || (method === 'GET' && (status === 301 || status === 302 || status === 303));
   const location = response.headers.get('location');
-  if (!keepsRequest || location === null) return null;
-  try {
-    const next = new URL(location, url);
-    return next.origin === url.origin && next.username === '' && next.password === '' ? next : null;
-  } catch {
-    return null;
-  }
+  const next = location !== null && URL.canParse(location, url.href) ? new URL(location, url) : null;
+  if (next === null) return null;
+  const userinfo = next.username !== '' || next.password !== '';
+  if (next.origin === url.origin && !userinfo) return keepsRequest ? next : null;
+  if (!download) return null;
+  if (next.protocol !== 'https:' || userinfo || (status >= 307 && method !== 'GET')) throw new ProviderHttpError('request_failed', null, 'redirect_refused');
+  if (blockedHost(next.hostname)) throw refusal();
+  return next;
 }
 
 /** What a request's credential adds: a header, query parameters set on every hop, or the headers that sign one attempt;
  * `taken`, each value its templates took (and each signature made), which a provider code may echo. */
 type Credential = { header?: [name: string, value: string]; query?: [name: string, value: string][]; taken?: string[];
   sign?: (method: string, url: URL, headers: Headers) => [string, string][] };
-/** A call as every hop, retry and renewal sends it: its body's bytes and every header but the credential. */
-type Prepared = { method: Method; headers: Headers; body: string | undefined; limit: number; signal: AbortSignal | undefined };
+/** Every form in which a request's credential travels, read from what it sends: the token, the credential header's whole
+ * value and its part after the scheme word (a Basic pair's base64), each query value; each without a base64 padding, which
+ * a reader adds back. A form that changes how the credential is sent is in here by construction. */
+const sentForms = (token: string, { header, query = [] }: Credential) =>
+  [token, ...header ? [header[1], header[1].slice(header[1].indexOf(' ') + 1)] : [], ...query.map(([, value]) => value)]
+    .map(form => form.replace(/=+$/u, '')).filter(form => form.trim() !== '');
+/** A call as every hop, retry and renewal sends it: its body's bytes and every header but the credential; `download`
+ * hands a 2xx over unread. */
+type Prepared = { method: Method; headers: Headers; body: string | Blob | undefined; limit: number; signal: AbortSignal | undefined; download: boolean };
+
+/** A multipart text part as the platform writes it: every line break CRLF. */
+export const crlf = (text: string) => text.replace(/\r\n|\r|\n/gu, '\r\n');
+/** A part's name or filename as the platform's form encoding writes it: `"`, CR and LF percent-encoded. */
+const quoted = (name: string) => `"${name.replaceAll('"', '%22').replaceAll('\r', '%0D').replaceAll('\n', '%0A')}"`;
+/** A multipart body as one Blob over its parts, a file part's bytes never copied: each text's line breaks CRLF, as the
+ * platform writes them; a file's name its filename, else the part's name. */
+function multipartBody(parts: readonly (readonly [string, string | Blob])[], boundary: string): Blob {
+  return new Blob([...parts.flatMap(([name, value]) => {
+    const head = `--${boundary}\r\nContent-Disposition: form-data; name=${quoted(name)}`;
+    return typeof value === 'string' ? [`${head}\r\n\r\n${crlf(value)}\r\n`]
+      : [`${head}; filename=${quoted(value instanceof File ? value.name : name)}\r\nContent-Type: ${value.type || 'application/octet-stream'}\r\n\r\n`, value, '\r\n'];
+  }), `--${boundary}--\r\n`]);
+}
 
 /** What an `http.headers` value may hold: printable ASCII, space and tab. Anything else would end or split the header. */
 const PRINTABLE = /^[\t\x20-\x7e]*$/u;
@@ -246,8 +299,9 @@ export function filledBase(entry: Entry, values: Values, baseUrl = entry.http.ba
 
 /** The entry's `http.headers` as the set sent, each filled from the plain fields and the `save` keys, never a secret or the token, and
  * on an OAuth 2 sign-in `{clientId}` from the app's client id (a blank one is missing); one naming a `save` key left out `beforeSave` (identify's
- * request and a token request, which come before the value), its plain values still checked, and one naming
- * `{clientId}` on a sign-in with neither left out whole. A value holding anything but printable ASCII, space and tab
+ * request and a token request, which come before the value), its plain values still checked, one naming
+ * `{clientId}` on a sign-in with neither left out whole, and one that is exactly an optional field's placeholder left out
+ * whole while the field is blank. A value holding anything but printable ASCII, space and tab
  * would end or split the header: refused before it is sent, a character the template itself holds included. */
 export function filledHeaders(entry: Entry, values: Values, beforeSave = false, clientId?: string): Headers {
   const saved = Object.keys(entry.save ?? {});
@@ -255,6 +309,10 @@ export function filledHeaders(entry: Entry, values: Values, beforeSave = false, 
   const oauth = entry.auth[0].kind === 'oauth2';
   return headerSet(Object.entries(entry.http.headers ?? {}).flatMap(([header, template]): [string, string][] => {
     if (!oauth && !named.includes('clientId') && placeholders(template).includes('clientId')) return [];
+    // An optional field left out, null or blank: its header is not sent, rather than sent empty.
+    const optional = optionalIn(entry, template);
+    const entered = optional === undefined || !Object.hasOwn(values, optional) ? undefined : values[optional];
+    if (optional !== undefined && (entered === undefined || entered === null || (typeof entered === 'string' && entered.trim() === ''))) return [];
     const later = beforeSave && placeholders(template).some(name => saved.includes(name));
     const value = fill(template, name => {
       if (later && saved.includes(name)) return '';
@@ -319,12 +377,14 @@ export function preflight(entry: Entry, values: Values, clientId?: string): Head
 }
 
 /** The base a declared call names (`Call.base`), as an app's own base: one of `http.bases`, used as written, so one with a
- * placeholder is refused; the client checks every declared URL before it sends (`checkHosts`). */
-export function callBase(entry: Entry, { base }: Call): { baseUrl?: string } {
+ * placeholder is refused, and a URL `sendable` refuses (a port past 65535) is `base_host_refused` here, before a
+ * credential is read; the client checks every declared URL before it sends (`checkHosts`). */
+export function callBase(entry: Entry, { base }: Pick<Call, 'base'>): { baseUrl?: string } {
   if (base === undefined) return {};
   const baseUrl = Object.hasOwn(entry.http.bases ?? {}, base) ? entry.http.bases?.[base] : undefined;
   if (baseUrl === undefined) throw new TypeError(`base_unknown: ${base}`);
   if (placeholders(baseUrl).length > 0) throw new TypeError(`base_templated: ${base}`);
+  sendable(entry, baseUrl);
   return { baseUrl };
 }
 
@@ -340,6 +400,8 @@ export type HttpOptions = {
   /** The app's OAuth client id, for an `http.headers` value naming `{clientId}` (Deel's `x-client-id`). */
   clientId?: string | undefined;
   baseUrl?: string | undefined; headers?: Readonly<Record<string, string>> | undefined; minIntervalMs?: number | undefined;
+  /** The fetch a download's redirect to another origin is sent with: the app's own, else the address guard. */
+  foreignFetch?: typeof fetch | undefined;
   /** Runs once per call, before anything is sent (an app's metering); what it throws reaches the caller unchanged. */
   beforeRequest?: ((url: URL) => void | Promise<void>) | undefined;
 };
@@ -410,15 +472,37 @@ export function createClient(entry: Entry, input: HttpOptions, beforeSave = fals
 
   /** One hop: the prepared request, the credential put in last (only the token can fail there), or each attempt signed
    * after its pace, as it is sent: a retry carries its own time. */
-  async function send(url: URL, { header: credential, sign }: Credential, { method, headers: prepared, body, limit, signal }: Prepared): Promise<ProviderResponse> {
+  async function send(url: URL, { header: credential, sign }: Credential, { method, headers: prepared, body, limit, signal, download }: Prepared,
+    fetch = input.fetch): Promise<ProviderResponse> {
     const headers = headerSet(prepared, credential ? [credential] : []);
     const signs = sign === undefined ? [] : [({ request }: { request: Request }) => {
       for (const [name, value] of sign(request.method, new URL(request.url), request.headers)) request.headers.set(name, value);
     }];
+    // A download's 2xx is kept here as the transport answered it, and ky is handed a bodiless copy of its status and
+    // headers: ky passes every response it gets to its hook as a clone, a tee of its body. Any other answer goes to ky
+    // as it is, so the hook below decides its retry. A 2xx kept is handed to the caller or cancelled, on every path: one
+    // that arrives once this hop has ended (after its timeout or the caller's abort), and one this hop leaves for an
+    // error or another attempt, has its body cancelled, never left open.
+    let kept: Response | undefined;
+    let sent: Parameters<typeof globalThis.fetch> | undefined;
+    let ended = false;
+    const release = () => {
+      void kept?.body?.cancel().catch(() => undefined);
+      kept = undefined;
+    };
+    const keeping: typeof globalThis.fetch = async (...args) => {
+      const answer = await fetch(...args);
+      if (answer.status < 200 || answer.status > 299) return answer;
+      release();
+      kept = answer;
+      sent = args;
+      if (ended) release();
+      return new Response(null, { status: answer.status, headers: answer.headers });
+    };
     try {
       const pending = ky(url, {
         // Redirects are followed by `follow`, which never sends the credential to another host.
-        method, headers, timeout: timeoutMs, fetch: input.fetch, redirect: 'manual',
+        method, headers, timeout: timeoutMs, fetch: download ? keeping : fetch, redirect: 'manual',
         ...(signal ? { signal } : {}),
         ...(body !== undefined ? { body } : {}),
         // A status is retried by the hook below; ky retries only a network failure, after the backoff, on the request's
@@ -457,6 +541,23 @@ export function createClient(entry: Entry, input: HttpOptions, beforeSave = fals
         },
       });
       const response = await pending;
+      // Only a 2xx gets here. A download's goes over as a fresh Response over the body the transport answered, never read
+      // or teed here: ky's own body reads race its timeout, which bounds the wait for the headers alone. It stays kept
+      // until that Response exists: one that cannot be built (a body already read or locked) is cancelled by `finally`.
+      if (download && kept !== undefined) {
+        let handed: ProviderResponse;
+        try {
+          handed = { status: kept.status, headers: kept.headers, data: new Response(kept.body, kept) };
+        } catch {
+          throw new ProviderHttpError('invalid_response', kept.status);
+        }
+        // The body, which whoever reads it holds, keeps what carries an abort to its transport: the request the transport
+        // was handed (the platform's fetch follows a Request's signal only while that Request lives, and the HTTP
+        // dependency drops its own once the call returns) and the caller's signal.
+        if (kept.body !== null) keeps.set(kept.body, [sent, signal]);
+        kept = undefined;
+        return handed;
+      }
       const text = await pending.text();
       const answer = { status: response.status, headers: response.headers, data: parse(text) };
       if (text.trim() === '') emptyAnswers.add(answer);
@@ -468,24 +569,83 @@ export function createClient(entry: Entry, input: HttpOptions, beforeSave = fals
       }
       if (isNetworkError(error) || isTimeoutError(error) || signal?.aborted) throw new ProviderHttpError('unavailable', null);
       throw error;
+    } finally {
+      ended = true;
+      release();
     }
   }
 
   async function follow(start: URL, bearer: string, credential: Credential, prepared: Prepared): Promise<ProviderResponse> {
-    const { header, query = [], taken = [], sign } = credential;
-    // Every value the credential rendered (the token, each value a template took or signature made, a header's value,
-    // each query value): a code echoing one is no detail. A header's value is kept after its first space (`Bot `,
-    // `Basic `): a detail never holds a space. Read once answered, as each attempt adds its signature.
-    const rendered = () => [bearer, ...taken, ...query.map(([, value]) => value), ...header ? [header[1].slice(header[1].indexOf(' ') + 1)] : []];
+    // A code echoing a value the credential rendered (each form `sentForms` reads, each value a template took or signature
+    // made) is no detail. Read once answered, as each attempt adds its signature.
+    const rendered = () => [...sentForms(bearer, credential), ...credential.taken ?? []];
+    const { header, query = [], sign } = credential;
+    // The forms as sent, read back after `Headers` and the URL serializer took them (a header value trimmed, a query
+    // value encoded): the token, the header's whole value and its part after the scheme word, each query value as the
+    // URL holds it and as a host decodes it. They are normalised only at the call's first hop away, once: a call that
+    // stays home never pays for it. A form that is empty once normalised is no form.
+    const home = new URL(start);
+    for (const [name, value] of query) home.searchParams.set(name, value);
+    const headed = header === undefined ? undefined : headerSet([header]).get(header[0]) ?? '';
+    const pairs = home.search.slice(1).split('&');
+    const asSent = [bearer, ...headed === undefined ? [] : [headed, headed.slice(headed.indexOf(' ') + 1)],
+      ...query.flatMap(([name]) => [home.searchParams.get(name) ?? '', ...pairs.filter(pair => new URLSearchParams(pair).has(name)).map(pair => pair.slice(pair.indexOf('=') + 1))])];
+    let forms: (readonly [raw: string, readings: Buffer[]])[] | undefined;
+    // A download's hop that has left the origin, and every hop after it, even one that comes back: a bodiless GET with
+    // no header at all, sent once by the app's own fetch, else through the address guard.
+    const away = { ...prepared, method: 'GET' as const, headers: new Headers(), body: undefined, limit: 0 };
+    // What another host answers or fails with is the hop's own, never the provider's. The caller's abort is decided
+    // first, by the caller's signal, however the hop ended: the HTTP dependency rejects with the abort's own reason, and
+    // reads one of its own type (an `HTTPError`) as an answer, whose data is then the caller's. It is `unavailable` as any
+    // call's abort, nothing of the hop's outcome read, and only a body the engine handed over on this hop is cancelled:
+    // the transport's own answer, known as one by `keeps`. Otherwise what its fetch returns is an answer, its status
+    // kept, and a 2xx is handed over unclassified; what it rejects with, of any type (an `HTTPError` around a 404
+    // included), is marked as a rejection before the HTTP dependency can read it, and is `redirect_host_answered` with no
+    // status, unless it is the address guard's refusal, known by being one the guard made, without reading or running
+    // anything of the rejection's own (its type, a getter, a prototype).
+    const foreign = async (sent: URL): Promise<ProviderResponse> => {
+      const transport = input.foreignFetch ?? guardedFetch;
+      let answered: Response | undefined;
+      const hop = await send(sent, {}, away, rejecting(async (...args) => (answered = await transport(...args)))).then(answer => ({ answer }), (error: unknown) => ({ error }));
+      if (prepared.signal?.aborted === true) {
+        const body = answered?.body;
+        if (body && keeps.has(body)) void body.cancel().catch(() => undefined);
+        throw new ProviderHttpError('unavailable', null);
+      }
+      if ('answer' in hop) return hop.answer;
+      const reason = rejections.get(hop.error as object);
+      if (refused(reason)) throw reason;
+      throw new ProviderHttpError('request_failed', null, 'redirect_host_answered');
+    };
     let url = start;
+    let left = false;
     for (let hop = 0; ; hop++) {
-      // Set on each hop's copy, replacing the caller's or a Location's value; `start` never holds it.
+      // Set on each hop's copy, replacing the caller's or a Location's value; `start` never holds it. Away, a name of the
+      // credential's that a Location echoes is dropped, the rest of its query kept as written (a signed URL's bytes).
       const sent = new URL(url);
-      for (const [name, value] of query) sent.searchParams.set(name, value);
-      const response = await send(sent, credential, prepared);
-      const next = hop < MAX_REDIRECTS ? redirectTarget(url, prepared.method, response) : null;
-      // A signed hop goes in the form it is signed in, never to a pre-signed URL.
-      if (next === null || (sign !== undefined && !signable(next))) return sentWith(response, rendered());
+      if (!left) for (const [name, value] of query) sent.searchParams.set(name, value);
+      else if (query.length > 0) sent.search = sent.search.slice(1).split('&').filter(pair => !query.some(([name]) => new URLSearchParams(pair).has(name))).join('&');
+      const response: ProviderResponse = await (left ? foreign(sent) : send(sent, credential, prepared));
+      const next: URL | null = hop < MAX_REDIRECTS ? redirectTarget(url, left ? 'GET' : prepared.method, response, prepared.download) : null;
+      if (next === null) {
+        // No refused credential, missing file or rate limit of the other host's is the provider's.
+        if (left && (response.status < 200 || response.status > 299)) throw new ProviderHttpError('request_failed', response.status, 'redirect_host_answered');
+        if (left) foreignAnswers.add(response);
+        return sentWith(response, rendered());
+      }
+      left ||= next.origin !== start.origin;
+      // A signed hop home goes in the form it is signed in, never to a pre-signed URL; a hop away is never signed.
+      if (sign !== undefined && !left && !signable(next)) return sentWith(response, rendered());
+      // A Location away that holds the credential in any form it was sent, anywhere: raw against raw, and normalised
+      // against normalised, byte for byte (encoded again, decoded, in any case, in any byte form): no hop can strip it.
+      if (left) {
+        forms ??= asSent.map(form => [form, normal(form).filter(bytes => bytes.length > 0)] as const).filter(([, folded]) => folded.length > 0);
+        const texts = [next.href, response.headers.get('location') ?? ''];
+        const folded = texts.flatMap(normal);
+        if (forms.some(([raw, readings]) => texts.some(text => text.includes(raw)) || folded.some(bytes => readings.some(form => bytes.includes(form))))) {
+          throw new ProviderHttpError('request_failed', null, 'redirect_refused');
+        }
+      }
       url = next;
     }
   }
@@ -493,38 +653,52 @@ export function createClient(entry: Entry, input: HttpOptions, beforeSave = fals
   /** The app's values and headers, each read once: every declared URL well formed, the hosts one, before a base is used. */
   const appSide = () => ({ values: readValues(entry, input.values), appHeaders: Object.entries(input.headers ?? {}) });
 
-  const request = async (path: string, call: RequestOptions = {}, { values, appHeaders } = appSide()): Promise<ProviderResponse> => {
+  const request = async (path: string, call: CallOptions = {}, { values, appHeaders } = appSide(), named?: string, download = false): Promise<ProviderResponse> => {
     // The call read once, here, and the app's values and headers once a call (a walk's once): what is checked below is
     // what every hop, retry and renewal sends, and nothing of the caller's is read once the token is.
-    const { method = 'GET', query = {}, headers: own = {}, idempotent, signal, json, form } = call;
-    const { url: baseUrl, origin } = based(values);
+    const { method = 'GET', query = {}, headers: own = {}, idempotent, signal, json, form, parts, file } = call;
+    // A named base is a fixed URL of the entry: its origin is the call's, and no app's own base moves it.
+    const { url: baseUrl, origin } = named === undefined ? based(values) : { url: named, origin: sendable(entry, named).origin };
     const url = new URL(baseUrl + path);
     // The credential never leaves the base's origin, the first request included (`https://api.x.test` + `@evil.test`).
     if (url.origin !== origin) throw new TypeError('url_outside_origin');
     // A path is read after the base, so one without its `/` would run into the base's last segment (`/v1users`).
     if (path !== '' && !path.startsWith('/') && !path.startsWith('?')) throw new TypeError('url_path_relative');
     // A call holds one body: an untyped caller's second would go out under the other's type.
-    if ([json, form].every(body => body !== undefined)) throw new ProviderHttpError('request_failed', null);
+    if ([json, form, parts, file].filter(body => body !== undefined).length > 1) throw new ProviderHttpError('request_failed', null);
     for (const [key, value] of Object.entries(query)) url.searchParams.set(key, value);
     // A next link may echo a query credential: `beforeRequest` never sees one.
     for (const name of queried) url.searchParams.delete(name);
     if (sigv4 && !signable(url)) throw new ProviderHttpError('request_failed', null);
     // The body as the bytes sent; the entry's headers, the app's, the call's, then the body's type (JSON's unless one is set).
-    const body = form !== undefined ? new URLSearchParams(form).toString() : json === undefined ? undefined : JSON.stringify(json);
+    const boundary = parts === undefined ? undefined : `0-integrations-${randomUUID()}`;
+    const body = form !== undefined ? new URLSearchParams(form).toString() : boundary !== undefined ? multipartBody(parts ?? [], boundary)
+      : file ?? (json === undefined ? undefined : JSON.stringify(json));
     // A GET holds none: the transport would refuse it only once the token is read.
     if (body !== undefined && method === 'GET') throw new ProviderHttpError('request_failed', null);
     checkCredential(entry, values); // its templates and its header
     filledHeaders(entry, values, beforeSave, 'client'); // every other value first, before the client id is read
     const headers = headerSet(filledHeaders(entry, values, beforeSave, input.clientId), appHeaders, Object.entries(own));
     if (form !== undefined) headers.set('content-type', 'application/x-www-form-urlencoded;charset=UTF-8');
+    else if (boundary !== undefined) headers.set('content-type', `multipart/form-data; boundary=${boundary}`);
+    else if (file !== undefined) headers.set('content-type', file.type || 'application/octet-stream');
     else if (json !== undefined && !headers.has('content-type')) headers.set('content-type', 'application/json');
+    // A file's body says its length, which a fetch that sees only a Request's stream cannot read (`guardedFetch`), and
+    // that alone: an app's or a call's `transfer-encoding` beside it would frame one request two ways.
+    if (body instanceof Blob) {
+      headers.set('content-length', String(body.size));
+      headers.delete('transfer-encoding');
+    }
     if (sigv4) {
       headers.delete('host'); // the signature covers the URL's host: an app's own fetch could send another
-      headers.set('x-amz-content-sha256', sha256(body ?? '')); // the bytes sent, hashed once for every attempt
+      headers.set('x-amz-content-sha256', sha256(typeof body === 'string' ? body : '')); // the bytes sent, hashed once for every attempt
     }
-    base ??= { url: baseUrl, origin }; // every check passed
-    // A GET is a read unless the caller says otherwise (an operation declared a write).
-    const prepared = { method, headers, body, limit: (idempotent ?? method === 'GET') && !signal ? retry.limit : 0, signal };
+    if (named === undefined) base ??= { url: baseUrl, origin }; // every check passed
+    // A GET is a read unless the caller says otherwise (an operation declared a write). A file's bytes (a raw or a
+    // multipart body) are a write whatever the caller says: never retried, and never held in memory (a renewal or a
+    // same-origin 307 or 308 sends the same bytes again).
+    const read = (idempotent ?? method === 'GET') && !signal && !(body instanceof Blob);
+    const prepared = { method, headers, body, limit: read ? retry.limit : 0, signal, download };
     await input.beforeRequest?.(new URL(url));
     const sendAs = (bearer: string) => follow(url, bearer, credentialOf(entry, bearer, values), prepared);
     const bearer = await token();
@@ -537,16 +711,18 @@ export function createClient(entry: Entry, input: HttpOptions, beforeSave = fals
     return renewed === bearer ? response : sendAs(renewed);
   };
 
-  const answer = async (path: string, options?: RequestOptions, app?: ReturnType<typeof appSide>) => {
-    const response = await request(path, options, app);
+  const answer = async (path: string, options?: RequestOptions, app?: ReturnType<typeof appSide>, named?: string) => {
+    const response = await request(path, options, app, named);
     return { data: responseJson(entry, response), headers: response.headers };
   };
-  const view = (app?: ReturnType<typeof appSide>): HttpClient => ({
-    get baseUrl() { return based((app ?? appSide()).values).url; },
-    request: (path, options) => request(path, options, app),
-    answer: (path, options) => answer(path, options, app),
-    async json(path, options) { return (await answer(path, options, app)).data; },
-    once: () => view(appSide()),
+  const view = (app?: ReturnType<typeof appSide>, named?: string): HttpClient => ({
+    get baseUrl() { return named ?? based((app ?? appSide()).values).url; },
+    request: (path, options) => request(path, options, app, named),
+    download: (path, options) => request(path, options, app, named, true),
+    answer: (path, options) => answer(path, options, app, named),
+    async json(path, options) { return (await answer(path, options, app, named)).data; },
+    once: () => view(appSide(), named),
+    at: url => view(app, url.replace(/\/+$/u, '')),
   });
   return view();
 }

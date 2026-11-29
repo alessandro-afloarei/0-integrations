@@ -3,7 +3,13 @@
 `webhooks` verifies HMAC and Ed25519 signatures, shared tokens, HTTP Basic credentials and Standard Webhooks with
 `verifyWebhook(entry.webhook, request, secret)` over the exact raw body bytes, and answers URL challenges with
 `challengeAnswer` ([below](#receiving-a-delivery)). Use `readCappedBody(request, maxBytes)` before verification: it gives
-the raw bytes, or null past `maxBytes`, starting the stream's cancel without waiting on it.
+the raw bytes, or null past `maxBytes`, starting the stream's cancel without waiting on it. `rawBody` is a `Uint8Array`
+(a `Buffer` is one): in TypeScript, `new Uint8Array(await request.arrayBuffer())`. At run time, as an app in JavaScript
+may pass them, an `ArrayBuffer` and a string (read as UTF-8) are read too. The body is copied into memory of its own as
+the call begins, so a buffer the app shares and rewrites later changes nothing checked; memory another thread may change
+(a `SharedArrayBuffer`, or a view over one) and anything else is `false`, null for `challengeAnswer` and `eventIds`,
+and null for `deliveryId` where it reads the body: a delivery id declared from a header is answered from the header,
+the body unread.
 `deliveryId(entry.webhook, request)` reads what the entry declares an app dedupes on: a header, or body paths joined
 with `:`, null when one is missing or is no id (a body id is a non-empty string, or a non-negative safe integer as its
 digits: a number past 2^53 would round into another event's). A delivery that holds a list of events declares `deliveryId.each` (the list's path,
@@ -29,11 +35,19 @@ table test refuses an entry that breaks either, and `verifyWebhook` is `false` f
 `signed` lacks `{body}`, or lacks `{timestamp}` beside a declared timestamp. A timestamp is epoch seconds unless its
 `unit` says `epochMs` (whole milliseconds) or `iso8601` (an instant with its zone, as Zendesk's
 `2021-03-25T05:09:27Z`, read as a `Wait` reads one); a value in another unit, a date alone or an instant with no zone
-is `false`, and the header's text as sent is what is signed. Zendesk states no window, so the five minutes apply.
+is `false`, and so are epoch digits that begin with `0` (other than `0` itself) or run past 15; the header's text as
+sent is what is signed. Zendesk states no window, so the five minutes apply.
 Where a page signs a timestamp and asks no check of it (Qonto's and Dixa's `t`), the entry declares
 `timestamp: { part: 't', unchecked: true }`: the timestamp is signed as sent and its age never compared, so a delivery
 of any age verifies; a missing one, or one that is not epoch digits, is `false`. Only `deliveryId` tells a replay apart
 there (Dixa's `event_id`; Qonto names none).
+
+Where the page puts the time inside the signed body and asks a check of it (Toggl Track's `timestamp`, renewed on each
+retry, "some margin of a minute"), the entry declares `timestamp: { path: 'timestamp', unit: 'iso8601',
+toleranceSeconds: 60 }`: after the signature matches, the body is parsed as the app's own `JSON.parse` reads it and the
+value at that path is checked like any timestamp, a JSON number for epoch seconds or `epochMs`, a string for `iso8601`;
+anything else is `false`. `{timestamp}` is then not in `signed`, and a body time is never `unchecked`. `fakeDelivery`
+writes its `at` there before it signs the body.
 
 `secret: 'base64'` or `'hex'` keys the HMAC with the secret's decoding instead of its text: pass the secret as the
 provider gives it, never decoded. The decoding is strict: base64 must encode back to exactly the secret (the `+` and `/`
@@ -46,7 +60,14 @@ Close signs `close-sig-timestamp` and the body, asks no check of the timestamp, 
 to 72 hours, so the entry declares it `unchecked`: a retry verifies whatever its timestamp, and so does a replay of the
 same bytes. Close signs the timestamp directly before the body, so a body that begins with a digit is `false`: the
 timestamp is digits only, and the two cannot trade bytes. Where a separator stands between them (Qonto's `.`), nothing
-can trade; the reverse order with nothing between them (`{body}{timestamp}`) is not guarded, and no entry declares it.
+can trade. Any other place with only digits between an unchecked timestamp and the body, the URL or the method
+(`{body}{timestamp}`, `{body}0{timestamp}`, `{timestamp}0{body}`, `{url}{timestamp}`) is `false`, and so is the URL or
+the method after the body with only digits between (`{timestamp}{body}{url}`, where an empty body puts the URL directly
+after the timestamp), since what comes with the request could trade bytes with it. Beside any timestamp, checked or
+not, one of them on each of its sides is `false` (`{url}.{timestamp}.{body}`, `{url}{timestamp}{body}`): bytes could
+move across the timestamp and still read as a time inside the window. Beside a checked timestamp `{body}{timestamp}` stands: epoch digits never begin with `0`, so a digit moved across the
+boundary moves the time far outside the window, and an ISO 8601 value that gains or loses a byte at its start is no
+instant.
 Close names no delivery id, so nothing here tells a replay apart: read what you missed, or need to check, from Close's
 event log, which keeps events for 30 days.
 
@@ -134,6 +155,9 @@ const queried: Webhook = { kind: 'hmac', header: 'x-nylas-signature',
 const headed: Webhook = { kind: 'hmac', header: 'x-front-signature', signed: '{timestamp}:{body}', encoding: 'base64',
   timestamp: { header: 'x-front-request-timestamp', unit: 'epochMs' }, deliveryId: { body: ['payload.id'] },
   challenge: { when: { path: 'type', equals: 'sync' }, echo: { header: 'x-front-challenge' }, text: true } };
+// `hmac` of the body alone, its time read from the signed body and checked within a minute (Toggl Track)
+const bodyTime: Webhook = { kind: 'hmac', header: 'x-webhook-signature-256', prefix: 'sha256=',
+  timestamp: { path: 'timestamp', unit: 'iso8601', toleranceSeconds: 60 } };
 ```
 
 ## Receiving a delivery

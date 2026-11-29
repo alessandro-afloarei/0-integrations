@@ -32,7 +32,8 @@ const me = await api.json('/users/me');
 - `baseUrl` replaces the entry's base, for a test server or another path or version on the provider's host: used as
   given, neither filled nor checked against `http.host`, but like every URL the library sends to it must parse and be
   https with no username or password, and for an entry whose host is templated it must keep the filled base's origin
-  (`TypeError('base_host_refused: <entry id>')`, before the token is read).
+  (`TypeError('base_host_refused: <entry id>')`, before the token is read). An operation the entry sends to a named
+  base of `http.bases` stays there.
 - `clientId`: the app's OAuth client id, for an entry whose sign-in is OAuth 2 and whose `http.headers` name
   `{clientId}` (Deel's `x-client-id`): the types require it there and refuse it on a key or token sign-in and on an
   OAuth 2 sign-in whose headers do not name it, and a client without it, or with a blank one, is `template_missing`
@@ -98,7 +99,10 @@ address, and a name that resolves to one, as
 `ProviderHttpError('request_failed', null, 'address_blocked')`, never retried. It dials only an address its own lookup
 checked, and checks the connected address again before a byte is written, so a name rebound to a private address
 between the two is refused. It answers a redirect without following it, as `redirect: 'manual'` does. It asks for no
-compression (`accept-encoding: identity`, replacing a caller's), and decodes none.
+compression (`accept-encoding: identity`, replacing a caller's), and decodes none. A body of a stated length sends
+exactly that many bytes, or the request fails. Its 2xx is answered only once all of it was sent and counted, so a
+server that accepts before the end never hides a length that differs; any other status is answered as it arrives (a
+401 before the end is a 401, whatever became of the upload).
 
 An entry whose host the person types uses it when the app passes no `fetch`:
 
@@ -161,6 +165,42 @@ An operation's dotted id is a path on the client: `'pages.markdown'` is `api.pag
 - The answer is read by the operation's `result`: undeclared keys are dropped, and an answer that does not fit is
   `invalid_response`. With no `result` the answer is `unknown`, and a 2xx with an empty body (a 202, a 201, a 204)
   answers `null`; any other answer without JSON is `invalid_response`. With `notFound: 'null'` a 404 answers `null`.
+  With `noContent: 'null'` an empty 204 answers `null` though a `result` is declared, and ends a paged operation's walk
+  as a page with no records; any other empty answer to it is still `invalid_response`.
+- An operation declared on a named base (`base: 'api'`, one of `http.bases`) is sent there with the same credential and
+  headers; a redirect it answers is followed only on that base's origin, and a paged one's next links are read there.
+  A name the entry does not declare, a base with a placeholder, or one the URL parser refuses is
+  `TypeError('base_unknown: <name>')`, `TypeError('base_templated: <name>')` or `TypeError('base_host_refused: <id>')`
+  when the client is built, before the token is read.
+- A multipart operation sends its form arguments as `multipart/form-data` parts in the order the entry declares them: a
+  file part takes a `Blob` (a `File`'s name is its filename; `fs.openAsBlob(path)` reads one from disk as it is sent,
+  without holding it in memory: keep the file unchanged until the call ends), any other a string, a number, a boolean, or an object or list sent as its JSON. A string, a byte array
+  or a stream given for a file part is `param_invalid`, and so is a `Blob` whose own `size` or `type` says other than
+  its bytes; the request is sent from a copy over the same bytes, read from disk only as it is sent. The body is built once, with its exact length, and sent again as
+  the same bytes on a renewal or a same-origin 307 or 308; a multipart call is never retried.
+- A body parameter of type `'bytes'` (never `nullable`) sends a `Blob` as the whole body, or, left out where it is
+  optional, no body and no content type; given, the body has the `Blob`'s type (else
+  `application/octet-stream`) over any other and its size as the length (an app's or a call's own `transfer-encoding`
+  is dropped); a renewal or a same-origin 307 or 308 sends it again
+  whole. A file's bytes, raw or multipart, are never sent again after a 429, a 5xx or a network failure, whatever the
+  operation's `kind`.
+- A download (`result: 'bytes'`) answers the platform `Response`, its body unread: buffer it
+  (`await response.arrayBuffer()`) or stream it (`response.body`); a body that breaks rejects that read with
+  `TypeError('terminated')` and is never sent again. `timeoutMs` bounds the wait for the headers, and the call's
+  `signal` the body, for as long as it can be read, once the call has returned too. A download its provider redirects
+  to another origin (a signed storage host) follows that hop with
+  no credential and none of the call's headers, through the address guard unless the app passes its own `fetch`
+  (a query credential's name its `Location` repeats is dropped; a `Location` holding the credential in any form the
+  request sent it, the token or a Basic pair's base64 among them, raw, encoded again, decoded or in another case, compared
+  as bytes (non-ASCII text by its UTF-8 and, where a header carried it, its one-byte form), is
+  refused), sent
+  once: an error that other host answers, or any rejection of that hop's fetch (a transport failure, or whatever an
+  app's own fetch throws) but the address guard's refusal and the caller's abort, is `request_failed`, detail
+  `redirect_host_answered`, never the provider's `rejected`, `not_found` or `unavailable`, and a 2xx it answers is
+  handed over as it is, never read by the entry's `errors` rules; a hop to http, with a username or a password, or a 307 or 308 that would resend a body there, is `request_failed`,
+  detail `redirect_refused`, and one to a blocked address literal (`169.254.169.254`) is `address_blocked`, whatever
+  fetch sends it. A `path` parameter declared `segments` takes a value of several `/`-separated segments (an object
+  key), each encoded; an empty segment, `.` or `..` is `param_invalid` before anything is sent.
 - A paged operation is read with `for await`. It yields the records at `records`, or, with no `records`, the elements of
   a list `result` (an answer that is a list), page by page; a record that does not fit is skipped, and the `onSkipped(ids)` option hears once from each page that skipped any.
 
@@ -174,7 +214,9 @@ A wrong entry throws when its client is built: a URL that is not a well-formed t
 parameter with no place in the request, such as a body or form parameter on a GET, the two in one operation, or a
 header parameter on GraphQL, `nullable`, not a scalar or named `content-type`, `host` or a sign-in's credential header
 (`param_unplaced: <id> <name>`), `json: true` on a GET, a GraphQL operation or one with a body or form parameter
-(`json_unplaced: <id>`), a paging
+(`json_unplaced: <id>`), `'bytes'` other than a read's whole `result` (a download is a GET, or a POST declared `kind: 'read'`), or an upload on a paged operation (`bytes_unplaced: <id>`), `multipart` on a GET, a GraphQL or a paged
+operation, a read, or beside `json` or a body parameter (`multipart_unplaced: <id>`), `noContent` on an operation that is
+no read, has no `result` or is a download (`no_content_unplaced: <id>`), a paging
 shape the entry does not declare (`paging_unknown: <name>`), `notFound` on a paged operation (`not_found_paged: <id>`), a `records` path that leads
 to no list in the `result` (`records_unshaped: <id>`), an operation on a `page`, `offset` or `last` shape whose `records` is
 not the shape's `list` (`records_unpaged: <id>`), a GraphQL operation on a shape whose `send` is not `variables`, or

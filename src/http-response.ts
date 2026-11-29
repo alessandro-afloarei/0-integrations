@@ -27,6 +27,8 @@ const credentials = new WeakMap<ProviderResponse, readonly string[]>();
 
 /** The 2xx answers whose body held nothing but whitespace, which an operation with no result reads as null. */
 export const emptyAnswers = new WeakSet<ProviderResponse>();
+/** The answers another host gave a download's hop away from the provider: never the provider's, so never classified. */
+export const foreignAnswers = new WeakSet<ProviderResponse>();
 
 /** Records the credentials `response`'s request sent; only the HTTP client calls it. */
 export function sentWith(response: ProviderResponse, sent: readonly string[]): ProviderResponse {
@@ -107,6 +109,7 @@ export function backoffMs(maxWaitMs: number, n: number): number {
 
 /** An entry's answer as an error, or null: revoked codes, then `errors.rules`, then a declared rate limit, then the status. */
 export function classify(entry: Pick<Entry, 'http' | 'errors'>, response: ProviderResponse, now = Date.now()): Error | null {
+  if (foreignAnswers.has(response)) return null;
   const { status, headers, data: body } = response;
   const ok = status >= 200 && status < 300;
   const errors = entry.errors ?? {};

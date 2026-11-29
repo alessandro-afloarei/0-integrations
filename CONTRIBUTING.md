@@ -67,9 +67,18 @@ one takes five steps:
      declares the page's sets as `anyOf`; a header the page requires on one operation is a required `header` parameter
      (PagerDuty's `From`); a header whose value the page fixes for one operation is a required `header` parameter
      whose type is that value (Cal.com's `cal-api-version`); an `enum` lists two or more values;
+   - a read whose answer is a file's bytes is a download, `<items>.download` or `<objects>.download`, its `result`
+     `'bytes'`; a path value that holds an object key's `/` is a `path` parameter declared `segments`;
+   - a request whose page requires a `multipart/form-data` body declares `multipart: true`, its `form` parameters its
+     parts, in the page's order; a file part is a `form` parameter of type `'bytes'`;
+   - an upload whose page takes the file's bytes as the whole body declares one `body` parameter of type `'bytes'`;
+   - an operation whose page puts it on another fixed base of the provider (another path outside a base that holds an
+     id, or a second host) names that base, written out in `http.bases`, as its `base`;
    - a request with no body parameter whose page marks its body required, or states that every request carries a JSON
      object, declares `json: true` (identify's request and a request revoke too), so it sends `{}`; never on a GET, a
      GraphQL call or a form operation;
+   - a read whose own page states a 204 with no body when there is nothing (an empty list, a record that is not there)
+     declares `noContent: 'null'` beside its `result`; a status page that lists 204 for every request is no statement;
    - a value the page fixes (a "Must be …", the one value an operation takes) is a literal type: `send: true`,
      `actor_type: 'agent'`, at the top level, inside an object or in each list element, so the call states it; never in
      a `result`;
@@ -106,6 +115,17 @@ one takes five steps:
      bank details, pay, a date of birth, a home address, health data, a background check's result), a read whose media
      type or parameter chooses a profile is fixed by a literal to the profile without personal data, a webhook whose
      deliveries can carry such data says so in its comment, in the page's words, and every write is `kind: 'write'`;
+   - a `storage` entry declares nothing that destroys or publishes data (no delete, overwrite, move, rename, copy onto a
+     name, share link or public URL, permission, ACL or policy change, pre-signed URL, key or lifecycle rule) and sends
+     no header that acts as another user or an admin; a write only adds (a folder or container create, an upload ticket
+     whose lifetime is fixed or stated, an upload from a URL or of a file's bytes that a literal or the page keeps from
+     overwriting, private where the provider publishes by default), each guard a literal on a `required` parameter with
+     no `key?` above it; every operation declares a `result`, none holds `'unknown'`, no result key is a link to content
+     (one that is or ends in `url`, `uri`, `href` or `link`, or holds `download`, `preview`, `thumbnail`, `playback`,
+     `signed`, `share` or `embed`; the table test lists the one exception, an upload ticket's answer on a write), and the
+     leading comment names the keys left out; the scope is the narrowest, never one that can change sharing or
+     permissions, an account-wide key's `help` asks for the narrowest key and its comment says what the key reaches, and
+     every write is `kind: 'write'`;
    - a `page` or `offset` list is paged once its page states where its numbering starts, even when no page says what a
      request past the end answers: the walk ends on an empty list, and fails on a page whose list has the same JSON text
      as the one before's or the first's (`page_repeated`) or on the provider's own error. It declares `first` only where
@@ -122,6 +142,9 @@ one takes five steps:
      the server refuses it (Slack's `pkce_not_allowed`), or where a real sign-in fails with it on (the entry's comment
      then says what was seen); a stated refusal is cited in the entry's comment. A page that does not mention PKCE is
      no reason;
+   - an OAuth 2 client authenticates by HTTP Basic with `clientAuth: 'basic'`, the pair form-encoded first, and with
+     `'basicRaw'`, the pair as given, only where the page says the header takes the raw value or writes it as
+     `base64(client_id:client_secret)` with no encoding step; a sample's command alone states nothing;
    - the key's `help` names the credential the operations need (a token type, scopes, an access level, a role, an
      expiry default) when the docs make it matter.
 
@@ -178,7 +201,9 @@ entry:
   one in its `url`, whose host placeholder needs `http.host`), sends the secret field in its body or Basic, and its
   `send` names no secret field; a sign-in's field names are unique; a field's `choices` are a non-empty list of
   unique values holding its `default`, each of them and the `default` fills every declared URL to a host `http.host`
-  takes, and a secret field has neither; a host chosen from `choices` needs a domain in `http.host`, never `'*'`, and
+  takes, and a secret field has neither; an `optional` field is plain, has neither, and is named only as a whole
+  `http.headers` value (`'{orgId}'`), declared where the page says some accounts need the header and others do not; a
+  host chosen from `choices` needs a domain in `http.host`, never `'*'`, and
   at most one such field fills a host on each sign-in (an environment that moves two hosts declares its live ones), and
   may stand beside the API host the token answer names (Zoho's data centre), never beside an `http.bases` value; an
   OAuth 2 sign-in's `send` is a header or Basic, never `query`, and names no secret field, and its `repeat` names
@@ -205,7 +230,8 @@ entry:
   literal type, no literal is empty or differs from a type name by its case or one edit (`'strng'`, `'Integer'`), no
   parameter whose type is a literal is `nullable` (it would send `null` beside its one value), a paged operation names
   a declared shape and no `notFound` (a GraphQL one, a shape sent in `variables`; an operation with a path, never
-  one), a records path leads to a list (on a `page`, `offset` or `last` shape, the shape's `list`) through object keys
+  one), `noContent` stands only on a read with a `result` that is no `'bytes'`, a records path leads to a list (on a `page`, `offset` or
+  `last` shape, the shape's `list`) through object keys
   (a `key?` named without its `?`; a `?` in the path is refused) and canonical list indexes (`boards.0`, never `01`),
   one whose records list is itself a `key?` in its `result`, on a `page` or `offset` shape, declares a `total`, `first`
   is `1` on `page` and `0` or `1` on `offset`, never beside `zeroBased`, an `anyOf` has two or more sets whose paths

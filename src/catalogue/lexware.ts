@@ -28,8 +28,10 @@ const docs = 'https://developers.lexware.io/partner/docs/';
 export const lexware = defineProvider({
   id: 'lexware', name: 'Lexware Office', docs,
   categories: ['finance'],
+  // The token, refresh and revoke requests take HTTP Basic as the page writes it, "BASE64({clientId}:{clientSecret})":
+  // the pair raw, not form-encoded first. No real exchange has been recorded yet.
   auth: [{ kind: 'oauth2', authorizeUrl: 'https://app.lexware.de/oauth2/authorize', tokenUrl: 'https://app.lexware.de/oauth2/token',
-    clientAuth: 'basic', authorizeParams: { response_type: 'code' } },
+    clientAuth: 'basicRaw', authorizeParams: { response_type: 'code' } },
   { kind: 'key', fields: [{ name: 'apiKey', title: 'API key', secret: true,
     help: 'For your own Lexware Office account: the private API key from https://app.lexware.de/addons/public-api. An app for other accounts connects with OAuth 2: the API terms forbid asking for another licensee\'s key.' }] }],
   // One connection per Lexware user and client: a new authorization code revokes the earlier connection.

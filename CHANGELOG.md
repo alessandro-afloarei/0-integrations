@@ -6,6 +6,80 @@ Nothing here is released yet.
 
 - New: a key sign-in may sign every request with AWS Signature Version 4 (`send: { sigv4 }`).
 - New: an entry's answers may be XML (`http.xml`), read strictly, every leaf as text.
+- New: an operation may name a fixed base of `http.bases` (`base`): its request and the sign-in's credential go to that
+  base, and an app's own `baseUrl` never moves it. OneSignal lists and reads its messages (`messages.list`,
+  `messages.get`).
+- New: a download answers the platform `Response` with its body unread (`result: 'bytes'`); a path value may hold
+  several segments (`segments`), an empty segment, `.` or `..` refused before anything is sent. The call's `signal`
+  stops the body for as long as it can be read, once the call has returned too.
+- New: a download's redirect to another origin is followed with no credential and none of the entry's, the app's or
+  the call's headers, and no later hop carries the credential; a `Location` that holds the credential in any form
+  it was sent, compared as bytes, is refused; an error the other host answers, and any failure of
+  that hop's fetch but an address refusal or the caller's abort, is `request_failed`.
+- New: `multipart: true` sends an operation's form parameters as parts, a file part from a `Blob`, and a `body`
+  parameter of type `'bytes'` sends a file's bytes as the whole body. A file is passed as a `Blob` (a `File` is one),
+  never a stream, and a request that carries one is a write: never retried after a 429, a 5xx or a network failure; a
+  token renewal (after a 401 answered before the upload's end, too) or a same-origin 307 or 308 sends the same bytes
+  again. An upload is never paged.
+- New: the `storage` category (file storage and sync, object storage, media and asset storage): its entries declare
+  nothing that deletes, overwrites, moves, shares or publishes data, and no result names a link to content.
+- New entries: ImageKit (it uploads a private file that never overwrites), OneDrive (it downloads a file) and Supabase
+  Storage (it lists buckets, uploads a new object and downloads one; a path in use is refused, and no `x-upsert` header
+  is sent).
+- Hiver adds a note to a conversation (`notes.create`, a multipart body). Salesloft adds a person to a cadence
+  (`cadenceMemberships.create`): the cadence's steps then run, and an email step may email the person; its sign-in also
+  asks `cadences:write`.
+- Testing: `RecordedCall` and a derived fake's `FakeCall` carry a request's raw bytes (`bytes`). A derived fake parses
+  a multipart body, keeps each upload's bytes for that object's download, and answers a download with a 302 to a
+  second origin that serves the bytes only to a request carrying no credential.
+- New for contributors: the end-to-end sweep's bytes step uploads a file's bytes to every entry that declares an upload
+  and a download and downloads the same bytes back, checks that an upload answered 429 or 503 is never sent again, and
+  that a download cut short is an error.
+- Agile CRM's contacts list walks every page by the cursor in its last contact and declares its contacts; a contact
+  read declares the contact. An account with no contact ends the walk (an empty 204), and a contact that is not there
+  answers `null`.
+- Zoho Recruit lists the stages and the statuses mapped to each (`stages.list`; for an account with applications
+  enabled, the default pipeline's), paged; its consent also asks `ZohoRecruit.settings.stage.READ`, so a connection
+  made before needs a new consent to read them.
+- Reply.io's Organization API keys connect: an optional acting user ID is sent as `x-user-id` when given.
+- Chatwork's `messages.list` asks for the latest messages, up to 100, on every call (`force: '1'`, which a call states).
+- New for contributors: the sweep calls every operation with each fixed value changed and expects it refused with
+  nothing sent, and answers each sign-in's first write 429 and expects it reported after the one request: only a call
+  marked idempotent is retried.
+- New: the derived fake is strict: it answers 400 `invalid_request` to a request that breaks a declared operation's
+  literals or leaves out a required parameter.
+- New: a plain field may be `optional`; a header that is exactly its value is then sent only when it is given, and an
+  entry whose plain fields are all optional takes its calls without `values`. JumpCloud's multi-tenant admins connect.
+- New: `noContent: 'null'` reads a 204 with no body as `null`, or as a walk's end, on a read whose page states it;
+  Chatwork's messages and contacts lists declare their records.
+- Lexware Office, Constant Contact and Deel send their client credentials raw; Linear and Plain check their
+  deliveries' age; Breezy HR verifies its webhook.
+- New: Checkr's deauthorize ends a connection's link to the app (`revokeGrant`).
+- Fix: a webhook declared with only digits between an unchecked timestamp and the body, the URL or the method is
+  refused (`{body}{timestamp}`, `{body}0{timestamp}`, `{timestamp}0{body}`, `{url}{timestamp}`), and so is one with the
+  URL or the method after the body with only digits between (`{timestamp}{body}{url}`); the body alone directly after
+  the timestamp still verifies when it begins with no digit. The catalogue's table test refuses such a template in a
+  catalogue entry, and `verifyWebhook` refuses every delivery of an app's own entry that declares one (the types do not
+  refuse the template). Such an app declares that webhook only with a checked timestamp, where the provider's page
+  states a window (no release had `unchecked`).
+- Breaking: a webhook with the body, the URL or the method on both sides of its timestamp is refused, checked or not
+  (`{url}.{timestamp}.{body}`, `{url}{timestamp}{body}`): the URL or the body may hold the separator and digits, so a
+  delivery with bytes moved across the timestamp still verified inside the window. The catalogue's table test refuses
+  such a template in a catalogue entry, and `verifyWebhook` refuses every delivery of an app's own entry that declares
+  one (the types do not refuse the template). No declared provider signs one.
+- Fix: a webhook timestamp read as epoch digits is `0` or begins with no `0`; one that begins with `0` is refused, so
+  a body's trailing zeros cannot move into a timestamp signed directly after it. An app's own entry needs no change:
+  only a provider that wrote its epoch with a leading `0` would be refused, and no declared provider does.
+- Fix: `verifyWebhook` copies a delivery's body once, into memory of its own, and the first-byte check, the signature
+  and a body time read that copy: a buffer the app shares and rewrites, a `rawBody` getter, or a body whose `valueOf`,
+  getters or methods hand over other or shared memory, cannot hand them different bytes. `challengeAnswer` echoes and
+  verifies one such copy. A `rawBody` is a `Uint8Array`, a `Buffer`, an `ArrayBuffer`, or a string read as UTF-8;
+  memory another thread may change (a `SharedArrayBuffer`, or a view over one) and anything else (a list, a `DataView`)
+  is `false`, and null for `challengeAnswer`, `eventIds` and a body `deliveryId` (a header one reads no body).
+- New: a webhook timestamp may be read from the signed body (`timestamp.path`) where the page asks a check of it;
+  Toggl Track checks its deliveries' age.
+- New: `clientAuth: 'basicRaw'` sends an OAuth 2 client's id and secret raw in HTTP Basic, where the provider's page
+  says so; a client id holding `:` is refused before the secret is read. Remote is a new entry.
 - New: a sign-in host chosen from a field's list may stand beside an API host the token answer names; an OAuth 2
   sign-in may say how its token travels (`send`: a header or Basic, never the query, which an entry built without the
   types is refused before the token is read: `oauth_send_query`).

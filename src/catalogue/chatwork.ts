@@ -3,7 +3,8 @@ import { defineProvider } from '../catalogue.js';
 /** Chatwork: OAuth 2, or an API token in `x-chatworktoken`; a 429 past 300 requests in five minutes
  * (https://developer.chatwork.com/docs/endpoints). An OAuth client's scopes are fixed when it is registered: register the
  * declared ones, `offline_access` included, or the authorize fails with 5003 (https://developer.chatwork.com/docs/oauth).
- * `messages.create` posts to everyone in the room. The message and contact lists answer 204 when empty: no result. */
+ * `messages.create` posts to everyone in the room. The message and contact lists answer an empty 204 when there are none
+ * (`noContent`); a message's and a contact's avatar URL are left out. */
 const ref = 'https://developer.chatwork.com/reference';
 
 export const chatwork = defineProvider({
@@ -23,11 +24,18 @@ export const chatwork = defineProvider({
     'rooms.list': { docs: `${ref}/get-rooms`, path: '/rooms',
       result: [{ room_id: 'integer', name: 'string', type: 'string', last_update_time: 'integer' }] },
     'messages.list': { docs: `${ref}/get-rooms-room_id-messages`, path: '/rooms/{room_id}/messages',
-      params: { room_id: { in: 'path', type: 'integer', required: true }, force: { in: 'query', type: 'integer' } } },
+      params: { room_id: { in: 'path', type: 'integer', required: true },
+        force: { in: 'query', type: '1', required: true,
+          description: 'Always 1: the latest messages, up to 100. 0, the default, answers only those new since the last read.' } },
+      noContent: 'null',
+      result: [{ message_id: 'string', account: { account_id: 'integer', name: 'string' }, body: 'string', send_time: 'integer',
+        update_time: 'integer' }] },
     'messages.create': { docs: `${ref}/post-rooms-room_id-messages`, method: 'POST', path: '/rooms/{room_id}/messages',
       params: { room_id: { in: 'path', type: 'integer', required: true }, body: { in: 'form', type: 'string', required: true },
         self_unread: { in: 'form', type: 'integer', description: '1 leaves the message unread for you; 0, the default, marks it read.' } },
       result: { message_id: 'string' } },
-    'contacts.list': { docs: `${ref}/get-contacts`, path: '/contacts' },
+    'contacts.list': { docs: `${ref}/get-contacts`, path: '/contacts', noContent: 'null',
+      result: [{ account_id: 'integer', room_id: 'integer', name: 'string', chatwork_id: 'string', organization_id: 'integer',
+        organization_name: 'string', department: 'string' }] },
   },
 });

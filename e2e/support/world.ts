@@ -42,7 +42,7 @@ export async function openWorld(): Promise<World> {
     const method = req.method ?? 'GET';
     const body = Buffer.concat(chunks);
     const request = new Request(origin + (req.url ?? ''), { method, headers, ...(['GET', 'HEAD'].includes(method) ? {} : { body }) });
-    const call = { method, url: request.url, headers: Object.fromEntries(request.headers), body: body.toString('utf8') };
+    const call = { method, url: request.url, headers: Object.fromEntries(request.headers), body: body.toString('utf8'), bytes: new Uint8Array(body) };
     seen.push(call);
     const raw = scripts.find(([match, answers]) => answers.length > 0 && match(call))?.[1].shift();
     if (raw) { raw(req, res); return; }
@@ -65,11 +65,14 @@ export async function openWorld(): Promise<World> {
     async fetch(input, init) {
       const request = new Request(input, init);
       const url = new URL(request.url);
-      const body = ['GET', 'HEAD'].includes(request.method) ? undefined : await request.arrayBuffer();
       const loopback = url.hostname === '127.0.0.1' || url.hostname === 'localhost';
+      // A body of a stated length (a file's) goes on as the stream it is, so the socket carries that length; any other
+      // is read first, as before.
+      const stated = request.body !== null && request.headers.has('content-length');
+      const body = ['GET', 'HEAD'].includes(request.method) || stated ? undefined : await request.arrayBuffer();
       const answer = await (loopback ? loopbackFetch(input, init)
         : globalThis.fetch(at + url.pathname + url.search, { method: request.method, headers: [...request.headers, ['x-world-origin', url.origin]],
-          redirect: 'manual', signal: request.signal, ...(body ? { body } : {}) }));
+          redirect: 'manual', signal: request.signal, ...(stated ? { body: request.body, duplex: 'half' } : body ? { body } : {}) }));
       const location = answer.headers.get('location');
       if (request.redirect !== 'manual' && answer.status >= 300 && answer.status < 400 && location !== null) {
         throw new Error(`world: a redirect to ${location} was asked to be followed; follow it by hand`);

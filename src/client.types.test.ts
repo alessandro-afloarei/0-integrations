@@ -56,6 +56,8 @@ const acme = defineProvider({
     // A list at the answer's top level is the records themselves.
     'builds.list': { path: '/builds', paging: 'cursor', result: [{ id: 'string', 'number?': 'integer' }] },
     user: { path: '/user' },
+    // An empty 204 answers null, whatever the result.
+    'rooms.list': { path: '/rooms', noContent: 'null', result: [{ id: 'string' }] },
     viewer: {
       kind: 'read', graphql: 'query Viewer($first: Int) { viewer { id name teams(first: $first) { nodes { id } } } }',
       params: { first: { in: 'variables', type: 'integer' } },
@@ -80,6 +82,7 @@ function typed() {
   expectTypeOf<Yielded<ReturnType<typeof api.pages.all>>>().branded.toEqualTypeOf<{ n: number; next?: string }>();
   expectTypeOf<Yielded<ReturnType<typeof api.builds.list>>>().branded.toEqualTypeOf<{ id: string; number?: number }>();
   expectTypeOf<Awaited<ReturnType<typeof api.issues.get>>>().branded.toEqualTypeOf<{ id: string; assignee?: string; raw: unknown } | null>();
+  expectTypeOf<Awaited<ReturnType<typeof api.rooms.list>>>().branded.toEqualTypeOf<{ id: string }[] | null>();
   expectTypeOf<Awaited<ReturnType<typeof api.issues.create>>>().branded.toEqualTypeOf<{ id: string; url: string }>();
   expectTypeOf<Awaited<ReturnType<typeof api.viewer>>>()
     .branded.toEqualTypeOf<{ viewer: { id: string; name: string; teams: { nodes: { id: string }[] } } }>();
@@ -229,4 +232,32 @@ test('defineProvider keeps an entry with operations', () => {
   expect(savedHeaders).toBeTypeOf('function');
   expect(acme.id).toBe('acme');
   expect(typed).toBeTypeOf('function');
+});
+
+test("a download's method answers the platform Response, or null with notFound; a segments path value is a string", () => {
+  const stored = defineProvider({ id: 'stored', name: 'Stored', auth: [{ kind: 'key' }], http: { baseUrl: 'https://api.stored.test' },
+    operations: {
+      'objects.download': { path: '/object/{path}', result: 'bytes', params: { path: { in: 'path', type: 'string', required: true, segments: true } } },
+      'items.download': { path: '/items/{id}', result: 'bytes', notFound: 'null', params: { id: { in: 'path', type: 'string', required: true } } },
+    } });
+  const api = client(stored, { token: 'k' });
+  expectTypeOf(api.objects.download).toBeCallableWith({ path: 'a/b' });
+  // @ts-expect-error a segments path value is a string
+  expectTypeOf(api.objects.download).toBeCallableWith({ path: 1 });
+  expectTypeOf(api.objects.download).returns.toEqualTypeOf<Promise<Response>>();
+  expectTypeOf(api.items.download).returns.toEqualTypeOf<Promise<Response | null>>();
+  expect(api.objects.download).toBeTypeOf('function');
+});
+
+test("a multipart file part takes a Blob, a File included, and nothing else", () => {
+  const parted = defineProvider({ id: 'parted', name: 'Parted', auth: [{ kind: 'key' }], http: { baseUrl: 'https://api.parted.test' },
+    operations: { 'files.create': { method: 'POST', path: '/files', multipart: true,
+      params: { file: { in: 'form', type: 'bytes', required: true }, name: { in: 'form', type: 'string' } } } } });
+  const api = client(parted, { token: 'k' });
+  expectTypeOf(api.files.create).toBeCallableWith({ file: new Blob(['x']) });
+  expectTypeOf(api.files.create).toBeCallableWith({ file: new File(['x'], 'x.txt'), name: 'x' });
+  // @ts-expect-error a file part is a Blob, never a string
+  expectTypeOf(api.files.create).toBeCallableWith({ file: 'x' });
+  // @ts-expect-error nor a byte array
+  expectTypeOf(api.files.create).toBeCallableWith({ file: new Uint8Array([1]) });
 });

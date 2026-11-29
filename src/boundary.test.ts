@@ -1,10 +1,12 @@
+import { createHmac } from 'node:crypto';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { defineProvider, type Entry } from './catalogue.js';
 import { client } from './client.js';
 import { finishConnect, startConnect } from './connect.js';
 import { ProviderHttpError } from './errors.js';
 import { authorizeUrl, exchangeCode, refreshGrant, requestToken, revokeGrant, tokenSource } from './oauth.js';
-import { fakeFetch, fakeProvider, respondFrom } from './testing.js';
+import { fakeDelivery, fakeFetch, fakeProvider, respondFrom } from './testing.js';
+import { challengeAnswer, deliveryId, verifyWebhook } from './webhooks.js';
 
 /** Every read of a caller's object, each plain object and list nested in it wrapped in a Proxy that counts, in order with
  * the secret reads (a secret path read, the token function called) and the requests the stub fetch received. */
@@ -79,6 +81,40 @@ const kept = defineProvider({ ...minted, save: { account: 'id' }, http: { baseUr
 const regional = defineProvider({ id: 'regional', name: 'Regional', fields: [{ name: 'sub', title: 'Sub' }, { name: 'region', title: 'Region' }, { name: 'apiKey', title: 'Key', secret: true }],
   auth: [{ kind: 'key', send: { header: 'x-auth' } }], http: { baseUrl: 'https://{sub}.regional.test', host: '*.regional.test', headers: { 'x-region': '{region}' } },
   identify: { request: { path: '/me' } } });
+/** A plain field that may be left blank: its whole-value header is then not sent. */
+const tenancy = defineProvider({ id: 'tenancy', name: 'Tenancy', fields: [{ name: 'apiKey', title: 'Key', secret: true }, { name: 'orgId', title: 'Organization', optional: true }],
+  auth: [{ kind: 'key', send: { header: 'x-api-key' } }], http: { baseUrl: 'https://api.tenancy.test', headers: { 'x-org-id': '{orgId}' } }, identify: { request: { path: '/me' }, id: 'id' } });
+/** An OAuth 2 entry whose one plain field is optional: every call may leave `values` out. */
+const parented = defineProvider({ id: 'parented', name: 'Parented', fields: [{ name: 'orgId', title: 'Organization', optional: true }],
+  auth: [{ kind: 'oauth2', authorizeUrl: 'https://auth.parented.test/authorize', tokenUrl: 'https://auth.parented.test/token' }], scopes: { default: [] },
+  revoke: { url: 'https://auth.parented.test/revoke', token: ['refresh', 'access'] },
+  http: { baseUrl: 'https://api.parented.test', headers: { 'x-org-id': '{orgId}' } }, identify: { request: { path: '/me' }, id: 'id' } });
+/** Values whose optional field answers a value on its first read and blank after: one read decides presence and value. */
+const fickle = () => { let reads = 0; return { get orgId() { reads += 1; return reads === 1 ? 'org-1' : ''; } }; };
+/** The stub fetch, keeping the `x-org-id` each request sent. */
+const orgSent = (w: Watcher, sent: (string | null)[]) => (async (input: Request) => { sent.push(input.headers.get('x-org-id')); return w.fetch(input); }) as typeof fetch;
+
+const onBase = defineProvider({ ...keyed, http: { ...keyed.http, bases: { upload: 'https://upload.keyed.test/v1', templated: 'https://upload.keyed.test/{region}' } },
+  operations: { 'files.get': { base: 'upload', path: '/files/{id}', params: { id: { in: 'path', type: 'string', required: true } }, result: { id: 'string' } } } });
+const stored = defineProvider({ ...keyed, operations: { 'objects.download': { path: '/object/{path}', result: 'bytes',
+  params: { path: { in: 'path', type: 'string', required: true, segments: true } } } } });
+const redirected = defineProvider({ ...stored, http: { ...stored.http, headers: { 'x-region': '{region}' } },
+  operations: { ...stored.operations, 'objects.export': { method: 'POST', kind: 'read', path: '/export/{path}', result: 'bytes',
+    params: { path: { in: 'path', type: 'string', required: true } } } } });
+const queriedDownloads = defineProvider({ ...redirected, auth: [{ kind: 'key', send: { query: { api_key: '{apiKey}' } } }] });
+type Downloads = { objects: { download: (args: unknown) => Promise<unknown>; export: (args: unknown) => Promise<unknown> } };
+const SIGNED = 'https://signed.keyed.test/b.bin?sig=s';
+const uploads = defineProvider({ ...keyed, http: { ...keyed.http, headers: { 'x-region': '{region}', 'content-type': 'application/json' } },
+  operations: { 'files.create': { method: 'POST', path: '/files', multipart: true, result: { id: 'string' },
+    params: { name: { in: 'form', type: 'string', required: true }, file: { in: 'form', type: 'bytes', required: true } } } } });
+type Uploads = { files: { create: (args: unknown) => Promise<unknown> } };
+const rawly = defineProvider({ ...keyed, operations: { 'objects.create': { method: 'POST', kind: 'write', path: '/object/{path}', result: { id: 'string' },
+  params: { path: { in: 'path', type: 'string', required: true, segments: true }, file: { in: 'body', type: 'bytes', required: true } } } } });
+const guarded = defineProvider({ ...keyed, operations: { 'objects.create': { ...rawly.operations['objects.create'],
+  params: { ...rawly.operations['objects.create'].params, 'x-overwrite': { in: 'header', type: 'false', required: true } } } } });
+const movedTo = (location: string, status = 302) => () => new Response(null, { status, headers: { location } });
+/** `onBase` with one operation on `base`, as an app's own entry built without the types. */
+const basedOn = (base: string) => ({ ...onBase, operations: { op: { base, path: '/a' } } }) as Entry;
 
 const signedFields = [{ name: 'region', title: 'Region' }, { name: 'accessKeyId', title: 'Access key' }, { name: 'secretAccessKey', title: 'Secret key', secret: true }] as const;
 const signed = defineProvider({ id: 'signed', name: 'Signed', fields: signedFields,
@@ -99,6 +135,16 @@ const bareSigning = defineProvider({ ...bareBase, auth: [oauthAuth],
   revoke: { client: { url: 'https://{sub}.hosted.test/revoke', body: { token: '{token}', client_id: '{clientId}', client_secret: '{clientSecret}' }, token: 'access' } } });
 const bareRequesting = defineProvider({ ...bareBase, auth: [oauthAuth], revoke: { request: { method: 'POST', path: '/revoke' } } });
 const BLANK_ID = /template_missing: hosted \{clientId\}/u;
+/** Raw Basic client authentication: a colon in the client id would move Basic's split. */
+const raw = defineProvider({ ...hosted, auth: [{ ...oauthAuth, clientAuth: 'basicRaw' }] });
+const rawSigning = defineProvider({ ...signing, auth: [{ ...oauthAuth, clientAuth: 'basicRaw' }] });
+const rawRequesting = defineProvider({ ...requesting, auth: [{ ...requesting.auth[0], clientAuth: 'basicRaw' }] });
+const COLON_ID = /client_id_invalid: hosted/u;
+const colonClient = { clientId: 'c:x', clientSecret: 's' };
+/** Raw Basic sends the pair as UTF-8, which has no bytes for a lone surrogate; an empty secret is no secret. */
+const SURROGATE_ID = /header_value_invalid: hosted \{clientId\}/u;
+const SURROGATE_SECRET = /header_value_invalid: hosted \{clientSecret\}/u;
+const EMPTY_SECRET = /template_missing: hosted \{clientSecret\}/u;
 
 const CB = 'https://app.test/cb';
 type Api = ReturnType<typeof client<typeof keyed>>;
@@ -163,6 +209,51 @@ const cases: Case[] = [
   { name: 'a call whose credential header has a name the transport refuses', run: call(named, {}), refused: /header_value_invalid|request_failed/u },
   { name: 'a call whose own header has a name the transport refuses', run: call(keyed, { values: { region: 'eu' } }, '/a', { headers: { 'bad name': 'v' } }), refused: /request_failed/u },
   { name: 'a call whose JSON body cannot be serialized', run: call(keyed, { values: { region: 'eu' } }, '/a', { method: 'POST', json: { n: 1n } }), refused: /BigInt/u },
+  ...(['other', '__proto__', 'templated'] as const).map((base): Case => ({ name: `a client built with an operation on the base ${base}, which is no fixed \`http.bases\` value`,
+    run: w => client(basedOn(base), w.wrap({ token: w.token, fetch: w.fetch, values: { region: 'eu' } }, 'options') as never), refused: /base_unknown|base_templated/u })),
+  { name: 'a client built with an operation on a named base the URL parser refuses (a port past 65535)', refused: /base_host_refused/u,
+    run: w => client({ ...onBase, http: { ...onBase.http, bases: { upload: 'https://upload.keyed.test:99999/v1' } } },
+      w.wrap({ token: w.token, fetch: w.fetch, values: { region: 'eu' } }, 'options') as never) },
+  ...([['a paged download', { path: '/a', paging: 'cursor', result: 'bytes' }, /bytes_unplaced/u],
+    ['a multipart GET', { path: '/a', multipart: true }, /multipart_unplaced/u],
+    ["a 'bytes' query parameter", { path: '/a', params: { file: { in: 'query', type: 'bytes' } } }, /param_unplaced/u],
+    ['a download on a write', { method: 'POST', kind: 'write', path: '/a', result: 'bytes' }, /bytes_unplaced/u],
+    ["a nullable 'bytes' parameter", { method: 'POST', path: '/a', params: { file: { in: 'body', type: 'bytes', nullable: true } } }, /param_unplaced/u],
+    ['a paged raw upload', { method: 'POST', path: '/a', paging: 'cursor', params: { file: { in: 'body', type: 'bytes', required: true } } }, /bytes_unplaced/u],
+    ['a download beside noContent', { path: '/a', noContent: 'null', result: 'bytes' }, /no_content_unplaced/u],
+    ['noContent on a write', { method: 'POST', path: '/a', noContent: 'null', result: {} }, /no_content_unplaced/u]] as const).map(([what, op, refused]): Case => ({
+    name: `a client built with ${what}`, refused,
+    run: w => client({ ...keyed, operations: { op } }, w.wrap({ token: w.token, fetch: w.fetch, values: { region: 'eu' } }, 'options') as never) })),
+  { name: "an operation on a named base, the app's own baseUrl on another origin: its request and credential go to the named base alone", run: async w => {
+    const sent: string[][] = [];
+    const fetch = (async (input: Request) => { sent.push([input.url, input.headers.get('x-auth') ?? '']); return w.fetch(input); }) as typeof globalThis.fetch;
+    await (built(w, onBase, { fetch, values: { region: 'eu' }, baseUrl: 'https://proxy.app.test' }) as unknown as { files: { get: (args: unknown) => Promise<unknown> } })
+      .files.get(w.wrap({ id: 'f1' }, 'args'));
+    return sent;
+  }, check: result => { expect(result).toEqual([['https://upload.keyed.test/v1/files/f1', 'K eu tok']]); } },
+  ...(['a/../b', './x', 'a//b', ''] as const).map((path): Case => ({ name: `a download given the segments value ${JSON.stringify(path)}`,
+    run: async w => (built(w, stored, { values: { region: 'eu' } }) as unknown as Downloads).objects.download(w.wrap({ path }, 'args')), refused: /param_invalid: path/u })),
+  { name: "R4: a download answered by a 302 to another origin: the hop carries nothing the call set", run: async w => {
+    const sent: string[][] = [];
+    let hop = 0;
+    const fetch = ((input: Request) => { void w.fetch(input); sent.push([input.url, ...[...input.headers].map(([name]) => name).filter(name => name !== 'accept')]);
+      return Promise.resolve(hop++ === 0 ? movedTo(SIGNED)() : new Response('bytes')); }) as typeof globalThis.fetch;
+    await (built(w, redirected, { fetch, values: { region: 'eu' }, headers: { 'x-app': 'one' } }) as unknown as Downloads).objects.download(w.wrap({ path: 'a/b' }, 'args'));
+    return sent;
+  }, check: result => { expect(result).toEqual([['https://api.keyed.test/object/a/b', 'x-app', 'x-auth', 'x-region'], [SIGNED]]); } },
+  { name: "R4: a download answered by a 302 to another origin whose Location echoes the query credential's name: the hop's URL holds no api_key", run: async w => {
+    const sent: string[] = [];
+    let hop = 0;
+    const fetch = ((input: Request) => { void w.fetch(input); sent.push(input.url);
+      return Promise.resolve(hop++ === 0 ? movedTo('https://signed.keyed.test/b.bin?api_key=echo&sig=s')() : new Response('bytes')); }) as typeof globalThis.fetch;
+    await (built(w, queriedDownloads, { fetch, values: { region: 'eu' } }) as unknown as Downloads).objects.download(w.wrap({ path: 'a/b' }, 'args'));
+    return sent;
+  }, check: result => { expect(result).toEqual(['https://api.keyed.test/object/a/b?api_key=tok', SIGNED]); } },
+  ...([['a string', 'kit-bytes'], ['a byte array', new Uint8Array([1])], ['a stream', new ReadableStream()]] as const).map(([what, file]): Case => ({
+    name: `a multipart upload whose file part is ${what}`, refused: /param_invalid: file/u,
+    run: async w => (built(w, uploads, { values: { region: 'eu' } }) as unknown as Uploads).files.create(w.wrap({ name: 'n', file }, 'args')) })),
+  { name: 'a multipart upload of a File', run: async w => (built(w, uploads, { values: { region: 'eu' }, headers: { 'content-type': 'text/xml' } }) as unknown as Uploads)
+    .files.create(w.wrap({ name: 'n', file: new File(['kit-bytes'], 'f.txt') }, 'args')) },
   { name: 'authorizeUrl', run: w => authorizeUrl(hosted, w.wrap({ clientId: 'c', redirectUri: CB, scopes: ['a'], state: 's', codeChallenge: 'x', values: { sub: 'acme' } }, 'input')), quiet: true },
   { name: 'authorizeUrl given a blank state', run: w => authorizeUrl(hosted, w.wrap({ clientId: 'c', redirectUri: CB, scopes: ['a'], state: ' ', codeChallenge: 'x', values: { sub: 'acme' } }, 'input')), refused: /state_required/u },
   { name: 'authorizeUrl given a value its URLs refuse', run: w => authorizeUrl(hosted, w.wrap({ clientId: 'c', redirectUri: CB, scopes: ['a'], state: 's', codeChallenge: 'x', values: { sub: 'a/b' } }, 'input')), refused: /base_value_invalid/u },
@@ -216,6 +307,66 @@ const cases: Case[] = [
   { name: 'startConnect given a blank client id', run: async w => startConnect(bare, w.wrap({ clientId: '', redirectUri: CB, state: 's', values: { sub: 'acme' } }, 'input')), refused: BLANK_ID },
   { name: 'an OAuth finish given a blank client id', run: async w => finishConnect(bare, w.wrap({ client: { clientId: '', clientSecret: 's' }, code: 'k', redirectUri: CB, codeVerifier: 'v', fetch: w.fetch,
     onRevokeFailed: () => undefined, values: { sub: 'acme' } }, 'input')), refused: BLANK_ID },
+  { name: "a call whose optional field's getter answers a value, then blank: read once, the value sent", run: async w => {
+    const sent: (string | null)[] = [];
+    await built(w, tenancy, { values: fickle(), fetch: orgSent(w, sent) }).request('/a', {});
+    return sent;
+  }, check: result => { expect(result).toEqual(['org-1']); } },
+  { name: "a key finish whose optional field's getter answers a value, then blank: read once, the value sent", run: async w => {
+    const sent: (string | null)[] = [];
+    await finishConnect(tenancy, w.wrap({ secret: { apiKey: 'k' }, fetch: orgSent(w, sent), values: fickle() }, 'input'));
+    return sent;
+  }, check: result => { expect(result).toEqual(['org-1']); } },
+  { name: 'a call with no values on an entry whose plain fields are all optional: no header for the optional field', run: async w => {
+    const sent: (string | null)[] = [];
+    await built(w, tenancy, { fetch: orgSent(w, sent) }).request('/a', {});
+    return sent;
+  }, check: result => { expect(result).toEqual([null]); } },
+  { name: 'a key finish with no values on an entry whose plain fields are all optional: no header on identify', run: async w => {
+    const sent: (string | null)[] = [];
+    await finishConnect(tenancy, w.wrap({ secret: { apiKey: 'k' }, fetch: orgSent(w, sent) }, 'input'));
+    return sent;
+  }, check: result => { expect(result).toEqual([null]); } },
+  { name: 'a refresh and a revoke with no values on an entry whose plain fields are all optional: no header on either', run: async w => {
+    const sent: (string | null)[] = [];
+    // A token request's fetch is given a URL and its init, not a Request.
+    const fetch = (async (input: string, init?: RequestInit) => { sent.push(new Request(input, init).headers.get('x-org-id')); return w.fetch(input); }) as typeof globalThis.fetch;
+    await refreshGrant(parented, w.wrap({ clientId: 'c', clientSecret: 's' }, 'client'), 'r', w.wrap({ fetch }, 'input'));
+    w.phase();
+    await revokeGrant(parented, w.wrap({ refreshToken: 'r', client: { clientId: 'c', clientSecret: 's' }, fetch }, 'input'));
+    return sent;
+  }, check: result => { expect(result).toEqual([null, null]); } },
+  { name: 'a call given an optional field with an LF', run: call(tenancy, { values: { orgId: 'o\nrg' } }), refused: /header_value_invalid/u },
+  { name: 'a call given an optional field that is an object', run: call(tenancy, { values: { orgId: { id: 1 } } }), refused: /template_missing/u },
+  { name: 'a key finish given an optional field with an LF', run: async w => finishConnect(tenancy, w.wrap({ secret: { apiKey: 'k' }, fetch: w.fetch, values: { orgId: 'o\nrg' } }, 'input')),
+    refused: /header_value_invalid/u },
+  { name: 'exchangeCode under raw Basic', run: async w => exchangeCode(raw, w.wrap({ clientId: 'c', clientSecret: 's' }, 'client'), w.wrap({ code: 'k', redirectUri: CB, codeVerifier: 'v', fetch: w.fetch, values: { sub: 'acme' } }, 'input')) },
+  { name: 'exchangeCode under raw Basic given a client id holding `:`', run: async w => exchangeCode(raw, w.wrap(colonClient, 'client'), w.wrap({ code: 'k', redirectUri: CB, codeVerifier: 'v', fetch: w.fetch, values: { sub: 'acme' } }, 'input')),
+    refused: COLON_ID },
+  { name: 'refreshGrant under raw Basic given a client id holding `:`', run: async w => refreshGrant(raw, w.wrap(colonClient, 'client'), 'r', w.wrap({ fetch: w.fetch, values: { sub: 'acme' } }, 'input')), refused: COLON_ID },
+  { name: 'an RFC 7009 revoke under raw Basic given a client id holding `:`', run: async w => revokeGrant(raw, w.wrap({ accessToken: 'a', refreshToken: 'r', client: colonClient, fetch: w.fetch, values: { sub: 'acme' } }, 'input')),
+    refused: COLON_ID },
+  { name: 'an OAuth finish under raw Basic given a client id holding `:`', run: async w => finishConnect(raw, w.wrap({ client: colonClient, code: 'k', redirectUri: CB, codeVerifier: 'v', fetch: w.fetch,
+    onRevokeFailed: () => undefined, values: { sub: 'acme' } }, 'input')), refused: COLON_ID },
+  { name: 'authorizeUrl under raw Basic given a client id holding `:`', run: w => authorizeUrl(raw, w.wrap({ clientId: 'c:x', redirectUri: CB, scopes: ['a'], state: 's', codeChallenge: 'x', values: { sub: 'acme' } }, 'input')),
+    refused: COLON_ID },
+  { name: 'a client revoke under raw Basic given a client id holding `:`', run: async w => revokeGrant(rawSigning, w.wrap({ accessToken: 'a', client: colonClient, fetch: w.fetch, values: { sub: 'acme' } }, 'input')),
+    refused: COLON_ID },
+  { name: 'a revoke sent as a request under raw Basic given a client id holding `:`', run: async w => revokeGrant(rawRequesting, w.wrap({ accessToken: 'a', client: colonClient, fetch: w.fetch, values: { sub: 'acme' } }, 'input')),
+    refused: COLON_ID },
+  { name: 'startConnect under raw Basic given a client id holding `:`', run: async w => startConnect(raw, w.wrap({ clientId: 'c:x', redirectUri: CB, state: 's', values: { sub: 'acme' } }, 'input')), refused: COLON_ID },
+  { name: 'exchangeCode under raw Basic given a client id holding a lone surrogate', run: async w => exchangeCode(raw, w.wrap({ clientId: 'c\uD800', clientSecret: 's' }, 'client'),
+    w.wrap({ code: 'k', redirectUri: CB, codeVerifier: 'v', fetch: w.fetch, values: { sub: 'acme' } }, 'input')), refused: SURROGATE_ID },
+  { name: 'authorizeUrl under raw Basic given a client id holding a lone surrogate', run: w => authorizeUrl(raw, w.wrap({ clientId: 'c\uD800', redirectUri: CB, scopes: ['a'], state: 's',
+    codeChallenge: 'x', values: { sub: 'acme' } }, 'input')), refused: SURROGATE_ID },
+  { name: 'exchangeCode under raw Basic given an empty secret', run: async w => exchangeCode(raw, w.wrap({ clientId: 'c', clientSecret: '' }, 'client'),
+    w.wrap({ code: 'k', redirectUri: CB, codeVerifier: 'v', fetch: w.fetch, values: { sub: 'acme' } }, 'input')), refused: EMPTY_SECRET, allowed: ['input.codeVerifier', 'input.code', 'client.clientSecret'] },
+  { name: 'refreshGrant under raw Basic given a secret holding a lone surrogate', run: async w => refreshGrant(raw, w.wrap({ clientId: 'c', clientSecret: 's\uDFFF' }, 'client'), 'r',
+    w.wrap({ fetch: w.fetch, values: { sub: 'acme' } }, 'input')), refused: SURROGATE_SECRET, allowed: ['client.clientSecret'] },
+  { name: 'an RFC 7009 revoke under raw Basic given an empty secret', run: async w => revokeGrant(raw, w.wrap({ accessToken: 'a', refreshToken: 'r', client: { clientId: 'c', clientSecret: '' },
+    fetch: w.fetch, values: { sub: 'acme' } }, 'input')), refused: EMPTY_SECRET, allowed: ['input.refreshToken', 'input.accessToken', 'input.client.clientSecret'] },
+  { name: 'a client revoke under raw Basic given a secret holding a lone surrogate', run: async w => revokeGrant(rawSigning, w.wrap({ accessToken: 'a', client: { clientId: 'c', clientSecret: 's\uDFFF' },
+    fetch: w.fetch, values: { sub: 'acme' } }, 'input')), refused: SURROGATE_SECRET, allowed: ['input.accessToken', 'input.client.clientSecret'] },
   { name: 'a token finish whose header has a name the transport refuses', run: async w => finishConnect(mintedHeaded, w.wrap({ secret: { clientSecret: 's' }, fetch: w.fetch, values: { region: 'eu' } }, 'input')),
     refused: /invalid header name|request_failed/u },
   { name: "a signed call, with the app's x-amz-date and the call's authorization replaced", run: call(signed, { values: signedValues, headers: { 'x-amz-date': '19700101T000000Z' } }, '/a',
@@ -468,6 +619,157 @@ describe('what a step sends is what it read once, and checked, before a secret',
       .toEqual({ token: 1, requests: 3, sent: [['application/json', ''], ['application/json', ''], ['application/json', '']] });
   });
 
+  it("R4: a download's hop to another origin holds no authorization, no credential query, no header the entry, the app or the call set: one token read and two requests", async () => {
+    const queried = defineProvider({ ...redirected, auth: [{ kind: 'key', send: { query: { api_key: '{apiKey}' } } }] });
+    let hop = 0;
+    const http = fakeFetch([{ url: /./u, respond: () => (hop++ === 0 ? movedTo(SIGNED)() : new Response('bytes')) }]);
+    const { reads, token } = counting();
+    await client(queried, { token, values: { region: 'eu' }, headers: { 'x-app': 'one' }, fetch: http.fetch }).objects.download({ path: 'a/b' });
+    expect({ ...reads, sent: http.calls.map(sent => [sent.url, Object.keys(sent.headers).filter(name => name !== 'accept')]) })
+      .toEqual({ token: 1, sent: [['https://api.keyed.test/object/a/b?api_key=tok', ['x-app', 'x-region']], [SIGNED, []]] });
+  });
+
+  it("R4: a download's hop to another origin drops the query credential's names its Location echoes, and keeps the rest as written: one token read and two requests", async () => {
+    let hop = 0;
+    const http = fakeFetch([{ url: /./u, respond: () => (hop++ === 0 ? movedTo('https://signed.keyed.test/b.bin?api_key=echo&API_KEY=x&a=1%202&api%5Fkey=y')() : new Response('bytes')) }]);
+    const { reads, token } = counting();
+    await client(queriedDownloads, { token, values: { region: 'eu' }, fetch: http.fetch }).objects.download({ path: 'a/b' });
+    expect({ ...reads, sent: http.calls.map(sent => sent.url) })
+      .toEqual({ token: 1, sent: ['https://api.keyed.test/object/a/b?api_key=tok', 'https://signed.keyed.test/b.bin?API_KEY=x&a=1%202'] });
+  });
+
+  it.each(['https://signed.keyed.test/b?api_key=s3cr3t-Key', 'https://signed.keyed.test/s3cr3t-Key/b', 'https://signed.keyed.test/b#s3cr3t-Key',
+    'https://signed.keyed.test/b?k=%73%33cr3t%2DKey', 'https://signed.keyed.test/%73%33CR3T-key', 'https://s3cr3t-key.keyed.test/b'])(
+    "R4, hostile: a download moved to another origin by a Location holding the token (%s) is redirect_refused, nothing sent there: one token read and one request each, a query credential's and a header's", async location => {
+      const http = fakeFetch([{ url: /./u, respond: movedTo(location) }]);
+      const reads = { token: 0 };
+      const token = () => { reads.token += 1; return Promise.resolve('s3cr3t-Key'); };
+      for (const entry of [queriedDownloads, redirected]) {
+        await expect(client(entry, { token, values: { region: 'eu' }, fetch: http.fetch }).objects.download({ path: 'a' }))
+          .rejects.toThrow(new ProviderHttpError('request_failed', null, 'redirect_refused'));
+      }
+      expect({ ...reads, requests: http.calls.length, hosts: http.calls.map(sent => new URL(sent.url).host) })
+        .toEqual({ token: 2, requests: 2, hosts: ['api.keyed.test', 'api.keyed.test'] });
+    });
+
+  it.each(['https://signed.keyed.test/b?auth=czNjcjN0LUtleTo=', 'https://signed.keyed.test/czNjcjN0LUtleTo/b', 'https://signed.keyed.test/b?h=Basic%20czNjcjN0LUtleTo%3D'])(
+    "R4, hostile: a Basic download moved to another origin by a Location holding the Basic value it sent (%s) is redirect_refused, nothing sent there: one token read and one request", async location => {
+      const http = fakeFetch([{ url: /./u, respond: movedTo(location) }]);
+      const reads = { token: 0 };
+      const token = () => { reads.token += 1; return Promise.resolve('s3cr3t-Key'); };
+      const basic = defineProvider({ ...redirected, auth: [{ kind: 'key', send: { basic: ['{apiKey}', ''] } }] });
+      await expect(client(basic, { token, values: { region: 'eu' }, fetch: http.fetch }).objects.download({ path: 'a' }))
+        .rejects.toThrow(new ProviderHttpError('request_failed', null, 'redirect_refused'));
+      expect({ ...reads, sent: http.calls.map(sent => [new URL(sent.url).host, sent.headers.authorization]) })
+        .toEqual({ token: 1, sent: [['api.keyed.test', 'Basic czNjcjN0LUtleTo=']] });
+    });
+
+  it.each([['http://signed.keyed.test/b', 302, 'redirect_refused'], ['https://u:p@signed.keyed.test/b', 302, 'redirect_refused'], [SIGNED, 307, 'redirect_refused']] as const)(
+    'R5, hostile: a download moved to %s (%i) is refused before the hop is sent: one token read and one request', async (location, status, detail) => {
+      const http = fakeFetch([{ url: /./u, respond: movedTo(location, status) }]);
+      const { reads, token } = counting();
+      const api = client(redirected, { token, values: { region: 'eu' }, fetch: http.fetch });
+      await expect(status === 307 ? api.objects.export({ path: 'a' }) : api.objects.download({ path: 'a' })).rejects.toThrow(new ProviderHttpError('request_failed', null, detail));
+      expect({ ...reads, requests: http.calls.length }).toEqual({ token: 1, requests: 1 });
+    });
+
+  it("R5, hostile: with the app's own fetch, a download moved to https://169.254.169.254/ is address_blocked, never sent: one token read and one request", async () => {
+    const http = fakeFetch([{ url: /./u, respond: movedTo('https://169.254.169.254/latest/') }]);
+    const { reads, token } = counting();
+    await expect(client(redirected, { token, values: { region: 'eu' }, fetch: http.fetch }).objects.download({ path: 'a' }))
+      .rejects.toThrow(new ProviderHttpError('request_failed', null, 'address_blocked'));
+    expect({ ...reads, requests: http.calls.length }).toEqual({ token: 1, requests: 1 });
+  });
+
+  it('R5, hostile: with no fetch of its own, a download moved to https://localhost/, a name resolving to loopback, is address_blocked by the guard\'s lookup, never dialled: one token read and one request', async () => {
+    const http = fakeFetch([{ url: /^https:\/\/api\./u, respond: movedTo('https://localhost/latest/') }, { url: /./u, respond: () => new Response('bytes') }]);
+    const { reads, token } = counting();
+    const saved = globalThis.fetch;
+    globalThis.fetch = http.fetch;
+    try {
+      await expect(client(redirected, { token, values: { region: 'eu' } }).objects.download({ path: 'a' })).rejects.toThrow(new ProviderHttpError('request_failed', null, 'address_blocked'));
+    } finally { globalThis.fetch = saved; }
+    expect({ ...reads, requests: http.calls.length }).toEqual({ token: 1, requests: 1 });
+  });
+
+  it.each([401, 404, 429])(
+    "R4, hostile: a %i the other host of a download's hop answers is request_failed redirect_host_answered, never the provider's, renewed or sent again: one token read and two requests", async status => {
+      const http = fakeFetch([{ url: /^https:\/\/api\./u, respond: movedTo(SIGNED) }, { url: /./u, respond: () => Response.json({}, { status, headers: { 'retry-after': '0' } }) }]);
+      const { reads, token } = counting();
+      const retrying = defineProvider({ ...redirected, http: { ...redirected.http, retry: { limit: 2 } } });
+      await expect(client(retrying, { token, values: { region: 'eu' }, fetch: http.fetch }).objects.download({ path: 'a' }))
+        .rejects.toThrow(new ProviderHttpError('request_failed', status, 'redirect_host_answered'));
+      expect({ ...reads, sent: http.calls.map(sent => sent.url) }).toEqual({ token: 1, sent: ['https://api.keyed.test/object/a', SIGNED] });
+    });
+
+  it.each([['size', 4], ['type', 'text/plain\r\ncontent-disposition: form-data; name="x"']] as const)(
+    "hostile: a Blob whose own %s getter says other than its bytes is param_invalid, raw or a file part, with zero token reads and zero requests", async (key, lie) => {
+      const http = answering();
+      const { reads, token } = counting();
+      const lying = () => Object.defineProperty(new Blob(['kit-bytes'], { type: 'text/plain' }), key, { get: () => lie });
+      await expect(client(rawly, { token, values: { region: 'eu' }, fetch: http.fetch }).objects.create({ path: 'a', file: lying() }))
+        .rejects.toThrow(new TypeError('param_invalid: file'));
+      await expect(client(uploads, { token, values: { region: 'eu' }, fetch: http.fetch }).files.create({ name: 'n', file: lying() }))
+        .rejects.toThrow(new TypeError('param_invalid: file'));
+      expect({ ...reads, requests: http.calls.length }).toEqual({ token: 0, requests: 0 });
+    });
+
+  it('R6: once a download has left the origin, a 302 back to the base carries no credential: one token read and three requests', async () => {
+    const http = fakeFetch([{ url: 'https://api.keyed.test/back', respond: () => new Response('bytes') }, { url: /signed/u, respond: movedTo('https://api.keyed.test/back') },
+      { url: /./u, respond: movedTo(SIGNED) }]);
+    const { reads, token } = counting();
+    await client(redirected, { token, values: { region: 'eu' }, fetch: http.fetch }).objects.download({ path: 'a' });
+    expect({ ...reads, sent: http.calls.map(sent => [sent.url, sent.headers['x-auth'], sent.headers['x-region']]) })
+      .toEqual({ token: 1, sent: [['https://api.keyed.test/object/a', 'K eu tok', 'eu'], [SIGNED, undefined, undefined], ['https://api.keyed.test/back', undefined, undefined]] });
+  });
+
+  it('a multipart upload reads its file argument once, its getter answering another Blob each time: the first sent, one token read and one request', async () => {
+    const http = answering();
+    const { reads, token } = counting();
+    let answers = 0;
+    const args = { name: 'n', get file() { answers += 1; return new Blob([`blob-${String(answers)}`]); } };
+    await client(uploads, { token, values: { region: 'eu' }, fetch: http.fetch }).files.create(args);
+    expect({ ...reads, answers, requests: http.calls.length, holds: http.calls[0]?.body.includes('blob-1') }).toEqual({ token: 1, answers: 1, requests: 1, holds: true });
+  });
+
+  it('a multipart upload of a File named a"b\\r\\n.txt sends it escaped, its body built once and its own type over the entry\'s and the app\'s: one token read and one request', async () => {
+    const http = answering();
+    const { reads, token } = counting();
+    await client(uploads, { token, values: { region: 'eu' }, headers: { 'content-type': 'text/xml' }, fetch: http.fetch })
+      .files.create({ name: 'n', file: new File(['kit-bytes'], 'a"b\r\n.txt') });
+    const [sent] = http.calls;
+    expect({ ...reads, requests: http.calls.length, type: /^multipart\/form-data; boundary=/u.test(sent?.headers['content-type'] ?? ''),
+      escaped: sent?.body.includes('filename="a%22b%0D%0A.txt"'), raw: sent?.body.includes('a"b\r\n') }).toEqual({ token: 1, requests: 1, type: true, escaped: true, raw: false });
+  });
+
+  it('hostile: a multipart upload whose file part is a string, a byte array or a stream is param_invalid with zero token reads and zero requests', async () => {
+    const http = answering();
+    const { reads, token } = counting();
+    const api = client(uploads, { token, values: { region: 'eu' }, fetch: http.fetch });
+    for (const file of ['kit-bytes', new Uint8Array([1]), new ReadableStream()]) await expect(api.files.create({ name: 'n', file: file as never })).rejects.toThrow(new TypeError('param_invalid: file'));
+    expect({ ...reads, requests: http.calls.length }).toEqual({ token: 0, requests: 0 });
+  });
+
+  it("an operation's fixed header goes over the app's own: an upload sends x-overwrite: false under an app's x-overwrite: true, one token read and one request", async () => {
+    const http = fakeFetch([{ url: /./u, respond: () => Response.json({ id: 'x' }) }]);
+    const { reads, token } = counting();
+    await client(guarded, { token, values: { region: 'eu' }, headers: { 'x-overwrite': 'true', 'X-Overwrite': 'true' }, fetch: http.fetch })
+      .objects.create({ path: 'a.bin', file: new Blob(['kit-bytes']), 'x-overwrite': 'false' });
+    expect({ ...reads, sent: http.calls.map(sent => [sent.url, sent.headers['x-overwrite']]) })
+      .toEqual({ token: 1, sent: [['https://api.keyed.test/object/a.bin', 'false']] });
+  });
+
+  it('a raw upload refused with a 401 is sent again after the renewal with an identical body: two token reads and two requests', async () => {
+    let answered = 0;
+    const http = fakeFetch([{ url: /./u, respond: () => (answered++ === 0 ? Response.json({}, { status: 401 }) : Response.json({ id: 'x' })) }]);
+    const reads = { token: 0 };
+    const token = () => { reads.token += 1; return Promise.resolve(`tok${String(reads.token)}`); };
+    await client(rawly, { token, values: { region: 'eu' }, fetch: http.fetch }).objects.create({ path: 'a/b', file: new Blob([new Uint8Array([0, 255])]) });
+    expect({ ...reads, requests: http.calls.length, same: Buffer.from(http.calls[0]?.bytes ?? []).equals(Buffer.from(http.calls[1]?.bytes ?? [])),
+      bytes: [...(http.calls[1]?.bytes ?? [])], keys: http.calls.map(sent => sent.headers['x-auth']) })
+      .toEqual({ token: 2, requests: 2, same: true, bytes: [0, 255], keys: ['K eu tok1', 'K eu tok2'] });
+  });
+
   it('startConnect reads and checks the client id before it awaits: one id read and zero requests, the id sent the id read and an id refused when read', async () => {
     const http = answering();
     let reads = 0;
@@ -575,6 +877,23 @@ describe('what a step sends is what it read once, and checked, before a secret',
     });
   });
 
+  it("hostile: under raw Basic a client id holding `:` is refused, and a getter id that answers one after its check sends the id checked: an exchange, a refresh, an RFC 7009 revoke and a finish with zero verifier, code, secret and token reads and zero requests refused, then one id read and one secret read a step, the token requests' Basic the id checked, and five requests", async () => {
+    const http = answering();
+    const reads = { id: 0, verifier: 0, code: 0, secret: 0, token: 0 };
+    let ids: string[] = [];
+    const app = { get clientId() { reads.id += 1; return ids.shift() ?? 'c:x'; }, get clientSecret() { reads.secret += 1; return 's'; } };
+    const code = () => ({ get code() { reads.code += 1; return 'k'; }, get codeVerifier() { reads.verifier += 1; return 'v'; }, redirectUri: CB, values: { sub: 'acme' }, fetch: http.fetch });
+    const revoke = () => ({ client: app, get refreshToken() { reads.token += 1; return 'r'; }, values: { sub: 'acme' }, fetch: http.fetch });
+    const steps = [() => exchangeCode(raw, app, code()), () => refreshGrant(raw, app, 'r', { values: { sub: 'acme' }, fetch: http.fetch }),
+      () => revokeGrant(raw, revoke()), () => finishConnect(raw, Object.assign(code(), { client: app, onRevokeFailed: () => undefined }))];
+    for (const step of steps) await expect(step()).rejects.toThrow(new TypeError('client_id_invalid: hosted'));
+    const refused = { ...reads, requests: http.calls.length };
+    for (const step of steps) { ids = ['c', 'c:x']; await step(); }
+    expect({ refused, ...reads, requests: http.calls.length, sent: [...new Set(http.calls.map(sent => sent.headers.authorization))] })
+      .toEqual({ refused: { id: 4, verifier: 0, code: 0, secret: 0, token: 0, requests: 0 }, id: 8, verifier: 2, code: 2, secret: 4, token: 1, requests: 5,
+        sent: [`Basic ${Buffer.from('c:s').toString('base64')}`, 'Bearer a'] }); // the finish's identify carries the token
+  });
+
   it('a getter-backed client secret is read once a refresh, and a rotated one is sent by the next: two secret reads and two requests', async () => {
     const http = answering();
     let reads = 0;
@@ -583,5 +902,185 @@ describe('what a step sends is what it read once, and checked, before a secret',
     await refreshGrant(repeating, app, 'r', { redirectUri: CB, values: { sub: 'acme' }, fetch: http.fetch });
     expect({ reads, requests: http.calls.length, sent: http.calls.map(sent => new URLSearchParams(sent.body).get('client_secret')) })
       .toEqual({ reads: 2, requests: 2, sent: ['s1', 's2'] });
+  });
+});
+
+describe('verifyWebhook reads its declaration once, before the secret keys the signature, and refuses an undeclarable one before the secret', () => {
+  const bodyTime = { kind: 'hmac', header: 'x-signature', timestamp: { path: 'timestamp', unit: 'iso8601', toleranceSeconds: 60 } } as const;
+  /** A delivery of a body time signed now, as the app's route hands it over. */
+  const delivered = async (webhook: Parameters<typeof fakeDelivery>[0]) => {
+    const { secret, request } = fakeDelivery(webhook, { url: 'https://app.test/hook', body: { kit: true } });
+    return { secret, request: { method: request.method, url: request.url, headers: request.headers, rawBody: new Uint8Array(await request.arrayBuffer()) } };
+  };
+  /** The secret as a value whose every read is the watcher's secret read, then `onRead`. */
+  const keyOf = (w: Watcher, secret: string, onRead = () => undefined as unknown) =>
+    ({ [Symbol.toPrimitive]: () => { void w.token(); onRead(); return secret; } }) as unknown as string;
+  /** A copy of `bytes` whose every property lookup is logged (its prototype a Proxy that logs), its own `valueOf` handing
+   * over its memory as `Buffer.from` would read it, and `zero` writing zeros into that memory. */
+  const watchedBody = (bytes: Uint8Array) => {
+    const body = Uint8Array.from(bytes);
+    const memory = new Uint8Array(body.buffer);
+    const read: string[] = [];
+    Object.setPrototypeOf(body, new Proxy(Uint8Array.prototype, { get(target, key, receiver) {
+      read.push(String(key));
+      return Reflect.get(target, key, receiver) as unknown;
+    } }));
+    Object.defineProperty(body, 'valueOf', { value: () => { read.push('valueOf'); return memory.buffer; } });
+    return { body, read, zero: () => memory.fill(0) };
+  };
+
+  it('a body time: each property of the declaration and the request read once, none after the secret keys the signature: true with one secret read and zero requests', async () => {
+    const { secret, request } = await delivered(bodyTime);
+    const w = watcher([]);
+    const verified = verifyWebhook(w.wrap(structuredClone(bodyTime), 'webhook'), w.wrap({ ...request }, 'request'), keyOf(w, secret));
+    expect({ verified, ...w.verdict() }).toEqual({ verified: true, twice: [], late: [], secrets: ['token()'], requests: 0 });
+  });
+
+  it.each([['a body time', bodyTime, false], ['an unchecked `{timestamp}{body}`', { kind: 'hmac', header: 'x-signature', signed: '{timestamp}{body}',
+    timestamp: { header: 'x-t', unchecked: true } }, true]] as const)(
+    'the body read once, for %s: its bytes copied at the call with no property of it read, and its memory zeroed once the secret is read changes nothing: true with one secret read and zero requests', async (_name, webhook, unchecked) => {
+    const { secret, request } = await delivered(bodyTime);
+    if (unchecked) {
+      request.headers.set('x-t', '1730000000');
+      request.headers.set('x-signature', createHmac('sha256', secret).update('1730000000').update(request.rawBody).digest('hex'));
+    }
+    const { body: rawBody, read, zero } = watchedBody(request.rawBody);
+    const w = watcher([]);
+    const verified = verifyWebhook(webhook, { ...request, rawBody }, keyOf(w, secret, zero));
+    expect({ verified, read, secrets: w.verdict().secrets, requests: w.verdict().requests })
+      .toEqual({ verified: true, read: [], secrets: ['token()'], requests: 0 });
+  });
+
+  it('challengeAnswer reads the request once, copies its body at the call with no property of it read, and verifies that copy, its memory zeroed once the secret is read changing nothing: answered with one secret read and zero requests', async () => {
+    const webhook = { kind: 'hmac', header: 'x-signature', challenge: { when: { path: 'type', equals: 'url_verification' }, echo: 'challenge' } } as const;
+    const { secret, request: sent } = fakeDelivery(webhook, { url: 'https://app.test/hook', body: { type: 'url_verification' }, challenge: true });
+    const { body: rawBody, read, zero } = watchedBody(new Uint8Array(await sent.arrayBuffer()));
+    const w = watcher([]);
+    const answer = challengeAnswer(webhook, w.wrap({ method: sent.method, url: sent.url, headers: sent.headers, rawBody }, 'request'), keyOf(w, secret, zero));
+    expect({ answered: await answer?.json(), read, ...w.verdict() })
+      .toEqual({ answered: { challenge: 'kit-challenge' }, read: [], twice: [], late: [], secrets: ['token()'], requests: 0 });
+  });
+
+  it('an ArrayBuffer body: its bytes copied at the call with no property of it read, verified and echoed from that copy, its memory zeroed once the secret is read changing nothing: true and answered, each with one secret read and zero requests', async () => {
+    const challenged = { kind: 'hmac', header: 'x-signature', challenge: { when: { path: 'type', equals: 'url_verification' }, echo: 'challenge' } } as const;
+    const { secret, request: sent } = fakeDelivery(challenged, { url: 'https://app.test/hook', body: { type: 'url_verification' }, challenge: true });
+    const bytes = new Uint8Array(await sent.arrayBuffer());
+    const outcome = (check: (request: { method: string; url: string; headers: Headers; rawBody: Uint8Array }, key: string) => unknown) => {
+      const memory = Uint8Array.from(bytes);
+      const read: string[] = [];
+      Object.setPrototypeOf(memory.buffer, new Proxy(ArrayBuffer.prototype, { get(target, key, receiver) {
+        read.push(String(key));
+        return Reflect.get(target, key, receiver) as unknown;
+      } }));
+      const w = watcher([]);
+      const result = check({ method: sent.method, url: sent.url, headers: sent.headers, rawBody: memory.buffer as unknown as Uint8Array },
+        keyOf(w, secret, () => memory.fill(0)));
+      return { result, read, secrets: w.verdict().secrets, requests: w.verdict().requests };
+    };
+    const answered = outcome((request, key) => challengeAnswer(challenged, request, key));
+    expect([outcome((request, key) => verifyWebhook(challenged, request, key)), { ...answered, result: await (answered.result as Response | null)?.json() }]).toEqual([
+      { result: true, read: [], secrets: ['token()'], requests: 0 },
+      { result: { challenge: 'kit-challenge' }, read: [], secrets: ['token()'], requests: 0 }]);
+  });
+
+  it.each([['a plain list of its bytes', (bytes: Uint8Array) => [...bytes]],
+    ['a Proxy of a Uint8Array', (bytes: Uint8Array) => new Proxy(Uint8Array.from(bytes), {})],
+    ['a Proxy of an ArrayBuffer', (bytes: Uint8Array) => new Proxy(Uint8Array.from(bytes).buffer, {})],
+    ['a SharedArrayBuffer', (bytes: Uint8Array) => { const shared = new SharedArrayBuffer(bytes.byteLength); new Uint8Array(shared).set(bytes); return shared; }],
+    ['a Uint8Array over a SharedArrayBuffer', (bytes: Uint8Array) => { const view = new Uint8Array(new SharedArrayBuffer(bytes.byteLength)); view.set(bytes); return view; }],
+    ['a Uint8Array tracking the length of a growable SharedArrayBuffer', (bytes: Uint8Array) => {
+      const view = new Uint8Array(new (SharedArrayBuffer as unknown as new (length: number, options: { maxByteLength: number }) => SharedArrayBuffer)(
+        bytes.byteLength, { maxByteLength: 256 }));
+      view.set(bytes);
+      return view;
+    }],
+    ['a DataView', (bytes: Uint8Array) => new DataView(Uint8Array.from(bytes).buffer)], ['a Uint16Array', (bytes: Uint8Array) => new Uint16Array(bytes)],
+    ['a String object', (bytes: Uint8Array) => new String(Buffer.from(bytes).toString())], ['null', () => null]] as const)(
+    'hostile: a body that is %s, no Uint8Array or ArrayBuffer of memory no other thread may change and no string, is false, its handshake null and its delivery id null, before the secret is read: zero secret reads and zero requests', async (_name, as) => {
+    const challenged = { kind: 'hmac', header: 'x-signature', deliveryId: { body: ['type'] },
+      challenge: { when: { path: 'type', equals: 'url_verification' }, echo: 'challenge' } } as const;
+    const { secret, request: sent } = fakeDelivery(challenged, { url: 'https://app.test/hook', body: { type: 'url_verification' }, challenge: true });
+    const request = { method: sent.method, url: sent.url, headers: sent.headers, rawBody: as(new Uint8Array(await sent.arrayBuffer())) as unknown as Uint8Array };
+    const w = watcher([]);
+    const outcome = { verified: verifyWebhook(challenged, request, keyOf(w, secret)), answer: challengeAnswer(challenged, request, keyOf(w, secret)),
+      id: deliveryId(challenged, request) };
+    expect({ outcome, secrets: w.verdict().secrets, requests: w.verdict().requests })
+      .toEqual({ outcome: { verified: false, answer: null, id: null }, secrets: [], requests: 0 });
+  });
+
+  it('hostile: a declaration whose getters answer `path` and `unit` differently on a second read is decided by the first: true, one read of each, one secret read and zero requests', async () => {
+    const { secret, request } = await delivered(bodyTime);
+    const reads = { path: 0, unit: 0, secret: 0 };
+    const timestamp = { get path() { reads.path += 1; return reads.path === 1 ? 'timestamp' : 'kit'; },
+      get unit() { reads.unit += 1; return reads.unit === 1 ? 'iso8601' : 'epochMs'; }, toleranceSeconds: 60 };
+    const key = { [Symbol.toPrimitive]: () => { reads.secret += 1; return secret; } } as unknown as string;
+    expect(verifyWebhook({ kind: 'hmac', header: 'x-signature', timestamp } as never, request, key)).toBe(true);
+    expect(reads).toEqual({ path: 1, unit: 1, secret: 1 });
+  });
+
+  it('hostile: a tampered body beside a fresh body time is false from the signature, the body never parsed: one secret read and zero requests', async () => {
+    const { secret, request } = await delivered(bodyTime);
+    const rawBody = Uint8Array.from(request.rawBody);
+    rawBody[2] = (rawBody[2] ?? 0) ^ 1;
+    const parse = vi.spyOn(JSON, 'parse');
+    let reads = 0;
+    const key = { [Symbol.toPrimitive]: () => { reads += 1; return secret; } } as unknown as string;
+    const verified = verifyWebhook(bodyTime, { ...request, rawBody }, key);
+    const parsed = parse.mock.calls.length;
+    parse.mockRestore();
+    expect({ verified, parsed, reads }).toEqual({ verified: false, parsed: 0, reads: 1 });
+  });
+
+  it.each([['beside `unchecked`', { ...bodyTime, timestamp: { path: 'timestamp', unchecked: true } }],
+    ['with `{timestamp}` in `signed`', { ...bodyTime, signed: '{timestamp}{body}' }],
+    ['beside a `part`', { ...bodyTime, part: 'v1', timestamp: { ...bodyTime.timestamp, part: 't' } }],
+    ['beside a `header`', { ...bodyTime, timestamp: { ...bodyTime.timestamp, header: 'x-t' } }],
+    ['as `{body}{timestamp}` beside an `unchecked` header timestamp', { kind: 'hmac', header: 'x-signature', signed: '{body}{timestamp}',
+      timestamp: { header: 'x-t', unchecked: true } }],
+    ['as `{body}0{timestamp}` beside an `unchecked` header timestamp', { kind: 'hmac', header: 'x-signature', signed: '{body}0{timestamp}',
+      timestamp: { header: 'x-t', unchecked: true } }],
+    ['as `{timestamp}0{body}` beside an `unchecked` header timestamp', { kind: 'hmac', header: 'x-signature', signed: '{timestamp}0{body}',
+      timestamp: { header: 'x-t', unchecked: true } }],
+    ['as `{url}{timestamp}.{body}` beside an `unchecked` header timestamp', { kind: 'hmac', header: 'x-signature', signed: '{url}{timestamp}.{body}',
+      timestamp: { header: 'x-t', unchecked: true } }],
+    ['as `{url}.{timestamp}.{body}` beside an `unchecked` header timestamp', { kind: 'hmac', header: 'x-signature', signed: '{url}.{timestamp}.{body}',
+      timestamp: { header: 'x-t', unchecked: true } }],
+    ['as `{url}{timestamp}{body}` beside an `unchecked` header timestamp', { kind: 'hmac', header: 'x-signature', signed: '{url}{timestamp}{body}',
+      timestamp: { header: 'x-t', unchecked: true } }],
+    ['as `{timestamp}{method}{body}` beside an `unchecked` header timestamp', { kind: 'hmac', header: 'x-signature', signed: '{timestamp}{method}{body}',
+      timestamp: { header: 'x-t', unchecked: true } }],
+    ['as `{body}:{timestamp}:{method}` beside an `unchecked` header timestamp', { kind: 'hmac', header: 'x-signature', signed: '{body}:{timestamp}:{method}',
+      timestamp: { header: 'x-t', unchecked: true } }],
+    ['as `{timestamp}{body}{url}` beside an `unchecked` header timestamp', { kind: 'hmac', header: 'x-signature', signed: '{timestamp}{body}{url}',
+      timestamp: { header: 'x-t', unchecked: true } }],
+    ['as `{timestamp}{body}0{method}` beside an `unchecked` header timestamp', { kind: 'hmac', header: 'x-signature', signed: '{timestamp}{body}0{method}',
+      timestamp: { header: 'x-t', unchecked: true } }]])(
+    "hostile: an app's own timestamp %s is false before the secret is read: zero secret reads and zero requests", async (_name, webhook) => {
+    const { secret, request } = await delivered(bodyTime);
+    request.headers.set('x-t', '1730000000'); // digits an unchecked timestamp takes: only the order refuses it
+    const w = watcher([]);
+    const verified = verifyWebhook(webhook as never, request, keyOf(w, secret));
+    expect({ verified, secrets: w.verdict().secrets, requests: w.verdict().requests }).toEqual({ verified: false, secrets: [], requests: 0 });
+  });
+
+  const seconds = () => String(Math.floor(Date.now() / 1000));
+  it.each([['`{url}.{timestamp}.{body}` in seconds', '{url}.{timestamp}.{body}', {}, seconds],
+    ['`{url}.{timestamp}.{body}` in milliseconds', '{url}.{timestamp}.{body}', { unit: 'epochMs' }, () => String(Date.now())],
+    ['`{url}.{timestamp}.{body}` as ISO 8601', '{url}.{timestamp}.{body}', { unit: 'iso8601' }, () => new Date().toISOString()],
+    ['`{url}{timestamp}{body}` in seconds', '{url}{timestamp}{body}', {}, seconds]] as const)(
+    "hostile: an app's own checked timestamp %s, a part of the request on each side, is false before the secret is read though fresh: zero secret reads and zero requests", async (_name, signed, unit, at) => {
+    const { secret, request } = await delivered(bodyTime);
+    request.headers.set('x-t', at());
+    const w = watcher([]);
+    const verified = verifyWebhook({ kind: 'hmac', header: 'x-signature', signed, timestamp: { header: 'x-t', ...unit } }, request, keyOf(w, secret));
+    expect({ verified, secrets: w.verdict().secrets, requests: w.verdict().requests }).toEqual({ verified: false, secrets: [], requests: 0 });
+  });
+
+  it("hostile: a checked `{body}{timestamp}` given `0<now>` is false before the secret is read: zero secret reads and zero requests", async () => {
+    const { secret, request } = await delivered(bodyTime);
+    request.headers.set('x-t', `0${seconds()}`); // a body's trailing zero moved into the timestamp
+    const w = watcher([]);
+    const verified = verifyWebhook({ kind: 'hmac', header: 'x-signature', signed: '{body}{timestamp}', timestamp: { header: 'x-t' } }, request, keyOf(w, secret));
+    expect({ verified, secrets: w.verdict().secrets, requests: w.verdict().requests }).toEqual({ verified: false, secrets: [], requests: 0 });
   });
 });

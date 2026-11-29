@@ -1,7 +1,8 @@
 // The smallest HTTP app that wires the library as the README says: connect, call, disconnect and take webhooks.
 import { randomUUID } from 'node:crypto';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
-import { Readable } from 'node:stream';
+import { pipeline, Readable } from 'node:stream';
+import type { ReadableStream as WebStream } from 'node:stream/web';
 import type { Entry } from '0-integrations/catalogue';
 import { client } from '0-integrations/client';
 import { finishConnect, startConnect } from '0-integrations/connect';
@@ -139,11 +140,27 @@ export function referenceApp(config: AppConfig): Server {
       if (part !== 'calls' || !Object.hasOwn(provider.operations ?? {}, op)) { json(res, 404, { error: 'operation_unknown' }); return; }
       const args = await bodyOf(req, res);
       if (args === undefined) return;
+      const declared = provider.operations?.[op];
+      // A 'bytes' argument comes as its base64 text and goes on as a Blob of those bytes.
+      for (const [name, param] of Object.entries(declared?.params ?? {})) {
+        const text = args[name];
+        if (param.type === 'bytes' && typeof text === 'string') args[name] = new Blob([Buffer.from(text, 'base64')], { type: 'application/octet-stream' });
+      }
       const token = connection.token ?? (async () => Object.values((await readSecret({ connectionId: id, secrets, vault })).value as Record<string, string>)[0] ?? '');
       const api = client(provider, { token, values, ...held && { clientId: held.clientId }, ...options }) as unknown as Record<string, unknown>;
       const method = op.split('.').reduce<unknown>((at, name) => (at as Record<string, unknown>)[name], api) as (args: unknown) => unknown;
       const answer = method(args);
-      if (provider.operations?.[op]?.paging === undefined) { json(res, 200, await answer); return; }
+      if (declared?.result === 'bytes') {
+        // A download's bytes go on as they arrive: a body cut short ends this answer short too, never as a whole file.
+        const download = await answer as Response | null;
+        if (download === null) { json(res, 404, { error: 'not_found' }); return; }
+        const length = download.headers.get('content-length');
+        res.writeHead(200, { 'content-type': download.headers.get('content-type') ?? 'application/octet-stream', ...(length === null ? {} : { 'content-length': length }) });
+        if (download.body === null) res.end();
+        else pipeline(Readable.fromWeb(download.body as WebStream<Uint8Array>), res, error => { if (error) res.destroy(error); });
+        return;
+      }
+      if (declared?.paging === undefined) { json(res, 200, await answer); return; }
       // A paged operation answers every record as one list.
       const records: unknown[] = [];
       for await (const record of answer as AsyncIterable<unknown>) records.push(record);

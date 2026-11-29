@@ -19,6 +19,7 @@ import { notion } from './catalogue/notion.js';
 import { nylas } from './catalogue/nylas.js';
 import { serpapi } from './catalogue/serpapi.js';
 import { slack } from './catalogue/slack.js';
+import { timely } from './catalogue/timely.js';
 import { trello as trelloEntry } from './catalogue/trello.js';
 import { zoom } from './catalogue/zoom.js';
 import { client } from './client.js';
@@ -44,7 +45,7 @@ describe('fakeProvider', () => {
     expect(await answer(await fetch('https://serpapi.com/account?api_key=x'))).toEqual(unauthorized);
   });
 
-  test('a request declared `json` is answered only with a JSON object body sent as JSON, else 400 (a form, `{}` as text): identify, an operation, one sharing identify\'s path, a revoke', async () => {
+  test('a request declared `json` is answered only with a JSON object body, whatever its type names, else 400 (a form, none, a list, `null`): identify, an operation, one sharing identify\'s path, a revoke', async () => {
     const entry = defineProvider({ id: 'bodied', name: 'Bodied', auth: [{ kind: 'key' }], http: { baseUrl: 'https://api.bodied.test' },
       identify: { request: { method: 'POST', path: '/me', json: true }, id: 'id' }, revoke: { request: { method: 'POST', path: '/logout', json: true } },
       operations: { 'items.get': { method: 'POST', kind: 'read', path: '/items/{id}', json: true, params: { id: { in: 'path', type: 'string', required: true } } },
@@ -55,7 +56,7 @@ describe('fakeProvider', () => {
     for (const path of ['/me', '/items/a', '/logout']) {
       expect([path, (await post(path, '{}')).status, (await post(path, '{}', 'application/vnd.api+json')).status, (await post(path)).status,
         (await post(path, '[]')).status, (await post(path, 'null')).status, (await post(path, 'a=b', 'application/x-www-form-urlencoded')).status,
-        (await post(path, '{}', 'text/plain')).status]).toEqual([path, 200, 200, 400, 400, 400, 400, 400]);
+        (await post(path, '{}', 'text/plain')).status]).toEqual([path, 200, 200, 400, 400, 400, 400, 200]);
     }
   });
 
@@ -177,7 +178,7 @@ describe('fakeProvider', () => {
     await expect(api.pages.markdown({ pageId: 'p 1' })).resolves.toEqual({ markdown: '# Plan', truncated: false });
     expect(fake.calls[0]?.url).toBe('https://api.notion.com/v1/pages/p%201/markdown?markdown_version=v2');
     expect(calls).toEqual([{ url: 'https://api.notion.com/v1/pages/p%201/markdown?markdown_version=v2', path: { pageId: 'p 1' }, query: { markdown_version: 'v2' }, body: undefined,
-      headers: { authorization: 'Bearer k', 'content-type': 'application/json', 'notion-version': '2026-03-11' } }]);
+      headers: { authorization: 'Bearer k', 'content-type': 'application/json', 'notion-version': '2026-03-11' }, bytes: new Uint8Array() }]);
     await expect(client(notion, { token: 'x', fetch: fake.fetch }).pages.markdown({ pageId: 'p' })).rejects.toMatchObject({ code: 'rejected' });
   });
 
@@ -201,7 +202,8 @@ describe('fakeProvider', () => {
     const { fetch } = fakeFetch(fakeProvider(fireflies, { key: 'k', operations: { user: call => { calls.push(call); return { data: { user } }; } } }));
     await expect(client(fireflies, { token: 'k', fetch }).user()).resolves.toEqual({ data: { user } });
     expect(calls).toEqual([{ url: 'https://api.fireflies.ai/graphql', path: {}, query: {}, body: { query: fireflies.operations.user.graphql, variables: {} },
-      headers: { authorization: 'Bearer k', 'content-type': 'application/json' } }]);
+      headers: { authorization: 'Bearer k', 'content-type': 'application/json' },
+      bytes: new TextEncoder().encode(JSON.stringify({ query: fireflies.operations.user.graphql, variables: {} })) }]);
     await expect(fetch('https://api.fireflies.ai/graphql', { method: 'POST', headers: { authorization: 'Bearer k' },
       body: JSON.stringify({ query: 'query Other { other }' }) }))
       .rejects.toThrow('fakeProvider: no answer for this GraphQL query at POST https://api.fireflies.ai/graphql');
@@ -294,6 +296,141 @@ describe('fakeProvider', () => {
     await expect(finishConnect(root, { secret: { apiKey: 'k' }, fetch })).resolves.toMatchObject({ account: { id: 'kit-account' } });
   });
 
+  test("an operation on a named base is answered under that base with the entry's credential, and the same path on the base is the other operation's", async () => {
+    const based = defineProvider({ id: 'based', name: 'Based', fields: [{ name: 'apiKey', title: 'API key', secret: true }],
+      auth: [{ kind: 'key', send: { header: 'x-key' } }], http: { baseUrl: 'https://api.based.test/apps/a1', bases: { api: 'https://api.based.test' } },
+      operations: { 'messages.list': { base: 'api', path: '/items', result: { on: 'string' } }, 'items.list': { path: '/items', result: { here: 'string' } } } });
+    const { fetch, calls } = fakeFetch(fakeProvider(based, { key: 'k' }));
+    await expect(client(based, { token: 'k', fetch }).messages.list()).resolves.toEqual({ on: 'kit-1' });
+    await expect(client(based, { token: 'k', fetch }).items.list()).resolves.toEqual({ here: 'kit-1' });
+    await expect(client(based, { token: 'bad', fetch }).messages.list()).rejects.toMatchObject({ code: 'rejected' });
+    expect(calls.map(call => call.url)).toEqual(['https://api.based.test/items', 'https://api.based.test/apps/a1/items', 'https://api.based.test/items']);
+  });
+
+  test("a download is answered by a 302 to a second origin, which answers `kit-bytes` (before an upload), its type and length, to a request with no credential; a segments value is read whole and decoded", async () => {
+    const stored = defineProvider({ id: 'stored', name: 'Stored', fields: [{ name: 'apiKey', title: 'API key', secret: true }], auth: [{ kind: 'key' }],
+      http: { baseUrl: 'https://api.stored.test/v1' },
+      operations: { 'objects.download': { path: '/object/{bucket}/{path}', result: 'bytes', params: { bucket: { in: 'path', type: 'string', required: true },
+        path: { in: 'path', type: 'string', required: true, segments: true } } } } });
+    const seen: unknown[] = [];
+    const { fetch, calls } = fakeFetch(fakeProvider(stored, { key: 'kit-key' }));
+    const answer = await client(stored, { token: 'kit-key', fetch }).objects.download({ bucket: 'b', path: 'a b/c%/d.txt' });
+    expect([answer.status, answer.headers.get('content-type'), answer.headers.get('content-length'), await answer.text()])
+      .toEqual([200, 'application/octet-stream', '9', 'kit-bytes']);
+    expect(calls.map(call => [call.url, call.headers.authorization])).toEqual([['https://api.stored.test/v1/object/b/a%20b/c%25/d.txt', 'Bearer kit-key'],
+      ['https://download.kit.test/v1/object/b/a%20b/c%25/d.txt?kit-download=0', undefined]]);
+    const sent = await fetch('https://download.kit.test/v1/object/b/x', { headers: { authorization: 'Bearer kit-key' } });
+    expect([sent.status, await sent.json()]).toEqual([400, { error: 'credential_sent' }]);
+    // A segments value's `/` goes as itself: one sent encoded matches no route.
+    await expect(fetch('https://api.stored.test/v1/object/b/a%2Fb', { headers: { authorization: 'Bearer kit-key' } })).rejects.toThrow('no route');
+    const own = fakeFetch(fakeProvider(stored, { key: 'kit-key', operations: { 'objects.download': call => { seen.push(call.path); return new Response('own'); } } }));
+    await expect((await client(stored, { token: 'kit-key', fetch: own.fetch }).objects.download({ bucket: 'b', path: 'a b/c%/d.txt' })).text()).resolves.toBe('own');
+    expect(seen).toEqual([{ bucket: 'b', path: 'a b/c%/d.txt' }]);
+  });
+
+  test('a multipart operation is answered only with every required part, a file part a File of any size, text parts strings, in declared order, else 400', async () => {
+    const parted = defineProvider({ id: 'parted', name: 'Parted', fields: [{ name: 'apiKey', title: 'API key', secret: true }], auth: [{ kind: 'key' }],
+      http: { baseUrl: 'https://api.parted.test' },
+      operations: { 'files.create': { method: 'POST', path: '/files', multipart: true, result: { id: 'string' },
+        params: { fileName: { in: 'form', type: 'string', required: true }, file: { in: 'form', type: 'bytes', required: true }, overwrite: { in: 'form', type: false, required: true },
+          note: { in: 'form', type: 'string' } } } } });
+    const seen: unknown[] = [];
+    const { fetch } = fakeFetch(fakeProvider(parted, { key: 'kit-key' }));
+    const api = client(parted, { token: 'kit-key', fetch });
+    await expect(api.files.create({ fileName: 'n', file: new File(['kit-bytes'], 'f.txt'), overwrite: false, note: 'x' })).resolves.toEqual({ id: 'kit-1' });
+    await expect(api.files.create({ fileName: 'n', file: new File([], 'f.txt'), overwrite: false })).resolves.toEqual({ id: 'kit-1' });
+    await expect(api.files.create({ fileName: 'n', file: new Blob([]), overwrite: false })).resolves.toEqual({ id: 'kit-1' });
+    const send = (parts: [string, string | Blob][]) => {
+      const form = new FormData();
+      for (const [name, value] of parts) form.append(name, value);
+      return fetch('https://api.parted.test/files', { method: 'POST', body: form, headers: { authorization: 'Bearer kit-key' } });
+    };
+    const file = new File(['kit-bytes'], 'f.txt');
+    expect((await send([['file', file], ['fileName', 'n'], ['overwrite', 'false']])).status).toBe(400);
+    expect((await send([['fileName', 'n'], ['overwrite', 'false']])).status).toBe(400);
+    expect((await send([['fileName', 'n'], ['file', 'kit-bytes'], ['overwrite', 'false']])).status).toBe(400);
+    expect((await send([['fileName', 'n'], ['file', file], ['overwrite', 'false']])).status).toBe(200);
+    // A fixed part changed, or a file part where a required text part should be: no operation fits.
+    expect((await send([['fileName', 'n'], ['file', file], ['overwrite', 'true']])).status).toBe(400);
+    expect((await send([['fileName', file], ['file', file], ['overwrite', 'false']])).status).toBe(400);
+    const own = fakeFetch(fakeProvider(parted, { key: 'kit-key', operations: { 'files.create': call => { seen.push(call.body); return { id: 'own' }; } } }));
+    await client(parted, { token: 'kit-key', fetch: own.fetch }).files.create({ fileName: 'n', file: new File(['kit-bytes'], 'f.txt'), overwrite: false });
+    const [body] = seen as Record<string, unknown>[];
+    expect([Object.keys(body ?? {}), body?.fileName, body?.file instanceof File, body?.overwrite]).toEqual([['fileName', 'file', 'overwrite'], 'n', true, 'false']);
+  });
+
+  test("a raw upload is answered with its body, of any size; the download of its object answers those bytes; an app's function gets its bytes", async () => {
+    const rawly = defineProvider({ id: 'rawly', name: 'Rawly', fields: [{ name: 'apiKey', title: 'API key', secret: true }], auth: [{ kind: 'key' }],
+      http: { baseUrl: 'https://api.rawly.test' },
+      operations: { 'objects.create': { method: 'POST', kind: 'write', path: '/object/{path}', result: { Key: 'string' },
+        params: { path: { in: 'path', type: 'string', required: true, segments: true }, file: { in: 'body', type: 'bytes', required: true } } },
+      'objects.download': { path: '/object/authenticated/{path}', result: 'bytes', params: { path: { in: 'path', type: 'string', required: true, segments: true } } } } });
+    const { fetch } = fakeFetch(fakeProvider(rawly, { key: 'kit-key' }));
+    const api = client(rawly, { token: 'kit-key', fetch });
+    await expect(api.objects.create({ path: 'a/b.bin', file: new Blob([new Uint8Array([0, 255])], { type: 'application/pdf' }) })).resolves.toEqual({ Key: 'kit-1' });
+    expect([...new Uint8Array(await (await api.objects.download({ path: 'a/b.bin' })).arrayBuffer())]).toEqual([0, 255]);
+    await expect(api.objects.create({ path: 'a/empty', file: new Blob([]) })).resolves.toEqual({ Key: 'kit-1' });
+    const empty = await api.objects.download({ path: 'a/empty' });
+    expect([empty.headers.get('content-length'), (await empty.arrayBuffer()).byteLength]).toEqual(['0', 0]);
+    await expect((await api.objects.download({ path: 'other' })).text()).resolves.toBe('kit-bytes');
+    const seen: number[][] = [];
+    const own = fakeFetch(fakeProvider(rawly, { key: 'kit-key', operations: { 'objects.create': call => { seen.push([...call.bytes]); return { Key: 'own' }; } } }));
+    await client(rawly, { token: 'kit-key', fetch: own.fetch }).objects.create({ path: 'a', file: new Blob([new Uint8Array([0, 255])]) });
+    expect(seen).toEqual([[0, 255]]);
+  });
+
+  test("identify on a download's route, carrying none of the download's required query arguments, is answered identify's account; the download still answers its bytes", async () => {
+    const shared = defineProvider({ id: 'shared', name: 'Shared', fields: [{ name: 'apiKey', title: 'API key', secret: true }], auth: [{ kind: 'key' }],
+      http: { baseUrl: 'https://api.shared.test' }, identify: { request: { path: '/files' }, id: 'id' },
+      operations: { 'files.download': { path: '/files', result: 'bytes', params: { id: { in: 'query', type: 'string', required: true } } } } });
+    const { fetch, calls } = fakeFetch(fakeProvider(shared, { key: 'kit-key' }));
+    await expect(finishConnect(shared, { secret: { apiKey: 'kit-key' }, fetch })).resolves.toMatchObject({ account: { id: 'kit-account' } });
+    await expect((await client(shared, { token: 'kit-key', fetch }).files.download({ id: 'f1' })).text()).resolves.toBe('kit-bytes');
+    expect(calls.map(call => call.url)).toEqual(['https://api.shared.test/files', 'https://api.shared.test/files?id=f1', 'https://download.kit.test/files?kit-download=0']);
+  });
+
+  test('a fixed multipart text holding a newline is compared as it is sent, its line breaks CRLF: answered, and another text still 400', async () => {
+    const fixed = defineProvider({ id: 'fixed', name: 'Fixed', fields: [{ name: 'apiKey', title: 'API key', secret: true }], auth: [{ kind: 'key' }],
+      http: { baseUrl: 'https://api.fixed.test' },
+      operations: { 'notes.create': { method: 'POST', kind: 'write', path: '/notes', multipart: true, result: { id: 'string' },
+        params: { header: { in: 'form', type: 'line one\nline two', required: true }, body: { in: 'form', type: 'string', required: true } } } } });
+    const { fetch } = fakeFetch(fakeProvider(fixed, { key: 'kit-key' }));
+    await expect(client(fixed, { token: 'kit-key', fetch }).notes.create({ header: 'line one\nline two', body: 'b' })).resolves.toEqual({ id: 'kit-1' });
+    const form = new FormData();
+    form.append('header', 'line one\r\nline three');
+    form.append('body', 'b');
+    expect((await fetch('https://api.fixed.test/notes', { method: 'POST', body: form, headers: { authorization: 'Bearer kit-key' } })).status).toBe(400);
+  });
+
+  test('an optional raw file left out is answered, and nothing is kept for its object: the download answers kit-bytes', async () => {
+    const optional = defineProvider({ id: 'optional', name: 'Optional', fields: [{ name: 'apiKey', title: 'API key', secret: true }], auth: [{ kind: 'key' }],
+      http: { baseUrl: 'https://api.optional.test' },
+      operations: { 'objects.create': { method: 'POST', kind: 'write', path: '/object/{path}', result: { Key: 'string' },
+        params: { path: { in: 'path', type: 'string', required: true }, file: { in: 'body', type: 'bytes' } } },
+      'objects.download': { path: '/object/{path}', result: 'bytes', params: { path: { in: 'path', type: 'string', required: true } } } } });
+    const { fetch, calls } = fakeFetch(fakeProvider(optional, { key: 'kit-key' }));
+    const api = client(optional, { token: 'kit-key', fetch });
+    await expect(api.objects.create({ path: 'a' })).resolves.toEqual({ Key: 'kit-1' });
+    await expect((await api.objects.download({ path: 'a' })).text()).resolves.toBe('kit-bytes');
+    expect([calls[0]?.bytes.length, calls[0]?.headers['content-type']]).toEqual([0, undefined]);
+  });
+
+  test("an optional raw file left out uploads nothing even under an app's own content-type: the bytes kept before stay; a zero-byte Blob is a zero-byte upload", async () => {
+    const optional = defineProvider({ id: 'optional', name: 'Optional', fields: [{ name: 'apiKey', title: 'API key', secret: true }], auth: [{ kind: 'key' }],
+      http: { baseUrl: 'https://api.optional.test' },
+      operations: { 'objects.create': { method: 'POST', kind: 'write', path: '/object/{path}', result: { Key: 'string' },
+        params: { path: { in: 'path', type: 'string', required: true }, file: { in: 'body', type: 'bytes' } } },
+      'objects.download': { path: '/object/{path}', result: 'bytes', params: { path: { in: 'path', type: 'string', required: true } } } } });
+    const { fetch, calls } = fakeFetch(fakeProvider(optional, { key: 'kit-key' }));
+    const api = client(optional, { token: 'kit-key', fetch, headers: { 'content-type': 'application/octet-stream' } });
+    const bytes = async (path: string) => [...new Uint8Array(await (await api.objects.download({ path })).arrayBuffer())];
+    await api.objects.create({ path: 'a', file: new Blob([new Uint8Array([1, 2, 3])]) });
+    await api.objects.create({ path: 'a' });
+    expect([await bytes('a'), calls[1]?.headers['content-type'], calls[1]?.bytes.length]).toEqual([[1, 2, 3], 'application/octet-stream', 0]);
+    await api.objects.create({ path: 'a', file: new Blob([]) });
+    expect(await bytes('a')).toEqual([]);
+  });
+
   test('`/items` and `/items/` are two paths, as the engine sends them', async () => {
     const slashed = defineProvider({ id: 'slashed', name: 'Slashed', fields: [{ name: 'apiKey', title: 'API key', secret: true }],
       auth: [{ kind: 'key' }], http: { baseUrl: 'https://api.slashed.test' },
@@ -362,7 +499,7 @@ describe('fakeProvider', () => {
     await expect(api.notes.create({ text: 'a & b', pinned: true })).resolves.toEqual({ by: 'create' });
     await expect(api.notes.update({ id: 7 })).resolves.toEqual({ by: 'update' });
     expect(calls).toEqual([{ url: 'https://api.formed.test/notes', path: {}, query: {}, body: { text: 'a & b', pinned: 'true' },
-      headers: { authorization: 'Bearer k', 'content-type': 'application/x-www-form-urlencoded;charset=UTF-8' } }]);
+      headers: { authorization: 'Bearer k', 'content-type': 'application/x-www-form-urlencoded;charset=UTF-8' }, bytes: new TextEncoder().encode('text=a+%26+b&pinned=true') }]);
   });
 
   test("lemlist's create and update share a route: the update answers a body carrying its required contactId", async () => {
@@ -379,7 +516,7 @@ describe('fakeProvider', () => {
     const api = client(missive, { token: 'k', fetch });
     await expect(api.drafts.create({ drafts: { subject: 'Hi' } })).resolves.toEqual({ by: 'draft' });
     await expect(api.messages.create({ drafts: { send: true, subject: 'Hi' } })).resolves.toEqual({ by: 'send' });
-    const sent = (drafts: unknown) => fetch('https://public.missiveapp.com/v1/drafts', { method: 'POST', headers: { authorization: 'Bearer k' },
+    const sent = (drafts: unknown) => fetch('https://public.missiveapp.com/v1/drafts', { method: 'POST', headers: { authorization: 'Bearer k', 'content-type': 'application/json' },
       body: JSON.stringify({ drafts }) }).then(answer);
     for (const drafts of [{ send: false }, { send: 'true' }, {}]) await expect(sent(drafts)).resolves.toEqual({ status: 200, body: { by: 'draft' } });
   });
@@ -390,24 +527,249 @@ describe('fakeProvider', () => {
         'replies.create': { method: 'POST', path: '/threads', params: { messages: { in: 'body', required: true, type: [{ actor: 'agent', 'draft?': true }] } } } } });
     const { fetch } = fakeFetch(fakeProvider(authored, { key: 'k', operations: {
       'threads.create': () => ({ by: 'thread' }), 'replies.create': () => ({ by: 'reply' }) } }));
-    const sent = (messages: unknown) => fetch('https://api.authored.test/threads', { method: 'POST', headers: { authorization: 'Bearer k' },
+    const sent = (messages: unknown) => fetch('https://api.authored.test/threads', { method: 'POST', headers: { authorization: 'Bearer k', 'content-type': 'application/json' },
       body: JSON.stringify({ messages }) }).then(answer).then(({ body }) => (body as { by: string }).by);
     expect(await Promise.all([[{ actor: 'agent' }, { actor: 'agent', draft: true }], [{ actor: 'agent' }, { actor: 'user' }],
       [{ actor: 'agent', draft: false }], [{ actor: 'agent ' }], ['agent']].map(sent))).toEqual(['reply', 'thread', 'thread', 'thread', 'thread']);
   });
 
+  test("hostile: a request that breaks every candidate's literals, or lacks a required parameter, is 400 invalid_request: Timely's time entry without its join mode", async () => {
+    const { fetch } = fakeFetch(fakeProvider(timely, { key: 'k', values: { accountId: '1' } }));
+    const sent = (event: unknown) => fetch('https://api.timelyapp.com/1.1/1/hours', { method: 'POST', headers: { authorization: 'Bearer k', 'content-type': 'application/json' },
+      body: JSON.stringify({ event }) }).then(response => response.status);
+    const event = { project_id: 1, day: '2026-11-29', hours: 1 };
+    expect(await Promise.all([{ ...event, project_join_mode: 'log_once' }, event, { ...event, project_join_mode: 'join' }].map(sent))).toEqual([200, 400, 400]);
+    expect(await fetch('https://api.timelyapp.com/1.1/1/hours', { method: 'POST', headers: { authorization: 'Bearer k' } }).then(answer))
+      .toEqual({ status: 400, body: { error: 'invalid_request' } });
+  });
+
   test("a null is no literal's value: Help Scout's thread with `draft: null` is the create's, not the draft's", async () => {
     const { fetch } = fakeFetch(fakeProvider(helpscout, { key: 'k', operations: {
       'conversations.create': () => ({ by: 'create' }), 'drafts.create': () => ({ by: 'draft' }) } }));
-    const sent = (draft: unknown) => fetch('https://api.helpscout.net/v2/conversations', { method: 'POST', headers: { authorization: 'Bearer k' },
+    const sent = (draft: unknown) => fetch('https://api.helpscout.net/v2/conversations', { method: 'POST', headers: { authorization: 'Bearer k', 'content-type': 'application/json' },
       body: JSON.stringify({ subject: 'Hi', type: 'email', mailboxId: 1, status: 'active', customer: { id: 1 },
         threads: [{ type: 'reply', text: 'Hi', customer: { id: 1 }, draft }] }) }).then(answer);
     await expect(sent(null)).resolves.toEqual({ status: 200, body: { by: 'create' } });
     await expect(sent(true)).resolves.toEqual({ status: 200, body: { by: 'draft' } });
-    // A null for the required list of draft threads carries none of its literals either.
-    await expect(fetch('https://api.helpscout.net/v2/conversations', { method: 'POST', headers: { authorization: 'Bearer k' },
+    // A null for the required list of threads gives neither operation its threads: refused, as the provider refuses it.
+    await expect(fetch('https://api.helpscout.net/v2/conversations', { method: 'POST', headers: { authorization: 'Bearer k', 'content-type': 'application/json' },
       body: JSON.stringify({ subject: 'Hi', type: 'email', mailboxId: 1, status: 'active', customer: { id: 1 }, threads: null }) }).then(answer))
-      .resolves.toEqual({ status: 200, body: { by: 'create' } });
+      .resolves.toEqual({ status: 400, body: { error: 'invalid_request' } });
+  });
+
+  test('hostile: a null for a required string, or for a required list of strings, is no parameter carried: 400 invalid_request', async () => {
+    const named = defineProvider({ id: 'named', name: 'Named', auth: [{ kind: 'key' }], http: { baseUrl: 'https://api.named.test' }, operations: {
+      'notes.create': { method: 'POST', path: '/notes', params: { name: { in: 'body', type: 'string', required: true },
+        ids: { in: 'body', type: ['string'], required: true } } } } });
+    const { fetch } = fakeFetch(fakeProvider(named, { key: 'k', operations: { 'notes.create': () => ({}) } }));
+    const sent = (body: unknown) => fetch('https://api.named.test/notes', { method: 'POST', headers: { authorization: 'Bearer k', 'content-type': 'application/json' },
+      body: JSON.stringify(body) }).then(response => response.status);
+    expect(await Promise.all([{ name: 'a', ids: ['b'] }, { name: null, ids: ['b'] }, { name: 'a', ids: null }].map(sent))).toEqual([200, 400, 400]);
+  });
+
+  test("hostile: on identify's route and query, an operation's request that breaks a body literal is 400 invalid_request; identify's own is answered, whatever its headers", async () => {
+    const shared = defineProvider({ id: 'shared', name: 'Shared', auth: [{ kind: 'key' }], http: { baseUrl: 'https://api.shared.test' },
+      identify: { request: { method: 'POST', path: '/me' }, id: 'id' }, operations: {
+        'me.search': { method: 'POST', path: '/me', params: { mode: { in: 'body', type: 'search', required: true } } },
+        'me.fast': { method: 'POST', path: '/me', params: { 'x-mode': { in: 'header', type: 'fast', required: true } } } } });
+    const { fetch } = fakeFetch(fakeProvider(shared, { key: 'k' }));
+    const sent = (init: { body?: unknown; mode?: string }) => fetch('https://api.shared.test/me', { method: 'POST',
+      headers: { authorization: 'Bearer k', ...(init.mode === undefined ? {} : { 'x-mode': init.mode }),
+        ...(init.body === undefined ? {} : { 'content-type': 'application/json' }) },
+      ...(init.body === undefined ? {} : { body: JSON.stringify(init.body) }) }).then(response => response.status);
+    // A bodiless request with a header no operation holds is identify's own request, so it is answered.
+    expect(await Promise.all([{}, { body: { mode: 'search' } }, { mode: 'fast' }, { body: { mode: 'other' } }, { mode: 'slow' }].map(sent)))
+      .toEqual([200, 200, 200, 400, 200]);
+  });
+
+  test("an entry header named as an operation's fixed header on identify's route: identify's own request is answered, and so is the operation's", async () => {
+    const headed = defineProvider({ id: 'headed', name: 'Headed', fields: [{ name: 'apiKey', title: 'API key', secret: true }], auth: [{ kind: 'key' }], http: { baseUrl: 'https://api.headed.test', headers: { 'x-mode': 'entry' } },
+      identify: { request: { method: 'POST', path: '/me' }, id: 'id' }, operations: {
+        'me.fast': { method: 'POST', path: '/me', params: { 'x-mode': { in: 'header', type: 'op', required: true } } } } });
+    const { fetch, calls } = fakeFetch(fakeProvider(headed, { key: 'k', operations: { 'me.fast': () => ({ by: 'op' }) } }));
+    await expect(finishConnect(headed, { secret: { apiKey: 'k' }, fetch })).resolves.toMatchObject({ account: { id: 'kit-account' } });
+    await expect(client(headed, { token: 'k', fetch }).me.fast({ 'x-mode': 'op' })).resolves.toMatchObject({ by: 'op' });
+    expect(calls.map(call => call.headers['x-mode'])).toEqual(['entry', 'op']);
+  });
+
+  test("hostile: on identify's route and query, an operation's request that breaks a form literal is 400 invalid_request; identify's own is answered", async () => {
+    const shared = defineProvider({ id: 'shared', name: 'Shared', auth: [{ kind: 'key' }], http: { baseUrl: 'https://api.shared.test' },
+      identify: { request: { method: 'POST', path: '/me' }, id: 'id' }, operations: {
+        'me.search': { method: 'POST', path: '/me', params: { mode: { in: 'form', type: 'search', required: true } } } } });
+    const { fetch } = fakeFetch(fakeProvider(shared, { key: 'k' }));
+    const sent = (form?: string) => fetch('https://api.shared.test/me', { method: 'POST', headers: { authorization: 'Bearer k',
+      ...(form === undefined ? {} : { 'content-type': 'application/x-www-form-urlencoded' }) }, ...(form === undefined ? {} : { body: form }) })
+      .then(response => response.status);
+    expect(await Promise.all([undefined, 'mode=search', 'mode=other'].map(sent))).toEqual([200, 200, 400]);
+  });
+
+  test("hostile: on identify's route and query, an operation's body without a required parameter is 400 invalid_request; identify's own is answered", async () => {
+    const shared = defineProvider({ id: 'shared', name: 'Shared', auth: [{ kind: 'key' }], http: { baseUrl: 'https://api.shared.test' },
+      identify: { request: { method: 'POST', path: '/me' }, id: 'id' }, operations: {
+        'me.add': { method: 'POST', path: '/me', params: { name: { in: 'body', type: 'string', required: true }, tag: { in: 'body', type: 'string' } } } } });
+    const { fetch } = fakeFetch(fakeProvider(shared, { key: 'k' }));
+    const sent = (body?: unknown) => fetch('https://api.shared.test/me', { method: 'POST', headers: { authorization: 'Bearer k', ...(body === undefined ? {} : { 'content-type': 'application/json' }) },
+      ...(body === undefined ? {} : { body: JSON.stringify(body) }) }).then(response => response.status);
+    expect(await Promise.all([undefined, { name: 'a', tag: 'x' }, { tag: 'x' }].map(sent))).toEqual([200, 200, 400]);
+  });
+
+  test("hostile: on identify's route and query, a body identify does not send is an operation's: a form or JSON body with only an undeclared field, its required one missing, is 400 invalid_request", async () => {
+    const shared = (json?: true) => defineProvider({ id: 'shared', name: 'Shared', auth: [{ kind: 'key' }], http: { baseUrl: 'https://api.shared.test' },
+      identify: { request: { method: 'POST', path: '/me', ...(json ? { json } : {}) }, id: 'id' }, operations: {
+        'me.add': { method: 'POST', path: '/me', params: { name: { in: 'form', type: 'string', required: true } } } } });
+    const sent = (entry: Entry, body: string | undefined, type?: string) => fakeFetch(fakeProvider(entry, { key: 'k' })).fetch('https://api.shared.test/me', {
+      method: 'POST', headers: { authorization: 'Bearer k', ...(type === undefined ? {} : { 'content-type': type }) }, ...(body === undefined ? {} : { body }) })
+      .then(response => response.status);
+    const form = 'application/x-www-form-urlencoded';
+    expect(await Promise.all([sent(shared(), undefined), sent(shared(), 'name=a', form), sent(shared(), 'other=a', form),
+      sent(shared(), '{"other":"a"}', 'application/json'), sent(shared(true), '{}', 'application/json'),
+      sent(shared(true), '{"other":"a"}', 'application/json')])).toEqual([200, 200, 400, 400, 200, 400]);
+  });
+
+  test('hostile: a required body or form parameter sent in the other encoding is not carried: 400 invalid_request', async () => {
+    const encoded = defineProvider({ id: 'encoded', name: 'Encoded', auth: [{ kind: 'key' }], http: { baseUrl: 'https://api.encoded.test' }, operations: {
+      'notes.create': { method: 'POST', path: '/notes', params: { name: { in: 'body', type: 'string', required: true } } },
+      'tags.create': { method: 'POST', path: '/tags', params: { name: { in: 'form', type: 'string', required: true } } } } });
+    const { fetch } = fakeFetch(fakeProvider(encoded, { key: 'k' }));
+    const sent = (path: string, body: string, type: string) => fetch(`https://api.encoded.test${path}`, { method: 'POST',
+      headers: { authorization: 'Bearer k', 'content-type': type }, body }).then(response => response.status);
+    const [json, form] = ['application/json', 'application/x-www-form-urlencoded'];
+    expect(await Promise.all([sent('/notes', '{"name":"a"}', json), sent('/notes', 'name=a', form),
+      sent('/tags', 'name=a', form), sent('/tags', '{"name":"a"}', json)])).toEqual([200, 400, 200, 400]);
+  });
+
+  test("hostile: a GraphQL operation's variables are held to its required parameters and literals (400 invalid_request); identify's own request is answered", async () => {
+    const graph = defineProvider({ id: 'graph', name: 'Graph', auth: [{ kind: 'key' }], http: { baseUrl: 'https://api.graph.test/graphql' },
+      identify: { request: { graphql: 'query Me { me { id } }' }, id: 'me.id' }, operations: {
+        'issues.create': { graphql: 'mutation Add', params: { title: { in: 'variables', type: 'string', required: true }, mode: { in: 'variables', type: 'fast' } } },
+        'me.get': { graphql: 'query Me { me { id } }', params: { scope: { in: 'variables', type: 'string', required: true } } } } });
+    const { fetch } = fakeFetch(fakeProvider(graph, { key: 'k' }));
+    const sent = (query: string, variables: unknown) => fetch('https://api.graph.test/graphql', { method: 'POST',
+      headers: { authorization: 'Bearer k', 'content-type': 'application/json' }, body: JSON.stringify({ query, variables }) }).then(response => response.status);
+    expect(await Promise.all([sent('mutation Add', { title: 'a' }), sent('mutation Add', { title: 'a', mode: 'fast' }), sent('mutation Add', {}),
+      sent('mutation Add', { title: 'a', mode: 'slow' }), sent('query Me { me { id } }', {}), sent('query Me { me { id } }', { other: 'a' }),
+      sent('query Me { me { id } }', { scope: 'a' })])).toEqual([200, 200, 400, 400, 200, 400, 200]);
+  });
+
+  // The fake reads a body by what it is, never by the label the engine sends it under: an entry's own `content-type`
+  // is a template a value fills, and an app's client may set another.
+  test.each([['no body', {}], ['`json`', { json: true as const }]])(
+    "an entry whose `content-type` is a template is answered for the engine's requests: identify with %s on a route it shares, and an operation's JSON body", async (_, extra) => {
+      const typed = defineProvider({ id: 'typed', name: 'Typed', fields: [{ name: 'encoding', title: 'Encoding' }, { name: 'apiKey', title: 'API key', secret: true }],
+        auth: [{ kind: 'key' }], http: { baseUrl: 'https://api.typed.test', headers: { 'content-type': 'application/{encoding}' } },
+        identify: { request: { method: 'POST', path: '/me', ...extra }, id: 'id' }, operations: {
+          'me.add': { method: 'POST', kind: 'write', path: '/me', params: { name: { in: 'body', type: 'string', required: true } } } } });
+      const values = { encoding: 'kit-encoding' };
+      const { fetch, calls } = fakeFetch(fakeProvider(typed, { key: 'k', values, operations: { 'me.add': call => ({ added: call.body }) } }));
+      await expect(finishConnect(typed, { secret: { apiKey: 'k' }, values, fetch })).resolves.toMatchObject({ account: { id: 'kit-account' } });
+      await expect(client(typed, { token: 'k', values, fetch }).me.add({ name: 'a' })).resolves.toMatchObject({ added: { name: 'a' } });
+      expect(calls.map(call => call.headers['content-type'])).toEqual(['application/kit-encoding', 'application/kit-encoding']);
+    });
+
+  test("an entry whose `content-type` is a template is answered for the engine's GraphQL requests: identify, and an operation's variables", async () => {
+    const query = 'query Me { me { id } }';
+    const typed = defineProvider({ id: 'typed', name: 'Typed', fields: [{ name: 'encoding', title: 'Encoding' }, { name: 'apiKey', title: 'API key', secret: true }],
+      auth: [{ kind: 'key' }], http: { baseUrl: 'https://api.typed.test/graphql', headers: { 'content-type': 'application/{encoding}' } },
+      identify: { request: { graphql: query }, id: 'me.id' }, operations: {
+        'me.get': { graphql: query, params: { scope: { in: 'variables', type: 'string', required: true } } } } });
+    const values = { encoding: 'kit-encoding' };
+    const { fetch } = fakeFetch(fakeProvider(typed, { key: 'k', values, operations: { 'me.get': call => ({ asked: call.body }) } }));
+    await expect(finishConnect(typed, { secret: { apiKey: 'k' }, values, fetch })).resolves.toMatchObject({ account: { id: 'kit-account' } });
+    await expect(client(typed, { token: 'k', values, fetch }).me.get({ scope: 'a' })).resolves.toMatchObject({ asked: { variables: { scope: 'a' } } });
+  });
+
+  // A templated `content-type` is a label the engine (a form's own type) or the app may set: never compared. Every other
+  // templated header still is.
+  const tenanted = defineProvider({ id: 'tenanted', name: 'Tenanted', fields: [{ name: 'encoding', title: 'Encoding' }, { name: 'tenant', title: 'Tenant' },
+    { name: 'apiKey', title: 'API key', secret: true }], auth: [{ kind: 'key' }],
+  http: { baseUrl: 'https://api.tenanted.test', bases: { graph: 'https://api.tenanted.test/graphql' }, headers: { 'content-type': 'application/{encoding}', 'x-tenant': '{tenant}' } },
+  operations: {
+    'tags.create': { method: 'POST', kind: 'write', path: '/tags', params: { name: { in: 'form', type: 'string', required: true } } },
+    'notes.create': { method: 'POST', kind: 'write', path: '/notes', params: { name: { in: 'body', type: 'string', required: true } } },
+    'me.get': { graphql: 'query Me { me { id } }', base: 'graph', params: { scope: { in: 'variables', type: 'string', required: true } } } } });
+  const tenantedValues = { encoding: 'kit-encoding', tenant: 'kit-tenant' };
+
+  type Tenanted = ReturnType<typeof client<typeof tenanted>>;
+  const ownType = { 'content-type': 'application/vnd.api+json' };
+  test.each([
+    ['a form body', {}, (c: Tenanted) => c.tags.create({ name: 'a' }), { body: { name: 'a' } }],
+    ["a client's own type on a JSON body", ownType, (c: Tenanted) => c.notes.create({ name: 'a' }), { body: { name: 'a' } }],
+    ["a client's own type on a GraphQL query", ownType, (c: Tenanted) => c.me.get({ scope: 'a' }), { body: { variables: { scope: 'a' } } }],
+  ])('an entry whose `content-type` is a template is answered for %s', async (_, headers, call, answer) => {
+    const echo = (sent: FakeCall) => ({ body: sent.body });
+    const { fetch } = fakeFetch(fakeProvider(tenanted, { key: 'k', values: tenantedValues, operations: { 'tags.create': echo, 'notes.create': echo, 'me.get': echo } }));
+    await expect(call(client(tenanted, { token: 'k', values: tenantedValues, headers, fetch }))).resolves.toMatchObject(answer);
+  });
+
+  test('hostile: on an entry whose `content-type` is a template, another templated header with the wrong value is 401 on every route', async () => {
+    const { fetch, calls } = fakeFetch(fakeProvider(tenanted, { key: 'k', values: tenantedValues }));
+    const wrong = client(tenanted, { token: 'k', values: { ...tenantedValues, tenant: 'other' }, fetch });
+    await expect(wrong.tags.create({ name: 'a' })).rejects.toMatchObject({ code: 'rejected' });
+    await expect(wrong.notes.create({ name: 'a' })).rejects.toMatchObject({ code: 'rejected' });
+    await expect(wrong.me.get({ scope: 'a' })).rejects.toMatchObject({ code: 'rejected' });
+    expect(calls.map(call => call.headers['x-tenant'])).toEqual(['other', 'other', 'other']);
+  });
+
+  test("a client that sends its JSON under another `content-type` is answered: an operation's body, on an entry that declares none", async () => {
+    const plain = defineProvider({ id: 'plain', name: 'Plain', auth: [{ kind: 'key' }], http: { baseUrl: 'https://api.plain.test' }, operations: {
+      'notes.create': { method: 'POST', kind: 'write', path: '/notes', params: { name: { in: 'body', type: 'string', required: true } } } } });
+    const { fetch } = fakeFetch(fakeProvider(plain, { key: 'k', operations: { 'notes.create': call => ({ created: call.body }) } }));
+    await expect(client(plain, { token: 'k', headers: { 'content-type': 'application/vnd.api+json' }, fetch }).notes.create({ name: 'a' }))
+      .resolves.toEqual({ created: { name: 'a' } });
+  });
+
+  test("hostile: a GraphQL operation sharing identify's query at another base than identify's is held to its variables: 400 invalid_request; identify's own at its base is answered", async () => {
+    const query = 'query Me { me { id } }';
+    const graph = defineProvider({ id: 'graph', name: 'Graph', auth: [{ kind: 'key' }],
+      http: { baseUrl: 'https://api.graph.test/graphql', bases: { account: 'https://api.graph.test/account' } },
+      identify: { request: { graphql: query, base: 'account' }, id: 'me.id' }, operations: {
+        'me.get': { graphql: query, params: { scope: { in: 'variables', type: 'string', required: true } } } } });
+    const { fetch } = fakeFetch(fakeProvider(graph, { key: 'k' }));
+    const sent = (path: string, variables: unknown) => fetch(`https://api.graph.test${path}`, { method: 'POST',
+      headers: { authorization: 'Bearer k', 'content-type': 'application/json' }, body: JSON.stringify({ query, variables }) }).then(response => response.status);
+    expect(await Promise.all([sent('/account', {}), sent('/graphql', {}), sent('/graphql', { scope: 'a' })])).toEqual([200, 400, 200]);
+  });
+
+  test("hostile: on identify's route and query, a request that carries bytes identify does not send is an operation's: one that does not parse is 400 invalid_request, whatever its type names", async () => {
+    const shared = (json?: true) => defineProvider({ id: 'shared', name: 'Shared', auth: [{ kind: 'key' }], http: { baseUrl: 'https://api.shared.test' },
+      identify: { request: { method: 'POST', path: '/me', ...(json ? { json } : {}) }, id: 'id' }, operations: {
+        'me.add': { method: 'POST', path: '/me', params: { name: { in: 'body', type: 'string', required: true } } } } });
+    const sent = (entry: Entry, body: string | undefined, type?: string) => fakeFetch(fakeProvider(entry, { key: 'k' })).fetch('https://api.shared.test/me', {
+      method: 'POST', headers: { authorization: 'Bearer k', ...(type === undefined ? {} : { 'content-type': type }) }, ...(body === undefined ? {} : { body }) })
+      .then(response => response.status);
+    const json = 'application/json';
+    expect(await Promise.all([sent(shared(), undefined), sent(shared(), '{"name":', json), sent(shared(), undefined, json),
+      sent(shared(true), '{}', json), sent(shared(true), '{', json), sent(shared(), '{"name":"a"}', json)])).toEqual([200, 400, 200, 200, 400, 200]);
+    // Decided on the bytes: a byte order mark, which a UTF-8 text read drops, is a byte identify does not send.
+    expect(await Promise.all([sent(shared(true), '\uFEFF{}', json), sent(shared(), '\uFEFF')])).toEqual([400, 400]);
+  });
+
+  test("a multipart operation's object part is read as its JSON text, as the engine sends it: its required keys and literals held, else 400", async () => {
+    const tagged = defineProvider({ id: 'tagged', name: 'Tagged', auth: [{ kind: 'key' }], http: { baseUrl: 'https://api.tagged.test' },
+      operations: { 'notes.create': { method: 'POST', kind: 'write', path: '/notes', multipart: true, result: { id: 'string' },
+        params: { meta: { in: 'form', type: { kind: 'note', id: 'string' }, required: true } } } } });
+    const { fetch } = fakeFetch(fakeProvider(tagged, { key: 'k' }));
+    await expect(client(tagged, { token: 'k', fetch }).notes.create({ meta: { kind: 'note', id: 'a' } })).resolves.toEqual({ id: 'kit-1' });
+    const send = (meta: string) => {
+      const form = new FormData();
+      form.append('meta', meta);
+      return fetch('https://api.tagged.test/notes', { method: 'POST', body: form, headers: { authorization: 'Bearer k' } }).then(response => response.status);
+    };
+    expect(await Promise.all([send('{"kind":"note","id":"a"}'), send('{"kind":"task","id":"a"}'), send('{"kind":"note"}'), send('{')])).toEqual([200, 400, 400, 400]);
+  });
+
+  test("a body parameter is carried in a body that parses as JSON and a form parameter in a form, whatever the type's label: an entry's or an app's own type is answered", async () => {
+    const encoded = (type?: string) => defineProvider({ id: 'encoded', name: 'Encoded', auth: [{ kind: 'key' }],
+      http: { baseUrl: 'https://api.encoded.test', ...(type === undefined ? {} : { headers: { 'content-type': type } }) }, operations: {
+        'notes.create': { method: 'POST', path: '/notes', params: { name: { in: 'body', type: 'string', required: true } } },
+        'tags.create': { method: 'POST', path: '/tags', params: { name: { in: 'form', type: 'string', required: true } } } } });
+    const sent = (entry: Entry, path: string, body: string, type: string) => fakeFetch(fakeProvider(entry, { key: 'k' })).fetch(`https://api.encoded.test${path}`, {
+      method: 'POST', headers: { authorization: 'Bearer k', 'content-type': type }, body }).then(response => response.status);
+    const [note, tag, api] = ['{"name":"a"}', 'name=a', encoded('application/vnd.api+json')];
+    expect(await Promise.all([sent(encoded(), '/notes', note, 'text/plain'), sent(encoded(), '/notes', note, 'Application/JSON; charset=utf-8'),
+      sent(encoded(), '/notes', note, 'application/vnd.api+json'), sent(api, '/notes', note, 'application/vnd.api+json'), sent(api, '/notes', note, 'application/json'),
+      sent(encoded(), '/tags', tag, 'application/x-www-form-urlencoded-other'), sent(encoded(), '/tags', tag, 'application/x-www-form-urlencoded;charset=UTF-8'),
+      sent(encoded(), '/tags', tag, 'APPLICATION/X-WWW-FORM-URLENCODED')])).toEqual([200, 200, 200, 200, 200, 200, 200, 200]);
   });
 
   test('a null for a parameter the entry declares nullable is carried, with no literal counted', async () => {
@@ -425,7 +787,7 @@ describe('fakeProvider', () => {
       'drafts.create': { method: 'POST', path: '/notes', params: { kind: { in: 'body', type: 'draft', required: true },
         labels: { in: 'body', type: [{ by: 'agent' }] } } } } });
     const { fetch } = fakeFetch(fakeProvider(labelled, { key: 'k', operations: { 'notes.create': () => ({ by: 'note' }), 'drafts.create': () => ({ by: 'draft' }) } }));
-    await expect(fetch('https://api.labelled.test/notes', { method: 'POST', headers: { authorization: 'Bearer k' },
+    await expect(fetch('https://api.labelled.test/notes', { method: 'POST', headers: { authorization: 'Bearer k', 'content-type': 'application/json' },
       body: JSON.stringify({ kind: 'draft', labels: null }) }).then(answer)).resolves.toEqual({ status: 200, body: { by: 'draft' } });
   });
 
@@ -540,12 +902,20 @@ describe('fakeProvider', () => {
   });
 
   test.each([['basic', 'https://basicjson.test/revoke'], [undefined, 'https://basicjson.test/revoke'], ['basic', 'https://basicjson.test/token'],
-    [undefined, 'https://basicjson.test/token']] as const)(
+    [undefined, 'https://basicjson.test/token'], ['basicRaw', 'https://basicjson.test/revoke'], ['basicRaw', 'https://basicjson.test/token']] as const)(
     'clientAuth %j, a revoke at %s: each request is answered only with the client authentication declared', async (clientAuth, revokeUrl) => {
     const split = defineProvider({ ...basicJson, auth: [{ kind: 'oauth2', authorizeUrl: 'https://basicjson.test/authorize',
       tokenUrl: 'https://basicjson.test/token', ...clientAuth && { clientAuth }, pkce: false }], revoke: { url: revokeUrl, token: ['refresh'] } });
     const { fetch } = fakeFetch(fakeProvider(split, { key: 'k' }));
-    const basic = `Basic ${btoa('kit%2Dclient:kit%2Dsecret')}`;
+    // The kit's `-` changes under form encoding: the raw pair and the encoded one are two headers, each refused for the other.
+    const [raw, encoded] = [`Basic ${btoa('kit-client:kit-secret')}`, `Basic ${btoa('kit%2Dclient:kit%2Dsecret')}`];
+    const basic = clientAuth === 'basicRaw' ? raw : encoded;
+    if (clientAuth !== undefined) {
+      await consent(split, fetch);
+      const other = await fetch('https://basicjson.test/token', { method: 'POST', headers: { authorization: clientAuth === 'basicRaw' ? encoded : raw },
+        body: new URLSearchParams({ grant_type: 'authorization_code', code: 'kit-code', redirect_uri: redirectUri, client_id: 'kit-client' }) });
+      expect(await answer(other)).toEqual({ status: 401, body: { error: 'invalid_client' } });
+    }
     const pair = { client_id: 'kit-client', client_secret: 'kit-secret' };
     const requests = { exchange: [{ grant_type: 'authorization_code', code: 'kit-code', redirect_uri: redirectUri }, 'https://basicjson.test/token'],
       refresh: [{ grant_type: 'refresh_token', refresh_token: 'kit-refresh' }, 'https://basicjson.test/token'], revoke: [{ token: 'kit-refresh' }, revokeUrl] } as const;
@@ -553,7 +923,7 @@ describe('fakeProvider', () => {
     for (const [params, url] of Object.values(requests)) {
       const sent = (byBasic: boolean, inBody: boolean) => fetch(url, { method: 'POST', ...byBasic && { headers: { authorization: basic } },
         body: new URLSearchParams({ ...params, ...inBody ? pair : { client_id: 'kit-client' } }) });
-      const declared = clientAuth === 'basic';
+      const declared = clientAuth !== undefined;
       expect((await sent(declared, !declared)).status).toBe(200);
       // The other method, and both together, are no client.
       for (const [byBasic, inBody] of [[!declared, declared], [true, true]] as const) {
@@ -564,6 +934,15 @@ describe('fakeProvider', () => {
     await expect(exchangeCode(split, kitClient, { code: 'kit-code-2', redirectUri, fetch })).resolves.toMatchObject({ grant: { accessToken: 'k' } });
     await expect(refreshGrant(split, kitClient, 'kit-refresh', { fetch })).resolves.toMatchObject({ accessToken: 'k' });
     await expect(revokeGrant(split, { refreshToken: 'kit-refresh', client: kitClient, fetch })).resolves.toBeUndefined();
+  });
+
+  test.each([['clé', 'sécret'], ['日本', '秘密']])("under raw Basic a client %s with secret %s is read as the engine sends it, UTF-8: the exchange is granted", async (clientId, clientSecret) => {
+    const rawly = defineProvider({ ...basicJson, auth: [{ kind: 'oauth2', authorizeUrl: 'https://basicjson.test/authorize',
+      tokenUrl: 'https://basicjson.test/token', clientAuth: 'basicRaw', pkce: false }] });
+    const client = { clientId, clientSecret };
+    const { fetch } = fakeFetch(fakeProvider(rawly, { key: 'k', client }));
+    await consent(rawly, fetch, clientId);
+    await expect(exchangeCode(rawly, client, { code: 'kit-code', redirectUri, fetch })).resolves.toMatchObject({ grant: { accessToken: 'k' } });
   });
 
   test("clientAuth 'none': each request is answered with the client's id alone, and refused with a secret or Basic", async () => {
@@ -659,14 +1038,12 @@ describe('fakeProvider', () => {
     auth: [{ kind: 'key' }], http: { baseUrl: 'https://api.twoonone.test' },
     operations: { 'items.byA': { path: '/items', params: { a: { in: 'query', type: 'string', required: true } } },
       'items.byB': { path: '/items', params: { b: { in: 'query', type: 'string', required: true } } } } });
-  test.each([['both carried, one parameter each: a tie', '?a=1&b=2'], ['none carried', '?c=3']])(
-    'of two operations on one route with %s, the first declared answers', async (_, query) => {
-      const { fetch } = fakeFetch(fakeProvider(twoOnOne, { key: 'k', operations: { 'items.byA': () => ({ by: 'a' }), 'items.byB': () => ({ by: 'b' }) } }));
-      expect(await answer(await fetch(`https://api.twoonone.test/items${query}`, { headers: { authorization: 'Bearer k' } })))
-        .toEqual({ status: 200, body: { by: 'a' } });
-      expect(await answer(await fetch('https://api.twoonone.test/items?b=2', { headers: { authorization: 'Bearer k' } })))
-        .toEqual({ status: 200, body: { by: 'b' } });
-    });
+  test('of two operations on one route, each carried: a tie, and the first declared answers; none carried: 400 invalid_request', async () => {
+    const { fetch } = fakeFetch(fakeProvider(twoOnOne, { key: 'k', operations: { 'items.byA': () => ({ by: 'a' }), 'items.byB': () => ({ by: 'b' }) } }));
+    const sent = (query: string) => fetch(`https://api.twoonone.test/items${query}`, { headers: { authorization: 'Bearer k' } }).then(answer);
+    expect(await Promise.all(['?a=1&b=2', '?b=2', '?c=3'].map(sent))).toEqual([{ status: 200, body: { by: 'a' } }, { status: 200, body: { by: 'b' } },
+      { status: 400, body: { error: 'invalid_request' } }]);
+  });
 
   test("Slack's token answer holds the value given for the `save` key that reads it, and its kit values elsewhere", async () => {
     const { fetch } = fakeFetch(fakeProvider(slack, { key: 'k', values: { domain: 'slack.com', botUserId: 'U1' } }));
@@ -713,7 +1090,7 @@ test('answers the first matching route and records the call', async () => {
   expect(await response.text()).toBe('first');
   expect(fake.calls).toEqual([{
     method: 'POST', url: 'https://api.test/items?q=one',
-    headers: { 'content-type': 'text/plain;charset=UTF-8', 'x-api-key': 'k' }, body: 'body',
+    headers: { 'content-type': 'text/plain;charset=UTF-8', 'x-api-key': 'k' }, body: 'body', bytes: new TextEncoder().encode('body'),
   }]);
   expect(await (await fake.fetch(new Request('https://api.test/other?q=two'))).text()).toBe('second');
 });
@@ -825,6 +1202,8 @@ test('names the scenario that failed, not the restore that followed', async () =
 });
 
 describe('the answers a fake derives', () => {
+  /** A paged operation of `a` called by its kind, as an untyped caller would. */
+  const untypedWalk = (api: unknown, kind: string) => ((api as { a: Record<string, () => AsyncIterable<unknown>> }).a[kind] ?? (() => { throw new Error(kind); }))();
   const item = [{ id: 'string', 'n?': 'integer' }] as const;
   const pages = defineProvider({ id: 'pages', name: 'Pages', fields: [{ name: 'apiKey', title: 'API key', secret: true }],
     auth: [{ kind: 'key' }], http: { baseUrl: 'https://api.pages.test/v1' },
@@ -864,6 +1243,18 @@ describe('the answers a fake derives', () => {
       expect(walked).toHaveLength(2);
       expect(new Set(walked.map(record => JSON.stringify(record))).size).toBe(2);
       expect(fake.calls).toHaveLength(requests);
+    });
+
+  test.each([['cursor', 3], ['page', 2], ['offset', 3], ['counted', 2], ['start', 3], ['numbered', 3], ['last', 3], ['link', 3], ['next', 3], ['flagged', 3]] as const)(
+    'a %s operation with `noContent` answers two pages, then an empty 204, or ends at the total its shape reads', async (kind, requests) => {
+      const quiet = { ...pages, operations: Object.fromEntries(Object.entries(pages.operations).map(([id, op]) => [id, 'paging' in op ? { ...op, noContent: 'null' } : op])) } as Entry;
+      const { fetch } = fakeFetch(fakeProvider(quiet, { key: 'k' }));
+      const statuses: number[] = [];
+      const counted: typeof fetch = async (input, init) => { const response = await fetch(input, init); statuses.push(response.status); return response; };
+      const walked = [];
+      for await (const record of untypedWalk(client(quiet, { token: 'k', fetch: counted }), kind)) walked.push(record);
+      expect([walked.length, new Set(walked.map(record => JSON.stringify(record))).size]).toEqual([2, 2]);
+      expect(statuses).toEqual([...Array<number>(requests - 1).fill(200), requests === 3 ? 204 : 200]);
     });
 
   test('a `nextUrl` shape with `more` answers page two with the flag false and its link still there', async () => {
@@ -1138,7 +1529,21 @@ describe('fakeDelivery', () => {
     ['standard, deduped on svix-id', { kind: 'standard', deliveryId: { header: 'svix-id' } }],
     ['token', { kind: 'token', header: 'x-token' }],
     ['basic', { kind: 'basic', deliveryId: { header: 'x-delivery' } }],
+    ['hmac, an ISO 8601 time in the body', { kind: 'hmac', header: 'x-sig', timestamp: { path: 'meta.sent', unit: 'iso8601', toleranceSeconds: 60 } }],
+    ['hmac, a time in milliseconds in the body', { kind: 'hmac', header: 'x-sig', timestamp: { path: 'webhookTimestamp', unit: 'epochMs' } }],
+    ['ed25519, a time in seconds in the body', { kind: 'ed25519', header: 'x-sig', timestamp: { path: 'sent' } }],
   ];
+
+  test('a body timestamp is written at its path in its unit, over what the body holds there, before the body is signed', async () => {
+    const at = Date.UTC(2026, 10, 29, 9, 30, 15, 250);
+    const bodies = await Promise.all(([[{ path: 'meta.sent', unit: 'iso8601' }, '2026-11-29T09:30:15.250Z'], [{ path: 'webhookTimestamp', unit: 'epochMs' }, at],
+      [{ path: 'sent' }, Math.floor(at / 1000)]] as const).map(async ([timestamp, value]) => {
+      const { request } = fakeDelivery({ kind: 'hmac', header: 'x-sig', timestamp }, { url, at, body: { sent: 'old', meta: { sent: 'old' }, kit: true } });
+      return [JSON.parse(await request.text()) as unknown, value];
+    }));
+    expect(bodies.map(([body]) => body)).toEqual([{ sent: 'old', meta: { sent: '2026-11-29T09:30:15.250Z' }, kit: true },
+      { sent: 'old', meta: { sent: 'old' }, kit: true, webhookTimestamp: at }, { sent: Math.floor(at / 1000), meta: { sent: 'old' }, kit: true }]);
+  });
 
   test.each(webhooks)('%s: accepted, refused tampered or past the tolerance', async (_name, webhook) => {
     const { secret, request } = fakeDelivery(webhook, { url, body: { event: 'é' } });

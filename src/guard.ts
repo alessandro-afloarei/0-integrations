@@ -1,6 +1,8 @@
 import { lookup, type LookupAddress, type LookupOptions } from 'node:dns';
 import { Agent, request as dial } from 'node:https';
 import { BlockList, isIP, type LookupFunction } from 'node:net';
+import { Readable, Transform, pipeline } from 'node:stream';
+import type { ReadableStream as WebStream } from 'node:stream/web';
 import { ProviderHttpError } from './errors.js';
 
 /** Addresses a typed host may never reach: unspecified, private, shared, loopback, link-local (the cloud metadata
@@ -27,8 +29,16 @@ export function blockedHost(hostname: string): boolean {
   return isIP(host) !== 0 && blockedAddress(host);
 }
 
+/** The guard's own refusals, known by identity alone: an error with the same code that anything else made is none. */
+const refusals = new WeakSet<object>();
 /** The one refusal for an address the guard blocks: `request_failed`, detail `address_blocked`, never retried. */
-export const refusal = () => new ProviderHttpError('request_failed', null, 'address_blocked');
+export const refusal = () => {
+  const error = new ProviderHttpError('request_failed', null, 'address_blocked');
+  refusals.add(error);
+  return error;
+};
+/** Whether a value is one of the guard's refusals, asked of the set alone: none of the value's own code runs. */
+export const refused = (value: unknown) => refusals.has(value as object);
 /** The guard's own sockets: the global agent may follow `HTTPS_PROXY` (`NODE_USE_ENV_PROXY`), dialling past the lookup. */
 const agent = new Agent({ keepAlive: true });
 
@@ -39,6 +49,19 @@ async function* bodyOf(incoming: AsyncIterable<Uint8Array>, signal: AbortSignal)
   } catch (error) {
     throw signal.aborted ? signal.reason as Error : new TypeError('terminated', { cause: error });
   }
+}
+
+/** A body's bytes passed on only up to its stated length, and failing short of it: a surplus written to a kept socket
+ * would be read as another request, and Node's own check throws where no stream sees it. */
+function exactly(length: number): Transform {
+  let passed = 0;
+  return new Transform({
+    transform(chunk: Buffer, _encoding, done) {
+      passed += chunk.length;
+      done(passed > length ? new TypeError('body_length_mismatch') : null, chunk);
+    },
+    flush(done) { done(passed === length ? null : new TypeError('body_length_mismatch')); },
+  });
 }
 
 /** `dns.lookup` that answers only when every resolved address is allowed: the lookup `guardedFetch` dials with. */
@@ -60,34 +83,49 @@ export const guardedFetch: typeof fetch = async (input, init) => {
   request.signal.throwIfAborted();
   const url = new URL(request.url);
   if (url.protocol !== 'https:' || blockedHost(url.hostname)) throw refusal();
-  const body = request.body === null ? undefined : Buffer.from(await request.arrayBuffer());
+  // A body of a stated length (a file's, which the engine sizes) streams as it is read; any other is read first.
+  const streamed = request.body !== null && request.headers.has('content-length') ? request.body : null;
+  const body = request.body === null || streamed !== null ? undefined : Buffer.from(await request.arrayBuffer());
   request.headers.set('accept-encoding', 'identity'); // this copy's: no compression is decoded, so none is accepted
   return new Promise<Response>((resolve, reject) => {
     const outgoing = dial(url, { method: request.method, headers: Object.fromEntries(request.headers), signal: request.signal,
       agent, lookup: guardedLookup as LookupFunction });
+    // A body of a stated length: a 2xx is answered only once all of it was sent and its count matched, so a server that
+    // accepts before the end never hides a length that differs (the call fails as fetch would); any other status is
+    // answered as it arrives, whatever became of the upload, since the server refused it (a 401 is renewed on).
+    const uploaded = streamed === null ? Promise.resolve() : new Promise<void>((sent, failed) => {
+      pipeline(Readable.fromWeb(streamed as WebStream<Uint8Array>), exactly(Number(request.headers.get('content-length'))), outgoing,
+        error => { if (error) { outgoing.destroy(error); failed(error); } else sent(); });
+    });
+    uploaded.catch(() => undefined);
     // A reused socket is checked again; a new one as it connects, before TLS or the request writes anything.
     outgoing.on('socket', socket => {
       const check = () => { if (blockedAddress(socket.remoteAddress ?? '')) outgoing.destroy(refusal()); };
       if (socket.connecting) socket.prependOnceListener('connect', check); else check();
     });
-    outgoing.on('error', error => {
-      // As fetch does: an abort rejects with the signal's reason, a refusal as it is, anything else as `fetch failed`.
+    // As fetch does: an abort rejects with the signal's reason, a refusal as it is, anything else as `fetch failed`.
+    const fail = (error: unknown) => {
       reject(request.signal.aborted ? request.signal.reason as Error
         : error instanceof ProviderHttpError ? error : new TypeError('fetch failed', { cause: error }));
-    });
+    };
+    outgoing.on('error', fail);
     outgoing.on('response', incoming => {
       const headers = new Headers();
       for (let at = 0; at < incoming.rawHeaders.length; at += 2) headers.append(incoming.rawHeaders[at] ?? '', incoming.rawHeaders[at + 1] ?? '');
       const status = incoming.statusCode ?? 0;
       const empty = request.method === 'HEAD' || [204, 205, 304].includes(status);
       if (empty) incoming.resume();
+      let response: Response;
       try {
-        resolve(new Response(empty ? null : ReadableStream.from(bodyOf(incoming, request.signal)), { status, headers }));
+        response = new Response(empty ? null : ReadableStream.from(bodyOf(incoming, request.signal)), { status, headers });
       } catch (error) {
         outgoing.destroy();
         reject(new TypeError('fetch failed', { cause: error }));
+        return;
       }
+      if (status < 200 || status > 299) resolve(response);
+      else uploaded.then(() => { resolve(response); }, (error: unknown) => { incoming.destroy(); fail(error); });
     });
-    outgoing.end(body);
+    if (streamed === null) outgoing.end(body);
   });
 };

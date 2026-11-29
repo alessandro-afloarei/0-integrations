@@ -16,6 +16,8 @@ const jobOpening = { id: 'unknown', 'Potential_Name?': 'string', 'Job_Opening_St
   'Job_Type?': 'string', 'Target_Date?': 'string', 'Remote_Job?': 'boolean',
   'Department_Name?': { 'id?': 'unknown', 'name?': 'string' } } as const;
 const named = { 'id?': 'unknown', 'name?': 'string' } as const;
+const stage = { id: 'unknown', 'name?': 'string', 'system_name?': 'string', 'sequence?': 'integer', 'color?': 'string',
+  'status?': [{ id: 'unknown', 'display_value?': 'string', 'actual_value?': 'string', 'is_system?': 'boolean' }] } as const;
 
 export const zohorecruit = defineProvider({
   id: 'zohorecruit', name: 'Zoho Recruit', docs: `${ref}/multi-dc.html`,
@@ -27,13 +29,15 @@ export const zohorecruit = defineProvider({
   auth: [{ kind: 'oauth2', authorizeUrl: 'https://accounts.zoho.com/oauth/v2/auth', tokenUrl: 'https://{accountsHost}/oauth/v2/token',
     scopeSeparator: ',', authorizeParams: { response_type: 'code', access_type: 'offline', prompt: 'consent' },
     send: { header: 'authorization', value: 'Zoho-oauthtoken {token}' } }],
-  scopes: { default: ['ZohoRecruit.users.READ', 'ZohoRecruit.modules.candidate.READ', 'ZohoRecruit.modules.jobopening.READ'] },
+  scopes: { default: ['ZohoRecruit.users.READ', 'ZohoRecruit.modules.candidate.READ', 'ZohoRecruit.modules.jobopening.READ',
+    'ZohoRecruit.settings.stage.READ'] },
   save: { apiDomain: 'tokenAnswer.api_domain' },
   // The API hosts first, so the kit's named host is one.
   http: { baseUrl: 'https://{apiDomain}/recruit/v2', host: ['www.zohoapis.com', 'www.zohoapis.eu', ...accounts] },
   identify: { request: { path: '/users', query: { type: 'CurrentUser' } }, id: 'users.0.id',
     name: ['users.0.full_name', 'users.0.email'] },
-  paging: { page: { kind: 'page', send: { query: 'page' }, list: 'data', more: 'info.more_records' } },
+  paging: { page: { kind: 'page', send: { query: 'page' }, list: 'data', more: 'info.more_records' },
+    stages: { kind: 'page', send: { query: 'page' }, list: 'stages', more: 'info.more_records' } },
   operations: {
     'candidates.list': { docs: `${ref}/get-records.html`, path: '/Candidates', paging: 'page', records: 'data',
       params: perPage, result: { data: [candidate] } },
@@ -47,5 +51,9 @@ export const zohorecruit = defineProvider({
         'NotConfirmedUsers', 'DeletedUsers', 'ActiveConfirmedUsers', 'AdminUsers', 'ActiveConfirmedAdmins', 'CurrentUser'] } },
       result: { users: [{ id: 'unknown', 'full_name?': 'string', 'email?': 'string', 'status?': 'string', 'confirm?': 'boolean',
         'role?': named, 'profile?': named }] } },
+    // A user without the Customize Zoho Recruit permission is answered 403; an organization with no stage, an empty 204.
+    // For an account with applications enabled, the stages and statuses are the default pipeline's.
+    'stages.list': { docs: `${ref}/get-all-stages.html`, path: '/settings/stages', paging: 'stages', records: 'stages',
+      params: perPage, noContent: 'null', result: { stages: [stage] } },
   },
 });

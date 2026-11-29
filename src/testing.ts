@@ -4,7 +4,7 @@ import * as oauth from 'oauth4webapi';
 import { lookupNames } from './account.js';
 import type { Entry, Operation, Shape, Value, Values, Webhook } from './catalogue.js';
 import type { WithLock } from './credentials.js';
-import { callBase, credentialOf, filledBase, filledHeaders } from './http.js';
+import { callBase, credentialOf, crlf, filledBase, filledHeaders } from './http.js';
 import { requestToken, revokeGrant, type OAuthClient } from './oauth.js';
 import { callbackNames, echoable, fill, isLiteral, namedHosts, oauthUrls, parseJson, placeholders, readPath, textOf } from './rules.js';
 import { canonicalize, canonicalRequest, sha256, signatureOf, type Signing } from './sigv4.js';
@@ -52,7 +52,8 @@ export type Route = {
   url: string | RegExp | ((url: URL) => boolean);
   respond: (request: Request) => Response | Promise<Response>;
 };
-export type RecordedCall = { method: string; url: string; headers: Record<string, string>; body: string };
+/** A request as sent: its body as UTF-8 text, and `bytes`, the same body as its raw bytes (a file's). */
+export type RecordedCall = { method: string; url: string; headers: Record<string, string>; body: string; bytes: Uint8Array };
 
 /** The first route matching a request answers it; none is null, so an app's fixture mode can try the next fake. */
 export function respondFrom(routes: readonly Route[]): (request: Request) => Promise<Response | null> {
@@ -75,8 +76,8 @@ export function fakeFetch(routes: readonly Route[]): { fetch: typeof fetch; call
     calls,
     async fetch(input, init) {
       const request = new Request(input, init);
-      calls.push({ method: request.method, url: request.url,
-        headers: Object.fromEntries(request.headers), body: await request.clone().text() });
+      const bytes = new Uint8Array(await request.clone().arrayBuffer());
+      calls.push({ method: request.method, url: request.url, headers: Object.fromEntries(request.headers), body: new TextDecoder().decode(bytes), bytes });
       const response = await respond(request);
       if (!response) throw new Error(`fakeFetch: no route for ${request.method} ${request.url}`);
       return response;
@@ -85,11 +86,38 @@ export function fakeFetch(routes: readonly Route[]): { fetch: typeof fetch; call
 }
 
 /** What a derived fake hands an operation's answer function: the request's URL (its credential's query left out), so an
- * answer can name its next page, its path parameters, query, body (JSON, or a form's fields as strings) and headers. */
+ * answer can name its next page, its path parameters, query, body (JSON, a form's fields as strings, or a multipart
+ * body's parts by name), headers, and the body's raw bytes (a file's). */
 export type FakeCall = { url: string; path: Readonly<Record<string, string>>; query: Readonly<Record<string, string>>; body: unknown;
-  headers: Readonly<Record<string, string>> };
+  headers: Readonly<Record<string, string>>; bytes: Uint8Array };
 type Answer = (call: FakeCall) => unknown;
 
+/** Where the derived fake serves every download's bytes: a second origin, as a provider's signed storage host is. */
+const DOWNLOADS = 'https://download.kit.test';
+/** The bytes a download answers when no upload put any there. */
+const KIT_BYTES = new TextEncoder().encode('kit-bytes');
+const served = (bytes: Uint8Array) => new Response(bytes, { headers: { 'content-type': 'application/octet-stream', 'content-length': String(bytes.length) } });
+/** An object as the fake keeps it: its path values, in order (an upload's and a download's of one object agree). */
+const objectOf = (call: FakeCall) => JSON.stringify(Object.values(call.path));
+/** A multipart body's parts by name, in the order sent, as a server's own parser reads them: a part with a filename a
+ * File of its bytes, any other its text; a malformed body none. */
+function partsOf(body: Uint8Array, boundary: string): Record<string, string | File> {
+  const bytes = Buffer.from(body);
+  const delimiter = `--${boundary}`;
+  const parts: [string, string | File][] = [];
+  for (let at = bytes.indexOf(delimiter); at !== -1 && !bytes.subarray(at + delimiter.length).toString('latin1').startsWith('--');) {
+    const next = bytes.indexOf(`\r\n${delimiter}`, at);
+    if (next === -1) return {};
+    const part = bytes.subarray(at + delimiter.length + 2, next);
+    const split = part.indexOf('\r\n\r\n');
+    const head = part.subarray(0, split).toString('utf8');
+    const [name = '', filename] = [/ name="([^"]*)"/u.exec(head)?.[1], /filename="([^"]*)"/u.exec(head)?.[1]];
+    const content = part.subarray(split + 4);
+    parts.push([name, filename === undefined ? content.toString('utf8') : new File([content], filename, { type: /content-type: *(.*)/iu.exec(head)?.[1] ?? '' })]);
+    at = next + 2;
+  }
+  return Object.fromEntries(parts);
+}
 /** A URL as a route compares it: no query, and a bare origin without its `/`. */
 const target = (url: URL) => `${url.origin}${url.pathname === '/' ? '' : url.pathname}`;
 const escaped = (text: string) => text.replace(/[.*+?^${}()|[\]\\/]/gu, '\\$&');
@@ -182,6 +210,9 @@ export function fakeProvider<const E extends Entry>(entry: E, data: { key: strin
     .filter(([, value]) => value !== undefined)), ...Object.fromEntries(callbackNames(entry).map(name => [name, `kit-${name}`])), ...data.values };
   const { clientId, clientSecret = 'kit-secret' }: { clientId: string; clientSecret?: string } = data.client ?? { clientId: 'kit-client' };
   const operations = (data.operations ?? {}) as Readonly<Record<string, Answer | undefined>>;
+  // Each upload's bytes, by its object, for the connection; each download's, by the number its Location names.
+  const files = new Map<string, Uint8Array>();
+  const downloads: Uint8Array[] = [];
   const [auth] = entry.auth;
   // The engine's own rules fill the base and the credential, so the fake and the engine never disagree.
   const { header, query = [] } = credentialOf(entry, auth.kind === 'token' ? 'kit-token' : key, values);
@@ -194,19 +225,35 @@ export function fakeProvider<const E extends Entry>(entry: E, data: { key: strin
   /** An `xml` entry's answer written as XML (an error as `<Error><Code>`), as its provider writes one. */
   const written = async (response: Response) => (entry.http.xml === true && response.headers.get('content-type')?.startsWith('application/json') === true
     ? xmlAnswer(await response.json(), response) : response);
+  // A body is read by what it is: JSON when it parses as JSON, else a form under a form's type. Its type is a label the
+  // entry's template and the app's headers may set to anything, so it never decides more than that (a multipart body's
+  // boundary aside). A form's fields and a multipart body's parts are a form's.
+  const forms = new WeakSet<FakeCall>();
+  const isForm = (call: FakeCall) => forms.has(call);
+  // Each call whose request carries a body at all, read before the body is: presence is never its size or its headers.
+  const carrying = new WeakSet<FakeCall>();
+  /** A raw upload's file: the request's bytes, of any size (a zero-byte Blob's none), when it carries a body; none for a
+   * request with no body, a file left out, whatever its headers say. */
+  const rawFile = (call: FakeCall) => (carrying.has(call) ? call.bytes : undefined);
   // Each templated header as the engine fills it and `Headers` sends it (outer spaces trimmed): one naming a plain field
   // checked on every guarded route, one naming a saved value on an operation's alone (identify makes the value, so never
-  // sees it), unless the value is unknown here.
+  // sees it), unless the value is unknown here. A `content-type` is never checked: it is a label the engine (a form's own
+  // type) or the app may set.
   const savedIn = (template: string) => placeholders(template).some(name => Object.hasOwn(entry.save ?? {}, name));
-  const filledHeader = Object.entries(entry.http.headers ?? {}).filter(([, template]) => placeholders(template).length > 0
+  const filledHeader = Object.entries(entry.http.headers ?? {}).filter(([name, template]) => name.toLowerCase() !== 'content-type' && placeholders(template).length > 0
     && !(savedIn(template) && placeholders(template).some(name => values[name] === undefined)))
     .map(([name, template]) => [name, new Headers(filledHeaders({ ...entry, http: { ...entry.http, headers: { [name]: template } } }, values, false, clientId)).get(name), savedIn(template)] as const);
-  /** A route for a path template under a base, each `{name}` one segment, and its specificity; an API route answers
-   * 401 to a request without the credential. */
-  const route = (method: string, at: string, path: string, answer: (call: FakeCall, sent: Request) => unknown, open = false, operation = false): [number[], Route] => {
+  /** A route for a path template under a base, each `{name}` one segment (or, named in `wide`, one or more), and its
+   * specificity; an API route answers 401 to a request without the credential. */
+  const route = (method: string, at: string, path: string, answer: (call: FakeCall, sent: Request) => unknown, open = false, operation = false,
+    wide: readonly string[] = []): [number[], Route] => {
     // Compared as `target` reads a URL: `/` on a bare origin is the origin; any other `/` is the path's own.
     const template = (path.split('?')[0] ?? '').replace(/^\/$/u, at === new URL(at).origin ? '' : '/');
-    const pattern = new RegExp(`^${escaped(at)}${template.split(/\{[^{}]+\}/u).map(literal).join('([^/]+)')}$`, 'u');
+    const names = placeholders(template);
+    // A `segments` value's parts, each `/` sent as itself, never encoded.
+    const segment = '(?:(?!%2[fF])[^/])+';
+    const pattern = new RegExp(`^${escaped(at)}${template.split(/\{[^{}]+\}/u).map(literal)
+      .reduce((joined, part, index) => `${joined}(${wide.includes(names[index - 1] ?? '') ? `${segment}(?:/${segment})*` : '[^/]+'})${part}`)}$`, 'u');
     return [specificity(template), { method, url: url => pattern.test(target(url)), respond: async request => written(await (async () => {
       const url = new URL(request.url);
       if (!open && await unsigned(request)) return SIGNATURE_REFUSED();
@@ -217,26 +264,46 @@ export function fakeProvider<const E extends Entry>(entry: E, data: { key: strin
       }
       for (const [name] of query) url.searchParams.delete(name);
       const params = pattern.exec(target(url))?.slice(1) ?? [];
-      const text = await request.clone().text();
-      const form = request.headers.get('content-type')?.startsWith('application/x-www-form-urlencoded');
-      const value = await answer({ url: url.href, path: Object.fromEntries(placeholders(template).map((name, at) => [name, decodeURIComponent(params[at] ?? '')])),
-        query: Object.fromEntries(url.searchParams), body: form ? Object.fromEntries(new URLSearchParams(text)) : parseJson(text),
-        headers: Object.fromEntries(request.headers) }, request);
+      const type = request.headers.get('content-type') ?? '';
+      // A multipart body as its parts by name, in the order sent: a file a File, a text a string. Any other is read by
+      // what it is: JSON when it parses as JSON, else a form under a form's type.
+      const boundary = /^multipart\/form-data; boundary=(.+)$/u.exec(type)?.[1];
+      const carried = request.body !== null;
+      const bytes = new Uint8Array(await request.clone().arrayBuffer());
+      const parts = boundary === undefined ? undefined : partsOf(bytes, boundary);
+      const text = parts === undefined ? new TextDecoder().decode(bytes) : '';
+      const json = parseJson(text);
+      const form = parts === undefined && json === undefined && type.toLowerCase().startsWith('application/x-www-form-urlencoded');
+      const call = { url: url.href, path: Object.fromEntries(placeholders(template).map((name, at) => [name, decodeURIComponent(params[at] ?? '')])),
+        query: Object.fromEntries(url.searchParams), body: parts ?? (form ? Object.fromEntries(new URLSearchParams(text)) : json),
+        headers: Object.fromEntries(request.headers), bytes };
+      if (parts !== undefined || form) forms.add(call);
+      if (carried) carrying.add(call);
+      const value = await answer(call, request);
       return value instanceof Response ? value : value === undefined ? Response.json({ error: 'not_found' }, { status: 404 }) : Response.json(value);
     })()) }];
   };
-  /** An operation's answer from its `result` (none is `{}`); a paged one's page by its shape: two pages, then the end. */
+  /** An operation's answer from its `result` (none is `{}`); a paged one's page by its shape: two pages, then the end.
+   * With `noContent`, page two names a third, and every page past the second is an empty 204. */
   const derived = (op: Operation): Answer => call => {
     const shape = op.paging === undefined ? undefined : entry.paging?.[op.paging];
+    // A download moves to the second origin, as a signed host's does: the bytes its object holds (`kit-bytes` before an
+    // upload) are served there, to a bare request.
+    if (op.result === 'bytes') {
+      downloads.push(files.get(objectOf(call)) ?? KIT_BYTES);
+      return new Response(null, { status: 302, headers: { location: `${DOWNLOADS}${new URL(call.url).pathname}?kit-download=${String(downloads.length - 1)}` } });
+    }
     if (shape === undefined) return sample(op.result ?? {}, 1);
     const send = 'send' in shape ? shape.send : undefined;
     const sent = send === undefined ? undefined : 'query' in send ? call.query[send.query] : readPath(call.body, 'body' in send ? send.body : `variables.${send.variables}`);
     const next = new URL(call.url);
-    const linked = next.searchParams.has('kit-page');
-    next.searchParams.set('kit-page', '2');
+    const quiet = op.noContent !== undefined;
+    const linked = Number(next.searchParams.get('kit-page') ?? 1);
+    next.searchParams.set('kit-page', String(quiet ? linked + 1 : 2));
     // An offset counted from `first`: the first page sends it.
-    const n = shape.kind === 'offset' ? Number(sent ?? 0) - (shape.first ?? 0) + 1 : shape.kind === 'linkHeader' || shape.kind === 'nextUrl' ? Number(linked) + 1
-      : sent === undefined ? 1 : shape.kind === 'cursor' ? 2 : Number((textOf(sent) ?? '').replace(/^kit-/u, '')) + (shape.kind === 'page' && !shape.zeroBased ? 0 : 1);
+    const n = shape.kind === 'offset' ? Number(sent ?? 0) - (shape.first ?? 0) + 1 : shape.kind === 'linkHeader' || shape.kind === 'nextUrl' ? linked
+      : sent === undefined ? 1 : shape.kind === 'cursor' ? (sent === 'kit-cursor-3' ? 3 : 2) : Number((textOf(sent) ?? '').replace(/^kit-/u, '')) + (shape.kind === 'page' && !shape.zeroBased ? 0 : 1);
+    if (quiet && n > 2) return new Response(null, { status: 204 });
     const listed = shape.kind === 'page' || shape.kind === 'offset' || shape.kind === 'last';
     const body = sample(op.result ?? (op.records === undefined ? (listed ? ['unknown'] : {}) : put({}, op.records, ['unknown']) as Shape), n);
     let at: unknown = body; // a records path through a later list element (`boards.1.items`): each list holds it
@@ -246,18 +313,45 @@ export function fakeProvider<const E extends Entry>(entry: E, data: { key: strin
     }
     const records = op.records === undefined ? body : readPath(body, op.records);
     if (shape.kind === 'last' && Array.isArray(records)) for (const record of records) if (readPath(record, shape.next) === undefined) write(record, shape.next, `kit-${String(n)}`);
-    if (shape.kind === 'cursor') write(body, shape.next, n === 1 ? 'kit-cursor' : entry.http.xml ? undefined : ''); // XML's last page names none
-    if ('more' in shape) write(body, shape.more, n === 1);
+    // XML's last page names none.
+    if (shape.kind === 'cursor') write(body, shape.next, n === 1 ? 'kit-cursor' : quiet ? 'kit-cursor-3' : entry.http.xml ? undefined : '');
+    if ('more' in shape) write(body, shape.more, n === 1 || quiet);
     const total = shape.kind === 'page' || shape.kind === 'offset' ? shape.total : undefined;
     if (total !== undefined) write(body, 'pages' in total ? total.pages : total.entries, 2);
     // With `more`, page two keeps its link, so only the flag can end the walk.
-    if (shape.kind === 'nextUrl') write(body, shape.next, n === 1 || shape.more !== undefined ? next.href : null);
+    if (shape.kind === 'nextUrl') write(body, shape.next, n === 1 || quiet || shape.more !== undefined ? next.href : null);
     if (listed && n > 2) return op.records === undefined ? [] : (write(body, op.records, []), body);
-    return shape.kind === 'linkHeader' && n === 1 ? Response.json(body, { headers: { link: `<${next.href}>; rel="next"` } }) : body;
+    return shape.kind === 'linkHeader' && (n === 1 || quiet) ? Response.json(body, { headers: { link: `<${next.href}>; rel="next"` } }) : body;
   };
-  /** With `json`, a request is answered only when its body is a JSON object sent as JSON, as a provider that requires one answers. */
-  const bodied = (json: true | undefined, answer: Answer): Answer => call => (json && (typeof call.body !== 'object' || call.body === null
-    || Array.isArray(call.body) || !/^application\/(.+\+)?json(;|$)/u.test(call.headers['content-type'] ?? ''))
+  /** A multipart operation is answered from its `result` only when every required part is there, each in the order the
+   * entry declares, a file part a File (of any size) and any other a string, as a provider that parses the form answers;
+   * the file's bytes are kept for its object. */
+  const parted = (op: Operation, answer: Answer): Answer => async call => {
+    if (!op.multipart) return answer(call);
+    const declared = Object.entries(op.params ?? {}).filter(([, param]) => param.in === 'form');
+    const sent = typeof call.body === 'object' && call.body !== null ? call.body as Record<string, unknown> : {};
+    const kept = declared.flatMap(([name, param]) => (param.type === 'bytes' && sent[name] instanceof File ? [sent[name]] : []));
+    const fits = declared.every(([name, param]) => !Object.hasOwn(sent, name) || (param.type === 'bytes' ? kept.includes(sent[name] as File) : typeof sent[name] === 'string'));
+    const whole = /^multipart\/form-data;/u.test(call.headers['content-type'] ?? '') && fits
+      && declared.every(([name, param]) => !param.required || Object.hasOwn(sent, name))
+      && Object.keys(sent).join('\n') === declared.map(([name]) => name).filter(name => Object.hasOwn(sent, name)).join('\n');
+    if (!whole) return Response.json({ error: 'invalid_request' }, { status: 400 });
+    for (const file of kept) files.set(objectOf(call), new Uint8Array(await file.arrayBuffer()));
+    return answer(call);
+  };
+  /** A raw upload (a body parameter of type `'bytes'`) is answered from its `result` when it carries its file (of any
+   * size), or leaves out an optional one; a file carried is kept for its object. */
+  const whole = (op: Operation, answer: Answer): Answer => call => {
+    const param = Object.values(op.params ?? {}).find(each => each.in === 'body' && each.type === 'bytes');
+    if (param === undefined) return answer(call);
+    const file = rawFile(call);
+    if (file === undefined && param.required) return Response.json({ error: 'invalid_request' }, { status: 400 });
+    if (file !== undefined) files.set(objectOf(call), file);
+    return answer(call);
+  };
+  /** With `json`, a request is answered only when its body is a JSON object, as a provider that requires one answers. */
+  const bodied = (json: true | undefined, answer: Answer): Answer => call => (json && (isForm(call) || typeof call.body !== 'object' || call.body === null
+    || Array.isArray(call.body))
     ? Response.json({ error: 'invalid_request' }, { status: 400 }) : answer(call));
   // At each `tokenAnswer.<path>` the entry reads: the value given for the `save` key reading it, else `kit-<path>`.
   const saved = new Map(Object.entries(entry.save ?? {}).map(([name, read]) => [read, values[name]]));
@@ -265,47 +359,75 @@ export function fakeProvider<const E extends Entry>(entry: E, data: { key: strin
     .reduce((into, read) => put(into, read.slice('tokenAnswer.'.length), saved.get(read) ?? `kit-${read.slice('tokenAnswer.'.length)}`), answer);
   const routes: [number[], Route][] = [];
   // GraphQL posts every query to its base; the app's answers come first, so an operation sharing identify's request answers it.
-  const graphql: [at: string, query: string, answer: Answer][] = [];
-  const paths: [method: string, path: string, op: Operation, answer: Answer][] = [];
+  const graphql: [at: string, query: string, answer: Answer, op?: Operation][] = [];
+  const paths: [at: string, method: string, path: string, op: Operation, answer: Answer][] = [];
   // Identify's query as the engine sends it, its path's then its declared one set over it: a call carrying any other is an operation's.
   const identifyQuery = new URL(`https://kit.test${identify?.path ?? ''}`).searchParams;
   for (const [name, value] of Object.entries(identify?.query ?? {})) identifyQuery.set(name, value);
   for (const [id, op] of Object.entries(entry.operations ?? {})) {
-    const own = (Object.hasOwn(operations, id) ? operations[id] : undefined) ?? derived(op);
+    const own = (Object.hasOwn(operations, id) ? operations[id] : undefined) ?? whole(op, parted(op, derived(op)));
     // An answer on identify's request holds identify's answer too, so the sign-in it shares reads its account: `account`
     // over it at its own keys, else the default kit values where it holds none.
-    const onIdentify = identify !== undefined && identify.base === undefined && ('graphql' in op ? op.graphql === identify.graphql
+    const onIdentify = identify !== undefined && identify.base === op.base && ('graphql' in op ? op.graphql === identify.graphql
       : identify.graphql === undefined && (op.method ?? 'GET') === (identify.method ?? 'GET') && op.path === (identify.path ?? ''));
     // Identify's `json` holds on identify's own call, never on an operation's at another query.
     const answer: Answer = call => bodied(op.json ?? (onIdentify && new URL(call.url).searchParams.toString() === identifyQuery.toString() ? identify.json : undefined),
       onIdentify ? async call => { const value = await own(call);
       return typeof value === 'object' && value !== null && !Array.isArray(value) && !(value instanceof Response)
         ? identified(structuredClone(value) as Record<string, unknown>) : value; } : own)(call);
-    if ('graphql' in op) graphql.push([base(), op.graphql, answer]);
-    else paths.push([op.method ?? 'GET', op.path, op, answer]);
+    if ('graphql' in op) graphql.push([base(callBase(entry, op).baseUrl), op.graphql, answer, op]);
+    else paths.push([base(callBase(entry, op).baseUrl), op.method ?? 'GET', op.path, op, answer]);
   }
-  // One route per method and path: of its operations, one whose required path, query, body, form and header parameters
-  // the call all carries and whose literals all hold in it, the most literals first, then the most required parameters.
-  for (const [method, path] of paths.filter(([method, path], at) => paths.findIndex(([m, p]) => m === method && p === path) === at)) {
-    const identifies = identify !== undefined && identify.base === undefined && identify.graphql === undefined
+  /** How many of an operation's literals a call holds, or -1 when it breaks one or leaves out a required parameter. A
+   * body parameter is read only from a JSON body (one of type `'bytes'` from the body's bytes, `rawFile`), a form
+   * one only from a form or a multipart body's parts (an object or a list as its JSON text), a variable from the GraphQL
+   * body's `variables`: a body that is neither carries none. */
+  const fit = (op: Operation, call: FakeCall) => {
+    const params = Object.entries(op.params ?? {});
+    // The call's arguments as one object of the parameters, `name?` for an optional one; a boolean literal outside a
+    // JSON body arrives as its text, a `null` for a `nullable` one is carried with no literal, and one for any other
+    // required parameter is not carried.
+    const args = params.map(([name, param]) => {
+      const found = param.in === 'path' || param.in === 'query' ? readPath(call[param.in], name)
+        : param.in === 'header' ? readPath(call.headers, name.toLowerCase())
+        : param.in === 'variables' ? readPath(readPath(call.body, 'variables'), name)
+        : param.in === 'body' && param.type === 'bytes' ? rawFile(call)
+        : (param.in === 'form') === isForm(call) ? readPath(call.body, name) : undefined;
+      // A multipart text part is compared in its wire form, its line breaks CRLF on both sides, as the engine sends it.
+      const part = op.multipart === true && param.in === 'form' && typeof found === 'string';
+      const value = part && typeof param.type === 'object' ? parseJson(found) : part ? crlf(found) : found;
+      const type = param.nullable && value === null ? 'unknown' : part && typeof param.type === 'string' ? crlf(param.type)
+        : param.in === 'body' || param.in === 'variables' || typeof param.type !== 'boolean' ? param.type : String(param.type);
+      return [name, param, type, value === null && param.required && !param.nullable ? undefined : value] as const;
+    });
+    const sent = Object.fromEntries(args.map(([name, , , value]) => [name, value]));
+    const held = literalsHeld(Object.fromEntries(args.map(([name, param, type]) => [param.required ? name : `${name}?`, type])), sent);
+    return [held, held < 0 ? 0 : params.filter(([, param]) => param.required).length] as const;
+  };
+  // Identify's own answer: the app's account, else the kit one.
+  const identifyAnswer = bodied(identify?.json, () => data.account ?? identified());
+  // One route per base, method and path: of its operations, one whose required path, query, body, form and header
+  // parameters the call all carries and whose literals all hold in it, the most literals first, then the most required
+  // parameters. A call that fits none is 400, as a provider refuses it, unless it is identify's own: at its base, on its
+  // route, at its query, carrying exactly the bytes identify sends (none, or `{}` with `json`), whatever its headers,
+  // answered identify's answer.
+  const same = (at: string, method: string, path: string) => ([a, m, p]: (typeof paths)[number]) => a === at && m === method && p === path;
+  for (const [at, method, path] of paths.filter(([at, method, path], index) => paths.findIndex(same(at, method, path)) === index)) {
+    const identifies = identify !== undefined && identify.graphql === undefined && at === base(callBase(entry, identify).baseUrl)
       && method === (identify.method ?? 'GET') && path === (identify.path ?? '');
-    routes.push(route(method, base(), path, call => paths.filter(([m, p]) => m === method && p === path).map(([, , op, answer]) => {
-      const params = Object.entries(op.params ?? {});
-      // The call's arguments as one object of the parameters, `name?` for an optional one; a boolean literal outside the
-      // JSON body arrives as its text, and a `null` for a `nullable` one is carried with no literal.
-      const held = literalsHeld(Object.fromEntries(params.map(([name, param]) => [param.required ? name : `${name}?`,
-        param.nullable && readPath(call.body, name) === null ? 'unknown'
-          : param.in === 'body' || typeof param.type !== 'boolean' ? param.type : String(param.type)])),
-        Object.fromEntries(params.map(([name, param]) => [name, param.in === 'path' || param.in === 'query' ? readPath(call[param.in], name)
-          : param.in === 'header' ? readPath(call.headers, name.toLowerCase()) : readPath(call.body, name)])));
-      return [held, held < 0 ? 0 : params.filter(([, param]) => param.required).length, answer] as const;
-    }).reduce((best, next) => (next[0] > best[0] || (next[0] === best[0] && next[1] > best[1]) ? next : best))[2](call), false, !identifies));
+    routes.push(route(method, at, path, call => {
+      const candidates = paths.filter(same(at, method, path)).map(([, , , op, answer]) => [...fit(op, call), answer] as const);
+      const [held, , answer] = candidates.reduce((best, next) => (next[0] > best[0] || (next[0] === best[0] && next[1] > best[1]) ? next : best));
+      const own = identifies && new URL(call.url).searchParams.toString() === identifyQuery.toString()
+        && Buffer.from(call.bytes).equals(Buffer.from(identify.json ? '{}' : ''));
+      return held >= 0 ? answer(call) : own ? identifyAnswer(call) : Response.json({ error: 'invalid_request' }, { status: 400 });
+    }, false, !identifies,
+    paths.filter(same(at, method, path)).flatMap(([, , , op]) => Object.entries(op.params ?? {}).filter(([, param]) => param.segments).map(([name]) => name))));
   }
   if (identify !== undefined) {
     const at = base(callBase(entry, identify).baseUrl);
-    const answer = bodied(identify.json, () => data.account ?? identified());
-    if (identify.graphql === undefined) routes.push(route(identify.method ?? 'GET', at, identify.path ?? '', answer));
-    else graphql.push([at, identify.graphql, answer]);
+    if (identify.graphql === undefined) routes.push(route(identify.method ?? 'GET', at, identify.path ?? '', identifyAnswer));
+    else graphql.push([at, identify.graphql, identifyAnswer]);
   }
   // A revoke the entry sends as a request carries the credential, as identify does, and is answered `{}`.
   const revoke = entry.revoke !== undefined && 'request' in entry.revoke ? entry.revoke.request : undefined;
@@ -314,9 +436,14 @@ export function fakeProvider<const E extends Entry>(entry: E, data: { key: strin
     routes.push(route('POST', at, '', call => {
       const found = graphql.find(([where, text]) => where === at && text === readPath(call.body, 'query'));
       if (found === undefined) throw new Error(`fakeProvider: no answer for this GraphQL query at POST ${at}`);
+      // Identify's query at identify's own base.
+      const identifies = identify !== undefined && found[1] === identify.graphql && at === base(callBase(entry, identify).baseUrl);
       // A saved header is checked per query, as on an operation's route: identify's never carries one.
-      const unsaved = found[1] !== identify?.graphql && filledHeader.some(([name, value, saved]) => saved && call.headers[name.toLowerCase()] !== value);
-      return unsaved ? Response.json({ error: 'unauthorized' }, { status: 401 }) : found[2](call);
+      const unsaved = !identifies && filledHeader.some(([name, value, saved]) => saved && call.headers[name.toLowerCase()] !== value);
+      if (unsaved) return Response.json({ error: 'unauthorized' }, { status: 401 });
+      // Its variables are held as an operation's route holds its parameters, unless the request is identify's own body.
+      const own = identifies && isDeepStrictEqual(call.body, { query: found[1], variables: {} });
+      return found[3] !== undefined && !own && fit(found[3], call)[0] < 0 ? Response.json({ error: 'invalid_request' }, { status: 400 }) : found[2](call);
     }));
   }
   if (auth.kind === 'token') {
@@ -338,10 +465,11 @@ export function fakeProvider<const E extends Entry>(entry: E, data: { key: strin
   const urls = oauthUrls(entry);
   if (auth.kind === 'oauth2' && urls !== undefined) {
     // The client authentication the entry declares, encoded as RFC 6749 §2.3.1 says: a Basic header, the body's pair, or
-    // a public client's id alone.
+    // a public client's id alone; `'basicRaw'`, the Basic pair as given, in UTF-8 as the engine sends it.
     const client = { headers: new Headers(), body: new URLSearchParams() };
-    void (auth.clientAuth === 'none' ? oauth.None() : (auth.clientAuth === 'basic' ? oauth.ClientSecretBasic : oauth.ClientSecretPost)(clientSecret))(
+    void (auth.clientAuth === 'none' ? oauth.None() : (auth.clientAuth?.startsWith('basic') ? oauth.ClientSecretBasic : oauth.ClientSecretPost)(clientSecret))(
       { issuer: '' }, { client_id: clientId }, client.body, client.headers);
+    if (auth.clientAuth === 'basicRaw') client.headers.set('authorization', `Basic ${Buffer.from(`${clientId}:${clientSecret}`).toString('base64')}`);
     // Each consent (RFC 6749 §4.1.1) issues its own code for the client, `code` first, then `<code>-2` and on, bound to the
     // redirect URI and the S256 challenge it was asked with (RFC 7636 §4.3), until it is granted once.
     const issued = new Map<string, { redirectUri: string; challenge: string | undefined }>();
@@ -412,6 +540,14 @@ export function fakeProvider<const E extends Entry>(entry: E, data: { key: strin
         return new Response(null, { status: 204 });
       }, true));
     }
+  }
+  // The second origin answers a request that carries the credential, a credential query or an entry's header 400.
+  const bare = (request: Request) => header === undefined || !request.headers.has(header[0]);
+  const unheaded = (request: Request) => Object.keys(entry.http.headers ?? {}).every(name => !request.headers.has(name));
+  if (Object.values(entry.operations ?? {}).some(op => op.result === 'bytes')) {
+    routes.push([[], { method: 'GET', url: url => url.origin === DOWNLOADS, respond: request => (bare(request) && unheaded(request)
+      && query.every(([name]) => !new URL(request.url).searchParams.has(name))
+      ? served(downloads[Number(new URL(request.url).searchParams.get('kit-download'))] ?? KIT_BYTES) : Response.json({ error: 'credential_sent' }, { status: 400 })) }]);
   }
   // Stable: the more specific route first, and on a tie an operation beats identify. Where the callback carries a base
   // value, any other one on the base's origin is a company the grant was not given: 403.
@@ -514,6 +650,9 @@ export function fakeDelivery(webhook: Webhook, input: { url: string; body?: unkn
     if (each === true) body = events;
     else write(body, each, events);
   }
+  // A body time is written into the body it signs, in its unit.
+  const stamp = webhook.kind === 'hmac' || webhook.kind === 'ed25519' ? webhook.timestamp : undefined;
+  if (stamp !== undefined && 'path' in stamp) write(body, stamp.path, stamp.unit === 'iso8601' ? new Date(at).toISOString() : stamp.unit === 'epochMs' ? at : Math.floor(at / 1000));
   // A query handshake is a GET with no body.
   const method = typeof asked?.echo === 'object' && 'query' in asked.echo ? 'GET' : 'POST';
   const raw = method === 'GET' ? '' : JSON.stringify(body);
@@ -533,7 +672,6 @@ export function fakeDelivery(webhook: Webhook, input: { url: string; body?: unkn
     headers.set(`${set}-timestamp`, seconds);
     headers.set(`${set}-signature`, `v1,${createHmac('sha256', KIT_SECRET).update(`kit-delivery.${seconds}.${raw}`).digest('base64')}`);
   } else {
-    const stamp = webhook.timestamp;
     const timestamp = stamp === undefined ? '' : stamp.unit === 'epochMs' ? String(at) : stamp.unit === 'iso8601' ? new Date(at).toISOString() : seconds;
     if (stamp !== undefined && 'header' in stamp) headers.set(stamp.header, timestamp);
     const parts = new Map([['{body}', raw], ['{timestamp}', timestamp], ['{method}', method], ['{url}', url.href]]);

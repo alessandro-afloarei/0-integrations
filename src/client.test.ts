@@ -1,3 +1,6 @@
+import { closeSync, mkdtempSync, openAsBlob, openSync, rmSync, writeSync } from 'node:fs';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { afterEach, expect, test, vi } from 'vitest';
 import { defineProvider, type Entry, type Paging } from './catalogue.js';
 import { helpscout } from './catalogue/helpscout.js';
@@ -235,6 +238,77 @@ test('notFound: null answers a 404 with null; any other operation keeps not_foun
   const { api } = setup(json({ message: 'nope' }, 404));
   expect(await api.issues.get({ id: 'x' })).toBeNull();
   await expect(api.issues.create({ title: 'x' })).rejects.toMatchObject({ code: 'not_found', status: 404 });
+});
+
+// A provider whose reads answer an empty 204 when there is nothing; a header it sets on any answer marks a failure.
+const quiet = defineProvider({ id: 'quiet', name: 'Quiet', auth: [{ kind: 'key' }], http: { baseUrl: BASE },
+  errors: { failed: { header: 'x-failed' }, rules: [{ when: { header: 'x-failed', equals: 'limit' }, code: 'rate_limited' }] },
+  paging: { cursor: { kind: 'cursor', next: 'next', send: { query: 'cursor' } },
+    counted: { kind: 'page', send: { query: 'page' }, list: 'items', total: { pages: 'pages' } } },
+  operations: {
+    'items.get': { path: '/items/{id}', noContent: 'null', notFound: 'null', params: { id: { in: 'path', type: 'string', required: true } },
+      result: { id: 'string' } },
+    'items.list': { path: '/items', paging: 'cursor', records: 'items', noContent: 'null', result: { 'next?': 'string', items: [{ id: 'string' }] } },
+    'items.counted': { path: '/counted', paging: 'counted', records: 'items', noContent: 'null', result: { items: [{ id: 'string' }], pages: 'integer' } },
+  } });
+const quietly = (...answers: (() => Response)[]) => {
+  const fake = fakeFetch([{ url: /https:/, respond: sequence(...answers) }]);
+  return { fake, api: client(quiet, { token: 'k', fetch: fake.fetch }) };
+};
+/** A 204 that carries a body, as an app's own fetch may hand one over: the constructor refuses one, so a 200 relabelled. */
+const bodied204 = (body: string) => () => Object.defineProperty(new Response(body), 'status', { value: 204 });
+
+test('noContent: an empty 204 answers null whatever the result; an empty 200 is invalid_response; a 204 with a body is read as any body', async () => {
+  const { fake, api } = quietly(answered(204), answered(200), bodied204('{"id":"a","x":1}'), bodied204('<html>'), json({ message: 'gone' }, 404));
+  expect(await api.items.get({ id: 'a' })).toBeNull();
+  await expect(api.items.get({ id: 'a' })).rejects.toMatchObject({ code: 'invalid_response', status: 200 });
+  expect(await api.items.get({ id: 'a' })).toEqual({ id: 'a' });
+  await expect(api.items.get({ id: 'a' })).rejects.toMatchObject({ code: 'invalid_response', status: 204 });
+  // `notFound` beside it: a 404 answers null too.
+  expect(await api.items.get({ id: 'a' })).toBeNull();
+  expect(fake.calls).toHaveLength(5);
+});
+
+test('hostile: an empty 204 an error rule marks is that error, unpaged and in a walk', async () => {
+  const marked = () => new Response(null, { status: 204, headers: { 'x-failed': 'limit' } });
+  const { fake, api } = quietly(marked, marked);
+  await expect(api.items.get({ id: 'a' })).rejects.toMatchObject({ code: 'rate_limited', status: 204 });
+  await expect(api.items.list().next()).rejects.toMatchObject({ code: 'rate_limited', status: 204 });
+  expect(fake.calls).toHaveLength(2);
+});
+
+test('noContent: in a walk an empty 204 is a page with no records that ends it, on page one, after a cursor, and before a count', async () => {
+  const read = async (items: AsyncIterable<unknown>) => { const seen = []; for await (const item of items) seen.push(item); return seen; };
+  const first = quietly(answered(204));
+  await expect(read(first.api.items.list())).resolves.toEqual([]);
+  expect(first.fake.calls).toHaveLength(1);
+  const second = quietly(json({ next: 'c2', items: [{ id: 'a' }] }), answered(204));
+  await expect(read(second.api.items.list())).resolves.toEqual([{ id: 'a' }]);
+  expect(wire(second.fake).map(([, url]) => url)).toEqual([`${BASE}/items`, `${BASE}/items?cursor=c2`]);
+  // Any other empty 2xx is no page: an empty 200 after a cursor is invalid_response, not the walk's end.
+  const emptied = quietly(json({ next: 'c2', items: [{ id: 'a' }] }), answered(200));
+  await expect(read(emptied.api.items.list())).rejects.toMatchObject({ code: 'invalid_response', status: 200 });
+  expect(emptied.fake.calls).toHaveLength(2);
+  // A 204 that carries records is read as a page.
+  const bodied = quietly(json({ next: 'c2', items: [{ id: 'a' }] }), bodied204('{"items":[{"id":"b"}]}'));
+  await expect(read(bodied.api.items.list())).resolves.toEqual([{ id: 'a' }, { id: 'b' }]);
+  expect(bodied.fake.calls).toHaveLength(2);
+  // Three pages counted, the second an empty 204: no count to compare, so the walk ends.
+  const counted = quietly(json({ items: [{ id: 'a' }], pages: 3 }), answered(204));
+  await expect(read(counted.api.items.counted())).resolves.toEqual([{ id: 'a' }]);
+  expect(counted.fake.calls).toHaveLength(2);
+  // A raw walk never reads the key: its empty 204 is invalid_response.
+  await expect(read(quietly(answered(204)).api.paginate('cursor', '/items'))).rejects.toMatchObject({ code: 'invalid_response', status: 204 });
+});
+
+test("an app's `noContent` off a read with a result is refused when its client is built", () => {
+  const entry = (op: object) => ({ id: 'w', name: 'W', auth: [{ kind: 'key' }], http: { baseUrl: BASE }, operations: { op } }) as Entry;
+  for (const op of [{ path: '/a', noContent: 'null' }, { method: 'POST', path: '/a', noContent: 'null', result: {} },
+    { kind: 'write', path: '/a', noContent: 'null', result: {} }, { kind: 'delete', path: '/a', noContent: 'null', result: {} },
+    { graphql: 'query { a }', noContent: 'null', result: {} }, { path: '/a', noContent: 'null', result: 'bytes' }]) {
+    expect(() => client(entry(op), { token: 'k' })).toThrow(new TypeError('no_content_unplaced: op'));
+  }
+  expect(() => client(entry({ method: 'POST', kind: 'read', path: '/a', noContent: 'null', result: {} }), { token: 'k' })).not.toThrow();
 });
 
 test('a read is retried after a 429, a POST read included; a write never, a GET write included', async () => {
@@ -777,4 +851,393 @@ test('the derived fake answers an xml entry in XML: a page of records, the next 
     texts: ['<ListBucketResult><Contents><Key>kit-1</Key><Size>kit-1</Size></Contents><NextContinuationToken>kit-cursor</NextContinuationToken></ListBucketResult>',
       '<ListBucketResult><Contents><Key>kit-2</Key><Size>kit-2</Size></Contents></ListBucketResult>'] });
   await expect(client(listed, { token: 'bad', fetch }).objects.page()).rejects.toEqual(new ProviderHttpError('rejected', 401, 'unauthorized'));
+});
+
+const NAMED = 'https://upload.acme.test/u1';
+const named = defineProvider({ id: 'named', name: 'Named', auth: [{ kind: 'key', send: { header: 'x-key' } }],
+  http: { baseUrl: BASE, bases: { upload: NAMED, templated: 'https://api.acme.test/{region}' }, headers: { 'x-entry': 'e' } },
+  paging: { link: { kind: 'nextUrl', next: 'next' } },
+  operations: {
+    'files.get': { base: 'upload', path: '/files/{id}', params: { id: { in: 'path', type: 'string', required: true } }, result: { id: 'string' } },
+    'files.list': { base: 'upload', path: '/files', paging: 'link', result: { 'next?': 'string', n: 'integer' } },
+    'issues.get': { path: '/issues/{id}', params: { id: { in: 'path', type: 'string', required: true } }, result: { id: 'string' } },
+  },
+});
+const counted = (respond: (request: Request) => Response) => {
+  const reads = { token: 0 };
+  const fake = fakeFetch([{ url: /https:/u, respond }]);
+  const token = () => { reads.token += 1; return Promise.resolve('k'); };
+  return { reads, fake, token };
+};
+
+test('an operation on a named base sends its request and its credential there, the entry\'s headers too, and the others stay on the base: one token read, two requests', async () => {
+  const { reads, fake, token } = counted(() => Response.json({ id: 'x' }));
+  const api = client(named, { token, fetch: fake.fetch });
+  await api.files.get({ id: 'f1' });
+  await api.issues.get({ id: 'i1' });
+  expect({ ...reads, sent: fake.calls.map(call => [call.url, call.headers['x-key'], call.headers['x-entry']]) })
+    .toEqual({ token: 1, sent: [[`${NAMED}/files/f1`, 'k', 'e'], [`${BASE}/issues/i1`, 'k', 'e']] });
+});
+
+test("an app's own baseUrl on another origin replaces the entry's base only: the named-base call goes where it was, one token read, two requests", async () => {
+  const { reads, fake, token } = counted(() => Response.json({ id: 'x' }));
+  const api = client(named, { token, fetch: fake.fetch, baseUrl: 'https://proxy.app.test/v9' });
+  await api.files.get({ id: 'f1' });
+  await api.issues.get({ id: 'i1' });
+  expect({ ...reads, sent: fake.calls.map(call => call.url) }).toEqual({ token: 1, sent: [`${NAMED}/files/f1`, 'https://proxy.app.test/v9/issues/i1'] });
+});
+
+test("a 307 from a named base to the entry base's origin is answered unfollowed: request_failed, one token read, one request", async () => {
+  const { reads, fake, token } = counted(() => new Response(null, { status: 307, headers: { location: `${BASE}/files/f1` } }));
+  await expect(client(named, { token, fetch: fake.fetch }).files.get({ id: 'f1' })).rejects.toMatchObject({ code: 'request_failed', status: 307 });
+  expect({ ...reads, requests: fake.calls.length }).toEqual({ token: 1, requests: 1 });
+});
+
+test("a walk on a named base reads its next links on that base's origin: one on the entry base's origin is invalid_response, one token read, one request", async () => {
+  const { reads, fake, token } = counted(() => Response.json({ n: 1, next: `${BASE}/files?page=2` }));
+  // The first page names a link off its base: the walk refuses it before that page is yielded.
+  const pages = client(named, { token, fetch: fake.fetch }).files.list();
+  await expect(pages.next()).rejects.toMatchObject({ code: 'invalid_response', detail: 'next_link_foreign' });
+  expect({ ...reads, sent: fake.calls.map(call => call.url) }).toEqual({ token: 1, sent: [`${NAMED}/files`] });
+});
+
+test("hostile: an operation's base that names no `http.bases` value, `__proto__` included, or a templated one is refused when the client is built, with zero token reads and zero requests", () => {
+  const { reads, fake, token } = counted(() => Response.json({}));
+  for (const [base, message] of [['other', 'base_unknown: other'], ['__proto__', 'base_unknown: __proto__'], ['toString', 'base_unknown: toString'],
+    ['templated', 'base_templated: templated']] as const) {
+    const entry = { ...named, operations: { op: { base, path: '/a' } } } as Entry;
+    expect(() => client(entry, { token, fetch: fake.fetch })).toThrow(new TypeError(message));
+  }
+  expect({ ...reads, requests: fake.calls.length }).toEqual({ token: 0, requests: 0 });
+});
+
+const MIB = 1024 * 1024;
+const files = defineProvider({ id: 'files', name: 'Files', auth: [{ kind: 'key' }],
+  http: { baseUrl: BASE, timeoutMs: 100, retry: { limit: 1, maxWaitMs: 10 } },
+  operations: { 'objects.download': { path: '/object/{bucket}/{path}', notFound: 'null', result: 'bytes',
+    params: { bucket: { in: 'path', type: 'string', required: true }, path: { in: 'path', type: 'string', required: true, segments: true } } } } });
+/** A fetch answering each request with the next answer, counting requests and the body chunks pulled from the provider. */
+const streaming = (...answers: (() => Response)[]) => {
+  const seen = { requests: 0, urls: [] as string[] };
+  const fetch = ((input: Request) => { seen.urls.push(input.url); const next = answers[Math.min(seen.requests++, answers.length - 1)]; return Promise.resolve(next?.() ?? new Response(null, { status: 500 })); }) as typeof globalThis.fetch;
+  return { seen, fetch };
+};
+/** A body of `chunks` chunks of `size` bytes, each pulled only when asked, `gapMs` apart, failing after `failAfter`. */
+const body = (chunks: number, size: number, { gapMs = 0, failAfter = Infinity } = {}) => {
+  const pulled = { chunks: 0 };
+  const stream = new ReadableStream<Uint8Array>({ async pull(controller) {
+    if (pulled.chunks === failAfter) { controller.error(new TypeError('terminated')); return; }
+    if (pulled.chunks === chunks) { controller.close(); return; }
+    if (gapMs > 0) await new Promise(resolve => { setTimeout(resolve, gapMs); });
+    pulled.chunks += 1;
+    controller.enqueue(new Uint8Array(size).fill(pulled.chunks % 256));
+  } }, { highWaterMark: 0 });
+  return { pulled, stream };
+};
+const download = (fetch: typeof globalThis.fetch, path = 'a/b.txt', token: () => Promise<string> = () => Promise.resolve('k')) =>
+  client(files, { token, fetch }).objects.download({ bucket: 'b1', path });
+
+test('a download answers the platform Response, its body unread: one whose chunks arrive past timeoutMs is read whole by the caller, one request', async () => {
+  const { stream } = body(5, 4, { gapMs: 40 });
+  const { seen, fetch } = streaming(() => new Response(stream, { headers: { 'content-type': 'application/pdf', 'content-length': '20' } }));
+  const answer = await download(fetch);
+  expect(answer).toBeInstanceOf(Response);
+  expect([answer?.status, answer?.headers.get('content-type'), answer?.headers.get('content-length')]).toEqual([200, 'application/pdf', '20']);
+  expect((await answer?.arrayBuffer())?.byteLength).toBe(20);
+  expect(seen).toEqual({ requests: 1, urls: [`${BASE}/object/b1/a/b.txt`] });
+});
+
+// A stream branch fills its queue of one chunk as it is made: one chunk may be pulled ahead, never the body.
+test('the engine reads nothing of a download and holds nothing: at most one chunk pulled before the caller reads, and 256 MiB read through it without the memory growing by its size', async () => {
+  const { pulled, stream } = body(256, MIB);
+  const { fetch } = streaming(() => new Response(stream));
+  const answer = await download(fetch);
+  const ahead = pulled.chunks <= 1;
+  const start = process.memoryUsage().arrayBuffers;
+  let peak = 0;
+  let read = 0;
+  const reader = (answer as Response).body?.getReader() as ReadableStreamDefaultReader<Uint8Array> | undefined;
+  for (let next = await reader?.read(); next !== undefined && !next.done; next = await reader?.read()) {
+    read += next.value.byteLength;
+    peak = Math.max(peak, process.memoryUsage().arrayBuffers - start);
+  }
+  expect({ ahead, read: read / MIB, held: peak < 128 * MIB }).toEqual({ ahead: true, read: 256, held: true });
+});
+
+test('a download whose body is cut midway rejects the caller\'s read with `terminated`, never a short body, and is not sent again: one request', async () => {
+  const { stream } = body(5, 4, { failAfter: 2 });
+  const { seen, fetch } = streaming(() => new Response(stream), () => new Response('again'));
+  const answer = await download(fetch);
+  await expect(answer?.arrayBuffer()).rejects.toThrow('terminated');
+  expect(seen.requests).toBe(1);
+});
+
+test('a download is a read: a 503 before its 2xx is sent again, a 404 with notFound is null, a 403 is rejected, a 300 is request_failed', async () => {
+  const twice = streaming(() => Response.json({}, { status: 503 }), () => new Response('kit-bytes'));
+  await expect((await download(twice.fetch))?.text()).resolves.toBe('kit-bytes');
+  expect(twice.seen.requests).toBe(2);
+  await expect(download(streaming(() => Response.json({ error: 'gone' }, { status: 404 })).fetch)).resolves.toBeNull();
+  await expect(download(streaming(() => Response.json({ error: 'no' }, { status: 403 })).fetch)).rejects.toMatchObject({ code: 'rejected', status: 403 });
+  const moved = streaming(() => new Response(null, { status: 300, headers: { location: 'https://signed.other.test/x' } }));
+  await expect(download(moved.fetch)).rejects.toMatchObject({ code: 'request_failed', status: 300 });
+  expect(moved.seen.urls).toEqual([`${BASE}/object/b1/a/b.txt`]);
+});
+
+test('a download answered an empty 204, or a 200 of JSON or of nothing, is that Response, never null or its JSON read: one request each', async () => {
+  for (const [status, sent] of [[204, null], [200, '{"id":"a"}'], [200, '']] as const) {
+    const { seen, fetch } = streaming(() => new Response(sent, { status }));
+    const answer = await download(fetch);
+    expect(answer).toBeInstanceOf(Response);
+    expect([answer?.status, await answer?.text(), seen.requests]).toEqual([status, sent ?? '', 1]);
+  }
+});
+
+test('a segments value is split on `/`, each part encoded: `a b/c%` is sent as a%20b/c%25', async () => {
+  const { seen, fetch } = streaming(() => new Response('x'));
+  await download(fetch, 'a b/c%');
+  expect(seen.urls).toEqual([`${BASE}/object/b1/a%20b/c%25`]);
+});
+
+test.each(['a/../b', './x', 'a//b', '', 'a/', '/a', '..'])('hostile: a segments value %j is param_invalid with zero token reads and zero requests', async value => {
+  const reads = { token: 0 };
+  const { seen, fetch } = streaming(() => new Response('x'));
+  await expect(download(fetch, value, () => { reads.token += 1; return Promise.resolve('k'); })).rejects.toThrow(new TypeError('param_invalid: path'));
+  expect({ ...reads, requests: seen.requests }).toEqual({ token: 0, requests: 0 });
+});
+
+const parted = defineProvider({ id: 'parted', name: 'Parted', auth: [{ kind: 'key' }],
+  http: { baseUrl: BASE, headers: { 'content-type': 'application/json' }, retry: { limit: 2, defaultWaitMs: 0 } },
+  operations: {
+    'files.create': { method: 'POST', path: '/files', multipart: true, params: { fileName: { in: 'form', type: 'string', required: true },
+      file: { in: 'form', type: 'bytes', required: true }, tags: { in: 'form', type: ['string'] }, overwrite: { in: 'form', type: false, required: true },
+      folder: { in: 'query', type: 'string' } }, result: { id: 'string' } },
+    'memberships.create': { method: 'POST', path: '/memberships', multipart: true, params: { person: { in: 'query', type: 'string', required: true } } },
+  } });
+/** Each request's method, URL, content type, content length, transfer encoding and body as bytes. */
+const recording = (...answers: (() => Response)[]) => {
+  const sent: { url: string; type: string | null; length: string | null; chunked: string | null; body: Buffer; key: string | null }[] = [];
+  let at = 0;
+  const fetch = (async (input: Request) => {
+    sent.push({ url: input.url, type: input.headers.get('content-type'), length: input.headers.get('content-length'), chunked: input.headers.get('transfer-encoding'),
+      body: Buffer.from(await input.arrayBuffer()), key: input.headers.get('authorization') });
+    return answers[Math.min(at++, answers.length - 1)]?.() ?? Response.json({ id: 'x' });
+  }) as typeof globalThis.fetch;
+  return { sent, fetch };
+};
+const file = () => new File(['kit-bytes'], 'a"b\r\n.txt', { type: 'text/plain' });
+
+test('a multipart operation sends its form parameters as parts in declared order, a file part from a File, a list as its JSON, with one boundary, its type over the entry\'s and an exact length', async () => {
+  const { sent, fetch } = recording();
+  await client(parted, { token: 'k', fetch, headers: { 'content-type': 'application/xml' } }).files.create({ fileName: 'r\neport', file: file(), tags: ['a', 'b'], overwrite: false, folder: 'f' });
+  const [one] = sent;
+  const boundary = /^multipart\/form-data; boundary=(.+)$/u.exec(one?.type ?? '')?.[1] ?? '';
+  expect(boundary.length).toBeGreaterThan(20);
+  expect(one?.body.toString('utf8')).toBe([`--${boundary}`, 'Content-Disposition: form-data; name="fileName"', '', 'r\r\neport',
+    `--${boundary}`, 'Content-Disposition: form-data; name="file"; filename="a%22b%0D%0A.txt"', 'Content-Type: text/plain', '', 'kit-bytes',
+    `--${boundary}`, 'Content-Disposition: form-data; name="tags"', '', '["a","b"]',
+    `--${boundary}`, 'Content-Disposition: form-data; name="overwrite"', '', 'false', `--${boundary}--`, ''].join('\r\n'));
+  expect([one?.url, one?.length, one?.chunked]).toEqual([`${BASE}/files?folder=f`, String(one?.body.length), null]);
+});
+
+test('a multipart operation with no form parameter sends an empty multipart body, as `json` sends `{}`', async () => {
+  const { sent, fetch } = recording(() => new Response(null, { status: 201 }));
+  await client(parted, { token: 'k', fetch }).memberships.create({ person: 'p1' });
+  const boundary = /boundary=(.+)$/u.exec(sent[0]?.type ?? '')?.[1] ?? '';
+  expect([sent[0]?.url, sent[0]?.body.toString('utf8'), sent[0]?.length]).toEqual([`${BASE}/memberships?person=p1`, `--${boundary}--\r\n`, String(boundary.length + 6)]);
+});
+
+test('a same-origin 307 and a 401 renewal resend the same bytes, boundary included; a 429 is never sent again: one, two and one token reads', async () => {
+  const moved = recording(() => new Response(null, { status: 307, headers: { location: `${BASE}/files/again` } }), () => Response.json({ id: 'x' }));
+  await client(parted, { token: 'k', fetch: moved.fetch }).files.create({ fileName: 'n', file: file(), overwrite: false });
+  expect([moved.sent.length, moved.sent[1]?.url, moved.sent[0]?.body.equals(moved.sent[1]?.body ?? Buffer.alloc(0)), moved.sent[0]?.type === moved.sent[1]?.type]).toEqual([2, `${BASE}/files/again`, true, true]);
+  const tokens = ['k1', 'k2'];
+  const renewed = recording(() => Response.json({}, { status: 401 }), () => Response.json({ id: 'x' }));
+  await client(parted, { token: () => Promise.resolve(tokens.shift() ?? 'k3'), fetch: renewed.fetch }).files.create({ fileName: 'n', file: file(), overwrite: false });
+  expect([renewed.sent.map(one => one.key), renewed.sent[0]?.body.equals(renewed.sent[1]?.body ?? Buffer.alloc(0))]).toEqual([['Bearer k1', 'Bearer k2'], true]);
+  const limited = recording(() => Response.json({}, { status: 429, headers: { 'retry-after': '0' } }));
+  await expect(client(parted, { token: 'k', fetch: limited.fetch }).files.create({ fileName: 'n', file: file(), overwrite: false })).rejects.toMatchObject({ code: 'rate_limited' });
+  expect(limited.sent).toHaveLength(1);
+});
+
+test.each([['a string', 'kit-bytes'], ['a byte array', new Uint8Array([1])], ['a stream', new ReadableStream()], ['a plain object', { size: 1, type: '' }]] as const)(
+  'hostile: a file part given %s is param_invalid with zero token reads and zero requests', async (_, value) => {
+    const reads = { token: 0 };
+    const { sent, fetch } = recording();
+    await expect(client(parted, { token: () => { reads.token += 1; return Promise.resolve('k'); }, fetch }).files.create({ fileName: 'n', file: value as never, overwrite: false }))
+      .rejects.toThrow(new TypeError('param_invalid: file'));
+    expect({ ...reads, requests: sent.length }).toEqual({ token: 0, requests: 0 });
+  });
+
+test("an app's multipart operation with no place for it is refused when its client is built: a GET, GraphQL, beside `json` or a body parameter; a file or object form part without multipart", () => {
+  const entry = (op: object) => ({ id: 'w', name: 'W', auth: [{ kind: 'key' }], http: { baseUrl: BASE }, operations: { op } }) as Entry;
+  for (const op of [{ path: '/a', multipart: true }, { graphql: 'mutation { a }', multipart: true }, { method: 'POST', path: '/a', multipart: true, json: true },
+    { method: 'POST', path: '/a', multipart: true, params: { q: { in: 'body', type: 'string' } } }]) {
+    expect(() => client(entry(op), { token: 'k' })).toThrow(new TypeError('multipart_unplaced: op'));
+  }
+  expect(() => client(entry({ method: 'POST', path: '/a', params: { f: { in: 'form', type: 'bytes' } } }), { token: 'k' })).toThrow(new TypeError('param_unplaced: op f'));
+  expect(() => client(entry({ method: 'POST', path: '/a', params: { f: { in: 'form', type: { a: 'string' } } } }), { token: 'k' })).toThrow(new TypeError('param_unplaced: op f'));
+  expect(() => client(entry({ method: 'POST', path: '/a', multipart: true, params: { f: { in: 'form', type: { file: 'bytes' } } } }), { token: 'k' })).toThrow(new TypeError('param_unplaced: op f'));
+});
+
+const raw = defineProvider({ id: 'raw', name: 'Raw', auth: [{ kind: 'key' }], http: { baseUrl: BASE, headers: { 'content-type': 'application/vnd.api+json' } },
+  operations: { 'objects.create': { method: 'POST', kind: 'write', path: '/object/{path}', result: { Key: 'string' },
+    params: { path: { in: 'path', type: 'string', required: true, segments: true }, file: { in: 'body', type: 'bytes', required: true } } } } });
+
+test("a raw upload sends the Blob as the whole body, its own type over the entry's and the app's (else application/octet-stream) and its size", async () => {
+  const { sent, fetch } = recording(() => Response.json({ Key: 'x' }));
+  const api = client(raw, { token: 'k', fetch, headers: { 'content-type': 'text/xml' } });
+  await api.objects.create({ path: 'docs/a b.pdf', file: new Blob([new Uint8Array([0, 255, 7])], { type: 'application/pdf' }) });
+  await api.objects.create({ path: 'docs/c', file: new Blob(['kit-bytes']) });
+  expect(sent.map(one => [one.url, one.type, one.length, [...one.body]])).toEqual([[`${BASE}/object/docs/a%20b.pdf`, 'application/pdf', '3', [0, 255, 7]],
+    [`${BASE}/object/docs/c`, 'application/octet-stream', '9', [...Buffer.from('kit-bytes')]]]);
+});
+
+test('a raw upload refused with a 401 is sent again whole after the renewal: two token reads, two requests with identical bodies', async () => {
+  const tokens = ['k1', 'k2'];
+  const { sent, fetch } = recording(() => Response.json({}, { status: 401 }), () => Response.json({ Key: 'x' }));
+  await client(raw, { token: () => Promise.resolve(tokens.shift() ?? 'k3'), fetch }).objects.create({ path: 'a', file: new Blob(['kit-bytes']) });
+  expect([tokens.length, sent.map(one => one.key), sent[0]?.body.equals(sent[1]?.body ?? Buffer.alloc(0))]).toEqual([0, ['Bearer k1', 'Bearer k2'], true]);
+});
+
+/** A File whose own getters say other than its bytes, as a subclass's would: what only an app's own code can make. */
+const lying = (lie: { size?: number; type?: string; name?: string; stream?: true }) => {
+  const file = new File(['the real bytes'], 'real.txt', { type: 'text/plain' });
+  for (const key of ['size', 'type', 'name'] as const) if (lie[key] !== undefined) Object.defineProperty(file, key, { get: () => lie[key] });
+  if (lie.stream) Object.defineProperty(file, 'stream', { value: () => new Blob(['other bytes']).stream() });
+  return file;
+};
+
+test.each([['a size', { size: 4 }], ['a type holding CR LF', { type: 'text/plain\r\ncontent-disposition: form-data; name="overwrite"' }], ['another type', { type: 'image/png' }]] as const)(
+  "hostile: a Blob whose own getters state %s its bytes do not have is param_invalid, raw or a file part, with zero token reads and zero requests", async (_, lie) => {
+    const reads = { token: 0 };
+    const token = () => { reads.token += 1; return Promise.resolve('k'); };
+    const { sent, fetch } = recording();
+    await expect(client(raw, { token, fetch }).objects.create({ path: 'a', file: lying(lie) })).rejects.toThrow(new TypeError('param_invalid: file'));
+    await expect(client(parted, { token, fetch }).files.create({ fileName: 'n', file: lying(lie), overwrite: false })).rejects.toThrow(new TypeError('param_invalid: file'));
+    await expect(client(raw, { token, fetch }).objects.create({ path: 'a', file: Object.create(Blob.prototype) as Blob })).rejects.toThrow(new TypeError('param_invalid: file'));
+    expect({ ...reads, requests: sent.length }).toEqual({ token: 0, requests: 0 });
+  });
+
+test.each([['a revoked Proxy', () => { const { proxy, revoke } = Proxy.revocable({}, {}); revoke(); return proxy; }],
+  ['an object whose prototype is a Proxy that throws', () => Object.create(new Proxy({}, { getPrototypeOf: () => { throw new TypeError('read'); } })) as unknown]] as [string, () => unknown][])(
+  "hostile: a file argument that is %s is param_invalid, raw or a file part, never the value's own error: zero token reads and zero requests", async (_, make) => {
+    const reads = { token: 0 };
+    const token = () => { reads.token += 1; return Promise.resolve('k'); };
+    const { sent, fetch } = recording();
+    await expect(client(raw, { token, fetch }).objects.create({ path: 'a', file: make() as Blob })).rejects.toThrow(new TypeError('param_invalid: file'));
+    await expect(client(parted, { token, fetch }).files.create({ fileName: 'n', file: make() as Blob, overwrite: false })).rejects.toThrow(new TypeError('param_invalid: file'));
+    expect({ ...reads, requests: sent.length }).toEqual({ token: 0, requests: 0 });
+  });
+
+test('a file opened from disk is copied as an argument without its bytes read: 256 MiB sent whole with its length, the memory not grown by its size before or while it is sent', async () => {
+  const folder = mkdtempSync(fileURLToPath(new URL('../.bytes-test-', import.meta.url)));
+  try {
+    const path = join(folder, 'upload.bin');
+    const fd = openSync(path, 'w');
+    for (let mib = 0; mib < 256; mib++) writeSync(fd, Buffer.alloc(MIB, mib));
+    closeSync(fd);
+    const file = await openAsBlob(path);
+    const start = process.memoryUsage();
+    const seen = { length: '', read: 0, before: 0, peak: 0 };
+    const fetch = (async (input: Request) => {
+      seen.length = input.headers.get('content-length') ?? '';
+      seen.before = process.memoryUsage().rss - start.rss;
+      const reader = input.body?.getReader() as ReadableStreamDefaultReader<Uint8Array> | undefined;
+      for (let next = await reader?.read(); next !== undefined && !next.done; next = await reader?.read()) {
+        seen.read += next.value.byteLength;
+        seen.peak = Math.max(seen.peak, process.memoryUsage().arrayBuffers - start.arrayBuffers);
+      }
+      return Response.json({ Key: 'x' });
+    }) as typeof globalThis.fetch;
+    await client(raw, { token: 'k', fetch }).objects.create({ path: 'big.bin', file });
+    expect({ length: seen.length, read: seen.read / MIB, before: seen.before < 128 * MIB, held: seen.peak < 128 * MIB })
+      .toEqual({ length: String(256 * MIB), read: 256, before: true, held: true });
+  } finally { rmSync(folder, { recursive: true, force: true }); }
+}, 30_000);
+
+test("a Blob whose own stream or name says otherwise is sent as the bytes it holds, with their length and its own filename: one request each", async () => {
+  const { sent, fetch } = recording(() => Response.json({ Key: 'x', id: 'x' }));
+  await client(raw, { token: 'k', fetch }).objects.create({ path: 'a', file: lying({ stream: true }) });
+  await client(parted, { token: 'k', fetch }).files.create({ fileName: 'n', file: lying({ stream: true, name: 'x\r\ncontent-type: a/b' }), overwrite: false });
+  expect([sent[0]?.body.toString('utf8'), sent[0]?.length, sent[0]?.type]).toEqual(['the real bytes', '14', 'text/plain']);
+  expect([sent[1]?.body.includes('the real bytes'), sent[1]?.body.includes('other bytes'), sent[1]?.body.includes('filename="real.txt"'),
+    sent[1]?.length === String(sent[1]?.body.length)]).toEqual([true, false, true, true]);
+});
+
+test("an app's raw body that is not the operation's only body, or beside `json` or `multipart`, is refused when its client is built", () => {
+  const entry = (op: object) => ({ id: 'w', name: 'W', auth: [{ kind: 'key' }], http: { baseUrl: BASE }, operations: { op } }) as Entry;
+  const file = { in: 'body', type: 'bytes', required: true };
+  expect(() => client(entry({ method: 'POST', path: '/a', params: { file, name: { in: 'body', type: 'string' } } }), { token: 'k' })).toThrow(new TypeError('param_unplaced: op file'));
+  expect(() => client(entry({ method: 'POST', path: '/a', json: true, params: { file } }), { token: 'k' })).toThrow(TypeError);
+  expect(() => client(entry({ method: 'POST', path: '/a', multipart: true, params: { file } }), { token: 'k' })).toThrow(TypeError);
+  expect(() => client(entry({ method: 'POST', path: '/a', params: { file } }), { token: 'k' })).not.toThrow();
+});
+
+test("hostile: an app's paged upload, a raw body or a multipart file part, is refused when its client is built with zero token reads and zero requests", () => {
+  const reads = { token: 0 };
+  const { sent, fetch } = recording();
+  const token = () => { reads.token += 1; return Promise.resolve('k'); };
+  const entry = (op: object) => ({ id: 'w', name: 'W', auth: [{ kind: 'key' }], http: { baseUrl: BASE }, paging: { cursor: { kind: 'cursor', next: 'next', send: { query: 'cursor' } } }, operations: { op } }) as Entry;
+  expect(() => client(entry({ method: 'POST', path: '/a', paging: 'cursor', params: { file: { in: 'body', type: 'bytes', required: true } } }), { token, fetch })).toThrow(new TypeError('bytes_unplaced: op'));
+  expect(() => client(entry({ method: 'POST', path: '/a', paging: 'cursor', multipart: true, params: { file: { in: 'form', type: 'bytes', required: true } } }), { token, fetch })).toThrow(TypeError);
+  expect({ ...reads, requests: sent.length }).toEqual({ token: 0, requests: 0 });
+});
+
+test.each([['a write', { method: 'POST', kind: 'write', path: '/a' }], ['a POST that names no kind', { method: 'POST', path: '/a' }], ['a DELETE', { method: 'DELETE', path: '/a' }],
+  ['a PUT', { method: 'PUT', path: '/a' }]] as const)("hostile: an app's download on %s is refused when its client is built with zero token reads and zero requests", (_, op) => {
+  const reads = { token: 0 };
+  const { sent, fetch } = recording();
+  const entry = { id: 'w', name: 'W', auth: [{ kind: 'key' }], http: { baseUrl: BASE }, operations: { op: { ...op, result: 'bytes' } } } as Entry;
+  expect(() => client(entry, { token: () => { reads.token += 1; return Promise.resolve('k'); }, fetch })).toThrow(new TypeError('bytes_unplaced: op'));
+  expect({ ...reads, requests: sent.length }).toEqual({ token: 0, requests: 0 });
+});
+
+test('an optional raw file left out sends no body and no content type; given, it is the whole body: one request each', async () => {
+  const optional = defineProvider({ id: 'opt', name: 'Opt', auth: [{ kind: 'key' }], http: { baseUrl: BASE },
+    operations: { 'objects.create': { method: 'POST', kind: 'write', path: '/object/{path}', result: { Key: 'string' },
+      params: { path: { in: 'path', type: 'string', required: true }, file: { in: 'body', type: 'bytes' } } } } });
+  const { sent, fetch } = recording(() => Response.json({ Key: 'x' }));
+  const api = client(optional, { token: 'k', fetch });
+  await api.objects.create({ path: 'a' });
+  await api.objects.create({ path: 'b', file: new Blob(['kit-bytes']) });
+  expect(sent.map(one => [one.type, one.length, one.body.toString('utf8')])).toEqual([[null, null, ''], ['application/octet-stream', '9', 'kit-bytes']]);
+});
+
+test("hostile: an app's nullable 'bytes' parameter, raw or a file part, is refused when its client is built with zero token reads and zero requests", () => {
+  const reads = { token: 0 };
+  const { sent, fetch } = recording();
+  const token = () => { reads.token += 1; return Promise.resolve('k'); };
+  const entry = (op: object) => ({ id: 'w', name: 'W', auth: [{ kind: 'key' }], http: { baseUrl: BASE }, operations: { op } }) as Entry;
+  expect(() => client(entry({ method: 'POST', path: '/a', params: { file: { in: 'body', type: 'bytes', nullable: true } } }), { token, fetch })).toThrow(new TypeError('param_unplaced: op file'));
+  expect(() => client(entry({ method: 'POST', path: '/a', multipart: true, params: { file: { in: 'form', type: 'bytes', nullable: true } } }), { token, fetch })).toThrow(new TypeError('param_unplaced: op file'));
+  expect({ ...reads, requests: sent.length }).toEqual({ token: 0, requests: 0 });
+});
+
+test('a JSON body whose object declares the keys toString, valueOf and constructor is sent as declared: one request', async () => {
+  const keyed = defineProvider({ id: 'keys', name: 'Keys', auth: [{ kind: 'key' }], http: { baseUrl: BASE },
+    operations: { 'items.create': { method: 'POST', kind: 'write', path: '/items',
+      params: { item: { in: 'body', type: { toString: 'string', valueOf: 'string', constructor: 'string' }, required: true } } } } });
+  const { sent, fetch } = recording(() => Response.json({}));
+  await client(keyed, { token: 'k', fetch }).items.create({ item: { toString: 'a', valueOf: 'b', constructor: 'c' } });
+  expect(sent.map(one => JSON.parse(one.body.toString('utf8')) as unknown)).toEqual([{ item: { toString: 'a', valueOf: 'b', constructor: 'c' } }]);
+});
+
+test('hostile: an operation on a named base the URL parser refuses (a port past 65535) is base_host_refused when its client is built, with zero token reads, zero client id reads and zero requests', () => {
+  const reads = { token: 0, clientId: 0 };
+  const { sent, fetch } = recording();
+  const entry = { id: 'w', name: 'W', auth: [{ kind: 'key' }], http: { baseUrl: BASE, bases: { upload: 'https://upload.test:99999/v1' } },
+    operations: { op: { base: 'upload', path: '/a' } } } as Entry;
+  const options = { fetch, get token() { reads.token += 1; return 'k'; }, get clientId() { reads.clientId += 1; return 'c'; } };
+  expect(() => client(entry, options as never)).toThrow(new TypeError('base_host_refused: w'));
+  expect({ ...reads, requests: sent.length }).toEqual({ token: 0, clientId: 0, requests: 0 });
+});
+
+test("an operation's named base is read once, when its client is built: a base that a getter changes afterwards is never sent to", async () => {
+  const { sent, fetch } = recording(() => Response.json({}));
+  let reads = 0;
+  const op = { path: '/a', get base() { reads += 1; return reads === 1 ? 'upload' : 'other'; } };
+  const entry = { id: 'w', name: 'W', auth: [{ kind: 'key' }], http: { baseUrl: BASE, bases: { upload: 'https://upload.test/v1', other: 'https://other.test/v1' } },
+    operations: { op } } as unknown as Entry;
+  await (client(entry, { token: 'k', fetch }) as unknown as { op: () => Promise<unknown> }).op();
+  expect([reads, sent.map(one => one.url)]).toEqual([1, ['https://upload.test/v1/a']]);
 });
