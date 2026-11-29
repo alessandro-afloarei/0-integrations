@@ -290,16 +290,17 @@ export async function revokeGrant<const E extends Entry>(entry: E, input: { acce
       // `{clientId}` fill its URL, never the secret or the token.
       const { config } = endpoints(entry, input.values);
       const { client: signed } = revoke;
-      const url = endpoints(entry, input.values, client.clientId).clientRevoke?.href ?? '';
+      const { clientId } = client; // read once: the id its URL takes is the id sent and kept from any detail
+      const url = endpoints(entry, input.values, clientId).clientRevoke?.href ?? '';
       const values: Values = input.values ?? {};
-      const headers = filledHeaders(entry, values, false, client.clientId); // checked, as a call's are, before the token is read
+      const headers = filledHeaders(entry, values, false, clientId); // checked, as a call's are, before the token is read
       const token = signed.token === 'refresh' ? input.refreshToken : input.accessToken;
       if (typeof token !== 'string' || token === '') return;
       const clientSecret = config.clientAuth === 'none' ? undefined : (client as AnyClient).clientSecret; // read once; a public client has none
-      const named: Values = { token, clientId: client.clientId, clientSecret };
+      const named: Values = { token, clientId, clientSecret };
       const read = (name: string) => (Object.hasOwn(named, name) ? named[name] : plainValue(values, name));
       const { response, secrets } = await sendSigned(entry, url, signed, headers, read, name => name === 'token' || name === 'clientSecret',
-        statusFirst(input.fetch ?? defaultFetch(entry)), [token, clientSecret ?? '', ...basicValues(client.clientId, clientSecret)]);
+        statusFirst(input.fetch ?? defaultFetch(entry)), [token, clientSecret ?? '', ...basicValues(clientId, clientSecret)]);
       // A limit, an outage or a redirect by its status alone, as an RFC 7009 revoke reads it: never a gone grant.
       const decided = unanswered(entry, response);
       if (decided) throw decided;

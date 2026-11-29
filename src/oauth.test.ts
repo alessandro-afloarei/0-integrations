@@ -1274,6 +1274,17 @@ describe('a revoke the app\'s client signs', () => {
     expect({ ...reads, requests: fake.calls.length }).toEqual({ clientId: 0, clientSecret: 0, token: 0, requests: 0 });
   });
 
+  test('hostile: a client id that changes as it is read is read once: the URL, the header, the body and Basic carry that one, the secret read once, one request', async () => {
+    const everywhere = defineProvider({ ...deleting, http: { ...deleting.http, headers: { 'x-client-id': '{clientId}' } },
+      revoke: { client: { ...deleting.revoke.client, body: { access_token: '{token}', client_id: '{clientId}' } } } });
+    const fake = answering(() => new Response(null, { status: 204 }));
+    const reads = { clientId: 0, secret: 0 };
+    await revokeGrant(everywhere, { ...grant, fetch: fake.fetch,
+      client: { get clientId() { reads.clientId += 1; return `id${String(reads.clientId)}`; }, get clientSecret() { reads.secret += 1; return 's'; } } });
+    expect({ ...reads, sent: fake.calls.map(call => [call.url, call.headers['x-client-id'], call.body, call.headers.authorization]) }).toEqual({ clientId: 1, secret: 1,
+      sent: [['https://api.auth.test/applications/id1/grant', 'id1', '{"access_token":"private-access","client_id":"id1"}', `Basic ${Buffer.from('id1:s').toString('base64')}`]] });
+  });
+
   test('the client id is one encoded path segment', async () => {
     const fake = answering(() => new Response(null, { status: 204 }));
     await revokeGrant(deleting, { ...grant, client: { clientId: 'a/b', clientSecret: 's' }, fetch: fake.fetch });
