@@ -27,7 +27,7 @@ Nothing here is released yet.
   getters or methods hand over other or shared memory, cannot hand them different bytes. `challengeAnswer` echoes and
   verifies one such copy. A `rawBody` is a `Uint8Array`, a `Buffer`, an `ArrayBuffer`, or a string read as UTF-8;
   memory another thread may change (a `SharedArrayBuffer`, or a view over one) and anything else (a list, a `DataView`)
-  is `false`, and null for `challengeAnswer`, `deliveryId` and `eventIds`.
+  is `false`, and null for `challengeAnswer`, `eventIds` and a body `deliveryId` (a header one reads no body).
 - New: a webhook timestamp may be read from the signed body (`timestamp.path`) where the page asks a check of it;
   Toggl Track checks its deliveries' age.
 - New: `clientAuth: 'basicRaw'` sends an OAuth 2 client's id and secret raw in HTTP Basic, where the provider's page

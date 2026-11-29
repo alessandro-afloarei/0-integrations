@@ -892,7 +892,7 @@ is null when the list is missing or is no list. `deliveryId` is null for such a 
    to a buffer it shares never reaches a check. `rawBody` is a `Uint8Array`, a `Buffer`, an `ArrayBuffer`, or a string
    read as UTF-8, copied through a view of the range it has when it is read; memory another thread may change (a
    `SharedArrayBuffer`, or a view over one) and anything else is `false` before the secret is read, and
-   `challengeAnswer`, `deliveryId` and `eventIds` are null for it.
+   `challengeAnswer`, `eventIds` and a body delivery id are null for it (a header delivery id reads no body).
    `verifyWebhook` is `false` for an app's own declaration whose `signed` lacks `{body}`, or lacks `{timestamp}` beside
    a timestamp; any other name in `signed` is signed as written. With `unchecked: true` (`hmac` only: Qonto's and Dixa's
    `t`, Close's header), the timestamp is signed as received and its age is never compared: no unit and no tolerance. It

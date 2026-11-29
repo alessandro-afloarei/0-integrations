@@ -157,21 +157,25 @@ export function verifyWebhook(given: Webhook, request: WebhookRequest, secret: s
   }) && bodyTime();
 }
 
-/** What an app dedupes a delivery on: the declared header, or the body's id (`idOf`); null when it is missing, or with
- * `each`. Read it only after `verifyWebhook` accepted the request. */
+/** What an app dedupes a delivery on: the declared header, read with the body unread, or the body's id (`idOf`); null
+ * when it is missing, with `each`, or when the body cannot be read. Read it only after `verifyWebhook` accepted the
+ * request. */
 export function deliveryId(webhook: Webhook, request: WebhookRequest): string | null {
   const source = webhook.deliveryId;
   if (source === undefined) return null;
   if ('header' in source) return request.headers.get(source.header) || null;
-  return source.each === undefined ? idOf(source.body, parseJson(bodyBytes(request.rawBody)?.toString('utf8') ?? '')) : null;
+  const rawBody = source.each === undefined ? bodyBytes(request.rawBody) : null;
+  return rawBody === null ? null : idOf(source.body, parseJson(rawBody.toString('utf8')));
 }
 
 /** Each event's id in a `deliveryId.each` delivery, in the list's order, read as `deliveryId` reads one; null when the
- * list is missing or no list. Read it only after `verifyWebhook` accepted the request. */
+ * body cannot be read, or the list is missing or no list. Read it only after `verifyWebhook` accepted the request. */
 export function eventIds(webhook: Webhook, request: WebhookRequest): readonly (string | null)[] | null {
   const source = webhook.deliveryId;
   if (source === undefined || 'header' in source || source.each === undefined) return null;
-  const body = parseJson(bodyBytes(request.rawBody)?.toString('utf8') ?? '');
+  const rawBody = bodyBytes(request.rawBody);
+  if (rawBody === null) return null;
+  const body = parseJson(rawBody.toString('utf8'));
   const list = source.each === true ? body : readPath(body, source.each);
   return Array.isArray(list) ? list.map(event => idOf(source.body, event)) : null;
 }

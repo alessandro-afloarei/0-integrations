@@ -1003,6 +1003,14 @@ test('deliveryId reads the declared header or the body paths', () => {
   expect(deliveryId(joined, request({}, Buffer.from('not json')))).toBeNull();
 });
 
+test('a body that cannot be read is no body id, even with no paths to read, while a header id is answered from the header with the body unread', () => {
+  const unreadable = [new SharedArrayBuffer(2), [123, 125], null].map(rawBody => ({ ...request({ 'x-delivery': 'd1' }), rawBody: rawBody as unknown as Uint8Array }));
+  const [noPaths, header, eachList]: [Webhook, Webhook, Webhook] = [{ kind: 'hmac', header: 'x-signature', deliveryId: { body: [] } },
+    { kind: 'standard', deliveryId: { header: 'x-delivery' } }, { kind: 'hmac', header: 'x-signature', deliveryId: { each: true, body: [] } }];
+  expect(unreadable.map(delivery => [deliveryId(noPaths, delivery), deliveryId(header, delivery), eventIds(eachList, delivery)]))
+    .toEqual(unreadable.map(() => [null, 'd1', null]));
+});
+
 test('Breakcold, PagerDuty and TidyCal dedupe on the id their signed body holds, whatever a replay puts in a header', () => {
   // Each signed by its page's recipe: Breakcold `sha256=` and the hex HMAC of `<t>.<body>`; PagerDuty `v1=` and the hex
   // HMAC of the body; TidyCal `t=…,v1=…`, the hex HMAC of `<t>.<body>` keyed with the whole secret, `whsec_` included.

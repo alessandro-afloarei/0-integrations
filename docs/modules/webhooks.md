@@ -7,7 +7,9 @@ the raw bytes, or null past `maxBytes`, starting the stream's cancel without wai
 (a `Buffer` is one): in TypeScript, `new Uint8Array(await request.arrayBuffer())`. At run time, as an app in JavaScript
 may pass them, an `ArrayBuffer` and a string (read as UTF-8) are read too. The body is copied into memory of its own as
 the call begins, so a buffer the app shares and rewrites later changes nothing checked; memory another thread may change
-(a `SharedArrayBuffer`, or a view over one) and anything else is `false`, and null for the functions below.
+(a `SharedArrayBuffer`, or a view over one) and anything else is `false`, null for `challengeAnswer` and `eventIds`,
+and null for `deliveryId` where it reads the body: a delivery id declared from a header is answered from the header,
+the body unread.
 `deliveryId(entry.webhook, request)` reads what the entry declares an app dedupes on: a header, or body paths joined
 with `:`, null when one is missing or is no id (a body id is a non-empty string, or a non-negative safe integer as its
 digits: a number past 2^53 would round into another event's). A delivery that holds a list of events declares `deliveryId.each` (the list's path,
