@@ -91,15 +91,28 @@ Nothing here is released yet.
   jumpcloud, justworks, kenjo, officient, okta, onelogin, paychex, personio, trinet), each with its category's
   operations. Every entry is `declared`. None declares anything that acts on a person or pays, and no result holds
   sensitive personal data.
-- New entries: 9 hr providers, the recruiting half (ashby, breezyhr, greenhouse, lever, pinpoint, recruitee,
-  smartrecruiters, teamtailor, workable), each with its category's operations. Every entry is `declared`. None
-  declares anything that acts on a person or pays, and no result holds sensitive personal data.
+- New entries: 10 hr providers, the recruiting half (ashby, breezyhr, greenhouse, lever, pinpoint, recruitee,
+  smartrecruiters, teamtailor, workable, zohorecruit), each with its category's operations. Every entry is `declared`.
+  None declares anything that acts on a person or pays, and no result holds sensitive personal data.
 - New entries: 9 hr providers, the time half (clockify, connecteam, deputy, everhour, homebase, hubstaff, sevenshifts,
   timely, toggl), each with its category's operations. Every entry is `declared`. None declares anything that acts on
   a person or pays, and no result holds sensitive personal data.
 - New entries: 4 hr providers, the performance and learning half (bonusly, cultureamp, threesixtylearning, workleap),
   each with its category's operations. Every entry is `declared`. None declares anything that acts on a person or
   pays, and no result holds sensitive personal data.
+- Deel and Checkr declare their hr operations. Deel, the people half: people (list, walked by offset, and get),
+  organization structures, working locations, and a person's time-off requests and policies. It asks `time-off:read`
+  beside its other read scopes, so an app's existing OAuth 2 connections consent again, and an organization token needs
+  `time-off:read`, to read time off. A 429 is retried after a second, and its webhook verifies (`x-deel-signature`, the
+  hex HMAC-SHA256 of `POST` and the body; no delivery id). Checkr, the background-check half: candidates (list, walked
+  to its `count`, and get), each with its `report_ids` and `uri`; `created_at`, no key of Checkr's candidate, is no
+  longer read. A 429 is retried after 2 seconds, and its webhook verifies (`x-checkr-signature`, the delivery id the
+  body's `id`).
+- Deputy signs in with OAuth 2 first, a client set up in Deputy's Once area: the token answer names the install, kept as
+  `endpoint`, and the exchange and the refresh send `scope` and `redirect_uri` again, so an app passes its `redirectUri`
+  to `refreshGrant` for Deputy. The permanent token is its second sign-in: an app that uses it connects and builds its
+  client with `signInWith(deputy, 'key')`, with the same `host` and `accessToken` values; the plain entry now reads
+  OAuth 2, and a client built from it refuses `host` (`value_undeclared`).
 - Breaking: Stripe sends `Stripe-Version: 2026-11-18.endive` on every request. Its sign-in check (`GET /v1/balance`)
   now carries it; an app's own raw calls through the library get this version instead of the account's default. An
   app that needs another version on a call passes its own `stripe-version` header on that call, which overrides it.
