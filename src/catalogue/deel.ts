@@ -1,28 +1,52 @@
 import { defineProvider } from '../catalogue.js';
 
-/** Deel on OAuth 2, an app of the kind "Integration, acting as the organization": its tokens act for the whole
- * organization, as the organization token does, and every OAuth 2 call carries the app's client id in `x-client-id`.
- * Until Deel reviews the app it serves its own organization alone: "Once approved, your app is available to all Deel
- * customers" (https://developer.deel.com/api/stable/partners/publishing-to-app-store). Authorizing an OAuth app, or
- * creating a token, needs the organization's completed Customer Due Diligence check. Refresh tokens are single-use.
- * Both sign-ins can read birth dates, addresses, nationalities, national and tax ids and pay at Deel; the entry
- * declares none of them. */
+/** Deel on OAuth 2, an app "acting as the organization" (its client id in `x-client-id` on every call), open to every
+ * Deel customer once Deel reviews it; tokens and OAuth apps need the Customer Due Diligence check; refresh tokens are
+ * single-use. Both sign-ins can read birth dates, addresses, national and tax ids and pay; the entry declares none:
+ * https://developer.deel.com/api/stable/partners/publishing-to-app-store */
+const ref = 'https://developer.deel.com/api/stable/hris-endpoints';
+const profile = { hris_profile_id: { in: 'path', type: 'string', required: true, description: 'A person\'s `id` from people.list.' } } as const;
+const person = { id: 'string', 'full_name?': 'string', 'first_name?': 'string', 'last_name?': 'string', 'job_title?': 'string',
+  'hiring_status?': 'string', 'worker_id?': 'unknown', 'updated_at?': 'string' } as const;
+
 export const deel = defineProvider({
   id: 'deel', name: 'Deel', docs: 'https://developer.deel.com/api/oauth',
   categories: ['hr'],
   auth: [{ kind: 'oauth2', authorizeUrl: 'https://app.deel.com/oauth2/authorize', tokenUrl: 'https://app.deel.com/oauth2/tokens', clientAuth: 'basic',
     authorizeParams: { response_type: 'code' }, repeat: ['redirect_uri'] },
     { kind: 'key', fields: [{ name: 'apiToken', title: 'Organization token', secret: true,
-      help: 'An organization token, from Organization settings, Developer, Tokens: it acts for the whole organization.' }] }],
-  // The organization, and the people list, which names both people:read and worker:read.
-  scopes: { default: ['organizations:read', 'people:read', 'worker:read'] },
-  http: { baseUrl: 'https://api.letsdeel.com/rest', headers: { 'x-client-id': '{clientId}' } },
+      help: 'For your own organization: an organization token, from All Settings, Developer, Tokens, acts for the whole organization. Its Hide personally identifiable information and Hide compensation data switches redact those fields.' }] }],
+  // The organization, people and their org structures, and each person's time off and policies.
+  scopes: { default: ['organizations:read', 'people:read', 'worker:read', 'time-off:read'] },
+  http: { baseUrl: 'https://api.letsdeel.com/rest', headers: { 'x-client-id': '{clientId}' },
+    // 5 requests a second per organization, a rolling one-second window, no rate-limit headers:
+    // https://developer.deel.com/api/stable/rate-limits
+    retry: { defaultWaitMs: 1_000 } },
   identify: { request: { path: '/organizations' }, id: 'data.0.id', name: 'data.0.name' },
+  paging: { people: { kind: 'offset', send: { query: 'offset' }, list: 'data' },
+    timeOff: { kind: 'cursor', next: 'next', more: 'has_next_page', send: { query: 'next' } } },
   operations: {
-    'people.list': { docs: 'https://developer.deel.com/api/hris-endpoints/people/get-people', path: '/people',
-      params: { offset: { in: 'query', type: 'integer', description: '0 by default.' }, limit: { in: 'query', type: 'integer' },
-        search: { in: 'query', type: 'string' } },
-      result: { data: [{ id: 'string', 'full_name?': 'string', 'first_name?': 'string', 'last_name?': 'string', 'job_title?': 'string',
-        'hiring_status?': 'string', 'worker_id?': 'unknown', 'updated_at?': 'string' }] } },
+    'people.list': { docs: `${ref}/people/get-people`, path: '/people', paging: 'people', records: 'data',
+      params: { limit: { in: 'query', type: 'integer' }, search: { in: 'query', type: 'string' } }, result: { data: [person] } },
+    'people.get': { docs: `${ref}/people/get-person-by-id`, path: '/people/{hris_profile_id}', params: profile, result: { data: person } },
+    'organizationStructures.list': { docs: `${ref}/organization-structure/get-organization-structures`,
+      path: '/hris/organization_structures',
+      params: { offset: { in: 'query', type: 'integer', description: '0 by default.' }, limit: { in: 'query', type: 'number' } },
+      result: { 'data?': [{ id: 'string', 'name?': 'string', 'type?': 'string', 'external_id?': 'string', 'teams_count?': 'integer',
+        'teams?': [{ 'id?': 'string', 'name?': 'string', 'parent?': 'string' }] }] } },
+    'timeOffRequests.list': { docs: `${ref}/time-off/get-time-off-profile`, path: '/time_offs/profile/{hris_profile_id}',
+      paging: 'timeOff', records: 'data',
+      params: { ...profile, start_date: { in: 'query', type: 'string' }, end_date: { in: 'query', type: 'string' },
+        page_size: { in: 'query', type: 'integer' } },
+      result: { data: [{ id: 'string', 'status?': 'string', 'start_date?': 'string', 'end_date?': 'string', 'time_off_type_id?': 'string',
+        'requested_at?': 'string', 'approved_at?': 'string', 'updated_at?': 'string' }] } },
+    'policies.list': { docs: `${ref}/time-off/get-time-off-policies`, path: '/time_offs/profile/{hris_profile_id}/policies',
+      params: profile,
+      result: { 'policies?': [{ id: 'string', name: 'string', 'leave_type?': 'string', 'description?': 'string',
+        'time_off_types?': [{ 'id?': 'string', 'name?': 'string' }] }] } },
   },
+  // HMAC-SHA256 of "POST" and the raw body, hex, keyed by the subscription's signing key; no timestamp and no delivery
+  // id. A delivery can carry a background-check result, compensation changes and payslip and tax-document events:
+  // https://developer.deel.com/api/stable/webhooks/introduction
+  webhook: { kind: 'hmac', header: 'x-deel-signature', signed: 'POST{body}' },
 });
