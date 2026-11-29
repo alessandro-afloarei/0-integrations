@@ -1351,9 +1351,10 @@ One table test, `src/catalogue/catalogue.test.ts`, runs over every entry in the 
 5. **End to end.** `pnpm e2e` runs every entry, each sign-in on its own, through a small reference app over real sockets
    on 127.0.0.1, against the fake derived from the entry: connect (an OAuth 2 sign-in through its authorize redirect,
    its state and its PKCE challenge), seal and store the secret, identify, call every operation with the arguments its
-   parameters require and refuses a fixed value changed with nothing sent, walk every paged list over two pages to its end, refresh on expiry before a first call where the
-   sign-in has an operation to call, retry a 429 that states its wait on a first read where it has one, accept a
-   webhook delivery signed as declared, refuse it tampered, read a replay by its delivery id, answer a challenge, and
+   parameters require, refuse it with each fixed value changed, nothing sent, walk every paged list over two pages to
+   its end, refresh on expiry before a first call where the sign-in has an operation to call, retry a 429 that states
+   its wait on a first read where it has one, report a 429 on a first write after its one request, accept a webhook
+   delivery signed as declared, refuse it tampered, read a replay by its delivery id, answer a challenge, and
    revoke. It runs the built package by its own name, never `src/`. Every entry passes the end-to-end sweep; an entry
    it cannot run is a finding, listed with its reason in the sweep's own table, and a step a sign-in has nothing to run
    on is named in the sweep's output with its reason: never skipped in silence. The fake is derived from the entry it
