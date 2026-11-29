@@ -558,8 +558,8 @@ describe('what a step sends is what it read once, and checked, before a secret',
     expect({ ...reads, requests: http.calls.length }).toEqual({ token: 1, requests: 1 });
   });
 
-  it('R5, hostile: with no fetch of its own, a download moved to https://169.254.169.254/ is address_blocked by the guard, never dialled: one token read and one request', async () => {
-    const http = fakeFetch([{ url: /./u, respond: movedTo('https://169.254.169.254/latest/') }]);
+  it('R5, hostile: with no fetch of its own, a download moved to https://localhost/, a name resolving to loopback, is address_blocked by the guard\'s lookup, never dialled: one token read and one request', async () => {
+    const http = fakeFetch([{ url: /^https:\/\/api\./u, respond: movedTo('https://localhost/latest/') }, { url: /./u, respond: () => new Response('bytes') }]);
     const { reads, token } = counting();
     const saved = globalThis.fetch;
     globalThis.fetch = http.fetch;

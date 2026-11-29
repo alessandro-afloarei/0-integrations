@@ -2080,9 +2080,9 @@ describe("a download's redirect to another origin", () => {
       expect({ ...reads, requests: fake.calls.length }).toEqual({ token: 1, requests: 1 });
     });
 
-  test('R5, hostile: with no fetch of its own, the hop goes through the address guard: one to 169.254.169.254 is address_blocked, never dialled, one request', async () => {
+  test('R5, hostile: with no fetch of its own, the hop goes through the address guard: one to localhost, a name resolving to loopback, is address_blocked by its lookup, never dialled, one request', async () => {
     const { reads, token } = counted();
-    const global = routes(moved('https://169.254.169.254/latest/meta-data/'));
+    const global = routes(moved('https://localhost/latest/meta-data/'));
     vi.stubGlobal('fetch', global.fetch);
     await expect(client(drive, { token }).items.download({ id: 'i1' })).rejects.toThrow(new ProviderHttpError('request_failed', null, 'address_blocked'));
     expect({ ...reads, requests: global.calls.map(call => call.url) }).toEqual({ token: 1, requests: [`${BASE}/items/i1/content`] });

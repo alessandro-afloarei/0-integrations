@@ -7,6 +7,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, test, vi } from 'vit
 import { defineProvider } from './catalogue.js';
 import { ProviderHttpError } from './errors.js';
 import { blockedAddress, guardedFetch, guardedLookup } from './guard.js';
+import { client } from './client.js';
 import { createClient } from './http.js';
 import { exchangeCode, refreshGrant, revokeGrant } from './oauth.js';
 
@@ -375,4 +376,40 @@ test("an OAuth 2 request revoke on a typed host goes through the guard when the 
   expect(unguarded).not.toHaveBeenCalled();
   expect(lookup.mock.calls.map(([host]) => host)).toEqual(['chat.k.test']);
   expect(seen.bytes).toBe(0);
+});
+
+describe("a download's hop to another origin", () => {
+  const drive = defineProvider({ id: 'drive', name: 'Drive', auth: [{ kind: 'key' }], http: { baseUrl: 'https://api.drive.test' },
+    operations: { 'items.download': { path: '/items/1/content', result: 'bytes' } } });
+  /** The provider answers a 302 to `meta.test`, a name the stubbed resolver answers with the cloud metadata address. */
+  const provider = () => {
+    const sent: string[] = [];
+    const fetch = vi.fn<typeof globalThis.fetch>((input) => {
+      const url = new Request(input).url;
+      sent.push(url);
+      return Promise.resolve(url.startsWith('https://api.drive.test/') ? new Response(null, { status: 302, headers: { location: 'https://meta.test/latest/' } }) : new Response('bytes'));
+    });
+    return { sent, fetch };
+  };
+  const counted = () => { const reads = { token: 0 }; return { reads, token: () => { reads.token += 1; return Promise.resolve('tok'); } }; };
+
+  test('hostile: with no fetch of its own, the hop goes through the address guard: a name resolving to 169.254.169.254 is address_blocked, never dialled: one token read, one request', async () => {
+    answers.set('meta.test', [{ address: '169.254.169.254', family: 4 }]);
+    const { sent, fetch } = provider();
+    const { reads, token } = counted();
+    vi.stubGlobal('fetch', fetch);
+    try {
+      await expect(client(drive, { token }).items.download({})).rejects.toEqual(blocked);
+    } finally { vi.unstubAllGlobals(); }
+    expect({ ...reads, sent, looked: lookup.mock.calls.map(([host]) => host), bytes: seen.bytes })
+      .toEqual({ token: 1, sent: ['https://api.drive.test/items/1/content'], looked: ['meta.test'], bytes: 0 });
+  });
+
+  test("with the app's own fetch, the hop to a name is the app's to send, never looked up here: one token read, two requests", async () => {
+    answers.set('meta.test', [{ address: '169.254.169.254', family: 4 }]);
+    const { sent, fetch } = provider();
+    const { reads, token } = counted();
+    await expect((await client(drive, { token, fetch }).items.download({})).text()).resolves.toBe('bytes');
+    expect({ ...reads, sent, looked: lookup.mock.calls.length }).toEqual({ token: 1, sent: ['https://api.drive.test/items/1/content', 'https://meta.test/latest/'], looked: 0 });
+  });
 });
