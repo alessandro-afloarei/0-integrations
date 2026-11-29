@@ -473,9 +473,11 @@ export function createClient(entry: Entry, input: HttpOptions, beforeSave = fals
       else if (query.length > 0) sent.search = sent.search.slice(1).split('&').filter(pair => !query.some(([name]) => new URLSearchParams(pair).has(name))).join('&');
       const response: ProviderResponse = await (left ? send(sent, undefined, away, input.foreignFetch ?? guardedFetch) : send(sent, header, prepared));
       const next: URL | null = hop < MAX_REDIRECTS ? redirectTarget(url, left ? 'GET' : prepared.method, response, prepared.download) : null;
-      // What another host answers is never the provider's: no refused credential, missing file or rate limit of its.
-      if (next === null && left && (response.status < 200 || response.status > 299)) throw new ProviderHttpError('request_failed', response.status, 'redirect_host_answered');
-      if (next === null) return sentWith(response, rendered);
+      if (next === null) {
+        // What another host answers is never the provider's: no refused credential, missing file or rate limit.
+        if (left && (response.status < 200 || response.status > 299)) throw new ProviderHttpError('request_failed', response.status, 'redirect_host_answered');
+        return sentWith(response, rendered);
+      }
       left ||= next.origin !== start.origin;
       // A Location away that holds the token itself, anywhere, raw or percent-encoded, in any case: no hop can strip it.
       if (left && [next.href, response.headers.get('location') ?? ''].some(text => decoded(text).toLowerCase().includes(bearer.toLowerCase()))) {
