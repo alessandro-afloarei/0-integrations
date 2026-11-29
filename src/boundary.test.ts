@@ -200,7 +200,7 @@ const cases: Case[] = [
   ...(['other', '__proto__', 'templated'] as const).map((base): Case => ({ name: `a client built with an operation on the base ${base}, which is no fixed \`http.bases\` value`,
     run: w => client(basedOn(base), w.wrap({ token: w.token, fetch: w.fetch, values: { region: 'eu' } }, 'options') as never), refused: /base_unknown|base_templated/u })),
   { name: 'a client built with an operation on a named base the URL parser refuses (a port past 65535)', refused: /base_host_refused/u,
-    run: w => client({ ...onBase, http: { ...onBase.http, bases: { upload: 'https://upload.keyed.test:99999/v1' } } } as Entry,
+    run: w => client({ ...onBase, http: { ...onBase.http, bases: { upload: 'https://upload.keyed.test:99999/v1' } } },
       w.wrap({ token: w.token, fetch: w.fetch, values: { region: 'eu' } }, 'options') as never) },
   ...([['a paged download', { path: '/a', paging: 'cursor', result: 'bytes' }, /bytes_unplaced/u],
     ['a multipart GET', { path: '/a', multipart: true }, /multipart_unplaced/u],
