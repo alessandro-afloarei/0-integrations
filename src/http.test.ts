@@ -2335,6 +2335,134 @@ describe("a download's redirect to another origin", () => {
     expect([Buffer.from(first?.value ?? []).toString(), prompt.body.cancels, reads.token, fetch.mock.calls.length]).toEqual(['bytes', 0, 1, 1]);
   });
 
+  // Every path between a download's real 2xx arriving and the caller holding it: the body is in the caller's hands or
+  // cancelled once. `watched` answers a 2xx whose body counts each `cancel()` called on it (`cancels`), each that reached
+  // its source (`cancelled`) and each reader taken once it is answered (`readers`); a `disturbed` one had a chunk read
+  // and a `locked` one keeps its reader taken, so no Response can be built over either.
+  const watched = (state: 'fresh' | 'disturbed' | 'locked' = 'fresh') => {
+    const counts = { cancels: 0, cancelled: 0, readers: 0 };
+    const answer = async () => {
+      const response = new Response(new ReadableStream({ start(controller) { controller.enqueue(new TextEncoder().encode('bytes')); }, cancel() { counts.cancelled += 1; } }));
+      const stream = response.body;
+      if (stream === null) throw new TypeError('no body');
+      if (state !== 'fresh') {
+        const reader = stream.getReader();
+        if (state === 'disturbed') { await reader.read(); reader.releaseLock(); }
+      }
+      const [cancel, getReader] = [stream.cancel.bind(stream), stream.getReader.bind(stream)];
+      Object.assign(stream, { cancel: (reason?: unknown) => { counts.cancels += 1; return cancel(reason); },
+        getReader: () => { counts.readers += 1; return getReader(); } });
+      return response;
+    };
+    return { counts, answer };
+  };
+  const firstChunk = async (answer: Response) => Buffer.from((await answer.body?.getReader().read())?.value ?? []).toString();
+
+  test("hand-over: a download's 2xx is in the caller's hands, its one reader the caller's, never cancelled: one token read, one request", async () => {
+    const { reads, token } = counted();
+    const { counts, answer } = watched();
+    const fetch = vi.fn(answer);
+    const chunk = await firstChunk(await client(drive, { token, fetch }).items.download({ id: 'i1' }));
+    expect({ chunk, ...counts, ...reads, requests: fetch.mock.calls.length }).toEqual({ chunk: 'bytes', cancels: 0, cancelled: 0, readers: 1, token: 1, requests: 1 });
+  });
+
+  test.each([['disturbed', 1], ['locked', 0]] as const)(
+    "hostile, construction: a download's 2xx whose body is %s, so no Response can be built over it, is invalid_response with its body's cancel called once, never handed over or left open: one token read, one request", async (state, cancelled) => {
+      const { reads, token } = counted();
+      const { counts, answer } = watched(state);
+      const fetch = vi.fn(answer);
+      await expect(client(drive, { token, fetch }).items.download({ id: 'i1' })).rejects.toThrow(new ProviderHttpError('invalid_response', 200));
+      // A locked stream refuses a cancel: its reader's holder (the app's fetch) has it.
+      expect({ ...counts, ...reads, requests: fetch.mock.calls.length }).toEqual({ cancels: 1, cancelled, readers: 0, token: 1, requests: 1 });
+    });
+
+  test("hostile, a hook: one of the HTTP dependency's hooks throwing once a download's 2xx arrived leaves that body cancelled once: one token read, one request", async () => {
+    vi.resetModules();
+    vi.doMock('ky', async original => {
+      const real = await original<typeof import('ky')>();
+      type Options = NonNullable<Parameters<typeof real.default>[1]>;
+      const throwing = (url: Parameters<typeof real.default>[0], options: Options = {}) => real.default(url, { ...options,
+        hooks: { ...options.hooks, afterResponse: [...options.hooks?.afterResponse ?? [], () => { throw new Error('hook failed'); }] } });
+      return { ...real, default: Object.assign(throwing, real.default) };
+    });
+    try {
+      const { createClient: hooked } = await import('./http.js');
+      const { reads, token } = counted();
+      const { counts, answer } = watched();
+      const fetch = vi.fn(answer);
+      await expect(hooked(drive, { token, fetch }).download('/items/i1/content')).rejects.toThrow('hook failed');
+      expect({ ...counts, ...reads, requests: fetch.mock.calls.length }).toEqual({ cancels: 1, cancelled: 1, readers: 0, token: 1, requests: 1 });
+    } finally {
+      vi.doUnmock('ky');
+      vi.resetModules();
+    }
+  });
+
+  test("hostile, the timeout: a download's 2xx answered as the timeout fires (in its abort) is unavailable with its body cancelled once: one token read, one request", async () => {
+    const { reads, token } = counted();
+    const { counts, answer } = watched();
+    const timed = defineProvider({ ...drive, http: { ...drive.http, timeoutMs: 20 } });
+    const fetch = vi.fn((request: Request) => new Promise<Response>(resolve => { request.signal.addEventListener('abort', () => { resolve(answer()); }); }));
+    await expect(client(timed, { token, fetch: fetch as unknown as typeof globalThis.fetch }).items.download({ id: 'i1' })).rejects.toMatchObject({ code: 'unavailable' });
+    await vi.waitFor(() => { expect(counts.cancelled).toBe(1); }, { timeout: 500 });
+    expect({ ...counts, ...reads, requests: fetch.mock.calls.length }).toEqual({ cancels: 1, cancelled: 1, readers: 0, token: 1, requests: 1 });
+  });
+
+  test("hostile, the caller's abort: a download's 2xx answered after the caller aborted, or as it aborts, is unavailable with its body cancelled once: one token read, one request each", async () => {
+    for (const when of ['after', 'as'] as const) {
+      const { reads, token } = counted();
+      const { counts, answer } = watched();
+      const controller = new AbortController();
+      const fetch = vi.fn(async () => {
+        if (when === 'as') { controller.abort(); return answer(); }
+        await new Promise(resolve => { setTimeout(resolve, 30); });
+        return answer();
+      });
+      if (when === 'after') setTimeout(() => { controller.abort(); }, 5);
+      await expect(client(drive, { token, fetch }).items.download({ id: 'i1' }, { signal: controller.signal })).rejects.toMatchObject({ code: 'unavailable' });
+      await vi.waitFor(() => { expect(counts.cancelled).toBe(1); }, { timeout: 500 });
+      expect({ when, ...counts, ...reads, requests: fetch.mock.calls.length }).toEqual({ when, cancels: 1, cancelled: 1, readers: 0, token: 1, requests: 1 });
+    }
+  });
+
+  test("a retry: a download's 2xx after a network failure is the one handed over, never cancelled: one token read, two requests", async () => {
+    const { reads, token } = counted();
+    const { counts, answer } = watched();
+    const retrying = defineProvider({ ...drive, http: { ...drive.http, retry: { limit: 2, maxWaitMs: 10 } } });
+    const fetch = vi.fn(answer).mockImplementationOnce(() => Promise.reject(new TypeError('fetch failed')));
+    const chunk = await firstChunk(await client(retrying, { token, fetch }).items.download({ id: 'i1' }));
+    expect({ chunk, ...counts, ...reads, requests: fetch.mock.calls.length }).toEqual({ chunk: 'bytes', cancels: 0, cancelled: 0, readers: 1, token: 1, requests: 2 });
+  });
+
+  test("a foreign hop: the other host's 2xx is handed over, and one no Response can be built over is that hop's failure with its body cancelled once: one token read, two requests each", async () => {
+    for (const state of ['fresh', 'disturbed'] as const) {
+      const { reads, token } = counted();
+      const { counts, answer } = watched(state);
+      const fake = routes(moved(SIGNED), ['https://signed.files.test', () => new Response()]);
+      const fetch = vi.fn((request: Request) => (new URL(request.url).origin === 'https://signed.files.test' ? answer() : fake.fetch(request)));
+      const download = client(drive, { token, fetch: fetch as unknown as typeof globalThis.fetch }).items.download({ id: 'i1' });
+      if (state === 'fresh') await expect(download.then(firstChunk)).resolves.toBe('bytes');
+      else await expect(download).rejects.toThrow(new ProviderHttpError('request_failed', null, 'redirect_host_answered'));
+      expect({ state, ...counts, ...reads, requests: fetch.mock.calls.length })
+        .toEqual({ state, cancels: state === 'fresh' ? 0 : 1, cancelled: state === 'fresh' ? 0 : 1, readers: state === 'fresh' ? 1 : 0, token: 1, requests: 2 });
+    }
+  });
+
+  test.each([[1, 'the copy its HTTP dependency is given', new Error('headers unreadable')], [2, 'the Response handed over', new ProviderHttpError('invalid_response', 200)]] as const)(
+    "hostile: a download's kept 2xx whose headers throw when %s read for %s fails with %s, its body cancelled once: one token read, one request", async (failing, _, thrown) => {
+      const { reads, token } = counted();
+      const { counts, answer } = watched();
+      const fetch = vi.fn(async () => {
+        const response = await answer();
+        let read = 0;
+        const headers = response.headers;
+        Object.defineProperty(response, 'headers', { get() { read += 1; if (read === failing) throw new Error('headers unreadable'); return headers; } });
+        return response;
+      });
+      await expect(client(drive, { token, fetch }).items.download({ id: 'i1' })).rejects.toThrow(thrown);
+      expect({ ...counts, ...reads, requests: fetch.mock.calls.length }).toEqual({ cancels: 1, cancelled: 1, readers: 0, token: 1, requests: 1 });
+    });
+
   test("a call that is no download keeps its redirect to another origin unfollowed: request_failed, one request", async () => {
     const fake = routes(moved(SIGNED));
     await expect(client(drive, { token: 'tok', fetch: fake.fetch }).items.get({ id: 'i1' })).rejects.toMatchObject({ code: 'request_failed', status: 302 });

@@ -541,11 +541,17 @@ export function createClient(entry: Entry, input: HttpOptions, beforeSave = fals
       });
       const response = await pending;
       // Only a 2xx gets here. A download's goes over as a fresh Response over the body the transport answered, never read
-      // or teed here: ky's own body reads race its timeout, which bounds the wait for the headers alone.
+      // or teed here: ky's own body reads race its timeout, which bounds the wait for the headers alone. It stays kept
+      // until that Response exists: one that cannot be built (a body already read or locked) is cancelled by `finally`.
       if (download && kept !== undefined) {
-        const handed = kept;
+        let handed: ProviderResponse;
+        try {
+          handed = { status: kept.status, headers: kept.headers, data: new Response(kept.body, kept) };
+        } catch {
+          throw new ProviderHttpError('invalid_response', kept.status);
+        }
         kept = undefined;
-        return { status: handed.status, headers: handed.headers, data: new Response(handed.body, handed) };
+        return handed;
       }
       const text = await pending.text();
       const answer = { status: response.status, headers: response.headers, data: parseJson(text) };
