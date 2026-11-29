@@ -1364,3 +1364,25 @@ test("hostile: an app's own unchecked `{timestamp}{body}` followed by the URL or
     counted(unchecked('{timestamp}{body}.{url}'), signedAs('1730000000.https://app.test/webhook', { 'x-t': '1730000000' }, ''))])
     .toEqual([verifiedOnce, verifiedOnce]);
 });
+
+test("hostile: an app's own checked timestamp with a part of the request on each side is false, genuine or moved inside the window, in each unit: zero secret reads and zero requests", () => {
+  const checked = (signed: string, unit?: 'epochMs' | 'iso8601'): Webhook => ({ kind: 'hmac', header: 'x-s', signed, timestamp: unit ? { header: 'x-t', unit } : { header: 'x-t' } });
+  const later = { s: String(now + 100), ms: String((now + 100) * 1000), iso: new Date((now + 100) * 1000).toISOString() };
+  const at = { s: String(now), ms: String(now * 1000), iso: new Date(now * 1000).toISOString() };
+  // `/webhook.<later>`, `<now>`, `a=1` also reads as `/webhook`, `<later>`, `<now>.a=1`: both times inside the window.
+  const dotted = (unit: 's' | 'ms' | 'iso') => {
+    const text = `https://app.test/webhook.${later[unit]}.${at[unit]}.a=1`;
+    return [signedAs(text, { 'x-t': at[unit] }, 'a=1', `https://app.test/webhook.${later[unit]}`), signedAs(text, { 'x-t': later[unit] }, `${at[unit]}.a=1`)];
+  };
+  const units = [['s', undefined], ['ms', 'epochMs'], ['iso', 'iso8601']] as const;
+  expect(units.flatMap(([unit, declared]) => dotted(unit).map(delivery => counted(checked('{url}.{timestamp}.{body}', declared), delivery))))
+    .toEqual(Array(6).fill(refusedBeforeSecret));
+  // A run of the same digit: `?c=1` + `1111111111` + `a=1` also reads as `?c=` + `1111111111` + `1a=1`, at the same time.
+  vi.setSystemTime(1111111111 * 1000);
+  const run = 'https://app.test/webhook?c=11111111111a=1';
+  expect([counted(checked('{url}{timestamp}{body}'), signedAs(run, { 'x-t': '1111111111' }, 'a=1', 'https://app.test/webhook?c=1')),
+    counted(checked('{url}{timestamp}{body}'), signedAs(run, { 'x-t': '1111111111' }, '1a=1', 'https://app.test/webhook?c='))])
+    .toEqual([refusedBeforeSecret, refusedBeforeSecret]);
+  // The request on one side stands.
+  expect(counted(checked('{timestamp}.{url}.{body}'), signedAs('1111111111.https://app.test/webhook.a=1', { 'x-t': '1111111111' }, 'a=1'))).toEqual(verifiedOnce);
+});

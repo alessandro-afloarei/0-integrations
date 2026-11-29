@@ -57,8 +57,9 @@ timestamp is digits only, and the two cannot trade bytes. Where a separator stan
 can trade. Any other place with only digits between an unchecked timestamp and the body, the URL or the method
 (`{body}{timestamp}`, `{body}0{timestamp}`, `{timestamp}0{body}`, `{url}{timestamp}`) is `false`, and so is the URL or
 the method after the body with only digits between (`{timestamp}{body}{url}`, where an empty body puts the URL directly
-after the timestamp), and so is one of them on each of its sides (`{url}.{timestamp}.{body}`), since what comes with
-the request could trade bytes with it. Beside a checked timestamp `{body}{timestamp}` stands: epoch digits never begin with `0`, so a digit moved across the
+after the timestamp), since what comes with the request could trade bytes with it. Beside any timestamp, checked or
+not, one of them on each of its sides is `false` (`{url}.{timestamp}.{body}`, `{url}{timestamp}{body}`): bytes could
+move across the timestamp and still read as a time inside the window. Beside a checked timestamp `{body}{timestamp}` stands: epoch digits never begin with `0`, so a digit moved across the
 boundary moves the time far outside the window, and an ISO 8601 value that gains or loses a byte at its start is no
 instant.
 Close names no delivery id, so nothing here tells a replay apart: read what you missed, or need to check, from Close's

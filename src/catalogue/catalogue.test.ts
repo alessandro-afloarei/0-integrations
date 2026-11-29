@@ -88,7 +88,8 @@ const timestamp = z.strictObject({ header: headerName, unit, toleranceSeconds })
 const partName = z.string().regex(/^[^\s,=]+$/u, 'a `part` names one `name=value` piece: give it a name with no `,`, `=` or space');
 /** A refinement, as `unit` is, so the union of the two timestamp forms names this message. */
 const unchecked = z.unknown().refine(value => value === true, '`unchecked` is `true` or left out (the timestamp is checked)').optional();
-const BODY_THEN_UNCHECKED = 'an `unchecked` timestamp with `{body}`, `{url}` or `{method}` on one side at most in `webhook.signed`, apart from them by a literal that is not only digits (a `{body}` directly after it excepted, with no `{url}` or `{method}` after that body with only digits between)';
+const BODY_THEN_UNCHECKED = 'an `unchecked` timestamp apart from `{body}`, `{url}` and `{method}` in `webhook.signed` by a literal that is not only digits (a `{body}` directly after it excepted, with no `{url}` or `{method}` after that body with only digits between)';
+const ONE_SIDE = 'a `webhook.timestamp` with `{body}`, `{url}` and `{method}` on one side of it at most in `webhook.signed`';
 const BODY_TIME = 'a webhook `timestamp` is read from one place, a `header`, a `part` or a body `path`, and a body `path` is always checked: leave out `unchecked`';
 const BODY_PATH = 'a body `timestamp.path` is a dotted path of keys: no empty segment, and no `__proto__`, `constructor` or `prototype`';
 /** A timestamp read from the signed body: checked, from no header or piece. */
@@ -494,12 +495,14 @@ const runnable = {
   },
   // A part of the request with only digits between it and an unchecked timestamp could trade digits with it (the body
   // directly after the timestamp is held to a first byte that is no digit instead, but an empty body puts what follows
-  // it there too), and parts on both its sides could hold the literals between.
+  // it there too).
   [BODY_THEN_UNCHECKED]: (entry: Entry) => {
     const webhook = hmac(entry);
     return !(webhook?.timestamp !== undefined && 'unchecked' in webhook.timestamp
-      && /\{(?:body|url|method)\}\d*\{timestamp\}|\{timestamp\}(?:\d*\{(?:url|method)\}|\d+\{body\}|\{body\}\d*\{(?:url|method)\})|\{(?:body|url|method)\}.*\{timestamp\}.*\{(?:body|url|method)\}/su.test(webhook.signed ?? ''));
+      && /\{(?:body|url|method)\}\d*\{timestamp\}|\{timestamp\}(?:\d*\{(?:url|method)\}|\d+\{body\}|\{body\}\d*\{(?:url|method)\})/u.test(webhook.signed ?? ''));
   },
+  // Parts of the request on both sides of a timestamp, checked or not, could hold the literals between.
+  [ONE_SIDE]: (entry: Entry) => !/\{(?:body|url|method)\}.*\{timestamp\}.*\{(?:body|url|method)\}/su.test(signing(entry)?.signed ?? ''),
   // A signature that does not cover the body lets a forged body through.
   '`{body}` in `webhook.signed` (left out, `signed` is the body)': (entry: Entry) => placeholders(signing(entry)?.signed ?? '{body}').includes('body'),
   // A timestamp read from the signature's own header or piece is the signature, not a time.
@@ -1036,9 +1039,14 @@ test.each<[Rule, Entry]>([
       challenge: { when: { path: 'type', equals: 1 }, echo: 'a.b' } }],
     [BODY_THEN_UNCHECKED, { kind: 'hmac', header: 'x-bamboohr-signature', signed: '{body}{timestamp}', timestamp: { header: 'x-bamboohr-timestamp', unchecked: true } }],
     [BODY_THEN_UNCHECKED, { kind: 'hmac', header: 'x-signature', part: 'v1', signed: 'v1:{body}{timestamp}', timestamp: { part: 't', unchecked: true } }],
-    ...(['{body}0{timestamp}', '{timestamp}0{body}', '{url}{timestamp}.{body}', '{timestamp}{method}{body}', '{url}.{timestamp}.{body}', '{body}:{timestamp}:{method}',
-      '{timestamp}{body}{url}', '{timestamp}{body}0{method}'] as const).map(signed =>
+    ...(['{body}0{timestamp}', '{timestamp}0{body}', '{url}{timestamp}.{body}', '{timestamp}{method}{body}', '{timestamp}{body}{url}', '{timestamp}{body}0{method}'] as const).map(signed =>
       [BODY_THEN_UNCHECKED, { kind: 'hmac', header: 'x-signature', signed, timestamp: { header: 'x-t', unchecked: true } }] as const),
+    ...(['{url}.{timestamp}.{body}', '{body}:{timestamp}:{method}'] as const).map(signed =>
+      [ONE_SIDE, { kind: 'hmac', header: 'x-signature', signed, timestamp: { header: 'x-t', unchecked: true } }] as const),
+    ...([{ header: 'x-t' }, { header: 'x-t', unit: 'epochMs' }, { part: 't', unit: 'iso8601' }] as const).map(timestamp =>
+      [ONE_SIDE, { kind: 'hmac', header: 'x-signature', part: 'v1', signed: '{url}.{timestamp}.{body}', timestamp }] as const),
+    [ONE_SIDE, { kind: 'hmac', header: 'x-signature', signed: '{url}{timestamp}{body}', timestamp: { header: 'x-t' } }],
+    [ONE_SIDE, { kind: 'ed25519', header: 'x-signature-ed25519', signed: '{url}{timestamp}{body}', timestamp: { header: 'x-t' } }],
     [DELIVERY_SIGNED, { kind: 'hmac', header: 'x', deliveryId: { header: 'x-id' } }],
     [DELIVERY_SIGNED, { kind: 'ed25519', header: 'x-signature-ed25519', deliveryId: { header: 'x-id' } }],
     ...([{ kind: 'hmac', header: 'x-front-signature', signed: '{timestamp}:{body}', timestamp: { header: 'x-front-request-timestamp', unit: 'epochMs' },

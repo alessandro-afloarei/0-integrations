@@ -622,6 +622,18 @@ describe('verifyWebhook reads its declaration once, before the secret keys the s
   });
 
   const seconds = () => String(Math.floor(Date.now() / 1000));
+  it.each([['`{url}.{timestamp}.{body}` in seconds', '{url}.{timestamp}.{body}', {}, seconds],
+    ['`{url}.{timestamp}.{body}` in milliseconds', '{url}.{timestamp}.{body}', { unit: 'epochMs' }, () => String(Date.now())],
+    ['`{url}.{timestamp}.{body}` as ISO 8601', '{url}.{timestamp}.{body}', { unit: 'iso8601' }, () => new Date().toISOString()],
+    ['`{url}{timestamp}{body}` in seconds', '{url}{timestamp}{body}', {}, seconds]] as const)(
+    "hostile: an app's own checked timestamp %s, a part of the request on each side, is false before the secret is read though fresh: zero secret reads and zero requests", async (_name, signed, unit, at) => {
+    const { secret, request } = await delivered(bodyTime);
+    request.headers.set('x-t', at());
+    const w = watcher([]);
+    const verified = verifyWebhook({ kind: 'hmac', header: 'x-signature', signed, timestamp: { header: 'x-t', ...unit } }, request, keyOf(w, secret));
+    expect({ verified, secrets: w.verdict().secrets, requests: w.verdict().requests }).toEqual({ verified: false, secrets: [], requests: 0 });
+  });
+
   it("hostile: a checked `{body}{timestamp}` given `0<now>` is false before the secret is read: zero secret reads and zero requests", async () => {
     const { secret, request } = await delivered(bodyTime);
     request.headers.set('x-t', `0${seconds()}`); // a body's trailing zero moved into the timestamp

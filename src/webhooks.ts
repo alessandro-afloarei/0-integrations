@@ -9,10 +9,11 @@ export type WebhookRequest = { method: string; url: string; headers: Headers; ra
 
 /** A signature header longer than this is refused before it is parsed. */
 const MAX_HEADER_BYTES = 8 * 1024;
-/** Where a timestamp could trade bytes with a part of the request: only digits between them (the body directly after
- * the timestamp excepted, but an empty body puts what follows it there too), or a part on both its sides, where the
- * literals between may stand inside either part. */
-const TRADES_BYTES = /\{(?:body|url|method)\}\d*\{timestamp\}|\{timestamp\}(?:\d*\{(?:url|method)\}|\d+\{body\}|\{body\}\d*\{(?:url|method)\})|\{(?:body|url|method)\}.*\{timestamp\}.*\{(?:body|url|method)\}/su;
+/** Where an unchecked timestamp could trade bytes with a part of the request: only digits between them. The body
+ * directly after it is held to a first byte that is no digit, but an empty body puts what follows it there too. */
+const TRADES_BYTES = /\{(?:body|url|method)\}\d*\{timestamp\}|\{timestamp\}(?:\d*\{(?:url|method)\}|\d+\{body\}|\{body\}\d*\{(?:url|method)\})/u;
+/** A part of the request on each side of a timestamp, checked or not: the literals between may stand inside either. */
+const BOTH_SIDES = /\{(?:body|url|method)\}.*\{timestamp\}.*\{(?:body|url|method)\}/su;
 
 const sha256 = (value: string) => createHash('sha256').update(value).digest();
 /** Standard Webhooks read as the HMAC it is: `<set>-signature` lists `v1,<base64>` pieces with spaces between, over
@@ -50,10 +51,10 @@ export function verifyWebhook(given: Webhook, request: WebhookRequest, secret: s
   const inBody = stamp !== undefined && 'path' in stamp;
   const timestamp = stamp === undefined || inBody ? '' : 'part' in stamp ? named(stamp.part)[0] ?? '' : headers.get(stamp.header) ?? '';
   // Seconds, milliseconds or an ISO 8601 instant, within the tolerance unless an `hmac` timestamp is `unchecked: true`:
-  // read as digits even then: `0`, or no leading zero, so a digit moved in or out always changes the number. An
-  // unchecked timestamp has the body, the URL or the method on one side at most, and stands apart from them by a literal
-  // that is not only digits or, signed directly before the body, by a body that begins with no digit and is not followed
-  // by the URL or the method with only digits between, so they trade no bytes. Beside a checked one,
+  // read as digits even then: `0`, or no leading zero, so a digit moved in or out always changes the number. Any
+  // timestamp has the body, the URL and the method on one side at most. An unchecked one stands apart from them by a
+  // literal that is not only digits or, signed directly before the body, by a body that begins with no digit and is not
+  // followed by the URL or the method with only digits between, so they trade no bytes. Beside a checked one,
   // `{body}{timestamp}` stands: a moved digit scales the epoch by ten or more and leaves the window, and an ISO 8601
   // value moved by a byte has no four-digit year. The header's text is what is signed. A body time is the signed body's own: a JSON number for an
   // epoch unit, a string for `iso8601`, read only once the signature matches.
@@ -72,7 +73,7 @@ export function verifyWebhook(given: Webhook, request: WebhookRequest, secret: s
   // time is never `unchecked`, signed as `{timestamp}`, or beside a part or a header.
   const signed = scheme.signed ?? '{body}';
   if (!signed.includes('{body}') || (stamp !== undefined && signed.includes('{timestamp}') === inBody)
-    || (inBody && ('unchecked' in stamp || 'part' in stamp || 'header' in stamp))
+    || (inBody && ('unchecked' in stamp || 'part' in stamp || 'header' in stamp)) || BOTH_SIDES.test(signed)
     || (stamp?.unchecked === true && (TRADES_BYTES.test(signed)
       || (signed.includes('{timestamp}{body}') && /^\d/u.test(String.fromCharCode(rawBody[0] ?? 0)))))) return false;
   const id = standard ? headers.get(`${set}-id`) || null : '';

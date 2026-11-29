@@ -9,10 +9,14 @@ Nothing here is released yet.
 - New: Checkr's deauthorize ends a connection's link to the app (`revokeGrant`).
 - Fix: a webhook declared with only digits between an unchecked timestamp and the body, the URL or the method is
   refused (`{body}{timestamp}`, `{body}0{timestamp}`, `{timestamp}0{body}`, `{url}{timestamp}`), and so is one with the
-  URL or the method after the body with only digits between (`{timestamp}{body}{url}`), and one with them on both its
-  sides (`{url}.{timestamp}.{body}`); the body alone directly after the timestamp still verifies when it begins with no
-  digit. An app's own entry in one of these shapes now verifies no delivery: it declares that webhook only with a
-  checked timestamp, where the provider's page states a window (no release had `unchecked`).
+  URL or the method after the body with only digits between (`{timestamp}{body}{url}`); the body alone directly after
+  the timestamp still verifies when it begins with no digit. An app's own entry in one of these shapes now verifies no
+  delivery: it declares that webhook only with a checked timestamp, where the provider's page states a window (no
+  release had `unchecked`).
+- Breaking: a webhook with the body, the URL or the method on both sides of its timestamp is refused, checked or not
+  (`{url}.{timestamp}.{body}`, `{url}{timestamp}{body}`): the URL or the body may hold the separator and digits, so a
+  delivery with bytes moved across the timestamp still verified inside the window. An app's own entry in such a shape
+  now verifies no delivery and cannot be declared; no declared provider signs one.
 - Fix: a webhook timestamp read as epoch digits is `0` or begins with no `0`; one that begins with `0` is refused, so
   a body's trailing zeros cannot move into a timestamp signed directly after it. An app's own entry needs no change:
   only a provider that wrote its epoch with a leading `0` would be refused, and no declared provider does.
