@@ -496,6 +496,17 @@ test("verifies Google Calendar push's channel token: the exact token, nothing lo
 });
 
 /** A Standard Webhooks secret: 24 random-looking bytes, base64 after `whsec_`. */
+test("an app's own `unchecked` other than `true`, or on `ed25519` (the types and the table refuse both), is checked as a time", () => {
+  const old = String(now - 365 * 24 * 3600);
+  for (const value of ['false', 1, 'yes', {}]) {
+    const loose = { ...unchecked, timestamp: { part: 't', unchecked: value } } as unknown as Webhook;
+    expect(verifyWebhook(loose, uncheckedSigned(old), secret)).toBe(false);
+    expect(verifyWebhook(loose, uncheckedSigned(t), secret)).toBe(true);
+  }
+  const ed = { ...discord.webhook, timestamp: { header: 'x-signature-timestamp', unchecked: true } } as unknown as Webhook;
+  expect([verifyWebhook(ed, discordSigned(old), publicKey), verifyWebhook(ed, discordSigned(t), publicKey)]).toEqual([false, true]);
+});
+
 const standardKey = Buffer.from('standard-webhooks-key-24');
 const standardSecret = `whsec_${standardKey.toString('base64')}`;
 /** The spec's construction: `v1,` and the base64 HMAC-SHA256 of `<webhook-id>.<webhook-timestamp>.<body>`. */
