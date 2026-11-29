@@ -1083,7 +1083,10 @@ declared only where the entry can force a draft: a value that would issue or sen
 says, in a comment, that the call itself sends and charges nothing. An invoice update declares fields only, never a
 status or an action that sends, marks sent or approves. A `<customers>.create` or `.update`, a `<contacts>` and a
 `<vendors>` write never carry a card, a payment method, a bank account, a field that collects or bills, or a field that
-mails the person; a value that would is fixed by a literal that turns it off (Zuora's `autoPay: false`). Where a spend
+mails the person; a value that would is fixed by a literal that turns it off (Zuora's `autoPay: false`). Where a
+provider's page documents a notification of the account's own that a create can trigger, the field that carries the
+address says so in its description, in the page's words (Chargebee's `email`, ChargeOver's `superuser_email`); a
+parameter that stops it for one call is fixed with a literal. Where a spend
 or payables product pays to a vendor's address on file, a vendor update declares no address (a create may, its
 description saying so). An update is declared only where the page says, of that update, that the fields it is not sent
 are kept (a field's own sentence is not enough); one that replaces the object is not declared with optional fields.
