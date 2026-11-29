@@ -14,8 +14,10 @@ Nothing here is released yet.
 - New: a later sign-in may declare its own `save`; Pipedrive's API token is its second sign-in
   (`signInWith(pipedrive, 'key')`).
 - Fix: a credential template (`send`) is filled from the plain values with a stand-in token before a connect reads a
-  secret or exchanges a code, and before a client reads its token: a missing value is `template_missing`, and one its
-  header cannot hold is `header_value_invalid` (it was `request_failed`, after the token was read).
+  secret or exchanges a code, and before a client reads its token: a missing value is `template_missing`, and a value
+  or a template's own text the transport cannot carry (a CR, an LF, a NUL, a character past U+00FF) is
+  `header_value_invalid` (it was `request_failed`, after the token was read). A call's other headers are set before its
+  token is read.
 - Fix: a `token` sign-in's token function checks every URL of the entry, with the saved values it is given, before it
   reads a secret or sends its token request, and reads no value but a declared plain or saved one.
 - New: `oauth2.repeat` sends an authorize parameter again on the token requests: `scope` on the code exchange and the

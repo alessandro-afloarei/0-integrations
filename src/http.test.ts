@@ -1976,3 +1976,51 @@ describe('a client reads its values once, before the first token read', () => {
     expect({ reads, token: token.mock.calls.length, sent: http.calls.map(call => call.headers.authorization) }).toEqual({ reads: 1, token: 1, sent: ['R eu a'] });
   });
 });
+
+describe('a header is checked whole, as the transport carries it, before the token is read', () => {
+  const regioned = defineProvider({ id: 'regioned', name: 'Regioned', scopes: { default: [] }, fields: [{ name: 'region', title: 'Region' }],
+    auth: [{ kind: 'oauth2', authorizeUrl: 'https://id.reg.test/a', tokenUrl: 'https://id.reg.test/t', send: { header: 'authorization', value: 'R {region} {token}' } }],
+    http: { baseUrl: 'https://api.reg.test' } });
+  const answering = () => fakeFetch([{ url: /https:/, respond: () => Response.json({}) }]);
+
+  test('a Latin-1 letter in a field the credential header holds is sent unchanged: one token read and one request', async () => {
+    const http = answering();
+    const token = vi.fn(() => Promise.resolve('a'));
+    await createClient(regioned, { token, values: { region: 'Québec' }, fetch: http.fetch }).request('/x');
+    expect({ token: token.mock.calls.length, sent: http.calls.map(call => call.headers.authorization) }).toEqual({ token: 1, sent: ['R Québec a'] });
+  });
+
+  test('hostile: a field holding a character past U+00FF, which the transport refuses, is header_value_invalid with zero token reads and zero requests', async () => {
+    const http = answering();
+    const token = vi.fn(() => Promise.resolve('a'));
+    await expect(createClient(regioned, { token, values: { region: 'Qu€bec' }, fetch: http.fetch }).request('/x'))
+      .rejects.toThrow(new TypeError('header_value_invalid: regioned {region}'));
+    expect({ token: token.mock.calls.length, requests: http.calls.length }).toEqual({ token: 0, requests: 0 });
+  });
+
+  test("hostile: an app's own entry whose credential header's own text holds `€` is header_value_invalid with zero token reads and zero requests", async () => {
+    const euro = defineProvider({ ...regioned, id: 'euro', fields: [], auth: [{ ...regioned.auth[0], send: { header: 'authorization', value: '€ {token}' } }] });
+    const http = answering();
+    const token = vi.fn(() => Promise.resolve('a'));
+    await expect(createClient(euro, { token, fetch: http.fetch }).request('/x')).rejects.toThrow(new TypeError('header_value_invalid: euro authorization'));
+    expect({ token: token.mock.calls.length, requests: http.calls.length }).toEqual({ token: 0, requests: 0 });
+  });
+
+  test.each([['the app', { headers: { 'x-app': '€' } }, {}], ['the call', {}, { headers: { 'x-call': '€' } }]])(
+    'hostile: a header %s gives that the transport refuses is request_failed with zero token reads and zero requests', async (_, own, call) => {
+      const http = answering();
+      const token = vi.fn(() => Promise.resolve('a'));
+      await expect(createClient(regioned, { token, values: { region: 'eu' }, fetch: http.fetch, ...own }).request('/x', call))
+        .rejects.toThrow(new ProviderHttpError('request_failed', null));
+      expect({ token: token.mock.calls.length, requests: http.calls.length }).toEqual({ token: 0, requests: 0 });
+    });
+
+  test("hostile: a call's header whose getter answers a good value once, then one the transport refuses, is read once: one token read and one request carrying it", async () => {
+    const http = answering();
+    const token = vi.fn(() => Promise.resolve('a'));
+    let reads = 0;
+    const headers = { get 'x-call'() { reads += 1; return reads === 1 ? 'ok' : '€'; } };
+    await createClient(regioned, { token, values: { region: 'eu' }, fetch: http.fetch }).request('/x', { headers });
+    expect({ reads, token: token.mock.calls.length, sent: http.calls.map(call => call.headers['x-call']) }).toEqual({ reads: 1, token: 1, sent: ['ok'] });
+  });
+});

@@ -1206,6 +1206,15 @@ it("hostile: a form finish refuses a header's value before the input's secret is
   expect([reads, fetch.mock.calls.length]).toEqual([0, 0]);
 });
 
+it("hostile: a form finish whose credential header's own text holds `€` is header_value_invalid with zero secret reads and zero requests", async () => {
+  const euro = defineProvider({ id: 'euro', name: 'Euro', fields: [{ name: 'apiKey', title: 'API key', secret: true }],
+    auth: [{ kind: 'key', send: { header: 'x-key', value: '€{apiKey}' } }], identify: { request: { path: '/ping' } }, http: { baseUrl: 'https://api.euro.test' } });
+  const fetch = vi.fn<typeof globalThis.fetch>();
+  let reads = 0;
+  await expect(finishConnect(euro, { secret: { get apiKey() { reads += 1; return 'k'; } }, fetch })).rejects.toThrow(new TypeError('header_value_invalid: euro x-key'));
+  expect([reads, fetch.mock.calls.length]).toEqual([0, 0]);
+});
+
 it('hostile: a plain header value holding CR LF is refused before the secret is read, nothing sent', async () => {
   const headed = defineProvider({ id: 'headed', name: 'Headed', fields: [{ name: 'apiKey', title: 'API key' }, { name: 'apiSecret', title: 'Secret', secret: true }],
     auth: [{ kind: 'key', send: { header: 'api-secret' } }], identify: { request: { path: '/ping' } },

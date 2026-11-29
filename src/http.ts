@@ -88,12 +88,23 @@ function redirectTarget(url: URL, method: string, response: ProviderResponse): U
  * took, which a provider code may echo. */
 type Credential = { header?: [name: string, value: string]; query?: [name: string, value: string][]; taken?: string[] };
 
-/** What a header's value may hold: printable ASCII, space and tab. Anything else would end or split the header. */
+/** What an `http.headers` value may hold: printable ASCII, space and tab. Anything else would end or split the header. */
 const PRINTABLE = /^[\t\x20-\x7e]*$/u;
 
+/** Whether the transport carries a header value, asked of `Headers` itself: Node's fetch (undici) takes a value as a
+ * ByteString (no code unit past U+00FF: `Québec` passes, `€` does not) holding no NUL, CR or LF (its `isValidHeaderValue`).
+ * A CR, LF or NUL is refused at either end too, where the transport would strip it. */
+const carried = (value: string) => {
+  if (/[\0\n\r]/u.test(value)) return false;
+  try {
+    return new Headers({ value }).has('value');
+  } catch {
+    return false;
+  }
+};
+
 /** Bearer by default, a header's bare token or its `value` filled, Basic from a template, or the query's parameters from
- * templates. A plain value its header cannot hold is `header_value_invalid`: filled with a stand-in token (a client's
- * first request, a connect's start and finish), it is refused before the token or a secret is read. */
+ * templates. A plain value its header cannot carry is `header_value_invalid`. */
 export function credentialOf(entry: Entry, token: string, values: Values): Credential {
   const [auth] = entry.auth;
   const send = 'send' in auth ? auth.send : undefined;
@@ -104,7 +115,7 @@ export function credentialOf(entry: Entry, token: string, values: Values): Crede
   const lookup = (name: string) => {
     const plain = name !== 'token' && name !== secret;
     const value = !plain ? (name === 'token' || auth.kind === 'key' ? token : undefined) : plainValue(values, name);
-    if (plain && 'header' in send && value !== undefined && !PRINTABLE.test(String(value))) throw new TypeError(`header_value_invalid: ${entry.id} {${name}}`);
+    if (plain && 'header' in send && value !== undefined && !carried(String(value))) throw new TypeError(`header_value_invalid: ${entry.id} {${name}}`);
     if (value !== undefined) taken.push(String(value));
     return value;
   };
@@ -112,6 +123,13 @@ export function credentialOf(entry: Entry, token: string, values: Values): Crede
   if ('query' in send) return { query: Object.entries(send.query).map(([name, template]) => [name, fill(template, lookup, entry.id)]), taken };
   const pair = `${fill(send.basic[0], lookup, entry.id)}:${fill(send.basic[1], lookup, entry.id)}`;
   return { header: ['authorization', `Basic ${Buffer.from(pair).toString('base64')}`], taken };
+}
+
+/** The credential with a stand-in token, its header's whole value (the template's own text too) as the transport carries
+ * it: checked before the token or a secret is read. */
+export function checkCredential(entry: Entry, values: Values): void {
+  const { header } = credentialOf(entry, 'token', values);
+  if (header !== undefined && !carried(header[1])) throw new TypeError(`header_value_invalid: ${entry.id} ${header[0]}`);
 }
 
 /** A value a base's placeholder takes: a host name's ASCII labels. Never a port (`http.host` checks the name alone), a
@@ -251,7 +269,7 @@ export function createClient(entry: Entry, input: HttpOptions, beforeSave = fals
   // Filled once, on the first read: a wrong value throws before it is sent, never when the client is built. An app's
   // own base is used as given. Read without a trailing slash, so a path after it never makes `//` (`https://x/v1/` + `/a`).
   // The values are read once, here: every request checks and sends this copy, whatever a hook does to the app's.
-  let base: { url: string; origin: string; headers: [string, string][]; values: Values } | undefined;
+  let base: { url: string; origin: string; headers: [string, string][]; own: [string, string][]; values: Values } | undefined;
   const based = () => {
     if (base) return base;
     const values = readValues(entry, input.values); // every declared URL well formed, the hosts one: before an own base or a named one is used
@@ -263,8 +281,8 @@ export function createClient(entry: Entry, input: HttpOptions, beforeSave = fals
       && origin !== new URL(filledBase(entry, values, authority)).origin) throw new TypeError(`base_host_refused: ${entry.id}`);
     filledHeaders(entry, values, beforeSave, 'client'); // every other value first, before the client id is read
     const headers = filledHeaders(entry, values, beforeSave, input.clientId);
-    credentialOf(entry, 'token', values); // its templates too, before the token is read
-    return (base = { url, origin, headers, values });
+    checkCredential(entry, values); // its templates too, before the token is read
+    return (base = { url, origin, headers, own: Object.entries(input.headers ?? {}), values });
   };
   const [auth] = entry.auth;
   const queried = 'send' in auth && 'query' in auth.send ? Object.keys(auth.send.query) : [];
@@ -310,20 +328,25 @@ export function createClient(entry: Entry, input: HttpOptions, beforeSave = fals
     if (wait > 0) await new Promise<void>(resolve => { setTimeout(resolve, wait); });
   }
 
+  /** The entry's headers, the app's, the call's, the credential, then a form's type over them; one the transport refuses
+   * is `request_failed`. Built without the credential before the token is read, so only the token can fail after it. */
+  function headersOf(options: RequestOptions, credential?: [string, string]): Headers {
+    try {
+      const headers = new Headers(based().headers);
+      for (const [key, header] of [...based().own, ...Object.entries(options.headers ?? {})]) headers.set(key, header);
+      if (credential) headers.set(...credential);
+      if (options.form) headers.set('content-type', 'application/x-www-form-urlencoded;charset=UTF-8');
+      return headers;
+    } catch {
+      throw new ProviderHttpError('request_failed', null);
+    }
+  }
+
   async function send(url: URL, credential: [string, string] | undefined, options: RequestOptions): Promise<ProviderResponse> {
     const method = options.method ?? 'GET';
     // A GET is a read unless the caller says otherwise (an operation declared a write).
     const limit = (options.idempotent ?? method === 'GET') && !options.signal ? retry.limit : 0;
-    let headers: Headers;
-    try {
-      headers = new Headers(based().headers);
-      for (const [key, header] of [...Object.entries(input.headers ?? {}), ...Object.entries(options.headers ?? {})]) headers.set(key, header);
-      if (credential) headers.set(...credential);
-      // A form's type over the entry's and the app's.
-      if (options.form) headers.set('content-type', 'application/x-www-form-urlencoded;charset=UTF-8');
-    } catch {
-      throw new ProviderHttpError('request_failed', null);
-    }
+    const headers = headersOf(options, credential);
     try {
       const pending = ky(url, {
         // Redirects are followed by `follow`, which never sends the credential to another host.
@@ -398,7 +421,9 @@ export function createClient(entry: Entry, input: HttpOptions, beforeSave = fals
     }
   }
 
-  const request = async (path: string, options: RequestOptions = {}): Promise<ProviderResponse> => {
+  const request = async (path: string, call: RequestOptions = {}): Promise<ProviderResponse> => {
+    // The call's options read once, its headers too: the ones checked before the token are the ones sent.
+    const options = { ...call, ...(call.headers && { headers: { ...call.headers } }) };
     const { url: baseUrl, origin, values } = based();
     const url = new URL(baseUrl + path);
     // The credential never leaves the base's origin, the first request included (`https://api.x.test` + `@evil.test`).
@@ -410,6 +435,7 @@ export function createClient(entry: Entry, input: HttpOptions, beforeSave = fals
     for (const [key, value] of Object.entries(options.query ?? {})) url.searchParams.set(key, value);
     // A next link may echo a query credential: `beforeRequest` never sees one.
     for (const name of queried) url.searchParams.delete(name);
+    headersOf(options);
     await input.beforeRequest?.(new URL(url));
     const sendAs = (bearer: string) => follow(url, bearer, credentialOf(entry, bearer, values), options);
     const bearer = await token();

@@ -1,7 +1,7 @@
 import { identifyAccount, type Account } from './account.js';
 import type { Entered, Entry, Field, Kept, Plain, Secrets, Value, Values, ValuesOption } from './catalogue.js';
 import { ProviderHttpError } from './errors.js';
-import { checkUrls, credentialOf, defaultFetch, filledBase, filledHeaders } from './http.js';
+import { checkCredential, checkUrls, defaultFetch, filledBase, filledHeaders } from './http.js';
 import { authorizeUrl, exchangeCode, pkcePair, requestToken, revokeGrant, type Grant, type OAuthClient } from './oauth.js';
 import { callbackNames, checkHosts, hostPart, namedHosts, plainFields, plainValue, readPath } from './rules.js';
 
@@ -57,7 +57,7 @@ export async function startConnect(entry: Entry, options?: OAuthStart): Promise<
   if (auth.kind !== 'oauth2') return { kind: 'form', fields: entry.fields ?? [] };
   if (!options) throw new TypeError('oauth_options_required');
   const values = plainOf(entry, options.values ?? {});
-  credentialOf(entry, 'token', values); // the credential's templates, with a stand-in token, before the client id is read
+  checkCredential(entry, values); // the credential's templates, with a stand-in token, before the client id is read
   const { clientId, redirectUri, state } = options; // each read once: the client id checked is the id sent
   checkUrls(entry, values, clientId); // before the person leaves
   const pkce = auth.pkce === false ? undefined : await pkcePair();
@@ -81,7 +81,7 @@ export async function finishConnect(entry: Entry, input: Omit<OAuthFinish, 'clie
     // Every URL, the base and a token request's, before the secrets are read: identify may send nothing on the base.
     checkUrls(entry, values);
     filledHeaders(entry, values, true); // and so is a header identify sends
-    credentialOf(entry, 'token', values); // and the credential's templates, with a stand-in token
+    checkCredential(entry, values); // and the credential's templates, with a stand-in token
     const secrets: Values = 'secret' in input ? input.secret : {}; // read only now: a refused value never reads it
     const credential = read(first, secrets);
     const secret = Object.fromEntries([credential, ...rest.map(field => read(field, secrets))]);
@@ -94,7 +94,7 @@ export async function finishConnect(entry: Entry, input: Omit<OAuthFinish, 'clie
   if (!('code' in input)) throw new TypeError('oauth_options_required');
   // Read again, as a stored value is trusted no more than a typed one: the token URL is filled from these.
   const values = plainOf(entry, input.values ?? {});
-  credentialOf(entry, 'token', values); // as at the start
+  checkCredential(entry, values); // as at the start
   const { client: given } = input;
   const { clientId } = given; // read once: the id checked is the id the exchange and the cleanup revoke send
   checkUrls(entry, values, clientId); // every URL checked before the code, the verifier or the client secret is read

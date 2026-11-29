@@ -45,7 +45,9 @@ const when = condition(whenObject);
 const wait = z.strictObject({ header: z.union([headerName, z.array(headerName).min(1)]).optional(), path: z.string().optional(),
   unit: z.enum(['s', 'ms', 'epochSeconds', 'epochMs', 'iso8601'], { error: "a wait's `unit` is 's', 'ms', 'epochSeconds', 'epochMs' or 'iso8601'" }) })
   .refine(item => (item.header === undefined) !== (item.path === undefined), 'a `wait` reads one `header` (or a list of headers) or one `path`');
-const send = z.union([z.strictObject({ header: headerName, value: template.regex(/^\P{Cc}*$/u, 'a header `value` holds no control character').optional() }), z.strictObject({ basic: z.tuple([template, template]) }),
+/** A credential header's own text: what the transport carries in a header (no code unit past U+00FF), no control character. */
+const SEND_VALUE = 'a header `value` holds no control character and nothing past U+00FF: the transport carries neither';
+const send = z.union([z.strictObject({ header: headerName, value: template.regex(/^[^\p{Cc}\u{100}-\u{10FFFF}]*$/u, SEND_VALUE).optional() }), z.strictObject({ basic: z.tuple([template, template]) }),
   z.strictObject({ query: z.record(z.string(), template) })])
   .refine(item => !('query' in item) || Object.keys(item.query).length > 0, 'a query send names at least one parameter');
 const value = z.union([z.string(), z.array(z.string())]);
@@ -1501,8 +1503,8 @@ test.each<[string, Record<string, unknown>]>([
 });
 
 test.each<[string, Record<string, unknown>, string]>([
-  ['a send value with a control character', { auth: [{ kind: 'key', send: { header: 'x-api-key', value: 'k{token}\r\nx-evil: 1' } }] },
-    'a header `value` holds no control character'],
+  ...['k{token}\r\nx-evil: 1', '€ {token}'].map((value): [string, Record<string, unknown>, string] => [`a send value ${JSON.stringify(value)}`,
+    { auth: [{ kind: 'key', send: { header: 'x-api-key', value } }] }, SEND_VALUE]),
   ...['v1\r\nx-evil: 1', 'v\u00001', '\t'].map((value): [string, Record<string, unknown>, string] => [`an \`http.headers\` value ${JSON.stringify(value)}`,
     { http: { ...key.http, headers: { 'x-version': value } } }, 'an `http.headers` value holds no control character']),
   ['a challenge that compares nothing', { webhook: { kind: 'ed25519', header: 'x-signature-ed25519', challenge: { when: { path: 'type' }, echo: 'type' } } },
