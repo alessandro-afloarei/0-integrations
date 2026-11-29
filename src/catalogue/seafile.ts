@@ -3,19 +3,24 @@ import { defineProvider } from '../catalogue.js';
 /** Seafile on the person's own server: their email and password ask for an account token, which reaches every library
  * the account can, shared and group ones too. Downloads and uploads go through links the server answers, and are not
  * declared. The answers' `avatar_url` and `creator_avatar_url` are left out. A 429 asks for a backoff:
- * https://seafile-api.readme.io/reference/errors */
+ * https://seafile-api.readme.io/reference/errors
+ * Not for SeafilePlus Cloud, "a SaaS provided by Seafile" (https://www.seafile.com/en/product/seafile_plus_cloud/), whose
+ * terms say "Don’t share your account credentials" (https://www.seafile.com/en/terms_of_service/): this sign-in keeps
+ * the password with the app, to ask for a new token. An account with two-factor authentication cannot connect: the
+ * one-time code, "only needed if 2FA is activated for your account", cannot be asked for each new token. */
 const ref = 'https://seafile-api.readme.io/reference/';
 const repo = { repo_id: { in: 'path', type: 'string', required: true, description: "The library's id." } } as const;
 
 export const seafile = defineProvider({
   id: 'seafile', name: 'Seafile', docs: `${ref}authentication`,
   categories: ['storage'],
-  fields: [{ name: 'server', title: 'Seafile server', help: 'The host name of your own Seafile server, version 11.0 or later, such as seafile.example.com.' },
+  fields: [{ name: 'server', title: 'Seafile server', help: 'The host name of your own Seafile server, version 11.0 or later, such as seafile.example.com (not a SeafilePlus Cloud account), for an account without two-factor authentication.' },
     { name: 'username', title: 'Email' }, { name: 'password', title: 'Password', secret: true }],
   // https://seafile-api.readme.io/reference/post_api2-auth-token
   auth: [{ kind: 'token', request: { url: 'https://{server}/api2/auth-token/', json: true, token: 'token',
     body: { username: '{username}', password: '{password}' } } }],
   http: { baseUrl: 'https://{server}', host: '*', retry: {} },
+  paging: { history: { kind: 'cursor', next: 'next_start_commit', send: { query: 'commit_id' } } },
   // `email` is the account's unchangeable user id (https://seafile-api.readme.io/reference/terms), not its address.
   identify: { request: { path: '/api2/account/info/' }, id: 'email', name: ['name', 'contact_email'] },
   operations: {
@@ -37,8 +42,8 @@ export const seafile = defineProvider({
       params: { ...repo, p: { in: 'query', type: 'string', required: true, description: "The file's path, such as /docs/a.pdf." } },
       result: { id: 'string', 'name?': 'string', 'type?': 'string', 'size?': 'integer', 'last_modified?': 'string', 'permission?': 'string' } },
     'versions.list': { docs: `${ref}get_api-v2-1-repos-repo-id-file-history`, path: '/api/v2.1/repos/{repo_id}/file/history/',
-      params: { ...repo, path: { in: 'query', type: 'string', required: true, description: "The file's path." },
-        commit_id: { in: 'query', type: 'string', description: 'The commit to start from; the latest by default.' } },
+      paging: 'history', records: 'data',
+      params: { ...repo, path: { in: 'query', type: 'string', required: true, description: "The file's path." } },
       result: { data: [{ commit_id: 'string', 'rev_file_id?': 'string', 'path?': 'string', 'size?': 'integer', 'ctime?': 'string',
         'creator_email?': 'string', 'rev_renamed_old_path?': 'string' }] } },
     'usage.get': { docs: `${ref}get_api2-account-info`, path: '/api2/account/info/',
