@@ -2,7 +2,7 @@ import { identifyAccount, type Account } from './account.js';
 import type { Entered, Entry, Field, Kept, Plain, Secrets, Value, Values, ValuesOption } from './catalogue.js';
 import { ProviderHttpError } from './errors.js';
 import { defaultFetch, filledBase, preflight } from './http.js';
-import { authorizeUrl, exchangeCode, pkcePair, requestToken, revokeGrant, type Grant, type OAuthClient } from './oauth.js';
+import { authorizeUrl, clientIdOf, exchangeCode, pkcePair, requestToken, revokeGrant, type Grant, type OAuthClient } from './oauth.js';
 import { callbackNames, checkHosts, hostPart, namedHosts, plainFields, plainValue, readPath } from './rules.js';
 
 type Redirect<E extends Entry = Entry> = { kind: 'redirect'; url: string; codeVerifier?: string; values: Plain<E> };
@@ -61,7 +61,7 @@ export async function startConnect(entry: Entry, options?: OAuthStart): Promise<
   const { redirectUri, state } = options;
   const values = plainOf(entry, given);
   preflight(entry, values); // every URL, header and the credential, a stand-in id first
-  const { clientId } = options; // then the id, checked before the await: the id checked is the id sent
+  const clientId = clientIdOf(entry, options.clientId); // then the id, checked before the await: the id checked is the id sent
   preflight(entry, values, clientId);
   const pkce = auth.pkce === false ? undefined : await pkcePair();
   const url = authorizeUrl(entry, { clientId, redirectUri, state, values, scopes: entry.scopes?.default ?? [], ...(pkce ? { codeChallenge: pkce.challenge } : {}) });
@@ -107,7 +107,7 @@ export async function finishConnect(entry: Entry, input: Omit<OAuthFinish, 'clie
     return [name, value];
   }));
   if (Object.keys(carried).length > 0) filledBase(entry, { ...values, ...carried });
-  const { clientId } = app; // the id checked is the id the exchange and the cleanup revoke send
+  const clientId = clientIdOf(entry, app.clientId); // the id checked is the id the exchange and the cleanup revoke send
   // Then with the id, before the code, the verifier or the client secret is read: a hostile value never costs a grant
   // cleanup cannot revoke.
   preflight(entry, values, clientId);

@@ -11,9 +11,13 @@ export type Grant = { accessToken: string; refreshToken: string | null; expiresA
 export type OAuthClient<E extends Entry = Entry> = E['auth'][0] extends { clientAuth: 'none' } ? { clientId: string }
   : { clientId: string; clientSecret: string };
 type AnyClient = { clientId: string; clientSecret?: string }; // an untyped caller's secret for a public client is never sent
-/** The client with its public id read now and its secret read only when a request needs it, once. */
-const idFirst = (client: AnyClient): AnyClient => {
-  const { clientId } = client;
+/** @internal The app's client id, checked as a `{clientId}` template checks it (a string, not blank), before a credential
+ * is read: an entry whose URLs and headers name none still sends it. */
+export const clientIdOf = (entry: Entry, clientId: unknown): string =>
+  fill('{clientId}', () => (typeof clientId === 'string' ? plainValue({ clientId }, 'clientId') : undefined), entry.id);
+/** The client with its public id read and checked now and its secret read only when a request needs it, once. */
+const idFirst = (entry: Entry, client: AnyClient): AnyClient => {
+  const clientId = clientIdOf(entry, client.clientId);
   return { clientId, get clientSecret() { return client.clientSecret ?? ''; } };
 };
 /** A refresh's input, which may be left out only when its values may, and needs the app's `redirectUri` where the entry
@@ -71,7 +75,7 @@ export function authorizeUrl<const E extends Entry>(entry: E, input: {
   if (fixed && JSON.stringify(asked) !== JSON.stringify(entry.scopes?.default ?? [])) throw new TypeError(`scopes_fixed: ${entry.id}`);
   const scopes = fixed ? entry.scopes?.default ?? [] : asked; // the entry's own, where its token requests repeat them
   if (config.pkce !== false && !codeChallenge) throw new TypeError('code_challenge_required');
-  const { clientId } = input; // the id its path and its header take is the id sent
+  const clientId = clientIdOf(entry, input.clientId); // the id its path and its header take is the id sent
   const url = endpoints(entry, values, clientId).authorize;
   filledHeaders(entry, values, true, clientId);
   url.searchParams.set('client_id', clientId);
@@ -121,7 +125,7 @@ function context(entry: Entry, credentials: AnyClient, given: typeof globalThis.
   const fetch = given ?? defaultFetch(entry);
   const as: oauth.AuthorizationServer = { issuer: token.origin, token_endpoint: (refresh ? renew() : token).href,
     ...(revoke ? { revocation_endpoint: revoke.href } : {}) };
-  const { clientId } = credentials; // read once: the id sent is the id kept from any detail
+  const clientId = clientIdOf(entry, credentials.clientId); // read once, after the URLs: the id sent is the id kept from any detail
   const client = { client_id: clientId };
   const secret = config.clientAuth === 'none' ? undefined : credentials.clientSecret ?? ''; // read once; a public client has none
   const auth = secret === undefined ? oauth.None() : (config.clientAuth === 'basic' ? oauth.ClientSecretBasic : oauth.ClientSecretPost)(secret);
@@ -222,7 +226,7 @@ export async function exchangeCode<const E extends Entry>(entry: E, client: OAut
   codeVerifier?: string | undefined; fetch?: typeof globalThis.fetch } & ValuesOption<Plain<E>>): Promise<{ grant: Grant; extras: Record<string, unknown> }> {
   const { values, redirectUri, fetch } = input; // each input read once: the verifier, the client and the code after the checks
   const urls = endpoints(entry, readValues(entry, values));
-  const app = idFirst(client); // the public id before the verifier, the client secret last
+  const app = idFirst(entry, client); // the public id before the verifier, the client secret last
   const { codeVerifier } = input; // the verifier checked is the verifier sent and redacted
   if (urls.config.pkce !== false && !codeVerifier?.trim()) throw new TypeError('code_verifier_required');
   const { code } = input;
@@ -291,7 +295,7 @@ export async function revokeGrant<const E extends Entry>(entry: E, input: { acce
     if ('url' in revoke) {
       if (client === undefined) throw new TypeError('oauth_client_required');
       const urls = endpoints(entry, values); // every URL filled and checked once, before a token is read
-      const app = idFirst(client); // the public id before the token, the client secret last
+      const app = idFirst(entry, client); // the public id before the token, the client secret last
       const token = revoke.token.map(kind => (kind === 'refresh' ? input.refreshToken : input.accessToken))
         .find((value): value is string => typeof value === 'string' && value !== '');
       if (token !== undefined) await revokeToken(context(entry, app, fetch, false, urls), entry, token);
@@ -305,7 +309,7 @@ export async function revokeGrant<const E extends Entry>(entry: E, input: { acce
       checkSigned(entry, values); // and its body, a stand-in for the token and the client's
       filledHeaders(entry, values, false, 'client'); // and its headers, a stand-in id
       const { client: signed } = revoke;
-      const { clientId } = client; // read once: the id its URL takes is the id sent and kept from any detail
+      const clientId = clientIdOf(entry, client.clientId); // read once: the id its URL takes is the id sent and kept from any detail
       const url = endpoints(entry, values, clientId).clientRevoke?.href ?? '';
       const headers = filledHeaders(entry, values, false, clientId); // checked, as a call's are, before the token is read
       const token = signed.token === 'refresh' ? input.refreshToken : input.accessToken;
@@ -337,7 +341,7 @@ export async function revokeGrant<const E extends Entry>(entry: E, input: { acce
     // grant without it is done, unsent.
     let accessToken: Promise<string> | undefined;
     const http = createClient(entry, { token: () => (accessToken ??= Promise.resolve(input.accessToken).then(token => token ?? Promise.reject(UNSENT))),
-      fetch: statusFirst(fetch ?? defaultFetch(entry)), values, get clientId() { return client?.clientId; }, ...callBase(entry, revoke.request) });
+      fetch: statusFirst(fetch ?? defaultFetch(entry)), values, get clientId() { return client && clientIdOf(entry, client.clientId); }, ...callBase(entry, revoke.request) });
     const response = await http.request(...callRequest(revoke.request));
     const decided = unanswered(entry, response);
     if (decided) throw decided;

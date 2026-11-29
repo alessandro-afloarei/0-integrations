@@ -80,6 +80,14 @@ const regional = defineProvider({ id: 'regional', name: 'Regional', fields: [{ n
   auth: [{ kind: 'key', send: { header: 'x-auth' } }], http: { baseUrl: 'https://{sub}.regional.test', host: '*.regional.test', headers: { 'x-region': '{region}' } },
   identify: { request: { path: '/me' } } });
 
+/** OAuth 2 entries whose URLs and headers name no `{clientId}`: no template sees a blank id, one of each kind of revoke. */
+const bareBase = { ...oauthBase, http: { baseUrl: oauthBase.http.baseUrl, host: oauthBase.http.host } } as const;
+const bare = defineProvider({ ...bareBase, auth: [oauthAuth], revoke: { url: 'https://{sub}.hosted.test/revoke', token: ['refresh', 'access'] } });
+const bareSigning = defineProvider({ ...bareBase, auth: [oauthAuth],
+  revoke: { client: { url: 'https://{sub}.hosted.test/revoke', body: { token: '{token}', client_id: '{clientId}', client_secret: '{clientSecret}' }, token: 'access' } } });
+const bareRequesting = defineProvider({ ...bareBase, auth: [oauthAuth], revoke: { request: { method: 'POST', path: '/revoke' } } });
+const BLANK_ID = /template_missing: hosted \{clientId\}/u;
+
 const CB = 'https://app.test/cb';
 type Api = ReturnType<typeof client<typeof keyed>>;
 /** The client id is public: it is sent in every consent URL. */
@@ -181,6 +189,19 @@ const cases: Case[] = [
   { name: 'a key finish whose credential header has a name the transport refuses', run: async w => finishConnect(named, w.wrap({ secret: { apiKey: 'k' }, fetch: w.fetch }, 'input')),
     refused: /header_value_invalid|request_failed/u },
   { name: 'a token finish', run: async w => finishConnect(minted, w.wrap({ secret: { clientSecret: 's' }, fetch: w.fetch, values: { region: 'eu' } }, 'input')) },
+  { name: 'authorizeUrl given a blank client id', run: w => authorizeUrl(bare, w.wrap({ clientId: ' ', redirectUri: CB, scopes: ['a'], state: 's', codeChallenge: 'x', values: { sub: 'acme' } }, 'input')), refused: BLANK_ID },
+  { name: 'exchangeCode given a blank client id', run: async w => exchangeCode(bare, w.wrap({ clientId: '', clientSecret: 's' }, 'client'), w.wrap({ code: 'k', redirectUri: CB, codeVerifier: 'v', fetch: w.fetch, values: { sub: 'acme' } }, 'input')),
+    refused: BLANK_ID },
+  { name: 'refreshGrant given a blank client id', run: async w => refreshGrant(bare, w.wrap({ clientId: '', clientSecret: 's' }, 'client'), 'r', w.wrap({ fetch: w.fetch, values: { sub: 'acme' } }, 'input')), refused: BLANK_ID },
+  { name: 'an RFC 7009 revoke given a blank client id', run: async w => revokeGrant(bare, w.wrap({ accessToken: 'a', refreshToken: 'r', client: { clientId: '', clientSecret: 's' }, fetch: w.fetch, values: { sub: 'acme' } }, 'input')),
+    refused: BLANK_ID },
+  { name: 'a client revoke given a blank client id', run: async w => revokeGrant(bareSigning, w.wrap({ accessToken: 'a', client: { clientId: '', clientSecret: 's' }, fetch: w.fetch, values: { sub: 'acme' } }, 'input')),
+    refused: BLANK_ID },
+  { name: 'a revoke sent as a request given a blank client id', run: async w => revokeGrant(bareRequesting, w.wrap({ accessToken: 'a', client: { clientId: '', clientSecret: 's' }, fetch: w.fetch, values: { sub: 'acme' } }, 'input')),
+    refused: BLANK_ID },
+  { name: 'startConnect given a blank client id', run: async w => startConnect(bare, w.wrap({ clientId: '', redirectUri: CB, state: 's', values: { sub: 'acme' } }, 'input')), refused: BLANK_ID },
+  { name: 'an OAuth finish given a blank client id', run: async w => finishConnect(bare, w.wrap({ client: { clientId: '', clientSecret: 's' }, code: 'k', redirectUri: CB, codeVerifier: 'v', fetch: w.fetch,
+    onRevokeFailed: () => undefined, values: { sub: 'acme' } }, 'input')), refused: BLANK_ID },
   { name: 'a token finish whose header has a name the transport refuses', run: async w => finishConnect(mintedHeaded, w.wrap({ secret: { clientSecret: 's' }, fetch: w.fetch, values: { region: 'eu' } }, 'input')),
     refused: /invalid header name|request_failed/u },
 ];
@@ -383,6 +404,19 @@ describe('what a step sends is what it read once, and checked, before a secret',
     const valid = [...order.splice(0), http.calls.length];
     await expect(exchange(undefined)).rejects.toThrow(new TypeError('code_verifier_required'));
     expect({ valid, refused: [...order, http.calls.length] }).toEqual({ valid: ['id', 'verifier', 'code', 'secret', 1], refused: ['id', 'verifier', 1] });
+  });
+
+  it('hostile: a blank client id is template_missing before a credential is read: an exchange, a refresh, an RFC 7009 revoke and a finish with zero verifier, code, secret and token reads and zero requests', async () => {
+    const http = answering();
+    const reads = { verifier: 0, code: 0, secret: 0, token: 0 };
+    const app = { clientId: '', get clientSecret() { reads.secret += 1; return 's'; } };
+    const code = () => ({ get code() { reads.code += 1; return 'k'; }, get codeVerifier() { reads.verifier += 1; return 'v'; }, redirectUri: CB, values: { sub: 'acme' }, fetch: http.fetch });
+    await expect(exchangeCode(bare, app, code())).rejects.toThrow(new TypeError('template_missing: hosted {clientId}'));
+    await expect(refreshGrant(bare, app, 'r', { values: { sub: 'acme' }, fetch: http.fetch })).rejects.toThrow(new TypeError('template_missing: hosted {clientId}'));
+    await expect(revokeGrant(bare, { client: app, get accessToken() { reads.token += 1; return 'a'; }, values: { sub: 'acme' }, fetch: http.fetch }))
+      .rejects.toThrow(new TypeError('template_missing: hosted {clientId}'));
+    await expect(finishConnect(bare, Object.assign(code(), { client: app, onRevokeFailed: () => undefined }))).rejects.toThrow(new TypeError('template_missing: hosted {clientId}'));
+    expect({ ...reads, requests: http.calls.length }).toEqual({ verifier: 0, code: 0, secret: 0, token: 0, requests: 0 });
   });
 
   it('a getter-backed client secret is read once a refresh, and a rotated one is sent by the next: two secret reads and two requests', async () => {
