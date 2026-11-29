@@ -22,10 +22,11 @@ export const alexishr = defineProvider({
   // No endpoint names the token's account: a credential check on the smallest companies read.
   identify: { request: { path: '/company', query: { limit: '1' } } },
   // Base64 HMAC-SHA256 of the body, `:` and `x-simployer-timestamp` (epoch milliseconds), keyed with the secret as
-  // given (32 characters at least; with none set, deliveries go unsigned). No page asks a check of the timestamp or states a
-  // window, so a replay of the same bytes verifies: an app dedupes on the signed `eventId`, as "any redelivery of an
-  // event carries the same value". Employee events carry the employee's id, number, work email and name, an onboarding
-  // its hire date, title and department, an offboarding its termination date: https://docs.simployer.com/#tag/Webhooks
+  // given (32 characters at least; with none set, deliveries go unsigned). No page asks a check of the timestamp or
+  // states a window, so a replay of the same bytes verifies: an app dedupes on the signed `eventId`, as "any redelivery
+  // of an event carries the same value". Employee events carry the employee's id, number, work email and name, an
+  // onboarding its hire date, title and department, an offboarding its termination date:
+  // https://docs.simployer.com/#tag/Webhooks
   webhook: { kind: 'hmac', header: 'x-simployer-signature', signed: '{body}:{timestamp}', encoding: 'base64',
     timestamp: { header: 'x-simployer-timestamp', unchecked: true }, deliveryId: { body: ['eventId'] } },
   // `offset` skips that many records; `total` is the number of all records for the call.
