@@ -30,7 +30,7 @@ export const transloadit = defineProvider({
   // Too many requests in 10 seconds from one client is a 429 with no wait stated: https://transloadit.com/docs/api/rate-limiting
   http: { baseUrl: 'https://api2.transloadit.com', retry: { defaultWaitMs: 10_000 } },
   errors: { detail: 'error' },
-  identify: { request: { path: '/dam/assets', query: { params: '{"limit":1}' } }, name: 'workspace' },
+  identify: { request: { path: '/dam/assets', query: { params: '{"limit":1}' } } },
   operations: {
     'assets.list': { docs: `${ref}/dam-assets-get`, path: '/dam/assets',
       params: listParams,

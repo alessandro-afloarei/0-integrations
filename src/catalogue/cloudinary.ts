@@ -20,7 +20,7 @@ export const cloudinary = defineProvider({
   { name: 'apiSecret', title: 'API secret', secret: true, help: 'The secret paired with that key.' }],
   auth: [{ kind: 'key', send: { basic: ['{apiKey}', '{apiSecret}'] } }],
   http: { baseUrl: 'https://{apiHost}/v1_1/{cloudName}', host: hosts },
-  identify: { request: { path: '/config' }, name: 'cloud_name' },
+  identify: { request: { path: '/config' } },
   paging: { cursor: { kind: 'cursor', next: 'next_cursor', send: { query: 'next_cursor' } } },
   operations: {
     'resources.list': { docs: `${ref}#get_resources`, path: '/resources/{resourceType}/{type}', paging: 'cursor', records: 'resources',
