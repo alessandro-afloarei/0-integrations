@@ -4,7 +4,7 @@ import * as oauth from 'oauth4webapi';
 import { lookupNames } from './account.js';
 import type { Entry, Operation, Shape, Value, Values, Webhook } from './catalogue.js';
 import type { WithLock } from './credentials.js';
-import { callBase, credentialOf, filledBase, filledHeaders } from './http.js';
+import { callBase, credentialOf, crlf, filledBase, filledHeaders } from './http.js';
 import { requestToken, revokeGrant, type OAuthClient } from './oauth.js';
 import { callbackNames, echoable, isLiteral, namedHosts, oauthUrls, parseJson, placeholders, readPath, textOf } from './rules.js';
 import type { Sealed, SecretStore, TenantKeyStore } from './vault.js';
@@ -378,8 +378,10 @@ export function fakeProvider<const E extends Entry>(entry: E, data: { key: strin
         : param.in === 'variables' ? readPath(readPath(call.body, 'variables'), name)
         : param.in === 'body' && param.type === 'bytes' ? rawFile(call)
         : (param.in === 'form') === isForm(call) ? readPath(call.body, name) : undefined;
-      const value = op.multipart && typeof param.type === 'object' && typeof found === 'string' ? parseJson(found) : found;
-      const type = param.nullable && value === null ? 'unknown'
+      // A multipart text part is compared in its wire form, its line breaks CRLF on both sides, as the engine sends it.
+      const part = op.multipart === true && param.in === 'form' && typeof found === 'string';
+      const value = part && typeof param.type === 'object' ? parseJson(found) : part ? crlf(found) : found;
+      const type = param.nullable && value === null ? 'unknown' : part && typeof param.type === 'string' ? crlf(param.type)
         : param.in === 'body' || param.in === 'variables' || typeof param.type !== 'boolean' ? param.type : String(param.type);
       return [name, param, type, value === null && param.required && !param.nullable ? undefined : value] as const;
     });

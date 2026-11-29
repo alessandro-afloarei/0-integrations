@@ -114,6 +114,8 @@ const sentForms = (token: string, { header, query = [] }: Credential) =>
  * hands a 2xx over unread. */
 type Prepared = { method: Method; headers: Headers; body: string | Blob | undefined; limit: number; signal: AbortSignal | undefined; download: boolean };
 
+/** A multipart text part as the platform writes it: every line break CRLF. */
+export const crlf = (text: string) => text.replace(/\r\n|\r|\n/gu, '\r\n');
 /** A part's name or filename as the platform's form encoding writes it: `"`, CR and LF percent-encoded. */
 const quoted = (name: string) => `"${name.replaceAll('"', '%22').replaceAll('\r', '%0D').replaceAll('\n', '%0A')}"`;
 /** A multipart body as one Blob over its parts, a file part's bytes never copied: each text's line breaks CRLF, as the
@@ -121,7 +123,7 @@ const quoted = (name: string) => `"${name.replaceAll('"', '%22').replaceAll('\r'
 function multipartBody(parts: readonly (readonly [string, string | Blob])[], boundary: string): Blob {
   return new Blob([...parts.flatMap(([name, value]) => {
     const head = `--${boundary}\r\nContent-Disposition: form-data; name=${quoted(name)}`;
-    return typeof value === 'string' ? [`${head}\r\n\r\n${value.replace(/\r\n|\r|\n/gu, '\r\n')}\r\n`]
+    return typeof value === 'string' ? [`${head}\r\n\r\n${crlf(value)}\r\n`]
       : [`${head}; filename=${quoted(value instanceof File ? value.name : name)}\r\nContent-Type: ${value.type || 'application/octet-stream'}\r\n\r\n`, value, '\r\n'];
   }), `--${boundary}--\r\n`]);
 }

@@ -85,7 +85,8 @@ password); for an OAuth 2 entry, the access token its token URL gives.
   entry's headers is answered the bytes the last upload of its object put there (an object is its path values, so an
   upload's and a download's of one key agree), else `kit-bytes` (`application/octet-stream`, its length), and one with
   any of them 400 `{ "error": "credential_sent" }`. A `segments` value's `/` is matched as itself, never encoded. A multipart operation is answered only when every required part is there, each in
-  the order the entry declares, a file part a `File` of any size and any other part a string, else 400
+  the order the entry declares, a file part a `File` of any size and any other part a string (a fixed text compared as
+  the engine sends it, each line break CRLF), else 400
   `{ "error": "invalid_request" }`, and a raw upload (a body parameter of type `'bytes'`) when it carries its file, of
   any size, or leaves out an optional one; each keeps a file it carries for its object. An app's function gets a multipart body's parts by
   name as `call.body`, and every body's raw bytes as `call.bytes`. A paged operation answers two pages by its shape and then

@@ -389,6 +389,19 @@ describe('fakeProvider', () => {
     expect(calls.map(call => call.url)).toEqual(['https://api.shared.test/files', 'https://api.shared.test/files?id=f1', 'https://download.kit.test/files?kit-download=0']);
   });
 
+  test('a fixed multipart text holding a newline is compared as it is sent, its line breaks CRLF: answered, and another text still 400', async () => {
+    const fixed = defineProvider({ id: 'fixed', name: 'Fixed', fields: [{ name: 'apiKey', title: 'API key', secret: true }], auth: [{ kind: 'key' }],
+      http: { baseUrl: 'https://api.fixed.test' },
+      operations: { 'notes.create': { method: 'POST', kind: 'write', path: '/notes', multipart: true, result: { id: 'string' },
+        params: { header: { in: 'form', type: 'line one\nline two', required: true }, body: { in: 'form', type: 'string', required: true } } } } });
+    const { fetch } = fakeFetch(fakeProvider(fixed, { key: 'kit-key' }));
+    await expect(client(fixed, { token: 'kit-key', fetch }).notes.create({ header: 'line one\nline two', body: 'b' })).resolves.toEqual({ id: 'kit-1' });
+    const form = new FormData();
+    form.append('header', 'line one\r\nline three');
+    form.append('body', 'b');
+    expect((await fetch('https://api.fixed.test/notes', { method: 'POST', body: form, headers: { authorization: 'Bearer kit-key' } })).status).toBe(400);
+  });
+
   test('an optional raw file left out is answered, and nothing is kept for its object: the download answers kit-bytes', async () => {
     const optional = defineProvider({ id: 'optional', name: 'Optional', fields: [{ name: 'apiKey', title: 'API key', secret: true }], auth: [{ kind: 'key' }],
       http: { baseUrl: 'https://api.optional.test' },
