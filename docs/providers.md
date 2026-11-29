@@ -1,7 +1,7 @@
 # Providers
 
 Generated from `src/catalogue/` by `pnpm providers`: do not edit. 253 providers: 253 declared, 0 recorded;
-1451 typed operations; webhooks: basic 6, ed25519 1, hmac 83, standard 13, token 12. What waits is in the [waiting list](waiting-list.md).
+1452 typed operations; webhooks: basic 6, ed25519 1, hmac 83, standard 13, token 12. What waits is in the [waiting list](waiting-list.md).
 
 | Provider | Categories | Sign-in | Operations | Webhook | Tier |
 |---|---|---|---|---|---|
@@ -253,7 +253,7 @@ Generated from `src/catalogue/` by `pnpm providers`: do not edit. 253 providers:
 | [Zernio](https://docs.zernio.com/quickstart) | marketing | OAuth 2, key | accounts.list, posts.list, posts.get, posts.create | hmac | declared |
 | [Zoho Books](https://www.zoho.com/books/api/v3/oauth/) | finance | OAuth 2 | contacts.list, contacts.get, contacts.create, invoices.list, invoices.get, accounts.list, bills.list, bills.get, items.list, taxes.list | — | declared |
 | [Zoho CRM](https://www.zoho.com/crm/developer/docs/api/v8/multi-dc.html) | crm | OAuth 2 | contacts.list, contacts.get, accounts.list, deals.list | — | declared |
-| [Zoho Recruit](https://www.zoho.com/recruit/developer-guide/apiv2/multi-dc.html) | hr | OAuth 2 | candidates.list, candidates.get, jobOpenings.list, jobOpenings.get, users.list | — | declared |
+| [Zoho Recruit](https://www.zoho.com/recruit/developer-guide/apiv2/multi-dc.html) | hr | OAuth 2 | candidates.list, candidates.get, jobOpenings.list, jobOpenings.get, users.list, stages.list | — | declared |
 | [Zoom](https://developers.zoom.us/docs/internal-apps/s2s-oauth/) | meetings | token | — | — | declared |
 | [ZoomInfo](https://docs.gtm.ai/docs/client-credentials-flow) | sales | token | contacts.search, contacts.get, companies.search, companies.get | — | declared |
 | [Zulip](https://zulip.com/api/http-headers) | chat | key | channels.list, messages.list, messages.create, users.list | — | declared |

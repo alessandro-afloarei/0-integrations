@@ -6,8 +6,8 @@ Nothing here is released yet.
 
 - Changed: the derived fake answers 400 `invalid_request` to a request that breaks a declared operation's literals or
   leaves out a required parameter.
-- New: a plain field may be `optional`; a header that is exactly its value is then sent only when it is given.
-  JumpCloud's multi-tenant admins connect.
+- New: a plain field may be `optional`; a header that is exactly its value is then sent only when it is given, and an
+  entry whose plain fields are all optional takes its calls without `values`. JumpCloud's multi-tenant admins connect.
 - New: `noContent: 'null'` reads a 204 with no body as `null`, or as a walk's end, on a read whose page states it;
   Chatwork's messages and contacts lists declare their records.
 - New: a sign-in host chosen from a field's list may stand beside an API host the token answer names; an OAuth 2
