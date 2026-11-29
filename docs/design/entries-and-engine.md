@@ -1072,8 +1072,9 @@ type Shape = 'string' | 'integer' | 'number' | 'boolean' | 'unknown' | 'bytes' |
   rejection's own (its type, a getter, a prototype): an address the guard refuses stays `address_blocked`, known as a
   refusal the guard itself made (one an app's fetch makes up is the hop's failure), and a caller's abort, known by the
   caller's signal being aborted, is answered as any call's, decided first, whatever the hop answered or rejected with
-  (the HTTP dependency rejects with the abort's own reason, and reads one of its own error type as an answer), a body
-  the hop handed over cancelled; a 2xx is handed over as it is, never read by the entry's `errors` rules. A 307 or 308 of a non-GET download to another origin is refused. A non-GET download (a POST) answered a
+  (the HTTP dependency rejects with the abort's own reason, and reads one of its own error type as an answer, whose
+  data is then the caller's), nothing of the hop's outcome read, and only a body the engine itself handed over on that
+  hop cancelled; a 2xx is handed over as it is, never read by the entry's `errors` rules. A 307 or 308 of a non-GET download to another origin is refused. A non-GET download (a POST) answered a
   same-origin 307 or 308 sends the same request again, its body and credential with it; a 301, 302 or 303 to another
   origin is followed as a bodiless GET, as above; a same-origin 301, 302 or 303 is not followed and is answered
   `request_failed` with its status. Any other call's redirect to another origin is answered unfollowed, as before.

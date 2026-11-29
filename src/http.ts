@@ -545,16 +545,20 @@ export function createClient(entry: Entry, input: HttpOptions, beforeSave = fals
     const away = { ...prepared, method: 'GET' as const, headers: new Headers(), body: undefined, limit: 0 };
     // What another host answers or fails with is the hop's own, never the provider's. The caller's abort is decided
     // first, by the caller's signal, however the hop ended: the HTTP dependency rejects with the abort's own reason, and
-    // reads one of its own type (an `HTTPError`) as an answer. It is `unavailable` as any call's abort, and a body the hop
-    // handed over is cancelled. Otherwise what its fetch returns is an answer, its status kept, and a 2xx is handed over
-    // unclassified; what it rejects with, of any type (an `HTTPError` around a 404 included), is marked as a rejection
-    // before the HTTP dependency can read it, and is `redirect_host_answered` with no status, unless it is the address
-    // guard's refusal, known by being one the guard made, without reading or running anything of the rejection's own (its
-    // type, a getter, a prototype).
+    // reads one of its own type (an `HTTPError`) as an answer, whose data is then the caller's. It is `unavailable` as any
+    // call's abort, nothing of the hop's outcome read, and only a body the engine handed over on this hop is cancelled:
+    // the transport's own answer, known as one by `keeps`. Otherwise what its fetch returns is an answer, its status
+    // kept, and a 2xx is handed over unclassified; what it rejects with, of any type (an `HTTPError` around a 404
+    // included), is marked as a rejection before the HTTP dependency can read it, and is `redirect_host_answered` with no
+    // status, unless it is the address guard's refusal, known by being one the guard made, without reading or running
+    // anything of the rejection's own (its type, a getter, a prototype).
     const foreign = async (sent: URL): Promise<ProviderResponse> => {
-      const hop = await send(sent, undefined, away, rejecting(input.foreignFetch ?? guardedFetch)).then(answer => ({ answer }), (error: unknown) => ({ error }));
+      const transport = input.foreignFetch ?? guardedFetch;
+      let answered: Response | undefined;
+      const hop = await send(sent, undefined, away, rejecting(async (...args) => (answered = await transport(...args)))).then(answer => ({ answer }), (error: unknown) => ({ error }));
       if (prepared.signal?.aborted === true) {
-        if ('answer' in hop && hop.answer.data instanceof Response) void hop.answer.data.body?.cancel().catch(() => undefined);
+        const body = answered?.body;
+        if (body && keeps.has(body)) void body.cancel().catch(() => undefined);
         throw new ProviderHttpError('unavailable', null);
       }
       if ('answer' in hop) return hop.answer;

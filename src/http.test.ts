@@ -2331,6 +2331,32 @@ describe("a download's redirect to another origin", () => {
       expect({ ...reads, requests: fake.calls.length }).toEqual({ token: 1, requests: 2 });
     });
 
+  // A reason of the HTTP dependency's own error type is read by it as an answer, so that answer's `data` is the caller's.
+  const reasonAround = (data: unknown) => Object.assign(new HTTPError(new Response(null, { status: 404 }), new Request(SIGNED), {} as ConstructorParameters<typeof HTTPError>[2]), { data });
+  test("hostile: a caller's abort on the other host's hop whose reason is the HTTP dependency's own error around a status, its data a Response, is unavailable with no status, that unrelated body never cancelled and still readable: one token read, two requests", async () => {
+    const { reads, token } = counted();
+    const controller = new AbortController();
+    let cancels = 0;
+    const unrelated = new Response(new ReadableStream({ start(stream) { stream.enqueue(new TextEncoder().encode('theirs')); stream.close(); }, cancel() { cancels += 1; } }));
+    const reason = reasonAround(unrelated);
+    const fake = routes(moved(SIGNED), ['https://signed.files.test', () => { controller.abort(reason); throw reason; }]);
+    const error: unknown = await client(drive, { token, fetch: fake.fetch }).items.download({ id: 'i1' }, { signal: controller.signal }).then(() => 'answered', (caught: unknown) => caught);
+    expect(error).toEqual(new ProviderHttpError('unavailable', null));
+    expect({ cancels, text: await unrelated.text().catch(() => 'cancelled'), ...reads, requests: fake.calls.length }).toEqual({ cancels: 0, text: 'theirs', token: 1, requests: 2 });
+  });
+
+  test.each([['a revoked Proxy', revoked], ['an object whose prototype traps and getters throw', () => Object.create(new Proxy({}, { getPrototypeOf: trap, get: trap, has: trap }),
+    Object.fromEntries(['body', 'constructor', 'status'].map(key => [key, { get: trap }]))) as unknown]] as [string, () => unknown][])(
+    "hostile: a caller's abort on the other host's hop whose reason is the HTTP dependency's own error around a status, its data %s, is unavailable, never a TypeError: one token read, two requests", async (_, make) => {
+      const { reads, token } = counted();
+      const controller = new AbortController();
+      const reason = reasonAround(make());
+      const fake = routes(moved(SIGNED), ['https://signed.files.test', () => { controller.abort(reason); throw reason; }]);
+      const error: unknown = await client(drive, { token, fetch: fake.fetch }).items.download({ id: 'i1' }, { signal: controller.signal }).then(() => 'answered', (caught: unknown) => caught);
+      expect(error).toEqual(new ProviderHttpError('unavailable', null));
+      expect({ ...reads, requests: fake.calls.length }).toEqual({ token: 1, requests: 2 });
+    });
+
   test("hostile: a caller's abort made as the other host's 2xx is handed over, once the HTTP dependency has answered, is the caller's abort, unavailable with no status, that body cancelled once: one token read, two requests", async () => {
     const { reads, token } = counted();
     const controller = new AbortController();
