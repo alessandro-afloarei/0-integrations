@@ -25,8 +25,8 @@ export const close = defineProvider({
   http: { baseUrl: 'https://api.close.com/api/v1', retry: {} },
   identify: { request: { path: '/me/' }, id: 'id', name: 'email' },
   errors: { detail: 'error_code' },
-  // Close signs its timestamp, asks no check of it and retries a delivery for up to 72 hours; with nothing between the
-  // two, a body that begins with a digit is refused, so the timestamp and the body trade no bytes:
+  // Close signs its timestamp, asks no check of it and retries a delivery for up to 72 hours; the timestamp is signed
+  // directly before the body, so a body that begins with a digit is refused and the two trade no bytes:
   // https://developer.close.com/api/resources/webhooks
   webhook: { kind: 'hmac', header: 'close-sig-hash', signed: '{timestamp}{body}', secret: 'hex',
     timestamp: { header: 'close-sig-timestamp', unchecked: true } },

@@ -328,7 +328,7 @@ test.each([
     expect(verifyWebhook(webhook, send(t + taken, rest), secret)).toBe(false);
   });
 
-test("an unchecked timestamp and the body trade no bytes: where nothing separates them, a body that begins with a digit is refused", () => {
+test("an unchecked timestamp signed directly before the body: a body that begins with a digit is refused", () => {
   const raw = '{"event":"created"}';
   const t = String(now - 365 * 24 * 3600);
   const [kept, moved] = [t.slice(0, -2), t.slice(-2)];
