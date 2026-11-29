@@ -113,6 +113,17 @@ one takes five steps:
      bank details, pay, a date of birth, a home address, health data, a background check's result), a read whose media
      type or parameter chooses a profile is fixed by a literal to the profile without personal data, a webhook whose
      deliveries can carry such data says so in its comment, in the page's words, and every write is `kind: 'write'`;
+   - a `storage` entry declares nothing that destroys or publishes data (no delete, overwrite, move, rename, copy onto a
+     name, share link or public URL, permission, ACL or policy change, pre-signed URL, key or lifecycle rule) and sends
+     no header that acts as another user or an admin; a write only adds (a folder or container create, an upload ticket
+     whose lifetime is fixed or stated, an upload from a URL or of a file's bytes that a literal or the page keeps from
+     overwriting, private where the provider publishes by default), each guard a literal on a `required` parameter with
+     no `key?` above it; every operation declares a `result`, none holds `'unknown'`, no result key is a link to content
+     (one that is or ends in `url`, `uri`, `href` or `link`, or holds `download`, `preview`, `thumbnail`, `playback`,
+     `signed`, `share` or `embed`; the table test lists the one exception, an upload ticket's answer on a write), and the
+     leading comment names the keys left out; the scope is the narrowest, never one that can change sharing or
+     permissions, an account-wide key's `help` asks for the narrowest key and its comment says what the key reaches, and
+     every write is `kind: 'write'`;
    - a `page` or `offset` list is paged once its page states where its numbering starts, even when no page says what a
      request past the end answers: the walk ends on an empty list, and fails on a page whose list has the same JSON text
      as the one before's or the first's (`page_repeated`) or on the provider's own error. It declares `first` only where

@@ -1107,8 +1107,8 @@ a provider whose OAuth 2 cannot be declared yet is not declared with a key alone
 **Operations: the category's template, no more.** An entry declares each operation of its main category's template
 that the provider documents as one plain request, and nothing else. Its id is `<noun>.<verb>`: the noun the provider's
 own plural in lowerCamelCase (`tasks`, `cards`, `pullRequests`), the verb one of `list`, `get`, `create`, `update` and
-`search` (`search` beside `list` when the docs give the object a search endpoint, in its place when that is the only
-way to list it). No `delete`.
+`search`, and in `storage` `download` (`search` beside `list` when the docs give the object a search endpoint, in its
+place when that is the only way to list it). No `delete`.
 
 | Category | Template |
 |---|---|
@@ -1126,6 +1126,7 @@ way to list it). No `delete`.
 | `marketing` | audience: `<lists>.list`, `<subscribers>.list` (or `.search`), `<subscribers>.get`, `<subscribers>.create`, `<subscribers>.update`, `<campaigns>.list`, `<campaigns>.get`; social: `<channels>.list`, `<posts>.list`, `<posts>.get`, `<posts>.create`, `<posts>.update`; forms: `<forms>.list`, `<forms>.get`, `<responses>.list` (or `.search`), `<responses>.get` (lists: lists, audiences, groups, segments, tags, contact lists, GetResponse's campaigns; subscribers: subscribers, members, contacts, customers, profiles, people, users; campaigns: campaigns, broadcasts, newsletters, emails, single sends; channels: channels, profiles, social sets, accounts; posts: posts, drafts, publishing posts, messages; forms: forms, surveys; responses: responses, submissions) |
 | `finance` | billing: `<customers>.list` (or `.search`), `<customers>.get`, `<customers>.create`, `<customers>.update`, `<invoices>.list`, `<invoices>.get`, `<invoices>.create`, `<payments>.list` (or `.search`), `<payments>.get`, `<subscriptions>.list` (or `.search`), `<subscriptions>.get`, `<products>.list` (or `.search`); accounting: `<contacts>.list` (or `.search`), `<contacts>.get`, `<contacts>.create`, `<contacts>.update`, `<invoices>.list`, `<invoices>.get`, `<invoices>.create`, `<accounts>.list`, `<bills>.list`, `<bills>.get`, `<items>.list`, `<taxRates>.list` (a tax tool: `<taxCodes>.list`); banking and spend: `<accounts>.list`, `<accounts>.get`, `<transactions>.list`, `<transactions>.get`, `<cards>.list`, `<users>.list`, `<vendors>.list`, `<vendors>.get`, `<vendors>.create`, `<vendors>.update` (billing's customers: customers, accounts, clients, contacts, donors, members; invoices: invoices, sales invoices, client invoices; payments: payments, transactions, charges, orders, donations; subscriptions: subscriptions, plans, memberships, preapprovals; products: products, plans, prices, items; accounting's contacts: contacts, customers, clients; accounts: accounts, ledger accounts, chart of accounts, categories; bills: bills, purchase invoices, supplier invoices, expenses, vouchers, purchases; items: items, products, articles, price list items, parts; tax rates: tax rates, taxes, VAT types; tax codes: tax codes, tax categories, product tax categories; banking's accounts: accounts, bank accounts, cash accounts, fund accounts, balances; transactions: transactions, card transactions, expenses, accounting entries; users: users, members, memberships, employees; vendors: vendors, suppliers, recipients, beneficiaries; beside the row, payouts: payouts, settlements) |
 | `hr` | people: `<employees>.list`, `<employees>.get`, `<orgUnits>.list`, `<locations>.list`, `<timeOff>.list`, `<timeOff>.get`, `<timeOff>.create`, `<timeOffTypes>.list`; recruiting: `<jobs>.list`, `<jobs>.get`, `<candidates>.list`, `<candidates>.get`, `<candidates>.create`, `<applications>.list`, `<stages>.list`, `<notes>.create`, `<users>.list`; time: `<users>.list`, `<projects>.list`, `<clients>.list`, `<timeEntries>.list`, `<timeEntries>.get`, `<timeEntries>.create`, `<shifts>.list`, and time off as in people; performance and learning: `<users>.list`, `<users>.get`, `<groups>.list`, `<reviewCycles>.list`, `<reviews>.list`, `<goals>.list`, `<goals>.get`, `<goals>.create`, `<feedback>.list`, `<courses>.list`, `<courses>.get`, `<enrolments>.list` (people's employees: employees, people, persons, workers, members, employments, engagements, users, system users; org units: departments, teams, groups, divisions, org units, employee groups, operational units, organizations, organization structures, user groups; locations: locations, offices, workplaces, work locations; time off: time off requests, absence periods, absences, leaves, leave requests, time away, vacation requests, calendar requests; time off types: time off types, absence types, leave types, leave categories, policies, leave rules, time away types, vacation types, event types, policy types; recruiting's jobs: jobs, postings, positions, offers, job openings; candidates: candidates, opportunities, applicants, a background check's cases; applications: applications, job applications, placements; stages: stages, interview stages, job interview stages, pipelines, workflows, hiring workflows, hiring processes; notes: notes, comments, a candidate's stream; users: users, members; time's users: users, members, employees; projects: projects, job codes; clients: clients, customers; time entries: time entries, hours, time records, timecards, time punches, timesheets, time activities; shifts: shifts, rosters, attendance shifts, scheduling assignments, assignments; performance's users: users, employees, people; groups: groups, departments, teams, branches; review cycles: review cycles, performance cycles; reviews: reviews, manager reviews; goals: goals, objectives; feedback: feedback, recognitions, bonuses, GoodVibes; courses: courses; enrolments: enrolments, enrollments, course enrollments, path enrollments) |
+| `storage` | file storage and sync: `<drives>.list`, `<items>.list` (or `.search`), `<items>.get`, `<versions>.list`, `<usage>.get`, `<folders>.create`, `<items>.create` (an upload that never overwrites), `<items>.download`; object storage: `<buckets>.list`, `<buckets>.create`, `<objects>.list`, `<objects>.get`, `<objects>.create` (an upload that never overwrites), `<objects>.download`; media and asset storage: `<folders>.list`, `<folders>.create`, `<assets>.list` (or `.search`), `<assets>.get`, `<assets>.create` (an upload, or an upload from a URL, that never overwrites and stays private), `<uploads>.create` (an upload ticket), `<usage>.get` (drives: drives, libraries, team folders, spaces, workspaces; items: files, items, entries, resources, children; versions: versions, revisions; usage: usage, quota, space; folders: folders, directories, collections, boards, sections, projects; buckets: buckets, containers; objects: objects, files; assets: assets, files, media, resources, videos; uploads: uploads, upload sessions, upload requests, direct uploads, upload tokens) |
 
 A category gains its template with the batch that first writes it; its entries written before then (Google, Microsoft,
 Unipile, Fathom, Fireflies, Granola and Zoom for `mail`, `calendar` and `meetings`) are not reshaped to it.
@@ -1276,6 +1277,50 @@ delivery's body to the app whole. Every write is
 `kind: 'write'`, the sentence on what it does directly above it. Outside the row: deletes, payroll, pay runs and
 payslips, compensation, benefits, documents and files, reports and analytics, surveys, webhook management and admin
 settings.
+
+`storage` has three halves: a file storage or sync service declares the file half; an object store the object half; a
+media, video or asset manager the media half; one half unless its pages hold two. A record holds names, ids, paths,
+sizes, times, hashes and content types. A search is declared only where it filters named fields and answers no content.
+
+No result declares a file's content, or a link or token that grants access to content: a download, preview, thumbnail,
+public, delivery or playback URL, a playback id, a signed or temporary link (`@microsoft.graph.downloadUrl`). The
+engine drops what a result does not declare; the entry's leading comment names the keys it leaves out. A read whose
+only answer is such a link is not declared. The table holds it for every storage entry: every operation declares a
+`result` (a write whose page shows a JSON answer declares it, an empty object being a shape; one whose answer has no
+body is not declared); no result holds `'unknown'` (an id whose type no page states is typed from a read's sample, and
+with no sample the key is left out); no result key is or ends in `url`, `uri`, `href` or `link`, or holds `download`,
+`preview`, `thumbnail`, `playback`, `signed`, `share` or `embed`, except the one key of an upload ticket's answer on a
+write, which the table test lists with its entry and reason. A content type, a hash and a size are no links.
+
+A storage write only adds: a folder or container create, unless a page says it replaces an existing one (a renamed copy
+on a name clash only adds); an upload ticket (a write whose answer is an upload URL or token for an empty slot that can
+only become a new asset), only where the entry fixes its lifetime or the page states one, its comment saying the answer
+is a write credential; an upload from a URL (the provider fetches an address the caller gives), only where the entry
+fixes never-overwrite and private, with no caller-chosen request header declared, and never where the asset is public
+by default with no private setting; an upload of a file's bytes, only where a fixed value or the page forces it never to
+overwrite and private where the provider publishes by default. A provider that can only overwrite keeps its upload
+undeclared. In a storage entry a fixed value is a guard: its parameter is required and no key above it is optional.
+
+Never declared: a delete (to trash or for good), an overwrite, a move, a rename, a copy onto a name, a share link or
+public URL created, a permission, collaborator, ACL or policy change, a pre-signed URL, SAS or pre-authenticated request
+created, a key created, a lifecycle rule; they are rows under [Declared in part](../waiting-list.md#declared-in-part).
+No header that acts as another user or as an admin is ever sent: the table refuses `dropbox-api-select-user`,
+`dropbox-api-select-admin` and `as-user` in `http.headers` and as a header parameter.
+
+A download is `<items>.download` or `<objects>.download`, a read whose `result` is `'bytes'`: it answers the platform
+`Response`, and the engine follows a redirect the provider's page states to the bytes itself, never handing a link to
+the caller.
+
+The scope asked is the narrowest the provider offers, metadata only where one exists (where the only read scope also
+reads content, the comment says so), and never one that can also change sharing, permissions or collaborations; a
+write scope is asked only where it cannot. An account-wide key is an entry's credential where the provider documents
+it for server-side use and its terms do not keep it to the account's own use; its field's help asks for the narrowest
+key the provider offers, and the comment says what the key reaches.
+
+A self-hosted server is a host the person types, under the address guard, with no default host. A product with its own
+identify gets its own id on its company's sign-in server (`azuredevops` beside `microsoft`), and two principals of one
+company are two ids. Every write is `kind: 'write'`, the sentence on what it does directly above it. Outside the row:
+deletes, sharing, permissions, trash, change feeds, webhook management, and admin and team settings.
 
 **Result shapes.** A record declares, when the docs name them, its id, its title or name, its state, its parent's id,
 its web URL and its created and updated times: at most eight keys, nested at most two objects deep below the record

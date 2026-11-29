@@ -246,6 +246,26 @@ const plainFields = (entry: Entry) => (entry.fields ?? []).filter(field => field
 /** The declared calls that may name a base: identify's request and a request revoke. */
 const calls = (entry: Entry) => [entry.identify?.request, entry.revoke !== undefined && 'request' in entry.revoke ? entry.revoke.request : undefined];
 const params = (entry: Entry) => operations(entry).flatMap(op => Object.values(op.params ?? {}));
+const stores = (entry: Entry) => entry.categories?.includes('storage') === true;
+/** Every key of a shape, at any depth, lowercased with its `?` dropped. */
+const shapeKeys = (item: Shape): string[] => (typeof item !== 'object' ? [] : Object.entries(item as Record<string, Shape>)
+  .flatMap(([name, inner]) => [...(Array.isArray(item) ? [] : [name.replace(/\?$/u, '').toLowerCase()]), ...shapeKeys(inner)]));
+const holdsUnknown = (item: Shape): boolean => item === 'unknown'
+  || (typeof item === 'object' && Object.values(item as Record<string, Shape>).some(holdsUnknown));
+/** Whether every literal in a shape is reached through keys a caller cannot leave out (a list's elements pass through). */
+const guarded = (item: Shape): boolean => typeof item !== 'object' || Object.entries(item as Record<string, Shape>)
+  .every(([name, inner]) => (name.endsWith('?') ? !literalIn(inner) : guarded(inner)));
+/** A key that names a link to content, or a token that opens it. A content type, a hash and a size are no links. */
+const LINK_KEY = /(?:url|uri|href|link)$|download|preview|thumbnail|playback|signed|share|embed/u;
+/** The one result key a storage write may declare though it names a link: an upload ticket's answer (an upload URL or token
+ * for an empty slot that can only become a new asset, a write credential), with its entry, its `kind: 'write'` operation,
+ * the key as `shapeKeys` gives it and the reason: each row a finding, as the sweep's exception table's are. */
+const UPLOAD_TICKETS: readonly { entry: string; operation: string; key: string; reason: string }[] = [];
+/** A storage entry's result keys that name a link, as `<operation> <key>`, but each listed ticket's key on its write. */
+const contentLinks = (entry: Entry, tickets = UPLOAD_TICKETS) => Object.entries(entry.operations ?? {}).flatMap(([id, op]) =>
+  shapeKeys(op.result ?? {}).filter(name => LINK_KEY.test(name) && !(op.kind === 'write'
+    && tickets.some(ticket => ticket.entry === entry.id && ticket.operation === id && ticket.key === name))).map(name => `${id} ${name}`));
+const ACT_AS = ['dropbox-api-select-user', 'dropbox-api-select-admin', 'as-user'];
 /** The templates a send fills: Basic's pair, the query's values or a header's `value`. */
 const sentTemplates = (entry: Entry) => {
   const auth = entry.auth[0];
@@ -289,6 +309,12 @@ const PLACED = "a `params[].in` the operation's request has (a path parameter in
 const MULTIPART_PLACED = '`multipart` only on a write with a path and a `method` other than GET, never paged, with no `json` or `body` parameter, its part names HTTP tokens (`form` parameters are its parts)';
 const BYTES_PLACED = "`'bytes'` only as an operation's whole `result` (a download), never paged, beside `records` or on GraphQL, and inside no other shape";
 const JSON_PLACED = '`json: true` only on a request with a path and a `method` other than GET, with no `body` or `form` parameter (a GraphQL call and a body parameter send JSON already; a form is no JSON)';
+const STORAGE_RESULT = "a `result` on every `storage` operation: without one the provider's whole answer reaches the caller, and a link to content could ride in it";
+const STORAGE_UNKNOWN = "no `'unknown'` in a `storage` operation's `result`, which would pass its whole subtree unread: type the key from a read's sample, or leave it out";
+const STORAGE_LINK = "no `storage` result key, at any depth (lowercased, `?` dropped), that is or ends in `url`, `uri`, `href` or `link`, or holds `download`, `preview`, `thumbnail`, `playback`, `signed`, `share` or `embed`, but an upload ticket's key on its `kind: 'write'` listed in `UPLOAD_TICKETS`: leave the link out";
+const STORAGE_GUARD = "in a `storage` entry a literal is a guard: its parameter is `required` and no key above it ends in `?`, so every call sends it";
+const STORAGE_DELETE = "no `storage` operation that deletes (`kind: 'delete'` or `method: 'DELETE'`): a delete destroys someone's data";
+const STORAGE_ACT_AS = "no `dropbox-api-select-user`, `dropbox-api-select-admin` or `as-user` header in a `storage` entry, in `http.headers` or as a `header` parameter: no request acts as another user or as an admin";
 const runnable = {
   // The host the URL parser reads is then the host part every other rule reads.
   [WELL_FORMED_URLS]: (entry: Entry) => declaredUrls(entry).every(url => hostPart(url) !== undefined),
@@ -583,6 +609,17 @@ const runnable = {
     const shape = op.paging === undefined ? undefined : entry.paging?.[op.paging];
     return shape === undefined || pagedParam(op, shape) === undefined;
   }),
+  // A storage answer holds names, ids, paths, sizes, times, hashes and content types, never a file's content or a link to
+  // it. The walker keeps only what a result declares, so every answer is declared and no part of one passes unread.
+  [STORAGE_RESULT]: (entry: Entry) => !stores(entry) || operations(entry).every(op => op.result !== undefined),
+  [STORAGE_UNKNOWN]: (entry: Entry) => !stores(entry) || !operations(entry).some(op => op.result !== undefined && holdsUnknown(op.result)),
+  [STORAGE_LINK]: (entry: Entry) => !stores(entry) || contentLinks(entry).length === 0,
+  // A write that never overwrites and stays private says so on every call: a guard the caller could leave out is none.
+  [STORAGE_GUARD]: (entry: Entry) => !stores(entry) || params(entry).every(param => !literalIn(param.type) || (param.required === true && guarded(param.type))),
+  [STORAGE_DELETE]: (entry: Entry) => !stores(entry) || !operations(entry).some(op => op.kind === 'delete' || ('method' in op && op.method === 'DELETE')),
+  [STORAGE_ACT_AS]: (entry: Entry) => !stores(entry) || ![...Object.keys(entry.http.headers ?? {}), ...operations(entry)
+    .flatMap(op => Object.entries(op.params ?? {}).filter(([, param]) => param.in === 'header').map(([name]) => name))]
+    .some(name => ACT_AS.includes(name.toLowerCase())),
 };
 type Rule = keyof typeof runnable;
 
@@ -765,6 +802,8 @@ test.each([
 const key = { id: 'k', name: 'K', docs: 'https://k.test/docs', categories: ['tasks'], http: { baseUrl: 'https://api.k.test' } } as const;
 const oauth2 = { ...key, auth: [{ kind: 'oauth2', authorizeUrl: 'https://k.test/authorize', tokenUrl: 'https://k.test/token' }] } as const;
 const secret = { name: 'apiKey', title: 'API key', secret: true } as const;
+/** A key entry in `storage`, whose rules bind it. */
+const stored = { ...key, categories: ['storage'], auth: [{ kind: 'key' }], fields: [secret] } as const;
 /** A token entry with Zoom's shape: a plain client id, one secret, Basic client authentication. */
 const tokened = { ...key, fields: [{ name: 'clientId', title: 'Client ID' }, { name: 'clientSecret', title: 'Client secret', secret: true }],
   auth: [{ kind: 'token', request: { url: 'https://k.test/token', body: { grant_type: 'client_credentials' },
@@ -1161,7 +1200,91 @@ test.each<[Rule, Entry]>([
   ["`fields[].choices` and `default` that fill every declared URL to a host `http.host` takes", defineProvider({ ...oauth2, scopes: { default: [] },
     fields: [{ name: 'region', title: 'Region', choices: ['login.k.test', 'login.k.example'] }],
     auth: [{ ...oauth2.auth[0], authorizeUrl: 'https://{region}/authorize' }], http: { ...key.http, host: 'login.k.test' } })],
+  ...([
+    [STORAGE_RESULT, { 'files.list': { docs: 'https://k.test/docs/files', path: '/files' } }],
+    [STORAGE_RESULT, { 'folders.create': { docs: 'https://k.test/docs/folders', method: 'POST', path: '/folders', kind: 'write',
+      params: { name: { in: 'body', type: 'string', required: true } } } }],
+    [STORAGE_UNKNOWN, { 'files.get': { docs: 'https://k.test/docs/files', path: '/files/{id}', result: 'unknown',
+      params: { id: { in: 'path', type: 'string', required: true } } } }],
+    [STORAGE_UNKNOWN, { 'files.list': { docs: 'https://k.test/docs/files', path: '/files', result: { files: [{ id: 'string', 'metadata?': 'unknown' }] } } }],
+    // Each word and ending, at the top, in a list's records and two objects down, in any letter case and with or without `?`.
+    ...(['url', 'webUrl?', 'Download_URI', 'href', 'permalink', 'mediaLink', '@microsoft.graph.downloadUrl', 'downloads', 'preview?', 'thumbnails',
+      'playback_ids', 'is_signed', 'shared?', 'embedCode'] as const).flatMap(name => [
+      [STORAGE_LINK, { 'files.get': { docs: 'https://k.test/docs/files', path: '/files/{id}', result: { id: 'string', [name]: 'string' },
+        params: { id: { in: 'path', type: 'string', required: true } } } }],
+      [STORAGE_LINK, { 'files.list': { docs: 'https://k.test/docs/files', path: '/files', result: { data: { entries: [{ file: { [name]: 'string' } }] } } } }],
+    ] as const),
+    // A write's answer names no link either, unless the upload ticket table lists that key for that write.
+    [STORAGE_LINK, { 'uploads.create': { docs: 'https://k.test/docs/uploads', method: 'POST', path: '/uploads', kind: 'write', json: true,
+      result: { id: 'string', url: 'string' } } }],
+    [STORAGE_GUARD, { 'folders.create': { docs: 'https://k.test/docs/folders', method: 'POST', path: '/folders', kind: 'write', result: { id: 'string' },
+      params: { name: { in: 'body', type: 'string', required: true }, autorename: { in: 'body', type: false } } } }],
+    [STORAGE_GUARD, { 'files.create': { docs: 'https://k.test/docs/files', method: 'POST', path: '/files', kind: 'write', result: { id: 'string' },
+      params: { options: { in: 'body', type: { path: 'string', 'mode?': 'add' }, required: true } } } }],
+    [STORAGE_GUARD, { 'files.create': { docs: 'https://k.test/docs/files', method: 'POST', path: '/files', kind: 'write', result: { id: 'string' },
+      params: { item: { in: 'body', type: { 'conflict?': { behavior: 'fail' } }, required: true } } } }],
+    [STORAGE_GUARD, { 'files.create': { docs: 'https://k.test/docs/files', method: 'POST', path: '/files', kind: 'write', result: { id: 'string' },
+      params: { items: { in: 'body', type: [{ name: 'string', 'replace?': false }], required: true } } } }],
+    [STORAGE_GUARD, { 'files.create': { docs: 'https://k.test/docs/files', method: 'POST', path: '/files', kind: 'write', json: true, result: { id: 'string' },
+      params: { 'if-none-match': { in: 'header', type: '*' } } } }],
+    [STORAGE_GUARD, { 'files.create': { docs: 'https://k.test/docs/files', method: 'POST', path: '/files', kind: 'write', json: true, result: { id: 'string' },
+      params: { replace: { in: 'query', type: '0' } } } }],
+    [STORAGE_DELETE, { 'files.remove': { docs: 'https://k.test/docs/files', method: 'POST', path: '/files/delete', kind: 'delete', json: true, result: {} } }],
+    [STORAGE_DELETE, { 'files.trash': { docs: 'https://k.test/docs/files', method: 'DELETE', path: '/files/{id}', kind: 'write', result: {},
+      params: { id: { in: 'path', type: 'string', required: true } } } }],
+    ...(['Dropbox-API-Select-User', 'dropbox-api-select-admin', 'As-User'] as const).map(name => [STORAGE_ACT_AS, { 'files.list': {
+      docs: 'https://k.test/docs/files', path: '/files', result: { files: [{ id: 'string' }] }, params: { [name]: { in: 'header', type: 'string', required: true } } } }] as const),
+  ] as const).map(([rule, operations]): [Rule, Entry] => [rule, defineProvider({ ...stored, operations })]),
+  ...(['dropbox-api-select-user', 'dropbox-api-select-admin', 'as-user'] as const).map((name): [Rule, Entry] => [STORAGE_ACT_AS,
+    defineProvider({ ...stored, http: { ...key.http, headers: { [name]: 'dbmid:fixed' } } })]),
 ])('an entry without %s is refused', (rule, bad) => { expect(runnable[rule](bad)).toBe(false); });
+
+test('a storage entry whose reads answer names, ids, sizes, times, hashes and content types, and whose writes are guarded, passes every rule', () => {
+  const good = defineProvider({ ...stored, http: { ...key.http, headers: { 'x-api-version': '2' } }, operations: {
+    'files.list': { docs: 'https://k.test/docs/files', path: '/folders/{folder}/files', params: { folder: { in: 'path', type: 'string', required: true } },
+      result: { entries: [{ id: 'string', name: 'string', 'path_display?': 'string', 'size?': 'integer', 'content_type?': 'string',
+        'content_hash?': 'string', 'modified_at?': 'string' }] } },
+    'folders.create': { docs: 'https://k.test/docs/folders', method: 'POST', path: '/folders', kind: 'write', result: { id: 'string', name: 'string' },
+      params: { name: { in: 'body', type: 'string', required: true }, autorename: { in: 'body', type: false, required: true },
+        conflict: { in: 'body', type: { behavior: 'fail', 'note?': 'string' }, required: true },
+        'if-none-match': { in: 'header', type: '*', required: true }, items: { in: 'body', type: [{ mode: 'add' }], required: true } } },
+    'files.create': { docs: 'https://k.test/docs/files', method: 'POST', path: '/files', kind: 'write', json: true, result: {},
+      params: { replace: { in: 'query', type: '0', required: true } } },
+  } });
+  expect(broken(good)).toEqual([]);
+  expect(entrySchema.safeParse(good).error).toBeUndefined();
+});
+
+test('the storage rules bind a storage entry only: a tasks entry may delete, leave a literal out and answer a link', () => {
+  const other = defineProvider({ ...stored, categories: ['tasks'], http: { ...key.http, headers: { 'as-user': 'fixed' } }, operations: {
+    'tasks.list': { docs: 'https://k.test/docs/tasks', path: '/tasks', params: { state: { in: 'query', type: 'open' } },
+      result: { tasks: [{ id: 'string', 'url?': 'string', 'custom?': 'unknown' }] } },
+    'tasks.get': { docs: 'https://k.test/docs/tasks', path: '/tasks/{id}', params: { id: { in: 'path', type: 'string', required: true } } },
+    'tasks.remove': { docs: 'https://k.test/docs/tasks', method: 'DELETE', path: '/tasks/{id}', params: { id: { in: 'path', type: 'string', required: true } } },
+  } });
+  expect(([STORAGE_RESULT, STORAGE_UNKNOWN, STORAGE_LINK, STORAGE_GUARD, STORAGE_DELETE, STORAGE_ACT_AS] as Rule[]).filter(rule => !runnable[rule](other))).toEqual([]);
+});
+
+test("an upload ticket's listed key passes on its own write only: not on a write by default, not beside another link, not for another entry or operation", () => {
+  const ticket = { entry: 'k', operation: 'uploads.create', key: 'upload_url', reason: 'the answer is a write credential for an empty slot' } as const;
+  const upload = (op: Record<string, unknown>, id = 'k', name = 'uploads.create') => defineProvider({ ...stored, id, operations: { [name]: {
+    docs: 'https://k.test/docs/uploads', method: 'POST', path: '/uploads', json: true, result: { id: 'string', 'upload_url?': 'string' }, ...op } } });
+  expect(contentLinks(upload({ kind: 'write' }), [ticket])).toEqual([]);
+  expect(contentLinks(upload({}), [ticket])).toEqual(['uploads.create upload_url']);
+  expect(contentLinks(upload({ kind: 'write', result: { id: 'string', upload_url: 'string', preview_url: 'string' } }), [ticket]))
+    .toEqual(['uploads.create preview_url']);
+  expect(contentLinks(upload({ kind: 'write' }, 'l'), [ticket])).toEqual(['uploads.create upload_url']);
+  expect(contentLinks(upload({ kind: 'write' }, 'k', 'directUploads.create'), [ticket])).toEqual(['directUploads.create upload_url']);
+});
+
+test("every upload ticket listed names a storage entry's write whose result holds its key, and says why", () => {
+  for (const ticket of UPLOAD_TICKETS) {
+    const entry = entries.find(([id]) => id === ticket.entry)?.[1];
+    const op = entry?.operations?.[ticket.operation];
+    expect([entry !== undefined && stores(entry), op?.kind, shapeKeys(op?.result ?? {}).includes(ticket.key), ticket.reason !== ''],
+      `${ticket.entry} ${ticket.operation} ${ticket.key}`).toEqual([true, 'write', true, true]);
+  }
+});
 
 test.each([
   ['ends on the token answer', { request: { path: '/me' }, id: ['portalId', 'tokenAnswer.hub_id'] }],
