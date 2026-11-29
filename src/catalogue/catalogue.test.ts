@@ -147,7 +147,7 @@ const entrySchema = z.strictObject({
       json: z.literal(true, '`json` is `true` or left out').optional(), pkce: z.literal(false).optional(),
       clientAuth: z.enum(['basic', 'none'], CLIENT_AUTH).optional(), scopeSeparator: z.literal(',').optional(),
       authorizeParams: z.record(z.string(), z.string()).refine(params => !ENGINE_PARAMS.some(name => name in params), OWN_PARAM).optional(), tokenTypes: z.array(z.string()).optional(),
-      failed: when.optional(), reusesGrant: z.literal(true).optional(), send: send.refine(item => !('query' in item), OAUTH_SEND).optional(),
+      failed: when.optional(), reusesGrant: z.literal(true).optional(), send: z.custom(item => typeof item !== 'object' || item === null || !('query' in item), OAUTH_SEND).pipe(send).optional(),
       repeat: z.array(z.enum(['scope', 'redirect_uri'], REPEAT_NAME)).refine(names => new Set(names).size === names.length, REPEAT_NAME).optional() })
       .refine(item => !(item.clientAuth === 'none' && item.pkce === false), PUBLIC_PKCE),
     z.strictObject({ kind: z.literal('token'), send: send.optional(), ...own, request: z.strictObject({ url: https,
@@ -1162,6 +1162,12 @@ test.each(ENGINE_PARAMS)('`authorizeParams` naming %s fails the schema, with wha
 test('a public client beside `pkce: false` fails the schema, with what to fix', () => {
   const bad = { ...oauth2, scopes: { default: [] }, auth: [{ ...oauth2.auth[0], clientAuth: 'none', pkce: false }] };
   expect(entrySchema.safeParse(bad).error?.issues.map(issue => issue.message)).toEqual([PUBLIC_PKCE]);
+});
+
+test.each([{ query: { access_token: '{token}' } }, { basic: ['{token}', ''], query: { access_token: '{token}' } },
+  { header: 'x-token', value: 'T {token}', query: { access_token: '{token}' } }])("an OAuth 2 `send` %j fails the schema, with what to fix", send => {
+  const bad = { ...oauth2, scopes: { default: [] }, auth: [{ ...oauth2.auth[0], send }] };
+  expect(entrySchema.safeParse(bad).error?.issues.map(issue => issue.message)).toEqual([OAUTH_SEND]);
 });
 
 test.each(['basic', 'none'])('clientAuth %o passes the schema', value => {

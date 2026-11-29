@@ -387,7 +387,8 @@ type TokenRequest = { url: Template; body: Record<string, Template>; json?: true
 - `key` covers API keys, bearer tokens and basic auth: `{ basic: ['{apiId}', '{apiToken}'] }`.
 - On an OAuth 2 sign-in, `send` says how the access token goes on a call and on a revoke sent as a request: a header,
   its `value` filled (Zoho's `Zoho-oauthtoken {token}`), or HTTP Basic (Checkr's token as the user, a blank password);
-  never `query`, which would put the token in a URL. The code exchange, the refresh and an RFC 7009 revoke are OAuth
+  never `query`, which would put the token in a URL: the types refuse it, beside a header or Basic too, and an app's
+  entry built without them is `oauth_send_query: <entry id>` before the token is read. The code exchange, the refresh and an RFC 7009 revoke are OAuth
   2's own requests whatever `send` says.
 - The client id is public (every authorize URL hands it to the person's browser); a header carries it to the
   provider's own origin only, with the credential. The code exchange, the refresh and an RFC 7009 revoke never carry

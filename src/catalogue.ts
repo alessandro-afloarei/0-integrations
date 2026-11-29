@@ -33,8 +33,9 @@ export type Auth =
   | { kind: 'oauth2'; authorizeUrl: string; tokenUrl: string; refreshUrl?: string; json?: true; pkce?: false;
     clientAuth?: 'basic' | 'none'; scopeSeparator?: ','; authorizeParams?: Readonly<Record<string, string>>;
     tokenTypes?: readonly string[]; failed?: When; reusesGrant?: true;
-    /** How the access token goes on a call: a header (its `value` filled) or HTTP Basic; Bearer when left out. */
-    send?: Exclude<Send, { query: unknown }>;
+    /** How the access token goes on a call: a header (its `value` filled) or HTTP Basic; Bearer when left out. Never in
+     * the query, beside either or alone. */
+    send?: Exclude<Send, { query: unknown }> & { query?: never };
     /** Authorize parameters its token requests send again: `scope` on the exchange and the refresh, `redirect_uri` on the refresh. */
     repeat?: readonly ('scope' | 'redirect_uri')[] }
   | { kind: 'token'; request: TokenRequest; send?: Send };

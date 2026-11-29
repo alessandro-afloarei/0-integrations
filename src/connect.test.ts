@@ -1145,6 +1145,27 @@ describe('a chosen accounts host beside the API host the token answer names', ()
     });
 });
 
+describe('an OAuth 2 `send` naming `query`', () => {
+  /** An app's entry built without the types: its token would go in every call's URL. */
+  const queried = (send: object) => ({ id: 'queried', name: 'Queried', scopes: { default: [] },
+    auth: [{ kind: 'oauth2', authorizeUrl: 'https://id.queried.test/authorize', tokenUrl: 'https://id.queried.test/token', send }],
+    http: { baseUrl: 'https://api.queried.test' }, identify: { request: { path: '/me' }, id: 'id' } }) as unknown as Entry;
+  it.each([{ query: { access_token: '{token}' } }, { basic: ['{token}', ''], query: { access_token: '{token}' } }, { header: 'x-token', query: { t: '{token}' } }])(
+    'hostile: %j is oauth_send_query on a call, a refresh and at the finish, with zero token, refresh token, client id, secret and code reads and zero requests', async send => {
+      const entry = queried(send);
+      const refused = new TypeError('oauth_send_query: queried');
+      const http = fakeFetch([{ url: /./u, respond: () => Response.json({ id: 'x', access_token: 'a', refresh_token: 'r', token_type: 'bearer' }) }]);
+      const reads = { token: 0, refresh: 0, clientId: 0, secret: 0, code: 0 };
+      const app = { get clientId() { reads.clientId += 1; return 'client'; }, get clientSecret() { reads.secret += 1; return 'secret'; } };
+      await expect(Promise.resolve().then(() => apiClient(entry, { token: () => { reads.token += 1; return Promise.resolve('a'); }, fetch: http.fetch }).request('/x')))
+        .rejects.toThrow(refused);
+      await expect(refreshGrant(entry, app, { [Symbol.toPrimitive]: () => { reads.refresh += 1; return 'r'; } } as unknown as string, { fetch: http.fetch })).rejects.toThrow(refused);
+      await expect(finishConnect(entry, { client: app, get code() { reads.code += 1; return 'c'; }, codeVerifier: 'v'.repeat(43), redirectUri: callback,
+        fetch: http.fetch, onRevokeFailed: vi.fn() })).rejects.toThrow(refused);
+      expect({ ...reads, requests: http.calls.length }).toEqual({ token: 0, refresh: 0, clientId: 0, secret: 0, code: 0, requests: 0 });
+    });
+});
+
 it("hostile: a form finish refuses a header's value before the input's secret is read", async () => {
   const headed = defineProvider({ id: 'headed', name: 'Headed', fields: [{ name: 'apiKey', title: 'API key' }, { name: 'apiSecret', title: 'Secret', secret: true }],
     auth: [{ kind: 'key', send: { header: 'api-secret' } }], identify: { request: { path: '/ping' } },

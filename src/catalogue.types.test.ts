@@ -28,6 +28,8 @@ test('defineProvider keeps the literal', () => {
   defineProvider({ id: 'ok', name: 'Ok', auth: [{ ...oauth, send: { header: 'authorization', value: 'Zoho-oauthtoken {token}' } }], http: { baseUrl: 'https://x.test' } });
   // @ts-expect-error an OAuth 2 token never goes in a URL
   defineProvider({ id: 'bad', name: 'Bad', auth: [{ ...oauth, send: { query: { access_token: '{token}' } } }], http: { baseUrl: 'https://x.test' } });
+  // @ts-expect-error nor beside Basic or a header
+  defineProvider({ id: 'bad', name: 'Bad', auth: [{ ...oauth, send: { basic: ['{token}', ''], query: { access_token: '{token}' } } }], http: { baseUrl: 'https://x.test' } });
 });
 
 test('a paging key stands only on the kinds that read it', () => {
