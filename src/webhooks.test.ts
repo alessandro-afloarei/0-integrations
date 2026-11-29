@@ -348,6 +348,11 @@ test("an unchecked timestamp and the body trade no bytes: where nothing separate
   expect(verifyWebhook(unchecked, uncheckedSigned(t, Buffer.from('5')), secret)).toBe(true);
 });
 
+test.each(['1'.repeat(16), `1704110400${'0'.repeat(30)}`])('an unchecked timestamp of more than 15 digits is refused, though signed', timestamp => {
+  expect(verifyWebhook(unchecked, uncheckedSigned('1'.repeat(15)), secret)).toBe(true);
+  expect(verifyWebhook(unchecked, uncheckedSigned(timestamp), secret)).toBe(false);
+});
+
 test('an unchecked timestamp is the first `t`: a second one signs nothing', () => {
   const digest = (timestamp: string) => createHmac('sha256', secret).update(`${timestamp}.`).update(body).digest('hex');
   expect(verifyWebhook(unchecked, request({ 'x-qonto-signature': `t=1,t=2,v1=${digest('1')}` }), secret)).toBe(true);

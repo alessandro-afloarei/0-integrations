@@ -43,7 +43,7 @@ export function verifyWebhook(webhook: Webhook, request: WebhookRequest, secret:
   // read as digits even then, so it and the body trade no bytes, a body that begins with a digit refused where nothing
   // separates the two. The header's text is what is signed.
   const at = stamp?.unit === 'iso8601' ? instantMs(timestamp)
-    : /^\d+$/.test(timestamp) ? Number(timestamp) * (stamp?.unit === 'epochMs' ? 1 : 1000) : undefined;
+    : /^\d{1,15}$/u.test(timestamp) ? Number(timestamp) * (stamp?.unit === 'epochMs' ? 1 : 1000) : undefined;
   const now = stamp?.unit === undefined ? Math.floor(Date.now() / 1000) * 1000 : Date.now();
   if (stamp && !(at !== undefined && ((stamp.unchecked === true && scheme.kind === 'hmac') || Math.abs(now - at) <= (stamp.toleranceSeconds ?? 300) * 1000))) return false;
   // A declaration that does not sign the body, or the timestamp it checks, can verify nothing safely.
