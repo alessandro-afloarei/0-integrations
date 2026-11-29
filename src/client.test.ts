@@ -963,15 +963,12 @@ test('a raw upload refused with a 401 is sent again whole after the renewal: two
   expect([tokens.length, sent.map(one => one.key), sent[0]?.body.equals(sent[1]?.body ?? Buffer.alloc(0))]).toEqual([0, ['Bearer k1', 'Bearer k2'], true]);
 });
 
-/** A Blob subclass whose own getters say other than its bytes: what only an app's own code can make. */
+/** A File whose own getters say other than its bytes, as a subclass's would: what only an app's own code can make. */
 const lying = (lie: { size?: number; type?: string; name?: string; stream?: true }) => {
-  class Lying extends File {
-    override get size() { return lie.size ?? super.size; }
-    override get type() { return lie.type ?? super.type; }
-    override get name() { return lie.name ?? super.name; }
-    override stream() { return lie.stream ? new Blob(['other bytes']).stream() : super.stream(); }
-  }
-  return new Lying(['the real bytes'], 'real.txt', { type: 'text/plain' });
+  const file = new File(['the real bytes'], 'real.txt', { type: 'text/plain' });
+  for (const key of ['size', 'type', 'name'] as const) if (lie[key] !== undefined) Object.defineProperty(file, key, { get: () => lie[key] });
+  if (lie.stream) Object.defineProperty(file, 'stream', { value: () => new Blob(['other bytes']).stream() });
+  return file;
 };
 
 test.each([['a size', { size: 4 }], ['a type holding CR LF', { type: 'text/plain\r\ncontent-disposition: form-data; name="overwrite"' }], ['another type', { type: 'image/png' }]] as const)(

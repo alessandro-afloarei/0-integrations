@@ -967,7 +967,7 @@ type Shape = 'string' | 'integer' | 'number' | 'boolean' | 'unknown' | 'bytes' |
   carrying nothing the call set: no credential (no header, no Basic, no query parameter), none of the entry's
   `http.headers`, the app's `headers` or the call's header arguments. A name of the query credential that the
   provider's `Location` repeats is dropped from the hop's URL, the rest of its query sent as written, and a `Location`
-  to another origin that holds the token itself (in its query, path, fragment or host, raw or percent-encoded, in any
+  to another origin that holds the token itself (in its query, its path, after its `#` or in its host, raw or percent-encoded, in any
   case) is `redirect_refused`, nothing sent there. The hop is `https` with no username or password,
   goes through the address guard unless the app passes its own `fetch` (a blocked address literal is refused whatever
   fetch sends it), and counts toward the five hops; once a hop has
