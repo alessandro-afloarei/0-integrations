@@ -124,3 +124,27 @@ test('a delivery is verified before its id is remembered: a tampered one neither
   expect(await post(body)).toEqual([200, { duplicate: true }]);
   expect(await post(tampered)).toEqual([401, null]);
 });
+
+const stored = defineProvider({ id: 'stored', name: 'Stored', fields: [{ name: 'apiKey', title: 'API key', secret: true }], auth: [{ kind: 'key' }],
+  http: { baseUrl: 'https://api.stored.test/v1' }, identify: { request: { path: '/bucket' } },
+  operations: {
+    'objects.create': { method: 'POST', kind: 'write', path: '/object/{bucket}/{path}', result: { Key: 'string' },
+      params: { bucket: { in: 'path', type: 'string', required: true }, path: { in: 'path', type: 'string', required: true, segments: true },
+        file: { in: 'body', type: 'bytes', required: true } } },
+    'objects.download': { path: '/object/authenticated/{bucket}/{path}', result: 'bytes',
+      params: { bucket: { in: 'path', type: 'string', required: true }, path: { in: 'path', type: 'string', required: true, segments: true } } },
+  } });
+
+test("the call route's bytes path: a 'bytes' argument goes as its base64 text and reaches the provider as those bytes; a download comes back as its bytes", async () => {
+  world.serve(fakeProvider(stored, { key: GOOD_KEY }));
+  const app = await open([stored]);
+  const { connection } = await (await app.send('POST', '/connect/stored', { secret: GOOD_KEY })).json() as { connection: string };
+  const bytes = Buffer.from([0, 255, 128, 10, 13, 0xc3]);
+  const uploaded = await app.send('POST', `/connections/${connection}/calls/objects.create`, { bucket: 'b', path: 'a/b.bin', file: bytes.toString('base64') });
+  expect([uploaded.status, await uploaded.json()]).toEqual([200, { Key: 'kit-1' }]);
+  const upload = world.seen.find(call => call.method === 'POST');
+  expect([upload?.url, upload?.headers['content-type'], [...upload?.bytes ?? []]]).toEqual(['https://api.stored.test/v1/object/b/a/b.bin', 'application/octet-stream', [...bytes]]);
+  const downloaded = await app.send('POST', `/connections/${connection}/calls/objects.download`, { bucket: 'b', path: 'a/b.bin' });
+  expect([downloaded.status, downloaded.headers.get('content-type'), [...new Uint8Array(await downloaded.arrayBuffer())]]).toEqual([200, 'application/octet-stream', [...bytes]]);
+  expect(world.seen.map(call => new URL(call.url).origin).slice(-2)).toEqual(['https://api.stored.test', 'https://download.kit.test']);
+});

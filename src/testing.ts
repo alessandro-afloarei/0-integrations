@@ -93,8 +93,11 @@ type Answer = (call: FakeCall) => unknown;
 
 /** Where the derived fake serves every download's bytes: a second origin, as a provider's signed storage host is. */
 const DOWNLOADS = 'https://download.kit.test';
-/** A download's bytes as the fake serves them. */
-const kitBytes = () => new Response('kit-bytes', { headers: { 'content-type': 'application/octet-stream', 'content-length': '9' } });
+/** The bytes a download answers when no upload put any there. */
+const KIT_BYTES = new TextEncoder().encode('kit-bytes');
+const served = (bytes: Uint8Array) => new Response(bytes, { headers: { 'content-type': 'application/octet-stream', 'content-length': String(bytes.length) } });
+/** An object as the fake keeps it: its path values, in order (an upload's and a download's of one object agree). */
+const objectOf = (call: FakeCall) => JSON.stringify(Object.values(call.path));
 /** A multipart body's parts by name, in the order sent, as a server's own parser reads them: a part with a filename a
  * File of its bytes, any other its text; a malformed body none. */
 function partsOf(body: Uint8Array, boundary: string): Record<string, string | File> {
@@ -206,6 +209,9 @@ export function fakeProvider<const E extends Entry>(entry: E, data: { key: strin
     .filter(([, value]) => value !== undefined)), ...Object.fromEntries(callbackNames(entry).map(name => [name, `kit-${name}`])), ...data.values };
   const { clientId, clientSecret = 'kit-secret' }: { clientId: string; clientSecret?: string } = data.client ?? { clientId: 'kit-client' };
   const operations = (data.operations ?? {}) as Readonly<Record<string, Answer | undefined>>;
+  // Each upload's bytes, by its object, for the connection; each download's, by the number its Location names.
+  const files = new Map<string, Uint8Array>();
+  const downloads: Uint8Array[] = [];
   const [auth] = entry.auth;
   // The engine's own rules fill the base and the credential, so the fake and the engine never disagree.
   const { header, query = [] } = credentialOf(entry, auth.kind === 'token' ? 'kit-token' : key, values);
@@ -224,8 +230,10 @@ export function fakeProvider<const E extends Entry>(entry: E, data: { key: strin
     // Compared as `target` reads a URL: `/` on a bare origin is the origin; any other `/` is the path's own.
     const template = (path.split('?')[0] ?? '').replace(/^\/$/u, at === new URL(at).origin ? '' : '/');
     const names = placeholders(template);
+    // A `segments` value's parts, each `/` sent as itself, never encoded.
+    const segment = '(?:(?!%2[fF])[^/])+';
     const pattern = new RegExp(`^${escaped(at)}${template.split(/\{[^{}]+\}/u).map(literal)
-      .reduce((joined, part, index) => `${joined}(${wide.includes(names[index - 1] ?? '') ? '.+' : '[^/]+'})${part}`)}$`, 'u');
+      .reduce((joined, part, index) => `${joined}(${wide.includes(names[index - 1] ?? '') ? `${segment}(?:/${segment})*` : '[^/]+'})${part}`)}$`, 'u');
     return [specificity(template), { method, url: url => pattern.test(target(url)), async respond(request) {
       const url = new URL(request.url);
       if (!open && !((header === undefined || request.headers.get(header[0]) === header[1])
@@ -250,8 +258,12 @@ export function fakeProvider<const E extends Entry>(entry: E, data: { key: strin
   /** An operation's answer from its `result` (none is `{}`); a paged one's page by its shape: two pages, then the end. */
   const derived = (op: Operation): Answer => call => {
     const shape = op.paging === undefined ? undefined : entry.paging?.[op.paging];
-    // A download moves to the second origin, as a signed host's does: the bytes are served there, to a bare request.
-    if (op.result === 'bytes') return new Response(null, { status: 302, headers: { location: `${DOWNLOADS}${new URL(call.url).pathname}${new URL(call.url).search}` } });
+    // A download moves to the second origin, as a signed host's does: the bytes its object holds (`kit-bytes` before an
+    // upload) are served there, to a bare request.
+    if (op.result === 'bytes') {
+      downloads.push(files.get(objectOf(call)) ?? KIT_BYTES);
+      return new Response(null, { status: 302, headers: { location: `${DOWNLOADS}${new URL(call.url).pathname}?kit-download=${String(downloads.length - 1)}` } });
+    }
     if (shape === undefined) return sample(op.result ?? {}, 1);
     const send = 'send' in shape ? shape.send : undefined;
     const sent = send === undefined ? undefined : 'query' in send ? call.query[send.query] : readPath(call.body, 'body' in send ? send.body : `variables.${send.variables}`);
@@ -280,23 +292,29 @@ export function fakeProvider<const E extends Entry>(entry: E, data: { key: strin
     return shape.kind === 'linkHeader' && n === 1 ? Response.json(body, { headers: { link: `<${next.href}>; rel="next"` } }) : body;
   };
   /** A multipart operation is answered from its `result` only when every required part is there, each in the order the
-   * entry declares, a file part a File of `kit-bytes` and any other a string, as a provider that parses the form answers. */
+   * entry declares, a file part a File of one byte or more and any other a string, as a provider that parses the form
+   * answers; the file's bytes are kept for its object. */
   const parted = (op: Operation, answer: Answer): Answer => async call => {
     if (!op.multipart) return answer(call);
     const declared = Object.entries(op.params ?? {}).filter(([, param]) => param.in === 'form');
     const sent = typeof call.body === 'object' && call.body !== null ? call.body as Record<string, unknown> : {};
-    const files = await Promise.all(declared.map(async ([name, param]) => !Object.hasOwn(sent, name) || (param.type === 'bytes'
-      ? sent[name] instanceof File && await sent[name].text() === 'kit-bytes' : typeof sent[name] === 'string')));
-    const whole = /^multipart\/form-data;/u.test(call.headers['content-type'] ?? '') && files.every(Boolean)
+    const kept = declared.flatMap(([name, param]) => (param.type === 'bytes' && sent[name] instanceof File && sent[name].size > 0 ? [sent[name]] : []));
+    const fits = declared.every(([name, param]) => !Object.hasOwn(sent, name) || (param.type === 'bytes' ? kept.includes(sent[name] as File) : typeof sent[name] === 'string'));
+    const whole = /^multipart\/form-data;/u.test(call.headers['content-type'] ?? '') && fits
       && declared.every(([name, param]) => !param.required || Object.hasOwn(sent, name))
       && Object.keys(sent).join('\n') === declared.map(([name]) => name).filter(name => Object.hasOwn(sent, name)).join('\n');
-    return whole ? answer(call) : Response.json({ error: 'invalid_request' }, { status: 400 });
+    if (!whole) return Response.json({ error: 'invalid_request' }, { status: 400 });
+    for (const file of kept) files.set(objectOf(call), new Uint8Array(await file.arrayBuffer()));
+    return answer(call);
   };
-  /** A raw upload (a body parameter of type `'bytes'`) is answered from its `result` only when its body is `kit-bytes`,
-   * sent as `application/octet-stream` with its length. */
-  const whole = (op: Operation, answer: Answer): Answer => call => (!Object.values(op.params ?? {}).some(param => param.in === 'body' && param.type === 'bytes')
-    || (new TextDecoder().decode(call.bytes) === 'kit-bytes' && call.headers['content-type'] === 'application/octet-stream'
-      && call.headers['content-length'] === String(call.bytes.length)) ? answer(call) : Response.json({ error: 'invalid_request' }, { status: 400 }));
+  /** A raw upload (a body parameter of type `'bytes'`) is answered from its `result` only when its body is one byte or
+   * more; the bytes are kept for its object. */
+  const whole = (op: Operation, answer: Answer): Answer => call => {
+    if (!Object.values(op.params ?? {}).some(param => param.in === 'body' && param.type === 'bytes')) return answer(call);
+    if (call.bytes.length === 0) return Response.json({ error: 'invalid_request' }, { status: 400 });
+    files.set(objectOf(call), call.bytes);
+    return answer(call);
+  };
   /** With `json`, a request is answered only when its body is a JSON object sent as JSON, as a provider that requires one answers. */
   const bodied = (json: true | undefined, answer: Answer): Answer => call => (json && (typeof call.body !== 'object' || call.body === null
     || Array.isArray(call.body) || !/^application\/(.+\+)?json(;|$)/u.test(call.headers['content-type'] ?? ''))
@@ -463,7 +481,8 @@ export function fakeProvider<const E extends Entry>(entry: E, data: { key: strin
   const unheaded = (request: Request) => Object.keys(entry.http.headers ?? {}).every(name => !request.headers.has(name));
   if (Object.values(entry.operations ?? {}).some(op => op.result === 'bytes')) {
     routes.push([[], { method: 'GET', url: url => url.origin === DOWNLOADS, respond: request => (bare(request) && unheaded(request)
-      && query.every(([name]) => !new URL(request.url).searchParams.has(name)) ? kitBytes() : Response.json({ error: 'credential_sent' }, { status: 400 })) }]);
+      && query.every(([name]) => !new URL(request.url).searchParams.has(name))
+      ? served(downloads[Number(new URL(request.url).searchParams.get('kit-download'))] ?? KIT_BYTES) : Response.json({ error: 'credential_sent' }, { status: 400 })) }]);
   }
   // Stable: the more specific route first, and on a tie an operation beats identify. Where the callback carries a base
   // value, any other one on the base's origin is a company the grant was not given: 403.

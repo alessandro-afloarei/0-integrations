@@ -48,9 +48,13 @@ export async function browse(fetch: typeof globalThis.fetch, start: string): Pro
   }
 }
 
-const SAMPLES: Readonly<Record<string, unknown>> = { string: 'kit-1', integer: 1, number: 1, boolean: true, unknown: 'kit-1' };
-/** A value of a shape with only what it requires: each type name a kit value, a literal itself, a list one element, an
- * object its required keys. */
+/** The file the sweep uploads: bytes that are no UTF-8, longer than one stream chunk. */
+export const KIT_FILE = new Uint8Array(96 * 1024).map((_, at) => (at * 31 + 255) % 256);
+/** A file goes to the reference app as its base64 text, and on to the provider as those bytes. */
+const SAMPLES: Readonly<Record<string, unknown>> = { string: 'kit-1', integer: 1, number: 1, boolean: true, unknown: 'kit-1',
+  bytes: Buffer.from(KIT_FILE).toString('base64') };
+/** A value of a shape with only what it requires: each type name a kit value (a file the kit's), a literal itself, a list
+ * one element, an object its required keys. */
 function sampled(shape: Shape): unknown {
   if (Array.isArray(shape)) return [sampled((shape as readonly [Shape])[0])];
   if (typeof shape === 'object') return Object.fromEntries(Object.entries(shape).filter(([key]) => !key.endsWith('?')).map(([key, inner]) => [key, sampled(inner)]));
@@ -84,16 +88,19 @@ export function sentFor(op: Operation): (call: RecordedCall) => boolean {
     return call => call.method === 'POST' && (call.headers['content-type'] ?? '').startsWith('application/json')
       && (JSON.parse(call.body) as { query?: unknown } | null)?.query === op.graphql;
   }
-  // Each literal part as a request's URL encodes it, each `{name}` one segment.
-  const parts = (op.path.split('?')[0] ?? '').split(/\{[^{}]+\}/u).map(part => new URL(`https://x/_${part}`).pathname.slice(2).replace(/[.*+?^${}()|[\]\\]/gu, '\\$&'));
-  const path = new RegExp(`${parts.join('[^/]+')}$`, 'u');
+  // Each literal part as a request's URL encodes it, each `{name}` one segment (a `segments` one, one or more).
+  const template = op.path.split('?')[0] ?? '';
+  const names = [...template.matchAll(/\{([^{}]+)\}/gu)].map(([, name = '']) => name);
+  const parts = template.split(/\{[^{}]+\}/u).map(part => new URL(`https://x/_${part}`).pathname.slice(2).replace(/[.*+?^${}()|[\]\\]/gu, '\\$&'));
+  const path = new RegExp(`${parts.reduce((joined, part, at) => `${joined}${op.params?.[names[at - 1] ?? '']?.segments ? '.+' : '[^/]+'}${part}`)}$`, 'u');
   return call => call.method === (op.method ?? 'GET') && path.test(new URL(call.url).pathname);
 }
-/** An operation's arguments as its parameters require: each required one (an `enum` its first value), and each path of
- * its first `anyOf` set. */
+/** An operation's arguments as its parameters require: each required one (an `enum` its first value, a `segments` path
+ * value two segments), and each path of its first `anyOf` set. */
 export function sampleArgs(op: Operation): Record<string, unknown> {
   const params = Object.entries(op.params ?? {});
-  const args: Record<string, unknown> = Object.fromEntries(params.filter(([, param]) => param.required).map(([name, param]) => [name, param.enum?.[0] ?? sampled(param.type)]));
+  const args: Record<string, unknown> = Object.fromEntries(params.filter(([, param]) => param.required)
+    .map(([name, param]) => [name, param.enum?.[0] ?? (param.segments ? 'kit-1/kit-2' : sampled(param.type))]));
   for (const path of op.anyOf?.[0] ?? []) {
     const [name = '', ...keys] = path.split('.');
     const param = op.params?.[name];
