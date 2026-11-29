@@ -2,8 +2,8 @@ import { defineProvider } from '../catalogue.js';
 
 /** Cloudflare R2 through the Cloudflare REST API, on an account's or a user's API token. The REST API takes only the
  * account-wide R2 permissions: Workers R2 Storage Read reads every bucket of the account and every object's content
- * (https://developers.cloudflare.com/r2/api/tokens/). An object's custom metadata is left out. A 429 blocks the token for
- * five minutes and states its wait: https://developers.cloudflare.com/fundamentals/api/reference/limits/ */
+ * (https://developers.cloudflare.com/r2/api/tokens/). An object's custom metadata is left out. A 429 blocks the token
+ * for five minutes and states its wait: https://developers.cloudflare.com/fundamentals/api/reference/limits/ */
 const ref = 'https://developers.cloudflare.com/api/resources/r2/subresources/buckets';
 const jurisdiction = { 'cf-r2-jurisdiction': { in: 'header', type: 'string', enum: ['default', 'eu', 'us', 'fedramp', 'fedramp-high'],
   description: 'The jurisdiction the bucket was created in.' } } as const;

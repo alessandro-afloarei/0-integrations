@@ -1,9 +1,9 @@
 import { defineProvider } from '../catalogue.js';
 
-/** Google Cloud Storage's JSON API on a person's grant, on Google's sign-in server as `google` signs in, with no revoke:
- * Google's "removes all OAuth 2.0 scopes previously granted to a project". `devstorage.read_only`, the narrowest, reads
- * every object's data in every bucket the person reaches; identify reads OpenID's userinfo. `mediaLink` and `selfLink`
- * are left out: https://developers.google.com/identity/openid-connect/openid-connect */
+/** Google Cloud Storage's JSON API on a person's grant, on Google's sign-in server as `google` signs in, with no
+ * revoke: Google's "removes all OAuth 2.0 scopes previously granted to a project". `devstorage.read_only`, the
+ * narrowest, reads every object's data in every bucket the person reaches; identify reads OpenID's userinfo.
+ * `mediaLink` and `selfLink` are left out: https://developers.google.com/identity/openid-connect/openid-connect */
 const ref = 'https://cloud.google.com/storage/docs/json_api/v1';
 const object = { id: 'string', 'name?': 'string', 'bucket?': 'string', 'generation?': 'string', 'size?': 'string',
   'contentType?': 'string', 'md5Hash?': 'string', 'updated?': 'string' } as const;

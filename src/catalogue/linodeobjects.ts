@@ -2,8 +2,8 @@ import { defineProvider } from '../catalogue.js';
 
 /** Akamai Object Storage, formerly Linode, through the Linode API v4, which lists buckets and objects and serves no
  * object's content. Any account can create an OAuth client; `object_storage:read_only` reads Object Storage information
- * only. A bucket's `hostname` and `s3_endpoint`, where a public bucket is reached, are left out. Object Storage calls run
- * one at a time, and a 429 waits for its window: https://techdocs.akamai.com/linode-api/reference/rate-limits */
+ * only. A bucket's `hostname` and `s3_endpoint`, where a public bucket is reached, are left out. Object Storage calls
+ * run one at a time, and a 429 waits for its window: https://techdocs.akamai.com/linode-api/reference/rate-limits */
 const ref = 'https://techdocs.akamai.com/linode-api/reference';
 
 export const linodeobjects = defineProvider({
