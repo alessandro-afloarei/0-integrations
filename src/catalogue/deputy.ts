@@ -2,8 +2,8 @@ import { defineProvider } from '../catalogue.js';
 
 /** Deputy (API v1, Resource API) on a permanent token, on the install's own host. The token can also read dates of
  * birth, genders, home addresses, pay rates and labor costs; the entry declares none, and no `join`. A webhook's
- * signature is for Enterprise installs and its encoding is not stated: https://developer.deputy.com/docs/webhook-overview.
- * Lists page by `start`, from 0: https://developer.deputy.com/reference/searchemployee-1 */
+ * signature is for Enterprise installs and its encoding is not stated:
+ * https://developer.deputy.com/docs/webhook-overview */
 const ref = 'https://developer.deputy.com/reference';
 const query = { search: { in: 'body', type: 'unknown',
   description: 'Search clauses keyed by any id, each { field, data, type }, such as {"s1":{"field":"Id","data":1,"type":"eq"}}.' },
@@ -20,11 +20,15 @@ export const deputy = defineProvider({
   fields: [{ name: 'host', title: 'Install address',
     help: 'Your Deputy install\'s address, such as acme.au.deputy.com: the name and the region in the address you sign in at.' },
   { name: 'accessToken', title: 'Permanent token', secret: true,
-    help: 'For your own Deputy install: on https://{install}.{geo}.deputy.com/exec/devapp/oauth_clients add an OAuth client, then Get an Access Token on its page (shown once). It reads as the user who made it.' }],
+    help: 'For your own Deputy install: an admin adds an OAuth client in the admin area of the install, at https://{install}.{geo}.deputy.com/exec/devapp/oauth_clients, then Get an Access Token on its page (shown once). It reads as the user who made it.' }],
   auth: [{ kind: 'key' }],
-  http: { baseUrl: 'https://{host}/api/v1', host: '*.deputy.com' },
+  // An install is {install}.{geo}.deputy.com in the regions the pages name (AU, EU, UK, US; the reference adds NA), so
+  // the token never goes to another deputy.com host: https://developer.deputy.com/reference/listcompany-1
+  http: { baseUrl: 'https://{host}/api/v1',
+    host: ['*.au.deputy.com', '*.eu.deputy.com', '*.uk.deputy.com', '*.us.deputy.com', '*.na.deputy.com'] },
   // "Who am i": no page documents its answer's keys, so it checks the token alone.
   identify: { request: { path: '/me' } },
+  // Lists page by `start`, from 0: https://developer.deputy.com/reference/searchemployee-1
   paging: { query: { kind: 'offset', send: { body: 'start' } } },
   operations: {
     'employees.list': { docs: `${ref}/searchemployee-1`, method: 'POST', kind: 'read', path: '/resource/Employee/QUERY',
@@ -56,10 +60,8 @@ export const deputy = defineProvider({
         Comment: { in: 'body', type: 'string', required: true, description: 'The employee\'s comment to the manager.' } },
       result: leave },
     'leaveRules.list': { docs: `${ref}/listleaverules-1`, path: '/resource/LeaveRules',
-      result: [{ Id: 'integer', 'Name?': 'string', 'Type?': 'string', 'PaidLeave?': 'boolean', 'Visible?': 'boolean',
-        'Modified?': 'string' }] },
+      result: [{ Id: 'integer', 'Name?': 'string', 'Visible?': 'boolean', 'Modified?': 'string' }] },
     'locations.list': { docs: `${ref}/listcompany-1`, path: '/resource/Company',
-      result: [{ Id: 'integer', 'Code?': 'string', 'CompanyName?': 'string', 'Active?': 'boolean', 'IsWorkplace?': 'boolean',
-        'Modified?': 'string' }] },
+      result: [{ Id: 'integer', 'Code?': 'string', 'CompanyName?': 'string', 'Active?': 'boolean', 'Modified?': 'string' }] },
   },
 });
