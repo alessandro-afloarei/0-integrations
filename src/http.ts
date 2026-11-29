@@ -442,9 +442,8 @@ export function createClient(entry: Entry, input: HttpOptions, beforeSave = fals
   const appSide = () => ({ values: readValues(entry, input.values), appHeaders: Object.entries(input.headers ?? {}) });
 
   const request = async (path: string, call: RequestOptions = {}, { values, appHeaders } = appSide()): Promise<ProviderResponse> => {
-    // The call and the app's values and headers, each read once, here (a walk's once for all its pages): what is checked
-    // below is what every hop, retry and renewal sends, and nothing of the caller's is read once the token is. A later
-    // call reads them again.
+    // The call read once, here, and the app's values and headers once a call (a walk's once): what is checked below is
+    // what every hop, retry and renewal sends, and nothing of the caller's is read once the token is.
     const { method = 'GET', query = {}, headers: own = {}, idempotent, signal, json, form } = call;
     const { url: baseUrl, origin } = based(values);
     const url = new URL(baseUrl + path);
