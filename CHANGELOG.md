@@ -7,7 +7,7 @@ Nothing here is released yet.
 - Breaking: a `nextUrl` walk may end on a `more` flag. Recurly's lists now walk every page and return an async
   iterator of records: an app reads them with `for await` where it read `data`, `has_more` and `next` before.
 - New: `json: true` sends `{}` on a declared request with no body parameter (identify, a request revoke, an
-  operation). Anrok is a new entry.
+  operation).
 - New entries: Anrok (finance): customers (list, get, create), transactions (list, get), products and product tax
   categories. Every request is a POST with a JSON body, `{}` where none is named. `transactions.list` takes no filter
   (its page refuses a cursor beside one), so it walks every transaction.
