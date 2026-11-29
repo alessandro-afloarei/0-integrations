@@ -2,11 +2,13 @@ import { defineProvider } from '../catalogue.js';
 
 /** Wistia: OAuth 2, which Wistia enables for an account on request, its permissions chosen on the app (`media:read`
  * covers these reads); only an account's Managers and Owners can authorize it. Then the Account Owner's API token. Both
- * reach every folder and media of the account. A media's `hashed_id` (its public HLS URL is built from it), `assets`,
- * `thumbnail` and `embedCode`, and a folder's `public_id` and `medias` link are left out. */
+ * reach every folder and media of the account. A media's `assets`, `thumbnail` and `embedCode`, and a folder's
+ * `public_id` and `medias` link are left out. */
 const ref = 'https://docs.wistia.com/reference';
-const media = { id: 'integer', 'name?': 'string', 'type?': 'string', 'status?': 'string', 'created?': 'string',
-  'updated?': 'string', 'duration?': 'number', 'archived?': 'boolean' } as const;
+// A media's `hashed_id` is its id in the API (`medias.get` takes it); it also builds the public HLS address of a media
+// that is not protected.
+const media = { id: 'integer', 'hashed_id?': 'string', 'name?': 'string', 'type?': 'string', 'status?': 'string',
+  'created?': 'string', 'updated?': 'string', 'duration?': 'number', 'archived?': 'boolean' } as const;
 const pageSize = { per_page: { in: 'query', type: 'integer', description: 'At most 100, also the default.' } } as const;
 
 export const wistia = defineProvider({
