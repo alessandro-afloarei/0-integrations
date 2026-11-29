@@ -18,9 +18,10 @@ export const dixa = defineProvider({
   auth: [{ kind: 'key', send: { header: 'authorization' } }],
   http: { baseUrl: 'https://dev.dixa.io', minIntervalMs: 100, retry: { defaultWaitMs: 1_000 } },
   identify: { request: { path: '/v1/organization' }, id: 'data.id', name: 'data.name' },
-  // `t` (13 digits in its example) is signed and the page asks no check of it; the secret and the digest are hex:
-  // https://docs.dixa.io/docs/webhooks/webhooks-security. A delivery is deduped on the signed body's `event_id`, "the
-  // UUID identifier of the domain event": https://docs.dixa.io/docs/webhooks/webhooks-guide
+  // `t` (13 digits in its example) is signed and the page asks no check of it, so a replay of the same bytes verifies;
+  // the secret and the digest are hex: https://docs.dixa.io/docs/webhooks/webhooks-security. A delivery is deduped on
+  // the signed body's `event_id`, "the UUID identifier of the domain event":
+  // https://docs.dixa.io/docs/webhooks/webhooks-guide
   webhook: { kind: 'hmac', header: 'x-dixa-signature', part: 'v1', timestamp: { part: 't', unchecked: true }, signed: '{timestamp}.{body}',
     secret: 'hex', deliveryId: { body: ['event_id'] } },
   paging: { next: { kind: 'nextUrl', next: 'meta.next' } },
