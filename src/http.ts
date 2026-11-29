@@ -100,10 +100,12 @@ const RETRIED = [408, 429, 500, 502, 503, 504];
  */
 function redirectTarget(url: URL, method: string, response: ProviderResponse, download: boolean): URL | null {
   const { status } = response;
+  // A Location is read only for a redirect: no other answer's header is read here, a 2xx handed over included.
+  if (![301, 302, 303, 307, 308].includes(status)) return null;
   const keepsRequest = status === 307 || status === 308 || (method === 'GET' && (status === 301 || status === 302 || status === 303));
   const location = response.headers.get('location');
   const next = location !== null && URL.canParse(location, url.href) ? new URL(location, url) : null;
-  if (next === null || ![301, 302, 303, 307, 308].includes(status)) return null;
+  if (next === null) return null;
   const userinfo = next.username !== '' || next.password !== '';
   if (next.origin === url.origin && !userinfo) return keepsRequest ? next : null;
   if (!download) return null;

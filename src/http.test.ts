@@ -2485,6 +2485,21 @@ describe("a download's redirect to another origin", () => {
       expect({ ...counts, ...reads, requests: fetch.mock.calls.length }).toEqual({ cancels: 1, cancelled: 1, readers: 0, token: 1, requests: 1 });
     });
 
+  test("a stub: a download's 2xx whose headers' get throws, from the provider or from the other host of its hop, is handed over with its body untouched, never cancelled: one token read, one and two requests", async () => {
+    for (const away of [false, true]) {
+      const { reads, token } = counted();
+      const { counts, answer } = watched();
+      const unreadable = async () => {
+        const response = await answer();
+        Object.defineProperty(response.headers, 'get', { value: () => { throw new Error('headers unreadable'); } });
+        return response;
+      };
+      const fetch = vi.fn((request: Request) => (away && new URL(request.url).origin !== 'https://signed.files.test' ? moved(SIGNED)() : unreadable()));
+      const chunk = await firstChunk(await client(drive, { token, fetch: fetch as unknown as typeof globalThis.fetch }).items.download({ id: 'i1' }));
+      expect({ away, chunk, ...counts, ...reads, requests: fetch.mock.calls.length }).toEqual({ away, chunk: 'bytes', cancels: 0, cancelled: 0, readers: 1, token: 1, requests: away ? 2 : 1 });
+    }
+  });
+
   test("the credential's forms are normalised only at a call's first hop away, once: never for a call that stays home or a same-origin redirect; one token read each, one, two and three requests", async () => {
     const normalised = vi.spyOn(bytes, 'normal');
     const { reads, token } = counted();
