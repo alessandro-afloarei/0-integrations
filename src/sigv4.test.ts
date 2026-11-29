@@ -246,9 +246,28 @@ describe('hostile: every refusal before the secret is read and before a byte is 
     expect({ ...reads, requests: http.calls.length }).toEqual({ token: 0, requests: 0 });
   });
 
+  test.each(['/a%2Fb', '/a%2fb', '/%2F'])('a raw path %s holding an encoded slash is request_failed with zero token reads and zero requests', async path => {
+    const { http, reads, token } = stub(() => Response.json({}));
+    await expect(client(signed, { token, values, fetch: http.fetch }).request(path)).rejects.toThrow(new ProviderHttpError('request_failed', null));
+    expect({ ...reads, requests: http.calls.length }).toEqual({ token: 0, requests: 0 });
+  });
+
+  test.each(['/a%2Fb', '/c/%2f'])('a same-origin redirect to %s, holding an encoded slash, is redirect_refused: one token read and one request', async location => {
+    const { http, reads, token } = stub(() => new Response(null, { status: 307, headers: { location } }), () => Response.json({}));
+    await expect(client(signed, { token, values, fetch: http.fetch }).request('/a')).rejects.toThrow(new ProviderHttpError('request_failed', null, 'redirect_refused'));
+    expect({ ...reads, requests: http.calls.length }).toEqual({ token: 1, requests: 1 });
+  });
+
+  test("a `segments` key still sends a real `/` between its encoded parts, signed right: the derived fake answers it", async () => {
+    const keyed = defineProvider({ ...signed, operations: { 'objects.get': { path: '/{key}', result: { id: 'string' }, params: { key: { in: 'path', type: 'string', required: true, segments: true } } } } });
+    const http = fakeFetch(fakeProvider(keyed, { key: 'kit-secret', values }));
+    await expect(client(keyed, { token: 'kit-secret', values, fetch: http.fetch }).objects.get({ key: 'a/b c/d' })).resolves.toEqual({ id: 'kit-1' });
+    expect([http.calls[0]?.url, http.calls[0] && valid(http.calls[0])]).toEqual([`${BASE}/a/b%20c/d`, true]);
+  });
+
   // Sent as `%2F`, which a provider reading a path's key decoded signs as `/`: a good key would read as refused, and the
   // path would name another resource.
-  const pathed = defineProvider({ ...signed, http: { ...signed.http, baseUrl: 'https://s3.kit.test/{bucket}', host: 's3.kit.test' },
+  const pathed =defineProvider({ ...signed, http: { ...signed.http, baseUrl: 'https://s3.kit.test/{bucket}', host: 's3.kit.test' },
     operations: { 'objects.get': { path: '/{prefix}', params: { prefix: { in: 'path', type: 'string', required: true } } } } });
   test('a path value holding a slash is param_invalid, and a base path value so base_value_invalid, with zero token reads and zero requests', async () => {
     const { http, reads, token } = stub(() => Response.json({}));

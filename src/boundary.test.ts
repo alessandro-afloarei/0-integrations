@@ -381,6 +381,7 @@ const cases: Case[] = [
     run: call(signed, { values: { ...signedValues, accessKeyId } }), refused: /header_value_invalid: signed \{accessKeyId\}/u })),
   ...['X-Amz-Signature', 'x-amz-credential'].map((name): Case => ({ name: `a signed call given the query parameter ${name}`, run: call(signed, { values: signedValues }, '/a', { query: { [name]: 'x' } }),
     refused: /request_failed/u })),
+  ...['/a%2Fb', '/a%2fb'].map((path): Case => ({ name: `a signed call to the raw path ${path}, an encoded slash`, run: call(signed, { values: signedValues }, path), refused: /request_failed/u })),
   { name: 'a signed call whose JSON body cannot be serialized, so is never hashed', run: call(signed, { values: signedValues }, '/a', { method: 'POST', json: { n: 1n } }), refused: /BigInt/u },
   ...(['raw', 'multipart'] as const).map((body): Case => ({ name: `a signed upload with a ${body} file body, never hashed`,
     run: async w => (built(w, signedFiles, { values: signedValues }) as unknown as { objects: Record<'raw' | 'multipart', (args: unknown) => Promise<unknown>> })

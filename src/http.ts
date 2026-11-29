@@ -248,9 +248,13 @@ function checkCredential(entry: Entry, values: Values): void {
   if (sent !== undefined && !carried(sent[1], sent[0])) throw new TypeError(`header_value_invalid: ${entry.id} ${sent[0]}`);
 }
 
-/** A signed request's URL rewritten into the form signed and sent (`canonicalize`), or false: a part that does not
- * decode, or an `x-amz-*` query parameter in any case, which would make it a pre-signed URL. */
+/** A path holding an encoded slash, in any case: a provider reading an object key decoded signs it as `/`. */
+const slashed = (url: URL) => /%2f/iu.test(url.pathname);
+
+/** A signed request's URL rewritten into the form signed and sent (`canonicalize`), or false: a path holding an encoded
+ * slash, a part that does not decode, or an `x-amz-*` query parameter in any case, which would make it a pre-signed URL. */
 function signable(url: URL): boolean {
+  if (slashed(url)) return false;
   try {
     canonicalize(url);
   } catch {
@@ -663,7 +667,9 @@ export function createClient(entry: Entry, input: HttpOptions, beforeSave = fals
         return sentWith(response, rendered());
       }
       left ||= next.origin !== start.origin;
-      // A signed hop home goes in the form it is signed in, never to a pre-signed URL; a hop away is never signed.
+      // A signed hop home goes in the form it is signed in, never to a pre-signed URL or a path holding an encoded slash
+      // (refused); a hop away is never signed.
+      if (sign !== undefined && !left && slashed(next)) throw new ProviderHttpError('request_failed', null, 'redirect_refused');
       if (sign !== undefined && !left && !signable(next)) return sentWith(response, rendered());
       // A Location away that holds the credential in any form it was sent, anywhere: raw against raw, and normalised
       // against normalised, byte for byte (encoded again, decoded, in any case, in any byte form): no hop can strip it.

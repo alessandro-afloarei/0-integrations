@@ -439,9 +439,10 @@ type TokenRequest = { url: Template; body: Record<string, Template>; json?: true
     placeholder) is one segment and holds no `/`, which would go as `%2F` where S3 reads an object key's `/` unencoded:
     `param_invalid` or `base_value_invalid` before the secret is read. An object key with `/` is a path parameter
     declared `segments`: each part is encoded as above, the `/` between them kept, as S3 signs a key, so the path sent
-    is the canonical URI; an empty part, `.` or `..` is `param_invalid` before the secret is read. A part that does not
-    decode, and a query parameter named `x-amz-*` in any case (a pre-signed URL), are `request_failed` before the
-    secret is read; a same-origin redirect to such a URL is answered as it is. The signature is computed for each attempt, after `beforeRequest` and the one
+    is the canonical URI; an empty part, `.` or `..` is `param_invalid` before the secret is read. A path holding an
+    encoded slash (`%2F`, a raw call's own), a part that does not decode, and a query parameter named `x-amz-*` in any
+    case (a pre-signed URL), are `request_failed` before the secret is read; a same-origin redirect to a path holding an
+    encoded slash is `redirect_refused` before it is sent, and one to any other such URL is answered as it is. The signature is computed for each attempt, after `beforeRequest` and the one
     secret read, from the call's checked copy: a retry and a same-origin redirect hop are signed again with their own
     time and URL, an operation's named base for its own host (an app's `baseUrl` never moves it); the body and every other header are the same bytes. A request is never signed for another origin: a
     download's hop away is bare, as every entry's is.

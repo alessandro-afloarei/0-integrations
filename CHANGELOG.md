@@ -6,7 +6,8 @@ Nothing here is released yet.
 
 - New: a key sign-in may sign every request with AWS Signature Version 4 (`send: { sigv4 }`). A signed request carries
   no file's bytes: a raw or a multipart file body is refused before the secret is read, and a signed download or upload
-  is not declared. A signed object key may hold several segments (`segments`), each encoded as S3 signs a key.
+  is not declared. A signed object key may hold several segments (`segments`), each encoded as S3 signs a key, and a
+  raw path holding an encoded slash (`%2F`) is refused before the secret is read.
 - New: an entry's answers may be XML (`http.xml`), read strictly, every leaf as text, an error body decoded as UTF-8 on
   every path whatever its `content-type` says; an XML entry's download is handed over unread.
 - New: an operation may name a fixed base of `http.bases` (`base`): its request and the sign-in's credential go to that
