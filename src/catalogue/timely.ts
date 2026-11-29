@@ -43,10 +43,12 @@ export const timely = defineProvider({
         per_page: { in: 'query', type: 'integer' } },
       result: [hour] },
     'hours.get': { docs: ref, path: '/hours/{id}', params: id, result: hour },
-    // Records a time entry for the signed-in person; it moves no money.
+    // Records a time entry for the signed-in person; it moves no money. `project_join_mode` is `log_once`: where the
+    // account lets people log to any project, an entry on a project they are not a member of keeps no membership.
     'hours.create': { docs: ref, kind: 'write', method: 'POST', path: '/hours',
-      params: { event: { in: 'body', type: { project_id: 'integer', day: 'string', ...written },
-        required: true, description: 'day: YYYY-MM-DD; a duration in hours, minutes and seconds, or from and to (HH:MM).' } },
+      params: { event: { in: 'body',
+        type: { project_id: 'integer', day: 'string', ...written, project_join_mode: 'log_once' }, required: true,
+        description: 'day: YYYY-MM-DD; a duration in hours, minutes and seconds, or from and to (HH:MM).' } },
       result: hour },
   },
 });
