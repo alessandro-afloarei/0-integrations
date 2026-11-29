@@ -15,7 +15,9 @@ export const supabasestorage = defineProvider({
     { name: 'secretKey', title: 'Secret key', secret: true,
       help: 'A secret key (sb_secret_…) from Settings > API Keys. It bypasses Row Level Security and reaches every bucket of the project: keep it on your server.' }],
   auth: [{ kind: 'key', send: { header: 'apikey', value: '{secretKey}' } }],
-  http: { baseUrl: 'https://{projectRef}.supabase.co/storage/v1', host: '*.supabase.co' },
+  // A throttled request, `SlowDown` (503): "Reduce the request rate or implement exponential backoff and retry
+  // mechanisms to handle throttling." (https://supabase.com/docs/guides/storage/debugging/error-codes)
+  http: { baseUrl: 'https://{projectRef}.supabase.co/storage/v1', host: '*.supabase.co', retry: {} },
   identify: { request: { path: '/bucket/', query: { limit: '1' } } },
   paging: { offset: { kind: 'offset', send: { query: 'offset' } },
     cursor: { kind: 'cursor', next: 'nextCursor', more: 'hasNext', send: { body: 'cursor' } } },
