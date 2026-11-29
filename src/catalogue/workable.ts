@@ -19,7 +19,7 @@ export const workable = defineProvider({
   fields: [{ name: 'subdomain', title: 'Account subdomain',
     help: 'Your account\'s subdomain, from the company profile settings: the part before .workable.com.' },
   { name: 'accessToken', title: 'API access token', secret: true,
-    help: 'From Integrations, Generate new token, with r_jobs, r_candidates and w_candidates (or w_comments for comments alone). r_employees, which reads confidential employee data, is not needed.' }],
+    help: 'From Integrations, Generate new token, with r_jobs, r_candidates and w_candidates. r_employees, which reads confidential employee data, is not needed.' }],
   // Third parties that borrow account tokens are "legacy partners" to the rate-limit page; no page bars them.
   auth: [{ kind: 'key' }],
   http: { baseUrl: 'https://{subdomain}.workable.com/spi/v3', host: '*.workable.com',
@@ -56,11 +56,5 @@ export const workable = defineProvider({
         status: { in: 'query', type: 'string', enum: ['active', 'inactive', 'all'], description: 'active by default.' }, ...page },
       result: { members: [{ id: 'string', 'name?': 'string', 'headline?': 'string', 'email?': 'string', 'role?': 'string',
         'active?': 'boolean' }], ...paging } },
-    // Posts a comment on a candidate's timeline, seen by the account's admins alone; the page requires the member it
-    // is posted for (`member_id`).
-    'comments.create': { docs: `${ref}/comment-on-candidate`, method: 'POST', path: '/candidates/{id}/comments', kind: 'write',
-      params: { id: { in: 'path', type: 'string', required: true },
-        member_id: { in: 'body', type: 'string', required: true, description: 'The member who comments, from members.list.' },
-        comment: { in: 'body', type: { body: 'string', policy: ['admin'] }, required: true } } },
   },
 });
