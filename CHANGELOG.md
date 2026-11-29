@@ -8,6 +8,15 @@ Nothing here is released yet.
   iterator of records: an app reads them with `for await` where it read `data`, `has_more` and `next` before.
 - New: `json: true` sends `{}` on a declared request with no body parameter (identify, a request revoke, an
   operation). Anrok is a new entry.
+- New entries: Anrok (finance): customers (list, get, create), transactions (list, get), products and product tax
+  categories. Every request is a POST with a JSON body, `{}` where none is named. `transactions.list` takes no filter
+  (its page refuses a cursor beside one), so it walks every transaction.
+- Unthread's and Ortto's identify send `{}` as their JSON body, as their pages give that request a JSON object body.
+  Nothing an app calls or reads changes.
+- Constant Contact retries a read's 429 once, after a second, unless it is the day's quota (`error_key`
+  `quota_exceeded`), which is still reported at once (`rate_limited`); before, every 429 was reported at once. An app
+  that retried a read's per-second 429 itself may stop: such a read now answers a second later, or fails after the
+  library's one retry.
 
 - Breaking: Stripe sends `Stripe-Version: 2026-11-18.endive` on every request. Its sign-in check (`GET /v1/balance`)
   now carries it; an app's own raw calls through the library get this version instead of the account's default. An
