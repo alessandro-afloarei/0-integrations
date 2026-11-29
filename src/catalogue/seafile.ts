@@ -14,7 +14,7 @@ const repo = { repo_id: { in: 'path', type: 'string', required: true, descriptio
 export const seafile = defineProvider({
   id: 'seafile', name: 'Seafile', docs: `${ref}authentication`,
   categories: ['storage'],
-  fields: [{ name: 'server', title: 'Seafile server', help: 'The host name of your own Seafile server, version 11.0 or later, such as seafile.example.com (not a SeafilePlus Cloud account), for an account without two-factor authentication.' },
+  fields: [{ name: 'server', title: 'Seafile server', help: 'The host name of your own Seafile server, version 11.0 or later, such as seafile.example.com, with no port or path. The server must answer on HTTPS with a publicly trusted certificate: one reached on another port (such as 8000 or 8082 with no proxy in front), under a path, on plain HTTP or with a self-signed certificate cannot connect. Not for a SeafilePlus Cloud account, or an account with two-factor authentication.' },
     { name: 'username', title: 'Email' }, { name: 'password', title: 'Password', secret: true }],
   // https://seafile-api.readme.io/reference/post_api2-auth-token
   auth: [{ kind: 'token', request: { url: 'https://{server}/api2/auth-token/', json: true, token: 'token',
