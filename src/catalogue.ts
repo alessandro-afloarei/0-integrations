@@ -98,13 +98,15 @@ export type Where = { query: string } | { body: Path } | { variables: string };
  * it. `offset`: as `page`, `total` and `first` included, the next value the offset sent (0 when none was) plus the
  * entries in `list`. `last`: as `page`, the next value read at `next` in the list's last record, by the cursor's
  * rules. `linkHeader`, `nextUrl`: the `Link` header's `rel="next"`, or the value at `next`, read on the base's origin
- * when a path, and kept under the base's path and `pathPrefix`. */
+ * when a path, and kept under the base's path and `pathPrefix`; with `more` (`nextUrl` only), as on `cursor`. */
 export type Paging = ({ kind: 'cursor'; next: Path; more?: Path; send: Where } & Without<'first' | 'zeroBased' | 'total'>)
   | ({ kind: 'page'; send: Where; list?: Path; more?: Path; total?: { pages: Path } | { entries: Path } }
     & ({ zeroBased?: true } & Without<'first'> | { first?: 1 } & Without<'zeroBased'>))
   | ({ kind: 'offset'; send: Where; list?: Path; more?: Path; first?: 0 | 1; total?: { pages: Path } | { entries: Path } } & Without<'zeroBased'>)
   | ({ kind: 'last'; next: Path; send: Where; list?: Path; more?: Path } & Without<'first' | 'zeroBased' | 'total'>)
   | ({ kind: 'linkHeader'; pathPrefix?: string } | { kind: 'nextUrl'; next: Path;
+  /** A falsy value ends the walk; a truthy one needs a link. */
+  more?: Path;
   /** A whole directory after the base's path, starting and ending with `/` (`/me/`). */
   pathPrefix?: string }) & Without<'first' | 'zeroBased' | 'total'>;
 /** Keys a paging kind never reads, so no entry declares one there. */

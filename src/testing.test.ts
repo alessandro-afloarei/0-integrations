@@ -797,6 +797,7 @@ describe('the answers a fake derives', () => {
       last: { kind: 'last', next: 'n', send: { query: 'after' }, list: 'items' },
       link: { kind: 'linkHeader' },
       next: { kind: 'nextUrl', next: 'links.next' },
+      flagged: { kind: 'nextUrl', next: 'next', more: 'has_more' },
     },
     operations: {
       'a.cursor': { path: '/cursor', paging: 'cursor', records: 'items', result: { items: item } },
@@ -809,11 +810,12 @@ describe('the answers a fake derives', () => {
       'a.last': { path: '/last', paging: 'last', records: 'items', result: { items: item } },
       'a.link': { path: '/link', paging: 'link', result: item },
       'a.next': { path: '/next', paging: 'next', records: 'data', result: { data: item } },
+      'a.flagged': { path: '/flagged', paging: 'flagged', records: 'data', result: { data: item } },
       'a.one': { path: '/one', result: { name: 'string', count: 'integer', ok: 'boolean', kind: 'fixed', tags: ['string'], 'note?': 'string' } },
       'a.none': { method: 'DELETE', path: '/none' },
     } });
 
-  test.each([['cursor', 2], ['page', 2], ['offset', 3], ['counted', 2], ['start', 3], ['numbered', 3], ['last', 3], ['link', 2], ['next', 2]] as const)(
+  test.each([['cursor', 2], ['page', 2], ['offset', 3], ['counted', 2], ['start', 3], ['numbered', 3], ['last', 3], ['link', 2], ['next', 2], ['flagged', 2]] as const)(
     'a %s operation answers two pages, then ends', async (kind, requests) => {
       const fake = fakeFetch(fakeProvider(pages, { key: 'k' }));
       const walked = [];
@@ -822,6 +824,13 @@ describe('the answers a fake derives', () => {
       expect(new Set(walked.map(record => JSON.stringify(record))).size).toBe(2);
       expect(fake.calls).toHaveLength(requests);
     });
+
+  test('a `nextUrl` shape with `more` answers page two with the flag false and its link still there', async () => {
+    const { fetch } = fakeFetch(fakeProvider(pages, { key: 'k' }));
+    const read = async (url: string) => (await fetch(url, { headers: { authorization: 'Bearer k' } })).json() as Promise<{ has_more: boolean; next: string }>;
+    const first = await read('https://api.pages.test/v1/flagged');
+    expect([first.has_more, (await read(first.next)).has_more, (await read(first.next)).next]).toEqual([true, false, first.next]);
+  });
 
   test('a paged shape whose first or total holds undefined is answered as one without the key', async () => {
     // What an app compiled without exactOptionalPropertyTypes, or written in JavaScript, may declare.

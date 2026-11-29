@@ -643,7 +643,7 @@ type Paging =
       total?: { pages: Path } | { entries: Path } }
   | { kind: 'last'; next: Path; send: Where; list?: Path; more?: Path }
   | { kind: 'linkHeader'; pathPrefix?: string; size?: Size }
-  | { kind: 'nextUrl'; next: Path; pathPrefix?: string };
+  | { kind: 'nextUrl'; next: Path; more?: Path; pathPrefix?: string };
 type Where = { query: string } | { body: Path } | { variables: string };
 type Size = { send: Where; value?: number };
 ```
@@ -725,7 +725,9 @@ a shape's `send` writes: the walk sends it.
   `variables` object or object on the path starts as `{}`.
 - `linkHeader` reads each answer and its `Link` header through the same classified call as any JSON read (an error
   answer still throws), follows the link-value whose `rel`, split on spaces, holds `next`, and stops when there is none.
-  `nextUrl` follows the link at `next` in the body, and stops when there is none.
+  `nextUrl` follows the link at `next` in the body, and stops when there is none. With `more` (`nextUrl` only), a
+  falsy value at that path ends the walk whatever `next` holds, and a truthy one with no link is `invalid_response`
+  (`cursor_missing`), as on `cursor`.
 - One rule for a next link, from either: one that starts with a single `/` (Shortcut's search answers "the URL path
   and query string for the next page") is read on the base's origin; a full URL is read as it is. Either must then stay on the
   base's origin and under the base's path and `pathPrefix` (a whole directory counted from the base URL's path), read

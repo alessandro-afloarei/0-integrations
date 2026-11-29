@@ -118,7 +118,11 @@ export async function* walk(http: HttpClient, shape: Paging, path: string, optio
     : async (link: string | undefined) => {
       const { data, headers } = await http.answer(link ?? path, link === undefined ? options : { ...options, query: {} });
       const next = shape.kind === 'linkHeader' ? relNext(headers.get('link')) : readPath(data, shape.next);
-      return { items: [data], skipped: [], cursor: followed(shape, http.baseUrl, next) };
+      // With `more`, as `nextCursor` reads it: a falsy one ends the list, a truthy one needs a link.
+      const more = shape.kind === 'nextUrl' && shape.more !== undefined ? Boolean(readPath(data, shape.more)) : undefined;
+      const cursor = more === false ? null : followed(shape, http.baseUrl, next);
+      if (more === true && cursor === null) throw new ProviderHttpError('invalid_response', null, 'cursor_missing');
+      return { items: [data], skipped: [], cursor };
     };
   for await (const page of paginate(load)) yield* page.items;
 }
