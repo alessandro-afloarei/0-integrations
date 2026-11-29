@@ -27,7 +27,11 @@ export const plain = defineProvider({
   identify: { request: { graphql: 'query MyWorkspace { myWorkspace { id name } }' }, id: 'data.myWorkspace.id', name: 'data.myWorkspace.name' },
   // A query's error code is in `extensions.code`: https://www.plain.com/docs/graphql/reporting
   errors: { detail: 'errors.0.extensions.code', failed: { path: 'errors.0' } },
-  webhook: { kind: 'hmac', header: 'plain-request-signature', deliveryId: { body: ['id'] } },
+  // Plain's webhooks SDK checks "the timestamp" within 300 s by default; read from the delivery attempt's time ("The
+  // time at which the delivery attempt was made"), as retries run for ~5 days:
+  // https://www.plain.com/docs/webhooks/sdk, https://www.plain.com/docs/webhooks
+  webhook: { kind: 'hmac', header: 'plain-request-signature', deliveryId: { body: ['id'] },
+    timestamp: { path: 'webhookMetadata.webhookDeliveryAttemptTimestamp', unit: 'iso8601' } },
   // Relay paging (https://www.plain.com/docs/graphql/pagination): `hasNextPage` is false on the last page when `first`
   // is sent, so the paged lists require it: https://relay.dev/graphql/connections.htm
   paging: { threads: { kind: 'cursor', next: 'data.threads.pageInfo.endCursor', more: 'data.threads.pageInfo.hasNextPage', send: { variables: 'after' } },
