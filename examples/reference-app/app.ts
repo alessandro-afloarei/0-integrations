@@ -154,7 +154,9 @@ export function referenceApp(config: AppConfig): Server {
         // A download's bytes go on as they arrive: a body cut short ends this answer short too, never as a whole file.
         const download = await answer as Response | null;
         if (download === null) { json(res, 404, { error: 'not_found' }); return; }
-        const length = download.headers.get('content-length');
+        // A body the platform decoded keeps the provider's length, which counts the encoded bytes: sent chunked instead.
+        const encoding = download.headers.get('content-encoding');
+        const length = encoding === null || encoding === 'identity' ? download.headers.get('content-length') : null;
         res.writeHead(200, { 'content-type': download.headers.get('content-type') ?? 'application/octet-stream', ...(length === null ? {} : { 'content-length': length }) });
         if (download.body === null) res.end();
         else pipeline(Readable.fromWeb(download.body as WebStream<Uint8Array>), res, error => { if (error) res.destroy(error); });
