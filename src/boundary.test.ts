@@ -147,7 +147,7 @@ const cases: Case[] = [
     refused: /invalid header name|request_failed/u },
   { name: 'startConnect', run: async w => startConnect(hosted, w.wrap({ clientId: 'c', redirectUri: CB, state: 's', values: { sub: 'acme' } }, 'input')), quiet: true },
   { name: 'startConnect whose values are read through a getter', run: async w => startConnect(hosted, w.wrap({ clientId: 'c', redirectUri: CB, state: 's', get values() { return { sub: 'acme' }; } }, 'input')), quiet: true },
-  { name: 'startConnect given a blank state', run: async w => startConnect(hosted, w.wrap({ clientId: 'c', redirectUri: CB, state: '', values: { sub: 'acme' } }, 'input')), refused: /state_required/u },
+  { name: 'startConnect given a blank state', run: async w => startConnect(hosted, w.wrap({ clientId: 'c', redirectUri: CB, state: '', values: { sub: 'acme' } }, 'input')), refused: /state_required/u, allowed: ['input.clientId'] },
   { name: 'startConnect given a value its URLs refuse', run: async w => startConnect(hosted, w.wrap({ clientId: 'c', redirectUri: CB, state: 's', values: { sub: '..' } }, 'input')), refused: /base_value_invalid/u },
   { name: 'an OAuth finish', run: async w => finishConnect(hosted, w.wrap({ client: { clientId: 'c', clientSecret: 's' }, code: 'k', redirectUri: CB, codeVerifier: 'v', fetch: w.fetch,
     onRevokeFailed: () => undefined, get values() { return { sub: 'acme' }; } }, 'input')) },
@@ -326,6 +326,20 @@ describe('what a step sends is what it read once, and checked, before a secret',
     for await (const answer of api.paginate('posted', '/list', { method: 'POST', json: body() })) expect(answer).toBeTypeOf('object');
     expect({ ...reads, requests: http.calls.length, keys, bodies: http.calls.map(sent => sent.body) })
       .toEqual({ token: 1, requests: 3, keys: ['', ''], bodies: ['{"key":"","q":1}', '{"key":"","q":1}', '{"key":"","q":1,"cursor":"c2"}'] });
+  });
+
+  it('startConnect reads and checks the client id before it awaits: one id read and zero requests, the id sent the id read and an id refused when read', async () => {
+    const http = answering();
+    let reads = 0;
+    const start = (id: string) => {
+      const options = { client: id, get clientId() { reads += 1; return this.client; }, redirectUri: CB, state: 's', values: { sub: 'acme' }, fetch: http.fetch };
+      const pending = startConnect(hosted, options);
+      options.client = 'later';
+      return pending;
+    };
+    const { url } = await start('one');
+    await expect(start('o\r\nne')).rejects.toThrow(/header_value_invalid/u);
+    expect({ reads, requests: http.calls.length, sent: new URL(url).searchParams.get('client_id') }).toEqual({ reads: 2, requests: 0, sent: 'one' });
   });
 
   it('a getter-backed client secret is read once a refresh, and a rotated one is sent by the next: two secret reads and two requests', async () => {

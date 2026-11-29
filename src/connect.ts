@@ -52,7 +52,7 @@ const plainOf = (entry: Entry, given: Values): Record<string, string> =>
 export function startConnect<const E extends Entry>(entry: E, ...options: ByKind<E, [options: OAuthStart<E>], []>):
   Promise<E extends Entry ? ByKind<E, Redirect<E>, Form> : never>;
 export async function startConnect(entry: Entry, options?: OAuthStart): Promise<ConnectStart> {
-  // Each option read once, here, the client id after every check that needs none: what is checked is what is sent.
+  // Each option read once, here, before the await: what is checked is what is sent.
   const given = options?.values ?? {};
   checkHosts(entry, given); // a form too: its fields are the sign-in's
   const [auth] = entry.auth;
@@ -60,10 +60,11 @@ export async function startConnect(entry: Entry, options?: OAuthStart): Promise<
   if (!options) throw new TypeError('oauth_options_required');
   const { redirectUri, state } = options;
   const values = plainOf(entry, given);
-  preflight(entry, values); // every URL, header and the credential; the consent URL then checks the id's
+  preflight(entry, values); // every URL, header and the credential, a stand-in id first
+  const { clientId } = options; // then the id, checked before the await: the id checked is the id sent
+  preflight(entry, values, clientId);
   const pkce = auth.pkce === false ? undefined : await pkcePair();
-  // The client id read once, by the consent URL, after every check that needs none.
-  const url = authorizeUrl(entry, { get clientId() { return options.clientId; }, redirectUri, state, values, scopes: entry.scopes?.default ?? [], ...(pkce ? { codeChallenge: pkce.challenge } : {}) });
+  const url = authorizeUrl(entry, { clientId, redirectUri, state, values, scopes: entry.scopes?.default ?? [], ...(pkce ? { codeChallenge: pkce.challenge } : {}) });
   return { kind: 'redirect', url: url.toString(), ...(pkce ? { codeVerifier: pkce.verifier } : {}), values };
 }
 
