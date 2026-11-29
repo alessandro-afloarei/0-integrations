@@ -4,7 +4,9 @@ permissions:
   contents: read
 jobs:
   check:
-    runs-on: ${{ vars.LINUX_RUNNER || 'ubuntu-latest' }}
+    # Public repo: pull requests from forks run on GitHub-hosted runners. A fork
+    # can still edit this line, so fork approval remains the real gate.
+    runs-on: ${{ (github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository) && vars.LINUX_RUNNER || 'ubuntu-latest' }}
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
@@ -15,7 +17,9 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm check
   e2e:
-    runs-on: ${{ vars.LINUX_RUNNER || 'ubuntu-latest' }}
+    # Public repo: pull requests from forks run on GitHub-hosted runners. A fork
+    # can still edit this line, so fork approval remains the real gate.
+    runs-on: ${{ (github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository) && vars.LINUX_RUNNER || 'ubuntu-latest' }}
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
