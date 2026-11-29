@@ -20,7 +20,9 @@ Nothing here is released yet.
   token is read.
 - Fix: a `token` sign-in's token function checks every URL of the entry, with the saved values it is given (a stand-in
   only for one absent), its headers and its credential template before it reads a secret or sends its token request,
-  and reads no value but a declared plain or saved one, once.
+  and reads no value but a declared plain or saved one, once. A token request's and a `client` revoke's body is filled
+  with stand-ins for its secrets first, so a plain value missing is refused before a secret is read; a connect's finish
+  checks the callback before the client id, and the verifier before the client secret or the code.
 - New: `oauth2.repeat` sends an authorize parameter again on the token requests: `scope` on the code exchange and the
   refresh, `redirect_uri` on the refresh, which then takes the app's `redirectUri` (`refreshGrant(entry, client,
   refreshToken, { values, redirectUri, fetch? })`).
