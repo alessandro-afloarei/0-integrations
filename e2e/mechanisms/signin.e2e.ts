@@ -239,10 +239,10 @@ test('a token function given a dot segment for its base sends no token request: 
   expect(world.seen.map(call => [call.method, call.url])).toEqual([['POST', tokenUrl]]);
 });
 
-test('a token request that repeats the scope and the redirect URI: both on the wire, and another redirect URI is a revoked grant', async () => {
-  const deputyish = defineProvider({ id: 'mech', name: 'Mechanism', scopes: { default: ['longlife_refresh_token'], requireGranted: true },
+test('a token request that repeats two scopes and the redirect URI: both on the wire, joined as declared, and another redirect URI is a revoked grant', async () => {
+  const deputyish = defineProvider({ id: 'mech', name: 'Mechanism', scopes: { default: ['a.read', 'b.read'], requireGranted: true },
     auth: [{ kind: 'oauth2', authorizeUrl: 'https://once.mech.test/my/oauth/login', tokenUrl: 'https://once.mech.test/my/oauth/access_token',
-      refreshUrl: 'https://{endpoint}/oauth/access_token', pkce: false, repeat: ['scope', 'redirect_uri'] }],
+      refreshUrl: 'https://{endpoint}/oauth/access_token', pkce: false, scopeSeparator: ',', repeat: ['scope', 'redirect_uri'] }],
     save: { endpoint: 'tokenAnswer.endpoint' }, http: { baseUrl: 'https://{endpoint}/api/v1', host: '*.mech.test' } });
   const redirectUri = 'https://app.mech.test/cb';
   let boundTo: string | null = null;
@@ -250,18 +250,18 @@ test('a token request that repeats the scope and the redirect URI: both on the w
     const form = new URLSearchParams(await request.text());
     if (form.get('grant_type') === 'authorization_code') boundTo = form.get('redirect_uri');
     else if (form.get('redirect_uri') !== boundTo) return Response.json({ error: 'invalid_grant' }, { status: 400 });
-    return Response.json({ access_token: 'd', refresh_token: 'dr', scope: 'longlife_refresh_token', endpoint: 'acme.au.mech.test' });
+    return Response.json({ access_token: 'd', refresh_token: 'dr', scope: 'a.read,b.read', endpoint: 'acme.au.mech.test' });
   };
   world.serve([{ url: 'https://once.mech.test/my/oauth/access_token', respond: token }, { url: 'https://acme.au.mech.test/oauth/access_token', respond: token }]);
   const start = await startConnect(deputyish, { clientId: 'cid', redirectUri, state: 's' });
-  expect(new URL(start.url).host).toBe('once.mech.test');
+  expect([new URL(start.url).host, new URL(start.url).searchParams.get('scope')]).toEqual(['once.mech.test', 'a.read,b.read']);
   const { values } = await finishConnect(deputyish, { client, code: 'c', redirectUri, fetch: world.fetch, onRevokeFailed: () => undefined });
   expect(values).toEqual({ endpoint: 'acme.au.mech.test' });
   await expect(refreshGrant(deputyish, client, 'dr', { values, redirectUri, fetch: world.fetch })).resolves.toMatchObject({ accessToken: 'd' });
   await expect(refreshGrant(deputyish, client, 'dr', { values, redirectUri: 'https://app.mech.test/other', fetch: world.fetch })).rejects.toBeInstanceOf(GrantRevoked);
   expect(world.seen.map(call => { const form = new URLSearchParams(call.body);
     return [call.url, form.get('grant_type'), form.get('scope'), form.get('redirect_uri')]; })).toEqual([
-    ['https://once.mech.test/my/oauth/access_token', 'authorization_code', 'longlife_refresh_token', redirectUri],
-    ['https://acme.au.mech.test/oauth/access_token', 'refresh_token', 'longlife_refresh_token', redirectUri],
-    ['https://acme.au.mech.test/oauth/access_token', 'refresh_token', 'longlife_refresh_token', 'https://app.mech.test/other']]);
+    ['https://once.mech.test/my/oauth/access_token', 'authorization_code', 'a.read,b.read', redirectUri],
+    ['https://acme.au.mech.test/oauth/access_token', 'refresh_token', 'a.read,b.read', redirectUri],
+    ['https://acme.au.mech.test/oauth/access_token', 'refresh_token', 'a.read,b.read', 'https://app.mech.test/other']]);
 });
