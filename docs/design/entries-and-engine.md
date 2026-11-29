@@ -113,9 +113,9 @@ and raw calls.
     and nothing is sent.
   - `http.baseUrl`: every plain field and every `save` key by its name. See "A base filled from a value" below.
   - `http.headers` values: every plain field and every `save` key by its name and, on an OAuth 2 sign-in,
-    `{clientId}` by its name. On a key or token sign-in `{clientId}` is a plain field of that name (Planday's customer
-    token); a header naming it on a sign-in that has neither is left out whole (Deel's organization token), as a header
-    naming a `save` key is left out of identify: the place decides, never the value. Each is filled from the connection's
+    `{clientId}` by its name. On a key or token sign-in `{clientId}` is a plain field of that name; a header naming it
+    on a sign-in that has neither is left out whole (Deel's organization token), as a header naming a `save` key is left
+    out of identify: the place decides, never the value. Each is filled from the connection's
     `values` on every request the entry's headers go to (a call, its redirect hops, a request revoke, a `token`
     sign-in's token request), before the token is read and before anything is sent; a missing or blank value is
     `template_missing`, as in a base, and nothing is sent. A header that names a `save` key is not sent on identify's
@@ -1237,7 +1237,7 @@ The core functions keep their names and take an entry. `ProviderDefinition`, `./
 | `oauth`, `credentials` | Driven by the entry. `refreshGrant(entry, client, refreshToken, { values, redirectUri?, fetch? })`. `revokeGrant(entry, { accessToken?, refreshToken?, client?, values, fetch? })` is the one revoke (`client` only for an RFC 7009 or a `client` revoke, or a request revoke whose headers name `{clientId}`); both take the connection's `values`, required for an entry with a plain field, optional with only saved keys, empty with neither: by RFC 7009, by request or signed by the client, as the entry declares; a 2xx, `invalid_grant`, a revoked grant and the entry's `goneErrors` are done, and an RFC 7009 revoke's 404 (a request or `client` revoke's 404 is a missing route, `not_found`); a `client` revoke counts `invalid_grant` only on a 400 or a 401 and a 2xx naming an RFC 6749 error as `request_failed`, and it and a request revoke read a 3xx, a 429 and a 5xx by their status and headers alone, before the body. |
 | `paginate` | Unchanged. The walker for the declared shapes is built on it. |
 | `webhooks` | `challengeAnswer(entry.webhook, request, secret)`, then `verifyWebhook(entry.webhook, request, secret)` and `deliveryId(entry.webhook, request)`, or `eventIds` for a delivery of many events. |
-| `client` (new) | `client(entry, options)` takes the HTTP client's options (`token`, `values?`, `baseUrl?`, `headers?`, `minIntervalMs?`, `beforeRequest?`, `fetch?`) and returns the typed operations, plus `json`, `request` and `paginate` for raw calls. `token` is a string or a function that renews it; a missing or blank one is refused when a request needs it (`token_missing`). `fetch` is the global one by default, or `guardedFetch` for an entry whose host is typed. |
+| `client` (new) | `client(entry, options)` takes the HTTP client's options (`token`, `values?`, `clientId?`, `baseUrl?`, `headers?`, `minIntervalMs?`, `beforeRequest?`, `fetch?`; `clientId` required where the entry's sign-in is OAuth 2 and its headers name `{clientId}`) and returns the typed operations, plus `json`, `request` and `paginate` for raw calls. `token` is a string or a function that renews it; a missing or blank one is refused when a request needs it (`token_missing`). `fetch` is the global one by default, or `guardedFetch` for an entry whose host is typed. |
 | `vault` | Unchanged. A connection's plain values are the app's to keep. |
 
 ```ts
