@@ -323,8 +323,8 @@ describe('guardedFetch is fetch for what the engine sends', () => {
       };
       const reads = { token: 0 };
       const http = createClient(standIn(), { token: () => { reads.token += 1; return Promise.resolve('t'); }, fetch: guardedFetch, headers: { 'Transfer-Encoding': 'chunked' } });
-      const raw = await http.json('/up', { method: 'POST', file: new Blob(['kit-bytes']), headers: { 'transfer-encoding': 'gzip, chunked' } });
-      const parts = await http.json('/up', { method: 'POST', parts: [['file', new Blob(['kit-bytes'])]] });
+      const raw = (await http.request('/up', { method: 'POST', file: new Blob(['kit-bytes']), headers: { 'transfer-encoding': 'gzip, chunked' } })).data;
+      const parts = (await http.request('/up', { method: 'POST', parts: [['file', new Blob(['kit-bytes'])]] })).data;
       const wire = [raw, parts].map(seen => seen as { length: string | null; chunked: string | null; bytes: number })
         .map(({ length, chunked, bytes }) => ({ length: length === String(bytes), chunked }));
       expect({ ...reads, hits, raw, wire }).toEqual({ token: 1, hits: 2, raw: { length: '9', chunked: null, bytes: 9 },
