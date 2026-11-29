@@ -166,6 +166,8 @@ the sweep calls through the app with the parameter filled whole and that literal
 The 429 step plays the first operation the engine reads as a read: its `kind`, else a GET; a POST or a GraphQL read
 included. A sign-in with no operation is not refreshed through the app, and one with no read (every operation a write,
 such as a call that spends credits) is not sent a 429: the sweep names each such step as skipped, with its reason.
+The write step answers the first write the engine reads as a write with a 429 that states a short wait, and expects it
+reported with one request: only a call marked idempotent is retried.
 
 The sweep cannot catch a wrong fact. It runs each entry against a fake derived from that same entry, so where an entry
 is wrong but agrees with itself (a path, a method, a host, a header name, where the credential goes, a parameter's name

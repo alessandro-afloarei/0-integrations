@@ -4,7 +4,7 @@ import { randomBytes } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
-import { signInWith, type Entry } from '0-integrations/catalogue';
+import { signInWith, type Entry, type Operation } from '0-integrations/catalogue';
 import { tokenSource } from '0-integrations/oauth';
 import { fakeDelivery, fakeProvider, kitValues, type RecordedCall } from '0-integrations/testing';
 import { createVault } from '0-integrations/vault';
@@ -138,7 +138,8 @@ describe.each(signIns)('$label', ({ entry, kind, first, one, label }) => {
 
   // The first read by the engine's own rule: its `kind`, else a GET that is no GraphQL query (a POST or a GraphQL read
   // included; a call that spends credits is a write, never retried).
-  const read = operations.find(([, op]) => (op.kind === undefined ? !('graphql' in op) && (op.method ?? 'GET') === 'GET' : op.kind === 'read'));
+  const reads = ([, op]: [string, Operation]) => (op.kind === undefined ? !('graphql' in op) && (op.method ?? 'GET') === 'GET' : op.kind === 'read');
+  const read = operations.find(reads);
   if (read) {
     const retries = one.http.retry !== undefined && one.http.retry.limit !== 0;
     test(retries ? 'retries a 429 that states its wait' : 'reports a 429, declaring no retry', async () => {
@@ -154,6 +155,22 @@ describe.each(signIns)('$label', ({ entry, kind, first, one, label }) => {
       else expect([response.status, await response.json()]).toEqual([429, { error: 'rate_limited' }]);
     });
   } else test.skip('is not sent a 429: the sign-in has no read to call');
+
+  // The first write by the same rule, answered 429 with a short stated wait: reported, and never sent again.
+  const write = operations.find(entry => !reads(entry));
+  if (write) {
+    test('reports a 429 on its first write, sent once', async () => {
+      const own = (asked: RecordedCall) => !credential(asked) && sentFor(write[1])(asked);
+      let played = 0;
+      world.script(own, (_request, response) => {
+        played += 1;
+        response.writeHead(429, { 'retry-after': '0.01', 'content-type': 'application/json' }).end('{}');
+      });
+      const before = world.seen.length;
+      const response = await call(write[0], sampleArgs(write[1]));
+      expect([played, world.seen.slice(before).filter(own).length, response.status]).toEqual([1, 1, 429]);
+    });
+  } else test.skip('is not sent a 429 on a write: the sign-in has no write to call');
 
   if (webhook) {
     test('takes a delivery signed as declared, refuses it tampered, and reads a replay by its delivery id', async () => {
