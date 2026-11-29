@@ -328,11 +328,11 @@ export function fakeProvider<const E extends Entry>(entry: E, data: { key: strin
   const urls = oauthUrls(entry);
   if (auth.kind === 'oauth2' && urls !== undefined) {
     // The client authentication the entry declares, encoded as RFC 6749 §2.3.1 says: a Basic header, the body's pair, or
-    // a public client's id alone; `'basicRaw'`, the Basic pair as given.
+    // a public client's id alone; `'basicRaw'`, the Basic pair as given, in UTF-8 as the engine sends it.
     const client = { headers: new Headers(), body: new URLSearchParams() };
     void (auth.clientAuth === 'none' ? oauth.None() : (auth.clientAuth?.startsWith('basic') ? oauth.ClientSecretBasic : oauth.ClientSecretPost)(clientSecret))(
       { issuer: '' }, { client_id: clientId }, client.body, client.headers);
-    if (auth.clientAuth === 'basicRaw') client.headers.set('authorization', `Basic ${btoa(`${clientId}:${clientSecret}`)}`);
+    if (auth.clientAuth === 'basicRaw') client.headers.set('authorization', `Basic ${Buffer.from(`${clientId}:${clientSecret}`).toString('base64')}`);
     // Each consent (RFC 6749 §4.1.1) issues its own code for the client, `code` first, then `<code>-2` and on, bound to the
     // redirect URI and the S256 challenge it was asked with (RFC 7636 §4.3), until it is granted once.
     const issued = new Map<string, { redirectUri: string; challenge: string | undefined }>();

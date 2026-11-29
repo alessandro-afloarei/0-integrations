@@ -574,6 +574,15 @@ describe('fakeProvider', () => {
     await expect(revokeGrant(split, { refreshToken: 'kit-refresh', client: kitClient, fetch })).resolves.toBeUndefined();
   });
 
+  test.each([['clé', 'sécret'], ['日本', '秘密']])("under raw Basic a client %s with secret %s is read as the engine sends it, UTF-8: the exchange is granted", async (clientId, clientSecret) => {
+    const rawly = defineProvider({ ...basicJson, auth: [{ kind: 'oauth2', authorizeUrl: 'https://basicjson.test/authorize',
+      tokenUrl: 'https://basicjson.test/token', clientAuth: 'basicRaw', pkce: false }] });
+    const client = { clientId, clientSecret };
+    const { fetch } = fakeFetch(fakeProvider(rawly, { key: 'k', client }));
+    await consent(rawly, fetch, clientId);
+    await expect(exchangeCode(rawly, client, { code: 'kit-code', redirectUri, fetch })).resolves.toMatchObject({ grant: { accessToken: 'k' } });
+  });
+
   test("clientAuth 'none': each request is answered with the client's id alone, and refused with a secret or Basic", async () => {
     const open = defineProvider({ ...basicJson, auth: [{ kind: 'oauth2', authorizeUrl: 'https://basicjson.test/authorize',
       tokenUrl: 'https://basicjson.test/token', clientAuth: 'none' }], revoke: { url: 'https://basicjson.test/revoke', token: ['refresh'] } });
