@@ -881,8 +881,9 @@ is null when the list is missing or is no list. `deliveryId` is null for such a 
    is the signed content, so `{timestamp}` is not in `signed` beside a `path`. It is checked within `toleranceSeconds` of
    now like any timestamp, and is never `unchecked`: a body time the page asks no check of is no timestamp to declare.
    The signature is compared first and the body parsed only when it matches, so an unauthenticated body is never read.
-   The declaration and the request are read once, before the secret keys the signature; the body's bytes are copied
-   once, and every check of the body reads that copy.
+   The declaration and the request are read once, before the secret keys the signature: each key of the declaration
+   and its timestamp by name, own or inherited, and the body's bytes copied once, every check of the body reading that
+   copy.
    `verifyWebhook` is `false` for an app's own declaration whose `signed` lacks `{body}`, or lacks `{timestamp}` beside
    a timestamp; any other name in `signed` is signed as written. With `unchecked: true` (`hmac` only: Qonto's and Dixa's
    `t`, Close's header), the timestamp is signed as received and its age is never compared: no unit and no tolerance. It

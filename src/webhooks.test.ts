@@ -1331,6 +1331,18 @@ test('a declaration that writes `timestamp: undefined`, as an app built without 
     .toEqual([true, false]);
 });
 
+test("hostile: a body time declared on a prototype, not enumerable, or with its `path` inherited still checks the age: fresh true, an hour old false; a getter on the prototype is read once, its first answer deciding", () => {
+  const timestamp = { path: 'timestamp', unit: 'iso8601', toleranceSeconds: 60 } as const;
+  const rest = { kind: 'hmac', header: 'x-signature' } as const;
+  const [fresh, stale] = [`{"timestamp":"${iso(now * 1000)}"}`, `{"timestamp":"${iso(now * 1000 - 3_600_000)}"}`].map(bodySigned);
+  const declared = [Object.assign(Object.create({ timestamp }) as object, rest), Object.defineProperty({ ...rest }, 'timestamp', { value: timestamp }),
+    { ...rest, timestamp: Object.assign(Object.create({ path: 'timestamp' }) as object, { unit: 'iso8601', toleranceSeconds: 60 }) }] as Webhook[];
+  expect(declared.map(webhook => [fresh, stale].map(delivery => verifyWebhook(webhook, delivery as WebhookRequest, secret)))).toEqual(Array(3).fill([true, false]));
+  let reads = 0;
+  const changing = Object.assign(Object.create({ get timestamp() { reads += 1; return reads === 1 ? timestamp : undefined; } }) as object, rest) as Webhook;
+  expect([verifyWebhook(changing, stale as WebhookRequest, secret), reads]).toEqual([false, 1]);
+});
+
 test("hostile: an app's own unchecked timestamp with only digits between it and the body or the URL is false, genuine or moved: `{body}0{timestamp}`, `{timestamp}0{body}`, `{url}{timestamp}`; zero secret reads and zero requests", () => {
   const unchecked = (signed: string): Webhook => ({ kind: 'hmac', header: 'x-s', signed, timestamp: { header: 'x-t', unchecked: true } });
   const sent = (signature: string, raw: string, t: string, url = 'https://app.test/webhook') => ({ ...request({ 'x-s': signature, 'x-t': t }, Buffer.from(raw)), url });

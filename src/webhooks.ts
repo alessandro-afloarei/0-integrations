@@ -15,6 +15,14 @@ const TRADES_BYTES = /\{(?:body|url|method)\}\d*\{timestamp\}|\{timestamp\}(?:\d
 /** A part of the request on each side of a timestamp, checked or not: the literals between may stand inside either. */
 const BOTH_SIDES = /\{(?:body|url|method)\}.*\{timestamp\}.*\{(?:body|url|method)\}/su;
 
+/** The keys `verifyWebhook` reads of a declaration, and of its timestamp. */
+const WEBHOOK_KEYS = ['kind', 'header', 'signed', 'prefix', 'encoding', 'hash', 'secret', 'part', 'between', 'timestamp', 'deliveryId'];
+const TIMESTAMP_KEYS = ['header', 'part', 'path', 'unit', 'toleranceSeconds', 'unchecked'];
+/** The `keys` that `from` has, own or inherited, each read once into a plain object. */
+const readOnce = (from: object, keys: readonly string[]) => {
+  const source = Object(from) as Record<string, unknown>;
+  return Object.fromEntries(keys.filter(key => key in source).map(key => [key, source[key]]));
+};
 const sha256 = (value: string) => createHash('sha256').update(value).digest();
 /** Standard Webhooks read as the HMAC it is: `<set>-signature` lists `v1,<base64>` pieces with spaces between, over
  * `<set>-id.<set>-timestamp.<body>`, keyed with the secret's base64. */
@@ -22,10 +30,13 @@ const STANDARD = (set: string): Extract<Webhook, { kind: 'hmac' }> => ({ kind: '
   signed: '{timestamp}.{body}', encoding: 'base64', secret: 'base64', part: 'v1', timestamp: { header: `${set}-timestamp` } });
 
 export function verifyWebhook(given: Webhook, request: WebhookRequest, secret: string): boolean {
-  // The declaration and the request read once, the timestamp too: a getter's second answer never decides. An app built
-  // without `exactOptionalPropertyTypes`, or in JavaScript, may write `timestamp: undefined`, which is no timestamp.
-  const webhook = { ...given };
-  if ('timestamp' in webhook && (webhook.timestamp as object | undefined) !== undefined) webhook.timestamp = { ...webhook.timestamp };
+  // The declaration and the request read once, the timestamp too, each key by name, own or inherited: a getter's second
+  // answer never decides, and a timestamp on a prototype still applies. An app built without
+  // `exactOptionalPropertyTypes`, or in JavaScript, may write `timestamp: undefined`, which is no timestamp.
+  const webhook = readOnce(given, WEBHOOK_KEYS) as Webhook;
+  if ('timestamp' in webhook && (webhook.timestamp as object | undefined) !== undefined) {
+    webhook.timestamp = readOnce(webhook.timestamp, TIMESTAMP_KEYS) as NonNullable<typeof webhook.timestamp>;
+  }
   const { method, url, headers } = request;
   // The body copied once: the first-byte guard, the signature and the parse read these bytes, whatever later happens to
   // a buffer the caller shares.
