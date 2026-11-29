@@ -1,7 +1,7 @@
 # Providers
 
-Generated from `src/catalogue/` by `pnpm providers`: do not edit. 253 providers: 253 declared, 0 recorded;
-1451 typed operations; webhooks: basic 6, ed25519 1, hmac 83, standard 13, token 12. What waits is in the [waiting list](waiting-list.md).
+Generated from `src/catalogue/` by `pnpm providers`: do not edit. 254 providers: 254 declared, 0 recorded;
+1457 typed operations; webhooks: basic 6, ed25519 1, hmac 84, standard 13, token 12. What waits is in the [waiting list](waiting-list.md).
 
 | Provider | Categories | Sign-in | Operations | Webhook | Tier |
 |---|---|---|---|---|---|
@@ -197,6 +197,7 @@ Generated from `src/catalogue/` by `pnpm providers`: do not edit. 253 providers:
 | [Recall.ai](https://docs.recall.ai/reference/authentication) | meetings | key | recordings.list, recordings.get, transcripts.get | standard | declared |
 | [Recruitee](https://docs.recruitee.com/reference/getting-started) | hr | key | offers.list, offers.get, candidates.list, candidates.get, candidates.create, placements.list, stages.list | hmac | declared |
 | [Recurly](https://recurly.com/developers/api/v2021-02-25/) | finance | key | accounts.list, accounts.get, accounts.create, invoices.list, invoices.get, transactions.list, transactions.get, subscriptions.list, subscriptions.get, plans.list | basic | declared |
+| [Remote](https://developer.remote.com/docs/authorization-code-flow) | hr | OAuth 2, key | employments.list, employments.get, companyDepartments.list, timeoff.list, timeoff.get, timeoffTypes.list | hmac | declared |
 | [Render](https://api-docs.render.com/reference/authentication) | code | key | deploys.list, deploys.get, deploys.create, services.list | standard | declared |
 | [Reply.io](https://docs.reply.io/api-reference/authentication) | sales | key | sequences.list, contacts.list, contacts.get, contacts.create, contacts.update, contactLinks.create | — | declared |
 | [Resend](https://resend.com/docs/api-reference/introduction) | mail | OAuth 2, key | emails.list, emails.get, domains.list, emails.create | standard | declared |
