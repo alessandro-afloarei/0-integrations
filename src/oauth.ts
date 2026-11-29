@@ -2,7 +2,7 @@ import * as oauth from 'oauth4webapi';
 import { lookupNames } from './account.js';
 import type { Entry, Kept, Plain, Values, ValuesOption, When } from './catalogue.js';
 import { GrantRevoked, ProviderHttpError } from './errors.js';
-import { callBase, callRequest, createClient, defaultFetch, filledBase, filledHeaders, preflight, type ProviderResponse } from './http.js';
+import { callBase, callRequest, checkSigned, createClient, defaultFetch, filledBase, filledHeaders, preflight, type ProviderResponse } from './http.js';
 import { classify, codeOf, readCappedBody, responseJson, safeDetail, sentWith } from './http-response.js';
 import { checkHosts, ENGINE_PARAMS, fill, holds, namedHosts, oauthUrls, parseJson, placeholders, plainFields, plainValue, readPath, readValues } from './rules.js';
 
@@ -294,6 +294,7 @@ export async function revokeGrant<const E extends Entry>(entry: E, input: { acce
       // Every URL filled and checked with a stand-in id, before the client id or a token is read; then plain values and
       // `{clientId}` fill its URL, never the secret or the token.
       const { config } = endpoints(entry, values);
+      checkSigned(entry, values); // and its body, a stand-in for the token and the client's
       const { client: signed } = revoke;
       const { clientId } = client; // read once: the id its URL takes is the id sent and kept from any detail
       const url = endpoints(entry, values, clientId).clientRevoke?.href ?? '';

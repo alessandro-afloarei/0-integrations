@@ -1649,3 +1649,32 @@ describe('each OAuth 2 step reads each input once, before the secrets it refuses
     expect({ ...reads, requests: http.calls.length }).toEqual({ clientId: 0, secret: 0, code: 0, requests: 0 });
   });
 });
+
+describe('a request the engine signs is filled with stand-ins for its secrets before one is read', () => {
+  const sited = defineProvider({ id: 'sited', name: 'Sited', fields: [{ name: 'site', title: 'Site' }, { name: 'clientSecret', title: 'Secret', secret: true }],
+    auth: [{ kind: 'token', request: { url: 'https://login.sited.test/token', body: { secret: '{clientSecret}', site: '{site}' } } }],
+    http: { baseUrl: 'https://api.sited.test' } });
+  const signing = defineProvider({ id: 'signing', name: 'Signing', scopes: { default: [] }, fields: [{ name: 'site', title: 'Site' }],
+    auth: [{ kind: 'oauth2', authorizeUrl: 'https://id.signing.test/a', tokenUrl: 'https://id.signing.test/t' }],
+    revoke: { client: { url: 'https://id.signing.test/revoke', token: 'access', body: { token: '{token}', client_secret: '{clientSecret}', site: '{site}' } } },
+    http: { baseUrl: 'https://api.signing.test' } });
+
+  test.each<[string, Record<string, unknown>]>([['missing', {}], ['of another type', { site: true }]])(
+    'hostile: a token request whose body names a plain value %s is template_missing with zero secret reads and zero requests', async (_, values) => {
+      const http = fakeFetch([{ url: /./u, respond: () => Response.json({ access_token: 't' }) }]);
+      let reads = 0;
+      await expect(tokenSource(sited, { secret: { get clientSecret() { reads += 1; return 's'; } }, values: values as { site: string }, fetch: http.fetch })())
+        .rejects.toThrow(new TypeError('template_missing: sited {site}'));
+      expect({ reads, requests: http.calls.length }).toEqual({ reads: 0, requests: 0 });
+    });
+
+  test.each<[string, Record<string, unknown>]>([['missing', {}], ['of another type', { site: true }]])(
+    'hostile: a client revoke whose body names a plain value %s is template_missing with zero token, client id and client secret reads and zero requests', async (_, values) => {
+      const http = fakeFetch([{ url: /./u, respond: () => new Response(null, { status: 204 }) }]);
+      const reads = { token: 0, clientId: 0, secret: 0 };
+      const client = { get clientId() { reads.clientId += 1; return 'c'; }, get clientSecret() { reads.secret += 1; return 's'; } };
+      await expect(revokeGrant(signing, { get accessToken() { reads.token += 1; return 'a'; }, client, values: values as { site: string }, fetch: http.fetch }))
+        .rejects.toThrow(new TypeError('template_missing: signing {site}'));
+      expect({ ...reads, requests: http.calls.length }).toEqual({ token: 0, clientId: 0, secret: 0, requests: 0 });
+    });
+});

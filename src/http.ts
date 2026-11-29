@@ -238,11 +238,23 @@ function checkUrls(entry: Entry, values: Values, clientId?: string): void {
   }
 }
 
+/** The requests the engine signs that the entry declares (a token request, a `client` revoke), each body value and Basic
+ * filled as it will be, a stand-in for each secret it names: a plain value missing is refused before a secret is read. */
+export function checkSigned(entry: Entry, values: Values): void {
+  const [auth] = entry.auth;
+  const filled = ({ body, basic = ['', ''] }: { body: Readonly<Record<string, string>>; basic?: readonly [string, string] }, secrets: string[]) => {
+    for (const template of [...Object.values(body), ...basic]) fill(template, name => (secrets.includes(name) ? 'secret' : plainValue(values, name)), entry.id);
+  };
+  if (auth.kind === 'token') filled(auth.request, (entry.fields ?? []).filter(field => field.secret).map(field => field.name));
+  if (entry.revoke !== undefined && 'client' in entry.revoke) filled(entry.revoke.client, ['token', 'clientId', 'clientSecret']);
+}
+
 /** The check a sign-in step (a connect's start and finish, a token request) runs over its values before it reads the client
- * id (a stand-in where none is given), a secret or the token: every URL the entry declares (`checkUrls`), its
- * `http.headers` (the saved ones left out) and its credential, each as it will be sent. The headers, filled. */
+ * id (a stand-in where none is given), a secret or the token: every URL the entry declares (`checkUrls`), the requests it
+ * signs, its `http.headers` (the saved ones left out) and its credential, each as it will be sent. The headers, filled. */
 export function preflight(entry: Entry, values: Values, clientId?: string): [name: string, value: string][] {
   checkUrls(entry, values, clientId);
+  checkSigned(entry, values);
   const headers = filledHeaders(entry, values, true, clientId ?? 'client');
   checkCredential(entry, values);
   return headers;

@@ -1251,6 +1251,15 @@ describe('a value the callback carries, as one segment of the base', () => {
   const finish = (callback: URLSearchParams, fetch: typeof globalThis.fetch, onRevokeFailed = vi.fn()) =>
     finishConnect(realm, { client, code: 'c', redirectUri: 'https://app.test/cb', callback, fetch, onRevokeFailed });
 
+  it.each([['missing', ''], ['twice', 'realmId=R1&realmId=R2'], ['a dot segment', 'realmId=..']])(
+    'hostile: a callback value %s is refused with zero client id, client secret and code reads and zero requests', async (_, query) => {
+      const fake = routes();
+      const reads = { clientId: 0, secret: 0, code: 0 };
+      await expect(finishConnect(realm, { client: { get clientId() { reads.clientId += 1; return 'c'; }, get clientSecret() { reads.secret += 1; return 's'; } },
+        get code() { reads.code += 1; return 'c'; }, redirectUri: 'https://app.test/cb', callback: new URLSearchParams(query), fetch: fake.fetch, onRevokeFailed: vi.fn() })).rejects.toThrow();
+      expect({ ...reads, requests: fake.calls.length }).toEqual({ clientId: 0, secret: 0, code: 0, requests: 0 });
+    });
+
   it('keeps the value, identifies on the base it fills, and never sends it to the token URL', async () => {
     const fake = routes();
     await expect(finish(new URLSearchParams({ code: 'c', state: 's', realmId: 'R1' }), fake.fetch))
@@ -1552,6 +1561,15 @@ describe("the app's client id in an authorize URL's path and in a header every c
       get code() { reads.code += 1; return 'c'; }, get codeVerifier() { reads.verifier += 1; return 'v'.repeat(43); } });
     return { reads, finished };
   };
+
+  it('hostile: a finish without its verifier is code_verifier_required with the client id read once, zero client secret and code reads and zero requests', async () => {
+    const http = routes();
+    const reads = { clientId: 0, secret: 0, code: 0 };
+    await expect(finishConnect(pathed, { fetch: http.fetch, redirectUri: callback, onRevokeFailed: vi.fn(),
+      client: { get clientId() { reads.clientId += 1; return 'kit-client'; }, get clientSecret() { reads.secret += 1; return 'secret'; } },
+      get code() { reads.code += 1; return 'c'; } })).rejects.toThrow(new TypeError('code_verifier_required'));
+    expect({ ...reads, requests: http.calls.length }).toEqual({ clientId: 1, secret: 0, code: 0, requests: 0 });
+  });
 
   it.each([['a/b', 'a%2Fb'], ['a?b', 'a%3Fb'], ['a b', 'a%20b'], ['kit-client', 'kit-client']])(
     'a client id %j fills the authorize path as one encoded segment', async (clientId, segment) => {

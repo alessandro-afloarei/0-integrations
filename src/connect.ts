@@ -92,21 +92,24 @@ export async function finishConnect(entry: Entry, input: Omit<OAuthFinish, 'clie
   // Read again, as a stored value is trusted no more than a typed one: the token URL is filled from these.
   const values = plainOf(entry, input.values ?? {});
   preflight(entry, values); // as at the start, before the client id is read
-  const { client: given } = input;
-  const { clientId } = given; // read once: the id checked is the id the exchange and the cleanup revoke send
-  // Then with the id, before the code, the verifier or the client secret is read: a hostile value never costs a grant
-  // cleanup cannot revoke.
-  preflight(entry, values, clientId);
-  // A value the callback carries: exactly one, not blank, filling the base, before the code is read (a caller's is ignored).
+  // A value the callback carries: exactly one, not blank, filling the base, before the client id is read (a caller's is
+  // ignored).
   const carried = Object.fromEntries(callbackNames(entry).map(name => {
     const [value = '', ...more] = input.callback?.getAll(name) ?? [];
     if (more.length > 0 || value.trim() === '') throw new ProviderHttpError('invalid_response', null, 'missing_fields');
     return [name, value];
   }));
   if (Object.keys(carried).length > 0) filledBase(entry, { ...values, ...carried });
+  const { client: given } = input;
+  const { clientId } = given; // read once: the id checked is the id the exchange and the cleanup revoke send
+  // Then with the id, before the code, the verifier or the client secret is read: a hostile value never costs a grant
+  // cleanup cannot revoke.
+  preflight(entry, values, clientId);
+  const { codeVerifier } = input; // read once, before the client secret and the code: a missing one is refused unread
+  if (auth.pkce !== false && !codeVerifier?.trim()) throw new TypeError('code_verifier_required');
   // Typed by its entry: a public client's has no secret, and an untyped caller's is never read for one.
   const client = (auth.clientAuth === 'none' ? { clientId } : { clientId, clientSecret: (given as Partial<OAuthClient>).clientSecret }) as OAuthClient;
-  const { grant, extras } = await exchangeCode(entry, client, { ...input, values, fetch });
+  const { grant, extras } = await exchangeCode(entry, client, { code: input.code, codeVerifier, redirectUri: input.redirectUri, values, fetch });
   // A host the token answer names (Wrike's data centre) is kept before identify, which sends to it; never a caller's.
   const named = Object.fromEntries(Object.entries(namedHosts(entry)).map(([name, path]) => [name, readPath({ tokenAnswer: extras }, path)]));
   try {
