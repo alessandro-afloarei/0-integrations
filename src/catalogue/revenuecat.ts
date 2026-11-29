@@ -1,8 +1,8 @@
 import { defineProvider } from '../catalogue.js';
 
-/** RevenueCat, REST API v2, by OAuth 2 alone, for a client other developers connect (RevenueCat Support registers the
- * client: "Contact our support team to register your client"); a token reaches every project of its developer, and each
- * call names its project; reads only. A 429 states `Retry-After` in seconds; lists follow `next_page`
+/** RevenueCat, REST API v2, by OAuth 2 alone, for a client other developers connect (RevenueCat Support registers it:
+ * "Contact our support team to register your client"); a token is the developer's, limited to the projects and scopes
+ * granted at consent; calls name a project; reads only. A 429 states `Retry-After` in seconds; lists follow `next_page`
  * (https://www.revenuecat.com/docs/api-v2); webhook signing: https://www.revenuecat.com/docs/integrations/webhooks */
 const customer = { id: 'string', project_id: 'string', first_seen_at: 'integer', 'last_seen_at?': 'integer',
   'last_seen_country?': 'string', 'last_seen_platform?': 'string' } as const;
