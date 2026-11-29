@@ -67,6 +67,7 @@ export const toggl = defineProvider({
     'timeEntries.update': { docs: `${ref}/time_entries/`, kind: 'write', method: 'PUT',
       path: '/workspaces/{workspaceId}/time_entries/{time_entry_id}',
       params: { ...workspaceId, time_entry_id: { in: 'path', type: 'integer', required: true },
+        workspace_id: { in: 'body', type: 'integer', required: true, description: 'Workspace ID, required.' },
         start: { in: 'body', type: 'string', description: 'In UTC: 2006-01-02T15:04:05Z.' }, ...written,
         tag_action: { in: 'body', type: 'string', enum: ['add', 'delete'], description: 'Whether tag_ids are added or removed.' } },
       result: timeEntry },
