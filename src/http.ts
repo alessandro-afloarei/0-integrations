@@ -85,13 +85,26 @@ function unescaped(bytes: Buffer): Buffer {
 }
 const asciiSpace = (byte: number | undefined) => byte === 0x20 || (byte !== undefined && byte >= 0x09 && byte <= 0x0d);
 const UTF8 = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
-/** Bytes in one case: valid UTF-8 as its text's lower case (`É` is `é`), any other each ASCII letter's. */
-function lowered(bytes: Buffer): Buffer {
+/** The UTF-8 sequence's text at a lead byte, or undefined where the bytes there are no well-formed sequence. */
+function sequenceAt(bytes: Buffer, at: number): [text: string, length: number] | undefined {
+  const lead = bytes[at] ?? 0;
+  const length = lead < 0x80 ? 1 : lead >= 0xc2 && lead <= 0xdf ? 2 : lead >= 0xe0 && lead <= 0xef ? 3 : lead >= 0xf0 && lead <= 0xf4 ? 4 : 0;
   try {
-    return Buffer.from(UTF8.decode(bytes).toLowerCase(), 'utf8');
+    return length === 0 ? undefined : [UTF8.decode(bytes.subarray(at, at + length)), length];
   } catch {
-    return Buffer.from(bytes.map(byte => (byte >= 0x41 && byte <= 0x5a ? byte + 0x20 : byte)));
+    return undefined; // a short, overlong or surrogate sequence
   }
+}
+/** Bytes in one case, sequence by sequence: each well-formed UTF-8 sequence its text's lower case (`É` is `é`, `A` is
+ * `a`), each other byte kept as it is, so no byte elsewhere turns the folding off. */
+function lowered(bytes: Buffer): Buffer {
+  const out: Buffer[] = [];
+  for (let at = 0; at < bytes.length;) {
+    const sequence = sequenceAt(bytes, at);
+    out.push(sequence === undefined ? bytes.subarray(at, at + 1) : Buffer.from(sequence[0].toLowerCase(), 'utf8'));
+    at += sequence?.[1] ?? 1;
+  }
+  return Buffer.concat(out);
 }
 /** The one normalisation a foreign `Location` and the credential's forms are compared in, as BYTES, never as text: each
  * byte sequence a string stands for (its UTF-8, as a URL encodes it, and, when every code unit is one byte, those bytes,

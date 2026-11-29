@@ -2137,6 +2137,7 @@ describe("a download's redirect to another origin", () => {
   const echoes = (value: string) => [['raw, its UTF-8 bytes', Buffer.from(value, 'utf8').toString('latin1')], ['UTF-8 encoded', encodeURIComponent(value)],
     ['UTF-8 encoded, lower hex', lowerHex(encodeURIComponent(value))], ['encoded twice', encodeURIComponent(encodeURIComponent(value))],
     ['in upper case, raw', Buffer.from(value.toUpperCase(), 'utf8').toString('latin1')], ['in upper case, UTF-8 encoded', encodeURIComponent(value.toUpperCase())],
+    ['in upper case, beside a byte that is no UTF-8', `${encodeURIComponent(value.toUpperCase())}&x=%FF`],
     ...oneByte(value) ? [['raw, one byte a character', value], ['its one-byte form encoded', latin1(value)]] : []] as [string, string][];
   test.each(Object.keys(sending).flatMap(place => wide.filter(value => place === 'a query' || oneByte(value))
     .flatMap(value => echoes(value).map(([how, held]) => [place, value, how, held] as const))))(
