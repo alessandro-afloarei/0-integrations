@@ -12,7 +12,8 @@ expiresIn?, operations? })` returns routes for `fakeFetch`. They answer for one 
 header, Basic or the query, the base filled from `values` with the engine's own rules): a request without it is 401
 `{ "error": "unauthorized" }`, and so is one whose templated `http.headers` differ from those the engine fills from
 `values`, compared as `Headers` sends them, outer spaces trimmed (one naming a saved value is checked on operations
-alone: identify makes the value). For a `token` entry, `key` is the value of its secret field (a client secret, a
+alone: identify makes the value). A `content-type` filled from a value is not compared: its label is the engine's or
+the app's to set. For a `token` entry, `key` is the value of its secret field (a client secret, a
 password); for an OAuth 2 entry, the access token its token URL gives.
 
 - Identify's request answers `account`, or by default `kit-account` at the answer paths of `identify.id` and

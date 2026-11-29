@@ -542,6 +542,38 @@ describe('fakeProvider', () => {
     await expect(client(typed, { token: 'k', values, fetch }).me.get({ scope: 'a' })).resolves.toMatchObject({ asked: { variables: { scope: 'a' } } });
   });
 
+  // A templated `content-type` is a label the engine (a form's own type) or the app may set: never compared. Every other
+  // templated header still is.
+  const tenanted = defineProvider({ id: 'tenanted', name: 'Tenanted', fields: [{ name: 'encoding', title: 'Encoding' }, { name: 'tenant', title: 'Tenant' },
+    { name: 'apiKey', title: 'API key', secret: true }], auth: [{ kind: 'key' }],
+  http: { baseUrl: 'https://api.tenanted.test', bases: { graph: 'https://api.tenanted.test/graphql' }, headers: { 'content-type': 'application/{encoding}', 'x-tenant': '{tenant}' } },
+  operations: {
+    'tags.create': { method: 'POST', kind: 'write', path: '/tags', params: { name: { in: 'form', type: 'string', required: true } } },
+    'notes.create': { method: 'POST', kind: 'write', path: '/notes', params: { name: { in: 'body', type: 'string', required: true } } },
+    'me.get': { graphql: 'query Me { me { id } }', base: 'graph', params: { scope: { in: 'variables', type: 'string', required: true } } } } });
+  const tenantedValues = { encoding: 'kit-encoding', tenant: 'kit-tenant' };
+
+  type Tenanted = ReturnType<typeof client<typeof tenanted>>;
+  const ownType = { 'content-type': 'application/vnd.api+json' };
+  test.each([
+    ['a form body', {}, (c: Tenanted) => c.tags.create({ name: 'a' }), { body: { name: 'a' } }],
+    ["a client's own type on a JSON body", ownType, (c: Tenanted) => c.notes.create({ name: 'a' }), { body: { name: 'a' } }],
+    ["a client's own type on a GraphQL query", ownType, (c: Tenanted) => c.me.get({ scope: 'a' }), { body: { variables: { scope: 'a' } } }],
+  ])('an entry whose `content-type` is a template is answered for %s', async (_, headers, call, answer) => {
+    const echo = (sent: FakeCall) => ({ body: sent.body });
+    const { fetch } = fakeFetch(fakeProvider(tenanted, { key: 'k', values: tenantedValues, operations: { 'tags.create': echo, 'notes.create': echo, 'me.get': echo } }));
+    await expect(call(client(tenanted, { token: 'k', values: tenantedValues, headers, fetch }))).resolves.toMatchObject(answer);
+  });
+
+  test('hostile: on an entry whose `content-type` is a template, another templated header with the wrong value is 401 on every route', async () => {
+    const { fetch, calls } = fakeFetch(fakeProvider(tenanted, { key: 'k', values: tenantedValues }));
+    const wrong = client(tenanted, { token: 'k', values: { ...tenantedValues, tenant: 'other' }, fetch });
+    await expect(wrong.tags.create({ name: 'a' })).rejects.toMatchObject({ code: 'rejected' });
+    await expect(wrong.notes.create({ name: 'a' })).rejects.toMatchObject({ code: 'rejected' });
+    await expect(wrong.me.get({ scope: 'a' })).rejects.toMatchObject({ code: 'rejected' });
+    expect(calls.map(call => call.headers['x-tenant'])).toEqual(['other', 'other', 'other']);
+  });
+
   test("a client that sends its JSON under another `content-type` is answered: an operation's body, on an entry that declares none", async () => {
     const plain = defineProvider({ id: 'plain', name: 'Plain', auth: [{ kind: 'key' }], http: { baseUrl: 'https://api.plain.test' }, operations: {
       'notes.create': { method: 'POST', kind: 'write', path: '/notes', params: { name: { in: 'body', type: 'string', required: true } } } } });
