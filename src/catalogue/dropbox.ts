@@ -1,9 +1,9 @@
 import { defineProvider } from '../catalogue.js';
 
-/** Dropbox on a person's own grant. An app is in development status until it links 50 people, then has two weeks to
- * pass Dropbox's production review. `files.content.read` also reads every file's content; `files.content.write` also
- * deletes, moves and copies files (sharing has its own scopes). No team header is sent (`Dropbox-API-Select-User`,
- * `-Admin`). `preview_url`, `sharing_info`, `profile_photo_url` and `referral_link` are left out. */
+/** Dropbox on a person's own grant; once an app links 50 people it has two weeks to pass Dropbox's production review.
+ * An App folder app reaches only its own folder, a Full Dropbox app every file. `files.content.read` reads content;
+ * `files.content.write` also overwrites, deletes, moves and copies (sharing has its own scopes). No team header is sent
+ * (`Dropbox-API-Select-User`, `-Admin`). `preview_url`, `sharing_info`, `profile_photo_url`, `referral_link`: out. */
 const ref = 'https://docs.dropboxapi.com/dropbox-api/api-reference/user-endpoints';
 
 export const dropbox = defineProvider({
