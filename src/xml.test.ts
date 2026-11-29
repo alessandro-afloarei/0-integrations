@@ -1,3 +1,5 @@
+import { spawnSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
 import { describe, expect, test } from 'vitest';
 import { readXml } from './xml.js';
 
@@ -89,4 +91,50 @@ describe('hostile: each answer that is not plain element-only XML is refused', (
     expect(readXml(`<a${' b="1"'.repeat(500_000)}/>`)).toEqual({ a: '' });
     expect(performance.now() - started).toBeLessThan(2000);
   });
+});
+
+describe('references decoded in bounded memory, to the same text as before', () => {
+  // The decoding the reader had before it wrote code units into one buffer: one regex match, and its strings, per reference.
+  const ENTITIES = new Map([['lt', '<'], ['gt', '>'], ['amp', '&'], ['quot', '"'], ['apos', "'"]]);
+  const allowed = (point: number) => point === 0x9 || point === 0xa || point === 0xd || (point >= 0x20 && point <= 0xd7ff)
+    || (point >= 0xe000 && point <= 0xfffd) || (point >= 0x10000 && point <= 0x10ffff);
+  const before = (text: string) => {
+    try {
+      return text.replace(/&(?:([a-z]+)|#(\d{1,7})|#x([0-9a-fA-F]{1,6}));|&/gu, (_, name?: string, digits?: string, hex?: string) => {
+        const point = digits === undefined ? hex === undefined ? undefined : Number.parseInt(hex, 16) : Number(digits);
+        const value = name === undefined ? point !== undefined && allowed(point) ? String.fromCodePoint(point) : undefined : ENTITIES.get(name);
+        if (value === undefined) throw new Error('refused');
+        return value;
+      });
+    } catch { return undefined; }
+  };
+  const pieces = ['x', ' ', 'é', '😀', '﻿', '&', '&amp', '&amp;', '&lt;', '&gt;', '&quot;', '&apos;', '&AMP;', '&ampx;', '&am;', '&amp;amp;',
+    '&#;', '&#x;', '&#xZZ;', '&#X41;', '&#0;', '&#9;', '&#65;', '&#0000065;', '&#00000065;', '&#x41;', '&#x0041;', '&#x00041;', '&#x000041;',
+    '&#xD800;', '&#xDFFF;', '&#xFFFE;', '&#xFFFD;', '&#xFEFF;', '&#x10FFFF;', '&#1114111;', '&#1114112;', '&#x110000;', '&#x1F600;',
+    '&#128512;', '&#65', '&#x41', '&unknown;', '&constructor;', '&#38;amp;', '&#38;', '&;', '& amp;', '&#-1;', '&#+1;', '&#１;'];
+  // Every piece alone, every pair, and a seeded run of longer mixes.
+  const corpus = [...pieces, ...pieces.flatMap(a => pieces.map(b => a + b))];
+  let seed = 7;
+  const next = () => { seed = (seed * 1103515245 + 12345) % 2 ** 31; return seed; };
+  for (let i = 0; i < 2000; i++) corpus.push(Array.from({ length: 1 + next() % 12 }, () => pieces[next() % pieces.length]).join(''));
+
+  test('a leaf and an attribute read every text of the corpus as the earlier decoding did, refusals included', () => {
+    const read = corpus.map(text => [readXml(`<a>${text}</a>`), readXml(`<a b="${text}"/>`)]);
+    const expected = corpus.map(text => {
+      const value = before(text);
+      return value === undefined ? [undefined, undefined] : [{ a: value }, { a: '' }];
+    });
+    expect(read).toEqual(expected);
+  });
+
+  test.each([['&amp;', '&'], ['&#65;', 'A'], ['&#x1F600;', '😀']])('10 MiB of %s is read whole under a 64 MiB heap', (reference, character) => {
+    // Run alone under a capped heap: decoding one string per reference took about forty times the body and aborted there.
+    const count = Math.floor((10 * 1024 * 1024 - '<r></r>'.length) / reference.length);
+    const script = `const { readXml } = await import(process.argv[1]);
+      const value = readXml('<r>' + ${JSON.stringify(reference)}.repeat(${String(count)}) + '</r>');
+      process.stdout.write(String(value?.r === ${JSON.stringify(character)}.repeat(${String(count)})));`;
+    const run = spawnSync(process.execPath, ['--max-old-space-size=64', '--input-type=module', '-e', script,
+      fileURLToPath(new URL('xml.ts', import.meta.url))], { encoding: 'utf8' });
+    expect({ status: run.status, out: run.stdout }).toEqual({ status: 0, out: 'true' });
+  }, 30_000);
 });

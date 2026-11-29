@@ -8,7 +8,8 @@ const NAME = /[A-Za-z_][A-Za-z0-9._-]*/uy;
 const SPACES = /[ \t\r\n]*/uy;
 const ATTRIBUTE = /[A-Za-z_][A-Za-z0-9._-]*[ \t\r\n]*=[ \t\r\n]*(?:"([^"<]*)"|'([^'<]*)')/uy;
 const PROTOTYPE = ['__proto__', 'constructor', 'prototype'];
-const ENTITIES = new Map([['lt', '<'], ['gt', '>'], ['amp', '&'], ['quot', '"'], ['apos', "'"]]);
+/** The five predefined entities, each with its `;`, and the code unit it stands for. */
+const ENTITIES = [['lt;', 0x3c], ['gt;', 0x3e], ['amp;', 0x26], ['quot;', 0x22], ['apos;', 0x27]] as const;
 const REFUSED = new Error('xml_refused');
 function refuse(): never { throw REFUSED; }
 const sticky = (pattern: RegExp, text: string, at: number) => { pattern.lastIndex = at; return pattern.exec(text); };
@@ -17,11 +18,42 @@ const allowed = (point: number) => point === 0x9 || point === 0xa || point === 0
   || (point >= 0xe000 && point <= 0xfffd) || (point >= 0x10000 && point <= 0x10ffff);
 /** A code point `allowed` refuses, written raw (a lone surrogate among them). */
 const NO_CHARACTER = /[^\t\n\r\x20-\uD7FF\uE000-\uFFFD\u{10000}-\u{10FFFF}]/u;
-/** Text with the five predefined entities and character references decoded; any other `&` is refused. */
-const decoded = (text: string) => text.replace(/&(?:([a-z]+)|#(\d{1,7})|#x([0-9a-fA-F]{1,6}));|&/gu, (_, name?: string, digits?: string, hex?: string) => {
-  const point = digits === undefined ? hex === undefined ? undefined : Number.parseInt(hex, 16) : Number(digits);
-  return (name === undefined ? point !== undefined && allowed(point) ? String.fromCodePoint(point) : undefined : ENTITIES.get(name)) ?? refuse();
-});
+/** The value of one digit of a character reference in its radix (ASCII digits, and `a`-`f` either case in hex), or -1. */
+const digitOf = (code: number, radix: number) => code >= 0x30 && code <= 0x39 ? code - 0x30
+  : radix === 16 && code >= 0x61 && code <= 0x66 ? code - 0x57 : radix === 16 && code >= 0x41 && code <= 0x46 ? code - 0x37 : -1;
+/** Text with the five predefined entities and character references (`&#` and 1 to 7 decimal digits, or `&#x` and 1 to 6
+ * hex ones) decoded; any other `&` is refused. One pass that writes code units into one buffer, with no string or match
+ * made per reference: text dense with references costs about its own size to read, as JSON does. */
+const decoded = (text: string) => {
+  let amp = text.indexOf('&');
+  if (amp === -1) return text;
+  const units = new Uint16Array(text.length); // no reference decodes to more code units than it is written in
+  let length = 0;
+  let at = 0;
+  for (; amp !== -1; amp = text.indexOf('&', at)) {
+    for (; at < amp; at++) units[length++] = text.charCodeAt(at);
+    const entity = ENTITIES.find(([name]) => text.startsWith(name, amp + 1));
+    if (entity !== undefined) {
+      units[length++] = entity[1];
+      at = amp + 1 + entity[0].length;
+      continue;
+    }
+    if (text[amp + 1] !== '#') refuse();
+    const radix = text[amp + 2] === 'x' ? 16 : 10;
+    const first = amp + (radix === 16 ? 3 : 2);
+    let end = first;
+    let point = 0;
+    for (let digit; end - first < (radix === 16 ? 6 : 7) && (digit = digitOf(text.charCodeAt(end), radix)) !== -1; end++) point = point * radix + digit;
+    if (end === first || text[end] !== ';' || !allowed(point)) refuse();
+    if (point > 0xffff) units[length++] = 0xd800 + ((point - 0x10000) >> 10);
+    units[length++] = point > 0xffff ? 0xdc00 + ((point - 0x10000) & 0x3ff) : point;
+    at = end + 1;
+  }
+  for (; at < text.length; at++) units[length++] = text.charCodeAt(at);
+  let out = '';
+  for (let from = 0; from < length; from += 8192) out += String.fromCharCode(...units.subarray(from, Math.min(from + 8192, length)));
+  return out;
+};
 
 /** The value a strict reader of element-only XML makes of an answer, or undefined when it is anything else (a DOCTYPE,
  * an entity, a comment, CDATA, a processing instruction but the leading declaration, a prefixed name, mixed content, a
