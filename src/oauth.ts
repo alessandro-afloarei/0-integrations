@@ -11,6 +11,11 @@ export type Grant = { accessToken: string; refreshToken: string | null; expiresA
 export type OAuthClient<E extends Entry = Entry> = E['auth'][0] extends { clientAuth: 'none' } ? { clientId: string }
   : { clientId: string; clientSecret: string };
 type AnyClient = { clientId: string; clientSecret?: string }; // an untyped caller's secret for a public client is never sent
+/** The client with its public id read now and its secret read only when a request needs it, once. */
+const idFirst = (client: AnyClient): AnyClient => {
+  const { clientId } = client;
+  return { clientId, get clientSecret() { return client.clientSecret ?? ''; } };
+};
 /** A refresh's input, which may be left out only when its values may, and needs the app's `redirectUri` where the entry
  * repeats it. */
 type RefreshInput<E extends Entry, I = { fetch?: typeof globalThis.fetch; redirectUri?: string } & ValuesOption<Kept<E>>
@@ -217,10 +222,11 @@ export async function exchangeCode<const E extends Entry>(entry: E, client: OAut
   codeVerifier?: string | undefined; fetch?: typeof globalThis.fetch } & ValuesOption<Plain<E>>): Promise<{ grant: Grant; extras: Record<string, unknown> }> {
   const { values, redirectUri, fetch } = input; // each input read once: the verifier, the client and the code after the checks
   const urls = endpoints(entry, readValues(entry, values));
-  const { codeVerifier } = input; // before the client: the verifier checked is the verifier sent and redacted
+  const app = idFirst(client); // the public id before the verifier, the client secret last
+  const { codeVerifier } = input; // the verifier checked is the verifier sent and redacted
   if (urls.config.pkce !== false && !codeVerifier?.trim()) throw new TypeError('code_verifier_required');
-  const c = context(entry, client, fetch, false, urls);
   const { code } = input;
+  const c = context(entry, app, fetch, false, urls);
   const params = new URLSearchParams({ code, redirect_uri: redirectUri });
   if (codeVerifier) params.set('code_verifier', codeVerifier);
   if (c.config.repeat?.includes('scope')) params.set('scope', askedScope(entry, c.config.scopeSeparator));
@@ -285,9 +291,10 @@ export async function revokeGrant<const E extends Entry>(entry: E, input: { acce
     if ('url' in revoke) {
       if (client === undefined) throw new TypeError('oauth_client_required');
       const urls = endpoints(entry, values); // every URL filled and checked once, before a token is read
+      const app = idFirst(client); // the public id before the token, the client secret last
       const token = revoke.token.map(kind => (kind === 'refresh' ? input.refreshToken : input.accessToken))
         .find((value): value is string => typeof value === 'string' && value !== '');
-      if (token !== undefined) await revokeToken(context(entry, client, fetch, false, urls), entry, token);
+      if (token !== undefined) await revokeToken(context(entry, app, fetch, false, urls), entry, token);
       return;
     }
     if ('client' in revoke) {

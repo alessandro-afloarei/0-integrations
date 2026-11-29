@@ -81,8 +81,8 @@ const regional = defineProvider({ id: 'regional', name: 'Regional', fields: [{ n
 
 const CB = 'https://app.test/cb';
 type Api = ReturnType<typeof client<typeof keyed>>;
-const OAUTH_SECRETS = ['options.token', 'options.clientId', 'client.clientId', 'client.clientSecret', 'input.client.clientId', 'input.client.clientSecret', 'input.code', 'input.codeVerifier',
-  'input.clientId', 'input.accessToken', 'input.refreshToken'];
+/** The client id is public: it is sent in every consent URL. */
+const OAUTH_SECRETS = ['options.token', 'client.clientSecret', 'input.client.clientSecret', 'input.code', 'input.codeVerifier', 'input.accessToken', 'input.refreshToken'];
 const FORM_SECRETS = ['input.secret', 'input.secret.*'];
 /** One entry point driven through the watcher: `refused` is the error a refusal throws, `allowed` the secrets a refusal
  * of a secret's own value reads first, by the step's order. */
@@ -147,12 +147,12 @@ const cases: Case[] = [
     refused: /invalid header name|request_failed/u },
   { name: 'startConnect', run: async w => startConnect(hosted, w.wrap({ clientId: 'c', redirectUri: CB, state: 's', values: { sub: 'acme' } }, 'input')), quiet: true },
   { name: 'startConnect whose values are read through a getter', run: async w => startConnect(hosted, w.wrap({ clientId: 'c', redirectUri: CB, state: 's', get values() { return { sub: 'acme' }; } }, 'input')), quiet: true },
-  { name: 'startConnect given a blank state', run: async w => startConnect(hosted, w.wrap({ clientId: 'c', redirectUri: CB, state: '', values: { sub: 'acme' } }, 'input')), refused: /state_required/u, allowed: ['input.clientId'] },
+  { name: 'startConnect given a blank state', run: async w => startConnect(hosted, w.wrap({ clientId: 'c', redirectUri: CB, state: '', values: { sub: 'acme' } }, 'input')), refused: /state_required/u },
   { name: 'startConnect given a value its URLs refuse', run: async w => startConnect(hosted, w.wrap({ clientId: 'c', redirectUri: CB, state: 's', values: { sub: '..' } }, 'input')), refused: /base_value_invalid/u },
   { name: 'an OAuth finish', run: async w => finishConnect(hosted, w.wrap({ client: { clientId: 'c', clientSecret: 's' }, code: 'k', redirectUri: CB, codeVerifier: 'v', fetch: w.fetch,
     onRevokeFailed: () => undefined, get values() { return { sub: 'acme' }; } }, 'input')) },
   { name: 'an OAuth finish without its verifier', run: async w => finishConnect(hosted, w.wrap({ client: { clientId: 'c', clientSecret: 's' }, code: 'k', redirectUri: CB, fetch: w.fetch,
-    onRevokeFailed: () => undefined, values: { sub: 'acme' } }, 'input')), refused: /code_verifier_required/u, allowed: ['input.client.clientId', 'input.codeVerifier'] },
+    onRevokeFailed: () => undefined, values: { sub: 'acme' } }, 'input')), refused: /code_verifier_required/u, allowed: ['input.codeVerifier'] },
   { name: 'an OAuth finish given a value its URLs refuse', run: async w => finishConnect(hosted, w.wrap({ client: { clientId: 'c', clientSecret: 's' }, code: 'k', redirectUri: CB, codeVerifier: 'v', fetch: w.fetch,
     onRevokeFailed: () => undefined, values: { sub: '..' } }, 'input')), refused: /base_value_invalid/u },
   { name: 'a key finish', run: async w => finishConnect(keyed, w.wrap({ secret: { apiKey: 'k' }, fetch: w.fetch, get values() { return { region: 'eu' }; } }, 'input')) },
@@ -340,6 +340,18 @@ describe('what a step sends is what it read once, and checked, before a secret',
     const { url } = await start('one');
     await expect(start('o\r\nne')).rejects.toThrow(/header_value_invalid/u);
     expect({ reads, requests: http.calls.length, sent: new URL(url).searchParams.get('client_id') }).toEqual({ reads: 2, requests: 0, sent: 'one' });
+  });
+
+  it('exchangeCode reads the public client id before the verifier and the client secret last: one read each and one request, and without a verifier zero secret and zero code reads and zero requests', async () => {
+    const http = answering();
+    const order: string[] = [];
+    const exchange = (verifier: string | undefined) => exchangeCode(hosted,
+      { get clientId() { order.push('id'); return 'c'; }, get clientSecret() { order.push('secret'); return 's'; } },
+      { get code() { order.push('code'); return 'k'; }, get codeVerifier() { order.push('verifier'); return verifier; }, redirectUri: CB, values: { sub: 'acme' }, fetch: http.fetch });
+    await exchange('v');
+    const valid = [...order.splice(0), http.calls.length];
+    await expect(exchange(undefined)).rejects.toThrow(new TypeError('code_verifier_required'));
+    expect({ valid, refused: [...order, http.calls.length] }).toEqual({ valid: ['id', 'verifier', 'code', 'secret', 1], refused: ['id', 'verifier', 1] });
   });
 
   it('a getter-backed client secret is read once a refresh, and a rotated one is sent by the next: two secret reads and two requests', async () => {

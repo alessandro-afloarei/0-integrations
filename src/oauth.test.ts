@@ -1640,13 +1640,13 @@ describe('each OAuth 2 step reads each input once, before the secrets it refuses
     sent.mockRestore();
   });
 
-  test('hostile: an exchange without its verifier is code_verifier_required with zero client id, client secret and code reads and zero requests', async () => {
+  test('hostile: an exchange without its verifier is code_verifier_required with one public client id read, zero client secret and code reads and zero requests', async () => {
     const http = fakeFetch([]);
     const reads = { clientId: 0, secret: 0, code: 0 };
     const client = { get clientId() { reads.clientId += 1; return 'cid'; }, get clientSecret() { reads.secret += 1; return 's'; } };
     await expect(exchangeCode(hosted, client, { get code() { reads.code += 1; return 'c'; }, redirectUri: 'https://app.test/cb', values: { sub: 'acme' }, fetch: http.fetch }))
       .rejects.toThrow(new TypeError('code_verifier_required'));
-    expect({ ...reads, requests: http.calls.length }).toEqual({ clientId: 0, secret: 0, code: 0, requests: 0 });
+    expect({ ...reads, requests: http.calls.length }).toEqual({ clientId: 1, secret: 0, code: 0, requests: 0 });
   });
 });
 
