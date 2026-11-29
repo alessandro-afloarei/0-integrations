@@ -256,9 +256,10 @@ const plainFields = (entry: Entry) => (entry.fields ?? []).filter(field => field
 const calls = (entry: Entry) => [entry.identify?.request, entry.revoke !== undefined && 'request' in entry.revoke ? entry.revoke.request : undefined];
 const params = (entry: Entry) => operations(entry).flatMap(op => Object.values(op.params ?? {}));
 const stores = (entry: Entry) => entry.categories?.includes('storage') === true;
-/** Every key of a shape, at any depth, lowercased with its `?` dropped. */
-const shapeKeys = (item: Shape): string[] => (typeof item !== 'object' ? [] : Object.entries(item as Record<string, Shape>)
-  .flatMap(([name, inner]) => [...(Array.isArray(item) ? [] : [name.replace(/\?$/u, '').toLowerCase()]), ...shapeKeys(inner)]));
+/** Every key of a shape, at any depth, lowercased with its `?` dropped, but a key `skip` names (its own keys still read). */
+const shapeKeys = (item: Shape, skip: (name: string, inner: Shape) => boolean = () => false): string[] =>
+  (typeof item !== 'object' ? [] : Object.entries(item as Record<string, Shape>).flatMap(([name, inner]) => [
+    ...(Array.isArray(item) || skip(name, inner) ? [] : [name.replace(/\?$/u, '').toLowerCase()]), ...shapeKeys(inner, skip)]));
 const holdsUnknown = (item: Shape): boolean => item === 'unknown'
   || (typeof item === 'object' && Object.values(item as Record<string, Shape>).some(holdsUnknown));
 /** Whether every literal in a shape is reached through keys a caller cannot leave out (a list's elements pass through). */
@@ -266,13 +267,17 @@ const guarded = (item: Shape): boolean => typeof item !== 'object' || Object.ent
   .every(([name, inner]) => (name.endsWith('?') ? !literalIn(inner) : guarded(inner)));
 /** A key that names a link to content, or a token that opens it. A content type, a hash and a size are no links. */
 const LINK_KEY = /(?:url|uri|href|link)$|download|preview|thumbnail|playback|signed|share|embed/u;
+const isRecord = (item: Shape) => typeof item === 'object' && !Array.isArray(item);
+/** `_embedded` exactly, holding a record or a list of records: HAL's container of an item's children, no link. */
+const embedded = (name: string, inner: Shape) => name.replace(/\?$/u, '') === '_embedded'
+  && (isRecord(inner) || (Array.isArray(inner) && inner.every(isRecord)));
 /** The one result key a storage write may declare though it names a link: an upload ticket's answer (an upload URL or token
  * for an empty slot that can only become a new asset, a write credential), with its entry, its `kind: 'write'` operation,
  * the key as `shapeKeys` gives it and the reason: each row a finding, as the sweep's exception table's are. */
 const UPLOAD_TICKETS: readonly { entry: string; operation: string; key: string; reason: string }[] = [];
 /** A storage entry's result keys that name a link, as `<operation> <key>`, but each listed ticket's key on its write. */
 const contentLinks = (entry: Entry, tickets = UPLOAD_TICKETS) => Object.entries(entry.operations ?? {}).flatMap(([id, op]) =>
-  shapeKeys(op.result ?? {}).filter(name => LINK_KEY.test(name) && !(op.kind === 'write'
+  shapeKeys(op.result ?? {}, embedded).filter(name => LINK_KEY.test(name) && !(op.kind === 'write'
     && tickets.some(ticket => ticket.entry === entry.id && ticket.operation === id && ticket.key === name))).map(name => `${id} ${name}`));
 const ACT_AS = ['dropbox-api-select-user', 'dropbox-api-select-admin', 'as-user'];
 /** The templates a send fills: Basic's pair, the query's values or a header's `value`. */
@@ -328,7 +333,7 @@ const optionals = (entry: Entry) => (entry.fields ?? []).filter(field => field.o
 const JSON_PLACED = '`json: true` only on a request with a path and a `method` other than GET, with no `body` or `form` parameter (a GraphQL call and a body parameter send JSON already; a form is no JSON)';
 const STORAGE_RESULT = "a `result` on every `storage` operation: without one the provider's whole answer reaches the caller, and a link to content could ride in it";
 const STORAGE_UNKNOWN = "no `'unknown'` in a `storage` operation's `result`, which would pass its whole subtree unread: type the key from a read's sample, or leave it out";
-const STORAGE_LINK = "no `storage` result key, at any depth (lowercased, `?` dropped), that is or ends in `url`, `uri`, `href` or `link`, or holds `download`, `preview`, `thumbnail`, `playback`, `signed`, `share` or `embed`, but an upload ticket's key on its `kind: 'write'` listed in `UPLOAD_TICKETS`: leave the link out";
+const STORAGE_LINK = "no `storage` result key, at any depth (lowercased, `?` dropped), that is or ends in `url`, `uri`, `href` or `link`, or holds `download`, `preview`, `thumbnail`, `playback`, `signed`, `share` or `embed`, but `_embedded` holding a record or a list of records (a container, its keys read as any record's) and an upload ticket's key on its `kind: 'write'` listed in `UPLOAD_TICKETS`: leave the link out";
 const STORAGE_GUARD = "in a `storage` entry a literal is a guard: its parameter is `required` and no key above it ends in `?`, so every call sends it";
 const STORAGE_DOWNLOAD = "a `storage` operation id ending in `.download` exactly when its `result` is `'bytes'`: a download hands the caller a file's bytes, and nothing else does";
 const STORAGE_DELETE = "no `storage` operation that deletes (`kind: 'delete'` or `method: 'DELETE'`): a delete destroys someone's data";
@@ -1289,11 +1294,20 @@ test.each<[Rule, Entry]>([
     [STORAGE_UNKNOWN, { 'files.list': { docs: 'https://k.test/docs/files', path: '/files', result: { files: [{ id: 'string', 'metadata?': 'unknown' }] } } }],
     // Each word and ending, at the top, in a list's records and two objects down, in any letter case and with or without `?`.
     ...(['url', 'webUrl?', 'Download_URI', 'href', 'permalink', 'mediaLink', '@microsoft.graph.downloadUrl', 'downloads', 'preview?', 'thumbnails',
-      'playback_ids', 'is_signed', 'shared?', 'embedCode'] as const).flatMap(name => [
+      'playback_ids', 'is_signed', 'shared?', 'embedCode', 'embed_url', 'embed_props', 'expiring_embed_link', 'embedded_link',
+      '_Embedded'] as const).flatMap(name => [
       [STORAGE_LINK, { 'files.get': { docs: 'https://k.test/docs/files', path: '/files/{id}', result: { id: 'string', [name]: 'string' },
         params: { id: { in: 'path', type: 'string', required: true } } } }],
       [STORAGE_LINK, { 'files.list': { docs: 'https://k.test/docs/files', path: '/files', result: { data: { entries: [{ file: { [name]: 'string' } }] } } } }],
     ] as const),
+    // `_embedded` holds an item's children: its records' keys are read as any record's, at every depth.
+    [STORAGE_LINK, { 'files.get': { docs: 'https://k.test/docs/files', path: '/files/{id}', params: { id: { in: 'path', type: 'string', required: true } },
+      result: { id: 'string', _embedded: { items: [{ preview: 'string' }] } } } }],
+    [STORAGE_LINK, { 'files.list': { docs: 'https://k.test/docs/files', path: '/files', result: { '_embedded?': [{ name: 'string', files: [{ embed_url: 'string' }] }] } } }],
+    // A container holds a record or a list of records: as a plain value it is a key that holds `embed`.
+    [STORAGE_LINK, { 'files.get': { docs: 'https://k.test/docs/files', path: '/files/{id}', params: { id: { in: 'path', type: 'string', required: true } },
+      result: { id: 'string', _embedded: 'string' } } }],
+    [STORAGE_LINK, { 'files.list': { docs: 'https://k.test/docs/files', path: '/files', result: { _embedded: ['string'] } } }],
     // A write's answer names no link either, unless the upload ticket table lists that key for that write.
     [STORAGE_LINK, { 'uploads.create': { docs: 'https://k.test/docs/uploads', method: 'POST', path: '/uploads', kind: 'write', json: true,
       result: { id: 'string', url: 'string' } } }],
@@ -1338,6 +1352,15 @@ test('a storage entry whose reads answer names, ids, sizes, times, hashes and co
   } });
   expect(broken(good)).toEqual([]);
   expect(entrySchema.safeParse(good).error).toBeUndefined();
+});
+
+test("`_embedded` (an item's children) is a container, no link key: the records in it pass, their links do not", () => {
+  const folder = (embedded: Shape) => defineProvider({ ...stored, operations: { 'files.get': { docs: 'https://k.test/docs/files',
+    path: '/files/{id}', params: { id: { in: 'path', type: 'string', required: true } }, result: { id: 'string', '_embedded?': embedded } } } });
+  expect(contentLinks(folder({ items: [{ name: 'string' }] }))).toEqual([]);
+  expect(contentLinks(folder([{ name: 'string', _embedded: { 'total?': 'integer' } }]))).toEqual([]);
+  expect(contentLinks(folder({ 'items?': [{ name: 'string', 'preview?': 'string' }] }))).toEqual(['files.get preview']);
+  expect(broken(folder({ items: [{ name: 'string' }], 'total?': 'integer' }))).toEqual([]);
 });
 
 test('the storage rules bind a storage entry only: a tasks entry may delete, leave a literal out and answer a link', () => {
