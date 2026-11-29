@@ -32,14 +32,16 @@ export const smartrecruiters = defineProvider({
   errors: { detail: 'errors.0.code' },
   // The user it answers for a key or a client credential is not stated: a credential check.
   identify: { request: { path: '/user-api/v201804/users/me' } },
-  paging: { cursor: { kind: 'cursor', next: 'nextPageId', send: { query: 'pageId' } } },
+  paging: { cursor: { kind: 'cursor', next: 'nextPageId', send: { query: 'pageId' } }, link: { kind: 'linkHeader' } },
   // The header and value the app sets as the subscription's `callbackAuthentication` (`type: 'header'`); deliveries
   // hold only a resource's id. Its HMAC signs headers with the body, which is not verified here:
   // https://developers.smartrecruiters.com/docs/webhooks-security
   webhook: { kind: 'token', header: 'x-token', deliveryId: { header: 'event-id' } },
   operations: {
-    // SmartRecruiters answers one candidates request at a time per credential.
-    'candidates.list': { docs: `${ref}/candidatesall-1`, path: '/candidates', paging: 'cursor', records: 'content',
+    // SmartRecruiters answers one candidates request at a time per credential. The next page's `pageId` comes "either
+    // in the `nextPageId` property, or" in the `Link` header; the answer may leave `nextPageId` out, and the header
+    // holds a `next` link "if there is a next page".
+    'candidates.list': { docs: `${ref}/candidatesall-1`, path: '/candidates', paging: 'link', records: 'content',
       params: { q: { in: 'query', type: 'string', description: 'Keyword search.' },
         jobId: { in: 'query', type: 'string', description: 'Candidates who applied for this job.' },
         status: { in: 'query', type: 'string',
