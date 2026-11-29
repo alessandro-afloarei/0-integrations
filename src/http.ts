@@ -459,6 +459,8 @@ export function createClient(entry: Entry, input: HttpOptions, beforeSave = fals
     for (const name of queried) url.searchParams.delete(name);
     // The body as the bytes sent; the entry's headers, the app's, the call's, then the body's type (JSON's unless one is set).
     const body = form !== undefined ? new URLSearchParams(form).toString() : json === undefined ? undefined : JSON.stringify(json);
+    // A GET holds none: the transport would refuse it only once the token is read.
+    if (body !== undefined && method === 'GET') throw new ProviderHttpError('request_failed', null);
     checkCredential(entry, values); // its templates and its header
     filledHeaders(entry, values, beforeSave, 'client'); // every other value first, before the client id is read
     const headers = headerSet(filledHeaders(entry, values, beforeSave, input.clientId), appHeaders, Object.entries(own));

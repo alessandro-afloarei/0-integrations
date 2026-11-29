@@ -26,7 +26,8 @@ Nothing here is released yet.
 - Fix: each step reads what it is given once, at its top, and checks it before a secret is read: a call's body is
   sent as the bytes first serialized, on a redirect or a retry too; a header name the transport refuses is refused before
   the secret, a credential header's as `header_value_invalid`, a token request's or a `client` revoke's as
-  `request_failed`; a saved value given as `undefined` is checked as given.
+  `request_failed`; a saved value given as `undefined` is checked as given; a GET given a body is `request_failed`
+  before the token is read.
 - New: `oauth2.repeat` sends an authorize parameter again on the token requests: `scope` on the code exchange and the
   refresh, `redirect_uri` on the refresh, which then takes the app's `redirectUri` (`refreshGrant(entry, client,
   refreshToken, { values, redirectUri, fetch? })`).

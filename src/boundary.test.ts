@@ -243,6 +243,15 @@ describe('what a step sends is what it read once, and checked, before a secret',
     expect({ ...reads, requests: http.calls.length }).toEqual({ token: 0, requests: 0 });
   });
 
+  it('hostile: a GET given a JSON body or a form is request_failed with zero token reads and zero requests', async () => {
+    const http = answering();
+    const { reads, token } = counting();
+    const api = client(keyed, { token, values: { region: 'eu' }, fetch: http.fetch });
+    await expect(api.request('/a', { method: 'GET', json: { a: 1 } })).rejects.toThrow(new ProviderHttpError('request_failed', null));
+    await expect(api.request('/a', { form: { a: '1' } })).rejects.toThrow(new ProviderHttpError('request_failed', null));
+    expect({ ...reads, requests: http.calls.length }).toEqual({ token: 0, requests: 0 });
+  });
+
   it('hostile: a credential header whose name the transport refuses is header_value_invalid on a call (zero token reads) and at a key finish (zero secret reads), with zero requests', async () => {
     const http = answering();
     const { reads, token } = counting();
