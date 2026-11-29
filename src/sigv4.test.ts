@@ -242,6 +242,13 @@ describe("the derived fake checks the signature from the request as it received 
     await expect(finishConnect(signed, { secret: { secretAccessKey: 'kit-other' }, values, fetch: http.fetch })).rejects.toMatchObject({ code: 'rejected', status: 403 });
   });
 
+  test.each([['no authorization', undefined], ['a Bearer token', 'Bearer x'], ['no SignedHeaders', `AWS4-HMAC-SHA256 Credential=KITACCESSKEY/20261129/fr-par/s3/aws4_request, Signature=${'0'.repeat(64)}`]])(
+    'a request with %s is 403 SignatureDoesNotMatch, never a thrown error', async (_, authorization) => {
+      const headers = new Headers({ 'x-amz-content-sha256': EMPTY, 'x-amz-date': '20261129T120000Z', ...authorization === undefined ? {} : { authorization } });
+      const answer = await respondFrom(routes())(new Request(`${BASE}/`, { headers }));
+      expect([answer?.status, await answer?.text()]).toEqual([403, '<Error><Code>SignatureDoesNotMatch</Code></Error>']);
+    });
+
   test.each([['a path byte', (request: Request) => new Request(request.url.replace(/\/$/u, '/x'), request)],
     ['a signed header', (request: Request) => { const headers = new Headers(request.headers); headers.set('x-amz-date', '20261129T120001Z'); return new Request(request, { headers }); }],
     ['a date six minutes old', (request: Request) => { vi.setSystemTime(Date.now() + 360_000); return request; }]])('a request with %s changed after signing is 403', async (_, change) => {

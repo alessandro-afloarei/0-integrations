@@ -446,6 +446,7 @@ function signedRight(signing: Signing, request: Request, body: Uint8Array): bool
   }
   const [, accessKey, day, region, names = '', signature = ''] = /^AWS4-HMAC-SHA256 Credential=([^/,]+)\/(\d{8})\/([a-z0-9-]+)\/s3\/aws4_request, SignedHeaders=([a-z0-9;-]+), Signature=([0-9a-f]{64})$/u
     .exec(request.headers.get('authorization') ?? '') ?? [];
+  if (signature === '') return false; // no header to check: never a name read from it
   const date = request.headers.get('x-amz-date') ?? '';
   const at = Date.parse(date.replace(/^(\d{4})(\d\d)(\d\d)T(\d\d)(\d\d)(\d\d)Z$/u, '$1-$2-$3T$4:$5:$6Z'));
   const signed = names.split(';');
