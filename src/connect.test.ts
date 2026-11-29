@@ -1090,6 +1090,24 @@ describe('a chosen accounts host beside the API host the token answer names', ()
       .toEqual({ secret: 1, requests: ['https://accounts.zoho.eu.test/oauth/v2/token'], sentToken: 0 });
   });
 
+  it.each(['https://accounts.zoho.test', 'accounts.zoho.eu.test', 'https://ACCOUNTS.ZOHO.TEST/'])(
+    'hostile: a token answer naming a chosen accounts host (%j) as its API host is base_host_refused after the exchange alone, the secret read once for it, one request and the access token sent nowhere', async apiDomain => {
+      const http = answering(apiDomain);
+      const { reads, client: counted } = counting();
+      await expect(finishConnect(zoho, { client: counted, code: 'c', redirectUri: callback, codeVerifier: 'v'.repeat(43), values: { accountsHost: eu.accountsHost },
+        fetch: http.fetch, onRevokeFailed: (error: unknown) => { throw error; } })).rejects.toThrow(new TypeError('base_host_refused: zoho'));
+      expect({ secret: reads.secret, requests: http.calls.map(call => call.url), sentToken: http.calls.filter(call => call.headers.authorization === 'Zoho-oauthtoken a').length })
+        .toEqual({ secret: 1, requests: ['https://accounts.zoho.eu.test/oauth/v2/token'], sentToken: 0 });
+    });
+
+  it.each(['accounts.zoho.test', 'https://accounts.zoho.eu.test', 'Accounts.Zoho.Test'])(
+    'hostile: a kept API host that is a chosen accounts host (%j) is base_host_refused on a call with zero token reads and zero requests', async apiDomain => {
+      const http = answering(eu.apiDomain);
+      const { reads, token } = counting();
+      await expect(apiClient(zoho, { token, values: { ...eu, apiDomain }, fetch: http.fetch }).request('/contacts')).rejects.toThrow(new TypeError('base_host_refused: zoho'));
+      expect({ token: reads.token, requests: http.calls.length }).toEqual({ token: 0, requests: 0 });
+    });
+
   it('a token answer without `api_domain` is invalid_response (missing_fields) after the exchange alone', async () => {
     const http = answering(undefined);
     await expect(finish(http.fetch)).rejects.toEqual(new ProviderHttpError('invalid_response', 200, 'missing_fields'));

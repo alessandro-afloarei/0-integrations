@@ -280,7 +280,11 @@ placeholder in its host needs no `http.host`. Jira's is the first: `baseUrl:
   token answer names it is no split: the token endpoint on the chosen host names the API host, and each is checked
   where it is used (Zoho's data centre: `tokenUrl: 'https://{accountsHost}/oauth/v2/token'`, `baseUrl:
   'https://{apiDomain}/books/v3'`, `save: { apiDomain: 'tokenAnswer.api_domain' }`). The refresh posts to the token URL
-  filled from the kept choice; calls go to the kept named host. Intercom's OAuth 2 sign-in is the first: `authorizeUrl:
+  filled from the kept choice; calls go to the kept named host. The chosen host and the named host are each held to
+  their own list (the field's `choices`, `http.host`) and are not paired by data centre: a kept choice and a kept named
+  host of two centres both pass, and every host either takes stays the provider's. A named host that is one of the
+  field's choices is `base_host_refused`, from the token answer as from a kept value, so the access token never goes to
+  a sign-in host. Intercom's OAuth 2 sign-in is the first: `authorizeUrl:
   'https://{appHost}/oauth'` beside its fixed token URL and base.
   - Its value must be exactly one of the field's choices, a string, case included, wherever it fills a host: the base,
     an OAuth 2 URL, a token request's URL. `filledBase` checks it on every send whose URL it fills (a call, identify,

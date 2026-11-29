@@ -138,6 +138,8 @@ export function filledBase(entry: Entry, values: Values, baseUrl = entry.http.ba
     // A named host may be an https origin (Pipedrive's `api_domain`): its host, checked as a typed one, is the rest.
     const value = Object.hasOwn(namedHosts(entry), name) && typeof given === 'string' ? /^https:\/\/([^/]*)\/?$/u.exec(given)?.[1] ?? given : given;
     if (value !== undefined && !BASE_VALUE.test(String(value))) throw invalid(name);
+    // A named host is never a host a field chooses (Zoho's accounts hosts): the access token never goes to a sign-in host.
+    if (value !== undefined && Object.hasOwn(namedHosts(entry), name) && entry.fields?.some(field => field.choices?.some(choice => choice.toLowerCase() === String(value).toLowerCase()))) throw new TypeError(`base_host_refused: ${entry.id}`);
     // The URL parser lowercases a name before `http.host` reads it: only the choices refuse `API.EU.INTERCOM.IO`.
     const choices = entry.fields?.find(field => field.name === name)?.choices;
     if (value !== undefined && Array.isArray(choices) && (typeof value !== 'string' || !choices.includes(value))) throw new TypeError(`base_host_refused: ${entry.id}`);
