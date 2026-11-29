@@ -1,7 +1,8 @@
 import { defineProvider } from '../catalogue.js';
 
 /** Zoho CRM (v8) on OAuth 2, per data centre: the consent on accounts.zoho.com, the token requests on the person's Zoho
- * Accounts host, calls on the token answer's `api_domain`; the app enables Multi DC for its client in Zoho's console.
+ * Accounts host, calls on the token answer's `api_domain`; the app enables Multi DC for its client in Zoho's console,
+ * where "the client secret differs from one DC to another" unless it keeps one: it passes the kept centre's secret.
  * Offered: the US and EU centres, the two whose API host the CRM pages name. No revoke, no writes. Each call spends
  * credits of the org's daily allowance: https://www.zoho.com/crm/developer/docs/api/v8/api-limits.html */
 const ref = 'https://www.zoho.com/crm/developer/docs/api/v8';

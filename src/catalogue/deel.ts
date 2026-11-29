@@ -5,7 +5,8 @@ import { defineProvider } from '../catalogue.js';
  * Until Deel reviews the app it serves its own organization alone: "Once approved, your app is available to all Deel
  * customers" (https://developer.deel.com/api/stable/partners/publishing-to-app-store). Authorizing an OAuth app, or
  * creating a token, needs the organization's completed Customer Due Diligence check. Refresh tokens are single-use.
- * Both sign-ins can read birth dates, addresses, nationalities and pay at Deel; the entry declares none of them. */
+ * Both sign-ins can read birth dates, addresses, nationalities, national and tax ids and pay at Deel; the entry
+ * declares none of them. */
 export const deel = defineProvider({
   id: 'deel', name: 'Deel', docs: 'https://developer.deel.com/api/oauth',
   categories: ['hr'],
