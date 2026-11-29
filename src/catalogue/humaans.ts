@@ -21,6 +21,8 @@ export const humaans = defineProvider({
   http: { baseUrl: 'https://app.humaans.io/api', minIntervalMs: 143, retry: {} },
   errors: { detail: 'name' },
   identify: { request: { path: '/me' }, id: 'id', name: 'email' },
+  // An event's `action` may be a bankAccount or compensation one, its `entity` "The information that has been changed
+  // in the event", what was newly and previously set included (#webhook-events on the docs page).
   // `webhook-id` "will be the same when the same webhook is being resent"; the five-minute tolerance is Svix's:
   // https://docs.svix.com/receiving/verifying-payloads/why
   webhook: { kind: 'standard', deliveryId: { header: 'webhook-id' } },
