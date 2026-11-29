@@ -90,6 +90,8 @@ const bareRequesting = defineProvider({ ...bareBase, auth: [oauthAuth], revoke: 
 const BLANK_ID = /template_missing: hosted \{clientId\}/u;
 /** Raw Basic client authentication: a colon in the client id would move Basic's split. */
 const raw = defineProvider({ ...hosted, auth: [{ ...oauthAuth, clientAuth: 'basicRaw' }] });
+const rawSigning = defineProvider({ ...signing, auth: [{ ...oauthAuth, clientAuth: 'basicRaw' }] });
+const rawRequesting = defineProvider({ ...requesting, auth: [{ ...requesting.auth[0], clientAuth: 'basicRaw' }] });
 const COLON_ID = /client_id_invalid: hosted/u;
 const colonClient = { clientId: 'c:x', clientSecret: 's' };
 
@@ -217,6 +219,12 @@ const cases: Case[] = [
     refused: COLON_ID },
   { name: 'an OAuth finish under raw Basic given a client id holding `:`', run: async w => finishConnect(raw, w.wrap({ client: colonClient, code: 'k', redirectUri: CB, codeVerifier: 'v', fetch: w.fetch,
     onRevokeFailed: () => undefined, values: { sub: 'acme' } }, 'input')), refused: COLON_ID },
+  { name: 'authorizeUrl under raw Basic given a client id holding `:`', run: w => authorizeUrl(raw, w.wrap({ clientId: 'c:x', redirectUri: CB, scopes: ['a'], state: 's', codeChallenge: 'x', values: { sub: 'acme' } }, 'input')),
+    refused: COLON_ID },
+  { name: 'a client revoke under raw Basic given a client id holding `:`', run: async w => revokeGrant(rawSigning, w.wrap({ accessToken: 'a', client: colonClient, fetch: w.fetch, values: { sub: 'acme' } }, 'input')),
+    refused: COLON_ID },
+  { name: 'a revoke sent as a request under raw Basic given a client id holding `:`', run: async w => revokeGrant(rawRequesting, w.wrap({ accessToken: 'a', client: colonClient, fetch: w.fetch, values: { sub: 'acme' } }, 'input')),
+    refused: COLON_ID },
   { name: 'startConnect under raw Basic given a client id holding `:`', run: async w => startConnect(raw, w.wrap({ clientId: 'c:x', redirectUri: CB, state: 's', values: { sub: 'acme' } }, 'input')), refused: COLON_ID },
   { name: 'a token finish whose header has a name the transport refuses', run: async w => finishConnect(mintedHeaded, w.wrap({ secret: { clientSecret: 's' }, fetch: w.fetch, values: { region: 'eu' } }, 'input')),
     refused: /invalid header name|request_failed/u },
