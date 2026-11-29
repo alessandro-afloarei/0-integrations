@@ -1,9 +1,9 @@
 import { defineProvider } from '../catalogue.js';
 
 /** Zoho Recruit (API v2) on OAuth 2, per data centre: the consent on accounts.zoho.com, the token requests on the
- * person's Zoho Accounts host, calls on the token answer's `api_domain`. Offered: the US and EU centres, the two whose
- * API host the Recruit pages name. No revoke, no writes. Its token also reads candidates' addresses and salaries and
- * users' birth dates; the entry declares none. */
+ * person's Zoho Accounts host, calls on the token answer's `api_domain`. Offered: the US and EU centres; China's API
+ * host is named too, but its consent runs on accounts.zoho.com.cn. No revoke, no writes. Its token also reads
+ * candidates' addresses and salaries and users' birth dates; the entry declares none. */
 const ref = 'https://www.zoho.com/recruit/developer-guide/apiv2';
 const accounts = ['accounts.zoho.com', 'accounts.zoho.eu'] as const;
 const perPage = { per_page: { in: 'query', type: 'integer', description: '200 by default and at most.' } } as const;
