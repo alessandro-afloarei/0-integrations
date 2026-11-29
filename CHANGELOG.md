@@ -23,6 +23,10 @@ Nothing here is released yet.
   and reads no value but a declared plain or saved one, once. A token request's and a `client` revoke's body is filled
   with stand-ins for its secrets first, so a plain value missing is refused before a secret is read; a connect's finish
   checks the callback before the client id, and the verifier before the client secret or the code.
+- Fix: each step reads what it is given once, at its top, and checks it before a secret is read: a call's body is
+  sent as the bytes first serialized, on a redirect or a retry too; a header name the transport refuses is refused before
+  the secret, a credential header's as `header_value_invalid`, a token request's or a `client` revoke's as
+  `request_failed`; a saved value given as `undefined` is checked as given.
 - New: `oauth2.repeat` sends an authorize parameter again on the token requests: `scope` on the code exchange and the
   refresh, `redirect_uri` on the refresh, which then takes the app's `redirectUri` (`refreshGrant(entry, client,
   refreshToken, { values, redirectUri, fetch? })`).

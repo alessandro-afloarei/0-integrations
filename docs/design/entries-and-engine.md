@@ -247,6 +247,12 @@ placeholder in its host needs no `http.host`. Jira's is the first: `baseUrl:
   person's browser. A value the callback carries is read only as one path segment of the base, where the entry's `save`
   names it `callback.<parameter>`. An app's OAuth 2 client belongs to the host it was registered on: its secret goes
   only to that host, so an app never takes an OAuth 2 host from a request without finding the client registered there.
+- **A step reads what it is given once, at its top.** A client's call, `authorizeUrl`, `exchangeCode`, `refreshGrant`,
+  a revoke, a token request, `startConnect` and `finishConnect` each read every option they use once into their own
+  copy (a body as the bytes sent), check that copy whole as it will be sent (every URL, every header under its own name,
+  the credential and a signed body with stand-ins for the secrets), then read each secret once and send the copy, the
+  same bytes and headers on a redirect, a retry or a renewal; a client keeps only its base from one call to the next,
+  so a value or a header an app changes between two calls goes with the second.
 - **A value the callback carries.** On an entry whose one sign-in is OAuth 2, `save: { realmId: 'callback.realmId' }`
   keeps the redirect's `realmId` (QuickBooks') and fills the base's `{realmId}`, a path segment. `save` keeps it under
   the parameter's own name. Its placeholder occurs once in the base, as one whole segment of its path: never in a
@@ -495,9 +501,7 @@ type TokenRequest = { url: Template; body: Record<string, Template>; json?: true
     only saved keys, empty with neither. Each token request reads only the declared plain and saved values, each once,
     and checks every URL of the entry, its headers and its credential template with them before a secret is read (a
     kept segment `..`, or a kept value of another type, is refused there, the token never requested: a stand-in takes
-    the place only of a saved value not given); a secret field's name in `values` is never read. Every step does the
-    same: its inputs read once at its top, that copy checked whole as it will be sent, then its secrets read, and the
-    copy sent.
+    the place only of a saved value not given); a secret field's name in `values` is never read.
   - `startConnect` returns the form. `finishConnect(entry, { secret, values?, fetch? })` reads the fields as a key
     entry does (defaults, choices), requests a token (the credential check), identifies with it, with the token
     answer's keys the entry names as `tokenAnswer.*`, and returns the secret fields as `secret`; the token is not
