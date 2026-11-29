@@ -2050,6 +2050,14 @@ describe("an optional field's header: sent when the field is given, left out who
     expect(sent(fake)).toEqual([['org-1', 'v1'], ['org-1', 'v1'], ['7', 'v1'], ['none', 'v1']]);
   });
 
+  test.each(['constructor', 'toString', '__proto__'])('left out, an optional field named %s is blank: never a value an object inherits', async name => {
+    const named = defineProvider({ ...tenancy, fields: [{ name: 'apiKey', title: 'Key', secret: true }, { name, title: 'Inherited', optional: true }],
+      http: { baseUrl: 'https://api.tenancy.test', headers: { 'x-inherited': `{${name}}` } } });
+    const fake = answering();
+    await client(named, { token: 'k', values: {}, fetch: fake.fetch }).request('/items');
+    expect(fake.calls.map(call => call.headers['x-inherited'] ?? 'none')).toEqual(['none']);
+  });
+
   test("an app's header of the same name replaces it, blank or given", async () => {
     const fake = answering();
     for (const orgId of ['', 'org-1']) await client(tenancy, { token: 'k', values: { orgId }, headers: { 'x-org-id': 'app' }, fetch: fake.fetch }).request('/items');

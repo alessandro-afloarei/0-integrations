@@ -216,7 +216,7 @@ export function filledHeaders(entry: Entry, values: Values, beforeSave = false, 
     if (!oauth && !named.includes('clientId') && placeholders(template).includes('clientId')) return [];
     // An optional field left out, null or blank: its header is not sent, rather than sent empty.
     const optional = optionalIn(entry, template);
-    const entered = optional === undefined ? undefined : values[optional];
+    const entered = optional === undefined || !Object.hasOwn(values, optional) ? undefined : values[optional];
     if (optional !== undefined && (entered === undefined || entered === null || (typeof entered === 'string' && entered.trim() === ''))) return [];
     const later = beforeSave && placeholders(template).some(name => saved.includes(name));
     const value = fill(template, name => {
