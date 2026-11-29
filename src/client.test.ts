@@ -282,6 +282,14 @@ test('noContent: in a walk an empty 204 is a page with no records that ends it, 
   const second = quietly(json({ next: 'c2', items: [{ id: 'a' }] }), answered(204));
   await expect(read(second.api.items.list())).resolves.toEqual([{ id: 'a' }]);
   expect(wire(second.fake).map(([, url]) => url)).toEqual([`${BASE}/items`, `${BASE}/items?cursor=c2`]);
+  // Any other empty 2xx is no page: an empty 200 after a cursor is invalid_response, not the walk's end.
+  const emptied = quietly(json({ next: 'c2', items: [{ id: 'a' }] }), answered(200));
+  await expect(read(emptied.api.items.list())).rejects.toMatchObject({ code: 'invalid_response', status: 200 });
+  expect(emptied.fake.calls).toHaveLength(2);
+  // A 204 that carries records is read as a page.
+  const bodied = quietly(json({ next: 'c2', items: [{ id: 'a' }] }), bodied204('{"items":[{"id":"b"}]}'));
+  await expect(read(bodied.api.items.list())).resolves.toEqual([{ id: 'a' }, { id: 'b' }]);
+  expect(bodied.fake.calls).toHaveLength(2);
   // Three pages counted, the second an empty 204: no count to compare, so the walk ends.
   const counted = quietly(json({ items: [{ id: 'a' }], pages: 3 }), answered(204));
   await expect(read(counted.api.items.counted())).resolves.toEqual([{ id: 'a' }]);
