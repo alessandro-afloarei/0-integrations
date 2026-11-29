@@ -1050,8 +1050,9 @@ type Shape = 'string' | 'integer' | 'number' | 'boolean' | 'unknown' | 'bytes' |
   and a body past 10 MiB, after one leading byte order mark is skipped: such an answer is
   `invalid_response` on a 2xx, and classified by its status on an error. Read against a declared shape, a list reads an
   absent element as `[]` and a single one as `[it]`, and an object reads `''` as `{}`, for a `result` and a `records`
-  path alike. Every leaf is text, so an `xml` entry's results declare strings only (a size is `'string'`), each
-  `result` is an object of one key (the document element), and its paging is `cursor`, `nextUrl` or `linkHeader` with
+  path alike. A download (`result: 'bytes'`) is handed over before any of this, never read. Every leaf is text, so an
+  `xml` entry's results declare strings only (a size is `'string'`), each other `result` is an object of one key (the
+  document element), and its paging is `cursor`, `nextUrl` or `linkHeader` with
   no `more` (a `false` read as text is truthy, and a page of one record is no list); a `When` compares with a string
   alone, and no path an answer is read by (identify's, `save`'s, `errors`', a `When`'s, a wait's, `paging`'s,
   `records`) goes through a list index, since a list of one is one element. A raw `json()` returns the reader's value

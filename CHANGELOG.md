@@ -6,8 +6,8 @@ Nothing here is released yet.
 
 - New: a key sign-in may sign every request with AWS Signature Version 4 (`send: { sigv4 }`). A signed request carries
   no file: a raw or a multipart file body is refused before the secret is read, and a signed download or upload is not
-  declared.
-- New: an entry's answers may be XML (`http.xml`), read strictly, every leaf as text.
+  declared. An object key with `/` is a `segments` path parameter, each part encoded as S3 signs a key.
+- New: an entry's answers may be XML (`http.xml`), read strictly, every leaf as text; a download is handed over unread.
 - New: an operation may name a fixed base of `http.bases` (`base`): its request and the sign-in's credential go to that
   base, and an app's own `baseUrl` never moves it. OneSignal lists and reads its messages (`messages.list`,
   `messages.get`).
