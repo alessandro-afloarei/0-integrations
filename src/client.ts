@@ -117,8 +117,7 @@ function operationRequest(id: string, op: Operation, args: Given, signal?: Abort
     : { method: op.method ?? 'GET', path: fill(op.path, name => at.path[name] ?? refuse(`param_missing: ${name}`), id) }, {
     ...(Object.keys(at.query).length > 0 ? { query: at.query as Record<string, string> } : {}),
     ...(Object.keys(at.header).length > 0 ? { headers: at.header as Record<string, string> } : {}),
-    // A provider may require a JSON body whose every field is optional: an operation with a body parameter, or `json`,
-    // always sends one.
+    // A provider may require a JSON body: an operation with a body parameter, or `json`, always sends one.
     // One operation never declares both (`param_unplaced`).
     ...(op.json || Object.values(op.params ?? {}).some(param => param.in === 'body') ? { json: at.body }
       : Object.values(op.params ?? {}).some(param => param.in === 'form') ? { form: at.form as Record<string, string> } : {}),

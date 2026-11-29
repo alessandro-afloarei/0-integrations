@@ -104,9 +104,7 @@ export type Paging = ({ kind: 'cursor'; next: Path; more?: Path; send: Where } &
     & ({ zeroBased?: true } & Without<'first'> | { first?: 1 } & Without<'zeroBased'>))
   | ({ kind: 'offset'; send: Where; list?: Path; more?: Path; first?: 0 | 1; total?: { pages: Path } | { entries: Path } } & Without<'zeroBased'>)
   | ({ kind: 'last'; next: Path; send: Where; list?: Path; more?: Path } & Without<'first' | 'zeroBased' | 'total'>)
-  | ({ kind: 'linkHeader'; pathPrefix?: string } | { kind: 'nextUrl'; next: Path;
-  /** A falsy value ends the walk; a truthy one needs a link. */
-  more?: Path;
+  | ({ kind: 'linkHeader'; pathPrefix?: string } | { kind: 'nextUrl'; next: Path; more?: Path;
   /** A whole directory after the base's path, starting and ending with `/` (`/me/`). */
   pathPrefix?: string }) & Without<'first' | 'zeroBased' | 'total'>;
 /** Keys a paging kind never reads, so no entry declares one there. */
