@@ -65,6 +65,23 @@ test('a token answer holding `scope: null` and an `id_token` from another issuer
     ['POST', tokenUrl, `Basic ${Buffer.from('cid:shh').toString('base64')}`]]);
 });
 
+test("raw Basic client credentials: a token server that reads the pair as given connects and refreshes `'basicRaw'`, and refuses `'basic'`'s encoded pair with the code read once", async () => {
+  const pair = { clientId: 'kit+client-1', clientSecret: 's+e/c=' };
+  const raw = `Basic ${Buffer.from('kit+client-1:s+e/c=').toString('base64')}`;
+  world.serve([{ url: tokenUrl, respond: request => (request.headers.get('authorization') === raw
+    ? Response.json({ access_token: 'raw', refresh_token: 'raw-r', scope: 'read' }) : Response.json({ error: 'invalid_client' }, { status: 401 })) },
+  { url: `${base}/me`, respond: () => Response.json({ id: 'acct' }) }]);
+  const rawly = defineProvider({ ...oauth, auth: [{ ...oauth.auth[0], clientAuth: 'basicRaw' }] });
+  await expect(finishConnect(rawly, { client: pair, code: 'the-code', redirectUri: 'https://app.mech.test/cb', fetch: world.fetch, onRevokeFailed: () => undefined }))
+    .resolves.toMatchObject({ secret: { accessToken: 'raw' }, account: { id: 'acct' } });
+  await expect(refreshGrant(rawly, pair, 'raw-r', { fetch: world.fetch })).resolves.toMatchObject({ accessToken: 'raw' });
+  let reads = 0;
+  await expect(finishConnect(oauth, { client: pair, get code() { reads += 1; return 'the-code'; }, redirectUri: 'https://app.mech.test/cb', fetch: world.fetch,
+    onRevokeFailed: () => undefined })).rejects.toMatchObject({ code: 'rejected', status: 401, detail: 'invalid_client' });
+  expect([reads, world.seen.filter(isToken).map(call => call.headers.authorization)]).toEqual([1, [raw, raw,
+    `Basic ${Buffer.from('kit%2Bclient%2D1:s%2Be%2Fc%3D').toString('base64')}`]]);
+});
+
 test('a refresh answered 429 with `invalid_grant` is `rate_limited` with its wait, after one request, and the grant stands', async () => {
   world.script(isToken, (_request, response) => {
     response.writeHead(429, { 'content-type': 'application/json', 'retry-after': '0.2' }).end('{"error":"invalid_grant"}');

@@ -390,7 +390,7 @@ accepts only a string or a number from them.
 type Auth =
   | { kind: 'key'; send?: Send }
   | { kind: 'oauth2'; authorizeUrl: string; tokenUrl: string; refreshUrl?: string; json?: true; pkce?: false;
-      clientAuth?: 'basic' | 'none'; scopeSeparator?: ','; authorizeParams?: Record<string, string>;
+      clientAuth?: 'basic' | 'basicRaw' | 'none'; scopeSeparator?: ','; authorizeParams?: Record<string, string>;
       tokenTypes?: readonly string[]; failed?: When; reusesGrant?: true; send?: Exclude<Send, { query: unknown }>;
       repeat?: readonly ('scope' | 'redirect_uri')[] }
   | { kind: 'token'; request: TokenRequest; send?: Send };
@@ -434,6 +434,15 @@ type TokenRequest = { url: Template; body: Record<string, Template>; json?: true
   `state`, `code_challenge`, `code_challenge_method`), which the table also refuses there.
 - `oauth2.clientAuth` says how the client authenticates on every request: its id and secret in the body by default,
   or by HTTP Basic with `'basic'`. No error detail echoes the secret or its Basic value, whichever the request sends.
+  `'basicRaw'` is HTTP Basic of the client id and secret as given, not form-encoded first: declared where the
+  provider's page says the header takes the raw value (Remote's "use the raw unencoded value"), or writes the header as
+  `base64(client_id:client_secret)` with no encoding step; a sample's command alone states nothing. A client id holding
+  `:` is refused under it (`client_id_invalid: <entry id>`) before the client secret is read: Basic splits the user
+  from the password at the first colon; the secret may hold one. The pair is sent as UTF-8, which has no bytes for a
+  lone surrogate: an id holding one is `header_value_invalid: <entry id> {clientId}`, also before the secret is read,
+  and a secret holding one `header_value_invalid: <entry id> {clientSecret}`, an empty secret
+  `template_missing: <entry id> {clientSecret}`, once it is read and before anything is sent, where `'basic'` refuses
+  the same inputs. No error detail holds the pair sent.
   `'none'` is a public client (Dynamic Client Registration, a client ID metadata document, or an app registered with
   the provider): every request sends `client_id` in the body and no secret, whatever the app passes; it needs PKCE
   (the table refuses it beside `pkce: false`, and the engine refuses such an entry before anything is sent, a revoke
@@ -505,6 +514,8 @@ type TokenRequest = { url: Template; body: Record<string, Template>; json?: true
     no detail. A 2xx is read whole (an exchange's by oauth4webapi), with no bound. No detail holds a secret field, a body value filled from one, or the
     Basic value sent.
     The request is sent once, never retried: it is no read of the provider's API.
+  - A `token` sign-in's `basic` and a `client` revoke's `basic` are always sent raw; on OAuth 2, `'basic'` form-encodes
+    the pair first, as RFC 6749 section 2.3.1 says.
   - `tokenSource(entry, { secret, values, fetch? })` (from `./oauth`) is the token function `client()` takes: it keeps
     the token until it is passed back as refused or a call comes within 60 seconds of its expiry, or after it (that
     call requests a new one; nothing renews by itself), concurrent calls share one
@@ -823,11 +834,13 @@ repeated-cursor guard.
 type Checked = { unit?: 'epochMs' | 'iso8601'; toleranceSeconds?: number; unchecked?: never };
 /** Signed as received and read as epoch digits, its age never compared. */
 type Unchecked = { unchecked: true; unit?: never; toleranceSeconds?: never };
-type Timestamp = { header: string } & Checked;
+/** Read from the signed body after the signature matches; never `unchecked`. */
+type BodyTime = { path: Path; header?: never; part?: never } & Checked;
+type Timestamp = { header: string } & Checked | BodyTime;
 type Webhook = (
   | { kind: 'hmac'; header: string; signed?: Template; prefix?: string; encoding?: 'base64'; hash?: 'sha1';
       secret?: 'base64' | 'hex'; part?: string; between?: ',' | ' ' | ';';
-      timestamp?: ({ header: string } | { part: string }) & (Checked | Unchecked) }
+      timestamp?: ({ header: string } | { part: string }) & (Checked | Unchecked) | BodyTime }
   | { kind: 'ed25519'; header: string; signed?: Template; timestamp?: Timestamp }
   | { kind: 'token'; header: string }
   | { kind: 'standard' }
@@ -869,25 +882,51 @@ is null when the list is missing or is no list. `deliveryId` is null for such a 
    and the digest, computed once; a header longer than 8 KiB is `false` before it is split. A part's value is the
    signature alone, so the table refuses `prefix` beside `part`, and a `part` name holding the `between` character, a
    `,`, `=` or whitespace.
-3. A timestamp is plain epoch seconds by default; `unit: 'epochMs'` reads whole epoch milliseconds, and
+3. A timestamp is plain epoch seconds by default; `unit: 'epochMs'` reads whole epoch milliseconds (either written as
+   `0` or at most 15 digits with no leading zero: any other text is `false`), and
    `unit: 'iso8601'` an ISO 8601 instant with its zone, read as a `Wait` reads one (a fraction, `Z` or an offset; a date
    alone, no zone or a time the calendar lacks is none). Each is checked within `toleranceSeconds` (300 by default) of
    now, unless it is `unchecked`. The header's text, as received, is what is signed. Seconds are compared in whole
    seconds. `timestamp: { part }` reads the timestamp from the first piece of that name in the same header;
    `{timestamp}` in `signed` is that value. `timestamp.part` needs `part`, and `{timestamp}` is in `signed` exactly when
-   there is a `timestamp`: a tolerance on a timestamp that is not signed would let a replay pass with a fresh one.
+   there is a header or a part timestamp: a tolerance on a timestamp that is not signed would let a replay pass with a
+   fresh one. `timestamp: { path }` reads the timestamp from the signed body at that path, after the signature has
+   matched: a JSON number for an epoch unit (a non-negative safe integer: seconds, or milliseconds with
+   `unit: 'epochMs'`), a string for `iso8601`; any other value, a body that is no JSON, or no value is `false`. The body
+   is the signed content, so `{timestamp}` is not in `signed` beside a `path`. It is checked within `toleranceSeconds` of
+   now like any timestamp, and is never `unchecked`: a body time the page asks no check of is no timestamp to declare.
+   The signature is compared first and the body parsed only when it matches, so an unauthenticated body is never read.
+   The declaration and the request are read once, before the secret keys the signature: each key of the declaration
+   and its timestamp by name, own or inherited, and the body's bytes copied once, every check of the body reading that
+   copy. The copy is memory of its own, taken by the platform's typed array and `ArrayBuffer` getters and `set`, so no
+   `valueOf`, getter, method or species of the body or its class decides what is copied, and what the app later writes
+   to a buffer it shares never reaches a check. `rawBody` is a `Uint8Array`, a `Buffer`, an `ArrayBuffer`, or a string
+   read as UTF-8, copied through a view of the range it has when it is read; memory another thread may change (a
+   `SharedArrayBuffer`, or a view over one) and anything else is `false` before the secret is read, and
+   `challengeAnswer`, `eventIds` and a body delivery id are null for it (a header delivery id reads no body).
    `verifyWebhook` is `false` for an app's own declaration whose `signed` lacks `{body}`, or lacks `{timestamp}` beside
    a timestamp; any other name in `signed` is signed as written. With `unchecked: true` (`hmac` only: Qonto's and Dixa's
    `t`, Close's header), the timestamp is signed as received and its age is never compared: no unit and no tolerance. It
-   is still read as epoch digits (seconds or milliseconds, 15 digits at most), and any other text is `false`. Where
+   is still read as epoch digits (seconds or milliseconds, written as above), and any other text is `false`. Where
    `signed` puts `{timestamp}` directly before `{body}` (Close's recipe), a body that begins with a digit is `false`
-   too, so the two cannot trade bytes; where a separator stands between them (`.` or `:`), nothing can trade. The
-   reverse order with nothing between them, `{body}{timestamp}`, is not guarded: a body that ends in digits could trade
-   them with the timestamp, and no entry declares it. An app's own declaration with another value, or on `ed25519` (the
-   table refuses both), is read as a time. It is declared only where the provider's page signs a timestamp, asks no
-   check of it and states no window. A missing or empty timestamp is still `false`. Nothing then refuses a replay of the
-   same bytes, as for a signature over the body alone: an app dedupes on `deliveryId` where the entry has one, and the
-   entry's leading comment says it has none where it has none.
+   too, so the two cannot trade bytes; where a separator stands between them (`.` or `:`), nothing can trade. Beside an
+   `unchecked` timestamp, any other place with only digits between it and the body, the URL or the method is refused
+   (`{body}{timestamp}`, `{body}0{timestamp}`, `{timestamp}0{body}`, `{url}{timestamp}`), and so is the URL or the
+   method after the body with only digits between (`{timestamp}{body}{url}`: an empty body puts the URL directly after
+   the timestamp). Beside any timestamp, checked or not, one of them on each of its sides is refused
+   (`{url}.{timestamp}.{body}`, `{url}{timestamp}{body}`: the URL or the body may hold the separator and digits itself,
+   so bytes move across the timestamp and still read as a time inside the window). `verifyWebhook` is `false` for an
+   app's own such declaration, and the table refuses it. Each comes with the request, so one that ends or begins in
+   digits, or holds the separator, could trade bytes with the timestamp. A timestamp thus has them on one side at most,
+   and an unchecked one stands apart from them by a literal that is not only digits or, signed directly before the body,
+   by a body that begins with no digit and is not followed by the URL or the method with only digits between. Beside a
+   checked timestamp `{body}{timestamp}` stands: epoch digits never begin with `0`, so a digit moved across the boundary
+   multiplies or divides the epoch by ten or more, far outside any window, and an ISO 8601 value that gains or loses a
+   byte at its start has a year of three or five digits, which is no instant. An app's own declaration with another
+   value, or on `ed25519` (the table refuses both), is read as a time. It is declared only where the provider's page
+   signs a timestamp, asks no check of it and states no window. A missing or empty timestamp is still `false`. Nothing
+   then refuses a replay of the same bytes, as for a signature over the body alone: an app dedupes on `deliveryId` where
+   the entry has one, and the entry's leading comment says it has none where it has none.
 4. `ed25519` (Discord): the secret is the provider's public key as 64 hex characters; the header holds a
    128-hex-character signature over the filled `signed`. A bad key, a bad signature or a wrong length is `false`.
 5. `token` (Google Calendar push): the header must equal the secret, compared over the SHA-256 digests of both, so its
@@ -907,6 +946,8 @@ is null when the list is missing or is no list. `deliveryId` is null for such a 
 8. A header send's `value` (`Send.value`, Discord's `Bot {token}`, Trello's) is filled as every credential template is.
 9. `challengeAnswer(webhook, request, secret)` answers a handshake, or is null. It checks the request first with
    `verifyWebhook`, unless the challenge is `unsigned` (Fellow's and Nylas' verification requests carry no signature).
+   The request is read once and its body's bytes copied once, and that copy is what `verifyWebhook` checks, so the
+   value answered comes from the bytes the signature covers.
    The value is read at `echo`: a body path (Slack, Discord, Fellow), a query parameter (Nylas' `challenge`, on a GET
    with no body; a request with a body is no query handshake) or a request header (Front's `x-front-challenge`). It
    answers when `when` holds (a body path needs one; a query or a header may leave it out, the value's presence then

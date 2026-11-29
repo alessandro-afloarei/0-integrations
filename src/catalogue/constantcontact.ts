@@ -13,8 +13,10 @@ const guide = 'https://v3.developer.constantcontact.com/api_guide';
 export const constantcontact = defineProvider({
   id: 'constantcontact', name: 'Constant Contact', docs: `${guide}/oauth2-authorization/server-flow`,
   categories: ['marketing'],
+  // The token and refresh requests take HTTP Basic as the page writes it, "Base64 encode the string
+  // client_id:client_secret": the pair raw, not form-encoded first. No real exchange has been recorded yet.
   auth: [{ kind: 'oauth2', authorizeUrl: 'https://authz.constantcontact.com/oauth2/default/v1/authorize',
-    tokenUrl: 'https://authz.constantcontact.com/oauth2/default/v1/token', clientAuth: 'basic', authorizeParams: { response_type: 'code' } }],
+    tokenUrl: 'https://authz.constantcontact.com/oauth2/default/v1/token', clientAuth: 'basicRaw', authorizeParams: { response_type: 'code' } }],
   // `offline_access` returns the refresh token; each route's scope:
   // https://v3.developer.constantcontact.com/api_guide/user-authorization-and-api-access/scopes
   scopes: { default: ['account_read', 'contact_data', 'campaign_data', 'offline_access'] },

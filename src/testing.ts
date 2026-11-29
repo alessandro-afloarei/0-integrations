@@ -362,10 +362,11 @@ export function fakeProvider<const E extends Entry>(entry: E, data: { key: strin
   const urls = oauthUrls(entry);
   if (auth.kind === 'oauth2' && urls !== undefined) {
     // The client authentication the entry declares, encoded as RFC 6749 §2.3.1 says: a Basic header, the body's pair, or
-    // a public client's id alone.
+    // a public client's id alone; `'basicRaw'`, the Basic pair as given, in UTF-8 as the engine sends it.
     const client = { headers: new Headers(), body: new URLSearchParams() };
-    void (auth.clientAuth === 'none' ? oauth.None() : (auth.clientAuth === 'basic' ? oauth.ClientSecretBasic : oauth.ClientSecretPost)(clientSecret))(
+    void (auth.clientAuth === 'none' ? oauth.None() : (auth.clientAuth?.startsWith('basic') ? oauth.ClientSecretBasic : oauth.ClientSecretPost)(clientSecret))(
       { issuer: '' }, { client_id: clientId }, client.body, client.headers);
+    if (auth.clientAuth === 'basicRaw') client.headers.set('authorization', `Basic ${Buffer.from(`${clientId}:${clientSecret}`).toString('base64')}`);
     // Each consent (RFC 6749 §4.1.1) issues its own code for the client, `code` first, then `<code>-2` and on, bound to the
     // redirect URI and the S256 challenge it was asked with (RFC 7636 §4.3), until it is granted once.
     const issued = new Map<string, { redirectUri: string; challenge: string | undefined }>();
@@ -499,6 +500,9 @@ export function fakeDelivery(webhook: Webhook, input: { url: string; body?: unkn
     if (each === true) body = events;
     else write(body, each, events);
   }
+  // A body time is written into the body it signs, in its unit.
+  const stamp = webhook.kind === 'hmac' || webhook.kind === 'ed25519' ? webhook.timestamp : undefined;
+  if (stamp !== undefined && 'path' in stamp) write(body, stamp.path, stamp.unit === 'iso8601' ? new Date(at).toISOString() : stamp.unit === 'epochMs' ? at : Math.floor(at / 1000));
   // A query handshake is a GET with no body.
   const method = typeof asked?.echo === 'object' && 'query' in asked.echo ? 'GET' : 'POST';
   const raw = method === 'GET' ? '' : JSON.stringify(body);
@@ -518,7 +522,6 @@ export function fakeDelivery(webhook: Webhook, input: { url: string; body?: unkn
     headers.set(`${set}-timestamp`, seconds);
     headers.set(`${set}-signature`, `v1,${createHmac('sha256', KIT_SECRET).update(`kit-delivery.${seconds}.${raw}`).digest('base64')}`);
   } else {
-    const stamp = webhook.timestamp;
     const timestamp = stamp === undefined ? '' : stamp.unit === 'epochMs' ? String(at) : stamp.unit === 'iso8601' ? new Date(at).toISOString() : seconds;
     if (stamp !== undefined && 'header' in stamp) headers.set(stamp.header, timestamp);
     const parts = new Map([['{body}', raw], ['{timestamp}', timestamp], ['{method}', method], ['{url}', url.href]]);

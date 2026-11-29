@@ -750,12 +750,20 @@ describe('fakeProvider', () => {
   });
 
   test.each([['basic', 'https://basicjson.test/revoke'], [undefined, 'https://basicjson.test/revoke'], ['basic', 'https://basicjson.test/token'],
-    [undefined, 'https://basicjson.test/token']] as const)(
+    [undefined, 'https://basicjson.test/token'], ['basicRaw', 'https://basicjson.test/revoke'], ['basicRaw', 'https://basicjson.test/token']] as const)(
     'clientAuth %j, a revoke at %s: each request is answered only with the client authentication declared', async (clientAuth, revokeUrl) => {
     const split = defineProvider({ ...basicJson, auth: [{ kind: 'oauth2', authorizeUrl: 'https://basicjson.test/authorize',
       tokenUrl: 'https://basicjson.test/token', ...clientAuth && { clientAuth }, pkce: false }], revoke: { url: revokeUrl, token: ['refresh'] } });
     const { fetch } = fakeFetch(fakeProvider(split, { key: 'k' }));
-    const basic = `Basic ${btoa('kit%2Dclient:kit%2Dsecret')}`;
+    // The kit's `-` changes under form encoding: the raw pair and the encoded one are two headers, each refused for the other.
+    const [raw, encoded] = [`Basic ${btoa('kit-client:kit-secret')}`, `Basic ${btoa('kit%2Dclient:kit%2Dsecret')}`];
+    const basic = clientAuth === 'basicRaw' ? raw : encoded;
+    if (clientAuth !== undefined) {
+      await consent(split, fetch);
+      const other = await fetch('https://basicjson.test/token', { method: 'POST', headers: { authorization: clientAuth === 'basicRaw' ? encoded : raw },
+        body: new URLSearchParams({ grant_type: 'authorization_code', code: 'kit-code', redirect_uri: redirectUri, client_id: 'kit-client' }) });
+      expect(await answer(other)).toEqual({ status: 401, body: { error: 'invalid_client' } });
+    }
     const pair = { client_id: 'kit-client', client_secret: 'kit-secret' };
     const requests = { exchange: [{ grant_type: 'authorization_code', code: 'kit-code', redirect_uri: redirectUri }, 'https://basicjson.test/token'],
       refresh: [{ grant_type: 'refresh_token', refresh_token: 'kit-refresh' }, 'https://basicjson.test/token'], revoke: [{ token: 'kit-refresh' }, revokeUrl] } as const;
@@ -763,7 +771,7 @@ describe('fakeProvider', () => {
     for (const [params, url] of Object.values(requests)) {
       const sent = (byBasic: boolean, inBody: boolean) => fetch(url, { method: 'POST', ...byBasic && { headers: { authorization: basic } },
         body: new URLSearchParams({ ...params, ...inBody ? pair : { client_id: 'kit-client' } }) });
-      const declared = clientAuth === 'basic';
+      const declared = clientAuth !== undefined;
       expect((await sent(declared, !declared)).status).toBe(200);
       // The other method, and both together, are no client.
       for (const [byBasic, inBody] of [[!declared, declared], [true, true]] as const) {
@@ -774,6 +782,15 @@ describe('fakeProvider', () => {
     await expect(exchangeCode(split, kitClient, { code: 'kit-code-2', redirectUri, fetch })).resolves.toMatchObject({ grant: { accessToken: 'k' } });
     await expect(refreshGrant(split, kitClient, 'kit-refresh', { fetch })).resolves.toMatchObject({ accessToken: 'k' });
     await expect(revokeGrant(split, { refreshToken: 'kit-refresh', client: kitClient, fetch })).resolves.toBeUndefined();
+  });
+
+  test.each([['clé', 'sécret'], ['日本', '秘密']])("under raw Basic a client %s with secret %s is read as the engine sends it, UTF-8: the exchange is granted", async (clientId, clientSecret) => {
+    const rawly = defineProvider({ ...basicJson, auth: [{ kind: 'oauth2', authorizeUrl: 'https://basicjson.test/authorize',
+      tokenUrl: 'https://basicjson.test/token', clientAuth: 'basicRaw', pkce: false }] });
+    const client = { clientId, clientSecret };
+    const { fetch } = fakeFetch(fakeProvider(rawly, { key: 'k', client }));
+    await consent(rawly, fetch, clientId);
+    await expect(exchangeCode(rawly, client, { code: 'kit-code', redirectUri, fetch })).resolves.toMatchObject({ grant: { accessToken: 'k' } });
   });
 
   test("clientAuth 'none': each request is answered with the client's id alone, and refused with a secret or Basic", async () => {
@@ -1360,7 +1377,21 @@ describe('fakeDelivery', () => {
     ['standard, deduped on svix-id', { kind: 'standard', deliveryId: { header: 'svix-id' } }],
     ['token', { kind: 'token', header: 'x-token' }],
     ['basic', { kind: 'basic', deliveryId: { header: 'x-delivery' } }],
+    ['hmac, an ISO 8601 time in the body', { kind: 'hmac', header: 'x-sig', timestamp: { path: 'meta.sent', unit: 'iso8601', toleranceSeconds: 60 } }],
+    ['hmac, a time in milliseconds in the body', { kind: 'hmac', header: 'x-sig', timestamp: { path: 'webhookTimestamp', unit: 'epochMs' } }],
+    ['ed25519, a time in seconds in the body', { kind: 'ed25519', header: 'x-sig', timestamp: { path: 'sent' } }],
   ];
+
+  test('a body timestamp is written at its path in its unit, over what the body holds there, before the body is signed', async () => {
+    const at = Date.UTC(2026, 10, 29, 9, 30, 15, 250);
+    const bodies = await Promise.all(([[{ path: 'meta.sent', unit: 'iso8601' }, '2026-11-29T09:30:15.250Z'], [{ path: 'webhookTimestamp', unit: 'epochMs' }, at],
+      [{ path: 'sent' }, Math.floor(at / 1000)]] as const).map(async ([timestamp, value]) => {
+      const { request } = fakeDelivery({ kind: 'hmac', header: 'x-sig', timestamp }, { url, at, body: { sent: 'old', meta: { sent: 'old' }, kit: true } });
+      return [JSON.parse(await request.text()) as unknown, value];
+    }));
+    expect(bodies.map(([body]) => body)).toEqual([{ sent: 'old', meta: { sent: '2026-11-29T09:30:15.250Z' }, kit: true },
+      { sent: 'old', meta: { sent: 'old' }, kit: true, webhookTimestamp: at }, { sent: Math.floor(at / 1000), meta: { sent: 'old' }, kit: true }]);
+  });
 
   test.each(webhooks)('%s: accepted, refused tampered or past the tolerance', async (_name, webhook) => {
     const { secret, request } = fakeDelivery(webhook, { url, body: { event: 'é' } });
