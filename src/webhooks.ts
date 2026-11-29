@@ -17,9 +17,10 @@ const STANDARD = (set: string): Extract<Webhook, { kind: 'hmac' }> => ({ kind: '
   signed: '{timestamp}.{body}', encoding: 'base64', secret: 'base64', part: 'v1', timestamp: { header: `${set}-timestamp` } });
 
 export function verifyWebhook(given: Webhook, request: WebhookRequest, secret: string): boolean {
-  // The declaration and the request read once, the timestamp too: a getter's second answer never decides.
+  // The declaration and the request read once, the timestamp too: a getter's second answer never decides. An app built
+  // without `exactOptionalPropertyTypes`, or in JavaScript, may write `timestamp: undefined`, which is no timestamp.
   const webhook = { ...given };
-  if ('timestamp' in webhook) webhook.timestamp = { ...webhook.timestamp };
+  if ('timestamp' in webhook && (webhook.timestamp as object | undefined) !== undefined) webhook.timestamp = { ...webhook.timestamp };
   const { method, url, headers, rawBody } = request;
   const standard = webhook.kind === 'standard';
   // Svix, the reference implementation, names them `svix-*`: the `webhook-*` set is read when it signs, else Svix's. An

@@ -1295,3 +1295,10 @@ test('hostile: a checked `{body}{timestamp}` refuses a timestamp that begins wit
   const unchecked: Webhook = { kind: 'hmac', header: 'x-s', signed: '{timestamp}.{body}', timestamp: { header: 'x-t', unchecked: true } };
   expect([String(now), `0${String(now)}`, '0'].map(t => viaHeader(unchecked, 'a=1', t, hmacOf(`${t}.a=1`)))).toEqual([true, false, true]);
 });
+
+test('a declaration that writes `timestamp: undefined`, as an app built without exactOptionalPropertyTypes may, has no timestamp: the body alone verifies', () => {
+  const declared = { kind: 'hmac', header: 'x-signature', timestamp: undefined } as unknown as Webhook;
+  const signature = createHmac('sha256', secret).update(body).digest('hex');
+  expect([verifyWebhook(declared, request({ 'x-signature': signature }), secret), verifyWebhook(declared, request({ 'x-signature': signature }, Buffer.from('{}')), secret)])
+    .toEqual([true, false]);
+});
