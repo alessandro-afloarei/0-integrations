@@ -8,7 +8,7 @@ import { signInWith, type Entry } from '0-integrations/catalogue';
 import { tokenSource } from '0-integrations/oauth';
 import { fakeDelivery, fakeProvider, kitValues, type RecordedCall } from '0-integrations/testing';
 import { createVault } from '0-integrations/vault';
-import { answerLike, GOOD_KEY, NOT_RUN, openApp, sampleArgs, sentFor } from './support/derive.js';
+import { answerLike, GOOD_KEY, literalPaths, NOT_RUN, openApp, sampleArgs, sampled, sentFor } from './support/derive.js';
 import { loopbackFetch, openWorld, type World } from './support/world.js';
 
 const catalogue = JSON.parse(readFileSync(fileURLToPath(import.meta.resolve('0-integrations/catalogue.json')), 'utf8')) as Entry[];
@@ -116,6 +116,24 @@ describe.each(signIns)('$label', ({ entry, kind, first, one, label }) => {
       // page two's.
       expect(answer).toEqual(answerLike(op));
     });
+  }
+
+  // Each fixed value changed in turn, its parameter filled whole: the client refuses the call, and nothing is sent.
+  for (const [id, op] of operations) {
+    for (const [name, param] of Object.entries(op.params ?? {})) {
+      for (const path of literalPaths(param.type)) {
+        test(`refuses ${id} with its fixed ${[name, ...path].join('.')} changed, sending nothing`, async () => {
+          const holder: Record<string | number, unknown> = { [name]: sampled(param.type, true) };
+          const at = [name, ...path];
+          const last = at.pop() ?? name;
+          const into = at.reduce<Record<string | number, unknown>>((value, key) => value[key] as Record<string | number, unknown>, holder);
+          into[last] = typeof into[last] === 'boolean' ? !into[last] : 'kit-changed';
+          const before = world.seen.length;
+          const response = await call(id, { ...sampleArgs(op), ...holder });
+          expect([response.status, await response.json(), world.seen.length - before]).toEqual([400, { error: `param_invalid: ${name}` }, 0]);
+        });
+      }
+    }
   }
 
   // The first read by the engine's own rule: its `kind`, else a GET that is no GraphQL query (a POST or a GraphQL read

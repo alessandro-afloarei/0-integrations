@@ -59,7 +59,9 @@ password); for an OAuth 2 entry, the access token its token URL gives.
   literals in those places all hold in it (in each list element; a `null` is no literal's value, nor a list's or an
   object's, but is carried for a `nullable` parameter), answers: the one with the most literals held first, a list's
   counted once for each of its elements (Missive's `messages.create`, `drafts.send: true`, before its `drafts.create`),
-  then the most such parameters, the first declared on a tie; when none carries its own, the first declared answers.
+  then the most such parameters, the first declared on a tie. The derived fake answers a request that breaks every
+  candidate's literals, or leaves out a required parameter, with 400 `invalid_request`, as a provider refuses it;
+  identify's own request, on the route it shares at its own query, is still answered.
   GraphQL operations are told apart by their query alone: of two with the same query, the first declared answers,
   whatever literals their variables fix. An app's function for an operation gets `{ url, path, query, body, headers }`
   (the request's URL without the credential's query, a form body as its fields, each a string; the request's headers,
@@ -156,6 +158,10 @@ Beside the sweep, `e2e/mechanisms/` holds one file per engine concern that only 
 - `time`: a timeout and an abort that close the socket, a stated wait, a wait past the cap, pacing;
 - `webhook-bytes`: a delivery verified over the bytes sent, and a body past the app's cap left unread;
 - `guard`: with no fetch of the app's, a typed host on the loopback refused before anything is sent.
+
+For every operation, every literal at any path of a parameter's type (through list elements and optional keys alike),
+the sweep calls through the app with the parameter filled whole and that literal changed, and expects 400
+`param_invalid: <name>` with no request at the world.
 
 The 429 step plays the first operation the engine reads as a read: its `kind`, else a GET; a POST or a GraphQL read
 included. A sign-in with no operation is not refreshed through the app, and one with no read (every operation a write,

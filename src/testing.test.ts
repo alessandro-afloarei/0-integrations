@@ -19,6 +19,7 @@ import { notion } from './catalogue/notion.js';
 import { nylas } from './catalogue/nylas.js';
 import { serpapi } from './catalogue/serpapi.js';
 import { slack } from './catalogue/slack.js';
+import { timely } from './catalogue/timely.js';
 import { trello as trelloEntry } from './catalogue/trello.js';
 import { zoom } from './catalogue/zoom.js';
 import { client } from './client.js';
@@ -396,6 +397,16 @@ describe('fakeProvider', () => {
       [{ actor: 'agent', draft: false }], [{ actor: 'agent ' }], ['agent']].map(sent))).toEqual(['reply', 'thread', 'thread', 'thread', 'thread']);
   });
 
+  test("hostile: a request that breaks every candidate's literals, or lacks a required parameter, is 400 invalid_request: Timely's time entry without its join mode", async () => {
+    const { fetch } = fakeFetch(fakeProvider(timely, { key: 'k', values: { accountId: '1' } }));
+    const sent = (event: unknown) => fetch('https://api.timelyapp.com/1.1/1/hours', { method: 'POST', headers: { authorization: 'Bearer k', 'content-type': 'application/json' },
+      body: JSON.stringify({ event }) }).then(response => response.status);
+    const event = { project_id: 1, day: '2026-11-29', hours: 1 };
+    expect(await Promise.all([{ ...event, project_join_mode: 'log_once' }, event, { ...event, project_join_mode: 'join' }].map(sent))).toEqual([200, 400, 400]);
+    expect(await fetch('https://api.timelyapp.com/1.1/1/hours', { method: 'POST', headers: { authorization: 'Bearer k' } }).then(answer))
+      .toEqual({ status: 400, body: { error: 'invalid_request' } });
+  });
+
   test("a null is no literal's value: Help Scout's thread with `draft: null` is the create's, not the draft's", async () => {
     const { fetch } = fakeFetch(fakeProvider(helpscout, { key: 'k', operations: {
       'conversations.create': () => ({ by: 'create' }), 'drafts.create': () => ({ by: 'draft' }) } }));
@@ -404,10 +415,10 @@ describe('fakeProvider', () => {
         threads: [{ type: 'reply', text: 'Hi', customer: { id: 1 }, draft }] }) }).then(answer);
     await expect(sent(null)).resolves.toEqual({ status: 200, body: { by: 'create' } });
     await expect(sent(true)).resolves.toEqual({ status: 200, body: { by: 'draft' } });
-    // A null for the required list of draft threads carries none of its literals either.
+    // A null for the required list of threads gives neither operation its threads: refused, as the provider refuses it.
     await expect(fetch('https://api.helpscout.net/v2/conversations', { method: 'POST', headers: { authorization: 'Bearer k' },
       body: JSON.stringify({ subject: 'Hi', type: 'email', mailboxId: 1, status: 'active', customer: { id: 1 }, threads: null }) }).then(answer))
-      .resolves.toEqual({ status: 200, body: { by: 'create' } });
+      .resolves.toEqual({ status: 400, body: { error: 'invalid_request' } });
   });
 
   test('a null for a parameter the entry declares nullable is carried, with no literal counted', async () => {
@@ -659,14 +670,12 @@ describe('fakeProvider', () => {
     auth: [{ kind: 'key' }], http: { baseUrl: 'https://api.twoonone.test' },
     operations: { 'items.byA': { path: '/items', params: { a: { in: 'query', type: 'string', required: true } } },
       'items.byB': { path: '/items', params: { b: { in: 'query', type: 'string', required: true } } } } });
-  test.each([['both carried, one parameter each: a tie', '?a=1&b=2'], ['none carried', '?c=3']])(
-    'of two operations on one route with %s, the first declared answers', async (_, query) => {
-      const { fetch } = fakeFetch(fakeProvider(twoOnOne, { key: 'k', operations: { 'items.byA': () => ({ by: 'a' }), 'items.byB': () => ({ by: 'b' }) } }));
-      expect(await answer(await fetch(`https://api.twoonone.test/items${query}`, { headers: { authorization: 'Bearer k' } })))
-        .toEqual({ status: 200, body: { by: 'a' } });
-      expect(await answer(await fetch('https://api.twoonone.test/items?b=2', { headers: { authorization: 'Bearer k' } })))
-        .toEqual({ status: 200, body: { by: 'b' } });
-    });
+  test('of two operations on one route, each carried: a tie, and the first declared answers; none carried: 400 invalid_request', async () => {
+    const { fetch } = fakeFetch(fakeProvider(twoOnOne, { key: 'k', operations: { 'items.byA': () => ({ by: 'a' }), 'items.byB': () => ({ by: 'b' }) } }));
+    const sent = (query: string) => fetch(`https://api.twoonone.test/items${query}`, { headers: { authorization: 'Bearer k' } }).then(answer);
+    expect(await Promise.all(['?a=1&b=2', '?b=2', '?c=3'].map(sent))).toEqual([{ status: 200, body: { by: 'a' } }, { status: 200, body: { by: 'b' } },
+      { status: 400, body: { error: 'invalid_request' } }]);
+  });
 
   test("Slack's token answer holds the value given for the `save` key that reads it, and its kit values elsewhere", async () => {
     const { fetch } = fakeFetch(fakeProvider(slack, { key: 'k', values: { domain: 'slack.com', botUserId: 'U1' } }));
