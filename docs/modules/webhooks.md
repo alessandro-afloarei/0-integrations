@@ -19,13 +19,21 @@ Routing, replay protection, dedupe and the inbox remain in the app.
 An entry's `webhook` declares the scheme: the header, what is signed, SHA-256 or SHA-1 (`hash: 'sha1'`, Intercom), and
 for a header of `name=value` pieces such as Stripe's `t=…,v1=…` the piece that holds a signature (`part`) and the one
 that holds the timestamp (`timestamp: { part }`). Any `v1` may match, so Stripe's rolling secrets pass, and other pieces
-are ignored. A timestamp outside its tolerance (five minutes by default) and a signature header over 8 KiB are
+are ignored. The pieces are split on `between`: `,` by default, a space for Orb's `v1=… v1=…` during a secret rotation,
+`;` for Paddle's `ts=…;h1=…`. With `between` and no `part`, every piece is a signature (a comma-separated list of
+digests), trimmed of spaces and tabs. A header sent as several lines is read as the platform joins them, with `, `; with
+another separator only what that separator splits is compared. A timestamp outside its tolerance (five minutes by
+default) and a signature header over 8 KiB are
 `false`. `{timestamp}` is signed exactly when a timestamp is declared, and `{body}` is always signed: the catalogue's
 table test refuses an entry that breaks either, and `verifyWebhook` is `false` for an app's own declaration whose
 `signed` lacks `{body}`, or lacks `{timestamp}` beside a declared timestamp. A timestamp is epoch seconds unless its
 `unit` says `epochMs` (whole milliseconds) or `iso8601` (an instant with its zone, as Zendesk's
 `2021-03-25T05:09:27Z`, read as a `Wait` reads one); a value in another unit, a date alone or an instant with no zone
 is `false`, and the header's text as sent is what is signed. Zendesk states no window, so the five minutes apply.
+Where a page signs a timestamp and asks no check of it (Qonto's and Dixa's `t`), the entry declares
+`timestamp: { part: 't', unchecked: true }`: the timestamp is signed as sent and its age never compared, so a delivery
+of any age verifies; a missing one, or one that is not epoch digits, is `false`. Only `deliveryId` tells a replay apart
+there (Dixa's `event_id`; Qonto names none).
 
 `secret: 'base64'` or `'hex'` keys the HMAC with the secret's decoding instead of its text: pass the secret as the
 provider gives it, never decoded. The decoding is strict: base64 must encode back to exactly the secret (the `+` and `/`
@@ -34,10 +42,13 @@ secret that does not decode exactly, or whose key is only zero bytes (HMAC pads 
 empty one anyone can sign with), is `false`, never read another way. Airtable passes the webhook's `macSecretBase64`
 (base64), Chatwork the webhook's token (base64), Close the subscription's `signature_key` (hex).
 
-Close signs `close-sig-timestamp` and the body. It states no tolerance, so the five minutes apply. Close retries a
-failed delivery for up to 72 hours, and its page does not say whether a retry is signed again: if a retry keeps its
-first timestamp, it is `false` after five minutes. So answer the first delivery, and read anything you missed from
-Close's event log, which keeps events for 30 days.
+Close signs `close-sig-timestamp` and the body, asks no check of the timestamp, and retries a failed delivery for up
+to 72 hours, so the entry declares it `unchecked`: a retry verifies whatever its timestamp, and so does a replay of the
+same bytes. Close signs the timestamp directly before the body, so a body that begins with a digit is `false`: the
+timestamp is digits only, and the two cannot trade bytes. Where a separator stands between them (Qonto's `.`), nothing
+can trade; the reverse order with nothing between them (`{body}{timestamp}`) is not guarded, and no entry declares it.
+Close names no delivery id, so nothing here tells a replay apart: read what you missed, or need to check, from Close's
+event log, which keeps events for 30 days.
 
 `kind: 'ed25519'` (Discord) checks a hex Ed25519 signature of the filled `signed` (`'{timestamp}{body}'`) against the
 provider's public key, passed as `secret` in 64 hex characters, as the provider's dashboard shows it. A signature that is
@@ -79,7 +90,8 @@ bytes, compared as SHA-256 digests as `token` is; the password runs from the fir
 empty password, a missing header, two spaces, base64 without its `=` padding and the credentials in clear are all
 `false`.
 
-[Breakcold](breakcold.md) declares a delivery id, and Stripe's entry the event's `id`. [Fireflies](fireflies.md)
+[Breakcold](breakcold.md) declares a delivery id (its timestamp is `unchecked`, so the id is what tells a replay
+apart), and Stripe's entry the event's `id`. [Fireflies](fireflies.md)
 declares none (a resend after a meeting's notes change carries the same event and meeting id); its module parses the
 event.
 
@@ -90,9 +102,9 @@ One declaration per kind, as the library's entries write them:
 ```ts
 import type { Webhook } from '0-integrations/catalogue';
 
-// `hmac` with a timestamp header (Breakcold)
+// `hmac` with a timestamp header, its age unchecked, deduped on the signed body's id (Breakcold)
 const timestamped: Webhook = { kind: 'hmac', header: 'x-webhook-signature', signed: '{timestamp}.{body}', prefix: 'sha256=',
-  timestamp: { header: 'x-webhook-timestamp' }, deliveryId: { body: ['eventId'] } };
+  timestamp: { header: 'x-webhook-timestamp', unchecked: true }, deliveryId: { body: ['eventId'] } };
 // `hmac` with `part`: `t=…,v1=…` pieces in one header (Stripe)
 const pieces: Webhook = { kind: 'hmac', header: 'stripe-signature', signed: '{timestamp}.{body}', part: 'v1',
   timestamp: { part: 't' }, deliveryId: { body: ['id'] } };
@@ -104,9 +116,9 @@ const sharedToken: Webhook = { kind: 'token', header: 'x-goog-channel-token' };
 // `hmac` over an ISO 8601 timestamp header and the body, base64 (Zendesk)
 const instant: Webhook = { kind: 'hmac', header: 'x-zendesk-webhook-signature', signed: '{timestamp}{body}', encoding: 'base64',
   timestamp: { header: 'x-zendesk-webhook-signature-timestamp', unit: 'iso8601' } };
-// `hmac` keyed with the secret's hex decoding, over the timestamp header's text and the body (Close)
+// `hmac` keyed with the secret's hex decoding, over the timestamp header's text and the body, its age unchecked (Close)
 const decoded: Webhook = { kind: 'hmac', header: 'close-sig-hash', signed: '{timestamp}{body}', secret: 'hex',
-  timestamp: { header: 'close-sig-timestamp' } };
+  timestamp: { header: 'close-sig-timestamp', unchecked: true } };
 // `basic`: `authorization` holds HTTP Basic of the secret, `user:password` (Mailjet)
 const credentials: Webhook = { kind: 'basic' };
 // `standard`: Standard Webhooks fixes the headers and what is signed (GitLab)
