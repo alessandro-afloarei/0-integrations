@@ -1,24 +1,24 @@
 import { defineProvider } from '../catalogue.js';
 
-/** ImageKit: a private API key as HTTP Basic's username, with an empty password, for a server only
- * (https://imagekit.io/docs/api-keys). A restricted key with media access Read and write is the narrowest that uploads,
- * and it also deletes, moves and copies files; a standard key reaches every API but account management. Identify checks
- * it on the file list. Files answer `url` and `thumbnail`, an upload `url` and `thumbnailUrl` (links to the content),
- * with tags and metadata: none is declared. */
-const upload = 'https://imagekit.io/docs/api-reference/upload-file/upload-file';
+/** ImageKit: a private API key as HTTP Basic's username, with an empty password, for a server only. Files answer `url`
+ * and `thumbnail` (links to the content), tags and metadata: none is declared. No upload: a private file "can only be
+ * accessed using a valid signed URL or using a valid named transformation", and a named one carries no signature:
+ * https://imagekit.io/docs/media-delivery-basic-security#private-files */
 const dam = 'https://imagekit.io/docs/api-reference/digital-asset-management-dam';
-const fileId = { fileId: { in: 'path', type: 'string', required: true, description: 'From the file list or an upload.' } } as const;
+const fileId = { fileId: { in: 'path', type: 'string', required: true, description: 'From the file list.' } } as const;
 const file = { fileId: 'string', 'type?': 'string', 'name?': 'string', 'filePath?': 'string', 'mime?': 'string',
   'size?': 'number', 'createdAt?': 'string', 'updatedAt?': 'string' } as const;
 
 export const imagekit = defineProvider({
   id: 'imagekit', name: 'ImageKit', docs: 'https://imagekit.io/docs/api-overview',
   categories: ['storage'],
+  // Identify checks the key on the file list. A restricted key's media Read and write is the narrowest that creates
+  // folders; a standard key reaches every API but account management: https://imagekit.io/docs/api-keys
   fields: [{ name: 'privateKey', title: 'Private API key', secret: true,
-    help: 'A restricted key (it starts with private_) with media access Read and write, made in the dashboard\'s Developer options: the narrowest that uploads. It can also delete, move and copy files.' }],
+    help: 'A restricted key (it starts with private_) with media access Read and write, made in the dashboard\'s Developer options: the narrowest that creates folders. It can also upload, delete, move and copy files.' }],
   auth: [{ kind: 'key', send: { basic: ['{privateKey}', ''] } }],
-  // A 429 asks for a pause of `X-RateLimit-Reset` milliseconds before the next request; the upload host has no limit.
-  http: { baseUrl: 'https://api.imagekit.io/v1', bases: { upload: 'https://upload.imagekit.io/api/v1' },
+  // A 429 asks for a pause of `X-RateLimit-Reset` milliseconds before the next request.
+  http: { baseUrl: 'https://api.imagekit.io/v1',
     retry: { onlyStated: true, wait: { header: 'x-ratelimit-reset', unit: 'ms' } } },
   errors: { detail: 'reason' },
   identify: { request: { path: '/files', query: { limit: '1' } } },
@@ -46,16 +46,5 @@ export const imagekit = defineProvider({
       params: { folderName: { in: 'body', type: 'string', required: true, description: 'Any character but a letter or a digit becomes `_`.' },
         parentFolderPath: { in: 'body', type: 'string', required: true, description: '`/` for the root, else a path such as `containing/folder/`.' } },
       result: {} },
-    // Adds a new private file: an existing file of that name and folder is an error, since a unique suffix and an
-    // overwrite are both turned off.
-    'files.create': { docs: upload, method: 'POST', kind: 'write', base: 'upload', path: '/files/upload', multipart: true,
-      params: { file: { in: 'form', type: 'bytes', required: true, description: "The file's bytes." },
-        fileName: { in: 'form', type: 'string', required: true, description: 'Letters, digits, `.` and `-`; any other character becomes `_`.' },
-        useUniqueFileName: { in: 'form', type: false, required: true, description: 'No suffix is added to the name.' },
-        overwriteFile: { in: 'form', type: false, required: true, description: 'With no suffix, a file already at that name is an error, never replaced.' },
-        isPrivateFile: { in: 'form', type: true, required: true, description: 'The file is reached only through a named transformation or a signed URL.' },
-        folder: { in: 'form', type: 'string', description: 'The folder path, `/` by default; one that does not exist is created.' } },
-      result: { fileId: 'string', 'name?': 'string', 'filePath?': 'string', 'size?': 'number', 'fileType?': 'string',
-        'isPrivateFile?': 'boolean' } },
   },
 });
