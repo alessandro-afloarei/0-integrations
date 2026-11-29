@@ -85,24 +85,31 @@ const rejecting = (fetch: typeof globalThis.fetch): typeof globalThis.fetch => a
   }
 };
 
-/** A caller's signal's one relay, made at its first hop away and kept exactly as long as that signal: what the HTTP
- * dependency is handed instead of it, with nothing of the caller's, neither the signal nor its reason. `follower` is
- * aborted by the platform itself as the caller's signal aborts (no listener on the caller's signal, so no app's listener
- * can stop it and none piles up there); it then aborts `relay` with the engine's own reason. The pair is held here, by
- * the caller's signal alone: `follower` keeps only a weak link to it. Shared by every hop of every call on that signal,
- * so its abort stops every download of the signal still being read, which is what a caller's abort means. */
-const relays = new WeakMap<AbortSignal, { follower: AbortSignal; relay: AbortController }>();
+/** A caller's signal's one relay, the signal the HTTP dependency is handed on a hop away instead of the caller's, with
+ * nothing of the caller's, neither the signal nor its reason. `follower` is aborted by the platform itself as the
+ * caller's signal aborts, and aborts the relay with the engine's own reason. The engine adds no listener to the caller's
+ * signal: an app's own listener there, whatever it does, cannot stop the relay or see it, and nothing piles up on that
+ * signal. Per caller signal the engine keeps one follower, one controller and an entry here and in `keeps`, however many
+ * calls use it; all of it goes with the signal, or with the last body handed over on it if that lives longer. Made as a
+ * download starts, before anything is awaited: the platform reads a composite signal's own sources then, and forgets them
+ * once a signal it was composed from is collected. Shared by every hop of every call on that signal, so its abort stops
+ * every download of the signal still being read, which is what a caller's abort means. */
+const relays = new WeakMap<AbortSignal, AbortSignal>();
+/** What each key keeps alive for as long as it lives, out of sight of all other code: a relay its follower, and a body
+ * handed over what carries an abort to its transport (`send`). */
+const keeps = new WeakMap<object, unknown>();
 const relayOf = (caller: AbortSignal): AbortSignal => {
-  let held = relays.get(caller);
-  if (held === undefined) {
+  let relayed = relays.get(caller);
+  if (relayed === undefined) {
     const follower = AbortSignal.any([caller]);
     const relay = new AbortController();
     if (follower.aborted) relay.abort();
     else follower.addEventListener('abort', () => { relay.abort(); }, { once: true });
-    held = { follower, relay };
-    relays.set(caller, held);
+    relayed = relay.signal;
+    relays.set(caller, relayed);
+    keeps.set(relayed, follower);
   }
-  return held.relay.signal;
+  return relayed;
 };
 
 const MAX_REDIRECTS = 5;
@@ -450,6 +457,7 @@ export function createClient(entry: Entry, input: HttpOptions, beforeSave = fals
     // that arrives once this hop has ended (after its timeout or the caller's abort), and one this hop leaves for an
     // error or another attempt, has its body cancelled, never left open.
     let kept: Response | undefined;
+    let sent: Parameters<typeof globalThis.fetch> | undefined;
     let ended = false;
     const release = () => {
       void kept?.body?.cancel().catch(() => undefined);
@@ -460,6 +468,7 @@ export function createClient(entry: Entry, input: HttpOptions, beforeSave = fals
       if (answer.status < 200 || answer.status > 299) return answer;
       release();
       kept = answer;
+      sent = args;
       if (ended) release();
       return new Response(null, { status: answer.status, headers: answer.headers });
     };
@@ -515,6 +524,11 @@ export function createClient(entry: Entry, input: HttpOptions, beforeSave = fals
         } catch {
           throw new ProviderHttpError('invalid_response', kept.status);
         }
+        // The body, which whoever reads it holds, keeps what carries an abort to its transport: the request the transport
+        // was handed (the platform's fetch follows a Request's signal only while that Request lives, and the HTTP
+        // dependency drops its own once the call returns) and the signal the dependency was handed (a relay holds its
+        // follower).
+        if (kept.body !== null) keeps.set(kept.body, [sent, signal]);
         kept = undefined;
         return handed;
       }
@@ -644,6 +658,7 @@ export function createClient(entry: Entry, input: HttpOptions, beforeSave = fals
     // same-origin 307 or 308 sends the same bytes again).
     const read = (idempotent ?? method === 'GET') && !signal && !(body instanceof Blob);
     const prepared = { method, headers, body, limit: read ? retry.limit : 0, signal, download };
+    if (download && signal) relayOf(signal); // now, before anything is awaited (`relays`)
     await input.beforeRequest?.(new URL(url));
     const sendAs = (bearer: string) => follow(url, bearer, credentialOf(entry, bearer, values), prepared);
     const bearer = await token();

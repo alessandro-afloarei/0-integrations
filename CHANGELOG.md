@@ -8,7 +8,8 @@ Nothing here is released yet.
   base, and an app's own `baseUrl` never moves it. OneSignal lists and reads its messages (`messages.list`,
   `messages.get`).
 - New: a download answers the platform `Response` with its body unread (`result: 'bytes'`); a path value may hold
-  several segments (`segments`), an empty segment, `.` or `..` refused before anything is sent.
+  several segments (`segments`), an empty segment, `.` or `..` refused before anything is sent. The call's `signal`
+  stops the body for as long as it can be read, once the call has returned too.
 - New: a download's redirect to another origin is followed with no credential and none of the entry's, the app's or
   the call's headers, and no later hop carries the credential; a `Location` that holds the credential in any form
   it was sent, compared as bytes, is refused; an error the other host answers, and any failure of

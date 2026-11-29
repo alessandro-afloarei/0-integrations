@@ -1032,10 +1032,15 @@ type Shape = 'string' | 'integer' | 'number' | 'boolean' | 'unknown' | 'bytes' |
   and `content-length` the provider sent; every other answer is classified as a
   call's is, its body read up to 10 MiB as any call's. A download is a read, retried as any read before its 2xx is
   handed over; once handed over, a broken body is the caller's `TypeError('terminated')`, never retried or resumed.
-  `timeoutMs` bounds the wait for headers; the caller's `signal` bounds the body. It stands only on a read (a GET, or a
-  POST declared `kind: 'read'`: a write's or a delete's answer is never handed over unread, nor followed to another
-  origin), never pages, has no `records`, and `'bytes'` stands nowhere inside another shape (the table test refuses
-  each, and `client()` refuses an app's own with `bytes_unplaced: <id>`).
+  `timeoutMs` bounds the wait for headers; the caller's `signal` bounds the body, for as long as anything can read it (a
+  reader, a clone, a tee, a pipe), once the call has returned too and whether or not the caller still holds that signal:
+  the body keeps alive what carries the abort to the transport. The engine adds no listener to a caller's signal, so an
+  app's own listener there, whatever it does (stops the event, throws, removes the listeners it sees), cannot keep the
+  abort from a body; for the hops away it keeps one relay a signal, one follower and one controller however many
+  downloads use that signal, which go with the signal or with the last body handed over on it. It stands only on a
+  read (a GET, or a POST declared `kind: 'read'`: a write's or a delete's answer is never handed over unread, nor
+  followed to another origin), never pages, has no `records`, and `'bytes'` stands nowhere inside another shape (the
+  table test refuses each, and `client()` refuses an app's own with `bytes_unplaced: <id>`).
 - A 301, 302 or 303 (or a 307 or 308 of a GET) to another origin, answering a download, is followed as a bodiless GET
   carrying nothing the call set: no credential (no header, no Basic, no query parameter), none of the entry's
   `http.headers`, the app's `headers` or the call's header arguments. A name of the query credential that the
