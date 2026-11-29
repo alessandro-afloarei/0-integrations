@@ -12,7 +12,7 @@ import { callBase, credentialOf, filledBase } from '../http.js';
 import { refreshGrant, revokeGrant } from '../oauth.js';
 import { retryPolicy } from '../http-response.js';
 import { BAD_KEY, catalogueEntries, catalogueRecordings, GOOD_KEY, recordedSignIn, replayProblem, signIn } from '../kit.test-support.js';
-import { argumentShape, callbackDerived, callbackNames, callbackRefused, clashing, declaredUrls, ENGINE_PARAMS, hostPart, hostSplit, isLiteral, jsonPlaced, namedHosts, oauthUrls, pagedParam, pagedRecords, pagingPlaced, placed, placeholders, shapeAt } from '../rules.js';
+import { argumentShape, callbackDerived, callbackNames, callbackRefused, clashing, declaredUrls, ENGINE_PARAMS, hostPart, hostSplit, isLiteral, jsonPlaced, keepsPath, namedHosts, oauthUrls, pagedParam, pagedRecords, pagingPlaced, placed, placeholders, shapeAt } from '../rules.js';
 import { fakeDelivery, fakeFetch, fakeProvider, kitValues } from '../testing.js';
 import { tierOf } from '../tier.js';
 import { challengeAnswer, verifyWebhook } from '../webhooks.js';
@@ -272,7 +272,7 @@ const OAUTH_PLAIN_URLS = 'an `oauth2` URL that names only plain fields (no secre
 const HOST_SPLIT = 'the base, `http.bases`, the OAuth 2 URLs and a token request\'s URL on one host when any of them is typed (`hostSplit`): on a typed host a credential goes only to that host';
 const WELL_FORMED_URLS = 'every URL a well-formed template (`hostPart`): `https://`, then letters, digits, `.`, `-` and `{name}`s with an optional literal port, then `/` or the end';
 const HEADER_NAMES = "`http.headers` placeholders that name a plain field, a `save` key or `{clientId}` (never a secret field or `{token}`: a header's value is no credential, and an error may echo it)";
-const CLIENT_ID = "`{clientId}` on an `oauth2` sign-in only as whole path segments of its authorize URL, on a fixed host, or of a `client` revoke's URL (never a host, a query or part of a segment), and no field or `save` key named `clientId` there: the app's client id fills it, never a value";
+const CLIENT_ID = "`{clientId}` on an `oauth2` sign-in only as whole path segments of its authorize URL, on a fixed host, or of a `client` revoke's URL (never a host, a query or part of a segment, and no `.` or `..` segment, raw or encoded, removes one), and no field or `save` key named `clientId` there: the app's client id fills it, never a value";
 const HEADER_PLACE = 'no templated `http.headers` value named, in any letter case, `authorization`, `proxy-authorization`, `cookie`, `host`, `content-type`, a header that frames or routes the request (`content-length`, `transfer-encoding`, `connection`, `upgrade`, `expect`, `keep-alive`, `te`, `trailer`, `proxy-connection`) or a sign-in\'s credential header';
 const HEADER_SAVED_REVOKE = 'no `http.headers` value naming a `save` key beside a request revoke (the revoke after a failed identify has no saved value yet)';
 const NEAR_TYPE_NAME = 'no string literal that differs from a type name by its case or one edit (`strng`, `Integer`): write the type name, or another literal';
@@ -347,7 +347,7 @@ const runnable = {
     const named = (template: string) => placeholders(template).filter(name => name === 'clientId').length;
     const whole = (url: string) => { const head = hostPart(url) ?? ''; const [path = '', ...after] = url.slice(head.length).split(/[?#]/u);
       return named(head) + named(after.join('')) === 0 && path.split('/').filter(segment => segment === '{clientId}').length === named(path)
-        && (url !== authorize || placeholders(head).length === 0); };
+        && (url !== authorize || placeholders(head).length === 0) && keepsPath(url); };
     return declaredUrls(entry).every(url => named(url) === 0 || (signs.includes(url) && whole(url)))
       && !(entry.fields ?? []).some(field => field.name === 'clientId') && !Object.hasOwn(entry.save ?? {}, 'clientId');
   },
@@ -810,11 +810,13 @@ test.each<[Rule, Entry]>([
     defineProvider({ ...oauth2, scopes: { default: [] }, auth: [{ ...oauth2.auth[0], send: { header: 'x-token', value: '{token}' } }] })],
   // The app's client id, never a value: one segment of the authorize path on a fixed host, never anywhere else.
   ...(['https://{clientId}.k.test/authorize', 'https://k.test/authorize?app={clientId}', 'https://k.test/authorize/app-{clientId}',
-    'https://{region}/authorize/{clientId}'] as const).map((authorizeUrl): [Rule, Entry] => [CLIENT_ID, defineProvider({ ...oauth2, scopes: { default: [] },
+    'https://{region}/authorize/{clientId}', 'https://k.test/authorize/{clientId}/%2e%2e/consent', 'https://k.test/authorize/{clientId}/../consent',
+    'https://k.test/authorize/{clientId}/%2E./consent'] as const).map((authorizeUrl): [Rule, Entry] => [CLIENT_ID, defineProvider({ ...oauth2, scopes: { default: [] },
     fields: [{ name: 'region', title: 'Region', choices: ['k.test'] }], auth: [{ ...oauth2.auth[0], authorizeUrl }], http: { ...key.http, host: '*.k.test' } })]),
   ...(['tokenUrl', 'refreshUrl'] as const).map((part): [Rule, Entry] => [CLIENT_ID, defineProvider({ ...oauth2, scopes: { default: [] },
     auth: [{ ...oauth2.auth[0], [part]: 'https://k.test/{clientId}/token' }] })]),
   [CLIENT_ID, defineProvider({ ...oauth2, scopes: { default: [] }, revoke: { url: 'https://k.test/{clientId}/revoke', token: ['refresh'] } })],
+  [CLIENT_ID, defineProvider({ ...oauth2, scopes: { default: [] }, revoke: { client: { url: 'https://k.test/apps/{clientId}/%2e%2e/revoke', token: 'access', body: { token: '{token}' } } } })],
   [CLIENT_ID, defineProvider({ ...oauth2, scopes: { default: [] }, fields: [{ name: 'clientId', title: 'Client ID' }],
     http: { ...key.http, headers: { 'x-client-id': '{clientId}' } } })],
   // A saved value of that name would make identify leave the header out: the app's id fills it, never a saved value.

@@ -192,6 +192,12 @@ export function callbackDerived(entry: Pick<Entry, 'save' | 'identify'>): Set<st
 const CALLBACK_RESERVED = ['code', 'state', 'error', 'error_description', 'error_uri', 'iss'];
 /** A URL's path as written, before `?` or `#`. */
 const pathOf = (url: string) => url.slice((hostPart(url) ?? '').length).split(/[?#]/u)[0] ?? '';
+/** Whether the URL parser reads a template's path as written, each placeholder one plain segment: no dot segment, raw or
+ * encoded, removes one. */
+export function keepsPath(template: string): boolean {
+  const sent = template.replaceAll(PLACEHOLDER, 'v');
+  return URL.canParse(sent) && new URL(sent).pathname === (pathOf(sent) || '/');
+}
 /** The first callback value the entry keeps where it must not: a callback value is the person's own input, kept under its
  * name, by one OAuth 2 sign-in whose identify proves it on the base, its placeholder once in the base and there one whole
  * segment of the path, never a host, a query, a `#` part, part of a segment, another URL or a header (directly or through
@@ -199,8 +205,7 @@ const pathOf = (url: string) => url.slice((hostPart(url) ?? '').length).split(/[
  * parser reads, so no dot segment, raw or encoded, removes it. */
 export function callbackRefused(entry: Entry): string | undefined {
   const { baseUrl } = entry.http;
-  const sent = `${baseUrl.replace(/\/+$/u, '')}${entry.identify?.request?.path ?? ''}`.replaceAll(PLACEHOLDER, 'v');
-  const kept = URL.canParse(sent) && new URL(sent).pathname === (pathOf(sent) || '/');
+  const kept = keepsPath(`${baseUrl.replace(/\/+$/u, '')}${entry.identify?.request?.path ?? ''}`);
   const derived = callbackDerived(entry);
   const headed = Object.values(entry.http.headers ?? {}).some(template => placeholders(template).some(name => derived.has(name)));
   return callbackNames(entry).find(name => entry.save?.[name] !== `callback.${name}` || CALLBACK_RESERVED.includes(name)
