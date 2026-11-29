@@ -1,6 +1,7 @@
 import { closeSync, mkdtempSync, openAsBlob, openSync, rmSync, writeSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { HTTPError } from 'ky';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { identifyAccount } from './account.js';
 import { defineProvider, signInWith, type Entry, type Retry } from './catalogue.js';
@@ -2252,6 +2253,23 @@ describe("a download's redirect to another origin", () => {
       expect(error).toEqual(new ProviderHttpError('request_failed', null, 'redirect_host_answered'));
       expect({ ...reads, requests: fake.calls.map(call => call.url) }).toEqual({ token: 1, requests: [`${BASE}/items/i1/content`, SIGNED] });
     });
+
+  test.each([404, 200, 500])(
+    "hostile: an app's fetch rejecting the other host's hop with the HTTP dependency's own error around a %i is that hop's failure, no status, never the answer: one token read, two requests", async status => {
+      const { reads, token } = counted();
+      const thrown = new HTTPError(new Response('tok', { status }), new Request(SIGNED), {} as ConstructorParameters<typeof HTTPError>[2]);
+      const fake = routes(moved(SIGNED), ['https://signed.files.test', () => { throw thrown; }]);
+      const error: unknown = await client(drive, { token, fetch: fake.fetch }).items.download({ id: 'i1' }).then(() => 'answered', (caught: unknown) => caught);
+      expect(error).toEqual(new ProviderHttpError('request_failed', null, 'redirect_host_answered'));
+      expect({ ...reads, requests: fake.calls.map(call => call.url) }).toEqual({ token: 1, requests: [`${BASE}/items/i1/content`, SIGNED] });
+    });
+
+  test("an app's fetch answering the other host's hop with a 404 keeps that status: one token read, two requests", async () => {
+    const { reads, token } = counted();
+    const fake = routes(moved(SIGNED), ['https://signed.files.test', () => new Response('gone', { status: 404 })]);
+    await expect(client(drive, { token, fetch: fake.fetch }).items.download({ id: 'i1' })).rejects.toThrow(new ProviderHttpError('request_failed', 404, 'redirect_host_answered'));
+    expect({ ...reads, requests: fake.calls.length }).toEqual({ token: 1, requests: 2 });
+  });
 
   test("hostile: the other host's address refused by the fetch stays address_blocked, and a caller's abort on that hop stays unavailable, as any call's abort: one token read, two requests each", async () => {
     const { reads, token } = counted();

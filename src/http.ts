@@ -130,6 +130,18 @@ const normal = (text: string): Buffer[] => [[Buffer.from(text, 'utf8'), lowered]
   return folded.subarray(start, end);
 });
 
+/** A rejection of a foreign hop's fetch, whatever it was: never an answer the HTTP dependency could read one as. */
+class Rejected extends Error {
+  constructor(readonly reason: unknown) { super('rejected'); }
+}
+const rejecting = (fetch: typeof globalThis.fetch): typeof globalThis.fetch => async (...args) => {
+  try {
+    return await fetch(...args);
+  } catch (reason) {
+    throw new Rejected(reason);
+  }
+};
+
 const MAX_REDIRECTS = 5;
 /** The statuses a read is retried after: a 429, a 408 (the server's request timeout) and the passing server failures
  * (never 501). */
@@ -577,11 +589,14 @@ export function createClient(entry: Entry, input: HttpOptions, beforeSave = fals
       const sent = new URL(url);
       if (!left) for (const [name, value] of query) sent.searchParams.set(name, value);
       else if (query.length > 0) sent.search = sent.search.slice(1).split('&').filter(pair => !query.some(([name]) => new URLSearchParams(pair).has(name))).join('&');
-      // What another host answers or fails with is the hop's own, never the provider's: every rejection of that hop,
-      // whatever was thrown, is `redirect_host_answered`, and a 2xx is handed over unclassified. Only two stay as they
-      // are, each known by what it is, never by a message: the address guard's refusal, and the caller's abort.
-      const response: ProviderResponse = await (left ? send(sent, undefined, away, input.foreignFetch ?? guardedFetch).catch((error: unknown) => {
-        if (prepared.signal?.aborted === true || (error instanceof ProviderHttpError && error.detail === 'address_blocked')) throw error;
+      // What another host answers or fails with is the hop's own, never the provider's: what its fetch returns is an
+      // answer, its status kept, and a 2xx is handed over unclassified; what it rejects with, of any type (an `HTTPError`
+      // around a 404 included), is marked as a rejection before the HTTP dependency can read it, and is
+      // `redirect_host_answered` with no status. Only two stay as they are, each known by what it is, never by a
+      // message: the address guard's refusal, and the caller's abort.
+      const response: ProviderResponse = await (left ? send(sent, undefined, away, rejecting(input.foreignFetch ?? guardedFetch)).catch((error: unknown) => {
+        const reason = error instanceof Rejected ? error.reason : error;
+        if (prepared.signal?.aborted === true || (reason instanceof ProviderHttpError && reason.detail === 'address_blocked')) throw reason;
         throw new ProviderHttpError('request_failed', null, 'redirect_host_answered');
       }) : send(sent, header, prepared));
       const next: URL | null = hop < MAX_REDIRECTS ? redirectTarget(url, left ? 'GET' : prepared.method, response, prepared.download) : null;
