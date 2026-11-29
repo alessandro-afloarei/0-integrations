@@ -394,6 +394,9 @@ const cases: Case[] = [
     refused: /header_value_invalid: signed \{region\}/u },
   { name: 'a signed key finish given a bucket holding a dot', run: async w => finishConnect(bucketed, w.wrap({ secret: { secretAccessKey: 's' }, fetch: w.fetch, values: { ...signedValues, bucket: 'a.b' } }, 'input')),
     refused: /base_value_invalid: signed \{bucket\}/u },
+  ...[{ path: '/%zz' }, { path: '/a%2Fb' }, { path: '/', query: { 'x-amz-credential': 'x' } }].map((request): Case => ({ name: `a signed key finish whose identify request ${JSON.stringify(request)} cannot be signed`,
+    run: async w => finishConnect(defineProvider({ ...signed, identify: { request } }), w.wrap({ secret: { secretAccessKey: 's' }, fetch: w.fetch, values: signedValues }, 'input')),
+    refused: /request_failed/u })),
   { name: 'a signed key finish', run: async w => finishConnect(signed, w.wrap({ secret: { secretAccessKey: 's' }, fetch: w.fetch, get values() { return signedValues; } }, 'input')) },
   { name: 'startConnect of a signed entry whose values are read through a getter', run: async w => (startConnect as (entry: Entry, options: unknown) => Promise<unknown>)(signed, w.wrap({ get values() { return signedValues; } }, 'input')), quiet: true },
 ];

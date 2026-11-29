@@ -388,14 +388,27 @@ export function checkSigned(entry: Entry, values: Values): void {
   if (entry.revoke !== undefined && 'client' in entry.revoke) filled(entry.revoke.client, ['token', 'clientId', 'clientSecret']);
 }
 
+/** A signed entry's identify request as its URL is sent (its base, path and fixed query), checked as every signed request
+ * is (`signable`): `request_failed` before a secret is read. */
+function checkIdentify(entry: Entry, values: Values): void {
+  const call = entry.identify?.request;
+  if (!signsEach(entry) || call === undefined) return;
+  const [path, { query = {} }] = callRequest(call);
+  const url = new URL((callBase(entry, call).baseUrl ?? filledBase(entry, values)).replace(/\/+$/u, '') + path);
+  for (const [key, value] of Object.entries(query)) url.searchParams.set(key, value);
+  if (!signable(url)) throw new ProviderHttpError('request_failed', null);
+}
+
 /** The check a sign-in step (a connect's start and finish, a token request) runs over its values before it reads the client
  * id (a stand-in where none is given), a secret or the token: every URL the entry declares (`checkUrls`), the requests it
- * signs, its `http.headers` (the saved ones left out) and its credential, each as it will be sent. The headers, as sent. */
+ * signs, its `http.headers` (the saved ones left out), its credential and a signed entry's identify URL, each as it will
+ * be sent. The headers, as sent. */
 export function preflight(entry: Entry, values: Values, clientId?: string): Headers {
   checkUrls(entry, values, clientId);
   checkSigned(entry, values);
   const headers = filledHeaders(entry, values, true, clientId ?? 'client');
   checkCredential(entry, values);
+  checkIdentify(entry, values);
   return headers;
 }
 

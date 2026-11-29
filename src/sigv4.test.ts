@@ -305,6 +305,16 @@ describe('hostile: every refusal before the secret is read and before a byte is 
     expect({ reads, requests: http.calls.length }).toEqual({ reads: 0, requests: 0 });
   });
 
+  test.each<[string, { path: string; query?: Record<string, string> }]>([['a path that does not decode', { path: '/%zz' }], ['a path holding an encoded slash', { path: '/a%2Fb' }],
+    ['a fixed x-amz-* query', { path: '/', query: { 'X-Amz-Signature': 'x' } }]])("a key finish whose identify has %s, which cannot be signed, is request_failed with zero secret reads and zero requests", async (_, request) => {
+    const unsignable = defineProvider({ ...signed, identify: { request } });
+    const http = fakeFetch([{ url: /./u, respond: () => Response.json({}) }]);
+    let reads = 0;
+    await expect(finishConnect(unsignable, { secret: { get secretAccessKey() { reads += 1; return 'kit-secret'; } }, values, fetch: http.fetch }))
+      .rejects.toThrow(new ProviderHttpError('request_failed', null));
+    expect({ reads, requests: http.calls.length }).toEqual({ reads: 0, requests: 0 });
+  });
+
   test("an app's own entry whose access key names the secret field is template_missing: the secret is never in clear", async () => {
     const leaking = defineProvider({ ...signed, auth: [{ kind: 'key', send: { sigv4: { accessKey: '{secretAccessKey}', region: '{region}', service: 's3' } } }] });
     const { http, reads, token } = stub(() => Response.json({}));
