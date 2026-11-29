@@ -513,11 +513,12 @@ export function createClient(entry: Entry, input: HttpOptions, beforeSave = fals
       const sent = new URL(url);
       if (!left) for (const [name, value] of query) sent.searchParams.set(name, value);
       else if (query.length > 0) sent.search = sent.search.slice(1).split('&').filter(pair => !query.some(([name]) => new URLSearchParams(pair).has(name))).join('&');
-      // What another host answers or fails with is the hop's own, never the provider's: a transport failure is no
-      // provider down, and a 2xx is handed over unclassified. An address refusal and a caller's abort stay as they are.
+      // What another host answers or fails with is the hop's own, never the provider's: every rejection of that hop,
+      // whatever was thrown, is `redirect_host_answered`, and a 2xx is handed over unclassified. Only two stay as they
+      // are, each known by what it is, never by a message: the address guard's refusal, and the caller's abort.
       const response: ProviderResponse = await (left ? send(sent, undefined, away, input.foreignFetch ?? guardedFetch).catch((error: unknown) => {
-        if (error instanceof ProviderHttpError && error.code === 'unavailable' && prepared.signal?.aborted !== true) throw new ProviderHttpError('request_failed', null, 'redirect_host_answered');
-        throw error;
+        if (prepared.signal?.aborted === true || (error instanceof ProviderHttpError && error.detail === 'address_blocked')) throw error;
+        throw new ProviderHttpError('request_failed', null, 'redirect_host_answered');
       }) : send(sent, header, prepared));
       const next: URL | null = hop < MAX_REDIRECTS ? redirectTarget(url, left ? 'GET' : prepared.method, response, prepared.download) : null;
       if (next === null) {

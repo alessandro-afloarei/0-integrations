@@ -1048,9 +1048,10 @@ type Shape = 'string' | 'integer' | 'number' | 'boolean' | 'unknown' | 'bytes' |
   left the origin, no later hop carries the credential, even one that comes back. Such a hop is sent once, never
   retried, and everything that host answers or fails with is the hop's own, never the provider's: a non-2xx is
   `request_failed`, its status kept, detail `redirect_host_answered` (never `rejected`, `not_found`, a `notFound:
-  'null'` operation's `null`, or `rate_limited`); a transport failure there (a reset, a timeout) is `request_failed`
-  with no status and the same detail, never `unavailable`; an address the guard refuses stays `address_blocked`, and a
-  caller's abort is answered as any call's; a 2xx is handed over as it is, never read by the entry's `errors` rules. A 307 or 308 of a non-GET download to another origin is refused. A non-GET download (a POST) answered a
+  'null'` operation's `null`, or `rate_limited`); every rejection there, whatever the fetch rejects with (a reset, a
+  timeout, an app's fetch throwing an error of its own, a string or nothing), is `request_failed` with no status and the
+  same detail, never `unavailable`; only two stay as they are, each known by what it is, never by a message: an address
+  the guard refuses stays `address_blocked`, and a caller's abort is answered as any call's; a 2xx is handed over as it is, never read by the entry's `errors` rules. A 307 or 308 of a non-GET download to another origin is refused. A non-GET download (a POST) answered a
   same-origin 307 or 308 sends the same request again, its body and credential with it; a 301, 302 or 303 to another
   origin is followed as a bodiless GET, as above; a same-origin 301, 302 or 303 is not followed and is answered
   `request_failed` with its status. Any other call's redirect to another origin is answered unfollowed, as before.

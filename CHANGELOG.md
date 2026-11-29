@@ -10,7 +10,8 @@ Nothing here is released yet.
 - New: a download answers the platform `Response` with its body unread (`result: 'bytes'`); a path value may hold
   several segments (`segments`), an empty segment, `.` or `..` refused before anything is sent.
 - New: a download's redirect to another origin is followed with no credential and none of the entry's, the app's or
-  the call's headers, and no later hop carries the credential; an error the other host answers is `request_failed`.
+  the call's headers, and no later hop carries the credential; an error the other host answers, and any failure of
+  that hop's fetch but an address refusal or the caller's abort, is `request_failed`.
 - New: `multipart: true` sends an operation's form parameters as parts, a file part from a `Blob`, and a `body`
   parameter of type `'bytes'` sends a file's bytes as the whole body. A file is passed as a `Blob` (a `File` is one),
   never a stream, and a request that carries one is a write: never retried after a 429, a 5xx or a network failure; a

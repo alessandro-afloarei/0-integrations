@@ -2202,6 +2202,16 @@ describe("a download's redirect to another origin", () => {
     expect({ ...reads, requests: fake.calls.map(call => call.url) }).toEqual({ token: 1, requests: [`${BASE}/items/i1/content`, SIGNED] });
   });
 
+  test.each([['a TypeError of its own', new TypeError('weird')], ['an Error', new Error('boom')], ['a string', 'refused'], ['undefined', undefined]] as [string, unknown][])(
+    "hostile: an app's fetch rejecting the other host's hop with %s is request_failed redirect_host_answered, never sent again: one token read, two requests", async (_, thrown) => {
+      const { reads, token } = counted();
+      const retrying = defineProvider({ ...drive, http: { ...drive.http, retry: { limit: 2 } } });
+      const fake = routes(moved(SIGNED), ['https://signed.files.test', () => { throw thrown; }]);
+      const error: unknown = await client(retrying, { token, fetch: fake.fetch }).items.download({ id: 'i1' }).then(() => 'answered', (caught: unknown) => caught);
+      expect(error).toEqual(new ProviderHttpError('request_failed', null, 'redirect_host_answered'));
+      expect({ ...reads, requests: fake.calls.map(call => call.url) }).toEqual({ token: 1, requests: [`${BASE}/items/i1/content`, SIGNED] });
+    });
+
   test("hostile: the other host's address refused by the fetch stays address_blocked, and a caller's abort on that hop stays unavailable, as any call's abort: one token read, two requests each", async () => {
     const { reads, token } = counted();
     const blocked = routes(moved(SIGNED), ['https://signed.files.test', () => { throw new ProviderHttpError('request_failed', null, 'address_blocked'); }]);

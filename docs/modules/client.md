@@ -190,7 +190,8 @@ An operation's dotted id is a path on the client: `'pages.markdown'` is `api.pag
   (a query credential's name its `Location` repeats is dropped; a `Location` holding the credential in any form the
   request sent it, the token or a Basic pair's base64 among them, raw, encoded again, decoded or in another case, is
   refused), sent
-  once: an error that other host answers, or a transport failure there, is `request_failed`, detail
+  once: an error that other host answers, or any rejection of that hop's fetch (a transport failure, or whatever an
+  app's own fetch throws) but the address guard's refusal and the caller's abort, is `request_failed`, detail
   `redirect_host_answered`, never the provider's `rejected`, `not_found` or `unavailable`, and a 2xx it answers is
   handed over as it is, never read by the entry's `errors` rules; a hop to http, with a username or a password, or a 307 or 308 that would resend a body there, is `request_failed`,
   detail `redirect_refused`, and one to a blocked address literal (`169.254.169.254`) is `address_blocked`, whatever
