@@ -3,7 +3,7 @@ import { defineProvider, type Entry } from './catalogue.js';
 import { client } from './client.js';
 import { finishConnect, startConnect } from './connect.js';
 import { ProviderHttpError } from './errors.js';
-import { authorizeUrl, exchangeCode, refreshGrant, revokeGrant, tokenSource } from './oauth.js';
+import { authorizeUrl, exchangeCode, refreshGrant, requestToken, revokeGrant, tokenSource } from './oauth.js';
 import { fakeFetch } from './testing.js';
 
 /** Every read of a caller's object, each plain object and list nested in it wrapped in a Proxy that counts, in order with
@@ -55,7 +55,8 @@ const keyed = defineProvider({ id: 'keyed', name: 'Keyed', fields: [{ name: 'reg
   auth: [{ kind: 'key', send: { header: 'x-auth', value: 'K {region} {apiKey}' } }],
   http: { baseUrl: 'https://api.keyed.test', headers: { 'x-region': '{region}' } }, identify: { request: { path: '/me' }, id: 'id' },
   paging: { cursor: { kind: 'cursor', next: 'next', send: { query: 'cursor' } }, posted: { kind: 'cursor', next: 'next', send: { body: 'cursor' } } },
-  operations: { 'items.create': { kind: 'write', method: 'POST', path: '/items', params: { item: { in: 'body', type: { name: 'string', tags: ['string'] }, required: true } } } } });
+  operations: { 'items.create': { kind: 'write', method: 'POST', path: '/items', params: { item: { in: 'body', type: { name: 'string', tags: ['string'] }, required: true } } },
+    'items.list': { path: '/items', paging: 'cursor', params: { q: { in: 'query', type: 'string' } } } } });
 const named = defineProvider({ id: 'named', name: 'Named', fields: [{ name: 'apiKey', title: 'Key', secret: true }],
   auth: [{ kind: 'key', send: { header: 'bad name' } }], http: { baseUrl: 'https://api.named.test' }, identify: { request: { path: '/me' } } });
 const oauthBase = { id: 'hosted', name: 'Hosted', scopes: { default: ['a'] }, fields: [{ name: 'sub', title: 'Sub' }],
@@ -95,7 +96,21 @@ const built = (w: Watcher, entry: Entry, options: Record<string, unknown>) => {
 };
 const call = (entry: Entry, options: Record<string, unknown>, path = '/a', request: Record<string, unknown> = {}) => async (w: Watcher) =>
   built(w, entry, options).request(path, w.wrap(request, 'call'));
+/** A walk is one call: its two pages are one step, the second named by the first's `next`. */
+const twoPages = (w: Watcher) => {
+  let page = 0;
+  return ((input: Request) => { void w.fetch(input); return Promise.resolve(Response.json({ next: page++ === 0 ? 'c2' : null })); }) as typeof fetch;
+};
+const walked = async (pages: AsyncIterable<unknown>) => {
+  const read = [];
+  for await (const page of pages) read.push(page);
+  return read;
+};
+const twoRead = (result: unknown) => { expect(result).toHaveLength(2); };
 const cases: Case[] = [
+  { name: 'a client built', run: w => client(keyed, w.wrap({ token: w.token, fetch: w.fetch, values: { region: 'eu' }, headers: { 'x-app': 'one' } }, 'options')), quiet: true },
+  { name: 'a client built with a value its entry does not declare', run: w => client(keyed, w.wrap({ token: w.token, fetch: w.fetch, values: { region: 'eu', other: 'x' } }, 'options') as never),
+    refused: /value_undeclared/u },
   { name: 'a call, with headers, a JSON body and a credential value', run: call(keyed, { values: { region: 'eu' }, headers: { 'x-app': 'one' } }, '/a',
     { method: 'POST', headers: { 'x-call': 'v' }, json: { name: 'n', list: [1, 2] } }) },
   { name: 'a call whose headers are read through a getter', run: call(keyed, { values: { region: 'eu' } }, '/a', { get headers() { return { 'x-call': 'v' }; } }) },
@@ -112,12 +127,16 @@ const cases: Case[] = [
   }, check: result => { expect(result).toEqual([['K eu tok', 'one'], ['K us tok', 'two']]); } },
   { name: 'an operation, its arguments nested', run: async w => (built(w, keyed, { values: { region: 'eu' } }) as unknown as Api)
     .items.create(w.wrap({ item: { name: 'n', tags: ['a', 'b'] } }, 'args')) },
-  { name: 'a raw paged walk', run: async w => {
-    const pages = [];
-    for await (const page of (built(w, keyed, { values: { region: 'eu' } }) as unknown as Api)
-      .paginate('cursor', '/list', w.wrap({ query: { a: '1' }, headers: { 'x-call': 'v' } }, 'call'))) pages.push(page);
-    return pages;
-  } },
+  { name: 'an operation given an argument its shape refuses', run: async w => (built(w, keyed, { values: { region: 'eu' } }) as unknown as Api)
+    .items.create(w.wrap({ item: { name: 1, tags: [] } }, 'args') as never), refused: /param_invalid/u },
+  { name: 'a raw paged walk of two pages', run: async w => walked((built(w, keyed, { values: { region: 'eu' }, headers: { 'x-app': 'one' }, fetch: twoPages(w) }) as unknown as Api)
+    .paginate('posted', '/list', w.wrap({ method: 'POST', query: { a: '1' }, headers: { 'x-call': 'v' }, json: { filter: { a: [1] } } }, 'call'))), check: twoRead },
+  { name: 'a raw paged walk given a credential value its header cannot carry', run: async w => walked((built(w, keyed, { values: { region: 'e\r\nu' }, fetch: twoPages(w) }) as unknown as Api)
+    .paginate('cursor', '/list', w.wrap({ query: { a: '1' } }, 'call'))), refused: /header_value_invalid/u },
+  { name: 'a typed paged walk of two pages', run: async w => walked((built(w, keyed, { values: { region: 'eu' }, headers: { 'x-app': 'one' }, fetch: twoPages(w) }) as unknown as Api)
+    .items.list(w.wrap({ q: 'x' }, 'args'))), check: twoRead },
+  { name: 'a typed paged walk given an argument its shape refuses', run: async w => walked((built(w, keyed, { values: { region: 'eu' }, fetch: twoPages(w) }) as unknown as Api)
+    .items.list(w.wrap({ q: 1 }, 'args') as never)), refused: /param_invalid/u },
   { name: 'a call given a credential value its header cannot carry', run: call(keyed, { values: { region: 'e\r\nu' } }), refused: /header_value_invalid/u },
   { name: 'a call whose credential header has a name the transport refuses', run: call(named, {}), refused: /header_value_invalid|request_failed/u },
   { name: 'a call whose own header has a name the transport refuses', run: call(keyed, { values: { region: 'eu' } }, '/a', { headers: { 'bad name': 'v' } }), refused: /request_failed/u },
@@ -140,6 +159,9 @@ const cases: Case[] = [
   { name: 'a revoke sent as a request', run: async w => revokeGrant(requesting, w.wrap({ accessToken: 'a', client: { clientId: 'c', clientSecret: 's' }, fetch: w.fetch, values: { sub: 'acme' } }, 'input')) },
   { name: 'a revoke sent as a request whose credential needs a missing value', run: async w => revokeGrant(requesting, w.wrap({ accessToken: 'a', client: { clientId: 'c', clientSecret: 's' }, fetch: w.fetch, values: {} }, 'input') as never),
     refused: /template_missing/u },
+  { name: 'a token request', run: async w => requestToken(minted, w.wrap({ secret: { clientSecret: 's' }, fetch: w.fetch, values: { region: 'eu' } }, 'input')) },
+  { name: 'a token request whose header has a name the transport refuses', run: async w => requestToken(mintedHeaded, w.wrap({ secret: { clientSecret: 's' }, fetch: w.fetch, values: { region: 'eu' } }, 'input')),
+    refused: /request_failed/u },
   { name: 'tokenSource', run: async w => tokenSource(kept, w.wrap({ secret: { clientSecret: 's' }, fetch: w.fetch, values: { region: 'eu', account: 'acct' } }, 'input'))() },
   { name: 'tokenSource given a kept value as undefined', run: async w => tokenSource(kept, w.wrap({ secret: { clientSecret: 's' }, fetch: w.fetch, values: { region: 'eu', account: undefined } }, 'input') as never)(),
     refused: /template_missing/u },
