@@ -54,7 +54,7 @@ type Watcher = ReturnType<typeof watcher>;
 const keyed = defineProvider({ id: 'keyed', name: 'Keyed', fields: [{ name: 'region', title: 'Region' }, { name: 'apiKey', title: 'Key', secret: true }],
   auth: [{ kind: 'key', send: { header: 'x-auth', value: 'K {region} {apiKey}' } }],
   http: { baseUrl: 'https://api.keyed.test', headers: { 'x-region': '{region}' } }, identify: { request: { path: '/me' }, id: 'id' },
-  paging: { cursor: { kind: 'cursor', next: 'next', send: { query: 'cursor' } } },
+  paging: { cursor: { kind: 'cursor', next: 'next', send: { query: 'cursor' } }, posted: { kind: 'cursor', next: 'next', send: { body: 'cursor' } } },
   operations: { 'items.create': { kind: 'write', method: 'POST', path: '/items', params: { item: { in: 'body', type: { name: 'string', tags: ['string'] }, required: true } } } } });
 const named = defineProvider({ id: 'named', name: 'Named', fields: [{ name: 'apiKey', title: 'Key', secret: true }],
   auth: [{ kind: 'key', send: { header: 'bad name' } }], http: { baseUrl: 'https://api.named.test' }, identify: { request: { path: '/me' } } });
@@ -313,6 +313,19 @@ describe('what a step sends is what it read once, and checked, before a secret',
     }
     expect({ ...reads, requests: http.calls.length, seen, sent: http.calls.map(sent => [sent.url, sent.headers['x-auth'], sent.headers['x-region'], sent.headers['x-app']]) })
       .toEqual({ token: 1, requests: 2, seen: [0, 0], sent: [['https://api.keyed.test/list', 'K eu tok', 'eu', 'one'], ['https://api.keyed.test/list?cursor=c2', 'K eu tok', 'eu', 'one']] });
+  });
+
+  it("a paged walk's JSON body is serialized as a plain call's, as its root: the same bytes, the `toJSON` key the root's, one token read and three requests", async () => {
+    let page = 0;
+    const http = fakeFetch([{ url: /\/list/u, respond: () => Response.json({ next: page++ === 0 ? 'c2' : null }) }, { url: /./u, respond: () => Response.json({}) }]);
+    const { reads, token } = counting();
+    const keys: string[] = [];
+    const body = () => ({ toJSON(key: string) { keys.push(key); return { key, q: 1 }; } });
+    const api = client(keyed, { token, values: { region: 'eu' }, fetch: http.fetch });
+    await api.request('/one', { method: 'POST', json: body() });
+    for await (const answer of api.paginate('posted', '/list', { method: 'POST', json: body() })) expect(answer).toBeTypeOf('object');
+    expect({ ...reads, requests: http.calls.length, keys, bodies: http.calls.map(sent => sent.body) })
+      .toEqual({ token: 1, requests: 3, keys: ['', ''], bodies: ['{"key":"","q":1}', '{"key":"","q":1}', '{"key":"","q":1,"cursor":"c2"}'] });
   });
 
   it('a getter-backed client secret is read once a refresh, and a rotated one is sent by the next: two secret reads and two requests', async () => {
