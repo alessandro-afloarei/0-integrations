@@ -1470,6 +1470,15 @@ describe('a token sign-in checks every URL of the entry before its secret is rea
     expect({ reads, requests: http.calls.length }).toEqual({ reads: 0, requests: 0 });
   });
 
+  test.each<[unknown, string]>([[true, 'template_missing'], ['', 'template_missing'], [{ id: 1 }, 'template_missing']])(
+    'hostile: tokenSource given a kept account %j, present but unusable, is %s with zero secret reads and zero requests', async (account, refused) => {
+      const http = fakeFetch([{ url: /./u, respond: () => Response.json({ access_token: 't' }) }]);
+      let reads = 0;
+      await expect(tokenSource(kept, { secret: { get clientSecret() { reads += 1; return 's'; } }, values: { account } as { account: string }, fetch: http.fetch })())
+        .rejects.toThrow(new TypeError(`${refused}: kept {account}`));
+      expect({ reads, requests: http.calls.length }).toEqual({ reads: 0, requests: 0 });
+    });
+
   test("hostile: a secret field's name in `values` is never read: the secret read once from `secret`, one request", async () => {
     const http = fakeFetch([{ url: /./u, respond: () => Response.json({ access_token: 't' }) }]);
     const reads = { secret: 0, values: 0 };

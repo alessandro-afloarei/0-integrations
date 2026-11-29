@@ -193,13 +193,14 @@ export function filledHeaders(entry: Entry, values: Values, beforeSave = false, 
 
 /** Every URL the entry declares (the base, `http.bases`, the OAuth 2 URLs, a revoke's, a token request's), filled and
  * checked as `filledBase` checks it from the plain values, before a credential is read. A value the provider supplies
- * later (a `save` key: identify's, the token answer's, the callback's) stands in, and a host it fills is checked when it
- * arrives: the rest of its URL now; never in a token request's URL, sent before any of them exists. `{clientId}` fills
+ * later (a `save` key: identify's, the token answer's, the callback's) stands in while it is absent, and a host it fills
+ * is checked when it arrives: the rest of its URL now; never in a token request's URL, sent before any of them exists. One
+ * given is checked as given, whatever its type. `{clientId}` fills
  * an OAuth 2 authorize URL and a `client` revoke's URL alone: the app's id where it is known (an OAuth 2 start and
  * finish), else a stand-in. */
 export function checkUrls(entry: Entry, values: Values, clientId?: string): void {
   const check = (url: string, given: Values, names: string[]) => {
-    const later = names.filter(name => plainValue(given, name) === undefined);
+    const later = names.filter(name => given[name] === undefined);
     const head = hostPart(url) ?? '';
     filledBase(entry, { ...given, ...Object.fromEntries(later.map(name => [name, 'later'])) },
       placeholders(head).some(name => later.includes(name)) ? `https://later.invalid${url.slice(head.length)}` : url);
