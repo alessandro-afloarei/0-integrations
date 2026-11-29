@@ -1,7 +1,7 @@
 # Providers
 
-Generated from `src/catalogue/` by `pnpm providers`: do not edit. 281 providers: 281 declared, 0 recorded;
-1565 typed operations; webhooks: basic 6, ed25519 1, hmac 92, standard 13, token 12. What waits is in the [waiting list](waiting-list.md).
+Generated from `src/catalogue/` by `pnpm providers`: do not edit. 280 providers: 280 declared, 0 recorded;
+1562 typed operations; webhooks: basic 6, ed25519 1, hmac 92, standard 13, token 12. What waits is in the [waiting list](waiting-list.md).
 
 | Provider | Categories | Sign-in | Operations | Webhook | Tier |
 |---|---|---|---|---|---|
@@ -10,7 +10,6 @@ Generated from `src/catalogue/` by `pnpm providers`: do not edit. 281 providers:
 | [Affinity](https://developer.affinity.co/pages/external-api-v2/authentication) | crm | key | persons.list, persons.get, persons.create, persons.update, companies.list, opportunities.list | — | declared |
 | [AgentMail](https://agentmail.to/docs/api-reference/auth/me) | mail | key | messages.list, messages.get, inboxes.list, drafts.create, messages.create | standard | declared |
 | [Agile CRM](https://github.com/agilecrm/rest-api#authentication-) | crm | key | contacts.list, contacts.search, contacts.get, contacts.create, contacts.update, companies.list, deals.list | — | declared |
-| [Air](https://developer.air.inc/page/public-api-oauth) | storage | OAuth 2 | boards.list, assets.list, assets.get | — | declared |
 | [Aircall](https://developers.aircall.io/api-references) | phone | key | calls.transcript | — | declared |
 | [Airtable](https://airtable.com/developers/web/api/authentication.md) | tasks | OAuth 2, key | records.list, records.get, records.create, records.update, bases.list | hmac | declared |
 | [AlexisHR](https://docs.simployer.com/) | hr | key | employees.list, employees.get, departments.list, offices.list, leaves.list, leaves.get, leaveTypes.list | hmac | declared |

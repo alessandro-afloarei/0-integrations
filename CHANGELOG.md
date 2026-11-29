@@ -27,7 +27,7 @@ Nothing here is released yet.
   objects and creates a private bucket; OneDrive lists drives, a folder's items and an item's versions and reads an
   item; ImageKit lists and reads files and their versions, reads its usage and creates a folder. ImageKit declares no
   upload: a private file is still served through a named transformation, which carries no signature.
-- New entries: 24 storage providers (air, apivideo, box, brandfolder, bunnystorage, bunnystream, bynder, cloudflarer2,
+- New entries: 23 storage providers (apivideo, box, brandfolder, bunnystorage, bunnystream, bynder, cloudflarer2,
   cloudinary, couchdrop, dropbox, filescom, frameio, googlecloudstorage, googledrive, imgix, linodeobjects, mux, pydio,
   seafile, transloadit, wistia, yandexdisk, zohoworkdrive), each with its category's operations. Every entry is
   `declared`. None declares anything that deletes, overwrites, moves, shares or publishes data, and no result names a

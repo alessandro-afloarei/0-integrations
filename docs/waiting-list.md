@@ -119,7 +119,7 @@ A mechanism is built once three providers wait for it, with one of them as its f
 | An OAuth 2 sign-in whose scope names no page states | Cloudflare R2 ("Use the List OAuth scopes endpoint as the source of truth for supported scopes", an authenticated call, [Create an OAuth client](https://developers.cloudflare.com/fundamentals/oauth/create-an-oauth-client/)), Cloudinary ("Self-service OAuth apps are currently in Beta.", its scopes named only as Console labels, [Using OAuth](https://cloudinary.com/documentation/using_oauth_to_access_cloudinary_apis.md)) |
 | A Standard Webhooks signature whose secret is not base64 | ImageKit ("make sure to base64 encode your webhook secret before passing it to the library", [Webhooks](https://imagekit.io/docs/webhooks.md)) |
 | A header that one sign-in alone sends on every call | Frame.io (its legacy developer token: "you must add the `x-frameio-legacy-token-auth` header with a value of `true` to all API requests", [Authentication](https://developer.frame.io/platform/v4/docs/guides/authentication/overview)) |
-| A header the entry sends on every call that one operation must not carry | Air (its workspaces list: "Do not include `x-air-workspace-id` for this endpoint.", while every other call carries it, [OAuth](https://developer.air.inc/page/public-api-oauth)) |
+| A call that must not carry a header every other call needs | Air (its workspaces list: "Do not include `x-air-workspace-id` for this endpoint.", while every other call carries it, [OAuth](https://developer.air.inc/page/public-api-oauth)) |
 
 ## Declared in part
 
@@ -930,11 +930,6 @@ entry's comment, not here.
 | Frame.io | The legacy developer token, with its header on every call ([Authentication](https://developer.frame.io/platform/v4/docs/guides/authentication/overview)) | A header that one sign-in alone sends on every call |
 | Frame.io | Server-to-Server: "Lets technical or service account users take action without user interaction.", another principal | — |
 | Frame.io | Deletes of files, folders, projects and workspaces; moves and copies of files, folders and version stacks; shares (create, reviewers, assets, delete); user roles of folders, projects, workspaces and the account, and removals; webhook management: each destroys or publishes data | — |
-| Air | The API key: "You need user-level authorization instead of one shared integration identity." ([OAuth](https://developer.air.inc/page/public-api-oauth)), another principal | — |
-| Air | A board create (`boards.write`: "Create, edit, delete, and manage board members."), and uploads and imports, which need `assets.write` ("Create, update, delete, upload, import, or generate CDN links for assets", [OAuth](https://developer.air.inc/page/public-api-oauth)) | — |
-| Air | The workspaces list, which must not carry the workspace header every other call sends ([OAuth](https://developer.air.inc/page/public-api-oauth)) | A header the entry sends on every call that one operation must not carry |
-| Air | The download: "Get the download URL of an asset version" ([llms.txt](https://developer.air.inc/llms.txt)) | An upload or download URL an answer names (a link read from a JSON answer and fetched next, or an upload ticket's URL the bytes are sent to; the engine fetches neither: a download follows only a redirect, and an app sends a ticket's bytes itself) |
-| Air | Asset deletes, board deletes ("Delete a board and any assets that are only contained in this board or its direct descendant boards."), CDN links ("Create a CDN link for an asset"), share links of assets, boards and forms, board guests, showcases, and tag, custom field and library deletes: each destroys or publishes data | — |
 
 ## Not declared
 
@@ -1044,5 +1039,6 @@ cannot be read without signing in, or does not load, is listed here too, with th
 | Frontify | Not read: its developer pages render as a script shell without JavaScript, and a summary of them is not the page | [the page tried](https://developer.frontify.com) |
 | Canto | Its authorize URL names the app by `app_id`, its token request carries its credentials in the URL's query, its API host is learned after sign-in, and its App ID comes from Canto ("App Id This is a string Canto will provide to you") | [Canto API](https://api.canto.com/) |
 | Pics.io | Its operations are described only on its API host, and its documented sign-in posts the person's email and password | [Pics.io API](https://help.pics.io/en/articles/5246748-pics-io-api) |
+| Air | Every call but one names a workspace by its UUID ("All workspace-scoped Public API routes require `x-air-workspace-id`."), and the one that lists a person's workspaces must not carry that header: "`GET /v1/workspaces` is bearer-only and requires `workspace.read`. Do not include `x-air-workspace-id` for this endpoint."; no page says where a person finds a workspace's UUID, so an entry waits for a call that must not carry a header every other call needs | [OAuth](https://developer.air.inc/page/public-api-oauth) |
 | Vidyard | Its one page names methods and paths ("GET https://api.vidyard.com/dashboard/v1/videos Get a list of videos"), but no parameter, result, paging, error or limit | [Developer](https://developer.vidyard.com/) |
 | Loom | No REST API: its pages document browser SDKs only (recordSDK, embedSDK) | [Developers](https://dev.loom.com) |
