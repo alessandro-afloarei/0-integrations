@@ -1,9 +1,9 @@
 import { defineProvider } from '../catalogue.js';
 
 /** Zoho Recruit (API v2) on OAuth 2, per data centre: the consent on accounts.zoho.com, the token requests on the
- * person's Zoho Accounts host, calls on the token answer's `api_domain`; the app enables Multi DC for its client in
- * Zoho's console, where "the client secret differs from one DC to another". Offered: the US and EU centres, the two
- * whose API host the Recruit pages name. No revoke, no writes. Its token also reads users' birth dates, addresses. */
+ * person's Zoho Accounts host, calls on the token answer's `api_domain`. Offered: the US and EU centres, the two whose
+ * API host the Recruit pages name. No revoke, no writes. Its token also reads candidates' addresses and salaries and
+ * users' birth dates; the entry declares none. */
 const ref = 'https://www.zoho.com/recruit/developer-guide/apiv2';
 const accounts = ['accounts.zoho.com', 'accounts.zoho.eu'] as const;
 const perPage = { per_page: { in: 'query', type: 'integer', description: '200 by default and at most.' } } as const;
@@ -20,6 +20,8 @@ export const zohorecruit = defineProvider({
   categories: ['hr'],
   fields: [{ name: 'accountsHost', title: 'Data centre', choices: accounts, default: 'accounts.zoho.com',
     help: 'The Zoho Accounts host of your data centre: United States accounts.zoho.com, Europe accounts.zoho.eu.' }],
+  // The app enables Multi DC for its client in Zoho's console, where "the client secret differs from one DC to
+  // another" unless it keeps one: it passes the kept centre's secret.
   auth: [{ kind: 'oauth2', authorizeUrl: 'https://accounts.zoho.com/oauth/v2/auth', tokenUrl: 'https://{accountsHost}/oauth/v2/token',
     scopeSeparator: ',', authorizeParams: { response_type: 'code', access_type: 'offline', prompt: 'consent' },
     send: { header: 'authorization', value: 'Zoho-oauthtoken {token}' } }],
@@ -37,6 +39,7 @@ export const zohorecruit = defineProvider({
     'jobOpenings.list': { docs: `${ref}/get-records.html`, path: '/Job_Openings', paging: 'page', records: 'data',
       params: perPage, result: { data: [jobOpening] } },
     'jobOpenings.get': { docs: `${ref}/get-records.html`, path: '/Job_Openings/{id}', params: id, result: { data: [jobOpening] } },
+    // One page: its page documents no page parameter, though the answer carries `info.more_records`.
     'users.list': { docs: `${ref}/get-users.html`, path: '/users',
       params: { type: { in: 'query', type: 'string', enum: ['AllUsers', 'ActiveUsers', 'DeactiveUsers', 'ConfirmedUsers',
         'NotConfirmedUsers', 'DeletedUsers', 'ActiveConfirmedUsers', 'AdminUsers', 'ActiveConfirmedAdmins', 'CurrentUser'] } },
