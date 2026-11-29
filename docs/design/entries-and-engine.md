@@ -932,7 +932,7 @@ for `standard`.
 ```ts
 type Operation = ({ method?: Method; path: Template } | { graphql: string }) & { docs?: string;
   kind?: 'read' | 'write' | 'delete'; params?: Record<string, Param>; result?: Shape; records?: Path;
-  paging?: string; notFound?: 'null'; anyOf?: readonly (readonly Path[])[]; json?: true; base?: string };
+  paging?: string; notFound?: 'null'; anyOf?: readonly (readonly Path[])[]; json?: true; base?: string; multipart?: true };
 type Param = { in: 'path' | 'query' | 'body' | 'form' | 'variables' | 'header'; type: Shape; required?: true;
   nullable?: true; enum?: readonly string[]; description?: string; segments?: true };
 type Shape = 'string' | 'integer' | 'number' | 'boolean' | 'unknown' | 'bytes' | (string & {}) | boolean
@@ -980,7 +980,8 @@ type Shape = 'string' | 'integer' | 'number' | 'boolean' | 'unknown' | 'bytes' |
   `{}`. A `form` parameter of type `'bytes'` is a file part (a `Blob`; a `File`'s `name` is its filename, else the
   parameter's name); a scalar is a text part; an object or list shape is a text part holding its JSON text. A caller
   passes bytes as a `Blob` only (sized, read again for a renewal or a same-origin 307 without being held in memory;
-  `fs.openAsBlob(path)` reads from disk); a stream is refused. A `Blob` argument is copied once, where the argument is
+  `fs.openAsBlob(path)` reads from disk as it is sent, so its file must stay unchanged while it is: one rewritten at the
+  same size sends its new bytes, at another size fails); a stream is refused. A `Blob` argument is copied once, where the argument is
   read, into the platform's own `Blob` (or `File`) over the same bytes, which reads none of them (a file opened from disk
   stays there): no `size`, `type`, `name` or `stream` of a subclass reaches the request, and one whose `size` or `type`
   says other than the platform's (a length its bytes do not have, a type holding CR or LF) is `param_invalid` before

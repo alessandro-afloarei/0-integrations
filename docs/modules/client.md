@@ -166,8 +166,8 @@ An operation's dotted id is a path on the client: `'pages.markdown'` is `api.pag
   A name the entry does not declare, or a base with a placeholder, is `TypeError('base_unknown: <name>')` or
   `TypeError('base_templated: <name>')` when the client is built, before the token is read.
 - A multipart operation sends its form arguments as `multipart/form-data` parts in the order the entry declares them: a
-  file part takes a `Blob` (a `File`'s name is its filename; `fs.openAsBlob(path)` reads one from disk without holding
-  it in memory), any other a string, a number, a boolean, or an object or list sent as its JSON. A string, a byte array
+  file part takes a `Blob` (a `File`'s name is its filename; `fs.openAsBlob(path)` reads one from disk as it is sent,
+  without holding it in memory: keep the file unchanged until the call ends), any other a string, a number, a boolean, or an object or list sent as its JSON. A string, a byte array
   or a stream given for a file part is `param_invalid`, and so is a `Blob` whose own `size` or `type` says other than
   its bytes; the request is sent from a copy over the same bytes, read from disk only as it is sent. The body is built once, with its exact length, and sent again as
   the same bytes on a renewal or a same-origin 307; a multipart call is never retried.

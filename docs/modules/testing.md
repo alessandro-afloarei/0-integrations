@@ -175,8 +175,9 @@ included. A sign-in with no operation is not refreshed through the app, and one 
 such as a call that spends credits) is not sent a 429: the sweep names each such step as skipped, with its reason.
 
 The bytes step uploads a file's bytes and downloads the same bytes back: the digests match; the upload reached the
-world once, with its declared length, content type and every fixed value; an upload answered 429 or 5xx is reported,
-never sent again; no request to a host other than the base's origin (or one of `http.bases`) carries a credential; the
+world once, its file whole (by its digest), with its content type and every fixed value; an upload answered 429 or 5xx
+is reported, never sent again, played on the entry given a retry policy so that the engine's rule is what holds; no
+request to a host other than the base's origin (or one of `http.bases`) carries a credential; the
 app's answer holds no link; a body the world cuts short is an error, never a short file. It plays for every sign-in
 whose entry declares an upload (an operation with a `'bytes'` argument) and a download. The file is 96 KiB that are no
 UTF-8; the reference app takes it as its base64 text and sends it on as a `Blob`, and streams a download's bytes back. A
