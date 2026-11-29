@@ -11,8 +11,10 @@ Nothing here is released yet.
   Paddle verify their webhooks, a secret rotation included. A header sent as several lines is read as the platform
   joins them, with `, `; with another separator only what that separator splits is compared.
 - Breaking: Close's webhook no longer refuses a delivery older than 300 seconds: its page asks no check
-  (`timestamp.unchecked`). Close names no delivery id: a replay of the same bytes verifies. An app that must not act
-  twice keeps its own record of what it handled, or reads Close's event log, which keeps events for 30 days.
+  (`timestamp.unchecked`). Nothing separates its timestamp from the body in what it signs, so a body that begins with
+  a digit is refused: the timestamp is digits only, and the two cannot trade bytes. Close names no delivery id: a
+  replay of the same bytes verifies. An app that must not act twice keeps its own record of what it handled, or reads
+  Close's event log, which keeps events for 30 days.
 - Breaking: Breakcold's webhook no longer refuses a delivery older than 300 seconds: its page asks no check
   (`timestamp.unchecked`). An app dedupes on `deliveryId` (the signed body's `eventId`).
 - Breaking: Customer.io's webhook no longer refuses a delivery older than 300 seconds: its page asks no check

@@ -324,23 +324,28 @@ test.each([
     const t = String(now - 365 * 24 * 3600);
     expect(verifyWebhook(webhook, send(t, raw), secret)).toBe(true);
     // The same signed bytes, the timestamp holding the body's first byte, or the body up to its first `.` or `:`: no
-    // digits, so refused. The two can trade only digits (the next test).
+    // digits, so refused. Nor can digits move where nothing separates them (the next test).
     expect(verifyWebhook(webhook, send(t + taken, rest), secret)).toBe(false);
   });
 
-test("an unchecked timestamp trades its last digits with the body only where nothing separates them: on Close's shape the delivery still verifies, on Qonto's it is refused", () => {
+test("an unchecked timestamp and the body trade no bytes: where nothing separates them, a body that begins with a digit is refused", () => {
   const raw = '{"event":"created"}';
   const t = String(now - 365 * 24 * 3600);
   const [kept, moved] = [t.slice(0, -2), t.slice(-2)];
   const closeShaped: Webhook = { kind: 'hmac', header: 'x-sig', signed: '{timestamp}{body}', timestamp: { header: 'x-ts', unchecked: true } };
   const closeDigest = createHmac('sha256', secret).update(t + raw).digest('hex');
   expect(verifyWebhook(closeShaped, request({ 'x-sig': closeDigest, 'x-ts': t }, Buffer.from(raw)), secret)).toBe(true);
-  // The bytes the provider signed, read as a shorter timestamp and a body that is no longer the JSON it sent.
-  expect(verifyWebhook(closeShaped, request({ 'x-sig': closeDigest, 'x-ts': kept }, Buffer.from(moved + raw)), secret)).toBe(true);
-  // A `.` between them keeps the boundary: the same move signs other bytes.
+  // The bytes the provider signed, read as a shorter timestamp and a body that begins with its last digits.
+  expect(verifyWebhook(closeShaped, request({ 'x-sig': closeDigest, 'x-ts': kept }, Buffer.from(moved + raw)), secret)).toBe(false);
+  // Any body that begins with a digit, though signed as sent.
+  const number = createHmac('sha256', secret).update(`${t}5`).digest('hex');
+  expect(verifyWebhook(closeShaped, request({ 'x-sig': number, 'x-ts': t }, Buffer.from('5')), secret)).toBe(false);
+  // A `.` between them keeps the boundary: the same move signs other bytes, and a body that begins with a digit
+  // verifies.
   expect(verifyWebhook(unchecked, uncheckedSigned(t, Buffer.from(raw)), secret)).toBe(true);
   const qontoDigest = createHmac('sha256', secret).update(`${t}.${raw}`).digest('hex');
   expect(verifyWebhook(unchecked, request({ 'x-qonto-signature': `t=${kept},v1=${qontoDigest}` }, Buffer.from(moved + raw)), secret)).toBe(false);
+  expect(verifyWebhook(unchecked, uncheckedSigned(t, Buffer.from('5')), secret)).toBe(true);
 });
 
 test('an unchecked timestamp is the first `t`: a second one signs nothing', () => {

@@ -40,14 +40,16 @@ export function verifyWebhook(webhook: Webhook, request: WebhookRequest, secret:
   const stamp = scheme.timestamp;
   const timestamp = stamp === undefined ? '' : 'part' in stamp ? named(stamp.part)[0] ?? '' : request.headers.get(stamp.header) ?? '';
   // Seconds, milliseconds or an ISO 8601 instant, within the tolerance unless an `hmac` timestamp is `unchecked: true`:
-  // read even then, so only digits cross to or from the body. The header's text is what is signed.
+  // read as digits even then, so it and the body trade no bytes, a body that begins with a digit refused where nothing
+  // separates the two. The header's text is what is signed.
   const at = stamp?.unit === 'iso8601' ? instantMs(timestamp)
     : /^\d+$/.test(timestamp) ? Number(timestamp) * (stamp?.unit === 'epochMs' ? 1 : 1000) : undefined;
   const now = stamp?.unit === undefined ? Math.floor(Date.now() / 1000) * 1000 : Date.now();
   if (stamp && !(at !== undefined && ((stamp.unchecked === true && scheme.kind === 'hmac') || Math.abs(now - at) <= (stamp.toleranceSeconds ?? 300) * 1000))) return false;
   // A declaration that does not sign the body, or the timestamp it checks, can verify nothing safely.
   const signed = scheme.signed ?? '{body}';
-  if (!signed.includes('{body}') || (stamp !== undefined && !signed.includes('{timestamp}'))) return false;
+  if (!signed.includes('{body}') || (stamp !== undefined && !signed.includes('{timestamp}'))
+    || (stamp?.unchecked === true && signed.includes('{timestamp}{body}') && /^\d/u.test(String.fromCharCode(request.rawBody[0] ?? 0)))) return false;
   const id = standard ? request.headers.get(`${set}-id`) || null : '';
   // The specification bars a `.` from the id: `a.<t>` and a body starting `<digits>.` would sign the same bytes.
   if (id === null || id.includes('.')) return false;

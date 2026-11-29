@@ -796,14 +796,13 @@ is null when the list is missing or is no list. `deliveryId` is null for such a 
    `verifyWebhook` is `false` for an app's own declaration whose `signed` lacks `{body}`, or lacks `{timestamp}` beside
    a timestamp; any other name in `signed` is signed as written. With `unchecked: true` (`hmac` only: Qonto's and Dixa's
    `t`, Close's header), the timestamp is signed as received and its age is never compared: no unit and no tolerance. It
-   is still read as epoch digits (seconds or milliseconds), and any other text is `false`, so it and the body can trade
-   only digits: where nothing separates them in the signed string (Close's recipe), the timestamp's last digits can move
-   to the front of the body and the delivery still verifies, with a body that is no longer the JSON the provider sent.
-   An app's own declaration with another value, or on `ed25519` (the table refuses both), is read as a time. It is
-   declared only where the provider's page signs a timestamp, asks no check of it and states no window. A missing or
-   empty timestamp is still `false`. Nothing then refuses a replay of the same bytes, as for a signature over the body
-   alone: an app dedupes on `deliveryId` where the entry has one, and the entry's leading comment says it has none where
-   it has none.
+   is still read as epoch digits (seconds or milliseconds), and any other text is `false`, so it and the body cannot
+   trade bytes: where nothing separates them in the signed string (Close's recipe), a body that begins with a digit is
+   `false` too. An app's own declaration with another value, or on `ed25519` (the table refuses both), is read as a
+   time. It is declared only where the provider's page signs a timestamp, asks no check of it and states no window. A
+   missing or empty timestamp is still `false`. Nothing then refuses a replay of the same bytes, as for a signature over
+   the body alone: an app dedupes on `deliveryId` where the entry has one, and the entry's leading comment says it has
+   none where it has none.
 4. `ed25519` (Discord): the secret is the provider's public key as 64 hex characters; the header holds a
    128-hex-character signature over the filled `signed`. A bad key, a bad signature or a wrong length is `false`.
 5. `token` (Google Calendar push): the header must equal the secret, compared over the SHA-256 digests of both, so its

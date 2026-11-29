@@ -44,8 +44,9 @@ empty one anyone can sign with), is `false`, never read another way. Airtable pa
 
 Close signs `close-sig-timestamp` and the body, asks no check of the timestamp, and retries a failed delivery for up
 to 72 hours, so the entry declares it `unchecked`: a retry verifies whatever its timestamp, and so does a replay of the
-same bytes. Close names no delivery id, so nothing here tells a replay apart: read what you missed, or need to check,
-from Close's event log, which keeps events for 30 days.
+same bytes. Nothing separates the timestamp from the body in what Close signs, so a body that begins with a digit is
+`false`: the timestamp is digits only, and the two cannot trade bytes. Close names no delivery id, so nothing here tells
+a replay apart: read what you missed, or need to check, from Close's event log, which keeps events for 30 days.
 
 `kind: 'ed25519'` (Discord) checks a hex Ed25519 signature of the filled `signed` (`'{timestamp}{body}'`) against the
 provider's public key, passed as `secret` in 64 hex characters, as the provider's dashboard shows it. A signature that is
