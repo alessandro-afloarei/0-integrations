@@ -431,7 +431,7 @@ describe('fakeProvider', () => {
     expect(await Promise.all([{ name: 'a', ids: ['b'] }, { name: null, ids: ['b'] }, { name: 'a', ids: null }].map(sent))).toEqual([200, 400, 400]);
   });
 
-  test("hostile: on identify's route and query, an operation's request that breaks a body or header literal is 400 invalid_request; identify's own is answered", async () => {
+  test("hostile: on identify's route and query, an operation's request that breaks a body literal is 400 invalid_request; identify's own is answered, whatever its headers", async () => {
     const shared = defineProvider({ id: 'shared', name: 'Shared', auth: [{ kind: 'key' }], http: { baseUrl: 'https://api.shared.test' },
       identify: { request: { method: 'POST', path: '/me' }, id: 'id' }, operations: {
         'me.search': { method: 'POST', path: '/me', params: { mode: { in: 'body', type: 'search', required: true } } },
@@ -441,8 +441,19 @@ describe('fakeProvider', () => {
       headers: { authorization: 'Bearer k', ...(init.mode === undefined ? {} : { 'x-mode': init.mode }),
         ...(init.body === undefined ? {} : { 'content-type': 'application/json' }) },
       ...(init.body === undefined ? {} : { body: JSON.stringify(init.body) }) }).then(response => response.status);
+    // A bodiless request with a header no operation holds is identify's own request, so it is answered.
     expect(await Promise.all([{}, { body: { mode: 'search' } }, { mode: 'fast' }, { body: { mode: 'other' } }, { mode: 'slow' }].map(sent)))
-      .toEqual([200, 200, 200, 400, 400]);
+      .toEqual([200, 200, 200, 400, 200]);
+  });
+
+  test("an entry header named as an operation's fixed header on identify's route: identify's own request is answered, and so is the operation's", async () => {
+    const headed = defineProvider({ id: 'headed', name: 'Headed', fields: [{ name: 'apiKey', title: 'API key', secret: true }], auth: [{ kind: 'key' }], http: { baseUrl: 'https://api.headed.test', headers: { 'x-mode': 'entry' } },
+      identify: { request: { method: 'POST', path: '/me' }, id: 'id' }, operations: {
+        'me.fast': { method: 'POST', path: '/me', params: { 'x-mode': { in: 'header', type: 'op', required: true } } } } });
+    const { fetch, calls } = fakeFetch(fakeProvider(headed, { key: 'k', operations: { 'me.fast': () => ({ by: 'op' }) } }));
+    await expect(finishConnect(headed, { secret: { apiKey: 'k' }, fetch })).resolves.toMatchObject({ account: { id: 'kit-account' } });
+    await expect(client(headed, { token: 'k', fetch }).me.fast({ 'x-mode': 'op' })).resolves.toMatchObject({ by: 'op' });
+    expect(calls.map(call => call.headers['x-mode'])).toEqual(['entry', 'op']);
   });
 
   test("hostile: on identify's route and query, an operation's request that breaks a form literal is 400 invalid_request; identify's own is answered", async () => {

@@ -64,9 +64,9 @@ password); for an OAuth 2 entry, the access token its token URL gives.
   `invalid_request`, as a provider refuses it; a body parameter, or a GraphQL variable, is carried only in a body that
   parses as JSON, and a form parameter only in a form (a body that does not parse as JSON, under a type that starts
   `application/x-www-form-urlencoded`). The type is never checked beyond that: an entry's `content-type` template and
-  an app's headers may name another. Identify's own request, at its base, on the route it shares at its own query,
-  carrying exactly the bytes identify sends (none, or `{}` with `json`) and breaking no header literal of an
-  operation there, is still answered.
+  an app's headers may name another. Identify's own request, at its base, by its method, on the route it shares at
+  its own query, carrying exactly the bytes identify sends (none, or `{}` with `json`), is still answered, whatever its
+  headers.
   GraphQL operations are told apart by their query alone: of two with the same query, the first declared answers, and
   its variables are held to its required parameters and literals as above, except on identify's own request.
   An app's function for an operation gets `{ url, path, query, body, headers }`

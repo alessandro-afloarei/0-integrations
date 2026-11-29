@@ -283,9 +283,9 @@ export function fakeProvider<const E extends Entry>(entry: E, data: { key: strin
     if ('graphql' in op) graphql.push([base(), op.graphql, answer, op]);
     else paths.push([op.method ?? 'GET', op.path, op, answer]);
   }
-  /** How many of an operation's literals a call holds, or -1 when it breaks one or leaves out a required parameter, and
-   * whether it breaks a header literal. A body parameter is read only from a JSON body, a form one only from a form, a
-   * variable from the GraphQL body's `variables`: a body that is neither carries none. */
+  /** How many of an operation's literals a call holds, or -1 when it breaks one or leaves out a required parameter. A
+   * body parameter is read only from a JSON body, a form one only from a form, a variable from the GraphQL body's
+   * `variables`: a body that is neither carries none. */
   const fit = (op: Operation, call: FakeCall) => {
     const params = Object.entries(op.params ?? {});
     // The call's arguments as one object of the parameters, `name?` for an optional one; a boolean literal outside a
@@ -302,22 +302,20 @@ export function fakeProvider<const E extends Entry>(entry: E, data: { key: strin
     });
     const sent = Object.fromEntries(args.map(([name, , , value]) => [name, value]));
     const held = literalsHeld(Object.fromEntries(args.map(([name, param, type]) => [param.required ? name : `${name}?`, type])), sent);
-    const breaks = literalsHeld(Object.fromEntries(args.filter(([, param]) => param.in === 'header').map(([name, , type]) => [`${name}?`, type])), sent) < 0;
-    return [held, held < 0 ? 0 : params.filter(([, param]) => param.required).length, breaks] as const;
+    return [held, held < 0 ? 0 : params.filter(([, param]) => param.required).length] as const;
   };
   // One route per method and path: of its operations, one whose required path, query, body, form and header parameters
   // the call all carries and whose literals all hold in it, the most literals first, then the most required parameters.
   // A call that fits none is 400, as a provider refuses it, unless it is identify's own: at its base, on its route, at its
-  // query, carrying exactly the bytes identify sends (none, or `{}` with `json`), and breaking no header literal of an
-  // operation there.
+  // query, carrying exactly the bytes identify sends (none, or `{}` with `json`), whatever its headers.
   for (const [method, path] of paths.filter(([method, path], at) => paths.findIndex(([m, p]) => m === method && p === path) === at)) {
     const identifies = identify !== undefined && identify.base === undefined && identify.graphql === undefined
       && method === (identify.method ?? 'GET') && path === (identify.path ?? '');
     routes.push(route(method, base(), path, async (call, sent) => {
       const candidates = paths.filter(([m, p]) => m === method && p === path).map(([, , op, answer]) => [...fit(op, call), answer] as const);
-      const [held, , , answer] = candidates.reduce((best, next) => (next[0] > best[0] || (next[0] === best[0] && next[1] > best[1]) ? next : best));
+      const [held, , answer] = candidates.reduce((best, next) => (next[0] > best[0] || (next[0] === best[0] && next[1] > best[1]) ? next : best));
       const own = identifies && new URL(call.url).searchParams.toString() === identifyQuery.toString()
-        && await sent.text() === (identify.json ? '{}' : '') && !candidates.some(([, , breaks]) => breaks);
+        && await sent.text() === (identify.json ? '{}' : '');
       return held < 0 && !own ? Response.json({ error: 'invalid_request' }, { status: 400 }) : answer(call);
     }, false, !identifies));
   }
