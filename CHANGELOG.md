@@ -87,6 +87,19 @@ Nothing here is released yet.
 - New: Typefully verifies its webhook (`X-Typefully-Signature`, `sha256=` and the hex HMAC-SHA256 of
   `{timestamp}.{body}`), its timestamp checked within the library's 300 seconds: its page asks for a recent one and
   states no window. It names no delivery id.
+- New entries: 15 hr providers, the people half (alexishr, bamboohr, employmenthero, factorial, gusto, humaans,
+  jumpcloud, justworks, kenjo, officient, okta, onelogin, paychex, personio, trinet), each with its category's
+  operations. Every entry is `declared`. None declares anything that acts on a person or pays, and no result holds
+  sensitive personal data.
+- New entries: 9 hr providers, the recruiting half (ashby, breezyhr, greenhouse, lever, pinpoint, recruitee,
+  smartrecruiters, teamtailor, workable), each with its category's operations. Every entry is `declared`. None
+  declares anything that acts on a person or pays, and no result holds sensitive personal data.
+- New entries: 9 hr providers, the time half (clockify, connecteam, deputy, everhour, homebase, hubstaff, sevenshifts,
+  timely, toggl), each with its category's operations. Every entry is `declared`. None declares anything that acts on
+  a person or pays, and no result holds sensitive personal data.
+- New entries: 4 hr providers, the performance and learning half (bonusly, cultureamp, threesixtylearning, workleap),
+  each with its category's operations. Every entry is `declared`. None declares anything that acts on a person or
+  pays, and no result holds sensitive personal data.
 - Breaking: Stripe sends `Stripe-Version: 2026-11-18.endive` on every request. Its sign-in check (`GET /v1/balance`)
   now carries it; an app's own raw calls through the library get this version instead of the account's default. An
   app that needs another version on a call passes its own `stripe-version` header on that call, which overrides it.
