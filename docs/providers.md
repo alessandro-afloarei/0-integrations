@@ -1,7 +1,7 @@
 # Providers
 
-Generated from `src/catalogue/` by `pnpm providers`: do not edit. 254 providers: 254 declared, 0 recorded;
-1457 typed operations; webhooks: basic 6, ed25519 1, hmac 83, standard 13, token 12. What waits is in the [waiting list](waiting-list.md).
+Generated from `src/catalogue/` by `pnpm providers`: do not edit. 255 providers: 255 declared, 0 recorded;
+1458 typed operations; webhooks: basic 6, ed25519 1, hmac 83, standard 13, token 12. What waits is in the [waiting list](waiting-list.md).
 
 | Provider | Categories | Sign-in | Operations | Webhook | Tier |
 |---|---|---|---|---|---|
@@ -167,6 +167,7 @@ Generated from `src/catalogue/` by `pnpm providers`: do not edit. 254 providers:
 | [Exact Officient](https://apidocs.officient.io/docs/getting-started) | hr | OAuth 2, key | people.list, teams.list, calendarRequests.list, calendarRequests.get, eventTypes.list | — | declared |
 | [Okta](https://developer.okta.com/docs/guides/implement-oauth-for-okta/main/) | hr | OAuth 2, key | users.list, users.get, groups.list | token | declared |
 | [Omnisend](https://api-docs.omnisend.com/reference/authentication) | marketing | key | segments.list, contacts.list, contacts.get, contacts.create, contacts.update, campaigns.list, campaigns.get, events.create | — | declared |
+| [OneDrive](https://learn.microsoft.com/en-us/onedrive/developer/rest-api/concepts/permissions_reference) | storage | OAuth 2 | items.download | — | declared |
 | [OneLogin](https://developers.onelogin.com/api-docs/2/oauth20-tokens/generate-tokens-2) | hr | token | users.list, users.get, groups.list | — | declared |
 | [OneSignal](https://documentation.onesignal.com/docs/en/keys-and-ids) | marketing | key | segments.list, campaigns.list, campaigns.get, users.get, users.create, users.update, events.create | token | declared |
 | [Orb](https://docs.withorb.com/api-reference/availability/check-availability) | finance | key | customers.list, customers.get, customers.create, invoices.list, invoices.get, invoices.create, subscriptions.list, subscriptions.get, plans.list | hmac | declared |
