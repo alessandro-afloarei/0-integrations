@@ -1,9 +1,10 @@
 import { defineProvider } from '../catalogue.js';
 
 /** Recurly API v3, version v2021-02-25 (every request names it in `Accept`): a site's private API key as the Basic
- * user, on one of the API's two hosts; a 429's wait is `X-RateLimit-Reset`. Lists answer one page: no page says what
- * `next` holds on the last one. Webhooks are checked by the endpoint's Basic credentials, `recurly-notification-id` the
- * same on every retry: https://docs.recurly.com/recurly-subscriptions/docs/overview-webhooks */
+ * user, on one of the API's two hosts; a 429's wait is `X-RateLimit-Reset`. Lists follow `next` until `has_more` is
+ * false: https://docs.recurly.com/recurly-subscriptions/docs/pagination-guide. Webhooks are checked by the endpoint's
+ * Basic credentials, `recurly-notification-id` the same on every retry:
+ * https://docs.recurly.com/recurly-subscriptions/docs/overview-webhooks */
 const hosts = ['v3.recurly.com', 'v3.eu.recurly.com'] as const;
 const accountMini = { 'id?': 'string', 'code?': 'string' } as const;
 const account = { id: 'string', 'code?': 'string', 'state?': 'string', 'email?': 'string', 'first_name?': 'string',
@@ -16,7 +17,6 @@ const subscription = { id: 'string', 'state?': 'string', 'account?': accountMini
   'currency?': 'string', 'current_period_ends_at?': 'string', 'created_at?': 'string' } as const;
 const plan = { id: 'string', code: 'string', name: 'string', 'state?': 'string', 'interval_unit?': 'string',
   'interval_length?': 'integer', 'created_at?': 'string' } as const;
-const page = { 'has_more?': 'boolean', 'next?': 'string' } as const;
 const limit = { limit: { in: 'query', type: 'integer', description: '1 to 200, 20 by default.' } } as const;
 const ref = 'https://recurly.com/developers/api/v2021-02-25/';
 
@@ -34,10 +34,11 @@ export const recurly = defineProvider({
   // The sites list checks the key; it names no single account.
   identify: { request: { path: '/sites' } },
   webhook: { kind: 'basic', deliveryId: { header: 'recurly-notification-id' } },
+  paging: { next: { kind: 'nextUrl', next: 'next', more: 'has_more' } },
   operations: {
-    'accounts.list': { docs: `${ref}#operation/list_accounts`, path: '/accounts',
+    'accounts.list': { docs: `${ref}#operation/list_accounts`, path: '/accounts', paging: 'next', records: 'data',
       params: { ...limit, email: { in: 'query', type: 'string', description: 'Only accounts with this exact email address.' } },
-      result: { ...page, data: [account] } },
+      result: { data: [account] } },
     'accounts.get': { docs: `${ref}#operation/get_account`, path: '/accounts/{account_id}',
       params: { account_id: { in: 'path', type: 'string', required: true, description: 'The account id, or its code as code-<code>.' } },
       result: account },
@@ -47,19 +48,20 @@ export const recurly = defineProvider({
         email: { in: 'body', type: 'string' }, first_name: { in: 'body', type: 'string' }, last_name: { in: 'body', type: 'string' },
         company: { in: 'body', type: 'string' } },
       result: account },
-    'invoices.list': { docs: `${ref}#operation/list_invoices`, path: '/invoices', params: limit,
-      result: { ...page, data: [invoice] } },
+    'invoices.list': { docs: `${ref}#operation/list_invoices`, path: '/invoices', paging: 'next', records: 'data', params: limit,
+      result: { data: [invoice] } },
     'invoices.get': { docs: `${ref}#operation/get_invoice`, path: '/invoices/{invoice_id}', notFound: 'null',
       params: { invoice_id: { in: 'path', type: 'string', required: true, description: 'The invoice id, or its number as number-<number>.' } },
       result: invoice },
-    'transactions.list': { docs: `${ref}#operation/list_transactions`, path: '/transactions', params: limit,
-      result: { ...page, data: [transaction] } },
+    'transactions.list': { docs: `${ref}#operation/list_transactions`, path: '/transactions', paging: 'next', records: 'data',
+      params: limit, result: { data: [transaction] } },
     'transactions.get': { docs: `${ref}#operation/get_transaction`, path: '/transactions/{transaction_id}', notFound: 'null',
       params: { transaction_id: { in: 'path', type: 'string', required: true } }, result: transaction },
-    'subscriptions.list': { docs: `${ref}#operation/list_subscriptions`, path: '/subscriptions', params: limit,
-      result: { ...page, data: [subscription] } },
+    'subscriptions.list': { docs: `${ref}#operation/list_subscriptions`, path: '/subscriptions', paging: 'next', records: 'data',
+      params: limit, result: { data: [subscription] } },
     'subscriptions.get': { docs: `${ref}#operation/get_subscription`, path: '/subscriptions/{subscription_id}', notFound: 'null',
       params: { subscription_id: { in: 'path', type: 'string', required: true } }, result: subscription },
-    'plans.list': { docs: `${ref}#operation/list_plans`, path: '/plans', params: limit, result: { ...page, data: [plan] } },
+    'plans.list': { docs: `${ref}#operation/list_plans`, path: '/plans', paging: 'next', records: 'data', params: limit,
+      result: { data: [plan] } },
   },
 });
