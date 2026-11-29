@@ -55,10 +55,11 @@ to 72 hours, so the entry declares it `unchecked`: a retry verifies whatever its
 same bytes. Close signs the timestamp directly before the body, so a body that begins with a digit is `false`: the
 timestamp is digits only, and the two cannot trade bytes. Where a separator stands between them (Qonto's `.`), nothing
 can trade. Any other place with only digits between an unchecked timestamp and the body, the URL or the method
-(`{body}{timestamp}`, `{body}0{timestamp}`, `{timestamp}0{body}`, `{url}{timestamp}`) is `false`, since what comes
-with the request could trade digits with it. Beside a checked timestamp `{body}{timestamp}` stands: epoch digits
-never begin with `0`, so a digit moved across the boundary moves the time far outside the window, and an ISO 8601
-value that gains or loses a byte at its start is no instant.
+(`{body}{timestamp}`, `{body}0{timestamp}`, `{timestamp}0{body}`, `{url}{timestamp}`) is `false`, and so is one of
+them on each of its sides (`{url}.{timestamp}.{body}`), since what comes with the request could trade bytes with it.
+Beside a checked timestamp `{body}{timestamp}` stands: epoch digits never begin with `0`, so a digit moved across the
+boundary moves the time far outside the window, and an ISO 8601 value that gains or loses a byte at its start is no
+instant.
 Close names no delivery id, so nothing here tells a replay apart: read what you missed, or need to check, from Close's
 event log, which keeps events for 30 days.
 

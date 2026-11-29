@@ -1328,8 +1328,18 @@ test("hostile: an app's own unchecked timestamp with only digits between it and 
   ] as const;
   expect(cases.flatMap(([signed, genuine, moved]) => [verifyWebhook(unchecked(signed), genuine, secret), verifyWebhook(unchecked(signed), moved, secret)]))
     .toEqual([false, false, false, false, false, false]);
-  // A literal that is not only digits stands, and so does the body directly after the timestamp, its first byte checked.
+  // A literal that is not only digits stands, with the request on one side, and so does the body directly after the
+  // timestamp, its first byte checked.
   expect([verifyWebhook(unchecked('{body}0.{timestamp}'), sent(signature('a=10.1730000000'), 'a=1', '1730000000'), secret),
-    verifyWebhook(unchecked('{url}.{timestamp}.{body}'), sent(signature('https://app.test/webhook.1730000000.a=1'), 'a=1', '1730000000'), secret),
+    verifyWebhook(unchecked('v1:{timestamp}:{url}:{body}'), sent(signature('v1:1730000000:https://app.test/webhook:a=1'), 'a=1', '1730000000'), secret),
     verifyWebhook(unchecked('{timestamp}{body}'), sent(signature('1730000000a=1'), 'a=1', '1730000000'), secret)]).toEqual([true, true, true]);
+});
+
+test("hostile: an app's own unchecked timestamp with a part of the request on both sides is false, genuine or moved: the separator may stand inside either part", () => {
+  const declared: Webhook = { kind: 'hmac', header: 'x-s', signed: '{url}.{timestamp}.{body}', timestamp: { header: 'x-t', unchecked: true } };
+  const signature = createHmac('sha256', secret).update('https://app.test/webhook.1730000000.5.a=1').digest('hex');
+  const sent = (url: string, t: string, raw: string) => ({ ...request({ 'x-s': signature, 'x-t': t }, Buffer.from(raw)), url });
+  // `/webhook`, `1730000000`, `5.a=1` also reads as `/webhook.1730000000`, `5`, `a=1`.
+  expect([verifyWebhook(declared, sent('https://app.test/webhook', '1730000000', '5.a=1'), secret),
+    verifyWebhook(declared, sent('https://app.test/webhook.1730000000', '5', 'a=1'), secret)]).toEqual([false, false]);
 });

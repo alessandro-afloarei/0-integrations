@@ -889,17 +889,19 @@ is null when the list is missing or is no list. `deliveryId` is null for such a 
    `signed` puts `{timestamp}` directly before `{body}` (Close's recipe), a body that begins with a digit is `false`
    too, so the two cannot trade bytes; where a separator stands between them (`.` or `:`), nothing can trade. Beside an
    `unchecked` timestamp, any other place with only digits between it and the body, the URL or the method is refused
-   (`{body}{timestamp}`, `{body}0{timestamp}`, `{timestamp}0{body}`, `{url}{timestamp}`; `verifyWebhook` is `false` for
-   an app's own such declaration, and the table refuses it): each comes with the request, so one that ends or begins in
-   digits could trade them with the timestamp. An unchecked timestamp is thus always apart from them by a literal that
-   is not only digits or, signed directly before the body, by a body that begins with no digit. Beside a checked
-   timestamp `{body}{timestamp}` stands: epoch digits never begin with `0`, so a digit moved across the boundary
-   multiplies or divides the epoch by ten or more, far outside any window, and an ISO 8601 value that gains or loses a
-   byte at its start has a year of three or five digits, which is no instant. An app's own declaration with another
-   value, or on `ed25519` (the table refuses both), is read as a time. It is declared only where the provider's page
-   signs a timestamp, asks no check of it and states no window. A missing or empty timestamp is still `false`. Nothing
-   then refuses a replay of the same bytes, as for a signature over the body alone: an app dedupes on `deliveryId` where
-   the entry has one, and the entry's leading comment says it has none where it has none.
+   (`{body}{timestamp}`, `{body}0{timestamp}`, `{timestamp}0{body}`, `{url}{timestamp}`), and so is one of them on each
+   of its sides (`{url}.{timestamp}.{body}`: the URL or the body may hold `.` and digits itself); `verifyWebhook` is
+   `false` for an app's own such declaration, and the table refuses it. Each comes with the request, so one that ends or
+   begins in digits, or holds the separator, could trade bytes with the timestamp. An unchecked timestamp thus has them
+   on one side at most, apart from them by a literal that is not only digits or, signed directly before the body, by a
+   body that begins with no digit. Beside a checked timestamp `{body}{timestamp}` stands: epoch digits never begin with
+   `0`, so a digit moved across the boundary multiplies or divides the epoch by ten or more, far outside any window, and
+   an ISO 8601 value that gains or loses a byte at its start has a year of three or five digits, which is no instant.
+   An app's own declaration with another value, or on `ed25519` (the table refuses both), is read as a time. It is
+   declared only where the provider's page signs a timestamp, asks no check of it and states no window. A missing or
+   empty timestamp is still `false`. Nothing then refuses a replay of the same bytes, as for a signature over the body
+   alone: an app dedupes on `deliveryId` where the entry has one, and the entry's leading comment says it has none where
+   it has none.
 4. `ed25519` (Discord): the secret is the provider's public key as 64 hex characters; the header holds a
    128-hex-character signature over the filled `signed`. A bad key, a bad signature or a wrong length is `false`.
 5. `token` (Google Calendar push): the header must equal the secret, compared over the SHA-256 digests of both, so its

@@ -600,6 +600,8 @@ describe('verifyWebhook reads its declaration once, before the secret keys the s
     ['as `{timestamp}0{body}` beside an `unchecked` header timestamp', { kind: 'hmac', header: 'x-signature', signed: '{timestamp}0{body}',
       timestamp: { header: 'x-t', unchecked: true } }],
     ['as `{url}{timestamp}.{body}` beside an `unchecked` header timestamp', { kind: 'hmac', header: 'x-signature', signed: '{url}{timestamp}.{body}',
+      timestamp: { header: 'x-t', unchecked: true } }],
+    ['as `{url}.{timestamp}.{body}` beside an `unchecked` header timestamp', { kind: 'hmac', header: 'x-signature', signed: '{url}.{timestamp}.{body}',
       timestamp: { header: 'x-t', unchecked: true } }]])(
     "hostile: an app's own timestamp %s is false before the secret is read: zero secret reads and zero requests", async (_name, webhook) => {
     const { secret, request } = await delivered(bodyTime);
