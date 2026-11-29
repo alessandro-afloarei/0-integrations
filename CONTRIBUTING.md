@@ -222,7 +222,7 @@ entry:
   literal type, no literal is empty or differs from a type name by its case or one edit (`'strng'`, `'Integer'`), no
   parameter whose type is a literal is `nullable` (it would send `null` beside its one value), a paged operation names
   a declared shape and no `notFound` (a GraphQL one, a shape sent in `variables`; an operation with a path, never
-  one), `noContent` stands only on a read with a `result`, a records path leads to a list (on a `page`, `offset` or
+  one), `noContent` stands only on a read with a `result` that is no `'bytes'`, a records path leads to a list (on a `page`, `offset` or
   `last` shape, the shape's `list`) through object keys
   (a `key?` named without its `?`; a `?` in the path is refused) and canonical list indexes (`boards.0`, never `01`),
   one whose records list is itself a `key?` in its `result`, on a `page` or `offset` shape, declares a `total`, `first`
