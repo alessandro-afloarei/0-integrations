@@ -569,6 +569,28 @@ describe('what a step sends is what it read once, and checked, before a secret',
     expect({ ...reads, requests: http.calls.length }).toEqual({ token: 1, requests: 1 });
   });
 
+  it.each([401, 404, 429])(
+    "R4, hostile: a %i the other host of a download's hop answers is request_failed redirect_host_answered, never the provider's, renewed or sent again: one token read and two requests", async status => {
+      const http = fakeFetch([{ url: /^https:\/\/api\./u, respond: movedTo(SIGNED) }, { url: /./u, respond: () => Response.json({}, { status, headers: { 'retry-after': '0' } }) }]);
+      const { reads, token } = counting();
+      const retrying = defineProvider({ ...redirected, http: { ...redirected.http, retry: { limit: 2 } } });
+      await expect(client(retrying, { token, values: { region: 'eu' }, fetch: http.fetch }).objects.download({ path: 'a' }))
+        .rejects.toThrow(new ProviderHttpError('request_failed', status, 'redirect_host_answered'));
+      expect({ ...reads, sent: http.calls.map(sent => sent.url) }).toEqual({ token: 1, sent: ['https://api.keyed.test/object/a', SIGNED] });
+    });
+
+  it.each([['size', 4], ['type', 'text/plain\r\ncontent-disposition: form-data; name="x"']] as const)(
+    "hostile: a Blob whose own %s getter says other than its bytes is param_invalid, raw or a file part, with zero token reads and zero requests", async (key, lie) => {
+      const http = answering();
+      const { reads, token } = counting();
+      const lying = () => Object.defineProperty(new Blob(['kit-bytes'], { type: 'text/plain' }), key, { get: () => lie });
+      await expect(client(rawly, { token, values: { region: 'eu' }, fetch: http.fetch }).objects.create({ path: 'a', file: lying() }))
+        .rejects.toThrow(new TypeError('param_invalid: file'));
+      await expect(client(uploads, { token, values: { region: 'eu' }, fetch: http.fetch }).files.create({ name: 'n', file: lying() }))
+        .rejects.toThrow(new TypeError('param_invalid: file'));
+      expect({ ...reads, requests: http.calls.length }).toEqual({ token: 0, requests: 0 });
+    });
+
   it('R6: once a download has left the origin, a 302 back to the base carries no credential: one token read and three requests', async () => {
     const http = fakeFetch([{ url: 'https://api.keyed.test/back', respond: () => new Response('bytes') }, { url: /signed/u, respond: movedTo('https://api.keyed.test/back') },
       { url: /./u, respond: movedTo(SIGNED) }]);
