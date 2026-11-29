@@ -4,7 +4,7 @@ import type { HttpClient, RequestOptions } from './http.js';
 import { paginate } from './paginate.js';
 import { readPath, textOf } from './rules.js';
 
-type Cursor = Extract<Paging, { kind: 'cursor' | 'last' }>;
+type Cursor = Extract<Paging, { kind: 'cursor' | 'last' | 'nextUrl' }>;
 type Linked = Extract<Paging, { kind: 'linkHeader' | 'nextUrl' }>;
 type Listed = Extract<Paging, { kind: 'page' | 'offset' | 'last' }>;
 
@@ -117,12 +117,8 @@ export async function* walk(http: HttpClient, shape: Paging, path: string, optio
     : shape.kind === 'page' || shape.kind === 'offset' || shape.kind === 'last' ? listed(http, shape, path, options)
     : async (link: string | undefined) => {
       const { data, headers } = await http.answer(link ?? path, link === undefined ? options : { ...options, query: {} });
-      const next = shape.kind === 'linkHeader' ? relNext(headers.get('link')) : readPath(data, shape.next);
-      // With `more`, as `nextCursor` reads it: a falsy one ends the list, a truthy one needs a link.
-      const more = shape.kind === 'nextUrl' && shape.more !== undefined ? Boolean(readPath(data, shape.more)) : undefined;
-      const cursor = more === false ? null : followed(shape, http.baseUrl, next);
-      if (more === true && cursor === null) throw new ProviderHttpError('invalid_response', null, 'cursor_missing');
-      return { items: [data], skipped: [], cursor };
+      const next = shape.kind === 'linkHeader' ? relNext(headers.get('link')) : shape.more === undefined ? readPath(data, shape.next) : nextCursor(shape, data);
+      return { items: [data], skipped: [], cursor: followed(shape, http.baseUrl, next) };
     };
   for await (const page of paginate(load)) yield* page.items;
 }
