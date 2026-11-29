@@ -1451,13 +1451,16 @@ the caller.
 
 Where a scope reads metadata alone, it is the one asked (where the only read scope also reads content, the comment says
 so). The scope asked is the one of narrowest reach: a write scope that reaches files the person did not hand to the app
-and can also share, move or delete them is not asked, and the write waits (Box asks `root_readonly`); a scope that
-reaches only what the app created or the person opened or picked with it may be asked though it can share those, its
-comment saying all it can do (Google Drive's `drive.file`); a provider's one documented scope set, with no narrower one,
-is read as an all-powerful key is, the entry declaring only what the category allows (Pydio Cells). An account-wide key
-is an entry's credential where the provider documents it for server-side use and its terms do not keep it to the
-account's own use; its field's help asks for the narrowest key the provider offers (Files.com's a Files Only key), and
-the comment says what the key reaches (Supabase's secret key bypasses row-level security).
+and can also change who may see them (share links, permissions, collaborators, publishing) is not asked, and the write
+waits (Box's `root_readwrite`, OneDrive's `Files.ReadWrite`); a write scope that cannot change sharing may be asked for
+a declared operation that needs it, though it can also delete or move, its comment saying all it can do (Dropbox's
+`files.content.write`); a scope that reaches only what the app created or the person opened or picked with it may be
+asked though it can share those, its comment saying all it can do (Google Drive's `drive.file`); a provider's one
+documented scope set, with no narrower one, is read as an all-powerful key is, the entry declaring only what the
+category allows (Pydio Cells). An account-wide key is an entry's credential where the provider documents it for
+server-side use and its terms do not keep it to the account's own use; its field's help asks for the narrowest key the
+provider offers (Files.com's a Files Only key), and the comment says what the key reaches (Supabase's secret key
+bypasses row-level security).
 
 A self-hosted server is a host the person types, under the address guard, with no default host (Seafile, Pydio Cells). A
 product with its own identify gets its own id on its company's sign-in server (`onedrive` beside `microsoft`,

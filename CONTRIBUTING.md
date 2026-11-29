@@ -129,12 +129,15 @@ one takes five steps:
      `embed`; `_embedded` holding a record or a list of records is a container of an item's children, whose keys are
      read as any record's, and the table test lists the one exception, an upload ticket's answer on a write), and the
      leading comment names the keys left out; the scope asked is the one of narrowest reach: a write scope that reaches
-     files the person did not hand to the app and can also share, move or delete them is not asked, and the write waits
-     (Box asks `root_readonly`); a scope that reaches only what the app created or the person opened or picked with it
-     may be asked though it can share those, its comment saying all it can do (Google Drive's `drive.file`); a
-     provider's one documented scope set, with no narrower one, is read as an all-powerful key is, the entry declaring
-     only what the category allows (Pydio Cells); an account-wide key's `help` asks for the narrowest key and its
-     comment says what the key reaches, and every write is `kind: 'write'`;
+     files the person did not hand to the app and can also change who may see them (share links, permissions,
+     collaborators, publishing) is not asked, and the write waits (Box's `root_readwrite`, OneDrive's
+     `Files.ReadWrite`); a write scope that cannot change sharing may be asked for a declared operation that needs it,
+     though it can also delete or move, its comment saying all it can do (Dropbox's `files.content.write`); a scope that
+     reaches only what the app created or the person opened or picked with it may be asked though it can share those,
+     its comment saying all it can do (Google Drive's `drive.file`); a provider's one documented scope set, with no
+     narrower one, is read as an all-powerful key is, the entry declaring only what the category allows (Pydio Cells);
+     an account-wide key's `help` asks for the narrowest key and its comment says what the key reaches, and every write
+     is `kind: 'write'`;
    - a `page` or `offset` list is paged once its page states where its numbering starts, even when no page says what a
      request past the end answers: the walk ends on an empty list, and fails on a page whose list has the same JSON text
      as the one before's or the first's (`page_repeated`) or on the provider's own error. It declares `first` only where
