@@ -3,7 +3,8 @@ import { defineProvider } from '../catalogue.js';
 /** Qonto: OAuth 2 with an app made in its Developer Portal; an app that connects its customers' accounts and asks a
  * sensitive scope (organization.read) needs Qonto's validation first:
  * https://docs.qonto.com/guides/developer-portal/developer-guidelines.md. Production hosts only; a 429 past 1,000
- * requests in 10 s: https://docs.qonto.com/api-reference/business-api/introduction/rate-limits.md */
+ * requests in 10 s: https://docs.qonto.com/api-reference/business-api/introduction/rate-limits.md. Webhooks sign `t`, which
+ * the page asks no check of, and name no delivery id: a replay of the same bytes verifies, as often as it is sent. */
 const account = { id: 'string', 'name?': 'string', 'status?': 'string', 'main?': 'boolean', 'iban?': 'string',
   'currency?': 'string', 'balance_cents?': 'integer', 'authorized_balance_cents?': 'integer' } as const;
 const transaction = { id: 'string', 'label?': 'string', 'amount_cents?': 'integer', 'side?': 'string', 'operation_type?': 'string',
@@ -32,6 +33,8 @@ export const qonto = defineProvider({
   identify: { request: { path: '/v2/organization' }, id: 'organization.id', name: ['organization.name', 'organization.legal_name'] },
   // https://docs.qonto.com/api-reference/business-api/introduction/errors.md
   errors: { detail: 'errors.0.code' },
+  // `t={timestamp},v1={signature}`, over `{timestamp}.{raw_request_body}`: https://docs.qonto.com/guides/webhooks/setup.md
+  webhook: { kind: 'hmac', header: 'x-qonto-signature', part: 'v1', timestamp: { part: 't', unchecked: true }, signed: '{timestamp}.{body}' },
   // Pages count from 1 (https://docs.qonto.com/api-reference/business-api/introduction/pagination.md). The bank
   // account list states no `meta`: its walk ends on the first empty page.
   paging: { bankAccounts: { kind: 'page', send: { query: 'page' }, list: 'bank_accounts' },
