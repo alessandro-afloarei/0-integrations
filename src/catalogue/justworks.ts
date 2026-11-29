@@ -17,6 +17,13 @@ export const justworks = defineProvider({
   scopes: { default: ['company.basic:read', 'member.basic:read', 'time_off:read'] },
   http: { baseUrl: 'https://public-api.justworks.com', retry: {} },
   identify: { request: { path: '/v1/company' }, id: 'id', name: 'display_name' },
+  // Comma-separated lowercase hex HMAC-SHA256 over `{timestamp}.{body}`, the Unix seconds checked as the page asks
+  // ("within a tolerance appropriate for your system's clock synchronization"), in the library's 300 s. Deduped on the
+  // envelope's `id`; "member events can contain personal data"; "If your endpoint returns a 4xx to a genuine delivery,
+  // for example because of a secret mismatch, the webhook closes.":
+  // https://developer.justworks.com/docs/guides/webhooks
+  webhook: { kind: 'hmac', header: 'x-justworks-webhook-signature', between: ',', signed: '{timestamp}.{body}',
+    timestamp: { header: 'x-justworks-webhook-signature-timestamp' }, deliveryId: { body: ['id'] } },
   paging: { cursor: { kind: 'cursor', next: 'next_cursor', send: { query: 'cursor' } } },
   operations: {
     'members.list': { docs: `${ref}#tag/members/operation/listMembers`, path: '/v1/members', paging: 'cursor', records: 'items',
