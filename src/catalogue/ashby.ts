@@ -2,8 +2,8 @@ import { defineProvider } from '../catalogue.js';
 
 /** Ashby, applicant tracking: an API key as the Basic user, every call a POST with a JSON body, failures a 200
  * with `success: false`: https://developers.ashbyhq.com/reference/responses. The key can also read offers and their
- * salaries, résumés, survey answers and the IP an application came from; the entry declares none. Its candidate
- * write access also creates, updates, moves and anonymizes candidates, none declared. No page states a rate limit. */
+ * salaries, résumés, survey answers, the IP an application came from and, with the permission private notes need,
+ * private field values; none declared. Write access to Candidates also creates, updates, moves and anonymizes them. */
 const ref = 'https://developers.ashbyhq.com/reference';
 const page = { limit: { in: 'body', type: 'integer', description: '100 at most.' } } as const;
 const candidate = { id: 'string', 'name?': 'string', 'primaryEmailAddress?': { 'value?': 'string' }, 'position?': 'string',
@@ -20,19 +20,22 @@ export const ashby = defineProvider({
       + 'Organization, write access to Candidates, and "Allow access to non-offer private fields?" for private notes.' }],
   auth: [{ kind: 'key', send: { basic: ['{apiKey}', ''] } }],
   // Every request names the version the reference documents: https://developers.ashbyhq.com/reference/versioning
-  http: { baseUrl: 'https://api.ashbyhq.com', headers: { 'content-type': 'application/json', 'ashby-version': '2026-01-01' } },
+  // 1000 requests a minute per API key: https://docs.ashbyhq.com/how-do-i-generate-an-api-key
+  http: { baseUrl: 'https://api.ashbyhq.com', headers: { 'content-type': 'application/json', 'ashby-version': '2026-01-01' },
+    minIntervalMs: 60 },
   errors: { detail: 'errorInfo.code', failed: { path: 'success', equals: false } },
   // No endpoint names the organization: a credential check on the key's own details, which needs API Keys read access.
   identify: { request: { method: 'POST', path: '/apiKey.info', json: true } },
   // The first page posts no cursor; "Continue using `nextCursor` until `moreDataAvailable` is `false`":
   // https://developers.ashbyhq.com/docs/pagination-and-incremental-sync
   paging: { cursor: { kind: 'cursor', next: 'nextCursor', more: 'moreDataAvailable', send: { body: 'cursor' } } },
-  // `sha256=` and the hex HMAC-SHA256 of the raw body, keyed with the webhook's secret token; `webhookActionId` is
-  // the event's id, the same across retries. A delivery may hold, whole, a candidate's email and phone numbers,
-  // custom field values, an offer's salary, file handles, survey answers and the IP an application came from:
+  // `sha256=` and the hex HMAC-SHA256 of the raw body, keyed with the webhook's secret token. Deduped on the event's
+  // `webhookActionId` with its `action`: related webhooks of one event "are generated with the same `webhookActionId`".
+  // A delivery may hold, whole, a candidate's email and phone numbers, custom field values, an offer's salary, file
+  // handles, survey answers and the IP an application came from:
   // https://developers.ashbyhq.com/docs/authenticating-webhooks
-  // https://developers.ashbyhq.com/docs/common-payload-data
-  webhook: { kind: 'hmac', header: 'ashby-signature', prefix: 'sha256=', deliveryId: { body: ['webhookActionId'] } },
+  // https://developers.ashbyhq.com/docs/related-webhooks
+  webhook: { kind: 'hmac', header: 'ashby-signature', prefix: 'sha256=', deliveryId: { body: ['webhookActionId', 'action'] } },
   operations: {
     'jobs.list': { docs: `${ref}/joblist`, method: 'POST', kind: 'read', path: '/job.list', paging: 'cursor', records: 'results',
       params: { status: { in: 'body', type: ['string'], description: 'Draft, Open, Closed or Archived.' }, ...page },
@@ -56,6 +59,7 @@ export const ashby = defineProvider({
       paging: 'cursor', records: 'results', params: page,
       result: { results: [{ id: 'string', 'title?': 'string', 'isArchived?': 'boolean', 'createdAt?': 'string',
         'updatedAt?': 'string' }] } },
+    // One page: its request takes no cursor.
     'interviewStages.list': { docs: `${ref}/interviewstagelist`, method: 'POST', kind: 'read', path: '/interviewStage.list',
       params: { interviewPlanId: { in: 'body', type: 'string', required: true } },
       result: { results: [{ id: 'string', 'title?': 'string', 'type?': 'string', 'interviewPlanId?': 'string',
