@@ -34,7 +34,8 @@ export const onesignal = defineProvider({
   // An Event Stream's Authorization header, set by the app and compared whole; nothing is signed, and the event.id an
   // app may add dedupes a retry: https://documentation.onesignal.com/docs/en/event-streams
   webhook: { kind: 'token', header: 'authorization' },
-  // Messages end on an empty `notifications`; their `total_count` counts every message of the dashboard, a filter's or not.
+  // Messages end on an empty `notifications`. Their `total_count` is not read: "The total number of messages available
+  // in the dashboard irrespective of page".
   paging: { segments: { kind: 'offset', send: { query: 'offset' }, list: 'segments', total: { entries: 'total_count' } },
     messages: { kind: 'offset', send: { query: 'offset' }, list: 'notifications' } },
   operations: {
