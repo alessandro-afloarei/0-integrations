@@ -408,6 +408,19 @@ describe('what a step sends is what it read once, and checked, before a secret',
       .toEqual({ token: 1, requests: 5, bodies: [big, big, big, big, '{"n":9007199254740993,"q":1,"cursor":"c2"}'] });
   });
 
+  it("a JSON body that serializes to nothing goes with no bytes under JSON's type from a call and on both pages of a walk, and a body cursor has no place in it: one token read and three requests", async () => {
+    let page = 0;
+    const http = fakeFetch([{ url: /\/list/u, respond: () => Response.json({ next: page++ === 0 ? 'c2' : null }) }, { url: /./u, respond: () => Response.json({}) }]);
+    const { reads, token } = counting();
+    const nothing = () => ({ toJSON: () => undefined });
+    const api = client(keyed, { token, values: { region: 'eu' }, fetch: http.fetch });
+    await api.request('/one', { method: 'POST', json: nothing() });
+    await walked(api.paginate('cursor', '/list', { method: 'POST', json: nothing() }));
+    await expect(walked(api.paginate('posted', '/list', { method: 'POST', json: nothing() }))).rejects.toThrow(new ProviderHttpError('request_failed', null));
+    expect({ ...reads, requests: http.calls.length, sent: http.calls.map(sent => [sent.headers['content-type'], sent.body]) })
+      .toEqual({ token: 1, requests: 3, sent: [['application/json', ''], ['application/json', ''], ['application/json', '']] });
+  });
+
   it('startConnect reads and checks the client id before it awaits: one id read and zero requests, the id sent the id read and an id refused when read', async () => {
     const http = answering();
     let reads = 0;
