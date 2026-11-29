@@ -90,6 +90,12 @@ one takes five steps:
    - a `marketing` entry declares nothing that sends to an audience: a campaign or post create stays a draft (a literal
      fixes it, or the page says it is one when its send time is left out), and a subscriber write or a tracked event is
      a write that reaches people;
+   - a `finance` entry declares nothing that moves money or is sent to a customer: an invoice or bill create stays a
+     draft (a literal fixes it, or the page says a create always is one), a customer, contact or vendor write carries no
+     card, payment method, bank account, field that collects or bills, or field that mails the person (a literal turns
+     such a value off), a field carrying an address that the account's own notification on a create can email says so
+     in its description, in the page's words (a parameter that stops it for one call is fixed by a literal), and every
+     write is `kind: 'write'`;
    - a `page` or `offset` list is paged once its page states where its numbering starts, even when no page says what a
      request past the end answers: the walk ends on an empty list, and fails on a page whose list has the same JSON text
      as the one before's or the first's (`page_repeated`) or on the provider's own error. It declares `first` only where
