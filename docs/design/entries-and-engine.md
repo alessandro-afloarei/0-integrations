@@ -251,8 +251,9 @@ placeholder in its host needs no `http.host`. Jira's is the first: `baseUrl:
   a revoke, a token request, `startConnect` and `finishConnect` each read every option they use once into their own
   copy (a body as the bytes sent), check that copy whole as it will be sent (every URL, every header under its own name,
   the credential and a signed body with stand-ins for the secrets), then read each secret once and send the copy, the
-  same bytes and headers on a redirect, a retry or a renewal; a client keeps only its base from one call to the next,
-  so a value or a header an app changes between two calls goes with the second.
+  same bytes and headers on a redirect, a retry or a renewal. The client id is public and read before the secrets. A
+  paged walk is one call, every page sent from its one copy. A client keeps only the base of its first call whose checks
+  pass, so a value or a header an app changes between two calls goes with the second.
 - **A value the callback carries.** On an entry whose one sign-in is OAuth 2, `save: { realmId: 'callback.realmId' }`
   keeps the redirect's `realmId` (QuickBooks') and fills the base's `{realmId}`, a path segment. `save` keeps it under
   the parameter's own name. Its placeholder occurs once in the base, as one whole segment of its path: never in a
