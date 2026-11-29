@@ -761,6 +761,13 @@ test("an XML error's code is its detail; a refused document is invalid_response 
   await expect(api.json('/x')).resolves.toEqual({ a: { b: ['1', '2'] } });
 });
 
+test('an XML error opening with a byte order mark is read the same by the retry and by the answer: never retried past its `unless`, its code the detail', async () => {
+  const unless = defineProvider({ ...listed, http: { ...listed.http, retry: { limit: 2, maxWaitMs: 10, unless: [{ path: 'Error.Code', equals: 'NoRetry' }] } } });
+  const { fetch, calls } = fakeFetch([{ url: /./u, respond: xml('\uFEFF<Error><Code>NoRetry</Code></Error>', 503) }]);
+  await expect(client(unless, { token: 'k', fetch }).json('/x')).rejects.toEqual(new ProviderHttpError('unavailable', 503, 'NoRetry'));
+  expect(calls).toHaveLength(1);
+});
+
 test('the derived fake answers an xml entry in XML: a page of records, the next one with no token, and a refusal as <Error><Code>', async () => {
   const { fetch, calls } = fakeFetch(fakeProvider(listed, { key: 'k' }));
   const items: unknown[] = [];

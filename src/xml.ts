@@ -15,6 +15,8 @@ const sticky = (pattern: RegExp, text: string, at: number) => { pattern.lastInde
 /** A code point XML allows as a character. */
 const allowed = (point: number) => point === 0x9 || point === 0xa || point === 0xd || (point >= 0x20 && point <= 0xd7ff)
   || (point >= 0xe000 && point <= 0xfffd) || (point >= 0x10000 && point <= 0x10ffff);
+/** A code point `allowed` refuses, written raw (a lone surrogate among them). */
+const NO_CHARACTER = /[^\t\n\r\x20-\uD7FF\uE000-\uFFFD\u{10000}-\u{10FFFF}]/u;
 /** Text with the five predefined entities and character references decoded; any other `&` is refused. */
 const decoded = (text: string) => text.replace(/&(?:([a-z]+)|#(\d{1,7})|#x([0-9a-fA-F]{1,6}));|&/gu, (_, name?: string, digits?: string, hex?: string) => {
   const point = digits === undefined ? hex === undefined ? undefined : Number.parseInt(hex, 16) : Number(digits);
@@ -23,11 +25,14 @@ const decoded = (text: string) => text.replace(/&(?:([a-z]+)|#(\d{1,7})|#x([0-9a
 
 /** The value a strict reader of element-only XML makes of an answer, or undefined when it is anything else (a DOCTYPE,
  * an entity, a comment, CDATA, a processing instruction but the leading declaration, a prefixed name, mixed content, a
- * second root, a name that is no plain one, depth past 32, a body past 10 MiB): the document element the one top key,
- * an element with children an object, a name met twice in one parent a list in order, a leaf its text, an empty
- * element `''`. Attributes are skipped. One pass, each tag read by sticky patterns: no input makes it backtrack. */
-export function readXml(text: string): unknown {
-  if (Buffer.byteLength(text) > MAX_BYTES) return undefined;
+ * second root, a name that is no plain one, a character XML refuses, depth past 32, a body past 10 MiB): the document
+ * element the one top key, an element with children an object, a name met twice in one parent a list in order, a leaf
+ * its text, an empty element `''`. Attributes are skipped. One pass, each tag read by sticky patterns: no input makes
+ * it backtrack. */
+export function readXml(answer: string): unknown {
+  // One leading byte order mark is skipped, as a response's text decoder skips it: a body read raw reads the same.
+  const text = answer.replace(/^\uFEFF/u, '');
+  if (Buffer.byteLength(text) > MAX_BYTES || NO_CHARACTER.test(text)) return undefined;
   type Open = { name: string; children: Record<string, unknown> | undefined; text: string };
   const stack: Open[] = [];
   let root: Record<string, unknown> | undefined;

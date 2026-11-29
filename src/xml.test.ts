@@ -22,6 +22,10 @@ describe('an element-only document read into the value every path reads', () => 
     expect(readXml(`<?xml version='1.0'?><Error xmlns="urn:x" kind='a &amp; b'><Code id="1">SlowDown</Code ></Error>`)).toEqual({ Error: { Code: 'SlowDown' } });
   });
 
+  test('one leading byte order mark is skipped, as a text decoder skips it', () => {
+    expect([readXml('\uFEFF<a>x</a>'), readXml('\uFEFF<?xml version="1.0"?><a/>'), readXml('\uFEFF\uFEFF<a/>')]).toEqual([{ a: 'x' }, { a: '' }, undefined]);
+  });
+
   test('a document 32 elements deep is read', () => {
     expect(readXml(`${'<a>'.repeat(31)}<b>x</b>${'</a>'.repeat(31)}`)).toBeTypeOf('object');
   });
@@ -38,6 +42,12 @@ describe('hostile: each answer that is not plain element-only XML is refused', (
     ['an ampersand alone', '<a>a & b</a>'],
     ['a character reference to no XML character', '<a>&#0;</a>'],
     ['a character reference to a surrogate', '<a>&#xD800;</a>'],
+    ['a raw NUL in text, as its reference is', '<a>a\u0000b</a>'],
+    ['a raw control character in text', '<a>\u0001</a>'],
+    ['a raw U+FFFE in text', '<a>\uFFFE</a>'],
+    ['a raw lone surrogate in text', '<a>\uD800</a>'],
+    ['a raw control character in an attribute', '<a b="\u0007"/>'],
+    ['a raw control character between elements', '<a>\u0001<b/></a>'],
     ['a character reference past Unicode', '<a>&#x110000;</a>'],
     ['a comment', '<a><!-- c --></a>'],
     ['CDATA', '<a><![CDATA[x]]></a>'],

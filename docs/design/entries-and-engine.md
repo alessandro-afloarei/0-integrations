@@ -982,7 +982,8 @@ type Shape = 'string' | 'integer' | 'number' | 'boolean' | 'unknown' | (string &
   entities and character references only. The reader refuses a DOCTYPE, an entity declaration, a processing
   instruction other than the leading XML declaration (UTF-8 only), CDATA, a comment, an undefined entity, a prefixed
   name or an `xmlns:` declaration, text beside child elements, a second root, a name outside `[A-Za-z_][A-Za-z0-9._-]*`
-  or `__proto__`, `constructor`, `prototype`, depth past 32 and a body past 10 MiB: such an answer is
+  or `__proto__`, `constructor`, `prototype`, a character XML does not allow (raw or as a reference), depth past 32
+  and a body past 10 MiB, after one leading byte order mark is skipped: such an answer is
   `invalid_response` on a 2xx, and classified by its status on an error. Read against a declared shape, a list reads an
   absent element as `[]` and a single one as `[it]`, and an object reads `''` as `{}`, for a `result` and a `records`
   path alike. Every leaf is text, so an `xml` entry's results declare strings only (a size is `'string'`), each
