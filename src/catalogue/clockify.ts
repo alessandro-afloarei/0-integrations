@@ -29,8 +29,10 @@ export const clockify = defineProvider({
   auth: [{ kind: 'key', send: { header: 'x-api-key' } }],
   http: { baseUrl: 'https://{apiHost}/api/v1', host: hosts },
   identify: { request: { path: '/user' }, id: 'id', name: ['name', 'email'] },
-  // Lists that take `page` and `pageSize` count pages from 1: https://docs.clockify.me/#section/Pagination
-  paging: { page: { kind: 'page', send: { query: 'page' } } },
+  // Lists that take `page` and `pageSize` count pages from 1: https://docs.clockify.me/#section/Pagination. The time-off
+  // list takes its `page` in the body (1 by default) and ends at `count`, "Total count of time off requests."
+  paging: { page: { kind: 'page', send: { query: 'page' } },
+    timeOff: { kind: 'page', send: { body: 'page' }, list: 'requests', total: { entries: 'count' } } },
   operations: {
     'workspaces.list': { docs: `${ref}/Workspace/operation/getWorkspacesOfUser`, path: '/workspaces',
       result: [{ id: 'string', 'name?': 'string' }] },
@@ -67,13 +69,13 @@ export const clockify = defineProvider({
           description: 'Required where the workspace marks a time entry custom field required.' } },
       result: timeEntry },
     'timeOffRequests.list': { docs: `${ref}/Time-Off/operation/getTimeOffRequest`, method: 'POST', kind: 'read',
-      path: '/workspaces/{workspaceId}/time-off/requests',
+      path: '/workspaces/{workspaceId}/time-off/requests', paging: 'timeOff', records: 'requests',
       params: { ...workspaceId,
         start: { in: 'body', type: 'string', description: 'With end, periods within the range; both or neither.' },
         end: { in: 'body', type: 'string', description: 'With start, periods within the range; both or neither.' },
         statuses: { in: 'body', type: ['string'], description: 'PENDING, APPROVED, REJECTED or ALL.' },
         users: { in: 'body', type: ['string'], description: 'User ids; none lists every user\'s requests.' },
-        page: { in: 'body', type: 'integer' }, pageSize: { in: 'body', type: 'integer' } },
+        pageSize: { in: 'body', type: 'integer', description: 'Page size; 50 by default.' } },
       result: { 'count?': 'integer', requests: [{ id: 'string', 'userId?': 'string', 'policyId?': 'string',
         'status?': { 'statusType?': 'string' }, 'timeOffPeriod?': { 'period?': { 'start?': 'string', 'end?': 'string' } },
         'timeUnit?': 'string', 'createdAt?': 'string' }] } },
