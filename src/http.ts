@@ -34,6 +34,8 @@ export type HttpClient = {
   /** `json`'s answer with the response's headers (a `Link` header). */
   answer(path: string, options?: RequestOptions): Promise<{ data: unknown; headers: Headers }>;
   request(path: string, options?: RequestOptions): Promise<ProviderResponse>;
+  /** `request` for a file's bytes: a 2xx answers the platform `Response` as its `data`, its body unread. */
+  download(path: string, options?: RequestOptions): Promise<ProviderResponse>;
   /** This client with the app's values and headers read now, once, for every call it makes: a walk's pages. */
   once(): HttpClient;
   /** This client on a fixed URL in place of the base, whatever base the app gave: an operation's named base. */
@@ -91,8 +93,9 @@ function redirectTarget(url: URL, method: string, response: ProviderResponse): U
 /** What a request's credential adds: a header, or query parameters set on every hop; `taken`, each value its templates
  * took, which a provider code may echo. */
 type Credential = { header?: [name: string, value: string]; query?: [name: string, value: string][]; taken?: string[] };
-/** A call as every hop, retry and renewal sends it: its body's bytes and every header but the credential. */
-type Prepared = { method: Method; headers: Headers; body: string | undefined; limit: number; signal: AbortSignal | undefined };
+/** A call as every hop, retry and renewal sends it: its body's bytes and every header but the credential; `download`
+ * hands a 2xx over unread. */
+type Prepared = { method: Method; headers: Headers; body: string | undefined; limit: number; signal: AbortSignal | undefined; download: boolean };
 
 /** What an `http.headers` value may hold: printable ASCII, space and tab. Anything else would end or split the header. */
 const PRINTABLE = /^[\t\x20-\x7e]*$/u;
@@ -365,7 +368,7 @@ export function createClient(entry: Entry, input: HttpOptions, beforeSave = fals
   }
 
   /** One hop: the prepared request, the credential put in last (only the token can fail there). */
-  async function send(url: URL, credential: [string, string] | undefined, { method, headers: prepared, body, limit, signal }: Prepared): Promise<ProviderResponse> {
+  async function send(url: URL, credential: [string, string] | undefined, { method, headers: prepared, body, limit, signal, download }: Prepared): Promise<ProviderResponse> {
     const headers = headerSet(prepared, credential ? [credential] : []);
     try {
       const pending = ky(url, {
@@ -409,6 +412,9 @@ export function createClient(entry: Entry, input: HttpOptions, beforeSave = fals
         },
       });
       const response = await pending;
+      // Only a 2xx gets here. A download's goes over as a fresh Response over its body stream, never read here: ky's own
+      // body reads race its timeout, which bounds the wait for the headers alone.
+      if (download) return { status: response.status, headers: response.headers, data: new Response(response.body, response) };
       const text = await pending.text();
       const answer = { status: response.status, headers: response.headers, data: parseJson(text) };
       if (text.trim() === '') emptyAnswers.add(answer);
@@ -443,7 +449,7 @@ export function createClient(entry: Entry, input: HttpOptions, beforeSave = fals
   /** The app's values and headers, each read once: every declared URL well formed, the hosts one, before a base is used. */
   const appSide = () => ({ values: readValues(entry, input.values), appHeaders: Object.entries(input.headers ?? {}) });
 
-  const request = async (path: string, call: RequestOptions = {}, { values, appHeaders } = appSide(), named?: string): Promise<ProviderResponse> => {
+  const request = async (path: string, call: RequestOptions = {}, { values, appHeaders } = appSide(), named?: string, download = false): Promise<ProviderResponse> => {
     // The call read once, here, and the app's values and headers once a call (a walk's once): what is checked below is
     // what every hop, retry and renewal sends, and nothing of the caller's is read once the token is.
     const { method = 'GET', query = {}, headers: own = {}, idempotent, signal, json, form } = call;
@@ -470,7 +476,7 @@ export function createClient(entry: Entry, input: HttpOptions, beforeSave = fals
     else if (json !== undefined && !headers.has('content-type')) headers.set('content-type', 'application/json');
     if (named === undefined) base ??= { url: baseUrl, origin }; // every check passed
     // A GET is a read unless the caller says otherwise (an operation declared a write).
-    const prepared = { method, headers, body, limit: (idempotent ?? method === 'GET') && !signal ? retry.limit : 0, signal };
+    const prepared = { method, headers, body, limit: (idempotent ?? method === 'GET') && !signal ? retry.limit : 0, signal, download };
     await input.beforeRequest?.(new URL(url));
     const sendAs = (bearer: string) => follow(url, bearer, credentialOf(entry, bearer, values), prepared);
     const bearer = await token();
@@ -490,6 +496,7 @@ export function createClient(entry: Entry, input: HttpOptions, beforeSave = fals
   const view = (app?: ReturnType<typeof appSide>, named?: string): HttpClient => ({
     get baseUrl() { return named ?? based((app ?? appSide()).values).url; },
     request: (path, options) => request(path, options, app, named),
+    download: (path, options) => request(path, options, app, named, true),
     answer: (path, options) => answer(path, options, app, named),
     async json(path, options) { return (await answer(path, options, app, named)).data; },
     once: () => view(appSide(), named),

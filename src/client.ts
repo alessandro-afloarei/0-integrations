@@ -4,7 +4,7 @@ import { callBase, callRequest, createClient, defaultFetch, type HttpOptions, ty
 import { classify, emptyAnswers, responseJson } from './http-response.js';
 import { walk } from './paging.js';
 import { parseAnswer, parseEntries } from './parse.js';
-import { argumentShape, checkHosts, clashing, fill, isLiteral, jsonPlaced, listOf, pagedParam, pagedRecords, pagingPlaced, placed, readPath, shapeAt } from './rules.js';
+import { argumentShape, bytesPlaced, checkHosts, clashing, fill, isLiteral, jsonPlaced, listOf, pagedParam, pagedRecords, pagingPlaced, placed, readPath, shapeAt } from './rules.js';
 
 export type { ProviderResponse, RequestOptions };
 export { guardedFetch } from './guard.js';
@@ -30,7 +30,7 @@ type Get<T, P> = T extends readonly (infer E)[] ? P extends `${infer H}.${infer 
   : Index<P> extends true ? NonNullable<E> : never
   : P extends keyof T ? NonNullable<T[P]> : P extends `${infer H}.${infer R}` ? H extends keyof T ? Get<NonNullable<T[H]>, R> : never : never;
 /** An operation's answer: its `result`'s type, else unknown. */
-type Result<O> = O extends { result: infer S } ? TypeOf<S> : unknown;
+type Result<O> = O extends { result: 'bytes' } ? Response : O extends { result: infer S } ? TypeOf<S> : unknown;
 /** What a paged operation yields: an element of the list at `records`, else of a list `result`, else each page's whole
  * answer. */
 type Item<O> = O extends { records: infer P } ? Get<Result<O>, P> extends readonly (infer E)[] ? E : unknown
@@ -106,15 +106,16 @@ function operationRequest(id: string, op: Operation, args: Given, signal?: Abort
     }
     const checked = value === null ? null : shaped(param.type, value);
     const scalar = typeof checked === 'string' || typeof checked === 'number' || typeof checked === 'boolean';
-    // A path value is one segment: never empty or a dot segment, which the URL would resolve away. A header value is
-    // printable ASCII, space and tab: a CR or an LF would end the header.
+    // A path value is one segment, or with `segments` several split on `/`: never empty or a dot segment, which the URL
+    // would resolve away. A header value is printable ASCII, space and tab: a CR or an LF would end the header.
+    const segments = param.segments ? String(checked).split('/') : [String(checked)];
     if (checked === INVALID || (checked !== null && param.enum !== undefined && !(typeof checked === 'string' && param.enum.includes(checked)))
       || (param.in === 'path' || param.in === 'query' || param.in === 'form' || param.in === 'header') && !scalar
       || (param.in === 'header' && !/^[\t\x20-\x7e]*$/u.test(String(checked)))
-      || (param.in === 'path' && ['', '.', '..'].includes(String(checked)))) refuse(`param_invalid: ${name}`);
+      || (param.in === 'path' && segments.some(segment => ['', '.', '..'].includes(segment)))) refuse(`param_invalid: ${name}`);
     given[name] = checked;
     at[param.in][name] = param.in === 'body' || param.in === 'variables' ? checked
-      : param.in === 'path' ? encodeURIComponent(String(checked)) : String(checked);
+      : param.in === 'path' ? segments.map(encodeURIComponent).join('/') : String(checked);
   }
   const blank = (value: unknown) => value === undefined || value === null || (typeof value === 'string' && value.trim() === '');
   if (op.anyOf !== undefined && !op.anyOf.some(set => set.every(path => !blank(readPath(given, path))))) refuse(`param_group_missing: ${id}`);
@@ -152,17 +153,20 @@ export function client<const E extends Entry>(entry: E, options: ClientOptions &
     const on = baseUrl === undefined ? http : http.at(baseUrl);
     for (const [name, param] of Object.entries(op.params ?? {})) if (!placed(entry, op, name, param)) refuse(`param_unplaced: ${id} ${name}`);
     if (!jsonPlaced(op)) refuse(`json_unplaced: ${id}`);
+    if (!bytesPlaced(op)) refuse(`bytes_unplaced: ${id}`);
     for (const path of op.anyOf?.flat() ?? []) if (argumentShape(op, path) === undefined) refuse(`param_group_unknown: ${id} ${path}`);
     // An empty set is always given whole, so it would let every call through.
     if (op.anyOf?.length === 0 || op.anyOf?.some(set => set.length === 0)) refuse(`param_group_unknown: ${id}`);
     if (paging === undefined) {
       return async (args: Given = {}, { signal }: Pick<RequestOptions, 'signal'> = {}) => {
         try {
-          const response = await on.request(...operationRequest(id, op, args, signal));
+          const request = operationRequest(id, op, args, signal);
+          // A download's 2xx is the platform Response, handed over unread.
+          const response = await (result === 'bytes' ? on.download(...request) : on.request(...request));
           // An empty 2xx answers null when no result is declared; any other answer without JSON is `invalid_response`.
           if (result === undefined && emptyAnswers.has(response) && classify(entry, response) === null) return null;
           const answer = responseJson(entry, response);
-          return result === undefined ? answer : parseAnswer(schemaOf(result), answer);
+          return result === undefined || result === 'bytes' ? answer : parseAnswer(schemaOf(result), answer);
         } catch (error) {
           if (op.notFound === 'null' && error instanceof ProviderHttpError && error.code === 'not_found') return null;
           throw error;

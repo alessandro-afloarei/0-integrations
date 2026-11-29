@@ -932,8 +932,8 @@ type Operation = ({ method?: Method; path: Template } | { graphql: string }) & {
   kind?: 'read' | 'write' | 'delete'; params?: Record<string, Param>; result?: Shape; records?: Path;
   paging?: string; notFound?: 'null'; anyOf?: readonly (readonly Path[])[]; json?: true; base?: string };
 type Param = { in: 'path' | 'query' | 'body' | 'form' | 'variables' | 'header'; type: Shape; required?: true;
-  nullable?: true; enum?: readonly string[]; description?: string };
-type Shape = 'string' | 'integer' | 'number' | 'boolean' | 'unknown' | (string & {}) | boolean
+  nullable?: true; enum?: readonly string[]; description?: string; segments?: true };
+type Shape = 'string' | 'integer' | 'number' | 'boolean' | 'unknown' | 'bytes' | (string & {}) | boolean
   | readonly [Shape] | { readonly [key: string]: Shape };
 ```
 
@@ -945,7 +945,7 @@ type Shape = 'string' | 'integer' | 'number' | 'boolean' | 'unknown' | (string &
   `kind: 'read'`.
 - A shape key ending in `?` may be missing or null, and is read as absent.
 - A shape that is neither a type name nor a list nor an object is a literal: `true`, `false`, or a string other than
-  `string`, `integer`, `number`, `boolean` and `unknown`. An argument fits it only when it is that value. A value the
+  `string`, `integer`, `number`, `boolean`, `unknown` and `bytes`. An argument fits it only when it is that value. A value the
   page fixes (a "Must be …", the one value an operation takes) is a literal, at the top level, inside an object or in
   each element of a list: the call states it, so a send reads as a send (Missive's `messages.create` is its draft with
   `drafts.send: true`). `enum` lists two or more values (the table refuses an `enum` of one value); one value is a
@@ -954,6 +954,15 @@ type Shape = 'string' | 'integer' | 'number' | 'boolean' | 'unknown' | (string &
 - `result` is checked by a small walker that drops undeclared keys. Without `result` the answer is `unknown`, and a 2xx
   with an empty body (a 202, a 201, a 204) answers `null`, which `unknown` already covers. Any other answer without
   JSON, and an empty 2xx to an operation with a `result`, is `invalid_response`.
+- `result: 'bytes'` says the answer is a file's bytes: a 2xx answers the platform `Response`, its body unread and
+  streamed, with the `content-type` and `content-length` the provider sent; every other answer is classified as a
+  call's is, its body read up to 10 MiB as any call's. A download is a read, retried as any read before its 2xx is
+  handed over; once handed over, a broken body is the caller's `TypeError('terminated')`, never retried or resumed.
+  `timeoutMs` bounds the wait for headers; the caller's `signal` bounds the body. It never pages, has no `records`, and
+  `'bytes'` stands nowhere inside another shape (the table test refuses each, and `client()` refuses an app's own with
+  `bytes_unplaced: <id>`). A download sent with a request body is still `kind: 'read'`.
+- `segments: true` on a `path` parameter fills its placeholder with the value split on `/`, each part encoded, joined by
+  `/`; an empty part, `.` or `..` is `param_invalid: <name>` before anything is sent.
 - A path's `{name}` must be a declared `path` parameter, and a shape constant is written `as const` (widened, its
   `string` or `boolean` is no type name or literal); the compiler refuses the entry otherwise.
 - An operation id's first dot-separated segment is never `json`, `request` or `paginate` (compared for equality, so
@@ -1426,7 +1435,8 @@ bodies included, waits for three providers.
 - Retries only where safe: reads, never with a caller's `signal`, waits capped.
 - Refresh under a lock, re-read inside it, saved by compare-and-swap; the old refresh token is kept when none returns.
 - The vault's formats and its key handling.
-- Answers are parsed and undeclared keys are dropped. One bad list entry is skipped and reported, never failing a page.
+- Answers are parsed and undeclared keys are dropped; a download's bytes are handed over unread. One bad list entry is
+  skipped and reported, never failing a page.
 - Webhooks: raw bytes, constant-time compare, timestamp tolerance, a capped body.
 - Every endpoint is https. Fixtures hold no real person's data.
 - ESM only, Node 22 or later, three runtime dependencies pinned exactly.

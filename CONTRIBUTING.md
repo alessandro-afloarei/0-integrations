@@ -67,6 +67,8 @@ one takes five steps:
      declares the page's sets as `anyOf`; a header the page requires on one operation is a required `header` parameter
      (PagerDuty's `From`); a header whose value the page fixes for one operation is a required `header` parameter
      whose type is that value (Cal.com's `cal-api-version`); an `enum` lists two or more values;
+   - a read whose answer is a file's bytes is a download, `<items>.download` or `<objects>.download`, its `result`
+     `'bytes'`; a path value that holds an object key's `/` is a `path` parameter declared `segments`;
    - an operation whose page puts it on another fixed base of the provider (another path outside a base that holds an
      id, or a second host) names that base, written out in `http.bases`, as its `base`;
    - a request with no body parameter whose page marks its body required, or states that every request carries a JSON

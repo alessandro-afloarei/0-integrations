@@ -12,7 +12,7 @@ import { callBase, credentialOf, filledBase } from '../http.js';
 import { refreshGrant, revokeGrant } from '../oauth.js';
 import { retryPolicy } from '../http-response.js';
 import { BAD_KEY, catalogueEntries, catalogueRecordings, GOOD_KEY, recordedSignIn, replayProblem, signIn } from '../kit.test-support.js';
-import { argumentShape, callbackDerived, callbackNames, callbackRefused, clashing, declaredUrls, ENGINE_PARAMS, hostPart, hostSplit, isLiteral, jsonPlaced, keepsPath, namedHosts, oauthUrls, pagedParam, pagedRecords, pagingPlaced, placed, placeholders, shapeAt } from '../rules.js';
+import { argumentShape, bytesPlaced, callbackDerived, callbackNames, callbackRefused, clashing, declaredUrls, ENGINE_PARAMS, hostPart, hostSplit, isLiteral, jsonPlaced, keepsPath, namedHosts, oauthUrls, pagedParam, pagedRecords, pagingPlaced, placed, placeholders, shapeAt } from '../rules.js';
 import { fakeDelivery, fakeFetch, fakeProvider, kitValues } from '../testing.js';
 import { tierOf } from '../tier.js';
 import { challengeAnswer, verifyWebhook } from '../webhooks.js';
@@ -74,7 +74,7 @@ const CATEGORIES: Record<Category, true> = { tasks: true, docs: true, chat: true
 const operationParts = { docs: https.optional(), kind: z.enum(['read', 'write', 'delete']).optional(),
   params: z.record(z.string(), z.strictObject({ in: z.enum(['path', 'query', 'body', 'form', 'variables', 'header']), type: shape,
     required: z.literal(true).optional(), nullable: z.literal(true).optional(), enum: z.array(z.string()).min(2, ONE_VALUE_ENUM).optional(),
-    description: z.string().optional() }))
+    description: z.string().optional(), segments: z.literal(true).optional() }))
     .refine(params => Object.entries(params).every(([name, param]) => param.in !== 'header' || headerName.safeParse(name).success), headerMessage)
     .optional(),
   result: shape.optional(), records: z.string().optional(), paging: z.string().optional(), notFound: z.literal('null').optional(),
@@ -285,7 +285,8 @@ const CALLBACK_VALUE = "a `callback.*` value kept by `save` under its own parame
 const CALLBACK_HEADER = 'no `http.headers` value names a callback value or a saved value derived from it: one fills exactly one path segment of the base and nothing else';
 const CLIENT_REVOKE = "a `client` revoke on an OAuth 2 entry, its body naming `{token}`, its templates only `{token}`, `{clientId}`, `{clientSecret}` and plain fields, its URL no `{token}` or `{clientSecret}` and no `{clientId}` in its host, and `{clientSecret}` once (in `basic` or the body), never beside `clientAuth: 'none'`";
 const ONE_CHOSEN_HOST = 'at most one plain field with `choices` fills a host on each sign-in (two would let a live sign-in pair with a sandbox base): an environment that moves two hosts declares its live hosts';
-const PLACED = "a `params[].in` the operation's request has (a path parameter in its `path`, no body or form on a GET, never a body beside a form, only variables on GraphQL, a header a scalar, never `nullable`, never named `content-type`, `host` or a sign-in's credential header)";
+const PLACED = "a `params[].in` the operation's request has (a path parameter in its `path`, no body or form on a GET, never a body beside a form, only variables on GraphQL, a header a scalar, never `nullable`, never named `content-type`, `host` or a sign-in's credential header, `segments` on a path parameter alone, no `'bytes'` in a parameter's type)";
+const BYTES_PLACED = "`'bytes'` only as an operation's whole `result` (a download), never paged, beside `records` or on GraphQL, and inside no other shape";
 const JSON_PLACED = '`json: true` only on a request with a path and a `method` other than GET, with no `body` or `form` parameter (a GraphQL call and a body parameter send JSON already; a form is no JSON)';
 const runnable = {
   // The host the URL parser reads is then the host part every other rule reads.
@@ -439,6 +440,8 @@ const runnable = {
     Object.entries(op.params ?? {}).every(([name, param]) => placed(whole, op, name, param))),
   // The rule `client()` applies to an operation (`json_unplaced`): a GET carries no body, and one body at most.
   [JSON_PLACED]: (entry: Entry) => [...operations(entry), ...calls(entry)].every(call => !call || jsonPlaced(call)),
+  // The rule `client()` applies (`bytes_unplaced`): a download is a Response, never parsed, paged or nested.
+  [BYTES_PLACED]: (entry: Entry) => operations(entry).every(bytesPlaced),
   // The client checks an argument against its enum as a string.
   '`params[].enum` only on a `type: \'string\'` parameter': (entry: Entry) => params(entry).every(param => param.enum === undefined || param.type === 'string'),
   // A path segment, a query value and a form value are one string each: never null, a list or an object.
@@ -450,7 +453,7 @@ const runnable = {
       && set.every(path => argumentShape(op, path) !== undefined && op.params?.[path]?.required !== true)))),
   // A misspelt type name would be a literal the caller must repeat: `'strng'` fits only `'strng'`.
   [NEAR_TYPE_NAME]: (entry: Entry) => params(entry).flatMap(param => stringLiterals(param.type)).every(literal => ['string', 'integer', 'number',
-    'boolean', 'unknown'].every(name => literal.toLowerCase() !== name && !oneEdit(literal.toLowerCase(), name))),
+    'boolean', 'unknown', 'bytes'].every(name => literal.toLowerCase() !== name && !oneEdit(literal.toLowerCase(), name))),
   // A literal fixes one value; `nullable` would let a call send `null` as a second.
   [NULLABLE_LITERAL]: (entry: Entry) => params(entry).every(param => param.nullable === undefined || !isLiteral(param.type)),
   // The derived fake tells GraphQL operations apart by their query alone: a second one of the same text never answers.
@@ -996,6 +999,16 @@ test.each<[Rule, Entry]>([
     ['`anyOf`: two or more sets of one or more paths, each to a declared argument (a parameter, or a key of its object `type`), none a `required` parameter', { get: { method: 'POST', path: '/p', anyOf: [['email'], ['emial']], params: { email: { in: 'body', type: 'string' } } } }],
     ['`anyOf`: two or more sets of one or more paths, each to a declared argument (a parameter, or a key of its object `type`), none a `required` parameter', { get: { method: 'POST', path: '/p', anyOf: [['email'], ['phone']], params: { email: { in: 'body', type: 'string' }, phone: { in: 'body', type: 'string', required: true } } } }],
   ] as const).map(([rule, operations]): [Rule, Entry] => [rule, defineProvider({ ...key, auth: [{ kind: 'key' }], fields: [secret], operations })]),
+  ...([
+    [PLACED, { get: { path: '/items', params: { q: { in: 'query', type: 'string', segments: true } } } }],
+    [PLACED, { add: { method: 'POST', path: '/items', params: { file: { in: 'body', type: 'bytes' } } } }],
+    [PLACED, { add: { method: 'POST', path: '/items', params: { file: { in: 'body', type: { content: 'bytes' } } } } }],
+    [BYTES_PLACED, { get: { path: '/items', result: { content: 'bytes' } } }],
+    [BYTES_PLACED, { get: { path: '/items', result: ['bytes'] } }],
+    [BYTES_PLACED, { list: { path: '/items', paging: 'cursor', result: 'bytes' } }],
+    [BYTES_PLACED, { get: { path: '/items', records: 'items', result: 'bytes' } }],
+    [BYTES_PLACED, { me: { graphql: 'query { me { id } }', result: 'bytes' } }],
+  ] as const).map(([rule, operations]): [Rule, Entry] => [rule, { ...key, auth: [{ kind: 'key' }], fields: [secret], operations }]),
   ...([
     ["no `webhook.prefix` beside `webhook.part`", { kind: 'hmac', header: 'stripe-signature', part: 'v1', prefix: 'v1=' }],
     ["no `webhook.between` character in a `webhook.part` or `webhook.timestamp.part` name", { kind: 'hmac', header: 'paddle-signature', part: 'h;1', between: ';' }],

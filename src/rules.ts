@@ -41,7 +41,14 @@ export function shapeAt(shape: Shape | undefined, path: Path): Shape | undefined
 }
 
 /** Whether a shape is a literal: `true`, `false`, or a string that is no type name. */
-export const isLiteral = (shape: Shape) => typeof shape === 'boolean' || (typeof shape === 'string' && !['string', 'integer', 'number', 'boolean', 'unknown'].includes(shape));
+export const isLiteral = (shape: Shape) => typeof shape === 'boolean' || (typeof shape === 'string' && !['string', 'integer', 'number', 'boolean', 'unknown', 'bytes'].includes(shape));
+
+/** Whether a shape is or holds `'bytes'`. */
+const bytesIn = (shape: Shape): boolean => shape === 'bytes' || (typeof shape === 'object' && Object.values(shape).some(bytesIn));
+/** Whether an operation's `'bytes'` stands where it may: as its whole `result`, never paged, beside `records` or on
+ * GraphQL, and inside no other shape. */
+export const bytesPlaced = (op: Operation) => (op.result === 'bytes' ? op.paging === undefined && op.records === undefined && !('graphql' in op)
+  : op.result === undefined || !bytesIn(op.result));
 
 /** The declared shape an `anyOf` path names: a parameter's `type`, then at each dot a key of an object, a `key?` named without its `?`. */
 export function argumentShape(op: Operation, path: Path): Shape | undefined {
@@ -54,8 +61,10 @@ export function argumentShape(op: Operation, path: Path): Shape | undefined {
 /** Whether a parameter has a place in its operation's request: GraphQL takes only variables; a path operation takes no
  * variables, a path parameter only where its path names it, a body or form parameter only when it is not a GET and
  * the operation has no parameter of the other of the two, and a header one only as a scalar, never `nullable`, never
- * named `content-type`, `host` or a sign-in's credential header (`authorization` unless its `send` names another). */
+ * named `content-type`, `host` or a sign-in's credential header (`authorization` unless its `send` names another).
+ * `segments` stands on a `path` parameter alone, and no parameter's type is or holds `'bytes'`. */
 export function placed(entry: Entry, op: Operation, name: string, param: Param): boolean {
+  if ((param.segments !== undefined && param.in !== 'path') || bytesIn(param.type)) return false;
   const credentials = entry.auth.map(auth => ('send' in auth && 'header' in auth.send ? auth.send.header : 'authorization').toLowerCase());
   if (param.in === 'header') return !('graphql' in op) && param.nullable === undefined && typeof param.type !== 'object'
     && !['content-type', 'host', ...credentials].includes(name.toLowerCase());

@@ -119,13 +119,15 @@ export type Paging = ({ kind: 'cursor'; next: Path; more?: Path; send: Where } &
 /** Keys a paging kind never reads, so no entry declares one there. */
 type Without<K extends string> = { [P in K]?: never };
 /** A value's declared type: a type name, a literal (`true`, `false`, or another string: only that value), a list or an
- * object. In an object, a key ending in `?` may be missing or null, and is read as absent. */
-export type Shape = 'string' | 'integer' | 'number' | 'boolean' | 'unknown' | (string & {}) | boolean
+ * object. In an object, a key ending in `?` may be missing or null, and is read as absent. `'bytes'` is a file's bytes:
+ * a download's whole `result`, answered as the platform `Response`, its body unread. */
+export type Shape = 'string' | 'integer' | 'number' | 'boolean' | 'unknown' | 'bytes' | (string & {}) | boolean
   | readonly [Shape] | { readonly [key: string]: Shape };
 /** An operation's argument and where it is sent: `body` in a JSON object, `form` in a form-encoded body (never beside a
- * `body` one), `header` as the request header of its name; `nullable` lets it be sent as JSON `null`. */
+ * `body` one), `header` as the request header of its name; `nullable` lets it be sent as JSON `null`; `segments`: a
+ * `path` value of several `/`-joined segments, each encoded. */
 export type Param = { in: 'path' | 'query' | 'body' | 'form' | 'variables' | 'header'; type: Shape; required?: true; nullable?: true;
-  enum?: readonly string[]; description?: string };
+  enum?: readonly string[]; description?: string; segments?: true };
 /** A named read or write. `kind` defaults from the method; `paging` names an entry's shape, `records` the list in a page;
  * `json` sends a JSON body with no body parameter: `{}`; `base` names one of `http.bases`, a fixed URL, to send it to
  * instead of the entry's own base.

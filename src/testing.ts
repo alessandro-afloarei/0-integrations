@@ -192,12 +192,15 @@ export function fakeProvider<const E extends Entry>(entry: E, data: { key: strin
   const filledHeader = Object.entries(entry.http.headers ?? {}).filter(([, template]) => placeholders(template).length > 0
     && !(savedIn(template) && placeholders(template).some(name => values[name] === undefined)))
     .map(([name, template]) => [name, new Headers(filledHeaders({ ...entry, http: { ...entry.http, headers: { [name]: template } } }, values, false, clientId)).get(name), savedIn(template)] as const);
-  /** A route for a path template under a base, each `{name}` one segment, and its specificity; an API route answers
-   * 401 to a request without the credential. */
-  const route = (method: string, at: string, path: string, answer: (call: FakeCall, sent: Request) => unknown, open = false, operation = false): [number[], Route] => {
+  /** A route for a path template under a base, each `{name}` one segment (or, named in `wide`, one or more), and its
+   * specificity; an API route answers 401 to a request without the credential. */
+  const route = (method: string, at: string, path: string, answer: (call: FakeCall, sent: Request) => unknown, open = false, operation = false,
+    wide: readonly string[] = []): [number[], Route] => {
     // Compared as `target` reads a URL: `/` on a bare origin is the origin; any other `/` is the path's own.
     const template = (path.split('?')[0] ?? '').replace(/^\/$/u, at === new URL(at).origin ? '' : '/');
-    const pattern = new RegExp(`^${escaped(at)}${template.split(/\{[^{}]+\}/u).map(literal).join('([^/]+)')}$`, 'u');
+    const names = placeholders(template);
+    const pattern = new RegExp(`^${escaped(at)}${template.split(/\{[^{}]+\}/u).map(literal)
+      .reduce((joined, part, index) => `${joined}(${wide.includes(names[index - 1] ?? '') ? '.+' : '[^/]+'})${part}`)}$`, 'u');
     return [specificity(template), { method, url: url => pattern.test(target(url)), async respond(request) {
       const url = new URL(request.url);
       if (!open && !((header === undefined || request.headers.get(header[0]) === header[1])
@@ -218,6 +221,7 @@ export function fakeProvider<const E extends Entry>(entry: E, data: { key: strin
   /** An operation's answer from its `result` (none is `{}`); a paged one's page by its shape: two pages, then the end. */
   const derived = (op: Operation): Answer => call => {
     const shape = op.paging === undefined ? undefined : entry.paging?.[op.paging];
+    if (op.result === 'bytes') return new Response('kit-bytes', { headers: { 'content-type': 'application/octet-stream', 'content-length': '9' } });
     if (shape === undefined) return sample(op.result ?? {}, 1);
     const send = 'send' in shape ? shape.send : undefined;
     const sent = send === undefined ? undefined : 'query' in send ? call.query[send.query] : readPath(call.body, 'body' in send ? send.body : `variables.${send.variables}`);
@@ -291,7 +295,8 @@ export function fakeProvider<const E extends Entry>(entry: E, data: { key: strin
         Object.fromEntries(params.map(([name, param]) => [name, param.in === 'path' || param.in === 'query' ? readPath(call[param.in], name)
           : param.in === 'header' ? readPath(call.headers, name.toLowerCase()) : readPath(call.body, name)])));
       return [held, held < 0 ? 0 : params.filter(([, param]) => param.required).length, answer] as const;
-    }).reduce((best, next) => (next[0] > best[0] || (next[0] === best[0] && next[1] > best[1]) ? next : best))[2](call), false, !identifies));
+    }).reduce((best, next) => (next[0] > best[0] || (next[0] === best[0] && next[1] > best[1]) ? next : best))[2](call), false, !identifies,
+    paths.filter(same(at, method, path)).flatMap(([, , , op]) => Object.entries(op.params ?? {}).filter(([, param]) => param.segments).map(([name]) => name))));
   }
   if (identify !== undefined) {
     const at = base(callBase(entry, identify).baseUrl);

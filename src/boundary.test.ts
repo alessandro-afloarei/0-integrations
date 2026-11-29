@@ -82,6 +82,9 @@ const regional = defineProvider({ id: 'regional', name: 'Regional', fields: [{ n
 
 const onBase = defineProvider({ ...keyed, http: { ...keyed.http, bases: { upload: 'https://upload.keyed.test/v1', templated: 'https://upload.keyed.test/{region}' } },
   operations: { 'files.get': { base: 'upload', path: '/files/{id}', params: { id: { in: 'path', type: 'string', required: true } }, result: { id: 'string' } } } });
+const stored = defineProvider({ ...keyed, operations: { 'objects.download': { path: '/object/{path}', result: 'bytes',
+  params: { path: { in: 'path', type: 'string', required: true, segments: true } } } } });
+type Downloads = { objects: { download: (args: unknown) => Promise<unknown> } };
 /** `onBase` with one operation on `base`, as an app's own entry built without the types. */
 const basedOn = (base: string) => ({ ...onBase, operations: { op: { base, path: '/a' } } }) as Entry;
 
@@ -165,6 +168,8 @@ const cases: Case[] = [
       .files.get(w.wrap({ id: 'f1' }, 'args'));
     return sent;
   }, check: result => { expect(result).toEqual([['https://upload.keyed.test/v1/files/f1', 'K eu tok']]); } },
+  ...(['a/../b', './x', 'a//b', ''] as const).map((path): Case => ({ name: `a download given the segments value ${JSON.stringify(path)}`,
+    run: async w => (built(w, stored, { values: { region: 'eu' } }) as unknown as Downloads).objects.download(w.wrap({ path }, 'args')), refused: /param_invalid: path/u })),
   { name: 'authorizeUrl', run: w => authorizeUrl(hosted, w.wrap({ clientId: 'c', redirectUri: CB, scopes: ['a'], state: 's', codeChallenge: 'x', values: { sub: 'acme' } }, 'input')), quiet: true },
   { name: 'authorizeUrl given a blank state', run: w => authorizeUrl(hosted, w.wrap({ clientId: 'c', redirectUri: CB, scopes: ['a'], state: ' ', codeChallenge: 'x', values: { sub: 'acme' } }, 'input')), refused: /state_required/u },
   { name: 'authorizeUrl given a value its URLs refuse', run: w => authorizeUrl(hosted, w.wrap({ clientId: 'c', redirectUri: CB, scopes: ['a'], state: 's', codeChallenge: 'x', values: { sub: 'a/b' } }, 'input')), refused: /base_value_invalid/u },

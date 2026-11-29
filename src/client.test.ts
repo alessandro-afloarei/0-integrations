@@ -780,3 +780,88 @@ test("hostile: an operation's base that names no `http.bases` value, `__proto__`
   }
   expect({ ...reads, requests: fake.calls.length }).toEqual({ token: 0, requests: 0 });
 });
+
+const MIB = 1024 * 1024;
+const files = defineProvider({ id: 'files', name: 'Files', auth: [{ kind: 'key' }],
+  http: { baseUrl: BASE, timeoutMs: 100, retry: { limit: 1, maxWaitMs: 10 } },
+  operations: { 'objects.download': { path: '/object/{bucket}/{path}', notFound: 'null', result: 'bytes',
+    params: { bucket: { in: 'path', type: 'string', required: true }, path: { in: 'path', type: 'string', required: true, segments: true } } } } });
+/** A fetch answering each request with the next answer, counting requests and the body chunks pulled from the provider. */
+const streaming = (...answers: (() => Response)[]) => {
+  const seen = { requests: 0, urls: [] as string[] };
+  const fetch = ((input: Request) => { seen.urls.push(input.url); const next = answers[Math.min(seen.requests++, answers.length - 1)]; return Promise.resolve(next?.() ?? new Response(null, { status: 500 })); }) as typeof globalThis.fetch;
+  return { seen, fetch };
+};
+/** A body of `chunks` chunks of `size` bytes, each pulled only when asked, `gapMs` apart, failing after `failAfter`. */
+const body = (chunks: number, size: number, { gapMs = 0, failAfter = Infinity } = {}) => {
+  const pulled = { chunks: 0 };
+  const stream = new ReadableStream<Uint8Array>({ async pull(controller) {
+    if (pulled.chunks === failAfter) { controller.error(new TypeError('terminated')); return; }
+    if (pulled.chunks === chunks) { controller.close(); return; }
+    if (gapMs > 0) await new Promise(resolve => { setTimeout(resolve, gapMs); });
+    pulled.chunks += 1;
+    controller.enqueue(new Uint8Array(size).fill(pulled.chunks % 256));
+  } }, { highWaterMark: 0 });
+  return { pulled, stream };
+};
+const download = (fetch: typeof globalThis.fetch, path = 'a/b.txt', token: () => Promise<string> = () => Promise.resolve('k')) =>
+  client(files, { token, fetch }).objects.download({ bucket: 'b1', path });
+
+test('a download answers the platform Response, its body unread: one whose chunks arrive past timeoutMs is read whole by the caller, one request', async () => {
+  const { stream } = body(5, 4, { gapMs: 40 });
+  const { seen, fetch } = streaming(() => new Response(stream, { headers: { 'content-type': 'application/pdf', 'content-length': '20' } }));
+  const answer = await download(fetch);
+  expect(answer).toBeInstanceOf(Response);
+  expect([answer?.status, answer?.headers.get('content-type'), answer?.headers.get('content-length')]).toEqual([200, 'application/pdf', '20']);
+  expect((await answer?.arrayBuffer())?.byteLength).toBe(20);
+  expect(seen).toEqual({ requests: 1, urls: [`${BASE}/object/b1/a/b.txt`] });
+});
+
+// A stream branch fills its queue of one chunk as it is made: one chunk may be pulled ahead, never the body.
+test('the engine reads nothing of a download and holds nothing: at most one chunk pulled before the caller reads, and 256 MiB read through it without the memory growing by its size', async () => {
+  const { pulled, stream } = body(256, MIB);
+  const { fetch } = streaming(() => new Response(stream));
+  const answer = await download(fetch);
+  const ahead = pulled.chunks <= 1;
+  const start = process.memoryUsage().arrayBuffers;
+  let peak = 0;
+  let read = 0;
+  const reader = (answer as Response).body?.getReader() as ReadableStreamDefaultReader<Uint8Array> | undefined;
+  for (let next = await reader?.read(); next !== undefined && !next.done; next = await reader?.read()) {
+    read += next.value.byteLength;
+    peak = Math.max(peak, process.memoryUsage().arrayBuffers - start);
+  }
+  expect({ ahead, read: read / MIB, held: peak < 128 * MIB }).toEqual({ ahead: true, read: 256, held: true });
+});
+
+test('a download whose body is cut midway rejects the caller\'s read with `terminated`, never a short body, and is not sent again: one request', async () => {
+  const { stream } = body(5, 4, { failAfter: 2 });
+  const { seen, fetch } = streaming(() => new Response(stream), () => new Response('again'));
+  const answer = await download(fetch);
+  await expect(answer?.arrayBuffer()).rejects.toThrow('terminated');
+  expect(seen.requests).toBe(1);
+});
+
+test('a download is a read: a 503 before its 2xx is sent again, a 404 with notFound is null, a 403 is rejected, a 3xx to another origin is request_failed', async () => {
+  const twice = streaming(() => Response.json({}, { status: 503 }), () => new Response('kit-bytes'));
+  await expect((await download(twice.fetch))?.text()).resolves.toBe('kit-bytes');
+  expect(twice.seen.requests).toBe(2);
+  await expect(download(streaming(() => Response.json({ error: 'gone' }, { status: 404 })).fetch)).resolves.toBeNull();
+  await expect(download(streaming(() => Response.json({ error: 'no' }, { status: 403 })).fetch)).rejects.toMatchObject({ code: 'rejected', status: 403 });
+  const moved = streaming(() => new Response(null, { status: 302, headers: { location: 'https://signed.other.test/x' } }));
+  await expect(download(moved.fetch)).rejects.toMatchObject({ code: 'request_failed', status: 302 });
+  expect(moved.seen.urls).toEqual([`${BASE}/object/b1/a/b.txt`]);
+});
+
+test('a segments value is split on `/`, each part encoded: `a b/c%` is sent as a%20b/c%25', async () => {
+  const { seen, fetch } = streaming(() => new Response('x'));
+  await download(fetch, 'a b/c%');
+  expect(seen.urls).toEqual([`${BASE}/object/b1/a%20b/c%25`]);
+});
+
+test.each(['a/../b', './x', 'a//b', '', 'a/', '/a', '..'])('hostile: a segments value %j is param_invalid with zero token reads and zero requests', async value => {
+  const reads = { token: 0 };
+  const { seen, fetch } = streaming(() => new Response('x'));
+  await expect(download(fetch, value, () => { reads.token += 1; return Promise.resolve('k'); })).rejects.toThrow(new TypeError('param_invalid: path'));
+  expect({ ...reads, requests: seen.requests }).toEqual({ token: 0, requests: 0 });
+});

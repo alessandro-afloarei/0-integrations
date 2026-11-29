@@ -230,3 +230,18 @@ test('defineProvider keeps an entry with operations', () => {
   expect(acme.id).toBe('acme');
   expect(typed).toBeTypeOf('function');
 });
+
+test("a download's method answers the platform Response, or null with notFound; a segments path value is a string", () => {
+  const stored = defineProvider({ id: 'stored', name: 'Stored', auth: [{ kind: 'key' }], http: { baseUrl: 'https://api.stored.test' },
+    operations: {
+      'objects.download': { path: '/object/{path}', result: 'bytes', params: { path: { in: 'path', type: 'string', required: true, segments: true } } },
+      'items.download': { path: '/items/{id}', result: 'bytes', notFound: 'null', params: { id: { in: 'path', type: 'string', required: true } } },
+    } });
+  const api = client(stored, { token: 'k' });
+  expectTypeOf(api.objects.download).toBeCallableWith({ path: 'a/b' });
+  // @ts-expect-error a segments path value is a string
+  expectTypeOf(api.objects.download).toBeCallableWith({ path: 1 });
+  expectTypeOf(api.objects.download).returns.toEqualTypeOf<Promise<Response>>();
+  expectTypeOf(api.items.download).returns.toEqualTypeOf<Promise<Response | null>>();
+  expect(api.objects.download).toBeTypeOf('function');
+});
