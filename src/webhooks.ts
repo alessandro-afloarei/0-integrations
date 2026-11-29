@@ -1,4 +1,5 @@
 import { createHash, createHmac, createPublicKey, timingSafeEqual, verify } from 'node:crypto';
+import { types } from 'node:util';
 import type { Webhook } from './catalogue.js';
 import { instantMs } from './http-response.js';
 import { echoable, holds, parseJson, readPath, textOf } from './rules.js';
@@ -28,11 +29,23 @@ const sha256 = (value: string) => createHash('sha256').update(value).digest();
  * `Symbol.toPrimitive`, species or method that the view or its class defines; the tag is undefined on anything that is
  * no typed array (a Proxy of one included). */
 const { byteLength, [Symbol.toStringTag]: tag } = Object.getOwnPropertyDescriptors(Object.getPrototypeOf(Uint8Array.prototype) as Uint8Array);
-/** A delivery's body as bytes in memory of its own, or null when it is no `Uint8Array` (a `Buffer` is one) and no string
- * (an app in JavaScript may pass one: its UTF-8). `set` copies a `Uint8Array` source by its slots into a new buffer, so
- * what the app later writes to memory it shares, or what a subclass overrides, never reaches the copy. */
+/** `ArrayBuffer.prototype.byteLength`, taken once: it reads the buffer's own slot, whatever a subclass defines. */
+const { byteLength: bufferLength } = Object.getOwnPropertyDescriptors(ArrayBuffer.prototype);
+/** A delivery's body as bytes in memory of its own, or null when it is no `Uint8Array` (a `Buffer` is one), no
+ * `ArrayBuffer` and no string (an app in JavaScript may pass either: a fetch handler holds the first, a string is read as
+ * its UTF-8). `set` copies a `Uint8Array` source by its slots into a new buffer, and an `ArrayBuffer` through a view the
+ * engine makes over it, so what the app later writes to memory it shares, or what a subclass overrides, never reaches
+ * the copy. */
 function bodyBytes(body: unknown): Buffer | null {
   if (typeof body === 'string') return Buffer.from(body);
+  // The platform's brand check: false for a Proxy of a buffer and for a `SharedArrayBuffer`, whose memory another
+  // thread may change.
+  if (types.isArrayBuffer(body)) {
+    const copy = Buffer.alloc(bufferLength.get?.call(body) ?? 0);
+    // A detached buffer reads as empty, and a view over one is refused.
+    if (copy.byteLength > 0) copy.set(new Uint8Array(body));
+    return copy;
+  }
   if (typeof body !== 'object' || body === null || tag.get?.call(body) !== 'Uint8Array') return null;
   const copy = Buffer.alloc(byteLength.get?.call(body) ?? 0);
   // A detached view reads as empty, and `set` refuses one.

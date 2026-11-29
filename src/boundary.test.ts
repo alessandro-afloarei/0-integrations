@@ -622,11 +622,35 @@ describe('verifyWebhook reads its declaration once, before the secret keys the s
       .toEqual({ answered: { challenge: 'kit-challenge' }, read: [], twice: [], late: [], secrets: ['token()'], requests: 0 });
   });
 
-  it.each([['an ArrayBuffer', (bytes: Uint8Array) => Uint8Array.from(bytes).buffer], ['a plain list of its bytes', (bytes: Uint8Array) => [...bytes]],
+  it('an ArrayBuffer body: its bytes copied at the call with no property of it read, verified and echoed from that copy, its memory zeroed once the secret is read changing nothing: true and answered, each with one secret read and zero requests', async () => {
+    const challenged = { kind: 'hmac', header: 'x-signature', challenge: { when: { path: 'type', equals: 'url_verification' }, echo: 'challenge' } } as const;
+    const { secret, request: sent } = fakeDelivery(challenged, { url: 'https://app.test/hook', body: { type: 'url_verification' }, challenge: true });
+    const bytes = new Uint8Array(await sent.arrayBuffer());
+    const outcome = (check: (request: { method: string; url: string; headers: Headers; rawBody: Uint8Array }, key: string) => unknown) => {
+      const memory = Uint8Array.from(bytes);
+      const read: string[] = [];
+      Object.setPrototypeOf(memory.buffer, new Proxy(ArrayBuffer.prototype, { get(target, key, receiver) {
+        read.push(String(key));
+        return Reflect.get(target, key, receiver) as unknown;
+      } }));
+      const w = watcher([]);
+      const result = check({ method: sent.method, url: sent.url, headers: sent.headers, rawBody: memory.buffer as unknown as Uint8Array },
+        keyOf(w, secret, () => memory.fill(0)));
+      return { result, read, secrets: w.verdict().secrets, requests: w.verdict().requests };
+    };
+    const answered = outcome((request, key) => challengeAnswer(challenged, request, key));
+    expect([outcome((request, key) => verifyWebhook(challenged, request, key)), { ...answered, result: await (answered.result as Response | null)?.json() }]).toEqual([
+      { result: true, read: [], secrets: ['token()'], requests: 0 },
+      { result: { challenge: 'kit-challenge' }, read: [], secrets: ['token()'], requests: 0 }]);
+  });
+
+  it.each([['a plain list of its bytes', (bytes: Uint8Array) => [...bytes]],
     ['a Proxy of a Uint8Array', (bytes: Uint8Array) => new Proxy(Uint8Array.from(bytes), {})],
+    ['a Proxy of an ArrayBuffer', (bytes: Uint8Array) => new Proxy(Uint8Array.from(bytes).buffer, {})],
+    ['a SharedArrayBuffer', (bytes: Uint8Array) => { const shared = new SharedArrayBuffer(bytes.byteLength); new Uint8Array(shared).set(bytes); return shared; }],
     ['a DataView', (bytes: Uint8Array) => new DataView(Uint8Array.from(bytes).buffer)], ['a Uint16Array', (bytes: Uint8Array) => new Uint16Array(bytes)],
     ['a String object', (bytes: Uint8Array) => new String(Buffer.from(bytes).toString())], ['null', () => null]] as const)(
-    'hostile: a body that is %s, no Uint8Array and no string, is false, its handshake null and its delivery id null, before the secret is read: zero secret reads and zero requests', async (_name, as) => {
+    'hostile: a body that is %s, no Uint8Array, no ArrayBuffer and no string, is false, its handshake null and its delivery id null, before the secret is read: zero secret reads and zero requests', async (_name, as) => {
     const challenged = { kind: 'hmac', header: 'x-signature', deliveryId: { body: ['type'] },
       challenge: { when: { path: 'type', equals: 'url_verification' }, echo: 'challenge' } } as const;
     const { secret, request: sent } = fakeDelivery(challenged, { url: 'https://app.test/hook', body: { type: 'url_verification' }, challenge: true });

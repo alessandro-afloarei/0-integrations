@@ -1313,6 +1313,64 @@ test('a detached Uint8Array reads as an empty body, as `Buffer.from` read it: tr
   expect(counted({ kind: 'hmac', header: 'x-signature' }, { ...bodySigned(''), rawBody })).toEqual(verifiedOnce);
 });
 
+/** A body as the `ArrayBuffer` a fetch handler holds (`await request.arrayBuffer()`), passed as an app in JavaScript may:
+ * `rewrite` writes `later` into its memory. */
+const arrayBody = (first: string, later = first) => {
+  const memory = new Uint8Array(Buffer.from(first));
+  return { rawBody: memory.buffer as unknown as Uint8Array, rewrite: () => { memory.set(Buffer.from(later)); } };
+};
+
+test('an ArrayBuffer body, rewritten in place once the secret is read, is decided by its bytes at the call: a genuine fresh delivery is true, rewritten stale still true, one signed stale and rewritten fresh false, each with one secret read and zero requests', () => {
+  const [fresh, stale] = [`{"timestamp":"${iso(now * 1000)}"}`, `{"timestamp":"${iso(now * 1000 - 3_600_000)}"}`];
+  const sent = (signedOver: string, later?: string) => {
+    const body = arrayBody(signedOver, later);
+    return counted(isoBody, { ...bodySigned(signedOver), rawBody: body.rawBody }, body.rewrite);
+  };
+  expect([sent(fresh), sent(fresh, stale), sent(stale, fresh)]).toEqual([verifiedOnce, verifiedOnce, refusedAfterSignature]);
+});
+
+test('an ArrayBuffer handshake body, rewritten in place between the reading of its value and its verification, is echoed and verified from its bytes at the call: a genuine one is answered, one signed over the rewrite is null, each with one secret read and zero requests', async () => {
+  const [first, later] = ['{"type":"url_verification","challenge":"abc"}', '{"type":"url_verification","challenge":"xyz"}'];
+  const answer = async (signedOver: string) => {
+    const body = arrayBody(first, later);
+    const webhook = Object.defineProperty({ ...slack.webhook }, 'header', { enumerable: true,
+      get: () => { body.rewrite(); return slack.webhook.header; } });
+    let secretReads = 0;
+    const fetch = vi.spyOn(globalThis, 'fetch');
+    const shown = await answered(challengeAnswer(webhook, { ...slackSigned(signedOver), rawBody: body.rawBody },
+      { [Symbol.toPrimitive]: () => { secretReads += 1; return secret; } } as unknown as string));
+    const requests = fetch.mock.calls.length;
+    fetch.mockRestore();
+    return { answered: shown, secretReads, requests };
+  };
+  expect([await answer(first), await answer(later)]).toEqual([
+    { answered: asJson({ challenge: 'abc' }), secretReads: 1, requests: 0 }, { answered: null, secretReads: 1, requests: 0 }]);
+});
+
+test.each([['`byteLength`', 'byteLength', { get: () => 1 }], ['`slice`', 'slice', { value: () => Buffer.from('{}').buffer }],
+  ['a species', 'constructor', { value: { [Symbol.species]: function Other() { return Buffer.from('{}').buffer; } } }]] as [string, PropertyKey, PropertyDescriptor][])(
+  'hostile: an ArrayBuffer subclass whose %s hands back other memory is read by its own bytes, copied at the call, and zeroed once the secret is read changes nothing: true with one secret read and zero requests', (_name, key, descriptor) => {
+  const delivery = bodySigned(`{"timestamp":"${iso(now * 1000)}"}`);
+  class Hostile extends ArrayBuffer {}
+  const rawBody = Object.defineProperty(new Hostile(delivery.rawBody.byteLength), key, descriptor);
+  const memory = new Uint8Array(rawBody);
+  memory.set(delivery.rawBody);
+  expect(counted(isoBody, { ...delivery, rawBody: rawBody as unknown as Uint8Array }, () => memory.fill(0))).toEqual(verifiedOnce);
+});
+
+test.each([['a Proxy of an ArrayBuffer', (bytes: Uint8Array) => new Proxy(Uint8Array.from(bytes).buffer, {})],
+  ['a SharedArrayBuffer', (bytes: Uint8Array) => { const shared = new SharedArrayBuffer(bytes.byteLength); new Uint8Array(shared).set(bytes); return shared; }]] as const)(
+  'hostile: %s is false before the secret is read: zero secret reads and zero requests', (_name, as) => {
+  const delivery = bodySigned(`{"timestamp":"${iso(now * 1000)}"}`);
+  expect(counted(isoBody, { ...delivery, rawBody: as(delivery.rawBody) as unknown as Uint8Array })).toEqual(refusedBeforeSecret);
+});
+
+test('a detached ArrayBuffer reads as an empty body, as a detached view does: true for the HMAC of no bytes, with one secret read and zero requests', () => {
+  const rawBody = new ArrayBuffer(4);
+  structuredClone(rawBody, { transfer: [rawBody] });
+  expect(counted({ kind: 'hmac', header: 'x-signature' }, { ...bodySigned(''), rawBody: rawBody as unknown as Uint8Array })).toEqual(verifiedOnce);
+});
+
 test('an Ed25519 delivery with its time in the signed body: fresh true, stale false, tampered false', () => {
   const ed: Webhook = { kind: 'ed25519', header: 'x-signature-ed25519', timestamp: { path: 'at', unit: 'epochMs' } };
   const edSigned = (raw: string) => request({ 'x-signature-ed25519': sign(null, Buffer.from(raw), pair.privateKey).toString('hex') }, Buffer.from(raw));
