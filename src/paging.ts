@@ -1,6 +1,7 @@
-import type { Paging, Where } from './catalogue.js';
+import type { Entry, Paging, Where } from './catalogue.js';
 import { ProviderHttpError } from './errors.js';
 import type { HttpClient, RequestOptions } from './http.js';
+import { classify, emptyAnswers, responseJson } from './http-response.js';
 import { paginate } from './paginate.js';
 import { readPath, textOf } from './rules.js';
 
@@ -10,6 +11,10 @@ const { rawJSON, isRawJSON } = JSON as unknown as { rawJSON: (text: string) => o
 type Cursor = Extract<Paging, { kind: 'cursor' | 'last' | 'nextUrl' }>;
 type Linked = Extract<Paging, { kind: 'linkHeader' | 'nextUrl' }>;
 type Listed = Extract<Paging, { kind: 'page' | 'offset' | 'last' }>;
+/** A page's answer and headers, or null for a page with no records that names no next value. */
+type Reader = (path: string, options: RequestOptions) => Promise<{ data: unknown; headers: Headers } | null>;
+/** The end of a walk: no records, no next value. */
+const END = { items: [], skipped: [], cursor: null };
 
 /** The next cursor, or null on the last page: with `more`, a falsy one ends the list and a truthy one needs a cursor;
  * without it, a blank cursor ends the list. `next` is read in `record` (the answer by default), as `textOf` reads it. */
@@ -79,7 +84,7 @@ function withCursor(where: Where, options: RequestOptions, cursor: string | numb
  * answers its first page past the end, and would never end. A `page` or `offset` list with `total` also ends once the
  * pages, or the entries (a skipped record included), it read reach the number each answer names; an empty page before
  * then is `invalid_response`, and a list missing or null is an empty page. */
-function listed(http: HttpClient, shape: Listed, path: string, options: RequestOptions) {
+function listed(pageOf: Reader, shape: Listed, path: string, options: RequestOptions) {
   let previous: string | undefined;
   let first: string | undefined;
   let read = 0;
@@ -88,8 +93,10 @@ function listed(http: HttpClient, shape: Listed, path: string, options: RequestO
   const total = shape.kind === 'last' ? undefined : shape.total;
   return async (page: string | undefined) => {
     const sent = page ?? (start === undefined ? undefined : String(start)); // nothing first unless the shape names it
-    const answer = await http.json(path, sent === undefined ? options
+    const answered = await pageOf(path, sent === undefined ? options
       : withCursor(shape.send, options, shape.kind === 'last' ? sent : Number(sent)));
+    if (answered === null) return END;
+    const answer = answered.data;
     const found = shape.list === undefined ? answer : readPath(answer, shape.list);
     const list = (found === undefined || found === null) && total !== undefined ? [] : found; // the count decides
     if (!Array.isArray(list)) throw new ProviderHttpError('invalid_response', null, 'missing_fields');
@@ -109,8 +116,11 @@ function listed(http: HttpClient, shape: Listed, path: string, options: RequestO
   };
 }
 
-/** Every page's answer, in order, until the shape names no next page; a cursor that comes back is `cursor_repeated`. */
-export async function* walk(client: HttpClient, shape: Paging, path: string, given: RequestOptions = {}): AsyncGenerator<unknown, void, undefined> {
+/** Every page's answer, in order, until the shape names no next page; a cursor that comes back is `cursor_repeated`.
+ * `noContent`, an operation's entry where it declares the key: an empty 204 its rules read as no error is a page with no
+ * records that names no next value, whatever the shape would read. */
+export async function* walk(client: HttpClient, shape: Paging, path: string, given: RequestOptions = {},
+  noContent?: Pick<Entry, 'http' | 'errors'>): AsyncGenerator<unknown, void, undefined> {
   // A walk is one call: the app's values and headers and the caller's options read once, before the first page, and
   // every page built from this copy, its JSON body as a call serializes it, as the root value, read back with each
   // string, number and boolean as the text it was serialized as (a raw string, or a number no double holds, included;
@@ -123,15 +133,22 @@ export async function* walk(client: HttpClient, shape: Paging, path: string, giv
   const options = { method, query: query && { ...query }, headers: headers && { ...headers }, idempotent, signal,
     json: text === undefined ? json && Symbol('nothing') : JSON.parse(text, kept) as unknown, form: form && { ...form } } as RequestOptions;
   if ('send' in shape) withCursor(shape.send, options, 0); // a request no next value can be written into fails before the first
+  const read: Reader = noContent === undefined ? (at, sent) => http.answer(at, sent) : async (at, sent) => {
+    const response = await http.request(at, sent);
+    return response.status === 204 && emptyAnswers.has(response) && classify(noContent, response) === null ? null
+      : { data: responseJson(noContent, response), headers: response.headers };
+  };
   const load = shape.kind === 'cursor'
     ? async (cursor: string | undefined) => {
-      const answer = await http.json(path, cursor === undefined ? options : withCursor(shape.send, options, cursor));
-      return { items: [answer], skipped: [], cursor: nextCursor(shape, answer) };
+      const page = await read(path, cursor === undefined ? options : withCursor(shape.send, options, cursor));
+      return page === null ? END : { items: [page.data], skipped: [], cursor: nextCursor(shape, page.data) };
     }
-    : shape.kind === 'page' || shape.kind === 'offset' || shape.kind === 'last' ? listed(http, shape, path, options)
+    : shape.kind === 'page' || shape.kind === 'offset' || shape.kind === 'last' ? listed(read, shape, path, options)
     : async (link: string | undefined) => {
-      const { data, headers } = await http.answer(link ?? path, link === undefined ? options : { ...options, query: {} });
-      const next = shape.kind === 'linkHeader' ? relNext(headers.get('link')) : shape.more === undefined ? readPath(data, shape.next) : nextCursor(shape, data);
+      const page = await read(link ?? path, link === undefined ? options : { ...options, query: {} });
+      if (page === null) return END;
+      const { data } = page;
+      const next = shape.kind === 'linkHeader' ? relNext(page.headers.get('link')) : shape.more === undefined ? readPath(data, shape.next) : nextCursor(shape, data);
       return { items: [data], skipped: [], cursor: followed(shape, http.baseUrl, next) };
     };
   for await (const page of paginate(load)) yield* page.items;

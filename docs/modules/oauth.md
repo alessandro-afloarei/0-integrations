@@ -27,8 +27,9 @@ given is `template_missing` before anything is sent. Each function types `values
 and `exchangeCode(entry, client, { …, values })` take the plain fields, since nothing is saved before the exchange;
 `refreshGrant(entry, client, refreshToken, { values, redirectUri?, fetch? })`, `revokeGrant(entry, { …, values })` and `tokenSource`
 take the connection's `values` as `finishConnect` returned them, plain and saved. `values` is required when the entry
-declares a plain field; optional when it declares only `save` keys (for the three that take a connection's values) or
-when the entry is typed `Entry`; and otherwise empty, so a connection's own empty `values` may be handed back. A key the
+declares a plain field that is not `optional`; optional when it declares only optional fields or `save` keys (for the
+three that take a connection's values) or when the entry is typed `Entry`; and otherwise empty, so a connection's own
+empty `values` may be handed back. A key the
 entry does not declare is a compile error. A wrapper generic over the entry is typed as one over `startConnect` is: it
 takes `Entry` and `Values` and passes the app's redirect URI on every refresh, as in `(entry: Entry, values: Values) =>
 refreshGrant(entry, client, refreshToken, { values, redirectUri })`. An entry that repeats it (`repeat:

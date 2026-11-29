@@ -159,6 +159,8 @@ An operation's dotted id is a path on the client: `'pages.markdown'` is `api.pag
 - The answer is read by the operation's `result`: undeclared keys are dropped, and an answer that does not fit is
   `invalid_response`. With no `result` the answer is `unknown`, and a 2xx with an empty body (a 202, a 201, a 204)
   answers `null`; any other answer without JSON is `invalid_response`. With `notFound: 'null'` a 404 answers `null`.
+  With `noContent: 'null'` an empty 204 answers `null` though a `result` is declared, and ends a paged operation's walk
+  as a page with no records; any other empty answer to it is still `invalid_response`.
 - A paged operation is read with `for await`. It yields the records at `records`, or, with no `records`, the elements of
   a list `result` (an answer that is a list), page by page; a record that does not fit is skipped, and the `onSkipped(ids)` option hears once from each page that skipped any.
 
@@ -172,9 +174,10 @@ A wrong entry throws when its client is built: a URL that is not a well-formed t
 parameter with no place in the request, such as a body or form parameter on a GET, the two in one operation, or a
 header parameter on GraphQL, `nullable`, not a scalar or named `content-type`, `host` or a sign-in's credential header
 (`param_unplaced: <id> <name>`), `json: true` on a GET, a GraphQL operation or one with a body or form parameter
-(`json_unplaced: <id>`), a paging
-shape the entry does not declare (`paging_unknown: <name>`), `notFound` on a paged operation (`not_found_paged: <id>`), a `records` path that leads
-to no list in the `result` (`records_unshaped: <id>`), an operation on a `page`, `offset` or `last` shape whose `records` is
+(`json_unplaced: <id>`), `noContent` on an operation that is no read or has no `result` (`no_content_unplaced: <id>`), a
+paging shape the entry does not declare (`paging_unknown: <name>`), `notFound` on a paged operation
+(`not_found_paged: <id>`), a `records` path that leads to no list in the `result` (`records_unshaped: <id>`), an
+operation on a `page`, `offset` or `last` shape whose `records` is
 not the shape's `list` (`records_unpaged: <id>`), a GraphQL operation on a shape whose `send` is not `variables`, or
 an operation with a path on one whose `send` is (`paging_unplaced: <id>`), and a parameter (or a literal query in its path) in the place its
 paging shape's `send` writes, which the walk sends itself (for a body path, a body parameter named its first segment

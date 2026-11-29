@@ -115,7 +115,15 @@ and raw calls.
   - `http.headers` values: every plain field and every `save` key by its name and, on an OAuth 2 sign-in,
     `{clientId}` by its name. On a key or token sign-in `{clientId}` is a plain field of that name; a header naming it
     on a sign-in that has neither is left out whole (Deel's organization token), as a header naming a `save` key is left
-    out of identify: the place decides, never the value. Each is filled from the connection's
+    out of identify: the place decides, never the value. A plain field marked `optional: true` may be left blank. An
+    `http.headers` value that is exactly that field's placeholder (`'{orgId}'`) is then left out whole on every
+    request the entry's headers go to (a call and its hops, identify, a token request, a request revoke); given, it is
+    filled and checked as every header value is. In a catalogue entry it stands nowhere else: the table test refuses an
+    optional field in a base, a URL, `send`, a body, a query or a header value with other text, so a credential, a host
+    or a path never depends on whether a value was typed. In an app's own entry, where the field stands anywhere else a
+    blank value is `template_missing`, and nothing is sent. `startConnect`'s form carries `optional`. An entry whose
+    plain fields are all optional takes its calls without `values`, and a call on any entry may leave an optional key
+    out. Each is filled from the connection's
     `values` on every request the entry's headers go to (a call, its redirect hops, a request revoke, a `token`
     sign-in's token request), before the token is read and before anything is sent; a missing or blank value is
     `template_missing`, as in a base, and nothing is sent. A header that names a `save` key is not sent on identify's
@@ -165,7 +173,7 @@ Only `id`, `name`, `auth` and `http.baseUrl` are required. Everything else has a
 | `id`, `name` | Identity. | — |
 | `categories` | What the provider is for: one or two of a closed list, the first the main one. Every library entry has them. The list: `tasks`, `docs`, `chat`, `code`, `monitoring`, `crm`, `sales`, `mail`, `calendar`, `meetings`, `support`, `marketing`, `finance`, `hr`, `storage`, `ecommerce`, `phone`, `design`, `analytics`, `search`: a closed list of 20; a new value arrives with the first entry that needs it. | — |
 | `docs` | The provider's own page that states what the entry declares, https. Every library entry has one. | — |
-| `fields` | What the user enters to connect: `{ name, title, secret?, default?, help?, choices? }`. A connect screen is drawn from these. A plain field left out or blank takes its `default` in `startConnect` (an OAuth 2 start) and `finishConnect`, the only places a default is applied; `choices` lists every value it accepts, the `default` among them. A secret field has neither. | none |
+| `fields` | What the user enters to connect: `{ name, title, secret?, default?, help?, choices?, optional? }`. A connect screen is drawn from these. A plain field left out or blank takes its `default` in `startConnect` (an OAuth 2 start) and `finishConnect`, the only places a default is applied; `choices` lists every value it accepts, the `default` among them. A secret field has neither. An `optional` plain field (never beside a `default` or `choices`) left out or blank is kept as `''`, and its whole-value header is not sent. | none |
 | `auth` | A list of sign-in alternatives (below). | — |
 | `scopes` | `{ default, requireGranted? }`. `requireGranted` refuses a grant that lacks a requested scope. | none |
 | `identify` | How to learn the account, and so also the credential check (below). | no check |
@@ -512,8 +520,9 @@ type TokenRequest = { url: Template; body: Record<string, Template>; json?: true
     the token until it is passed back as refused or a call comes within 60 seconds of its expiry, or after it (that
     call requests a new one; nothing renews by itself), concurrent calls share one
     request, and a failed request is not kept. It applies no field's `default`, so an app passes it, and `client`, the
-    connection's `values` as `finishConnect` returned them: required for an entry with a plain field, optional with
-    only saved keys, empty with neither. Each token request reads only the declared plain and saved values, each once,
+    connection's `values` as `finishConnect` returned them: required for an entry with a plain field that is not
+    optional, optional with only optional fields or saved keys, empty with neither. Each token request reads only the
+    declared plain and saved values, each once,
     and checks every URL of the entry, its headers and its credential template with them before a secret is read (a
     kept segment `..`, or a kept value of another type, is refused there, the token never requested: a stand-in takes
     the place only of a saved value not given); a secret field's name in `values` is never read.
@@ -811,6 +820,8 @@ a shape's `send` writes: the walk sends it.
   as it resolves; else it is `invalid_response` (`next_link_foreign`) before anything is sent to it. `//host/…`,
   `/\host/…`, another origin, `/../x` and a percent-encoded dot segment are refused. A link that comes back is
   `cursor_repeated`, through the one `paginate` guard.
+- An operation's `noContent` ends its walk on an empty 204, on any page and on every shape (`operations`). A raw
+  `paginate` never reads `noContent`: only an operation's walk does.
 
 A module keeps its own public cursor and builds its own requests, and reads its next cursor through its entry's shape,
 so its stop rules are the engine's. A module whose cursor is not a provider's cursor (a page number, a restart point,
@@ -971,7 +982,7 @@ for `standard`.
 ```ts
 type Operation = ({ method?: Method; path: Template } | { graphql: string }) & { docs?: string;
   kind?: 'read' | 'write' | 'delete'; params?: Record<string, Param>; result?: Shape; records?: Path;
-  paging?: string; notFound?: 'null'; anyOf?: readonly (readonly Path[])[]; json?: true };
+  paging?: string; notFound?: 'null'; anyOf?: readonly (readonly Path[])[]; json?: true; noContent?: 'null' };
 type Param = { in: 'path' | 'query' | 'body' | 'form' | 'variables' | 'header'; type: Shape; required?: true;
   nullable?: true; enum?: readonly string[]; description?: string };
 type Shape = 'string' | 'integer' | 'number' | 'boolean' | 'unknown' | (string & {}) | boolean
@@ -994,7 +1005,16 @@ type Shape = 'string' | 'integer' | 'number' | 'boolean' | 'unknown' | (string &
   both. A literal equal to a type name cannot be written, and an entry that needs one waits.
 - `result` is checked by a small walker that drops undeclared keys. Without `result` the answer is `unknown`, and a 2xx
   with an empty body (a 202, a 201, a 204) answers `null`, which `unknown` already covers. Any other answer without
-  JSON, and an empty 2xx to an operation with a `result`, is `invalid_response`.
+  JSON, and an empty 2xx to an operation with a `result`, is `invalid_response`. `notFound: 'null'` answers a 404
+  `null`.
+- `noContent: 'null'` says the operation's page answers 204 with no body when there is nothing to return (an empty
+  list, a record that is not there). A 204 whose body is empty (whitespace only) then answers `null` to an unpaged call
+  whatever its `result`, and is, in a walk, a page with no records that names no next value: the walk ends there,
+  whatever `more` or `total` would say (the page holds neither). Every other empty 2xx to an operation with a `result`
+  stays `invalid_response`, and a 204 to an operation without the key is read as today. The answer is classified first:
+  an error rule that holds still wins. It is declared only on a read with a `result`, where the page states the 204 for
+  that operation. The table test refuses it elsewhere, and `client()` refuses an app's own with
+  `no_content_unplaced: <id>`.
 - A path's `{name}` must be a declared `path` parameter, and a shape constant is written `as const` (widened, its
   `string` or `boolean` is no type name or literal); the compiler refuses the entry otherwise.
 - An operation id's first dot-separated segment is never `json`, `request` or `paginate` (compared for equality, so
@@ -1318,7 +1338,7 @@ The core functions keep their names and take an entry. `ProviderDefinition`, `./
 | `catalogue` (new) | `defineProvider`, the entry types, the template and path helpers. |
 | `http` (internal) | `createClient(entry, options)` reads `auth.send`, `http`, `errors`, `rateLimit` from the entry, and `classify` interprets the declared rules. `./http` is no longer a subpath: `client` is the public client. |
 | `connect` | `startConnect(entry, …)` and `finishConnect(entry, …)` run any entry: a form or OAuth 2; an OAuth 2 start takes and returns the plain `values`, and its finish takes them back. The scopes are the entry's; `requireGranted` compares the grant with them and refuses a short one as `rejected` (`scope_missing`). Identify is generic. A failed identify revokes the fresh grant unless `reusesGrant`. `finishConnect` returns `{ secret, values, account }`, typed from the entry. Its `fetch` is optional, defaulting as `client`'s. |
-| `oauth`, `credentials` | Driven by the entry. `refreshGrant(entry, client, refreshToken, { values, redirectUri?, fetch? })`. `revokeGrant(entry, { accessToken?, refreshToken?, client?, values, fetch? })` is the one revoke (`client` only for an RFC 7009 or a `client` revoke, or a request revoke whose headers name `{clientId}`); both take the connection's `values`, required for an entry with a plain field, optional with only saved keys, empty with neither: by RFC 7009, by request or signed by the client, as the entry declares; a 2xx, `invalid_grant`, a revoked grant and the entry's `goneErrors` are done, and an RFC 7009 revoke's 404 (a request or `client` revoke's 404 is a missing route, `not_found`); a `client` revoke counts `invalid_grant` only on a 400 or a 401 and a 2xx naming an RFC 6749 error as `request_failed`, and it and a request revoke read a 3xx, a 429 and a 5xx by their status and headers alone, before the body. |
+| `oauth`, `credentials` | Driven by the entry. `refreshGrant(entry, client, refreshToken, { values, redirectUri?, fetch? })`. `revokeGrant(entry, { accessToken?, refreshToken?, client?, values, fetch? })` is the one revoke (`client` only for an RFC 7009 or a `client` revoke, or a request revoke whose headers name `{clientId}`); both take the connection's `values`, required for an entry with a plain field that is not optional, optional with only optional fields or saved keys, empty with neither: by RFC 7009, by request or signed by the client, as the entry declares; a 2xx, `invalid_grant`, a revoked grant and the entry's `goneErrors` are done, and an RFC 7009 revoke's 404 (a request or `client` revoke's 404 is a missing route, `not_found`); a `client` revoke counts `invalid_grant` only on a 400 or a 401 and a 2xx naming an RFC 6749 error as `request_failed`, and it and a request revoke read a 3xx, a 429 and a 5xx by their status and headers alone, before the body. |
 | `paginate` | Unchanged. The walker for the declared shapes is built on it. |
 | `webhooks` | `challengeAnswer(entry.webhook, request, secret)`, then `verifyWebhook(entry.webhook, request, secret)` and `deliveryId(entry.webhook, request)`, or `eventIds` for a delivery of many events. |
 | `client` (new) | `client(entry, options)` takes the HTTP client's options (`token`, `values?`, `clientId?`, `baseUrl?`, `headers?`, `minIntervalMs?`, `beforeRequest?`, `fetch?`; `clientId` required where the entry's sign-in is OAuth 2 and its headers name `{clientId}`) and returns the typed operations, plus `json`, `request` and `paginate` for raw calls. `token` is a string or a function that renews it; a missing or blank one is refused when a request needs it (`token_missing`). `fetch` is the global one by default, or `guardedFetch` for an entry whose host is typed. |
@@ -1372,9 +1392,10 @@ One table test, `src/catalogue/catalogue.test.ts`, runs over every entry in the 
 5. **End to end.** `pnpm e2e` runs every entry, each sign-in on its own, through a small reference app over real sockets
    on 127.0.0.1, against the fake derived from the entry: connect (an OAuth 2 sign-in through its authorize redirect,
    its state and its PKCE challenge), seal and store the secret, identify, call every operation with the arguments its
-   parameters require, walk every paged list over two pages to its end, refresh on expiry before a first call where the
-   sign-in has an operation to call, retry a 429 that states its wait on a first read where it has one, accept a
-   webhook delivery signed as declared, refuse it tampered, read a replay by its delivery id, answer a challenge, and
+   parameters require, refuse it with each fixed value changed, nothing sent, walk every paged list over two pages to
+   its end, refresh on expiry before a first call where the sign-in has an operation to call, retry a 429 that states
+   its wait on a first read where it has one, report a 429 on a first write after its one request, accept a webhook
+   delivery signed as declared, refuse it tampered, read a replay by its delivery id, answer a challenge, and
    revoke. It runs the built package by its own name, never `src/`. Every entry passes the end-to-end sweep; an entry
    it cannot run is a finding, listed with its reason in the sweep's own table, and a step a sign-in has nothing to run
    on is named in the sweep's output with its reason: never skipped in silence. The fake is derived from the entry it

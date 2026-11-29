@@ -12,7 +12,7 @@ import { callBase, credentialOf, filledBase } from '../http.js';
 import { refreshGrant, revokeGrant } from '../oauth.js';
 import { retryPolicy } from '../http-response.js';
 import { BAD_KEY, catalogueEntries, catalogueRecordings, GOOD_KEY, recordedSignIn, replayProblem, signIn } from '../kit.test-support.js';
-import { argumentShape, callbackDerived, callbackNames, callbackRefused, clashing, declaredUrls, ENGINE_PARAMS, hostPart, hostSplit, isLiteral, jsonPlaced, keepsPath, namedHosts, oauthUrls, pagedParam, pagedRecords, pagingPlaced, placed, placeholders, shapeAt } from '../rules.js';
+import { argumentShape, callbackDerived, callbackNames, callbackRefused, clashing, declaredUrls, ENGINE_PARAMS, hostPart, hostSplit, isLiteral, isRead, jsonPlaced, optionalIn, keepsPath, namedHosts, oauthUrls, pagedParam, pagedRecords, pagingPlaced, placed, placeholders, shapeAt } from '../rules.js';
 import { fakeDelivery, fakeFetch, fakeProvider, kitValues } from '../testing.js';
 import { tierOf } from '../tier.js';
 import { challengeAnswer, verifyWebhook } from '../webhooks.js';
@@ -77,7 +77,7 @@ const operationParts = { docs: https.optional(), kind: z.enum(['read', 'write', 
     description: z.string().optional() }))
     .refine(params => Object.entries(params).every(([name, param]) => param.in !== 'header' || headerName.safeParse(name).success), headerMessage)
     .optional(),
-  result: shape.optional(), records: z.string().optional(), paging: z.string().optional(), notFound: z.literal('null').optional(),
+  result: shape.optional(), records: z.string().optional(), paging: z.string().optional(), notFound: z.literal('null').optional(), noContent: z.literal('null').optional(),
   anyOf: z.array(z.array(z.string())).optional(), json: z.literal(true).optional() };
 const toleranceSeconds = z.number().int().positive().optional();
 /** A refinement, not an enum, so a union of the two timestamp forms names this message rather than its own. */
@@ -138,7 +138,7 @@ const OWN_PARAM = `\`authorizeParams\` never names a parameter the engine sends 
 const fields = z.array(z.strictObject({ name: z.string(), title: z.string().min(1, "a field's title says what to enter: give it words"),
   secret: z.literal(true).optional(), default: z.string().optional(),
   help: z.string().min(1, "a field's help is a line a person reads: give it words, or leave it out").optional(),
-  choices: z.array(z.string()).optional() })).optional();
+  choices: z.array(z.string()).optional(), optional: z.literal(true).optional() })).optional();
 const identify = z.strictObject({ request: request.optional(), id: value.optional(), name: value.optional(),
   lowercase: z.literal(true).optional(),
   rejectWhen: z.array(condition(whenObject.extend({ detail: z.string().optional() }))).optional() }).optional();
@@ -295,6 +295,14 @@ const CALLBACK_HEADER = 'no `http.headers` value names a callback value or a sav
 const CLIENT_REVOKE = "a `client` revoke on an OAuth 2 entry, its body naming `{token}`, its templates only `{token}`, `{clientId}`, `{clientSecret}` and plain fields, its URL no `{token}` or `{clientSecret}` and no `{clientId}` in its host, and `{clientSecret}` once (in `basic` or the body), never beside `clientAuth: 'none'`";
 const ONE_CHOSEN_HOST = 'at most one plain field with `choices` fills a host on each sign-in (two would let a live sign-in pair with a sandbox base): an environment that moves two hosts declares its live hosts';
 const PLACED = "a `params[].in` the operation's request has (a path parameter in its `path`, no body or form on a GET, never a body beside a form, only variables on GraphQL, a header a scalar, never `nullable`, never named `content-type`, `host` or a sign-in's credential header)";
+const NO_CONTENT_READ = "`noContent` only on a read (a GET, or `kind: 'read'`)";
+const NO_CONTENT_RESULT = '`noContent` only beside a `result` (an operation without one already answers an empty 2xx with null)';
+const OPTIONAL_PLAIN = '`optional` only on a plain field: a secret is the credential, never left blank';
+const OPTIONAL_ALONE = '`optional` never beside `default` or `choices`: a blank optional field sends nothing, which a default or a choice would fill';
+const OPTIONAL_HEADER = 'an `optional` field named only as a whole `http.headers` value (`\'{orgId}\'`): never in a URL, `send`, a body, a query or `connection.*`, so a host, a path or a credential never depends on whether it was typed';
+const OPTIONAL_WHOLE = 'an `http.headers` value that names an `optional` field is exactly its placeholder (`\'{orgId}\'`), with no other text';
+/** The names of an entry's optional fields. */
+const optionals = (entry: Entry) => (entry.fields ?? []).filter(field => field.optional).map(field => field.name);
 const JSON_PLACED = '`json: true` only on a request with a path and a `method` other than GET, with no `body` or `form` parameter (a GraphQL call and a body parameter send JSON already; a form is no JSON)';
 const runnable = {
   // The host the URL parser reads is then the host part every other rule reads.
@@ -468,6 +476,18 @@ const runnable = {
   [RESULT_LITERAL]: (entry: Entry) => operations(entry).every(op => op.result === undefined || !literalIn(op.result)),
   // A paged operation yields its records: a 404 is no record to answer null for.
   '`notFound` only on an operation with no `paging`': (entry: Entry) => operations(entry).every(op => op.paging === undefined || op.notFound === undefined),
+  [OPTIONAL_PLAIN]: (entry: Entry) => (entry.fields ?? []).every(field => !field.optional || !field.secret),
+  [OPTIONAL_ALONE]: (entry: Entry) => (entry.fields ?? []).every(field => !field.optional || (field.default === undefined && field.choices === undefined)),
+  [OPTIONAL_HEADER]: (entry: Entry) => {
+    const elsewhere = [...stringsIn({ ...entry, http: { ...entry.http, headers: {} } }).flatMap(placeholders),
+      ...reads(entry, 'connection.').map(name => name.slice('connection.'.length))];
+    return optionals(entry).every(name => !elsewhere.includes(name));
+  },
+  [OPTIONAL_WHOLE]: (entry: Entry) => Object.values(entry.http.headers ?? {})
+    .every(template => optionalIn(entry, template) !== undefined || !placeholders(template).some(name => optionals(entry).includes(name))),
+  // An empty 204 is read as nothing only where the engine would retry the call and a result says what something is.
+  [NO_CONTENT_READ]: (entry: Entry) => operations(entry).every(op => op.noContent === undefined || isRead(op)),
+  [NO_CONTENT_RESULT]: (entry: Entry) => operations(entry).every(op => op.noContent === undefined || op.result !== undefined),
   // A saved value would replace the field the person entered, which `Connected` types as a string.
   "`save` keys apart from the fields' names": (entry: Entry) =>
     Object.keys(entry.save ?? {}).every(name => !(entry.fields ?? []).some(field => field.name === name)),
@@ -849,6 +869,23 @@ test.each<[Rule, Entry]>([
   [REPEAT_SCOPE, defineProvider({ ...oauth2, scopes: { default: [], requireGranted: true }, auth: [{ ...oauth2.auth[0], repeat: ['scope'] }] })],
   [REPEAT_SCOPE, defineProvider({ ...oauth2, scopes: { default: ['a'] }, auth: [{ ...oauth2.auth[0], repeat: ['scope', 'redirect_uri'] }] })],
   // A named host's placeholder that is also a field with choices would be a chosen host read from the token answer.
+  ...([[OPTIONAL_PLAIN, [{ name: 'orgId', title: 'Org', secret: true, optional: true }], { 'x-org-id': '{orgId}' }],
+    [OPTIONAL_ALONE, [{ name: 'orgId', title: 'Org', default: 'main', optional: true }], { 'x-org-id': '{orgId}' }],
+    [OPTIONAL_ALONE, [{ name: 'orgId', title: 'Org', choices: ['a', 'b'], optional: true }], { 'x-org-id': '{orgId}' }],
+    [OPTIONAL_WHOLE, [{ name: 'orgId', title: 'Org', optional: true }], { 'x-org-id': 'org {orgId}' }],
+    [OPTIONAL_WHOLE, [{ name: 'orgId', title: 'Org', optional: true }, { name: 'team', title: 'Team' }], { 'x-org-id': '{orgId}{team}' }],
+  ] as const).map(([rule, fields, headers]): [Rule, Entry] => [rule, defineProvider({ ...key, auth: [{ kind: 'key' }], fields: [secret, ...fields], http: { ...key.http, headers } })]),
+  ...([{ baseUrl: 'https://{orgId}.example.test' }, { baseUrl: 'https://api.example.test/orgs/{orgId}' }] as const).map((http): [Rule, Entry] => [OPTIONAL_HEADER,
+    defineProvider({ ...key, auth: [{ kind: 'key' }], fields: [secret, { name: 'orgId', title: 'Org', optional: true }], http: { ...key.http, ...http, host: '*.example.test' } })]),
+  [OPTIONAL_HEADER, defineProvider({ ...key, auth: [{ kind: 'key', send: { header: 'x-api-key', value: '{orgId}:{apiKey}' } }],
+    fields: [secret, { name: 'orgId', title: 'Org', optional: true }], http: { ...key.http, headers: { 'x-org-id': '{orgId}' } } })],
+  [OPTIONAL_HEADER, defineProvider({ ...key, auth: [{ kind: 'key' }], fields: [secret, { name: 'orgId', title: 'Org', optional: true }],
+    identify: { request: { path: '/me' }, id: 'id', name: 'connection.orgId' } })],
+  ...([[NO_CONTENT_READ, { add: { method: 'POST', path: '/items', noContent: 'null', result: { id: 'string' } } }],
+    [NO_CONTENT_READ, { get: { kind: 'write', path: '/items', noContent: 'null', result: { id: 'string' } } }],
+    [NO_CONTENT_READ, { me: { graphql: 'query { me { id } }', noContent: 'null', result: { me: { id: 'string' } } } }],
+    [NO_CONTENT_RESULT, { list: { path: '/items', noContent: 'null' } }],
+  ] as const).map(([rule, operations]): [Rule, Entry] => [rule, defineProvider({ ...key, auth: [{ kind: 'key' }], fields: [secret], operations })]),
   ["`save` keys apart from the fields' names", defineProvider({ ...named, fields: [{ name: 'host', title: 'Host', choices: ['a.k.test'] }] })],
   ['at most one secret field in `fields`, exactly one on a key or token entry', defineProvider({ ...key, auth: [{ kind: 'key' }] })],
   ...([[{ name: 'token', title: 'Token', secret: true }], [secret, { name: 'token', title: 'Token' }]] as const).map((fields): [Rule, Entry] => [

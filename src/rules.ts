@@ -65,6 +65,10 @@ export function placed(entry: Entry, op: Operation, name: string, param: Param):
         && !Object.values(op.params ?? {}).some(each => each.in === (param.in === 'body' ? 'form' : 'body'))));
 }
 
+/** Whether the engine reads an operation as a read, which it retries: its `kind`, else a GET (GraphQL is a POST, so a
+ * write by default). */
+export const isRead = (op: Operation) => (op.kind === undefined ? !('graphql' in op) && (op.method ?? 'GET') === 'GET' : op.kind === 'read');
+
 /** Whether a request's `json` has a place: a path request that is no GET, with no body or form parameter. */
 export const jsonPlaced = (call: Call | Operation) => call.json === undefined || (!('graphql' in call) && (call.method ?? 'GET') !== 'GET'
   && !Object.values(('params' in call ? call.params : undefined) ?? {}).some(param => param.in === 'body' || param.in === 'form'));
@@ -118,6 +122,10 @@ export function placeholders(template: Template): string[] {
 
 /** The entry's fields that are not secret: what a connection keeps, and what fills a URL. */
 export const plainFields = (entry: Entry): Field[] => (entry.fields ?? []).filter(field => !field.secret);
+
+/** The optional plain field a template is exactly the placeholder of (`'{orgId}'`), whose header is left out whole when
+ * it is blank; the only place one may stand. */
+export const optionalIn = (entry: Entry, template: Template) => plainFields(entry).find(field => field.optional && template === `{${field.name}}`)?.name;
 
 /** A well-formed URL template: `https://`, an authority of ASCII letters, digits, `.`, `-` and `{name}`s with an optional
  * literal port, then `/` or the end. The URL parser ends an authority at `/`, `\`, `?` or `#`, reads userinfo before `@`

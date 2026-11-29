@@ -9,7 +9,9 @@ none and starts with a form, and an entry whose kind is not known in the types (
   whitespace with `TypeError('connect_field_required: <name>')` before anything is sent; nothing else passes through.
   A plain field with a `default` may be left out or blank, and takes the default; a value that is not a string (`5`,
   `null`) never does, and is `TypeError('connect_field_invalid: <name>')`. One with `choices` refuses any other value
-  with the same error, also before anything is sent. The result's `values` hold
+  with the same error, also before anything is sent. A plain field marked `optional` may be left out or blank, and is
+  kept as `''`: a header that is exactly its value (JumpCloud's `x-org-id` for a multi-tenant admin) is then not sent,
+  on identify or on any later call. The result's `values` hold
   the value used: `finishConnect(signInWith(intercom, 'key'), { secret: { accessToken }, fetch })` connects to
   Intercom's US host and answers `values.apiHost === 'api.intercom.io'`. A value that fills a host from `choices` is
   checked again on every send after the connect (a call, identify, a refresh, a revoke): one that is not exactly a

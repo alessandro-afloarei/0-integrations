@@ -4,11 +4,11 @@ import { randomBytes } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
-import { signInWith, type Entry } from '0-integrations/catalogue';
+import { signInWith, type Entry, type Operation } from '0-integrations/catalogue';
 import { tokenSource } from '0-integrations/oauth';
 import { fakeDelivery, fakeProvider, kitValues, type RecordedCall } from '0-integrations/testing';
 import { createVault } from '0-integrations/vault';
-import { answerLike, GOOD_KEY, NOT_RUN, openApp, sampleArgs, sentFor } from './support/derive.js';
+import { answerLike, GOOD_KEY, literalPaths, NOT_RUN, openApp, sampleArgs, sampled, sentFor } from './support/derive.js';
 import { loopbackFetch, openWorld, type World } from './support/world.js';
 
 const catalogue = JSON.parse(readFileSync(fileURLToPath(import.meta.resolve('0-integrations/catalogue.json')), 'utf8')) as Entry[];
@@ -118,11 +118,30 @@ describe.each(signIns)('$label', ({ entry, kind, first, one, label }) => {
     });
   }
 
+  // Each fixed value changed in turn, its parameter filled whole: the client refuses the call, and nothing is sent.
+  for (const [id, op] of operations) {
+    for (const [name, param] of Object.entries(op.params ?? {})) {
+      for (const path of literalPaths(param.type)) {
+        test(`refuses ${id} with its fixed ${[name, ...path].join('.')} changed, sending nothing`, async () => {
+          const holder: Record<string | number, unknown> = { [name]: sampled(param.type, true) };
+          const at = [name, ...path];
+          const last = at.pop() ?? name;
+          const into = at.reduce<Record<string | number, unknown>>((value, key) => value[key] as Record<string | number, unknown>, holder);
+          into[last] = typeof into[last] === 'boolean' ? !into[last] : 'kit-changed';
+          const before = world.seen.length;
+          const response = await call(id, { ...sampleArgs(op), ...holder });
+          expect([response.status, await response.json(), world.seen.length - before]).toEqual([400, { error: `param_invalid: ${name}` }, 0]);
+        });
+      }
+    }
+  }
+
   // The first read by the engine's own rule: its `kind`, else a GET that is no GraphQL query (a POST or a GraphQL read
   // included; a call that spends credits is a write, never retried).
-  const read = operations.find(([, op]) => (op.kind === undefined ? !('graphql' in op) && (op.method ?? 'GET') === 'GET' : op.kind === 'read'));
+  const reads = ([, op]: [string, Operation]) => (op.kind === undefined ? !('graphql' in op) && (op.method ?? 'GET') === 'GET' : op.kind === 'read');
+  const read = operations.find(reads);
+  const retries = one.http.retry !== undefined && one.http.retry.limit !== 0;
   if (read) {
-    const retries = one.http.retry !== undefined && one.http.retry.limit !== 0;
     test(retries ? 'retries a 429 that states its wait' : 'reports a 429, declaring no retry', async () => {
       // The read's own first request is answered 429: a 200 after it is the read sent again.
       let played = false;
@@ -136,6 +155,22 @@ describe.each(signIns)('$label', ({ entry, kind, first, one, label }) => {
       else expect([response.status, await response.json()]).toEqual([429, { error: 'rate_limited' }]);
     });
   } else test.skip('is not sent a 429: the sign-in has no read to call');
+
+  // The first write by the same rule, answered 429 with a short stated wait: reported, and never sent again.
+  const write = operations.find(entry => !reads(entry));
+  if (write) {
+    test(retries ? 'reports a 429 on its first write, sent once' : 'reports a 429 on its first write, declaring no retry', async () => {
+      const own = (asked: RecordedCall) => !credential(asked) && sentFor(write[1])(asked);
+      let played = 0;
+      world.script(own, (_request, response) => {
+        played += 1;
+        response.writeHead(429, { 'retry-after': '0.01', 'content-type': 'application/json' }).end('{}');
+      });
+      const before = world.seen.length;
+      const response = await call(write[0], sampleArgs(write[1]));
+      expect([played, world.seen.slice(before).filter(own).length, response.status]).toEqual([1, 1, 429]);
+    });
+  } else test.skip('is not sent a 429 on a write: the sign-in has no write to call');
 
   if (webhook) {
     test('takes a delivery signed as declared, refuses it tampered, and reads a replay by its delivery id', async () => {

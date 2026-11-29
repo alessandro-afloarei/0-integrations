@@ -81,6 +81,18 @@ const kept = defineProvider({ ...minted, save: { account: 'id' }, http: { baseUr
 const regional = defineProvider({ id: 'regional', name: 'Regional', fields: [{ name: 'sub', title: 'Sub' }, { name: 'region', title: 'Region' }, { name: 'apiKey', title: 'Key', secret: true }],
   auth: [{ kind: 'key', send: { header: 'x-auth' } }], http: { baseUrl: 'https://{sub}.regional.test', host: '*.regional.test', headers: { 'x-region': '{region}' } },
   identify: { request: { path: '/me' } } });
+/** A plain field that may be left blank: its whole-value header is then not sent. */
+const tenancy = defineProvider({ id: 'tenancy', name: 'Tenancy', fields: [{ name: 'apiKey', title: 'Key', secret: true }, { name: 'orgId', title: 'Organization', optional: true }],
+  auth: [{ kind: 'key', send: { header: 'x-api-key' } }], http: { baseUrl: 'https://api.tenancy.test', headers: { 'x-org-id': '{orgId}' } }, identify: { request: { path: '/me' }, id: 'id' } });
+/** An OAuth 2 entry whose one plain field is optional: every call may leave `values` out. */
+const parented = defineProvider({ id: 'parented', name: 'Parented', fields: [{ name: 'orgId', title: 'Organization', optional: true }],
+  auth: [{ kind: 'oauth2', authorizeUrl: 'https://auth.parented.test/authorize', tokenUrl: 'https://auth.parented.test/token' }], scopes: { default: [] },
+  revoke: { url: 'https://auth.parented.test/revoke', token: ['refresh', 'access'] },
+  http: { baseUrl: 'https://api.parented.test', headers: { 'x-org-id': '{orgId}' } }, identify: { request: { path: '/me' }, id: 'id' } });
+/** Values whose optional field answers a value on its first read and blank after: one read decides presence and value. */
+const fickle = () => { let reads = 0; return { get orgId() { reads += 1; return reads === 1 ? 'org-1' : ''; } }; };
+/** The stub fetch, keeping the `x-org-id` each request sent. */
+const orgSent = (w: Watcher, sent: (string | null)[]) => (async (input: Request) => { sent.push(input.headers.get('x-org-id')); return w.fetch(input); }) as typeof fetch;
 
 /** OAuth 2 entries whose URLs and headers name no `{clientId}`: no template sees a blank id, one of each kind of revoke. */
 const bareBase = { ...oauthBase, http: { baseUrl: oauthBase.http.baseUrl, host: oauthBase.http.host } } as const;
@@ -216,6 +228,39 @@ const cases: Case[] = [
   { name: 'startConnect given a blank client id', run: async w => startConnect(bare, w.wrap({ clientId: '', redirectUri: CB, state: 's', values: { sub: 'acme' } }, 'input')), refused: BLANK_ID },
   { name: 'an OAuth finish given a blank client id', run: async w => finishConnect(bare, w.wrap({ client: { clientId: '', clientSecret: 's' }, code: 'k', redirectUri: CB, codeVerifier: 'v', fetch: w.fetch,
     onRevokeFailed: () => undefined, values: { sub: 'acme' } }, 'input')), refused: BLANK_ID },
+  { name: "a call whose optional field's getter answers a value, then blank: read once, the value sent", run: async w => {
+    const sent: (string | null)[] = [];
+    await built(w, tenancy, { values: fickle(), fetch: orgSent(w, sent) }).request('/a', {});
+    return sent;
+  }, check: result => { expect(result).toEqual(['org-1']); } },
+  { name: "a key finish whose optional field's getter answers a value, then blank: read once, the value sent", run: async w => {
+    const sent: (string | null)[] = [];
+    await finishConnect(tenancy, w.wrap({ secret: { apiKey: 'k' }, fetch: orgSent(w, sent), values: fickle() }, 'input'));
+    return sent;
+  }, check: result => { expect(result).toEqual(['org-1']); } },
+  { name: 'a call with no values on an entry whose plain fields are all optional: no header for the optional field', run: async w => {
+    const sent: (string | null)[] = [];
+    await built(w, tenancy, { fetch: orgSent(w, sent) }).request('/a', {});
+    return sent;
+  }, check: result => { expect(result).toEqual([null]); } },
+  { name: 'a key finish with no values on an entry whose plain fields are all optional: no header on identify', run: async w => {
+    const sent: (string | null)[] = [];
+    await finishConnect(tenancy, w.wrap({ secret: { apiKey: 'k' }, fetch: orgSent(w, sent) }, 'input'));
+    return sent;
+  }, check: result => { expect(result).toEqual([null]); } },
+  { name: 'a refresh and a revoke with no values on an entry whose plain fields are all optional: no header on either', run: async w => {
+    const sent: (string | null)[] = [];
+    // A token request's fetch is given a URL and its init, not a Request.
+    const fetch = (async (input: string, init?: RequestInit) => { sent.push(new Request(input, init).headers.get('x-org-id')); return w.fetch(input); }) as typeof globalThis.fetch;
+    await refreshGrant(parented, w.wrap({ clientId: 'c', clientSecret: 's' }, 'client'), 'r', w.wrap({ fetch }, 'input'));
+    w.phase();
+    await revokeGrant(parented, w.wrap({ refreshToken: 'r', client: { clientId: 'c', clientSecret: 's' }, fetch }, 'input'));
+    return sent;
+  }, check: result => { expect(result).toEqual([null, null]); } },
+  { name: 'a call given an optional field with an LF', run: call(tenancy, { values: { orgId: 'o\nrg' } }), refused: /header_value_invalid/u },
+  { name: 'a call given an optional field that is an object', run: call(tenancy, { values: { orgId: { id: 1 } } }), refused: /template_missing/u },
+  { name: 'a key finish given an optional field with an LF', run: async w => finishConnect(tenancy, w.wrap({ secret: { apiKey: 'k' }, fetch: w.fetch, values: { orgId: 'o\nrg' } }, 'input')),
+    refused: /header_value_invalid/u },
   { name: 'exchangeCode under raw Basic', run: async w => exchangeCode(raw, w.wrap({ clientId: 'c', clientSecret: 's' }, 'client'), w.wrap({ code: 'k', redirectUri: CB, codeVerifier: 'v', fetch: w.fetch, values: { sub: 'acme' } }, 'input')) },
   { name: 'exchangeCode under raw Basic given a client id holding `:`', run: async w => exchangeCode(raw, w.wrap(colonClient, 'client'), w.wrap({ code: 'k', redirectUri: CB, codeVerifier: 'v', fetch: w.fetch, values: { sub: 'acme' } }, 'input')),
     refused: COLON_ID },
