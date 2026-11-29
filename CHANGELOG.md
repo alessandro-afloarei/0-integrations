@@ -26,8 +26,8 @@ Nothing here is released yet.
   and a body time read that copy: a buffer the app shares and rewrites, a `rawBody` getter, or a body whose `valueOf`,
   getters or methods hand over other or shared memory, cannot hand them different bytes. `challengeAnswer` echoes and
   verifies one such copy. A `rawBody` is a `Uint8Array`, a `Buffer`, an `ArrayBuffer`, or a string read as UTF-8;
-  anything else (a list, a `DataView`, a `SharedArrayBuffer`) is `false`, and null for `challengeAnswer`, `deliveryId`
-  and `eventIds`.
+  memory another thread may change (a `SharedArrayBuffer`, or a view over one) and anything else (a list, a `DataView`)
+  is `false`, and null for `challengeAnswer`, `deliveryId` and `eventIds`.
 - New: a webhook timestamp may be read from the signed body (`timestamp.path`) where the page asks a check of it;
   Toggl Track checks its deliveries' age.
 - New: `clientAuth: 'basicRaw'` sends an OAuth 2 client's id and secret raw in HTTP Basic, where the provider's page
