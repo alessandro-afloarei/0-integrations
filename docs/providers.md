@@ -1,7 +1,7 @@
 # Providers
 
 Generated from `src/catalogue/` by `pnpm providers`: do not edit. 254 providers: 254 declared, 0 recorded;
-1457 typed operations; webhooks: basic 6, ed25519 1, hmac 84, standard 13, token 12. What waits is in the [waiting list](waiting-list.md).
+1457 typed operations; webhooks: basic 6, ed25519 1, hmac 85, standard 13, token 12. What waits is in the [waiting list](waiting-list.md).
 
 | Provider | Categories | Sign-in | Operations | Webhook | Tier |
 |---|---|---|---|---|---|
@@ -33,7 +33,7 @@ Generated from `src/catalogue/` by `pnpm providers`: do not edit. 254 providers:
 | [Braintree](https://developer.paypal.com/braintree/graphql/guides/making_api_calls/) | finance | key | customers.search, customers.get, customers.create, customers.update, transactions.search, transactions.get, subscriptions.search, subscriptions.get, plans.list | — | declared |
 | [Braze](https://www.braze.com/docs/api/basics) | marketing | key | segments.list, users.search, users.create, campaigns.list, campaigns.get | — | declared |
 | [Breakcold](https://docs.breakcold.com/api/authentication) | crm | key | — | hmac | declared |
-| [Breezy HR](https://developer.breezy.hr/reference/authorization) | hr | key | companies.list, positions.list, positions.get, candidates.list, candidates.get, candidates.create, notes.create | — | declared |
+| [Breezy HR](https://developer.breezy.hr/reference/authorization) | hr | key | companies.list, positions.list, positions.get, candidates.list, candidates.get, candidates.create, notes.create | hmac | declared |
 | [Brevo](https://developers.brevo.com/docs/apps-public-apps) | mail | OAuth 2, key, token | emails.list, emails.get, domains.list, emails.create | token | declared |
 | [Brex](https://developer.brex.com/guides/partner_authentication) | finance | OAuth 2, key | accounts.list, accounts.get, transactions.list, cards.list, users.list, vendors.list, vendors.get, vendors.create | standard | declared |
 | [Buffer](https://developers.buffer.com/guides/authentication.html) | marketing | OAuth 2, key | channels.list, posts.list, posts.get | — | declared |
