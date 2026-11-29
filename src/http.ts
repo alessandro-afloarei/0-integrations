@@ -316,12 +316,14 @@ export function preflight(entry: Entry, values: Values, clientId?: string): Head
 }
 
 /** The base a declared call names (`Call.base`), as an app's own base: one of `http.bases`, used as written, so one with a
- * placeholder is refused; the client checks every declared URL before it sends (`checkHosts`). */
+ * placeholder is refused, and a URL `sendable` refuses (a port past 65535) is `base_host_refused` here, before a
+ * credential is read; the client checks every declared URL before it sends (`checkHosts`). */
 export function callBase(entry: Entry, { base }: Pick<Call, 'base'>): { baseUrl?: string } {
   if (base === undefined) return {};
   const baseUrl = Object.hasOwn(entry.http.bases ?? {}, base) ? entry.http.bases?.[base] : undefined;
   if (baseUrl === undefined) throw new TypeError(`base_unknown: ${base}`);
   if (placeholders(baseUrl).length > 0) throw new TypeError(`base_templated: ${base}`);
+  sendable(entry, baseUrl);
   return { baseUrl };
 }
 

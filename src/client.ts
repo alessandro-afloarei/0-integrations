@@ -162,9 +162,11 @@ export function client<const E extends Entry>(entry: E, options: ClientOptions &
   const operations = Object.entries(entry.operations ?? {});
   const clash = clashing(operations.map(([id]) => id));
   if (clash !== undefined) refuse(`operation_clash: ${clash}`);
-  // A named base that is no fixed URL, and a parameter or a body with no place: before the client id and the token.
+  // A named base that is no fixed URL, resolved once and kept, and a parameter or a body with no place: before the
+  // client id and the token.
+  const bases = new Map<string, string | undefined>();
   for (const [id, op] of operations) {
-    callBase(entry, op);
+    bases.set(id, callBase(entry, op).baseUrl);
     for (const [name, param] of Object.entries(op.params ?? {})) if (!placed(entry, op, name, param)) refuse(`param_unplaced: ${id} ${name}`);
     if (!jsonPlaced(op)) refuse(`json_unplaced: ${id}`);
     if (!bytesPlaced(op)) refuse(`bytes_unplaced: ${id}`);
@@ -180,7 +182,7 @@ export function client<const E extends Entry>(entry: E, options: ClientOptions &
 
   function operation(id: string, op: Operation) {
     const { paging, records, result } = op;
-    const { baseUrl } = callBase(entry, op);
+    const baseUrl = bases.get(id);
     const on = baseUrl === undefined ? http : http.at(baseUrl);
     for (const path of op.anyOf?.flat() ?? []) if (argumentShape(op, path) === undefined) refuse(`param_group_unknown: ${id} ${path}`);
     // An empty set is always given whole, so it would let every call through.

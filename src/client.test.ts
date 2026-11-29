@@ -1154,3 +1154,23 @@ test('a JSON body whose object declares the keys toString, valueOf and construct
   await client(keyed, { token: 'k', fetch }).items.create({ item: { toString: 'a', valueOf: 'b', constructor: 'c' } });
   expect(sent.map(one => JSON.parse(one.body.toString('utf8')) as unknown)).toEqual([{ item: { toString: 'a', valueOf: 'b', constructor: 'c' } }]);
 });
+
+test('hostile: an operation on a named base the URL parser refuses (a port past 65535) is base_host_refused when its client is built, with zero token reads, zero client id reads and zero requests', () => {
+  const reads = { token: 0, clientId: 0 };
+  const { sent, fetch } = recording();
+  const entry = { id: 'w', name: 'W', auth: [{ kind: 'key' }], http: { baseUrl: BASE, bases: { upload: 'https://upload.test:99999/v1' } },
+    operations: { op: { base: 'upload', path: '/a' } } } as Entry;
+  const options = { fetch, get token() { reads.token += 1; return 'k'; }, get clientId() { reads.clientId += 1; return 'c'; } };
+  expect(() => client(entry, options as never)).toThrow(new TypeError('base_host_refused: w'));
+  expect({ ...reads, requests: sent.length }).toEqual({ token: 0, clientId: 0, requests: 0 });
+});
+
+test("an operation's named base is read once, when its client is built: a base that a getter changes afterwards is never sent to", async () => {
+  const { sent, fetch } = recording(() => Response.json({}));
+  let reads = 0;
+  const op = { path: '/a', get base() { reads += 1; return reads === 1 ? 'upload' : 'other'; } };
+  const entry = { id: 'w', name: 'W', auth: [{ kind: 'key' }], http: { baseUrl: BASE, bases: { upload: 'https://upload.test/v1', other: 'https://other.test/v1' } },
+    operations: { op } } as unknown as Entry;
+  await (client(entry, { token: 'k', fetch }) as unknown as { op: () => Promise<unknown> }).op();
+  expect([reads, sent.map(one => one.url)]).toEqual([1, ['https://upload.test/v1/a']]);
+});

@@ -1126,8 +1126,9 @@ type Shape = 'string' | 'integer' | 'number' | 'boolean' | 'unknown' | 'bytes' |
   on the page that reaches the count.
 - An operation's `base` names a fixed value of `http.bases`: its request goes there with the sign-in's credential and
   the entry's headers, as identify's on a base does, and a same-origin redirect is read from that base's origin.
-  `client()` refuses a name the entry does not declare (`base_unknown: <name>`) and a value with a placeholder
-  (`base_templated: <name>`) when it is built, before the client id and the token are read. An app's own `baseUrl`
+  `client()` refuses a name the entry does not declare (`base_unknown: <name>`), a value with a placeholder
+  (`base_templated: <name>`) and one the URL parser refuses or that is no https URL (`base_host_refused: <id>`) when it
+  is built, before the client id and the token are read, and sends to the base it resolved then. An app's own `baseUrl`
   replaces the entry's base only, never a named one. A paged operation on a base reads its next links on that base's
   origin.
 - There are no sync concepts here: no parent and child streams, no incremental cursors, no transforms. An app calls an

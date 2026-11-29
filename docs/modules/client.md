@@ -165,8 +165,9 @@ An operation's dotted id is a path on the client: `'pages.markdown'` is `api.pag
   as a page with no records; any other empty answer to it is still `invalid_response`.
 - An operation declared on a named base (`base: 'api'`, one of `http.bases`) is sent there with the same credential and
   headers; a redirect it answers is followed only on that base's origin, and a paged one's next links are read there.
-  A name the entry does not declare, or a base with a placeholder, is `TypeError('base_unknown: <name>')` or
-  `TypeError('base_templated: <name>')` when the client is built, before the token is read.
+  A name the entry does not declare, a base with a placeholder, or one the URL parser refuses is
+  `TypeError('base_unknown: <name>')`, `TypeError('base_templated: <name>')` or `TypeError('base_host_refused: <id>')`
+  when the client is built, before the token is read.
 - A multipart operation sends its form arguments as `multipart/form-data` parts in the order the entry declares them: a
   file part takes a `Blob` (a `File`'s name is its filename; `fs.openAsBlob(path)` reads one from disk as it is sent,
   without holding it in memory: keep the file unchanged until the call ends), any other a string, a number, a boolean, or an object or list sent as its JSON. A string, a byte array
