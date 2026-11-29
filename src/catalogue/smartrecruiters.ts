@@ -1,9 +1,9 @@
 import { defineProvider } from '../catalogue.js';
 
 /** SmartRecruiters (Customer API): the organization's own API key, which reaches all its data, or its own OAuth client
- * credentials; the code flow is not documented. Both can also read candidates' screening answers, attachments and
- * offers; the entry declares none. 10 requests a second per credential, and a 429 is retried:
- * https://developers.smartrecruiters.com/docs/throttling-policies */
+ * credentials; the code flow is not documented. Both can also read candidates' screening answers and attachments, and
+ * the key offers too; the entry declares none:
+ * https://developers.smartrecruiters.com/docs/access-scopes */
 const ref = 'https://developers.smartrecruiters.com/reference';
 const limit = { limit: { in: 'query', type: 'integer', description: '10 by default (100 for users), at most 100.' } } as const;
 const candidate = { id: 'string', 'internal?': 'boolean', 'firstName?': 'string', 'lastName?': 'string', 'email?': 'string',
@@ -17,12 +17,18 @@ export const smartrecruiters = defineProvider({
   categories: ['hr'],
   fields: [{ name: 'apiKey', title: 'API key', secret: true,
     help: 'For your own SmartRecruiters organization: an API key an administrator makes in Credential Manager (New Credential, API Key). It reaches all of the organization\'s data.' }],
+  // An administrator makes the key: https://developers.smartrecruiters.com/docs/authentication-api-key
   auth: [{ kind: 'key', send: { header: 'x-smarttoken' } },
+  // The client credentials grant, with a System role and scopes:
+  // https://developers.smartrecruiters.com/docs/authentication-oauth-client-credential
   { kind: 'token', fields: [{ name: 'clientId', title: 'Client ID' }, { name: 'clientSecret', title: 'Client secret', secret: true,
     help: `For your own organization: an OAuth client ID from Credential Manager, with a System role and the scopes ${scopes} (users and configuration need an Admin role).` }],
   request: { url: 'https://api.smartrecruiters.com/identity/oauth/token',
     body: { grant_type: 'client_credentials', client_id: '{clientId}', client_secret: '{clientSecret}' } } }],
-  http: { baseUrl: 'https://api.smartrecruiters.com', minIntervalMs: 100, retry: {} },
+  // 10 requests a second per credential, a 429 retried, and requests given at least 128 s to answer:
+  // https://developers.smartrecruiters.com/docs/throttling-policies
+  // https://developers.smartrecruiters.com/docs/rate-limiting
+  http: { baseUrl: 'https://api.smartrecruiters.com', timeoutMs: 128_000, minIntervalMs: 100, retry: {} },
   errors: { detail: 'errors.0.code' },
   // The user it answers for a key or a client credential is not stated: a credential check.
   identify: { request: { path: '/user-api/v201804/users/me' } },
