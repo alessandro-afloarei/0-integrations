@@ -22,6 +22,13 @@ export const personio = defineProvider({
   http: { baseUrl: 'https://api.personio.de/v2' },
   // No endpoint names the company: a credential check on the smallest persons read.
   identify: { request: { path: '/persons', query: { limit: '1' } } },
+  // Comma-separated hex signatures, one per secret in use (two while a secret rotates), over `{timestamp}.{body}` with
+  // the secret verbatim; "A 5-minute tolerance is recommended". The envelope carries no delivery id, so nothing dedupes
+  // a redelivery. Its `payload`, "The contents of the webhook event, varies per event type", names records by id alone
+  // in every catalogue example (a person, an employment, an absence period, a document):
+  // https://developer.personio.de/reference/webhooks
+  webhook: { kind: 'hmac', header: 'x-personio-webhook-signature', between: ',', signed: '{timestamp}.{body}',
+    timestamp: { header: 'x-personio-webhook-timestamp', unit: 'iso8601' } },
   paging: { next: { kind: 'nextUrl', next: '_meta.links.next.href' } },
   operations: {
     'persons.list': { docs: `${ref}/get_v2-persons`, path: '/persons', paging: 'next', records: '_data',
