@@ -5,7 +5,8 @@
 Nothing here is released yet.
 
 - New: a webhook may sign a timestamp whose age it never compares (`timestamp.unchecked`), where the page asks no
-  check; the timestamp must still be epoch digits, and any other text is refused. Qonto and Dixa verify their webhooks.
+  check; the timestamp must still be epoch digits, and any other text is refused. A replay of the same bytes then
+  verifies: an app dedupes on `deliveryId` where the entry declares one. Qonto and Dixa verify their webhooks.
 - New: `webhook.between` reads a signature header that carries several signatures, any of which may match; Orb and
   Paddle verify their webhooks, a secret rotation included. A header sent as several lines is read as the platform
   joins them, with `, `; with another separator only what that separator splits is compared.
@@ -13,6 +14,11 @@ Nothing here is released yet.
   (`timestamp.unchecked`). Close names no delivery id: a replay of the same bytes verifies.
 - Breaking: Breakcold's webhook no longer refuses a delivery older than 300 seconds: its page asks no check
   (`timestamp.unchecked`). An app dedupes on `deliveryId` (the signed body's `eventId`).
+- Breaking: Customer.io's webhook no longer refuses a delivery older than 300 seconds: its page asks no check
+  (`timestamp.unchecked`). An app dedupes on `deliveryId` (the signed body's `event_id`).
+- New: Typefully verifies its webhook (`X-Typefully-Signature`, `sha256=` and the hex HMAC-SHA256 of
+  `{timestamp}.{body}`), its timestamp checked within the library's 300 seconds: its page asks for a recent one and
+  states no window. It names no delivery id.
 - Breaking: Stripe sends `Stripe-Version: 2026-11-18.endive` on every request. Its sign-in check (`GET /v1/balance`)
   now carries it; an app's own raw calls through the library get this version instead of the account's default. An
   app that needs another version on a call passes its own `stripe-version` header on that call, which overrides it.
