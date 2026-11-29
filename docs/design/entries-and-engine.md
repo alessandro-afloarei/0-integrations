@@ -1171,8 +1171,8 @@ reconciliation, journal entries, payroll, webhook management, checkout and hoste
 `hr` has four halves: an HR system, a payroll product or a directory declares the people half; an applicant-tracking
 product the recruiting half; a time-tracking or scheduling product the time half; a performance, engagement or learning
 product the performance and learning half; one half unless its pages hold two. Each slot is one object, as in `support`.
-A directory (Okta, JumpCloud, OneLogin) declares the people half's reads. A background-check tool declares its cases as
-`<candidates>.list` and `.get`, reads that hold identifiers and a status only.
+A directory declares the people half's reads. A background-check tool declares its cases as `<candidates>.list` and
+`.get`, reads that hold identifiers and a status only.
 
 Nothing that acts on a person or pays is declared: a hire, a termination, an onboarding or an offboarding; a person
 create or update in any half (a create hires, invites or takes a paid seat; an update can change pay, a manager or
@@ -1180,17 +1180,15 @@ access), whatever flag stops its mail; an offer, a rejection, a stage move, a me
 a job published; an approval of time off, a timesheet or an expense; a payroll run; a shift published; an enrolment (it
 grants access and may mail); praise, points or a bonus given; an invite, a deactivation or a password; a background
 check ordered (it bills and mails the applicant). They are rows under
-[Declared in part](../waiting-list.md#declared-in-part). A `<timeOff>.create` is declared only where the page says that
-a create, with the entry's [literal](#operations) where it sends one (Deel's `status: 'REQUESTED'`, Connecteam's
-`status: 'pending'`), awaits approval whatever the account's policy (Deputy's leave sent without a `Status`); it never
+[Declared in part](../waiting-list.md#declared-in-part). A `<timeOff>.create` is declared only where the page says that a create,
+with the entry's [literal](#operations) where it sends one, awaits approval whatever the account's policy; it never
 records an approved absence, so a value that approves it is never offered, and a create that a type with no approval
 step records at once is not declared. Its leading comment says the call creates a request its approvers see. A
-`<candidates>.create` is declared only where the page says no mail goes to the candidate (Recruitee's) or a literal
-stops it (Breezy HR's `origin: 'sourced'`); a `<notes>.create` only where it stays internal, a literal fixing the
-visibility where the page offers one, and the page's flag that notifies nobody fixed where there is one; a
-`<goals>.create` only as a forced draft (Lattice's `isDraft: true`). A `<timeEntries>.create`, and an update the page
-says merges, are declared: they record hours and move no money. A read is declared with any parameter that would make it
-act fixed by a literal.
+`<candidates>.create` is declared only where the page says no mail goes to the candidate or a literal stops it; a
+`<notes>.create` only where it stays internal, a literal fixing the visibility where the page offers one, and the page's
+flag that notifies nobody fixed where there is one; a `<goals>.create` only as a forced draft. A `<timeEntries>.create`,
+and an update the page says merges, are declared: they record hours and move no money. A read is declared with any
+parameter that would make it act fixed by a literal.
 
 No result declares sensitive personal data: a national id or social security number, bank details, a salary or any pay
 amount, a date of birth, a home address, health data, a background check's result, an equal-opportunity or demographic
