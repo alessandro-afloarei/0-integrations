@@ -24,8 +24,8 @@ export const unthread = defineProvider({
     help: 'A service account\'s key: project-scoped from Setup > Service Accounts, or tenant-wide from Workspace Settings > Service Accounts (platform admins and owners). It has the permissions you give the service account.' }],
   auth: [{ kind: 'key', send: { header: 'x-api-key' } }],
   http: { baseUrl: 'https://api.unthread.io/api' },
-  // No account endpoint: a credential check on the conversations list.
-  identify: { request: { method: 'POST', path: '/conversations/list' } },
+  // No account endpoint: a credential check on the conversations list, sent `{}` (every request body is JSON).
+  identify: { request: { method: 'POST', path: '/conversations/list', json: true } },
   webhook: { kind: 'hmac', header: 'x-unthread-signature', deliveryId: { body: ['eventId'] } },
   paging: { cursor: { kind: 'cursor', next: 'cursors.next', more: 'cursors.hasNext', send: { body: 'cursor' } } },
   operations: {

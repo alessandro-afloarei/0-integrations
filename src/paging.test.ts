@@ -86,6 +86,31 @@ test('walk follows a next link to the base itself with its query', async () => {
   expect(fake.calls.map(call => call.url)).toEqual(['https://api.acme.test/v1/items?top=2', 'https://api.acme.test/v1/items?page=2']);
 });
 
+test('a next-link walk with `more`: a falsy flag ends it whatever `next` holds; a truthy one with no link is cursor_missing', async () => {
+  const shape = { kind: 'nextUrl', next: 'next', more: 'has_more' } as const;
+  const run = async (...answers: unknown[]) => {
+    const fake = fakeFetch([{ url: /https:/, respond: sequence(...answers.map(answer => () => Response.json(answer))) }]);
+    const pages: unknown[] = [];
+    const ended = await (async () => { for await (const page of walk(createClient(acme, { token, fetch: fake.fetch }), shape, '/accounts')) pages.push(page); })()
+      .then(() => 'done', (error: unknown) => error);
+    return { ended, pages: pages.length, urls: fake.calls.map(call => call.url) };
+  };
+  const next = 'https://api.acme.test/accounts?cursor=c2';
+  expect(await run({ has_more: true, next }, { has_more: false, next: 'https://api.acme.test/accounts?cursor=c3' }))
+    .toEqual({ ended: 'done', pages: 2, urls: ['https://api.acme.test/accounts', next] });
+  // A falsy flag ends the walk before the link is read: a foreign one is never followed, nor refused.
+  expect(await run({ has_more: false, next: 'https://evil.test/x' })).toEqual({ ended: 'done', pages: 1, urls: ['https://api.acme.test/accounts'] });
+  for (const last of [{ has_more: true, next: null }, { has_more: true }]) {
+    const { ended, ...rest } = await run({ has_more: true, next }, last);
+    expect(ended).toMatchObject({ code: 'invalid_response', detail: 'cursor_missing' });
+    expect(rest).toEqual({ pages: 1, urls: ['https://api.acme.test/accounts', next] });
+  }
+  // Without `more` a missing link still ends the walk, and a link with a falsy flag beside it is followed.
+  const plain = fakeFetch([{ url: /https:/, respond: sequence(() => Response.json({ has_more: false, next }), () => Response.json({ next: null })) }]);
+  for await (const page of walk(createClient(acme, { token, fetch: plain.fetch }), { kind: 'nextUrl', next: 'next' }, '/accounts')) expect(page).toBeTypeOf('object');
+  expect(plain.calls).toHaveLength(2);
+});
+
 test("a next link that leaves the base's origin or path is an error, never a request", async () => {
   for (const [baseUrl, pathPrefix, link] of [['https://api.acme.test', '/', 'https://evil.test/me/x?page=2'],
     ['https://api.acme.test/v1', '', 'https://api.acme.test/v1evil/me/x'], ['https://api.acme.test/v1', 'me/', 'https://api.acme.test/v1evil/me/x'],

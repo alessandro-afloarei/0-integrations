@@ -12,7 +12,7 @@ import { callBase, credentialOf, filledBase } from '../http.js';
 import { refreshGrant, revokeGrant } from '../oauth.js';
 import { retryPolicy } from '../http-response.js';
 import { BAD_KEY, catalogueEntries, catalogueRecordings, GOOD_KEY, recordedSignIn, replayProblem, signIn } from '../kit.test-support.js';
-import { argumentShape, callbackDerived, callbackNames, callbackRefused, clashing, declaredUrls, ENGINE_PARAMS, hostPart, hostSplit, isLiteral, namedHosts, oauthUrls, pagedParam, pagedRecords, pagingPlaced, placed, placeholders, shapeAt } from '../rules.js';
+import { argumentShape, callbackDerived, callbackNames, callbackRefused, clashing, declaredUrls, ENGINE_PARAMS, hostPart, hostSplit, isLiteral, jsonPlaced, namedHosts, oauthUrls, pagedParam, pagedRecords, pagingPlaced, placed, placeholders, shapeAt } from '../rules.js';
 import { fakeDelivery, fakeFetch, fakeProvider, kitValues } from '../testing.js';
 import { tierOf } from '../tier.js';
 import { challengeAnswer, verifyWebhook } from '../webhooks.js';
@@ -51,7 +51,7 @@ const send = z.union([z.strictObject({ header: headerName, value: template.regex
 const value = z.union([z.string(), z.array(z.string())]);
 const method = z.enum(['GET', 'POST', 'PUT', 'PATCH', 'DELETE']);
 const request = z.strictObject({ method: method.optional(), path: template.optional(),
-  query: z.record(z.string(), z.string()).optional(), graphql: z.string().optional(), base: z.string().optional() });
+  query: z.record(z.string(), z.string()).optional(), graphql: z.string().optional(), base: z.string().optional(), json: z.literal(true).optional() });
 const ONE_VALUE_ENUM = 'an enum lists two or more values: write the one value as the type';
 const EMPTY_LITERAL = 'a literal type is the one value a caller sends: an empty string is none';
 /** A type name, a literal (`true`, `false`, another string), a list or an object. */
@@ -76,7 +76,7 @@ const operationParts = { docs: https.optional(), kind: z.enum(['read', 'write', 
     .refine(params => Object.entries(params).every(([name, param]) => param.in !== 'header' || headerName.safeParse(name).success), headerMessage)
     .optional(),
   result: shape.optional(), records: z.string().optional(), paging: z.string().optional(), notFound: z.literal('null').optional(),
-  anyOf: z.array(z.array(z.string())).optional() };
+  anyOf: z.array(z.array(z.string())).optional(), json: z.literal(true).optional() };
 const toleranceSeconds = z.number().int().positive().optional();
 /** A refinement, not an enum, so a union of the two timestamp forms names this message rather than its own. */
 const unit = z.string().refine(value => ['epochMs', 'iso8601'].includes(value),
@@ -206,7 +206,7 @@ const entrySchema = z.strictObject({
     z.strictObject({ kind: z.literal('last'), next: z.string().min(1, "a `last` shape's `next` is the key of the last record that holds the next value: give it one"),
       send: where, list: z.string().optional(), more: z.string().optional() }),
     z.strictObject({ kind: z.literal('linkHeader'), pathPrefix }),
-    z.strictObject({ kind: z.literal('nextUrl'), next: z.string(), pathPrefix }),
+    z.strictObject({ kind: z.literal('nextUrl'), next: z.string(), more: z.string().optional(), pathPrefix }),
   ])).optional(),
   operations: z.record(z.string(), z.union([z.strictObject({ method: method.optional(), path: template, ...operationParts }),
     z.strictObject({ graphql: z.string(), ...operationParts })])).optional(),
@@ -279,6 +279,7 @@ const CALLBACK_HEADER = 'no `http.headers` value names a callback value or a sav
 const CLIENT_REVOKE = "a `client` revoke on an OAuth 2 entry, its body naming `{token}`, its templates only `{token}`, `{clientId}`, `{clientSecret}` and plain fields, its URL no `{token}` or `{clientSecret}` and no `{clientId}` in its host, and `{clientSecret}` once (in `basic` or the body), never beside `clientAuth: 'none'`";
 const ONE_CHOSEN_HOST = 'at most one plain field with `choices` fills a host on each sign-in (two would let a live sign-in pair with a sandbox base): an environment that moves two hosts declares its live hosts';
 const PLACED = "a `params[].in` the operation's request has (a path parameter in its `path`, no body or form on a GET, never a body beside a form, only variables on GraphQL, a header a scalar, never `nullable`, never named `content-type`, `host` or a sign-in's credential header)";
+const JSON_PLACED = '`json: true` only on a request with a path and a `method` other than GET, with no `body` or `form` parameter (a GraphQL call and a body parameter send JSON already; a form is no JSON)';
 const runnable = {
   // The host the URL parser reads is then the host part every other rule reads.
   [WELL_FORMED_URLS]: (entry: Entry) => declaredUrls(entry).every(url => hostPart(url) !== undefined),
@@ -418,6 +419,8 @@ const runnable = {
   // A parameter with no place in the request would be left off it silently.
   [PLACED]: (entry: Entry, whole: Entry = entry) => operations(entry).every(op =>
     Object.entries(op.params ?? {}).every(([name, param]) => placed(whole, op, name, param))),
+  // The rule `client()` applies to an operation (`json_unplaced`): a GET carries no body, and one body at most.
+  [JSON_PLACED]: (entry: Entry) => [...operations(entry), ...calls(entry)].every(call => !call || jsonPlaced(call)),
   // The client checks an argument against its enum as a string.
   '`params[].enum` only on a `type: \'string\'` parameter': (entry: Entry) => params(entry).every(param => param.enum === undefined || param.type === 'string'),
   // A path segment, a query value and a form value are one string each: never null, a list or an object.
@@ -876,6 +879,9 @@ test.each<[Rule, Entry]>([
   ['no `default` or `choices` on a secret field', defineProvider({ ...key, auth: [{ kind: 'key' }], fields: [{ ...secret, choices: ['k'] }] })],
   ["a call's `base` one of `http.bases`", defineProvider({ ...key, auth: [{ kind: 'key' }], fields: [secret],
     http: { ...key.http, bases: { api: 'https://other.k.test' } }, identify: { request: { base: 'nope', path: '/me' } } })],
+  ...([{ identify: { request: { path: '/me', json: true } } }, { identify: { request: { graphql: 'query { me { id } }', json: true } } },
+    { revoke: { request: { method: 'GET', path: '/logout', json: true } } }] as const).map((part): [Rule, Entry] => [JSON_PLACED,
+    defineProvider({ ...key, auth: [{ kind: 'key' }], fields: [secret], ...part })]),
   ["a call's `base` one of `http.bases`", defineProvider({ ...key, auth: [{ kind: 'key' }], fields: [secret],
     revoke: { request: { base: 'api', method: 'POST', path: '/revoke' } } })],
   ['`http.bases` written out in full, with no placeholder (none is ever filled)', defineProvider({ ...key, auth: [{ kind: 'key' }],
@@ -912,6 +918,11 @@ test.each<[Rule, Entry]>([
     [PLACED, { add: { method: 'POST', path: '/items', params: { from: { in: 'header', type: { a: 'string' } } } } }],
     [PLACED, { add: { method: 'POST', path: '/items', params: { from: { in: 'header', type: ['string'] } } } }],
     [PLACED, { me: { graphql: 'query { me { id } }', params: { from: { in: 'header', type: 'string' } } } }],
+    [JSON_PLACED, { get: { path: '/items', json: true } }],
+    [JSON_PLACED, { get: { method: 'GET', path: '/items', json: true } }],
+    [JSON_PLACED, { me: { graphql: 'query { me { id } }', json: true } }],
+    [JSON_PLACED, { add: { method: 'POST', path: '/items', json: true, params: { q: { in: 'form', type: 'string' } } } }],
+    [JSON_PLACED, { add: { method: 'POST', path: '/items', json: true, params: { q: { in: 'body', type: 'string' } } } }],
     ['only a scalar, non-`nullable` parameter `in` a path, a query or a form', { add: { method: 'POST', path: '/items', params: { q: { in: 'form', type: { a: 'string' } } } } }],
     ['only a scalar, non-`nullable` parameter `in` a path, a query or a form', { add: { method: 'POST', path: '/items', params: { q: { in: 'form', type: 'string', nullable: true } } } }],
     ['`notFound` only on an operation with no `paging`', { list: { path: '/items', paging: 'cursor', notFound: 'null' } }],
@@ -1476,6 +1487,7 @@ test.each<[Record<string, unknown>, string]>([
   [{ kind: 'last', next: 'cursor', send: { query: 'cursor' }, pathPrefix: '/me/' }, 'Unrecognized key: "pathPrefix"'],
   [{ kind: 'last', next: '', send: { query: 'cursor' } }, "a `last` shape's `next` is the key of the last record that holds the next value: give it one"],
   [{ kind: 'linkHeader', next: 'next' }, 'Unrecognized key: "next"'],
+  [{ kind: 'linkHeader', more: 'has_more' }, 'Unrecognized key: "more"'],
   [{ kind: 'cursor', next: 'next', send: { variables: '' } }, 'a `variables` place names the GraphQL variable: give the name'],
   ...['a.__proto__.x', 'constructor', 'page.prototype', 'page..number', '', 'page.'].map((body): [Record<string, unknown>, string] => [{ kind: 'cursor', next: 'next', send: { body } },
     'a `body` place is a dotted path of keys: no empty segment, and no `__proto__`, `constructor` or `prototype`']),

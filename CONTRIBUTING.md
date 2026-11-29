@@ -67,6 +67,9 @@ one takes five steps:
      declares the page's sets as `anyOf`; a header the page requires on one operation is a required `header` parameter
      (PagerDuty's `From`); a header whose value the page fixes for one operation is a required `header` parameter
      whose type is that value (Cal.com's `cal-api-version`); an `enum` lists two or more values;
+   - a request with no body parameter whose page marks its body required, or states that every request carries a JSON
+     object, declares `json: true` (identify's request and a request revoke too), so it sends `{}`; never on a GET, a
+     GraphQL call or a form operation;
    - a value the page fixes (a "Must be …", the one value an operation takes) is a literal type: `send: true`,
      `actor_type: 'agent'`, at the top level, inside an object or in each list element, so the call states it; never in
      a `result`;

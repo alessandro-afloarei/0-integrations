@@ -514,7 +514,8 @@ is not a second sign-in.
 ```ts
 type Identify = { request?: Call; id?: Value; name?: Value; lowercase?: true;
   rejectWhen?: readonly (Omit<When, 'detail'> & { detail?: string })[] };
-type Call = { method?: Method; path?: Template; query?: Record<string, string>; graphql?: string; base?: string };
+type Call = { method?: Method; path?: Template; query?: Record<string, string>; graphql?: string; base?: string;
+  json?: true };
 type Value = Path | readonly Path[] | Template;
 ```
 
@@ -545,6 +546,10 @@ the same lookup, where `{id}` is the id already found: `'Portal {id}'`.
   own base needs the connection's `values`, which `revokeGrant` takes; without them it fails closed (`template_missing`)
   with nothing sent. Its answer is read as a call's, but a 3xx it does not follow, a 429 and a 5xx by their status
   alone, before the body, as a `client` revoke's are: never done, whatever code the body names.
+- Identify's request and a request revoke on a path with a `method` other than GET may take `json`: it is sent `{}`.
+  The table test refuses one on a GET or a GraphQL call. Only operations are checked at run time (`json_unplaced`): on
+  an app's own entry, `json` on a GET identify or revoke fails before anything is sent (fetch takes no body on a GET),
+  and on a GraphQL call it is not read.
 - With no `id`, identify is only a credential check. There is no separate `verify`: none of the 17 providers needs
   the two apart.
 - Only the paths an entry names leave the token answer. Nothing else of it is returned or stored.
@@ -641,7 +646,7 @@ type Paging =
       total?: { pages: Path } | { entries: Path } }
   | { kind: 'last'; next: Path; send: Where; list?: Path; more?: Path }
   | { kind: 'linkHeader'; pathPrefix?: string; size?: Size }
-  | { kind: 'nextUrl'; next: Path; pathPrefix?: string };
+  | { kind: 'nextUrl'; next: Path; more?: Path; pathPrefix?: string };
 type Where = { query: string } | { body: Path } | { variables: string };
 type Size = { send: Where; value?: number };
 ```
@@ -723,7 +728,9 @@ a shape's `send` writes: the walk sends it.
   `variables` object or object on the path starts as `{}`.
 - `linkHeader` reads each answer and its `Link` header through the same classified call as any JSON read (an error
   answer still throws), follows the link-value whose `rel`, split on spaces, holds `next`, and stops when there is none.
-  `nextUrl` follows the link at `next` in the body, and stops when there is none.
+  `nextUrl` follows the link at `next` in the body, and stops when there is none. With `more` (`nextUrl` only), a
+  falsy value at that path ends the walk whatever `next` holds, and a truthy one with no link is `invalid_response`
+  (`cursor_missing`), as on `cursor`.
 - One rule for a next link, from either: one that starts with a single `/` (Shortcut's search answers "the URL path
   and query string for the next page") is read on the base's origin; a full URL is read as it is. Either must then stay on the
   base's origin and under the base's path and `pathPrefix` (a whole directory counted from the base URL's path), read
@@ -858,7 +865,7 @@ for `standard`.
 ```ts
 type Operation = ({ method?: Method; path: Template } | { graphql: string }) & { docs?: string;
   kind?: 'read' | 'write' | 'delete'; params?: Record<string, Param>; result?: Shape; records?: Path;
-  paging?: string; notFound?: 'null'; base?: string; anyOf?: readonly (readonly Path[])[] };
+  paging?: string; notFound?: 'null'; anyOf?: readonly (readonly Path[])[]; json?: true };
 type Param = { in: 'path' | 'query' | 'body' | 'form' | 'variables' | 'header'; type: Shape; required?: true;
   nullable?: true; enum?: readonly string[]; description?: string };
 type Shape = 'string' | 'integer' | 'number' | 'boolean' | 'unknown' | (string & {}) | boolean
@@ -898,6 +905,11 @@ type Shape = 'string' | 'integer' | 'number' | 'boolean' | 'unknown' | (string &
   posted with the query to the base. `form` parameters are sent as an `application/x-www-form-urlencoded` body, each
   value as its string (`true`, `25`), an empty form when none is given, with the form's `content-type`, which wins over
   one the entry or the app sets (Chatwork, Zulip and Agile CRM take one).
+- `json: true` says a request carries a JSON body although it declares no body parameter: it is sent `{}` (an
+  operation with a body parameter already sends one; a walk writes a body cursor into it). Declare it where the page
+  marks the request body required, or states that every request carries a JSON object. It is never on a GET, a GraphQL
+  operation or a form operation, and never beside a body parameter: the table test refuses those, and `client()`
+  refuses an app's own with `json_unplaced: <id>`.
 - A `header` parameter's name is the header's name, a lowercase token; its value is a string, a finite number or a
   boolean, sent as its text. Headers are set in this order, a later one replacing an earlier one of the same name: the
   entry's `http.headers`, the app's `headers`, the operation's header arguments, the credential, a form's
