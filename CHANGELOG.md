@@ -4,6 +4,8 @@
 
 Nothing here is released yet.
 
+- New: `noContent: 'null'` reads a 204 with no body as `null`, or as a walk's end, on a read whose page states it;
+  Chatwork's messages and contacts lists declare their records.
 - New: a sign-in host chosen from a field's list may stand beside an API host the token answer names; an OAuth 2
   sign-in may say how its token travels (`send`: a header or Basic, never the query, which an entry built without the
   types is refused before the token is read: `oauth_send_query`).
