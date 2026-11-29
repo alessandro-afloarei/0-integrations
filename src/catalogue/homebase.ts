@@ -1,9 +1,9 @@
 import { defineProvider } from '../catalogue.js';
 
-/** Homebase (Public API v1) on an API key Homebase approves for the account. The key can also read wage rates, PINs,
- * payroll ids, tips and labor costs; the entry declares none. Lists page by `Link`, the version rides in `Accept`:
- * https://docs.joinhomebase.com/reference/usage. A 429 past 60 requests a minute per UUID in the URL:
- * https://docs.joinhomebase.com/reference/rate-limiting */
+/** Homebase (Public API v1) on an API key the owner's account requests and Homebase approves, on the All in One plan:
+ * https://support.joinhomebase.com/s/article/Homebase-API-Overview-Integrations
+ * The key can also read wage rates, PINs, payroll ids, tips and labor costs; the entry declares none. Lists page by
+ * `Link`, the version rides in `Accept`: https://docs.joinhomebase.com/reference/usage */
 const ref = 'https://docs.joinhomebase.com/reference';
 const locationUuid = { location_uuid: { in: 'path', type: 'string', required: true } } as const;
 const perPage = { per_page: { in: 'query', type: 'integer', description: 'Results per page.' } } as const;
@@ -16,10 +16,11 @@ export const homebase = defineProvider({
   id: 'homebase', name: 'Homebase', docs: `${ref}/authentication-1`,
   categories: ['hr'],
   fields: [{ name: 'apiKey', title: 'API key', secret: true,
-    help: 'Request it in Homebase under Settings, Account, API Access (Request API Key); it shows there once Homebase approves the request. It reads every location of the company.' }],
+    help: 'Needs Homebase\'s All in One plan. In the owner\'s account, request it under Settings, Account, API Access (Request API Key); it shows there once Homebase approves the request, usually within a business day. It reads every location of the company.' }],
   auth: [{ kind: 'key' }],
   // The host every reference page's description names as its server.
   http: { baseUrl: 'https://app.joinhomebase.com/api/public', headers: { accept: 'application/vnd.homebase-v1+json' },
+    // A 429 past 60 requests a minute per UUID in the URL: https://docs.joinhomebase.com/reference/rate-limiting
     retry: { defaultWaitMs: 60_000 } },
   // The company has no id of its own: its name alone.
   identify: { request: { path: '/company' }, name: 'name' },
