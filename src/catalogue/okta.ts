@@ -1,9 +1,9 @@
 import { defineProvider } from '../catalogue.js';
 
 /** Okta (Management API v1): OAuth 2 on the org's own Okta domain, its app made inside each org and its Okta API scopes
- * granted there by a Super Admin, or an admin's SSWS token. Either can also read users' addresses and phone numbers; the
+ * granted there by a Super Admin, or an admin's SSWS token. Both can also read users' addresses and phone numbers; the
  * entry declares none. A 429 waits for `X-Rate-Limit-Reset`: https://developer.okta.com/docs/reference/rl2-monitor/
- * Event hooks: https://developer.okta.com/docs/concepts/event-hooks/ (the app answers the one-time verification GET). */
+ * Event hooks: https://developer.okta.com/docs/concepts/event-hooks/ (the app answers the one-off verification GET). */
 const ref = 'https://developer.okta.com/docs/api/openapi/okta-management/management/tags';
 const hosts = ['*.okta.com', '*.oktapreview.com', '*.okta-emea.com'] as const;
 const domain = { name: 'domain', title: 'Okta domain',
