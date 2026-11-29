@@ -258,7 +258,7 @@ export function fakeProvider<const E extends Entry>(entry: E, data: { key: strin
     .reduce((into, read) => put(into, read.slice('tokenAnswer.'.length), saved.get(read) ?? `kit-${read.slice('tokenAnswer.'.length)}`), answer);
   const routes: [number[], Route][] = [];
   // GraphQL posts every query to its base; the app's answers come first, so an operation sharing identify's request answers it.
-  const graphql: [at: string, query: string, answer: Answer][] = [];
+  const graphql: [at: string, query: string, answer: Answer, op?: Operation][] = [];
   const paths: [method: string, path: string, op: Operation, answer: Answer][] = [];
   // Identify's query as the engine sends it, its path's then its declared one set over it: a call carrying any other is an operation's.
   const identifyQuery = new URL(`https://kit.test${identify?.path ?? ''}`).searchParams;
@@ -274,39 +274,44 @@ export function fakeProvider<const E extends Entry>(entry: E, data: { key: strin
       onIdentify ? async call => { const value = await own(call);
       return typeof value === 'object' && value !== null && !Array.isArray(value) && !(value instanceof Response)
         ? identified(structuredClone(value) as Record<string, unknown>) : value; } : own)(call);
-    if ('graphql' in op) graphql.push([base(), op.graphql, answer]);
+    if ('graphql' in op) graphql.push([base(), op.graphql, answer, op]);
     else paths.push([op.method ?? 'GET', op.path, op, answer]);
   }
+  const isForm = (call: FakeCall) => call.headers['content-type']?.startsWith('application/x-www-form-urlencoded') === true;
+  /** How many of an operation's literals a call holds, or -1 when it breaks one or leaves out a required parameter, and
+   * whether it breaks a header literal. A body parameter is read only from a JSON body, a form one only from a form, a
+   * variable from the GraphQL body's `variables`. */
+  const fit = (op: Operation, call: FakeCall) => {
+    const params = Object.entries(op.params ?? {});
+    // The call's arguments as one object of the parameters, `name?` for an optional one; a boolean literal outside a
+    // JSON body arrives as its text, a `null` for a `nullable` one is carried with no literal, and one for any other
+    // required parameter is not carried.
+    const args = params.map(([name, param]) => {
+      const value = param.in === 'path' || param.in === 'query' ? readPath(call[param.in], name)
+        : param.in === 'header' ? readPath(call.headers, name.toLowerCase())
+        : param.in === 'variables' ? readPath(readPath(call.body, 'variables'), name)
+        : (param.in === 'form') === isForm(call) ? readPath(call.body, name) : undefined;
+      const type = param.nullable && value === null ? 'unknown'
+        : param.in === 'body' || param.in === 'variables' || typeof param.type !== 'boolean' ? param.type : String(param.type);
+      return [name, param, type, value === null && param.required && !param.nullable ? undefined : value] as const;
+    });
+    const sent = Object.fromEntries(args.map(([name, , , value]) => [name, value]));
+    const held = literalsHeld(Object.fromEntries(args.map(([name, param, type]) => [param.required ? name : `${name}?`, type])), sent);
+    const breaks = literalsHeld(Object.fromEntries(args.filter(([, param]) => param.in === 'header').map(([name, , type]) => [`${name}?`, type])), sent) < 0;
+    return [held, held < 0 ? 0 : params.filter(([, param]) => param.required).length, breaks] as const;
+  };
   // One route per method and path: of its operations, one whose required path, query, body, form and header parameters
   // the call all carries and whose literals all hold in it, the most literals first, then the most required parameters.
-  // A call that fits none is 400, as a provider refuses it, unless it is identify's own: on its route, at its query, and
-  // breaking no body, form or header literal of an operation there, nor carrying part of one's body.
+  // A call that fits none is 400, as a provider refuses it, unless it is identify's own: on its route, at its query, with
+  // the body identify sends (none, or `{}` with `json`), and breaking no header literal of an operation there.
   for (const [method, path] of paths.filter(([method, path], at) => paths.findIndex(([m, p]) => m === method && p === path) === at)) {
     const identifies = identify !== undefined && identify.base === undefined && identify.graphql === undefined
       && method === (identify.method ?? 'GET') && path === (identify.path ?? '');
     routes.push(route(method, base(), path, call => {
-      const candidates = paths.filter(([m, p]) => m === method && p === path).map(([, , op, answer]) => {
-        const params = Object.entries(op.params ?? {});
-        // The call's arguments as one object of the parameters, `name?` for an optional one; a boolean literal outside the
-        // JSON body arrives as its text, a `null` for a `nullable` one is carried with no literal, and one for any other
-        // required parameter is not carried.
-        const args = params.map(([name, param]) => {
-          const value = param.in === 'path' || param.in === 'query' ? readPath(call[param.in], name)
-            : param.in === 'header' ? readPath(call.headers, name.toLowerCase()) : readPath(call.body, name);
-          const type = param.nullable && readPath(call.body, name) === null ? 'unknown'
-            : param.in === 'body' || typeof param.type !== 'boolean' ? param.type : String(param.type);
-          return [name, param, type, value === null && param.required && !param.nullable ? undefined : value] as const;
-        });
-        const sent = Object.fromEntries(args.map(([name, , , value]) => [name, value]));
-        const held = literalsHeld(Object.fromEntries(args.map(([name, param, type]) => [param.required ? name : `${name}?`, type])), sent);
-        // Identify sends no body, so a call carrying one of the operation's body or form parameters must hold its required ones.
-        const carried = args.some(([, param, , value]) => (param.in === 'body' || param.in === 'form') && value !== undefined);
-        const breaks = literalsHeld(Object.fromEntries(args.filter(([, param]) => param.in === 'body' || param.in === 'form' || param.in === 'header')
-          .map(([name, param, type]) => [carried && param.required && param.in !== 'header' ? name : `${name}?`, type])), sent) < 0;
-        return [held, held < 0 ? 0 : params.filter(([, param]) => param.required).length, answer, breaks] as const;
-      });
-      const [held, , answer] = candidates.reduce((best, next) => (next[0] > best[0] || (next[0] === best[0] && next[1] > best[1]) ? next : best));
-      const own = identifies && new URL(call.url).searchParams.toString() === identifyQuery.toString() && !candidates.some(([, , , breaks]) => breaks);
+      const candidates = paths.filter(([m, p]) => m === method && p === path).map(([, , op, answer]) => [...fit(op, call), answer] as const);
+      const [held, , , answer] = candidates.reduce((best, next) => (next[0] > best[0] || (next[0] === best[0] && next[1] > best[1]) ? next : best));
+      const own = identifies && new URL(call.url).searchParams.toString() === identifyQuery.toString()
+        && !isForm(call) && isDeepStrictEqual(call.body, identify.json ? {} : undefined) && !candidates.some(([, , breaks]) => breaks);
       return held < 0 && !own ? Response.json({ error: 'invalid_request' }, { status: 400 }) : answer(call);
     }, false, !identifies));
   }
@@ -325,7 +330,10 @@ export function fakeProvider<const E extends Entry>(entry: E, data: { key: strin
       if (found === undefined) throw new Error(`fakeProvider: no answer for this GraphQL query at POST ${at}`);
       // A saved header is checked per query, as on an operation's route: identify's never carries one.
       const unsaved = found[1] !== identify?.graphql && filledHeader.some(([name, value, saved]) => saved && call.headers[name.toLowerCase()] !== value);
-      return unsaved ? Response.json({ error: 'unauthorized' }, { status: 401 }) : found[2](call);
+      if (unsaved) return Response.json({ error: 'unauthorized' }, { status: 401 });
+      // Its variables are held as an operation's route holds its parameters, unless the request is identify's own body.
+      const own = found[1] === identify?.graphql && isDeepStrictEqual(call.body, { query: found[1], variables: {} });
+      return found[3] !== undefined && !own && fit(found[3], call)[0] < 0 ? Response.json({ error: 'invalid_request' }, { status: 400 }) : found[2](call);
     }));
   }
   if (auth.kind === 'token') {

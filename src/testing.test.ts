@@ -465,6 +465,44 @@ describe('fakeProvider', () => {
     expect(await Promise.all([undefined, { name: 'a', tag: 'x' }, { tag: 'x' }].map(sent))).toEqual([200, 200, 400]);
   });
 
+  test("hostile: on identify's route and query, a body identify does not send is an operation's: a form or JSON body with only an undeclared field, its required one missing, is 400 invalid_request", async () => {
+    const shared = (json?: true) => defineProvider({ id: 'shared', name: 'Shared', auth: [{ kind: 'key' }], http: { baseUrl: 'https://api.shared.test' },
+      identify: { request: { method: 'POST', path: '/me', ...(json ? { json } : {}) }, id: 'id' }, operations: {
+        'me.add': { method: 'POST', path: '/me', params: { name: { in: 'form', type: 'string', required: true } } } } });
+    const sent = (entry: Entry, body: string | undefined, type?: string) => fakeFetch(fakeProvider(entry, { key: 'k' })).fetch('https://api.shared.test/me', {
+      method: 'POST', headers: { authorization: 'Bearer k', ...(type === undefined ? {} : { 'content-type': type }) }, ...(body === undefined ? {} : { body }) })
+      .then(response => response.status);
+    const form = 'application/x-www-form-urlencoded';
+    expect(await Promise.all([sent(shared(), undefined), sent(shared(), 'name=a', form), sent(shared(), 'other=a', form),
+      sent(shared(), '{"other":"a"}', 'application/json'), sent(shared(true), '{}', 'application/json'),
+      sent(shared(true), '{"other":"a"}', 'application/json')])).toEqual([200, 200, 400, 400, 200, 400]);
+  });
+
+  test('hostile: a required body or form parameter sent in the other encoding is not carried: 400 invalid_request', async () => {
+    const encoded = defineProvider({ id: 'encoded', name: 'Encoded', auth: [{ kind: 'key' }], http: { baseUrl: 'https://api.encoded.test' }, operations: {
+      'notes.create': { method: 'POST', path: '/notes', params: { name: { in: 'body', type: 'string', required: true } } },
+      'tags.create': { method: 'POST', path: '/tags', params: { name: { in: 'form', type: 'string', required: true } } } } });
+    const { fetch } = fakeFetch(fakeProvider(encoded, { key: 'k' }));
+    const sent = (path: string, body: string, type: string) => fetch(`https://api.encoded.test${path}`, { method: 'POST',
+      headers: { authorization: 'Bearer k', 'content-type': type }, body }).then(response => response.status);
+    const [json, form] = ['application/json', 'application/x-www-form-urlencoded'];
+    expect(await Promise.all([sent('/notes', '{"name":"a"}', json), sent('/notes', 'name=a', form),
+      sent('/tags', 'name=a', form), sent('/tags', '{"name":"a"}', json)])).toEqual([200, 400, 200, 400]);
+  });
+
+  test("hostile: a GraphQL operation's variables are held to its required parameters and literals (400 invalid_request); identify's own request is answered", async () => {
+    const graph = defineProvider({ id: 'graph', name: 'Graph', auth: [{ kind: 'key' }], http: { baseUrl: 'https://api.graph.test/graphql' },
+      identify: { request: { graphql: 'query Me { me { id } }' }, id: 'me.id' }, operations: {
+        'issues.create': { graphql: 'mutation Add', params: { title: { in: 'variables', type: 'string', required: true }, mode: { in: 'variables', type: 'fast' } } },
+        'me.get': { graphql: 'query Me { me { id } }', params: { scope: { in: 'variables', type: 'string', required: true } } } } });
+    const { fetch } = fakeFetch(fakeProvider(graph, { key: 'k' }));
+    const sent = (query: string, variables: unknown) => fetch('https://api.graph.test/graphql', { method: 'POST',
+      headers: { authorization: 'Bearer k', 'content-type': 'application/json' }, body: JSON.stringify({ query, variables }) }).then(response => response.status);
+    expect(await Promise.all([sent('mutation Add', { title: 'a' }), sent('mutation Add', { title: 'a', mode: 'fast' }), sent('mutation Add', {}),
+      sent('mutation Add', { title: 'a', mode: 'slow' }), sent('query Me { me { id } }', {}), sent('query Me { me { id } }', { other: 'a' }),
+      sent('query Me { me { id } }', { scope: 'a' })])).toEqual([200, 200, 400, 400, 200, 400, 200]);
+  });
+
   test('a null for a parameter the entry declares nullable is carried, with no literal counted', async () => {
     const nullable = defineProvider({ id: 'nullable', name: 'Nullable', auth: [{ kind: 'key' }], http: { baseUrl: 'https://api.nullable.test' }, operations: {
       'notes.create': { method: 'POST', path: '/notes', params: { kind: { in: 'body', type: 'string', required: true } } },
