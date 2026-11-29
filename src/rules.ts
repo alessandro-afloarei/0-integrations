@@ -76,9 +76,10 @@ export function pagedRecords(op: Operation, shape: Paging): boolean {
 }
 
 /** Whether a paged operation's request has room where its shape writes: a GraphQL one only in its variables, a path one
- * never there. */
+ * never there, nor in a body when it is a GET. */
 export function pagingPlaced(op: Operation, shape: Paging): boolean {
-  return ('graphql' in op) === ('send' in shape && 'variables' in shape.send);
+  return ('graphql' in op) === ('send' in shape && 'variables' in shape.send)
+    && ('graphql' in op || !('send' in shape && 'body' in shape.send) || (op.method ?? 'GET') !== 'GET');
 }
 
 /** The parameter an operation declares in the place its paging shape's `send` writes, if any: the walk sends that value

@@ -62,8 +62,8 @@ function written(record: unknown, [key = '', ...rest]: readonly string[], value:
 
 function withCursor(where: Where, options: RequestOptions, cursor: string | number): RequestOptions {
   if ('query' in where) return { ...options, query: { ...options.query, [where.query]: String(cursor) } };
-  // A form holds no body cursor: its next page would carry a JSON body as well.
-  if (options.form) throw new ProviderHttpError('request_failed', null);
+  // A form or a GET holds no body cursor: its next page would carry a JSON body as well, or a GET one.
+  if (options.form || (options.method ?? 'GET') === 'GET') throw new ProviderHttpError('request_failed', null);
   return { ...options, json: written(options.json, 'body' in where ? where.body.split('.') : ['variables', where.variables], cursor) };
 }
 

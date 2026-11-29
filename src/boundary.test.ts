@@ -141,6 +141,8 @@ const cases: Case[] = [
     .paginate('posted', '/list', w.wrap({ method: 'POST', query: { a: '1' }, headers: { 'x-call': 'v' }, json: { filter: { a: [1] } } }, 'call'))), check: twoRead },
   { name: 'a raw paged walk given a credential value its header cannot carry', run: async w => walked((built(w, keyed, { values: { region: 'e\r\nu' }, fetch: twoPages(w) }) as unknown as Api)
     .paginate('cursor', '/list', w.wrap({ query: { a: '1' } }, 'call'))), refused: /header_value_invalid/u },
+  { name: 'a raw GET walk whose cursor goes in the body', run: async w => walked((built(w, keyed, { values: { region: 'eu' }, fetch: twoPages(w) }) as unknown as Api)
+    .paginate('posted', '/list', w.wrap({ query: { a: '1' } }, 'call'))), refused: /request_failed/u },
   { name: 'a typed paged walk of two pages', run: async w => walked((built(w, keyed, { values: { region: 'eu' }, headers: { 'x-app': 'one' }, fetch: twoPages(w) }) as unknown as Api)
     .items.list(w.wrap({ q: 'x' }, 'args'))), check: twoRead },
   { name: 'a typed paged walk given an argument its shape refuses', run: async w => walked((built(w, keyed, { values: { region: 'eu' }, fetch: twoPages(w) }) as unknown as Api)
@@ -378,6 +380,17 @@ describe('what a step sends is what it read once, and checked, before a secret',
     for await (const answer of api.paginate('posted', '/list', { method: 'POST', json: body() })) expect(answer).toBeTypeOf('object');
     expect({ ...reads, requests: http.calls.length, keys, bodies: http.calls.map(sent => sent.body) })
       .toEqual({ token: 1, requests: 3, keys: ['', ''], bodies: ['{"key":"","q":1}', '{"key":"","q":1}', '{"key":"","q":1,"cursor":"c2"}'] });
+  });
+
+  it('hostile: a GET walk whose cursor goes in the body is request_failed before its first page, and a GET operation paged so is refused when its client is built: zero token reads and zero requests', async () => {
+    let page = 0;
+    const http = fakeFetch([{ url: /./u, respond: () => Response.json({ next: page++ === 0 ? 'c2' : null }) }]);
+    const { reads, token } = counting();
+    await expect(walked(client(keyed, { token, values: { region: 'eu' }, fetch: http.fetch }).paginate('posted', '/list', { query: { a: '1' } })))
+      .rejects.toThrow(new ProviderHttpError('request_failed', null));
+    const declared = defineProvider({ ...keyed, operations: { 'items.posted': { path: '/items', paging: 'posted' } } });
+    expect(() => client(declared, { token, values: { region: 'eu' }, fetch: http.fetch })).toThrow(new TypeError('paging_unplaced: items.posted'));
+    expect({ ...reads, requests: http.calls.length }).toEqual({ token: 0, requests: 0 });
   });
 
   it('startConnect reads and checks the client id before it awaits: one id read and zero requests, the id sent the id read and an id refused when read', async () => {

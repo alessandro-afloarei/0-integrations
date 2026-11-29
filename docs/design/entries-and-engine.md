@@ -781,10 +781,10 @@ a shape's `send` writes: the walk sends it.
 - A `variables` place writes the value into the GraphQL request's `variables`, beside the caller's: a cursor as a
   string, a page number or an offset as a number, as a body place does. `cursor`, `page`, `offset` and `last` take it,
   and their stop rules do not change. A GraphQL operation pages only on a shape whose `send` is `variables`, and an
-  operation with a path never pages on one: `paging_unplaced: <id>`, from `client()` and the table. An operation that
-  declares a variable of the `send` name is `param_paged`, as in any other place.
+  operation with a path never pages on one, nor a GET on a `body` one: `paging_unplaced: <id>`, from `client()` and
+  the table. An operation that declares a variable of the `send` name is `param_paged`, as in any other place.
 - A request a `body` or `variables` place cannot be written into is `request_failed` before the first request: a form,
-  a JSON body that is not an object, or a value on the body path that is not an object. A missing (or null) body,
+  a GET, a JSON body that is not an object, or a value on the body path that is not an object. A missing (or null) body,
   `variables` object or object on the path starts as `{}`.
 - `linkHeader` reads each answer and its `Link` header through the same classified call as any JSON read (an error
   answer still throws), follows the link-value whose `rel`, split on spaces, holds `next`, and stops when there is none.
