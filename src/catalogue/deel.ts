@@ -2,8 +2,8 @@ import { defineProvider } from '../catalogue.js';
 
 /** Deel on OAuth 2, an app "acting as the organization" (its client id in `x-client-id` on every call), open to every
  * Deel customer once Deel reviews it; tokens and OAuth apps need the Customer Due Diligence check; refresh tokens are
- * single-use. Both sign-ins can read birth dates, addresses, national and tax ids and pay; the entry declares none:
- * https://developer.deel.com/api/stable/partners/publishing-to-app-store */
+ * single-use. Both sign-ins read birth dates, addresses, nationalities, national and tax ids, pay and (time-off:read)
+ * free-text time-off reasons; none declared: https://developer.deel.com/api/stable/partners/publishing-to-app-store */
 const ref = 'https://developer.deel.com/api/stable/hris-endpoints';
 const profile = { hris_profile_id: { in: 'path', type: 'string', required: true, description: 'A person\'s `id` from people.list.' } } as const;
 const person = { id: 'string', 'full_name?': 'string', 'first_name?': 'string', 'last_name?': 'string', 'job_title?': 'string',
@@ -15,8 +15,8 @@ export const deel = defineProvider({
   auth: [{ kind: 'oauth2', authorizeUrl: 'https://app.deel.com/oauth2/authorize', tokenUrl: 'https://app.deel.com/oauth2/tokens', clientAuth: 'basic',
     authorizeParams: { response_type: 'code' }, repeat: ['redirect_uri'] },
     { kind: 'key', fields: [{ name: 'apiToken', title: 'Organization token', secret: true,
-      help: 'For your own organization: an organization token, from All Settings, Developer, Tokens, acts for the whole organization. Its Hide personally identifiable information and Hide compensation data switches redact those fields.' }] }],
-  // The organization, people and their org structures, and each person's time off and policies.
+      help: 'For your own organization: an organization token, from All Settings, Developer, Tokens, acts for the whole organization. Give it the read scopes organizations:read, people:read, worker:read and time-off:read. Its Hide personally identifiable information and Hide compensation data switches redact those fields.' }] }],
+  // The organization and its working locations, people and org structures, each person's time off and policies.
   scopes: { default: ['organizations:read', 'people:read', 'worker:read', 'time-off:read'] },
   http: { baseUrl: 'https://api.letsdeel.com/rest', headers: { 'x-client-id': '{clientId}' },
     // 5 requests a second per organization, a rolling one-second window, no rate-limit headers:
@@ -29,11 +29,14 @@ export const deel = defineProvider({
     'people.list': { docs: `${ref}/people/get-people`, path: '/people', paging: 'people', records: 'data',
       params: { limit: { in: 'query', type: 'integer' }, search: { in: 'query', type: 'string' } }, result: { data: [person] } },
     'people.get': { docs: `${ref}/people/get-person-by-id`, path: '/people/{hris_profile_id}', params: profile, result: { data: person } },
+    // One page, offset and limit plain: its `data` is optional and no count is stated, so no walk has an end to read.
     'organizationStructures.list': { docs: `${ref}/organization-structure/get-organization-structures`,
       path: '/hris/organization_structures',
       params: { offset: { in: 'query', type: 'integer', description: '0 by default.' }, limit: { in: 'query', type: 'number' } },
       result: { 'data?': [{ id: 'string', 'name?': 'string', 'type?': 'string', 'external_id?': 'string', 'teams_count?': 'integer',
         'teams?': [{ 'id?': 'string', 'name?': 'string', 'parent?': 'string' }] }] } },
+    'locations.list': { docs: 'https://developer.deel.com/api/stable/reference/endpoints/organizations/get-working-locations-v-2026-01-01',
+      path: '/working-locations', result: { data: [{ id: 'number', name: 'string' }] } },
     'timeOffRequests.list': { docs: `${ref}/time-off/get-time-off-profile`, path: '/time_offs/profile/{hris_profile_id}',
       paging: 'timeOff', records: 'data',
       params: { ...profile, start_date: { in: 'query', type: 'string' }, end_date: { in: 'query', type: 'string' },
@@ -45,8 +48,11 @@ export const deel = defineProvider({
       result: { 'policies?': [{ id: 'string', name: 'string', 'leave_type?': 'string', 'description?': 'string',
         'time_off_types?': [{ 'id?': 'string', 'name?': 'string' }] }] } },
   },
-  // HMAC-SHA256 of "POST" and the raw body, hex, keyed by the subscription's signing key; no timestamp and no delivery
-  // id. A delivery can carry a background-check result, compensation changes and payslip and tax-document events:
-  // https://developer.deel.com/api/stable/webhooks/introduction
+  // HMAC-SHA256 of "POST" and the raw body, hex, keyed by the subscription's signing key; no timestamp. Deliveries may
+  // come more than once; the introduction's sample dedupes on `data.meta.event_id`, which no event page lists, so no
+  // delivery id is read. A delivery can carry a date of birth and a gross annual salary (contract events),
+  // compensation (employee events), identity fields (a KYC change), immigration case events, a background-check
+  // result, compensation changes and payslip and tax-document events; a worker update names a change to compensation,
+  // an address, a phone or custom fields: https://developer.deel.com/api/stable/webhooks/introduction
   webhook: { kind: 'hmac', header: 'x-deel-signature', signed: 'POST{body}' },
 });
