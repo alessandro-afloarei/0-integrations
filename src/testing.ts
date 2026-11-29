@@ -256,7 +256,7 @@ export function fakeProvider<const E extends Entry>(entry: E, data: { key: strin
   const routes: [number[], Route][] = [];
   // GraphQL posts every query to its base; the app's answers come first, so an operation sharing identify's request answers it.
   const graphql: [at: string, query: string, answer: Answer][] = [];
-  const paths: [method: string, path: string, op: Operation, answer: Answer][] = [];
+  const paths: [at: string, method: string, path: string, op: Operation, answer: Answer][] = [];
   // Identify's query as the engine sends it, its path's then its declared one set over it: a call carrying any other is an operation's.
   const identifyQuery = new URL(`https://kit.test${identify?.path ?? ''}`).searchParams;
   for (const [name, value] of Object.entries(identify?.query ?? {})) identifyQuery.set(name, value);
@@ -264,22 +264,24 @@ export function fakeProvider<const E extends Entry>(entry: E, data: { key: strin
     const own = (Object.hasOwn(operations, id) ? operations[id] : undefined) ?? derived(op);
     // An answer on identify's request holds identify's answer too, so the sign-in it shares reads its account: `account`
     // over it at its own keys, else the default kit values where it holds none.
-    const onIdentify = identify !== undefined && identify.base === undefined && ('graphql' in op ? op.graphql === identify.graphql
+    const onIdentify = identify !== undefined && identify.base === op.base && ('graphql' in op ? op.graphql === identify.graphql
       : identify.graphql === undefined && (op.method ?? 'GET') === (identify.method ?? 'GET') && op.path === (identify.path ?? ''));
     // Identify's `json` holds on identify's own call, never on an operation's at another query.
     const answer: Answer = call => bodied(op.json ?? (onIdentify && new URL(call.url).searchParams.toString() === identifyQuery.toString() ? identify.json : undefined),
       onIdentify ? async call => { const value = await own(call);
       return typeof value === 'object' && value !== null && !Array.isArray(value) && !(value instanceof Response)
         ? identified(structuredClone(value) as Record<string, unknown>) : value; } : own)(call);
-    if ('graphql' in op) graphql.push([base(), op.graphql, answer]);
-    else paths.push([op.method ?? 'GET', op.path, op, answer]);
+    if ('graphql' in op) graphql.push([base(callBase(entry, op).baseUrl), op.graphql, answer]);
+    else paths.push([base(callBase(entry, op).baseUrl), op.method ?? 'GET', op.path, op, answer]);
   }
-  // One route per method and path: of its operations, one whose required path, query, body, form and header parameters
-  // the call all carries and whose literals all hold in it, the most literals first, then the most required parameters.
-  for (const [method, path] of paths.filter(([method, path], at) => paths.findIndex(([m, p]) => m === method && p === path) === at)) {
-    const identifies = identify !== undefined && identify.base === undefined && identify.graphql === undefined
+  // One route per base, method and path: of its operations, one whose required path, query, body, form and header
+  // parameters the call all carries and whose literals all hold in it, the most literals first, then the most required
+  // parameters.
+  const same = (at: string, method: string, path: string) => ([a, m, p]: (typeof paths)[number]) => a === at && m === method && p === path;
+  for (const [at, method, path] of paths.filter(([at, method, path], index) => paths.findIndex(same(at, method, path)) === index)) {
+    const identifies = identify !== undefined && identify.graphql === undefined && at === base(callBase(entry, identify).baseUrl)
       && method === (identify.method ?? 'GET') && path === (identify.path ?? '');
-    routes.push(route(method, base(), path, call => paths.filter(([m, p]) => m === method && p === path).map(([, , op, answer]) => {
+    routes.push(route(method, at, path, call => paths.filter(same(at, method, path)).map(([, , , op, answer]) => {
       const params = Object.entries(op.params ?? {});
       // The call's arguments as one object of the parameters, `name?` for an optional one; a boolean literal outside the
       // JSON body arrives as its text, and a `null` for a `nullable` one is carried with no literal.

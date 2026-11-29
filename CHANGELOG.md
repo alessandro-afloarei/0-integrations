@@ -4,6 +4,7 @@
 
 Nothing here is released yet.
 
+- New: an operation may name a fixed base of `http.bases` (`base`); OneSignal lists and reads its messages.
 - New: a sign-in host chosen from a field's list may stand beside an API host the token answer names; an OAuth 2
   sign-in may say how its token travels (`send`: a header or Basic, never the query, which an entry built without the
   types is refused before the token is read: `oauth_send_query`).

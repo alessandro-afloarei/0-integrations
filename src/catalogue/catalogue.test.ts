@@ -78,7 +78,7 @@ const operationParts = { docs: https.optional(), kind: z.enum(['read', 'write', 
     .refine(params => Object.entries(params).every(([name, param]) => param.in !== 'header' || headerName.safeParse(name).success), headerMessage)
     .optional(),
   result: shape.optional(), records: z.string().optional(), paging: z.string().optional(), notFound: z.literal('null').optional(),
-  anyOf: z.array(z.array(z.string())).optional(), json: z.literal(true).optional() };
+  anyOf: z.array(z.array(z.string())).optional(), json: z.literal(true).optional(), base: z.string().optional() };
 const toleranceSeconds = z.number().int().positive().optional();
 /** A refinement, not an enum, so a union of the two timestamp forms names this message rather than its own. */
 const unit = z.string().refine(value => ['epochMs', 'iso8601'].includes(value),
@@ -361,7 +361,7 @@ const runnable = {
   [HEADER_SAVED_REVOKE]: (entry: Entry) => entry.revoke === undefined || 'url' in entry.revoke
     || !headerReads(entry).some(name => Object.hasOwn(entry.save ?? {}, name)),
   // Otherwise the call is refused, `base_unknown`, when it is made.
-  "a call's `base` one of `http.bases`": (entry: Entry) => calls(entry).every(call => call?.base === undefined
+  "a call's or an operation's `base` one of `http.bases`": (entry: Entry) => [...calls(entry), ...operations(entry)].every(call => call?.base === undefined
     || Object.hasOwn(entry.http.bases ?? {}, call.base)),
   // A choice the engine would refuse fails here, not when a person picks it.
   "`fields[].choices` and `default` that fill every declared URL to a host `http.host` takes": (entry: Entry) => {
@@ -925,13 +925,15 @@ test.each<[Rule, Entry]>([
     fields: [secret, { name: 'region', title: 'Region' }, { name: 'region', title: 'Region', choices: ['api.k.test'] }] })],
   ['no `default` or `choices` on a secret field', defineProvider({ ...key, auth: [{ kind: 'key' }], fields: [{ ...secret, default: 'k' }] })],
   ['no `default` or `choices` on a secret field', defineProvider({ ...key, auth: [{ kind: 'key' }], fields: [{ ...secret, choices: ['k'] }] })],
-  ["a call's `base` one of `http.bases`", defineProvider({ ...key, auth: [{ kind: 'key' }], fields: [secret],
+  ["a call's or an operation's `base` one of `http.bases`", defineProvider({ ...key, auth: [{ kind: 'key' }], fields: [secret],
     http: { ...key.http, bases: { api: 'https://other.k.test' } }, identify: { request: { base: 'nope', path: '/me' } } })],
   ...([{ identify: { request: { path: '/me', json: true } } }, { identify: { request: { graphql: 'query { me { id } }', json: true } } },
     { revoke: { request: { method: 'GET', path: '/logout', json: true } } }] as const).map((part): [Rule, Entry] => [JSON_PLACED,
     defineProvider({ ...key, auth: [{ kind: 'key' }], fields: [secret], ...part })]),
-  ["a call's `base` one of `http.bases`", defineProvider({ ...key, auth: [{ kind: 'key' }], fields: [secret],
+  ["a call's or an operation's `base` one of `http.bases`", defineProvider({ ...key, auth: [{ kind: 'key' }], fields: [secret],
     revoke: { request: { base: 'api', method: 'POST', path: '/revoke' } } })],
+  ...(['nope', '__proto__'] as const).map((base): [Rule, Entry] => ["a call's or an operation's `base` one of `http.bases`", defineProvider({ ...key, auth: [{ kind: 'key' }], fields: [secret],
+    http: { ...key.http, bases: { api: 'https://other.k.test' } }, operations: { 'items.list': { docs: 'https://k.test/docs/items', base, path: '/items' } } })]),
   ['`http.bases` written out in full, with no placeholder (none is ever filled)', defineProvider({ ...key, auth: [{ kind: 'key' }],
     fields: [secret, { name: 'region', title: 'Region' }], http: { ...key.http, bases: { api: 'https://{region}.k.test' } } })],
   ...(['Key {apiKey}', '{token}', '{regoin}'] as const).map((value): [Rule, Entry] => [HEADER_NAMES, defineProvider({ ...key, auth: [{ kind: 'key' }],

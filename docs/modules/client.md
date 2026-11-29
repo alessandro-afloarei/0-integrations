@@ -32,7 +32,8 @@ const me = await api.json('/users/me');
 - `baseUrl` replaces the entry's base, for a test server or another path or version on the provider's host: used as
   given, neither filled nor checked against `http.host`, but like every URL the library sends to it must parse and be
   https with no username or password, and for an entry whose host is templated it must keep the filled base's origin
-  (`TypeError('base_host_refused: <entry id>')`, before the token is read).
+  (`TypeError('base_host_refused: <entry id>')`, before the token is read). An operation the entry sends to a named
+  base of `http.bases` stays there.
 - `clientId`: the app's OAuth client id, for an entry whose sign-in is OAuth 2 and whose `http.headers` name
   `{clientId}` (Deel's `x-client-id`): the types require it there and refuse it on a key or token sign-in and on an
   OAuth 2 sign-in whose headers do not name it, and a client without it, or with a blank one, is `template_missing`
@@ -159,6 +160,10 @@ An operation's dotted id is a path on the client: `'pages.markdown'` is `api.pag
 - The answer is read by the operation's `result`: undeclared keys are dropped, and an answer that does not fit is
   `invalid_response`. With no `result` the answer is `unknown`, and a 2xx with an empty body (a 202, a 201, a 204)
   answers `null`; any other answer without JSON is `invalid_response`. With `notFound: 'null'` a 404 answers `null`.
+- An operation declared on a named base (`base: 'api'`, one of `http.bases`) is sent there with the same credential and
+  headers; a redirect it answers is followed only on that base's origin, and a paged one's next links are read there.
+  A name the entry does not declare, or a base with a placeholder, is `TypeError('base_unknown: <name>')` or
+  `TypeError('base_templated: <name>')` when the client is built, before the token is read.
 - A paged operation is read with `for await`. It yields the records at `records`, or, with no `records`, the elements of
   a list `result` (an answer that is a list), page by page; a record that does not fit is skipped, and the `onSkipped(ids)` option hears once from each page that skipped any.
 

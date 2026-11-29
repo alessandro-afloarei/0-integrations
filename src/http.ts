@@ -36,6 +36,8 @@ export type HttpClient = {
   request(path: string, options?: RequestOptions): Promise<ProviderResponse>;
   /** This client with the app's values and headers read now, once, for every call it makes: a walk's pages. */
   once(): HttpClient;
+  /** This client on a fixed URL in place of the base, whatever base the app gave: an operation's named base. */
+  at(url: string): HttpClient;
 };
 
 /** The body of an answer the retry reads, or null when it does not arrive within `timeoutMs`. */
@@ -278,7 +280,7 @@ export function preflight(entry: Entry, values: Values, clientId?: string): Head
 
 /** The base a declared call names (`Call.base`), as an app's own base: one of `http.bases`, used as written, so one with a
  * placeholder is refused; the client checks every declared URL before it sends (`checkHosts`). */
-export function callBase(entry: Entry, { base }: Call): { baseUrl?: string } {
+export function callBase(entry: Entry, { base }: Pick<Call, 'base'>): { baseUrl?: string } {
   if (base === undefined) return {};
   const baseUrl = Object.hasOwn(entry.http.bases ?? {}, base) ? entry.http.bases?.[base] : undefined;
   if (baseUrl === undefined) throw new TypeError(`base_unknown: ${base}`);
@@ -441,11 +443,12 @@ export function createClient(entry: Entry, input: HttpOptions, beforeSave = fals
   /** The app's values and headers, each read once: every declared URL well formed, the hosts one, before a base is used. */
   const appSide = () => ({ values: readValues(entry, input.values), appHeaders: Object.entries(input.headers ?? {}) });
 
-  const request = async (path: string, call: RequestOptions = {}, { values, appHeaders } = appSide()): Promise<ProviderResponse> => {
+  const request = async (path: string, call: RequestOptions = {}, { values, appHeaders } = appSide(), named?: string): Promise<ProviderResponse> => {
     // The call read once, here, and the app's values and headers once a call (a walk's once): what is checked below is
     // what every hop, retry and renewal sends, and nothing of the caller's is read once the token is.
     const { method = 'GET', query = {}, headers: own = {}, idempotent, signal, json, form } = call;
-    const { url: baseUrl, origin } = based(values);
+    // A named base is a fixed URL of the entry: its origin is the call's, and no app's own base moves it.
+    const { url: baseUrl, origin } = named === undefined ? based(values) : { url: named, origin: sendable(entry, named).origin };
     const url = new URL(baseUrl + path);
     // The credential never leaves the base's origin, the first request included (`https://api.x.test` + `@evil.test`).
     if (url.origin !== origin) throw new TypeError('url_outside_origin');
@@ -465,7 +468,7 @@ export function createClient(entry: Entry, input: HttpOptions, beforeSave = fals
     const headers = headerSet(filledHeaders(entry, values, beforeSave, input.clientId), appHeaders, Object.entries(own));
     if (form !== undefined) headers.set('content-type', 'application/x-www-form-urlencoded;charset=UTF-8');
     else if (json !== undefined && !headers.has('content-type')) headers.set('content-type', 'application/json');
-    base ??= { url: baseUrl, origin }; // every check passed
+    if (named === undefined) base ??= { url: baseUrl, origin }; // every check passed
     // A GET is a read unless the caller says otherwise (an operation declared a write).
     const prepared = { method, headers, body, limit: (idempotent ?? method === 'GET') && !signal ? retry.limit : 0, signal };
     await input.beforeRequest?.(new URL(url));
@@ -480,16 +483,17 @@ export function createClient(entry: Entry, input: HttpOptions, beforeSave = fals
     return renewed === bearer ? response : sendAs(renewed);
   };
 
-  const answer = async (path: string, options?: RequestOptions, app?: ReturnType<typeof appSide>) => {
-    const response = await request(path, options, app);
+  const answer = async (path: string, options?: RequestOptions, app?: ReturnType<typeof appSide>, named?: string) => {
+    const response = await request(path, options, app, named);
     return { data: responseJson(entry, response), headers: response.headers };
   };
-  const view = (app?: ReturnType<typeof appSide>): HttpClient => ({
-    get baseUrl() { return based((app ?? appSide()).values).url; },
-    request: (path, options) => request(path, options, app),
-    answer: (path, options) => answer(path, options, app),
-    async json(path, options) { return (await answer(path, options, app)).data; },
-    once: () => view(appSide()),
+  const view = (app?: ReturnType<typeof appSide>, named?: string): HttpClient => ({
+    get baseUrl() { return named ?? based((app ?? appSide()).values).url; },
+    request: (path, options) => request(path, options, app, named),
+    answer: (path, options) => answer(path, options, app, named),
+    async json(path, options) { return (await answer(path, options, app, named)).data; },
+    once: () => view(appSide(), named),
+    at: url => view(app, url.replace(/\/+$/u, '')),
   });
   return view();
 }

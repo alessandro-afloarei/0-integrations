@@ -294,6 +294,17 @@ describe('fakeProvider', () => {
     await expect(finishConnect(root, { secret: { apiKey: 'k' }, fetch })).resolves.toMatchObject({ account: { id: 'kit-account' } });
   });
 
+  test("an operation on a named base is answered under that base with the entry's credential, and the same path on the base is the other operation's", async () => {
+    const based = defineProvider({ id: 'based', name: 'Based', fields: [{ name: 'apiKey', title: 'API key', secret: true }],
+      auth: [{ kind: 'key', send: { header: 'x-key' } }], http: { baseUrl: 'https://api.based.test/apps/a1', bases: { api: 'https://api.based.test' } },
+      operations: { 'messages.list': { base: 'api', path: '/items', result: { on: 'string' } }, 'items.list': { path: '/items', result: { here: 'string' } } } });
+    const { fetch, calls } = fakeFetch(fakeProvider(based, { key: 'k' }));
+    await expect(client(based, { token: 'k', fetch }).messages.list()).resolves.toEqual({ on: 'kit-1' });
+    await expect(client(based, { token: 'k', fetch }).items.list()).resolves.toEqual({ here: 'kit-1' });
+    await expect(client(based, { token: 'bad', fetch }).messages.list()).rejects.toMatchObject({ code: 'rejected' });
+    expect(calls.map(call => call.url)).toEqual(['https://api.based.test/items', 'https://api.based.test/apps/a1/items', 'https://api.based.test/items']);
+  });
+
   test('`/items` and `/items/` are two paths, as the engine sends them', async () => {
     const slashed = defineProvider({ id: 'slashed', name: 'Slashed', fields: [{ name: 'apiKey', title: 'API key', secret: true }],
       auth: [{ kind: 'key' }], http: { baseUrl: 'https://api.slashed.test' },

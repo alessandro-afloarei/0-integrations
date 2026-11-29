@@ -80,6 +80,11 @@ const regional = defineProvider({ id: 'regional', name: 'Regional', fields: [{ n
   auth: [{ kind: 'key', send: { header: 'x-auth' } }], http: { baseUrl: 'https://{sub}.regional.test', host: '*.regional.test', headers: { 'x-region': '{region}' } },
   identify: { request: { path: '/me' } } });
 
+const onBase = defineProvider({ ...keyed, http: { ...keyed.http, bases: { upload: 'https://upload.keyed.test/v1', templated: 'https://upload.keyed.test/{region}' } },
+  operations: { 'files.get': { base: 'upload', path: '/files/{id}', params: { id: { in: 'path', type: 'string', required: true } }, result: { id: 'string' } } } });
+/** `onBase` with one operation on `base`, as an app's own entry built without the types. */
+const basedOn = (base: string) => ({ ...onBase, operations: { op: { base, path: '/a' } } }) as Entry;
+
 /** OAuth 2 entries whose URLs and headers name no `{clientId}`: no template sees a blank id, one of each kind of revoke. */
 const bareBase = { ...oauthBase, http: { baseUrl: oauthBase.http.baseUrl, host: oauthBase.http.host } } as const;
 const bare = defineProvider({ ...bareBase, auth: [oauthAuth], revoke: { url: 'https://{sub}.hosted.test/revoke', token: ['refresh', 'access'] } });
@@ -151,6 +156,15 @@ const cases: Case[] = [
   { name: 'a call whose credential header has a name the transport refuses', run: call(named, {}), refused: /header_value_invalid|request_failed/u },
   { name: 'a call whose own header has a name the transport refuses', run: call(keyed, { values: { region: 'eu' } }, '/a', { headers: { 'bad name': 'v' } }), refused: /request_failed/u },
   { name: 'a call whose JSON body cannot be serialized', run: call(keyed, { values: { region: 'eu' } }, '/a', { method: 'POST', json: { n: 1n } }), refused: /BigInt/u },
+  ...(['other', '__proto__', 'templated'] as const).map((base): Case => ({ name: `a client built with an operation on the base ${base}, which is no fixed \`http.bases\` value`,
+    run: w => client(basedOn(base), w.wrap({ token: w.token, fetch: w.fetch, values: { region: 'eu' } }, 'options') as never), refused: /base_unknown|base_templated/u })),
+  { name: "an operation on a named base, the app's own baseUrl on another origin: its request and credential go to the named base alone", run: async w => {
+    const sent: string[][] = [];
+    const fetch = (async (input: Request) => { sent.push([input.url, input.headers.get('x-auth') ?? '']); return w.fetch(input); }) as typeof globalThis.fetch;
+    await (built(w, onBase, { fetch, values: { region: 'eu' }, baseUrl: 'https://proxy.app.test' }) as unknown as { files: { get: (args: unknown) => Promise<unknown> } })
+      .files.get(w.wrap({ id: 'f1' }, 'args'));
+    return sent;
+  }, check: result => { expect(result).toEqual([['https://upload.keyed.test/v1/files/f1', 'K eu tok']]); } },
   { name: 'authorizeUrl', run: w => authorizeUrl(hosted, w.wrap({ clientId: 'c', redirectUri: CB, scopes: ['a'], state: 's', codeChallenge: 'x', values: { sub: 'acme' } }, 'input')), quiet: true },
   { name: 'authorizeUrl given a blank state', run: w => authorizeUrl(hosted, w.wrap({ clientId: 'c', redirectUri: CB, scopes: ['a'], state: ' ', codeChallenge: 'x', values: { sub: 'acme' } }, 'input')), refused: /state_required/u },
   { name: 'authorizeUrl given a value its URLs refuse', run: w => authorizeUrl(hosted, w.wrap({ clientId: 'c', redirectUri: CB, scopes: ['a'], state: 's', codeChallenge: 'x', values: { sub: 'a/b' } }, 'input')), refused: /base_value_invalid/u },

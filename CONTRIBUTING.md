@@ -67,6 +67,8 @@ one takes five steps:
      declares the page's sets as `anyOf`; a header the page requires on one operation is a required `header` parameter
      (PagerDuty's `From`); a header whose value the page fixes for one operation is a required `header` parameter
      whose type is that value (Cal.com's `cal-api-version`); an `enum` lists two or more values;
+   - an operation whose page puts it on another fixed base of the provider (another path outside a base that holds an
+     id, or a second host) names that base, written out in `http.bases`, as its `base`;
    - a request with no body parameter whose page marks its body required, or states that every request carries a JSON
      object, declares `json: true` (identify's request and a request revoke too), so it sends `{}`; never on a GET, a
      GraphQL call or a form operation;

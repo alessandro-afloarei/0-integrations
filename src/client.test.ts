@@ -722,3 +722,61 @@ test("an app's `json` operation with no place for it is refused when its client 
   }
   expect(() => client(entry({ method: 'DELETE', path: '/a', json: true }), { token: 'k' })).not.toThrow();
 });
+
+const NAMED = 'https://upload.acme.test/u1';
+const named = defineProvider({ id: 'named', name: 'Named', auth: [{ kind: 'key', send: { header: 'x-key' } }],
+  http: { baseUrl: BASE, bases: { upload: NAMED, templated: 'https://api.acme.test/{region}' }, headers: { 'x-entry': 'e' } },
+  paging: { link: { kind: 'nextUrl', next: 'next' } },
+  operations: {
+    'files.get': { base: 'upload', path: '/files/{id}', params: { id: { in: 'path', type: 'string', required: true } }, result: { id: 'string' } },
+    'files.list': { base: 'upload', path: '/files', paging: 'link', result: { 'next?': 'string', n: 'integer' } },
+    'issues.get': { path: '/issues/{id}', params: { id: { in: 'path', type: 'string', required: true } }, result: { id: 'string' } },
+  },
+});
+const counted = (respond: (request: Request) => Response) => {
+  const reads = { token: 0 };
+  const fake = fakeFetch([{ url: /https:/u, respond }]);
+  const token = () => { reads.token += 1; return Promise.resolve('k'); };
+  return { reads, fake, token };
+};
+
+test('an operation on a named base sends its request and its credential there, the entry\'s headers too, and the others stay on the base: one token read, two requests', async () => {
+  const { reads, fake, token } = counted(() => Response.json({ id: 'x' }));
+  const api = client(named, { token, fetch: fake.fetch });
+  await api.files.get({ id: 'f1' });
+  await api.issues.get({ id: 'i1' });
+  expect({ ...reads, sent: fake.calls.map(call => [call.url, call.headers['x-key'], call.headers['x-entry']]) })
+    .toEqual({ token: 1, sent: [[`${NAMED}/files/f1`, 'k', 'e'], [`${BASE}/issues/i1`, 'k', 'e']] });
+});
+
+test("an app's own baseUrl on another origin replaces the entry's base only: the named-base call goes where it was, one token read, two requests", async () => {
+  const { reads, fake, token } = counted(() => Response.json({ id: 'x' }));
+  const api = client(named, { token, fetch: fake.fetch, baseUrl: 'https://proxy.app.test/v9' });
+  await api.files.get({ id: 'f1' });
+  await api.issues.get({ id: 'i1' });
+  expect({ ...reads, sent: fake.calls.map(call => call.url) }).toEqual({ token: 1, sent: [`${NAMED}/files/f1`, 'https://proxy.app.test/v9/issues/i1'] });
+});
+
+test("a 307 from a named base to the entry base's origin is answered unfollowed: request_failed, one token read, one request", async () => {
+  const { reads, fake, token } = counted(() => new Response(null, { status: 307, headers: { location: `${BASE}/files/f1` } }));
+  await expect(client(named, { token, fetch: fake.fetch }).files.get({ id: 'f1' })).rejects.toMatchObject({ code: 'request_failed', status: 307 });
+  expect({ ...reads, requests: fake.calls.length }).toEqual({ token: 1, requests: 1 });
+});
+
+test("a walk on a named base reads its next links on that base's origin: one on the entry base's origin is invalid_response, one token read, one request", async () => {
+  const { reads, fake, token } = counted(() => Response.json({ n: 1, next: `${BASE}/files?page=2` }));
+  // The first page names a link off its base: the walk refuses it before that page is yielded.
+  const pages = client(named, { token, fetch: fake.fetch }).files.list();
+  await expect(pages.next()).rejects.toMatchObject({ code: 'invalid_response', detail: 'next_link_foreign' });
+  expect({ ...reads, sent: fake.calls.map(call => call.url) }).toEqual({ token: 1, sent: [`${NAMED}/files`] });
+});
+
+test("hostile: an operation's base that names no `http.bases` value, `__proto__` included, or a templated one is refused when the client is built, with zero token reads and zero requests", () => {
+  const { reads, fake, token } = counted(() => Response.json({}));
+  for (const [base, message] of [['other', 'base_unknown: other'], ['__proto__', 'base_unknown: __proto__'], ['toString', 'base_unknown: toString'],
+    ['templated', 'base_templated: templated']] as const) {
+    const entry = { ...named, operations: { op: { base, path: '/a' } } } as Entry;
+    expect(() => client(entry, { token, fetch: fake.fetch })).toThrow(new TypeError(message));
+  }
+  expect({ ...reads, requests: fake.calls.length }).toEqual({ token: 0, requests: 0 });
+});

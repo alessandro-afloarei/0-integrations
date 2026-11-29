@@ -1,6 +1,6 @@
 import type { Entry, Operation, Shape, TypeOf } from './catalogue.js';
 import { ProviderHttpError } from './errors.js';
-import { callRequest, createClient, defaultFetch, type HttpOptions, type ProviderResponse, type RequestOptions } from './http.js';
+import { callBase, callRequest, createClient, defaultFetch, type HttpOptions, type ProviderResponse, type RequestOptions } from './http.js';
 import { classify, emptyAnswers, responseJson } from './http-response.js';
 import { walk } from './paging.js';
 import { parseAnswer, parseEntries } from './parse.js';
@@ -136,10 +136,11 @@ function operationRequest(id: string, op: Operation, args: Given, signal?: Abort
 export function client<const E extends Entry>(entry: E, options: ClientOptions & ClientIdOption<E>): Client<E> {
   const { values, baseUrl, headers, minIntervalMs, beforeRequest, fetch } = options; // each option read once
   checkHosts(entry, values); // before the client id and the token are read
-  const { clientId, token } = options;
   const operations = Object.entries(entry.operations ?? {});
   const clash = clashing(operations.map(([id]) => id));
   if (clash !== undefined) refuse(`operation_clash: ${clash}`);
+  for (const [, op] of operations) callBase(entry, op); // a named base that is no fixed URL: before the client id and the token
+  const { clientId, token } = options;
   const http = createClient(entry, { values, clientId, baseUrl, headers, minIntervalMs, beforeRequest,
     token: typeof token === 'function' ? token : () => Promise.resolve(token ?? ''), fetch: fetch ?? defaultFetch(entry) });
   const pagingOf = (name: string) => (entry.paging !== undefined && Object.hasOwn(entry.paging, name) ? entry.paging[name] : undefined)
@@ -147,6 +148,8 @@ export function client<const E extends Entry>(entry: E, options: ClientOptions &
 
   function operation(id: string, op: Operation) {
     const { paging, records, result } = op;
+    const { baseUrl } = callBase(entry, op);
+    const on = baseUrl === undefined ? http : http.at(baseUrl);
     for (const [name, param] of Object.entries(op.params ?? {})) if (!placed(entry, op, name, param)) refuse(`param_unplaced: ${id} ${name}`);
     if (!jsonPlaced(op)) refuse(`json_unplaced: ${id}`);
     for (const path of op.anyOf?.flat() ?? []) if (argumentShape(op, path) === undefined) refuse(`param_group_unknown: ${id} ${path}`);
@@ -155,7 +158,7 @@ export function client<const E extends Entry>(entry: E, options: ClientOptions &
     if (paging === undefined) {
       return async (args: Given = {}, { signal }: Pick<RequestOptions, 'signal'> = {}) => {
         try {
-          const response = await http.request(...operationRequest(id, op, args, signal));
+          const response = await on.request(...operationRequest(id, op, args, signal));
           // An empty 2xx answers null when no result is declared; any other answer without JSON is `invalid_response`.
           if (result === undefined && emptyAnswers.has(response) && classify(entry, response) === null) return null;
           const answer = responseJson(entry, response);
@@ -177,7 +180,7 @@ export function client<const E extends Entry>(entry: E, options: ClientOptions &
     const counted = (shape.kind === 'page' || shape.kind === 'offset') && shape.total !== undefined;
     // Each page's records, a bad one skipped and reported; with none, each page's whole answer.
     return async function* (args: Given = {}, { signal, onSkipped }: Pick<RequestOptions, 'signal'> & Paged = {}) {
-      for await (const answer of walk(http, shape, ...operationRequest(id, op, args, signal))) {
+      for await (const answer of walk(on, shape, ...operationRequest(id, op, args, signal))) {
         if (item === undefined) { yield result === undefined ? answer : parseAnswer(schemaOf(result), answer); continue; }
         const found = records === undefined ? answer : readPath(answer, records);
         if ((found === undefined || found === null) && counted) continue; // an empty page the walk ended on

@@ -367,7 +367,7 @@ keeps the global one.
 
 #### Arriving later
 
-Some pieces of this design are not in the code until a provider or a later step needs them: `Operation.base`, placeholders in `identify`'s request path, and `Size`.
+Some pieces of this design are not in the code until a provider or a later step needs them: placeholders in `identify`'s request path, and `Size`.
 
 An entry's **tier** (`declared`, `recorded`) is not written in the entry. The build works it out: an entry with a real
 recording beside it is `recorded`. `verified` arrives with the nightly live checks.
@@ -930,7 +930,7 @@ for `standard`.
 ```ts
 type Operation = ({ method?: Method; path: Template } | { graphql: string }) & { docs?: string;
   kind?: 'read' | 'write' | 'delete'; params?: Record<string, Param>; result?: Shape; records?: Path;
-  paging?: string; notFound?: 'null'; anyOf?: readonly (readonly Path[])[]; json?: true };
+  paging?: string; notFound?: 'null'; anyOf?: readonly (readonly Path[])[]; json?: true; base?: string };
 type Param = { in: 'path' | 'query' | 'body' | 'form' | 'variables' | 'header'; type: Shape; required?: true;
   nullable?: true; enum?: readonly string[]; description?: string };
 type Shape = 'string' | 'integer' | 'number' | 'boolean' | 'unknown' | (string & {}) | boolean
@@ -1004,6 +1004,12 @@ type Shape = 'string' | 'integer' | 'number' | 'boolean' | 'unknown' | (string &
   a `key?` is named without its `?` (`data.thread.timelineEntries.edges` through `thread?`). A missing optional parent on
   a page reads as no records list, as the `paging` rules read one: `invalid_response`, and with a `total` an empty page
   on the page that reaches the count.
+- An operation's `base` names a fixed value of `http.bases`: its request goes there with the sign-in's credential and
+  the entry's headers, as identify's on a base does, and a same-origin redirect is read from that base's origin.
+  `client()` refuses a name the entry does not declare (`base_unknown: <name>`) and a value with a placeholder
+  (`base_templated: <name>`) when it is built, before the client id and the token are read. An app's own `baseUrl`
+  replaces the entry's base only, never a named one. A paged operation on a base reads its next links on that base's
+  origin.
 - There are no sync concepts here: no parent and child streams, no incremental cursors, no transforms. An app calls an
   operation with the parent's id.
 
@@ -1401,7 +1407,7 @@ its docs, and engine tests as proof:
    five-step guide to adding a provider (`CONTRIBUTING.md`).
 
 Arriving later, each when a provider needs it: extra token parameters, token paths and a default expiry in the OAuth
-code flow; a nested `token` request body and an `expiresIn` path; a revoke for the `token` kind; `Operation.base`;
+code flow; a nested `token` request body and an `expiresIn` path; a revoke for the `token` kind;
 placeholders in `bases`; `{ value, title }` choices; retry of writes with an `Idempotency-Key`; second challenge shapes; webhook schemes that are code
 (Twilio, HubSpot v3, PayPal, SendGrid); a recorder for webhooks and the OAuth exchange.
 
