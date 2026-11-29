@@ -964,7 +964,8 @@ type Shape = 'string' | 'integer' | 'number' | 'boolean' | 'unknown' | 'bytes' |
 - A 301, 302 or 303 (or a 307 or 308 of a GET) to another origin, answering a download, is followed as a bodiless GET
   carrying nothing the call set: no credential (no header, no Basic, no query parameter), none of the entry's
   `http.headers`, the app's `headers` or the call's header arguments. The hop is `https` with no username or password,
-  goes through the address guard unless the app passes its own `fetch`, and counts toward the five hops; once a hop has
+  goes through the address guard unless the app passes its own `fetch` (a blocked address literal is refused whatever
+  fetch sends it), and counts toward the five hops; once a hop has
   left the origin, no later hop carries the credential, even one that comes back. A 307 or 308 of a non-GET download to
   another origin is refused. Any other call's redirect to another origin is answered unfollowed, as before.
 - `segments: true` on a `path` parameter fills its placeholder with the value split on `/`, each part encoded, joined by

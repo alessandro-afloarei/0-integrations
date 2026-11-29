@@ -2085,6 +2085,14 @@ describe("a download's redirect to another origin", () => {
     expect({ ...reads, requests: global.calls.map(call => call.url) }).toEqual({ token: 1, requests: [`${BASE}/items/i1/content`] });
   });
 
+  test.each(['https://169.254.169.254/latest/', 'https://10.0.0.1/b', 'https://[::1]/b'])(
+    "R5, hostile: with the app's own fetch, a download moved to the address %s is address_blocked, the hop never sent: one token read, one request", async location => {
+      const { reads, token } = counted();
+      const fake = routes(moved(location));
+      await expect(client(drive, { token, fetch: fake.fetch }).items.download({ id: 'i1' })).rejects.toThrow(new ProviderHttpError('request_failed', null, 'address_blocked'));
+      expect({ ...reads, requests: fake.calls.length }).toEqual({ token: 1, requests: 1 });
+    });
+
   test("R5: the app's own fetch carries the hop: a second origin it serves answers the bytes, two requests", async () => {
     const fake = routes(moved(SIGNED));
     await expect((await client(drive, { token: 'tok', fetch: fake.fetch }).items.download({ id: 'i1' })).text()).resolves.toBe('bytes');

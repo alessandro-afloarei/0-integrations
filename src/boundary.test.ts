@@ -488,6 +488,14 @@ describe('what a step sends is what it read once, and checked, before a secret',
       expect({ ...reads, requests: http.calls.length }).toEqual({ token: 1, requests: 1 });
     });
 
+  it("R5, hostile: with the app's own fetch, a download moved to https://169.254.169.254/ is address_blocked, never sent: one token read and one request", async () => {
+    const http = fakeFetch([{ url: /./u, respond: movedTo('https://169.254.169.254/latest/') }]);
+    const { reads, token } = counting();
+    await expect(client(redirected, { token, values: { region: 'eu' }, fetch: http.fetch }).objects.download({ path: 'a' }))
+      .rejects.toThrow(new ProviderHttpError('request_failed', null, 'address_blocked'));
+    expect({ ...reads, requests: http.calls.length }).toEqual({ token: 1, requests: 1 });
+  });
+
   it('R5, hostile: with no fetch of its own, a download moved to https://169.254.169.254/ is address_blocked by the guard, never dialled: one token read and one request', async () => {
     const http = fakeFetch([{ url: /./u, respond: movedTo('https://169.254.169.254/latest/') }]);
     const { reads, token } = counting();

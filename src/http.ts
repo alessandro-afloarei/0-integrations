@@ -77,7 +77,8 @@ const RETRIED = [408, 429, 500, 502, 503, 504];
  * it was (307/308, or 301–303 for a GET). Breakcold's universal endpoint redirects a signed-in request to its region this
  * way. A download's 301–303 (or 307/308 of a GET) to another origin is followed too, as a bodiless GET carrying nothing
  * the call set (`follow`): one to http, with a username or a password, or a 307/308 that would resend a body there, is
- * `redirect_refused`.
+ * `redirect_refused`, and one to an address the guard blocks is refused whatever fetch sends it, since an app's own
+ * cannot be seen to dial.
  */
 function redirectTarget(url: URL, method: string, response: ProviderResponse, download: boolean): URL | null {
   const { status } = response;
@@ -89,6 +90,7 @@ function redirectTarget(url: URL, method: string, response: ProviderResponse, do
   if (next.origin === url.origin && !userinfo) return keepsRequest ? next : null;
   if (!download) return null;
   if (next.protocol !== 'https:' || userinfo || (status >= 307 && method !== 'GET')) throw new ProviderHttpError('request_failed', null, 'redirect_refused');
+  if (blockedHost(next.hostname)) throw refusal();
   return next;
 }
 
