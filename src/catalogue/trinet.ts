@@ -1,7 +1,7 @@
 import { defineProvider } from '../catalogue.js';
 
 /** TriNet HR Platform (formerly Zenefits), read-only: OAuth 2 alone, for admins. TriNet registers the app, reviews its
- * scopes and whitelists its redirect URI before an integration goes live: https://developers.zenefits.com/reference/auth
+ * scopes and whitelists its redirect URI before it goes live: https://developers.zenefits.com/reference/auth
  * Other scopes read SSNs, birth dates, home addresses, pay and bank accounts; never asked. No rate-limit answer stated;
  * 100 calls a minute per subscription: https://developers.zenefits.com/reference/developer-policy */
 const person = { id: 'string', 'first_name?': 'string', 'last_name?': 'string', 'preferred_name?': 'string',
@@ -24,16 +24,15 @@ export const trinet = defineProvider({
   // One company per token, expanded inline: https://developers.zenefits.com/reference/inline-expansion
   identify: { request: { path: '/core/me', query: { includes: 'company' } }, id: 'data.company.id', name: 'data.company.name',
     rejectWhen: [{ path: 'data.uninstalled', equals: true, detail: 'uninstalled' }] },
-  // The app's webhook secret, not its OAuth secret; no timestamp, no delivery id. A delivery holds the object as the REST
-  // API answers it, the sample a person's bank account and routing numbers: https://developers.zenefits.com/reference/webhooks
+  // The app's webhook secret, not its OAuth secret; no timestamp, no delivery id. A delivery holds the object as the
+  // REST API answers it, the sample a person's bank account and routing numbers:
+  // https://developers.zenefits.com/reference/webhooks
   webhook: { kind: 'hmac', header: 'signature' },
   paging: { next: { kind: 'nextUrl', next: 'data.next_url' } },
   operations: {
     'people.list': { docs: `${ref}/people`, path: '/core/people', paging: 'next', records: 'data.data',
       params: { status: { in: 'query', type: 'string', description: '`active`, `terminated`, `leave_of_absence`, `requested`, `setup` or `deleted`.' },
-        first_name: { in: 'query', type: 'string' }, last_name: { in: 'query', type: 'string' },
-        department: { in: 'query', type: 'string', description: 'A department\'s id.' },
-        location: { in: 'query', type: 'string', description: 'A location\'s id.' }, ...limit },
+        first_name: { in: 'query', type: 'string' }, last_name: { in: 'query', type: 'string' }, ...limit },
       result: { data: { data: [person] } } },
     'people.get': { docs: `${ref}/people`, path: '/core/people/{id}', notFound: 'null', params: id, result: { data: person } },
     'departments.list': { docs: `${ref}/department`, path: '/core/departments', paging: 'next', records: 'data.data', params: limit,
