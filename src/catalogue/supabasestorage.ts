@@ -24,7 +24,10 @@ export const supabasestorage = defineProvider({
         'file_size_limit?': 'integer', 'allowed_mime_types?': ['string'], 'created_at?': 'string', 'updated_at?': 'string' }] },
     // Adds a new object at a path not in use. A path in use is refused: "the default behavior is to return a `400 Asset
     // Already Exists` error" (https://supabase.com/docs/guides/storage/uploads/standard-uploads). Overwriting happens
-    // only when a request asks for it with the `x-upsert` header, and the entry sends none.
+    // only when a request asks for it with the `x-upsert` header, and the entry sends none. It declares none either, not
+    // even `false`: the pages show the header only as `true`, and "If you provide the `x-upsert` header the last client
+    // to complete the upload will succeed instead". The entry's rules bind what the entry sends: a header an app adds
+    // through its own client options is the app's own request, as a raw call is.
     'objects.create': { docs: 'https://supabase.com/docs/guides/storage/uploads/standard-uploads', method: 'POST', kind: 'write',
       path: '/object/{bucketName}/{path}', params: { ...object, file: { in: 'body', type: 'bytes', required: true,
         description: "The file's bytes; its type is the Blob's, else application/octet-stream." } },

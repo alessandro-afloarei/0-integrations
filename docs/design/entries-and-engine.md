@@ -1400,7 +1400,11 @@ fixes never-overwrite and private, with no caller-chosen request header declared
 by default with no private setting; an upload of a file's bytes, only where a fixed value or the page forces it never to
 overwrite (Supabase's `400 Asset Already Exists` on a path in use, ImageKit's `overwriteFile: false`) and private where
 the provider publishes by default. A provider that can only overwrite keeps its upload undeclared. In a storage entry a
-fixed value is a guard: its parameter is required and no key above it is optional.
+fixed value is a guard: its parameter is required and no key above it is optional. An entry's rules bind what the entry
+sends: a header an app adds through its own client options (`headers`) is the app's own request, as a raw call is.
+Supabase Storage's upload as declared sends no `x-upsert`, so a path in use is refused (`400 Asset Already Exists`, the
+page's default), and it declares none, not even `false`: its pages give that header only the value `true`, and say that
+providing it lets the last upload win.
 
 Never declared: a delete (to trash or for good), an overwrite, a move, a rename, a copy onto a name, a share link or
 public URL created, a permission, collaborator, ACL or policy change, a pre-signed URL, SAS or pre-authenticated request
