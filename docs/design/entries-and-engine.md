@@ -781,8 +781,8 @@ is null when the list is missing or is no list. `deliveryId` is null for such a 
    default; a space for Orb's rotation, `;` for Paddle's `ts=…;h1=…`). A header sent as several lines is read as the
    platform joins them, with `, `; with another separator only what that separator splits is compared. With `part`,
    each piece is split on its first `=`, and every value whose name is `part` is a signature; the other pieces (another
-   scheme, debug entries, the timestamp) are ignored. Without `part`, every piece is a signature (Personio's and
-   Justworks' comma-separated digests), trimmed of spaces and tabs, as an HTTP list is read. The
+   scheme, debug entries, the timestamp) are ignored. Without `part`, every piece is a signature (a comma-separated
+   list of digests), trimmed of spaces and tabs, as an HTTP list is read. The
    request passes when one of them equals `prefix` and the digest, computed once; a header longer than 8 KiB is `false`
    before it is split. A part's value is the signature alone, so the table refuses `prefix` beside `part`, and a `part`
    name holding the `between` character, a `,`, `=` or whitespace.
@@ -795,8 +795,8 @@ is null when the list is missing or is no list. `deliveryId` is null for such a 
    `timestamp`: a tolerance on a timestamp that is not signed would let a replay pass with a fresh one. `verifyWebhook`
    is `false` for an app's own declaration whose `signed` lacks `{body}`, or lacks `{timestamp}` beside a timestamp;
    any other name in `signed` is signed as written. With `unchecked: true` (`hmac` only: Qonto's and Dixa's `t`,
-   BambooHR's header), the timestamp is signed as received and its age is never compared: no unit and no tolerance. It
-   is still read as epoch digits (seconds or milliseconds), and any other text is `false`, so the two can trade only
+   Close's header), the timestamp is signed as received and its age is never compared: no unit and no tolerance. It
+   is still read as epoch digits (seconds or milliseconds), and any other text is `false`, so it and the body can trade only
    digits: where nothing separates them in the signed string (Close's recipe), the timestamp's last digits can move to
    the front of the body and the delivery still verifies, with a body that is no longer the JSON the provider sent. An
    app's own declaration with another value, or on `ed25519` (the table refuses
