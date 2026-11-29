@@ -2120,6 +2120,19 @@ describe("a download's redirect to another origin", () => {
     expect(reads).toEqual({ token: 2 });
   });
 
+  // The redirect space's cells a Basic sign-in changed: each download status that follows a hop away, a GET download and
+  // a POST one, the app's fetch and the library's, moved by a Location holding base64('tok:'): none sends it away.
+  test.each([[301, 'download'], [302, 'download'], [303, 'download'], [307, 'download'], [308, 'download'], [301, 'export'], [302, 'export'], [303, 'export']] as const)(
+    "R4, hostile: a Basic %i of a %s moved away by a Location holding the Basic value is redirect_refused with the app's fetch and the library's: one token read, one request each", async (status, call) => {
+      const { reads, token } = counted();
+      const fake = routes(moved('https://signed.files.test/x?auth=dG9rOg==', status));
+      const run = (api: ReturnType<typeof client<typeof basic>>) => (call === 'download' ? api.items.download({ id: 'i1' }) : api.items.export({ id: 'i1' }));
+      await expect(run(client(basic, { token, fetch: fake.fetch }))).rejects.toThrow(new ProviderHttpError('request_failed', null, 'redirect_refused'));
+      vi.stubGlobal('fetch', fake.fetch);
+      await expect(run(client(basic, { token }))).rejects.toThrow(new ProviderHttpError('request_failed', null, 'redirect_refused'));
+      expect({ ...reads, hosts: fake.calls.map(sent => new URL(sent.url).host) }).toEqual({ token: 2, hosts: ['api.drive.test', 'api.drive.test'] });
+    });
+
   test("R5: the app's own fetch carries the hop: a second origin it serves answers the bytes, two requests", async () => {
     const fake = routes(moved(SIGNED));
     await expect((await client(drive, { token: 'tok', fetch: fake.fetch }).items.download({ id: 'i1' })).text()).resolves.toBe('bytes');
