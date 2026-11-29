@@ -82,8 +82,9 @@ export const guardedFetch: typeof fetch = async (input, init) => {
   return new Promise<Response>((resolve, reject) => {
     const outgoing = dial(url, { method: request.method, headers: Object.fromEntries(request.headers), signal: request.signal,
       agent, lookup: guardedLookup as LookupFunction });
-    // A body of a stated length is answered only once all of it was sent and its count checked: a server that answers
-    // before the end (a 2xx after the first chunk) never hides a length that differs: it fails the call as fetch would.
+    // A body of a stated length: a 2xx is answered only once all of it was sent and its count matched, so a server that
+    // accepts before the end never hides a length that differs (the call fails as fetch would); any other status is
+    // answered as it arrives, whatever became of the upload, since the server refused it (a 401 is renewed on).
     const uploaded = streamed === null ? Promise.resolve() : new Promise<void>((sent, failed) => {
       pipeline(Readable.fromWeb(streamed as WebStream<Uint8Array>), exactly(Number(request.headers.get('content-length'))), outgoing,
         error => { if (error) { outgoing.destroy(error); failed(error); } else sent(); });
@@ -114,7 +115,8 @@ export const guardedFetch: typeof fetch = async (input, init) => {
         reject(new TypeError('fetch failed', { cause: error }));
         return;
       }
-      uploaded.then(() => { resolve(response); }, (error: unknown) => { incoming.destroy(); fail(error); });
+      if (status < 200 || status > 299) resolve(response);
+      else uploaded.then(() => { resolve(response); }, (error: unknown) => { incoming.destroy(); fail(error); });
     });
     if (streamed === null) outgoing.end(body);
   });

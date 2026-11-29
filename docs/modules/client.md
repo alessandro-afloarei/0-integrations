@@ -98,8 +98,9 @@ address, and a name that resolves to one, as
 checked, and checks the connected address again before a byte is written, so a name rebound to a private address
 between the two is refused. It answers a redirect without following it, as `redirect: 'manual'` does. It asks for no
 compression (`accept-encoding: identity`, replacing a caller's), and decodes none. A body of a stated length sends
-exactly that many bytes, or the request fails, and it is answered only once all of it was sent and counted: a server
-that answers before the end (a 2xx after the first chunk) never hides a length that differs.
+exactly that many bytes, or the request fails. Its 2xx is answered only once all of it was sent and counted, so a
+server that accepts before the end never hides a length that differs; any other status is answered as it arrives (a
+401 before the end is a 401, whatever became of the upload).
 
 An entry whose host the person types uses it when the app passes no `fetch`:
 

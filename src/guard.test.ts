@@ -51,11 +51,11 @@ const silent = createServer((socket: Socket) => { seen.connections++; socket.on(
 let answer: (request: IncomingMessage, response: ServerResponse, body: string) => void = (_request, response) => { response.end(); };
 let hits = 0;
 /** When set, answers on a body's first chunk, before the rest is read. */
-let early: ((response: ServerResponse) => void) | undefined;
+let early: ((response: ServerResponse, request: IncomingMessage) => void) | undefined;
 const server = createHttpServer((request, response) => {
   hits++;
   const chunks: Buffer[] = [];
-  request.once('data', () => early?.(response));
+  request.once('data', () => early?.(response, request));
   request.on('data', (chunk: Buffer) => chunks.push(chunk));
   request.on('end', () => { answer(request, response, Buffer.concat(chunks).toString('utf8')); });
 });
@@ -252,6 +252,21 @@ describe('guardedFetch is fetch for what the engine sends', () => {
     expect([response.status, await response.text(), hits]).toEqual([200, 'ok', 1]);
   });
 
+  /** Refuses a body on its first chunk with `status` and closes the connection, its rest unread. */
+  const refuseEarly = (status: number) => (response: ServerResponse) => {
+    response.on('finish', () => response.socket?.destroy());
+    response.writeHead(status, { connection: 'close' }).end('refused');
+  };
+  const MIB = 1024 * 1024;
+
+  test.each([401, 413, 503])(
+    'a non-2xx answered on a body of a stated length before its end, the connection then closed, is answered as itself: one request', async status => {
+      early = refuseEarly(status);
+      const response = await guardedFetch(new Request(`${at}/upload`, { method: 'POST', body: new Blob([new Uint8Array(8 * MIB)]).stream(),
+        duplex: 'half', headers: { 'content-length': String(8 * MIB) } }));
+      expect([response.status, hits]).toEqual([status, 1]);
+    });
+
   test('a Request, as ky sends one, with a JSON body', async () => {
     answer = (request, response, body) => { response.end(`${request.method ?? ''} ${request.url ?? ''} ${body}`); };
     const response = await guardedFetch(new Request(`${at}/items`, { method: 'PUT', body: JSON.stringify({ a: 1 }) }));
@@ -362,6 +377,20 @@ describe('guardedFetch is fetch for what the engine sends', () => {
         .map(({ length, chunked, bytes }) => ({ length: length === String(bytes), chunked }));
       expect({ ...reads, hits, raw, wire }).toEqual({ token: 1, hits: 2, raw: { length: '9', chunked: null, bytes: 9 },
         wire: [{ length: true, chunked: null }, { length: true, chunked: null }] });
+    });
+
+    test("an upload answered 401 before its end, the connection then closed, renews the token and sends the same bytes again: two token reads, two requests", async () => {
+      const entry = defineProvider({ ...standIn(), operations: { 'objects.create': { method: 'POST', kind: 'write', path: '/up/{name}', result: { id: 'string' },
+        params: { name: { in: 'path', type: 'string', required: true }, file: { in: 'body', type: 'bytes', required: true } } } } });
+      const reads: (string | undefined)[] = [];
+      const token = (rejected?: string) => { reads.push(rejected); return Promise.resolve(rejected === undefined ? 'stale' : 'fresh'); };
+      early = (response, request) => { if (request.headers.authorization === 'Bearer stale') refuseEarly(401)(response); };
+      answer = (request, response, body) => {
+        response.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ id: `${request.headers.authorization ?? ''} ${String(body === '\x07'.repeat(8 * MIB))}` }));
+      };
+      const bytes = new Uint8Array(8 * MIB).fill(7);
+      const created = await client(entry, { token, fetch: guardedFetch }).objects.create({ name: 'a.bin', file: new Blob([bytes]) });
+      expect({ created, reads, hits }).toEqual({ created: { id: 'Bearer fresh true' }, reads: [undefined, 'stale'], hits: 2 });
     });
 
     test('an address_blocked refusal passes through unchanged and is never retried, on a read with retry', async () => {
