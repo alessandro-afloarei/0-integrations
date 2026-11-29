@@ -1,7 +1,7 @@
 # Providers
 
-Generated from `src/catalogue/` by `pnpm providers`: do not edit. 253 providers: 253 declared, 0 recorded;
-1454 typed operations; webhooks: basic 6, ed25519 1, hmac 83, standard 13, token 12. What waits is in the [waiting list](waiting-list.md).
+Generated from `src/catalogue/` by `pnpm providers`: do not edit. 254 providers: 254 declared, 0 recorded;
+1457 typed operations; webhooks: basic 6, ed25519 1, hmac 83, standard 13, token 12. What waits is in the [waiting list](waiting-list.md).
 
 | Provider | Categories | Sign-in | Operations | Webhook | Tier |
 |---|---|---|---|---|---|
@@ -222,6 +222,7 @@ Generated from `src/catalogue/` by `pnpm providers`: do not edit. 253 providers:
 | [Sprout Social](https://api.sproutsocial.com/docs/#accessing-the-apis) | marketing | key, token | profiles.list, publishingPosts.get, publishingPosts.create | — | declared |
 | [Square](https://developer.squareup.com/docs/oauth-api/overview) | finance | OAuth 2, key | customers.list, customers.get, customers.create, customers.update, invoices.list, invoices.get, payments.list, payments.get, subscriptions.search, subscriptions.get, items.list | hmac | declared |
 | [Stripe](https://docs.stripe.com/api/authentication) | finance | key | customers.list, customers.get, customers.create, customers.update, invoices.list, invoices.get, invoices.create, charges.list, charges.get, subscriptions.list, subscriptions.get, products.list | hmac | declared |
+| [Supabase Storage](https://supabase.com/docs/guides/api/api-keys) | storage | key | buckets.list, objects.create, objects.download | — | declared |
 | [SurveyMonkey](https://api.surveymonkey.com/v3/docs) | marketing | OAuth 2 | surveys.list, surveys.get, responses.list, responses.get | hmac | declared |
 | [Tally](https://developers.tally.so/api-reference/api-keys) | marketing | key | forms.list, forms.get, submissions.list, submissions.get | — | declared |
 | [TaxJar](https://developers.taxjar.com/integrations/authentication/) | finance | key | customers.list, customers.get, customers.create, orders.list, orders.get, refunds.list, refunds.get, taxCategories.list | — | declared |
