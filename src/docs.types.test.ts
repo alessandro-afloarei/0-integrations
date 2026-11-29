@@ -210,8 +210,9 @@ async function connectToken(password: string, host: string, username: string) {
 
 // docs/modules/oauth.md: a wrapper generic over the entry, as one over `startConnect`.
 function oauthWrapper(client: OAuthClient, refreshToken: string, clientId: string, state: string) {
-  const renew = (entry: Entry, values: Values) => refreshGrant(entry, client, refreshToken, { values });
-  const start = (entry: Entry, values: Values) => startConnect(entry, { clientId, redirectUri: 'https://app.test/cb', state, values });
+  const redirectUri = 'https://app.test/cb';
+  const renew = (entry: Entry, values: Values) => refreshGrant(entry, client, refreshToken, { values, redirectUri });
+  const start = (entry: Entry, values: Values) => startConnect(entry, { clientId, redirectUri, state, values });
   return [renew, start];
 }
 

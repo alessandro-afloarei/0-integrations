@@ -30,8 +30,10 @@ take the connection's `values` as `finishConnect` returned them, plain and saved
 declares a plain field; optional when it declares only `save` keys (for the three that take a connection's values) or
 when the entry is typed `Entry`; and otherwise empty, so a connection's own empty `values` may be handed back. A key the
 entry does not declare is a compile error. A wrapper generic over the entry is typed as one over `startConnect` is: it
-takes `Entry` and `Values`, as in `(entry: Entry, values: Values) => refreshGrant(entry, client, refreshToken, { values })`,
-and the values are checked at run time. An entry whose OAuth 2 URLs, base or
+takes `Entry` and `Values` and passes the app's redirect URI on every refresh, as in `(entry: Entry, values: Values) =>
+refreshGrant(entry, client, refreshToken, { values, redirectUri })`. An entry that repeats it (`repeat:
+['redirect_uri']`) needs it, and the type of `Entry` cannot say so; an entry that does not ignores it. The values are
+checked at run time. An entry whose OAuth 2 URLs, base or
 `http.bases` mix a typed host with any other host is refused with `TypeError('host_split: <entry id>')` before
 anything is built or sent: on a typed host a credential goes only to that host. A host chosen from a field's
 `choices` (Intercom's `appHost`, its authorize host per region) is no typed host and may sit beside fixed URLs; a

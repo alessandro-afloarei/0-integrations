@@ -8,7 +8,8 @@ Nothing here is released yet.
   sign-in may say how its token travels (`send`: a header or Basic). Zoho Books is a new entry.
 - New: `{clientId}`, the app's OAuth client id, fills an authorize URL's path segment and an `http.headers` value;
   `client()` takes `clientId` for an entry whose headers name it. Deel and Checkr are new entries; Deel's refresh sends
-  the app's redirect URI again, so an app passes its `redirectUri` to `refreshGrant` for Deel (the type requires it).
+  the app's redirect URI again, so an app passes its `redirectUri` to `refreshGrant` for Deel (the type of Deel's entry
+  requires it).
 - New: a later sign-in may declare its own `save`; Pipedrive's API token is its second sign-in
   (`signInWith(pipedrive, 'key')`).
 - Fix: a `token` sign-in's token function checks every URL of the entry before it reads a secret or sends its token
@@ -32,9 +33,10 @@ Nothing here is released yet.
   with the account id typed beside it.
 - Breaking: GitLab's and FreshBooks' refresh sends the app's redirect URI again, as their pages ask (GitLab's must match
   the authorization request's; FreshBooks builds its refresh from the exchange's template): an app passes its
-  `redirectUri` to `refreshGrant` for either (the type requires it), the one each connection was made with. A
-  different one is answered `invalid_grant`, which the engine reads as a revoked grant: it throws `GrantRevoked` and
-  deletes nothing.
+  `redirectUri` to `refreshGrant` for either, the one each connection was made with. A wrapper typed over any entry
+  passes it on every refresh: the type requires it only on an entry narrowed to one that repeats it, and an entry that
+  does not ignores it. A different one is answered `invalid_grant`, which the engine reads as a revoked grant: it throws
+  `GrantRevoked` and deletes nothing.
 - Breaking: a `nextUrl` walk may end on a `more` flag. Recurly's lists now walk every page and return an async
   iterator of records: an app reads them with `for await` where it read `data`, `has_more` and `next` before.
 - New: `json: true` sends `{}` on a declared request with no body parameter (identify, a request revoke, an
