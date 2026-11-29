@@ -25,11 +25,11 @@ export const workleap = defineProvider({
     feed: { kind: 'cursor', next: 'metadata.continuationToken', send: { query: 'continuationToken' } },
   },
   operations: {
-    'users.search': { docs: `${ref}/searchusers-1.md`, method: 'POST', kind: 'read', path: '/public/users/search',
+    'users.list': { docs: `${ref}/searchusers-1.md`, method: 'POST', kind: 'read', path: '/public/users/search',
       paging: 'search', records: 'value', params: search, result: { value: [user] } },
     'users.get': { docs: `${ref}/getuser-1.md`, path: '/public/users/{userId}', notFound: 'null',
       params: { userId: { in: 'path', type: 'string', required: true } }, result: user },
-    'groups.search': { docs: `${ref}/searchgroups-1.md`, method: 'POST', kind: 'read', path: '/public/groups/search',
+    'groups.list': { docs: `${ref}/searchgroups-1.md`, method: 'POST', kind: 'read', path: '/public/groups/search',
       paging: 'search', records: 'value', params: search,
       result: { value: [{ id: 'string', meta, 'displayName?': 'string' }] } },
     // Only public GoodVibes, the ones the whole company sees.
