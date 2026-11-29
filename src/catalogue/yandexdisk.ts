@@ -3,7 +3,7 @@ import { defineProvider } from '../catalogue.js';
 /** Yandex Disk on Yandex ID's OAuth 2 (https://yandex.ru/dev/id/doc/en/register-client: an app "For user login").
  * `cloud_api:disk.read` reads every file of the person's Disk, content included (no scope reads metadata alone);
  * `cloud_api:disk.info` its space. No write scope: no page says one cannot publish a file. Answers also carry
- * `preview`, `public_url`, `public_key`, `custom_properties` and a folder's `_embedded` children; none is declared. */
+ * `preview`, `public_url`, `public_key` and `custom_properties`, a folder's children too; none is declared. */
 const ref = 'https://yandex.ru/dev/yandex-360/disk/rest/en/reference';
 const limit = { limit: { in: 'query', type: 'integer', description: '20 by default.' } } as const;
 // A resource's path is its key: no id is documented.
@@ -32,10 +32,12 @@ export const yandexdisk = defineProvider({
     // Every file of the Disk, alphabetical, with no folders.
     'resources.list': { docs: `${ref}/all-files`, path: '/resources/files', paging: 'offset', records: 'items', params: limit,
       result: { items: [resource] } },
-    // A file's or a folder's metadata. A folder's children, under `_embedded`, are left out.
+    // A file's or a folder's metadata, and one page of a non-empty folder's children under `_embedded`: no walk, since
+    // an empty folder or a file answers no `_embedded`, so no list and no total.
     'resources.get': { docs: `${ref}/meta`, path: '/resources',
-      params: { path: { in: 'query', type: 'string', required: true, description: 'The resource\'s path from the Disk\'s root: `/foo` or `disk:/foo`.' } },
-      result: resource },
+      params: { path: { in: 'query', type: 'string', required: true, description: 'The resource\'s path from the Disk\'s root: `/foo` or `disk:/foo`.' },
+        ...limit, offset: { in: 'query', type: 'integer', description: 'The folder\'s children skipped, from 0.' } },
+      result: { ...resource, '_embedded?': { 'items?': [resource], 'limit?': 'integer', 'offset?': 'integer', 'total?': 'integer' } } },
     'space.get': { docs: `${ref}/capacity`, path: '/',
       result: { 'total_space?': 'integer', 'used_space?': 'integer', 'trash_size?': 'integer' } },
   },
