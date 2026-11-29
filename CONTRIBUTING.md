@@ -176,7 +176,7 @@ entry:
   `scope` (beside a non-empty `scopes.default` and `scopes.requireGranted`) and `redirect_uri`, each once, where the
   page says its token request includes them; `{clientId}`, the app's
   client id, stands only in an OAuth 2 authorize URL's path on a fixed host, a `client` revoke's path and
-  `http.headers`, and no OAuth 2 sign-in has a field of that name;
+  `http.headers`, and no OAuth 2 sign-in has a field or a `save` key of that name;
 - declares a webhook the engine can trust: `{body}` is signed (by default, or in `signed`), and `{timestamp}` exactly
   when a timestamp is declared, read apart from the signature (another `part` or header) and in the unit its page states
   (seconds unless `unit` is `epochMs` or `iso8601`), or `unchecked: true` with no unit or tolerance where the page asks

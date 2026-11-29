@@ -272,7 +272,7 @@ const OAUTH_PLAIN_URLS = 'an `oauth2` URL that names only plain fields (no secre
 const HOST_SPLIT = 'the base, `http.bases`, the OAuth 2 URLs and a token request\'s URL on one host when any of them is typed (`hostSplit`): on a typed host a credential goes only to that host';
 const WELL_FORMED_URLS = 'every URL a well-formed template (`hostPart`): `https://`, then letters, digits, `.`, `-` and `{name}`s with an optional literal port, then `/` or the end';
 const HEADER_NAMES = "`http.headers` placeholders that name a plain field, a `save` key or `{clientId}` (never a secret field or `{token}`: a header's value is no credential, and an error may echo it)";
-const CLIENT_ID = "`{clientId}` on an `oauth2` sign-in only as whole path segments of its authorize URL, on a fixed host, or of a `client` revoke's URL (never a host, a query or part of a segment), and no field named `clientId` there: the app's client id fills it, never a value";
+const CLIENT_ID = "`{clientId}` on an `oauth2` sign-in only as whole path segments of its authorize URL, on a fixed host, or of a `client` revoke's URL (never a host, a query or part of a segment), and no field or `save` key named `clientId` there: the app's client id fills it, never a value";
 const HEADER_PLACE = 'no templated `http.headers` value named, in any letter case, `authorization`, `proxy-authorization`, `cookie`, `host`, `content-type`, a header that frames or routes the request (`content-length`, `transfer-encoding`, `connection`, `upgrade`, `expect`, `keep-alive`, `te`, `trailer`, `proxy-connection`) or a sign-in\'s credential header';
 const HEADER_SAVED_REVOKE = 'no `http.headers` value naming a `save` key beside a request revoke (the revoke after a failed identify has no saved value yet)';
 const NEAR_TYPE_NAME = 'no string literal that differs from a type name by its case or one edit (`strng`, `Integer`): write the type name, or another literal';
@@ -349,7 +349,7 @@ const runnable = {
       return named(head) + named(after.join('')) === 0 && path.split('/').filter(segment => segment === '{clientId}').length === named(path)
         && (url !== authorize || placeholders(head).length === 0); };
     return declaredUrls(entry).every(url => named(url) === 0 || (signs.includes(url) && whole(url)))
-      && !(entry.fields ?? []).some(field => field.name === 'clientId');
+      && !(entry.fields ?? []).some(field => field.name === 'clientId') && !Object.hasOwn(entry.save ?? {}, 'clientId');
   },
   // The credential's place stays the credential's, and the request's own headers stay the engine's.
   [HEADER_PLACE]: (entry: Entry, whole: Entry = entry) => Object.entries(entry.http.headers ?? {}).every(([name, value]) => placeholders(value).length === 0
@@ -816,6 +816,9 @@ test.each<[Rule, Entry]>([
     auth: [{ ...oauth2.auth[0], [part]: 'https://k.test/{clientId}/token' }] })]),
   [CLIENT_ID, defineProvider({ ...oauth2, scopes: { default: [] }, revoke: { url: 'https://k.test/{clientId}/revoke', token: ['refresh'] } })],
   [CLIENT_ID, defineProvider({ ...oauth2, scopes: { default: [] }, fields: [{ name: 'clientId', title: 'Client ID' }],
+    http: { ...key.http, headers: { 'x-client-id': '{clientId}' } } })],
+  // A saved value of that name would make identify leave the header out: the app's id fills it, never a saved value.
+  [CLIENT_ID, defineProvider({ ...oauth2, scopes: { default: [] }, save: { clientId: 'id' }, identify: { request: { path: '/me' }, id: 'id' },
     http: { ...key.http, headers: { 'x-client-id': '{clientId}' } } })],
   ["`auth.send` templates: name only the entry's fields and {token}", defineProvider({ ...oauth2, scopes: { default: [] },
     auth: [{ ...oauth2.auth[0], send: { header: 'authorization', value: 'T {token} {clientId}' } }] })],
