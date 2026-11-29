@@ -1025,9 +1025,10 @@ type Shape = 'string' | 'integer' | 'number' | 'boolean' | 'unknown' | 'bytes' |
   streamed, never teed (the engine keeps a download's 2xx from its HTTP dependency, which hands every answer it gets to
   its retry hook as a clone, and gives it a bodiless copy of the status and headers instead; a 2xx it keeps is handed
   to the caller or its body cancelled, on every path: one that arrives after the timeout or the caller's abort, or that
-  an error or another attempt leaves, is never left open; it stays kept until the `Response` handed over exists, and one
-  no `Response` can be built over, its body already read or locked, is cancelled and answered `invalid_response`, its
-  status kept), with the `content-type`
+  an error or another attempt leaves, is never left open; it stays kept until the `Response` handed over exists. A 2xx
+  of the provider's own that no `Response` can be built over, its body already read or locked, is cancelled and
+  answered `invalid_response`, its status kept. One from another origin, on a hop away, is cancelled and is that hop's
+  failure: `request_failed`, detail `redirect_host_answered`, no status), with the `content-type`
   and `content-length` the provider sent; every other answer is classified as a
   call's is, its body read up to 10 MiB as any call's. A download is a read, retried as any read before its 2xx is
   handed over; once handed over, a broken body is the caller's `TypeError('terminated')`, never retried or resumed.
