@@ -71,6 +71,19 @@ describe('fakeProvider', () => {
       (await post('search', 'q=a', 'application/x-www-form-urlencoded')).status]).toEqual([200, 400, 200]);
   });
 
+  test("identify's `json` with no query of its own never holds on a call carrying one: a form operation on its method and path at a query is answered", async () => {
+    const entry = defineProvider({ id: 'bare', name: 'Bare', auth: [{ kind: 'key' }], http: { baseUrl: 'https://api.bare.test' },
+      identify: { request: { method: 'POST', path: '/x', json: true }, id: 'id' },
+      operations: { 'items.search': { method: 'POST', kind: 'read', path: '/x', params: { mode: { in: 'query', type: 'search', required: true },
+        q: { in: 'form', type: 'string', required: true } } } } });
+    const { fetch } = fakeFetch(fakeProvider(entry, { key: 'k', operations: { 'items.search': call => call.body } }));
+    const post = (query: string, body: string, type: string) => fetch(`https://api.bare.test/x${query}`, { method: 'POST',
+      headers: { authorization: 'Bearer k', 'content-type': type }, body });
+    expect(await answer(await post('?mode=search', 'q=a', 'application/x-www-form-urlencoded'))).toMatchObject({ status: 200, body: { q: 'a' } });
+    expect(await answer(await post('', '{}', 'application/json'))).toMatchObject({ status: 200, body: { id: 'kit-account' } });
+    expect((await post('', 'q=a', 'application/x-www-form-urlencoded')).status).toBe(400);
+  });
+
   test("Trello's fake checks its `OAuth …` header, the app's key and the person's token", async () => {
     const { fetch } = fakeFetch(fakeProvider(trello, { key: 'k', values: { apiKey: 'a' } }));
     const sent = (apiKey: string, token: string) => fetch('https://api.trello.com/1/members/me',
