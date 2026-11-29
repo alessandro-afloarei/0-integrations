@@ -274,7 +274,10 @@ const embedded = (name: string, inner: Shape) => name.replace(/\?$/u, '') === '_
 /** The one result key a storage write may declare though it names a link: an upload ticket's answer (an upload URL or token
  * for an empty slot that can only become a new asset, a write credential), with its entry, its `kind: 'write'` operation,
  * the key as `shapeKeys` gives it and the reason: each row a finding, as the sweep's exception table's are. */
-const UPLOAD_TICKETS: readonly { entry: string; operation: string; key: string; reason: string }[] = [];
+const UPLOAD_TICKETS: readonly { entry: string; operation: string; key: string; reason: string }[] = [
+  { entry: 'mux', operation: 'uploads.create', key: 'url',
+    reason: 'a direct upload: the URL takes the bytes of one new asset, for 3600 seconds by default (the entry sends no timeout)' },
+];
 /** A storage entry's result keys that name a link, as `<operation> <key>`, but each listed ticket's key on its write. */
 const contentLinks = (entry: Entry, tickets = UPLOAD_TICKETS) => Object.entries(entry.operations ?? {}).flatMap(([id, op]) =>
   shapeKeys(op.result ?? {}, embedded).filter(name => LINK_KEY.test(name) && !(op.kind === 'write'
