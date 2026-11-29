@@ -4,6 +4,7 @@
 
 Nothing here is released yet.
 
+- New: Checkr's deauthorize ends a connection's link to the app (`revokeGrant`).
 - Fix: a webhook declared to sign the body then an unchecked timestamp, with nothing between them, is refused.
 - New: a webhook timestamp may be read from the signed body (`timestamp.path`) where the page asks a check of it;
   Toggl Track checks its deliveries' age.
