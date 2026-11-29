@@ -160,6 +160,12 @@ describe('a key sign-in that signs every request', () => {
       .toEqual({ token: 1, status: 307, sent: [[`${BASE}/a`, true], [`${BASE}/c/it%27s?z=a%20b`, true]] });
   });
 
+  test.each(['/x?X-Amz-Signature=abc', '/%zz'])('a same-origin redirect to %s is answered as it is: one token read and one request', async location => {
+    const { http, reads, token } = stub(() => new Response(null, { status: 307, headers: { location } }), () => Response.json({}));
+    const response = await client(signed, { token, values, fetch: http.fetch }).request('/a');
+    expect({ ...reads, status: response.status, requests: http.calls.length }).toEqual({ token: 1, status: 307, requests: 1 });
+  });
+
   test('a 401 with a string token is the answer: one request', async () => {
     const http = fakeFetch([{ url: /./u, respond: () => new Response('', { status: 401 }) }]);
     await expect(client(signed, { token: 'kit-secret', values, fetch: http.fetch }).json('/')).rejects.toMatchObject({ code: 'rejected' });
