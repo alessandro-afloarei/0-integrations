@@ -10,7 +10,9 @@ export const gitlab = defineProvider({
     { name: 'accessToken', title: 'Personal access token', secret: true }],
   // OAuth 2 on that host, the app's client registered there (https://docs.gitlab.com/api/oauth2/); then the token.
   auth: [{ kind: 'oauth2', authorizeUrl: 'https://{host}/oauth/authorize', tokenUrl: 'https://{host}/oauth/token',
-    authorizeParams: { response_type: 'code' } }, { kind: 'key', send: { header: 'private-token' } }],
+    // The refresh's `redirect_uri` "must match the redirect_uri used in the original authorization request".
+    authorizeParams: { response_type: 'code' }, repeat: ['redirect_uri'] },
+  { kind: 'key', send: { header: 'private-token' } }],
   scopes: { default: ['read_user'] },
   revoke: { url: 'https://{host}/oauth/revoke', token: ['refresh', 'access'] },
   http: { baseUrl: 'https://{host}/api/v4', host: '*', retry: {} },
