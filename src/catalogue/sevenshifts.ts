@@ -1,9 +1,9 @@
 import { defineProvider } from '../catalogue.js';
 
 /** 7shifts (API v2, version 2026-01-01) on an access token: admin access to the one company it was made for, which no
- * setting narrows. It can also read birth dates, home addresses, wages and tips; the entry declares none. A 429 blocks
- * the token for a minute: https://developers.7shifts.com/reference/errors. Company webhooks carry no signature:
- * https://developers.7shifts.com/reference/webhooks-introduction */
+ * setting narrows, on The Works plan (the reference's minimum for shifts and time off; Entrée for users and punches).
+ * It can also read birth dates, home addresses, wages and tips; the entry declares none. Company webhooks carry no
+ * signature: https://developers.7shifts.com/reference/webhooks-introduction */
 const ref = 'https://developers.7shifts.com/reference';
 const companyId = { company_id: { in: 'path', type: 'integer', required: true } } as const;
 const since = { modified_since: { in: 'query', type: 'string', description: 'Only records modified after this date time.' } } as const;
@@ -16,10 +16,11 @@ export const sevenshifts = defineProvider({
   id: 'sevenshifts', name: '7shifts', docs: `${ref}/authentication`,
   categories: ['hr'],
   fields: [{ name: 'accessToken', title: 'Access token', secret: true,
-    help: 'For one company\'s own use (a product that other 7shifts customers connect needs an OAuth client, which 7shifts issues only to vetted partners): an access token from Company Settings, Developer Tools, Access Tokens, made by a company admin. It has admin-level access to that company; 7shifts deletes a token unused for 6 months.' }],
+    help: 'For one company\'s own use (a product that other 7shifts customers connect needs an OAuth client, which 7shifts issues only to vetted partners): an access token from Company Settings, Developer Tools, Access Tokens, made by a company admin. It has admin-level access to that company; 7shifts deletes a token unused for 6 months. Its shifts and time off need 7shifts\' The Works plan (users and time punches alone need Entrée).' }],
   auth: [{ kind: 'key' }],
   // 600 requests a minute, per token: https://developers.7shifts.com/docs/getting-started
   http: { baseUrl: 'https://api.7shifts.com/v2', headers: { 'x-api-version': '2026-01-01' }, minIntervalMs: 100,
+    // A 429 blocks the token for a minute: https://developers.7shifts.com/reference/errors
     retry: { defaultWaitMs: 60_000 } },
   errors: { detail: 'error' },
   // A token reaches only the company it was created for, the first and only one listed.
