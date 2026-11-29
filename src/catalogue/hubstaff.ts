@@ -1,9 +1,9 @@
 import { defineProvider } from '../catalogue.js';
 
 /** Hubstaff (API v2) on an organization access token, which acts as the member an admin assigns it to, with that
- * member's role, in the one organization that issued it. It can also read members' pay and bill rates and their
- * profiles (birthdays, tax details), which the entry declares none of. Lists walk `page_start_id`:
- * https://developer.hubstaff.com/pagination-rate-limits/ */
+ * member's role, in the one organization that issued it. It can also read members' pay and bill rates, their profiles
+ * (birthdays, tax details, home addresses) and users' last IP addresses, which the entry declares none of. Lists walk
+ * `page_start_id`: https://developer.hubstaff.com/pagination-rate-limits/ */
 const ref = 'https://developer.hubstaff.com/reference';
 const organizationId = { organization_id: { in: 'path', type: 'integer', required: true } } as const;
 const pageLimit = { page_limit: { in: 'query', type: 'integer', description: '100 by default, at most 500.' } } as const;
