@@ -178,7 +178,7 @@ const cases: Case[] = [
     ['a multipart GET', { path: '/a', multipart: true }, /multipart_unplaced/u],
     ["a 'bytes' query parameter", { path: '/a', params: { file: { in: 'query', type: 'bytes' } } }, /param_unplaced/u]] as const).map(([what, op, refused]): Case => ({
     name: `a client built with ${what}`, refused,
-    run: w => client({ ...keyed, operations: { op } } as Entry, w.wrap({ token: w.token, fetch: w.fetch, values: { region: 'eu' } }, 'options') as never) })),
+    run: w => client({ ...keyed, operations: { op } }, w.wrap({ token: w.token, fetch: w.fetch, values: { region: 'eu' } }, 'options') as never) })),
   { name: "an operation on a named base, the app's own baseUrl on another origin: its request and credential go to the named base alone", run: async w => {
     const sent: string[][] = [];
     const fetch = (async (input: Request) => { sent.push([input.url, input.headers.get('x-auth') ?? '']); return w.fetch(input); }) as typeof globalThis.fetch;

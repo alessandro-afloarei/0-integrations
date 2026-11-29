@@ -2174,7 +2174,7 @@ describe("a request whose body is a file's bytes is a write, whatever it is call
       let sent = 0;
       const fetch = (async (input: Request) => {
         sent += 1;
-        const reader = input.body?.getReader();
+        const reader = input.body?.getReader() as ReadableStreamDefaultReader<Uint8Array> | undefined;
         for (let next = await reader?.read(); next !== undefined && !next.done; next = await reader?.read()) {
           read += next.value.byteLength;
           peak = Math.max(peak, process.memoryUsage().arrayBuffers - start);

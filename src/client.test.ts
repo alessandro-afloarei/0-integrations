@@ -995,7 +995,7 @@ test('a file opened from disk is copied as an argument without its bytes read: 2
     const fetch = (async (input: Request) => {
       seen.length = input.headers.get('content-length') ?? '';
       seen.before = process.memoryUsage().rss - start.rss;
-      const reader = input.body?.getReader();
+      const reader = input.body?.getReader() as ReadableStreamDefaultReader<Uint8Array> | undefined;
       for (let next = await reader?.read(); next !== undefined && !next.done; next = await reader?.read()) {
         seen.read += next.value.byteLength;
         seen.peak = Math.max(seen.peak, process.memoryUsage().arrayBuffers - start.arrayBuffers);
