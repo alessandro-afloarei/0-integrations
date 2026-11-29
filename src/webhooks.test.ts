@@ -387,8 +387,11 @@ test('a header sent twice reads as its values joined by `, `: two pieces', () =>
   expect(verifyWebhook(bare, { method: 'POST', url: 'https://app.test/webhook', headers, rawBody: body }, secret)).toBe(true);
 });
 
-test("Stripe's pieces read as before, and around its `,` spaces and tabs are trimmed, as an HTTP list is read", () => {
-  expect(verifyWebhook(stripe.webhook, request({ 'stripe-signature': `t=${t}, v1=${wrong},\tv1=${stripeDigest(t)}` }), secret)).toBe(true);
+test("Stripe's pieces read as before: a space or a tab beside its `,` is part of the piece, which is then no signature", () => {
+  expect(verifyWebhook(stripe.webhook, request({ 'stripe-signature': `t=${t},v1=${wrong},v1=${stripeDigest(t)}` }), secret)).toBe(true);
+  for (const header of [`t=${t}, v1=${stripeDigest(t)}`, `t=${t},\tv1=${stripeDigest(t)}`, `t=${t},v1=${stripeDigest(t)} ,x=1`, `t=${t} ,v1=${stripeDigest(t)}`]) {
+    expect(verifyWebhook(stripe.webhook, request({ 'stripe-signature': header }), secret)).toBe(false);
+  }
   expect(verifyWebhook(stripe.webhook, request({ 'stripe-signature': `t=${t} v1=${stripeDigest(t)}` }), secret)).toBe(false);
   expect(verifyWebhook(stripe.webhook, request({ 'stripe-signature': `t=${t};v1=${stripeDigest(t)}` }), secret)).toBe(false);
 });
@@ -511,6 +514,8 @@ test('refuses a Standard Webhooks request that is not a fresh `v1` signature of 
   }
   // The 8 KiB cap: a list over it is false before it is parsed, though its last signature is good.
   expect(verifyWebhook(gitlab.webhook, standardSigned(`${'v1a,x '.repeat(1400)}${good}`), standardSecret)).toBe(false);
+  // Split on the space alone, as the specification writes it: a tab beside it is part of the piece.
+  for (const signature of [`${good}\t v1,x`, `v1,x \t${good}`]) expect(verifyWebhook(gitlab.webhook, standardSigned(signature), standardSecret)).toBe(false);
 });
 
 /** An `hmac` webhook keyed with the secret's decoding: the hex digest of the body, and the same with base64. */

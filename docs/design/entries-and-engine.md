@@ -778,10 +778,10 @@ is null when the list is missing or is no list. `deliveryId` is null for such a 
    unused bits set), hex of odd length or with another character, and a key of only zero bytes (HMAC pads a key with
    zeros, so it is the empty key) are `false`, never the secret's text.
 2. `hmac` with `part` (Stripe's `t=…,v1=…,v1=…`) or `between`: the header is split into pieces on `between` (`,` by
-   default; a space for Orb's rotation, `;` for Paddle's `ts=…;h1=…`), each trimmed of spaces and tabs, as an HTTP list
-   is read (a header sent twice reads as its values joined by `, `). With `part`, each piece is split on its first `=`,
-   and every value whose name is `part` is a signature; the other pieces (another scheme, debug entries, the timestamp)
-   are ignored. Without `part`, every piece is a signature (Personio's and Justworks' comma-separated digests). The
+   default; a space for Orb's rotation, `;` for Paddle's `ts=…;h1=…`) (a header sent twice reads as its values joined by
+   `, `). With `part`, each piece is split on its first `=`, and every value whose name is `part` is a signature; the
+   other pieces (another scheme, debug entries, the timestamp) are ignored. Without `part`, every piece is a signature
+   (Personio's and Justworks' comma-separated digests), trimmed of spaces and tabs, as an HTTP list is read. The
    request passes when one of them equals `prefix` and the digest, computed once; a header longer than 8 KiB is `false`
    before it is split. A part's value is the signature alone, so the table refuses `prefix` beside `part`, and a `part`
    name holding the `between` character, a `,`, `=` or whitespace.
