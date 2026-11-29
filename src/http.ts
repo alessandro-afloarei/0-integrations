@@ -52,8 +52,11 @@ export type HttpClient = {
 /** An answer's text, the retry's and the final answer's alike, as the HTTP dependency decodes an error body: UTF-8, a bad
  * byte replaced, one leading byte order mark skipped (the platform's `Response.text()` may skip two). */
 const TEXT = new TextDecoder();
-/** The body of an answer the retry reads, or null when it does not arrive within `timeoutMs`. */
-async function retryBody(response: Response, timeoutMs: number): Promise<string | null> {
+/** The most an error body is read to (the HTTP dependency's own bound): past it, the body states nothing. */
+const MAX_ERROR_BYTES = 10 * 1024 * 1024;
+/** The body of an answer the retry reads, or an XML entry's error, or null when it does not arrive within `timeoutMs`;
+ * one past `maxBytes` is ''. */
+async function retryBody(response: Response, timeoutMs: number, maxBytes = Infinity): Promise<string | null> {
   const reader = response.body?.getReader() as ReadableStreamDefaultReader<Uint8Array> | undefined;
   if (!reader) return '';
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -62,9 +65,12 @@ async function retryBody(response: Response, timeoutMs: number): Promise<string 
   });
   const body = (async () => {
     const chunks: Uint8Array[] = [];
+    let bytes = 0;
     for (;;) {
       const { done, value } = await reader.read();
       if (done) return TEXT.decode(Buffer.concat(chunks));
+      bytes += value.byteLength;
+      if (bytes > maxBytes) return '';
       chunks.push(value);
     }
   })().catch(() => ''); // a body that fails as it is read states no wait, and its error is the provider's, never ours
@@ -515,7 +521,7 @@ export function createClient(entry: Entry, input: HttpOptions, beforeSave = fals
     try {
       const pending = ky(url, {
         // Redirects are followed by `follow`, which never sends the credential to another host.
-        method, headers, timeout: timeoutMs, fetch: download ? keeping : fetch, redirect: 'manual',
+        method, headers, timeout: timeoutMs, fetch: download ? keeping : fetch, redirect: 'manual', throwHttpErrors: !xml,
         ...(signal ? { signal } : {}),
         ...(body !== undefined ? { body } : {}),
         // A status is retried by the hook below; ky retries only a network failure, after the backoff, on the request's
@@ -571,6 +577,13 @@ export function createClient(entry: Entry, input: HttpOptions, beforeSave = fals
         kept = undefined;
         return handed;
       }
+      // An XML entry's error is read as its 2xx and its retry's are, never by its label (the HTTP dependency picks a
+      // decoder by `content-type`): the same bytes, UTF-8, within the error path's bound and time.
+      if (xml && (response.status < 200 || response.status > 299)) {
+        const text = await retryBody(response, timeoutMs, MAX_ERROR_BYTES);
+        if (signal?.aborted) throw new ProviderHttpError('unavailable', null);
+        return { status: response.status, headers: response.headers, data: text === null ? undefined : parse(text) };
+      }
       const text = TEXT.decode(await pending.arrayBuffer());
       const answer = { status: response.status, headers: response.headers, data: parse(text) };
       if (text.trim() === '') emptyAnswers.add(answer);
@@ -578,7 +591,7 @@ export function createClient(entry: Entry, input: HttpOptions, beforeSave = fals
     } catch (error) {
       if (error instanceof HTTPError) {
         return { status: error.response.status, headers: error.response.headers,
-          data: typeof error.data === 'string' ? parse(error.data) : xml ? undefined : error.data };
+          data: typeof error.data === 'string' ? parse(error.data) : error.data };
       }
       if (isNetworkError(error) || isTimeoutError(error) || signal?.aborted) throw new ProviderHttpError('unavailable', null);
       throw error;

@@ -873,6 +873,37 @@ test("an XML error with one byte order mark is classified as without it: the ret
   expect(without.calls).toBe(2);
 });
 
+/** An XML error under any label, read as the retry reads it and the answer does: its bytes, UTF-8. */
+const labelled = (bytes: Uint8Array | string, status: number, type: string | undefined) => () =>
+  new Response(bytes, { status, headers: type === undefined ? {} : { 'content-type': type } });
+const labelledRun = async (bytes: Uint8Array | string, status: number, type: string | undefined) => {
+  const { fetch, calls } = fakeFetch([{ url: /./u, respond: labelled(bytes, status, type) }]);
+  const outcome = await client(marked, { token: 'k', fetch }).json('/x').catch((error: unknown) => error);
+  return { outcome, calls: calls.length };
+};
+
+test.each(['application/json', 'text/plain', undefined])("an XML error labelled %s is read as XML on the final answer and by the retry: its code the detail", async type => {
+  const runs = [await labelledRun('<Error><Code>NoSuchKey</Code></Error>', 404, type), await labelledRun('<Error><Code>NoRetry</Code></Error>', 503, type)];
+  expect(runs).toEqual([{ outcome: new ProviderHttpError('not_found', 404, 'NoSuchKey'), calls: 1 }, { outcome: new ProviderHttpError('unavailable', 503, 'NoRetry'), calls: 1 }]);
+});
+
+test('an XML error in UTF-16, whatever its charset says, is no XML on the final answer and to the retry: classified by its status', async () => {
+  const utf16 = (text: string) => new Uint8Array(Buffer.from(`﻿${text}`, 'utf16le'));
+  const type = 'application/xml; charset=utf-16';
+  const runs = [await labelledRun(utf16('<Error><Code>NoSuchKey</Code></Error>'), 404, type), await labelledRun(utf16('<Error><Code>NoRetry</Code></Error>'), 503, type),
+    await labelledRun(utf16('<Error><Code>SlowDown</Code></Error>'), 403, type), await labelledRun(utf16('<Error><Code>SlowDown</Code></Error>'), 429, type)];
+  expect(runs).toEqual([{ outcome: new ProviderHttpError('not_found', 404, null), calls: 1 }, { outcome: new ProviderHttpError('unavailable', 503, null), calls: 2 },
+    { outcome: new ProviderHttpError('rejected', 403, null), calls: 1 }, { outcome: expect.objectContaining({ code: 'rate_limited', status: 429, detail: null }) as unknown, calls: 2 }]);
+});
+
+test("a JSON entry's error is read by its JSON label, as before", async () => {
+  const jsonErrors = defineProvider({ id: 'jsoned', name: 'Jsoned', auth: [{ kind: 'key' }], http: { baseUrl: BASE }, errors: { detail: 'code' } });
+  const { fetch } = fakeFetch([{ url: /./u, respond: sequence(() => Response.json({ code: 'gone' }, { status: 404 }), labelled('{"code":"gone"}', 404, 'text/plain')) }]);
+  const api = client(jsonErrors, { token: 'k', fetch });
+  await expect(api.json('/x')).rejects.toEqual(new ProviderHttpError('not_found', 404, 'gone'));
+  await expect(api.json('/x')).rejects.toEqual(new ProviderHttpError('not_found', 404, 'gone'));
+});
+
 test('the derived fake answers an xml entry in XML: a page of records, the next one with no token, and a refusal as <Error><Code>', async () => {
   const { fetch, calls } = fakeFetch(fakeProvider(listed, { key: 'k' }));
   const items: unknown[] = [];
