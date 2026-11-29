@@ -267,6 +267,7 @@ const SIGV4_XML = 'a `sigv4` entry reads its answers as XML: `http.xml: true`';
 const typeNames = (item: Shape): string[] => (typeof item === 'object' ? Object.values(item as Record<string, Shape>).flatMap(typeNames) : typeof item === 'string' ? [item] : []);
 const XML_TEXT = "no `integer`, `number` or `boolean` in an `xml` entry's `result`, which is an object of one key (the document element): XML is read as text";
 const XML_PAGING = 'an `xml` entry pages by `cursor`, `nextUrl` or `linkHeader`, with no `more`: text is never falsy, and a page of one record is no list';
+const XML_LEAVES = "on an `xml` entry, every `equals` a string, and no path through a list index (`Contents.0.Key`) in identify, `save`, `errors`, a `When`, a wait, `paging` or `records`: every leaf is text, and a list of one is one element";
 const SIGV4_SIGNED = "on a `sigv4` entry, no `http.headers` named `authorization`, `host` or `x-amz-*`, and no operation `header` or `query` parameter, call `query` or literal query named `x-amz-*` in any case: the engine signs and sets those, and a signed query is a pre-signed URL";
 /** An `hmac` webhook, the one kind with a digest's `prefix` and `part`. */
 const hmac = (entry: Entry) => (entry.webhook?.kind === 'hmac' ? entry.webhook : undefined);
@@ -567,13 +568,27 @@ const runnable = {
     if (sigv4Of(entry) === undefined) return true;
     const amz = (name: string) => name.toLowerCase().startsWith('x-amz-');
     const queried = [...operations(entry), ...calls(entry)].flatMap(call => (call === undefined ? [] : [...Object.keys(('query' in call ? call.query : undefined) ?? {}),
-      ...'path' in call ? new URL(`https://a.test${call.path}`).searchParams.keys() : []]));
+      ...'path' in call ? new URL(`https://a.test${call.path}`).searchParams.keys() : []]))
+      .concat(Object.values(entry.paging ?? {}).flatMap(shape => ('send' in shape && 'query' in shape.send ? [shape.send.query] : [])));
     return Object.keys(entry.http.headers ?? {}).every(name => !['authorization', 'host'].includes(name) && !amz(name)) && !queried.some(amz)
       && operations(entry).every(op => Object.entries(op.params ?? {}).every(([name, param]) => !['header', 'query'].includes(param.in) || !amz(name)));
   },
   [SIGV4_XML]: (entry: Entry) => sigv4Of(entry) === undefined || entry.http.xml === true,
   [XML_TEXT]: (entry: Entry) => entry.http.xml !== true || operations(entry).every(({ result }) => result === undefined || (typeof result === 'object' && !Array.isArray(result)
     && Object.keys(result).length === 1 && !typeNames(result).some(name => ['integer', 'number', 'boolean'].includes(name)))),
+  [XML_LEAVES]: (entry: Entry) => {
+    if (entry.http.xml !== true) return true;
+    // An OAuth 2 sign-in's `failed` reads its token answer, which is JSON; a webhook's delivery is no answer.
+    const parts = [entry, ...entry.auth.slice(1)];
+    const whens = [...parts.flatMap(part => part.identify?.rejectWhen ?? []), ...entry.errors?.failed ? [entry.errors.failed] : [],
+      ...(entry.errors?.rules ?? []).map(rule => rule.when), ...entry.http.retry?.unless ?? [], ...entry.http.rateLimit?.when ?? []];
+    const waits = [entry.http.retry?.wait, ...(entry.http.rateLimit?.when ?? []).map(rule => rule.wait)];
+    const paths = [...whens.map(when => when.path), ...waits.map(wait => (wait !== undefined && 'path' in wait ? wait.path : undefined)), entry.errors?.detail,
+      ...parts.flatMap(part => [part.identify?.id, part.identify?.name, ...Object.values(part.save ?? {})]),
+      ...Object.values(entry.paging ?? {}).map(shape => ('next' in shape ? shape.next : undefined)), ...operations(entry).map(op => op.records)].flat();
+    return whens.every(when => when.equals === undefined || typeof when.equals === 'string')
+      && !paths.some(path => path !== undefined && /(?:^|[.{])\d+(?:[.}]|$)/u.test(path));
+  },
   [XML_PAGING]: (entry: Entry) => entry.http.xml !== true || Object.values(entry.paging ?? {}).every(shape => ['cursor', 'nextUrl', 'linkHeader'].includes(shape.kind)
     && !Object.hasOwn(shape, 'more')),
   [ONE_CHOSEN_HOST]: (entry: Entry) => new Set(declaredUrls(entry).flatMap(url => placeholders(hostPart(url) ?? ''))
@@ -817,6 +832,12 @@ test('an S3 entry passes the schema and every rule, its region a field or a lite
     const good = defineProvider({ ...s3, auth: [{ kind: 'key', send: { sigv4: { ...s3.auth[0].send.sigv4, region } } }] });
     expect([entrySchema.safeParse(good).error, Object.keys(runnable).filter(rule => !runnable[rule as Rule](good))]).toEqual([undefined, []]);
   }
+});
+test('an S3 entry comparing text and reading paths without an index passes every rule', () => {
+  const good = defineProvider({ ...s3, errors: { detail: 'Error.Code', rules: [{ when: { path: 'Error.Code', equals: 'SlowDown' }, code: 'unavailable' }] },
+    paging: { list: { kind: 'cursor', next: 'ListBucketResult.NextContinuationToken', send: { query: 'continuation-token' } } },
+    operations: { 'objects.list': { docs: 'https://k.test/docs/list', path: '/?list-type=2', paging: 'list', records: 'ListBucketResult.Contents', result: { ListBucketResult: { Contents: [{ Key: 'string' }] } } } } });
+  expect([entrySchema.safeParse(good).error, Object.keys(runnable).filter(rule => !runnable[rule as Rule](good))]).toEqual([undefined, []]);
 });
 test('a `sigv4` send fails the schema on an OAuth 2 or a token sign-in, and with a service other than s3', () => {
   const sigv4 = { sigv4: { accessKey: '{clientId}', region: 'eu', service: 's3' } };
@@ -1183,7 +1204,16 @@ test.each<[Rule, Entry]>([
     defineProvider({ ...s3, operations: { 'objects.list': { path: '/', params: { [param.name]: { in: param.in, type: 'string' } } } } })]),
   [SIGV4_SIGNED, defineProvider({ ...s3, operations: { 'objects.list': { path: '/?x-amz-credential=x' } } })],
   [SIGV4_SIGNED, defineProvider({ ...s3, identify: { request: { path: '/', query: { 'X-Amz-Date': 'x' } } } })],
+  [SIGV4_SIGNED, defineProvider({ ...s3, paging: { list: { kind: 'cursor', next: 'R.Next', send: { query: 'X-Amz-Date' } } } })],
   [SIGV4_XML, defineProvider({ ...s3, http: key.http })],
+  // Every leaf is text, and a list of one is one element: a number or a boolean never equals one, an index reads nothing.
+  ...([{ errors: { rules: [{ when: { path: 'Error.Retryable', equals: true }, code: 'unavailable' }] } }, { errors: { failed: { path: 'Error.Count', equals: 0 } } },
+    { http: { ...s3.http, retry: { unless: [{ path: 'Error.Retryable', equals: false }] } } }, { http: { ...s3.http, rateLimit: { when: [{ status: 503, path: 'Error.Slow', equals: 1 }] } } },
+    { identify: { ...s3.identify, rejectWhen: [{ path: 'Error.Denied', equals: true }] } },
+    { identify: { ...s3.identify, id: 'R.Owner.0.ID' } }, { identify: { ...s3.identify, name: ['R.Name', 'R.Owners.1.Name'] } }, { save: { owner: '{R.Owner.0.ID}' } },
+    { errors: { detail: ['Error.Code', 'Errors.0.Code'] } }, { errors: { rules: [{ when: { path: 'Error.0.Code', equals: 'SlowDown' }, code: 'unavailable' }] } },
+    { paging: { list: { kind: 'cursor', next: 'R.Tokens.0', send: { query: 'token' } } } }, { operations: { 'objects.list': { path: '/', records: 'R.Contents.0' } } }] as const)
+    .map((part): [Rule, Entry] => [XML_LEAVES, defineProvider({ ...s3, ...part })]),
   ...(['integer', 'number', 'boolean'] as const).map((type): [Rule, Entry] => [XML_TEXT, defineProvider({ ...s3, operations: { 'objects.list': { path: '/',
     result: { ListBucketResult: { Contents: [{ Size: type }] } } } } })]),
   ...([['string'], { a: 'string', b: 'string' }] as const).map((result): [Rule, Entry] => [XML_TEXT, defineProvider({ ...s3, operations: { 'objects.list': { path: '/', result } } })]),

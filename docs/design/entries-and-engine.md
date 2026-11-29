@@ -987,8 +987,10 @@ type Shape = 'string' | 'integer' | 'number' | 'boolean' | 'unknown' | (string &
   absent element as `[]` and a single one as `[it]`, and an object reads `''` as `{}`, for a `result` and a `records`
   path alike. Every leaf is text, so an `xml` entry's results declare strings only (a size is `'string'`), each
   `result` is an object of one key (the document element), and its paging is `cursor`, `nextUrl` or `linkHeader` with
-  no `more` (a `false` read as text is truthy, and a page of one record is no list). A raw `json()` returns the
-  reader's value as it is.
+  no `more` (a `false` read as text is truthy, and a page of one record is no list); a `When` compares with a string
+  alone, and no path an answer is read by (identify's, `save`'s, `errors`', a `When`'s, a wait's, `paging`'s,
+  `records`) goes through a list index, since a list of one is one element. A raw `json()` returns the reader's value
+  as it is.
 - A path's `{name}` must be a declared `path` parameter, and a shape constant is written `as const` (widened, its
   `string` or `boolean` is no type name or literal); the compiler refuses the entry otherwise.
 - An operation id's first dot-separated segment is never `json`, `request` or `paginate` (compared for equality, so
