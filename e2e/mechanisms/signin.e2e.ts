@@ -1,6 +1,7 @@
 // Sign-in and tokens on a real exchange: what each sign-in writes on the wire, and what it never writes.
 import { afterEach, beforeEach, expect, test } from 'vitest';
 import { defineProvider, signInWith } from '0-integrations/catalogue';
+import { client as apiClient } from '0-integrations/client';
 import { finishConnect } from '0-integrations/connect';
 import { refreshGrant, revokeGrant } from '0-integrations/oauth';
 import { openWorld, type World } from '../support/world.js';
@@ -133,6 +134,36 @@ test('a revoke the client signs, answered 429 with `invalid_grant`, is `rate_lim
   });
   await expect(revokeGrant(deleting, { accessToken: 'at', client, fetch: world.fetch })).rejects.toMatchObject({ code: 'rate_limited', status: 429, retryAfterMs: 200 });
   expect(world.seen.map(call => [call.method, call.url])).toEqual([['DELETE', 'https://auth.mech.test/applications/cid/grant']]);
+});
+
+test("a chosen accounts host beside the API host the token answer names: each request on its own host, the token as the entry sends it", async () => {
+  const zoho = defineProvider({ id: 'mech', name: 'Mechanism', scopes: { default: ['a.READ'] },
+    fields: [{ name: 'accountsHost', title: 'Data centre', choices: ['accounts.mech.test', 'accounts.mech.eu.test'], default: 'accounts.mech.test' }],
+    auth: [{ kind: 'oauth2', authorizeUrl: 'https://accounts.mech.test/oauth/v2/auth', tokenUrl: 'https://{accountsHost}/oauth/v2/token', pkce: false,
+      send: { header: 'authorization', value: 'Zoho-oauthtoken {token}' } }],
+    save: { apiDomain: 'tokenAnswer.api_domain' }, identify: { request: { path: '/organizations' } },
+    http: { baseUrl: 'https://{apiDomain}/books/v3', host: ['api.mech.eu.test', 'accounts.mech.test', 'accounts.mech.eu.test'] } });
+  world.serve([
+    { url: 'https://accounts.mech.test/oauth/v2/auth', respond: () => new Response(null, { status: 302, headers: { location: 'https://app.mech.test/cb?code=c' } }) },
+    { url: 'https://accounts.mech.eu.test/oauth/v2/token', respond: () => Response.json({ access_token: 'z', refresh_token: 'zr', api_domain: 'https://api.mech.eu.test' }) },
+    { url: url => url.hostname === 'api.mech.eu.test', respond: request => (request.headers.get('authorization') === 'Zoho-oauthtoken z'
+      ? Response.json({ organizations: [] }) : Response.json({}, { status: 401 })) }]);
+  const consent = await world.fetch('https://accounts.mech.test/oauth/v2/auth?client_id=cid', { redirect: 'manual' });
+  const code = new URL(consent.headers.get('location') ?? '').searchParams.get('code') ?? '';
+  const { values } = await finishConnect(zoho, { client, code, redirectUri: 'https://app.mech.test/cb', values: { accountsHost: 'accounts.mech.eu.test' },
+    fetch: world.fetch, onRevokeFailed: () => undefined });
+  expect(values).toEqual({ accountsHost: 'accounts.mech.eu.test', apiDomain: 'https://api.mech.eu.test' });
+  await apiClient(zoho, { token: 'z', values, fetch: world.fetch }).request('/contacts');
+  await refreshGrant(zoho, client, 'zr', { values, fetch: world.fetch });
+  const sent = world.seen.length;
+  // A kept value tampered with, either host, reaches no one.
+  await expect(refreshGrant(zoho, client, 'zr', { values: { ...values, accountsHost: 'evil.test' }, fetch: world.fetch })).rejects.toThrow(new TypeError('base_host_refused: mech'));
+  await expect(apiClient(zoho, { token: 'z', values: { ...values, apiDomain: 'evil.test' }, fetch: world.fetch }).request('/contacts')).rejects.toThrow(new TypeError('base_host_refused: mech'));
+  expect(world.seen.length).toBe(sent);
+  expect(world.seen.map(call => [call.method, call.url, call.headers.authorization?.startsWith('Basic') ? 'Basic' : call.headers.authorization])).toEqual([
+    ['GET', 'https://accounts.mech.test/oauth/v2/auth?client_id=cid', undefined], ['POST', 'https://accounts.mech.eu.test/oauth/v2/token', undefined],
+    ['GET', 'https://api.mech.eu.test/books/v3/organizations', 'Zoho-oauthtoken z'], ['GET', 'https://api.mech.eu.test/books/v3/contacts', 'Zoho-oauthtoken z'],
+    ['POST', 'https://accounts.mech.eu.test/oauth/v2/token', undefined]]);
 });
 
 test('a key or a token sign-in whose base holds `..` in a path value is refused with nothing sent', async () => {

@@ -1029,6 +1029,97 @@ describe('a host the token answer names', () => {
   });
 });
 
+describe('a chosen accounts host beside the API host the token answer names', () => {
+  /** Zoho's shape: consent on the fixed host, the token endpoint on the data centre the person picks, calls on the API
+   * host its token answer names, the token sent as `Zoho-oauthtoken`. */
+  const zoho = defineProvider({ id: 'zoho', name: 'Zoho', scopes: { default: ['a.READ', 'b.READ'] },
+    fields: [{ name: 'accountsHost', title: 'Data centre', choices: ['accounts.zoho.test', 'accounts.zoho.eu.test'], default: 'accounts.zoho.test' }],
+    auth: [{ kind: 'oauth2', authorizeUrl: 'https://accounts.zoho.test/oauth/v2/auth', tokenUrl: 'https://{accountsHost}/oauth/v2/token',
+      scopeSeparator: ',', send: { header: 'authorization', value: 'Zoho-oauthtoken {token}' } }],
+    save: { apiDomain: 'tokenAnswer.api_domain' }, identify: { request: { path: '/organizations' } },
+    http: { baseUrl: 'https://{apiDomain}/books/v3', host: ['www.zohoapis.test', 'www.zohoapis.eu.test', 'accounts.zoho.test', 'accounts.zoho.eu.test'] } });
+  const eu = { accountsHost: 'accounts.zoho.eu.test', apiDomain: 'https://www.zohoapis.eu.test' };
+  const answering = (apiDomain: unknown) => fakeFetch([
+    { url: url => url.pathname === '/oauth/v2/token', respond: () => Response.json({ access_token: 'a', refresh_token: 'r', token_type: 'bearer',
+      ...(apiDomain === undefined ? {} : { api_domain: apiDomain }) }) },
+    { url: /./u, respond: () => Response.json({ organizations: [] }) }]);
+  /** A client whose secret, and a refresh token whose text, count their reads. */
+  const counting = () => {
+    const reads = { secret: 0, refresh: 0, token: 0 };
+    return { reads, client: { clientId: 'client', get clientSecret() { reads.secret += 1; return 'secret'; } },
+      refresh: { [Symbol.toPrimitive]: () => { reads.refresh += 1; return 'r'; } } as unknown as string,
+      token: () => { reads.token += 1; return Promise.resolve('a'); } };
+  };
+  const finish = (fetch: typeof globalThis.fetch, values: object = { accountsHost: eu.accountsHost }) => finishConnect(zoho, { client, code: 'c',
+    redirectUri: callback, codeVerifier: 'v'.repeat(43), values, fetch, onRevokeFailed: (error: unknown) => { throw error; } });
+
+  it('consents on the fixed host, exchanges on the chosen one, identifies on the named one, and refreshes on the chosen one', async () => {
+    const begun = await startConnect(zoho, { ...start, values: { accountsHost: eu.accountsHost } });
+    expect([new URL(begun.url).host, new URL(begun.url).searchParams.get('scope'), begun.values]).toEqual(['accounts.zoho.test', 'a.READ,b.READ', { accountsHost: eu.accountsHost }]);
+    const http = answering(eu.apiDomain);
+    const connected = await finish(http.fetch);
+    expect(connected.values).toEqual(eu);
+    await refreshGrant(zoho, client, 'r', { values: connected.values, fetch: http.fetch });
+    expect(http.calls.map(call => [call.url, call.headers.authorization])).toEqual([['https://accounts.zoho.eu.test/oauth/v2/token', undefined],
+      ['https://www.zohoapis.eu.test/books/v3/organizations', 'Zoho-oauthtoken a'], ['https://accounts.zoho.eu.test/oauth/v2/token', undefined]]);
+  });
+
+  it.each(['evil.test', 'ACCOUNTS.ZOHO.EU.TEST', 'www.zohoapis.test', 'accounts.zoho.eu.test.evil.test'])(
+    'hostile: a kept accounts host %j is base_host_refused on a refresh with zero secret reads, zero refresh token reads and zero requests', async accountsHost => {
+      const http = answering(eu.apiDomain);
+      const { reads, client: counted, refresh } = counting();
+      await expect(refreshGrant(zoho, counted, refresh, { values: { ...eu, accountsHost }, fetch: http.fetch })).rejects.toThrow(new TypeError('base_host_refused: zoho'));
+      expect({ ...reads, requests: http.calls.length }).toEqual({ secret: 0, refresh: 0, token: 0, requests: 0 });
+    });
+
+  it.each([['evil.test', 'base_host_refused: zoho'], ['https://www.zohoapis.eu.test/books', 'base_value_invalid: zoho {apiDomain}'],
+    ['www.zohoapis.eu.test:8443', 'base_value_invalid: zoho {apiDomain}']])(
+    'hostile: a kept API host %j is refused on a call with zero token reads and zero requests', async (apiDomain, refused) => {
+      const http = answering(eu.apiDomain);
+      const { reads, token } = counting();
+      await expect(apiClient(zoho, { token, values: { ...eu, apiDomain }, fetch: http.fetch }).request('/contacts')).rejects.toThrow(new TypeError(refused));
+      expect({ token: reads.token, requests: http.calls.length }).toEqual({ token: 0, requests: 0 });
+    });
+
+  it('hostile: a token answer naming an API host with a path is base_value_invalid after the exchange alone: no revoke is declared, so one request', async () => {
+    const http = answering('https://www.zohoapis.eu.test/books');
+    await expect(finish(http.fetch)).rejects.toThrow(new TypeError('base_value_invalid: zoho {apiDomain}'));
+    expect(http.calls.map(call => call.url)).toEqual(['https://accounts.zoho.eu.test/oauth/v2/token']);
+  });
+
+  it('a token answer without `api_domain` is invalid_response (missing_fields) after the exchange alone', async () => {
+    const http = answering(undefined);
+    await expect(finish(http.fetch)).rejects.toEqual(new ProviderHttpError('invalid_response', 200, 'missing_fields'));
+    expect(http.calls).toHaveLength(1);
+  });
+
+  it("hostile: a caller's `apiDomain` is ignored: identify goes where the token answer says", async () => {
+    const http = answering(eu.apiDomain);
+    expect((await finish(http.fetch, { ...eu, apiDomain: 'evil.test' })).values).toEqual(eu);
+    expect(http.calls.map(call => new URL(call.url).host)).toEqual(['accounts.zoho.eu.test', 'www.zohoapis.eu.test']);
+  });
+
+  it('beside an `http.bases` value it splits: host_split before anything is sent', async () => {
+    const based = defineProvider({ ...zoho, http: { ...zoho.http, bases: { other: 'https://www.zohoapis.test/other' } } });
+    const http = answering(eu.apiDomain);
+    await expect(refreshGrant(based, client, 'r', { values: eu, fetch: http.fetch })).rejects.toThrow(new TypeError('host_split: zoho'));
+    expect(http.calls).toHaveLength(0);
+  });
+
+  it.each([[{ header: 'authorization', value: 'Zoho-oauthtoken {token}' }, 'Zoho-oauthtoken a'], [{ basic: ['{token}', ''] }, `Basic ${Buffer.from('a:').toString('base64')}`]] as const)(
+    "an OAuth 2 sign-in's `send` %j goes on identify, a call and a request revoke; never on the exchange or the refresh", async (send, sent) => {
+      const revoked = defineProvider({ ...zoho, auth: [{ ...zoho.auth[0], send }], revoke: { request: { method: 'POST', path: '/revoke' } } });
+      const http = answering(eu.apiDomain);
+      const { values } = await finishConnect(revoked, { client, code: 'c', redirectUri: callback, codeVerifier: 'v'.repeat(43),
+        values: { accountsHost: eu.accountsHost }, fetch: http.fetch, onRevokeFailed: vi.fn() });
+      await apiClient(revoked, { token: 'a', values, fetch: http.fetch }).request('/contacts');
+      await refreshGrant(revoked, client, 'r', { values, fetch: http.fetch });
+      await revokeGrant(revoked, { accessToken: 'a', values, fetch: http.fetch });
+      expect(http.calls.map(call => [new URL(call.url).pathname, call.headers.authorization])).toEqual([['/oauth/v2/token', undefined],
+        ['/books/v3/organizations', sent], ['/books/v3/contacts', sent], ['/oauth/v2/token', undefined], ['/books/v3/revoke', sent]]);
+    });
+});
+
 it("hostile: a form finish refuses a header's value before the input's secret is read", async () => {
   const headed = defineProvider({ id: 'headed', name: 'Headed', fields: [{ name: 'apiKey', title: 'API key' }, { name: 'apiSecret', title: 'Secret', secret: true }],
     auth: [{ kind: 'key', send: { header: 'api-secret' } }], identify: { request: { path: '/ping' } },

@@ -24,6 +24,10 @@ test('defineProvider keeps the literal', () => {
   defineProvider({ id: 'bad', name: 'Bad', auth: [], http: { baseUrl: 'https://x.test' } });
   // @ts-expect-error a category is one of the closed list
   defineProvider({ id: 'bad', name: 'Bad', categories: ['task'], auth: [{ kind: 'key' }], http: { baseUrl: 'https://x.test' } });
+  const oauth = { kind: 'oauth2', authorizeUrl: 'https://x.test/authorize', tokenUrl: 'https://x.test/token' } as const;
+  defineProvider({ id: 'ok', name: 'Ok', auth: [{ ...oauth, send: { header: 'authorization', value: 'Zoho-oauthtoken {token}' } }], http: { baseUrl: 'https://x.test' } });
+  // @ts-expect-error an OAuth 2 token never goes in a URL
+  defineProvider({ id: 'bad', name: 'Bad', auth: [{ ...oauth, send: { query: { access_token: '{token}' } } }], http: { baseUrl: 'https://x.test' } });
 });
 
 test('a paging key stands only on the kinds that read it', () => {

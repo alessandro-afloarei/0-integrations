@@ -160,7 +160,9 @@ entry:
   `send` names no secret field; a sign-in's field names are unique; a field's `choices` are a non-empty list of
   unique values holding its `default`, each of them and the `default` fills every declared URL to a host `http.host`
   takes, and a secret field has neither; a host chosen from `choices` needs a domain in `http.host`, never `'*'`, and
-  at most one such field fills a host on each sign-in (an environment that moves two hosts declares its live ones);
+  at most one such field fills a host on each sign-in (an environment that moves two hosts declares its live ones), and
+  may stand beside the API host the token answer names (Zoho's data centre), never beside an `http.bases` value; an
+  OAuth 2 sign-in's `send` is a header or Basic, never `query`, and names no secret field;
 - declares a webhook the engine can trust: `{body}` is signed (by default, or in `signed`), and `{timestamp}` exactly
   when a timestamp is declared, read apart from the signature (another `part` or header) and in the unit its page states
   (seconds unless `unit` is `epochMs` or `iso8601`), its `deliveryId` a body path the page names as the event's or the

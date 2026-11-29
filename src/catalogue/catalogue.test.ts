@@ -115,6 +115,7 @@ const OAUTH_FIRST = 'OAuth 2 first, then the key or token: an entry used whole i
 const OWN_FIRST = "no own `fields`, `http` or `identify` on the first sign-in: its part is the entry's top level";
 const CLIENT_AUTH = "`clientAuth` is `'basic'` or `'none'`, or left out (the client's id and secret in the body)";
 const PUBLIC_PKCE = "a public client (`clientAuth: 'none'`) needs PKCE: leave `pkce` out";
+const OAUTH_SEND = "an OAuth 2 sign-in's `send` is a header or Basic: never `query`, which would put the token in a URL";
 const OWN_PARAM = `\`authorizeParams\` never names a parameter the engine sends (${ENGINE_PARAMS.join(', ')}): leave it out`;
 const fields = z.array(z.strictObject({ name: z.string(), title: z.string().min(1, "a field's title says what to enter: give it words"),
   secret: z.literal(true).optional(), default: z.string().optional(),
@@ -138,7 +139,7 @@ const entrySchema = z.strictObject({
       json: z.literal(true, '`json` is `true` or left out').optional(), pkce: z.literal(false).optional(),
       clientAuth: z.enum(['basic', 'none'], CLIENT_AUTH).optional(), scopeSeparator: z.literal(',').optional(),
       authorizeParams: z.record(z.string(), z.string()).refine(params => !ENGINE_PARAMS.some(name => name in params), OWN_PARAM).optional(), tokenTypes: z.array(z.string()).optional(),
-      failed: when.optional(), reusesGrant: z.literal(true).optional() })
+      failed: when.optional(), reusesGrant: z.literal(true).optional(), send: send.refine(item => !('query' in item), OAUTH_SEND).optional() })
       .refine(item => !(item.clientAuth === 'none' && item.pkce === false), PUBLIC_PKCE),
     z.strictObject({ kind: z.literal('token'), send: send.optional(), ...own, request: z.strictObject({ url: https,
       body: z.record(z.string(), z.string("a token request's body is a flat record of templates")), json: z.literal(true).optional(), basic: z.tuple([template, template]).optional(),
@@ -286,8 +287,8 @@ const runnable = {
   // and a plain one could never be sent.
   "no field named `token` (name it for what it is, such as `apiToken`): `{token}` is the credential": (entry: Entry) =>
     !(entry.fields ?? []).some(field => field.name === 'token'),
-  // The secret field goes only to the token request: a call carries the token it gave.
-  "a `token` entry's `send`: name no secret field": (entry: Entry) => entry.auth[0].kind !== 'token'
+  // The secret field goes only to the token request: a call carries the token it gave. An OAuth 2 call carries its grant's.
+  "a `token` or `oauth2` sign-in's `send`: name no secret field": (entry: Entry) => entry.auth[0].kind === 'key'
     || !sentTemplates(entry).flatMap(placeholders).some(name => name === secretField(entry)),
   // Every claim an entry makes is checked against the provider's own page.
   'a `docs` link to the provider\'s page, https': (entry: Entry) => entry.docs?.startsWith('https://') === true,
@@ -763,11 +764,20 @@ test.each<[Rule, Entry]>([
     auth: [{ kind: 'key', send: { header: 'authorization', value: 'Bot {tokn}' } }] })],
   ['`auth.send` basic, query or header `value`: name the secret ({token}, or a key entry\'s secret field)', defineProvider({ ...key,
     fields: [secret, { name: 'apiId', title: 'API ID' }], auth: [{ kind: 'key', send: { header: 'authorization', value: 'Id {apiId}' } }] })],
-  ["a `token` entry's `send`: name no secret field", defineProvider({ ...tokened,
+  ["a `token` or `oauth2` sign-in's `send`: name no secret field", defineProvider({ ...tokened,
     auth: [{ ...tokened.auth[0], send: { header: 'authorization', value: 'Bearer {token} {clientSecret}' } }] })],
   ...([{ header: 'x-api-key', value: '{token}' }, { header: 'authorization', value: 'Bearer {token}' }] as const).map((sent): [Rule, Entry] => [
     "`auth.send` header `value` other than a default: not '{token}' (leave `value` out), not `authorization: Bearer {token}` (leave `send` out)",
     defineProvider({ ...key, fields: [secret], auth: [{ kind: 'key', send: sent }] })]),
+  // An OAuth 2 call carries the grant's token: a secret field, a saved value or a bare `{token}` value is none of that.
+  ["a `token` or `oauth2` sign-in's `send`: name no secret field", defineProvider({ ...oauth2, scopes: { default: [] }, fields: [secret],
+    auth: [{ ...oauth2.auth[0], send: { header: 'x-token', value: 'T {token} {apiKey}' } }] })],
+  ["`auth.send` templates: name only the entry's fields and {token}", defineProvider({ ...named,
+    auth: [{ ...named.auth[0], send: { header: 'authorization', value: 'T {token} {host}' } }] })],
+  ["`auth.send` header `value` other than a default: not '{token}' (leave `value` out), not `authorization: Bearer {token}` (leave `send` out)",
+    defineProvider({ ...oauth2, scopes: { default: [] }, auth: [{ ...oauth2.auth[0], send: { header: 'x-token', value: '{token}' } }] })],
+  // A named host's placeholder that is also a field with choices would be a chosen host read from the token answer.
+  ["`save` keys apart from the fields' names", defineProvider({ ...named, fields: [{ name: 'host', title: 'Host', choices: ['a.k.test'] }] })],
   ['at most one secret field in `fields`, exactly one on a key or token entry', defineProvider({ ...key, auth: [{ kind: 'key' }] })],
   ...([[{ name: 'token', title: 'Token', secret: true }], [secret, { name: 'token', title: 'Token' }]] as const).map((fields): [Rule, Entry] => [
     "no field named `token` (name it for what it is, such as `apiToken`): `{token}` is the credential",
@@ -799,7 +809,7 @@ test.each<[Rule, Entry]>([
   // A token entry's call carries the token it gave: naming its secret field is no secret sent.
   ["`auth.send` basic, query or header `value`: name the secret ({token}, or a key entry's secret field)", defineProvider({ ...tokened,
     auth: [{ ...tokened.auth[0], send: { query: { s: '{clientSecret}' } } }] })],
-  ["a `token` entry's `send`: name no secret field", defineProvider({ ...tokened,
+  ["a `token` or `oauth2` sign-in's `send`: name no secret field", defineProvider({ ...tokened,
     auth: [{ ...tokened.auth[0], send: { basic: ['{clientId}', '{clientSecret}'] } }] })],
   [HOST_PATTERN, defineProvider({ ...tokened,
     fields: [...tokened.fields, { name: 'apiHost', title: 'Host' }], auth: [{ ...tokened.auth[0], request: { ...tokened.auth[0].request,
@@ -1043,13 +1053,11 @@ test.each<[Rule, Entry]>([
   ...['https://api-{host}.k.test/api', 'https://{host}.k.test/api'].map((baseUrl): [Rule, Entry] => [HOST_SPLIT,
     defineProvider({ ...named, http: { ...named.http, baseUrl } })]),
   [HOST_SPLIT, defineProvider({ ...named, auth: [{ ...named.auth[0], refreshUrl: 'https://auth.{host}/token' }] })],
-  // A chosen host is a URL's whole host: composed into another, beside a typed placeholder, or beside a named host, it splits.
+  // A chosen host is a URL's whole host: composed into another or beside a typed placeholder, it splits.
   [HOST_SPLIT, defineProvider({ ...oauth2, scopes: { default: [] }, fields: [{ name: 'region', title: 'Region', choices: ['eu', 'us'] }],
     http: { baseUrl: 'https://api.{region}.k.test', host: '*.k.test' } })],
   [HOST_SPLIT, defineProvider({ ...oauth2, scopes: { default: [] }, fields: [{ name: 'region', title: 'Region', choices: ['k.test'] }, { name: 'sub', title: 'Subdomain' }],
     http: { baseUrl: 'https://{sub}.{region}', host: '*.k.test' } })],
-  [HOST_SPLIT, defineProvider({ ...named, fields: [{ name: 'region', title: 'Region', choices: ['login.k.test'] }],
-    auth: [{ ...named.auth[0], authorizeUrl: 'https://{region}/authorize' }] })],
   // Beside a fixed second base: a call there could not keep the chosen base's origin.
   [HOST_SPLIT, defineProvider({ ...oauth2, scopes: { default: [] }, fields: [{ name: 'apiHost', title: 'Region', choices: ['api.k.test', 'api.eu.k.test'] }],
     http: { baseUrl: 'https://{apiHost}', host: ['api.k.test', 'api.eu.k.test'], bases: { auth: 'https://api.k.test/auth' } } })],
@@ -1306,6 +1314,9 @@ test.each<[string, Entry]>([
   ['a chosen base beside fixed OAuth 2 URLs', defineProvider({ ...oauth2, scopes: { default: [] }, identify: { request: { path: '/me' }, id: 'id' },
     fields: [{ name: 'apiHost', title: 'Region', choices: ['api.k.test', 'api.eu.k.test'], default: 'api.k.test' }],
     http: { baseUrl: 'https://{apiHost}', host: ['api.k.test', 'api.eu.k.test'] } })],
+  // Zoho's shape: the token URL on the data centre chosen, the base on the API host the token answer names, its own `send`.
+  ['a chosen token host beside a named base', defineProvider({ ...named, fields: [{ name: 'region', title: 'Region', choices: ['login.k.test', 'login.eu.k.test'] }],
+    auth: [{ ...named.auth[0], tokenUrl: 'https://{region}/token', refreshUrl: 'https://{region}/token', send: { header: 'authorization', value: 'Zoho {token}' } }] })],
   ["Pipedrive's shape: the base on the origin the token answer names, the refresh fixed", defineProvider({ ...named,
     save: { apiDomain: 'tokenAnswer.api_domain' }, auth: [{ ...named.auth[0], refreshUrl: 'https://login.k.test/token' }],
     http: { baseUrl: 'https://{apiDomain}/api/v1', host: '*.k.test' } })],
@@ -1323,6 +1334,11 @@ test("a later sign-in's own host may list several patterns, as `http.host` may",
 test('a token request whose body holds an object fails the schema, with what to fix', () => {
   const bad = { ...tokened, auth: [{ ...tokened.auth[0], request: { ...tokened.auth[0].request, body: { grant: { type: 'x' } } } }] };
   expect(entrySchema.safeParse(bad).error?.issues.map(issue => issue.message)).toEqual(["a token request's body is a flat record of templates"]);
+});
+
+test("an OAuth 2 sign-in's `send` by query fails the schema, with what to fix: the token would sit in a URL", () => {
+  const bad = { ...oauth2, scopes: { default: [] }, auth: [{ ...oauth2.auth[0], send: { query: { access_token: '{token}' } } }] };
+  expect(entrySchema.safeParse(bad).error?.issues.map(issue => issue.message)).toEqual([OAUTH_SEND]);
 });
 
 test('a query send that names no parameter fails the schema, with what to fix', () => {

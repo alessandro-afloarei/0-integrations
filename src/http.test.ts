@@ -1590,8 +1590,6 @@ test.each<[string, Entry, string]>([
   ['a typed host beside it', { ...named, fields: [{ name: 'region', title: 'Region' }], http: { ...named.http, baseUrl: 'https://{host}.{region}/api' } }, 'host_split: named'],
   ['a typed host beside it in the sign-in URLs', { ...named, fields: [{ name: 'region', title: 'Region' }],
     auth: [{ kind: 'oauth2', authorizeUrl: 'https://{region}/authorize', tokenUrl: 'https://{region}/token' }] }, 'host_split: named'],
-  ['a chosen host beside it', { ...named, fields: [{ name: 'region', title: 'Region', choices: ['login.named.test'] }],
-    auth: [{ kind: 'oauth2', authorizeUrl: 'https://{region}/authorize', tokenUrl: 'https://login.named.test/token' }] }, 'host_split: named'],
   // Typed, so split from the fixed sign-in URLs: a field of its name, or a value read from identify's answer.
   ['a field of its name', { ...named, fields: [{ name: 'host', title: 'Host' }] }, 'host_split: named'],
   ["its value read from identify's answer", { ...named, save: { host: 'host' } }, 'host_split: named'],
@@ -1715,9 +1713,6 @@ describe("a chosen host: a stored value that is not exactly one of its field's c
     ['beside a typed placeholder in one host', { fields: [{ name: 'region', title: 'Region', choices: ['k.test'] }, { name: 'sub', title: 'Subdomain' }],
       auth: [{ kind: 'oauth2', authorizeUrl: 'https://login.k.test/authorize', tokenUrl: 'https://login.k.test/token' }],
       http: { baseUrl: 'https://{sub}.{region}', host: '*.k.test' } }],
-    ['beside a host the token answer names', { fields: [{ name: 'region', title: 'Region', choices: ['login.k.test'] }], save: { host: 'tokenAnswer.host' },
-      auth: [{ kind: 'oauth2', authorizeUrl: 'https://{region}/authorize', tokenUrl: 'https://login.k.test/token' }],
-      http: { baseUrl: 'https://{host}/api', host: '*.k.test' } }],
     ['beside a fixed `http.bases` value', { fields: [{ name: 'region', title: 'Region', choices: ['api.k.test', 'api.eu.k.test'] }],
       auth: [{ kind: 'oauth2', authorizeUrl: 'https://login.k.test/authorize', tokenUrl: 'https://login.k.test/token' }],
       revoke: { request: { base: 'auth', method: 'POST', path: '/revoke' } },

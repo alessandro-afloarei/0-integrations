@@ -269,9 +269,13 @@ placeholder in its host needs no `http.host`. Jira's is the first: `baseUrl:
   beside fixed OAuth 2 URLs and a fixed token request URL, and beside the other URLs the same field fills, it is no
   split (`hostSplit`); two different chosen fields are no split either. On each sign-in, at most one plain field with
   `choices` fills a host, which the table checks: two would let a live sign-in pair with a sandbox base. An environment
-  that moves two hosts (a sign-in host and an API host) waits; the entry declares its live hosts. Beside a named host or
-  an `http.bases` value, or composed into another host (`https://api.{region}.example.com`), it splits. Intercom's
-  OAuth 2 sign-in is the first: `authorizeUrl: 'https://{appHost}/oauth'` beside its fixed token URL and base.
+  that moves two hosts (a sign-in host and an API host) waits; the entry declares its live hosts. Beside an
+  `http.bases` value, or composed into another host (`https://api.{region}.example.com`), it splits. Beside a host the
+  token answer names it is no split: the token endpoint on the chosen host names the API host, and each is checked
+  where it is used (Zoho's data centre: `tokenUrl: 'https://{accountsHost}/oauth/v2/token'`, `baseUrl:
+  'https://{apiDomain}/books/v3'`, `save: { apiDomain: 'tokenAnswer.api_domain' }`). The refresh posts to the token URL
+  filled from the kept choice; calls go to the kept named host. Intercom's OAuth 2 sign-in is the first: `authorizeUrl:
+  'https://{appHost}/oauth'` beside its fixed token URL and base.
   - Its value must be exactly one of the field's choices, a string, case included, wherever it fills a host: the base,
     an OAuth 2 URL, a token request's URL. `filledBase` checks it on every send whose URL it fills (a call, identify,
     an authorize URL, an exchange, a refresh, a revoke, a token request), not only when the person connects. A value
@@ -295,7 +299,7 @@ placeholder in its host needs no `http.host`. Jira's is the first: `baseUrl:
   - its value is checked as a typed host's is (`filledBase`), and may be an https origin (Pipedrive's `api_domain`):
     `https://`, the host and at most a `/`, whose host is used; a port, a path, a query, a fragment, userinfo or
     `http:` is `base_value_invalid`;
-  - it is no typed host: beside fixed OAuth 2 URLs it is no split, but a typed host beside it is `host_split`, and so is
+  - it is no typed host: beside fixed or chosen OAuth 2 URLs it is no split, but a typed host beside it is `host_split`, and so is
     the placeholder composed into another host (`https://api-{host}.example.com`), which is then typed;
   - `finishConnect` reads it from the token answer and checks it before identify, whether or not identify sends a
     request, and never from the caller's `values`; a token answer without one (or with one that is no string or
@@ -342,8 +346,7 @@ keeps the global one.
 
 #### Arriving later
 
-Some pieces of this design are not in the code until a provider or a later step needs them: `oauth2.send`,
-`Operation.base`, placeholders in `identify`'s request path, and `Size`.
+Some pieces of this design are not in the code until a provider or a later step needs them: `Operation.base`, placeholders in `identify`'s request path, and `Size`.
 
 An entry's **tier** (`declared`, `recorded`) is not written in the entry. The build works it out: an entry with a real
 recording beside it is `recorded`. `verified` arrives with the nightly live checks.
@@ -359,7 +362,7 @@ type Auth =
   | { kind: 'key'; send?: Send }
   | { kind: 'oauth2'; authorizeUrl: string; tokenUrl: string; refreshUrl?: string; json?: true; pkce?: false;
       clientAuth?: 'basic' | 'none'; scopeSeparator?: ','; authorizeParams?: Record<string, string>;
-      tokenTypes?: readonly string[]; failed?: When; reusesGrant?: true; send?: Send }
+      tokenTypes?: readonly string[]; failed?: When; reusesGrant?: true; send?: Exclude<Send, { query: unknown }> }
   | { kind: 'token'; request: TokenRequest; send?: Send };
 
 type Send = { header: string; value?: Template } | { basic: readonly [Template, Template] }
@@ -371,6 +374,10 @@ type TokenRequest = { url: Template; body: Record<string, Template>; json?: true
 - `send` says how the credential travels. With no `send` it is `{ header: 'authorization', value: 'Bearer {token}' }`.
   A `send` with a header and no `value` sends the bare `{token}`, so the table refuses a `value` of exactly `'{token}'`.
 - `key` covers API keys, bearer tokens and basic auth: `{ basic: ['{apiId}', '{apiToken}'] }`.
+- On an OAuth 2 sign-in, `send` says how the access token goes on a call and on a revoke sent as a request: a header,
+  its `value` filled (Zoho's `Zoho-oauthtoken {token}`), or HTTP Basic (Checkr's token as the user, a blank password);
+  never `query`, which would put the token in a URL. The code exchange, the refresh and an RFC 7009 revoke are OAuth
+  2's own requests whatever `send` says.
 - `query` sets each parameter, filled, on the URL of every request and every redirect hop, after the caller's query, so
   it replaces a value of the same name. It adds no header, and `beforeRequest` sees the URL without it. A query send
   names at least one parameter.
