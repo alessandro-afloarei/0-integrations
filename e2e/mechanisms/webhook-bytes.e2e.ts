@@ -114,7 +114,7 @@ test('an unchecked timestamp takes the same bytes twice; the delivery id dedupes
     .toEqual(['evt-1', 'evt-1', 200, '{"duplicate":false}', 200, '{"duplicate":true}']);
 });
 
-test('a header of several signatures is taken when any one matches, also sent as two header lines; only wrong ones are refused', async () => {
+test('a header of several signatures is taken when any one matches, first or last, also sent as two header lines; only wrong ones are refused', async () => {
   const raw = Buffer.from('{"event":"rotated"}');
   const at = new Date().toISOString();
   const right = createHmac('sha256', SECRET).update(`v1:${at}:`).update(raw).digest('hex');
@@ -124,9 +124,10 @@ test('a header of several signatures is taken when any one matches, also sent as
     (await post(`${app.url}/webhooks/${id}`, { ...headers, 'content-type': 'application/json' }, [raw])).status;
   expect([
     await status('rotated', { 'x-orb-signature': `v1=${wrong} v1=${right}`, 'x-orb-timestamp': at }),
+    await status('rotated', { 'x-orb-signature': `v1=${right} v1=${wrong}`, 'x-orb-timestamp': at }),
     await status('rotated', { 'x-orb-signature': `v1=${wrong} v1=${wrong}`, 'x-orb-timestamp': at }),
     await status('listed', { 'x-sig': `${wrong},${plain}` }),
     await status('listed', { 'x-sig': [wrong, plain] }),
     await status('listed', { 'x-sig': [wrong, wrong] }),
-  ]).toEqual([200, 401, 200, 200, 401]);
+  ]).toEqual([200, 200, 401, 200, 200, 401]);
 });
