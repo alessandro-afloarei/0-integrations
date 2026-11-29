@@ -60,8 +60,9 @@ password); for an OAuth 2 entry, the access token its token URL gives.
   object's, but is carried for a `nullable` parameter), answers: the one with the most literals held first, a list's
   counted once for each of its elements (Missive's `messages.create`, `drafts.send: true`, before its `drafts.create`),
   then the most such parameters, the first declared on a tie. The derived fake answers a request that breaks every
-  candidate's literals, or leaves out a required parameter, with 400 `invalid_request`, as a provider refuses it;
-  identify's own request, on the route it shares at its own query, is still answered.
+  candidate's literals, or leaves out a required parameter (a `null` for one not `nullable` leaves it out), with 400
+  `invalid_request`, as a provider refuses it; identify's own request, on the route it shares at its own query and
+  breaking no body or header literal of an operation there, is still answered.
   GraphQL operations are told apart by their query alone: of two with the same query, the first declared answers,
   whatever literals their variables fix. An app's function for an operation gets `{ url, path, query, body, headers }`
   (the request's URL without the credential's query, a form body as its fields, each a string; the request's headers,

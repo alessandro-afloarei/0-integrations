@@ -279,23 +279,32 @@ export function fakeProvider<const E extends Entry>(entry: E, data: { key: strin
   }
   // One route per method and path: of its operations, one whose required path, query, body, form and header parameters
   // the call all carries and whose literals all hold in it, the most literals first, then the most required parameters.
-  // A call that fits none is 400, as a provider refuses it, unless it is identify's own: on its route, at its query.
+  // A call that fits none is 400, as a provider refuses it, unless it is identify's own: on its route, at its query, and
+  // breaking no body or header literal of an operation there.
   for (const [method, path] of paths.filter(([method, path], at) => paths.findIndex(([m, p]) => m === method && p === path) === at)) {
     const identifies = identify !== undefined && identify.base === undefined && identify.graphql === undefined
       && method === (identify.method ?? 'GET') && path === (identify.path ?? '');
     routes.push(route(method, base(), path, call => {
-      const [held, , answer] = paths.filter(([m, p]) => m === method && p === path).map(([, , op, answer]) => {
+      const candidates = paths.filter(([m, p]) => m === method && p === path).map(([, , op, answer]) => {
         const params = Object.entries(op.params ?? {});
         // The call's arguments as one object of the parameters, `name?` for an optional one; a boolean literal outside the
-        // JSON body arrives as its text, and a `null` for a `nullable` one is carried with no literal.
-        const held = literalsHeld(Object.fromEntries(params.map(([name, param]) => [param.required ? name : `${name}?`,
-          param.nullable && readPath(call.body, name) === null ? 'unknown'
-            : param.in === 'body' || typeof param.type !== 'boolean' ? param.type : String(param.type)])),
-          Object.fromEntries(params.map(([name, param]) => [name, param.in === 'path' || param.in === 'query' ? readPath(call[param.in], name)
-            : param.in === 'header' ? readPath(call.headers, name.toLowerCase()) : readPath(call.body, name)])));
-        return [held, held < 0 ? 0 : params.filter(([, param]) => param.required).length, answer] as const;
-      }).reduce((best, next) => (next[0] > best[0] || (next[0] === best[0] && next[1] > best[1]) ? next : best));
-      const own = identifies && new URL(call.url).searchParams.toString() === identifyQuery.toString();
+        // JSON body arrives as its text, a `null` for a `nullable` one is carried with no literal, and one for any other
+        // required parameter is not carried.
+        const args = params.map(([name, param]) => {
+          const value = param.in === 'path' || param.in === 'query' ? readPath(call[param.in], name)
+            : param.in === 'header' ? readPath(call.headers, name.toLowerCase()) : readPath(call.body, name);
+          const type = param.nullable && readPath(call.body, name) === null ? 'unknown'
+            : param.in === 'body' || typeof param.type !== 'boolean' ? param.type : String(param.type);
+          return [name, param, type, value === null && param.required && !param.nullable ? undefined : value] as const;
+        });
+        const sent = Object.fromEntries(args.map(([name, , , value]) => [name, value]));
+        const held = literalsHeld(Object.fromEntries(args.map(([name, param, type]) => [param.required ? name : `${name}?`, type])), sent);
+        const breaks = literalsHeld(Object.fromEntries(args.filter(([, param]) => param.in === 'body' || param.in === 'header')
+          .map(([name, , type]) => [`${name}?`, type])), sent) < 0;
+        return [held, held < 0 ? 0 : params.filter(([, param]) => param.required).length, answer, breaks] as const;
+      });
+      const [held, , answer] = candidates.reduce((best, next) => (next[0] > best[0] || (next[0] === best[0] && next[1] > best[1]) ? next : best));
+      const own = identifies && new URL(call.url).searchParams.toString() === identifyQuery.toString() && !candidates.some(([, , , breaks]) => breaks);
       return held < 0 && !own ? Response.json({ error: 'invalid_request' }, { status: 400 }) : answer(call);
     }, false, !identifies));
   }

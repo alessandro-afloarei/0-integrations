@@ -421,6 +421,29 @@ describe('fakeProvider', () => {
       .resolves.toEqual({ status: 400, body: { error: 'invalid_request' } });
   });
 
+  test('hostile: a null for a required string, or for a required list of strings, is no parameter carried: 400 invalid_request', async () => {
+    const named = defineProvider({ id: 'named', name: 'Named', auth: [{ kind: 'key' }], http: { baseUrl: 'https://api.named.test' }, operations: {
+      'notes.create': { method: 'POST', path: '/notes', params: { name: { in: 'body', type: 'string', required: true },
+        ids: { in: 'body', type: ['string'], required: true } } } } });
+    const { fetch } = fakeFetch(fakeProvider(named, { key: 'k', operations: { 'notes.create': () => ({}) } }));
+    const sent = (body: unknown) => fetch('https://api.named.test/notes', { method: 'POST', headers: { authorization: 'Bearer k' },
+      body: JSON.stringify(body) }).then(response => response.status);
+    expect(await Promise.all([{ name: 'a', ids: ['b'] }, { name: null, ids: ['b'] }, { name: 'a', ids: null }].map(sent))).toEqual([200, 400, 400]);
+  });
+
+  test("hostile: on identify's route and query, an operation's request that breaks a body or header literal is 400 invalid_request; identify's own is answered", async () => {
+    const shared = defineProvider({ id: 'shared', name: 'Shared', auth: [{ kind: 'key' }], http: { baseUrl: 'https://api.shared.test' },
+      identify: { request: { method: 'POST', path: '/me' }, id: 'id' }, operations: {
+        'me.search': { method: 'POST', path: '/me', params: { mode: { in: 'body', type: 'search', required: true } } },
+        'me.fast': { method: 'POST', path: '/me', params: { 'x-mode': { in: 'header', type: 'fast', required: true } } } } });
+    const { fetch } = fakeFetch(fakeProvider(shared, { key: 'k' }));
+    const sent = (init: { body?: unknown; mode?: string }) => fetch('https://api.shared.test/me', { method: 'POST',
+      headers: { authorization: 'Bearer k', ...(init.mode === undefined ? {} : { 'x-mode': init.mode }) },
+      ...(init.body === undefined ? {} : { body: JSON.stringify(init.body) }) }).then(response => response.status);
+    expect(await Promise.all([{}, { body: { mode: 'search' } }, { mode: 'fast' }, { body: { mode: 'other' } }, { mode: 'slow' }].map(sent)))
+      .toEqual([200, 200, 200, 400, 400]);
+  });
+
   test('a null for a parameter the entry declares nullable is carried, with no literal counted', async () => {
     const nullable = defineProvider({ id: 'nullable', name: 'Nullable', auth: [{ kind: 'key' }], http: { baseUrl: 'https://api.nullable.test' }, operations: {
       'notes.create': { method: 'POST', path: '/notes', params: { kind: { in: 'body', type: 'string', required: true } } },
