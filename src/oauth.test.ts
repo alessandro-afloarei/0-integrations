@@ -1251,6 +1251,52 @@ describe('a revoke the app\'s client signs', () => {
     expect(fake.calls).toEqual([]);
   });
 
+  test.each([['a `client` revoke', 'https://auth.test/{tenant}/disconnect'], ['a `client` revoke naming `{clientId}`', 'https://auth.test/{tenant}/{clientId}']])(
+    'hostile: %s given a plain value its URL refuses is refused with zero client id, client secret and token reads and zero requests', async (_, url) => {
+      const pathed = defineProvider({ ...posting, fields: [{ name: 'tenant', title: 'Tenant' }], revoke: { client: { ...posting.revoke.client, url } } });
+      const reads = { clientId: 0, clientSecret: 0, token: 0 };
+      const fake = answering(() => new Response(null, { status: 204 }));
+      await expect(revokeGrant(pathed, { values: { tenant: '..' }, fetch: fake.fetch, get refreshToken() { reads.token += 1; return 'r'; },
+        client: { get clientId() { reads.clientId += 1; return 'id'; }, get clientSecret() { reads.clientSecret += 1; return 's'; } } }))
+        .rejects.toThrow(new TypeError('base_value_invalid: pkced {tenant}'));
+      expect({ ...reads, requests: fake.calls.length }).toEqual({ clientId: 0, clientSecret: 0, token: 0, requests: 0 });
+    });
+
+  test('hostile: a revoke sent as a request whose headers name `{clientId}`, given a plain value its base refuses, is refused with zero client id, client secret and token reads and zero requests', async () => {
+    const headed = defineProvider({ id: 'headed', name: 'Headed', fields: [{ name: 'tenant', title: 'Tenant' }],
+      auth: [{ kind: 'oauth2', authorizeUrl: 'https://auth.test/authorize', tokenUrl: 'https://auth.test/token' }],
+      http: { baseUrl: 'https://api.auth.test/{tenant}', headers: { 'x-client-id': '{clientId}' } }, revoke: { request: { method: 'POST', path: '/revoke' } } });
+    const reads = { clientId: 0, clientSecret: 0, token: 0 };
+    const fake = answering(() => new Response(null, { status: 204 }));
+    await expect(revokeGrant(headed, { values: { tenant: '..' }, fetch: fake.fetch, get accessToken() { reads.token += 1; return 'a'; },
+      client: { get clientId() { reads.clientId += 1; return 'id'; }, get clientSecret() { reads.clientSecret += 1; return 's'; } } }))
+      .rejects.toThrow(new TypeError('base_value_invalid: headed {tenant}'));
+    expect({ ...reads, requests: fake.calls.length }).toEqual({ clientId: 0, clientSecret: 0, token: 0, requests: 0 });
+  });
+
+  test('hostile: a client id that changes as it is read is read once: the URL, the header, the body and Basic carry that one, the secret read once, one request', async () => {
+    const everywhere = defineProvider({ ...deleting, http: { ...deleting.http, headers: { 'x-client-id': '{clientId}' } },
+      revoke: { client: { ...deleting.revoke.client, body: { access_token: '{token}', client_id: '{clientId}' } } } });
+    const fake = answering(() => new Response(null, { status: 204 }));
+    const reads = { clientId: 0, secret: 0 };
+    await revokeGrant(everywhere, { ...grant, fetch: fake.fetch,
+      client: { get clientId() { reads.clientId += 1; return `id${String(reads.clientId)}`; }, get clientSecret() { reads.secret += 1; return 's'; } } });
+    expect({ ...reads, sent: fake.calls.map(call => [call.url, call.headers['x-client-id'], call.body, call.headers.authorization]) }).toEqual({ clientId: 1, secret: 1,
+      sent: [['https://api.auth.test/applications/id1/grant', 'id1', '{"access_token":"private-access","client_id":"id1"}', `Basic ${Buffer.from('id1:s').toString('base64')}`]] });
+  });
+
+  test('hostile: a revoke sent as a request whose headers name `{clientId}`, given a plain header value its header cannot hold, is header_value_invalid with zero client id, client secret and token reads and zero requests', async () => {
+    const headed = defineProvider({ id: 'headed', name: 'Headed', fields: [{ name: 'tenant', title: 'Tenant' }],
+      auth: [{ kind: 'oauth2', authorizeUrl: 'https://auth.test/authorize', tokenUrl: 'https://auth.test/token' }],
+      http: { baseUrl: 'https://api.auth.test', headers: { 'x-client-id': '{clientId}', 'x-tenant': '{tenant}' } }, revoke: { request: { method: 'POST', path: '/revoke' } } });
+    const reads = { clientId: 0, clientSecret: 0, token: 0 };
+    const fake = answering(() => new Response(null, { status: 204 }));
+    await expect(revokeGrant(headed, { values: { tenant: 'a\r\nb' }, fetch: fake.fetch, get accessToken() { reads.token += 1; return 'a'; },
+      client: { get clientId() { reads.clientId += 1; return 'id'; }, get clientSecret() { reads.clientSecret += 1; return 's'; } } }))
+      .rejects.toThrow(new TypeError('header_value_invalid: headed {tenant}'));
+    expect({ ...reads, requests: fake.calls.length }).toEqual({ clientId: 0, clientSecret: 0, token: 0, requests: 0 });
+  });
+
   test('the client id is one encoded path segment', async () => {
     const fake = answering(() => new Response(null, { status: 204 }));
     await revokeGrant(deleting, { ...grant, client: { clientId: 'a/b', clientSecret: 's' }, fetch: fake.fetch });
@@ -1396,6 +1442,178 @@ describe('a revoke the app\'s client signs', () => {
   });
 });
 
+describe('a token sign-in checks every URL of the entry before its secret is read', () => {
+  /** A token request on a fixed host beside a base filled from the person's values (Sprout Social's, Flutterwave's). */
+  const based = defineProvider({ id: 'based', name: 'Based', fields: [{ name: 'customerId', title: 'Customer ID' },
+    { name: 'apiHost', title: 'Region', choices: ['api.x.test', 'api.eu.x.test'] }, { name: 'clientSecret', title: 'Secret', secret: true }],
+    auth: [{ kind: 'token', request: { url: 'https://login.x.test/token', body: { secret: '{clientSecret}' } } }],
+    http: { baseUrl: 'https://{apiHost}/v1/{customerId}', host: ['api.x.test', 'api.eu.x.test'] } });
+  test.each([[{ customerId: '..', apiHost: 'api.x.test' }, 'base_value_invalid: based {customerId}'], [{ customerId: '.', apiHost: 'api.x.test' }, 'base_value_invalid: based {customerId}'],
+    [{ customerId: 'c', apiHost: 'evil.test' }, 'base_host_refused: based'], [{ customerId: 'c', apiHost: 'API.X.TEST' }, 'base_host_refused: based']])(
+    'hostile: tokenSource given %j is refused with zero secret reads and zero requests', async (values, refused) => {
+      const http = fakeFetch([{ url: /./u, respond: () => Response.json({ access_token: 't' }) }]);
+      let reads = 0;
+      const secret = { get clientSecret() { reads += 1; return 's'; } };
+      await expect(tokenSource(based, { secret, values, fetch: http.fetch })()).rejects.toThrow(new TypeError(refused));
+      expect({ reads, requests: http.calls.length }).toEqual({ reads: 0, requests: 0 });
+    });
+
+  /** A base path segment kept from identify's answer (an account id), beside the token request's fixed host. */
+  const kept = defineProvider({ id: 'kept', name: 'Kept', fields: [{ name: 'clientSecret', title: 'Secret', secret: true }], save: { account: 'id' },
+    auth: [{ kind: 'token', request: { url: 'https://login.x.test/token', body: { secret: '{clientSecret}' } } }],
+    http: { baseUrl: 'https://api.x.test/accounts/{account}' }, identify: { request: { path: '/me' }, id: 'id' } });
+  test.each(['..', '.'])('hostile: tokenSource given a kept account %j is base_value_invalid with zero secret reads and zero requests', async account => {
+    const http = fakeFetch([{ url: /./u, respond: () => Response.json({ access_token: 't' }) }]);
+    let reads = 0;
+    await expect(tokenSource(kept, { secret: { get clientSecret() { reads += 1; return 's'; } }, values: { account }, fetch: http.fetch })())
+      .rejects.toThrow(new TypeError('base_value_invalid: kept {account}'));
+    expect({ reads, requests: http.calls.length }).toEqual({ reads: 0, requests: 0 });
+  });
+
+  test.each<[unknown, string]>([[true, 'template_missing'], ['', 'template_missing'], [{ id: 1 }, 'template_missing']])(
+    'hostile: tokenSource given a kept account %j, present but unusable, is %s with zero secret reads and zero requests', async (account, refused) => {
+      const http = fakeFetch([{ url: /./u, respond: () => Response.json({ access_token: 't' }) }]);
+      let reads = 0;
+      await expect(tokenSource(kept, { secret: { get clientSecret() { reads += 1; return 's'; } }, values: { account }, fetch: http.fetch })())
+        .rejects.toThrow(new TypeError(`${refused}: kept {account}`));
+      expect({ reads, requests: http.calls.length }).toEqual({ reads: 0, requests: 0 });
+    });
+
+  test.each(['a\r\nx-evil: 1', 'eu\n', '€'])('hostile: tokenSource given a region %j its credential header cannot carry is header_value_invalid with zero secret reads and zero requests', async region => {
+    const regioned = defineProvider({ id: 'regioned', name: 'Regioned', fields: [{ name: 'region', title: 'Region' }, { name: 'clientSecret', title: 'Secret', secret: true }],
+      auth: [{ kind: 'token', request: { url: 'https://login.x.test/token', body: { secret: '{clientSecret}' } }, send: { header: 'authorization', value: 'R {region} {token}' } }],
+      http: { baseUrl: 'https://api.x.test' } });
+    const http = fakeFetch([{ url: /./u, respond: () => Response.json({ access_token: 't' }) }]);
+    let reads = 0;
+    await expect(tokenSource(regioned, { secret: { get clientSecret() { reads += 1; return 's'; } }, values: { region }, fetch: http.fetch })())
+      .rejects.toThrow(new TypeError('header_value_invalid: regioned {region}'));
+    expect({ reads, requests: http.calls.length }).toEqual({ reads: 0, requests: 0 });
+  });
+
+  test("hostile: a secret field's name in `values` is never read: the secret read once from `secret`, one request", async () => {
+    const http = fakeFetch([{ url: /./u, respond: () => Response.json({ access_token: 't' }) }]);
+    const reads = { secret: 0, values: 0 };
+    const values = { account: 'acme', get clientSecret() { reads.values += 1; return 'leak'; } };
+    await expect(tokenSource(kept, { secret: { get clientSecret() { reads.secret += 1; return 's'; } }, values, fetch: http.fetch })()).resolves.toBe('t');
+    expect({ ...reads, requests: http.calls.map(call => [call.url, call.body]) }).toEqual({ secret: 1, values: 0, requests: [['https://login.x.test/token', 'secret=s']] });
+  });
+});
+
+describe('a token request that sends an authorize parameter again (`repeat`)', () => {
+  const client = { clientId: 'cid', clientSecret: 'shh' };
+  /** Deputy's shape: both parameters repeated, a form body; the refresh on the host the token answer names. */
+  const urls = { kind: 'oauth2', authorizeUrl: 'https://once.rep.test/login', tokenUrl: 'https://once.rep.test/token', refreshUrl: 'https://{endpoint}/token' } as const;
+  const repeating = defineProvider({ id: 'rep', name: 'Rep', scopes: { default: ['a.read', 'b.read'], requireGranted: true },
+    auth: [{ ...urls, scopeSeparator: ',', repeat: ['scope', 'redirect_uri'] }],
+    save: { endpoint: 'tokenAnswer.endpoint' }, http: { baseUrl: 'https://{endpoint}/api', host: '*.rep.test' } });
+  const values = { endpoint: 'acme.rep.test' };
+  const answers = () => fakeFetch([{ url: /./u, respond: () => Response.json({ access_token: 'a', refresh_token: 'r2', token_type: 'bearer', scope: 'a.read,b.read', endpoint: 'acme.rep.test' }) }]);
+  /** The refresh token, the client id and the client secret, each read counted. */
+  const counted = () => {
+    const reads = { clientId: 0, clientSecret: 0, refresh: 0 };
+    return { reads, refresh: { [Symbol.toPrimitive]: () => { reads.refresh += 1; return 'r'; } } as unknown as string,
+      app: { get clientId() { reads.clientId += 1; return 'cid'; }, get clientSecret() { reads.clientSecret += 1; return 'shh'; } } };
+  };
+  const body = (call: { body: string; headers: Record<string, string> }) => (call.headers['content-type']?.startsWith('application/json')
+    ? new URLSearchParams(JSON.parse(call.body) as Record<string, string>) : new URLSearchParams(call.body));
+
+  test.each([['a form, scopes joined by `,`', repeating], ['one JSON object, scopes joined by a space', defineProvider({ ...repeating,
+    auth: [{ ...urls, json: true, repeat: ['scope', 'redirect_uri'] }] })]] as const)(
+    "the exchange's and the refresh's `scope` equal the authorize URL's byte for byte (%s), the refresh token sent once, two requests", async (_, entry) => {
+      const asked = authorizeUrl(entry, { clientId: 'cid', redirectUri: 'https://app.test/cb', scopes: repeating.scopes.default, state: 's', codeChallenge: 'c' }).searchParams.get('scope');
+      const http = answers();
+      await exchangeCode(entry, client, { code: 'c', redirectUri: 'https://app.test/cb', codeVerifier: 'v'.repeat(43), fetch: http.fetch });
+      await refreshGrant(entry, client, 'r', { values, redirectUri: 'https://app.test/cb', fetch: http.fetch });
+      expect(http.calls.map(call => [call.url, body(call).get('scope'), body(call).get('redirect_uri')])).toEqual([
+        ['https://once.rep.test/token', asked, 'https://app.test/cb'], ['https://acme.rep.test/token', asked, 'https://app.test/cb']]);
+      expect([http.calls.filter(call => body(call).get('refresh_token') === 'r').length, http.calls.length]).toEqual([1, 2]);
+    });
+
+  const none = { clientId: 0, clientSecret: 0, refresh: 0, requests: 0 };
+  test.each([undefined, '', '  ', 7, null, {}])('hostile: a refresh given %j for `redirectUri` is redirect_uri_required with zero client id, client secret and refresh token reads and zero requests', async redirectUri => {
+    const http = answers();
+    const { reads, refresh, app } = counted();
+    await expect(refreshGrant(repeating as Entry, app, refresh, { values, redirectUri, fetch: http.fetch } as never)).rejects.toThrow(new TypeError('redirect_uri_required: rep'));
+    expect({ ...reads, requests: http.calls.length }).toEqual(none);
+  });
+
+  test('hostile: `values.redirectUri` is value_undeclared with zero client id, client secret and refresh token reads and zero requests: a redirect URI is never a value', async () => {
+    const http = answers();
+    const { reads, refresh, app } = counted();
+    await expect(refreshGrant(repeating, app, refresh, { values: { ...values, redirectUri: 'https://evil.test/cb' } as never, redirectUri: 'https://app.test/cb', fetch: http.fetch }))
+      .rejects.toThrow(new TypeError('value_undeclared: rep redirectUri'));
+    expect({ ...reads, requests: http.calls.length }).toEqual(none);
+  });
+
+  test('hostile: a kept named host outside `http.host` sends nothing, with zero client id, client secret and refresh token reads and zero requests', async () => {
+    const http = answers();
+    const { reads, refresh, app } = counted();
+    await expect(refreshGrant(repeating, app, refresh, { values: { endpoint: 'evil.test' }, redirectUri: 'https://app.test/cb', fetch: http.fetch }))
+      .rejects.toThrow(new TypeError('base_host_refused: rep'));
+    expect({ ...reads, requests: http.calls.length }).toEqual(none);
+  });
+
+  test('an entry without `repeat` sends neither on its refresh, and a `redirectUri` passed anyway is not sent (the refresh token sent once, one request)', async () => {
+    const plain = defineProvider({ ...repeating, auth: [{ ...urls, scopeSeparator: ',' }] });
+    const http = answers();
+    await refreshGrant(plain, client, 'r', { values, redirectUri: 'https://app.test/cb', fetch: http.fetch });
+    const sent = body(http.calls[0] ?? { body: '', headers: {} });
+    expect([[...sent.keys()].sort(), sent.getAll('refresh_token'), http.calls.length]).toEqual([['client_id', 'client_secret', 'grant_type', 'refresh_token'], ['r'], 1]);
+  });
+
+  test("hostile: a `repeat` naming the engine's own parameters replaces neither `refresh_token` nor `grant_type` (the refresh token sent once, one request)", async () => {
+    const untyped = { ...repeating, auth: [{ ...repeating.auth[0], repeat: ['refresh_token', 'grant_type', 'client_id', 'redirect_uri'] }] } as unknown as Entry;
+    const http = answers();
+    await refreshGrant(untyped, client, 'r', { values, redirectUri: 'https://app.test/cb', fetch: http.fetch });
+    const sent = body(http.calls[0] ?? { body: '', headers: {} });
+    expect([sent.getAll('refresh_token'), sent.getAll('grant_type'), sent.getAll('client_id'), sent.get('redirect_uri'), sent.has('scope'), http.calls.length])
+      .toEqual([['r'], ['refresh_token'], ['cid'], 'https://app.test/cb', false, 1]);
+  });
+
+  test("hostile: on an entry that repeats `scope`, an authorize URL asking other scopes is scopes_fixed before the URL is built, with zero client id, client secret and refresh token reads and zero requests", () => {
+    const sent = vi.spyOn(globalThis, 'fetch');
+    const { reads, app } = counted();
+    expect(() => authorizeUrl(repeating, { get clientId() { return app.clientId; }, redirectUri: 'https://app.test/cb', scopes: ['a.read'], state: 's', codeChallenge: 'c' }))
+      .toThrow(new TypeError('scopes_fixed: rep'));
+    expect({ ...reads, requests: sent.mock.calls.length }).toEqual({ clientId: 0, clientSecret: 0, refresh: 0, requests: 0 });
+    sent.mockRestore();
+  });
+
+  test("hostile: on an entry that repeats `scope`, the scopes are read once and the consent asks the entry's own, with zero requests", () => {
+    const sent = vi.spyOn(globalThis, 'fetch');
+    let reads = 0;
+    const shifting = { get scopes() { reads += 1; return reads === 1 ? repeating.scopes.default : ['admin']; } };
+    const disguised = [{ toJSON: () => 'a.read', toString: () => 'admin' }, 'b.read'] as unknown as string[];
+    const asked = (scopes: object) => authorizeUrl(repeating, { clientId: 'cid', redirectUri: 'https://app.test/cb', state: 's', codeChallenge: 'c', ...scopes } as never).searchParams.get('scope');
+    expect([asked(shifting), reads, asked({ scopes: disguised }), sent.mock.calls.length]).toEqual(['a.read,b.read', 1, 'a.read,b.read', 0]);
+    sent.mockRestore();
+  });
+
+  test('hostile: an authorize URL given a value one of its URLs refuses is base_value_invalid with zero client id reads and zero requests; a good one reads the client id once', () => {
+    const fielded = defineProvider({ ...repeating, fields: [{ name: 'tenant', title: 'Tenant' }], auth: [{ ...repeating.auth[0], tokenUrl: 'https://once.rep.test/{tenant}/token' }] });
+    const sent = vi.spyOn(globalThis, 'fetch');
+    const asked = (tenant: string) => {
+      const { reads, app } = counted();
+      const url = (() => { try { return authorizeUrl(fielded, { get clientId() { return app.clientId; }, redirectUri: 'https://app.test/cb',
+        scopes: repeating.scopes.default, state: 's', codeChallenge: 'c', values: { tenant } }).searchParams.get('client_id'); } catch (error) { return String(error); } })();
+      return { url, clientId: reads.clientId };
+    };
+    expect([asked('..'), asked('acme'), sent.mock.calls.length]).toEqual([{ url: 'TypeError: base_value_invalid: rep {tenant}', clientId: 0 }, { url: 'cid', clientId: 1 }, 0]);
+    sent.mockRestore();
+  });
+
+  test('hostile: a short grant on a repeating entry is scope_missing at connect, and the fresh grant revoked, the client secret read once, zero refresh token reads and two requests', async () => {
+    const revoking = defineProvider({ ...repeating, revoke: { url: 'https://once.rep.test/revoke', token: ['refresh'] } });
+    const http = fakeFetch([{ url: 'https://once.rep.test/token', respond: () => Response.json({ access_token: 'a', refresh_token: 'r', token_type: 'bearer', scope: 'a.read', endpoint: 'acme.rep.test' }) },
+      { url: 'https://once.rep.test/revoke', respond: () => new Response(null, { status: 200 }) }]);
+    const { reads, app } = counted();
+    await expect(finishConnect(revoking, { client: app, code: 'c', redirectUri: 'https://app.test/cb', codeVerifier: 'v'.repeat(43), fetch: http.fetch, onRevokeFailed: () => undefined }))
+      .rejects.toEqual(new ProviderHttpError('rejected', null, 'scope_missing'));
+    expect({ clientSecret: reads.clientSecret, refresh: reads.refresh, requests: http.calls.map(call => call.url) })
+      .toEqual({ clientSecret: 1, refresh: 0, requests: ['https://once.rep.test/token', 'https://once.rep.test/revoke'] });
+  });
+});
+
 test('revokeGrant: a request revoke declared `json` sends `{}`, and is read as before', async () => {
   const bodied = defineProvider({ id: 'bodied', name: 'Bodied', auth: [{ kind: 'oauth2', authorizeUrl: 'https://auth.test/authorize',
     tokenUrl: 'https://auth.test/token' }], http: { baseUrl: 'https://api.auth.test' },
@@ -1403,4 +1621,88 @@ test('revokeGrant: a request revoke declared `json` sends `{}`, and is read as b
   const fake = fakeFetch([{ url: 'https://api.auth.test/revoke', respond: () => Response.json({}) }]);
   await expect(revokeGrant(bodied, { accessToken: 'a', fetch: fake.fetch })).resolves.toBeUndefined();
   expect(fake.calls.map(call => [call.method, call.body, call.headers['content-type']])).toEqual([['POST', '{}', 'application/json']]);
+});
+
+describe('each OAuth 2 step reads each input once, before the secrets it refuses for', () => {
+  const hosted = defineProvider({ id: 'hosted', name: 'Hosted', scopes: { default: [] }, fields: [{ name: 'sub', title: 'Sub' }],
+    auth: [{ kind: 'oauth2', authorizeUrl: 'https://{sub}.hosted.test/a', tokenUrl: 'https://{sub}.hosted.test/t' }],
+    http: { baseUrl: 'https://{sub}.hosted.test', host: '*.hosted.test' } });
+  const once = <T>(first: T, then: T) => { let reads = 0; return { get reads() { return reads; }, read: () => (reads++ === 0 ? first : then) }; };
+
+  test('hostile: a value, the state and the challenge whose getters answer once, then blank, are each read once and sent as read: the client id read once, zero requests', () => {
+    const sent = vi.spyOn(globalThis, 'fetch');
+    const [sub, state, challenge] = [once('acme', ''), once('s', ''), once('c', '')];
+    let clientId = 0;
+    const url = authorizeUrl(hosted, { get clientId() { clientId += 1; return 'cid'; }, redirectUri: 'https://app.test/cb', scopes: [],
+      get state() { return state.read(); }, get codeChallenge() { return challenge.read(); }, values: { get sub() { return sub.read(); } } });
+    expect({ url: [url.host, url.searchParams.get('state'), url.searchParams.get('code_challenge')], reads: [sub.reads, state.reads, challenge.reads, clientId], requests: sent.mock.calls.length })
+      .toEqual({ url: ['acme.hosted.test', 's', 'c'], reads: [1, 1, 1, 1], requests: 0 });
+    sent.mockRestore();
+  });
+
+  test('hostile: an exchange without its verifier is code_verifier_required with one public client id read, zero client secret and code reads and zero requests', async () => {
+    const http = fakeFetch([]);
+    const reads = { clientId: 0, secret: 0, code: 0 };
+    const client = { get clientId() { reads.clientId += 1; return 'cid'; }, get clientSecret() { reads.secret += 1; return 's'; } };
+    await expect(exchangeCode(hosted, client, { get code() { reads.code += 1; return 'c'; }, redirectUri: 'https://app.test/cb', values: { sub: 'acme' }, fetch: http.fetch }))
+      .rejects.toThrow(new TypeError('code_verifier_required'));
+    expect({ ...reads, requests: http.calls.length }).toEqual({ clientId: 1, secret: 0, code: 0, requests: 0 });
+  });
+});
+
+describe('a request the engine signs is filled with stand-ins for its secrets before one is read', () => {
+  const sited = defineProvider({ id: 'sited', name: 'Sited', fields: [{ name: 'site', title: 'Site' }, { name: 'clientSecret', title: 'Secret', secret: true }],
+    auth: [{ kind: 'token', request: { url: 'https://login.sited.test/token', body: { secret: '{clientSecret}', site: '{site}' } } }],
+    http: { baseUrl: 'https://api.sited.test' } });
+  const signing = defineProvider({ id: 'signing', name: 'Signing', scopes: { default: [] }, fields: [{ name: 'site', title: 'Site' }],
+    auth: [{ kind: 'oauth2', authorizeUrl: 'https://id.signing.test/a', tokenUrl: 'https://id.signing.test/t' }],
+    revoke: { client: { url: 'https://id.signing.test/revoke', token: 'access', body: { token: '{token}', client_secret: '{clientSecret}', site: '{site}' } } },
+    http: { baseUrl: 'https://api.signing.test' } });
+
+  test.each<[string, Record<string, unknown>]>([['missing', {}], ['of another type', { site: true }]])(
+    'hostile: a token request whose body names a plain value %s is template_missing with zero secret reads and zero requests', async (_, values) => {
+      const http = fakeFetch([{ url: /./u, respond: () => Response.json({ access_token: 't' }) }]);
+      let reads = 0;
+      await expect(tokenSource(sited, { secret: { get clientSecret() { reads += 1; return 's'; } }, values: values as { site: string }, fetch: http.fetch })())
+        .rejects.toThrow(new TypeError('template_missing: sited {site}'));
+      expect({ reads, requests: http.calls.length }).toEqual({ reads: 0, requests: 0 });
+    });
+
+  test.each<[string, Record<string, unknown>]>([['missing', {}], ['of another type', { site: true }]])(
+    'hostile: a client revoke whose body names a plain value %s is template_missing with zero token, client id and client secret reads and zero requests', async (_, values) => {
+      const http = fakeFetch([{ url: /./u, respond: () => new Response(null, { status: 204 }) }]);
+      const reads = { token: 0, clientId: 0, secret: 0 };
+      const client = { get clientId() { reads.clientId += 1; return 'c'; }, get clientSecret() { reads.secret += 1; return 's'; } };
+      await expect(revokeGrant(signing, { get accessToken() { reads.token += 1; return 'a'; }, client, values: values as { site: string }, fetch: http.fetch }))
+        .rejects.toThrow(new TypeError('template_missing: signing {site}'));
+      expect({ ...reads, requests: http.calls.length }).toEqual({ token: 0, clientId: 0, secret: 0, requests: 0 });
+    });
+});
+
+describe('a revoke checks what it sends before it reads the client id or the token', () => {
+  const revoking = (revoke: NonNullable<Entry['revoke']>, headers?: Record<string, string>) => defineProvider({ id: 'revoking', name: 'Revoking', scopes: { default: [] },
+    fields: [{ name: 'region', title: 'Region' }], auth: [{ kind: 'oauth2', authorizeUrl: 'https://id.revoking.test/a', tokenUrl: 'https://id.revoking.test/t',
+      send: { header: 'authorization', value: 'R {region} {token}' } }], revoke, http: { baseUrl: 'https://api.revoking.test', ...(headers && { headers }) } });
+  const counted = () => {
+    const reads = { clientId: 0, secret: 0, token: 0 };
+    return { reads, client: { get clientId() { reads.clientId += 1; return 'c'; }, get clientSecret() { reads.secret += 1; return 's'; } } };
+  };
+
+  test.each<[string, Record<string, unknown>]>([['missing', {}], ['of another type', { region: true }]])(
+    'hostile: a revoke sent as a request whose credential needs a region %s is template_missing with zero client id, client secret and token reads and zero requests', async (_, values) => {
+      const http = fakeFetch([{ url: /./u, respond: () => Response.json({}) }]);
+      const { reads, client } = counted();
+      await expect(revokeGrant(revoking({ request: { method: 'POST', path: '/revoke' } }), { get accessToken() { reads.token += 1; return 'a'; }, client, values: values as { region: string }, fetch: http.fetch }))
+        .rejects.toThrow(new TypeError('template_missing: revoking {region}'));
+      expect({ ...reads, requests: http.calls.length }).toEqual({ clientId: 0, secret: 0, token: 0, requests: 0 });
+    });
+
+  test('hostile: a client revoke whose header a region would split is header_value_invalid with zero client id, client secret and token reads and zero requests', async () => {
+    const http = fakeFetch([{ url: /./u, respond: () => new Response(null, { status: 204 }) }]);
+    const { reads, client } = counted();
+    const entry = revoking({ client: { url: 'https://id.revoking.test/revoke', token: 'access', body: { token: '{token}', client_secret: '{clientSecret}' } } }, { 'x-region': '{region}' });
+    await expect(revokeGrant(entry, { get accessToken() { reads.token += 1; return 'a'; }, client, values: { region: 'eu\r\nx-evil: 1' }, fetch: http.fetch }))
+      .rejects.toThrow(new TypeError('header_value_invalid: revoking {region}'));
+    expect({ ...reads, requests: http.calls.length }).toEqual({ clientId: 0, secret: 0, token: 0, requests: 0 });
+  });
 });

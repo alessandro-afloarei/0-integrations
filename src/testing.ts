@@ -191,7 +191,7 @@ export function fakeProvider<const E extends Entry>(entry: E, data: { key: strin
   const savedIn = (template: string) => placeholders(template).some(name => Object.hasOwn(entry.save ?? {}, name));
   const filledHeader = Object.entries(entry.http.headers ?? {}).filter(([, template]) => placeholders(template).length > 0
     && !(savedIn(template) && placeholders(template).some(name => values[name] === undefined)))
-    .map(([name, template]) => [name, new Headers(filledHeaders({ ...entry, http: { ...entry.http, headers: { [name]: template } } }, values)).get(name), savedIn(template)] as const);
+    .map(([name, template]) => [name, new Headers(filledHeaders({ ...entry, http: { ...entry.http, headers: { [name]: template } } }, values, false, clientId)).get(name), savedIn(template)] as const);
   /** A route for a path template under a base, each `{name}` one segment, and its specificity; an API route answers
    * 401 to a request without the credential. */
   const route = (method: string, at: string, path: string, answer: (call: FakeCall, sent: Request) => unknown, open = false, operation = false): [number[], Route] => {
@@ -336,11 +336,17 @@ export function fakeProvider<const E extends Entry>(entry: E, data: { key: strin
     // redirect URI and the S256 challenge it was asked with (RFC 7636 §4.3), until it is granted once.
     const issued = new Map<string, { redirectUri: string; challenge: string | undefined }>();
     let consents = 0;
-    routes.push(route('GET', target(new URL(filledBase(entry, values, urls.authorize))), '', ({ query }) => {
+    // A token request that repeats the scope asks the consent's own; one that repeats the redirect URI names the one the
+    // kit's grant was issued on.
+    const repeat = auth.repeat ?? [];
+    const asked = entry.scopes?.default.join(auth.scopeSeparator ?? ' ') ?? '';
+    // Each refresh token issued, with the redirect URI its code was bound to: the first `kit-refresh`, then `kit-refresh-2` and on.
+    const grantedTo = new Map<string, string>();
+    // At the authorize URL its path names, the registered client id in its `{clientId}` segment.
+    routes.push(route('GET', target(new URL(filledBase(entry, { ...values, clientId }, urls.authorize))), '', ({ query }) => {
       const { client_id: id, redirect_uri: redirectUri = '', state, code_challenge: challenge, code_challenge_method: method } = query;
       // The scopes the entry asks for, where it asks for any, joined as it declares.
-      const scopes = entry.scopes?.default.join(auth.scopeSeparator ?? ' ') ?? '';
-      if (id !== clientId || !URL.canParse(redirectUri) || (auth.pkce !== false && (method !== 'S256' || !challenge)) || (scopes !== '' && query.scope !== scopes)) {
+      if (id !== clientId || !URL.canParse(redirectUri) || (auth.pkce !== false && (method !== 'S256' || !challenge)) || (asked !== '' && query.scope !== asked)) {
         return Response.json({ error: 'invalid_request' }, { status: 400 });
       }
       consents += 1;
@@ -372,24 +378,27 @@ export function fakeProvider<const E extends Entry>(entry: E, data: { key: strin
         const sentCode = body.get('code') ?? '';
         const bound = issued.get(sentCode);
         const refresh = body.get('grant_type') === 'refresh_token';
-        const granted = refresh ? url === urls.refresh && body.get('refresh_token') === 'kit-refresh' : url === urls.token
+        if (repeat.includes('scope') && body.get('scope') !== asked) return Response.json({ error: 'invalid_scope' }, { status: 400 });
+        const sentRefresh = body.get('refresh_token') ?? '';
+        const granted = refresh ? url === urls.refresh && (sentRefresh === 'kit-refresh' || grantedTo.has(sentRefresh))
+          && (!repeat.includes('redirect_uri') || body.get('redirect_uri') === grantedTo.get(sentRefresh)) : url === urls.token
           && body.get('grant_type') === 'authorization_code' && body.get('redirect_uri') === bound?.redirectUri
           && (auth.pkce === false || (verifier !== null && createHash('sha256').update(verifier).digest('base64url') === bound.challenge));
         if (!granted) return Response.json({ error: 'invalid_grant' }, { status: 400 });
-        if (!refresh) issued.delete(sentCode); // RFC 6749 §4.1.2: a code is used once, by its own exchange
+        const refreshToken = refresh ? sentRefresh : grantedTo.size === 0 ? 'kit-refresh' : `kit-refresh-${String(grantedTo.size + 1)}`;
+        if (!refresh) { issued.delete(sentCode); grantedTo.set(refreshToken, bound?.redirectUri ?? ''); } // RFC 6749 §4.1.2: a code is used once, by its own exchange
         const scope = entry.scopes?.requireGranted ? { scope: entry.scopes.default.join(auth.scopeSeparator ?? ' ') } : {};
-        return tokenAnswer({ access_token: key, token_type: 'bearer', refresh_token: 'kit-refresh', expires_in: expiresIn, ...scope });
+        return tokenAnswer({ access_token: key, token_type: 'bearer', refresh_token: refreshToken, expires_in: expiresIn, ...scope });
       }, true));
     }
-    // A revoke the client signs: its declared method and URL, answered 204 to the request the engine builds for the kit's
-    // grant and the good client, as a token request is compared.
+    // A revoke the client signs: its declared method and URL, answered 204 to the request the engine builds for one of the
+    // kit's grants (each refresh token it issued) and the good client, as a token request is compared.
     const signed = entry.revoke !== undefined && 'client' in entry.revoke ? entry.revoke.client : undefined;
     if (signed !== undefined) {
-      let expected: Promise<string> | undefined;
       routes.push(route(signed.method ?? 'POST', target(new URL(filledBase(entry, { ...values, clientId }, signed.url))), '', async (_call, sent) => {
-        const built = await (expected ??= captured(entry, fetch => revokeGrant(entry as Entry, { accessToken: key, refreshToken: 'kit-refresh',
-          client: { clientId, clientSecret }, values, fetch })));
-        if (await signature(entry, sent) !== built) return Response.json({ error: 'invalid_client' }, { status: 401 });
+        const built = await Promise.all([...new Set(['kit-refresh', ...grantedTo.keys()])].map(refreshToken => captured(entry, fetch => revokeGrant(entry as Entry,
+          { accessToken: key, refreshToken, client: { clientId, clientSecret }, values, fetch }))));
+        if (!built.includes(await signature(entry, sent))) return Response.json({ error: 'invalid_client' }, { status: 401 });
         return new Response(null, { status: 204 });
       }, true));
     }

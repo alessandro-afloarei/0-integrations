@@ -3,7 +3,9 @@ import { defineProvider } from '../catalogue.js';
 /** Pipedrive OAuth 2 (scopes on the app): an app for commercial distribution, listed or not, is subject to Pipedrive's
  * approval process; a private app is for non-commercial use: https://www.pipedrive.com/en/developer-agreement
  * Revoking uninstalls the app for the user: https://pipedrive.readme.io/docs/app-uninstallation; a rate-limited read
- * waits the 2-second burst window: https://pipedrive.readme.io/docs/core-api-concepts-rate-limiting */
+ * waits the 2-second burst window: https://pipedrive.readme.io/docs/core-api-concepts-rate-limiting
+ * The API token, "tied to a specific user and company", is the second sign-in, for private apps alone
+ * (https://pipedrive.readme.io/docs/about-the-marketplace): on the company's own domain, keeping no `apiDomain`. */
 const person = { id: 'integer', 'name?': 'string', 'emails?': [{ 'value?': 'string', 'primary?': 'boolean' }], 'org_id?': 'integer',
   'owner_id?': 'integer', 'add_time?': 'string', 'update_time?': 'string', 'custom_fields?': 'unknown' } as const;
 const limit = { limit: { in: 'query', type: 'integer', description: '100 by default, at most 500.' } } as const;
@@ -16,7 +18,11 @@ export const pipedrive = defineProvider({
   id: 'pipedrive', name: 'Pipedrive', docs: 'https://pipedrive.readme.io/docs/marketplace-oauth-authorization',
   categories: ['crm'],
   auth: [{ kind: 'oauth2', authorizeUrl: 'https://oauth.pipedrive.com/oauth/authorize', tokenUrl: 'https://oauth.pipedrive.com/oauth/token',
-    clientAuth: 'basic', authorizeParams: { response_type: 'code' } }],
+    clientAuth: 'basic', authorizeParams: { response_type: 'code' } },
+  { kind: 'key', fields: [{ name: 'companyDomain', title: 'Company domain', help: 'The acme of acme.pipedrive.com.' },
+    { name: 'apiToken', title: 'API token', secret: true,
+      help: 'For your own company: Personal preferences, API. It acts as you, with access to all your data.' }],
+  http: { baseUrl: 'https://{companyDomain}.pipedrive.com/api', host: '*.pipedrive.com' }, send: { header: 'x-api-token' }, save: {} }],
   scopes: { default: [] },
   revoke: { url: 'https://oauth.pipedrive.com/oauth/revoke', token: ['refresh'] },
   save: { apiDomain: 'tokenAnswer.api_domain' },

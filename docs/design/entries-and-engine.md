@@ -112,7 +112,10 @@ and raw calls.
     secret field, and a key or token entry exactly one. A plain value that is blank fills no template: it is missing,
     and nothing is sent.
   - `http.baseUrl`: every plain field and every `save` key by its name. See "A base filled from a value" below.
-  - `http.headers` values: every plain field and every `save` key by its name. Each is filled from the connection's
+  - `http.headers` values: every plain field and every `save` key by its name and, on an OAuth 2 sign-in,
+    `{clientId}` by its name. On a key or token sign-in `{clientId}` is a plain field of that name; a header naming it
+    on a sign-in that has neither is left out whole (Deel's organization token), as a header naming a `save` key is left
+    out of identify: the place decides, never the value. Each is filled from the connection's
     `values` on every request the entry's headers go to (a call, its redirect hops, a request revoke, a `token`
     sign-in's token request), before the token is read and before anything is sent; a missing or blank value is
     `template_missing`, as in a base, and nothing is sent. A header that names a `save` key is not sent on identify's
@@ -220,8 +223,12 @@ placeholder in its host needs no `http.host`. Jira's is the first: `baseUrl:
   refuses `127.0.0.1` and `*.0.1`). A public suffix (`*.co.uk`) is not refused: that needs a suffix list.
 - Every OAuth 2 URL (authorize, token, refresh, an RFC 7009 or a `client` revoke) is filled by this rule, from the
   plain fields alone: a secret field or a `save` key named there is `template_missing`, since neither exists before the
-  exchange. A URL with no placeholder is used as written. A `client` revoke's `{clientId}` is filled with the app's
-  client id, and no other URL takes one. The refresh URL alone may also name a host the token answer names, as its
+  exchange. A URL with no placeholder is used as written. `{clientId}` is the app's OAuth client id, filled from the
+  client the app passes (`startConnect`'s `clientId`, `client()`'s `clientId`, `revokeGrant`'s `client`), never from
+  `values`: one encoded path segment of an authorize URL on a fixed host (Checkr's `/authorize/{clientId}`) or of a
+  `client` revoke's URL, a segment no `.` or `..` segment of the template, raw or encoded, removes, and a value in
+  `http.headers` (Deel's `x-client-id`); a blank one is missing in either place,
+  `template_missing` before a secret or the token is read. An OAuth 2 sign-in declares no field and no `save` key of that name (a saved one would leave the header out of identify). The refresh URL alone may also name a host the token answer names, as its
   whole host (below), and is filled and checked when a refresh is sent. `startConnect` and `finishConnect` (every kind)
   fill and check every URL the entry declares (the base, `http.bases`, the OAuth 2 URLs, a revoke's, a token request's)
   from the plain values before the person is sent anywhere and before the code, the verifier or a secret is read, a
@@ -240,6 +247,16 @@ placeholder in its host needs no `http.host`. Jira's is the first: `baseUrl:
   person's browser. A value the callback carries is read only as one path segment of the base, where the entry's `save`
   names it `callback.<parameter>`. An app's OAuth 2 client belongs to the host it was registered on: its secret goes
   only to that host, so an app never takes an OAuth 2 host from a request without finding the client registered there.
+- **A step reads what it is given once, at its top.** A client's call, `authorizeUrl`, `exchangeCode`, `refreshGrant`,
+  a revoke, a token request, `startConnect` and `finishConnect` each read every option they use once into their own
+  copy (a body as the bytes sent), check that copy whole as it will be sent (every URL, every header under its own name,
+  the credential and a signed body with stand-ins for the secrets), then read each secret once and send the copy, the
+  same bytes and headers on a redirect, a retry or a renewal. The client id is public and read before the secrets, and
+  checked as a `{clientId}` template checks it wherever it is sent: a blank one is `template_missing`. An exchange's
+  redirect URI that is no string, or blank, is `redirect_uri_required` at its top, and its form is built before the
+  client secret is read. A paged walk is one call, every page sent from its one copy: its JSON body the bytes a call
+  sends, a body cursor written beside the text of every other value. A client keeps only the base of its first call
+  whose checks pass, so a value or a header an app changes between two calls goes with the second.
 - **A value the callback carries.** On an entry whose one sign-in is OAuth 2, `save: { realmId: 'callback.realmId' }`
   keeps the redirect's `realmId` (QuickBooks') and fills the base's `{realmId}`, a path segment. `save` keeps it under
   the parameter's own name. Its placeholder occurs once in the base, as one whole segment of its path: never in a
@@ -269,9 +286,17 @@ placeholder in its host needs no `http.host`. Jira's is the first: `baseUrl:
   beside fixed OAuth 2 URLs and a fixed token request URL, and beside the other URLs the same field fills, it is no
   split (`hostSplit`); two different chosen fields are no split either. On each sign-in, at most one plain field with
   `choices` fills a host, which the table checks: two would let a live sign-in pair with a sandbox base. An environment
-  that moves two hosts (a sign-in host and an API host) waits; the entry declares its live hosts. Beside a named host or
-  an `http.bases` value, or composed into another host (`https://api.{region}.example.com`), it splits. Intercom's
-  OAuth 2 sign-in is the first: `authorizeUrl: 'https://{appHost}/oauth'` beside its fixed token URL and base.
+  that moves two hosts (a sign-in host and an API host) waits; the entry declares its live hosts. Beside an
+  `http.bases` value, or composed into another host (`https://api.{region}.example.com`), it splits. Beside a host the
+  token answer names it is no split: the token endpoint on the chosen host names the API host, and each is checked
+  where it is used (Zoho's data centre: `tokenUrl: 'https://{accountsHost}/oauth/v2/token'`, `baseUrl:
+  'https://{apiDomain}/books/v3'`, `save: { apiDomain: 'tokenAnswer.api_domain' }`). The refresh posts to the token URL
+  filled from the kept choice; calls go to the kept named host. The chosen host and the named host are each held to
+  their own list (the field's `choices`, `http.host`) and are not paired by data centre: a kept choice and a kept named
+  host of two centres both pass, and every host either takes stays the provider's. A named host that is one of the
+  field's choices is `base_host_refused`, from the token answer as from a kept value, so the access token never goes to
+  a sign-in host. Intercom's OAuth 2 sign-in is the first: `authorizeUrl:
+  'https://{appHost}/oauth'` beside its fixed token URL and base.
   - Its value must be exactly one of the field's choices, a string, case included, wherever it fills a host: the base,
     an OAuth 2 URL, a token request's URL. `filledBase` checks it on every send whose URL it fills (a call, identify,
     an authorize URL, an exchange, a refresh, a revoke, a token request), not only when the person connects. A value
@@ -295,7 +320,7 @@ placeholder in its host needs no `http.host`. Jira's is the first: `baseUrl:
   - its value is checked as a typed host's is (`filledBase`), and may be an https origin (Pipedrive's `api_domain`):
     `https://`, the host and at most a `/`, whose host is used; a port, a path, a query, a fragment, userinfo or
     `http:` is `base_value_invalid`;
-  - it is no typed host: beside fixed OAuth 2 URLs it is no split, but a typed host beside it is `host_split`, and so is
+  - it is no typed host: beside fixed or chosen OAuth 2 URLs it is no split, but a typed host beside it is `host_split`, and so is
     the placeholder composed into another host (`https://api-{host}.example.com`), which is then typed;
   - `finishConnect` reads it from the token answer and checks it before identify, whether or not identify sends a
     request, and never from the caller's `values`; a token answer without one (or with one that is no string or
@@ -342,8 +367,7 @@ keeps the global one.
 
 #### Arriving later
 
-Some pieces of this design are not in the code until a provider or a later step needs them: `oauth2.send`,
-`Operation.base`, placeholders in `identify`'s request path, and `Size`.
+Some pieces of this design are not in the code until a provider or a later step needs them: `Operation.base`, placeholders in `identify`'s request path, and `Size`.
 
 An entry's **tier** (`declared`, `recorded`) is not written in the entry. The build works it out: an entry with a real
 recording beside it is `recorded`. `verified` arrives with the nightly live checks.
@@ -359,7 +383,8 @@ type Auth =
   | { kind: 'key'; send?: Send }
   | { kind: 'oauth2'; authorizeUrl: string; tokenUrl: string; refreshUrl?: string; json?: true; pkce?: false;
       clientAuth?: 'basic' | 'none'; scopeSeparator?: ','; authorizeParams?: Record<string, string>;
-      tokenTypes?: readonly string[]; failed?: When; reusesGrant?: true; send?: Send }
+      tokenTypes?: readonly string[]; failed?: When; reusesGrant?: true; send?: Exclude<Send, { query: unknown }>;
+      repeat?: readonly ('scope' | 'redirect_uri')[] }
   | { kind: 'token'; request: TokenRequest; send?: Send };
 
 type Send = { header: string; value?: Template } | { basic: readonly [Template, Template] }
@@ -370,7 +395,21 @@ type TokenRequest = { url: Template; body: Record<string, Template>; json?: true
 
 - `send` says how the credential travels. With no `send` it is `{ header: 'authorization', value: 'Bearer {token}' }`.
   A `send` with a header and no `value` sends the bare `{token}`, so the table refuses a `value` of exactly `'{token}'`.
+- `send`'s templates are filled from the plain values with a stand-in token at a connect's start and finish, before a
+  token function requests a token and before a client reads its token: a value missing is `template_missing`; a header value, a value filled into it or the whole,
+  the template's own text included, that the transport cannot carry (a CR, an LF, a NUL or a character past U+00FF; `é`
+  is carried) `header_value_invalid`, before a secret is read, a code exchanged or a byte sent. A call's other headers
+  (the entry's, the app's, the call's) are set before its token is read: one the transport refuses is `request_failed`,
+  the token unread.
 - `key` covers API keys, bearer tokens and basic auth: `{ basic: ['{apiId}', '{apiToken}'] }`.
+- On an OAuth 2 sign-in, `send` says how the access token goes on a call and on a revoke sent as a request: a header,
+  its `value` filled (Zoho's `Zoho-oauthtoken {token}`), or HTTP Basic (Checkr's token as the user, a blank password);
+  never `query`, which would put the token in a URL: the types refuse it, beside a header or Basic too, and an app's
+  entry built without them is `oauth_send_query: <entry id>` before the token is read. The code exchange, the refresh and an RFC 7009 revoke are OAuth
+  2's own requests whatever `send` says.
+- The client id is public (every authorize URL hands it to the person's browser); a header carries it to the
+  provider's own origin only, with the credential. The code exchange, the refresh and an RFC 7009 revoke never carry
+  the entry's `http.headers`.
 - `query` sets each parameter, filled, on the URL of every request and every redirect hop, after the caller's query, so
   it replaces a value of the same name. It adds no header, and `beforeRequest` sees the URL without it. A query send
   names at least one parameter.
@@ -398,6 +437,20 @@ type TokenRequest = { url: Template; body: Record<string, Template>; json?: true
   header the entry's `retry.wait` names, a `rateLimit.when` rule that holds on the headers and its own wait), and a
   5xx `unavailable`, whatever rate limit rule its headers match, with the wait a call's 5xx no rule matches carries
   (its `Retry-After`), whatever the body says, which is never read: never `GrantRevoked`. Neither is retried.
+- `oauth2.repeat` names authorize parameters the provider's token requests require again. `'scope'`: the code exchange
+  and the refresh send `scope`, the scopes the authorize request asked (`scopes.default`, joined by `scopeSeparator`),
+  which needs `scopes.requireGranted`, so a connection exists only where the grant holds every scope a refresh then
+  names (RFC 6749 §6: a refresh's scope never exceeds the grant); `authorizeUrl` asked for other scopes is
+  `TypeError('scopes_fixed: <entry id>')` before the URL is built. `'redirect_uri'`: the refresh sends `redirect_uri`,
+  as the code exchange always does. The engine's own parameters (`grant_type`, `refresh_token`, `code`,
+  `code_verifier`, the client's) are never replaced. An entry repeats a parameter where its page says the request
+  includes it (Zendesk's "You must specify a scope"), not for a sample alone. `refreshGrant` then takes `redirectUri`:
+  the app's own configuration, the very URI its authorize request and code exchange sent, passed by the app, never
+  read from `values` (it is no value of the connection); one left out or blank is
+  `TypeError('redirect_uri_required: <entry id>')` before the refresh token is read. A wrong redirect URI on a refresh
+  is answered `invalid_grant` (RFC 6749 §5.2), which the engine reads as a revoked grant (`GrantRevoked` from
+  `refreshGrant`, and from `accessToken` when no newer grant was saved in its 5-second re-read): an app that changes
+  its redirect URI must keep sending the one each connection was made with.
 - A code exchange's answer is read and classified as a `token` sign-in's token answer is (below), by the same
   function, since no grant existed; a 200 the entry's `failed` marks is `rejected` too.
   `GrantRevoked` means a grant that existed (a refresh, a call). A refusal of the exchange, a refresh or a revoke is
@@ -425,8 +478,11 @@ type TokenRequest = { url: Template; body: Record<string, Template>; json?: true
 - `token` turns what the person entered into a short-lived token with one request: client credentials (Zoom, PayPal) or
   a session sign-in (Metabase). It has no refresh: a new request is the refresh.
   - The request's URL is filled by the base rule from the plain values alone (a host placeholder's result must match
-    `http.host`; a fixed URL is used as written, after the same check). Its body's templates and `basic` are filled
-    from the plain values and the secret fields by name, and it is posted as a form, or as one JSON object with
+    `http.host`; a fixed URL is used as written, after the same check). Before its secret is read, every URL the entry
+    declares is filled and checked from the plain values, its base included, as `finishConnect` checks it: a value
+    that would be refused on the first call costs no token request. Its body's templates and `basic` are filled
+    from the plain values and the secret fields by name (first with a stand-in for each secret, so a plain value
+    missing is refused before one is read; a `client` revoke's body likewise, before the token or the client is read), and it is posted as a form, or as one JSON object with
     `json: true`, with the entry's `http.headers`, redirects not followed, through the entry's default `fetch`
     (`guardedFetch` for `http.host: '*'`) unless the app passes one.
   - Its answer: a 2xx whose `token` path (`access_token` by default) holds a non-empty string is the token, and a root
@@ -446,7 +502,10 @@ type TokenRequest = { url: Template; body: Record<string, Template>; json?: true
     call requests a new one; nothing renews by itself), concurrent calls share one
     request, and a failed request is not kept. It applies no field's `default`, so an app passes it, and `client`, the
     connection's `values` as `finishConnect` returned them: required for an entry with a plain field, optional with
-    only saved keys, empty with neither.
+    only saved keys, empty with neither. Each token request reads only the declared plain and saved values, each once,
+    and checks every URL of the entry, its headers and its credential template with them before a secret is read (a
+    kept segment `..`, or a kept value of another type, is refused there, the token never requested: a stand-in takes
+    the place only of a saved value not given); a secret field's name in `values` is never read.
   - `startConnect` returns the form. `finishConnect(entry, { secret, values?, fetch? })` reads the fields as a key
     entry does (defaults, choices), requests a token (the credential check), identifies with it, with the token
     answer's keys the entry names as `tokenAnswer.*`, and returns the secret fields as `secret`; the token is not
@@ -478,9 +537,10 @@ is not a second sign-in.
    for apps that connect other people's accounts, which is what providers ask OAuth 2 for (ClickUp: "OAuth 2.0:
    Required for building apps for other users"). The key is `signInWith(entry, 'key')`. The rule constrains only an
    entry with two sign-ins.
-4. A sign-in after the first may declare its own part, `fields`, `http: { baseUrl, host? }` and `identify`, and
-   `signInWith` puts it in place of the entry's: its `fields` and `identify` for the entry's, its `baseUrl` and `host`
-   in the entry's `http` (headers, bases, retry and timeouts stay shared), and `auth` the sign-in without it. Outline's
+4. A sign-in after the first may declare its own part, `fields`, `http: { baseUrl, host? }`, `identify` and `save`,
+   and `signInWith` puts it in place of the entry's: its `fields` and `identify` for the entry's, its `baseUrl` and
+   `host` in the entry's `http` (headers, bases, retry and timeouts stay shared), its `save` for the entry's (`save:
+   {}` keeps nothing: Pipedrive's API token keeps no `apiDomain`), and `auth` the sign-in without it. Outline's
    OAuth 2 is on its cloud host, and its key, second, has its own `host` field and base `https://{host}/api`. The first
    sign-in has none: its part is the entry's top level, so the entry used whole and its first narrowing are one.
    `checkHosts`, which every send and `startConnect` run first, refuses a first sign-in that declares one (an app's
@@ -489,15 +549,18 @@ is not a second sign-in.
    sign-in reads its plain fields: `startConnect` asks for them and returns them; the app keeps them with `state`;
    every later call takes them (`finishConnect`, `refreshGrant`, `revokeGrant`, `client`). It reads every one (in its
    URLs, the base, or `connection.*`), so a plain field only the key reads (a Basic email beside OAuth 2) is the key's
-   own.
-5. `scopes` and `revoke` belong to the OAuth 2 sign-in: narrowed to `key`, the entry drops them. `save`, `errors`,
-   `paging`, `webhook` and `operations` are shared by every sign-in, and `identify`, `fields` and the base and host of
+   own. A value two sign-ins of one entry declare under one name is the same value on either: Harvest's `accountId`, a
+   field on its personal access token and a value its OAuth 2 keeps, names the same account on the same host, so each
+   narrowing takes the one the other kept.
+5. `scopes` and `revoke` belong to the OAuth 2 sign-in: narrowed to `key`, the entry drops them. `errors`, `paging`,
+   `webhook` and `operations` are shared by every sign-in, and `save`, `identify`, `fields` and the base and host of
    `http` too, except what a later sign-in declares for itself; `send` is per sign-in already.
 6. The table test runs the schema once, and every rule and the derived fake's sign-in (a good key and a bad one) once
    per sign-in: an entry with several on `signInWith(entry, kind)`, each test named with its kind, and an entry with
    one as it is. The replay runs on the recorded sign-in only (rule 9).
 7. The schema takes `auth` of one or more sign-ins with unique kinds, OAuth 2 first when there is one and a token
-   after a key, and an own part only on a later key or token sign-in, its `http` only `baseUrl` and `host`.
+   after a key, and an own part (`fields`, `http` of only `baseUrl` and `host`, `identify`, `save`) only on a later key
+   or token sign-in.
 8. `catalogue.json` holds the entry as declared, every sign-in in its order; the providers page's Sign-in column lists
    their kinds in that order.
 9. A recording is of the entry's key or token sign-in when it has one, else of its first (`recordedSignIn`, in the
@@ -721,10 +784,10 @@ a shape's `send` writes: the walk sends it.
 - A `variables` place writes the value into the GraphQL request's `variables`, beside the caller's: a cursor as a
   string, a page number or an offset as a number, as a body place does. `cursor`, `page`, `offset` and `last` take it,
   and their stop rules do not change. A GraphQL operation pages only on a shape whose `send` is `variables`, and an
-  operation with a path never pages on one: `paging_unplaced: <id>`, from `client()` and the table. An operation that
-  declares a variable of the `send` name is `param_paged`, as in any other place.
+  operation with a path never pages on one, nor a GET on a `body` one: `paging_unplaced: <id>`, from `client()` and
+  the table. An operation that declares a variable of the `send` name is `param_paged`, as in any other place.
 - A request a `body` or `variables` place cannot be written into is `request_failed` before the first request: a form,
-  a JSON body that is not an object, or a value on the body path that is not an object. A missing (or null) body,
+  a GET, a JSON body that is not an object, or a value on the body path that is not an object. A missing (or null) body,
   `variables` object or object on the path starts as `{}`.
 - `linkHeader` reads each answer and its `Link` header through the same classified call as any JSON read (an error
   answer still throws), follows the link-value whose `rel`, split on spaces, holds `next`, and stops when there is none.
@@ -1025,6 +1088,7 @@ way to list it). No `delete`.
 | `support` | `<tickets>.list` (or `.search`), `<tickets>.get`, `<tickets>.create`, `<tickets>.update`, `<messages>.list`, `<messages>.create`, `<notes>.create` (where notes have their own endpoint), `<customers>.list` (or `.search`), `<inboxes>.list` (where a list or a create requires an inbox) (tickets: tickets, conversations, chats, issues, threads, works; messages: messages, comments, threads, articles, timeline entries, Freshdesk's and Freshservice's conversations; notes: notes, Front's comments; customers: customers, contacts, users, end users, requesters, people, DevRev's Rev users; inboxes: inboxes, mailboxes, channels, HelpCrunch's applications) |
 | `marketing` | audience: `<lists>.list`, `<subscribers>.list` (or `.search`), `<subscribers>.get`, `<subscribers>.create`, `<subscribers>.update`, `<campaigns>.list`, `<campaigns>.get`; social: `<channels>.list`, `<posts>.list`, `<posts>.get`, `<posts>.create`, `<posts>.update`; forms: `<forms>.list`, `<forms>.get`, `<responses>.list` (or `.search`), `<responses>.get` (lists: lists, audiences, groups, segments, tags, contact lists, GetResponse's campaigns; subscribers: subscribers, members, contacts, customers, profiles, people, users; campaigns: campaigns, broadcasts, newsletters, emails, single sends; channels: channels, profiles, social sets, accounts; posts: posts, drafts, publishing posts, messages; forms: forms, surveys; responses: responses, submissions) |
 | `finance` | billing: `<customers>.list` (or `.search`), `<customers>.get`, `<customers>.create`, `<customers>.update`, `<invoices>.list`, `<invoices>.get`, `<invoices>.create`, `<payments>.list` (or `.search`), `<payments>.get`, `<subscriptions>.list` (or `.search`), `<subscriptions>.get`, `<products>.list` (or `.search`); accounting: `<contacts>.list` (or `.search`), `<contacts>.get`, `<contacts>.create`, `<contacts>.update`, `<invoices>.list`, `<invoices>.get`, `<invoices>.create`, `<accounts>.list`, `<bills>.list`, `<bills>.get`, `<items>.list`, `<taxRates>.list` (a tax tool: `<taxCodes>.list`); banking and spend: `<accounts>.list`, `<accounts>.get`, `<transactions>.list`, `<transactions>.get`, `<cards>.list`, `<users>.list`, `<vendors>.list`, `<vendors>.get`, `<vendors>.create`, `<vendors>.update` (billing's customers: customers, accounts, clients, contacts, donors, members; invoices: invoices, sales invoices, client invoices; payments: payments, transactions, charges, orders, donations; subscriptions: subscriptions, plans, memberships, preapprovals; products: products, plans, prices, items; accounting's contacts: contacts, customers, clients; accounts: accounts, ledger accounts, chart of accounts, categories; bills: bills, purchase invoices, supplier invoices, expenses, vouchers, purchases; items: items, products, articles, price list items, parts; tax rates: tax rates, taxes, VAT types; tax codes: tax codes, tax categories, product tax categories; banking's accounts: accounts, bank accounts, cash accounts, fund accounts, balances; transactions: transactions, card transactions, expenses, accounting entries; users: users, members, memberships, employees; vendors: vendors, suppliers, recipients, beneficiaries; beside the row, payouts: payouts, settlements) |
+| `hr` | people: `<employees>.list`, `<employees>.get`, `<orgUnits>.list`, `<locations>.list`, `<timeOff>.list`, `<timeOff>.get`, `<timeOff>.create`, `<timeOffTypes>.list`; recruiting: `<jobs>.list`, `<jobs>.get`, `<candidates>.list`, `<candidates>.get`, `<candidates>.create`, `<applications>.list`, `<stages>.list`, `<notes>.create`, `<users>.list`; time: `<users>.list`, `<projects>.list`, `<clients>.list`, `<timeEntries>.list`, `<timeEntries>.get`, `<timeEntries>.create`, `<timeEntries>.update`, `<shifts>.list`, and time off as in people; performance and learning: `<users>.list`, `<users>.get`, `<groups>.list`, `<reviewCycles>.list`, `<reviews>.list`, `<goals>.list`, `<goals>.get`, `<goals>.create`, `<feedback>.list`, `<courses>.list`, `<courses>.get`, `<enrolments>.list` (people's employees: employees, people, persons, workers, members, employments, engagements, users, system users; org units: departments, teams, groups, divisions, org units, employee groups, operational units; locations: locations, offices, workplaces, work locations; time off: time off requests, absence periods, absences, leaves, leave requests, time away, vacation requests, calendar requests; time off types: time off types, absence types, leave types, leave categories, policies, leave rules; recruiting's jobs: jobs, postings, positions, offers, job openings; candidates: candidates, opportunities, applicants, a background check's cases; applications: applications, job applications; stages: stages, interview stages, pipelines, workflows; notes: notes, comments, a candidate's stream; users: users, members; time's users: users, members, employees; projects: projects, job codes; clients: clients, customers; time entries: time entries, hours, time records, timecards, time punches, timesheets; shifts: shifts, rosters, attendance shifts, scheduling assignments; performance's users: users, employees, people; groups: groups, departments, teams, branches; review cycles: review cycles, performance cycles; reviews: reviews, manager reviews; goals: goals, objectives; feedback: feedback, recognitions, bonuses, GoodVibes; courses: courses; enrolments: enrolments, enrollments, course enrollments, path enrollments) |
 
 A category gains its template with the batch that first writes it; its entries written before then (Google, Microsoft,
 Unipile, Fathom, Fireflies, Granola and Zoom for `mail`, `calendar` and `meetings`) are not reshaped to it.
@@ -1127,6 +1191,37 @@ imports (an invoice, a charge, a transaction recorded for its metrics) are rows 
 `kind: 'write'`, the sentence on what it does directly above it. Outside the row: deletes, reports and statements,
 reconciliation, journal entries, payroll, webhook management, checkout and hosted pages, and the provider's own fees.
 
+`hr` has four halves: an HR system, a payroll product or a directory declares the people half; an applicant-tracking
+product the recruiting half; a time-tracking or scheduling product the time half; a performance, engagement or learning
+product the performance and learning half; one half unless its pages hold two. Each slot is one object, as in `support`.
+A directory declares the people half's reads. A background-check tool declares its cases as `<candidates>.list` and
+`.get`, reads that hold identifiers and a status only.
+
+Nothing that acts on a person or pays is declared: a hire, a termination, an onboarding or an offboarding; a person
+create or update in any half (a create hires, invites or takes a paid seat; an update can change pay, a manager or
+access), whatever flag stops its mail; an offer, a rejection, a stage move, a message or a questionnaire to a candidate;
+a job published; an approval of time off, a timesheet or an expense; a payroll run; a shift published; an enrolment (it
+grants access and may mail); praise, points or a bonus given; an invite, a deactivation or a password; a background
+check ordered (it bills and mails the applicant). They are rows under
+[Declared in part](../waiting-list.md#declared-in-part). A `<timeOff>.create` is declared only where the page says that a create,
+with the entry's [literal](#operations) where it sends one, awaits approval whatever the account's policy; it never
+records an approved absence, so a value that approves it is never offered, and a create that a type with no approval
+step records at once is not declared. Its leading comment says the call creates a request its approvers see. A
+`<candidates>.create` is declared only where the page says no mail goes to the candidate or a literal stops it; a
+`<notes>.create` only where it stays internal, a literal fixing the visibility where the page offers one, and the page's
+flag that notifies nobody fixed where there is one; a `<goals>.create` only as a forced draft. A `<timeEntries>.create`,
+and an update the page says merges, are declared: they record hours and move no money. A read is declared with any
+parameter that would make it act fixed by a literal.
+
+No result declares sensitive personal data: a national id or social security number, bank details, a salary or any pay
+amount, a date of birth, a home address, health data, a background check's result, an equal-opportunity or demographic
+answer, or a sign-in IP. The engine drops what a result does not declare; the entry's leading comment says the
+credential can read them at the provider. Where scopes separate them, the sensitive scope is never asked, and no
+parameter that adds them to an answer (an `include`, a `fields` list, a `special`) is declared. Every write is
+`kind: 'write'`, the sentence on what it does directly above it. Outside the row: deletes, payroll, pay runs and
+payslips, compensation, benefits, documents and files, reports and analytics, surveys, webhook management and admin
+settings.
+
 **Result shapes.** A record declares, when the docs name them, its id, its title or name, its state, its parent's id,
 its web URL and its created and updated times: at most eight keys, nested at most two objects deep below the record
 (JSON:API's `attributes` counts as one). A key is required only when the docs explicitly mark it required (a
@@ -1162,10 +1257,10 @@ The core functions keep their names and take an entry. `ProviderDefinition`, `./
 | `catalogue` (new) | `defineProvider`, the entry types, the template and path helpers. |
 | `http` (internal) | `createClient(entry, options)` reads `auth.send`, `http`, `errors`, `rateLimit` from the entry, and `classify` interprets the declared rules. `./http` is no longer a subpath: `client` is the public client. |
 | `connect` | `startConnect(entry, …)` and `finishConnect(entry, …)` run any entry: a form or OAuth 2; an OAuth 2 start takes and returns the plain `values`, and its finish takes them back. The scopes are the entry's; `requireGranted` compares the grant with them and refuses a short one as `rejected` (`scope_missing`). Identify is generic. A failed identify revokes the fresh grant unless `reusesGrant`. `finishConnect` returns `{ secret, values, account }`, typed from the entry. Its `fetch` is optional, defaulting as `client`'s. |
-| `oauth`, `credentials` | Driven by the entry. `refreshGrant(entry, client, refreshToken, { values, fetch? })`. `revokeGrant(entry, { accessToken?, refreshToken?, client?, values, fetch? })` is the one revoke (`client` only for an RFC 7009 or a `client` revoke); both take the connection's `values`, required for an entry with a plain field, optional with only saved keys, empty with neither: by RFC 7009, by request or signed by the client, as the entry declares; a 2xx, `invalid_grant`, a revoked grant and the entry's `goneErrors` are done, and an RFC 7009 revoke's 404 (a request or `client` revoke's 404 is a missing route, `not_found`); a `client` revoke counts `invalid_grant` only on a 400 or a 401 and a 2xx naming an RFC 6749 error as `request_failed`, and it and a request revoke read a 3xx, a 429 and a 5xx by their status and headers alone, before the body. |
+| `oauth`, `credentials` | Driven by the entry. `refreshGrant(entry, client, refreshToken, { values, redirectUri?, fetch? })`. `revokeGrant(entry, { accessToken?, refreshToken?, client?, values, fetch? })` is the one revoke (`client` only for an RFC 7009 or a `client` revoke, or a request revoke whose headers name `{clientId}`); both take the connection's `values`, required for an entry with a plain field, optional with only saved keys, empty with neither: by RFC 7009, by request or signed by the client, as the entry declares; a 2xx, `invalid_grant`, a revoked grant and the entry's `goneErrors` are done, and an RFC 7009 revoke's 404 (a request or `client` revoke's 404 is a missing route, `not_found`); a `client` revoke counts `invalid_grant` only on a 400 or a 401 and a 2xx naming an RFC 6749 error as `request_failed`, and it and a request revoke read a 3xx, a 429 and a 5xx by their status and headers alone, before the body. |
 | `paginate` | Unchanged. The walker for the declared shapes is built on it. |
 | `webhooks` | `challengeAnswer(entry.webhook, request, secret)`, then `verifyWebhook(entry.webhook, request, secret)` and `deliveryId(entry.webhook, request)`, or `eventIds` for a delivery of many events. |
-| `client` (new) | `client(entry, options)` takes the HTTP client's options (`token`, `values?`, `baseUrl?`, `headers?`, `minIntervalMs?`, `beforeRequest?`, `fetch?`) and returns the typed operations, plus `json`, `request` and `paginate` for raw calls. `token` is a string or a function that renews it; a missing or blank one is refused when a request needs it (`token_missing`). `fetch` is the global one by default, or `guardedFetch` for an entry whose host is typed. |
+| `client` (new) | `client(entry, options)` takes the HTTP client's options (`token`, `values?`, `clientId?`, `baseUrl?`, `headers?`, `minIntervalMs?`, `beforeRequest?`, `fetch?`; `clientId` required where the entry's sign-in is OAuth 2 and its headers name `{clientId}`) and returns the typed operations, plus `json`, `request` and `paginate` for raw calls. `token` is a string or a function that renews it; a missing or blank one is refused when a request needs it (`token_missing`). `fetch` is the global one by default, or `guardedFetch` for an entry whose host is typed. |
 | `vault` | Unchanged. A connection's plain values are the app's to keep. |
 
 ```ts

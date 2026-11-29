@@ -37,16 +37,19 @@ password); for an OAuth 2 entry, the access token its token URL gives.
     given. Each authorize request issues its own code, `code` (by default `kit-code`) first, then `<code>-2`, `<code>-3`
     and on: the token URL grants each once, to the `redirect_uri` its request named and a `code_verifier` whose S256 is
     its challenge (RFC 7636 §4.6); a code never authorized, or spent, is `invalid_grant`. The refresh URL (the token URL
-    unless the entry names one) answers a `refresh_token` grant of `kit-refresh`. Any other grant is 400
-    `{ "error": "invalid_grant" }`.
-  - Both answer `{ access_token: key, token_type: 'bearer', refresh_token: 'kit-refresh', expires_in }`, with
+    unless the entry names one) answers a `refresh_token` grant of `kit-refresh`, or of a later exchange's own refresh
+    token (`kit-refresh-2` and on); where the entry repeats `redirect_uri`, only with the one that grant's code was
+    bound to. Where it repeats `scope`, an exchange or a refresh whose `scope` is not the default scopes joined is 400
+    `{ "error": "invalid_scope" }`. Any other grant is 400 `{ "error": "invalid_grant" }`.
+  - Both answer `{ access_token: key, token_type: 'bearer', refresh_token, expires_in }` (`kit-refresh` on the first
+    exchange, the refresh token sent on a refresh), with
     every `tokenAnswer.<path>` the entry reads, as a `token` entry's answer holds them, and, with `requireGranted`, the
     default scopes as `scope`.
   - The revoke URL answers 200 to a request naming a `token`, and 400 `{ "error": "invalid_request" }` to one naming
     none; on a revoke URL that is also the token or refresh URL, a request with a `grant_type` is that grant. A revoke
     the entry sends as a request (Slack's) carries the credential, as identify does, and is answered `{}`. A revoke the
-    app's client signs (GitHub's) answers 204 at its method and URL to the request the engine sends for the kit's grant
-    and `client`, compared as a `token` entry's request is (Basic, content type, the entry's own headers, body); another
+    app's client signs (GitHub's) answers 204 at its method and URL to the request the engine sends for one of the kit's
+    grants (each refresh token it issued) and `client`, compared as a `token` entry's request is (Basic, content type, the entry's own headers, body); another
     is 401 `{ "error": "invalid_client" }`.
 - Each operation is routed by its method and path (each `{name}` one segment, decoded into
   `call.path`), or for GraphQL by its query. When two paths match a request, the one whose first differing segment is

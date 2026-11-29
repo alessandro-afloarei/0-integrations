@@ -4,6 +4,9 @@ import type { HttpClient, RequestOptions } from './http.js';
 import { paginate } from './paginate.js';
 import { readPath, textOf } from './rules.js';
 
+/** JSON's source text access, not yet in TypeScript's lib: a number held as the text it was serialized as. */
+const { rawJSON, isRawJSON } = JSON as unknown as { rawJSON: (text: string) => object; isRawJSON: (value: unknown) => boolean };
+
 type Cursor = Extract<Paging, { kind: 'cursor' | 'last' | 'nextUrl' }>;
 type Linked = Extract<Paging, { kind: 'linkHeader' | 'nextUrl' }>;
 type Listed = Extract<Paging, { kind: 'page' | 'offset' | 'last' }>;
@@ -56,14 +59,14 @@ function relNext(header: string | null): string | undefined {
  * is `request_failed`. */
 function written(record: unknown, [key = '', ...rest]: readonly string[], value: unknown): Record<string, unknown> {
   const object = (record ?? {}) as Record<string, unknown>;
-  if (typeof object !== 'object' || Array.isArray(object)) throw new ProviderHttpError('request_failed', null);
+  if (typeof object !== 'object' || Array.isArray(object) || isRawJSON(object)) throw new ProviderHttpError('request_failed', null);
   return { ...object, [key]: rest.length === 0 ? value : written(Object.hasOwn(object, key) ? object[key] : undefined, rest, value) };
 }
 
 function withCursor(where: Where, options: RequestOptions, cursor: string | number): RequestOptions {
   if ('query' in where) return { ...options, query: { ...options.query, [where.query]: String(cursor) } };
-  // A form holds no body cursor: its next page would carry a JSON body as well.
-  if (options.form) throw new ProviderHttpError('request_failed', null);
+  // A form or a GET holds no body cursor: its next page would carry a JSON body as well, or a GET one.
+  if (options.form || (options.method ?? 'GET') === 'GET') throw new ProviderHttpError('request_failed', null);
   return { ...options, json: written(options.json, 'body' in where ? where.body.split('.') : ['variables', where.variables], cursor) };
 }
 
@@ -107,7 +110,18 @@ function listed(http: HttpClient, shape: Listed, path: string, options: RequestO
 }
 
 /** Every page's answer, in order, until the shape names no next page; a cursor that comes back is `cursor_repeated`. */
-export async function* walk(http: HttpClient, shape: Paging, path: string, options: RequestOptions = {}): AsyncGenerator<unknown, void, undefined> {
+export async function* walk(client: HttpClient, shape: Paging, path: string, given: RequestOptions = {}): AsyncGenerator<unknown, void, undefined> {
+  // A walk is one call: the app's values and headers and the caller's options read once, before the first page, and
+  // every page built from this copy, its JSON body as a call serializes it, as the root value, read back with each
+  // string, number and boolean as the text it was serialized as (a raw string, or a number no double holds, included;
+  // a null stays one, so a body cursor may still go beneath it). A body that serializes to nothing is still
+  // one, sent with no bytes under JSON's type as a call sends it, and no cursor can be written into it.
+  const http = client.once();
+  const { method, query, headers, idempotent, signal, json, form } = given;
+  const text = json === undefined ? undefined : JSON.stringify(json);
+  const kept = (_key: string, value: unknown, context?: { source: string }) => (typeof value !== 'object' && context ? rawJSON(context.source) : value);
+  const options = { method, query: query && { ...query }, headers: headers && { ...headers }, idempotent, signal,
+    json: text === undefined ? json && Symbol('nothing') : JSON.parse(text, kept) as unknown, form: form && { ...form } } as RequestOptions;
   if ('send' in shape) withCursor(shape.send, options, 0); // a request no next value can be written into fails before the first
   const load = shape.kind === 'cursor'
     ? async (cursor: string | undefined) => {

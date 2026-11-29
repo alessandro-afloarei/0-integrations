@@ -648,11 +648,12 @@ test('`{token}` is the token even when the secret field is named `token`', async
   expect(fake.calls[0]?.headers['x-api-key']).toBe('t');
 });
 
-test("a plain field that would split Trello's header is refused before anything is sent", async () => {
+test("hostile: a plain field that would split Trello's header is header_value_invalid with zero token reads and zero requests", async () => {
   const fake = fakeFetch([{ url: /https:/, respond: ok }]);
-  await expect(createClient(trello, { token: () => Promise.resolve('tok'), values: { apiKey: 'k\r\nX-Evil: 1' }, fetch: fake.fetch })
-    .json('/members/me')).rejects.toMatchObject({ code: 'request_failed', detail: null });
-  expect(fake.calls).toHaveLength(0);
+  let reads = 0;
+  await expect(createClient(trello, { token: () => { reads += 1; return Promise.resolve('tok'); }, values: { apiKey: 'k\r\nX-Evil: 1' }, fetch: fake.fetch })
+    .json('/members/me')).rejects.toThrow(new TypeError('header_value_invalid: trello {apiKey}'));
+  expect({ reads, requests: fake.calls.length }).toEqual({ reads: 0, requests: 0 });
 });
 
 test('a code that echoes any value a credential template took is no detail: a header value, Basic, a query', async () => {
@@ -1590,8 +1591,6 @@ test.each<[string, Entry, string]>([
   ['a typed host beside it', { ...named, fields: [{ name: 'region', title: 'Region' }], http: { ...named.http, baseUrl: 'https://{host}.{region}/api' } }, 'host_split: named'],
   ['a typed host beside it in the sign-in URLs', { ...named, fields: [{ name: 'region', title: 'Region' }],
     auth: [{ kind: 'oauth2', authorizeUrl: 'https://{region}/authorize', tokenUrl: 'https://{region}/token' }] }, 'host_split: named'],
-  ['a chosen host beside it', { ...named, fields: [{ name: 'region', title: 'Region', choices: ['login.named.test'] }],
-    auth: [{ kind: 'oauth2', authorizeUrl: 'https://{region}/authorize', tokenUrl: 'https://login.named.test/token' }] }, 'host_split: named'],
   // Typed, so split from the fixed sign-in URLs: a field of its name, or a value read from identify's answer.
   ['a field of its name', { ...named, fields: [{ name: 'host', title: 'Host' }] }, 'host_split: named'],
   ["its value read from identify's answer", { ...named, save: { host: 'host' } }, 'host_split: named'],
@@ -1715,9 +1714,6 @@ describe("a chosen host: a stored value that is not exactly one of its field's c
     ['beside a typed placeholder in one host', { fields: [{ name: 'region', title: 'Region', choices: ['k.test'] }, { name: 'sub', title: 'Subdomain' }],
       auth: [{ kind: 'oauth2', authorizeUrl: 'https://login.k.test/authorize', tokenUrl: 'https://login.k.test/token' }],
       http: { baseUrl: 'https://{sub}.{region}', host: '*.k.test' } }],
-    ['beside a host the token answer names', { fields: [{ name: 'region', title: 'Region', choices: ['login.k.test'] }], save: { host: 'tokenAnswer.host' },
-      auth: [{ kind: 'oauth2', authorizeUrl: 'https://{region}/authorize', tokenUrl: 'https://login.k.test/token' }],
-      http: { baseUrl: 'https://{host}/api', host: '*.k.test' } }],
     ['beside a fixed `http.bases` value', { fields: [{ name: 'region', title: 'Region', choices: ['api.k.test', 'api.eu.k.test'] }],
       auth: [{ kind: 'oauth2', authorizeUrl: 'https://login.k.test/authorize', tokenUrl: 'https://login.k.test/token' }],
       revoke: { request: { base: 'auth', method: 'POST', path: '/revoke' } },
@@ -1953,4 +1949,78 @@ test("a token sign-in's token request carries a plain-field header and no saved 
   const fake = fakeFetch([{ url: 'https://api.tokened.test/token', respond: () => Response.json({ access_token: 'tok' }) }, { url: /https:/, respond: ok }]);
   await tokenSource(tokened, { secret: { apiSecret: 's' }, values: { apiKey: 'k', tenantId: 't' }, fetch: fake.fetch })();
   expect(fake.calls.map(call => [call.headers['api-key'], call.headers['x-tenant']])).toEqual([['k', undefined]]);
+});
+
+describe('a client reads its values once a call, before the token read', () => {
+  const regioned = defineProvider({ id: 'regioned', name: 'Regioned', scopes: { default: [] }, fields: [{ name: 'region', title: 'Region' }],
+    auth: [{ kind: 'oauth2', authorizeUrl: 'https://id.reg.test/a', tokenUrl: 'https://id.reg.test/t', send: { header: 'authorization', value: 'R {region} {token}' } }],
+    http: { baseUrl: 'https://api.reg.test' } });
+  const answering = () => fakeFetch([{ url: /https:/, respond: () => Response.json({}) }]);
+
+  test('hostile: a request hook that clears a field the credential needs changes nothing its own call sends; the next call reads the values again and is template_missing: one token read and one request', async () => {
+    const http = answering();
+    const token = vi.fn(() => Promise.resolve('a'));
+    const values: Record<string, string> = { region: 'eu' };
+    const api = createClient(regioned, { token, values, fetch: http.fetch, beforeRequest: () => { delete values.region; } });
+    await api.request('/x');
+    await expect(api.request('/y')).rejects.toThrow(new TypeError('template_missing: regioned {region}'));
+    expect({ token: token.mock.calls.length, sent: http.calls.map(call => call.headers.authorization) }).toEqual({ token: 1, sent: ['R eu a'] });
+  });
+
+  test('hostile: a field whose getter answers once, then nothing, is read once: one token read and one request carrying it', async () => {
+    const http = answering();
+    const token = vi.fn(() => Promise.resolve('a'));
+    let reads = 0;
+    const values = { get region() { reads += 1; return reads === 1 ? 'eu' : undefined; } };
+    await createClient(regioned, { token, values, fetch: http.fetch }).request('/x');
+    expect({ reads, token: token.mock.calls.length, sent: http.calls.map(call => call.headers.authorization) }).toEqual({ reads: 1, token: 1, sent: ['R eu a'] });
+  });
+});
+
+describe('a header is checked whole, as the transport carries it, before the token is read', () => {
+  const regioned = defineProvider({ id: 'regioned', name: 'Regioned', scopes: { default: [] }, fields: [{ name: 'region', title: 'Region' }],
+    auth: [{ kind: 'oauth2', authorizeUrl: 'https://id.reg.test/a', tokenUrl: 'https://id.reg.test/t', send: { header: 'authorization', value: 'R {region} {token}' } }],
+    http: { baseUrl: 'https://api.reg.test' } });
+  const answering = () => fakeFetch([{ url: /https:/, respond: () => Response.json({}) }]);
+
+  test('a Latin-1 letter in a field the credential header holds is sent unchanged: one token read and one request', async () => {
+    const http = answering();
+    const token = vi.fn(() => Promise.resolve('a'));
+    await createClient(regioned, { token, values: { region: 'Québec' }, fetch: http.fetch }).request('/x');
+    expect({ token: token.mock.calls.length, sent: http.calls.map(call => call.headers.authorization) }).toEqual({ token: 1, sent: ['R Québec a'] });
+  });
+
+  test('hostile: a field holding a character past U+00FF, which the transport refuses, is header_value_invalid with zero token reads and zero requests', async () => {
+    const http = answering();
+    const token = vi.fn(() => Promise.resolve('a'));
+    await expect(createClient(regioned, { token, values: { region: 'Qu€bec' }, fetch: http.fetch }).request('/x'))
+      .rejects.toThrow(new TypeError('header_value_invalid: regioned {region}'));
+    expect({ token: token.mock.calls.length, requests: http.calls.length }).toEqual({ token: 0, requests: 0 });
+  });
+
+  test("hostile: an app's own entry whose credential header's own text holds `€` is header_value_invalid with zero token reads and zero requests", async () => {
+    const euro = defineProvider({ ...regioned, id: 'euro', fields: [], auth: [{ ...regioned.auth[0], send: { header: 'authorization', value: '€ {token}' } }] });
+    const http = answering();
+    const token = vi.fn(() => Promise.resolve('a'));
+    await expect(createClient(euro, { token, fetch: http.fetch }).request('/x')).rejects.toThrow(new TypeError('header_value_invalid: euro authorization'));
+    expect({ token: token.mock.calls.length, requests: http.calls.length }).toEqual({ token: 0, requests: 0 });
+  });
+
+  test.each([['the app', { headers: { 'x-app': '€' } }, {}], ['the call', {}, { headers: { 'x-call': '€' } }]])(
+    'hostile: a header %s gives that the transport refuses is request_failed with zero token reads and zero requests', async (_, own, call) => {
+      const http = answering();
+      const token = vi.fn(() => Promise.resolve('a'));
+      await expect(createClient(regioned, { token, values: { region: 'eu' }, fetch: http.fetch, ...own }).request('/x', call))
+        .rejects.toThrow(new ProviderHttpError('request_failed', null));
+      expect({ token: token.mock.calls.length, requests: http.calls.length }).toEqual({ token: 0, requests: 0 });
+    });
+
+  test("hostile: a call's header whose getter answers a good value once, then one the transport refuses, is read once: one token read and one request carrying it", async () => {
+    const http = answering();
+    const token = vi.fn(() => Promise.resolve('a'));
+    let reads = 0;
+    const headers = { get 'x-call'() { reads += 1; return reads === 1 ? 'ok' : '€'; } };
+    await createClient(regioned, { token, values: { region: 'eu' }, fetch: http.fetch }).request('/x', { headers });
+    expect({ reads, token: token.mock.calls.length, sent: http.calls.map(call => call.headers['x-call']) }).toEqual({ reads: 1, token: 1, sent: ['ok'] });
+  });
 });

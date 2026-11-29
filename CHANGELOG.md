@@ -4,6 +4,56 @@
 
 Nothing here is released yet.
 
+- New: a sign-in host chosen from a field's list may stand beside an API host the token answer names; an OAuth 2
+  sign-in may say how its token travels (`send`: a header or Basic, never the query, which an entry built without the
+  types is refused before the token is read: `oauth_send_query`).
+- New: `{clientId}`, the app's OAuth client id, fills an authorize URL's path segment and an `http.headers` value;
+  `client()` takes `clientId` for an entry whose headers name it. Deel and Checkr are new entries; Deel's refresh sends
+  the app's redirect URI again, so an app passes its `redirectUri` to `refreshGrant` for Deel (the type of Deel's entry
+  requires it).
+- New: a later sign-in may declare its own `save`; Pipedrive's API token is its second sign-in
+  (`signInWith(pipedrive, 'key')`).
+- Fix: a credential template (`send`) is filled from the plain values with a stand-in token before a connect reads a
+  secret or exchanges a code, and before a client reads its token: a missing value is `template_missing`, and a value
+  or a template's own text the transport cannot carry (a CR, an LF, a NUL, a character past U+00FF) is
+  `header_value_invalid` (it was `request_failed`, after the token was read). A call's other headers are set before its
+  token is read.
+- Fix: a `token` sign-in's token function checks every URL of the entry, with the saved values it is given (a stand-in
+  only for one absent), its headers and its credential template before it reads a secret or sends its token request,
+  and reads no value but a declared plain or saved one, once. A token request's and a `client` revoke's body is filled
+  with stand-ins for its secrets first, so a plain value missing is refused before a secret is read; a connect's finish
+  checks the callback before the client id, and the verifier before the client secret or the code.
+- Fix: each step reads what it is given once, at its top, and checks it before a secret is read: a call's body is
+  sent as the bytes first serialized, on a redirect or a retry too; a header name the transport refuses is refused before
+  the secret, a credential header's as `header_value_invalid`, a token request's or a `client` revoke's as
+  `request_failed`; a saved value given as `undefined` is checked as given; a GET given a body, or a GET walk whose cursor
+  goes in the body, is `request_failed` before the token is read (a GET operation paged so is `paging_unplaced`); a
+  blank OAuth 2 client id is `template_missing` before a credential is read, and an exchange's or a finish's redirect
+  URI that is no string, or blank, `redirect_uri_required`; a walk's JSON body is the bytes a call sends, a raw string
+  or a number no double holds included, and one that serializes to nothing goes with no bytes under JSON's type.
+- New: `oauth2.repeat` sends an authorize parameter again on the token requests: `scope` on the code exchange and the
+  refresh, `redirect_uri` on the refresh, which then takes the app's `redirectUri` (`refreshGrant(entry, client,
+  refreshToken, { values, redirectUri, fetch? })`).
+- Breaking: Zendesk's code exchange and every refresh send the entry's scopes (`scopes.default`), as its page
+  requires, and a grant that lacks one is refused at connect (`scope_missing`). `authorizeUrl` asked any other set for
+  Zendesk, the same scopes reordered included, throws `scopes_fixed: zendesk`: an app asks `scopes.default` (as
+  `startConnect` does), and reconnects a connection made with other scopes, whose refresh now names scopes its grant
+  may lack.
+- New: Zoho Books is a new entry: OAuth 2 on the chosen Zoho Accounts host, calls on the token answer's `api_domain`;
+  its accounting half: contacts get and create (names and addresses), invoices list and get, the chart of accounts,
+  bills list and get, items and taxes, each with a required `organization_id`.
+- New: Zoho CRM is a new entry: OAuth 2 for its US and EU data centres (the consent on accounts.zoho.com, the token
+  requests on the chosen Zoho Accounts host, calls on the token answer's `api_domain`), contacts list and get, accounts
+  and deals read.
+- New: Harvest's personal access token is its second sign-in (`signInWith(harvest, 'key')`), for your own account,
+  with the account id typed beside it.
+- Breaking: GitLab's and FreshBooks' refresh sends the app's redirect URI again, as their pages ask (GitLab's must match
+  the authorization request's; FreshBooks builds its refresh from the exchange's template): an app passes its
+  `redirectUri` to `refreshGrant` for either, the one each connection was made with. A wrapper typed over any entry
+  passes it on every refresh: the type requires it only on an entry narrowed to one that repeats it, and an entry that
+  does not ignores it. A different one is answered `invalid_grant`, which the engine reads as a revoked grant:
+  `refreshGrant` throws `GrantRevoked`, and so does `accessToken` when no newer grant was saved in its 5-second
+  re-read; nothing is deleted.
 - Breaking: a `nextUrl` walk may end on a `more` flag. Recurly's lists now walk every page and return an async
   iterator of records: an app reads them with `for await` where it read `data`, `has_more` and `next` before.
 - New: `json: true` sends `{}` on a declared request with no body parameter (identify, a request revoke, an

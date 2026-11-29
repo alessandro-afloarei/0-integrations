@@ -25,30 +25,38 @@ refresh URL also from a host the token answer named, below) and checked as a bas
 given is `template_missing` before anything is sent. Each function types `values` by the entry, as `startConnect` and
 `finishConnect` do. `authorizeUrl(entry, { …, values })`
 and `exchangeCode(entry, client, { …, values })` take the plain fields, since nothing is saved before the exchange;
-`refreshGrant(entry, client, refreshToken, { values, fetch? })`, `revokeGrant(entry, { …, values })` and `tokenSource`
+`refreshGrant(entry, client, refreshToken, { values, redirectUri?, fetch? })`, `revokeGrant(entry, { …, values })` and `tokenSource`
 take the connection's `values` as `finishConnect` returned them, plain and saved. `values` is required when the entry
 declares a plain field; optional when it declares only `save` keys (for the three that take a connection's values) or
 when the entry is typed `Entry`; and otherwise empty, so a connection's own empty `values` may be handed back. A key the
 entry does not declare is a compile error. A wrapper generic over the entry is typed as one over `startConnect` is: it
-takes `Entry` and `Values`, as in `(entry: Entry, values: Values) => refreshGrant(entry, client, refreshToken, { values })`,
-and the values are checked at run time. An entry whose OAuth 2 URLs, base or
+takes `Entry` and `Values` and passes the app's redirect URI on every refresh, as in `(entry: Entry, values: Values) =>
+refreshGrant(entry, client, refreshToken, { values, redirectUri })`. An entry that repeats it (`repeat:
+['redirect_uri']`) needs it, and the type of `Entry` cannot say so; an entry that does not ignores it. The values are
+checked at run time. An entry whose OAuth 2 URLs, base or
 `http.bases` mix a typed host with any other host is refused with `TypeError('host_split: <entry id>')` before
 anything is built or sent: on a typed host a credential goes only to that host. A host chosen from a field's
 `choices` (Intercom's `appHost`, its authorize host per region) is no typed host and may sit beside fixed URLs; a
 refresh and a revoke read it wherever an OAuth 2 URL names it (every OAuth 2 URL is filled, the authorize URL too), so Intercom's
 `refreshGrant` and `revokeGrant` take `values: { appHost }`; wherever such a value fills a URL, one that is not exactly
 one of the choices is `base_host_refused` before the client secret or a token is read (Intercom declares no revoke: its
-`revokeGrant` sends nothing). `exchangeCode`, `refreshGrant` and
+`revokeGrant` sends nothing). Such a chosen host may also stand beside the API host the token answer names: Zoho Books'
+`accountsHost` fills its authorize and token URLs, and its `apiDomain`, read from the token answer, its base; a refresh
+takes `values: { accountsHost, apiDomain }` and posts to the kept data centre. An entry's `send` (`Zoho-oauthtoken
+{token}`, or Basic) is how a call and a request revoke carry the access token; the exchange, a refresh and an RFC 7009
+revoke never carry it. `exchangeCode`, `refreshGrant` and
 `revokeGrant` default `fetch` to `guardedFetch` for an entry whose host is typed, else the global one. The exchange, a
 refresh and an RFC 7009 revoke never follow a redirect (a 3xx is `request_failed`); a revoke by request is an ordinary
 call, which follows a redirect only on the same origin, never to another host. A `client` revoke (GitHub's
 `DELETE /applications/{clientId}/token`, Basic, the access token in a JSON body) is one request the app's client signs:
 its templates name `{token}`, `{clientId}`, `{clientSecret}` and the plain fields, `{clientId}` is one encoded segment
-of its URL, it is sent once with the entry's `http.headers` and never redirected, and no error detail holds the secret,
+of its URL (as of an authorize URL's path: Checkr's `/authorize/{clientId}`, filled from `authorizeUrl`'s `clientId`), it is sent once with the entry's `http.headers` and never redirected, and no error detail holds the secret,
 the token or the client's Basic value, raw or form-encoded, whether it is sent or not; `revokeGrant` needs `client` for
 it.
 
-`refreshGrant` posts to the entry's `refreshUrl` when it names one (Figma), else to `tokenUrl`; a refresh answer
+`refreshGrant` posts to the entry's `refreshUrl` when it names one (Figma), else to `tokenUrl`; an entry whose
+`repeat` names `'redirect_uri'` needs the app's `redirectUri`, the one the connection was made with (another is
+answered `invalid_grant`, a `GrantRevoked`), and one that names `'scope'` sends the scopes the consent asked; a refresh answer
 without a `refresh_token` keeps the one sent. The refresh URL alone may be on the host the token answer named (Wrike's
 data centre, `https://{host}/oauth2/token`, the base's whole host): it is filled from the connection's kept `values`
 and checked against the entry's pattern as the base is when the refresh is sent, before the refresh token is, and a

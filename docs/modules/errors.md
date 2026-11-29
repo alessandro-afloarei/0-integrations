@@ -2,6 +2,10 @@
 
 `errors` provides coded errors such as `ProviderHttpError` and `GrantRevoked`. Apps map their codes to their own
 messages and reconnect behavior; library errors never include provider response bodies or secrets.
+A refresh sent with a redirect URI the provider does not match (an entry whose `oauth2.repeat` names `'redirect_uri'`)
+is answered `invalid_grant`, as a revoked grant is, so `refreshGrant` throws `GrantRevoked` too: the engine cannot
+tell the two apart. `accessToken` throws it only when no other caller saved a newer grant in its 5-second re-read. The engine deletes nothing on it; an app that changes its redirect URI must keep sending the one each connection
+was made with, or a reconnect behavior on `GrantRevoked` would drop those connections.
 `ProviderHttpError.retryAfterMs` is the final response's diagnostic wait in milliseconds, or `null` when absent or
 invalid: the wait the retry read. A positive `Retry-After` header (seconds or HTTP-date) wins over the wait an entry
 declares: a header (Buildkite's and PagerDuty's reset headers) only on a 429 or an answer a `rateLimit` rule marks, a

@@ -74,7 +74,7 @@ export function recordedSignIn(entry: Entry): Entry {
 /** Signs in with a key on the entry's plain values (the kit's unless given): a key or token entry through
  * `finishConnect`, an OAuth entry's token through `identifyAccount`. */
 export function signIn(entry: Entry, key: string, fetch: typeof globalThis.fetch, values = kitValues(entry)) {
-  if (entry.auth[0].kind === 'oauth2') return identifyAccount(entry, { token: key, fetch, values });
+  if (entry.auth[0].kind === 'oauth2') return identifyAccount(entry, { token: key, fetch, values, clientId: 'kit-client' });
   const secret = (entry.fields ?? []).find(field => field.secret === true)?.name ?? '';
   return finishConnect(entry, { secret: { [secret]: key }, values, fetch });
 }

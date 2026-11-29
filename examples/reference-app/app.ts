@@ -85,7 +85,8 @@ export function referenceApp(config: AppConfig): Server {
     secrets.put(connection, TENANT, await vault.seal(TENANT, connection, secret));
     const [auth] = entry.auth;
     const token = auth.kind === 'oauth2' && client ? (rejected?: string) => accessToken({ connectionId: connection, secrets, vault, withLock, provider: entry, rejected,
-      refresh: (refreshToken: string) => refreshGrant(entry, client, refreshToken, { ...options, values }) })
+      // The app's one redirect URI per entry, which it keeps for every connection, for an entry whose refresh repeats it.
+      refresh: (refreshToken: string) => refreshGrant(entry, client, refreshToken, { ...options, values, redirectUri: `${config.baseUrl}/callback/${entry.id}` }) })
       : auth.kind === 'token' ? tokenSource(entry, { secret: secret as Record<string, string>, values, ...options }) : undefined;
     connections.set(connection, { entry, values, ...(client ? { client } : {}), ...(token ? { token } : {}) });
     return connection;
@@ -139,7 +140,7 @@ export function referenceApp(config: AppConfig): Server {
       const args = await bodyOf(req, res);
       if (args === undefined) return;
       const token = connection.token ?? (async () => Object.values((await readSecret({ connectionId: id, secrets, vault })).value as Record<string, string>)[0] ?? '');
-      const api = client(provider, { token, values, ...options }) as unknown as Record<string, unknown>;
+      const api = client(provider, { token, values, ...held && { clientId: held.clientId }, ...options }) as unknown as Record<string, unknown>;
       const method = op.split('.').reduce<unknown>((at, name) => (at as Record<string, unknown>)[name], api) as (args: unknown) => unknown;
       const answer = method(args);
       if (provider.operations?.[op]?.paging === undefined) { json(res, 200, await answer); return; }

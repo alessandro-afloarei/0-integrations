@@ -1,8 +1,11 @@
 // Sign-in and tokens on a real exchange: what each sign-in writes on the wire, and what it never writes.
 import { afterEach, beforeEach, expect, test } from 'vitest';
 import { defineProvider, signInWith } from '0-integrations/catalogue';
-import { finishConnect } from '0-integrations/connect';
-import { refreshGrant, revokeGrant } from '0-integrations/oauth';
+import { pipedrive } from '0-integrations/catalogue/pipedrive';
+import { client as apiClient } from '0-integrations/client';
+import { finishConnect, startConnect } from '0-integrations/connect';
+import { refreshGrant, revokeGrant, tokenSource } from '0-integrations/oauth';
+import { GrantRevoked } from '0-integrations/errors';
 import { openWorld, type World } from '../support/world.js';
 
 const base = 'https://api.mech.test/v1';
@@ -135,6 +138,82 @@ test('a revoke the client signs, answered 429 with `invalid_grant`, is `rate_lim
   expect(world.seen.map(call => [call.method, call.url])).toEqual([['DELETE', 'https://auth.mech.test/applications/cid/grant']]);
 });
 
+test("a chosen accounts host beside the API host the token answer names: each request on its own host, the token as the entry sends it", async () => {
+  const zoho = defineProvider({ id: 'mech', name: 'Mechanism', scopes: { default: ['a.READ'] },
+    fields: [{ name: 'accountsHost', title: 'Data centre', choices: ['accounts.mech.test', 'accounts.mech.eu.test'], default: 'accounts.mech.test' }],
+    auth: [{ kind: 'oauth2', authorizeUrl: 'https://accounts.mech.test/oauth/v2/auth', tokenUrl: 'https://{accountsHost}/oauth/v2/token', pkce: false,
+      send: { header: 'authorization', value: 'Zoho-oauthtoken {token}' } }],
+    save: { apiDomain: 'tokenAnswer.api_domain' }, identify: { request: { path: '/organizations' } },
+    http: { baseUrl: 'https://{apiDomain}/books/v3', host: ['api.mech.eu.test', 'accounts.mech.test', 'accounts.mech.eu.test'] } });
+  world.serve([
+    { url: 'https://accounts.mech.test/oauth/v2/auth', respond: () => new Response(null, { status: 302, headers: { location: 'https://app.mech.test/cb?code=c' } }) },
+    { url: 'https://accounts.mech.eu.test/oauth/v2/token', respond: () => Response.json({ access_token: 'z', refresh_token: 'zr', api_domain: 'https://api.mech.eu.test' }) },
+    { url: url => url.hostname === 'api.mech.eu.test', respond: request => (request.headers.get('authorization') === 'Zoho-oauthtoken z'
+      ? Response.json({ organizations: [] }) : Response.json({}, { status: 401 })) }]);
+  const begun = await startConnect(zoho, { clientId: 'cid', redirectUri: 'https://app.mech.test/cb', state: 's', values: { accountsHost: 'accounts.mech.eu.test' } });
+  const consent = await world.fetch(begun.url, { redirect: 'manual' });
+  const code = new URL(consent.headers.get('location') ?? '').searchParams.get('code') ?? '';
+  const { values } = await finishConnect(zoho, { client, code, redirectUri: 'https://app.mech.test/cb', values: begun.values,
+    fetch: world.fetch, onRevokeFailed: () => undefined });
+  expect(values).toEqual({ accountsHost: 'accounts.mech.eu.test', apiDomain: 'https://api.mech.eu.test' });
+  await apiClient(zoho, { token: 'z', values, fetch: world.fetch }).request('/contacts');
+  await refreshGrant(zoho, client, 'zr', { values, fetch: world.fetch });
+  const sent = world.seen.length;
+  // A kept value tampered with reaches no one: a foreign host, or one of the entry's hosts in the other's place (the API
+  // host as the accounts host, a chosen accounts host as the API host).
+  for (const accountsHost of ['evil.test', 'api.mech.eu.test']) {
+    await expect(refreshGrant(zoho, client, 'zr', { values: { ...values, accountsHost }, fetch: world.fetch })).rejects.toThrow(new TypeError('base_host_refused: mech'));
+  }
+  for (const apiDomain of ['evil.test', 'accounts.mech.test', 'https://accounts.mech.eu.test']) {
+    await expect(apiClient(zoho, { token: 'z', values: { ...values, apiDomain }, fetch: world.fetch }).request('/contacts')).rejects.toThrow(new TypeError('base_host_refused: mech'));
+  }
+  expect(world.seen.length).toBe(sent);
+  expect(world.seen.map(call => [call.method, call.url, call.headers.authorization?.startsWith('Basic') ? 'Basic' : call.headers.authorization])).toEqual([
+    ['GET', begun.url, undefined], ['POST', 'https://accounts.mech.eu.test/oauth/v2/token', undefined],
+    ['GET', 'https://api.mech.eu.test/books/v3/organizations', 'Zoho-oauthtoken z'], ['GET', 'https://api.mech.eu.test/books/v3/contacts', 'Zoho-oauthtoken z'],
+    ['POST', 'https://accounts.mech.eu.test/oauth/v2/token', undefined]]);
+});
+
+test("the app's client id: one encoded segment of the authorize path, and a header on every call and hop, never on a token request", async () => {
+  const pathed = defineProvider({ id: 'mech', name: 'Mechanism', scopes: { default: [] },
+    auth: [{ kind: 'oauth2', authorizeUrl: 'https://auth.mech.test/authorize/{clientId}', tokenUrl, pkce: false },
+      { kind: 'key', fields: [{ name: 'apiKey', title: 'API key', secret: true }] }],
+    http: { baseUrl: base, headers: { 'x-client-id': '{clientId}' } }, identify: { request: { path: '/me' }, id: 'id' } });
+  const app = { clientId: 'c/i d', clientSecret: 'shh' };
+  world.serve([
+    { url: url => url.pathname.startsWith('/authorize/'), respond: () => new Response(null, { status: 302, headers: { location: 'https://app.mech.test/cb?code=c&state=s' } }) },
+    { url: tokenUrl, respond: () => Response.json({ access_token: 'a', refresh_token: 'r' }) },
+    { url: `${base}/moved`, respond: () => new Response(null, { status: 307, headers: { location: '/v1/me' } }) },
+    { url: `${base}/me`, respond: request => Response.json(request.headers.get('x-client-id') === app.clientId || request.headers.get('authorization') === 'Bearer k'
+      ? { id: 'acct' } : {}, { status: request.headers.has('x-client-id') || request.headers.get('authorization') === 'Bearer k' ? 200 : 401 }) }]);
+  const start = await startConnect(pathed, { clientId: app.clientId, redirectUri: 'https://app.mech.test/cb', state: 's' });
+  await world.fetch(start.url, { redirect: 'manual' });
+  const { values } = await finishConnect(pathed, { client: app, code: 'c', redirectUri: 'https://app.mech.test/cb', fetch: world.fetch, onRevokeFailed: () => undefined });
+  await apiClient(pathed, { token: 'a', clientId: app.clientId, values, fetch: world.fetch }).request('/moved');
+  await refreshGrant(pathed, app, 'r', { fetch: world.fetch });
+  await finishConnect(signInWith(pathed, 'key'), { secret: { apiKey: 'k' }, fetch: world.fetch });
+  expect(world.seen.map(call => [call.method, new URL(call.url).pathname, call.headers['x-client-id']])).toEqual([
+    ['GET', '/authorize/c%2Fi%20d', undefined], ['POST', '/oauth/token', undefined], ['GET', '/v1/me', app.clientId],
+    ['GET', '/v1/moved', app.clientId], ['GET', '/v1/me', app.clientId], ['POST', '/oauth/token', undefined], ['GET', '/v1/me', undefined]]);
+});
+
+test("Pipedrive's two sign-ins: each keeps only its own values and sends only to its own base", async () => {
+  world.serve([
+    { url: 'https://oauth.pipedrive.com/oauth/token', respond: () => Response.json({ access_token: 'o', refresh_token: 'or', api_domain: 'https://oauthco.pipedrive.com' }) },
+    { url: url => url.pathname === '/api/v1/users/me', respond: () => Response.json({ data: { id: 1, company_id: 2, name: 'Ada' } }) }]);
+  const oauth = await finishConnect(pipedrive, { client, code: 'c', redirectUri: 'https://app.mech.test/cb', codeVerifier: 'v'.repeat(43),
+    fetch: world.fetch, onRevokeFailed: () => undefined });
+  const key = await finishConnect(signInWith(pipedrive, 'key'), { secret: { apiToken: 'pasted' }, values: { companyDomain: 'keyco' }, fetch: world.fetch });
+  expect([oauth.values, key.values]).toEqual([{ apiDomain: 'https://oauthco.pipedrive.com' }, { companyDomain: 'keyco' }]);
+  // The key's connection on the OAuth 2 narrowing, and the OAuth 2 one on the key's, reach no one.
+  expect(() => apiClient(pipedrive, { token: 'o', values: key.values, fetch: world.fetch })).toThrow(new TypeError('value_undeclared: pipedrive companyDomain'));
+  expect(() => apiClient(signInWith(pipedrive, 'key'), { token: 'pasted', values: oauth.values, fetch: world.fetch }))
+    .toThrow(new TypeError('value_undeclared: pipedrive apiDomain'));
+  expect(world.seen.map(call => [call.method, call.url, call.headers.authorization?.startsWith('Basic') ? 'Basic' : call.headers.authorization, call.headers['x-api-token']])).toEqual([
+    ['POST', 'https://oauth.pipedrive.com/oauth/token', 'Basic', undefined], ['GET', 'https://oauthco.pipedrive.com/api/v1/users/me', 'Bearer o', undefined],
+    ['GET', 'https://keyco.pipedrive.com/api/v1/users/me', undefined, 'pasted']]);
+});
+
 test('a key or a token sign-in whose base holds `..` in a path value is refused with nothing sent', async () => {
   const pathed = defineProvider({ id: 'mech', name: 'Mechanism', fields: [{ name: 'apiKey', title: 'API key', secret: true },
     { name: 'customerId', title: 'Customer ID' }], auth: [{ kind: 'key', send: { header: 'api-key' } }, { kind: 'token',
@@ -147,4 +226,42 @@ test('a key or a token sign-in whose base holds `..` in a path value is refused 
   await expect(finishConnect(signInWith(pathed, 'key'), { secret: { apiKey: 'pasted' }, values: { customerId: '..' }, fetch: world.fetch }))
     .rejects.toThrow(new TypeError('base_value_invalid: mech {customerId}'));
   expect(world.seen).toEqual([]);
+});
+
+test('a token function given a dot segment for its base sends no token request: the loopback token server sees nothing', async () => {
+  const pathed = defineProvider({ id: 'mech', name: 'Mechanism', fields: [{ name: 'customerId', title: 'Customer ID' }, { name: 'clientSecret', title: 'Secret', secret: true }],
+    auth: [{ kind: 'token', request: { url: tokenUrl, body: { grant_type: 'client_credentials', client_secret: '{clientSecret}' } } }],
+    http: { baseUrl: `${base}/{customerId}` } });
+  world.serve([{ url: tokenUrl, respond: () => Response.json({ access_token: 'minted' }) }]);
+  await expect(tokenSource(pathed, { secret: { clientSecret: 'shh' }, values: { customerId: '..' }, fetch: world.fetch })())
+    .rejects.toThrow(new TypeError('base_value_invalid: mech {customerId}'));
+  await expect(tokenSource(pathed, { secret: { clientSecret: 'shh' }, values: { customerId: 'c' }, fetch: world.fetch })()).resolves.toBe('minted');
+  expect(world.seen.map(call => [call.method, call.url])).toEqual([['POST', tokenUrl]]);
+});
+
+test('a token request that repeats two scopes and the redirect URI: both on the wire, joined as declared, and another redirect URI is a revoked grant', async () => {
+  const deputyish = defineProvider({ id: 'mech', name: 'Mechanism', scopes: { default: ['a.read', 'b.read'], requireGranted: true },
+    auth: [{ kind: 'oauth2', authorizeUrl: 'https://once.mech.test/my/oauth/login', tokenUrl: 'https://once.mech.test/my/oauth/access_token',
+      refreshUrl: 'https://{endpoint}/oauth/access_token', pkce: false, scopeSeparator: ',', repeat: ['scope', 'redirect_uri'] }],
+    save: { endpoint: 'tokenAnswer.endpoint' }, http: { baseUrl: 'https://{endpoint}/api/v1', host: '*.mech.test' } });
+  const redirectUri = 'https://app.mech.test/cb';
+  let boundTo: string | null = null;
+  const token = async (request: Request) => {
+    const form = new URLSearchParams(await request.text());
+    if (form.get('grant_type') === 'authorization_code') boundTo = form.get('redirect_uri');
+    else if (form.get('redirect_uri') !== boundTo) return Response.json({ error: 'invalid_grant' }, { status: 400 });
+    return Response.json({ access_token: 'd', refresh_token: 'dr', scope: 'a.read,b.read', endpoint: 'acme.au.mech.test' });
+  };
+  world.serve([{ url: 'https://once.mech.test/my/oauth/access_token', respond: token }, { url: 'https://acme.au.mech.test/oauth/access_token', respond: token }]);
+  const start = await startConnect(deputyish, { clientId: 'cid', redirectUri, state: 's' });
+  expect([new URL(start.url).host, new URL(start.url).searchParams.get('scope')]).toEqual(['once.mech.test', 'a.read,b.read']);
+  const { values } = await finishConnect(deputyish, { client, code: 'c', redirectUri, fetch: world.fetch, onRevokeFailed: () => undefined });
+  expect(values).toEqual({ endpoint: 'acme.au.mech.test' });
+  await expect(refreshGrant(deputyish, client, 'dr', { values, redirectUri, fetch: world.fetch })).resolves.toMatchObject({ accessToken: 'd' });
+  await expect(refreshGrant(deputyish, client, 'dr', { values, redirectUri: 'https://app.mech.test/other', fetch: world.fetch })).rejects.toBeInstanceOf(GrantRevoked);
+  expect(world.seen.map(call => { const form = new URLSearchParams(call.body);
+    return [call.url, form.get('grant_type'), form.get('scope'), form.get('redirect_uri')]; })).toEqual([
+    ['https://once.mech.test/my/oauth/access_token', 'authorization_code', 'a.read,b.read', redirectUri],
+    ['https://acme.au.mech.test/oauth/access_token', 'refresh_token', 'a.read,b.read', redirectUri],
+    ['https://acme.au.mech.test/oauth/access_token', 'refresh_token', 'a.read,b.read', 'https://app.mech.test/other']]);
 });

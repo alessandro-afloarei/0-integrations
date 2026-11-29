@@ -1,7 +1,7 @@
 import { afterEach, expect, test, vi } from 'vitest';
 import { defineProvider, type Entry, type Paging } from './catalogue.js';
 import { helpscout } from './catalogue/helpscout.js';
-import { client } from './client.js';
+import { client, type ClientOptions } from './client.js';
 import { ProviderHttpError } from './errors.js';
 import { fakeFetch, sequence } from './testing.js';
 
@@ -33,7 +33,7 @@ const acme = defineProvider({
   },
 });
 const json = (body: unknown, status = 200) => () => Response.json(body, { status });
-const setup = (respond: () => Response, options: Partial<Parameters<typeof client>[1]> = {}) => {
+const setup = (respond: () => Response, options: Partial<Omit<ClientOptions, 'clientId'>> = {}) => {
   const fake = fakeFetch([{ url: /https:/, respond }]);
   return { fake, api: client(acme, { token: 'k', fetch: fake.fetch, ...options }) };
 };
