@@ -50,6 +50,8 @@ const SEND_VALUE = 'a header `value` holds no control character and nothing past
 const send = z.union([z.strictObject({ header: headerName, value: template.regex(/^[^\p{Cc}\u{100}-\u{10FFFF}]*$/u, SEND_VALUE).optional() }), z.strictObject({ basic: z.tuple([template, template]) }),
   z.strictObject({ query: z.record(z.string(), template) })])
   .refine(item => !('query' in item) || Object.keys(item.query).length > 0, 'a query send names at least one parameter');
+/** A key sign-in's send may also sign each request, for S3 alone. */
+const keySend = z.union([send, z.strictObject({ sigv4: z.strictObject({ accessKey: template, region: template, service: z.literal('s3') }) })]);
 const value = z.union([z.string(), z.array(z.string())]);
 const method = z.enum(['GET', 'POST', 'PUT', 'PATCH', 'DELETE']);
 const request = z.strictObject({ method: method.optional(), path: template.optional(),
@@ -144,7 +146,7 @@ const entrySchema = z.strictObject({
   categories: z.array(z.enum(Object.keys(CATEGORIES) as [Category, ...Category[]])).optional(),
   fields,
   auth: z.array(z.discriminatedUnion('kind', [
-    z.strictObject({ kind: z.literal('key'), send: send.optional(), ...own }),
+    z.strictObject({ kind: z.literal('key'), send: keySend.optional(), ...own }),
     z.strictObject({ kind: z.literal('oauth2'), authorizeUrl: https, tokenUrl: https, refreshUrl: https.optional(),
       json: z.literal(true, '`json` is `true` or left out').optional(), pkce: z.literal(false).optional(),
       clientAuth: z.enum(['basic', 'none'], CLIENT_AUTH).optional(), scopeSeparator: z.literal(',').optional(),
@@ -251,8 +253,16 @@ const sentTemplates = (entry: Entry) => {
   const auth = entry.auth[0];
   if (!('send' in auth)) return [];
   if ('header' in auth.send) return auth.send.value === undefined ? [] : [auth.send.value];
+  if ('sigv4' in auth.send) return []; // the secret signs; no template carries it
   return 'basic' in auth.send ? auth.send.basic : Object.values(auth.send.query);
 };
+/** A key sign-in's signature, when it signs each request. */
+const sigv4Of = (entry: Entry) => { const { send } = entry.auth[0]; return send !== undefined && 'sigv4' in send ? send.sigv4 : undefined; };
+/** Whether a template is exactly one plain field's placeholder. */
+const onePlain = (entry: Entry, template: string) => /^\{[^{}]+\}$/u.test(template) && plainFields(entry).includes(template.slice(1, -1));
+const SIGV4_ACCESS_KEY = "a `sigv4` `accessKey` that is exactly one plain field's placeholder (`{accessKeyId}`): the access key id travels in clear";
+const SIGV4_REGION = "a `sigv4` `region` that is a literal of 1 to 64 of `a–z`, `0–9` and `-`, or exactly one plain field's placeholder (never a secret field or a `save` key)";
+const SIGV4_SIGNED = "on a `sigv4` entry, no `http.headers` named `authorization`, `host` or `x-amz-*`, and no operation `header` or `query` parameter, call `query` or literal query named `x-amz-*` in any case: the engine signs and sets those, and a signed query is a pre-signed URL";
 /** An `hmac` webhook, the one kind with a digest's `prefix` and `part`. */
 const hmac = (entry: Entry) => (entry.webhook?.kind === 'hmac' ? entry.webhook : undefined);
 /** A webhook whose entry declares what is signed: `hmac` or `ed25519`. */
@@ -546,6 +556,16 @@ const runnable = {
       && !placeholders(signed.url).some(name => name === 'token' || name === 'clientSecret') && !placeholders(hostPart(signed.url) ?? '').includes('clientId')
       && secrets <= 1 && !(auth.clientAuth === 'none' && secrets > 0);
   },
+  [SIGV4_ACCESS_KEY]: (entry: Entry) => { const signed = sigv4Of(entry); return signed === undefined || onePlain(entry, signed.accessKey); },
+  [SIGV4_REGION]: (entry: Entry) => { const signed = sigv4Of(entry); return signed === undefined || /^[a-z0-9-]{1,64}$/u.test(signed.region) || onePlain(entry, signed.region); },
+  [SIGV4_SIGNED]: (entry: Entry) => {
+    if (sigv4Of(entry) === undefined) return true;
+    const amz = (name: string) => name.toLowerCase().startsWith('x-amz-');
+    const queried = [...operations(entry), ...calls(entry)].flatMap(call => (call === undefined ? [] : [...Object.keys(('query' in call ? call.query : undefined) ?? {}),
+      ...'path' in call ? new URL(`https://a.test${call.path}`).searchParams.keys() : []]));
+    return Object.keys(entry.http.headers ?? {}).every(name => !['authorization', 'host'].includes(name) && !amz(name)) && !queried.some(amz)
+      && operations(entry).every(op => Object.entries(op.params ?? {}).every(([name, param]) => !['header', 'query'].includes(param.in) || !amz(name)));
+  },
   [ONE_CHOSEN_HOST]: (entry: Entry) => new Set(declaredUrls(entry).flatMap(url => placeholders(hostPart(url) ?? ''))
     .filter(name => (entry.fields ?? []).some(field => field.name === name && field.choices !== undefined))).size <= 1,
   // The callback is the person's browser: what it carries is plain data, proven by identify before it is kept.
@@ -778,6 +798,22 @@ test('a challenge from a query or the body, answered as text and unsigned beside
 const named = { ...key, scopes: { default: [] }, save: { host: 'tokenAnswer.host' }, identify: { request: { path: '/me' }, id: 'id' },
   auth: [{ kind: 'oauth2', authorizeUrl: 'https://login.k.test/authorize', tokenUrl: 'https://login.k.test/token', refreshUrl: 'https://{host}/token' }],
   http: { baseUrl: 'https://{host}/api', host: '*.k.test' } } as const;
+/** An S3 entry: each request signed, its access key id and its region plain fields. */
+const s3 = { ...key, fields: [{ name: 'region', title: 'Region' }, { name: 'accessKeyId', title: 'Access key' }, { name: 'secretAccessKey', title: 'Secret key', secret: true }],
+  auth: [{ kind: 'key', send: { sigv4: { accessKey: '{accessKeyId}', region: '{region}', service: 's3' } } }], http: { ...key.http },
+  identify: { request: { path: '/' } } } as const;
+test('an S3 entry passes the schema and every rule, its region a field or a literal', () => {
+  for (const region of ['{region}', 'fr-par']) {
+    const good = defineProvider({ ...s3, auth: [{ kind: 'key', send: { sigv4: { ...s3.auth[0].send.sigv4, region } } }] });
+    expect([entrySchema.safeParse(good).error, Object.keys(runnable).filter(rule => !runnable[rule as Rule](good))]).toEqual([undefined, []]);
+  }
+});
+test('a `sigv4` send fails the schema on an OAuth 2 or a token sign-in, and with a service other than s3', () => {
+  const sigv4 = { sigv4: { accessKey: '{clientId}', region: 'eu', service: 's3' } };
+  expect(entrySchema.safeParse({ ...oauth2, scopes: { default: [] }, auth: [{ ...oauth2.auth[0], send: sigv4 }] }).success).toBe(false);
+  expect(entrySchema.safeParse({ ...tokened, auth: [{ ...tokened.auth[0], send: sigv4 }] }).success).toBe(false);
+  expect(entrySchema.safeParse({ ...s3, auth: [{ kind: 'key', send: { sigv4: { ...s3.auth[0].send.sigv4, service: 'ec2' } } }] }).success).toBe(false);
+});
 test.each<[Rule, Entry]>([
   ['a `docs` link to the provider\'s page, https', defineProvider({ id: 'k', name: 'K', http: key.http, auth: [{ kind: 'key' }], fields: [secret] })],
   ['a `docs` link to the provider\'s page, https', defineProvider({ ...key, docs: 'http://k.test/docs', auth: [{ kind: 'key' }], fields: [secret] })],
@@ -1128,6 +1164,15 @@ test.each<[Rule, Entry]>([
   // A closed list names its hosts: the address guard's `*` is for a host a person types.
   [ANY_HOST, defineProvider({ ...key, auth: [{ kind: 'key' }], fields: [secret, { name: 'region', title: 'Region', choices: ['api.k.test'] }],
     http: { baseUrl: 'https://{region}', host: '*' } })],
+  ...['{secretAccessKey}', 'AK{accessKeyId}', '{accessKeyId}{region}', 'KITACCESSKEY'].map((accessKey): [Rule, Entry] => [SIGV4_ACCESS_KEY,
+    defineProvider({ ...s3, auth: [{ kind: 'key', send: { sigv4: { ...s3.auth[0].send.sigv4, accessKey } } }] })]),
+  ...['{secretAccessKey}', '{region}-{accessKeyId}', 'FR-PAR', 'fr par', 'fr-par/x', '{account}'].map((region): [Rule, Entry] => [SIGV4_REGION,
+    defineProvider({ ...s3, save: { account: 'id' }, auth: [{ kind: 'key', send: { sigv4: { ...s3.auth[0].send.sigv4, region } } }] })]),
+  ...['authorization', 'host', 'x-amz-acl'].map((name): [Rule, Entry] => [SIGV4_SIGNED, defineProvider({ ...s3, http: { ...s3.http, headers: { [name]: 'private' } } })]),
+  ...([{ in: 'header', name: 'x-amz-acl' }, { in: 'query', name: 'X-Amz-Signature' }] as const).map((param): [Rule, Entry] => [SIGV4_SIGNED,
+    defineProvider({ ...s3, operations: { 'objects.list': { path: '/', params: { [param.name]: { in: param.in, type: 'string' } } } } })]),
+  [SIGV4_SIGNED, defineProvider({ ...s3, operations: { 'objects.list': { path: '/?x-amz-credential=x' } } })],
+  [SIGV4_SIGNED, defineProvider({ ...s3, identify: { request: { path: '/', query: { 'X-Amz-Date': 'x' } } } })],
   // Every declared URL is filled with each choice: an authorize host `http.host` does not take is refused too.
   ["`fields[].choices` and `default` that fill every declared URL to a host `http.host` takes", defineProvider({ ...oauth2, scopes: { default: [] },
     fields: [{ name: 'region', title: 'Region', choices: ['login.k.test', 'login.k.example'] }],

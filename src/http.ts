@@ -6,6 +6,7 @@ import { blockedHost, guardedFetch, refusal } from './guard.js';
 import { backoffMs, classify, codeOf, declaredLimit, declaredWait, emptyAnswers, responseJson, retryPolicy, sentWith } from './http-response.js';
 import { retryAfterMs } from './retry-after.js';
 import { declaredUrls, fill, holds, hostPart, namedHosts, parseJson, placeholders, plainFields, plainValue, readValues } from './rules.js';
+import { canonicalize, sha256, signedHeaders } from './sigv4.js';
 
 /** A call holds one body at most: a JSON one or a form. */
 export type RequestOptions = {
@@ -86,9 +87,10 @@ function redirectTarget(url: URL, method: string, response: ProviderResponse): U
   }
 }
 
-/** What a request's credential adds: a header, or query parameters set on every hop; `taken`, each value its templates
- * took, which a provider code may echo. */
-type Credential = { header?: [name: string, value: string]; query?: [name: string, value: string][]; taken?: string[] };
+/** What a request's credential adds: a header, query parameters set on every hop, or the headers that sign one attempt;
+ * `taken`, each value its templates took (and each signature made), which a provider code may echo. */
+type Credential = { header?: [name: string, value: string]; query?: [name: string, value: string][]; taken?: string[];
+  sign?: (method: string, url: URL, headers: Headers) => [string, string][] };
 /** A call as every hop, retry and renewal sends it: its body's bytes and every header but the credential. */
 type Prepared = { method: Method; headers: Headers; body: string | undefined; limit: number; signal: AbortSignal | undefined };
 
@@ -119,13 +121,36 @@ function headerSet(...lists: Iterable<[string, string]>[]): Headers {
   }
 }
 
-/** Bearer by default, a header's bare token or its `value` filled, Basic from a template, or the query's parameters from
- * templates. A plain value its header cannot carry is `header_value_invalid`. */
+/** An access key id: 1 to 128 printable ASCII characters, none of space, `,`, `/`, `;` or `=`. A region: 1 to 64 of
+ * `a–z`, `0–9` and `-`. Either way, nothing that could end or reshape the `authorization` it is written in. */
+const ACCESS_KEY = /^[!-+\-.0-:<>-~]{1,128}$/u;
+const REGION = /^[a-z0-9-]{1,64}$/u;
+
+/** Whether the entry's sign-in signs each request (`send: { sigv4 }`). */
+const signsEach = (entry: Entry) => { const { send } = entry.auth[0]; return send !== undefined && 'sigv4' in send; };
+
+/** Bearer by default, a header's bare token or its `value` filled, Basic from a template, the query's parameters from
+ * templates, or a signer of each attempt. A plain value its header cannot carry is `header_value_invalid`. */
 export function credentialOf(entry: Entry, token: string, values: Values): Credential {
   const [auth] = entry.auth;
   const send = 'send' in auth ? auth.send : undefined;
   if (send === undefined) return { header: ['authorization', `Bearer ${token}`] };
   const secret = entry.fields?.find(field => field.secret === true)?.name;
+  if ('sigv4' in send) {
+    // Plain values alone: the access key id and the region travel in clear, so a secret field never fills them.
+    const plain = (template: string, valid: RegExp) => {
+      const value = fill(template, name => (name === secret ? undefined : plainValue(values, name)), entry.id);
+      if (!valid.test(value)) throw new TypeError(`header_value_invalid: ${entry.id} ${template}`);
+      return value;
+    };
+    const signing = { accessKey: plain(send.sigv4.accessKey, ACCESS_KEY), region: plain(send.sigv4.region, REGION), service: send.sigv4.service, secret: token };
+    const taken = [signing.accessKey];
+    return { taken, sign: (method, url, headers) => {
+      const [date, authorization] = signedHeaders(signing, method, url, headers, new Date());
+      taken.push(authorization[1].slice(-64)); // the signature, which ends the header
+      return [date, authorization];
+    } };
+  }
   // Only a key entry's secret field is its credential: any other kind's never goes with a call, whatever `values` holds.
   const taken: string[] = [];
   const lookup = (name: string) => {
@@ -144,8 +169,21 @@ export function credentialOf(entry: Entry, token: string, values: Values): Crede
 /** The credential with a stand-in token, its header under its own name with its whole value (the template's own text too),
  * as the transport carries it: checked before the token or a secret is read. */
 function checkCredential(entry: Entry, values: Values): void {
-  const { header } = credentialOf(entry, 'token', values);
-  if (header !== undefined && !carried(header[1], header[0])) throw new TypeError(`header_value_invalid: ${entry.id} ${header[0]}`);
+  const { header, sign } = credentialOf(entry, 'token', values);
+  // A signature's header is built whole too, for a stand-in request at the time now.
+  const sent = header ?? sign?.('GET', new URL('https://kit.invalid'), new Headers()).at(-1);
+  if (sent !== undefined && !carried(sent[1], sent[0])) throw new TypeError(`header_value_invalid: ${entry.id} ${sent[0]}`);
+}
+
+/** A signed request's URL rewritten into the form signed and sent (`canonicalize`), or false: a part that does not
+ * decode, or an `x-amz-*` query parameter in any case, which would make it a pre-signed URL. */
+function signable(url: URL): boolean {
+  try {
+    canonicalize(url);
+  } catch {
+    return false;
+  }
+  return ![...url.searchParams.keys()].some(name => name.toLowerCase().startsWith('x-amz-'));
 }
 
 /** A value a base's placeholder takes: a host name's ASCII labels. Never a port (`http.host` checks the name alone), a
@@ -183,6 +221,8 @@ export function filledBase(entry: Entry, values: Values, baseUrl = entry.http.ba
     if (value !== undefined && Object.hasOwn(namedHosts(entry), name) && entry.fields?.some(field => field.choices?.some(choice => choice.toLowerCase() === String(value).toLowerCase()))) throw new TypeError(`base_host_refused: ${entry.id}`);
     // The URL parser lowercases a name before `http.host` reads it: only the choices refuse `API.EU.INTERCOM.IO`.
     const choices = entry.fields?.find(field => field.name === name)?.choices;
+    // On a signed entry a host value no field chooses is one DNS label (a bucket): a dot would reach another host.
+    if (value !== undefined && !Array.isArray(choices) && signsEach(entry) && String(value).includes('.')) throw invalid(name);
     if (value !== undefined && Array.isArray(choices) && (typeof value !== 'string' || !choices.includes(value))) throw new TypeError(`base_host_refused: ${entry.id}`);
     return value;
   }, entry.id) + fill(tail, name => {
@@ -320,6 +360,7 @@ export function createClient(entry: Entry, input: HttpOptions, beforeSave = fals
   };
   const [auth] = entry.auth;
   const queried = 'send' in auth && 'query' in auth.send ? Object.keys(auth.send.query) : [];
+  const sigv4 = signsEach(entry);
   const retry = retryPolicy(entry.http.retry);
   const onlyStated = entry.http.retry?.onlyStated === true;
   const wait = entry.http.retry?.wait;
@@ -362,9 +403,13 @@ export function createClient(entry: Entry, input: HttpOptions, beforeSave = fals
     if (wait > 0) await new Promise<void>(resolve => { setTimeout(resolve, wait); });
   }
 
-  /** One hop: the prepared request, the credential put in last (only the token can fail there). */
-  async function send(url: URL, credential: [string, string] | undefined, { method, headers: prepared, body, limit, signal }: Prepared): Promise<ProviderResponse> {
+  /** One hop: the prepared request, the credential put in last (only the token can fail there), or each attempt signed
+   * after its pace, as it is sent: a retry carries its own time. */
+  async function send(url: URL, { header: credential, sign }: Credential, { method, headers: prepared, body, limit, signal }: Prepared): Promise<ProviderResponse> {
     const headers = headerSet(prepared, credential ? [credential] : []);
+    const signs = sign === undefined ? [] : [({ request }: { request: Request }) => {
+      for (const [name, value] of sign(request.method, new URL(request.url), request.headers)) request.headers.set(name, value);
+    }];
     try {
       const pending = ky(url, {
         // Redirects are followed by `follow`, which never sends the credential to another host.
@@ -376,7 +421,7 @@ export function createClient(entry: Entry, input: HttpOptions, beforeSave = fals
         retry: { limit, methods: [method], statusCodes: [], delay: attempt => backoffMs(retry.maxWaitMs, attempt - 1),
           shouldRetry: ({ error }) => isNetworkError(error) && !onlyStated },
         hooks: {
-          beforeRequest: [pace], beforeRetry: [pace],
+          beforeRequest: [pace, ...signs], beforeRetry: [pace, ...signs],
           afterResponse: [async ({ response, retryCount }) => {
             const { status, headers } = response;
             // A rate limit the entry declares on another status (a 403, a 529) is retried as a 429 is. The body is read
@@ -421,19 +466,21 @@ export function createClient(entry: Entry, input: HttpOptions, beforeSave = fals
     }
   }
 
-  async function follow(start: URL, bearer: string, { header, query = [], taken = [] }: Credential, prepared: Prepared): Promise<ProviderResponse> {
-    // Every value the credential rendered (the token, each value a template took, a header's value, each query value): a
-    // code echoing one is no detail. A header's value is kept after its first space (`Bot `, `Basic `): a detail never
-    // holds a space.
-    const rendered = [bearer, ...taken, ...query.map(([, value]) => value), ...header ? [header[1].slice(header[1].indexOf(' ') + 1)] : []];
+  async function follow(start: URL, bearer: string, credential: Credential, prepared: Prepared): Promise<ProviderResponse> {
+    const { header, query = [], taken = [], sign } = credential;
+    // Every value the credential rendered (the token, each value a template took or signature made, a header's value,
+    // each query value): a code echoing one is no detail. A header's value is kept after its first space (`Bot `,
+    // `Basic `): a detail never holds a space. Read once answered, as each attempt adds its signature.
+    const rendered = () => [bearer, ...taken, ...query.map(([, value]) => value), ...header ? [header[1].slice(header[1].indexOf(' ') + 1)] : []];
     let url = start;
     for (let hop = 0; ; hop++) {
       // Set on each hop's copy, replacing the caller's or a Location's value; `start` never holds it.
       const sent = new URL(url);
       for (const [name, value] of query) sent.searchParams.set(name, value);
-      const response = await send(sent, header, prepared);
+      const response = await send(sent, credential, prepared);
       const next = hop < MAX_REDIRECTS ? redirectTarget(url, prepared.method, response) : null;
-      if (next === null) return sentWith(response, rendered);
+      // A signed hop goes in the form it is signed in, never to a pre-signed URL.
+      if (next === null || (sign !== undefined && !signable(next))) return sentWith(response, rendered());
       url = next;
     }
   }
@@ -456,6 +503,7 @@ export function createClient(entry: Entry, input: HttpOptions, beforeSave = fals
     for (const [key, value] of Object.entries(query)) url.searchParams.set(key, value);
     // A next link may echo a query credential: `beforeRequest` never sees one.
     for (const name of queried) url.searchParams.delete(name);
+    if (sigv4 && !signable(url)) throw new ProviderHttpError('request_failed', null);
     // The body as the bytes sent; the entry's headers, the app's, the call's, then the body's type (JSON's unless one is set).
     const body = form !== undefined ? new URLSearchParams(form).toString() : json === undefined ? undefined : JSON.stringify(json);
     // A GET holds none: the transport would refuse it only once the token is read.
@@ -465,6 +513,7 @@ export function createClient(entry: Entry, input: HttpOptions, beforeSave = fals
     const headers = headerSet(filledHeaders(entry, values, beforeSave, input.clientId), appHeaders, Object.entries(own));
     if (form !== undefined) headers.set('content-type', 'application/x-www-form-urlencoded;charset=UTF-8');
     else if (json !== undefined && !headers.has('content-type')) headers.set('content-type', 'application/json');
+    if (sigv4) headers.set('x-amz-content-sha256', sha256(body ?? '')); // the bytes sent, hashed once for every attempt
     base ??= { url: baseUrl, origin }; // every check passed
     // A GET is a read unless the caller says otherwise (an operation declared a write).
     const prepared = { method, headers, body, limit: (idempotent ?? method === 'GET') && !signal ? retry.limit : 0, signal };

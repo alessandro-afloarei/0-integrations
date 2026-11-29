@@ -1,10 +1,10 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { defineProvider, type Entry } from './catalogue.js';
 import { client } from './client.js';
 import { finishConnect, startConnect } from './connect.js';
 import { ProviderHttpError } from './errors.js';
 import { authorizeUrl, exchangeCode, refreshGrant, requestToken, revokeGrant, tokenSource } from './oauth.js';
-import { fakeFetch } from './testing.js';
+import { fakeFetch, fakeProvider, respondFrom } from './testing.js';
 
 /** Every read of a caller's object, each plain object and list nested in it wrapped in a Proxy that counts, in order with
  * the secret reads (a secret path read, the token function called) and the requests the stub fetch received. */
@@ -79,6 +79,15 @@ const kept = defineProvider({ ...minted, save: { account: 'id' }, http: { baseUr
 const regional = defineProvider({ id: 'regional', name: 'Regional', fields: [{ name: 'sub', title: 'Sub' }, { name: 'region', title: 'Region' }, { name: 'apiKey', title: 'Key', secret: true }],
   auth: [{ kind: 'key', send: { header: 'x-auth' } }], http: { baseUrl: 'https://{sub}.regional.test', host: '*.regional.test', headers: { 'x-region': '{region}' } },
   identify: { request: { path: '/me' } } });
+
+const signedFields = [{ name: 'region', title: 'Region' }, { name: 'accessKeyId', title: 'Access key' }, { name: 'secretAccessKey', title: 'Secret key', secret: true }] as const;
+const signed = defineProvider({ id: 'signed', name: 'Signed', fields: signedFields,
+  auth: [{ kind: 'key', send: { sigv4: { accessKey: '{accessKeyId}', region: '{region}', service: 's3' } } }],
+  http: { baseUrl: 'https://s3.signed.test', retry: { limit: 1, maxWaitMs: 10 } }, identify: { request: { path: '/' }, id: 'id' },
+  paging: { cursor: { kind: 'cursor', next: 'next', send: { query: 'cursor' } } }, operations: { 'items.list': { path: '/items', paging: 'cursor', result: { next: 'string' } } } });
+const bucketed = defineProvider({ ...signed, fields: [...signedFields, { name: 'bucket', title: 'Bucket' }],
+  http: { ...signed.http, baseUrl: 'https://{bucket}.s3.signed.test', host: '*.s3.signed.test' } });
+const signedValues = { region: 'fr-par', accessKeyId: 'AK' };
 
 /** OAuth 2 entries whose URLs and headers name no `{clientId}`: no template sees a blank id, one of each kind of revoke. */
 const bareBase = { ...oauthBase, http: { baseUrl: oauthBase.http.baseUrl, host: oauthBase.http.host } } as const;
@@ -206,6 +215,22 @@ const cases: Case[] = [
     onRevokeFailed: () => undefined, values: { sub: 'acme' } }, 'input')), refused: BLANK_ID },
   { name: 'a token finish whose header has a name the transport refuses', run: async w => finishConnect(mintedHeaded, w.wrap({ secret: { clientSecret: 's' }, fetch: w.fetch, values: { region: 'eu' } }, 'input')),
     refused: /invalid header name|request_failed/u },
+  { name: "a signed call, with the app's x-amz-date and the call's authorization replaced", run: call(signed, { values: signedValues, headers: { 'x-amz-date': '19700101T000000Z' } }, '/a',
+    { headers: { authorization: 'forged' } }) },
+  ...['fr-par/x', 'FR-PAR', 'fr par'].map((region): Case => ({ name: `a signed call given the region ${region}`, run: call(signed, { values: { ...signedValues, region } }),
+    refused: /header_value_invalid: signed \{region\}/u })),
+  ...['a,b', 'a/b', 'a\r\nb'].map((accessKeyId): Case => ({ name: `a signed call given the access key id ${JSON.stringify(accessKeyId)}`,
+    run: call(signed, { values: { ...signedValues, accessKeyId } }), refused: /header_value_invalid: signed \{accessKeyId\}/u })),
+  ...['X-Amz-Signature', 'x-amz-credential'].map((name): Case => ({ name: `a signed call given the query parameter ${name}`, run: call(signed, { values: signedValues }, '/a', { query: { [name]: 'x' } }),
+    refused: /request_failed/u })),
+  { name: 'a signed call whose JSON body cannot be serialized, so is never hashed', run: call(signed, { values: signedValues }, '/a', { method: 'POST', json: { n: 1n } }), refused: /BigInt/u },
+  { name: 'a signed call given a bucket holding a dot', run: call(bucketed, { values: { ...signedValues, bucket: 'a.b' } }), refused: /base_value_invalid: signed \{bucket\}/u },
+  { name: 'a signed key finish given a region the signature refuses', run: async w => finishConnect(signed, w.wrap({ secret: { secretAccessKey: 's' }, fetch: w.fetch, values: { ...signedValues, region: 'FR-PAR' } }, 'input')),
+    refused: /header_value_invalid: signed \{region\}/u },
+  { name: 'a signed key finish given a bucket holding a dot', run: async w => finishConnect(bucketed, w.wrap({ secret: { secretAccessKey: 's' }, fetch: w.fetch, values: { ...signedValues, bucket: 'a.b' } }, 'input')),
+    refused: /base_value_invalid: signed \{bucket\}/u },
+  { name: 'a signed key finish', run: async w => finishConnect(signed, w.wrap({ secret: { secretAccessKey: 's' }, fetch: w.fetch, get values() { return signedValues; } }, 'input')) },
+  { name: 'startConnect of a signed entry whose values are read through a getter', run: async w => (startConnect as (entry: Entry, options: unknown) => Promise<unknown>)(signed, w.wrap({ get values() { return signedValues; } }, 'input')), quiet: true },
 ];
 
 describe('every public entry point takes its caller\'s options apart once, at its top', () => {
@@ -497,6 +522,51 @@ describe('what a step sends is what it read once, and checked, before a secret',
     const refused = { ...reads, requests: http.calls.length };
     await expect(exchangeCode(hosted, app, input(CB, Symbol('k')))).rejects.toThrow(TypeError);
     expect({ refused, ...reads, requests: http.calls.length }).toEqual({ refused: { verifier: 0, code: 0, secret: 0, requests: 0 }, verifier: 1, code: 1, secret: 0, requests: 0 });
+  });
+
+  describe('a signed call', () => {
+    // The derived fake checks a signature as a provider does, before its routes: 404 on a path it has no route for means
+    // signed right, 403 not.
+    const accepted = async (sent: { url: string; headers: Record<string, string> }) => (await respondFrom(fakeProvider(signed, { key: 'tok', values: signedValues }))(
+      new Request(sent.url, { headers: sent.headers })))?.status !== 403;
+    beforeEach(() => { vi.useFakeTimers({ toFake: ['Date'] }); vi.setSystemTime(new Date('2026-11-29T12:00:00Z')); });
+    afterEach(() => { vi.useRealTimers(); });
+
+    it('a 503 then a 200: one token read, two requests, two dates, both signatures valid', async () => {
+      let sent = 0;
+      const http = fakeFetch([{ url: /./u, respond: () => { vi.setSystemTime(Date.now() + 2000); return sent++ === 0 ? new Response('', { status: 503 }) : Response.json({}); } }]);
+      const { reads, token } = counting();
+      await client(signed, { token, values: signedValues, fetch: http.fetch }).request('/a');
+      expect({ ...reads, requests: http.calls.length, dates: http.calls.map(call => call.headers['x-amz-date']), valid: await Promise.all(http.calls.map(accepted)) })
+        .toEqual({ token: 1, requests: 2, dates: ['20261129T120000Z', '20261129T120002Z'], valid: [true, true] });
+    });
+
+    it('a same-origin 307, then one to another origin: one token read, the first re-signed for its path, the second never sent', async () => {
+      const http = fakeFetch([{ url: 'https://s3.signed.test/a', respond: () => new Response(null, { status: 307, headers: { location: '/b?z=1' } }) },
+        { url: 'https://s3.signed.test/b', respond: () => new Response(null, { status: 307, headers: { location: 'https://other.signed.test/c' } }) }]);
+      const { reads, token } = counting();
+      await client(signed, { token, values: signedValues, fetch: http.fetch }).request('/a');
+      expect({ ...reads, sent: http.calls.map(call => call.url), valid: await Promise.all(http.calls.map(accepted)),
+        resigned: http.calls[0]?.headers.authorization !== http.calls[1]?.headers.authorization })
+        .toEqual({ token: 1, sent: ['https://s3.signed.test/a', 'https://s3.signed.test/b?z=1'], valid: [true, true], resigned: true });
+    });
+
+    it("a paged walk: the app's values and headers read once, before the token, a change between pages changing neither, one token read and two requests each signed for its own URL", async () => {
+      const http = fakeFetch(fakeProvider(signed, { key: 'tok', values: signedValues }));
+      const { reads, token } = counting();
+      const app = { region: 'fr-par', header: 'one' };
+      const seen: number[] = [];
+      const values = { accessKeyId: 'AK', get region() { seen.push(reads.token); return app.region; } };
+      const headers = { get 'x-amz-meta-app'() { seen.push(reads.token); return app.header; } };
+      for await (const item of client(signed, { token, values, headers, fetch: http.fetch }).items.list()) {
+        expect(item).toBeTypeOf('object');
+        Object.assign(app, { region: 'us-east-1', header: 'two' });
+      }
+      expect({ ...reads, requests: http.calls.length, seen, sent: http.calls.map(call => [call.url, call.headers['x-amz-meta-app'], call.headers.authorization?.includes('/fr-par/s3/')]),
+        resigned: http.calls[0]?.headers.authorization !== http.calls[1]?.headers.authorization })
+        .toEqual({ token: 1, requests: 2, seen: [0, 0], resigned: true,
+          sent: [['https://s3.signed.test/items', 'one', true], ['https://s3.signed.test/items?cursor=kit-cursor', 'one', true]] });
+    });
   });
 
   it('a getter-backed client secret is read once a refresh, and a rotated one is sent by the next: two secret reads and two requests', async () => {

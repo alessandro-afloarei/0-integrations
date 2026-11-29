@@ -30,6 +30,12 @@ test('defineProvider keeps the literal', () => {
   defineProvider({ id: 'bad', name: 'Bad', auth: [{ ...oauth, send: { query: { access_token: '{token}' } } }], http: { baseUrl: 'https://x.test' } });
   // @ts-expect-error nor beside Basic or a header
   defineProvider({ id: 'bad', name: 'Bad', auth: [{ ...oauth, send: { basic: ['{token}', ''], query: { access_token: '{token}' } } }], http: { baseUrl: 'https://x.test' } });
+  const sigv4 = { sigv4: { accessKey: '{accessKeyId}', region: 'eu', service: 's3' } } as const;
+  defineProvider({ id: 'ok', name: 'Ok', auth: [{ kind: 'key', send: sigv4 }], http: { baseUrl: 'https://x.test' } });
+  // @ts-expect-error a request is signed on a key sign-in alone
+  defineProvider({ id: 'bad', name: 'Bad', auth: [{ ...oauth, send: sigv4 }], http: { baseUrl: 'https://x.test' } });
+  // @ts-expect-error a token sign-in's call carries the token it was given
+  defineProvider({ id: 'bad', name: 'Bad', auth: [{ kind: 'token', request: { url: 'https://x.test/token', body: {} }, send: sigv4 }], http: { baseUrl: 'https://x.test' } });
 });
 
 test('a paging key stands only on the kinds that read it', () => {

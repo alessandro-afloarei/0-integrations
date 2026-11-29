@@ -1,4 +1,4 @@
-import { createHash, createHmac, createPrivateKey, createPublicKey, sign } from 'node:crypto';
+import { createHash, createHmac, createPrivateKey, createPublicKey, sign, timingSafeEqual } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import * as oauth from 'oauth4webapi';
 import { lookupNames } from './account.js';
@@ -6,7 +6,8 @@ import type { Entry, Operation, Shape, Value, Values, Webhook } from './catalogu
 import type { WithLock } from './credentials.js';
 import { callBase, credentialOf, filledBase, filledHeaders } from './http.js';
 import { requestToken, revokeGrant, type OAuthClient } from './oauth.js';
-import { callbackNames, echoable, isLiteral, namedHosts, oauthUrls, parseJson, placeholders, readPath, textOf } from './rules.js';
+import { callbackNames, echoable, fill, isLiteral, namedHosts, oauthUrls, parseJson, placeholders, readPath, textOf } from './rules.js';
+import { canonicalize, canonicalRequest, sha256, signatureOf, type Signing } from './sigv4.js';
 import type { Sealed, SecretStore, TenantKeyStore } from './vault.js';
 
 export function memoryStores(): {
@@ -184,6 +185,11 @@ export function fakeProvider<const E extends Entry>(entry: E, data: { key: strin
   const [auth] = entry.auth;
   // The engine's own rules fill the base and the credential, so the fake and the engine never disagree.
   const { header, query = [] } = credentialOf(entry, auth.kind === 'token' ? 'kit-token' : key, values);
+  const sigv4 = auth.send !== undefined && 'sigv4' in auth.send ? auth.send.sigv4 : undefined;
+  const signing = sigv4 && { accessKey: fill(sigv4.accessKey, name => values[name], entry.id), region: fill(sigv4.region, name => values[name], entry.id),
+    service: sigv4.service, secret: key };
+  /** A signed entry's request as the provider checks it, before anything else: refused 403 unless signed right. */
+  const unsigned = async (request: Request) => signing !== undefined && !signedRight(signing, request, new Uint8Array(await request.clone().arrayBuffer()));
   const base = (url?: string) => target(new URL(filledBase(entry, values, url).replace(/\/+$/u, '')));
   // Each templated header as the engine fills it and `Headers` sends it (outer spaces trimmed): one naming a plain field
   // checked on every guarded route, one naming a saved value on an operation's alone (identify makes the value, so never
@@ -200,6 +206,7 @@ export function fakeProvider<const E extends Entry>(entry: E, data: { key: strin
     const pattern = new RegExp(`^${escaped(at)}${template.split(/\{[^{}]+\}/u).map(literal).join('([^/]+)')}$`, 'u');
     return [specificity(template), { method, url: url => pattern.test(target(url)), async respond(request) {
       const url = new URL(request.url);
+      if (!open && await unsigned(request)) return SIGNATURE_REFUSED();
       if (!open && !((header === undefined || request.headers.get(header[0]) === header[1])
         && query.every(([name, value]) => url.searchParams.get(name) === value)
         && filledHeader.every(([name, value, saved]) => (saved && !operation) || request.headers.get(name) === value))) {
@@ -407,7 +414,36 @@ export function fakeProvider<const E extends Entry>(entry: E, data: { key: strin
   // value, any other one on the base's origin is a company the grant was not given: 403.
   const foreign: Route[] = callbackNames(entry).length === 0 ? []
     : [{ url: url => url.origin === new URL(base()).origin, respond: () => Response.json({ error: 'forbidden' }, { status: 403 }) }];
-  return [...routes.sort(([a], [b]) => moreSpecific(a, b)).map(([, route]) => route), ...foreign];
+  // A signed entry's provider checks the signature before the path: a request no route takes is refused first.
+  const unrouted: Route[] = signing === undefined ? [] : [{ url: url => url.origin === new URL(base()).origin,
+    respond: async request => (await unsigned(request) ? SIGNATURE_REFUSED() : Response.json({ error: 'not_found' }, { status: 404 })) }];
+  return [...routes.sort(([a], [b]) => moreSpecific(a, b)).map(([, route]) => route), ...foreign, ...unrouted];
+}
+
+const SIGNATURE_REFUSED = () => new Response('<Error><Code>SignatureDoesNotMatch</Code></Error>', { status: 403, headers: { 'content-type': 'application/xml' } });
+
+/** Whether a request is signed as a `sigv4` entry declares it, checked as AWS's page says a provider checks one: its
+ * `authorization` naming the kit's access key id, region and `s3` on the day of `x-amz-date`, that time within five
+ * minutes of now, `x-amz-content-sha256` the received body's hash, `host`, `content-type` when received and every
+ * `x-amz-*` received among the signed headers, and the signature recomputed from the request as received (its path and
+ * query read as the provider reads them, decoded and encoded again; `host` its URL's), compared in constant time. */
+function signedRight(signing: Signing, request: Request, body: Uint8Array): boolean {
+  const url = new URL(request.url);
+  try {
+    canonicalize(url);
+  } catch {
+    return false;
+  }
+  const [, accessKey, day, region, names = '', signature = ''] = /^AWS4-HMAC-SHA256 Credential=([^/,]+)\/(\d{8})\/([a-z0-9-]+)\/s3\/aws4_request, SignedHeaders=([a-z0-9;-]+), Signature=([0-9a-f]{64})$/u
+    .exec(request.headers.get('authorization') ?? '') ?? [];
+  const date = request.headers.get('x-amz-date') ?? '';
+  const at = Date.parse(date.replace(/^(\d{4})(\d\d)(\d\d)T(\d\d)(\d\d)(\d\d)Z$/u, '$1-$2-$3T$4:$5:$6Z'));
+  const signed = names.split(';');
+  const needed = ['host', ...[...request.headers.keys()].filter(name => name === 'content-type' || name.startsWith('x-amz-'))];
+  const expected = signatureOf(signing.secret, date, `${day ?? ''}/${region ?? ''}/s3/aws4_request`, canonicalRequest(request.method, url, request.headers, signed));
+  return accessKey === signing.accessKey && region === signing.region && day === date.slice(0, 8) && Math.abs(Date.now() - at) <= 300_000
+    && request.headers.get('x-amz-content-sha256') === sha256(body) && needed.every(name => signed.includes(name))
+    && timingSafeEqual(Buffer.from(signature), Buffer.from(expected));
 }
 
 /** What a request the engine signs sends that the fake compares: its Basic, its content type, the entry's own headers

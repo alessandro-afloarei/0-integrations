@@ -151,6 +151,10 @@ entry:
 - fills `auth.send`'s templates, when it has any, with the secret (`{token}`, or a key entry's secret field) and only
   the entry's fields; a send's `value` holds no control character and never spells out a default (`'{token}'`, or
   `authorization: Bearer {token}`), and no field is named `token`;
+- signs each request (`send: { sigv4 }`) only on a key sign-in, for `s3`, its `accessKey` exactly one plain field's
+  placeholder and its `region` a literal of `a–z`, `0–9` and `-` or one plain field (never a secret field or a `save`
+  key), and then sets no `http.headers` named `authorization`, `host` or `x-amz-*` and declares no `x-amz-*` header or
+  query parameter, in any case: the engine signs and sets those, and a signed query is a pre-signed URL;
 - names in each template only what that place allows;
 - lists one or more sign-ins, at most one of each kind, OAuth 2 first when there is one and a token after a key,
   and an own part (`fields`, `http` of only `baseUrl` and `host`, `identify`, `save`) only on a later key or token

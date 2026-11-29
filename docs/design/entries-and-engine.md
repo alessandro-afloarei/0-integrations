@@ -383,12 +383,12 @@ type Auth =
   | { kind: 'key'; send?: Send }
   | { kind: 'oauth2'; authorizeUrl: string; tokenUrl: string; refreshUrl?: string; json?: true; pkce?: false;
       clientAuth?: 'basic' | 'none'; scopeSeparator?: ','; authorizeParams?: Record<string, string>;
-      tokenTypes?: readonly string[]; failed?: When; reusesGrant?: true; send?: Exclude<Send, { query: unknown }>;
-      repeat?: readonly ('scope' | 'redirect_uri')[] }
-  | { kind: 'token'; request: TokenRequest; send?: Send };
+      tokenTypes?: readonly string[]; failed?: When; reusesGrant?: true;
+      send?: Exclude<Send, { query: unknown } | { sigv4: unknown }>; repeat?: readonly ('scope' | 'redirect_uri')[] }
+  | { kind: 'token'; request: TokenRequest; send?: Exclude<Send, { sigv4: unknown }> };
 
 type Send = { header: string; value?: Template } | { basic: readonly [Template, Template] }
-  | { query: Record<string, Template> };
+  | { query: Record<string, Template> } | { sigv4: { accessKey: Template; region: Template; service: 's3' } };
 type TokenRequest = { url: Template; body: Record<string, Template>; json?: true;
   basic?: readonly [Template, Template]; token?: Path };
 ```
@@ -413,6 +413,24 @@ type TokenRequest = { url: Template; body: Record<string, Template>; json?: true
 - `query` sets each parameter, filled, on the URL of every request and every redirect hop, after the caller's query, so
   it replaces a value of the same name. It adds no header, and `beforeRequest` sees the URL without it. A query send
   names at least one parameter.
+- `sigv4` signs every request with AWS Signature Version 4 in the `authorization` header (`AWS4-HMAC-SHA256`), on a key
+  sign-in alone: the secret field is the secret access key, `accessKey` names the plain field that holds the access key
+  id, `region` is a literal or one plain field, `service` is `s3`. A signed request sends `x-amz-date` (the attempt's
+  UTC time, `YYYYMMDDTHHMMSSZ`) and `x-amz-content-sha256` (the lowercase hex SHA-256 of the body bytes sent, the empty
+  string's for none), and signs `host`, `content-type` when it is sent, and every `x-amz-*` header sent; nothing else
+  is signed. They are set last, as the credential is: no entry, app or operation header replaces them.
+  - The path and the query are sent as signed: each path segment percent-decoded and encoded again with `UriEncode`
+    (every byte but `A–Z a–z 0–9 - . _ ~`, uppercase hex), the query's names and values encoded the same way and sorted
+    by name, then value; a path with no segment is `/`. A part that does not decode, and a query parameter named
+    `x-amz-*` in any case (a pre-signed URL), are `request_failed` before the secret is read; a redirect to such a URL
+    is answered as it is. The signature is computed for each attempt, after `beforeRequest` and the one secret read,
+    from the call's checked copy: a retry and a same-origin redirect hop are signed again with their own time and URL;
+    the body and every other header are the same bytes. A request is never signed for another origin.
+  - The access key id is 1 to 128 printable ASCII characters without a space, `,`, `/`, `;` or `=`, and the region 1 to
+    64 of `a–z`, `0–9` and `-`: else `header_value_invalid` before the secret is read. A host placeholder no field
+    chooses (a bucket) takes one DNS label: a value holding `.` is `base_value_invalid` before the secret is read. The
+    access key id and each signature are never an error detail. Temporary credentials, the query (pre-signed) form,
+    `UNSIGNED-PAYLOAD` and other services are not declared.
 - `oauth2` states only what differs: PKCE on, the client secret in the body, scopes joined by a space. An entry turns
   PKCE off (`pkce: false`) only where the provider's page states that the server refuses it (Slack's
   `pkce_not_allowed`), or where a real sign-in fails with it on (the entry's comment then says what was seen). A page
