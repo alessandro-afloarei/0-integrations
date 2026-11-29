@@ -6,7 +6,7 @@ import { finishConnect, startConnect } from './connect.js';
 import { ProviderHttpError } from './errors.js';
 import { authorizeUrl, exchangeCode, refreshGrant, requestToken, revokeGrant, tokenSource } from './oauth.js';
 import { fakeDelivery, fakeFetch } from './testing.js';
-import { verifyWebhook } from './webhooks.js';
+import { challengeAnswer, verifyWebhook } from './webhooks.js';
 
 /** Every read of a caller's object, each plain object and list nested in it wrapped in a Proxy that counts, in order with
  * the secret reads (a secret path read, the token function called) and the requests the stub fetch received. */
@@ -602,6 +602,22 @@ describe('verifyWebhook reads its declaration once, before the secret keys the s
     const verified = verifyWebhook(webhook, { ...request, rawBody }, keyOf(w, secret));
     expect({ verified, read, secrets: w.verdict().secrets, requests: w.verdict().requests })
       .toEqual({ verified: true, read: { bytes: 1, other: [] }, secrets: ['token()'], requests: 0 });
+  });
+
+  it('challengeAnswer reads the request once, the body one reading of its bytes and no other read of it, and verifies that copy: answered with one secret read and zero requests', async () => {
+    const webhook = { kind: 'hmac', header: 'x-signature', challenge: { when: { path: 'type', equals: 'url_verification' }, echo: 'challenge' } } as const;
+    const { secret, request: sent } = fakeDelivery(webhook, { url: 'https://app.test/hook', body: { type: 'url_verification' }, challenge: true });
+    const bytes = new Uint8Array(await sent.arrayBuffer());
+    const read = { bytes: 0, other: [] as string[] };
+    const rawBody = new Proxy(bytes, { get(target, key) {
+      if (key === 'valueOf') return () => { read.bytes += 1; return target; };
+      read.other.push(String(key));
+      return Reflect.get(target, key) as unknown;
+    } });
+    const w = watcher([]);
+    const answer = challengeAnswer(webhook, w.wrap({ method: sent.method, url: sent.url, headers: sent.headers, rawBody }, 'request'), keyOf(w, secret));
+    expect({ answered: await answer?.json(), read, ...w.verdict() })
+      .toEqual({ answered: { challenge: 'kit-challenge' }, read: { bytes: 1, other: [] }, twice: [], late: [], secrets: ['token()'], requests: 0 });
   });
 
   it('hostile: a declaration whose getters answer `path` and `unit` differently on a second read is decided by the first: true, one read of each, one secret read and zero requests', async () => {

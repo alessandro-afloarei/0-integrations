@@ -1259,6 +1259,21 @@ test('hostile: a shared body rewritten in place after its first reading is decid
   expect([counted(isoBody, sent(fresh, stale)), counted(isoBody, sent(stale, fresh))]).toEqual([verifiedOnce, refusedAfterSignature]);
 });
 
+test('hostile: a shared handshake body rewritten in place after its first reading is echoed and verified from that reading alone: a genuine one rewritten is answered, one signed over the rewrite is null, each with one secret read and zero requests', async () => {
+  const [first, later] = ['{"type":"url_verification","challenge":"abc"}', '{"type":"url_verification","challenge":"xyz"}'];
+  const sent = (signedOver: string) => ({ ...slackSigned(signedOver), rawBody: rewritten(first, later) });
+  const answer = async (delivery: WebhookRequest) => {
+    let secretReads = 0;
+    const fetch = vi.spyOn(globalThis, 'fetch');
+    const shown = await answered(challengeAnswer(slack.webhook, delivery, { [Symbol.toPrimitive]: () => { secretReads += 1; return secret; } } as unknown as string));
+    const requests = fetch.mock.calls.length;
+    fetch.mockRestore();
+    return { answered: shown, secretReads, requests };
+  };
+  expect([await answer(sent(first)), await answer(sent(later))]).toEqual([
+    { answered: asJson({ challenge: 'abc' }), secretReads: 1, requests: 0 }, { answered: null, secretReads: 1, requests: 0 }]);
+});
+
 test('an Ed25519 delivery with its time in the signed body: fresh true, stale false, tampered false', () => {
   const ed: Webhook = { kind: 'ed25519', header: 'x-signature-ed25519', timestamp: { path: 'at', unit: 'epochMs' } };
   const edSigned = (raw: string) => request({ 'x-signature-ed25519': sign(null, Buffer.from(raw), pair.privateKey).toString('hex') }, Buffer.from(raw));

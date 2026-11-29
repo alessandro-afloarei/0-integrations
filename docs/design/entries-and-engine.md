@@ -930,6 +930,8 @@ is null when the list is missing or is no list. `deliveryId` is null for such a 
 8. A header send's `value` (`Send.value`, Discord's `Bot {token}`, Trello's) is filled as every credential template is.
 9. `challengeAnswer(webhook, request, secret)` answers a handshake, or is null. It checks the request first with
    `verifyWebhook`, unless the challenge is `unsigned` (Fellow's and Nylas' verification requests carry no signature).
+   The request is read once and its body's bytes copied once, and that copy is what `verifyWebhook` checks, so the
+   value answered comes from the bytes the signature covers.
    The value is read at `echo`: a body path (Slack, Discord, Fellow), a query parameter (Nylas' `challenge`, on a GET
    with no body; a request with a body is no query handshake) or a request header (Front's `x-front-challenge`). It
    answers when `when` holds (a body path needs one; a query or a header may leave it out, the value's presence then

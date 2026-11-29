@@ -160,17 +160,21 @@ export function challengeAnswer(webhook: Webhook, request: WebhookRequest, secre
   const challenge = webhook.challenge;
   if (challenge === undefined) return null;
   const { when, echo, text } = challenge;
-  const body = parseJson(Buffer.from(request.rawBody).toString('utf8'));
+  // The request read once and its body copied once: the value echoed and the signature verified rest on the same bytes,
+  // whatever later happens to a buffer the caller shares.
+  const { method, url, headers } = request;
+  const rawBody = Buffer.from(request.rawBody);
+  const body = parseJson(rawBody.toString('utf8'));
   const name = typeof echo === 'string' ? echo : 'query' in echo ? echo.query : echo.header;
   // A query handshake carries no body: a delivery to a URL that holds the parameter is an event, verified as one.
-  const value = typeof echo === 'string' ? readPath(body, echo) : 'header' in echo ? request.headers.get(name)
-    : request.rawBody.byteLength > 0 ? null : new URLSearchParams(/^[^#?]*\?([^#]*)/u.exec(request.url)?.[1]).get(name);
+  const value = typeof echo === 'string' ? readPath(body, echo) : 'header' in echo ? headers.get(name)
+    : rawBody.byteLength > 0 ? null : new URLSearchParams(/^[^#?]*\?([^#]*)/u.exec(url)?.[1]).get(name);
   // A body path answers only where `when` holds; a query parameter or a header, wherever it is present.
-  const asked = when === undefined ? typeof echo !== 'string' : holds(when, { status: 200, headers: request.headers, body });
+  const asked = when === undefined ? typeof echo !== 'string' : holds(when, { status: 200, headers, body });
   const safe = typeof value === 'string' ? echoable(value) && (text || typeof echo === 'string')
     : !text && typeof value === 'number' && Number.isFinite(value);
   // Verified last, so a delivery that is no handshake is verified once, by the app's own `verifyWebhook`.
-  if (!asked || !safe || !(challenge.unsigned ?? verifyWebhook(webhook, request, secret))) return null;
+  if (!asked || !safe || !(challenge.unsigned ?? verifyWebhook(webhook, { method, url, headers, rawBody }, secret))) return null;
   // ASCII, so its length is its byte count: stated, an adapter that streams the answer sends no chunks (Nylas refuses them).
   return text ? new Response(String(value), { headers: { 'content-type': 'text/plain; charset=utf-8',
     'content-length': String(String(value).length), 'x-content-type-options': 'nosniff' } }) : Response.json({ [name]: value });
