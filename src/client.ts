@@ -4,7 +4,7 @@ import { callRequest, createClient, defaultFetch, type HttpOptions, type Provide
 import { classify, emptyAnswers, responseJson } from './http-response.js';
 import { walk } from './paging.js';
 import { parseAnswer, parseEntries } from './parse.js';
-import { argumentShape, checkHosts, clashing, fill, isLiteral, pagedParam, pagedRecords, pagingPlaced, placed, readPath, shapeAt } from './rules.js';
+import { argumentShape, checkHosts, clashing, fill, isLiteral, jsonPlaced, pagedParam, pagedRecords, pagingPlaced, placed, readPath, shapeAt } from './rules.js';
 
 export type { ProviderResponse, RequestOptions };
 export { guardedFetch } from './guard.js';
@@ -124,9 +124,9 @@ function operationRequest(id: string, op: Operation, args: Given, signal?: Abort
     : { method: op.method ?? 'GET', path: fill(op.path, name => at.path[name] ?? refuse(`param_missing: ${name}`), id) }, {
     ...(Object.keys(at.query).length > 0 ? { query: at.query as Record<string, string> } : {}),
     ...(Object.keys(at.header).length > 0 ? { headers: at.header as Record<string, string> } : {}),
-    // A provider may require a JSON body whose every field is optional: an operation with a body parameter always sends one.
+    // A provider may require a JSON body: an operation with a body parameter, or `json`, always sends one.
     // One operation never declares both (`param_unplaced`).
-    ...(Object.values(op.params ?? {}).some(param => param.in === 'body') ? { json: at.body }
+    ...(op.json || Object.values(op.params ?? {}).some(param => param.in === 'body') ? { json: at.body }
       : Object.values(op.params ?? {}).some(param => param.in === 'form') ? { form: at.form as Record<string, string> } : {}),
     variables: at.variables, idempotent: read, ...(signal ? { signal } : {}) });
 }
@@ -147,6 +147,7 @@ export function client<const E extends Entry>(entry: E, options: ClientOptions &
   function operation(id: string, op: Operation) {
     const { paging, records, result } = op;
     for (const [name, param] of Object.entries(op.params ?? {})) if (!placed(entry, op, name, param)) refuse(`param_unplaced: ${id} ${name}`);
+    if (!jsonPlaced(op)) refuse(`json_unplaced: ${id}`);
     for (const path of op.anyOf?.flat() ?? []) if (argumentShape(op, path) === undefined) refuse(`param_group_unknown: ${id} ${path}`);
     // An empty set is always given whole, so it would let every call through.
     if (op.anyOf?.length === 0 || op.anyOf?.some(set => set.length === 0)) refuse(`param_group_unknown: ${id}`);

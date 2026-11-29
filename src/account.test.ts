@@ -105,3 +105,14 @@ test('a call naming a base the entry lacks is refused before anything is sent', 
     .rejects.toThrow(new TypeError('base_unknown: toString'));
   expect(fake.calls).toHaveLength(0);
 });
+
+test('identify declared `json` posts exactly `{}` as JSON; an entry\'s own JSON content type is kept', async () => {
+  const entry = (headers?: Record<string, string>) => defineProvider({ id: 'empty', name: 'Empty', auth: [{ kind: 'key' }],
+    http: { baseUrl: 'https://api.empty.test', ...(headers ? { headers } : {}) },
+    identify: { request: { method: 'POST', path: '/me', json: true }, id: 'id' } });
+  for (const [headers, type] of [[undefined, 'application/json'], [{ 'content-type': 'application/vnd.api+json' }, 'application/vnd.api+json']] as const) {
+    const fake = fakeFetch([{ url: 'https://api.empty.test/me', respond: json({ id: 'a1' }) }]);
+    expect((await identifyAccount(entry(headers), { fetch: fake.fetch, token: 't' })).account).toMatchObject({ id: 'a1' });
+    expect(fake.calls.map(call => [call.method, call.body, call.headers['content-type']])).toEqual([['POST', '{}', type]]);
+  }
+});

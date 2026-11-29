@@ -1,7 +1,7 @@
 import { defineProvider } from '../catalogue.js';
 
 /** Ortto: a custom API key in `X-Api-Key` on the instance's region; reads are POSTs too. No endpoint names the account:
- * identify checks the key on the audiences list. A 429 states its wait in `error.try-in-seconds` (seconds).
+ * identify checks the key on the audiences list, sent `{}`. A 429 states its wait in `error.try-in-seconds` (seconds).
  * `people.create` creates people, subscribed to email by default, or updates existing ones; their fields and tags, and
  * an activity, can enter a person into journeys: https://help.ortto.com/a-733-journey-entry-criteria */
 const ref = 'https://help.ortto.com';
@@ -22,7 +22,7 @@ export const ortto = defineProvider({
     // https://help.ortto.com/a-235-rate-limits
     retry: { wait: { path: 'error.try-in-seconds', unit: 's' } } },
   errors: { detail: 'error.code' },
-  identify: { request: { method: 'POST', path: '/audiences/get' } },
+  identify: { request: { method: 'POST', path: '/audiences/get', json: true } },
   // The Basic auth username and password set on the webhook in Ortto; nothing is signed, and Ortto names campaign_id,
   // contact_id and run_id together as the dedupe key: https://help.ortto.com/a-251-configuring-a-webhook
   webhook: { kind: 'basic' },

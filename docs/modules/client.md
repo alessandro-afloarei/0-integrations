@@ -150,8 +150,9 @@ An operation's dotted id is a path on the client: `'pages.markdown'` is `api.pag
   list element, fits only that value: Missive's `messages.create({ drafts: { send: true, … } })` sends, and its
   `drafts.create` never does. An argument that is not declared, or is `undefined`, is not sent. An operation
   with no required parameter may be called with no argument. An operation that declares body parameters sends a JSON
-  object, `{}` when no body argument is given; one that declares form parameters sends a form-encoded body, each value
-  a scalar as its string (an object or a list is `param_invalid`), with the form's `content-type` over any other.
+  object, `{}` when no body argument is given, and so does one declared `json: true`, which has no body parameter;
+  one that declares form parameters sends a form-encoded body, each value a scalar as its string (an object or a list
+  is `param_invalid`), with the form's `content-type` over any other.
 - A header parameter is sent as the request header of its name, its value as its text, over the entry's and the app's
   header of that name (Cal.com's per-operation `cal-api-version`), never over the credential. A value holding anything
   but printable ASCII, space and tab (a CR, an LF, a NUL, `é`) is `param_invalid` before anything is sent.
@@ -170,7 +171,8 @@ A wrong entry throws when its client is built: a URL that is not a well-formed t
 (`base_host_refused`, `host_split`, both before the token is read, and first in `finishConnect` too), a clashing id, a
 parameter with no place in the request, such as a body or form parameter on a GET, the two in one operation, or a
 header parameter on GraphQL, `nullable`, not a scalar or named `content-type`, `host` or a sign-in's credential header
-(`param_unplaced: <id> <name>`), a paging
+(`param_unplaced: <id> <name>`), `json: true` on a GET, a GraphQL operation or one with a body or form parameter
+(`json_unplaced: <id>`), a paging
 shape the entry does not declare (`paging_unknown: <name>`), `notFound` on a paged operation (`not_found_paged: <id>`), a `records` path that leads
 to no list in the `result` (`records_unshaped: <id>`), an operation on a `page`, `offset` or `last` shape whose `records` is
 not the shape's `list` (`records_unpaged: <id>`), a GraphQL operation on a shape whose `send` is not `variables`, or

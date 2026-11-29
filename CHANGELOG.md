@@ -35,6 +35,20 @@ Nothing here is released yet.
   `redirectUri` to `refreshGrant` for either (the type requires it), the one each connection was made with. A
   different one is answered `invalid_grant`, which the engine reads as a revoked grant: it throws `GrantRevoked` and
   deletes nothing.
+- Breaking: a `nextUrl` walk may end on a `more` flag. Recurly's lists now walk every page and return an async
+  iterator of records: an app reads them with `for await` where it read `data`, `has_more` and `next` before.
+- New: `json: true` sends `{}` on a declared request with no body parameter (identify, a request revoke, an
+  operation).
+- New entries: Anrok (finance): customers (list, get, create), transactions (list, get), products and product tax
+  categories. Every request is a POST with a JSON body, `{}` where none is named. `transactions.list` takes no filter
+  (its page refuses a cursor beside one), so it walks every transaction.
+- Unthread's and Ortto's identify send `{}` as their JSON body, as their pages give that request a JSON object body.
+  Nothing an app calls or reads changes.
+- Constant Contact retries a read's 429 once, after its `Retry-After`, else a second (one past the engine's 60-second
+  cap is reported), unless it is the day's quota (`error_key` `quota_exceeded`), which is still reported at once
+  (`rate_limited`); before, every 429 was reported at once. A read's 408, 500, 502, 503 or 504 (a 501 or a 505 is
+  reported at once) or dropped connection is now retried once too. An app that retried a read's per-second 429 itself
+  may stop: such a read now answers after that wait, or fails after the library's one retry.
 - New: a webhook may sign a timestamp whose age it never compares (`timestamp.unchecked`), where the page asks no check;
   the timestamp must still be epoch digits (15 at most), and any other text is refused. A replay of the same bytes then
   verifies: an app dedupes on `deliveryId` where the entry declares one. Qonto and Dixa verify their webhooks.

@@ -97,3 +97,15 @@ test('a walk with first sends it on the first request, as a query string or a JS
   await expect(read(api.messages.search({ size: 2 }))).resolves.toEqual(all);
   expect(world.seen.map(call => `${new URL(call.url).search}${call.body}`)).toEqual(['?offset=0', '?offset=2', '{"size":2,"start":1}', '{"size":2,"start":3}']);
 });
+
+const flagged = defineProvider({ id: 'flagged', name: 'Flagged', auth: [{ kind: 'key' }], http: { baseUrl: 'https://api.mech.test' },
+  paging: { next: { kind: 'nextUrl', next: 'next', more: 'has_more' } },
+  operations: { 'accounts.list': { path: '/accounts', paging: 'next', records: 'data', result: { data: [{ id: 'string' }] } } } });
+
+test('a next-link walk with `more` stops on `has_more: false` though page two still names a link', async () => {
+  world.script(any, body('{"has_more":true,"next":"https://api.mech.test/accounts?cursor=c2","data":[{"id":"a"}]}'),
+    body('{"has_more":false,"next":"https://api.mech.test/accounts?cursor=c3","data":[{"id":"b"}]}'),
+    body('{"has_more":false,"next":null,"data":[{"id":"c"}]}'));
+  await expect(read(client(flagged, { token: 'k', fetch: world.fetch }).accounts.list())).resolves.toEqual([{ id: 'a' }, { id: 'b' }]);
+  expect(world.seen.map(call => call.url)).toEqual(['https://api.mech.test/accounts', 'https://api.mech.test/accounts?cursor=c2']);
+});

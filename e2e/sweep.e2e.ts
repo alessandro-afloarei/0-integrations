@@ -118,17 +118,21 @@ describe.each(signIns)('$label', ({ entry, kind, first, one, label }) => {
     });
   }
 
-  // The first read: a GET the entry does not declare a write (a call that spends credits is never retried).
-  const read = operations.find(([, op]) => !('graphql' in op) && (op.method ?? 'GET') === 'GET' && (op.kind ?? 'read') === 'read');
+  // The first read by the engine's own rule: its `kind`, else a GET that is no GraphQL query (a POST or a GraphQL read
+  // included; a call that spends credits is a write, never retried).
+  const read = operations.find(([, op]) => (op.kind === undefined ? !('graphql' in op) && (op.method ?? 'GET') === 'GET' : op.kind === 'read'));
   if (read) {
     const retries = one.http.retry !== undefined && one.http.retry.limit !== 0;
     test(retries ? 'retries a 429 that states its wait' : 'reports a 429, declaring no retry', async () => {
-      world.script(asked => asked.method === 'GET', (_request, response) => {
+      // The read's own first request is answered 429: a 200 after it is the read sent again.
+      let played = false;
+      world.script(asked => !credential(asked) && sentFor(read[1])(asked), (_request, response) => {
+        played = true;
         response.writeHead(429, { 'retry-after': '0.01', 'content-type': 'application/json' }).end('{}');
       });
-      const before = world.seen.length;
       const response = await call(read[0], sampleArgs(read[1]));
-      if (retries) expect([response.status, world.seen.slice(before).filter(asked => asked.method === 'GET').length >= 2]).toEqual([200, true]);
+      expect(played).toBe(true);
+      if (retries) expect(response.status).toBe(200);
       else expect([response.status, await response.json()]).toEqual([429, { error: 'rate_limited' }]);
     });
   } else test.skip('is not sent a 429: the sign-in has no read to call');
