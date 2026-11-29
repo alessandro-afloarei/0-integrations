@@ -985,7 +985,10 @@ type Shape = 'string' | 'integer' | 'number' | 'boolean' | 'unknown' | 'bytes' |
   an app's own with `multipart_unplaced: <id>`).
 - A `body` parameter of type `'bytes'` is the whole body: the operation's only `body` parameter, never beside `json` or
   `multipart`, sent as the `Blob`'s bytes with `content-type` the `Blob`'s `type`, else `application/octet-stream`,
-  over the entry's and the app's, and `content-length` its size.
+  over the entry's and the app's, and `content-length` its size. A request whose body is a file's bytes (a raw body or
+  a multipart one) is a write whatever its `kind` or the caller's `idempotent` says: never retried, never sent again
+  after a 429 or a 5xx, and never held in memory for a resend. A `'bytes'` parameter never stands on a `kind: 'read'`
+  operation (the table test refuses one, and `client()` refuses an app's own with `param_unplaced`).
 - `segments: true` on a `path` parameter fills its placeholder with the value split on `/`, each part encoded, joined by
   `/`; an empty part, `.` or `..` is `param_invalid: <name>` before anything is sent.
 - A path's `{name}` must be a declared `path` parameter, and a shape constant is written `as const` (widened, its
