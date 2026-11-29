@@ -1114,10 +1114,14 @@ describe('a chosen accounts host beside the API host the token answer names', ()
     expect(http.calls).toHaveLength(1);
   });
 
-  it("hostile: a caller's `apiDomain` is ignored: identify goes where the token answer says", async () => {
+  it("hostile: a caller's `apiDomain` is ignored: identify goes where the token answer says, the client id and secret each read once, zero refresh token reads and two requests", async () => {
     const http = answering(eu.apiDomain);
-    expect((await finish(http.fetch, { ...eu, apiDomain: 'evil.test' })).values).toEqual(eu);
-    expect(http.calls.map(call => new URL(call.url).host)).toEqual(['accounts.zoho.eu.test', 'www.zohoapis.eu.test']);
+    const { reads, client: counted } = counting();
+    const connected = await finishConnect(zoho, { client: counted, code: 'c', redirectUri: callback, codeVerifier: 'v'.repeat(43), values: { ...eu, apiDomain: 'evil.test' } as never,
+      fetch: http.fetch, onRevokeFailed: (error: unknown) => { throw error; } });
+    expect(connected.values).toEqual(eu);
+    expect({ clientId: reads.clientId, secret: reads.secret, refresh: reads.refresh, requests: http.calls.map(call => new URL(call.url).host) })
+      .toEqual({ clientId: 1, secret: 1, refresh: 0, requests: ['accounts.zoho.eu.test', 'www.zohoapis.eu.test'] });
   });
 
   it('beside an `http.bases` value it splits: host_split before anything is sent', async () => {
@@ -1618,10 +1622,11 @@ describe("a later sign-in's own `save`", () => {
       ['/accounts', undefined], ['/v2/projects', '11'], ['/v2/users/me', '12']]);
   });
 
-  it('refuses an own `save` on the first sign-in, as any own part there, with zero requests', async () => {
+  it('refuses an own `save` on the first sign-in, as any own part there, with zero client id reads and zero requests', async () => {
     const first = { ...piped, auth: [{ ...piped.auth[0], save: {} }] } as unknown as Entry;
     const http = answering();
-    await expect(startConnect(first, start)).rejects.toThrow(new TypeError('sign_in_own_first: piped'));
-    expect(http.calls).toHaveLength(0);
+    let reads = 0;
+    await expect(startConnect(first, { ...start, get clientId() { reads += 1; return 'client'; } })).rejects.toThrow(new TypeError('sign_in_own_first: piped'));
+    expect({ reads, requests: http.calls.length }).toEqual({ reads: 0, requests: 0 });
   });
 });

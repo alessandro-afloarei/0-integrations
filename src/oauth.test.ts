@@ -1507,18 +1507,24 @@ describe('a token request that sends an authorize parameter again (`repeat`)', (
       .toEqual([['r'], ['refresh_token'], ['cid'], 'https://app.test/cb', false, 1]);
   });
 
-  test("hostile: on an entry that repeats `scope`, an authorize URL asking other scopes is scopes_fixed before the URL is built", () => {
-    expect(() => authorizeUrl(repeating, { clientId: 'cid', redirectUri: 'https://app.test/cb', scopes: ['a.read'], state: 's', codeChallenge: 'c' }))
+  test("hostile: on an entry that repeats `scope`, an authorize URL asking other scopes is scopes_fixed before the URL is built, the client id read once for its URL, zero client secret reads and zero requests", () => {
+    const sent = vi.spyOn(globalThis, 'fetch');
+    const { reads, app } = counted();
+    expect(() => authorizeUrl(repeating, { get clientId() { return app.clientId; }, redirectUri: 'https://app.test/cb', scopes: ['a.read'], state: 's', codeChallenge: 'c' }))
       .toThrow(new TypeError('scopes_fixed: rep'));
+    expect({ ...reads, requests: sent.mock.calls.length }).toEqual({ clientId: 1, clientSecret: 0, refresh: 0, requests: 0 });
+    sent.mockRestore();
   });
 
-  test('hostile: a short grant on a repeating entry is scope_missing at connect, and the fresh grant revoked (two requests)', async () => {
+  test('hostile: a short grant on a repeating entry is scope_missing at connect, and the fresh grant revoked, the client secret read once, zero refresh token reads and two requests', async () => {
     const revoking = defineProvider({ ...repeating, revoke: { url: 'https://once.rep.test/revoke', token: ['refresh'] } });
     const http = fakeFetch([{ url: 'https://once.rep.test/token', respond: () => Response.json({ access_token: 'a', refresh_token: 'r', token_type: 'bearer', scope: 'a.read', endpoint: 'acme.rep.test' }) },
       { url: 'https://once.rep.test/revoke', respond: () => new Response(null, { status: 200 }) }]);
-    await expect(finishConnect(revoking, { client, code: 'c', redirectUri: 'https://app.test/cb', codeVerifier: 'v'.repeat(43), fetch: http.fetch, onRevokeFailed: () => undefined }))
+    const { reads, app } = counted();
+    await expect(finishConnect(revoking, { client: app, code: 'c', redirectUri: 'https://app.test/cb', codeVerifier: 'v'.repeat(43), fetch: http.fetch, onRevokeFailed: () => undefined }))
       .rejects.toEqual(new ProviderHttpError('rejected', null, 'scope_missing'));
-    expect(http.calls.map(call => call.url)).toEqual(['https://once.rep.test/token', 'https://once.rep.test/revoke']);
+    expect({ clientSecret: reads.clientSecret, refresh: reads.refresh, requests: http.calls.map(call => call.url) })
+      .toEqual({ clientSecret: 1, refresh: 0, requests: ['https://once.rep.test/token', 'https://once.rep.test/revoke'] });
   });
 });
 
