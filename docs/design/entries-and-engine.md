@@ -121,7 +121,8 @@ and raw calls.
     filled and checked as every header value is. In a catalogue entry it stands nowhere else: the table test refuses an
     optional field in a base, a URL, `send`, a body, a query or a header value with other text, so a credential, a host
     or a path never depends on whether a value was typed. In an app's own entry, where the field stands anywhere else a
-    blank value is `template_missing`, and nothing is sent. `startConnect`'s form carries `optional`.
+    blank value is `template_missing`, and nothing is sent. `startConnect`'s form carries `optional`. An entry whose
+    plain fields are all optional takes its calls without `values`, and a call on any entry may leave an optional key out.
     Each is filled from the connection's
     `values` on every request the entry's headers go to (a call, its redirect hops, a request revoke, a `token`
     sign-in's token request), before the token is read and before anything is sent; a missing or blank value is
@@ -508,8 +509,9 @@ type TokenRequest = { url: Template; body: Record<string, Template>; json?: true
     the token until it is passed back as refused or a call comes within 60 seconds of its expiry, or after it (that
     call requests a new one; nothing renews by itself), concurrent calls share one
     request, and a failed request is not kept. It applies no field's `default`, so an app passes it, and `client`, the
-    connection's `values` as `finishConnect` returned them: required for an entry with a plain field, optional with
-    only saved keys, empty with neither. Each token request reads only the declared plain and saved values, each once,
+    connection's `values` as `finishConnect` returned them: required for an entry with a plain field that is not
+    optional, optional with only optional fields or saved keys, empty with neither. Each token request reads only the
+    declared plain and saved values, each once,
     and checks every URL of the entry, its headers and its credential template with them before a secret is read (a
     kept segment `..`, or a kept value of another type, is refused there, the token never requested: a stand-in takes
     the place only of a saved value not given); a secret field's name in `values` is never read.
@@ -1295,7 +1297,7 @@ The core functions keep their names and take an entry. `ProviderDefinition`, `./
 | `catalogue` (new) | `defineProvider`, the entry types, the template and path helpers. |
 | `http` (internal) | `createClient(entry, options)` reads `auth.send`, `http`, `errors`, `rateLimit` from the entry, and `classify` interprets the declared rules. `./http` is no longer a subpath: `client` is the public client. |
 | `connect` | `startConnect(entry, …)` and `finishConnect(entry, …)` run any entry: a form or OAuth 2; an OAuth 2 start takes and returns the plain `values`, and its finish takes them back. The scopes are the entry's; `requireGranted` compares the grant with them and refuses a short one as `rejected` (`scope_missing`). Identify is generic. A failed identify revokes the fresh grant unless `reusesGrant`. `finishConnect` returns `{ secret, values, account }`, typed from the entry. Its `fetch` is optional, defaulting as `client`'s. |
-| `oauth`, `credentials` | Driven by the entry. `refreshGrant(entry, client, refreshToken, { values, redirectUri?, fetch? })`. `revokeGrant(entry, { accessToken?, refreshToken?, client?, values, fetch? })` is the one revoke (`client` only for an RFC 7009 or a `client` revoke, or a request revoke whose headers name `{clientId}`); both take the connection's `values`, required for an entry with a plain field, optional with only saved keys, empty with neither: by RFC 7009, by request or signed by the client, as the entry declares; a 2xx, `invalid_grant`, a revoked grant and the entry's `goneErrors` are done, and an RFC 7009 revoke's 404 (a request or `client` revoke's 404 is a missing route, `not_found`); a `client` revoke counts `invalid_grant` only on a 400 or a 401 and a 2xx naming an RFC 6749 error as `request_failed`, and it and a request revoke read a 3xx, a 429 and a 5xx by their status and headers alone, before the body. |
+| `oauth`, `credentials` | Driven by the entry. `refreshGrant(entry, client, refreshToken, { values, redirectUri?, fetch? })`. `revokeGrant(entry, { accessToken?, refreshToken?, client?, values, fetch? })` is the one revoke (`client` only for an RFC 7009 or a `client` revoke, or a request revoke whose headers name `{clientId}`); both take the connection's `values`, required for an entry with a plain field that is not optional, optional with only optional fields or saved keys, empty with neither: by RFC 7009, by request or signed by the client, as the entry declares; a 2xx, `invalid_grant`, a revoked grant and the entry's `goneErrors` are done, and an RFC 7009 revoke's 404 (a request or `client` revoke's 404 is a missing route, `not_found`); a `client` revoke counts `invalid_grant` only on a 400 or a 401 and a 2xx naming an RFC 6749 error as `request_failed`, and it and a request revoke read a 3xx, a 429 and a 5xx by their status and headers alone, before the body. |
 | `paginate` | Unchanged. The walker for the declared shapes is built on it. |
 | `webhooks` | `challengeAnswer(entry.webhook, request, secret)`, then `verifyWebhook(entry.webhook, request, secret)` and `deliveryId(entry.webhook, request)`, or `eventIds` for a delivery of many events. |
 | `client` (new) | `client(entry, options)` takes the HTTP client's options (`token`, `values?`, `clientId?`, `baseUrl?`, `headers?`, `minIntervalMs?`, `beforeRequest?`, `fetch?`; `clientId` required where the entry's sign-in is OAuth 2 and its headers name `{clientId}`) and returns the typed operations, plus `json`, `request` and `paginate` for raw calls. `token` is a string or a function that renews it; a missing or blank one is refused when a request needs it (`token_missing`). `fetch` is the global one by default, or `guardedFetch` for an entry whose host is typed. |

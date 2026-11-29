@@ -192,7 +192,10 @@ type Saved<E extends Entry> = E extends { save: infer S } ? keyof S & string : n
 /** A form entry's secret fields, and its plain fields, by name. */
 export type Secrets<E extends Entry> = Keyed<E, Extract<Fields<E>, { secret: true }>['name'], string>;
 type PlainFields<E extends Entry> = Exclude<Fields<E>, { secret: true }>;
-export type Plain<E extends Entry> = E extends Entry ? Keyed<E, PlainFields<E>['name'], string> : never;
+type Optional<E extends Entry> = Extract<PlainFields<E>, { optional: true }>;
+/** An optional field's key may be left out, so a call on an entry whose plain fields are all optional takes no `values`. */
+export type Plain<E extends Entry> = E extends Entry ? [Optional<E>] extends [never] ? Keyed<E, PlainFields<E>['name'], string>
+  : Keyed<E, Exclude<PlainFields<E>, Optional<E>>['name'], string> & Partial<Keyed<E, Optional<E>['name'], string>> : never;
 /** The plain values a finish takes: a field with a default, or an optional one, may be left out. */
 type Blankable = { default: string } | { optional: true };
 export type Entered<E extends Entry> = Unnamed<E> extends true ? Values : Keyed<E, Exclude<PlainFields<E>, Blankable>['name'], string>

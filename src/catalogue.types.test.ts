@@ -211,6 +211,68 @@ async function valuesWide(wide: Entry, own: OAuthClient, refreshToken: string, c
   authorizeUrl(either, { ...start, values: { site: 's' } });
 }
 
+/** Plain fields a person may leave blank: an OAuth 2 entry and a token entry with only an optional one, then each with a
+ * required one beside it. */
+const blankable = defineProvider({ id: 'blankable', name: 'Blankable', fields: [{ name: 'parent', title: 'Parent', optional: true }],
+  auth: [{ kind: 'oauth2', authorizeUrl: 'https://auth.blankable.test/authorize', tokenUrl: 'https://auth.blankable.test/token' }],
+  scopes: { default: [] }, http: { baseUrl: 'https://api.blankable.test', headers: { 'x-parent': '{parent}' } },
+  identify: { request: { path: '/me' }, id: 'id' } });
+const mixed = defineProvider({ ...blankable, id: 'mixed', fields: [{ name: 'site', title: 'Site' }, { name: 'parent', title: 'Parent', optional: true }] });
+const blankToken = defineProvider({ ...blankable, id: 'blank-token',
+  fields: [{ name: 'clientSecret', title: 'Secret', secret: true }, { name: 'parent', title: 'Parent', optional: true }],
+  auth: [{ kind: 'token', request: { url: 'https://auth.blankable.test/token', body: { secret: '{clientSecret}' } } }] });
+const mixedToken = defineProvider({ ...blankToken, id: 'mixed-token', fields: [...blankToken.fields, { name: 'site', title: 'Site' }] });
+
+// Never called: the types are the test.
+async function valuesBlankable(own: OAuthClient, refreshToken: string, connected: Connected<typeof blankable>, fetch: typeof globalThis.fetch) {
+  const start = { clientId: 'c', redirectUri: 'https://app.test/cb', state: 's', scopes: [], codeChallenge: 'c' };
+  const exchange = { code: 'c', redirectUri: 'https://app.test/cb' };
+  // Only an optional field: each call takes no values, empty ones, the field, or the connection's own.
+  authorizeUrl(blankable, start);
+  authorizeUrl(blankable, { ...start, values: {} });
+  authorizeUrl(blankable, { ...start, values: { parent: 'p' } });
+  await exchangeCode(blankable, own, exchange);
+  await exchangeCode(blankable, own, { ...exchange, values: { parent: 'p' } });
+  await refreshGrant(blankable, own, refreshToken);
+  await refreshGrant(blankable, own, refreshToken, { fetch });
+  await refreshGrant(blankable, own, refreshToken, { values: {} });
+  await refreshGrant(blankable, own, refreshToken, { values: { parent: 'p' } });
+  await refreshGrant(blankable, own, refreshToken, { values: connected.values });
+  await revokeGrant(blankable, { accessToken: 'a', fetch });
+  await revokeGrant(blankable, { accessToken: 'a', values: { parent: 'p' } });
+  await startConnect(blankable, { clientId: 'c', redirectUri: 'https://app.test/cb', state: 's' });
+  await finishConnect(blankable, { client: own, ...exchange, onRevokeFailed: () => undefined });
+  tokenSource(blankToken, { secret: { clientSecret: 's' } });
+  tokenSource(blankToken, { secret: { clientSecret: 's' }, values: {} });
+  tokenSource(blankToken, { secret: { clientSecret: 's' }, values: { parent: 'p' } });
+  await finishConnect(blankToken, { secret: { clientSecret: 's' } });
+  client(blankable, { token: 't' });
+  // @ts-expect-error a key the entry does not declare
+  await refreshGrant(blankable, own, refreshToken, { values: { site: 's' } });
+  // A required field beside an optional one: `values` is required, the optional key in it is not.
+  // @ts-expect-error the site is required
+  authorizeUrl(mixed, start);
+  authorizeUrl(mixed, { ...start, values: { site: 's' } });
+  // @ts-expect-error the site is required
+  await exchangeCode(mixed, own, exchange);
+  // @ts-expect-error the site is required
+  await refreshGrant(mixed, own, refreshToken, { fetch });
+  // @ts-expect-error the site is required
+  await refreshGrant(mixed, own, refreshToken, { values: { parent: 'p' } });
+  await refreshGrant(mixed, own, refreshToken, { values: { site: 's' } });
+  await refreshGrant(mixed, own, refreshToken, { values: { site: 's', parent: 'p' } });
+  // @ts-expect-error the site is required
+  await revokeGrant(mixed, { accessToken: 'a' });
+  await revokeGrant(mixed, { accessToken: 'a', values: { site: 's' } });
+  // @ts-expect-error the site is required
+  await startConnect(mixed, { clientId: 'c', redirectUri: 'https://app.test/cb', state: 's' });
+  // @ts-expect-error the site is required
+  tokenSource(mixedToken, { secret: { clientSecret: 's' } });
+  tokenSource(mixedToken, { secret: { clientSecret: 's' }, values: { site: 's' } });
+  // @ts-expect-error the site is required
+  await finishConnect(mixedToken, { secret: { clientSecret: 's' } });
+}
+
 /** OAuth 2 on a cloud host, then a key with its own fields, base on a host the person types, and identify. */
 const owned = defineProvider({ id: 'owned', name: 'Owned',
   auth: [{ kind: 'oauth2', authorizeUrl: 'https://cloud.owned.test/authorize', tokenUrl: 'https://cloud.owned.test/token' },
@@ -349,6 +411,6 @@ function literals() {
 }
 
 test('the narrowed types compile', () => {
-  expect([narrowed, stored, typedHost, valuesByEntry, valuesWide, ownTypes, clientByEntry, literals].every(item => typeof item === 'function')).toBe(true);
+  expect([narrowed, stored, typedHost, valuesByEntry, valuesWide, valuesBlankable, ownTypes, clientByEntry, literals].every(item => typeof item === 'function')).toBe(true);
   expect(mailed.auth.map(auth => auth.kind)).toEqual(['oauth2', 'key']);
 });
