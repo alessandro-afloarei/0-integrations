@@ -25,6 +25,12 @@ export const orb = defineProvider({
   auth: [{ kind: 'key' }],
   http: { baseUrl: 'https://api.withorb.com/v1', retry: {} },
   identify: { request: { path: '/ping' } },
+  // `v1=` and the hex HMAC of `v1:{X-Orb-Timestamp}:{raw request body}`; "The header may carry several space-separated
+  // signatures during a secret rotation"; the ISO 8601 timestamp is checked, as the page asks, within the five minutes
+  // (it states no window): https://docs.withorb.com/api-reference/orb-openapi.json. Deduped on the event's `id`:
+  // https://docs.withorb.com/integrations-and-exports/webhooks/delivery
+  webhook: { kind: 'hmac', header: 'x-orb-signature', part: 'v1', between: ' ', signed: 'v1:{timestamp}:{body}',
+    timestamp: { header: 'x-orb-timestamp', unit: 'iso8601' }, deliveryId: { body: ['id'] } },
   paging: { cursor: { kind: 'cursor', next: 'pagination_metadata.next_cursor', more: 'pagination_metadata.has_more',
     send: { query: 'cursor' } } },
   operations: {

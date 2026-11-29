@@ -2,8 +2,7 @@ import { defineProvider } from '../catalogue.js';
 
 /** Paddle Billing: an API key, live or sandbox, each with its own account, keys and host:
  * https://developer.paddle.com/sdks/sandbox. A 429 states its Retry-After:
- * https://developer.paddle.com/api-reference/about/rate-limiting. Webhooks sign `ts:body` in pieces split on `;`, not
- * declared: https://developer.paddle.com/webhooks/about/signature-verification */
+ * https://developer.paddle.com/api-reference/about/rate-limiting */
 const hosts = ['api.paddle.com', 'sandbox-api.paddle.com'] as const;
 const customer = { id: 'string', 'name?': 'string', email: 'string', status: 'string', 'locale?': 'string',
   created_at: 'string', updated_at: 'string' } as const;
@@ -28,6 +27,11 @@ export const paddle = defineProvider({
   // https://developer.paddle.com/api-reference/about/versioning
   http: { baseUrl: 'https://{apiHost}', host: hosts, headers: { 'paddle-version': '1' }, retry: {} },
   errors: { detail: 'error.code' },
+  // `ts=…;h1=…`, split on `;` then on `=`, one `h1` per secret during a rotation, over `{ts}:{body}`; checked within the
+  // five seconds its SDKs default to: https://developer.paddle.com/webhooks/about/signature-verification. Deduped on
+  // `event_id`: https://developer.paddle.com/webhooks/about/how-webhooks-work
+  webhook: { kind: 'hmac', header: 'paddle-signature', part: 'h1', between: ';', signed: '{timestamp}:{body}',
+    timestamp: { part: 'ts', toleranceSeconds: 5 }, deliveryId: { body: ['event_id'] } },
   identify: { request: { path: '/customers', query: { per_page: '1' } } },
   // A list pages from its last entity's id: https://developer.paddle.com/api-reference/about/pagination
   paging: { list: { kind: 'last', next: 'id', send: { query: 'after' }, list: 'data', more: 'meta.pagination.has_more' } },
