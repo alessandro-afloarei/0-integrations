@@ -20,8 +20,9 @@ An entry's `webhook` declares the scheme: the header, what is signed, SHA-256 or
 for a header of `name=value` pieces such as Stripe's `t=…,v1=…` the piece that holds a signature (`part`) and the one
 that holds the timestamp (`timestamp: { part }`). Any `v1` may match, so Stripe's rolling secrets pass, and other pieces
 are ignored. The pieces are split on `between`: `,` by default, a space for Orb's `v1=… v1=…` during a secret rotation,
-`;` for Paddle's `ts=…;h1=…`, so a header sent twice (joined by `, `) is read as two pieces. With `between` and no
-`part`, every piece is a signature (a comma-separated list of digests), trimmed of spaces and tabs. A timestamp outside its tolerance (five minutes by default) and a signature header over 8 KiB are
+`;` for Paddle's `ts=…;h1=…`. With `between` and no `part`, every piece is a signature (a comma-separated list of
+digests), trimmed of spaces and tabs. A header sent as several lines is read as the platform joins them, with `, `;
+with another separator only what that separator splits is compared. A timestamp outside its tolerance (five minutes by default) and a signature header over 8 KiB are
 `false`. `{timestamp}` is signed exactly when a timestamp is declared, and `{body}` is always signed: the catalogue's
 table test refuses an entry that breaks either, and `verifyWebhook` is `false` for an app's own declaration whose
 `signed` lacks `{body}`, or lacks `{timestamp}` beside a declared timestamp. A timestamp is epoch seconds unless its
