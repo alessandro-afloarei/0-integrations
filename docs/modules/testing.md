@@ -65,7 +65,9 @@ password); for an OAuth 2 entry, the access token its token URL gives.
   a list one element (enough elements for a `records` path through a later one, `boards.1.items`), an operation with
   no `result` `{}`. A paged operation answers two pages by its shape and then
   ends: a cursor, a page number, an offset, the last record's value, a `Link` header or a next link, each where its
-  shape reads it. An answer on identify's method and path, the app's or the derived one, also holds identify's answer,
+  shape reads it. With `more`, a next link's page two keeps its link and sets the flag false, so only the flag ends
+  the walk. A request declared `json` (an operation, identify, a request revoke) is answered only when its body is a
+  JSON object sent with a JSON content type, else 400 `{ "error": "invalid_request" }`. An answer on identify's method and path, the app's or the derived one, also holds identify's answer,
   since one request answers both: `account`, when given, wins at its own keys; else the default kit values fill only
   the paths the answer leaves empty. A `save` key read from
   identify's answer that `values` leaves out is the value the fake answers there. `expiresIn` sets the token answers'
