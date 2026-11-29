@@ -2,7 +2,7 @@ import { defineProvider } from '../catalogue.js';
 
 /** Linear: OAuth 2, an app private to its workspace until made public (https://linear.app/developers/oauth-app-manifests),
  * or a personal key, bare; a 429 with `Retry-After` (https://linear.app/developers/rate-limiting). Webhooks: hex HMAC-SHA256
- * of the body in `Linear-Signature`; its `webhookTimestamp` is in ms, so refuse one over a minute old yourself
+ * of the body in `Linear-Signature`; the body's `webhookTimestamp`, in ms, within a minute
  * (https://linear.app/developers/webhooks). Types: https://raw.githubusercontent.com/linear/linear/master/packages/sdk/src/schema.graphql */
 const fields = 'id title url state { id name } team { id } createdAt updatedAt';
 const issue = { id: 'string', title: 'string', url: 'string', state: { id: 'string', name: 'string' }, team: { id: 'string' },
@@ -27,7 +27,7 @@ export const linear = defineProvider({
   identify: { request: { graphql: 'query Me { viewer { id name email } }' }, id: 'data.viewer.id',
     name: ['data.viewer.name', 'data.viewer.email'] },
   errors: { detail: 'errors.0.extensions.code', failed: { path: 'errors.0' } },
-  webhook: { kind: 'hmac', header: 'linear-signature' },
+  webhook: { kind: 'hmac', header: 'linear-signature', timestamp: { path: 'webhookTimestamp', unit: 'epochMs', toleranceSeconds: 60 } },
   operations: {
     'issues.list': { docs: 'https://linear.app/developers/pagination', kind: 'read', paging: 'issues', records: 'data.issues.nodes',
       graphql: `query Issues($teamId: ID!, $first: Int, $after: String) { issues(filter: { team: { id: { eq: $teamId } } }, first: $first, after: $after) { nodes { ${fields} } pageInfo { hasNextPage endCursor } } }`,
