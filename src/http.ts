@@ -535,7 +535,8 @@ export function createClient(entry: Entry, input: HttpOptions, beforeSave = fals
     }
     if (named === undefined) base ??= { url: baseUrl, origin }; // every check passed
     // A GET is a read unless the caller says otherwise (an operation declared a write). A file's bytes (a raw or a
-    // multipart body) are a write whatever the caller says: never sent again, and never held for a resend.
+    // multipart body) are a write whatever the caller says: never retried, and never held in memory (a renewal or a
+    // same-origin 307 or 308 sends the same bytes again).
     const read = (idempotent ?? method === 'GET') && !signal && !(body instanceof Blob);
     const prepared = { method, headers, body, limit: read ? retry.limit : 0, signal, download };
     await input.beforeRequest?.(new URL(url));

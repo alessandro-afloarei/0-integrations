@@ -162,10 +162,12 @@ suite proves; their own tests prove them.
 Beside the sweep, `e2e/mechanisms/` holds one file per engine concern that only a real exchange shows:
 
 - `redirects`: a same-origin 307 followed with its body and credential, another origin never but for a download's bare
-  hop, five hops at most;
+  hop (no query credential on it, a `Location` holding the token or the Basic value refused, the other host's error
+  never the provider's, a POST download's 307 refused), five hops at most;
 - `bodies`: chunks, compression, a body cut midway, a reset retried on a read alone, error bodies past 10 MiB, a
   multipart body and a 64 MiB file sent with their lengths and sent again whole;
-- `downloads`: a file's bytes read whole by the caller however slowly they arrive, and a body cut short an error;
+- `downloads`: a file's bytes read whole by the caller however slowly they arrive, 64 MiB read through without the
+  memory growing by its size, and a body cut short an error;
 - `time`: a timeout and an abort that close the socket, a stated wait, a wait past the cap, pacing;
 - `webhook-bytes`: a delivery verified over the bytes sent, and a body past the app's cap left unread;
 - `guard`: with no fetch of the app's, a typed host on the loopback refused before anything is sent.

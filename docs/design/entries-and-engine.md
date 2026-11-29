@@ -967,21 +967,27 @@ type Shape = 'string' | 'integer' | 'number' | 'boolean' | 'unknown' | 'bytes' |
   carrying nothing the call set: no credential (no header, no Basic, no query parameter), none of the entry's
   `http.headers`, the app's `headers` or the call's header arguments. A name of the query credential that the
   provider's `Location` repeats is dropped from the hop's URL, the rest of its query sent as written, and a `Location`
-  to another origin that holds the token itself (in its query, its path, after its `#` or in its host, raw or
-  percent-encoded, in any case) is `redirect_refused`, nothing sent there. The hop is `https` with no username or password,
+  to another origin that holds the credential in any form the request sent it (the token itself; the credential
+  header's whole value and its part after the scheme word, a Basic pair's base64; each query credential's value; with or
+  without a base64 padding), in its query, its path, after its `#` or in its host, raw or percent-encoded, in any case,
+  is `redirect_refused`, nothing sent there. The forms are read from what the request carries, never from the kind of
+  sign-in, so a new way of sending a credential is covered as it is added. The hop is `https` with no username or password,
   goes through the address guard unless the app passes its own `fetch` (a blocked address literal is refused whatever
   fetch sends it), and counts toward the five hops; once a hop has
   left the origin, no later hop carries the credential, even one that comes back. Such a hop is sent once, never
   retried, and a non-2xx it answers is `request_failed`, its status kept, detail `redirect_host_answered`: never
   `rejected`, `not_found` (a `notFound: 'null'` operation's `null`) or `rate_limited`, since that host is not the
-  provider. A 307 or 308 of a non-GET download to another origin is refused. Any other call's redirect to another origin is answered unfollowed, as before.
+  provider. A 307 or 308 of a non-GET download to another origin is refused. A non-GET download (a POST) answered a
+  same-origin 307 or 308 sends the same request again, its body and credential with it; a 301, 302 or 303 to another
+  origin is followed as a bodiless GET, as above; a same-origin 301, 302 or 303 is not followed and is answered
+  `request_failed` with its status. Any other call's redirect to another origin is answered unfollowed, as before.
 - `multipart: true` sends an operation's `form` parameters as `multipart/form-data` instead of a URL-encoded form, in
   the order the entry declares them; with no `form` parameter it sends an empty multipart body, as `json: true` sends
   `{}`. A `form` parameter of type `'bytes'` is a file part (a `Blob`; a `File`'s `name` is its filename, else the
   parameter's name); a scalar is a text part; an object or list shape is a text part holding its JSON text. A caller
-  passes bytes as a `Blob` only (sized, read again for a renewal or a same-origin 307 without being held in memory;
-  `fs.openAsBlob(path)` reads from disk as it is sent, so its file must stay unchanged while it is: one rewritten at the
-  same size sends its new bytes, at another size fails); a stream is refused. A `Blob` argument is copied once, where the argument is
+  passes bytes as a `Blob` only (sized, read again for a renewal or a same-origin 307 or 308 without being held in
+  memory; `fs.openAsBlob(path)` reads from disk as it is sent, so its file must stay unchanged while it is: one changed
+  while it is sent fails the read, and a length other than its bytes' is never sent); a stream is refused. A `Blob` argument is copied once, where the argument is
   read, into the platform's own `Blob` (or `File`) over the same bytes, which reads none of them (a file opened from disk
   stays there): no `size`, `type`, `name` or `stream` of a subclass reaches the request, and one whose `size` or `type`
   says other than the platform's (a length its bytes do not have, a type holding CR or LF) is `param_invalid` before
@@ -992,9 +998,11 @@ type Shape = 'string' | 'integer' | 'number' | 'boolean' | 'unknown' | 'bytes' |
   an app's own with `multipart_unplaced: <id>`).
 - A `body` parameter of type `'bytes'` is the whole body: the operation's only `body` parameter, never beside `json` or
   `multipart`, sent as the `Blob`'s bytes with `content-type` the `Blob`'s `type`, else `application/octet-stream`,
-  over the entry's and the app's, and `content-length` its size. A request whose body is a file's bytes (a raw body or
-  a multipart one) is a write whatever its `kind` or the caller's `idempotent` says: never retried, never sent again
-  after a 429 or a 5xx, and never held in memory for a resend. A `'bytes'` parameter never stands on a `kind: 'read'`
+  over the entry's and the app's, and `content-length` its size, any `transfer-encoding` the app or the call set
+  removed (a request framed two ways is read differently by a proxy and a server). A request whose body is a file's bytes (a raw body or
+  a multipart one) is a write whatever its `kind` or the caller's `idempotent` says: never retried after a 429, a 5xx
+  or a network failure, and never held in memory; a token renewal or a same-origin 307 or 308 sends the same bytes
+  again. A `'bytes'` parameter never stands on a `kind: 'read'`
   operation (the table test refuses one, and `client()` refuses an app's own with `param_unplaced`).
 - `segments: true` on a `path` parameter fills its placeholder with the value split on `/`, each part encoded, joined by
   `/`; an empty part, `.` or `..` is `param_invalid: <name>` before anything is sent.

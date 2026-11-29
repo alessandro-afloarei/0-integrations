@@ -170,9 +170,10 @@ An operation's dotted id is a path on the client: `'pages.markdown'` is `api.pag
   without holding it in memory: keep the file unchanged until the call ends), any other a string, a number, a boolean, or an object or list sent as its JSON. A string, a byte array
   or a stream given for a file part is `param_invalid`, and so is a `Blob` whose own `size` or `type` says other than
   its bytes; the request is sent from a copy over the same bytes, read from disk only as it is sent. The body is built once, with its exact length, and sent again as
-  the same bytes on a renewal or a same-origin 307; a multipart call is never retried.
+  the same bytes on a renewal or a same-origin 307 or 308; a multipart call is never retried.
 - A body parameter of type `'bytes'` sends a `Blob` as the whole body, with the `Blob`'s type (else
-  `application/octet-stream`) over any other and its size as the length; a renewal or a same-origin 307 sends it again
+  `application/octet-stream`) over any other and its size as the length (an app's or a call's own `transfer-encoding`
+  is dropped); a renewal or a same-origin 307 or 308 sends it again
   whole. A file's bytes, raw or multipart, are never sent again after a 429, a 5xx or a network failure, whatever the
   operation's `kind`.
 - A download (`result: 'bytes'`) answers the platform `Response`, its body unread: buffer it
@@ -180,7 +181,8 @@ An operation's dotted id is a path on the client: `'pages.markdown'` is `api.pag
   `TypeError('terminated')` and is never sent again. `timeoutMs` bounds the wait for the headers, and the call's
   `signal` the body. A download its provider redirects to another origin (a signed storage host) follows that hop with
   no credential and none of the call's headers, through the address guard unless the app passes its own `fetch`
-  (a query credential's name its `Location` repeats is dropped; a `Location` holding the token is refused), sent
+  (a query credential's name its `Location` repeats is dropped; a `Location` holding the credential in any form the
+  request sent it, the token or a Basic pair's base64 among them, is refused), sent
   once: an error that other host answers is `request_failed`, detail `redirect_host_answered`, never the provider's
   `rejected` or `not_found`; a hop to http, with a username or a password, or a 307 or 308 that would resend a body there, is `request_failed`,
   detail `redirect_refused`, and one to a blocked address literal (`169.254.169.254`) is `address_blocked`, whatever

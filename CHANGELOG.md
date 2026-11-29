@@ -12,12 +12,13 @@ Nothing here is released yet.
   the call's headers, and no later hop carries the credential; an error the other host answers is `request_failed`.
 - New: `multipart: true` sends an operation's form parameters as parts, a file part from a `Blob`, and a `body`
   parameter of type `'bytes'` sends a file's bytes as the whole body. A file is passed as a `Blob` (a `File` is one),
-  never a stream, and a request that carries one is a write, never retried or sent again.
+  never a stream, and a request that carries one is a write: never retried after a 429, a 5xx or a network failure; a
+  token renewal or a same-origin 307 or 308 sends the same bytes again.
 - New: the `storage` category (file storage and sync, object storage, media and asset storage): its entries declare
   nothing that deletes, overwrites, moves, shares or publishes data, and no result names a link to content.
-- New entries: Supabase Storage (it lists buckets, uploads a new object and downloads one; a path in use is refused,
-  and no `x-upsert` header is sent), OneDrive (it downloads a file) and ImageKit (it uploads a private file that never
-  overwrites).
+- New entries: ImageKit (it uploads a private file that never overwrites), OneDrive (it downloads a file) and Supabase
+  Storage (it lists buckets, uploads a new object and downloads one; a path in use is refused, and no `x-upsert` header
+  is sent).
 - Hiver adds a note to a conversation (`notes.create`, a multipart body). Salesloft adds a person to a cadence
   (`cadenceMemberships.create`): the cadence's steps then run, and an email step may email the person; its sign-in also
   asks `cadences:write`.
