@@ -38,7 +38,7 @@ export const breezyhr = defineProvider({
       paging: 'page', params: { ...inPosition, ...pageSize,
         stage_id: { in: 'query', type: 'string', description: 'Only the candidates in this pipeline stage.' } },
       result: [candidate] },
-    'candidates.get': { docs: `${ref}/getcandidate`,
+    'candidates.get': { docs: `${ref}/getcandidate`, notFound: 'null',
       path: '/company/{companyId}/position/{positionId}/candidate/{candidateId}',
       params: { ...inPosition, candidateId: { in: 'path', type: 'string', required: true } }, result: candidate },
     // Adds a sourced candidate to the position's Applied stage. `origin: applied` "emails the candidate a link", so the
