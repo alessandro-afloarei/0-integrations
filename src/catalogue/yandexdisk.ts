@@ -6,9 +6,9 @@ import { defineProvider } from '../catalogue.js';
  * `preview`, `public_url`, `public_key` and `custom_properties`, a folder's children too; none is declared. */
 const ref = 'https://yandex.ru/dev/yandex-360/disk/rest/en/reference';
 const limit = { limit: { in: 'query', type: 'integer', description: '20 by default.' } } as const;
-// A resource's path is its key: no id is documented.
+// A resource's path is its key: no id is documented. Its `md5` is left out.
 const resource = { path: 'string', 'name?': 'string', 'type?': 'string', 'size?': 'integer', 'mime_type?': 'string',
-  'md5?': 'string', 'created?': 'string', 'modified?': 'string' } as const;
+  'created?': 'string', 'modified?': 'string' } as const;
 
 export const yandexdisk = defineProvider({
   id: 'yandexdisk', name: 'Yandex Disk', docs: 'https://yandex.ru/dev/id/doc/en/codes/code-url',

@@ -6,8 +6,9 @@ import { defineProvider } from '../catalogue.js';
  * https://imagekit.io/docs/media-delivery-basic-security#private-files */
 const dam = 'https://imagekit.io/docs/api-reference/digital-asset-management-dam';
 const fileId = { fileId: { in: 'path', type: 'string', required: true, description: 'From the file list.' } } as const;
-const file = { fileId: 'string', 'type?': 'string', 'name?': 'string', 'filePath?': 'string', 'mime?': 'string',
-  'size?': 'number', 'createdAt?': 'string', 'updatedAt?': 'string' } as const;
+const details = { 'name?': 'string', 'filePath?': 'string', 'mime?': 'string', 'size?': 'number', 'createdAt?': 'string',
+  'updatedAt?': 'string' } as const;
+const file = { fileId: 'string', 'type?': 'string', ...details } as const;
 
 export const imagekit = defineProvider({
   id: 'imagekit', name: 'ImageKit', docs: 'https://imagekit.io/docs/api-overview',
@@ -34,8 +35,9 @@ export const imagekit = defineProvider({
         limit: { in: 'query', type: 'integer', description: '1 to 1000, 1000 by default.' } },
       result: [file] },
     'files.get': { docs: `${dam}/managing-assets/get-file-details`, path: '/files/{fileId}/details', params: fileId, result: file },
+    // A version's `type` is left out.
     'versions.list': { docs: `${dam}/managing-assets/list-file-versions`, path: '/files/{fileId}/versions', params: fileId,
-      result: [{ ...file, 'versionInfo?': { 'id?': 'string', 'name?': 'string' } }] },
+      result: [{ fileId: 'string', ...details, 'versionInfo?': { 'id?': 'string', 'name?': 'string' } }] },
     'usage.get': { docs: 'https://imagekit.io/docs/api-reference/account-management-api/get-usage', path: '/accounts/usage',
       params: { startDate: { in: 'query', type: 'string', required: true, description: '`YYYY-MM-DD`, before `endDate`, less than 90 days apart.' },
         endDate: { in: 'query', type: 'string', required: true, description: '`YYYY-MM-DD`, excluded.' } },

@@ -6,9 +6,9 @@ import { defineProvider } from '../catalogue.js';
  * `public_id` and `medias` link are left out. */
 const ref = 'https://docs.wistia.com/reference';
 // A media's `hashed_id` is its id in the API (`medias.get` takes it); it also builds the public HLS address of a media
-// that is not protected.
+// that is not protected. Its `archived` flag is left out.
 const media = { id: 'integer', 'hashed_id?': 'string', 'name?': 'string', 'type?': 'string', 'status?': 'string',
-  'created?': 'string', 'updated?': 'string', 'duration?': 'number', 'archived?': 'boolean' } as const;
+  'created?': 'string', 'updated?': 'string', 'duration?': 'number' } as const;
 const pageSize = { per_page: { in: 'query', type: 'integer', description: 'At most 100, also the default.' } } as const;
 
 export const wistia = defineProvider({
