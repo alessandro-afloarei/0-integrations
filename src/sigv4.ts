@@ -28,10 +28,10 @@ export function canonicalize(url: URL): void {
 }
 
 /** The canonical request of a request as it is sent: its method, its path and its query's pairs as written (sorted),
- * each signed header (`host` from the URL) trimmed with its inner runs of spaces one, a blank line, the names, and the
- * payload's hash from `x-amz-content-sha256`. */
+ * each signed header (`host` from the URL) trimmed of spaces and tabs with each inner run of them one space, a blank
+ * line, the names, and the payload's hash from `x-amz-content-sha256`. */
 export function canonicalRequest(method: string, url: URL, headers: Headers, signed: readonly string[]): string {
-  const value = (name: string) => (name === 'host' ? url.host : headers.get(name) ?? '').trim().replace(/ {2,}/gu, ' ');
+  const value = (name: string) => (name === 'host' ? url.host : headers.get(name) ?? '').replace(/^[ \t]+|[ \t]+$/gu, '').replace(/[ \t]+/gu, ' ');
   return [method, url.pathname, joined(pairsOf(url.search)), ...signed.map(name => `${name}:${value(name)}`), '', signed.join(';'),
     headers.get('x-amz-content-sha256') ?? ''].join('\n');
 }

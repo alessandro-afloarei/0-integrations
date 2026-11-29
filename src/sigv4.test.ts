@@ -42,6 +42,14 @@ describe('the signature, step by step', () => {
     expect(canonicalRequest('GET', url, headers, names)).toBe(canonical);
   });
 
+  // Written by hand from the scheme's rule: sequential spaces and tabs are one space, the value trimmed of both.
+  const tabbed = new Headers({ 'x-amz-content-sha256': EMPTY, 'x-amz-date': '20261129T120000Z', 'x-amz-meta-note': '\t a\t\tb \t c\t ' });
+  const tabbedCanonical = ['GET', '/b/it%27s', 'list-type=2&prefix=a%20b', 'host:s3.kit.test', `x-amz-content-sha256:${EMPTY}`,
+    'x-amz-date:20261129T120000Z', 'x-amz-meta-note:a b c', '', 'host;x-amz-content-sha256;x-amz-date;x-amz-meta-note', EMPTY].join('\n');
+  test('a signed header value is trimmed of spaces and tabs, and each run of them inside is one space', () => {
+    expect(canonicalRequest('GET', url, tabbed, names)).toBe(tabbedCanonical);
+  });
+
   test('the canonical request names a non-default port in host', () => {
     expect(canonicalRequest('GET', new URL('https://s3.kit.test:8443/'), headers, ['host'])).toBe(['GET', '/', '', 'host:s3.kit.test:8443', '', 'host', EMPTY].join('\n'));
   });
@@ -114,6 +122,18 @@ describe('a key sign-in that signs every request', () => {
     await client(signed, { token, values, headers: { 'x-amz-meta-note': '  a   b  ' }, fetch: http.fetch }).request('/?a=2&a=1');
     expect([http.calls[0]?.url, http.calls[0]?.headers.authorization?.includes('SignedHeaders=host;x-amz-content-sha256;x-amz-date;x-amz-meta-note,'),
       http.calls[0] && valid(http.calls[0])]).toEqual([`${BASE}/?a=1&a=2`, true, true]);
+  });
+
+  test('a header value holding tabs and runs of spaces is signed as the scheme reads it, the signature computed by hand: one token read and one request', async () => {
+    const { http, reads, token } = stub(() => Response.json({}));
+    await client(signed, { token, values, headers: { 'x-amz-meta-note': 'a\t\tb  \t c' }, fetch: http.fetch }).request('/');
+    const canonical = ['GET', '/', '', 'host:kit.s3.kit.test', `x-amz-content-sha256:${EMPTY}`, 'x-amz-date:20261129T120000Z', 'x-amz-meta-note:a b c', '',
+      'host;x-amz-content-sha256;x-amz-date;x-amz-meta-note', EMPTY].join('\n');
+    const key = mac(mac(mac(mac('AWS4kit-secret', '20261129'), 'fr-par'), 's3'), 'aws4_request');
+    const signature = createHmac('sha256', key).update(['AWS4-HMAC-SHA256', '20261129T120000Z', '20261129/fr-par/s3/aws4_request', hex(canonical)].join('\n')).digest('hex');
+    const [call] = http.calls;
+    expect({ ...reads, requests: http.calls.length, sent: call?.headers['x-amz-meta-note'], signature: call?.headers.authorization?.slice(-64), valid: call && valid(call) })
+      .toEqual({ token: 1, requests: 1, sent: 'a\t\tb  \t c', signature, valid: true });
   });
 
   test('a JSON body is hashed as the bytes sent, and one that serializes to nothing as the empty string, its type signed', async () => {
