@@ -1536,6 +1536,16 @@ describe('a token request that sends an authorize parameter again (`repeat`)', (
     sent.mockRestore();
   });
 
+  test("hostile: on an entry that repeats `scope`, the scopes are read once and the consent asks the entry's own, with zero requests", () => {
+    const sent = vi.spyOn(globalThis, 'fetch');
+    let reads = 0;
+    const shifting = { get scopes() { reads += 1; return reads === 1 ? repeating.scopes.default : ['admin']; } };
+    const disguised = [{ toJSON: () => 'a.read', toString: () => 'admin' }, 'b.read'] as unknown as string[];
+    const asked = (scopes: object) => authorizeUrl(repeating, { clientId: 'cid', redirectUri: 'https://app.test/cb', state: 's', codeChallenge: 'c', ...scopes } as never).searchParams.get('scope');
+    expect([asked(shifting), reads, asked({ scopes: disguised }), sent.mock.calls.length]).toEqual(['a.read,b.read', 1, 'a.read,b.read', 0]);
+    sent.mockRestore();
+  });
+
   test('hostile: an authorize URL given a value one of its URLs refuses is base_value_invalid with zero client id reads and zero requests; a good one reads the client id once', () => {
     const fielded = defineProvider({ ...repeating, fields: [{ name: 'tenant', title: 'Tenant' }], auth: [{ ...repeating.auth[0], tokenUrl: 'https://once.rep.test/{tenant}/token' }] });
     const sent = vi.spyOn(globalThis, 'fetch');

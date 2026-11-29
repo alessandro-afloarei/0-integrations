@@ -58,12 +58,15 @@ export function authorizeUrl<const E extends Entry>(entry: E, input: {
   clientId: string; redirectUri: string; scopes: readonly string[]; state: string; codeChallenge?: string } & ValuesOption<Plain<E>>): URL {
   const { config } = endpoints(entry, input.values); // every URL checked with a stand-in id, before the client id is read
   if (!input.state.trim()) throw new TypeError('state_required');
-  if (config.repeat?.includes('scope') && JSON.stringify(input.scopes) !== JSON.stringify(entry.scopes?.default ?? [])) throw new TypeError(`scopes_fixed: ${entry.id}`);
+  const asked = [...input.scopes]; // read once: the scopes compared are the scopes sent
+  const fixed = config.repeat?.includes('scope') === true;
+  if (fixed && JSON.stringify(asked) !== JSON.stringify(entry.scopes?.default ?? [])) throw new TypeError(`scopes_fixed: ${entry.id}`);
+  const scopes = fixed ? entry.scopes?.default ?? [] : asked; // the entry's own, where its token requests repeat them
   if (config.pkce !== false && !input.codeChallenge) throw new TypeError('code_challenge_required');
   const { clientId } = input; // read once: the id its path takes is the id sent
   const url = endpoints(entry, input.values, clientId).authorize;
   url.searchParams.set('client_id', clientId);
-  if (input.scopes.length > 0) url.searchParams.set('scope', input.scopes.join(config.scopeSeparator ?? ' '));
+  if (scopes.length > 0) url.searchParams.set('scope', scopes.join(config.scopeSeparator ?? ' '));
   url.searchParams.set('redirect_uri', input.redirectUri);
   url.searchParams.set('state', input.state);
   if (input.codeChallenge) {
