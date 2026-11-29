@@ -20,8 +20,8 @@ export const salesloft = defineProvider({
     help: 'For your own Salesloft account: Salesloft makes API keys for customers, and an app for other people connects with the OAuth 2 sign-in. Give the key the people:read, people:write, cadences:read and cadences:write scopes.' }],
   auth: [{ kind: 'oauth2', authorizeUrl: 'https://accounts.salesloft.com/oauth/authorize', tokenUrl: 'https://accounts.salesloft.com/oauth/token',
     json: true, authorizeParams: { response_type: 'code' } }, { kind: 'key' }],
-  // cadences:write also lets a token import, activate and archive cadences and add people in bulk; the entry declares
-  // none of those.
+  // cadences:write also lets a token import, activate and archive cadences, add people in bulk and create ongoing
+  // actions; the entry declares none of those.
   scopes: { default: ['people:read', 'people:write', 'cadences:read', 'cadences:write'] },
   http: { baseUrl: 'https://api.salesloft.com', retry: { defaultWaitMs: 60_000 } },
   identify: { request: { path: '/v2/me' }, id: 'data.id', name: ['data.name', 'data.email'] },
