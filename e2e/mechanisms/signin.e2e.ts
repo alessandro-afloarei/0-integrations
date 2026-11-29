@@ -4,7 +4,7 @@ import { defineProvider, signInWith } from '0-integrations/catalogue';
 import { pipedrive } from '0-integrations/catalogue/pipedrive';
 import { client as apiClient } from '0-integrations/client';
 import { finishConnect, startConnect } from '0-integrations/connect';
-import { refreshGrant, revokeGrant } from '0-integrations/oauth';
+import { refreshGrant, revokeGrant, tokenSource } from '0-integrations/oauth';
 import { openWorld, type World } from '../support/world.js';
 
 const base = 'https://api.mech.test/v1';
@@ -219,4 +219,15 @@ test('a key or a token sign-in whose base holds `..` in a path value is refused 
   await expect(finishConnect(signInWith(pathed, 'key'), { secret: { apiKey: 'pasted' }, values: { customerId: '..' }, fetch: world.fetch }))
     .rejects.toThrow(new TypeError('base_value_invalid: mech {customerId}'));
   expect(world.seen).toEqual([]);
+});
+
+test('a token function given a dot segment for its base sends no token request: the loopback token server sees nothing', async () => {
+  const pathed = defineProvider({ id: 'mech', name: 'Mechanism', fields: [{ name: 'customerId', title: 'Customer ID' }, { name: 'clientSecret', title: 'Secret', secret: true }],
+    auth: [{ kind: 'token', request: { url: tokenUrl, body: { grant_type: 'client_credentials', client_secret: '{clientSecret}' } } }],
+    http: { baseUrl: `${base}/{customerId}` } });
+  world.serve([{ url: tokenUrl, respond: () => Response.json({ access_token: 'minted' }) }]);
+  await expect(tokenSource(pathed, { secret: { clientSecret: 'shh' }, values: { customerId: '..' }, fetch: world.fetch })())
+    .rejects.toThrow(new TypeError('base_value_invalid: mech {customerId}'));
+  await expect(tokenSource(pathed, { secret: { clientSecret: 'shh' }, values: { customerId: 'c' }, fetch: world.fetch })()).resolves.toBe('minted');
+  expect(world.seen.map(call => [call.method, call.url])).toEqual([['POST', tokenUrl]]);
 });

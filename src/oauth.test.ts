@@ -1395,3 +1395,20 @@ describe('a revoke the app\'s client signs', () => {
     expect(fake.calls).toHaveLength(1);
   });
 });
+
+describe('a token sign-in checks every URL of the entry before its secret is read', () => {
+  /** A token request on a fixed host beside a base filled from the person's values (Sprout Social's, Flutterwave's). */
+  const based = defineProvider({ id: 'based', name: 'Based', fields: [{ name: 'customerId', title: 'Customer ID' },
+    { name: 'apiHost', title: 'Region', choices: ['api.x.test', 'api.eu.x.test'] }, { name: 'clientSecret', title: 'Secret', secret: true }],
+    auth: [{ kind: 'token', request: { url: 'https://login.x.test/token', body: { secret: '{clientSecret}' } } }],
+    http: { baseUrl: 'https://{apiHost}/v1/{customerId}', host: ['api.x.test', 'api.eu.x.test'] } });
+  test.each([[{ customerId: '..', apiHost: 'api.x.test' }, 'base_value_invalid: based {customerId}'], [{ customerId: '.', apiHost: 'api.x.test' }, 'base_value_invalid: based {customerId}'],
+    [{ customerId: 'c', apiHost: 'evil.test' }, 'base_host_refused: based'], [{ customerId: 'c', apiHost: 'API.X.TEST' }, 'base_host_refused: based']])(
+    'hostile: tokenSource given %j is refused with zero secret reads and zero requests', async (values, refused) => {
+      const http = fakeFetch([{ url: /./u, respond: () => Response.json({ access_token: 't' }) }]);
+      let reads = 0;
+      const secret = { get clientSecret() { reads += 1; return 's'; } };
+      await expect(tokenSource(based, { secret, values, fetch: http.fetch })()).rejects.toThrow(new TypeError(refused));
+      expect({ reads, requests: http.calls.length }).toEqual({ reads: 0, requests: 0 });
+    });
+});

@@ -441,7 +441,9 @@ type TokenRequest = { url: Template; body: Record<string, Template>; json?: true
 - `token` turns what the person entered into a short-lived token with one request: client credentials (Zoom, PayPal) or
   a session sign-in (Metabase). It has no refresh: a new request is the refresh.
   - The request's URL is filled by the base rule from the plain values alone (a host placeholder's result must match
-    `http.host`; a fixed URL is used as written, after the same check). Its body's templates and `basic` are filled
+    `http.host`; a fixed URL is used as written, after the same check). Before its secret is read, every URL the entry
+    declares is filled and checked from the plain values, its base included, as `finishConnect` checks it: a value
+    that would be refused on the first call costs no token request. Its body's templates and `basic` are filled
     from the plain values and the secret fields by name, and it is posted as a form, or as one JSON object with
     `json: true`, with the entry's `http.headers`, redirects not followed, through the entry's default `fetch`
     (`guardedFetch` for `http.host: '*'`) unless the app passes one.

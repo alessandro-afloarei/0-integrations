@@ -10,6 +10,8 @@ Nothing here is released yet.
   `client()` takes `clientId` for an entry whose headers name it. Deel and Checkr are new entries.
 - New: a later sign-in may declare its own `save`; Pipedrive's API token is its second sign-in
   (`signInWith(pipedrive, 'key')`).
+- Fix: a `token` sign-in's token function checks every URL of the entry before it reads a secret or sends its token
+  request.
 
 - Breaking: Stripe sends `Stripe-Version: 2026-11-18.endive` on every request. Its sign-in check (`GET /v1/balance`)
   now carries it; an app's own raw calls through the library get this version instead of the account's default. An
