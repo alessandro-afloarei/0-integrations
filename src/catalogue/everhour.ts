@@ -39,12 +39,13 @@ export const everhour = defineProvider({
         to: { in: 'query', type: 'string', description: 'The last date.' },
         limit: { in: 'query', type: 'integer', description: 'Items per page, at most 50000.' } },
       result: [record] },
-    // Records time (in seconds) for a person on a task and a date. An upsert: one record exists per person, date and
-    // task, so posting the same three again sets that record's duration. It moves no money.
+    // Records time (in seconds) on a task and a date for the signed-in person, sending no user. An upsert: one record
+    // exists per person, date and task, so posting the same date and task again updates that record's duration. It
+    // moves no money.
     'timeRecords.create': { docs: `${ref}/time-records/add-time`, kind: 'write', method: 'POST', path: '/time',
       params: { time: { in: 'body', type: 'integer', required: true, description: 'Seconds.' },
         date: { in: 'body', type: 'string', description: 'YYYY-MM-DD.' }, task: { in: 'body', type: 'string', description: 'A task id.' },
-        user: { in: 'body', type: 'integer', description: 'A member id.' }, comment: { in: 'body', type: 'string' } },
+        comment: { in: 'body', type: 'string' } },
       result: record },
     'assignments.list': { docs: `${ref}/schedule/get-all-assignments`, path: '/resource-planner/assignments',
       params: { type: { in: 'query', type: 'string', enum: ['time-off', 'assignment'], description: 'time-off lists time off.' },
