@@ -1302,3 +1302,24 @@ test('a declaration that writes `timestamp: undefined`, as an app built without 
   expect([verifyWebhook(declared, request({ 'x-signature': signature }), secret), verifyWebhook(declared, request({ 'x-signature': signature }, Buffer.from('{}')), secret)])
     .toEqual([true, false]);
 });
+
+test("hostile: an app's own unchecked timestamp with only digits between it and the body or the URL is false, genuine or moved: `{body}0{timestamp}`, `{timestamp}0{body}`, `{url}{timestamp}`", () => {
+  const unchecked = (signed: string): Webhook => ({ kind: 'hmac', header: 'x-s', signed, timestamp: { header: 'x-t', unchecked: true } });
+  const sent = (signature: string, raw: string, t: string, url = 'https://app.test/webhook') => ({ ...request({ 'x-s': signature, 'x-t': t }, Buffer.from(raw)), url });
+  const signature = (text: string) => createHmac('sha256', secret).update(text).digest('hex');
+  const cases = [
+    // `a=1` + `0` + `1730000000` also reads as `a=1017300000` + `0` + `0`.
+    ['{body}0{timestamp}', sent(signature('a=101730000000'), 'a=1', '1730000000'), sent(signature('a=101730000000'), 'a=1017300000', '0')],
+    // `1730000000` + `0` + `a=1` also reads as `173` + `0` + `0000000a=1`: the body gains leading digits.
+    ['{timestamp}0{body}', sent(signature('17300000000a=1'), 'a=1', '1730000000'), sent(signature('17300000000a=1'), '0000000a=1', '173')],
+    // A delivery to `?c=12` at `1730000000` also reads as one to `?c=121` at `730000000`.
+    ['{url}{timestamp}.{body}', sent(signature('https://app.test/webhook?c=121730000000.a=1'), 'a=1', '1730000000', 'https://app.test/webhook?c=12'),
+      sent(signature('https://app.test/webhook?c=121730000000.a=1'), 'a=1', '730000000', 'https://app.test/webhook?c=121')],
+  ] as const;
+  expect(cases.flatMap(([signed, genuine, moved]) => [verifyWebhook(unchecked(signed), genuine, secret), verifyWebhook(unchecked(signed), moved, secret)]))
+    .toEqual([false, false, false, false, false, false]);
+  // A literal that is not only digits stands, and so does the body directly after the timestamp, its first byte checked.
+  expect([verifyWebhook(unchecked('{body}0.{timestamp}'), sent(signature('a=10.1730000000'), 'a=1', '1730000000'), secret),
+    verifyWebhook(unchecked('{url}.{timestamp}.{body}'), sent(signature('https://app.test/webhook.1730000000.a=1'), 'a=1', '1730000000'), secret),
+    verifyWebhook(unchecked('{timestamp}{body}'), sent(signature('1730000000a=1'), 'a=1', '1730000000'), secret)]).toEqual([true, true, true]);
+});
