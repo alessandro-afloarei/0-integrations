@@ -4,7 +4,7 @@ import ky, { HTTPError, isNetworkError, isTimeoutError } from 'ky';
 import type { Call, Entry, Method, Values } from './catalogue.js';
 import { ProviderHttpError } from './errors.js';
 import { blockedHost, guardedFetch, refusal } from './guard.js';
-import { backoffMs, classify, codeOf, declaredLimit, declaredWait, emptyAnswers, responseJson, retryPolicy, sentWith } from './http-response.js';
+import { backoffMs, classify, codeOf, declaredLimit, declaredWait, emptyAnswers, foreignAnswers, responseJson, retryPolicy, sentWith } from './http-response.js';
 import { retryAfterMs } from './retry-after.js';
 import { declaredUrls, fill, holds, hostPart, namedHosts, optionalIn, parseJson, placeholders, plainFields, plainValue, readValues } from './rules.js';
 
@@ -486,11 +486,17 @@ export function createClient(entry: Entry, input: HttpOptions, beforeSave = fals
       const sent = new URL(url);
       if (!left) for (const [name, value] of query) sent.searchParams.set(name, value);
       else if (query.length > 0) sent.search = sent.search.slice(1).split('&').filter(pair => !query.some(([name]) => new URLSearchParams(pair).has(name))).join('&');
-      const response: ProviderResponse = await (left ? send(sent, undefined, away, input.foreignFetch ?? guardedFetch) : send(sent, header, prepared));
+      // What another host answers or fails with is the hop's own, never the provider's: a transport failure is no
+      // provider down, and a 2xx is handed over unclassified. An address refusal and a caller's abort stay as they are.
+      const response: ProviderResponse = await (left ? send(sent, undefined, away, input.foreignFetch ?? guardedFetch).catch((error: unknown) => {
+        if (error instanceof ProviderHttpError && error.code === 'unavailable' && prepared.signal?.aborted !== true) throw new ProviderHttpError('request_failed', null, 'redirect_host_answered');
+        throw error;
+      }) : send(sent, header, prepared));
       const next: URL | null = hop < MAX_REDIRECTS ? redirectTarget(url, left ? 'GET' : prepared.method, response, prepared.download) : null;
       if (next === null) {
-        // What another host answers is never the provider's: no refused credential, missing file or rate limit.
+        // No refused credential, missing file or rate limit of the other host's is the provider's.
         if (left && (response.status < 200 || response.status > 299)) throw new ProviderHttpError('request_failed', response.status, 'redirect_host_answered');
+        if (left) foreignAnswers.add(response);
         return sentWith(response, rendered);
       }
       left ||= next.origin !== start.origin;

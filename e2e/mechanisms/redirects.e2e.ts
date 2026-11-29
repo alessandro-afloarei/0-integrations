@@ -90,3 +90,11 @@ test("a POST download's 307 to another origin is refused, its body never sent th
     .rejects.toMatchObject({ code: 'request_failed', detail: 'redirect_refused' });
   expect(world.seen.map(call => call.url)).toEqual([`${base}/items/i6/export`]);
 });
+
+test("a download's hop whose other host resets the connection is request_failed redirect_host_answered, never the provider unavailable: two requests", async () => {
+  world.serve([{ url: `${base}/items/i7/content`, respond: moved(302, signed) }]);
+  world.script(call => call.url === signed, (_request, response) => { response.socket?.destroy(); });
+  await expect(client(drive, { token: 'k', fetch: world.fetch }).items.download({ id: 'i7' }))
+    .rejects.toMatchObject({ code: 'request_failed', status: null, detail: 'redirect_host_answered' });
+  expect(world.seen.map(call => call.url)).toEqual([`${base}/items/i7/content`, signed]);
+});
