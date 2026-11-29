@@ -1,3 +1,6 @@
+import { closeSync, mkdtempSync, openAsBlob, openSync, rmSync, writeSync } from 'node:fs';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { identifyAccount } from './account.js';
 import { defineProvider, signInWith, type Entry, type Retry } from './catalogue.js';
@@ -2132,4 +2135,55 @@ describe("a download's redirect to another origin", () => {
     await expect(client(drive, { token: 'tok', fetch: fake.fetch }).items.get({ id: 'i1' })).rejects.toMatchObject({ code: 'request_failed', status: 302 });
     expect(fake.calls).toHaveLength(1);
   });
+});
+
+const MIB = 1024 * 1024;
+
+describe("a request whose body is a file's bytes is a write, whatever it is called", () => {
+  const UPLOADS = 'https://api.uploads.test';
+  const uploads = defineProvider({ id: 'uploads', name: 'Uploads', auth: [{ kind: 'key' }], http: { baseUrl: UPLOADS, retry: { limit: 2, maxWaitMs: 50 } } });
+  const bodies = (): [string, { file: Blob } | { parts: [string, Blob][] }][] => [['a raw body', { file: new Blob(['kit-bytes']) }],
+    ['a multipart body', { parts: [['file', new Blob(['kit-bytes'])]] }]];
+
+  test.each([429, 500, 503])("hostile: a raw or multipart body answered %i, though the caller calls it idempotent, is never sent again: one token read and one request each", async status => {
+    const reads = { token: 0 };
+    const fake = fakeFetch([{ url: /./u, respond: () => Response.json({}, { status, headers: { 'retry-after': '0' } }) }]);
+    const http = createClient(uploads, { token: () => { reads.token += 1; return Promise.resolve('k'); }, fetch: fake.fetch });
+    for (const [, body] of bodies()) await expect(http.request('/up', { method: 'POST', idempotent: true, ...body })).resolves.toMatchObject({ status });
+    expect({ ...reads, requests: fake.calls.length }).toEqual({ token: 1, requests: 2 });
+  });
+
+  test("hostile: a raw or multipart body whose first send fails on the network, though the caller calls it idempotent, is never sent again: one request each", async () => {
+    let sent = 0;
+    const fetch = (() => { sent += 1; return Promise.reject(new TypeError('fetch failed')); }) as typeof globalThis.fetch;
+    const http = createClient(uploads, { token: () => Promise.resolve('k'), fetch });
+    for (const [, body] of bodies()) await expect(http.request('/up', { method: 'POST', idempotent: true, ...body })).rejects.toMatchObject({ code: 'unavailable' });
+    expect(sent).toBe(2);
+  });
+
+  test("a disk-backed file of 256 MiB sent as a raw body the caller calls idempotent, on an entry that retries, is read through without the memory growing by its size, and not sent again after a 503: one request", async () => {
+    const folder = mkdtempSync(fileURLToPath(new URL('../.bytes-test-', import.meta.url)));
+    try {
+      const path = join(folder, 'upload.bin');
+      const fd = openSync(path, 'w');
+      for (let mib = 0; mib < 256; mib++) writeSync(fd, Buffer.alloc(MIB, mib));
+      closeSync(fd);
+      const start = process.memoryUsage().arrayBuffers;
+      let peak = 0;
+      let read = 0;
+      let sent = 0;
+      const fetch = (async (input: Request) => {
+        sent += 1;
+        const reader = input.body?.getReader();
+        for (let next = await reader?.read(); next !== undefined && !next.done; next = await reader?.read()) {
+          read += next.value.byteLength;
+          peak = Math.max(peak, process.memoryUsage().arrayBuffers - start);
+        }
+        return Response.json({}, { status: 503, headers: { 'retry-after': '0' } });
+      }) as typeof globalThis.fetch;
+      const http = createClient(uploads, { token: () => Promise.resolve('k'), fetch });
+      await expect(http.request('/up', { method: 'POST', idempotent: true, file: await openAsBlob(path) })).resolves.toMatchObject({ status: 503 });
+      expect({ sent, read: read / MIB, held: peak < 128 * MIB }).toEqual({ sent: 1, read: 256, held: true });
+    } finally { rmSync(folder, { recursive: true, force: true }); }
+  }, 30_000);
 });

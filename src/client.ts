@@ -125,7 +125,7 @@ function operationRequest(id: string, op: Operation, args: Given, signal?: Abort
   const blank = (value: unknown) => value === undefined || value === null || (typeof value === 'string' && value.trim() === '');
   if (op.anyOf !== undefined && !op.anyOf.some(set => set.every(path => !blank(readPath(given, path))))) refuse(`param_group_missing: ${id}`);
   // A read is what the engine retries: a GET unless `kind` says otherwise (GraphQL is a POST, so a write by default).
-  const read = op.multipart === undefined && (op.kind === undefined ? !('graphql' in op) && (op.method ?? 'GET') === 'GET' : op.kind === 'read');
+  const read = op.kind === undefined ? !('graphql' in op) && (op.method ?? 'GET') === 'GET' : op.kind === 'read';
   return callRequest('graphql' in op ? { graphql: op.graphql }
     : { method: op.method ?? 'GET', path: fill(op.path, name => at.path[name] ?? refuse(`param_missing: ${name}`), id) }, {
     ...(Object.keys(at.query).length > 0 ? { query: at.query as Record<string, string> } : {}),

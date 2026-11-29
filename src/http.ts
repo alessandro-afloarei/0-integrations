@@ -520,8 +520,10 @@ export function createClient(entry: Entry, input: HttpOptions, beforeSave = fals
     // A file's body says its length, which a fetch that sees only a Request's stream cannot read (`guardedFetch`).
     if (body instanceof Blob) headers.set('content-length', String(body.size));
     if (named === undefined) base ??= { url: baseUrl, origin }; // every check passed
-    // A GET is a read unless the caller says otherwise (an operation declared a write).
-    const prepared = { method, headers, body, limit: (idempotent ?? method === 'GET') && !signal ? retry.limit : 0, signal, download };
+    // A GET is a read unless the caller says otherwise (an operation declared a write). A file's bytes (a raw or a
+    // multipart body) are a write whatever the caller says: never sent again, and never held for a resend.
+    const read = (idempotent ?? method === 'GET') && !signal && !(body instanceof Blob);
+    const prepared = { method, headers, body, limit: read ? retry.limit : 0, signal, download };
     await input.beforeRequest?.(new URL(url));
     const sendAs = (bearer: string) => follow(url, bearer, credentialOf(entry, bearer, values), prepared);
     const bearer = await token();
