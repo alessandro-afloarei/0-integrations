@@ -65,7 +65,9 @@ password); for an OAuth 2 entry, the access token its token URL gives.
   a list one element (enough elements for a `records` path through a later one, `boards.1.items`), an operation with
   no `result` `{}`. A paged operation answers two pages by its shape and then
   ends: a cursor, a page number, an offset, the last record's value, a `Link` header or a next link, each where its
-  shape reads it. An answer on identify's method and path, the app's or the derived one, also holds identify's answer,
+  shape reads it. With `more`, a next link's page two keeps its link and sets the flag false, so only the flag ends
+  the walk. A request declared `json` (an operation, identify, a request revoke) is answered only when its body is a
+  JSON object sent with a JSON content type, else 400 `{ "error": "invalid_request" }`. An answer on identify's method and path, the app's or the derived one, also holds identify's answer,
   since one request answers both: `account`, when given, wins at its own keys; else the default kit values fill only
   the paths the answer leaves empty. A `save` key read from
   identify's answer that `values` leaves out is the value the fake answers there. `expiresIn` sets the token answers'
@@ -128,7 +130,8 @@ events instead, at the `each` path or as the whole body (which replaces the `bod
 events, each condition of its `when` met at its body path or in its header, by one value that holds all of them, kept
 where that field also carries the echo, and there one the engine echoes. `at` is the delivery's time in epoch
 milliseconds (now by default), written in the unit the webhook declares; the secret is the same on every call for one
-webhook.
+webhook. With `between`, the header's pieces are joined by it, a wrong signature before the right one, so a route that
+reads only the first piece is refused.
 
 ## End to end
 
@@ -151,8 +154,9 @@ Beside the sweep, `e2e/mechanisms/` holds one file per engine concern that only 
 - `webhook-bytes`: a delivery verified over the bytes sent, and a body past the app's cap left unread;
 - `guard`: with no fetch of the app's, a typed host on the loopback refused before anything is sent.
 
-A sign-in with no operation is not refreshed through the app, and one with no read is not sent a 429: the sweep names
-each such step as skipped, with its reason.
+The 429 step plays the first operation the engine reads as a read: its `kind`, else a GET; a POST or a GraphQL read
+included. A sign-in with no operation is not refreshed through the app, and one with no read (every operation a write,
+such as a call that spends credits) is not sent a 429: the sweep names each such step as skipped, with its reason.
 
 The sweep cannot catch a wrong fact. It runs each entry against a fake derived from that same entry, so where an entry
 is wrong but agrees with itself (a path, a method, a host, a header name, where the credential goes, a parameter's name

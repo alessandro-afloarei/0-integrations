@@ -514,7 +514,8 @@ is not a second sign-in.
 ```ts
 type Identify = { request?: Call; id?: Value; name?: Value; lowercase?: true;
   rejectWhen?: readonly (Omit<When, 'detail'> & { detail?: string })[] };
-type Call = { method?: Method; path?: Template; query?: Record<string, string>; graphql?: string; base?: string };
+type Call = { method?: Method; path?: Template; query?: Record<string, string>; graphql?: string; base?: string;
+  json?: true };
 type Value = Path | readonly Path[] | Template;
 ```
 
@@ -545,6 +546,10 @@ the same lookup, where `{id}` is the id already found: `'Portal {id}'`.
   own base needs the connection's `values`, which `revokeGrant` takes; without them it fails closed (`template_missing`)
   with nothing sent. Its answer is read as a call's, but a 3xx it does not follow, a 429 and a 5xx by their status
   alone, before the body, as a `client` revoke's are: never done, whatever code the body names.
+- Identify's request and a request revoke on a path with a `method` other than GET may take `json`: it is sent `{}`.
+  The table test refuses one on a GET or a GraphQL call. Only operations are checked at run time (`json_unplaced`): on
+  an app's own entry, `json` on a GET identify or revoke fails before anything is sent (fetch takes no body on a GET),
+  and on a GraphQL call it is not read.
 - With no `id`, identify is only a credential check. There is no separate `verify`: none of the 17 providers needs
   the two apart.
 - Only the paths an entry names leave the token answer. Nothing else of it is returned or stored.
@@ -641,7 +646,7 @@ type Paging =
       total?: { pages: Path } | { entries: Path } }
   | { kind: 'last'; next: Path; send: Where; list?: Path; more?: Path }
   | { kind: 'linkHeader'; pathPrefix?: string; size?: Size }
-  | { kind: 'nextUrl'; next: Path; pathPrefix?: string };
+  | { kind: 'nextUrl'; next: Path; more?: Path; pathPrefix?: string };
 type Where = { query: string } | { body: Path } | { variables: string };
 type Size = { send: Where; value?: number };
 ```
@@ -723,7 +728,9 @@ a shape's `send` writes: the walk sends it.
   `variables` object or object on the path starts as `{}`.
 - `linkHeader` reads each answer and its `Link` header through the same classified call as any JSON read (an error
   answer still throws), follows the link-value whose `rel`, split on spaces, holds `next`, and stops when there is none.
-  `nextUrl` follows the link at `next` in the body, and stops when there is none.
+  `nextUrl` follows the link at `next` in the body, and stops when there is none. With `more` (`nextUrl` only), a
+  falsy value at that path ends the walk whatever `next` holds, and a truthy one with no link is `invalid_response`
+  (`cursor_missing`), as on `cursor`.
 - One rule for a next link, from either: one that starts with a single `/` (Shortcut's search answers "the URL path
   and query string for the next page") is read on the base's origin; a full URL is read as it is. Either must then stay on the
   base's origin and under the base's path and `pathPrefix` (a whole directory counted from the base URL's path), read
@@ -739,11 +746,14 @@ repeated-cursor guard.
 ### `webhook`
 
 ```ts
-type Timestamp = { header: string; unit?: 'epochMs' | 'iso8601'; toleranceSeconds?: number };
+type Checked = { unit?: 'epochMs' | 'iso8601'; toleranceSeconds?: number; unchecked?: never };
+/** Signed as received and read as epoch digits, its age never compared. */
+type Unchecked = { unchecked: true; unit?: never; toleranceSeconds?: never };
+type Timestamp = { header: string } & Checked;
 type Webhook = (
   | { kind: 'hmac'; header: string; signed?: Template; prefix?: string; encoding?: 'base64'; hash?: 'sha1';
-      secret?: 'base64' | 'hex'; part?: string;
-      timestamp?: Timestamp | { part: string; unit?: 'epochMs' | 'iso8601'; toleranceSeconds?: number } }
+      secret?: 'base64' | 'hex'; part?: string; between?: ',' | ' ' | ';';
+      timestamp?: ({ header: string } | { part: string }) & (Checked | Unchecked) }
   | { kind: 'ed25519'; header: string; signed?: Template; timestamp?: Timestamp }
   | { kind: 'token'; header: string }
   | { kind: 'standard' }
@@ -774,20 +784,34 @@ is null when the list is missing or is no list. `deliveryId` is null for such a 
    exactly the secret (hex in either case, base64's `=` padding optional): loose base64 (another alphabet, whitespace,
    unused bits set), hex of odd length or with another character, and a key of only zero bytes (HMAC pads a key with
    zeros, so it is the empty key) are `false`, never the secret's text.
-2. `hmac` with `part` (Stripe's `t=…,v1=…,v1=…`): the header is split on `,`, each piece on its first `=`. Every value
-   whose name is `part` is a signature, the other pieces (another scheme, debug entries) are ignored, and the request
-   passes when one of them equals the digest. A part's value is the signature alone, so the table refuses `prefix`
-   beside it (an app's own entry with both compares `prefix` and the digest inside the piece) and a `part` name holding
-   a `,`, `=` or whitespace.
+2. `hmac` with `part` (Stripe's `t=…,v1=…,v1=…`) or `between`: the header is split into pieces on `between` (`,` by
+   default; a space for Orb's rotation, `;` for Paddle's `ts=…;h1=…`). A header sent as several lines is read as the
+   platform joins them, with `, `; with another separator only what that separator splits is compared. With `part`, each
+   piece is split on its first `=`, and every value whose name is `part` is a signature; the other pieces (another
+   scheme, debug entries, the timestamp) are ignored. Without `part`, every piece is a signature (a comma-separated list
+   of digests), trimmed of spaces and tabs, as an HTTP list is read. The request passes when one of them equals `prefix`
+   and the digest, computed once; a header longer than 8 KiB is `false` before it is split. A part's value is the
+   signature alone, so the table refuses `prefix` beside `part`, and a `part` name holding the `between` character, a
+   `,`, `=` or whitespace.
 3. A timestamp is plain epoch seconds by default; `unit: 'epochMs'` reads whole epoch milliseconds, and
    `unit: 'iso8601'` an ISO 8601 instant with its zone, read as a `Wait` reads one (a fraction, `Z` or an offset; a date
    alone, no zone or a time the calendar lacks is none). Each is checked within `toleranceSeconds` (300 by default) of
-   now. The header's text, as received, is what is signed. Seconds are compared in whole seconds.
-   `timestamp: { part }` reads the timestamp from the first piece of that name in the same header; `{timestamp}` in
-   `signed` is that value. `timestamp.part` needs `part`, and `{timestamp}` is in `signed` exactly when there is a
-   `timestamp`: a tolerance on a timestamp that is not signed would let a replay pass with a fresh one. `verifyWebhook`
-   is `false` for an app's own declaration whose `signed` lacks `{body}`, or lacks `{timestamp}` beside a timestamp;
-   any other name in `signed` is signed as written.
+   now, unless it is `unchecked`. The header's text, as received, is what is signed. Seconds are compared in whole
+   seconds. `timestamp: { part }` reads the timestamp from the first piece of that name in the same header;
+   `{timestamp}` in `signed` is that value. `timestamp.part` needs `part`, and `{timestamp}` is in `signed` exactly when
+   there is a `timestamp`: a tolerance on a timestamp that is not signed would let a replay pass with a fresh one.
+   `verifyWebhook` is `false` for an app's own declaration whose `signed` lacks `{body}`, or lacks `{timestamp}` beside
+   a timestamp; any other name in `signed` is signed as written. With `unchecked: true` (`hmac` only: Qonto's and Dixa's
+   `t`, Close's header), the timestamp is signed as received and its age is never compared: no unit and no tolerance. It
+   is still read as epoch digits (seconds or milliseconds, 15 digits at most), and any other text is `false`. Where
+   `signed` puts `{timestamp}` directly before `{body}` (Close's recipe), a body that begins with a digit is `false`
+   too, so the two cannot trade bytes; where a separator stands between them (`.` or `:`), nothing can trade. The
+   reverse order with nothing between them, `{body}{timestamp}`, is not guarded: a body that ends in digits could trade
+   them with the timestamp, and no entry declares it. An app's own declaration with another value, or on `ed25519` (the
+   table refuses both), is read as a time. It is declared only where the provider's page signs a timestamp, asks no
+   check of it and states no window. A missing or empty timestamp is still `false`. Nothing then refuses a replay of the
+   same bytes, as for a signature over the body alone: an app dedupes on `deliveryId` where the entry has one, and the
+   entry's leading comment says it has none where it has none.
 4. `ed25519` (Discord): the secret is the provider's public key as 64 hex characters; the header holds a
    128-hex-character signature over the filled `signed`. A bad key, a bad signature or a wrong length is `false`.
 5. `token` (Google Calendar push): the header must equal the secret, compared over the SHA-256 digests of both, so its
@@ -816,11 +840,13 @@ is null when the list is missing or is no list. `deliveryId` is null for such a 
    `content-length` (Nylas refuses a chunked answer) and `x-content-type-options: nosniff`. A challenge answer changes
    nothing and holds nothing secret; an app calls it first, and verifies every other request.
 
-In the code today: `hmac` (Breakcold, Fireflies, Slack), with `hash` (Intercom), `part` (Stripe) and `secret` (Airtable,
-Chatwork, Close), `ed25519` and `Send.value` (Discord, Trello), `token` (Google; on `authorization`: Krisp),
+In the code today: `hmac` (Breakcold, Fireflies, Slack), with `hash` (Intercom), `part` (Stripe), `between` (Orb's
+space, Paddle's `;`) and `secret` (Airtable, Chatwork, Close), `ed25519` and `Send.value` (Discord, Trello), `token`
+(Google; on `authorization`: Krisp),
 `standard` (GitLab; Svix's names: AgentMail, Resend, Fellow, Recall.ai's older accounts), `basic` (Mailjet, Pipedrive,
 Postmark) and `challenge` (Slack, Discord; as text: Front from a header, and `unsigned`, Fellow from the body and Nylas
-from a query). Timestamps are seconds but for Zendesk (`iso8601`) and Front (`epochMs`). A secret
+from a query). Timestamps are seconds but for Zendesk (`iso8601`) and Front (`epochMs`), and an unchecked timestamp
+(Qonto, Dixa, Close, Breakcold, Customer.io). A secret
 that keys nothing (one that does not decode exactly, a key of only zero bytes, or a Basic secret without a password) is
 `false`. The table test also refuses a `challenge.when` with a `status` or `detail`, a body `echo` whose `when` reads no
 body `path`, an `echo` path holding a `.`, an empty query name, a query or header `echo` without `text`, a header `echo`
@@ -830,7 +856,7 @@ header, so a replay renames it) (a body `echo` without a `when` does not compile
 
 Left as code in a module, not data: Twilio (sorted form parameters), HubSpot v3 (URI decoding), PayPal (a certificate
 chain), SendGrid (ECDSA DER), Microsoft Graph rich notifications and Jira app tokens (JWT). Not declared until a
-provider needs them: Paddle's `;` separator, the challenges of providers not declared yet (Microsoft Graph's
+provider needs them: the challenges of providers not declared yet (Microsoft Graph's
 `validationToken`, Zoom's `endpoint.url_validation`, Dropbox's GET, Asana's `X-Hook-Secret`) and a default `deliveryId`
 for `standard`.
 
@@ -839,7 +865,7 @@ for `standard`.
 ```ts
 type Operation = ({ method?: Method; path: Template } | { graphql: string }) & { docs?: string;
   kind?: 'read' | 'write' | 'delete'; params?: Record<string, Param>; result?: Shape; records?: Path;
-  paging?: string; notFound?: 'null'; base?: string; anyOf?: readonly (readonly Path[])[] };
+  paging?: string; notFound?: 'null'; anyOf?: readonly (readonly Path[])[]; json?: true };
 type Param = { in: 'path' | 'query' | 'body' | 'form' | 'variables' | 'header'; type: Shape; required?: true;
   nullable?: true; enum?: readonly string[]; description?: string };
 type Shape = 'string' | 'integer' | 'number' | 'boolean' | 'unknown' | (string & {}) | boolean
@@ -879,6 +905,11 @@ type Shape = 'string' | 'integer' | 'number' | 'boolean' | 'unknown' | (string &
   posted with the query to the base. `form` parameters are sent as an `application/x-www-form-urlencoded` body, each
   value as its string (`true`, `25`), an empty form when none is given, with the form's `content-type`, which wins over
   one the entry or the app sets (Chatwork, Zulip and Agile CRM take one).
+- `json: true` says a request carries a JSON body although it declares no body parameter: it is sent `{}` (an
+  operation with a body parameter already sends one; a walk writes a body cursor into it). Declare it where the page
+  marks the request body required, or states that every request carries a JSON object. It is never on a GET, a GraphQL
+  operation or a form operation, and never beside a body parameter: the table test refuses those, and `client()`
+  refuses an app's own with `json_unplaced: <id>`.
 - A `header` parameter's name is the header's name, a lowercase token; its value is a string, a finite number or a
   boolean, sent as its text. Headers are set in this order, a later one replacing an earlier one of the same name: the
   entry's `http.headers`, the app's `headers`, the operation's header arguments, the credential, a form's

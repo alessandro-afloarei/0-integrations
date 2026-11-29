@@ -1,6 +1,7 @@
 // Requests: an answer `retry.unless` names is read whole off the socket, then reported at once, never sent again; a header
-// filled from a saved value goes on every call after identify, never on identify, and never with a CR or an LF in it.
-import type { ServerResponse } from 'node:http';
+// filled from a saved value goes on every call after identify, never on identify, and never with a CR or an LF in it; a
+// request declared `json` reaches the socket as the two bytes `{}`, its retry too.
+import type { IncomingMessage, ServerResponse } from 'node:http';
 import { afterEach, beforeEach, expect, test } from 'vitest';
 import { defineProvider } from '0-integrations/catalogue';
 import { client } from '0-integrations/client';
@@ -59,4 +60,21 @@ test.each(['tenant-1\r\nx-evil: 1', 'tenant-é'])('a saved value %j reaches no s
   const { values } = await connect();
   await expect(client(tenanted, { token: 's', fetch: world.fetch, values }).json('/a')).rejects.toThrow('header_value_invalid: tenanted {tenantId}');
   expect(world.seen.map(call => call.url)).toEqual([`${base}/connections`]);
+});
+
+const bodied = defineProvider({ id: 'bodied', name: 'Bodied', fields: [{ name: 'apiKey', title: 'API key', secret: true }], auth: [{ kind: 'key' }],
+  http: { baseUrl: base, retry: { defaultWaitMs: 50 } }, identify: { request: { method: 'POST', path: '/me', json: true }, id: 'id' },
+  operations: { 'kinds.list': { method: 'POST', kind: 'read', path: '/kinds', json: true } } });
+
+test("identify's and a read's `json` arrive as `{}` with its type and length, and the read's retry after a 429 with the same two bytes", async () => {
+  const arrived: string[][] = [];
+  const answer = (status: number, body: unknown) => (request: IncomingMessage, response: ServerResponse) => {
+    arrived.push([request.url ?? '', request.headers['content-type'] ?? '', request.headers['content-length'] ?? '']);
+    response.writeHead(status, { 'content-type': 'application/json' }).end(JSON.stringify(body));
+  };
+  world.script(call => call.url.startsWith(base), answer(200, { id: 'a1' }), answer(429, {}), answer(200, { ok: true }));
+  await expect(finishConnect(bodied, { secret: { apiKey: 'k' }, fetch: world.fetch })).resolves.toMatchObject({ account: { id: 'a1' } });
+  await expect(client(bodied, { token: 'k', fetch: world.fetch }).kinds.list()).resolves.toEqual({ ok: true });
+  expect(arrived).toEqual([['/v1/me', 'application/json', '2'], ['/v1/kinds', 'application/json', '2'], ['/v1/kinds', 'application/json', '2']]);
+  expect(world.seen.map(call => [call.method, call.body])).toEqual([['POST', '{}'], ['POST', '{}'], ['POST', '{}']]);
 });

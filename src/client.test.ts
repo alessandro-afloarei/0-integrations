@@ -677,3 +677,48 @@ test("an app's client sends every header naming a saved value, whatever options 
   await client(tenanted, options).json('/x');
   expect(fake.calls.map(call => call.headers['x-tenant'])).toEqual(['abc']);
 });
+
+/** Every request a POST declared `json`, with no body parameter: a provider whose every request carries a JSON body. */
+const bodied = defineProvider({ id: 'bodied', name: 'Bodied', auth: [{ kind: 'key' }], http: { baseUrl: BASE, retry: { defaultWaitMs: 0 } },
+  paging: { body: { kind: 'cursor', next: 'next', send: { body: 'cursor' } } },
+  operations: {
+    'items.get': { method: 'POST', kind: 'read', path: '/items/{id}/get', json: true, params: { id: { in: 'path', type: 'string', required: true } } },
+    'kinds.list': { method: 'POST', kind: 'read', path: '/kinds', json: true },
+    'items.list': { method: 'POST', kind: 'read', path: '/items/list', json: true, paging: 'body' },
+  },
+});
+
+test('an operation declared `json` sends `{}`: beside its filled path, with no argument, and as a walk\'s first body', async () => {
+  const fake = fakeFetch([{ url: /https:/, respond: sequence(json({}), json({}), json({ next: 'c2' }), json({ next: '' })) }]);
+  const api = client(bodied, { token: 'k', fetch: fake.fetch });
+  await api.items.get({ id: 'a/b' });
+  await api.kinds.list();
+  const pages: unknown[] = [];
+  for await (const page of api.items.list()) pages.push(page);
+  expect(pages).toEqual([{ next: 'c2' }, { next: '' }]);
+  expect(fake.calls.map(({ method, url, body, headers }) => [method, url, body, headers['content-type']])).toEqual([
+    ['POST', `${BASE}/items/a%2Fb/get`, '{}', 'application/json'], ['POST', `${BASE}/kinds`, '{}', 'application/json'],
+    ['POST', `${BASE}/items/list`, '{}', 'application/json'], ['POST', `${BASE}/items/list`, '{"cursor":"c2"}', 'application/json']]);
+});
+
+test('a `json` read sends `{}` again after a 429, after a 401 renewal and on a 307 hop; a raw POST still sends no body', async () => {
+  const fake = fakeFetch([{ url: /https:/, respond: sequence(() => Response.json({}, { status: 429 }), () => Response.json({}, { status: 401 }),
+    () => new Response(null, { status: 307, headers: { location: `${BASE}/kinds/moved` } }), json({ ok: true }), json({})) }]);
+  const token = vi.fn<(rejected?: string) => Promise<string>>().mockResolvedValueOnce('k1').mockResolvedValue('k2');
+  const api = client(bodied, { token, fetch: fake.fetch });
+  expect(await api.kinds.list()).toEqual({ ok: true });
+  await api.request('/x', { method: 'POST' });
+  expect(fake.calls.map(({ url, body, headers }) => [url, body, headers.authorization])).toEqual([
+    [`${BASE}/kinds`, '{}', 'Bearer k1'], [`${BASE}/kinds`, '{}', 'Bearer k1'], [`${BASE}/kinds`, '{}', 'Bearer k2'],
+    [`${BASE}/kinds/moved`, '{}', 'Bearer k2'], [`${BASE}/x`, '', 'Bearer k2']]);
+});
+
+test("an app's `json` operation with no place for it is refused when its client is built: a GET, GraphQL, a form or a body parameter", () => {
+  const entry = (op: object) => ({ id: 'w', name: 'W', auth: [{ kind: 'key' }], http: { baseUrl: BASE }, operations: { op } }) as Entry;
+  for (const op of [{ path: '/a', json: true }, { method: 'GET', path: '/a', json: true }, { graphql: 'query { a }', json: true },
+    { method: 'POST', path: '/a', json: true, params: { q: { in: 'form', type: 'string' } } },
+    { method: 'POST', path: '/a', json: true, params: { q: { in: 'body', type: 'string' } } }]) {
+    expect(() => client(entry(op), { token: 'k' })).toThrow(new TypeError('json_unplaced: op'));
+  }
+  expect(() => client(entry({ method: 'DELETE', path: '/a', json: true }), { token: 'k' })).not.toThrow();
+});

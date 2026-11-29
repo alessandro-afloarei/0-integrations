@@ -34,8 +34,9 @@ export type Auth =
     clientAuth?: 'basic' | 'none'; scopeSeparator?: ','; authorizeParams?: Readonly<Record<string, string>>;
     tokenTypes?: readonly string[]; failed?: When; reusesGrant?: true }
   | { kind: 'token'; request: TokenRequest; send?: Send };
-/** A declared request. `base` names one of `http.bases` to send it to instead of the entry's own base. */
-export type Call = { method?: Method; path?: Template; query?: Readonly<Record<string, string>>; graphql?: string; base?: string };
+/** A declared request. `base` names one of `http.bases` to send it to instead of the entry's own base; `json` sends `{}`
+ * as its JSON body. */
+export type Call = { method?: Method; path?: Template; query?: Readonly<Record<string, string>>; graphql?: string; base?: string; json?: true };
 /** A path, the first present of several paths, or a template (a string with braces) over the same lookup. */
 export type Value = Path | readonly Path[];
 export type Identify = { request?: Call; id?: Value; name?: Value; lowercase?: true;
@@ -65,11 +66,15 @@ export type Http = { baseUrl: Template;
   timeoutMs?: number; minIntervalMs?: number; retry?: Retry; rateLimit?: RateLimit };
 export type Errors = { detail?: Path | readonly Path[]; allow?: readonly string[]; failed?: When;
   revoked?: readonly string[]; rules?: readonly { when: When; code: ProviderErrorCode; detail?: string }[] };
-type Timestamp = { header: string; unit?: 'epochMs' | 'iso8601'; toleranceSeconds?: number };
+type Checked = { unit?: 'epochMs' | 'iso8601'; toleranceSeconds?: number; unchecked?: never };
+/** Signed as received and read as epoch digits, its age never compared. */
+type Unchecked = { unchecked: true; unit?: never; toleranceSeconds?: never };
+type Timestamp = { header: string } & Checked;
 /** How a delivery is signed. `hmac`: `hash: 'sha1'` is HMAC-SHA1 (else SHA-256); `secret`: the key is the secret's
- * exact `base64` or `hex` decoding (else its bytes); `part`: the header is a comma-separated list of `name=value`
- * pieces, each piece named `part` a signature, any of which may match; `timestamp.part` reads the timestamp from the
- * same list. `ed25519`: the header is the hex signature of `signed`, the secret the provider's public key in hex.
+ * exact `base64` or `hex` decoding (else its bytes); `part`: the header is a list of `name=value` pieces split on
+ * `between` (`,` by default), each piece named `part` a signature, any of which may match; `timestamp.part` reads the
+ * timestamp from the same list; `between` without `part`: every piece is a signature. `ed25519`: the header is the
+ * hex signature of `signed`, the secret the provider's public key in hex.
  * `token`: the header is the secret itself. `basic`: `authorization` is HTTP Basic of the secret, `user:password`.
  * `standard`: Standard Webhooks, the secret base64 after an optional `whsec_`. `deliveryId` is what an app dedupes on:
  * with `each`, the delivery is a list of events (at that path, or the body itself with `true`), each deduped on its own
@@ -80,7 +85,7 @@ type Timestamp = { header: string; unit?: 'epochMs' | 'iso8601'; toleranceSecond
  * carries no signature. */
 export type Webhook = (
   | { kind: 'hmac'; header: string; signed?: Template; prefix?: string; encoding?: 'base64'; hash?: 'sha1';
-    secret?: 'base64' | 'hex'; part?: string; timestamp?: Timestamp | { part: string; unit?: 'epochMs' | 'iso8601'; toleranceSeconds?: number } }
+    secret?: 'base64' | 'hex'; part?: string; between?: ',' | ' ' | ';'; timestamp?: ({ header: string } | { part: string }) & (Checked | Unchecked) }
   | { kind: 'ed25519'; header: string; signed?: Template; timestamp?: Timestamp }
   | { kind: 'token'; header: string }
   | { kind: 'standard' }
@@ -97,13 +102,13 @@ export type Where = { query: string } | { body: Path } | { variables: string };
  * it. `offset`: as `page`, `total` and `first` included, the next value the offset sent (0 when none was) plus the
  * entries in `list`. `last`: as `page`, the next value read at `next` in the list's last record, by the cursor's
  * rules. `linkHeader`, `nextUrl`: the `Link` header's `rel="next"`, or the value at `next`, read on the base's origin
- * when a path, and kept under the base's path and `pathPrefix`. */
+ * when a path, and kept under the base's path and `pathPrefix`; with `more` (`nextUrl` only), as on `cursor`. */
 export type Paging = ({ kind: 'cursor'; next: Path; more?: Path; send: Where } & Without<'first' | 'zeroBased' | 'total'>)
   | ({ kind: 'page'; send: Where; list?: Path; more?: Path; total?: { pages: Path } | { entries: Path } }
     & ({ zeroBased?: true } & Without<'first'> | { first?: 1 } & Without<'zeroBased'>))
   | ({ kind: 'offset'; send: Where; list?: Path; more?: Path; first?: 0 | 1; total?: { pages: Path } | { entries: Path } } & Without<'zeroBased'>)
   | ({ kind: 'last'; next: Path; send: Where; list?: Path; more?: Path } & Without<'first' | 'zeroBased' | 'total'>)
-  | ({ kind: 'linkHeader'; pathPrefix?: string } | { kind: 'nextUrl'; next: Path;
+  | ({ kind: 'linkHeader'; pathPrefix?: string } | { kind: 'nextUrl'; next: Path; more?: Path;
   /** A whole directory after the base's path, starting and ending with `/` (`/me/`). */
   pathPrefix?: string }) & Without<'first' | 'zeroBased' | 'total'>;
 /** Keys a paging kind never reads, so no entry declares one there. */
@@ -116,11 +121,12 @@ export type Shape = 'string' | 'integer' | 'number' | 'boolean' | 'unknown' | (s
  * `body` one), `header` as the request header of its name; `nullable` lets it be sent as JSON `null`. */
 export type Param = { in: 'path' | 'query' | 'body' | 'form' | 'variables' | 'header'; type: Shape; required?: true; nullable?: true;
   enum?: readonly string[]; description?: string };
-/** A named read or write. `kind` defaults from the method; `paging` names an entry's shape, `records` the list in a page.
+/** A named read or write. `kind` defaults from the method; `paging` names an entry's shape, `records` the list in a page;
+ * `json` sends a JSON body with no body parameter: `{}`.
  * `anyOf`: sets of argument paths (`email`, `contact.email`), of which a call gives every one of at least one set. */
 export type Operation = ({ method?: Method; path: Template } | { graphql: string }) & { docs?: string;
   kind?: 'read' | 'write' | 'delete'; params?: Readonly<Record<string, Param>>; result?: Shape; records?: Path;
-  paging?: string; notFound?: 'null'; anyOf?: readonly (readonly Path[])[] };
+  paging?: string; notFound?: 'null'; anyOf?: readonly (readonly Path[])[]; json?: true };
 /** What a provider is for: a closed list of 20; a new value arrives with the first entry that needs it. */
 export type Category = 'tasks' | 'docs' | 'chat' | 'code' | 'monitoring' | 'crm' | 'sales' | 'mail' | 'calendar' | 'meetings'
   | 'support' | 'marketing' | 'finance' | 'hr' | 'storage' | 'ecommerce' | 'phone' | 'design' | 'analytics' | 'search';
