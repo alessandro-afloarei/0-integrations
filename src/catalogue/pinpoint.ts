@@ -30,8 +30,9 @@ export const pinpoint = defineProvider({
   errors: { detail: 'errors.0.code' },
   // No endpoint names the company: a credential check on the job list.
   identify: { request: { path: '/jobs', query: { 'page[size]': '1' } } },
-  // Each event's payload differs by event type, and the page shows none: a New application delivery may carry what an
-  // application holds. No delivery id is documented: https://developers.pinpointhq.com/docs/webhooks-overview
+  // Each event's payload differs by event type, and the page shows none: a New application, Background check
+  // completed or Offer accepted delivery may carry what an application, a check's outcome or an offer holds. No
+  // delivery id is documented: https://developers.pinpointhq.com/docs/webhooks-overview
   webhook: { kind: 'hmac', header: 'pinpoint-hmac-sha256', encoding: 'base64' },
   paging: { page: { kind: 'page', send: { query: 'page[number]' }, list: 'data' } },
   operations: {
@@ -55,6 +56,6 @@ export const pinpoint = defineProvider({
       result: { data: [{ id: 'string', 'attributes?': { 'name?': 'string', 'created_at?': 'string', 'updated_at?': 'string' } }] } },
     'users.list': { docs: `${ref}/get-users`, path: '/users', paging: 'page', records: 'data', params: size,
       result: { data: [{ id: 'string', 'attributes?': { 'first_name?': 'string', 'last_name?': 'string', 'email?': 'string',
-        'user_type?': 'string', 'created_at?': 'string', 'updated_at?': 'string' } }] } },
+        'created_at?': 'string', 'updated_at?': 'string' } }] } },
   },
 });
