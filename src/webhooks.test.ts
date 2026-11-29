@@ -25,6 +25,7 @@ import { slack } from './catalogue/slack.js';
 import { stripe } from './catalogue/stripe.js';
 import { tidycal } from './catalogue/tidycal.js';
 import { todoist } from './catalogue/todoist.js';
+import { toggl } from './catalogue/toggl.js';
 import { zendesk } from './catalogue/zendesk.js';
 import { challengeAnswer, deliveryId, eventIds, readCappedBody, verifyWebhook, type WebhookRequest } from './webhooks.js';
 
@@ -1247,4 +1248,13 @@ test('hostile: an app\'s own body time beside `unchecked`, with `{timestamp}` in
     return request({ 'x-signature': createHmac('sha256', secret).update(signed).digest('hex'), 'x-t': iso(now * 1000) }, Buffer.from(raw));
   };
   for (const webhook of declared) expect(verifyWebhook(webhook, sent(webhook), secret)).toBe(false);
+});
+
+test("verifies Toggl Track's own sample delivery while its body time is within a minute, and refuses it after", () => {
+  // The page's signed sample, its secret and its signature, as the page prints them.
+  const raw = Buffer.from('{"event_id":0,"created_at":"2022-06-25T03:58:10.207820267Z","creator_id":6,"metadata":{"request_type":"POST","event_user_id":6},"payload":"ping","subscription_id":6,"timestamp":"2022-06-25T03:58:10.207820267Z","url_callback":"https://callback-url.com"}');
+  const delivery = request({ 'x-webhook-signature-256': 'sha256=bf829606cda0ca6923defb5ca70a43135adc7e8887486a201a19cb50ca6006b1' }, raw);
+  const sent = Date.parse('2022-06-25T03:58:10.208Z');
+  const at = (ms: number) => { vi.setSystemTime(ms); return verifyWebhook(toggl.webhook, delivery, 'PGuRrhCFajIyEvFlreKL'); };
+  expect([at(sent), at(sent + 60_000), at(sent + 61_000), at(sent - 61_000)]).toEqual([true, true, false, false]);
 });

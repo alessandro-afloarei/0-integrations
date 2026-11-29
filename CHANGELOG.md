@@ -4,6 +4,8 @@
 
 Nothing here is released yet.
 
+- New: a webhook timestamp may be read from the signed body (`timestamp.path`) where the page asks a check of it;
+  Toggl Track checks its deliveries' age.
 - New: `clientAuth: 'basicRaw'` sends an OAuth 2 client's id and secret raw in HTTP Basic, where the provider's page
   says so; a client id holding `:` is refused before the secret is read. Remote is a new entry.
 - New: a sign-in host chosen from a field's list may stand beside an API host the token answer names; an OAuth 2

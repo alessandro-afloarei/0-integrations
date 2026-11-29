@@ -35,6 +35,13 @@ Where a page signs a timestamp and asks no check of it (Qonto's and Dixa's `t`),
 of any age verifies; a missing one, or one that is not epoch digits, is `false`. Only `deliveryId` tells a replay apart
 there (Dixa's `event_id`; Qonto names none).
 
+Where the page puts the time inside the signed body and asks a check of it (Toggl Track's `timestamp`, renewed on each
+retry, "some margin of a minute"), the entry declares `timestamp: { path: 'timestamp', unit: 'iso8601',
+toleranceSeconds: 60 }`: after the signature matches, the body is parsed as the app's own `JSON.parse` reads it and the
+value at that path is checked like any timestamp, a JSON number for epoch seconds or `epochMs`, a string for `iso8601`;
+anything else is `false`. `{timestamp}` is then not in `signed`, and a body time is never `unchecked`. `fakeDelivery`
+writes its `at` there before it signs the body.
+
 `secret: 'base64'` or `'hex'` keys the HMAC with the secret's decoding instead of its text: pass the secret as the
 provider gives it, never decoded. The decoding is strict: base64 must encode back to exactly the secret (the `+` and `/`
 alphabet, no whitespace; its `=` padding may be left out), and hex must be pairs of hex digits, in either case. A
@@ -134,6 +141,9 @@ const queried: Webhook = { kind: 'hmac', header: 'x-nylas-signature',
 const headed: Webhook = { kind: 'hmac', header: 'x-front-signature', signed: '{timestamp}:{body}', encoding: 'base64',
   timestamp: { header: 'x-front-request-timestamp', unit: 'epochMs' }, deliveryId: { body: ['payload.id'] },
   challenge: { when: { path: 'type', equals: 'sync' }, echo: { header: 'x-front-challenge' }, text: true } };
+// `hmac` of the body alone, its time read from the signed body and checked within a minute (Toggl Track)
+const bodyTime: Webhook = { kind: 'hmac', header: 'x-webhook-signature-256', prefix: 'sha256=',
+  timestamp: { path: 'timestamp', unit: 'iso8601', toleranceSeconds: 60 } };
 ```
 
 ## Receiving a delivery
