@@ -1,0 +1,52 @@
+import { defineProvider } from '../catalogue.js';
+
+/** Seafile on the person's own server: their email and password ask for an account token, which reaches every library
+ * the account can, shared and group ones too. Downloads and uploads go through links the server answers, and are not
+ * declared. The answers' `avatar_url` and `creator_avatar_url` are left out. A 429 asks for a backoff:
+ * https://seafile-api.readme.io/reference/errors */
+const ref = 'https://seafile-api.readme.io/reference/';
+const repo = { repo_id: { in: 'path', type: 'string', required: true, description: "The library's id." } } as const;
+
+export const seafile = defineProvider({
+  id: 'seafile', name: 'Seafile', docs: `${ref}authentication`,
+  categories: ['storage'],
+  fields: [{ name: 'server', title: 'Seafile server', help: 'The host name of your own Seafile server, version 11.0 or later, such as seafile.example.com.' },
+    { name: 'username', title: 'Email' }, { name: 'password', title: 'Password', secret: true }],
+  // https://seafile-api.readme.io/reference/post_api2-auth-token
+  auth: [{ kind: 'token', request: { url: 'https://{server}/api2/auth-token/', json: true, token: 'token',
+    body: { username: '{username}', password: '{password}' } } }],
+  http: { baseUrl: 'https://{server}', host: '*', retry: {} },
+  // `email` is the account's unchangeable user id (https://seafile-api.readme.io/reference/terms), not its address.
+  identify: { request: { path: '/api2/account/info/' }, id: 'email', name: ['name', 'contact_email'] },
+  operations: {
+    'libraries.list': { docs: `${ref}get_api2-repos`, path: '/api2/repos/',
+      params: { type: { in: 'query', type: 'string', enum: ['mine', 'shared', 'group', 'org'], description: 'Without it, every library the account can reach.' },
+        nameContains: { in: 'query', type: 'string', description: 'Part of the library name.' } },
+      result: [{ id: 'string', 'name?': 'string', 'type?': 'string', 'owner?': 'string', 'size?': 'integer', 'mtime?': 'number',
+        'encrypted?': 'boolean', 'permission?': 'string' }] },
+    'items.list': { docs: `${ref}get_api2-repos-repo-id-dir`, path: '/api2/repos/{repo_id}/dir/',
+      params: { ...repo, p: { in: 'query', type: 'string', description: 'The folder path, such as /docs.' },
+        t: { in: 'query', type: 'string', enum: ['f', 'd'], description: '`f` for files only, `d` for folders only.' },
+        recursive: { in: 'query', type: 'string', enum: ['0', '1'], description: '`1` lists every level below the folder.' } },
+      result: [{ id: 'string', 'name?': 'string', 'type?': 'string', 'size?': 'integer', 'mtime?': 'number', 'permission?': 'string' }] },
+    'items.search': { docs: `${ref}get_api-v2-1-search-file`, path: '/api/v2.1/search-file/',
+      params: { repo_id: { in: 'query', type: 'string', required: true, description: "The library's id." },
+        q: { in: 'query', type: 'string', required: true, description: 'Part of the file name.' } },
+      result: { data: [{ path: 'string', 'size?': 'integer', 'mtime?': 'string', 'type?': 'string' }] } },
+    'files.get': { docs: `${ref}get_api2-repos-repo-id-file-detail`, path: '/api2/repos/{repo_id}/file/detail/',
+      params: { ...repo, p: { in: 'query', type: 'string', required: true, description: "The file's path, such as /docs/a.pdf." } },
+      result: { id: 'string', 'name?': 'string', 'type?': 'string', 'size?': 'integer', 'last_modified?': 'string', 'permission?': 'string' } },
+    'versions.list': { docs: `${ref}get_api-v2-1-repos-repo-id-file-history`, path: '/api/v2.1/repos/{repo_id}/file/history/',
+      params: { ...repo, path: { in: 'query', type: 'string', required: true, description: "The file's path." },
+        commit_id: { in: 'query', type: 'string', description: 'The commit to start from; the latest by default.' } },
+      result: { data: [{ commit_id: 'string', 'rev_file_id?': 'string', 'path?': 'string', 'size?': 'integer', 'ctime?': 'string',
+        'creator_email?': 'string', 'rev_renamed_old_path?': 'string' }] } },
+    'usage.get': { docs: `${ref}get_api2-account-info`, path: '/api2/account/info/',
+      result: { 'usage?': 'string', 'total?': 'string', 'space_usage?': 'string' } },
+    // Adds a folder, never replacing one: "Newly created directory will be renamed if the name is duplicated."
+    'folders.create': { docs: `${ref}post_api2-repos-repo-id-dir`, method: 'POST', kind: 'write', path: '/api2/repos/{repo_id}/dir/',
+      multipart: true, params: { ...repo, p: { in: 'query', type: 'string', required: true, description: "The new folder's path, never `/`." },
+        operation: { in: 'form', type: 'mkdir', required: true, description: 'Creates the folder.' } },
+      result: 'string' },
+  },
+});
