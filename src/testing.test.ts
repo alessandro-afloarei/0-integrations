@@ -1146,7 +1146,21 @@ describe('fakeDelivery', () => {
     ['standard, deduped on svix-id', { kind: 'standard', deliveryId: { header: 'svix-id' } }],
     ['token', { kind: 'token', header: 'x-token' }],
     ['basic', { kind: 'basic', deliveryId: { header: 'x-delivery' } }],
+    ['hmac, an ISO 8601 time in the body', { kind: 'hmac', header: 'x-sig', timestamp: { path: 'meta.sent', unit: 'iso8601', toleranceSeconds: 60 } }],
+    ['hmac, a time in milliseconds in the body', { kind: 'hmac', header: 'x-sig', timestamp: { path: 'webhookTimestamp', unit: 'epochMs' } }],
+    ['ed25519, a time in seconds in the body', { kind: 'ed25519', header: 'x-sig', timestamp: { path: 'sent' } }],
   ];
+
+  test('a body timestamp is written at its path in its unit, over what the body holds there, before the body is signed', async () => {
+    const at = Date.UTC(2026, 10, 29, 9, 30, 15, 250);
+    const bodies = await Promise.all(([[{ path: 'meta.sent', unit: 'iso8601' }, '2026-11-29T09:30:15.250Z'], [{ path: 'webhookTimestamp', unit: 'epochMs' }, at],
+      [{ path: 'sent' }, Math.floor(at / 1000)]] as const).map(async ([timestamp, value]) => {
+      const { request } = fakeDelivery({ kind: 'hmac', header: 'x-sig', timestamp }, { url, at, body: { sent: 'old', meta: { sent: 'old' }, kit: true } });
+      return [JSON.parse(await request.text()) as unknown, value];
+    }));
+    expect(bodies.map(([body]) => body)).toEqual([{ sent: 'old', meta: { sent: '2026-11-29T09:30:15.250Z' }, kit: true },
+      { sent: 'old', meta: { sent: 'old' }, kit: true, webhookTimestamp: at }, { sent: Math.floor(at / 1000), meta: { sent: 'old' }, kit: true }]);
+  });
 
   test.each(webhooks)('%s: accepted, refused tampered or past the tolerance', async (_name, webhook) => {
     const { secret, request } = fakeDelivery(webhook, { url, body: { event: 'é' } });

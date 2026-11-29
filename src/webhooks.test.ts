@@ -1168,3 +1168,83 @@ test('a body delivery id of two paths is null when one is no safe integer', () =
   expect(deliveryId(pair, request({}, Buffer.from('{"meta":{"version":"2.0","id":9007199254740993}}')))).toBeNull();
   expect(deliveryId(pair, request({}, Buffer.from('{"meta":{"version":"2.0","id":7}}')))).toBe('2.0:7');
 });
+
+/** A timestamp read from the signed body (Toggl Track's, Linear's and Plain's shape): an HMAC of the body alone. */
+const inBody = (timestamp: object): Webhook => ({ kind: 'hmac', header: 'x-signature', timestamp } as Webhook);
+const bodySigned = (rawBody: Uint8Array | string) => {
+  const bytes = typeof rawBody === 'string' ? Buffer.from(rawBody) : rawBody;
+  return request({ 'x-signature': createHmac('sha256', secret).update(bytes).digest('hex') }, bytes);
+};
+const isoBody = inBody({ path: 'timestamp', unit: 'iso8601', toleranceSeconds: 60 });
+const msBody = inBody({ path: 'webhookTimestamp', unit: 'epochMs', toleranceSeconds: 60 });
+const secondsBody = inBody({ path: 'meta.sent' });
+
+test('a body timestamp in each unit is read after the signature matches, within its tolerance of now, on both sides', () => {
+  const cases = [[isoBody, (ms: number) => `{"timestamp":"${new Date(ms).toISOString()}"}`, 60_000],
+    [msBody, (ms: number) => `{"webhookTimestamp":${String(ms)}}`, 60_000],
+    [secondsBody, (ms: number) => `{"meta":{"sent":${String(Math.floor(ms / 1000))}}}`, 300_000]] as const;
+  for (const [webhook, at, window] of cases) {
+    expect([at(now * 1000), at(now * 1000 - window), at(now * 1000 + window)].map(raw => verifyWebhook(webhook, bodySigned(raw), secret)))
+      .toEqual([true, true, true]);
+    // A fresh signature over a stale body time, and a future one past the tolerance.
+    expect([at(now * 1000 - window - 1000), at(now * 1000 + window + 1000)].map(raw => verifyWebhook(webhook, bodySigned(raw), secret)))
+      .toEqual([false, false]);
+  }
+  // Nine fraction digits, as Toggl Track's sample sends them.
+  expect(verifyWebhook(isoBody, bodySigned(`{"timestamp":"${new Date(now * 1000).toISOString().replace('.000Z', '.207820267Z')}"}`), secret)).toBe(true);
+});
+
+test.each([['a digit string', '"1730000000000"'], ['a fraction', '1730000000000.5'], ['a negative', '-1730000000000'],
+  ['past 2^53', '9007199254740993'], ['true', 'true'], ['null', 'null'], ['a list', '[1730000000000]'], ['an object', '{"ms":1730000000000}']])(
+  'hostile: an epochMs body time that is %s is false, though signed', (_name, value) => {
+  expect(verifyWebhook(msBody, bodySigned(`{"webhookTimestamp":${value}}`), secret)).toBe(false);
+});
+
+test('hostile: an iso8601 body time that is no string, a body that is no JSON, a list where the path names a key, and no value are false, though signed', () => {
+  for (const raw of [`{"timestamp":${String(now * 1000)}}`, 'timestamp=2024-10-27T03:33:20Z', `[{"timestamp":"${iso(now * 1000)}"}]`, '{}', '']) {
+    expect(verifyWebhook(isoBody, bodySigned(raw), secret)).toBe(false);
+  }
+});
+
+test("hostile: a body time path through `__proto__` or `constructor` reads the body's own keys only: false", () => {
+  for (const path of ['__proto__', 'constructor', '__proto__.timestamp', 'constructor.name']) {
+    expect(verifyWebhook(inBody({ path, unit: 'iso8601' }), bodySigned(`{"timestamp":"${iso(now * 1000)}"}`), secret)).toBe(false);
+  }
+});
+
+test('a body holding the time twice is read as JSON.parse reads it, the last: the fresh last is true, a stale last false', () => {
+  const [fresh, stale] = [iso(now * 1000), iso(now * 1000 - 3_600_000)];
+  expect(verifyWebhook(isoBody, bodySigned(`{"timestamp":"${stale}","timestamp":"${fresh}"}`), secret)).toBe(true);
+  expect(verifyWebhook(isoBody, bodySigned(`{"timestamp":"${fresh}","timestamp":"${stale}"}`), secret)).toBe(false);
+});
+
+test('hostile: a tampered byte beside a fresh body time is false from the signature, the body never parsed', () => {
+  const delivery = bodySigned(`{"timestamp":"${iso(now * 1000)}","amount":1}`);
+  const tampered = Buffer.from(delivery.rawBody);
+  tampered[tampered.length - 2] = '9'.charCodeAt(0);
+  const parse = vi.spyOn(JSON, 'parse');
+  expect(verifyWebhook(isoBody, { ...delivery, rawBody: tampered }, secret)).toBe(false);
+  expect(parse).not.toHaveBeenCalled();
+  expect(verifyWebhook(isoBody, delivery, secret)).toBe(true);
+  expect(parse).toHaveBeenCalledTimes(1);
+  parse.mockRestore();
+});
+
+test('an Ed25519 delivery with its time in the signed body: fresh true, stale false, tampered false', () => {
+  const ed: Webhook = { kind: 'ed25519', header: 'x-signature-ed25519', timestamp: { path: 'at', unit: 'epochMs' } };
+  const edSigned = (raw: string) => request({ 'x-signature-ed25519': sign(null, Buffer.from(raw), pair.privateKey).toString('hex') }, Buffer.from(raw));
+  expect(verifyWebhook(ed, edSigned(`{"at":${String(now * 1000)}}`), publicKey)).toBe(true);
+  expect(verifyWebhook(ed, edSigned(`{"at":${String(now * 1000 - 301_000)}}`), publicKey)).toBe(false);
+  expect(verifyWebhook(ed, { ...edSigned(`{"at":${String(now * 1000)}}`), rawBody: Buffer.from(`{"at":${String(now * 1000 + 1)}}`) }, publicKey)).toBe(false);
+});
+
+test('hostile: an app\'s own body time beside `unchecked`, with `{timestamp}` in `signed`, or beside a part or a header is false, though signed and fresh', () => {
+  const raw = `{"timestamp":"${iso(now * 1000)}"}`;
+  const declared = [inBody({ path: 'timestamp', unchecked: true }), { ...isoBody, signed: '{timestamp}.{body}' } as Webhook,
+    inBody({ path: 'timestamp', unit: 'iso8601', part: 't' }), inBody({ path: 'timestamp', unit: 'iso8601', header: 'x-t' })];
+  const sent = (webhook: Webhook) => {
+    const signed = webhook.kind === 'hmac' && webhook.signed !== undefined ? `.${raw}` : raw;
+    return request({ 'x-signature': createHmac('sha256', secret).update(signed).digest('hex'), 'x-t': iso(now * 1000) }, Buffer.from(raw));
+  };
+  for (const webhook of declared) expect(verifyWebhook(webhook, sent(webhook), secret)).toBe(false);
+});

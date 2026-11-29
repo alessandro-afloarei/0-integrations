@@ -466,6 +466,9 @@ export function fakeDelivery(webhook: Webhook, input: { url: string; body?: unkn
     if (each === true) body = events;
     else write(body, each, events);
   }
+  // A body time is written into the body it signs, in its unit.
+  const stamp = webhook.kind === 'hmac' || webhook.kind === 'ed25519' ? webhook.timestamp : undefined;
+  if (stamp !== undefined && 'path' in stamp) write(body, stamp.path, stamp.unit === 'iso8601' ? new Date(at).toISOString() : stamp.unit === 'epochMs' ? at : Math.floor(at / 1000));
   // A query handshake is a GET with no body.
   const method = typeof asked?.echo === 'object' && 'query' in asked.echo ? 'GET' : 'POST';
   const raw = method === 'GET' ? '' : JSON.stringify(body);
@@ -485,7 +488,6 @@ export function fakeDelivery(webhook: Webhook, input: { url: string; body?: unkn
     headers.set(`${set}-timestamp`, seconds);
     headers.set(`${set}-signature`, `v1,${createHmac('sha256', KIT_SECRET).update(`kit-delivery.${seconds}.${raw}`).digest('base64')}`);
   } else {
-    const stamp = webhook.timestamp;
     const timestamp = stamp === undefined ? '' : stamp.unit === 'epochMs' ? String(at) : stamp.unit === 'iso8601' ? new Date(at).toISOString() : seconds;
     if (stamp !== undefined && 'header' in stamp) headers.set(stamp.header, timestamp);
     const parts = new Map([['{body}', raw], ['{timestamp}', timestamp], ['{method}', method], ['{url}', url.href]]);

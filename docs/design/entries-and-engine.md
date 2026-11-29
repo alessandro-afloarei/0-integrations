@@ -819,11 +819,13 @@ repeated-cursor guard.
 type Checked = { unit?: 'epochMs' | 'iso8601'; toleranceSeconds?: number; unchecked?: never };
 /** Signed as received and read as epoch digits, its age never compared. */
 type Unchecked = { unchecked: true; unit?: never; toleranceSeconds?: never };
-type Timestamp = { header: string } & Checked;
+/** Read from the signed body after the signature matches; never `unchecked`. */
+type BodyTime = { path: Path; header?: never; part?: never } & Checked;
+type Timestamp = { header: string } & Checked | BodyTime;
 type Webhook = (
   | { kind: 'hmac'; header: string; signed?: Template; prefix?: string; encoding?: 'base64'; hash?: 'sha1';
       secret?: 'base64' | 'hex'; part?: string; between?: ',' | ' ' | ';';
-      timestamp?: ({ header: string } | { part: string }) & (Checked | Unchecked) }
+      timestamp?: ({ header: string } | { part: string }) & (Checked | Unchecked) | BodyTime }
   | { kind: 'ed25519'; header: string; signed?: Template; timestamp?: Timestamp }
   | { kind: 'token'; header: string }
   | { kind: 'standard' }
@@ -871,7 +873,14 @@ is null when the list is missing or is no list. `deliveryId` is null for such a 
    now, unless it is `unchecked`. The header's text, as received, is what is signed. Seconds are compared in whole
    seconds. `timestamp: { part }` reads the timestamp from the first piece of that name in the same header;
    `{timestamp}` in `signed` is that value. `timestamp.part` needs `part`, and `{timestamp}` is in `signed` exactly when
-   there is a `timestamp`: a tolerance on a timestamp that is not signed would let a replay pass with a fresh one.
+   there is a header or a part timestamp: a tolerance on a timestamp that is not signed would let a replay pass with a
+   fresh one. `timestamp: { path }` reads the timestamp from the signed body at that path, after the signature has
+   matched: a JSON number for an epoch unit (a non-negative safe integer: seconds, or milliseconds with
+   `unit: 'epochMs'`), a string for `iso8601`; any other value, a body that is no JSON, or no value is `false`. The body
+   is the signed content, so `{timestamp}` is not in `signed` beside a `path`. It is checked within `toleranceSeconds` of
+   now like any timestamp, and is never `unchecked`: a body time the page asks no check of is no timestamp to declare.
+   The signature is compared first and the body parsed only when it matches, so an unauthenticated body is never read.
+   The declaration and the request are read once, before the secret keys the signature.
    `verifyWebhook` is `false` for an app's own declaration whose `signed` lacks `{body}`, or lacks `{timestamp}` beside
    a timestamp; any other name in `signed` is signed as written. With `unchecked: true` (`hmac` only: Qonto's and Dixa's
    `t`, Close's header), the timestamp is signed as received and its age is never compared: no unit and no tolerance. It

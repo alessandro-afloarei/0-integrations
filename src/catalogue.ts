@@ -74,12 +74,14 @@ export type Errors = { detail?: Path | readonly Path[]; allow?: readonly string[
 type Checked = { unit?: 'epochMs' | 'iso8601'; toleranceSeconds?: number; unchecked?: never };
 /** Signed as received and read as epoch digits, its age never compared. */
 type Unchecked = { unchecked: true; unit?: never; toleranceSeconds?: never };
-type Timestamp = { header: string } & Checked;
+/** Read from the signed body after the signature matches: a JSON number for an epoch unit, a string for `iso8601`. */
+type BodyTime = { path: Path; header?: never; part?: never } & Checked;
+type Timestamp = { header: string } & Checked | BodyTime;
 /** How a delivery is signed. `hmac`: `hash: 'sha1'` is HMAC-SHA1 (else SHA-256); `secret`: the key is the secret's
  * exact `base64` or `hex` decoding (else its bytes); `part`: the header is a list of `name=value` pieces split on
  * `between` (`,` by default), each piece named `part` a signature, any of which may match; `timestamp.part` reads the
- * timestamp from the same list; `between` without `part`: every piece is a signature. `ed25519`: the header is the
- * hex signature of `signed`, the secret the provider's public key in hex.
+ * timestamp from the same list, `timestamp.path` from the signed body; `between` without `part`: every piece is a
+ * signature. `ed25519`: the header is the hex signature of `signed`, the secret the provider's public key in hex.
  * `token`: the header is the secret itself. `basic`: `authorization` is HTTP Basic of the secret, `user:password`.
  * `standard`: Standard Webhooks, the secret base64 after an optional `whsec_`. `deliveryId` is what an app dedupes on:
  * with `each`, the delivery is a list of events (at that path, or the body itself with `true`), each deduped on its own
@@ -90,7 +92,7 @@ type Timestamp = { header: string } & Checked;
  * carries no signature. */
 export type Webhook = (
   | { kind: 'hmac'; header: string; signed?: Template; prefix?: string; encoding?: 'base64'; hash?: 'sha1';
-    secret?: 'base64' | 'hex'; part?: string; between?: ',' | ' ' | ';'; timestamp?: ({ header: string } | { part: string }) & (Checked | Unchecked) }
+    secret?: 'base64' | 'hex'; part?: string; between?: ',' | ' ' | ';'; timestamp?: ({ header: string } | { part: string }) & (Checked | Unchecked) | BodyTime }
   | { kind: 'ed25519'; header: string; signed?: Template; timestamp?: Timestamp }
   | { kind: 'token'; header: string }
   | { kind: 'standard' }

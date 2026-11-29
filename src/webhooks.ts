@@ -16,15 +16,19 @@ const sha256 = (value: string) => createHash('sha256').update(value).digest();
 const STANDARD = (set: string): Extract<Webhook, { kind: 'hmac' }> => ({ kind: 'hmac', header: `${set}-signature`,
   signed: '{timestamp}.{body}', encoding: 'base64', secret: 'base64', part: 'v1', timestamp: { header: `${set}-timestamp` } });
 
-export function verifyWebhook(webhook: Webhook, request: WebhookRequest, secret: string): boolean {
+export function verifyWebhook(given: Webhook, request: WebhookRequest, secret: string): boolean {
+  // The declaration and the request read once, the timestamp too: a getter's second answer never decides.
+  const webhook = { ...given };
+  if ('timestamp' in webhook) webhook.timestamp = { ...webhook.timestamp };
+  const { method, url, headers, rawBody } = request;
   const standard = webhook.kind === 'standard';
   // Svix, the reference implementation, names them `svix-*`: the `webhook-*` set is read when it signs, else Svix's. An
   // entry that dedupes on a header reads only that header's set, so the id it dedupes on is the one signed.
-  const set = standard && request.headers.has('webhook-signature') ? 'webhook' : 'svix';
+  const set = standard && headers.has('webhook-signature') ? 'webhook' : 'svix';
   const dedupe = webhook.deliveryId;
   if (standard && dedupe && 'header' in dedupe && dedupe.header !== `${set}-id`) return false;
   const scheme = standard ? STANDARD(set) : webhook;
-  const received = request.headers.get(scheme.kind === 'basic' ? 'authorization' : scheme.header);
+  const received = headers.get(scheme.kind === 'basic' ? 'authorization' : scheme.header);
   if (!received || received.length > MAX_HEADER_BYTES) return false;
   // Compared as digests of equal length, so the token's length leaks nothing.
   if (scheme.kind === 'token') return timingSafeEqual(sha256(received), sha256(secret));
@@ -38,25 +42,36 @@ export function verifyWebhook(webhook: Webhook, request: WebhookRequest, secret:
   const pieces = received.split(between);
   const named = (name: string) => pieces.filter(piece => piece.startsWith(name + assign)).map(piece => piece.slice(name.length + 1));
   const stamp = scheme.timestamp;
-  const timestamp = stamp === undefined ? '' : 'part' in stamp ? named(stamp.part)[0] ?? '' : request.headers.get(stamp.header) ?? '';
+  const inBody = stamp !== undefined && 'path' in stamp;
+  const timestamp = stamp === undefined || inBody ? '' : 'part' in stamp ? named(stamp.part)[0] ?? '' : headers.get(stamp.header) ?? '';
   // Seconds, milliseconds or an ISO 8601 instant, within the tolerance unless an `hmac` timestamp is `unchecked: true`:
   // read as digits even then. Signed directly before the body, a body that begins with a digit is refused, so the two
   // trade no bytes; a separator between them leaves nothing to trade. `{body}{timestamp}` is not guarded (a body that
-  // ends in digits could trade them), and no entry declares it. The header's text is what is signed.
-  const at = stamp?.unchecked !== true && stamp?.unit === 'iso8601' ? instantMs(timestamp)
-    : /^\d{1,15}$/u.test(timestamp) ? Number(timestamp) * (stamp?.unit === 'epochMs' ? 1 : 1000) : undefined;
+  // ends in digits could trade them), and no entry declares it. The header's text is what is signed. A body time is the
+  // signed body's own: a JSON number for an epoch unit, a string for `iso8601`, read only once the signature matches.
+  const instant = (text: string) => (stamp?.unchecked !== true && stamp?.unit === 'iso8601' ? instantMs(text)
+    : /^\d{1,15}$/u.test(text) ? Number(text) * (stamp?.unit === 'epochMs' ? 1 : 1000) : undefined);
   const now = stamp?.unit === undefined ? Math.floor(Date.now() / 1000) * 1000 : Date.now();
-  if (stamp && !(at !== undefined && ((stamp.unchecked === true && scheme.kind === 'hmac') || Math.abs(now - at) <= (stamp.toleranceSeconds ?? 300) * 1000))) return false;
-  // A declaration that does not sign the body, or the timestamp it checks, can verify nothing safely.
+  const fresh = (at: number | undefined) => at !== undefined
+    && ((stamp?.unchecked === true && scheme.kind === 'hmac') || Math.abs(now - at) <= (stamp?.toleranceSeconds ?? 300) * 1000);
+  if (stamp && !inBody && !fresh(instant(timestamp))) return false;
+  const bodyTime = () => {
+    if (!inBody) return true;
+    const value = readPath(parseJson(Buffer.from(rawBody).toString('utf8')), stamp.path);
+    return fresh(instant(typeof value === (stamp.unit === 'iso8601' ? 'string' : 'number') ? String(value) : ''));
+  };
+  // A declaration that does not sign the body, or the header timestamp it checks, can verify nothing safely; a body
+  // time is never `unchecked`, signed as `{timestamp}`, or beside a part or a header.
   const signed = scheme.signed ?? '{body}';
-  if (!signed.includes('{body}') || (stamp !== undefined && !signed.includes('{timestamp}'))
-    || (stamp?.unchecked === true && signed.includes('{timestamp}{body}') && /^\d/u.test(String.fromCharCode(request.rawBody[0] ?? 0)))) return false;
-  const id = standard ? request.headers.get(`${set}-id`) || null : '';
+  if (!signed.includes('{body}') || (stamp !== undefined && signed.includes('{timestamp}') === inBody)
+    || (inBody && ('unchecked' in stamp || 'part' in stamp || 'header' in stamp))
+    || (stamp?.unchecked === true && signed.includes('{timestamp}{body}') && /^\d/u.test(String.fromCharCode(rawBody[0] ?? 0)))) return false;
+  const id = standard ? headers.get(`${set}-id`) || null : '';
   // The specification bars a `.` from the id: `a.<t>` and a body starting `<digits>.` would sign the same bytes.
   if (id === null || id.includes('.')) return false;
   // A Map: a name that is no placeholder (`constructor`) is signed as written, never read from a prototype.
   const substitutions = new Map<string, string | Uint8Array>([
-    ['{body}', request.rawBody], ['{timestamp}', timestamp], ['{method}', request.method], ['{url}', request.url]]);
+    ['{body}', rawBody], ['{timestamp}', timestamp], ['{method}', method], ['{url}', url]]);
   const content = Buffer.concat([Buffer.from(standard ? `${id}.` : ''), ...signed
     .split(/(\{body\}|\{timestamp\}|\{method\}|\{url\})/).map(piece => Buffer.from(substitutions.get(piece) ?? piece))]);
   if (scheme.kind === 'ed25519') {
@@ -64,7 +79,7 @@ export function verifyWebhook(webhook: Webhook, request: WebhookRequest, secret:
     if (!/^[0-9a-f]{128}$/iu.test(received) || !/^[0-9a-f]{64}$/iu.test(secret)) return false;
     try {
       const key = createPublicKey({ key: { kty: 'OKP', crv: 'Ed25519', x: Buffer.from(secret, 'hex').toString('base64url') }, format: 'jwk' });
-      return verify(null, content, key, Buffer.from(received, 'hex'));
+      return verify(null, content, key, Buffer.from(received, 'hex')) && bodyTime();
     } catch {
       return false;
     }
@@ -85,7 +100,7 @@ export function verifyWebhook(webhook: Webhook, request: WebhookRequest, secret:
     : pieces.map(piece => piece.replace(/^[ \t]+|(?<![ \t])[ \t]+$/gu, ''))).some(candidate => {
     const actual = Buffer.from(candidate);
     return actual.length === expected.length && timingSafeEqual(actual, expected);
-  });
+  }) && bodyTime();
 }
 
 /** What an app dedupes a delivery on: the declared header, or the body's id (`idOf`); null when it is missing, or with

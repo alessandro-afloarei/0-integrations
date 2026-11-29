@@ -1,10 +1,11 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { defineProvider, type Entry } from './catalogue.js';
 import { client } from './client.js';
 import { finishConnect, startConnect } from './connect.js';
 import { ProviderHttpError } from './errors.js';
 import { authorizeUrl, exchangeCode, refreshGrant, requestToken, revokeGrant, tokenSource } from './oauth.js';
-import { fakeFetch } from './testing.js';
+import { fakeDelivery, fakeFetch } from './testing.js';
+import { verifyWebhook } from './webhooks.js';
 
 /** Every read of a caller's object, each plain object and list nested in it wrapped in a Proxy that counts, in order with
  * the secret reads (a secret path read, the token function called) and the requests the stub fetch received. */
@@ -537,5 +538,57 @@ describe('what a step sends is what it read once, and checked, before a secret',
     await refreshGrant(repeating, app, 'r', { redirectUri: CB, values: { sub: 'acme' }, fetch: http.fetch });
     expect({ reads, requests: http.calls.length, sent: http.calls.map(sent => new URLSearchParams(sent.body).get('client_secret')) })
       .toEqual({ reads: 2, requests: 2, sent: ['s1', 's2'] });
+  });
+});
+
+describe('verifyWebhook reads its declaration once, before the secret keys the signature, and refuses an undeclarable one before the secret', () => {
+  const bodyTime = { kind: 'hmac', header: 'x-signature', timestamp: { path: 'timestamp', unit: 'iso8601', toleranceSeconds: 60 } } as const;
+  /** A delivery of a body time signed now, as the app's route hands it over. */
+  const delivered = async (webhook: Parameters<typeof fakeDelivery>[0]) => {
+    const { secret, request } = fakeDelivery(webhook, { url: 'https://app.test/hook', body: { kit: true } });
+    return { secret, request: { method: request.method, url: request.url, headers: request.headers, rawBody: new Uint8Array(await request.arrayBuffer()) } };
+  };
+  /** The secret as a value whose every read is the watcher's secret read. */
+  const keyOf = (w: Watcher, secret: string) => ({ [Symbol.toPrimitive]: () => { void w.token(); return secret; } }) as unknown as string;
+
+  it('a body time: each property of the declaration and the request read once, none after the secret keys the signature: true with one secret read and zero requests', async () => {
+    const { secret, request } = await delivered(bodyTime);
+    const w = watcher([]);
+    const verified = verifyWebhook(w.wrap(structuredClone(bodyTime), 'webhook'), w.wrap({ ...request }, 'request'), keyOf(w, secret));
+    expect({ verified, ...w.verdict() }).toEqual({ verified: true, twice: [], late: [], secrets: ['token()'], requests: 0 });
+  });
+
+  it('hostile: a declaration whose getters answer `path` and `unit` differently on a second read is decided by the first: true, one read of each, one secret read and zero requests', async () => {
+    const { secret, request } = await delivered(bodyTime);
+    const reads = { path: 0, unit: 0, secret: 0 };
+    const timestamp = { get path() { reads.path += 1; return reads.path === 1 ? 'timestamp' : 'kit'; },
+      get unit() { reads.unit += 1; return reads.unit === 1 ? 'iso8601' : 'epochMs'; }, toleranceSeconds: 60 };
+    const key = { [Symbol.toPrimitive]: () => { reads.secret += 1; return secret; } } as unknown as string;
+    expect(verifyWebhook({ kind: 'hmac', header: 'x-signature', timestamp } as never, request, key)).toBe(true);
+    expect(reads).toEqual({ path: 1, unit: 1, secret: 1 });
+  });
+
+  it('hostile: a tampered body beside a fresh body time is false from the signature, the body never parsed: one secret read and zero requests', async () => {
+    const { secret, request } = await delivered(bodyTime);
+    const rawBody = Uint8Array.from(request.rawBody);
+    rawBody[2] = (rawBody[2] ?? 0) ^ 1;
+    const parse = vi.spyOn(JSON, 'parse');
+    let reads = 0;
+    const key = { [Symbol.toPrimitive]: () => { reads += 1; return secret; } } as unknown as string;
+    const verified = verifyWebhook(bodyTime, { ...request, rawBody }, key);
+    const parsed = parse.mock.calls.length;
+    parse.mockRestore();
+    expect({ verified, parsed, reads }).toEqual({ verified: false, parsed: 0, reads: 1 });
+  });
+
+  it.each([['beside `unchecked`', { ...bodyTime, timestamp: { path: 'timestamp', unchecked: true } }],
+    ['with `{timestamp}` in `signed`', { ...bodyTime, signed: '{timestamp}{body}' }],
+    ['beside a `part`', { ...bodyTime, part: 'v1', timestamp: { ...bodyTime.timestamp, part: 't' } }],
+    ['beside a `header`', { ...bodyTime, timestamp: { ...bodyTime.timestamp, header: 'x-t' } }]])(
+    "hostile: an app's own body time %s is false before the secret is read: zero secret reads and zero requests", async (_name, webhook) => {
+    const { secret, request } = await delivered(bodyTime);
+    const w = watcher([]);
+    const verified = verifyWebhook(webhook as never, request, keyOf(w, secret));
+    expect({ verified, secrets: w.verdict().secrets, requests: w.verdict().requests }).toEqual({ verified: false, secrets: [], requests: 0 });
   });
 });
