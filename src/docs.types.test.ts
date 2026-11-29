@@ -249,9 +249,9 @@ function webhooksDeclared() {
   // `hmac` over an ISO 8601 timestamp header and the body, base64 (Zendesk)
   const instant: Webhook = { kind: 'hmac', header: 'x-zendesk-webhook-signature', signed: '{timestamp}{body}', encoding: 'base64',
     timestamp: { header: 'x-zendesk-webhook-signature-timestamp', unit: 'iso8601' } };
-  // `hmac` keyed with the secret's hex decoding, over the timestamp header's text and the body (Close)
+  // `hmac` keyed with the secret's hex decoding, over the timestamp header's text and the body, its age unchecked (Close)
   const decoded: Webhook = { kind: 'hmac', header: 'close-sig-hash', signed: '{timestamp}{body}', secret: 'hex',
-    timestamp: { header: 'close-sig-timestamp' } };
+    timestamp: { header: 'close-sig-timestamp', unchecked: true } };
   // `basic`: `authorization` holds HTTP Basic of the secret, `user:password` (Mailjet)
   const credentials: Webhook = { kind: 'basic' };
   // `standard`: Standard Webhooks fixes the headers and what is signed (GitLab)

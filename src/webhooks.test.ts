@@ -677,6 +677,13 @@ test("verifies Close's `close-sig-hash` over `close-sig-timestamp` and the body,
   expect(verifyWebhook(close.webhook, closeSigned(t, String(now - 3600)), closeKey)).toBe(false);
   expect(verifyWebhook(close.webhook, { ...closeSigned(t), headers: new Headers({ 'close-sig-hash': hmacHex(Buffer.from(closeKey, 'hex')) }) }, closeKey)).toBe(false);
   expect(verifyWebhook(close.webhook, closeSigned(t), closeKey.slice(1))).toBe(false);
+  // Close asks no check of its timestamp: a delivery a year old verifies, and so does a replay of the same bytes; the
+  // timestamp is still digits, so it takes no byte of the body.
+  const yearOld = closeSigned(String(now - 365 * 24 * 3600));
+  expect([verifyWebhook(close.webhook, yearOld, closeKey), verifyWebhook(close.webhook, yearOld, closeKey)]).toEqual([true, true]);
+  const moved = { ...closeSigned(t), rawBody: body.subarray(1),
+    headers: new Headers({ 'close-sig-hash': closeSigned(t).headers.get('close-sig-hash') ?? '', 'close-sig-timestamp': `${t}{` }) };
+  expect(verifyWebhook(close.webhook, moved, closeKey)).toBe(false);
 });
 
 test('an empty secret accepts nothing, whatever the kind', () => {

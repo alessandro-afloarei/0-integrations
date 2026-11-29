@@ -41,10 +41,10 @@ secret that does not decode exactly, or whose key is only zero bytes (HMAC pads 
 empty one anyone can sign with), is `false`, never read another way. Airtable passes the webhook's `macSecretBase64`
 (base64), Chatwork the webhook's token (base64), Close the subscription's `signature_key` (hex).
 
-Close signs `close-sig-timestamp` and the body. It states no tolerance, so the five minutes apply. Close retries a
-failed delivery for up to 72 hours, and its page does not say whether a retry is signed again: if a retry keeps its
-first timestamp, it is `false` after five minutes. So answer the first delivery, and read anything you missed from
-Close's event log, which keeps events for 30 days.
+Close signs `close-sig-timestamp` and the body, asks no check of the timestamp, and retries a failed delivery for up
+to 72 hours, so the entry declares it `unchecked`: a retry verifies whatever its timestamp, and so does a replay of the
+same bytes. Close names no delivery id, so nothing here tells a replay apart: read what you missed, or need to check,
+from Close's event log, which keeps events for 30 days.
 
 `kind: 'ed25519'` (Discord) checks a hex Ed25519 signature of the filled `signed` (`'{timestamp}{body}'`) against the
 provider's public key, passed as `secret` in 64 hex characters, as the provider's dashboard shows it. A signature that is
@@ -111,9 +111,9 @@ const sharedToken: Webhook = { kind: 'token', header: 'x-goog-channel-token' };
 // `hmac` over an ISO 8601 timestamp header and the body, base64 (Zendesk)
 const instant: Webhook = { kind: 'hmac', header: 'x-zendesk-webhook-signature', signed: '{timestamp}{body}', encoding: 'base64',
   timestamp: { header: 'x-zendesk-webhook-signature-timestamp', unit: 'iso8601' } };
-// `hmac` keyed with the secret's hex decoding, over the timestamp header's text and the body (Close)
+// `hmac` keyed with the secret's hex decoding, over the timestamp header's text and the body, its age unchecked (Close)
 const decoded: Webhook = { kind: 'hmac', header: 'close-sig-hash', signed: '{timestamp}{body}', secret: 'hex',
-  timestamp: { header: 'close-sig-timestamp' } };
+  timestamp: { header: 'close-sig-timestamp', unchecked: true } };
 // `basic`: `authorization` holds HTTP Basic of the secret, `user:password` (Mailjet)
 const credentials: Webhook = { kind: 'basic' };
 // `standard`: Standard Webhooks fixes the headers and what is signed (GitLab)

@@ -1,9 +1,9 @@
 import { defineProvider } from '../catalogue.js';
 
-/** Close: OAuth 2, private to the app's own organization until Close reviews it and makes it public
- * (https://developer.close.com/integrations/publish), then an API key with an access level
- * (https://help.close.com/docs/api-keys-oauth). Companies are leads, deals are opportunities. Identify:
- * https://developer.close.com/api/resources/users/get-me */
+/** Close: OAuth 2, private to the app's own organization until Close reviews it and makes it public, then an API key
+ * with an access level: https://developer.close.com/integrations/publish, https://help.close.com/docs/api-keys-oauth.
+ * Companies are leads, deals are opportunities. Identify: https://developer.close.com/api/resources/users/get-me. A
+ * webhook's timestamp is never checked for age and Close names no delivery id: a replay of the same bytes verifies. */
 const email = { email: 'string', 'type?': 'string' } as const;
 const contactKeys = { 'name?': 'string', 'title?': 'string', 'lead_id?': 'string', 'emails?': [email] } as const;
 const contact = { id: 'string', display_name: 'string', ...contactKeys, date_created: 'string', date_updated: 'string' } as const;
@@ -25,8 +25,10 @@ export const close = defineProvider({
   http: { baseUrl: 'https://api.close.com/api/v1', retry: {} },
   identify: { request: { path: '/me/' }, id: 'id', name: 'email' },
   errors: { detail: 'error_code' },
+  // Close signs its timestamp, asks no check of it and retries a delivery for up to 72 hours:
+  // https://developer.close.com/api/resources/webhooks
   webhook: { kind: 'hmac', header: 'close-sig-hash', signed: '{timestamp}{body}', secret: 'hex',
-    timestamp: { header: 'close-sig-timestamp' } },
+    timestamp: { header: 'close-sig-timestamp', unchecked: true } },
   paging: { skip: { kind: 'offset', send: { query: '_skip' }, list: 'data', more: 'has_more' },
     cursor: { kind: 'cursor', next: 'cursor', send: { body: 'cursor' } } },
   operations: {
