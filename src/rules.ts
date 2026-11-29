@@ -62,9 +62,12 @@ export function argumentShape(op: Operation, path: Path): Shape | undefined {
  * variables, a path parameter only where its path names it, a body or form parameter only when it is not a GET and
  * the operation has no parameter of the other of the two, and a header one only as a scalar, never `nullable`, never
  * named `content-type`, `host` or a sign-in's credential header (`authorization` unless its `send` names another).
- * `segments` stands on a `path` parameter alone, and no parameter's type is or holds `'bytes'`. */
+ * `segments` stands on a `path` parameter alone; a `form` one is a scalar, or under `multipart` a file part (`'bytes'`)
+ * or an object or list sent as its JSON; no other parameter's type is or holds `'bytes'`. */
 export function placed(entry: Entry, op: Operation, name: string, param: Param): boolean {
-  if ((param.segments !== undefined && param.in !== 'path') || bytesIn(param.type)) return false;
+  const part = param.in === 'form' && op.multipart === true;
+  if ((param.segments !== undefined && param.in !== 'path') || (bytesIn(param.type) && !(part && param.type === 'bytes'))
+    || (param.in === 'form' && !part && typeof param.type === 'object')) return false;
   const credentials = entry.auth.map(auth => ('send' in auth && 'header' in auth.send ? auth.send.header : 'authorization').toLowerCase());
   if (param.in === 'header') return !('graphql' in op) && param.nullable === undefined && typeof param.type !== 'object'
     && !['content-type', 'host', ...credentials].includes(name.toLowerCase());
@@ -73,6 +76,11 @@ export function placed(entry: Entry, op: Operation, name: string, param: Param):
       && ((param.in !== 'body' && param.in !== 'form') || ((op.method ?? 'GET') !== 'GET'
         && !Object.values(op.params ?? {}).some(each => each.in === (param.in === 'body' ? 'form' : 'body'))));
 }
+
+/** Whether an operation's `multipart` has a place: a write with a path that is no GET and never paged, with no `json` and
+ * no body parameter. */
+export const multipartPlaced = (op: Operation) => op.multipart === undefined || (!('graphql' in op) && (op.method ?? 'GET') !== 'GET'
+  && op.kind !== 'read' && op.paging === undefined && op.json === undefined && !Object.values(op.params ?? {}).some(param => param.in === 'body'));
 
 /** Whether a request's `json` has a place: a path request that is no GET, with no body or form parameter. */
 export const jsonPlaced = (call: Call | Operation) => call.json === undefined || (!('graphql' in call) && (call.method ?? 'GET') !== 'GET'

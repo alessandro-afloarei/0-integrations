@@ -65,3 +65,26 @@ test('an OAuth refusal past 10 MiB is classified by its status', async () => {
   await expect(exchangeCode(oauth, { clientId: 'c', clientSecret: 's' }, { code: 'x', redirectUri: 'https://app.test/cb', codeVerifier: 'v'.repeat(43), fetch: world.fetch }))
     .rejects.toMatchObject({ code: 'rejected', status: 400, detail: null });
 });
+
+const parted = defineProvider({ ...mech, http: { baseUrl: base },
+  operations: { 'files.create': { method: 'POST', path: '/files', multipart: true, result: { id: 'string' },
+    params: { fileName: { in: 'form', type: 'string', required: true }, file: { in: 'form', type: 'bytes', required: true }, tags: { in: 'form', type: ['string'] } } } } });
+
+test('a multipart body reaches a real parser with its parts in declared order, an exact length and no chunked encoding; a same-origin 307 resends the same bytes', async () => {
+  // The world has read each body off its socket when the answer runs: its raw bytes are in `world.seen`.
+  const arrived: { length: string | undefined; chunked: string | undefined }[] = [];
+  const read = (status: number, location?: string) => (request: import('node:http').IncomingMessage, response: import('node:http').ServerResponse) => {
+    arrived.push({ length: request.headers['content-length'], chunked: request.headers['transfer-encoding'] });
+    response.writeHead(status, { 'content-type': 'application/json', ...(location ? { location } : {}) }).end(JSON.stringify({ id: 'f1' }));
+  };
+  world.script(any, read(307, `${base}/files/again`), read(200));
+  const file = new File([new Uint8Array([0, 255, 1, 254])], 'scan.bin', { type: 'application/octet-stream' });
+  await expect(api().files.create({ fileName: 'scan', file, tags: ['a'] })).resolves.toEqual({ id: 'f1' });
+  const [first, second] = world.seen.map(call => Buffer.from(call.bytes));
+  const at = (text: string | Buffer) => first?.indexOf(text) ?? -1;
+  const names = ['name="fileName"', 'name="file"; filename="scan.bin"', 'name="tags"'].map(at);
+  expect({ ordered: names.every((place, index) => place > (names[index - 1] ?? 0)), file: at(Buffer.from([0, 255, 1, 254])) > 0,
+    length: arrived.map(one => one.length), chunked: arrived.map(one => one.chunked), same: first?.equals(second ?? Buffer.alloc(0)) })
+    .toEqual({ ordered: true, file: true, length: Array(2).fill(String(first?.length)), chunked: [undefined, undefined], same: true });
+  function api() { return client(parted, { token: 'k', fetch: world.fetch }); }
+});

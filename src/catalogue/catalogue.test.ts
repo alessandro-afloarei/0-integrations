@@ -12,7 +12,7 @@ import { callBase, credentialOf, filledBase } from '../http.js';
 import { refreshGrant, revokeGrant } from '../oauth.js';
 import { retryPolicy } from '../http-response.js';
 import { BAD_KEY, catalogueEntries, catalogueRecordings, GOOD_KEY, recordedSignIn, replayProblem, signIn } from '../kit.test-support.js';
-import { argumentShape, bytesPlaced, callbackDerived, callbackNames, callbackRefused, clashing, declaredUrls, ENGINE_PARAMS, hostPart, hostSplit, isLiteral, jsonPlaced, keepsPath, namedHosts, oauthUrls, pagedParam, pagedRecords, pagingPlaced, placed, placeholders, shapeAt } from '../rules.js';
+import { argumentShape, bytesPlaced, callbackDerived, multipartPlaced, callbackNames, callbackRefused, clashing, declaredUrls, ENGINE_PARAMS, hostPart, hostSplit, isLiteral, jsonPlaced, keepsPath, namedHosts, oauthUrls, pagedParam, pagedRecords, pagingPlaced, placed, placeholders, shapeAt } from '../rules.js';
 import { fakeDelivery, fakeFetch, fakeProvider, kitValues } from '../testing.js';
 import { tierOf } from '../tier.js';
 import { challengeAnswer, verifyWebhook } from '../webhooks.js';
@@ -78,7 +78,7 @@ const operationParts = { docs: https.optional(), kind: z.enum(['read', 'write', 
     .refine(params => Object.entries(params).every(([name, param]) => param.in !== 'header' || headerName.safeParse(name).success), headerMessage)
     .optional(),
   result: shape.optional(), records: z.string().optional(), paging: z.string().optional(), notFound: z.literal('null').optional(),
-  anyOf: z.array(z.array(z.string())).optional(), json: z.literal(true).optional(), base: z.string().optional() };
+  anyOf: z.array(z.array(z.string())).optional(), json: z.literal(true).optional(), base: z.string().optional(), multipart: z.literal(true).optional() };
 const toleranceSeconds = z.number().int().positive().optional();
 /** A refinement, not an enum, so a union of the two timestamp forms names this message rather than its own. */
 const unit = z.string().refine(value => ['epochMs', 'iso8601'].includes(value),
@@ -286,6 +286,7 @@ const CALLBACK_HEADER = 'no `http.headers` value names a callback value or a sav
 const CLIENT_REVOKE = "a `client` revoke on an OAuth 2 entry, its body naming `{token}`, its templates only `{token}`, `{clientId}`, `{clientSecret}` and plain fields, its URL no `{token}` or `{clientSecret}` and no `{clientId}` in its host, and `{clientSecret}` once (in `basic` or the body), never beside `clientAuth: 'none'`";
 const ONE_CHOSEN_HOST = 'at most one plain field with `choices` fills a host on each sign-in (two would let a live sign-in pair with a sandbox base): an environment that moves two hosts declares its live hosts';
 const PLACED = "a `params[].in` the operation's request has (a path parameter in its `path`, no body or form on a GET, never a body beside a form, only variables on GraphQL, a header a scalar, never `nullable`, never named `content-type`, `host` or a sign-in's credential header, `segments` on a path parameter alone, no `'bytes'` in a parameter's type)";
+const MULTIPART_PLACED = '`multipart` only on a write with a path and a `method` other than GET, never paged, with no `json` or `body` parameter, its part names HTTP tokens (`form` parameters are its parts)';
 const BYTES_PLACED = "`'bytes'` only as an operation's whole `result` (a download), never paged, beside `records` or on GraphQL, and inside no other shape";
 const JSON_PLACED = '`json: true` only on a request with a path and a `method` other than GET, with no `body` or `form` parameter (a GraphQL call and a body parameter send JSON already; a form is no JSON)';
 const runnable = {
@@ -442,11 +443,14 @@ const runnable = {
   [JSON_PLACED]: (entry: Entry) => [...operations(entry), ...calls(entry)].every(call => !call || jsonPlaced(call)),
   // The rule `client()` applies (`bytes_unplaced`): a download is a Response, never parsed, paged or nested.
   [BYTES_PLACED]: (entry: Entry) => operations(entry).every(bytesPlaced),
+  // The rule `client()` applies (`multipart_unplaced`); a part's name is written into its header as it is.
+  [MULTIPART_PLACED]: (entry: Entry) => operations(entry).every(op => multipartPlaced(op) && (op.multipart === undefined
+    || Object.entries(op.params ?? {}).every(([name, param]) => param.in !== 'form' || headerName.safeParse(name.toLowerCase()).success))),
   // The client checks an argument against its enum as a string.
   '`params[].enum` only on a `type: \'string\'` parameter': (entry: Entry) => params(entry).every(param => param.enum === undefined || param.type === 'string'),
   // A path segment, a query value and a form value are one string each: never null, a list or an object.
-  'only a scalar, non-`nullable` parameter `in` a path, a query or a form': (entry: Entry) => params(entry).every(param =>
-    !['path', 'query', 'form'].includes(param.in) || (param.nullable === undefined && typeof param.type !== 'object')),
+  'only a scalar, non-`nullable` parameter `in` a path, a query or a form (a multipart part may also be an object or a list)': (entry: Entry) => operations(entry).every(op => Object.values(op.params ?? {})
+    .every(param => !['path', 'query', 'form'].includes(param.in) || (param.nullable === undefined && (typeof param.type !== 'object' || (param.in === 'form' && op.multipart === true))))),
   // The rule `client()` applies to each path, and a group worth the name: a required parameter is given anyway.
   '`anyOf`: two or more sets of one or more paths, each to a declared argument (a parameter, or a key of its object `type`), none a `required` parameter': (entry: Entry) =>
     operations(entry).every(op => op.anyOf === undefined || (op.anyOf.length > 1 && op.anyOf.every(set => set.length > 0
@@ -976,8 +980,8 @@ test.each<[Rule, Entry]>([
     [JSON_PLACED, { me: { graphql: 'query { me { id } }', json: true } }],
     [JSON_PLACED, { add: { method: 'POST', path: '/items', json: true, params: { q: { in: 'form', type: 'string' } } } }],
     [JSON_PLACED, { add: { method: 'POST', path: '/items', json: true, params: { q: { in: 'body', type: 'string' } } } }],
-    ['only a scalar, non-`nullable` parameter `in` a path, a query or a form', { add: { method: 'POST', path: '/items', params: { q: { in: 'form', type: { a: 'string' } } } } }],
-    ['only a scalar, non-`nullable` parameter `in` a path, a query or a form', { add: { method: 'POST', path: '/items', params: { q: { in: 'form', type: 'string', nullable: true } } } }],
+    ['only a scalar, non-`nullable` parameter `in` a path, a query or a form (a multipart part may also be an object or a list)', { add: { method: 'POST', path: '/items', params: { q: { in: 'form', type: { a: 'string' } } } } }],
+    ['only a scalar, non-`nullable` parameter `in` a path, a query or a form (a multipart part may also be an object or a list)', { add: { method: 'POST', path: '/items', params: { q: { in: 'form', type: 'string', nullable: true } } } }],
     ['`notFound` only on an operation with no `paging`', { list: { path: '/items', paging: 'cursor', notFound: 'null' } }],
     ["an `operations[].records` path to a list in the operation's `result`", { list: { path: '/items', records: 'data.itemz', result: { data: { items: ['string'] } } } }],
     ["an `operations[].records` path to a list in the operation's `result`", { list: { path: '/items', records: 'data', result: { data: { items: ['string'] } } } }],
@@ -991,9 +995,9 @@ test.each<[Rule, Entry]>([
     [ONE_QUERY_TEXT, { 'issues.list': { graphql: 'query { issues { id } }' }, 'issues.mine': { graphql: 'query { issues { id } }' } }],
     [RESULT_LITERAL, { list: { path: '/items', result: { kind: 'x' } } }],
     [RESULT_LITERAL, { list: { path: '/items', result: { items: [{ 'draft?': true }] } } }],
-    ['only a scalar, non-`nullable` parameter `in` a path, a query or a form', { list: { path: '/items', params: { q: { in: 'query', type: 'string', nullable: true } } } }],
-    ['only a scalar, non-`nullable` parameter `in` a path, a query or a form', { list: { path: '/items', params: { q: { in: 'query', type: ['string'] } } } }],
-    ['only a scalar, non-`nullable` parameter `in` a path, a query or a form', { get: { path: '/items/{id}', params: { id: { in: 'path', type: { a: 'string' }, required: true } } } }],
+    ['only a scalar, non-`nullable` parameter `in` a path, a query or a form (a multipart part may also be an object or a list)', { list: { path: '/items', params: { q: { in: 'query', type: 'string', nullable: true } } } }],
+    ['only a scalar, non-`nullable` parameter `in` a path, a query or a form (a multipart part may also be an object or a list)', { list: { path: '/items', params: { q: { in: 'query', type: ['string'] } } } }],
+    ['only a scalar, non-`nullable` parameter `in` a path, a query or a form (a multipart part may also be an object or a list)', { get: { path: '/items/{id}', params: { id: { in: 'path', type: { a: 'string' }, required: true } } } }],
     ['`anyOf`: two or more sets of one or more paths, each to a declared argument (a parameter, or a key of its object `type`), none a `required` parameter', { get: { method: 'POST', path: '/p', anyOf: [['email']], params: { email: { in: 'body', type: 'string' } } } }],
     ['`anyOf`: two or more sets of one or more paths, each to a declared argument (a parameter, or a key of its object `type`), none a `required` parameter', { get: { method: 'POST', path: '/p', anyOf: [['email'], []], params: { email: { in: 'body', type: 'string' } } } }],
     ['`anyOf`: two or more sets of one or more paths, each to a declared argument (a parameter, or a key of its object `type`), none a `required` parameter', { get: { method: 'POST', path: '/p', anyOf: [['email'], ['emial']], params: { email: { in: 'body', type: 'string' } } } }],
@@ -1008,6 +1012,14 @@ test.each<[Rule, Entry]>([
     [BYTES_PLACED, { list: { path: '/items', paging: 'cursor', result: 'bytes' } }],
     [BYTES_PLACED, { get: { path: '/items', records: 'items', result: 'bytes' } }],
     [BYTES_PLACED, { me: { graphql: 'query { me { id } }', result: 'bytes' } }],
+    [MULTIPART_PLACED, { get: { path: '/items', multipart: true } }],
+    [MULTIPART_PLACED, { me: { graphql: 'mutation { me { id } }', multipart: true } }],
+    [MULTIPART_PLACED, { add: { method: 'POST', path: '/items', multipart: true, json: true } }],
+    [MULTIPART_PLACED, { add: { method: 'POST', path: '/items', multipart: true, params: { q: { in: 'body', type: 'string' } } } }],
+    [MULTIPART_PLACED, { add: { method: 'POST', kind: 'read', path: '/items', multipart: true } }],
+    [MULTIPART_PLACED, { add: { method: 'POST', path: '/items', multipart: true, params: { 'a name': { in: 'form', type: 'string' } } } }],
+    [PLACED, { add: { method: 'POST', path: '/items', params: { file: { in: 'form', type: 'bytes' } } } }],
+    [PLACED, { add: { method: 'POST', path: '/items', multipart: true, params: { file: { in: 'form', type: { inner: 'bytes' } } } } }],
   ] as const).map(([rule, operations]): [Rule, Entry] => [rule, { ...key, auth: [{ kind: 'key' }], fields: [secret], operations }]),
   ...([
     ["no `webhook.prefix` beside `webhook.part`", { kind: 'hmac', header: 'stripe-signature', part: 'v1', prefix: 'v1=' }],
@@ -1647,7 +1659,7 @@ test("a base with a host from a field's choices and a path segment from a saved 
 });
 
 test('an entry whose operations keep every rule passes them all', () => {
-  const good = defineProvider({ ...key, auth: [{ kind: 'key' }], fields: [secret],
+  const good = defineProvider({ ...key, auth: [{ kind: 'key' }], fields: [secret], http: { ...key.http, bases: { upload: 'https://upload.k.test' } },
     paging: { cursor: { kind: 'cursor', next: 'next', send: { query: 'cursor' } }, links: { kind: 'linkHeader', pathPrefix: '/pages/' } },
     operations: {
       'pages.list': { docs: 'https://k.test/docs/pages', path: '/pages/{space}', paging: 'cursor', records: 'data.items',
@@ -1663,6 +1675,11 @@ test('an entry whose operations keep every rule passes them all', () => {
       'incidents.create': { docs: 'https://k.test/docs/incidents', method: 'POST', path: '/incidents', params: { from: { in: 'header', type: 'string', required: true },
         'x-version': { in: 'header', type: '2026-05-01', required: true, description: 'The version this operation needs.' },
         'x-dry-run': { in: 'header', type: false } } },
+      'files.create': { docs: 'https://k.test/docs/files', method: 'POST', path: '/files', multipart: true, base: 'upload',
+        params: { file: { in: 'form', type: 'bytes', required: true }, fileName: { in: 'form', type: 'string', required: true },
+          tags: { in: 'form', type: ['string'] }, overwriteFile: { in: 'form', type: false, required: true } }, result: { fileId: 'string' } },
+      'objects.download': { docs: 'https://k.test/docs/objects', path: '/objects/{key}', result: 'bytes',
+        params: { key: { in: 'path', type: 'string', required: true, segments: true } } },
     } });
   expect(Object.keys(runnable).filter(rule => !runnable[rule as Rule](good))).toEqual([]);
   expect(entrySchema.safeParse(good).error).toBeUndefined();

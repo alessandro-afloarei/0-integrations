@@ -89,6 +89,10 @@ const redirected = defineProvider({ ...stored, http: { ...stored.http, headers: 
     params: { path: { in: 'path', type: 'string', required: true } } } } });
 type Downloads = { objects: { download: (args: unknown) => Promise<unknown>; export: (args: unknown) => Promise<unknown> } };
 const SIGNED = 'https://signed.keyed.test/b.bin?sig=s';
+const uploads = defineProvider({ ...keyed, http: { ...keyed.http, headers: { 'x-region': '{region}', 'content-type': 'application/json' } },
+  operations: { 'files.create': { method: 'POST', path: '/files', multipart: true, result: { id: 'string' },
+    params: { name: { in: 'form', type: 'string', required: true }, file: { in: 'form', type: 'bytes', required: true } } } } });
+type Uploads = { files: { create: (args: unknown) => Promise<unknown> } };
 const movedTo = (location: string, status = 302) => () => new Response(null, { status, headers: { location } });
 /** `onBase` with one operation on `base`, as an app's own entry built without the types. */
 const basedOn = (base: string) => ({ ...onBase, operations: { op: { base, path: '/a' } } }) as Entry;
@@ -183,6 +187,11 @@ const cases: Case[] = [
     await (built(w, redirected, { fetch, values: { region: 'eu' }, headers: { 'x-app': 'one' } }) as unknown as Downloads).objects.download(w.wrap({ path: 'a/b' }, 'args'));
     return sent;
   }, check: result => { expect(result).toEqual([['https://api.keyed.test/object/a/b', 'x-app', 'x-auth', 'x-region'], [SIGNED]]); } },
+  ...([['a string', 'kit-bytes'], ['a byte array', new Uint8Array([1])], ['a stream', new ReadableStream()]] as const).map(([what, file]): Case => ({
+    name: `a multipart upload whose file part is ${what}`, refused: /param_invalid: file/u,
+    run: async w => (built(w, uploads, { values: { region: 'eu' } }) as unknown as Uploads).files.create(w.wrap({ name: 'n', file }, 'args')) })),
+  { name: 'a multipart upload of a File', run: async w => (built(w, uploads, { values: { region: 'eu' }, headers: { 'content-type': 'text/xml' } }) as unknown as Uploads)
+    .files.create(w.wrap({ name: 'n', file: new File(['kit-bytes'], 'f.txt') }, 'args')) },
   { name: 'authorizeUrl', run: w => authorizeUrl(hosted, w.wrap({ clientId: 'c', redirectUri: CB, scopes: ['a'], state: 's', codeChallenge: 'x', values: { sub: 'acme' } }, 'input')), quiet: true },
   { name: 'authorizeUrl given a blank state', run: w => authorizeUrl(hosted, w.wrap({ clientId: 'c', redirectUri: CB, scopes: ['a'], state: ' ', codeChallenge: 'x', values: { sub: 'acme' } }, 'input')), refused: /state_required/u },
   { name: 'authorizeUrl given a value its URLs refuse', run: w => authorizeUrl(hosted, w.wrap({ clientId: 'c', redirectUri: CB, scopes: ['a'], state: 's', codeChallenge: 'x', values: { sub: 'a/b' } }, 'input')), refused: /base_value_invalid/u },
@@ -514,6 +523,33 @@ describe('what a step sends is what it read once, and checked, before a secret',
     await client(redirected, { token, values: { region: 'eu' }, fetch: http.fetch }).objects.download({ path: 'a' });
     expect({ ...reads, sent: http.calls.map(sent => [sent.url, sent.headers['x-auth'], sent.headers['x-region']]) })
       .toEqual({ token: 1, sent: [['https://api.keyed.test/object/a', 'K eu tok', 'eu'], [SIGNED, undefined, undefined], ['https://api.keyed.test/back', undefined, undefined]] });
+  });
+
+  it('a multipart upload reads its file argument once, its getter answering another Blob each time: the first sent, one token read and one request', async () => {
+    const http = answering();
+    const { reads, token } = counting();
+    let answers = 0;
+    const args = { name: 'n', get file() { answers += 1; return new Blob([`blob-${String(answers)}`]); } };
+    await client(uploads, { token, values: { region: 'eu' }, fetch: http.fetch }).files.create(args);
+    expect({ ...reads, answers, requests: http.calls.length, holds: http.calls[0]?.body.includes('blob-1') }).toEqual({ token: 1, answers: 1, requests: 1, holds: true });
+  });
+
+  it('a multipart upload of a File named a"b\\r\\n.txt sends it escaped, its body built once and its own type over the entry\'s and the app\'s: one token read and one request', async () => {
+    const http = answering();
+    const { reads, token } = counting();
+    await client(uploads, { token, values: { region: 'eu' }, headers: { 'content-type': 'text/xml' }, fetch: http.fetch })
+      .files.create({ name: 'n', file: new File(['kit-bytes'], 'a"b\r\n.txt') });
+    const [sent] = http.calls;
+    expect({ ...reads, requests: http.calls.length, type: /^multipart\/form-data; boundary=/u.test(sent?.headers['content-type'] ?? ''),
+      escaped: sent?.body.includes('filename="a%22b%0D%0A.txt"'), raw: sent?.body.includes('a"b\r\n') }).toEqual({ token: 1, requests: 1, type: true, escaped: true, raw: false });
+  });
+
+  it('hostile: a multipart upload whose file part is a string, a byte array or a stream is param_invalid with zero token reads and zero requests', async () => {
+    const http = answering();
+    const { reads, token } = counting();
+    const api = client(uploads, { token, values: { region: 'eu' }, fetch: http.fetch });
+    for (const file of ['kit-bytes', new Uint8Array([1]), new ReadableStream()]) await expect(api.files.create({ name: 'n', file: file as never })).rejects.toThrow(new TypeError('param_invalid: file'));
+    expect({ ...reads, requests: http.calls.length }).toEqual({ token: 0, requests: 0 });
   });
 
   it('startConnect reads and checks the client id before it awaits: one id read and zero requests, the id sent the id read and an id refused when read', async () => {

@@ -51,7 +51,8 @@ export type Route = {
   url: string | RegExp | ((url: URL) => boolean);
   respond: (request: Request) => Response | Promise<Response>;
 };
-export type RecordedCall = { method: string; url: string; headers: Record<string, string>; body: string };
+/** A request as sent: its body as UTF-8 text, and `bytes`, the same body as its raw bytes (a file's). */
+export type RecordedCall = { method: string; url: string; headers: Record<string, string>; body: string; bytes: Uint8Array };
 
 /** The first route matching a request answers it; none is null, so an app's fixture mode can try the next fake. */
 export function respondFrom(routes: readonly Route[]): (request: Request) => Promise<Response | null> {
@@ -74,8 +75,8 @@ export function fakeFetch(routes: readonly Route[]): { fetch: typeof fetch; call
     calls,
     async fetch(input, init) {
       const request = new Request(input, init);
-      calls.push({ method: request.method, url: request.url,
-        headers: Object.fromEntries(request.headers), body: await request.clone().text() });
+      const bytes = new Uint8Array(await request.clone().arrayBuffer());
+      calls.push({ method: request.method, url: request.url, headers: Object.fromEntries(request.headers), body: new TextDecoder().decode(bytes), bytes });
       const response = await respond(request);
       if (!response) throw new Error(`fakeFetch: no route for ${request.method} ${request.url}`);
       return response;
@@ -93,6 +94,25 @@ type Answer = (call: FakeCall) => unknown;
 const DOWNLOADS = 'https://download.kit.test';
 /** A download's bytes as the fake serves them. */
 const kitBytes = () => new Response('kit-bytes', { headers: { 'content-type': 'application/octet-stream', 'content-length': '9' } });
+/** A multipart body's parts by name, in the order sent, as a server's own parser reads them: a part with a filename a
+ * File of its bytes, any other its text; a malformed body none. */
+async function partsOf(request: Request, boundary: string): Promise<Record<string, string | File>> {
+  const bytes = Buffer.from(await request.clone().arrayBuffer());
+  const delimiter = `--${boundary}`;
+  const parts: [string, string | File][] = [];
+  for (let at = bytes.indexOf(delimiter); at !== -1 && !bytes.subarray(at + delimiter.length).toString('latin1').startsWith('--');) {
+    const next = bytes.indexOf(`\r\n${delimiter}`, at);
+    if (next === -1) return {};
+    const part = bytes.subarray(at + delimiter.length + 2, next);
+    const split = part.indexOf('\r\n\r\n');
+    const head = part.subarray(0, split).toString('utf8');
+    const [name = '', filename] = [/ name="([^"]*)"/u.exec(head)?.[1], /filename="([^"]*)"/u.exec(head)?.[1]];
+    const content = part.subarray(split + 4);
+    parts.push([name, filename === undefined ? content.toString('utf8') : new File([content], filename, { type: /content-type: *(.*)/iu.exec(head)?.[1] ?? '' })]);
+    at = next + 2;
+  }
+  return Object.fromEntries(parts);
+}
 /** A URL as a route compares it: no query, and a bare origin without its `/`. */
 const target = (url: URL) => `${url.origin}${url.pathname === '/' ? '' : url.pathname}`;
 const escaped = (text: string) => text.replace(/[.*+?^${}()|[\]\\/]/gu, '\\$&');
@@ -214,10 +234,13 @@ export function fakeProvider<const E extends Entry>(entry: E, data: { key: strin
       }
       for (const [name] of query) url.searchParams.delete(name);
       const params = pattern.exec(target(url))?.slice(1) ?? [];
-      const text = await request.clone().text();
-      const form = request.headers.get('content-type')?.startsWith('application/x-www-form-urlencoded');
+      const type = request.headers.get('content-type') ?? '';
+      // A multipart body as its parts by name, in the order sent: a file a File, a text a string.
+      const boundary = /^multipart\/form-data; boundary=(.+)$/u.exec(type)?.[1];
+      const parts = boundary === undefined ? undefined : await partsOf(request, boundary);
+      const text = parts === undefined ? await request.clone().text() : '';
       const value = await answer({ url: url.href, path: Object.fromEntries(placeholders(template).map((name, at) => [name, decodeURIComponent(params[at] ?? '')])),
-        query: Object.fromEntries(url.searchParams), body: form ? Object.fromEntries(new URLSearchParams(text)) : parseJson(text),
+        query: Object.fromEntries(url.searchParams), body: parts ?? (type.startsWith('application/x-www-form-urlencoded') ? Object.fromEntries(new URLSearchParams(text)) : parseJson(text)),
         headers: Object.fromEntries(request.headers) }, request);
       return value instanceof Response ? value : value === undefined ? Response.json({ error: 'not_found' }, { status: 404 }) : Response.json(value);
     } }];
@@ -254,6 +277,19 @@ export function fakeProvider<const E extends Entry>(entry: E, data: { key: strin
     if (listed && n > 2) return op.records === undefined ? [] : (write(body, op.records, []), body);
     return shape.kind === 'linkHeader' && n === 1 ? Response.json(body, { headers: { link: `<${next.href}>; rel="next"` } }) : body;
   };
+  /** A multipart operation is answered only when every required part is there, each in the order the entry declares, a
+   * file part a File of `kit-bytes` and any other a string, as a provider that parses the form answers. */
+  const parted = (op: Operation, answer: Answer): Answer => async call => {
+    if (!op.multipart) return answer(call);
+    const declared = Object.entries(op.params ?? {}).filter(([, param]) => param.in === 'form');
+    const sent = typeof call.body === 'object' && call.body !== null ? call.body as Record<string, unknown> : {};
+    const files = await Promise.all(declared.map(async ([name, param]) => !Object.hasOwn(sent, name) || (param.type === 'bytes'
+      ? sent[name] instanceof File && await sent[name].text() === 'kit-bytes' : typeof sent[name] === 'string')));
+    const whole = /^multipart\/form-data;/u.test(call.headers['content-type'] ?? '') && files.every(Boolean)
+      && declared.every(([name, param]) => !param.required || Object.hasOwn(sent, name))
+      && Object.keys(sent).join('\n') === declared.map(([name]) => name).filter(name => Object.hasOwn(sent, name)).join('\n');
+    return whole ? answer(call) : Response.json({ error: 'invalid_request' }, { status: 400 });
+  };
   /** With `json`, a request is answered only when its body is a JSON object sent as JSON, as a provider that requires one answers. */
   const bodied = (json: true | undefined, answer: Answer): Answer => call => (json && (typeof call.body !== 'object' || call.body === null
     || Array.isArray(call.body) || !/^application\/(.+\+)?json(;|$)/u.test(call.headers['content-type'] ?? ''))
@@ -277,9 +313,9 @@ export function fakeProvider<const E extends Entry>(entry: E, data: { key: strin
       : identify.graphql === undefined && (op.method ?? 'GET') === (identify.method ?? 'GET') && op.path === (identify.path ?? ''));
     // Identify's `json` holds on identify's own call, never on an operation's at another query.
     const answer: Answer = call => bodied(op.json ?? (onIdentify && new URL(call.url).searchParams.toString() === identifyQuery.toString() ? identify.json : undefined),
-      onIdentify ? async call => { const value = await own(call);
+      parted(op, onIdentify ? async call => { const value = await own(call);
       return typeof value === 'object' && value !== null && !Array.isArray(value) && !(value instanceof Response)
-        ? identified(structuredClone(value) as Record<string, unknown>) : value; } : own)(call);
+        ? identified(structuredClone(value) as Record<string, unknown>) : value; } : own))(call);
     if ('graphql' in op) graphql.push([base(callBase(entry, op).baseUrl), op.graphql, answer]);
     else paths.push([base(callBase(entry, op).baseUrl), op.method ?? 'GET', op.path, op, answer]);
   }

@@ -185,6 +185,26 @@ describe('guardedFetch is fetch for what the engine sends', () => {
     expect(caller.headers.get('accept-encoding')).toBe('gzip, br');
   });
 
+  test('a body of a stated length streams as it is read: the request reaches the server before its 64 MiB are read, with that length and no chunked encoding', async () => {
+    answer = (request, response, body) => {
+      response.end(JSON.stringify({ length: request.headers['content-length'], chunked: request.headers['transfer-encoding'] ?? null, bytes: Buffer.byteLength(body) }));
+    };
+    const MIB = 1024 * 1024;
+    let pulled = 0;
+    // After its first chunk, the body waits for the server to have seen the request: a guard that read it whole first
+    // would wait for ever, so the race below ends it.
+    const body = new ReadableStream<Uint8Array>({ async pull(controller) {
+      while (pulled > 0 && hits === 0) await new Promise(resolve => { setTimeout(resolve, 5); });
+      if (pulled === 64) { controller.close(); return; }
+      pulled += 1;
+      controller.enqueue(new Uint8Array(MIB));
+    } }, { highWaterMark: 0 });
+    const sent = guardedFetch(new Request(`${at}/upload`, { method: 'POST', body, duplex: 'half', headers: { 'content-length': String(64 * MIB) } }));
+    const timeout = new Promise<string>(resolve => { setTimeout(() => { resolve('read whole before sending'); }, 3000); });
+    const answered = await Promise.race([sent.then(response => response.json()), timeout]);
+    expect(answered).toEqual({ length: String(64 * MIB), chunked: null, bytes: 64 * MIB });
+  });
+
   test('a Request, as ky sends one, with a JSON body', async () => {
     answer = (request, response, body) => { response.end(`${request.method ?? ''} ${request.url ?? ''} ${body}`); };
     const response = await guardedFetch(new Request(`${at}/items`, { method: 'PUT', body: JSON.stringify({ a: 1 }) }));

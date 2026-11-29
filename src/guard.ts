@@ -1,6 +1,8 @@
 import { lookup, type LookupAddress, type LookupOptions } from 'node:dns';
 import { Agent, request as dial } from 'node:https';
 import { BlockList, isIP, type LookupFunction } from 'node:net';
+import { Readable, pipeline } from 'node:stream';
+import type { ReadableStream as WebStream } from 'node:stream/web';
 import { ProviderHttpError } from './errors.js';
 
 /** Addresses a typed host may never reach: unspecified, private, shared, loopback, link-local (the cloud metadata
@@ -60,7 +62,9 @@ export const guardedFetch: typeof fetch = async (input, init) => {
   request.signal.throwIfAborted();
   const url = new URL(request.url);
   if (url.protocol !== 'https:' || blockedHost(url.hostname)) throw refusal();
-  const body = request.body === null ? undefined : Buffer.from(await request.arrayBuffer());
+  // A body of a stated length (a file's, which the engine sizes) streams as it is read; any other is read first.
+  const streamed = request.body !== null && request.headers.has('content-length') ? request.body : null;
+  const body = request.body === null || streamed !== null ? undefined : Buffer.from(await request.arrayBuffer());
   request.headers.set('accept-encoding', 'identity'); // this copy's: no compression is decoded, so none is accepted
   return new Promise<Response>((resolve, reject) => {
     const outgoing = dial(url, { method: request.method, headers: Object.fromEntries(request.headers), signal: request.signal,
@@ -88,6 +92,7 @@ export const guardedFetch: typeof fetch = async (input, init) => {
         reject(new TypeError('fetch failed', { cause: error }));
       }
     });
-    outgoing.end(body);
+    if (streamed === null) outgoing.end(body);
+    else pipeline(Readable.fromWeb(streamed as WebStream<Uint8Array>), outgoing, error => { if (error) outgoing.destroy(error); });
   });
 };

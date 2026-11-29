@@ -4,6 +4,8 @@
 `openLock`. Each provider module has a fake beside it at `<id>/fake` (`fakeHubSpot` from `hubspot/fake`, `fakeNotion`
 from `notion/fake`), whose routes answer the calls its client makes, from data the app passes. Each client's own tests
 pin its exact requests. `respondFrom(routes)` answers a request from routes or returns null, for an app's fixture mode.
+`fakeFetch`'s `calls` are `RecordedCall`s: each request's method, URL, headers, its body as UTF-8 text (`body`) and as
+its raw bytes (`bytes`, a file's).
 
 ## A fake derived from an entry
 
@@ -69,7 +71,9 @@ password); for an OAuth 2 entry, the access token its token URL gives.
   no `result` `{}`. A download (`result: 'bytes'`) answers a 302 to the same path and query on a second origin,
   `https://download.kit.test`, as a provider's signed storage host does; there a GET with no credential and none of the
   entry's headers is answered `kit-bytes` (`application/octet-stream`, its length), and one with any of them 400
-  `{ "error": "credential_sent" }`. A paged operation answers two pages by its shape and then
+  `{ "error": "credential_sent" }`. A multipart operation is answered only when every required part is there, each in
+  the order the entry declares, a file part a `File` of `kit-bytes` and any other part a string, else 400
+  `{ "error": "invalid_request" }`; an app's function gets the parts by name as `call.body`. A paged operation answers two pages by its shape and then
   ends: a cursor, a page number, an offset, the last record's value, a `Link` header or a next link, each where its
   shape reads it. With `more`, a next link's page two keeps its link and sets the flag false, so only the flag ends
   the walk. A request declared `json` (an operation, identify, a request revoke) is answered only when its body is a

@@ -1,10 +1,10 @@
 import type { Entry, Operation, Shape, TypeOf } from './catalogue.js';
 import { ProviderHttpError } from './errors.js';
-import { callBase, callRequest, createClient, defaultFetch, type HttpOptions, type ProviderResponse, type RequestOptions } from './http.js';
+import { callBase, callRequest, createClient, defaultFetch, type CallOptions, type HttpOptions, type ProviderResponse, type RequestOptions } from './http.js';
 import { classify, emptyAnswers, responseJson } from './http-response.js';
 import { walk } from './paging.js';
 import { parseAnswer, parseEntries } from './parse.js';
-import { argumentShape, bytesPlaced, checkHosts, clashing, fill, isLiteral, jsonPlaced, listOf, pagedParam, pagedRecords, pagingPlaced, placed, readPath, shapeAt } from './rules.js';
+import { argumentShape, bytesPlaced, checkHosts, clashing, fill, isLiteral, jsonPlaced, listOf, multipartPlaced, pagedParam, pagedRecords, pagingPlaced, placed, readPath, shapeAt } from './rules.js';
 
 export type { ProviderResponse, RequestOptions };
 export { guardedFetch } from './guard.js';
@@ -66,7 +66,7 @@ const INVALID = Symbol('invalid');
 function shaped(shape: Shape, value: unknown): unknown {
   if (typeof shape !== 'object') {
     const fits = shape === 'integer' ? Number.isSafeInteger(value) : shape === 'number' ? Number.isFinite(value)
-      : isLiteral(shape) ? value === shape : typeof value === shape;
+      : shape === 'bytes' ? value instanceof Blob : isLiteral(shape) ? value === shape : typeof value === shape;
     return shape === 'unknown' || fits ? value : INVALID;
   }
   if (Array.isArray(shape)) {
@@ -95,8 +95,9 @@ function refuse(cause: string): never { throw new TypeError(cause); }
 const bare = () => Object.create(null) as Record<string, unknown>;
 
 /** The request an operation's arguments make: each declared one checked by its shape and sent in its place. */
-function operationRequest(id: string, op: Operation, args: Given, signal?: AbortSignal): [string, RequestOptions] {
+function operationRequest(id: string, op: Operation, args: Given, signal?: AbortSignal): [string, CallOptions] {
   const at = { path: bare(), query: bare(), body: bare(), form: bare(), variables: bare(), header: bare() };
+  const parts: [string, string | Blob][] = []; // a multipart operation's form arguments, in declared order
   const given = bare(); // each argument as checked, for `anyOf`
   for (const [name, param] of Object.entries(op.params ?? {})) {
     const value = Object.hasOwn(args, name) ? args[name] : undefined;
@@ -110,24 +111,26 @@ function operationRequest(id: string, op: Operation, args: Given, signal?: Abort
     // would resolve away. A header value is printable ASCII, space and tab: a CR or an LF would end the header.
     const segments = param.segments ? String(checked).split('/') : [String(checked)];
     if (checked === INVALID || (checked !== null && param.enum !== undefined && !(typeof checked === 'string' && param.enum.includes(checked)))
-      || (param.in === 'path' || param.in === 'query' || param.in === 'form' || param.in === 'header') && !scalar
+      || (param.in === 'path' || param.in === 'query' || (param.in === 'form' && !op.multipart) || param.in === 'header') && !scalar
       || (param.in === 'header' && !/^[\t\x20-\x7e]*$/u.test(String(checked)))
       || (param.in === 'path' && segments.some(segment => ['', '.', '..'].includes(segment)))) refuse(`param_invalid: ${name}`);
     given[name] = checked;
-    at[param.in][name] = param.in === 'body' || param.in === 'variables' ? checked
+    // A part is a file (a Blob), a scalar's text or an object's or a list's JSON text.
+    if (param.in === 'form' && op.multipart) parts.push([name, checked instanceof Blob ? checked : scalar ? String(checked) : JSON.stringify(checked)]);
+    else at[param.in][name] = param.in === 'body' || param.in === 'variables' ? checked
       : param.in === 'path' ? segments.map(encodeURIComponent).join('/') : String(checked);
   }
   const blank = (value: unknown) => value === undefined || value === null || (typeof value === 'string' && value.trim() === '');
   if (op.anyOf !== undefined && !op.anyOf.some(set => set.every(path => !blank(readPath(given, path))))) refuse(`param_group_missing: ${id}`);
   // A read is what the engine retries: a GET unless `kind` says otherwise (GraphQL is a POST, so a write by default).
-  const read = op.kind === undefined ? !('graphql' in op) && (op.method ?? 'GET') === 'GET' : op.kind === 'read';
+  const read = op.multipart === undefined && (op.kind === undefined ? !('graphql' in op) && (op.method ?? 'GET') === 'GET' : op.kind === 'read');
   return callRequest('graphql' in op ? { graphql: op.graphql }
     : { method: op.method ?? 'GET', path: fill(op.path, name => at.path[name] ?? refuse(`param_missing: ${name}`), id) }, {
     ...(Object.keys(at.query).length > 0 ? { query: at.query as Record<string, string> } : {}),
     ...(Object.keys(at.header).length > 0 ? { headers: at.header as Record<string, string> } : {}),
     // A provider may require a JSON body: an operation with a body parameter, or `json`, always sends one.
     // One operation never declares both (`param_unplaced`).
-    ...(op.json || Object.values(op.params ?? {}).some(param => param.in === 'body') ? { json: at.body }
+    ...(op.multipart ? { parts } : op.json || Object.values(op.params ?? {}).some(param => param.in === 'body') ? { json: at.body }
       : Object.values(op.params ?? {}).some(param => param.in === 'form') ? { form: at.form as Record<string, string> } : {}),
     variables: at.variables, idempotent: read, ...(signal ? { signal } : {}) });
 }
@@ -154,6 +157,7 @@ export function client<const E extends Entry>(entry: E, options: ClientOptions &
     for (const [name, param] of Object.entries(op.params ?? {})) if (!placed(entry, op, name, param)) refuse(`param_unplaced: ${id} ${name}`);
     if (!jsonPlaced(op)) refuse(`json_unplaced: ${id}`);
     if (!bytesPlaced(op)) refuse(`bytes_unplaced: ${id}`);
+    if (!multipartPlaced(op)) refuse(`multipart_unplaced: ${id}`);
     for (const path of op.anyOf?.flat() ?? []) if (argumentShape(op, path) === undefined) refuse(`param_group_unknown: ${id} ${path}`);
     // An empty set is always given whole, so it would let every call through.
     if (op.anyOf?.length === 0 || op.anyOf?.some(set => set.length === 0)) refuse(`param_group_unknown: ${id}`);

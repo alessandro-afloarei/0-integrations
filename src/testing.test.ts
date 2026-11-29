@@ -324,6 +324,33 @@ describe('fakeProvider', () => {
     expect(seen).toEqual([{ bucket: 'b', path: 'a b/c%/d.txt' }]);
   });
 
+  test('a multipart operation is answered only with every required part, a file part a File of `kit-bytes`, text parts strings, in declared order, else 400', async () => {
+    const parted = defineProvider({ id: 'parted', name: 'Parted', fields: [{ name: 'apiKey', title: 'API key', secret: true }], auth: [{ kind: 'key' }],
+      http: { baseUrl: 'https://api.parted.test' },
+      operations: { 'files.create': { method: 'POST', path: '/files', multipart: true, result: { id: 'string' },
+        params: { fileName: { in: 'form', type: 'string', required: true }, file: { in: 'form', type: 'bytes', required: true }, overwrite: { in: 'form', type: false, required: true },
+          note: { in: 'form', type: 'string' } } } } });
+    const seen: unknown[] = [];
+    const { fetch } = fakeFetch(fakeProvider(parted, { key: 'k' }));
+    const api = client(parted, { token: 'k', fetch });
+    await expect(api.files.create({ fileName: 'n', file: new File(['kit-bytes'], 'f.txt'), overwrite: false, note: 'x' })).resolves.toEqual({ id: 'kit-1' });
+    await expect(api.files.create({ fileName: 'n', file: new File(['other'], 'f.txt'), overwrite: false })).rejects.toMatchObject({ code: 'request_failed', status: 400 });
+    const send = (parts: [string, string | Blob][]) => {
+      const form = new FormData();
+      for (const [name, value] of parts) form.append(name, value);
+      return fetch('https://api.parted.test/files', { method: 'POST', body: form, headers: { authorization: 'Bearer k' } });
+    };
+    const file = new File(['kit-bytes'], 'f.txt');
+    expect((await send([['file', file], ['fileName', 'n'], ['overwrite', 'false']])).status).toBe(400);
+    expect((await send([['fileName', 'n'], ['overwrite', 'false']])).status).toBe(400);
+    expect((await send([['fileName', 'n'], ['file', 'kit-bytes'], ['overwrite', 'false']])).status).toBe(400);
+    expect((await send([['fileName', 'n'], ['file', file], ['overwrite', 'false']])).status).toBe(200);
+    const own = fakeFetch(fakeProvider(parted, { key: 'k', operations: { 'files.create': call => { seen.push(call.body); return { id: 'own' }; } } }));
+    await client(parted, { token: 'k', fetch: own.fetch }).files.create({ fileName: 'n', file: new File(['kit-bytes'], 'f.txt'), overwrite: false });
+    const [body] = seen as Record<string, unknown>[];
+    expect([Object.keys(body ?? {}), body?.fileName, body?.file instanceof File, body?.overwrite]).toEqual([['fileName', 'file', 'overwrite'], 'n', true, 'false']);
+  });
+
   test('`/items` and `/items/` are two paths, as the engine sends them', async () => {
     const slashed = defineProvider({ id: 'slashed', name: 'Slashed', fields: [{ name: 'apiKey', title: 'API key', secret: true }],
       auth: [{ kind: 'key' }], http: { baseUrl: 'https://api.slashed.test' },
@@ -743,7 +770,7 @@ test('answers the first matching route and records the call', async () => {
   expect(await response.text()).toBe('first');
   expect(fake.calls).toEqual([{
     method: 'POST', url: 'https://api.test/items?q=one',
-    headers: { 'content-type': 'text/plain;charset=UTF-8', 'x-api-key': 'k' }, body: 'body',
+    headers: { 'content-type': 'text/plain;charset=UTF-8', 'x-api-key': 'k' }, body: 'body', bytes: new TextEncoder().encode('body'),
   }]);
   expect(await (await fake.fetch(new Request('https://api.test/other?q=two'))).text()).toBe('second');
 });

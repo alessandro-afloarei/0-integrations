@@ -968,6 +968,16 @@ type Shape = 'string' | 'integer' | 'number' | 'boolean' | 'unknown' | 'bytes' |
   fetch sends it), and counts toward the five hops; once a hop has
   left the origin, no later hop carries the credential, even one that comes back. A 307 or 308 of a non-GET download to
   another origin is refused. Any other call's redirect to another origin is answered unfollowed, as before.
+- `multipart: true` sends an operation's `form` parameters as `multipart/form-data` instead of a URL-encoded form, in
+  the order the entry declares them; with no `form` parameter it sends an empty multipart body, as `json: true` sends
+  `{}`. A `form` parameter of type `'bytes'` is a file part (a `Blob`; a `File`'s `name` is its filename, else the
+  parameter's name); a scalar is a text part; an object or list shape is a text part holding its JSON text. A caller
+  passes bytes as a `Blob` only (immutable, sized, read again for a renewal or a same-origin 307 without being held in
+  memory; `fs.openAsBlob(path)` reads from disk); a stream is refused. A name or filename is escaped as the platform's
+  form encoding does it (`"` as `%22`, CR as `%0D`, LF as `%0A`). The body is built once, one `Blob` with one boundary
+  and its exact length, and a resend sends the same bytes. A multipart operation is a write, never retried. It is never
+  a GET or GraphQL, and never beside `json` or a `body` parameter (the table test refuses each, and `client()` refuses
+  an app's own with `multipart_unplaced: <id>`).
 - `segments: true` on a `path` parameter fills its placeholder with the value split on `/`, each part encoded, joined by
   `/`; an empty part, `.` or `..` is `param_invalid: <name>` before anything is sent.
 - A path's `{name}` must be a declared `path` parameter, and a shape constant is written `as const` (widened, its
@@ -1280,8 +1290,8 @@ say are writable; `required` and `enum` only where the docs say so, a parameter 
 A header the page requires on one operation is a required `header` parameter (PagerDuty's `From`). `http.headers` holds
 the value most declared operations share; an operation whose page fixes another ("Must be set to …") declares it as a
 required `header` parameter whose type is that value (Cal.com's `cal-api-version`).
-A send that needs a multipart body (attachments) or a raw RFC 5322 message is declared with only the plain fields its
-page lets it take; a multipart body waits.
+A send that needs a raw RFC 5322 message is declared with only the plain fields its page lets it take; one whose page
+requires a `multipart/form-data` body declares `multipart`.
 When a page states that at least one of several equal inputs is required to find or create one record (in a sentence, a
 schema's "one of", or an error documented for a call with none), none is `required`: the operation declares the
 page's sets as `anyOf`, and the descriptions do not repeat them. A rule that reads two ways gives the sets of the

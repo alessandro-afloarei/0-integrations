@@ -865,3 +865,77 @@ test.each(['a/../b', './x', 'a//b', '', 'a/', '/a', '..'])('hostile: a segments 
   await expect(download(fetch, value, () => { reads.token += 1; return Promise.resolve('k'); })).rejects.toThrow(new TypeError('param_invalid: path'));
   expect({ ...reads, requests: seen.requests }).toEqual({ token: 0, requests: 0 });
 });
+
+const parted = defineProvider({ id: 'parted', name: 'Parted', auth: [{ kind: 'key' }],
+  http: { baseUrl: BASE, headers: { 'content-type': 'application/json' }, retry: { limit: 2, defaultWaitMs: 0 } },
+  operations: {
+    'files.create': { method: 'POST', path: '/files', multipart: true, params: { fileName: { in: 'form', type: 'string', required: true },
+      file: { in: 'form', type: 'bytes', required: true }, tags: { in: 'form', type: ['string'] }, overwrite: { in: 'form', type: false, required: true },
+      folder: { in: 'query', type: 'string' } }, result: { id: 'string' } },
+    'memberships.create': { method: 'POST', path: '/memberships', multipart: true, params: { person: { in: 'query', type: 'string', required: true } } },
+  } });
+/** Each request's method, URL, content type, content length, transfer encoding and body as bytes. */
+const recording = (...answers: (() => Response)[]) => {
+  const sent: { url: string; type: string | null; length: string | null; chunked: string | null; body: Buffer; key: string | null }[] = [];
+  let at = 0;
+  const fetch = (async (input: Request) => {
+    sent.push({ url: input.url, type: input.headers.get('content-type'), length: input.headers.get('content-length'), chunked: input.headers.get('transfer-encoding'),
+      body: Buffer.from(await input.arrayBuffer()), key: input.headers.get('authorization') });
+    return answers[Math.min(at++, answers.length - 1)]?.() ?? Response.json({ id: 'x' });
+  }) as typeof globalThis.fetch;
+  return { sent, fetch };
+};
+const file = () => new File(['kit-bytes'], 'a"b\r\n.txt', { type: 'text/plain' });
+
+test('a multipart operation sends its form parameters as parts in declared order, a file part from a File, a list as its JSON, with one boundary, its type over the entry\'s and an exact length', async () => {
+  const { sent, fetch } = recording();
+  await client(parted, { token: 'k', fetch, headers: { 'content-type': 'application/xml' } }).files.create({ fileName: 'r\neport', file: file(), tags: ['a', 'b'], overwrite: false, folder: 'f' });
+  const [one] = sent;
+  const boundary = /^multipart\/form-data; boundary=(.+)$/u.exec(one?.type ?? '')?.[1] ?? '';
+  expect(boundary.length).toBeGreaterThan(20);
+  expect(one?.body.toString('utf8')).toBe([`--${boundary}`, 'Content-Disposition: form-data; name="fileName"', '', 'r\r\neport',
+    `--${boundary}`, 'Content-Disposition: form-data; name="file"; filename="a%22b%0D%0A.txt"', 'Content-Type: text/plain', '', 'kit-bytes',
+    `--${boundary}`, 'Content-Disposition: form-data; name="tags"', '', '["a","b"]',
+    `--${boundary}`, 'Content-Disposition: form-data; name="overwrite"', '', 'false', `--${boundary}--`, ''].join('\r\n'));
+  expect([one?.url, one?.length, one?.chunked]).toEqual([`${BASE}/files?folder=f`, String(one?.body.length), null]);
+});
+
+test('a multipart operation with no form parameter sends an empty multipart body, as `json` sends `{}`', async () => {
+  const { sent, fetch } = recording(() => new Response(null, { status: 201 }));
+  await client(parted, { token: 'k', fetch }).memberships.create({ person: 'p1' });
+  const boundary = /boundary=(.+)$/u.exec(sent[0]?.type ?? '')?.[1] ?? '';
+  expect([sent[0]?.url, sent[0]?.body.toString('utf8'), sent[0]?.length]).toEqual([`${BASE}/memberships?person=p1`, `--${boundary}--\r\n`, String(boundary.length + 6)]);
+});
+
+test('a same-origin 307 and a 401 renewal resend the same bytes, boundary included; a 429 is never sent again: one, two and one token reads', async () => {
+  const moved = recording(() => new Response(null, { status: 307, headers: { location: `${BASE}/files/again` } }), () => Response.json({ id: 'x' }));
+  await client(parted, { token: 'k', fetch: moved.fetch }).files.create({ fileName: 'n', file: file(), overwrite: false });
+  expect([moved.sent.length, moved.sent[1]?.url, moved.sent[0]?.body.equals(moved.sent[1]?.body ?? Buffer.alloc(0)), moved.sent[0]?.type === moved.sent[1]?.type]).toEqual([2, `${BASE}/files/again`, true, true]);
+  const tokens = ['k1', 'k2'];
+  const renewed = recording(() => Response.json({}, { status: 401 }), () => Response.json({ id: 'x' }));
+  await client(parted, { token: () => Promise.resolve(tokens.shift() ?? 'k3'), fetch: renewed.fetch }).files.create({ fileName: 'n', file: file(), overwrite: false });
+  expect([renewed.sent.map(one => one.key), renewed.sent[0]?.body.equals(renewed.sent[1]?.body ?? Buffer.alloc(0))]).toEqual([['Bearer k1', 'Bearer k2'], true]);
+  const limited = recording(() => Response.json({}, { status: 429, headers: { 'retry-after': '0' } }));
+  await expect(client(parted, { token: 'k', fetch: limited.fetch }).files.create({ fileName: 'n', file: file(), overwrite: false })).rejects.toMatchObject({ code: 'rate_limited' });
+  expect(limited.sent).toHaveLength(1);
+});
+
+test.each([['a string', 'kit-bytes'], ['a byte array', new Uint8Array([1])], ['a stream', new ReadableStream()], ['a plain object', { size: 1, type: '' }]] as const)(
+  'hostile: a file part given %s is param_invalid with zero token reads and zero requests', async (_, value) => {
+    const reads = { token: 0 };
+    const { sent, fetch } = recording();
+    await expect(client(parted, { token: () => { reads.token += 1; return Promise.resolve('k'); }, fetch }).files.create({ fileName: 'n', file: value as never, overwrite: false }))
+      .rejects.toThrow(new TypeError('param_invalid: file'));
+    expect({ ...reads, requests: sent.length }).toEqual({ token: 0, requests: 0 });
+  });
+
+test("an app's multipart operation with no place for it is refused when its client is built: a GET, GraphQL, beside `json` or a body parameter; a file or object form part without multipart", () => {
+  const entry = (op: object) => ({ id: 'w', name: 'W', auth: [{ kind: 'key' }], http: { baseUrl: BASE }, operations: { op } }) as Entry;
+  for (const op of [{ path: '/a', multipart: true }, { graphql: 'mutation { a }', multipart: true }, { method: 'POST', path: '/a', multipart: true, json: true },
+    { method: 'POST', path: '/a', multipart: true, params: { q: { in: 'body', type: 'string' } } }]) {
+    expect(() => client(entry(op), { token: 'k' })).toThrow(new TypeError('multipart_unplaced: op'));
+  }
+  expect(() => client(entry({ method: 'POST', path: '/a', params: { f: { in: 'form', type: 'bytes' } } }), { token: 'k' })).toThrow(new TypeError('param_unplaced: op f'));
+  expect(() => client(entry({ method: 'POST', path: '/a', params: { f: { in: 'form', type: { a: 'string' } } } }), { token: 'k' })).toThrow(new TypeError('param_unplaced: op f'));
+  expect(() => client(entry({ method: 'POST', path: '/a', multipart: true, params: { f: { in: 'form', type: { file: 'bytes' } } } }), { token: 'k' })).toThrow(new TypeError('param_unplaced: op f'));
+});
