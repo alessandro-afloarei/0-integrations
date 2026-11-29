@@ -40,7 +40,7 @@ export function verifyWebhook(webhook: Webhook, request: WebhookRequest, secret:
   const stamp = scheme.timestamp;
   const timestamp = stamp === undefined ? '' : 'part' in stamp ? named(stamp.part)[0] ?? '' : request.headers.get(stamp.header) ?? '';
   // Seconds, milliseconds or an ISO 8601 instant, within the tolerance unless an `hmac` timestamp is `unchecked: true`:
-  // read even then, so it takes no part of the body. The header's text is what is signed.
+  // read even then, so only digits cross to or from the body. The header's text is what is signed.
   const at = stamp?.unit === 'iso8601' ? instantMs(timestamp)
     : /^\d+$/.test(timestamp) ? Number(timestamp) * (stamp?.unit === 'epochMs' ? 1 : 1000) : undefined;
   const now = stamp?.unit === undefined ? Math.floor(Date.now() / 1000) * 1000 : Date.now();

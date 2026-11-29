@@ -796,8 +796,10 @@ is null when the list is missing or is no list. `deliveryId` is null for such a 
    is `false` for an app's own declaration whose `signed` lacks `{body}`, or lacks `{timestamp}` beside a timestamp;
    any other name in `signed` is signed as written. With `unchecked: true` (`hmac` only: Qonto's and Dixa's `t`,
    BambooHR's header), the timestamp is signed as received and its age is never compared: no unit and no tolerance. It
-   is still read as epoch digits (seconds or milliseconds), and any other text is `false`, so a timestamp can never take
-   the start of the body as its own. An app's own declaration with another value, or on `ed25519` (the table refuses
+   is still read as epoch digits (seconds or milliseconds), and any other text is `false`, so the two can trade only
+   digits: where nothing separates them in the signed string (Close's recipe), the timestamp's last digits can move to
+   the front of the body and the delivery still verifies, with a body that is no longer the JSON the provider sent. An
+   app's own declaration with another value, or on `ed25519` (the table refuses
    both), is read as a time. It is declared only
    where the provider's page signs a timestamp, asks no check of it and states no window. A missing or empty timestamp
    is still `false`. Nothing then refuses a replay of the same bytes, as for a signature over the body
