@@ -11,8 +11,6 @@ Nothing here is released yet.
   enabled, the default pipeline's), paged; its consent also asks `ZohoRecruit.settings.stage.READ`, so a connection
   made before needs a new consent to read them.
 - Reply.io's Organization API keys connect: an optional acting user ID is sent as `x-user-id` when given.
-- GetResponse's users in more than one parent account name the one they act for: an optional parent-account login is
-  sent as `x-parent-login` when given.
 - Chatwork's `messages.list` asks for the latest messages, up to 100, on every call (`force: '1'`, which a call states).
 - New for contributors: the sweep calls every operation with each fixed value changed and expects it refused with
   nothing sent, and answers each sign-in's first write 429 and expects it reported after the one request: only a call
