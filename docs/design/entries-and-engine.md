@@ -421,11 +421,13 @@ type TokenRequest = { url: Template; body: Record<string, Template>; json?: true
   is signed. They are set last, as the credential is: no entry, app or operation header replaces them.
   - The path and the query are sent as signed: each path segment percent-decoded and encoded again with `UriEncode`
     (every byte but `A–Z a–z 0–9 - . _ ~`, uppercase hex), the query's names and values encoded the same way and sorted
-    by name, then value; a path with no segment is `/`. A part that does not decode, and a query parameter named
-    `x-amz-*` in any case (a pre-signed URL), are `request_failed` before the secret is read; a redirect to such a URL
-    is answered as it is. The signature is computed for each attempt, after `beforeRequest` and the one secret read,
-    from the call's checked copy: a retry and a same-origin redirect hop are signed again with their own time and URL;
-    the body and every other header are the same bytes. A request is never signed for another origin.
+    by name, then value; a path with no segment is `/`. A path value (an operation's path parameter, a base's path
+    placeholder) is one segment and holds no `/`, which would go as `%2F` where S3 reads an object key's `/` unencoded:
+    `param_invalid` or `base_value_invalid` before the secret is read. A part that does not decode, and a query
+    parameter named `x-amz-*` in any case (a pre-signed URL), are `request_failed` before the secret is read; a redirect
+    to such a URL is answered as it is. The signature is computed for each attempt, after `beforeRequest` and the one
+    secret read, from the call's checked copy: a retry and a same-origin redirect hop are signed again with their own
+    time and URL; the body and every other header are the same bytes. A request is never signed for another origin.
   - The access key id is 1 to 128 printable ASCII characters without a space, `,`, `/`, `;` or `=`, and the region 1 to
     64 of `a–z`, `0–9` and `-`: else `header_value_invalid` before the secret is read. A host placeholder no field
     chooses (a bucket) takes one DNS label: a value holding `.` is `base_value_invalid` before the secret is read. The

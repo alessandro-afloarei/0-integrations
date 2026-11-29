@@ -88,6 +88,9 @@ const signed = defineProvider({ id: 'signed', name: 'Signed', fields: signedFiel
 const bucketed = defineProvider({ ...signed, fields: [...signedFields, { name: 'bucket', title: 'Bucket' }],
   http: { ...signed.http, baseUrl: 'https://{bucket}.s3.signed.test', host: '*.s3.signed.test' } });
 const signedValues = { region: 'fr-par', accessKeyId: 'AK' };
+/** A signed entry with a path-style bucket and an object read: path values a provider reads as the key's. */
+const pathStyled = defineProvider({ ...bucketed, http: { ...signed.http, baseUrl: 'https://s3.signed.test/{bucket}' },
+  operations: { 'objects.get': { path: '/{prefix}', params: { prefix: { in: 'path', type: 'string', required: true } } } } });
 
 /** OAuth 2 entries whose URLs and headers name no `{clientId}`: no template sees a blank id, one of each kind of revoke. */
 const bareBase = { ...oauthBase, http: { baseUrl: oauthBase.http.baseUrl, host: oauthBase.http.host } } as const;
@@ -225,6 +228,9 @@ const cases: Case[] = [
     refused: /request_failed/u })),
   { name: 'a signed call whose JSON body cannot be serialized, so is never hashed', run: call(signed, { values: signedValues }, '/a', { method: 'POST', json: { n: 1n } }), refused: /BigInt/u },
   { name: 'a signed call given a bucket holding a dot', run: call(bucketed, { values: { ...signedValues, bucket: 'a.b' } }), refused: /base_value_invalid: signed \{bucket\}/u },
+  { name: 'a signed operation given a path value holding a slash', run: async w => (built(w, pathStyled, { values: { ...signedValues, bucket: 'b' } }) as unknown as ReturnType<typeof client<typeof pathStyled>>)
+    .objects.get(w.wrap({ prefix: 'a/b' }, 'args')), refused: /param_invalid: prefix/u },
+  { name: 'a signed call given a base path value holding a slash', run: call(pathStyled, { values: { ...signedValues, bucket: 'a/b' } }), refused: /base_value_invalid: signed \{bucket\}/u },
   { name: 'a signed key finish given a region the signature refuses', run: async w => finishConnect(signed, w.wrap({ secret: { secretAccessKey: 's' }, fetch: w.fetch, values: { ...signedValues, region: 'FR-PAR' } }, 'input')),
     refused: /header_value_invalid: signed \{region\}/u },
   { name: 'a signed key finish given a bucket holding a dot', run: async w => finishConnect(bucketed, w.wrap({ secret: { secretAccessKey: 's' }, fetch: w.fetch, values: { ...signedValues, bucket: 'a.b' } }, 'input')),

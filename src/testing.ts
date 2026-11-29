@@ -439,6 +439,8 @@ const SIGNATURE_REFUSED = () => new Response('<Error><Code>SignatureDoesNotMatch
  * query read as the provider reads them, decoded and encoded again; `host` its URL's), compared in constant time. */
 function signedRight(signing: Signing, request: Request, body: Uint8Array): boolean {
   const url = new URL(request.url);
+  // A provider reads `%2F` in a path's key as `/`, which no signature of the path as sent covers.
+  if (/%2f/iu.test(url.pathname)) return false;
   try {
     canonicalize(url);
   } catch {

@@ -212,6 +212,20 @@ describe('hostile: every refusal before the secret is read and before a byte is 
     expect({ ...reads, requests: http.calls.length }).toEqual({ token: 0, requests: 0 });
   });
 
+  // Sent as `%2F`, which a provider reading a path's key decoded signs as `/`: a good key would read as refused, and the
+  // path would name another resource.
+  const pathed = defineProvider({ ...signed, http: { ...signed.http, baseUrl: 'https://s3.kit.test/{bucket}', host: 's3.kit.test' },
+    operations: { 'objects.get': { path: '/{prefix}', params: { prefix: { in: 'path', type: 'string', required: true } } } } });
+  test('a path value holding a slash is param_invalid, and a base path value so base_value_invalid, with zero token reads and zero requests', async () => {
+    const { http, reads, token } = stub(() => Response.json({}));
+    await expect(client(pathed, { token, values, fetch: http.fetch }).objects.get({ prefix: 'a/b' })).rejects.toThrow(new TypeError('param_invalid: prefix'));
+    await expect(client(pathed, { token, values: { ...values, bucket: 'a/b' }, fetch: http.fetch }).objects.get({ prefix: 'a' }))
+      .rejects.toThrow(new TypeError('base_value_invalid: signed {bucket}'));
+    expect({ ...reads, requests: http.calls.length }).toEqual({ token: 0, requests: 0 });
+    await client(pathed, { token, values, fetch: http.fetch }).objects.get({ prefix: 'a b' });
+    expect([http.calls[0]?.url, http.calls[0] && valid(http.calls[0])]).toEqual(['https://s3.kit.test/kit/a%20b', true]);
+  });
+
   test('a bucket value holding a dot is base_value_invalid with zero token reads and zero requests: one DNS label', async () => {
     const { http, reads, token } = stub(() => Response.json({}));
     await expect(client(signed, { token, values: { ...values, bucket: 'a.b' }, fetch: http.fetch }).request('/')).rejects.toThrow(new TypeError('base_value_invalid: signed {bucket}'));
@@ -265,5 +279,12 @@ describe("the derived fake checks the signature from the request as it received 
       return (await respondFrom(routes())(new Request(url, { headers })))?.status;
     };
     expect([await status("/it's"), await status('/it%27s')]).toEqual([403, 404]);
+  });
+
+  test('a path holding an encoded slash is refused as a provider reading the key decoded refuses it: 403', async () => {
+    const url = new URL(`${BASE}/a%2Fb`);
+    const headers = new Headers({ 'x-amz-content-sha256': EMPTY });
+    for (const [name, value] of signedHeaders(signing, 'GET', url, headers, new Date())) headers.set(name, value);
+    expect((await respondFrom(routes())(new Request(url, { headers })))?.status).toBe(403);
   });
 });

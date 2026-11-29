@@ -1,6 +1,6 @@
 import type { Entry, Operation, Shape, TypeOf } from './catalogue.js';
 import { ProviderHttpError } from './errors.js';
-import { callRequest, createClient, defaultFetch, type HttpOptions, type ProviderResponse, type RequestOptions } from './http.js';
+import { callRequest, createClient, defaultFetch, type HttpOptions, type ProviderResponse, type RequestOptions, signsEach } from './http.js';
 import { classify, emptyAnswers, responseJson } from './http-response.js';
 import { walk } from './paging.js';
 import { parseAnswer, parseEntries } from './parse.js';
@@ -99,7 +99,7 @@ function refuse(cause: string): never { throw new TypeError(cause); }
 const bare = () => Object.create(null) as Record<string, unknown>;
 
 /** The request an operation's arguments make: each declared one checked by its shape and sent in its place. */
-function operationRequest(id: string, op: Operation, args: Given, signal?: AbortSignal): [string, RequestOptions] {
+function operationRequest(id: string, op: Operation, args: Given, signal: AbortSignal | undefined, signed: boolean): [string, RequestOptions] {
   const at = { path: bare(), query: bare(), body: bare(), form: bare(), variables: bare(), header: bare() };
   const given = bare(); // each argument as checked, for `anyOf`
   for (const [name, param] of Object.entries(op.params ?? {})) {
@@ -110,12 +110,13 @@ function operationRequest(id: string, op: Operation, args: Given, signal?: Abort
     }
     const checked = value === null ? null : shaped(param.type, value);
     const scalar = typeof checked === 'string' || typeof checked === 'number' || typeof checked === 'boolean';
-    // A path value is one segment: never empty or a dot segment, which the URL would resolve away. A header value is
+    // A path value is one segment: never empty or a dot segment, which the URL would resolve away, and on a signed entry
+    // never holding `/`, signed as `%2F` where a provider reading the key decoded signs `/`. A header value is
     // printable ASCII, space and tab: a CR or an LF would end the header.
     if (checked === INVALID || (checked !== null && param.enum !== undefined && !(typeof checked === 'string' && param.enum.includes(checked)))
       || (param.in === 'path' || param.in === 'query' || param.in === 'form' || param.in === 'header') && !scalar
       || (param.in === 'header' && !/^[\t\x20-\x7e]*$/u.test(String(checked)))
-      || (param.in === 'path' && ['', '.', '..'].includes(String(checked)))) refuse(`param_invalid: ${name}`);
+      || (param.in === 'path' && (['', '.', '..'].includes(String(checked)) || (signed && String(checked).includes('/'))))) refuse(`param_invalid: ${name}`);
     given[name] = checked;
     at[param.in][name] = param.in === 'body' || param.in === 'variables' ? checked
       : param.in === 'path' ? encodeURIComponent(String(checked)) : String(checked);
@@ -147,6 +148,7 @@ export function client<const E extends Entry>(entry: E, options: ClientOptions &
   const http = createClient(entry, { values, clientId, baseUrl, headers, minIntervalMs, beforeRequest,
     token: typeof token === 'function' ? token : () => Promise.resolve(token ?? ''), fetch: fetch ?? defaultFetch(entry) });
   const xml = entry.http.xml === true;
+  const signed = signsEach(entry);
   const pagingOf = (name: string) => (entry.paging !== undefined && Object.hasOwn(entry.paging, name) ? entry.paging[name] : undefined)
     ?? refuse(`paging_unknown: ${name}`);
 
@@ -160,7 +162,7 @@ export function client<const E extends Entry>(entry: E, options: ClientOptions &
     if (paging === undefined) {
       return async (args: Given = {}, { signal }: Pick<RequestOptions, 'signal'> = {}) => {
         try {
-          const response = await http.request(...operationRequest(id, op, args, signal));
+          const response = await http.request(...operationRequest(id, op, args, signal, signed));
           // An empty 2xx answers null when no result is declared; any other answer without JSON is `invalid_response`.
           if (result === undefined && emptyAnswers.has(response) && classify(entry, response) === null) return null;
           const answer = responseJson(entry, response);
@@ -182,7 +184,7 @@ export function client<const E extends Entry>(entry: E, options: ClientOptions &
     const counted = (shape.kind === 'page' || shape.kind === 'offset') && shape.total !== undefined;
     // Each page's records, a bad one skipped and reported; with none, each page's whole answer.
     return async function* (args: Given = {}, { signal, onSkipped }: Pick<RequestOptions, 'signal'> & Paged = {}) {
-      for await (const answer of walk(http, shape, ...operationRequest(id, op, args, signal))) {
+      for await (const answer of walk(http, shape, ...operationRequest(id, op, args, signal, signed))) {
         if (item === undefined) { yield result === undefined ? answer : parseAnswer(schemaOf(result, xml), answer); continue; }
         const read = records === undefined ? answer : readPath(answer, records);
         const found = xml ? [read ?? []].flat() : read; // XML's records: none, one or several

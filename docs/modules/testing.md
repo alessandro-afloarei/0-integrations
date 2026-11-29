@@ -20,9 +20,10 @@ A signed entry's (`send: { sigv4 }`) `key` is its secret access key: every reque
 region filled from `values`, `s3` and the day of `x-amz-date`, that time is within five minutes of now,
 `x-amz-content-sha256` is the received body's SHA-256, `host`, `content-type` when received and every `x-amz-*`
 received are signed, and the signature, recomputed from the request as received (its path and query read as the
-provider reads them, decoded and encoded again; `host` from its URL), matches. An `xml` entry's answers are written as
-XML from the same values: each key an element, a list's items its element repeated, a leaf its text escaped, the
-cursor absent on the last page, an error `<Error><Code>…</Code></Error>`.
+provider reads them, decoded and encoded again; `host` from its URL), matches; a path holding `%2F` is refused too,
+since a provider reading an object key decoded signs it as `/`. An `xml` entry's answers are written as XML from the
+same values: each key an element, a list's items its element repeated, a leaf its text escaped, the cursor absent on
+the last page, an error `<Error><Code>…</Code></Error>`.
 
 - Identify's request answers `account`, or by default `kit-account` at the answer paths of `identify.id` and
   `kit-name` at those of `name`: every path a template reads (`'{org.id}/{user.id}'`), else the first of a list.

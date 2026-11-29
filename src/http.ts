@@ -128,7 +128,7 @@ const ACCESS_KEY = /^[!-+\-.0-:<>-~]{1,128}$/u;
 const REGION = /^[a-z0-9-]{1,64}$/u;
 
 /** Whether the entry's sign-in signs each request (`send: { sigv4 }`). */
-const signsEach = (entry: Entry) => { const { send } = entry.auth[0]; return send !== undefined && 'sigv4' in send; };
+export const signsEach = (entry: Entry) => { const { send } = entry.auth[0]; return send !== undefined && 'sigv4' in send; };
 
 /** Bearer by default, a header's bare token or its `value` filled, Basic from a template, the query's parameters from
  * templates, or a signer of each attempt. A plain value its header cannot carry is `header_value_invalid`. */
@@ -229,8 +229,9 @@ export function filledBase(entry: Entry, values: Values, baseUrl = entry.http.ba
   }, entry.id) + fill(tail, name => {
     const value = plainValue(values, name);
     if (value === undefined) return value;
-    // A lone surrogate is no well-formed Unicode: `encodeURIComponent` would throw a raw URIError.
-    if (value === '.' || value === '..' || !String(value).isWellFormed()) throw invalid(name);
+    // A lone surrogate is no well-formed Unicode: `encodeURIComponent` would throw a raw URIError. A signed entry's value
+    // never holds `/`, as an operation's path value never does.
+    if (value === '.' || value === '..' || !String(value).isWellFormed() || (signsEach(entry) && String(value).includes('/'))) throw invalid(name);
     return encodeURIComponent(value);
   }, entry.id);
   const url = sendable(entry, filled);
