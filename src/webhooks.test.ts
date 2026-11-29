@@ -61,6 +61,11 @@ test("verifies Breakcold's signature", () => {
   expect(verifyWebhook(breakcold.webhook, { ...req, rawBody: changed }, secret)).toBe(false);
   expect(verifyWebhook(seconds, signed(String(now - 301)), secret)).toBe(false);
   expect(verifyWebhook(seconds, signed(String(now - 300)), secret)).toBe(true);
+  // Breakcold asks no check of its timestamp: a delivery a year old verifies, and so does a replay of the same bytes,
+  // which `deliveryId` tells apart by the signed body's `eventId`.
+  const yearOld = signed(String(now - 365 * 24 * 3600), Buffer.from('{"eventId":"evt_abc123"}'));
+  expect([verifyWebhook(breakcold.webhook, yearOld, secret), verifyWebhook(breakcold.webhook, yearOld, secret)]).toEqual([true, true]);
+  expect(deliveryId(breakcold.webhook, yearOld)).toBe('evt_abc123');
 });
 
 test("verifies Fireflies' signature", () => {

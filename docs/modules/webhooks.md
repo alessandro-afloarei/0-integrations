@@ -86,7 +86,8 @@ bytes, compared as SHA-256 digests as `token` is; the password runs from the fir
 empty password, a missing header, two spaces, base64 without its `=` padding and the credentials in clear are all
 `false`.
 
-[Breakcold](breakcold.md) declares a delivery id, and Stripe's entry the event's `id`. [Fireflies](fireflies.md)
+[Breakcold](breakcold.md) declares a delivery id (its timestamp is `unchecked`, so the id is what tells a replay
+apart), and Stripe's entry the event's `id`. [Fireflies](fireflies.md)
 declares none (a resend after a meeting's notes change carries the same event and meeting id); its module parses the
 event.
 
@@ -97,9 +98,9 @@ One declaration per kind, as the library's entries write them:
 ```ts
 import type { Webhook } from '0-integrations/catalogue';
 
-// `hmac` with a timestamp header (Breakcold)
+// `hmac` with a timestamp header, its age unchecked, deduped on the signed body's id (Breakcold)
 const timestamped: Webhook = { kind: 'hmac', header: 'x-webhook-signature', signed: '{timestamp}.{body}', prefix: 'sha256=',
-  timestamp: { header: 'x-webhook-timestamp' }, deliveryId: { body: ['eventId'] } };
+  timestamp: { header: 'x-webhook-timestamp', unchecked: true }, deliveryId: { body: ['eventId'] } };
 // `hmac` with `part`: `t=…,v1=…` pieces in one header (Stripe)
 const pieces: Webhook = { kind: 'hmac', header: 'stripe-signature', signed: '{timestamp}.{body}', part: 'v1',
   timestamp: { part: 't' }, deliveryId: { body: ['id'] } };

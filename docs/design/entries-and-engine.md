@@ -836,7 +836,7 @@ space, Paddle's `;`) and `secret` (Airtable, Chatwork, Close), `ed25519` and `Se
 `standard` (GitLab; Svix's names: AgentMail, Resend, Fellow, Recall.ai's older accounts), `basic` (Mailjet, Pipedrive,
 Postmark) and `challenge` (Slack, Discord; as text: Front from a header, and `unsigned`, Fellow from the body and Nylas
 from a query). Timestamps are seconds but for Zendesk (`iso8601`) and Front (`epochMs`), and an unchecked timestamp
-(Qonto, Dixa, Close). A secret
+(Qonto, Dixa, Close, Breakcold). A secret
 that keys nothing (one that does not decode exactly, a key of only zero bytes, or a Basic secret without a password) is
 `false`. The table test also refuses a `challenge.when` with a `status` or `detail`, a body `echo` whose `when` reads no
 body `path`, an `echo` path holding a `.`, an empty query name, a query or header `echo` without `text`, a header `echo`

@@ -235,9 +235,9 @@ async function designClient() {
 
 // docs/modules/webhooks.md › Declaring a webhook.
 function webhooksDeclared() {
-  // `hmac` with a timestamp header (Breakcold)
+  // `hmac` with a timestamp header, its age unchecked, deduped on the signed body's id (Breakcold)
   const timestamped: Webhook = { kind: 'hmac', header: 'x-webhook-signature', signed: '{timestamp}.{body}', prefix: 'sha256=',
-    timestamp: { header: 'x-webhook-timestamp' }, deliveryId: { body: ['eventId'] } };
+    timestamp: { header: 'x-webhook-timestamp', unchecked: true }, deliveryId: { body: ['eventId'] } };
   // `hmac` with `part`: `t=…,v1=…` pieces in one header (Stripe)
   const pieces: Webhook = { kind: 'hmac', header: 'stripe-signature', signed: '{timestamp}.{body}', part: 'v1',
     timestamp: { part: 't' }, deliveryId: { body: ['id'] } };

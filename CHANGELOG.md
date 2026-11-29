@@ -11,6 +11,8 @@ Nothing here is released yet.
   joins them, with `, `; with another separator only what that separator splits is compared.
 - Breaking: Close's webhook no longer refuses a delivery older than 300 seconds: its page asks no check
   (`timestamp.unchecked`). Close names no delivery id: a replay of the same bytes verifies.
+- Breaking: Breakcold's webhook no longer refuses a delivery older than 300 seconds: its page asks no check
+  (`timestamp.unchecked`). An app dedupes on `deliveryId` (the signed body's `eventId`).
 - Breaking: Stripe sends `Stripe-Version: 2026-11-18.endive` on every request. Its sign-in check (`GET /v1/balance`)
   now carries it; an app's own raw calls through the library get this version instead of the account's default. An
   app that needs another version on a call passes its own `stripe-version` header on that call, which overrides it.
