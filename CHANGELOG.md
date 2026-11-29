@@ -7,7 +7,8 @@ Nothing here is released yet.
 - New: a sign-in host chosen from a field's list may stand beside an API host the token answer names; an OAuth 2
   sign-in may say how its token travels (`send`: a header or Basic). Zoho Books is a new entry.
 - New: `{clientId}`, the app's OAuth client id, fills an authorize URL's path segment and an `http.headers` value;
-  `client()` takes `clientId` for an entry whose headers name it. Deel and Checkr are new entries.
+  `client()` takes `clientId` for an entry whose headers name it. Deel and Checkr are new entries; Deel's refresh sends
+  the app's redirect URI again, so an app passes its `redirectUri` to `refreshGrant` for Deel (the type requires it).
 - New: a later sign-in may declare its own `save`; Pipedrive's API token is its second sign-in
   (`signInWith(pipedrive, 'key')`).
 - Fix: a `token` sign-in's token function checks every URL of the entry before it reads a secret or sends its token
@@ -15,8 +16,11 @@ Nothing here is released yet.
 - New: `oauth2.repeat` sends an authorize parameter again on the token requests: `scope` on the code exchange and the
   refresh, `redirect_uri` on the refresh, which then takes the app's `redirectUri` (`refreshGrant(entry, client,
   refreshToken, { values, redirectUri, fetch? })`).
-- Breaking: Zendesk's code exchange and refresh send the scopes the consent asked, as its page requires, and a grant
-  that lacks one is refused at connect (`scope_missing`).
+- Breaking: Zendesk's code exchange and every refresh send the entry's scopes (`scopes.default`), as its page
+  requires, and a grant that lacks one is refused at connect (`scope_missing`). `authorizeUrl` asked any other set for
+  Zendesk, the same scopes reordered included, throws `scopes_fixed: zendesk`: an app asks `scopes.default` (as
+  `startConnect` does), and reconnects a connection made with other scopes, whose refresh now names scopes its grant
+  may lack.
 
 - Breaking: Stripe sends `Stripe-Version: 2026-11-18.endive` on every request. Its sign-in check (`GET /v1/balance`)
   now carries it; an app's own raw calls through the library get this version instead of the account's default. An

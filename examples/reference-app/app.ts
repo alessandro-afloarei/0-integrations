@@ -85,7 +85,7 @@ export function referenceApp(config: AppConfig): Server {
     secrets.put(connection, TENANT, await vault.seal(TENANT, connection, secret));
     const [auth] = entry.auth;
     const token = auth.kind === 'oauth2' && client ? (rejected?: string) => accessToken({ connectionId: connection, secrets, vault, withLock, provider: entry, rejected,
-      // The app's own redirect URI, the one each connection was made with, for an entry whose refresh repeats it.
+      // The app's one redirect URI per entry, which it keeps for every connection, for an entry whose refresh repeats it.
       refresh: (refreshToken: string) => refreshGrant(entry, client, refreshToken, { ...options, values, redirectUri: `${config.baseUrl}/callback/${entry.id}` }) })
       : auth.kind === 'token' ? tokenSource(entry, { secret: secret as Record<string, string>, values, ...options }) : undefined;
     connections.set(connection, { entry, values, ...(client ? { client } : {}), ...(token ? { token } : {}) });

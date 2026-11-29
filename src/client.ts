@@ -52,7 +52,8 @@ export type Client<E extends Entry> = Nest<{ [K in keyof E['operations']]: Metho
  * and `fetch` by default the global one, or `guardedFetch` for an entry whose host is typed (`http.host: '*'`). */
 export type ClientOptions = Omit<HttpOptions, 'token' | 'fetch'> & { token: string | undefined | HttpOptions['token']; fetch?: typeof fetch };
 /** `clientId` is required where the entry's sign-in is OAuth 2 and its headers name `{clientId}`, refused on a key or
- * token sign-in, and optional where the types cannot tell (an entry typed `Entry`). */
+ * token sign-in and on an OAuth 2 sign-in whose headers do not name it, and optional where the types cannot tell (an
+ * entry typed `Entry`). */
 type Headed<E extends Entry> = E['http'] extends { headers: infer H } ? H[keyof H] : never;
 type ClientIdOption<E extends Entry> = [E['auth'][0]['kind']] extends ['oauth2'] ? string extends Headed<E> ? { clientId?: string }
   : [Extract<Headed<E>, `${string}{clientId}${string}`>] extends [never] ? { clientId?: never } : { clientId: string }
