@@ -1046,8 +1046,10 @@ type Shape = 'string' | 'integer' | 'number' | 'boolean' | 'unknown' | 'bytes' |
   against the forms normalised the same way, as BYTES, never as text: each byte sequence a string stands for (its
   UTF-8, as a URL encodes it, and, when every character is one byte, those bytes, as a header carries it), each `%XX`
   then the byte XX, until stable, four passes at most (an invalid escape, `%zz` or a lone `%`, kept as its bytes); in
-  one case (each well-formed UTF-8 sequence its text's lower case, `É` as `é`, any other byte kept, so none turns the
-  folding off elsewhere); each `+` a space;
+  one case, since some providers compare a hex or base32 credential without regard to case, each reading in each
+  encoding its bytes may be in (the UTF-8 reading: each well-formed UTF-8 sequence its text's lower case, `É` as `é`,
+  any other byte kept, so none turns the folding off elsewhere; the one-byte reading so too, since a header's bytes may
+  be a provider's UTF-8, and by Latin-1 case, 0xC9 as 0xE9, `ß` and `ÿ` kept); each `+` a space;
   surrounding ASCII whitespace and a base64 padding dropped. A form whose bytes
   are found inside the `Location`'s is refused; a form that is empty once normalised is skipped. The hop is `https` with no username or password,
   goes through the address guard unless the app passes its own `fetch` (a blocked address literal is refused whatever

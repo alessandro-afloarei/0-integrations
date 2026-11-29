@@ -2138,7 +2138,12 @@ describe("a download's redirect to another origin", () => {
     ['UTF-8 encoded, lower hex', lowerHex(encodeURIComponent(value))], ['encoded twice', encodeURIComponent(encodeURIComponent(value))],
     ['in upper case, raw', Buffer.from(value.toUpperCase(), 'utf8').toString('latin1')], ['in upper case, UTF-8 encoded', encodeURIComponent(value.toUpperCase())],
     ['in upper case, beside a byte that is no UTF-8', `${encodeURIComponent(value.toUpperCase())}&x=%FF`],
-    ...oneByte(value) ? [['raw, one byte a character', value], ['its one-byte form encoded', latin1(value)]] : []] as [string, string][];
+    ...oneByte(value) ? [['raw, one byte a character', value], ['its one-byte form encoded', latin1(value)]] : [],
+    // A case variant in the one-byte reading: Latin-1's capitals (`É` is 0xC9 there, `é` 0xE9), the whole value or its
+    // non-ASCII letters alone, raw, encoded and encoded twice.
+    ...[value.toUpperCase(), value.replace(/[^\0-\x7f]/gu, letter => letter.toUpperCase())].filter(upper => oneByte(value) && oneByte(upper)).flatMap(upper => [
+      [`as ${upper}, raw, one byte a character`, upper], [`as ${upper}, its one-byte form encoded`, latin1(upper)],
+      [`as ${upper}, its one-byte form encoded, lower hex`, lowerHex(latin1(upper))], [`as ${upper}, its one-byte form encoded twice`, encodeURIComponent(latin1(upper))]])] as [string, string][];
   test.each(Object.keys(sending).flatMap(place => wide.filter(value => place === 'a query' || oneByte(value))
     .flatMap(value => echoes(value).map(([how, held]) => [place, value, how, held] as const))))(
     "R4, hostile: a download sending its credential in %s as %j, moved away by a Location holding it %s (%s), is redirect_refused, nothing sent there: one token read, one request", async (place, value, _how, held) => {
@@ -2165,7 +2170,7 @@ describe("a download's redirect to another origin", () => {
 
   test('R4: a Location holding none of the forms sent is followed, a credential that is whitespace or an escape of it alone included: one token read, two requests each', async () => {
     for (const [entry, value, location] of [[drive, 'a%2Fb', 'https://signed.files.test/x?t=a%2Fc'], [plain, 'tok3n', 'https://signed.files.test/x?t=tok3m'],
-      [keyQueried, 'a b', 'https://signed.files.test/x?t=a-b']] as const) {
+      [keyQueried, 'a b', 'https://signed.files.test/x?t=a-b'], [plain, 'tokEn', 'https://signed.files.test/x?t=tok%C9n&u=tok%E9n']] as const) {
       const fake = routes(moved(location));
       await expect((await client(entry, { token: value, fetch: fake.fetch }).items.download({ id: 'i1' })).text()).resolves.toBe('bytes');
       expect(fake.calls).toHaveLength(2);

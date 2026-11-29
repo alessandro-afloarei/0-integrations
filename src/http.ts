@@ -106,14 +106,23 @@ function lowered(bytes: Buffer): Buffer {
   }
   return Buffer.concat(out);
 }
+/** Bytes in one case, one byte a character as Latin-1 reads them: `A`–`Z` and 0xC0–0xDE but 0xD7 (`×`) their lower-case
+ * partners (`É` 0xC9 is `é` 0xE9). 0xDF (`ß`) and 0xFF (`ÿ`) are lower-case letters whose capitals no one byte holds
+ * (`SS`, U+0178), kept as they are; a U+0178 can only come in UTF-8, where `lowered` makes it `ÿ`. */
+const latinLowered = (bytes: Buffer) => Buffer.from(bytes.map(byte => ((byte >= 0x41 && byte <= 0x5a) || (byte >= 0xc0 && byte <= 0xde && byte !== 0xd7) ? byte + 0x20 : byte)));
 /** The one normalisation a foreign `Location` and the credential's forms are compared in, as BYTES, never as text: each
  * byte sequence a string stands for (its UTF-8, as a URL encodes it, and, when every code unit is one byte, those bytes,
- * as a header carries it), percent-decoded byte by byte until stable (four passes at most: `%252F` is `/`), in one case
- * (`lowered`), each `+` a space (as a query is read), without surrounding ASCII whitespace or a base64 padding. */
-const normal = (text: string): Buffer[] => [Buffer.from(text, 'utf8'), ...(/^[\0-\xff]*$/u.test(text) ? [Buffer.from(text, 'latin1')] : [])].map(bytes => {
+ * as a header carries it), percent-decoded byte by byte until stable (four passes at most: `%252F` is `/`), in one case,
+ * each `+` a space (as a query is read), without surrounding ASCII whitespace or a base64 padding. Case is folded because
+ * some providers compare a hex or base32 credential without regard to case, so an echo with its case changed is still
+ * that credential; each reading in each encoding its bytes may be in: the UTF-8 one by Unicode case (`lowered`), the
+ * one-byte one by Latin-1 case (`latinLowered`) and by Unicode case too, since the bytes a header carried may be a
+ * provider's UTF-8 (`CLÃ\x89` is `CLÉ`). */
+const normal = (text: string): Buffer[] => [[Buffer.from(text, 'utf8'), lowered] as const,
+  ...(/^[\0-\xff]*$/u.test(text) ? [lowered, latinLowered].map(fold => [Buffer.from(text, 'latin1'), fold] as const) : [])].map(([bytes, fold]) => {
   let out: Buffer = bytes;
   for (let pass = 0, next = unescaped(out); pass < 4 && !next.equals(out); pass++, next = unescaped(out)) out = next;
-  const folded = Buffer.from(lowered(out).map(byte => (byte === 0x2b ? 0x20 : byte)));
+  const folded = Buffer.from(fold(out).map(byte => (byte === 0x2b ? 0x20 : byte)));
   let [start, end] = [0, folded.length];
   while (start < end && asciiSpace(folded[start])) start++;
   while (end > start && asciiSpace(folded[end - 1])) end--;
