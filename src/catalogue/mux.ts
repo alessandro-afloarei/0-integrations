@@ -30,11 +30,12 @@ export const mux = defineProvider({
       result: { data: [asset] } },
     'assets.get': { docs: `${ref}/assets/get-asset`, path: '/video/v1/assets/{ASSET_ID}',
       params: { ASSET_ID: { in: 'path', type: 'string', required: true } }, result: { data: asset } },
-    // Adds a new asset that Mux downloads from the address given, as it is given. It stays private: its one playback
-    // policy is signed, so its video, images and MP4 renditions play only with a token the app signs.
+    // Adds a new asset that Mux downloads from the address given, as it is given. `playback_policies` is `['signed']`
+    // (its video, images and MP4 renditions play only with a token the app signs) or `[]`: "If no `playback_policies`
+    // are set, the asset will have no playback IDs and will therefore not be playable." No accepted form is public.
     'assets.create': { docs: `${ref}/assets/create-asset`, method: 'POST', kind: 'write', path: '/video/v1/assets',
       params: { inputs: { in: 'body', type: [{ url: 'string' }], required: true, description: 'The file for Mux to download: one input whose `url` is its address.' },
-        playback_policies: { in: 'body', type: ['signed'], required: true, description: 'Playing the asset needs a token the app signs.' } },
+        playback_policies: { in: 'body', type: ['signed'], required: true, description: '`signed`: playing the asset needs a token the app signs. An empty list leaves it with no playback id: not playable.' } },
       result: { data: asset } },
     // Makes an empty direct upload whose answer is a write credential: `url`, where the app sends the file's bytes,
     // valid for 3600 seconds (the default the entry keeps). Its asset gets no playback id, so it cannot be played.
