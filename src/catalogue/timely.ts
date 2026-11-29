@@ -43,12 +43,12 @@ export const timely = defineProvider({
         per_page: { in: 'query', type: 'integer' } },
       result: [hour] },
     'hours.get': { docs: ref, path: '/hours/{id}', params: id, result: hour },
-    // Records a time entry, for the signed-in person unless `user_id` names another; it moves no money.
+    // Records a time entry for the signed-in person; it moves no money.
     'hours.create': { docs: ref, kind: 'write', method: 'POST', path: '/hours',
-      params: { event: { in: 'body', type: { project_id: 'integer', day: 'string', ...written, 'user_id?': 'integer' },
+      params: { event: { in: 'body', type: { project_id: 'integer', day: 'string', ...written },
         required: true, description: 'day: YYYY-MM-DD; a duration in hours, minutes and seconds, or from and to (HH:MM).' } },
       result: hour },
-    // Changes only the fields provided.
+    // Changes only the fields provided. The token's role decides whose entries an update by id can change.
     'hours.update': { docs: ref, kind: 'write', method: 'PUT', path: '/hours/{id}',
       params: { ...id, event: { in: 'body', type: { 'project_id?': 'integer', 'day?': 'string', ...written }, required: true,
         description: 'The fields to change.' } },
