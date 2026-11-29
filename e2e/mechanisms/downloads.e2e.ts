@@ -60,3 +60,34 @@ test("the caller's signal stops a download's body after it was handed over: the 
   await expect(socketClosed).resolves.toBeUndefined();
   expect(world.seen).toHaveLength(1);
 });
+
+const MIB = 1024 * 1024;
+
+// Chunks read and not yet collected stay counted until a collection, about half of 64 MiB here; a body the engine
+// buffered, or teed and left unread (kept until its Response is collected), holds all of it.
+test('a 64 MiB chunked download is read through by the caller without the memory growing by its size: one request', async () => {
+  const chunk = Buffer.alloc(MIB, 7);
+  world.script(() => true, (_, response) => {
+    response.writeHead(200, { 'content-type': 'application/octet-stream' });
+    let sent = 0;
+    const next = () => {
+      while (sent < 64) {
+        sent += 1;
+        if (!response.write(chunk)) { response.once('drain', next); return; }
+      }
+      response.end();
+    };
+    next();
+  });
+  const start = process.memoryUsage().arrayBuffers;
+  const answer = await download();
+  let peak = 0;
+  let read = 0;
+  const reader = answer.body?.getReader() as ReadableStreamDefaultReader<Uint8Array> | undefined;
+  for (let next = await reader?.read(); next !== undefined && !next.done; next = await reader?.read()) {
+    read += next.value.byteLength;
+    peak = Math.max(peak, process.memoryUsage().arrayBuffers - start);
+  }
+  expect({ read: read / MIB, length: answer.headers.get('content-length'), held: peak < 48 * MIB, requests: world.seen.length })
+    .toEqual({ read: 64, length: null, held: true, requests: 1 });
+}, 30_000);
