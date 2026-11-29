@@ -20,7 +20,7 @@ export type Connected<E extends Entry = Entry> = E extends Entry ? {
   values: Kept<E>;
   account: E['identify'] extends { id: Value } ? Account : Account | null;
 } : never;
-/** The plain fields an input takes: required unless each has a default, none for an entry that declares none. */
+/** The plain fields an input takes: required unless each has a default or is optional, none for an entry that declares none. */
 type ValuesIn<E extends Entry> = E extends Entry ? ValuesOption<Entered<E>> : never;
 type OAuthStart<E extends Entry = Entry> = { clientId: string; redirectUri: string; state: string } & ValuesIn<E>;
 type OAuthFinish<E extends Entry = Entry> = { client: OAuthClient<E>; code: string; redirectUri: string; codeVerifier?: string | undefined;
