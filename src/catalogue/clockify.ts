@@ -64,9 +64,7 @@ export const clockify = defineProvider({
     // Records a time entry for the key's user (left without an end, a running timer); it moves no money.
     'timeEntries.create': { docs: `${ref}/Time-entry/operation/createTimeEntry`, kind: 'write', method: 'POST',
       path: '/workspaces/{workspaceId}/time-entries',
-      params: { ...workspaceId, ...written, type: { in: 'body', type: 'string', enum: ['REGULAR', 'BREAK'] },
-        customFields: { in: 'body', type: [{ customFieldId: 'string', 'value?': 'unknown' }],
-          description: 'Required where the workspace marks a time entry custom field required.' } },
+      params: { ...workspaceId, ...written, type: { in: 'body', type: 'string', enum: ['REGULAR', 'BREAK'] } },
       result: timeEntry },
     'timeOffRequests.list': { docs: `${ref}/Time-Off/operation/getTimeOffRequest`, method: 'POST', kind: 'read',
       path: '/workspaces/{workspaceId}/time-off/requests', paging: 'timeOff', records: 'requests',
