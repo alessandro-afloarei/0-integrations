@@ -1395,3 +1395,12 @@ describe('a revoke the app\'s client signs', () => {
     expect(fake.calls).toHaveLength(1);
   });
 });
+
+test('revokeGrant: a request revoke declared `json` sends `{}`, and is read as before', async () => {
+  const bodied = defineProvider({ id: 'bodied', name: 'Bodied', auth: [{ kind: 'oauth2', authorizeUrl: 'https://auth.test/authorize',
+    tokenUrl: 'https://auth.test/token' }], http: { baseUrl: 'https://api.auth.test' },
+    revoke: { request: { method: 'POST', path: '/revoke', json: true } } });
+  const fake = fakeFetch([{ url: 'https://api.auth.test/revoke', respond: () => Response.json({}) }]);
+  await expect(revokeGrant(bodied, { accessToken: 'a', fetch: fake.fetch })).resolves.toBeUndefined();
+  expect(fake.calls.map(call => [call.method, call.body, call.headers['content-type']])).toEqual([['POST', '{}', 'application/json']]);
+});

@@ -34,8 +34,9 @@ export type Auth =
     clientAuth?: 'basic' | 'none'; scopeSeparator?: ','; authorizeParams?: Readonly<Record<string, string>>;
     tokenTypes?: readonly string[]; failed?: When; reusesGrant?: true }
   | { kind: 'token'; request: TokenRequest; send?: Send };
-/** A declared request. `base` names one of `http.bases` to send it to instead of the entry's own base. */
-export type Call = { method?: Method; path?: Template; query?: Readonly<Record<string, string>>; graphql?: string; base?: string };
+/** A declared request. `base` names one of `http.bases` to send it to instead of the entry's own base; `json` sends `{}`
+ * as its JSON body. */
+export type Call = { method?: Method; path?: Template; query?: Readonly<Record<string, string>>; graphql?: string; base?: string; json?: true };
 /** A path, the first present of several paths, or a template (a string with braces) over the same lookup. */
 export type Value = Path | readonly Path[];
 export type Identify = { request?: Call; id?: Value; name?: Value; lowercase?: true;
@@ -116,11 +117,12 @@ export type Shape = 'string' | 'integer' | 'number' | 'boolean' | 'unknown' | (s
  * `body` one), `header` as the request header of its name; `nullable` lets it be sent as JSON `null`. */
 export type Param = { in: 'path' | 'query' | 'body' | 'form' | 'variables' | 'header'; type: Shape; required?: true; nullable?: true;
   enum?: readonly string[]; description?: string };
-/** A named read or write. `kind` defaults from the method; `paging` names an entry's shape, `records` the list in a page.
+/** A named read or write. `kind` defaults from the method; `paging` names an entry's shape, `records` the list in a page;
+ * `json` sends a JSON body with no body parameter: `{}`.
  * `anyOf`: sets of argument paths (`email`, `contact.email`), of which a call gives every one of at least one set. */
 export type Operation = ({ method?: Method; path: Template } | { graphql: string }) & { docs?: string;
   kind?: 'read' | 'write' | 'delete'; params?: Readonly<Record<string, Param>>; result?: Shape; records?: Path;
-  paging?: string; notFound?: 'null'; anyOf?: readonly (readonly Path[])[] };
+  paging?: string; notFound?: 'null'; anyOf?: readonly (readonly Path[])[]; json?: true };
 /** What a provider is for: a closed list of 20; a new value arrives with the first entry that needs it. */
 export type Category = 'tasks' | 'docs' | 'chat' | 'code' | 'monitoring' | 'crm' | 'sales' | 'mail' | 'calendar' | 'meetings'
   | 'support' | 'marketing' | 'finance' | 'hr' | 'storage' | 'ecommerce' | 'phone' | 'design' | 'analytics' | 'search';

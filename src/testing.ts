@@ -244,6 +244,9 @@ export function fakeProvider<const E extends Entry>(entry: E, data: { key: strin
     if (listed && n > 2) return op.records === undefined ? [] : (write(body, op.records, []), body);
     return shape.kind === 'linkHeader' && n === 1 ? Response.json(body, { headers: { link: `<${next.href}>; rel="next"` } }) : body;
   };
+  /** With `json`, a request is answered only when its body is a JSON object, as a provider that requires one answers. */
+  const bodied = (json: true | undefined, answer: Answer): Answer => call => (json && (typeof call.body !== 'object' || call.body === null
+    || Array.isArray(call.body)) ? Response.json({ error: 'invalid_request' }, { status: 400 }) : answer(call));
   // At each `tokenAnswer.<path>` the entry reads: the value given for the `save` key reading it, else `kit-<path>`.
   const saved = new Map(Object.entries(entry.save ?? {}).map(([name, read]) => [read, values[name]]));
   const tokenAnswer = (answer: Record<string, unknown>) => lookupNames(entry).filter(read => read.startsWith('tokenAnswer.'))
@@ -258,9 +261,9 @@ export function fakeProvider<const E extends Entry>(entry: E, data: { key: strin
     // over it at its own keys, else the default kit values where it holds none.
     const onIdentify = identify !== undefined && identify.base === undefined && ('graphql' in op ? op.graphql === identify.graphql
       : identify.graphql === undefined && (op.method ?? 'GET') === (identify.method ?? 'GET') && op.path === (identify.path ?? ''));
-    const answer: Answer = onIdentify ? async call => { const value = await own(call);
+    const answer: Answer = bodied(op.json ?? (onIdentify ? identify.json : undefined), onIdentify ? async call => { const value = await own(call);
       return typeof value === 'object' && value !== null && !Array.isArray(value) && !(value instanceof Response)
-        ? identified(structuredClone(value) as Record<string, unknown>) : value; } : own;
+        ? identified(structuredClone(value) as Record<string, unknown>) : value; } : own);
     if ('graphql' in op) graphql.push([base(), op.graphql, answer]);
     else paths.push([op.method ?? 'GET', op.path, op, answer]);
   }
@@ -283,13 +286,13 @@ export function fakeProvider<const E extends Entry>(entry: E, data: { key: strin
   }
   if (identify !== undefined) {
     const at = base(callBase(entry, identify).baseUrl);
-    const answer = () => data.account ?? identified();
+    const answer = bodied(identify.json, () => data.account ?? identified());
     if (identify.graphql === undefined) routes.push(route(identify.method ?? 'GET', at, identify.path ?? '', answer));
     else graphql.push([at, identify.graphql, answer]);
   }
   // A revoke the entry sends as a request carries the credential, as identify does, and is answered `{}`.
   const revoke = entry.revoke !== undefined && 'request' in entry.revoke ? entry.revoke.request : undefined;
-  if (revoke !== undefined) routes.push(route(revoke.method ?? 'GET', base(callBase(entry, revoke).baseUrl), revoke.path ?? '', () => ({})));
+  if (revoke !== undefined) routes.push(route(revoke.method ?? 'GET', base(callBase(entry, revoke).baseUrl), revoke.path ?? '', bodied(revoke.json, () => ({}))));
   for (const at of new Set(graphql.map(([at]) => at))) {
     routes.push(route('POST', at, '', call => {
       const found = graphql.find(([where, text]) => where === at && text === readPath(call.body, 'query'));

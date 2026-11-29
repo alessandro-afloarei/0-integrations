@@ -4,6 +4,9 @@
 
 Nothing here is released yet.
 
+- New: `json: true` sends `{}` on a declared request with no body parameter (identify, a request revoke, an
+  operation). Anrok is a new entry.
+
 - Breaking: Stripe sends `Stripe-Version: 2026-11-18.endive` on every request. Its sign-in check (`GET /v1/balance`)
   now carries it; an app's own raw calls through the library get this version instead of the account's default. An
   app that needs another version on a call passes its own `stripe-version` header on that call, which overrides it.
