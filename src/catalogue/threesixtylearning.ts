@@ -27,8 +27,11 @@ export const threesixtylearning = defineProvider({
     retry: { defaultWaitMs: 1000 } },
   errors: { detail: 'code' },
   identify: { request: { path: '/groups' } },
-  // Svix's scheme; `webhook-id` stays the same on every retry. A delivery can hold a user's name, email and custom
-  // field values: https://360learning.readme.io/docs/event-payload-and-headers.md
+  // Svix's scheme; `webhook-id` stays the same on every retry. A delivery can hold a user's name, email, phone and
+  // custom field values, and whether a learner passed an assessment:
+  // https://360learning.readme.io/docs/event-payload-and-headers.md
+  // https://360learning.readme.io/reference/webhookuserupdated.md
+  // https://360learning.readme.io/reference/webhookuserassessmentcorrected.md
   webhook: { kind: 'standard', deliveryId: { header: 'webhook-id' } },
   // A `Link` header names the next page until the last: https://360learning.readme.io/docs/pagination.md
   paging: { link: { kind: 'linkHeader' } },
