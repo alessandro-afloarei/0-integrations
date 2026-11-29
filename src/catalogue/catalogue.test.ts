@@ -112,7 +112,7 @@ const DELIVERY_SIGNED = 'no header `deliveryId` on a signed webhook (`hmac`, `ed
 const RETRY_UNLESS = '`retry.unless` lists one or more conditions, each stating a part: an empty one would hold for every answer and stop every retry';
 const KEY_THEN_TOKEN = 'the `key` sign-in before the `token` one: the recorder records the first that is not OAuth 2, the key a person pastes';
 const OAUTH_FIRST = 'OAuth 2 first, then the key or token: an entry used whole is its first sign-in, the one providers ask apps for other people to use';
-const OWN_FIRST = "no own `fields`, `http` or `identify` on the first sign-in: its part is the entry's top level";
+const OWN_FIRST = "no own `fields`, `http`, `identify` or `save` on the first sign-in: its part is the entry's top level";
 const CLIENT_AUTH = "`clientAuth` is `'basic'` or `'none'`, or left out (the client's id and secret in the body)";
 const PUBLIC_PKCE = "a public client (`clientAuth: 'none'`) needs PKCE: leave `pkce` out";
 const OAUTH_SEND = "an OAuth 2 sign-in's `send` is a header or Basic: never `query`, which would put the token in a URL";
@@ -124,9 +124,9 @@ const fields = z.array(z.strictObject({ name: z.string(), title: z.string().min(
 const identify = z.strictObject({ request: request.optional(), id: value.optional(), name: value.optional(),
   lowercase: z.literal(true).optional(),
   rejectWhen: z.array(condition(whenObject.extend({ detail: z.string().optional() }))).optional() }).optional();
-/** What a later key or token sign-in may declare in place of the entry's: its fields, its base and host, its identify. */
+/** What a later key or token sign-in may declare in place of the entry's: its fields, its base and host, its identify, its save. */
 const hostPatterns = z.union([z.string(), z.array(z.string())]).optional();
-const own = { fields, http: z.strictObject({ baseUrl: https, host: hostPatterns }).optional(), identify };
+const own = { fields, http: z.strictObject({ baseUrl: https, host: hostPatterns }).optional(), identify, save: z.record(z.string(), value).optional() };
 /** The entry types as a schema. Tests only: no published declaration may name zod. */
 const entrySchema = z.strictObject({
   // An id is the name its file exports it under, so it holds no `-`.
@@ -528,7 +528,7 @@ const runnable = {
     .filter(name => (entry.fields ?? []).some(field => field.name === name && field.choices !== undefined))).size <= 1,
   // The callback is the person's browser: what it carries is plain data, proven by identify before it is kept.
   // The base is filled to check the value before the exchange, so it names nothing the token answer or identify gives.
-  [CALLBACK_VALUE]: (entry: Entry, whole: Entry = entry) => callbackRefused(whole) === undefined
+  [CALLBACK_VALUE]: (entry: Entry, whole: Entry = entry) => callbackRefused(whole) === undefined && callbackRefused(entry) === undefined
     && reads(entry, 'callback.').every(name => callbackNames(entry).includes(name.slice('callback.'.length)))
     && (callbackNames(entry).length === 0 || placeholders(entry.http.baseUrl).every(name => plainFields(entry).includes(name) || callbackNames(entry).includes(name))),
   // A header is no path segment: a value the person can edit there would reach every request as they wrote it.
@@ -1147,6 +1147,7 @@ test.each<[string, Record<string, unknown>, string]>([
     { kind: 'key' }] }, KEY_THEN_TOKEN],
   ['an own base on its first sign-in', { fields: [secret], auth: [{ kind: 'key', http: { baseUrl: 'https://k.test/api' } }] }, OWN_FIRST],
   ['own fields on its first sign-in', { auth: [{ kind: 'key', fields: [secret] }] }, OWN_FIRST],
+  ['an own save on its first sign-in', { fields: [secret], auth: [{ kind: 'key', save: {} }] }, OWN_FIRST],
   ['a later sign-in\'s own headers', { fields: [secret], scopes: { default: [] },
     auth: [oauth2.auth[0], { kind: 'key', http: { baseUrl: 'https://k.test/api', headers: { a: 'b' } } }] }, 'Unrecognized key: "headers"'],
 ])('an entry with %s fails the schema, with what to fix', (_, parts, message) => {
@@ -1306,6 +1307,15 @@ test.each<[string, Entry, string[]]>([
     [`${ONE_CHOSEN_HOST} (oauth2)`]],
   ['a callback value beside a key sign-in', defineProvider({ ...realmed, fields: [secret], auth: [oauth2.auth[0], { kind: 'key' }] }),
     [`${CALLBACK_VALUE} (oauth2)`, `${CALLBACK_VALUE} (key)`]],
+  // A later sign-in's own save is checked as the entry's is, on its narrowing: no callback value, no token answer on a key.
+  ['a callback value in a later key\'s own save', defineProvider({ ...key, fields: [secret], scopes: { default: [] }, identify: { request: { path: '/me' }, id: 'id' },
+    auth: [oauth2.auth[0], { kind: 'key', save: { realmId: 'callback.realmId' } }] }), [`${CALLBACK_VALUE} (key)`]],
+  ['a token answer in a later key\'s own save', defineProvider({ ...key, fields: [secret], scopes: { default: [] }, identify: { request: { path: '/me' }, id: 'id' },
+    auth: [oauth2.auth[0], { kind: 'key', save: { team: 'tokenAnswer.team' } }] }),
+    ['no `tokenAnswer.*` on a key entry, except in an `id` or `name` list ending on a path of identify\'s requested answer, beside an OAuth 2 or token sign-in (key)']],
+  ["a key both a later key's field and its own save key", defineProvider({ ...key, scopes: { default: [] }, identify: { request: { path: '/me' }, id: 'id' },
+    auth: [oauth2.auth[0], { kind: 'key', fields: [secret, { name: 'site', title: 'Site' }], save: { site: 'site' } }] }),
+    ["`save` keys apart from the fields' names (key)"]],
 ])('%s breaks only its rule', (_, entry, rules) => { expect(broken(entry)).toEqual(rules); });
 
 test.each<[string, Entry]>([

@@ -1,6 +1,7 @@
 // Sign-in and tokens on a real exchange: what each sign-in writes on the wire, and what it never writes.
 import { afterEach, beforeEach, expect, test } from 'vitest';
 import { defineProvider, signInWith } from '0-integrations/catalogue';
+import { pipedrive } from '0-integrations/catalogue/pipedrive';
 import { client as apiClient } from '0-integrations/client';
 import { finishConnect, startConnect } from '0-integrations/connect';
 import { refreshGrant, revokeGrant } from '0-integrations/oauth';
@@ -187,6 +188,23 @@ test("the app's client id: one encoded segment of the authorize path, and a head
   expect(world.seen.map(call => [call.method, new URL(call.url).pathname, call.headers['x-client-id']])).toEqual([
     ['GET', '/authorize/c%2Fi%20d', undefined], ['POST', '/oauth/token', undefined], ['GET', '/v1/me', app.clientId],
     ['GET', '/v1/moved', app.clientId], ['GET', '/v1/me', app.clientId], ['POST', '/oauth/token', undefined], ['GET', '/v1/me', undefined]]);
+});
+
+test("Pipedrive's two sign-ins: each keeps only its own values and sends only to its own base", async () => {
+  world.serve([
+    { url: 'https://oauth.pipedrive.com/oauth/token', respond: () => Response.json({ access_token: 'o', refresh_token: 'or', api_domain: 'https://oauthco.pipedrive.com' }) },
+    { url: url => url.pathname === '/api/v1/users/me', respond: () => Response.json({ data: { id: 1, company_id: 2, name: 'Ada' } }) }]);
+  const oauth = await finishConnect(pipedrive, { client, code: 'c', redirectUri: 'https://app.mech.test/cb', codeVerifier: 'v'.repeat(43),
+    fetch: world.fetch, onRevokeFailed: () => undefined });
+  const key = await finishConnect(signInWith(pipedrive, 'key'), { secret: { apiToken: 'pasted' }, values: { companyDomain: 'keyco' }, fetch: world.fetch });
+  expect([oauth.values, key.values]).toEqual([{ apiDomain: 'https://oauthco.pipedrive.com' }, { companyDomain: 'keyco' }]);
+  // The key's connection on the OAuth 2 narrowing, and the OAuth 2 one on the key's, reach no one.
+  expect(() => apiClient(pipedrive, { token: 'o', values: key.values, fetch: world.fetch })).toThrow(new TypeError('value_undeclared: pipedrive companyDomain'));
+  expect(() => apiClient(signInWith(pipedrive, 'key'), { token: 'pasted', values: oauth.values, fetch: world.fetch }))
+    .toThrow(new TypeError('value_undeclared: pipedrive apiDomain'));
+  expect(world.seen.map(call => [call.method, call.url, call.headers.authorization?.startsWith('Basic') ? 'Basic' : call.headers.authorization, call.headers['x-api-token']])).toEqual([
+    ['POST', 'https://oauth.pipedrive.com/oauth/token', 'Basic', undefined], ['GET', 'https://oauthco.pipedrive.com/api/v1/users/me', 'Bearer o', undefined],
+    ['GET', 'https://keyco.pipedrive.com/api/v1/users/me', undefined, 'pasted']]);
 });
 
 test('a key or a token sign-in whose base holds `..` in a path value is refused with nothing sent', async () => {

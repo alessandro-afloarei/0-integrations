@@ -127,7 +127,9 @@ export type Operation = ({ method?: Method; path: Template } | { graphql: string
 export type Category = 'tasks' | 'docs' | 'chat' | 'code' | 'monitoring' | 'crm' | 'sales' | 'mail' | 'calendar' | 'meetings'
   | 'support' | 'marketing' | 'finance' | 'hr' | 'storage' | 'ecommerce' | 'phone' | 'design' | 'analytics' | 'search';
 /** What a sign-in after the first may declare in place of the entry's; the first's part is the entry's top level. */
-export type Own = { fields?: readonly Field[]; http?: Pick<Http, 'baseUrl' | 'host'>; identify?: Identify };
+export type Own = { fields?: readonly Field[]; http?: Pick<Http, 'baseUrl' | 'host'>; identify?: Identify;
+  /** In place of the entry's `save`; `{}` keeps nothing. */
+  save?: Readonly<Record<string, Value>> };
 /** What an entry declares. Only `id`, `name`, `auth` and `http.baseUrl` are required. `categories`: the first is the main one.
  * `save` keeps a value read as `identify` reads one, or one the OAuth 2 callback carries (`realmId: 'callback.realmId'`). */
 export type Entry = { id: string; name: string; docs?: string; categories?: readonly Category[];
@@ -188,11 +190,11 @@ export type ValuesOption<V> = V extends unknown ? [keyof V] extends [never] ? { 
 
 type Kinds<E extends Entry> = E['auth'][number]['kind'];
 /** An entry narrowed to one sign-in: `scopes` and `revoke` belong to OAuth 2 alone, so a key or token sign-in drops them,
- * and a later sign-in's own `fields`, `identify` and `http` base and host stand in place of the entry's. A union of kinds
+ * and a later sign-in's own `fields`, `identify`, `save` and `http` base and host stand in place of the entry's. A union of kinds
  * gives a union of narrowings, each with what its sign-in has. */
 export type SignIn<E extends Entry, K extends Kinds<E>> = K extends unknown ? Extract<E['auth'][number], { kind: K }> extends infer S
-  ? Omit<E, 'auth' | 'http' | (keyof S & ('fields' | 'identify')) | (K extends 'oauth2' ? never : 'scopes' | 'revoke')>
-    & Pick<S, keyof S & ('fields' | 'identify')>
+  ? Omit<E, 'auth' | 'http' | (keyof S & ('fields' | 'identify' | 'save')) | (K extends 'oauth2' ? never : 'scopes' | 'revoke')>
+    & Pick<S, keyof S & ('fields' | 'identify' | 'save')>
     & { http: S extends { http: infer H } ? Omit<E['http'], 'baseUrl' | 'host'> & Pick<H, keyof H & ('baseUrl' | 'host')> : E['http'];
       auth: readonly [Omit<S, keyof Own>] }
   : never : never;
@@ -203,10 +205,10 @@ export function signInWith<const E extends Entry, K extends Kinds<E>>(entry: E, 
   const auth = entry.auth.find(item => item.kind === kind);
   if (auth === undefined) throw new TypeError(`sign_in_unknown: ${entry.id} ${kind}`);
   const kept = Object.entries(entry).filter(([name]) => kind === 'oauth2' || (name !== 'scopes' && name !== 'revoke'));
-  const { fields, http, identify, ...bare } = auth;
+  const { fields, http, identify, save, ...bare } = auth;
   // An own `http` gives only a base and its host pattern; the entry's headers, bases and retry stay.
   const shared = Object.fromEntries(Object.entries(entry.http).filter(([name]) => name !== 'host'));
   const based = http && { http: { ...shared, baseUrl: http.baseUrl, ...http.host && { host: http.host } } };
-  const own = auth === entry.auth[0] ? { auth: [auth] } : { ...fields && { fields }, ...identify && { identify }, ...based, auth: [bare] };
+  const own = auth === entry.auth[0] ? { auth: [auth] } : { ...fields && { fields }, ...identify && { identify }, ...save && { save }, ...based, auth: [bare] };
   return { ...Object.fromEntries(kept), ...own } as unknown as SignIn<E, K>;
 }

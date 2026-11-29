@@ -494,9 +494,10 @@ is not a second sign-in.
    for apps that connect other people's accounts, which is what providers ask OAuth 2 for (ClickUp: "OAuth 2.0:
    Required for building apps for other users"). The key is `signInWith(entry, 'key')`. The rule constrains only an
    entry with two sign-ins.
-4. A sign-in after the first may declare its own part, `fields`, `http: { baseUrl, host? }` and `identify`, and
-   `signInWith` puts it in place of the entry's: its `fields` and `identify` for the entry's, its `baseUrl` and `host`
-   in the entry's `http` (headers, bases, retry and timeouts stay shared), and `auth` the sign-in without it. Outline's
+4. A sign-in after the first may declare its own part, `fields`, `http: { baseUrl, host? }`, `identify` and `save`,
+   and `signInWith` puts it in place of the entry's: its `fields` and `identify` for the entry's, its `baseUrl` and
+   `host` in the entry's `http` (headers, bases, retry and timeouts stay shared), its `save` for the entry's (`save:
+   {}` keeps nothing: Pipedrive's API token keeps no `apiDomain`), and `auth` the sign-in without it. Outline's
    OAuth 2 is on its cloud host, and its key, second, has its own `host` field and base `https://{host}/api`. The first
    sign-in has none: its part is the entry's top level, so the entry used whole and its first narrowing are one.
    `checkHosts`, which every send and `startConnect` run first, refuses a first sign-in that declares one (an app's
@@ -506,14 +507,15 @@ is not a second sign-in.
    every later call takes them (`finishConnect`, `refreshGrant`, `revokeGrant`, `client`). It reads every one (in its
    URLs, the base, or `connection.*`), so a plain field only the key reads (a Basic email beside OAuth 2) is the key's
    own.
-5. `scopes` and `revoke` belong to the OAuth 2 sign-in: narrowed to `key`, the entry drops them. `save`, `errors`,
-   `paging`, `webhook` and `operations` are shared by every sign-in, and `identify`, `fields` and the base and host of
+5. `scopes` and `revoke` belong to the OAuth 2 sign-in: narrowed to `key`, the entry drops them. `errors`, `paging`,
+   `webhook` and `operations` are shared by every sign-in, and `save`, `identify`, `fields` and the base and host of
    `http` too, except what a later sign-in declares for itself; `send` is per sign-in already.
 6. The table test runs the schema once, and every rule and the derived fake's sign-in (a good key and a bad one) once
    per sign-in: an entry with several on `signInWith(entry, kind)`, each test named with its kind, and an entry with
    one as it is. The replay runs on the recorded sign-in only (rule 9).
 7. The schema takes `auth` of one or more sign-ins with unique kinds, OAuth 2 first when there is one and a token
-   after a key, and an own part only on a later key or token sign-in, its `http` only `baseUrl` and `host`.
+   after a key, and an own part (`fields`, `http` of only `baseUrl` and `host`, `identify`, `save`) only on a later key
+   or token sign-in.
 8. `catalogue.json` holds the entry as declared, every sign-in in its order; the providers page's Sign-in column lists
    their kinds in that order.
 9. A recording is of the entry's key or token sign-in when it has one, else of its first (`recordedSignIn`, in the

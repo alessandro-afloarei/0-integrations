@@ -1524,3 +1524,65 @@ describe("the app's client id in an authorize URL's path and in a header every c
     expect(http.calls.map(call => [new URL(call.url).pathname, call.headers['x-client-id']])).toEqual([['/rest/organizations', undefined], ['/rest/people', undefined]]);
   });
 });
+
+describe("a later sign-in's own `save`", () => {
+  /** Pipedrive's shape: OAuth 2's base on the host its token answer names; the API token's on the company's own domain,
+   * keeping nothing. */
+  const piped = defineProvider({ id: 'piped', name: 'Piped', scopes: { default: [] }, save: { apiDomain: 'tokenAnswer.api_domain' },
+    auth: [{ kind: 'oauth2', authorizeUrl: 'https://oauth.piped.test/authorize', tokenUrl: 'https://oauth.piped.test/token' },
+      { kind: 'key', fields: [{ name: 'companyDomain', title: 'Company domain' }, { name: 'apiToken', title: 'API token', secret: true }],
+        http: { baseUrl: 'https://{companyDomain}.piped.test/api', host: '*.piped.test' }, send: { header: 'x-api-token' }, save: {} }],
+    http: { baseUrl: 'https://{apiDomain}/api', host: '*.piped.test' }, identify: { request: { path: '/v1/users/me' }, id: 'data.id' } });
+  /** Harvest's shape: OAuth 2 saves the account id from identify's answer; the personal token types it, with its own identify. */
+  const harvested = defineProvider({ id: 'harvested', name: 'Harvested', scopes: { default: [] }, save: { accountId: 'accounts.0.id' },
+    auth: [{ kind: 'oauth2', authorizeUrl: 'https://id.harvested.test/authorize', tokenUrl: 'https://id.harvested.test/token' },
+      { kind: 'key', fields: [{ name: 'accountId', title: 'Account ID' }, { name: 'pat', title: 'Personal access token', secret: true }],
+        identify: { request: { path: '/v2/users/me' }, id: 'id' }, save: {} }],
+    http: { baseUrl: 'https://api.harvested.test', headers: { 'harvest-account-id': '{accountId}' } },
+    identify: { request: { path: '/accounts' }, id: 'user.id' } });
+  const answering = () => fakeFetch([
+    { url: 'https://oauth.piped.test/token', respond: () => Response.json({ access_token: 'a', token_type: 'bearer', api_domain: 'https://c.piped.test' }) },
+    { url: 'https://id.harvested.test/token', respond: () => Response.json({ access_token: 'a', token_type: 'bearer' }) },
+    { url: /./u, respond: () => Response.json({ data: { id: 7 }, id: 7, user: { id: 7 }, accounts: [{ id: 11 }] }) }]);
+
+  it("signInWith puts a later sign-in's own `save` in place of the entry's, `{}` keeping nothing", () => {
+    expect([signInWith(piped, 'key').save, signInWith(piped, 'oauth2').save]).toEqual([{}, { apiDomain: 'tokenAnswer.api_domain' }]);
+  });
+
+  it("the key narrowing keeps only its own values: no `apiDomain`, its own header to its own base", async () => {
+    const http = answering();
+    const key = signInWith(piped, 'key');
+    const connected = await finishConnect(key, { secret: { apiToken: 't' }, values: { companyDomain: 'acme' }, fetch: http.fetch });
+    expect(connected.values).toEqual({ companyDomain: 'acme' });
+    expect(http.calls.map(call => [call.url, call.headers['x-api-token'], call.headers.authorization])).toEqual([['https://acme.piped.test/api/v1/users/me', 't', undefined]]);
+  });
+
+  it("hostile: an OAuth 2 connection's values given to the key narrowing are value_undeclared with zero secret reads and zero requests", async () => {
+    const http = answering();
+    let reads = 0;
+    const secret = { get apiToken() { reads += 1; return 't'; } };
+    const values = { companyDomain: 'acme', apiDomain: 'https://c.piped.test' } as never;
+    await expect(finishConnect(signInWith(piped, 'key'), { secret, values, fetch: http.fetch })).rejects.toThrow(new TypeError('value_undeclared: piped apiDomain'));
+    expect(() => apiClient(signInWith(piped, 'key'), { token: 't', values, fetch: http.fetch })).toThrow(new TypeError('value_undeclared: piped apiDomain'));
+    expect({ reads, requests: http.calls.length }).toEqual({ reads: 0, requests: 0 });
+  });
+
+  it('a value saved on OAuth 2 and typed on the key fills the shared header on both, left out of identify only on OAuth 2', async () => {
+    const http = answering();
+    const { values } = await finishConnect(harvested, { client, code: 'c', redirectUri: callback, codeVerifier: 'v'.repeat(43), fetch: http.fetch, onRevokeFailed: vi.fn() });
+    expect(values).toEqual({ accountId: 11 });
+    await apiClient(harvested, { token: 'a', values, fetch: http.fetch }).request('/v2/projects');
+    const key = signInWith(harvested, 'key');
+    const typed = await finishConnect(key, { secret: { pat: 'p' }, values: { accountId: '12' }, fetch: http.fetch });
+    expect(typed.values).toEqual({ accountId: '12' });
+    expect(http.calls.map(call => [new URL(call.url).pathname, call.headers['harvest-account-id']])).toEqual([['/token', undefined],
+      ['/accounts', undefined], ['/v2/projects', '11'], ['/v2/users/me', '12']]);
+  });
+
+  it('refuses an own `save` on the first sign-in, as any own part there, with zero requests', async () => {
+    const first = { ...piped, auth: [{ ...piped.auth[0], save: {} }] } as unknown as Entry;
+    const http = answering();
+    await expect(startConnect(first, start)).rejects.toThrow(new TypeError('sign_in_own_first: piped'));
+    expect(http.calls).toHaveLength(0);
+  });
+});

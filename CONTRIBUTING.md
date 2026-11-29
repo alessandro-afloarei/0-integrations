@@ -44,7 +44,7 @@ one takes five steps:
    State only what differs from the defaults: [catalogue](docs/modules/catalogue.md) lists every field, and the
    design's [`auth` section](docs/design/entries-and-engine.md#auth) gives every sign-in rule. Declare every sign-in
    the provider documents in one pass: its OAuth 2 grant first, then its key or token, which may declare its own
-   `fields`, `http.baseUrl` and `host`, and `identify` when they differ from OAuth 2's (Outline's key on a host the
+   `fields`, `http.baseUrl` and `host`, `identify` and `save` when they differ from OAuth 2's (Outline's key on a host the
    person types; [sign-in alternatives](docs/design/entries-and-engine.md#sign-in-alternatives)). An OAuth 2 whose
    client the provider issues only after a partner review is declared when its public pages document the whole flow
    (authorize and token URLs, scopes, refresh), its leading comment naming the review (an OAuth 2 sign-in has no
@@ -143,7 +143,8 @@ entry:
   `authorization: Bearer {token}`), and no field is named `token`;
 - names in each template only what that place allows;
 - lists one or more sign-ins, at most one of each kind, OAuth 2 first when there is one and a token after a key,
-  and an own part (`fields`, `http` of only `baseUrl` and `host`, `identify`) only on a later key or token sign-in;
+  and an own part (`fields`, `http` of only `baseUrl` and `host`, `identify`, `save`) only on a later key or token
+  sign-in, whose own `save` keeps no `callback.*` value;
 - is one the engine can run, each sign-in on its own: a key or token entry has exactly one secret field, a key entry
   reads no token answer (except in an `id` or `name` list ending on a path of identify's requested answer, beside an
   OAuth 2 or token sign-in), and neither declares scopes or an RFC 7009 revoke; an OAuth entry declares scopes; no `identify` or `save` value reads
