@@ -3,7 +3,7 @@ import type { ReadableStreamDefaultReader } from 'node:stream/web';
 import ky, { HTTPError, isNetworkError, isTimeoutError } from 'ky';
 import type { Call, Entry, Method, Values } from './catalogue.js';
 import { ProviderHttpError } from './errors.js';
-import { blockedHost, guardedFetch, refusal } from './guard.js';
+import { blockedHost, guardedFetch, refusal, refused } from './guard.js';
 import { backoffMs, classify, codeOf, declaredLimit, declaredWait, emptyAnswers, foreignAnswers, responseJson, retryPolicy, sentWith } from './http-response.js';
 import { normal } from './normal.js';
 import { retryAfterMs } from './retry-after.js';
@@ -72,15 +72,16 @@ async function retryBody(response: Response, timeoutMs: number): Promise<string 
   }
 }
 
-/** A rejection of a foreign hop's fetch, whatever it was: never an answer the HTTP dependency could read one as. */
-class Rejected extends Error {
-  constructor(readonly reason: unknown) { super('rejected'); }
-}
+/** What a foreign hop's fetch rejected with, whatever it was, kept unread under a marker the engine made: no value of the
+ * app's reaches the HTTP dependency, which could read it as an answer, or any code that would read it. */
+const rejections = new WeakMap<object, unknown>();
 const rejecting = (fetch: typeof globalThis.fetch): typeof globalThis.fetch => async (...args) => {
   try {
     return await fetch(...args);
   } catch (reason) {
-    throw new Rejected(reason);
+    const marker = new Error('rejected');
+    rejections.set(marker, reason);
+    throw marker;
   }
 };
 
@@ -541,11 +542,13 @@ export function createClient(entry: Entry, input: HttpOptions, beforeSave = fals
       // What another host answers or fails with is the hop's own, never the provider's: what its fetch returns is an
       // answer, its status kept, and a 2xx is handed over unclassified; what it rejects with, of any type (an `HTTPError`
       // around a 404 included), is marked as a rejection before the HTTP dependency can read it, and is
-      // `redirect_host_answered` with no status. Only two stay as they are, each known by what it is, never by a
-      // message: the address guard's refusal, and the caller's abort.
+      // `redirect_host_answered` with no status. Only two are kept, each known without reading or running anything of the
+      // rejection's own (its type, a getter, a prototype): the caller's abort by the caller's signal, `unavailable` as any
+      // call's abort, and the address guard's refusal by being one the guard made.
       const response: ProviderResponse = await (left ? send(sent, undefined, away, rejecting(input.foreignFetch ?? guardedFetch)).catch((error: unknown) => {
-        const reason = error instanceof Rejected ? error.reason : error;
-        if (prepared.signal?.aborted === true || (reason instanceof ProviderHttpError && reason.detail === 'address_blocked')) throw reason;
+        if (prepared.signal?.aborted === true) throw new ProviderHttpError('unavailable', null);
+        const reason = rejections.get(error as object);
+        if (refused(reason)) throw reason;
         throw new ProviderHttpError('request_failed', null, 'redirect_host_answered');
       }) : send(sent, header, prepared));
       const next: URL | null = hop < MAX_REDIRECTS ? redirectTarget(url, left ? 'GET' : prepared.method, response, prepared.download) : null;

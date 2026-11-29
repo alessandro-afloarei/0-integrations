@@ -29,8 +29,16 @@ export function blockedHost(hostname: string): boolean {
   return isIP(host) !== 0 && blockedAddress(host);
 }
 
+/** The guard's own refusals, known by identity alone: an error with the same code that anything else made is none. */
+const refusals = new WeakSet<object>();
 /** The one refusal for an address the guard blocks: `request_failed`, detail `address_blocked`, never retried. */
-export const refusal = () => new ProviderHttpError('request_failed', null, 'address_blocked');
+export const refusal = () => {
+  const error = new ProviderHttpError('request_failed', null, 'address_blocked');
+  refusals.add(error);
+  return error;
+};
+/** Whether a value is one of the guard's refusals, asked of the set alone: none of the value's own code runs. */
+export const refused = (value: unknown) => refusals.has(value as object);
 /** The guard's own sockets: the global agent may follow `HTTPS_PROXY` (`NODE_USE_ENV_PROXY`), dialling past the lookup. */
 const agent = new Agent({ keepAlive: true });
 

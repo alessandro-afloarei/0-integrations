@@ -2265,6 +2265,21 @@ describe("a download's redirect to another origin", () => {
       expect({ ...reads, requests: fake.calls.map(call => call.url) }).toEqual({ token: 1, requests: [`${BASE}/items/i1/content`, SIGNED] });
     });
 
+  // Values whose own code throws when read: the engine decides what a rejection is without running any of it.
+  const revoked = () => { const { proxy, revoke } = Proxy.revocable({}, {}); revoke(); return proxy; };
+  const trap = () => { throw new TypeError('read'); };
+  test.each([['a revoked Proxy', revoked], ['an error whose name, message, constructor and detail getters throw', () => Object.create(ProviderHttpError.prototype,
+    Object.fromEntries(['name', 'message', 'constructor', 'detail', 'code'].map(key => [key, { get: trap }]))) as unknown],
+  ['an object whose prototype is a Proxy that throws', () => Object.create(new Proxy({}, { getPrototypeOf: trap, get: trap })) as unknown],
+  ['a symbol', () => Symbol('rejected')], ['null', () => null]] as [string, () => unknown][])(
+    "hostile: an app's fetch rejecting the other host's hop with %s is request_failed redirect_host_answered, none of its code run: one token read, two requests", async (_, make) => {
+      const { reads, token } = counted();
+      const fake = routes(moved(SIGNED), ['https://signed.files.test', () => { throw make(); }]);
+      const error: unknown = await client(drive, { token, fetch: fake.fetch }).items.download({ id: 'i1' }).then(() => 'answered', (caught: unknown) => caught);
+      expect(error).toEqual(new ProviderHttpError('request_failed', null, 'redirect_host_answered'));
+      expect({ ...reads, requests: fake.calls.map(call => call.url) }).toEqual({ token: 1, requests: [`${BASE}/items/i1/content`, SIGNED] });
+    });
+
   test("an app's fetch answering the other host's hop with a 404 keeps that status: one token read, two requests", async () => {
     const { reads, token } = counted();
     const fake = routes(moved(SIGNED), ['https://signed.files.test', () => new Response('gone', { status: 404 })]);
@@ -2272,14 +2287,20 @@ describe("a download's redirect to another origin", () => {
     expect({ ...reads, requests: fake.calls.length }).toEqual({ token: 1, requests: 2 });
   });
 
-  test("hostile: the other host's address refused by the fetch stays address_blocked, and a caller's abort on that hop stays unavailable, as any call's abort: one token read, two requests each", async () => {
+  test("hostile: the other host's address refused by the guard stays address_blocked, one the app's fetch makes up is the hop's failure, and a caller's abort on that hop stays unavailable whatever the fetch rejects with, as any call's abort: one token read, two requests each", async () => {
     const { reads, token } = counted();
-    const blocked = routes(moved(SIGNED), ['https://signed.files.test', () => { throw new ProviderHttpError('request_failed', null, 'address_blocked'); }]);
+    const blocked = routes(moved(SIGNED), ['https://signed.files.test', () => { throw guard.refusal(); }]);
     await expect(client(drive, { token, fetch: blocked.fetch }).items.download({ id: 'i1' })).rejects.toThrow(new ProviderHttpError('request_failed', null, 'address_blocked'));
-    const controller = new AbortController();
-    const aborted = routes(moved(SIGNED), ['https://signed.files.test', () => { controller.abort(); throw controller.signal.reason as Error; }]);
-    await expect(client(drive, { token, fetch: aborted.fetch }).items.download({ id: 'i1' }, { signal: controller.signal })).rejects.toMatchObject({ code: 'unavailable', status: null });
-    expect({ ...reads, requests: [blocked.calls.length, aborted.calls.length] }).toEqual({ token: 2, requests: [2, 2] });
+    const forged = routes(moved(SIGNED), ['https://signed.files.test', () => { throw new ProviderHttpError('request_failed', null, 'address_blocked'); }]);
+    await expect(client(drive, { token, fetch: forged.fetch }).items.download({ id: 'i1' })).rejects.toThrow(new ProviderHttpError('request_failed', null, 'redirect_host_answered'));
+    const calls = [];
+    for (const rejected of [(signal: AbortSignal) => signal.reason as unknown, () => revoked(), () => null]) {
+      const controller = new AbortController();
+      const aborted = routes(moved(SIGNED), ['https://signed.files.test', () => { controller.abort(); throw rejected(controller.signal); }]);
+      await expect(client(drive, { token, fetch: aborted.fetch }).items.download({ id: 'i1' }, { signal: controller.signal })).rejects.toMatchObject({ code: 'unavailable', status: null });
+      calls.push(aborted.calls.length);
+    }
+    expect({ ...reads, requests: [blocked.calls.length, forged.calls.length, ...calls] }).toEqual({ token: 5, requests: [2, 2, 2, 2, 2] });
   });
 
   test("a 2xx the other host answers is handed over as it is, never read by the entry's error rules: one token read, two requests", async () => {

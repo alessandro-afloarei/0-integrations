@@ -1062,6 +1062,17 @@ test.each([['a size', { size: 4 }], ['a type holding CR LF', { type: 'text/plain
     expect({ ...reads, requests: sent.length }).toEqual({ token: 0, requests: 0 });
   });
 
+test.each([['a revoked Proxy', () => { const { proxy, revoke } = Proxy.revocable({}, {}); revoke(); return proxy; }],
+  ['an object whose prototype is a Proxy that throws', () => Object.create(new Proxy({}, { getPrototypeOf: () => { throw new TypeError('read'); } })) as unknown]] as [string, () => unknown][])(
+  "hostile: a file argument that is %s is param_invalid, raw or a file part, never the value's own error: zero token reads and zero requests", async (_, make) => {
+    const reads = { token: 0 };
+    const token = () => { reads.token += 1; return Promise.resolve('k'); };
+    const { sent, fetch } = recording();
+    await expect(client(raw, { token, fetch }).objects.create({ path: 'a', file: make() as Blob })).rejects.toThrow(new TypeError('param_invalid: file'));
+    await expect(client(parted, { token, fetch }).files.create({ fileName: 'n', file: make() as Blob, overwrite: false })).rejects.toThrow(new TypeError('param_invalid: file'));
+    expect({ ...reads, requests: sent.length }).toEqual({ token: 0, requests: 0 });
+  });
+
 test('a file opened from disk is copied as an argument without its bytes read: 256 MiB sent whole with its length, the memory not grown by its size before or while it is sent', async () => {
   const folder = mkdtempSync(fileURLToPath(new URL('../.bytes-test-', import.meta.url)));
   try {
