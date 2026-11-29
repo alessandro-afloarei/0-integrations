@@ -21,6 +21,20 @@ Nothing here is released yet.
   Zendesk, the same scopes reordered included, throws `scopes_fixed: zendesk`: an app asks `scopes.default` (as
   `startConnect` does), and reconnects a connection made with other scopes, whose refresh now names scopes its grant
   may lack.
+- New: Zoho Books declares its accounting half: contacts get and create (names and addresses), invoices list and
+  get, the chart of accounts, bills list and get, items and taxes, each with a required `organization_id`. Its
+  authorize request asks four more scopes (`ZohoBooks.contacts.CREATE`, `ZohoBooks.invoices.READ`,
+  `ZohoBooks.accountants.READ`, `ZohoBooks.bills.READ`).
+- New: Zoho CRM is a new entry: OAuth 2 for its US and EU data centres (the consent on accounts.zoho.com, the token
+  requests on the chosen Zoho Accounts host, calls on the token answer's `api_domain`), contacts list and get, accounts
+  and deals read.
+- New: Harvest's personal access token is its second sign-in (`signInWith(harvest, 'key')`), for your own account,
+  with the account id typed beside it.
+- Breaking: GitLab's and FreshBooks' refresh sends the app's redirect URI again, as their pages ask (GitLab's must match
+  the authorization request's; FreshBooks builds its refresh from the exchange's template): an app passes its
+  `redirectUri` to `refreshGrant` for either (the type requires it), the one each connection was made with. A
+  different one is answered `invalid_grant`, which the engine reads as a revoked grant: it throws `GrantRevoked` and
+  deletes nothing.
 
 - Breaking: Stripe sends `Stripe-Version: 2026-11-18.endive` on every request. Its sign-in check (`GET /v1/balance`)
   now carries it; an app's own raw calls through the library get this version instead of the account's default. An
