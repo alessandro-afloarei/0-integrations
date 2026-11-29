@@ -1,10 +1,12 @@
-import { describe, expect, it } from 'vitest';
+import { createHmac } from 'node:crypto';
+import { describe, expect, it, vi } from 'vitest';
 import { defineProvider, type Entry } from './catalogue.js';
 import { client } from './client.js';
 import { finishConnect, startConnect } from './connect.js';
 import { ProviderHttpError } from './errors.js';
 import { authorizeUrl, exchangeCode, refreshGrant, requestToken, revokeGrant, tokenSource } from './oauth.js';
-import { fakeFetch } from './testing.js';
+import { fakeDelivery, fakeFetch } from './testing.js';
+import { challengeAnswer, deliveryId, verifyWebhook } from './webhooks.js';
 
 /** Every read of a caller's object, each plain object and list nested in it wrapped in a Proxy that counts, in order with
  * the secret reads (a secret path read, the token function called) and the requests the stub fetch received. */
@@ -87,6 +89,16 @@ const bareSigning = defineProvider({ ...bareBase, auth: [oauthAuth],
   revoke: { client: { url: 'https://{sub}.hosted.test/revoke', body: { token: '{token}', client_id: '{clientId}', client_secret: '{clientSecret}' }, token: 'access' } } });
 const bareRequesting = defineProvider({ ...bareBase, auth: [oauthAuth], revoke: { request: { method: 'POST', path: '/revoke' } } });
 const BLANK_ID = /template_missing: hosted \{clientId\}/u;
+/** Raw Basic client authentication: a colon in the client id would move Basic's split. */
+const raw = defineProvider({ ...hosted, auth: [{ ...oauthAuth, clientAuth: 'basicRaw' }] });
+const rawSigning = defineProvider({ ...signing, auth: [{ ...oauthAuth, clientAuth: 'basicRaw' }] });
+const rawRequesting = defineProvider({ ...requesting, auth: [{ ...requesting.auth[0], clientAuth: 'basicRaw' }] });
+const COLON_ID = /client_id_invalid: hosted/u;
+const colonClient = { clientId: 'c:x', clientSecret: 's' };
+/** Raw Basic sends the pair as UTF-8, which has no bytes for a lone surrogate; an empty secret is no secret. */
+const SURROGATE_ID = /header_value_invalid: hosted \{clientId\}/u;
+const SURROGATE_SECRET = /header_value_invalid: hosted \{clientSecret\}/u;
+const EMPTY_SECRET = /template_missing: hosted \{clientSecret\}/u;
 
 const CB = 'https://app.test/cb';
 type Api = ReturnType<typeof client<typeof keyed>>;
@@ -204,6 +216,33 @@ const cases: Case[] = [
   { name: 'startConnect given a blank client id', run: async w => startConnect(bare, w.wrap({ clientId: '', redirectUri: CB, state: 's', values: { sub: 'acme' } }, 'input')), refused: BLANK_ID },
   { name: 'an OAuth finish given a blank client id', run: async w => finishConnect(bare, w.wrap({ client: { clientId: '', clientSecret: 's' }, code: 'k', redirectUri: CB, codeVerifier: 'v', fetch: w.fetch,
     onRevokeFailed: () => undefined, values: { sub: 'acme' } }, 'input')), refused: BLANK_ID },
+  { name: 'exchangeCode under raw Basic', run: async w => exchangeCode(raw, w.wrap({ clientId: 'c', clientSecret: 's' }, 'client'), w.wrap({ code: 'k', redirectUri: CB, codeVerifier: 'v', fetch: w.fetch, values: { sub: 'acme' } }, 'input')) },
+  { name: 'exchangeCode under raw Basic given a client id holding `:`', run: async w => exchangeCode(raw, w.wrap(colonClient, 'client'), w.wrap({ code: 'k', redirectUri: CB, codeVerifier: 'v', fetch: w.fetch, values: { sub: 'acme' } }, 'input')),
+    refused: COLON_ID },
+  { name: 'refreshGrant under raw Basic given a client id holding `:`', run: async w => refreshGrant(raw, w.wrap(colonClient, 'client'), 'r', w.wrap({ fetch: w.fetch, values: { sub: 'acme' } }, 'input')), refused: COLON_ID },
+  { name: 'an RFC 7009 revoke under raw Basic given a client id holding `:`', run: async w => revokeGrant(raw, w.wrap({ accessToken: 'a', refreshToken: 'r', client: colonClient, fetch: w.fetch, values: { sub: 'acme' } }, 'input')),
+    refused: COLON_ID },
+  { name: 'an OAuth finish under raw Basic given a client id holding `:`', run: async w => finishConnect(raw, w.wrap({ client: colonClient, code: 'k', redirectUri: CB, codeVerifier: 'v', fetch: w.fetch,
+    onRevokeFailed: () => undefined, values: { sub: 'acme' } }, 'input')), refused: COLON_ID },
+  { name: 'authorizeUrl under raw Basic given a client id holding `:`', run: w => authorizeUrl(raw, w.wrap({ clientId: 'c:x', redirectUri: CB, scopes: ['a'], state: 's', codeChallenge: 'x', values: { sub: 'acme' } }, 'input')),
+    refused: COLON_ID },
+  { name: 'a client revoke under raw Basic given a client id holding `:`', run: async w => revokeGrant(rawSigning, w.wrap({ accessToken: 'a', client: colonClient, fetch: w.fetch, values: { sub: 'acme' } }, 'input')),
+    refused: COLON_ID },
+  { name: 'a revoke sent as a request under raw Basic given a client id holding `:`', run: async w => revokeGrant(rawRequesting, w.wrap({ accessToken: 'a', client: colonClient, fetch: w.fetch, values: { sub: 'acme' } }, 'input')),
+    refused: COLON_ID },
+  { name: 'startConnect under raw Basic given a client id holding `:`', run: async w => startConnect(raw, w.wrap({ clientId: 'c:x', redirectUri: CB, state: 's', values: { sub: 'acme' } }, 'input')), refused: COLON_ID },
+  { name: 'exchangeCode under raw Basic given a client id holding a lone surrogate', run: async w => exchangeCode(raw, w.wrap({ clientId: 'c\uD800', clientSecret: 's' }, 'client'),
+    w.wrap({ code: 'k', redirectUri: CB, codeVerifier: 'v', fetch: w.fetch, values: { sub: 'acme' } }, 'input')), refused: SURROGATE_ID },
+  { name: 'authorizeUrl under raw Basic given a client id holding a lone surrogate', run: w => authorizeUrl(raw, w.wrap({ clientId: 'c\uD800', redirectUri: CB, scopes: ['a'], state: 's',
+    codeChallenge: 'x', values: { sub: 'acme' } }, 'input')), refused: SURROGATE_ID },
+  { name: 'exchangeCode under raw Basic given an empty secret', run: async w => exchangeCode(raw, w.wrap({ clientId: 'c', clientSecret: '' }, 'client'),
+    w.wrap({ code: 'k', redirectUri: CB, codeVerifier: 'v', fetch: w.fetch, values: { sub: 'acme' } }, 'input')), refused: EMPTY_SECRET, allowed: ['input.codeVerifier', 'input.code', 'client.clientSecret'] },
+  { name: 'refreshGrant under raw Basic given a secret holding a lone surrogate', run: async w => refreshGrant(raw, w.wrap({ clientId: 'c', clientSecret: 's\uDFFF' }, 'client'), 'r',
+    w.wrap({ fetch: w.fetch, values: { sub: 'acme' } }, 'input')), refused: SURROGATE_SECRET, allowed: ['client.clientSecret'] },
+  { name: 'an RFC 7009 revoke under raw Basic given an empty secret', run: async w => revokeGrant(raw, w.wrap({ accessToken: 'a', refreshToken: 'r', client: { clientId: 'c', clientSecret: '' },
+    fetch: w.fetch, values: { sub: 'acme' } }, 'input')), refused: EMPTY_SECRET, allowed: ['input.refreshToken', 'input.accessToken', 'input.client.clientSecret'] },
+  { name: 'a client revoke under raw Basic given a secret holding a lone surrogate', run: async w => revokeGrant(rawSigning, w.wrap({ accessToken: 'a', client: { clientId: 'c', clientSecret: 's\uDFFF' },
+    fetch: w.fetch, values: { sub: 'acme' } }, 'input')), refused: SURROGATE_SECRET, allowed: ['input.accessToken', 'input.client.clientSecret'] },
   { name: 'a token finish whose header has a name the transport refuses', run: async w => finishConnect(mintedHeaded, w.wrap({ secret: { clientSecret: 's' }, fetch: w.fetch, values: { region: 'eu' } }, 'input')),
     refused: /invalid header name|request_failed/u },
 ];
@@ -499,6 +538,23 @@ describe('what a step sends is what it read once, and checked, before a secret',
     expect({ refused, ...reads, requests: http.calls.length }).toEqual({ refused: { verifier: 0, code: 0, secret: 0, requests: 0 }, verifier: 1, code: 1, secret: 0, requests: 0 });
   });
 
+  it("hostile: under raw Basic a client id holding `:` is refused, and a getter id that answers one after its check sends the id checked: an exchange, a refresh, an RFC 7009 revoke and a finish with zero verifier, code, secret and token reads and zero requests refused, then one id read and one secret read a step, the token requests' Basic the id checked, and five requests", async () => {
+    const http = answering();
+    const reads = { id: 0, verifier: 0, code: 0, secret: 0, token: 0 };
+    let ids: string[] = [];
+    const app = { get clientId() { reads.id += 1; return ids.shift() ?? 'c:x'; }, get clientSecret() { reads.secret += 1; return 's'; } };
+    const code = () => ({ get code() { reads.code += 1; return 'k'; }, get codeVerifier() { reads.verifier += 1; return 'v'; }, redirectUri: CB, values: { sub: 'acme' }, fetch: http.fetch });
+    const revoke = () => ({ client: app, get refreshToken() { reads.token += 1; return 'r'; }, values: { sub: 'acme' }, fetch: http.fetch });
+    const steps = [() => exchangeCode(raw, app, code()), () => refreshGrant(raw, app, 'r', { values: { sub: 'acme' }, fetch: http.fetch }),
+      () => revokeGrant(raw, revoke()), () => finishConnect(raw, Object.assign(code(), { client: app, onRevokeFailed: () => undefined }))];
+    for (const step of steps) await expect(step()).rejects.toThrow(new TypeError('client_id_invalid: hosted'));
+    const refused = { ...reads, requests: http.calls.length };
+    for (const step of steps) { ids = ['c', 'c:x']; await step(); }
+    expect({ refused, ...reads, requests: http.calls.length, sent: [...new Set(http.calls.map(sent => sent.headers.authorization))] })
+      .toEqual({ refused: { id: 4, verifier: 0, code: 0, secret: 0, token: 0, requests: 0 }, id: 8, verifier: 2, code: 2, secret: 4, token: 1, requests: 5,
+        sent: [`Basic ${Buffer.from('c:s').toString('base64')}`, 'Bearer a'] }); // the finish's identify carries the token
+  });
+
   it('a getter-backed client secret is read once a refresh, and a rotated one is sent by the next: two secret reads and two requests', async () => {
     const http = answering();
     let reads = 0;
@@ -507,5 +563,185 @@ describe('what a step sends is what it read once, and checked, before a secret',
     await refreshGrant(repeating, app, 'r', { redirectUri: CB, values: { sub: 'acme' }, fetch: http.fetch });
     expect({ reads, requests: http.calls.length, sent: http.calls.map(sent => new URLSearchParams(sent.body).get('client_secret')) })
       .toEqual({ reads: 2, requests: 2, sent: ['s1', 's2'] });
+  });
+});
+
+describe('verifyWebhook reads its declaration once, before the secret keys the signature, and refuses an undeclarable one before the secret', () => {
+  const bodyTime = { kind: 'hmac', header: 'x-signature', timestamp: { path: 'timestamp', unit: 'iso8601', toleranceSeconds: 60 } } as const;
+  /** A delivery of a body time signed now, as the app's route hands it over. */
+  const delivered = async (webhook: Parameters<typeof fakeDelivery>[0]) => {
+    const { secret, request } = fakeDelivery(webhook, { url: 'https://app.test/hook', body: { kit: true } });
+    return { secret, request: { method: request.method, url: request.url, headers: request.headers, rawBody: new Uint8Array(await request.arrayBuffer()) } };
+  };
+  /** The secret as a value whose every read is the watcher's secret read, then `onRead`. */
+  const keyOf = (w: Watcher, secret: string, onRead = () => undefined as unknown) =>
+    ({ [Symbol.toPrimitive]: () => { void w.token(); onRead(); return secret; } }) as unknown as string;
+  /** A copy of `bytes` whose every property lookup is logged (its prototype a Proxy that logs), its own `valueOf` handing
+   * over its memory as `Buffer.from` would read it, and `zero` writing zeros into that memory. */
+  const watchedBody = (bytes: Uint8Array) => {
+    const body = Uint8Array.from(bytes);
+    const memory = new Uint8Array(body.buffer);
+    const read: string[] = [];
+    Object.setPrototypeOf(body, new Proxy(Uint8Array.prototype, { get(target, key, receiver) {
+      read.push(String(key));
+      return Reflect.get(target, key, receiver) as unknown;
+    } }));
+    Object.defineProperty(body, 'valueOf', { value: () => { read.push('valueOf'); return memory.buffer; } });
+    return { body, read, zero: () => memory.fill(0) };
+  };
+
+  it('a body time: each property of the declaration and the request read once, none after the secret keys the signature: true with one secret read and zero requests', async () => {
+    const { secret, request } = await delivered(bodyTime);
+    const w = watcher([]);
+    const verified = verifyWebhook(w.wrap(structuredClone(bodyTime), 'webhook'), w.wrap({ ...request }, 'request'), keyOf(w, secret));
+    expect({ verified, ...w.verdict() }).toEqual({ verified: true, twice: [], late: [], secrets: ['token()'], requests: 0 });
+  });
+
+  it.each([['a body time', bodyTime, false], ['an unchecked `{timestamp}{body}`', { kind: 'hmac', header: 'x-signature', signed: '{timestamp}{body}',
+    timestamp: { header: 'x-t', unchecked: true } }, true]] as const)(
+    'the body read once, for %s: its bytes copied at the call with no property of it read, and its memory zeroed once the secret is read changes nothing: true with one secret read and zero requests', async (_name, webhook, unchecked) => {
+    const { secret, request } = await delivered(bodyTime);
+    if (unchecked) {
+      request.headers.set('x-t', '1730000000');
+      request.headers.set('x-signature', createHmac('sha256', secret).update('1730000000').update(request.rawBody).digest('hex'));
+    }
+    const { body: rawBody, read, zero } = watchedBody(request.rawBody);
+    const w = watcher([]);
+    const verified = verifyWebhook(webhook, { ...request, rawBody }, keyOf(w, secret, zero));
+    expect({ verified, read, secrets: w.verdict().secrets, requests: w.verdict().requests })
+      .toEqual({ verified: true, read: [], secrets: ['token()'], requests: 0 });
+  });
+
+  it('challengeAnswer reads the request once, copies its body at the call with no property of it read, and verifies that copy, its memory zeroed once the secret is read changing nothing: answered with one secret read and zero requests', async () => {
+    const webhook = { kind: 'hmac', header: 'x-signature', challenge: { when: { path: 'type', equals: 'url_verification' }, echo: 'challenge' } } as const;
+    const { secret, request: sent } = fakeDelivery(webhook, { url: 'https://app.test/hook', body: { type: 'url_verification' }, challenge: true });
+    const { body: rawBody, read, zero } = watchedBody(new Uint8Array(await sent.arrayBuffer()));
+    const w = watcher([]);
+    const answer = challengeAnswer(webhook, w.wrap({ method: sent.method, url: sent.url, headers: sent.headers, rawBody }, 'request'), keyOf(w, secret, zero));
+    expect({ answered: await answer?.json(), read, ...w.verdict() })
+      .toEqual({ answered: { challenge: 'kit-challenge' }, read: [], twice: [], late: [], secrets: ['token()'], requests: 0 });
+  });
+
+  it('an ArrayBuffer body: its bytes copied at the call with no property of it read, verified and echoed from that copy, its memory zeroed once the secret is read changing nothing: true and answered, each with one secret read and zero requests', async () => {
+    const challenged = { kind: 'hmac', header: 'x-signature', challenge: { when: { path: 'type', equals: 'url_verification' }, echo: 'challenge' } } as const;
+    const { secret, request: sent } = fakeDelivery(challenged, { url: 'https://app.test/hook', body: { type: 'url_verification' }, challenge: true });
+    const bytes = new Uint8Array(await sent.arrayBuffer());
+    const outcome = (check: (request: { method: string; url: string; headers: Headers; rawBody: Uint8Array }, key: string) => unknown) => {
+      const memory = Uint8Array.from(bytes);
+      const read: string[] = [];
+      Object.setPrototypeOf(memory.buffer, new Proxy(ArrayBuffer.prototype, { get(target, key, receiver) {
+        read.push(String(key));
+        return Reflect.get(target, key, receiver) as unknown;
+      } }));
+      const w = watcher([]);
+      const result = check({ method: sent.method, url: sent.url, headers: sent.headers, rawBody: memory.buffer as unknown as Uint8Array },
+        keyOf(w, secret, () => memory.fill(0)));
+      return { result, read, secrets: w.verdict().secrets, requests: w.verdict().requests };
+    };
+    const answered = outcome((request, key) => challengeAnswer(challenged, request, key));
+    expect([outcome((request, key) => verifyWebhook(challenged, request, key)), { ...answered, result: await (answered.result as Response | null)?.json() }]).toEqual([
+      { result: true, read: [], secrets: ['token()'], requests: 0 },
+      { result: { challenge: 'kit-challenge' }, read: [], secrets: ['token()'], requests: 0 }]);
+  });
+
+  it.each([['a plain list of its bytes', (bytes: Uint8Array) => [...bytes]],
+    ['a Proxy of a Uint8Array', (bytes: Uint8Array) => new Proxy(Uint8Array.from(bytes), {})],
+    ['a Proxy of an ArrayBuffer', (bytes: Uint8Array) => new Proxy(Uint8Array.from(bytes).buffer, {})],
+    ['a SharedArrayBuffer', (bytes: Uint8Array) => { const shared = new SharedArrayBuffer(bytes.byteLength); new Uint8Array(shared).set(bytes); return shared; }],
+    ['a Uint8Array over a SharedArrayBuffer', (bytes: Uint8Array) => { const view = new Uint8Array(new SharedArrayBuffer(bytes.byteLength)); view.set(bytes); return view; }],
+    ['a Uint8Array tracking the length of a growable SharedArrayBuffer', (bytes: Uint8Array) => {
+      const view = new Uint8Array(new (SharedArrayBuffer as unknown as new (length: number, options: { maxByteLength: number }) => SharedArrayBuffer)(
+        bytes.byteLength, { maxByteLength: 256 }));
+      view.set(bytes);
+      return view;
+    }],
+    ['a DataView', (bytes: Uint8Array) => new DataView(Uint8Array.from(bytes).buffer)], ['a Uint16Array', (bytes: Uint8Array) => new Uint16Array(bytes)],
+    ['a String object', (bytes: Uint8Array) => new String(Buffer.from(bytes).toString())], ['null', () => null]] as const)(
+    'hostile: a body that is %s, no Uint8Array or ArrayBuffer of memory no other thread may change and no string, is false, its handshake null and its delivery id null, before the secret is read: zero secret reads and zero requests', async (_name, as) => {
+    const challenged = { kind: 'hmac', header: 'x-signature', deliveryId: { body: ['type'] },
+      challenge: { when: { path: 'type', equals: 'url_verification' }, echo: 'challenge' } } as const;
+    const { secret, request: sent } = fakeDelivery(challenged, { url: 'https://app.test/hook', body: { type: 'url_verification' }, challenge: true });
+    const request = { method: sent.method, url: sent.url, headers: sent.headers, rawBody: as(new Uint8Array(await sent.arrayBuffer())) as unknown as Uint8Array };
+    const w = watcher([]);
+    const outcome = { verified: verifyWebhook(challenged, request, keyOf(w, secret)), answer: challengeAnswer(challenged, request, keyOf(w, secret)),
+      id: deliveryId(challenged, request) };
+    expect({ outcome, secrets: w.verdict().secrets, requests: w.verdict().requests })
+      .toEqual({ outcome: { verified: false, answer: null, id: null }, secrets: [], requests: 0 });
+  });
+
+  it('hostile: a declaration whose getters answer `path` and `unit` differently on a second read is decided by the first: true, one read of each, one secret read and zero requests', async () => {
+    const { secret, request } = await delivered(bodyTime);
+    const reads = { path: 0, unit: 0, secret: 0 };
+    const timestamp = { get path() { reads.path += 1; return reads.path === 1 ? 'timestamp' : 'kit'; },
+      get unit() { reads.unit += 1; return reads.unit === 1 ? 'iso8601' : 'epochMs'; }, toleranceSeconds: 60 };
+    const key = { [Symbol.toPrimitive]: () => { reads.secret += 1; return secret; } } as unknown as string;
+    expect(verifyWebhook({ kind: 'hmac', header: 'x-signature', timestamp } as never, request, key)).toBe(true);
+    expect(reads).toEqual({ path: 1, unit: 1, secret: 1 });
+  });
+
+  it('hostile: a tampered body beside a fresh body time is false from the signature, the body never parsed: one secret read and zero requests', async () => {
+    const { secret, request } = await delivered(bodyTime);
+    const rawBody = Uint8Array.from(request.rawBody);
+    rawBody[2] = (rawBody[2] ?? 0) ^ 1;
+    const parse = vi.spyOn(JSON, 'parse');
+    let reads = 0;
+    const key = { [Symbol.toPrimitive]: () => { reads += 1; return secret; } } as unknown as string;
+    const verified = verifyWebhook(bodyTime, { ...request, rawBody }, key);
+    const parsed = parse.mock.calls.length;
+    parse.mockRestore();
+    expect({ verified, parsed, reads }).toEqual({ verified: false, parsed: 0, reads: 1 });
+  });
+
+  it.each([['beside `unchecked`', { ...bodyTime, timestamp: { path: 'timestamp', unchecked: true } }],
+    ['with `{timestamp}` in `signed`', { ...bodyTime, signed: '{timestamp}{body}' }],
+    ['beside a `part`', { ...bodyTime, part: 'v1', timestamp: { ...bodyTime.timestamp, part: 't' } }],
+    ['beside a `header`', { ...bodyTime, timestamp: { ...bodyTime.timestamp, header: 'x-t' } }],
+    ['as `{body}{timestamp}` beside an `unchecked` header timestamp', { kind: 'hmac', header: 'x-signature', signed: '{body}{timestamp}',
+      timestamp: { header: 'x-t', unchecked: true } }],
+    ['as `{body}0{timestamp}` beside an `unchecked` header timestamp', { kind: 'hmac', header: 'x-signature', signed: '{body}0{timestamp}',
+      timestamp: { header: 'x-t', unchecked: true } }],
+    ['as `{timestamp}0{body}` beside an `unchecked` header timestamp', { kind: 'hmac', header: 'x-signature', signed: '{timestamp}0{body}',
+      timestamp: { header: 'x-t', unchecked: true } }],
+    ['as `{url}{timestamp}.{body}` beside an `unchecked` header timestamp', { kind: 'hmac', header: 'x-signature', signed: '{url}{timestamp}.{body}',
+      timestamp: { header: 'x-t', unchecked: true } }],
+    ['as `{url}.{timestamp}.{body}` beside an `unchecked` header timestamp', { kind: 'hmac', header: 'x-signature', signed: '{url}.{timestamp}.{body}',
+      timestamp: { header: 'x-t', unchecked: true } }],
+    ['as `{url}{timestamp}{body}` beside an `unchecked` header timestamp', { kind: 'hmac', header: 'x-signature', signed: '{url}{timestamp}{body}',
+      timestamp: { header: 'x-t', unchecked: true } }],
+    ['as `{timestamp}{method}{body}` beside an `unchecked` header timestamp', { kind: 'hmac', header: 'x-signature', signed: '{timestamp}{method}{body}',
+      timestamp: { header: 'x-t', unchecked: true } }],
+    ['as `{body}:{timestamp}:{method}` beside an `unchecked` header timestamp', { kind: 'hmac', header: 'x-signature', signed: '{body}:{timestamp}:{method}',
+      timestamp: { header: 'x-t', unchecked: true } }],
+    ['as `{timestamp}{body}{url}` beside an `unchecked` header timestamp', { kind: 'hmac', header: 'x-signature', signed: '{timestamp}{body}{url}',
+      timestamp: { header: 'x-t', unchecked: true } }],
+    ['as `{timestamp}{body}0{method}` beside an `unchecked` header timestamp', { kind: 'hmac', header: 'x-signature', signed: '{timestamp}{body}0{method}',
+      timestamp: { header: 'x-t', unchecked: true } }]])(
+    "hostile: an app's own timestamp %s is false before the secret is read: zero secret reads and zero requests", async (_name, webhook) => {
+    const { secret, request } = await delivered(bodyTime);
+    request.headers.set('x-t', '1730000000'); // digits an unchecked timestamp takes: only the order refuses it
+    const w = watcher([]);
+    const verified = verifyWebhook(webhook as never, request, keyOf(w, secret));
+    expect({ verified, secrets: w.verdict().secrets, requests: w.verdict().requests }).toEqual({ verified: false, secrets: [], requests: 0 });
+  });
+
+  const seconds = () => String(Math.floor(Date.now() / 1000));
+  it.each([['`{url}.{timestamp}.{body}` in seconds', '{url}.{timestamp}.{body}', {}, seconds],
+    ['`{url}.{timestamp}.{body}` in milliseconds', '{url}.{timestamp}.{body}', { unit: 'epochMs' }, () => String(Date.now())],
+    ['`{url}.{timestamp}.{body}` as ISO 8601', '{url}.{timestamp}.{body}', { unit: 'iso8601' }, () => new Date().toISOString()],
+    ['`{url}{timestamp}{body}` in seconds', '{url}{timestamp}{body}', {}, seconds]] as const)(
+    "hostile: an app's own checked timestamp %s, a part of the request on each side, is false before the secret is read though fresh: zero secret reads and zero requests", async (_name, signed, unit, at) => {
+    const { secret, request } = await delivered(bodyTime);
+    request.headers.set('x-t', at());
+    const w = watcher([]);
+    const verified = verifyWebhook({ kind: 'hmac', header: 'x-signature', signed, timestamp: { header: 'x-t', ...unit } }, request, keyOf(w, secret));
+    expect({ verified, secrets: w.verdict().secrets, requests: w.verdict().requests }).toEqual({ verified: false, secrets: [], requests: 0 });
+  });
+
+  it("hostile: a checked `{body}{timestamp}` given `0<now>` is false before the secret is read: zero secret reads and zero requests", async () => {
+    const { secret, request } = await delivered(bodyTime);
+    request.headers.set('x-t', `0${seconds()}`); // a body's trailing zero moved into the timestamp
+    const w = watcher([]);
+    const verified = verifyWebhook({ kind: 'hmac', header: 'x-signature', signed: '{body}{timestamp}', timestamp: { header: 'x-t' } }, request, keyOf(w, secret));
+    expect({ verified, secrets: w.verdict().secrets, requests: w.verdict().requests }).toEqual({ verified: false, secrets: [], requests: 0 });
   });
 });

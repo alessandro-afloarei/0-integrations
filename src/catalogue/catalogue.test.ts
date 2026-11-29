@@ -88,9 +88,17 @@ const timestamp = z.strictObject({ header: headerName, unit, toleranceSeconds })
 const partName = z.string().regex(/^[^\s,=]+$/u, 'a `part` names one `name=value` piece: give it a name with no `,`, `=` or space');
 /** A refinement, as `unit` is, so the union of the two timestamp forms names this message. */
 const unchecked = z.unknown().refine(value => value === true, '`unchecked` is `true` or left out (the timestamp is checked)').optional();
-/** An `hmac` timestamp: from a header or a piece, checked or `unchecked`. */
-const hmacTimestamp = z.union([timestamp.extend({ unchecked }), z.strictObject({ part: partName, unit, toleranceSeconds, unchecked })])
-  .refine(stamp => !stamp.unchecked || (stamp.unit === undefined && stamp.toleranceSeconds === undefined),
+const BODY_THEN_UNCHECKED = 'an `unchecked` timestamp apart from `{body}`, `{url}` and `{method}` in `webhook.signed` by a literal that is not only digits (a `{body}` directly after it excepted, with no `{url}` or `{method}` after that body with only digits between)';
+const ONE_SIDE = 'a `webhook.timestamp` with `{body}`, `{url}` and `{method}` on one side of it at most in `webhook.signed`';
+const BODY_TIME = 'a webhook `timestamp` is read from one place, a `header`, a `part` or a body `path`, and a body `path` is always checked: leave out `unchecked`';
+const BODY_PATH = 'a body `timestamp.path` is a dotted path of keys: no empty segment, and no `__proto__`, `constructor` or `prototype`';
+/** A timestamp read from the signed body: checked, from no header or piece. */
+const bodyTimestamp = z.strictObject({ path: z.string().refine(path => path.split('.').every(segment => segment !== ''
+  && !['__proto__', 'constructor', 'prototype'].includes(segment)), BODY_PATH), unit, toleranceSeconds }, { error: issue => (issue.code === 'unrecognized_keys' ? BODY_TIME : undefined) });
+/** An `hmac` timestamp: from a header or a piece, checked or `unchecked`, or from the body, checked. */
+const hmacTimestamp = z.union([timestamp.extend({ unchecked }), z.strictObject({ part: partName, unit, toleranceSeconds, unchecked }), bodyTimestamp],
+  { error: BODY_TIME })
+  .refine(stamp => !('unchecked' in stamp) || !stamp.unchecked || (stamp.unit === undefined && stamp.toleranceSeconds === undefined),
     "an `unchecked` timestamp's age is never compared: leave out its `unit` and `toleranceSeconds`");
 /** What every webhook kind may declare. */
 const EACH_PATH = "a `deliveryId.each` is the events list's path (no empty segment), or `true` for a body that is the list";
@@ -121,7 +129,7 @@ const RETRY_UNLESS = '`retry.unless` lists one or more conditions, each stating 
 const KEY_THEN_TOKEN = 'the `key` sign-in before the `token` one: the recorder records the first that is not OAuth 2, the key a person pastes';
 const OAUTH_FIRST = 'OAuth 2 first, then the key or token: an entry used whole is its first sign-in, the one providers ask apps for other people to use';
 const OWN_FIRST = "no own `fields`, `http`, `identify` or `save` on the first sign-in: its part is the entry's top level";
-const CLIENT_AUTH = "`clientAuth` is `'basic'` or `'none'`, or left out (the client's id and secret in the body)";
+const CLIENT_AUTH = "`clientAuth` is `'basic'`, `'basicRaw'` or `'none'`, or left out (the client's id and secret in the body)";
 const PUBLIC_PKCE = "a public client (`clientAuth: 'none'`) needs PKCE: leave `pkce` out";
 const REPEAT_NAME = "`repeat` names `scope` and `redirect_uri`, each at most once: a token request sends the engine's own parameters itself";
 const REPEAT_SCOPE = "`repeat: ['scope']` beside a non-empty `scopes.default` and `scopes.requireGranted`: a refresh never names a scope the grant lacks";
@@ -147,7 +155,7 @@ const entrySchema = z.strictObject({
     z.strictObject({ kind: z.literal('key'), send: send.optional(), ...own }),
     z.strictObject({ kind: z.literal('oauth2'), authorizeUrl: https, tokenUrl: https, refreshUrl: https.optional(),
       json: z.literal(true, '`json` is `true` or left out').optional(), pkce: z.literal(false).optional(),
-      clientAuth: z.enum(['basic', 'none'], CLIENT_AUTH).optional(), scopeSeparator: z.literal(',').optional(),
+      clientAuth: z.enum(['basic', 'basicRaw', 'none'], CLIENT_AUTH).optional(), scopeSeparator: z.literal(',').optional(),
       authorizeParams: z.record(z.string(), z.string()).refine(params => !ENGINE_PARAMS.some(name => name in params), OWN_PARAM).optional(), tokenTypes: z.array(z.string()).optional(),
       failed: when.optional(), reusesGrant: z.literal(true).optional(), send: z.custom(item => typeof item !== 'object' || item === null || !('query' in item), OAUTH_SEND).pipe(send).optional(),
       repeat: z.array(z.enum(['scope', 'redirect_uri'], REPEAT_NAME)).refine(names => new Set(names).size === names.length, REPEAT_NAME).optional() })
@@ -188,7 +196,8 @@ const entrySchema = z.strictObject({
       timestamp: hmacTimestamp.optional(),
       ...webhookParts }),
     // A signature checked with a public key: no digest to prefix, encode, hash or pick from a list.
-    z.strictObject({ kind: z.literal('ed25519'), header: headerName, signed: template.optional(), timestamp: timestamp.optional(),
+    z.strictObject({ kind: z.literal('ed25519'), header: headerName, signed: template.optional(),
+      timestamp: z.union([timestamp, bodyTimestamp], { error: BODY_TIME }).optional(),
       ...webhookParts }, { error: issue => (issue.code === 'unrecognized_keys' && issue.keys.every(name => ['prefix', 'encoding', 'hash', 'part'].includes(name))
       ? 'an `ed25519` webhook takes no `prefix`, `encoding`, `hash` or `part`: leave them out' : undefined) }),
     // The header is compared whole: nothing is signed, so nothing to fill, prefix or time.
@@ -480,10 +489,20 @@ const runnable = {
   },
   // Without a timestamp, `{timestamp}` signs an empty string and no tolerance is checked; a tolerance on a timestamp
   // that is not signed lets a replay pass with a fresh one.
-  '`{timestamp}` in `webhook.signed` exactly when a `webhook.timestamp` is declared': (entry: Entry) => {
+  '`{timestamp}` in `webhook.signed` exactly when a `webhook.timestamp` is read from a header or a part': (entry: Entry) => {
     const webhook = signing(entry);
-    return (webhook?.timestamp !== undefined) === placeholders(webhook?.signed ?? '').includes('timestamp');
+    return (webhook?.timestamp !== undefined && !('path' in webhook.timestamp)) === placeholders(webhook?.signed ?? '').includes('timestamp');
   },
+  // A part of the request with only digits between it and an unchecked timestamp could trade digits with it (the body
+  // directly after the timestamp is held to a first byte that is no digit instead, but an empty body puts what follows
+  // it there too).
+  [BODY_THEN_UNCHECKED]: (entry: Entry) => {
+    const webhook = hmac(entry);
+    return !(webhook?.timestamp !== undefined && 'unchecked' in webhook.timestamp
+      && /\{(?:body|url|method)\}\d*\{timestamp\}|\{timestamp\}(?:\d*\{(?:url|method)\}|\d+\{body\}|\{body\}\d*\{(?:url|method)\})/u.test(webhook.signed ?? ''));
+  },
+  // Parts of the request on both sides of a timestamp, checked or not, could hold the literals between.
+  [ONE_SIDE]: (entry: Entry) => !/\{(?:body|url|method)\}.*\{timestamp\}.*\{(?:body|url|method)\}/su.test(signing(entry)?.signed ?? ''),
   // A signature that does not cover the body lets a forged body through.
   '`{body}` in `webhook.signed` (left out, `signed` is the body)': (entry: Entry) => placeholders(signing(entry)?.signed ?? '{body}').includes('body'),
   // A timestamp read from the signature's own header or piece is the signature, not a time.
@@ -1001,7 +1020,7 @@ test.each<[Rule, Entry]>([
       signed: '{timestamp}:{body}', timestamp: { part: 't;s' } }],
     ["a `webhook.timestamp.part` only beside `webhook.part`", { kind: 'hmac', header: 'stripe-signature', signed: '{timestamp}.{body}',
       timestamp: { part: 't' } }],
-    ['`{timestamp}` in `webhook.signed` exactly when a `webhook.timestamp` is declared', { kind: 'hmac', header: 'x-signature', signed: '{timestamp}.{body}' }],
+    ['`{timestamp}` in `webhook.signed` exactly when a `webhook.timestamp` is read from a header or a part', { kind: 'hmac', header: 'x-signature', signed: '{timestamp}.{body}' }],
     ['`{body}` in `webhook.signed` (left out, `signed` is the body)', { kind: 'hmac', header: 'x-signature', signed: '{timestamp}', timestamp: { header: 'x-t' } }],
     ['`{body}` in `webhook.signed` (left out, `signed` is the body)', { kind: 'ed25519', header: 'x-signature-ed25519', signed: '{timestamp}{url}',
       timestamp: { header: 'x-t' } }],
@@ -1009,11 +1028,25 @@ test.each<[Rule, Entry]>([
       signed: '{timestamp}.{body}', part: 'v1', timestamp: { part: 'v1' } }],
     ["a `webhook.timestamp` read apart from the signature (another `part`, another header)", { kind: 'ed25519', header: 'x-signature-ed25519',
       signed: '{timestamp}{body}', timestamp: { header: 'x-signature-ed25519' } }],
-    ['`{timestamp}` in `webhook.signed` exactly when a `webhook.timestamp` is declared', { kind: 'hmac', header: 'x-signature', timestamp: { header: 'x-t' } }],
-    ['`{timestamp}` in `webhook.signed` exactly when a `webhook.timestamp` is declared', { kind: 'ed25519', header: 'x-signature-ed25519',
+    ['`{timestamp}` in `webhook.signed` exactly when a `webhook.timestamp` is read from a header or a part', { kind: 'hmac', header: 'x-signature', timestamp: { header: 'x-t' } }],
+    ['`{timestamp}` in `webhook.signed` exactly when a `webhook.timestamp` is read from a header or a part', { kind: 'hmac', header: 'x-signature',
+      signed: '{timestamp}.{body}', timestamp: { path: 'sent_at' } }],
+    ['`{timestamp}` in `webhook.signed` exactly when a `webhook.timestamp` is read from a header or a part', { kind: 'ed25519', header: 'x-signature-ed25519',
+      signed: '{timestamp}{body}', timestamp: { path: 'sent_at', unit: 'iso8601' } }],
+    ['`{timestamp}` in `webhook.signed` exactly when a `webhook.timestamp` is read from a header or a part', { kind: 'ed25519', header: 'x-signature-ed25519',
       signed: '{body}', timestamp: { header: 'x-t' } }],
     ['a `webhook.challenge.echo` with no `.` (a top-level key of the body)', { kind: 'ed25519', header: 'x-signature-ed25519',
       challenge: { when: { path: 'type', equals: 1 }, echo: 'a.b' } }],
+    [BODY_THEN_UNCHECKED, { kind: 'hmac', header: 'x-bamboohr-signature', signed: '{body}{timestamp}', timestamp: { header: 'x-bamboohr-timestamp', unchecked: true } }],
+    [BODY_THEN_UNCHECKED, { kind: 'hmac', header: 'x-signature', part: 'v1', signed: 'v1:{body}{timestamp}', timestamp: { part: 't', unchecked: true } }],
+    ...(['{body}0{timestamp}', '{timestamp}0{body}', '{url}{timestamp}.{body}', '{timestamp}{method}{body}', '{timestamp}{body}{url}', '{timestamp}{body}0{method}'] as const).map(signed =>
+      [BODY_THEN_UNCHECKED, { kind: 'hmac', header: 'x-signature', signed, timestamp: { header: 'x-t', unchecked: true } }] as const),
+    ...(['{url}.{timestamp}.{body}', '{body}:{timestamp}:{method}'] as const).map(signed =>
+      [ONE_SIDE, { kind: 'hmac', header: 'x-signature', signed, timestamp: { header: 'x-t', unchecked: true } }] as const),
+    ...([{ header: 'x-t' }, { header: 'x-t', unit: 'epochMs' }, { part: 't', unit: 'iso8601' }] as const).map(timestamp =>
+      [ONE_SIDE, { kind: 'hmac', header: 'x-signature', part: 'v1', signed: '{url}.{timestamp}.{body}', timestamp }] as const),
+    [ONE_SIDE, { kind: 'hmac', header: 'x-signature', signed: '{url}{timestamp}{body}', timestamp: { header: 'x-t' } }],
+    [ONE_SIDE, { kind: 'ed25519', header: 'x-signature-ed25519', signed: '{url}{timestamp}{body}', timestamp: { header: 'x-t' } }],
     [DELIVERY_SIGNED, { kind: 'hmac', header: 'x', deliveryId: { header: 'x-id' } }],
     [DELIVERY_SIGNED, { kind: 'ed25519', header: 'x-signature-ed25519', deliveryId: { header: 'x-id' } }],
     ...([{ kind: 'hmac', header: 'x-front-signature', signed: '{timestamp}:{body}', timestamp: { header: 'x-front-request-timestamp', unit: 'epochMs' },
@@ -1177,8 +1210,12 @@ test.each([{ query: { access_token: '{token}' } }, { basic: ['{token}', ''], que
   expect(entrySchema.safeParse(bad).error?.issues.map(issue => issue.message)).toEqual([OAUTH_SEND]);
 });
 
-test.each(['basic', 'none'])('clientAuth %o passes the schema', value => {
+test.each(['basic', 'basicRaw', 'none'])('clientAuth %o passes the schema', value => {
   expect(entrySchema.safeParse({ ...oauth2, scopes: { default: [] }, auth: [{ ...oauth2.auth[0], clientAuth: value }] }).error).toBeUndefined();
+});
+
+test.each(['basic', 'basicRaw'])('clientAuth %o beside `pkce: false` passes the schema: a confidential client needs no PKCE', value => {
+  expect(entrySchema.safeParse({ ...oauth2, scopes: { default: [] }, auth: [{ ...oauth2.auth[0], clientAuth: value, pkce: false }] }).error).toBeUndefined();
 });
 
 test.each(['', '  '])('a token request whose `token` path is %j fails the schema, with what to fix', token => {
@@ -1466,6 +1503,38 @@ test.each<[string, Record<string, unknown>, string]>([
 ])('a `%s` webhook timestamp %j fails the schema, with what to fix', (kind, parts, message) => {
   const bad = { ...key, auth: [{ kind: 'key' }], fields: [secret], webhook: { kind, ...parts } };
   expect(entrySchema.safeParse(bad).error?.issues.map(issue => issue.message)).toEqual([message]);
+});
+
+test.each<[string, Record<string, unknown>]>([
+  ...[{ unchecked: true }, { header: 'x-t' }, { part: 't' }, { header: 'x-t', unit: 'epochMs' }].map((parts): [string, Record<string, unknown>] =>
+    ['hmac', { header: 'x-signature', part: 'v1', timestamp: { path: 'sent_at', ...parts } }]),
+  ['ed25519', { header: 'x-signature-ed25519', timestamp: { path: 'sent_at', header: 'x-t' } }],
+  ['ed25519', { header: 'x-signature-ed25519', timestamp: { path: 'sent_at', unchecked: true } }],
+])('a `%s` webhook body timestamp %j fails the schema, with what to fix', (kind, parts) => {
+  const bad = { ...key, auth: [{ kind: 'key' }], fields: [secret], webhook: { kind, ...parts } };
+  expect(entrySchema.safeParse(bad).error?.issues.map(issue => issue.message)).toEqual([BODY_TIME]);
+});
+
+test.each(['', 'a..b', '__proto__.at', 'meta.constructor'])('a webhook body timestamp path %j fails the schema, with what to fix', path => {
+  const bad = { ...key, auth: [{ kind: 'key' }], fields: [secret], webhook: { kind: 'hmac', header: 'x-signature', timestamp: { path } } };
+  expect(entrySchema.safeParse(bad).error?.issues.map(issue => issue.message)).toEqual([BODY_PATH]);
+});
+
+test.each<[string, Record<string, unknown>, string]>([
+  ['token', { header: 'x-token', timestamp: { path: 'sent_at' } }, 'a `token` webhook takes only its `header` (and `deliveryId` and `challenge`): leave the rest out'],
+  ['basic', { timestamp: { path: 'sent_at' } }, 'a `basic` webhook takes only `deliveryId` and `challenge`: its header is `authorization`, leave the rest out'],
+  ['standard', { timestamp: { path: 'sent_at' } }, 'a `standard` webhook takes no `header`, `signed`, `timestamp`, `prefix` or `secret`: Standard Webhooks fixes them'],
+])('a `%s` webhook with a body timestamp %j fails the schema: the scheme signs or reads no body time', (kind, parts, message) => {
+  const bad = { ...key, auth: [{ kind: 'key' }], fields: [secret], webhook: { kind, ...parts } };
+  expect(entrySchema.safeParse(bad).error?.issues.map(issue => issue.message)).toEqual([message]);
+});
+
+test.each([[{ kind: 'hmac', header: 'x-signature', timestamp: { path: 'timestamp', unit: 'iso8601', toleranceSeconds: 60 } }],
+  [{ kind: 'hmac', header: 'x-signature', signed: '{method} {url} {body}', timestamp: { path: 'meta.sent' } }],
+  [{ kind: 'ed25519', header: 'x-signature-ed25519', timestamp: { path: 'webhookTimestamp', unit: 'epochMs' } }]] as const)('the body timestamp %j passes the schema and every rule', webhook => {
+  const entry = defineProvider({ ...key, auth: [{ kind: 'key' }], fields: [secret], webhook });
+  expect(entrySchema.safeParse(entry).error).toBeUndefined();
+  expect(Object.keys(runnable).filter(rule => !runnable[rule as Rule](entry))).toEqual([]);
 });
 
 test.each<[string, Record<string, unknown>, string]>([

@@ -28,9 +28,10 @@ export const toggl = defineProvider({
       wait: { header: 'x-toggl-quota-resets-in', unit: 's' } }] } },
   identify: { request: { path: '/me' }, id: 'id', name: ['fullname', 'email'] },
   // `sha256=` and the hex HMAC-SHA256 of the raw body, keyed with the subscription's secret; the body's `timestamp`,
-  // renewed on each retry, is not checked here:
+  // renewed on each retry, within "some margin of a minute":
   // https://engineering.toggl.com/docs/track/webhooks_start/validating_received_events/
-  webhook: { kind: 'hmac', header: 'x-webhook-signature-256', prefix: 'sha256=' },
+  webhook: { kind: 'hmac', header: 'x-webhook-signature-256', prefix: 'sha256=',
+    timestamp: { path: 'timestamp', unit: 'iso8601', toleranceSeconds: 60 } },
   operations: {
     'workspaces.list': { docs: `${ref}/me/`, path: '/me/workspaces',
       result: [{ id: 'integer', 'name?': 'string', 'organization_id?': 'integer', 'role?': 'string' }] },

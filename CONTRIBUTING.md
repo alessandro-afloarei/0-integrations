@@ -122,6 +122,9 @@ one takes five steps:
      the server refuses it (Slack's `pkce_not_allowed`), or where a real sign-in fails with it on (the entry's comment
      then says what was seen); a stated refusal is cited in the entry's comment. A page that does not mention PKCE is
      no reason;
+   - an OAuth 2 client authenticates by HTTP Basic with `clientAuth: 'basic'`, the pair form-encoded first, and with
+     `'basicRaw'`, the pair as given, only where the page says the header takes the raw value or writes it as
+     `base64(client_id:client_secret)` with no encoding step; a sample's command alone states nothing;
    - the key's `help` names the credential the operations need (a token type, scopes, an access level, a role, an
      expiry default) when the docs make it matter.
 

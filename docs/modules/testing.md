@@ -154,12 +154,15 @@ Beside the sweep, `e2e/mechanisms/` holds one file per engine concern that only 
 - `redirects`: a same-origin 307 followed with its body and credential, another origin never, five hops at most;
 - `bodies`: chunks, compression, a body cut midway, a reset retried on a read alone, error bodies past 10 MiB;
 - `time`: a timeout and an abort that close the socket, a stated wait, a wait past the cap, pacing;
-- `webhook-bytes`: a delivery verified over the bytes sent, and a body past the app's cap left unread;
+- `webhook-bytes`: a delivery verified over the bytes sent, a body time a minute old refused (the sweep sends only
+  fresh deliveries, so this case is what refuses a stale one), and a body past the app's cap left unread;
 - `guard`: with no fetch of the app's, a typed host on the loopback refused before anything is sent.
 
 The 429 step plays the first operation the engine reads as a read: its `kind`, else a GET; a POST or a GraphQL read
 included. A sign-in with no operation is not refreshed through the app, and one with no read (every operation a write,
 such as a call that spends credits) is not sent a 429: the sweep names each such step as skipped, with its reason.
+The revoke step finds the token in the request: as a Basic credential's user or password, compared whole, or anywhere
+else in the request (a Basic header is read only decoded, so a pair sent unencoded is not found).
 
 The sweep cannot catch a wrong fact. It runs each entry against a fake derived from that same entry, so where an entry
 is wrong but agrees with itself (a path, a method, a host, a header name, where the credential goes, a parameter's name

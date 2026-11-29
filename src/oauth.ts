@@ -11,10 +11,20 @@ export type Grant = { accessToken: string; refreshToken: string | null; expiresA
 export type OAuthClient<E extends Entry = Entry> = E['auth'][0] extends { clientAuth: 'none' } ? { clientId: string }
   : { clientId: string; clientSecret: string };
 type AnyClient = { clientId: string; clientSecret?: string }; // an untyped caller's secret for a public client is never sent
+const rawBasic = (entry: Entry) => entry.auth[0].kind === 'oauth2' && entry.auth[0].clientAuth === 'basicRaw';
 /** @internal The app's client id, checked as a `{clientId}` template checks it (a string, not blank), before a credential
- * is read: an entry whose URLs and headers name none still sends it. */
-export const clientIdOf = (entry: Entry, clientId: unknown): string =>
-  fill('{clientId}', () => (typeof clientId === 'string' ? plainValue({ clientId }, 'clientId') : undefined), entry.id);
+ * is read: an entry whose URLs and headers name none still sends it. Raw Basic splits the user from the password at the
+ * first colon, so under `'basicRaw'` the id holds none (the secret may), and sends it as UTF-8, which has no bytes for a
+ * lone surrogate: `header_value_invalid`, as a header refuses a value it cannot carry. */
+export function clientIdOf(entry: Entry, clientId: unknown): string {
+  const id = fill('{clientId}', () => (typeof clientId === 'string' ? plainValue({ clientId }, 'clientId') : undefined), entry.id);
+  if (!rawBasic(entry)) return id;
+  if (id.includes(':')) throw new TypeError(`client_id_invalid: ${entry.id}`);
+  if (!id.isWellFormed()) throw new TypeError(`header_value_invalid: ${entry.id} {clientId}`);
+  return id;
+}
+/** HTTP Basic's value of a user and a password as given (RFC 7617), UTF-8. */
+const basic = (user: string, password: string) => Buffer.from(`${user}:${password}`).toString('base64');
 /** The client with its public id read and checked now and its secret read only when a request needs it, once. */
 const idFirst = (entry: Entry, client: AnyClient): AnyClient => {
   const clientId = clientIdOf(entry, client.clientId);
@@ -128,9 +138,11 @@ function context(entry: Entry, credentials: AnyClient, given: typeof globalThis.
   const clientId = clientIdOf(entry, credentials.clientId); // read once, after the URLs: the id sent is the id kept from any detail
   const client = { client_id: clientId };
   const secret = config.clientAuth === 'none' ? undefined : credentials.clientSecret ?? ''; // read once; a public client has none
-  const auth = secret === undefined ? oauth.None() : (config.clientAuth === 'basic' ? oauth.ClientSecretBasic : oauth.ClientSecretPost)(secret);
+  const auth: oauth.ClientAuth = secret === undefined ? oauth.None() : config.clientAuth === 'basicRaw'
+    ? (_as, { client_id: id }, _body, headers) => { headers.set('authorization', `Basic ${basic(id, secret)}`); }
+    : (config.clientAuth === 'basic' ? oauth.ClientSecretBasic : oauth.ClientSecretPost)(secret);
   return {
-    config, as, client, auth, secrets: [secret ?? '', ...basicValues(clientId, secret)],
+    config, as, client, auth, secrets: [secret ?? '', ...basicValues(entry, clientId, secret)],
     options: { [oauth.customFetch]: asRfc6749(config.json ? jsonBodies(fetch) : fetch, config.scopeSeparator ?? ' '), signal: AbortSignal.timeout(entry.http.timeoutMs ?? 30_000) },
     processing: { recognizedTokenTypes: Object.fromEntries((config.tokenTypes ?? []).map(type => [type.toLowerCase(), () => undefined])) },
   };
@@ -139,12 +151,19 @@ function context(entry: Entry, credentials: AnyClient, given: typeof globalThis.
 type Context = ReturnType<typeof context>;
 
 /** The client's Basic values, raw and form-encoded first (as oauth4webapi sends it): no error detail echoes either,
- * whatever the request sends. None for a public client. */
-function basicValues(clientId: string, secret: string | undefined): string[] {
+ * whatever the request sends. None for a public client. Under `'basicRaw'`, the raw pair alone, its secret refused as
+ * `'basic'` refuses it, before anything is sent: empty is `template_missing`, as a blank client id is, and a lone
+ * surrogate `header_value_invalid`, as for the id. */
+function basicValues(entry: Entry, clientId: string, secret: string | undefined): string[] {
   if (secret === undefined) return [];
+  if (rawBasic(entry)) {
+    if (secret === '') throw new TypeError(`template_missing: ${entry.id} {clientSecret}`);
+    if (!secret.isWellFormed()) throw new TypeError(`header_value_invalid: ${entry.id} {clientSecret}`);
+    return [basic(clientId, secret)];
+  }
   const sent = new Headers();
   void oauth.ClientSecretBasic(secret)({ issuer: 'https://client.invalid' }, { client_id: clientId }, new URLSearchParams(), sent);
-  return [Buffer.from(`${clientId}:${secret}`).toString('base64'), sent.get('authorization')?.slice('Basic '.length) ?? ''];
+  return [basic(clientId, secret), sent.get('authorization')?.slice('Basic '.length) ?? ''];
 }
 
 /** A limit or an outage, read by its status and headers alone, as a call's answer with no body and no error rules is (the
@@ -319,7 +338,7 @@ export async function revokeGrant<const E extends Entry>(entry: E, input: { acce
       const named: Values = { token, clientId, clientSecret };
       const read = (name: string) => (Object.hasOwn(named, name) ? named[name] : plainValue(values, name));
       const { response, secrets } = await sendSigned(entry, url, signed, headers, read, name => name === 'token' || name === 'clientSecret',
-        statusFirst(fetch ?? defaultFetch(entry)), [token, clientSecret ?? '', ...basicValues(clientId, clientSecret)]);
+        statusFirst(fetch ?? defaultFetch(entry)), [token, clientSecret ?? '', ...basicValues(entry, clientId, clientSecret)]);
       // A limit, an outage or a redirect by its status alone, as an RFC 7009 revoke reads it: never a gone grant.
       const decided = unanswered(entry, response);
       if (decided) throw decided;
@@ -384,12 +403,12 @@ async function sendSigned(entry: Entry, url: string, signed: { method?: 'DELETE'
   secret: (name: string) => boolean, fetch: typeof globalThis.fetch, known: readonly string[]): Promise<{ response: ProviderResponse; secrets: string[] }> {
   const filled = (template: string) => fill(template, read, entry.id);
   const body = Object.fromEntries(Object.entries(signed.body).map(([name, template]) => [name, filled(template)]));
-  const basic = signed.basic && Buffer.from(`${filled(signed.basic[0])}:${filled(signed.basic[1])}`).toString('base64');
-  const secrets = [...known, basic ?? '', ...Object.entries(signed.body)
+  const pair = signed.basic && basic(filled(signed.basic[0]), filled(signed.basic[1]));
+  const secrets = [...known, pair ?? '', ...Object.entries(signed.body)
     .filter(([, template]) => placeholders(template).some(secret)).map(([name]) => body[name] ?? '')];
   const headers = new Headers(sent);
   headers.set('content-type', signed.json ? 'application/json' : 'application/x-www-form-urlencoded;charset=UTF-8');
-  if (basic !== undefined) headers.set('authorization', `Basic ${basic}`);
+  if (pair !== undefined) headers.set('authorization', `Basic ${pair}`);
   try {
     const answer = await fetch(url, { method: signed.method ?? 'POST', headers, redirect: 'manual',
       body: signed.json ? JSON.stringify(body) : new URLSearchParams(body), signal: AbortSignal.timeout(entry.http.timeoutMs ?? 30_000) });
