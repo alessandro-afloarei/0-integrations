@@ -48,10 +48,5 @@ export const timely = defineProvider({
       params: { event: { in: 'body', type: { project_id: 'integer', day: 'string', ...written },
         required: true, description: 'day: YYYY-MM-DD; a duration in hours, minutes and seconds, or from and to (HH:MM).' } },
       result: hour },
-    // Changes only the fields provided. The token's role decides whose entries an update by id can change.
-    'hours.update': { docs: ref, kind: 'write', method: 'PUT', path: '/hours/{id}',
-      params: { ...id, event: { in: 'body', type: { 'project_id?': 'integer', 'day?': 'string', ...written }, required: true,
-        description: 'The fields to change.' } },
-      result: hour },
   },
 });
