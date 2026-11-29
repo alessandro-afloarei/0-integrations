@@ -1678,3 +1678,31 @@ describe('a request the engine signs is filled with stand-ins for its secrets be
       expect({ ...reads, requests: http.calls.length }).toEqual({ token: 0, clientId: 0, secret: 0, requests: 0 });
     });
 });
+
+describe('a revoke checks what it sends before it reads the client id or the token', () => {
+  const revoking = (revoke: NonNullable<Entry['revoke']>, headers?: Record<string, string>) => defineProvider({ id: 'revoking', name: 'Revoking', scopes: { default: [] },
+    fields: [{ name: 'region', title: 'Region' }], auth: [{ kind: 'oauth2', authorizeUrl: 'https://id.revoking.test/a', tokenUrl: 'https://id.revoking.test/t',
+      send: { header: 'authorization', value: 'R {region} {token}' } }], revoke, http: { baseUrl: 'https://api.revoking.test', ...(headers && { headers }) } });
+  const counted = () => {
+    const reads = { clientId: 0, secret: 0, token: 0 };
+    return { reads, client: { get clientId() { reads.clientId += 1; return 'c'; }, get clientSecret() { reads.secret += 1; return 's'; } } };
+  };
+
+  test.each<[string, Record<string, unknown>]>([['missing', {}], ['of another type', { region: true }]])(
+    'hostile: a revoke sent as a request whose credential needs a region %s is template_missing with zero client id, client secret and token reads and zero requests', async (_, values) => {
+      const http = fakeFetch([{ url: /./u, respond: () => Response.json({}) }]);
+      const { reads, client } = counted();
+      await expect(revokeGrant(revoking({ request: { method: 'POST', path: '/revoke' } }), { get accessToken() { reads.token += 1; return 'a'; }, client, values: values as { region: string }, fetch: http.fetch }))
+        .rejects.toThrow(new TypeError('template_missing: revoking {region}'));
+      expect({ ...reads, requests: http.calls.length }).toEqual({ clientId: 0, secret: 0, token: 0, requests: 0 });
+    });
+
+  test('hostile: a client revoke whose header a region would split is header_value_invalid with zero client id, client secret and token reads and zero requests', async () => {
+    const http = fakeFetch([{ url: /./u, respond: () => new Response(null, { status: 204 }) }]);
+    const { reads, client } = counted();
+    const entry = revoking({ client: { url: 'https://id.revoking.test/revoke', token: 'access', body: { token: '{token}', client_secret: '{clientSecret}' } } }, { 'x-region': '{region}' });
+    await expect(revokeGrant(entry, { get accessToken() { reads.token += 1; return 'a'; }, client, values: { region: 'eu\r\nx-evil: 1' }, fetch: http.fetch }))
+      .rejects.toThrow(new TypeError('header_value_invalid: revoking {region}'));
+    expect({ ...reads, requests: http.calls.length }).toEqual({ clientId: 0, secret: 0, token: 0, requests: 0 });
+  });
+});

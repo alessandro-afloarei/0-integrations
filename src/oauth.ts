@@ -292,6 +292,7 @@ export async function revokeGrant<const E extends Entry>(entry: E, input: { acce
       // `{clientId}` fill its URL, never the secret or the token.
       const { config } = endpoints(entry, values);
       checkSigned(entry, values); // and its body, a stand-in for the token and the client's
+      filledHeaders(entry, values, false, 'client'); // and its headers, a stand-in id
       const { client: signed } = revoke;
       const { clientId } = client; // read once: the id its URL takes is the id sent and kept from any detail
       const url = endpoints(entry, values, clientId).clientRevoke?.href ?? '';

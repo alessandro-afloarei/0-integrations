@@ -302,8 +302,8 @@ export function createClient(entry: Entry, input: HttpOptions, beforeSave = fals
     if (input.baseUrl !== undefined && placeholders(authority).length > 0
       && origin !== new URL(filledBase(entry, values, authority)).origin) throw new TypeError(`base_host_refused: ${entry.id}`);
     filledHeaders(entry, values, beforeSave, 'client'); // every other value first, before the client id is read
+    checkCredential(entry, values); // its templates too
     const headers = filledHeaders(entry, values, beforeSave, input.clientId);
-    checkCredential(entry, values); // its templates too, before the token is read
     return (base = { url, origin, headers, own: Object.entries(input.headers ?? {}), values });
   };
   const [auth] = entry.auth;
