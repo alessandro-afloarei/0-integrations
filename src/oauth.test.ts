@@ -629,9 +629,10 @@ test("a token answer refused inside a 200 is read through the entry's own condit
     .rejects.toMatchObject({ code: 'rejected', detail: null });
 });
 
-test('an error never carries the Basic client credential the request sent, form-encoded as on the wire', async () => {
+test('an error never carries the Basic client credential the request sent, form-encoded as on the wire: one secret read and one request a step', async () => {
   // `id:abcdef` encodes to base64 without padding, so an echo of it would pass the detail pattern.
-  const basicClient = { clientId: 'id', clientSecret: 'abcdef' };
+  let secretReads = 0;
+  const basicClient = { clientId: 'id', get clientSecret() { secretReads += 1; return 'abcdef'; } };
   const sent = Buffer.from('id:abcdef').toString('base64');
   const basic = defineProvider({ id: 'basic', name: 'Basic', auth: [{ kind: 'oauth2', authorizeUrl: 'https://basic.test/authorize',
     tokenUrl: 'https://basic.test/token', pkce: false, clientAuth: 'basic' }], scopes: { default: [] },
@@ -643,7 +644,7 @@ test('an error never carries the Basic client credential the request sent, form-
     [() => refreshGrant(basic, basicClient, 'r', { fetch: echo.fetch }), 'request_failed'],
     [() => revokeGrant(basic, { refreshToken: 'r', client: basicClient, fetch: echo.fetch }), 'request_failed'],
   ] as const) await expect(run()).rejects.toMatchObject({ code, detail: null });
-  expect(echo.calls.map(call => call.headers.authorization)).toEqual(Array(3).fill(`Basic ${sent}`));
+  expect({ secretReads, sent: echo.calls.map(call => call.headers.authorization) }).toEqual({ secretReads: 3, sent: Array(3).fill(`Basic ${sent}`) });
 });
 
 /** The client in the body (no `clientAuth`), an RFC 7009 revoke, no PKCE. */
