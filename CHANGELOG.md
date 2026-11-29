@@ -22,7 +22,8 @@ Nothing here is released yet.
 - QuickBooks Online declares its finance half: customers (list, get, a create that names a customer, a sparse update),
   invoices (list, get), accounts, bills (list, get), items and tax rates. Each list answers one page of at most 1,000.
   Every call, the existing `customers.get` included, now retries a 429 once after 60 seconds and names an error by its
-  `Fault` code; a query answer holding a `Fault` is an error.
+  `Fault` code (its fault type where it gives none); a 200 holding a `Fault`, at the top or inside a query's answer, is
+  an error (`request_failed`).
 - Fix: a numeric body delivery id that is no non-negative safe integer reads as none (`deliveryId()` answers null),
   never a rounded or `Infinity` id.
 - New: `deliveryId.each` and `eventIds()` give each event's id in a delivery that holds many; EmailOctopus and Kit

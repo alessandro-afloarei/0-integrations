@@ -35,9 +35,11 @@ export const quickbooks = defineProvider({
   // "If the query contains an error, the <QueryResponse> element will contain <Fault>".
   identify: { request: { path: '/query', query: { query: 'select * from CompanyInfo' } }, id: 'callback.realmId',
     name: 'QueryResponse.CompanyInfo.0.CompanyName', rejectWhen: [{ path: 'Fault' }, { path: 'QueryResponse.Fault' }] },
-  // A query's Fault inside a 200 is a failure; any other 200 holding a Fault lacks the entity it answers, so it fails
-  // too.
-  errors: { detail: ['Fault.Error.0.code', 'QueryResponse.Fault.Error.0.code'], failed: { path: 'QueryResponse.Fault' } },
+  // A 200 holding a Fault, at the top or inside a query's QueryResponse, is a failure named by its error code, else by
+  // its fault type (`faultType`, "The error type."):
+  // https://developer.intuit.com/app/developer/qbo/docs/develop/troubleshooting/error-codes
+  errors: { detail: ['Fault.Error.0.code', 'QueryResponse.Fault.Error.0.code', 'Fault.type', 'QueryResponse.Fault.type'],
+    failed: { detail: true } },
   // A list is one query statement, fixed by the entry: at most 1,000 entities, one page (paging sits inside the
   // statement).
   operations: {
