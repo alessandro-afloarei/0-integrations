@@ -13,11 +13,11 @@ export const connecteam = defineProvider({
   id: 'connecteam', name: 'Connecteam', docs: 'https://developer.connecteam.com/docs/authentication-1',
   categories: ['hr'],
   fields: [apiHost, { name: 'apiKey', title: 'API key', secret: true,
-    help: 'An owner makes it: General Settings, API keys (a setting accessible to owners only), Add API key. The API needs the Expert plan or higher; time clocks and schedules need the Operations hub, time off the HR & Skills hub.' }],
+    help: 'Connecteam\'s terms keep the API to "Customer’s internal business purposes". An owner makes it: General Settings, API keys (a setting accessible to owners only), Add API key. The API needs the Expert plan or higher; time clocks and schedules need the Operations hub, time off the HR & Skills hub.' }],
   auth: [{ kind: 'key', send: { header: 'x-api-key' } },
     // An app made in the account's own Integration Center; its scopes are chosen there and sent with no request.
     { kind: 'token', fields: [apiHost, { name: 'clientId', title: 'Client ID',
-      help: 'Of an OAuth 2.0 app from your name, Integration Center, OAuth 2.0, made with account_information.read, users.read, time_clock.read, time_off.read and schedule.read. The API needs the Expert plan or higher.' },
+      help: 'Connecteam\'s terms keep the API to "Customer’s internal business purposes". Of an OAuth 2.0 app from your name, Integration Center, OAuth 2.0, made with account_information.read, users.read, time_clock.read, time_off.read and schedule.read. The API needs the Expert plan or higher.' },
     { name: 'clientSecret', title: 'Client secret', secret: true, help: 'The same app\'s client secret (shown once).' }],
     request: { url: 'https://{apiHost}/oauth/v1/token', basic: ['{clientId}', '{clientSecret}'],
       body: { grant_type: 'client_credentials' } } }],
