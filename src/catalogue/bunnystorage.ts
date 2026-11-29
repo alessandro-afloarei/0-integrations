@@ -6,19 +6,22 @@ const hosts = ['storage.bunnycdn.com', 'uk.storage.bunnycdn.com', 'ny.storage.bu
   'syd.storage.bunnycdn.com'] as const;
 const ref = 'https://bunny.net/docs/api-reference/storage';
 
-/** Bunny Storage: a storage zone's password on the `AccessKey` header, on the zone's region host. It reaches that whole
- * zone: it also uploads and deletes. Identify checks it on the zone's root listing; a list reads one folder, unpaged.
- * A download hands over the file's bytes from the same host. */
+/** Bunny Storage: a zone's password on the `AccessKey` header, on the zone's region host. The read-only password lists
+ * and downloads the whole zone; the main one also uploads and deletes. Identify checks it on the zone's root listing;
+ * a list reads one folder, unpaged. A download hands over the file's bytes from the same host. Read-only:
+ * https://bunny.net/docs/api-reference/core/storage-zone/get-storage-zone */
 export const bunnystorage = defineProvider({
   id: 'bunnystorage', name: 'Bunny Storage', docs: 'https://bunny.net/docs/storage/http',
   categories: ['storage'],
   fields: [{ name: 'region', title: 'Region', choices: hosts, default: 'storage.bunnycdn.com',
     help: 'The endpoint of the zone\'s primary region, shown on its Access page: Frankfurt is storage.bunnycdn.com.' },
   { name: 'storageZoneName', title: 'Storage zone name' },
-  { name: 'password', title: 'Storage zone password', secret: true,
-    help: 'The storage zone\'s password, in its Access tab (not the account\'s API key or a Stream key). It reaches every file of that zone, and can also upload and delete them.' }],
+  { name: 'password', title: 'Storage zone read-only password', secret: true,
+    help: 'The storage zone\'s read-only password, in its FTP & API Access tab: it lists and downloads every file of the zone. The main password also uploads and deletes.' }],
   auth: [{ kind: 'key', send: { header: 'accesskey', value: '{password}' } }],
-  http: { baseUrl: 'https://{region}/{storageZoneName}', host: hosts },
+  // Too many connections answer "`429 Too Many Requests`": "Implement exponential backoff retry logic (and honor the
+  // `Retry-After` header when present)": https://bunny.net/docs/storage/limits
+  http: { baseUrl: 'https://{region}/{storageZoneName}', host: hosts, retry: {} },
   identify: { request: { path: '/' } },
   operations: {
     'files.list': { docs: `${ref}/browse-files/list-files`, path: '/{path}/',
