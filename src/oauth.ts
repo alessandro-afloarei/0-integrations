@@ -4,7 +4,7 @@ import type { Entry, Kept, Plain, Values, ValuesOption, When } from './catalogue
 import { GrantRevoked, ProviderHttpError } from './errors.js';
 import { callBase, callRequest, checkSigned, createClient, defaultFetch, filledBase, filledHeaders, preflight, type ProviderResponse } from './http.js';
 import { classify, codeOf, readCappedBody, responseJson, safeDetail, sentWith } from './http-response.js';
-import { checkHosts, ENGINE_PARAMS, fill, holds, namedHosts, oauthUrls, parseJson, placeholders, plainFields, plainValue, readPath, readValues } from './rules.js';
+import { ENGINE_PARAMS, fill, holds, namedHosts, oauthUrls, parseJson, placeholders, plainFields, plainValue, readPath, readValues } from './rules.js';
 
 export type Grant = { accessToken: string; refreshToken: string | null; expiresAt: string | null };
 /** The app's OAuth 2 client: a public client's (`clientAuth: 'none'`) has no secret. */
@@ -26,7 +26,6 @@ export function endpoints(entry: Entry, values: Values = {}, clientId = 'client'
   const [auth] = entry.auth;
   const urls = oauthUrls(entry);
   if (auth.kind !== 'oauth2' || urls === undefined) throw new TypeError('oauth_unsupported');
-  checkHosts(entry, values);
   const pick = (names: string[]) => Object.fromEntries(names.map(name => [name, values[name]]));
   const plain = pick(plainFields(entry).map(({ name }) => name));
   const url = (template: string, from = plain) => new URL(filledBase(entry, from, template));
@@ -106,11 +105,9 @@ const asRfc6749 = (send: CustomFetch, separator: string): CustomFetch => async (
   return Response.json({ token_type: 'bearer', ...rest, ...(scopes === undefined ? {} : { scope: scopes }) }, { status: response.status, headers });
 };
 
-type Sent = { values?: Values; fetch?: typeof globalThis.fetch };
-
 /** A refresh posts to the entry's `refreshUrl` when it names one; every other request to its `tokenUrl`. The app's
  * `fetch`, else the entry's default: the address guard for a typed host. */
-function context(entry: Entry, credentials: AnyClient, input: Sent, refresh = false, urls = endpoints(entry, input.values)) {
+function context(entry: Entry, credentials: AnyClient, input: { fetch?: typeof globalThis.fetch }, refresh: boolean, urls: ReturnType<typeof endpoints>) {
   // Each URL passes the one check every URL the library sends to passes, before anything is sent.
   const { config, token, refresh: renew, revoke } = urls;
   const fetch = input.fetch ?? defaultFetch(entry);
