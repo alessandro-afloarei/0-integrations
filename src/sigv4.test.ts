@@ -175,6 +175,14 @@ describe('a key sign-in that signs every request', () => {
       .toEqual({ token: 1, requests: 1, date: '20261129T120000Z', hash: EMPTY, valid: true });
   });
 
+  test("an app's or a call's own host header is never sent, whatever its fetch: the signature covers the URL's host, one token read and one request each", async () => {
+    const { http, reads, token } = stub(() => Response.json({}));
+    await client(signed, { token, values, headers: { host: 'evil.example' }, fetch: http.fetch }).request('/');
+    await client(signed, { token, values, fetch: http.fetch }).request('/', { headers: { Host: 'other.kit.test' } });
+    expect({ ...reads, requests: http.calls.length, hosts: http.calls.map(call => call.headers.host), valid: http.calls.map(call => valid(call)) })
+      .toEqual({ token: 2, requests: 2, hosts: [undefined, undefined], valid: [true, true] });
+  });
+
   test('a provider code echoing the access key id or the signature is no detail', async () => {
     const echoing = defineProvider({ ...signed, errors: { detail: 'code' } });
     let sent = '';

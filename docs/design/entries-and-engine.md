@@ -418,7 +418,8 @@ type TokenRequest = { url: Template; body: Record<string, Template>; json?: true
   id, `region` is a literal or one plain field, `service` is `s3`. A signed request sends `x-amz-date` (the attempt's
   UTC time, `YYYYMMDDTHHMMSSZ`) and `x-amz-content-sha256` (the lowercase hex SHA-256 of the body bytes sent, the empty
   string's for none), and signs `host`, `content-type` when it is sent, and every `x-amz-*` header sent; nothing else
-  is signed. They are set last, as the credential is: no entry, app or operation header replaces them.
+  is signed. They are set last, as the credential is: no entry, app or operation header replaces them, and an app's or
+  a call's own `host` header is dropped, since `host` is signed from the URL.
   - The path and the query are sent as signed: each path segment percent-decoded and encoded again with `UriEncode`
     (every byte but `A–Z a–z 0–9 - . _ ~`, uppercase hex), the query's names and values encoded the same way and sorted
     by name, then value; a path with no segment is `/`. A path value (an operation's path parameter, a base's path

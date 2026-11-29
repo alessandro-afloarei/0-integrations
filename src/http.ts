@@ -518,7 +518,10 @@ export function createClient(entry: Entry, input: HttpOptions, beforeSave = fals
     const headers = headerSet(filledHeaders(entry, values, beforeSave, input.clientId), appHeaders, Object.entries(own));
     if (form !== undefined) headers.set('content-type', 'application/x-www-form-urlencoded;charset=UTF-8');
     else if (json !== undefined && !headers.has('content-type')) headers.set('content-type', 'application/json');
-    if (sigv4) headers.set('x-amz-content-sha256', sha256(body ?? '')); // the bytes sent, hashed once for every attempt
+    if (sigv4) {
+      headers.delete('host'); // the signature covers the URL's host: an app's own fetch could send another
+      headers.set('x-amz-content-sha256', sha256(body ?? '')); // the bytes sent, hashed once for every attempt
+    }
     base ??= { url: baseUrl, origin }; // every check passed
     // A GET is a read unless the caller says otherwise (an operation declared a write).
     const prepared = { method, headers, body, limit: (idempotent ?? method === 'GET') && !signal ? retry.limit : 0, signal };
