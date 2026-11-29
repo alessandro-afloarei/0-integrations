@@ -17,7 +17,6 @@ Nothing here is released yet.
   `quota_exceeded`), which is still reported at once (`rate_limited`); before, every 429 was reported at once; a read's
   408, 5xx or dropped connection is now retried once too. An app that retried a read's per-second 429 itself may stop:
   such a read now answers a second later, or fails after the library's one retry.
-
 - Breaking: Stripe sends `Stripe-Version: 2026-11-18.endive` on every request. Its sign-in check (`GET /v1/balance`)
   now carries it; an app's own raw calls through the library get this version instead of the account's default. An
   app that needs another version on a call passes its own `stripe-version` header on that call, which overrides it.
