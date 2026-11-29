@@ -52,31 +52,35 @@ const plainOf = (entry: Entry, given: Values): Record<string, string> =>
 export function startConnect<const E extends Entry>(entry: E, ...options: ByKind<E, [options: OAuthStart<E>], []>):
   Promise<E extends Entry ? ByKind<E, Redirect<E>, Form> : never>;
 export async function startConnect(entry: Entry, options?: OAuthStart): Promise<ConnectStart> {
-  checkHosts(entry, options?.values); // a form too: its fields are the sign-in's
+  // Each option read once, here, the client id after every check that needs none: what is checked is what is sent.
+  const given = options?.values ?? {};
+  checkHosts(entry, given); // a form too: its fields are the sign-in's
   const [auth] = entry.auth;
   if (auth.kind !== 'oauth2') return { kind: 'form', fields: entry.fields ?? [] };
   if (!options) throw new TypeError('oauth_options_required');
-  const values = plainOf(entry, options.values ?? {});
-  preflight(entry, values); // every URL, header and the credential, before the client id is read
-  const { clientId, redirectUri, state } = options; // each read once: the client id checked is the id sent
-  preflight(entry, values, clientId); // and with the id, before the person leaves
+  const { redirectUri, state } = options;
+  const values = plainOf(entry, given);
+  preflight(entry, values); // every URL, header and the credential; the consent URL then checks the id's
   const pkce = auth.pkce === false ? undefined : await pkcePair();
-  const url = authorizeUrl(entry, { clientId, redirectUri, state, values, scopes: entry.scopes?.default ?? [], ...(pkce ? { codeChallenge: pkce.challenge } : {}) });
+  // The client id read once, by the consent URL, after every check that needs none.
+  const url = authorizeUrl(entry, { get clientId() { return options.clientId; }, redirectUri, state, values, scopes: entry.scopes?.default ?? [], ...(pkce ? { codeChallenge: pkce.challenge } : {}) });
   return { kind: 'redirect', url: url.toString(), ...(pkce ? { codeVerifier: pkce.verifier } : {}), values };
 }
 
 export function finishConnect<const E extends Entry>(entry: E, input: ByKind<E, OAuthFinish<E>, FormFinish<E>>): Promise<Connected<E>>;
 export async function finishConnect(entry: Entry, input: Omit<OAuthFinish, 'client'> & { client: { clientId: string } } | FormFinish): Promise<Connected> {
-  checkHosts(entry, input.values); // before a credential is read, for every kind: identify may send nothing to check it later
+  // Each input read once, here; the secrets, the client's own and the code once the checks pass.
+  const { values: given = {}, fetch: own } = input;
+  checkHosts(entry, given); // before a credential is read, for every kind: identify may send nothing to check it later
   const [auth] = entry.auth;
-  const fetch = input.fetch ?? defaultFetch(entry);
+  const fetch = own ?? defaultFetch(entry);
   if (auth.kind !== 'oauth2') {
     // Only the declared fields, each filled, all checked before anything is sent: an entry's templates read them. Each
     // field is read once, so identify is sent the very credential returned. The first secret field is the credential;
     // an app's own entry may declare none, its fault before the caller's.
     const [first, ...rest] = (entry.fields ?? []).filter(field => field.secret);
     if (first === undefined) throw new TypeError(`connect_secret_field_missing: ${entry.id}`);
-    const values = plainOf(entry, input.values ?? {});
+    const values = plainOf(entry, given);
     // Every URL, the base and a token request's, a header identify sends and the credential, before the secrets are read.
     preflight(entry, values);
     const secrets: Values = 'secret' in input ? input.secret : {}; // read only now: a refused value never reads it
@@ -89,27 +93,28 @@ export async function finishConnect(entry: Entry, input: Omit<OAuthFinish, 'clie
     return { secret, ...await identifyAccount(entry, { fetch, token, values, tokenAnswer: extras }) };
   }
   if (!('code' in input)) throw new TypeError('oauth_options_required');
+  const { client: app, redirectUri, onRevokeFailed } = input;
+  const callback = new URLSearchParams(input.callback); // a copy: the values checked are the values kept
   // Read again, as a stored value is trusted no more than a typed one: the token URL is filled from these.
-  const values = plainOf(entry, input.values ?? {});
+  const values = plainOf(entry, given);
   preflight(entry, values); // as at the start, before the client id is read
   // A value the callback carries: exactly one, not blank, filling the base, before the client id is read (a caller's is
   // ignored).
   const carried = Object.fromEntries(callbackNames(entry).map(name => {
-    const [value = '', ...more] = input.callback?.getAll(name) ?? [];
+    const [value = '', ...more] = callback.getAll(name);
     if (more.length > 0 || value.trim() === '') throw new ProviderHttpError('invalid_response', null, 'missing_fields');
     return [name, value];
   }));
   if (Object.keys(carried).length > 0) filledBase(entry, { ...values, ...carried });
-  const { client: given } = input;
-  const { clientId } = given; // read once: the id checked is the id the exchange and the cleanup revoke send
+  const { clientId } = app; // the id checked is the id the exchange and the cleanup revoke send
   // Then with the id, before the code, the verifier or the client secret is read: a hostile value never costs a grant
   // cleanup cannot revoke.
   preflight(entry, values, clientId);
   const { codeVerifier } = input; // read once, before the client secret and the code: a missing one is refused unread
   if (auth.pkce !== false && !codeVerifier?.trim()) throw new TypeError('code_verifier_required');
   // Typed by its entry: a public client's has no secret, and an untyped caller's is never read for one.
-  const client = (auth.clientAuth === 'none' ? { clientId } : { clientId, clientSecret: (given as Partial<OAuthClient>).clientSecret }) as OAuthClient;
-  const { grant, extras } = await exchangeCode(entry, client, { code: input.code, codeVerifier, redirectUri: input.redirectUri, values, fetch });
+  const client = (auth.clientAuth === 'none' ? { clientId } : { clientId, clientSecret: (app as Partial<OAuthClient>).clientSecret }) as OAuthClient;
+  const { grant, extras } = await exchangeCode(entry, client, { code: input.code, codeVerifier, redirectUri, values, fetch });
   // A host the token answer names (Wrike's data centre) is kept before identify, which sends to it; never a caller's.
   const named = Object.fromEntries(Object.entries(namedHosts(entry)).map(([name, path]) => [name, readPath({ tokenAnswer: extras }, path)]));
   try {
@@ -127,7 +132,7 @@ export async function finishConnect(entry: Entry, input: Omit<OAuthFinish, 'clie
     // Cleanup must not hide the original refusal.
     try {
       await revokeGrant(entry, { ...grant, client, values: { ...values, ...named, ...carried }, fetch });
-    } catch (revokeError) { input.onRevokeFailed(revokeError); }
+    } catch (revokeError) { onRevokeFailed(revokeError); }
     throw error;
   }
 }

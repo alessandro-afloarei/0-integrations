@@ -107,7 +107,10 @@ function listed(http: HttpClient, shape: Listed, path: string, options: RequestO
 }
 
 /** Every page's answer, in order, until the shape names no next page; a cursor that comes back is `cursor_repeated`. */
-export async function* walk(http: HttpClient, shape: Paging, path: string, options: RequestOptions = {}): AsyncGenerator<unknown, void, undefined> {
+export async function* walk(http: HttpClient, shape: Paging, path: string, given: RequestOptions = {}): AsyncGenerator<unknown, void, undefined> {
+  // The caller's options read once, before the first page: every page is built from this copy, its JSON as sent.
+  const { signal, ...data } = given;
+  const options = { ...JSON.parse(JSON.stringify(data)) as RequestOptions, ...(signal && { signal }) };
   if ('send' in shape) withCursor(shape.send, options, 0); // a request no next value can be written into fails before the first
   const load = shape.kind === 'cursor'
     ? async (cursor: string | undefined) => {

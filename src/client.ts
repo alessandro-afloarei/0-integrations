@@ -4,7 +4,7 @@ import { callRequest, createClient, defaultFetch, type HttpOptions, type Provide
 import { classify, emptyAnswers, responseJson } from './http-response.js';
 import { walk } from './paging.js';
 import { parseAnswer, parseEntries } from './parse.js';
-import { argumentShape, checkHosts, clashing, fill, isLiteral, jsonPlaced, pagedParam, pagedRecords, pagingPlaced, placed, readPath, shapeAt } from './rules.js';
+import { argumentShape, checkHosts, clashing, fill, isLiteral, jsonPlaced, listOf, pagedParam, pagedRecords, pagingPlaced, placed, readPath, shapeAt } from './rules.js';
 
 export type { ProviderResponse, RequestOptions };
 export { guardedFetch } from './guard.js';
@@ -70,7 +70,7 @@ function shaped(shape: Shape, value: unknown): unknown {
     return shape === 'unknown' || fits ? value : INVALID;
   }
   if (Array.isArray(shape)) {
-    const items = Array.isArray(value) ? Array.from(value, item => shaped((shape as readonly [Shape])[0], item)) : [INVALID];
+    const items = Array.isArray(value) ? listOf(value as unknown[]).map(item => shaped((shape as readonly [Shape])[0], item)) : [INVALID];
     return items.includes(INVALID) ? INVALID : items;
   }
   if (typeof value !== 'object' || value === null || Array.isArray(value)) return INVALID;
@@ -134,13 +134,14 @@ function operationRequest(id: string, op: Operation, args: Given, signal?: Abort
 /** The client of an entry: its operations, nested by id, and `json`, `request` and `paginate` for raw calls. A wrong
  * entry throws here, as the table test refuses one of this library's; a wrong argument throws when it is called. */
 export function client<const E extends Entry>(entry: E, options: ClientOptions & ClientIdOption<E>): Client<E> {
-  checkHosts(entry, options.values); // before the token is read
-  const { token } = options;
+  const { values, baseUrl, headers, minIntervalMs, beforeRequest, fetch } = options; // each option read once
+  checkHosts(entry, values); // before the client id and the token are read
+  const { clientId, token } = options;
   const operations = Object.entries(entry.operations ?? {});
   const clash = clashing(operations.map(([id]) => id));
   if (clash !== undefined) refuse(`operation_clash: ${clash}`);
-  const http = createClient(entry, { ...options, token: typeof token === 'function' ? token : () => Promise.resolve(token ?? ''),
-    fetch: options.fetch ?? defaultFetch(entry) });
+  const http = createClient(entry, { values, clientId, baseUrl, headers, minIntervalMs, beforeRequest,
+    token: typeof token === 'function' ? token : () => Promise.resolve(token ?? ''), fetch: fetch ?? defaultFetch(entry) });
   const pagingOf = (name: string) => (entry.paging !== undefined && Object.hasOwn(entry.paging, name) ? entry.paging[name] : undefined)
     ?? refuse(`paging_unknown: ${name}`);
 

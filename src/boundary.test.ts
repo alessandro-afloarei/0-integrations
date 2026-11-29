@@ -1,0 +1,294 @@
+import { describe, expect, it } from 'vitest';
+import { defineProvider, type Entry } from './catalogue.js';
+import { client } from './client.js';
+import { finishConnect, startConnect } from './connect.js';
+import { ProviderHttpError } from './errors.js';
+import { authorizeUrl, exchangeCode, refreshGrant, revokeGrant, tokenSource } from './oauth.js';
+import { fakeFetch } from './testing.js';
+
+/** Every read of a caller's object, each plain object and list nested in it wrapped in a Proxy that counts, in order with
+ * the secret reads (a secret path read, the token function called) and the requests the stub fetch received. */
+function watcher(secretPaths: readonly string[]) {
+  const secret = (path: string) => secretPaths.some(pattern => (pattern.endsWith('.*') ? path.startsWith(pattern.slice(0, -1)) : path === pattern));
+  const phases: { reads: Map<string, number>; log: { path: string; secret: boolean }[] }[] = [{ reads: new Map(), log: [] }];
+  const current = () => phases.at(-1) ?? { reads: new Map<string, number>(), log: [] };
+  const note = (path: string, isSecret: boolean) => {
+    current().reads.set(path, (current().reads.get(path) ?? 0) + 1);
+    current().log.push({ path, secret: isSecret });
+  };
+  const proxies = new WeakMap<object, unknown>();
+  const plain = (value: unknown): value is object => typeof value === 'object' && value !== null
+    && [Object.prototype, Array.prototype, null].includes(Object.getPrototypeOf(value) as object | null);
+  let requests = 0;
+  const w = {
+    wrap<T>(value: T, path: string): T {
+      if (!plain(value)) return value;
+      const known = proxies.get(value);
+      if (known !== undefined) return known as T;
+      const proxy = new Proxy(value, { get(target, key, receiver) {
+        const at = `${path}.${String(key)}`;
+        note(at, secret(at));
+        return w.wrap(Reflect.get(target, key, receiver), at);
+      } });
+      proxies.set(value, proxy);
+      return proxy;
+    },
+    /** The token function a client is given: each call a secret read. */
+    token: () => { note('token()', true); return Promise.resolve('tok'); },
+    fetch: (() => { requests += 1; return Promise.resolve(Response.json({ id: 'x', access_token: 'a', refresh_token: 'r', token_type: 'bearer', next: null })); }) as typeof fetch,
+    /** A new call on the same objects: what one call may read is counted per call. */
+    phase: () => { phases.push({ reads: new Map(), log: [] }); },
+    verdict: () => ({
+      twice: phases.flatMap(({ reads }) => [...reads].filter(([, count]) => count > 1).map(([path, count]) => `${path} ×${String(count)}`)),
+      late: phases.flatMap(({ log }) => (log.some(read => read.secret) ? log.slice(log.findIndex(read => read.secret)) : [])
+        .filter(read => !read.secret).map(read => read.path)),
+      /** The last step's: a refusal is that step's own. */
+      secrets: (phases.at(-1)?.log ?? []).filter(read => read.secret).map(read => read.path),
+      requests,
+    }),
+  };
+  return w;
+}
+type Watcher = ReturnType<typeof watcher>;
+
+const keyed = defineProvider({ id: 'keyed', name: 'Keyed', fields: [{ name: 'region', title: 'Region' }, { name: 'apiKey', title: 'Key', secret: true }],
+  auth: [{ kind: 'key', send: { header: 'x-auth', value: 'K {region} {apiKey}' } }],
+  http: { baseUrl: 'https://api.keyed.test', headers: { 'x-region': '{region}' } }, identify: { request: { path: '/me' }, id: 'id' },
+  paging: { cursor: { kind: 'cursor', next: 'next', send: { query: 'cursor' } } },
+  operations: { 'items.create': { kind: 'write', method: 'POST', path: '/items', params: { item: { in: 'body', type: { name: 'string', tags: ['string'] }, required: true } } } } });
+const named = defineProvider({ id: 'named', name: 'Named', fields: [{ name: 'apiKey', title: 'Key', secret: true }],
+  auth: [{ kind: 'key', send: { header: 'bad name' } }], http: { baseUrl: 'https://api.named.test' }, identify: { request: { path: '/me' } } });
+const oauthBase = { id: 'hosted', name: 'Hosted', scopes: { default: ['a'] }, fields: [{ name: 'sub', title: 'Sub' }],
+  http: { baseUrl: 'https://{sub}.hosted.test/api', host: '*.hosted.test', headers: { 'x-client-id': '{clientId}' } },
+  identify: { request: { path: '/me' }, id: 'id' } } as const;
+const oauthAuth = { kind: 'oauth2', authorizeUrl: 'https://{sub}.hosted.test/authorize', tokenUrl: 'https://{sub}.hosted.test/token' } as const;
+const hosted = defineProvider({ ...oauthBase, auth: [oauthAuth], revoke: { url: 'https://{sub}.hosted.test/revoke', token: ['refresh', 'access'] } });
+const repeating = defineProvider({ ...oauthBase, auth: [{ ...oauthAuth, repeat: ['redirect_uri'] }] });
+const signing = defineProvider({ ...oauthBase, http: { ...oauthBase.http, headers: { 'x-sub': '{sub}' } }, auth: [oauthAuth],
+  revoke: { client: { url: 'https://{sub}.hosted.test/revoke', body: { token: '{token}', client_id: '{clientId}', client_secret: '{clientSecret}' }, token: 'access' } } });
+const badlyHeaded = defineProvider({ ...signing, http: { ...signing.http, headers: { 'bad name': 'v' } } });
+const requesting = defineProvider({ ...oauthBase, auth: [{ ...oauthAuth, send: { header: 'authorization', value: 'R {sub} {token}' } }],
+  revoke: { request: { method: 'POST', path: '/revoke' } } });
+const tokenFields = [{ name: 'region', title: 'Region' }, { name: 'clientSecret', title: 'Secret', secret: true }] as const;
+const minted = defineProvider({ id: 'minted', name: 'Minted', fields: tokenFields,
+  auth: [{ kind: 'token', request: { url: 'https://auth.minted.test/token', body: { secret: '{clientSecret}', region: '{region}' } } }],
+  http: { baseUrl: 'https://api.minted.test', headers: { 'x-region': '{region}' } }, identify: { request: { path: '/me' }, id: 'id' } });
+const mintedHeaded = defineProvider({ ...minted, http: { ...minted.http, headers: { 'bad name': 'v' } } });
+const kept = defineProvider({ ...minted, save: { account: 'id' }, http: { baseUrl: 'https://api.minted.test/accounts/{account}' } });
+
+const CB = 'https://app.test/cb';
+type Api = ReturnType<typeof client<typeof keyed>>;
+const OAUTH_SECRETS = ['options.token', 'options.clientId', 'client.clientId', 'client.clientSecret', 'input.client.clientId', 'input.client.clientSecret', 'input.code', 'input.codeVerifier',
+  'input.clientId', 'input.accessToken', 'input.refreshToken'];
+const FORM_SECRETS = ['input.secret', 'input.secret.*'];
+/** One entry point driven through the watcher: `refused` is the error a refusal throws, `allowed` the secrets a refusal
+ * of a secret's own value reads first, by the step's order. */
+type Case = { name: string; run: (w: Watcher) => unknown; refused?: RegExp; allowed?: string[]; quiet?: true; check?: (result: unknown) => void };
+/** A client built, then one call: two steps, each counted on its own. */
+const built = (w: Watcher, entry: Entry, options: Record<string, unknown>) => {
+  const api = client(entry, w.wrap({ token: w.token, fetch: w.fetch, ...options }, 'options') as never) as { request: (path: string, options: unknown) => Promise<unknown> };
+  w.phase();
+  return api;
+};
+const call = (entry: Entry, options: Record<string, unknown>, path = '/a', request: Record<string, unknown> = {}) => async (w: Watcher) =>
+  built(w, entry, options).request(path, w.wrap(request, 'call'));
+const cases: Case[] = [
+  { name: 'a call, with headers, a JSON body and a credential value', run: call(keyed, { values: { region: 'eu' }, headers: { 'x-app': 'one' } }, '/a',
+    { method: 'POST', headers: { 'x-call': 'v' }, json: { name: 'n', list: [1, 2] } }) },
+  { name: 'a call whose headers are read through a getter', run: call(keyed, { values: { region: 'eu' } }, '/a', { get headers() { return { 'x-call': 'v' }; } }) },
+  { name: 'a hook or caller that changes a header and a credential value between two calls: the second sends the new ones', run: async w => {
+    const values = { region: 'eu' };
+    const headers = { 'x-app': 'one' };
+    const sent: string[][] = [];
+    const fetch = (async (input: Request) => { sent.push([input.headers.get('x-auth') ?? '', input.headers.get('x-app') ?? '']); return w.fetch(input); }) as typeof globalThis.fetch;
+    const api = built(w, keyed, { fetch, values, headers, beforeRequest: () => { values.region = 'us'; headers['x-app'] = 'two'; } });
+    await api.request('/a', {});
+    w.phase();
+    await api.request('/b', {});
+    return sent;
+  }, check: result => { expect(result).toEqual([['K eu tok', 'one'], ['K us tok', 'two']]); } },
+  { name: 'an operation, its arguments nested', run: async w => (built(w, keyed, { values: { region: 'eu' } }) as unknown as Api)
+    .items.create(w.wrap({ item: { name: 'n', tags: ['a', 'b'] } }, 'args')) },
+  { name: 'a raw paged walk', run: async w => {
+    const pages = [];
+    for await (const page of (built(w, keyed, { values: { region: 'eu' } }) as unknown as Api)
+      .paginate('cursor', '/list', w.wrap({ query: { a: '1' }, headers: { 'x-call': 'v' } }, 'call'))) pages.push(page);
+    return pages;
+  } },
+  { name: 'a call given a credential value its header cannot carry', run: call(keyed, { values: { region: 'e\r\nu' } }), refused: /header_value_invalid/u },
+  { name: 'a call whose credential header has a name the transport refuses', run: call(named, {}), refused: /header_value_invalid|request_failed/u },
+  { name: 'a call whose own header has a name the transport refuses', run: call(keyed, { values: { region: 'eu' } }, '/a', { headers: { 'bad name': 'v' } }), refused: /request_failed/u },
+  { name: 'a call whose JSON body cannot be serialized', run: call(keyed, { values: { region: 'eu' } }, '/a', { method: 'POST', json: { n: 1n } }), refused: /BigInt/u },
+  { name: 'authorizeUrl', run: w => authorizeUrl(hosted, w.wrap({ clientId: 'c', redirectUri: CB, scopes: ['a'], state: 's', codeChallenge: 'x', values: { sub: 'acme' } }, 'input')), quiet: true },
+  { name: 'authorizeUrl given a blank state', run: w => authorizeUrl(hosted, w.wrap({ clientId: 'c', redirectUri: CB, scopes: ['a'], state: ' ', codeChallenge: 'x', values: { sub: 'acme' } }, 'input')), refused: /state_required/u },
+  { name: 'authorizeUrl given a value its URLs refuse', run: w => authorizeUrl(hosted, w.wrap({ clientId: 'c', redirectUri: CB, scopes: ['a'], state: 's', codeChallenge: 'x', values: { sub: 'a/b' } }, 'input')), refused: /base_value_invalid/u },
+  { name: 'exchangeCode', run: async w => exchangeCode(hosted, w.wrap({ clientId: 'c', clientSecret: 's' }, 'client'), w.wrap({ code: 'k', redirectUri: CB, codeVerifier: 'v', fetch: w.fetch, values: { sub: 'acme' } }, 'input')) },
+  { name: 'exchangeCode without its verifier', run: async w => exchangeCode(hosted, w.wrap({ clientId: 'c', clientSecret: 's' }, 'client'), w.wrap({ code: 'k', redirectUri: CB, fetch: w.fetch, values: { sub: 'acme' } }, 'input')),
+    refused: /code_verifier_required/u, allowed: ['input.codeVerifier'] },
+  { name: 'refreshGrant', run: async w => refreshGrant(repeating, w.wrap({ clientId: 'c', clientSecret: 's' }, 'client'), 'r', w.wrap({ redirectUri: CB, fetch: w.fetch, values: { sub: 'acme' } }, 'input')) },
+  { name: 'refreshGrant without the redirect URI its entry repeats', run: async w => refreshGrant(repeating, w.wrap({ clientId: 'c', clientSecret: 's' }, 'client'), 'r', w.wrap({ fetch: w.fetch, values: { sub: 'acme' } }, 'input') as never),
+    refused: /redirect_uri_required/u },
+  { name: 'an RFC 7009 revoke', run: async w => revokeGrant(hosted, w.wrap({ accessToken: 'a', refreshToken: 'r', client: { clientId: 'c', clientSecret: 's' }, fetch: w.fetch, values: { sub: 'acme' } }, 'input')) },
+  { name: 'an RFC 7009 revoke given a value its URL refuses', run: async w => revokeGrant(hosted, w.wrap({ accessToken: 'a', refreshToken: 'r', client: { clientId: 'c', clientSecret: 's' }, fetch: w.fetch, values: { sub: 'a/b' } }, 'input')),
+    refused: /base_value_invalid/u },
+  { name: 'a client revoke', run: async w => revokeGrant(signing, w.wrap({ accessToken: 'a', client: { clientId: 'c', clientSecret: 's' }, fetch: w.fetch, values: { sub: 'acme' } }, 'input')) },
+  { name: 'a client revoke whose header has a name the transport refuses', run: async w => revokeGrant(badlyHeaded, w.wrap({ accessToken: 'a', client: { clientId: 'c', clientSecret: 's' }, fetch: w.fetch, values: { sub: 'acme' } }, 'input')),
+    refused: /invalid header name|request_failed/u },
+  { name: 'a revoke sent as a request', run: async w => revokeGrant(requesting, w.wrap({ accessToken: 'a', client: { clientId: 'c', clientSecret: 's' }, fetch: w.fetch, values: { sub: 'acme' } }, 'input')) },
+  { name: 'a revoke sent as a request whose credential needs a missing value', run: async w => revokeGrant(requesting, w.wrap({ accessToken: 'a', client: { clientId: 'c', clientSecret: 's' }, fetch: w.fetch, values: {} }, 'input') as never),
+    refused: /template_missing/u },
+  { name: 'tokenSource', run: async w => tokenSource(kept, w.wrap({ secret: { clientSecret: 's' }, fetch: w.fetch, values: { region: 'eu', account: 'acct' } }, 'input'))() },
+  { name: 'tokenSource given a kept value as undefined', run: async w => tokenSource(kept, w.wrap({ secret: { clientSecret: 's' }, fetch: w.fetch, values: { region: 'eu', account: undefined } }, 'input') as never)(),
+    refused: /template_missing/u },
+  { name: 'tokenSource whose header has a name the transport refuses', run: async w => tokenSource(mintedHeaded, w.wrap({ secret: { clientSecret: 's' }, fetch: w.fetch, values: { region: 'eu' } }, 'input'))(),
+    refused: /invalid header name|request_failed/u },
+  { name: 'startConnect', run: async w => startConnect(hosted, w.wrap({ clientId: 'c', redirectUri: CB, state: 's', values: { sub: 'acme' } }, 'input')), quiet: true },
+  { name: 'startConnect whose values are read through a getter', run: async w => startConnect(hosted, w.wrap({ clientId: 'c', redirectUri: CB, state: 's', get values() { return { sub: 'acme' }; } }, 'input')), quiet: true },
+  { name: 'startConnect given a blank state', run: async w => startConnect(hosted, w.wrap({ clientId: 'c', redirectUri: CB, state: '', values: { sub: 'acme' } }, 'input')), refused: /state_required/u },
+  { name: 'startConnect given a value its URLs refuse', run: async w => startConnect(hosted, w.wrap({ clientId: 'c', redirectUri: CB, state: 's', values: { sub: '..' } }, 'input')), refused: /base_value_invalid/u },
+  { name: 'an OAuth finish', run: async w => finishConnect(hosted, w.wrap({ client: { clientId: 'c', clientSecret: 's' }, code: 'k', redirectUri: CB, codeVerifier: 'v', fetch: w.fetch,
+    onRevokeFailed: () => undefined, get values() { return { sub: 'acme' }; } }, 'input')) },
+  { name: 'an OAuth finish without its verifier', run: async w => finishConnect(hosted, w.wrap({ client: { clientId: 'c', clientSecret: 's' }, code: 'k', redirectUri: CB, fetch: w.fetch,
+    onRevokeFailed: () => undefined, values: { sub: 'acme' } }, 'input')), refused: /code_verifier_required/u, allowed: ['input.client.clientId', 'input.codeVerifier'] },
+  { name: 'an OAuth finish given a value its URLs refuse', run: async w => finishConnect(hosted, w.wrap({ client: { clientId: 'c', clientSecret: 's' }, code: 'k', redirectUri: CB, codeVerifier: 'v', fetch: w.fetch,
+    onRevokeFailed: () => undefined, values: { sub: '..' } }, 'input')), refused: /base_value_invalid/u },
+  { name: 'a key finish', run: async w => finishConnect(keyed, w.wrap({ secret: { apiKey: 'k' }, fetch: w.fetch, get values() { return { region: 'eu' }; } }, 'input')) },
+  { name: 'a key finish whose credential header has a name the transport refuses', run: async w => finishConnect(named, w.wrap({ secret: { apiKey: 'k' }, fetch: w.fetch }, 'input')),
+    refused: /header_value_invalid|request_failed/u },
+  { name: 'a token finish', run: async w => finishConnect(minted, w.wrap({ secret: { clientSecret: 's' }, fetch: w.fetch, values: { region: 'eu' } }, 'input')) },
+  { name: 'a token finish whose header has a name the transport refuses', run: async w => finishConnect(mintedHeaded, w.wrap({ secret: { clientSecret: 's' }, fetch: w.fetch, values: { region: 'eu' } }, 'input')),
+    refused: /invalid header name|request_failed/u },
+];
+
+describe('every public entry point takes its caller\'s options apart once, at its top', () => {
+  it.each(cases)('$name: each property read once, nothing read after the first secret read, a refusal reading no secret and sending nothing', async ({ run, refused, allowed = [], quiet, check }) => {
+    const w = watcher([...OAUTH_SECRETS, ...FORM_SECRETS]);
+    const outcome = await Promise.resolve().then(() => run(w)).then(result => ({ result }), (error: unknown) => ({ error: (error as Error).message }));
+    const { twice, late, secrets, requests } = w.verdict();
+    expect({ twice, late }).toEqual({ twice: [], late: [] });
+    if (refused === undefined) {
+      expect(outcome).toHaveProperty('result');
+      expect(requests > 0).toBe(quiet !== true);
+      if ('result' in outcome) check?.(outcome.result);
+    } else {
+      expect('error' in outcome ? outcome.error : 'resolved').toMatch(refused);
+      expect({ secrets, requests }).toEqual({ secrets: allowed, requests: 0 });
+    }
+  });
+});
+
+describe('what a step sends is what it read once, and checked, before a secret', () => {
+  const answering = () => fakeFetch([{ url: /./u, respond: () => Response.json({ id: 'x', access_token: 'a', refresh_token: 'r', token_type: 'bearer' }) }]);
+  const counting = () => {
+    const reads = { token: 0 };
+    return { reads, token: () => { reads.token += 1; return Promise.resolve('tok'); } };
+  };
+
+  it('two calls on one client, a header and a credential value changed between them: the second sends the new ones, one token read and two requests', async () => {
+    const http = answering();
+    const { reads, token } = counting();
+    const values = { region: 'eu' };
+    const headers = { 'x-app': 'one' };
+    const api = client(keyed, { token, values, headers, fetch: http.fetch });
+    await api.request('/a');
+    values.region = 'us';
+    headers['x-app'] = 'two';
+    await api.request('/b');
+    expect({ ...reads, requests: http.calls.length, sent: http.calls.map(sent => [sent.headers['x-auth'], sent.headers['x-app'], sent.headers['x-region']]) })
+      .toEqual({ token: 1, requests: 2, sent: [['K eu tok', 'one', 'eu'], ['K us tok', 'two', 'us']] });
+  });
+
+  it("a call's headers read through a getter are read once and sent as read: one token read and one request", async () => {
+    const http = answering();
+    const { reads, token } = counting();
+    let answers = 0;
+    const call = { get headers() { answers += 1; return { 'x-call': `v${String(answers)}` }; } };
+    await client(keyed, { token, values: { region: 'eu' }, fetch: http.fetch }).request('/a', call);
+    expect({ ...reads, requests: http.calls.length, answers, sent: http.calls[0]?.headers['x-call'] }).toEqual({ token: 1, requests: 1, answers: 1, sent: 'v1' });
+  });
+
+  it('a start, an OAuth finish and a form finish each read a getter-backed `values` once: zero, two and one requests', async () => {
+    const counted = <V>(sub: V) => { const seen = { reads: 0 }; return { seen, get values() { seen.reads += 1; return sub; } }; };
+    const start = counted({ sub: 'acme' });
+    await startConnect(hosted, { clientId: 'c', redirectUri: CB, state: 's', get values() { return start.values; } });
+    const oauth = answering();
+    const finish = counted({ sub: 'acme' });
+    await finishConnect(hosted, { client: { clientId: 'c', clientSecret: 's' }, code: 'k', redirectUri: CB, codeVerifier: 'v', fetch: oauth.fetch,
+      onRevokeFailed: () => undefined, get values() { return finish.values; } });
+    const form = answering();
+    const key = counted({ region: 'eu' });
+    await finishConnect(keyed, { secret: { apiKey: 'k' }, fetch: form.fetch, get values() { return key.values; } });
+    expect([start.seen.reads, finish.seen.reads, oauth.calls.length, key.seen.reads, form.calls.length]).toEqual([1, 1, 2, 1, 1]);
+  });
+
+  it('a JSON body is serialized once, before the token is read, and a 307 sends those bytes again: one body read, one token read and two requests', async () => {
+    let hop = 0;
+    const http = fakeFetch([{ url: /./u, respond: () => (hop++ === 0 ? new Response(null, { status: 307, headers: { location: '/b' } }) : Response.json({})) }]);
+    const { reads, token } = counting();
+    const order: number[] = [];
+    let answers = 0;
+    const json = { get name() { answers += 1; order.push(reads.token); return `n${String(answers)}`; } };
+    await client(keyed, { token, values: { region: 'eu' }, fetch: http.fetch }).request('/a', { method: 'POST', json });
+    expect({ ...reads, requests: http.calls.length, answers, readBeforeToken: order, bodies: http.calls.map(sent => sent.body) })
+      .toEqual({ token: 1, requests: 2, answers: 1, readBeforeToken: [0], bodies: ['{"name":"n1"}', '{"name":"n1"}'] });
+  });
+
+  it('hostile: a JSON body that cannot be serialized is refused with zero token reads and zero requests', async () => {
+    const http = answering();
+    const { reads, token } = counting();
+    await expect(client(keyed, { token, values: { region: 'eu' }, fetch: http.fetch }).request('/a', { method: 'POST', json: { n: 1n } })).rejects.toThrow(TypeError);
+    expect({ ...reads, requests: http.calls.length }).toEqual({ token: 0, requests: 0 });
+  });
+
+  it('hostile: a credential header whose name the transport refuses is header_value_invalid on a call (zero token reads) and at a key finish (zero secret reads), with zero requests', async () => {
+    const http = answering();
+    const { reads, token } = counting();
+    await expect(client(named, { token, fetch: http.fetch }).request('/a')).rejects.toThrow(new TypeError('header_value_invalid: named bad name'));
+    let secret = 0;
+    await expect(finishConnect(named, { secret: { get apiKey() { secret += 1; return 'k'; } }, fetch: http.fetch })).rejects.toThrow(new TypeError('header_value_invalid: named bad name'));
+    expect({ ...reads, secret, requests: http.calls.length }).toEqual({ token: 0, secret: 0, requests: 0 });
+  });
+
+  it('hostile: a token request whose headers hold a name the transport refuses is request_failed with zero secret reads and zero requests', async () => {
+    const http = answering();
+    let secret = 0;
+    await expect(tokenSource(mintedHeaded, { secret: { get clientSecret() { secret += 1; return 's'; } }, values: { region: 'eu' }, fetch: http.fetch })())
+      .rejects.toThrow(new ProviderHttpError('request_failed', null));
+    expect({ secret, requests: http.calls.length }).toEqual({ secret: 0, requests: 0 });
+  });
+
+  it('hostile: a client revoke whose headers hold a name the transport refuses is request_failed with zero client id, client secret and token reads and zero requests', async () => {
+    const http = answering();
+    const reads = { clientId: 0, secret: 0, token: 0 };
+    await expect(revokeGrant(badlyHeaded, { get accessToken() { reads.token += 1; return 'a'; }, fetch: http.fetch, values: { sub: 'acme' },
+      client: { get clientId() { reads.clientId += 1; return 'c'; }, get clientSecret() { reads.secret += 1; return 's'; } } })).rejects.toThrow(new ProviderHttpError('request_failed', null));
+    expect({ ...reads, requests: http.calls.length }).toEqual({ clientId: 0, secret: 0, token: 0, requests: 0 });
+  });
+
+  it('hostile: tokenSource given a kept value as `undefined` checks it as given: template_missing with zero secret reads and zero requests', async () => {
+    const http = answering();
+    let secret = 0;
+    await expect(tokenSource(kept, { secret: { get clientSecret() { secret += 1; return 's'; } }, values: { region: 'eu', account: undefined }, fetch: http.fetch })())
+      .rejects.toThrow(new TypeError('template_missing: minted {account}'));
+    expect({ secret, requests: http.calls.length }).toEqual({ secret: 0, requests: 0 });
+  });
+
+  it('a kept value absent at a token request stands in; given later, it is checked as given: one secret read and one request, then zero and zero', async () => {
+    const http = answering();
+    let secret = 0;
+    const source = (values: Record<string, string>) => tokenSource(kept, { secret: { get clientSecret() { secret += 1; return 's'; } }, values: values as never, fetch: http.fetch })();
+    await source({ region: 'eu' });
+    await expect(source({ region: 'eu', account: '..' })).rejects.toThrow(new TypeError('base_value_invalid: minted {account}'));
+    expect({ secret, requests: http.calls.length }).toEqual({ secret: 1, requests: 1 });
+  });
+
+  it('a getter-backed client secret is read once a refresh, and a rotated one is sent by the next: two secret reads and two requests', async () => {
+    const http = answering();
+    let reads = 0;
+    const app = { clientId: 'c', get clientSecret() { reads += 1; return `s${String(reads)}`; } };
+    await refreshGrant(repeating, app, 'r', { redirectUri: CB, values: { sub: 'acme' }, fetch: http.fetch });
+    await refreshGrant(repeating, app, 'r', { redirectUri: CB, values: { sub: 'acme' }, fetch: http.fetch });
+    expect({ reads, requests: http.calls.length, sent: http.calls.map(sent => new URLSearchParams(sent.body).get('client_secret')) })
+      .toEqual({ reads: 2, requests: 2, sent: ['s1', 's2'] });
+  });
+});

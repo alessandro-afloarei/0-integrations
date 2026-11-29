@@ -87,21 +87,35 @@ function redirectTarget(url: URL, method: string, response: ProviderResponse): U
 /** What a request's credential adds: a header, or query parameters set on every hop; `taken`, each value its templates
  * took, which a provider code may echo. */
 type Credential = { header?: [name: string, value: string]; query?: [name: string, value: string][]; taken?: string[] };
+/** A call as every hop, retry and renewal sends it: its body's bytes and every header but the credential. */
+type Prepared = { method: Method; headers: Headers; body: string | undefined; limit: number; signal: AbortSignal | undefined };
 
 /** What an `http.headers` value may hold: printable ASCII, space and tab. Anything else would end or split the header. */
 const PRINTABLE = /^[\t\x20-\x7e]*$/u;
 
-/** Whether the transport carries a header value, asked of `Headers` itself: Node's fetch (undici) takes a value as a
- * ByteString (no code unit past U+00FF: `Québec` passes, `€` does not) holding no NUL, CR or LF (its `isValidHeaderValue`).
- * A CR, LF or NUL is refused at either end too, where the transport would strip it. */
-const carried = (value: string) => {
+/** Whether the transport carries a header, asked of `Headers` itself under its own name: Node's fetch (undici) takes a
+ * value as a ByteString (no code unit past U+00FF: `Québec` passes, `€` does not) holding no NUL, CR or LF (its
+ * `isValidHeaderValue`), and a name as a token. A CR, LF or NUL is refused at either end too, where the transport would
+ * strip it. */
+const carried = (value: string, name = 'value') => {
   if (/[\0\n\r]/u.test(value)) return false;
   try {
-    return new Headers({ value }).has('value');
+    return new Headers([[name, value]]).has(name);
   } catch {
     return false;
   }
 };
+
+/** Header lists as one set, each later one over the earlier: one the transport refuses is `request_failed`. */
+function headerSet(...lists: Iterable<[string, string]>[]): Headers {
+  try {
+    const headers = new Headers();
+    for (const list of lists) for (const [name, value] of list) headers.set(name, value);
+    return headers;
+  } catch {
+    throw new ProviderHttpError('request_failed', null);
+  }
+}
 
 /** Bearer by default, a header's bare token or its `value` filled, Basic from a template, or the query's parameters from
  * templates. A plain value its header cannot carry is `header_value_invalid`. */
@@ -115,7 +129,7 @@ export function credentialOf(entry: Entry, token: string, values: Values): Crede
   const lookup = (name: string) => {
     const plain = name !== 'token' && name !== secret;
     const value = !plain ? (name === 'token' || auth.kind === 'key' ? token : undefined) : plainValue(values, name);
-    if (plain && 'header' in send && value !== undefined && !carried(String(value))) throw new TypeError(`header_value_invalid: ${entry.id} {${name}}`);
+    if (plain && 'header' in send && value !== undefined && !carried(String(value), send.header)) throw new TypeError(`header_value_invalid: ${entry.id} {${name}}`);
     if (value !== undefined) taken.push(String(value));
     return value;
   };
@@ -125,11 +139,11 @@ export function credentialOf(entry: Entry, token: string, values: Values): Crede
   return { header: ['authorization', `Basic ${Buffer.from(pair).toString('base64')}`], taken };
 }
 
-/** The credential with a stand-in token, its header's whole value (the template's own text too) as the transport carries
- * it: checked before the token or a secret is read. */
+/** The credential with a stand-in token, its header under its own name with its whole value (the template's own text too),
+ * as the transport carries it: checked before the token or a secret is read. */
 function checkCredential(entry: Entry, values: Values): void {
   const { header } = credentialOf(entry, 'token', values);
-  if (header !== undefined && !carried(header[1])) throw new TypeError(`header_value_invalid: ${entry.id} ${header[0]}`);
+  if (header !== undefined && !carried(header[1], header[0])) throw new TypeError(`header_value_invalid: ${entry.id} ${header[0]}`);
 }
 
 /** A value a base's placeholder takes: a host name's ASCII labels. Never a port (`http.host` checks the name alone), a
@@ -186,16 +200,16 @@ export function filledBase(entry: Entry, values: Values, baseUrl = entry.http.ba
   return filled;
 }
 
-/** The entry's `http.headers`, each filled from the plain fields and the `save` keys, never a secret or the token, and
+/** The entry's `http.headers` as the set sent, each filled from the plain fields and the `save` keys, never a secret or the token, and
  * on an OAuth 2 sign-in `{clientId}` from the app's client id (a blank one is missing); one naming a `save` key left out `beforeSave` (identify's
  * request and a token request, which come before the value), its plain values still checked, and one naming
  * `{clientId}` on a sign-in with neither left out whole. A value holding anything but printable ASCII, space and tab
  * would end or split the header: refused before it is sent, a character the template itself holds included. */
-export function filledHeaders(entry: Entry, values: Values, beforeSave = false, clientId?: string): [name: string, value: string][] {
+export function filledHeaders(entry: Entry, values: Values, beforeSave = false, clientId?: string): Headers {
   const saved = Object.keys(entry.save ?? {});
   const named = [...plainFields(entry).map(field => field.name), ...saved];
   const oauth = entry.auth[0].kind === 'oauth2';
-  return Object.entries(entry.http.headers ?? {}).flatMap(([header, template]): [string, string][] => {
+  return headerSet(Object.entries(entry.http.headers ?? {}).flatMap(([header, template]): [string, string][] => {
     if (!oauth && !named.includes('clientId') && placeholders(template).includes('clientId')) return [];
     const later = beforeSave && placeholders(template).some(name => saved.includes(name));
     const value = fill(template, name => {
@@ -206,19 +220,19 @@ export function filledHeaders(entry: Entry, values: Values, beforeSave = false, 
     }, entry.id);
     if (!PRINTABLE.test(value)) throw new TypeError(`header_value_invalid: ${entry.id} ${header}`);
     return later ? [] : [[header, value]];
-  });
+  }));
 }
 
 /** Every URL the entry declares (the base, `http.bases`, the OAuth 2 URLs, a revoke's, a token request's), filled and
  * checked as `filledBase` checks it from the plain values, before a credential is read. A value the provider supplies
  * later (a `save` key: identify's, the token answer's, the callback's) stands in while it is absent, and a host it fills
  * is checked when it arrives: the rest of its URL now; never in a token request's URL, sent before any of them exists. One
- * given is checked as given, whatever its type. `{clientId}` fills
+ * given, `undefined` included, is checked as given. `{clientId}` fills
  * an OAuth 2 authorize URL and a `client` revoke's URL alone: the app's id where it is known (an OAuth 2 start and
  * finish), else a stand-in. */
 function checkUrls(entry: Entry, values: Values, clientId?: string): void {
   const check = (url: string, given: Values, names: string[]) => {
-    const later = names.filter(name => given[name] === undefined);
+    const later = names.filter(name => !Object.hasOwn(given, name));
     const head = hostPart(url) ?? '';
     filledBase(entry, { ...given, ...Object.fromEntries(later.map(name => [name, 'later'])) },
       placeholders(head).some(name => later.includes(name)) ? `https://later.invalid${url.slice(head.length)}` : url);
@@ -251,8 +265,8 @@ export function checkSigned(entry: Entry, values: Values): void {
 
 /** The check a sign-in step (a connect's start and finish, a token request) runs over its values before it reads the client
  * id (a stand-in where none is given), a secret or the token: every URL the entry declares (`checkUrls`), the requests it
- * signs, its `http.headers` (the saved ones left out) and its credential, each as it will be sent. The headers, filled. */
-export function preflight(entry: Entry, values: Values, clientId?: string): [name: string, value: string][] {
+ * signs, its `http.headers` (the saved ones left out) and its credential, each as it will be sent. The headers, as sent. */
+export function preflight(entry: Entry, values: Values, clientId?: string): Headers {
   checkUrls(entry, values, clientId);
   checkSigned(entry, values);
   const headers = filledHeaders(entry, values, true, clientId ?? 'client');
@@ -278,33 +292,29 @@ export function defaultFetch(entry: Entry): typeof fetch {
 export type HttpOptions = {
   token: (rejected?: string) => Promise<string>; fetch: typeof fetch;
   /** The connection's plain values, for a credential or a base built from them (Aircall's `{apiId}`, Intercom's `{apiHost}`). */
-  values?: Values;
+  values?: Values | undefined;
   /** The app's OAuth client id, for an `http.headers` value naming `{clientId}` (Deel's `x-client-id`). */
   clientId?: string | undefined;
-  baseUrl?: string; headers?: Readonly<Record<string, string>>; minIntervalMs?: number;
+  baseUrl?: string | undefined; headers?: Readonly<Record<string, string>> | undefined; minIntervalMs?: number | undefined;
   /** Runs once per call, before anything is sent (an app's metering); what it throws reaches the caller unchanged. */
-  beforeRequest?: (url: URL) => void | Promise<void>;
+  beforeRequest?: ((url: URL) => void | Promise<void>) | undefined;
 };
 
 /** `beforeSave`: identify's client, which leaves out a header naming a `save` key, since identify makes the value. */
 export function createClient(entry: Entry, input: HttpOptions, beforeSave = false): HttpClient {
-  // Filled once, on the first read: a wrong value throws before it is sent, never when the client is built. An app's
-  // own base is used as given. Read without a trailing slash, so a path after it never makes `//` (`https://x/v1/` + `/a`).
-  // The values are read once, here: every request checks and sends this copy, whatever a hook does to the app's.
-  let base: { url: string; origin: string; headers: [string, string][]; own: [string, string][]; values: Values } | undefined;
-  const based = () => {
+  // Filled once, on the first call, from that call's values: a wrong value throws before it is sent, never when the client
+  // is built. An app's own base is used as given. Read without a trailing slash, so a path after it never makes `//`
+  // (`https://x/v1/` + `/a`).
+  let base: { url: string; origin: string } | undefined;
+  const based = (values: Values) => {
     if (base) return base;
-    const values = readValues(entry, input.values); // every declared URL well formed, the hosts one: before an own base or a named one is used
     const url = (input.baseUrl ?? filledBase(entry, values)).replace(/\/+$/u, '');
     // An app's own base passes the same check as the entry's; on a typed host it may move the path, never the origin.
     const origin = sendable(entry, url).origin;
     const authority = hostPart(entry.http.baseUrl) ?? ''; // well formed: `checkHosts` ran
     if (input.baseUrl !== undefined && placeholders(authority).length > 0
       && origin !== new URL(filledBase(entry, values, authority)).origin) throw new TypeError(`base_host_refused: ${entry.id}`);
-    filledHeaders(entry, values, beforeSave, 'client'); // every other value first, before the client id is read
-    checkCredential(entry, values); // its templates too
-    const headers = filledHeaders(entry, values, beforeSave, input.clientId);
-    return (base = { url, origin, headers, own: Object.entries(input.headers ?? {}), values });
+    return (base = { url, origin });
   };
   const [auth] = entry.auth;
   const queried = 'send' in auth && 'query' in auth.send ? Object.keys(auth.send.query) : [];
@@ -350,32 +360,15 @@ export function createClient(entry: Entry, input: HttpOptions, beforeSave = fals
     if (wait > 0) await new Promise<void>(resolve => { setTimeout(resolve, wait); });
   }
 
-  /** The entry's headers, the app's, the call's, the credential, then a form's type over them; one the transport refuses
-   * is `request_failed`. Built without the credential before the token is read, so only the token can fail after it. */
-  function headersOf(options: RequestOptions, credential?: [string, string]): Headers {
-    try {
-      const headers = new Headers(based().headers);
-      for (const [key, header] of [...based().own, ...Object.entries(options.headers ?? {})]) headers.set(key, header);
-      if (credential) headers.set(...credential);
-      if (options.form) headers.set('content-type', 'application/x-www-form-urlencoded;charset=UTF-8');
-      return headers;
-    } catch {
-      throw new ProviderHttpError('request_failed', null);
-    }
-  }
-
-  async function send(url: URL, credential: [string, string] | undefined, options: RequestOptions): Promise<ProviderResponse> {
-    const method = options.method ?? 'GET';
-    // A GET is a read unless the caller says otherwise (an operation declared a write).
-    const limit = (options.idempotent ?? method === 'GET') && !options.signal ? retry.limit : 0;
-    const headers = headersOf(options, credential);
+  /** One hop: the prepared request, the credential put in last (only the token can fail there). */
+  async function send(url: URL, credential: [string, string] | undefined, { method, headers: prepared, body, limit, signal }: Prepared): Promise<ProviderResponse> {
+    const headers = headerSet(prepared, credential ? [credential] : []);
     try {
       const pending = ky(url, {
         // Redirects are followed by `follow`, which never sends the credential to another host.
         method, headers, timeout: timeoutMs, fetch: input.fetch, redirect: 'manual',
-        ...(options.signal ? { signal: options.signal } : {}),
-        ...(options.json !== undefined ? { json: options.json } : {}),
-        ...(options.form ? { body: new URLSearchParams(options.form) } : {}),
+        ...(signal ? { signal } : {}),
+        ...(body !== undefined ? { body } : {}),
         // A status is retried by the hook below; ky retries only a network failure, after the backoff, on the request's
         // own method (`limit` already says whether it is a read). A timeout has spent the time budget: never retried.
         retry: { limit, methods: [method], statusCodes: [], delay: attempt => backoffMs(retry.maxWaitMs, attempt - 1),
@@ -421,12 +414,12 @@ export function createClient(entry: Entry, input: HttpOptions, beforeSave = fals
         return { status: error.response.status, headers: error.response.headers,
           data: typeof error.data === 'string' ? parseJson(error.data) : error.data };
       }
-      if (isNetworkError(error) || isTimeoutError(error) || options.signal?.aborted) throw new ProviderHttpError('unavailable', null);
+      if (isNetworkError(error) || isTimeoutError(error) || signal?.aborted) throw new ProviderHttpError('unavailable', null);
       throw error;
     }
   }
 
-  async function follow(start: URL, bearer: string, { header, query = [], taken = [] }: Credential, options: RequestOptions): Promise<ProviderResponse> {
+  async function follow(start: URL, bearer: string, { header, query = [], taken = [] }: Credential, prepared: Prepared): Promise<ProviderResponse> {
     // Every value the credential rendered (the token, each value a template took, a header's value, each query value): a
     // code echoing one is no detail. A header's value is kept after its first space (`Bot `, `Basic `): a detail never
     // holds a space.
@@ -436,30 +429,40 @@ export function createClient(entry: Entry, input: HttpOptions, beforeSave = fals
       // Set on each hop's copy, replacing the caller's or a Location's value; `start` never holds it.
       const sent = new URL(url);
       for (const [name, value] of query) sent.searchParams.set(name, value);
-      const response = await send(sent, header, options);
-      const next = hop < MAX_REDIRECTS ? redirectTarget(url, options.method ?? 'GET', response) : null;
+      const response = await send(sent, header, prepared);
+      const next = hop < MAX_REDIRECTS ? redirectTarget(url, prepared.method, response) : null;
       if (next === null) return sentWith(response, rendered);
       url = next;
     }
   }
 
   const request = async (path: string, call: RequestOptions = {}): Promise<ProviderResponse> => {
-    // The call's options read once, its headers too: the ones checked before the token are the ones sent.
-    const options = { ...call, ...(call.headers && { headers: { ...call.headers } }) };
-    const { url: baseUrl, origin, values } = based();
+    // The call and the app's values and headers, each read once, here: what is checked below is what every hop, retry and
+    // renewal sends, and nothing of the caller's is read once the token is. A later call reads them again.
+    const { method = 'GET', query = {}, headers: own = {}, idempotent, signal, json, form } = call;
+    const values = readValues(entry, input.values); // every declared URL well formed, the hosts one: before a base is used
+    const { url: baseUrl, origin } = based(values);
     const url = new URL(baseUrl + path);
     // The credential never leaves the base's origin, the first request included (`https://api.x.test` + `@evil.test`).
     if (url.origin !== origin) throw new TypeError('url_outside_origin');
     // A path is read after the base, so one without its `/` would run into the base's last segment (`/v1users`).
     if (path !== '' && !path.startsWith('/') && !path.startsWith('?')) throw new TypeError('url_path_relative');
     // A call holds one body: an untyped caller's second would go out under the other's type.
-    if ([options.json, options.form].every(body => body !== undefined)) throw new ProviderHttpError('request_failed', null);
-    for (const [key, value] of Object.entries(options.query ?? {})) url.searchParams.set(key, value);
+    if ([json, form].every(body => body !== undefined)) throw new ProviderHttpError('request_failed', null);
+    for (const [key, value] of Object.entries(query)) url.searchParams.set(key, value);
     // A next link may echo a query credential: `beforeRequest` never sees one.
     for (const name of queried) url.searchParams.delete(name);
-    headersOf(options);
+    // The body as the bytes sent; the entry's headers, the app's, the call's, then the body's type (JSON's unless one is set).
+    const body = form !== undefined ? new URLSearchParams(form).toString() : json === undefined ? undefined : JSON.stringify(json);
+    checkCredential(entry, values); // its templates and its header
+    filledHeaders(entry, values, beforeSave, 'client'); // every other value first, before the client id is read
+    const headers = headerSet(filledHeaders(entry, values, beforeSave, input.clientId), Object.entries(input.headers ?? {}), Object.entries(own));
+    if (form !== undefined) headers.set('content-type', 'application/x-www-form-urlencoded;charset=UTF-8');
+    else if (json !== undefined && !headers.has('content-type')) headers.set('content-type', 'application/json');
+    // A GET is a read unless the caller says otherwise (an operation declared a write).
+    const prepared = { method, headers, body, limit: (idempotent ?? method === 'GET') && !signal ? retry.limit : 0, signal };
     await input.beforeRequest?.(new URL(url));
-    const sendAs = (bearer: string) => follow(url, bearer, credentialOf(entry, bearer, values), options);
+    const sendAs = (bearer: string) => follow(url, bearer, credentialOf(entry, bearer, values), prepared);
     const bearer = await token();
     const response = await sendAs(bearer);
     // A 401 a rate-limit rule marks is a limit, not a refused token: never renewed and sent before its stated time. One
@@ -475,7 +478,7 @@ export function createClient(entry: Entry, input: HttpOptions, beforeSave = fals
     return { data: responseJson(entry, response), headers: response.headers };
   };
   return {
-    get baseUrl() { return based().url; },
+    get baseUrl() { return (base ?? based(readValues(entry, input.values))).url; },
     request,
     answer,
     async json(path, options) { return (await answer(path, options)).data; },

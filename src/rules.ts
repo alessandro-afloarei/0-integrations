@@ -243,6 +243,9 @@ export function readValues(entry: Entry, given: Values = {}): Values {
     .filter(name => Object.hasOwn(given, name)).map(name => [name, given[name]]));
 }
 
+/** A caller's list read once: its length, then each item (an iterator reads the length again at every step). */
+export const listOf = <T>(list: readonly T[]): T[] => Array.from({ length: list.length }, (_, index) => list[index] as T);
+
 /** Replaces each `{name}` with a string or a finite number; anything else throws, naming `where` and the key. */
 export function fill(template: Template, lookup: (name: string) => unknown, where: string): string {
   return template.replaceAll(PLACEHOLDER, (_, name: string) => {
