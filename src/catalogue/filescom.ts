@@ -1,10 +1,9 @@
 import { defineProvider } from '../catalogue.js';
 
 /** Files.com on the site's own host, with an API key. A Files Only key works on files and folders alone, and a path
- * restriction keeps it to one folder; a site-wide Full Access key acts as a Site Administrator. The answers'
- * `download_uri`, `direct_connection_info` (its `direct_uri` and `ca_pem`), previews and custom metadata are left out,
- * and so are identify's `key`, `aws_access_key_id` and `aws_secret_key`, the key itself:
- * https://www.files.com/docs/security/authentication-and-credentials/api-keys */
+ * restriction keeps it to one folder; a site-wide Full Access key acts as a Site Administrator
+ * (https://www.files.com/docs/security/authentication-and-credentials/api-keys). The answers' `download_uri`,
+ * `direct_connection_info` (its `direct_uri` and `ca_pem`), previews and custom metadata are left out. */
 const ref = 'https://developers.files.com/rest/files/files/';
 const path = { path: { in: 'path', type: 'string', required: true, segments: true,
   description: 'The path, its folders split by `/`, with no `/` at either end.' } } as const;
@@ -21,7 +20,8 @@ export const filescom = defineProvider({
   // https://developers.files.com/rest/overview/errors/ (the error's `type`, and a 429 to slow down on)
   http: { baseUrl: 'https://{subdomain}.files.com/api/rest/v1', host: '*.files.com', retry: {} },
   errors: { detail: 'type' },
-  // https://developers.files.com/rest/resources/developers/api-keys/: the key's own record names its site.
+  // https://developers.files.com/rest/resources/developers/api-keys/: the key's own record names its site. Its `key`,
+  // `aws_access_key_id` and `aws_secret_key`, the key itself, are left out.
   identify: { request: { path: '/api_key' }, id: 'site_id', name: 'site_name' },
   operations: {
     'files.get': { docs: ref, path: '/file_actions/metadata/{path}', params: path, result: file },

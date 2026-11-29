@@ -12,6 +12,7 @@ export const linodeobjects = defineProvider({
   // The login server "follows the methodology explained in RFC 6749", whose authorization request carries `response_type`.
   auth: [{ kind: 'oauth2', authorizeUrl: 'https://login.linode.com/oauth/authorize', tokenUrl: 'https://login.linode.com/oauth/token',
     authorizeParams: { response_type: 'code' } },
+  // "you shall not … share your Account authentication" without consent: https://www.akamai.com/legal/msa
   { kind: 'key', fields: [{ name: 'personalAccessToken', title: 'Personal access token', secret: true,
     help: 'A personal access token for your own account, with Read Only access to Object Storage, made in Cloud Manager under your profile, then API Tokens.' }] }],
   scopes: { default: ['object_storage:read_only'] },

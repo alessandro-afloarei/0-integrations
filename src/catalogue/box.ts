@@ -23,8 +23,10 @@ export const box = defineProvider({
   identify: { request: { path: '/users/me' }, id: 'id', name: ['name', 'login'] },
   // The last page's `next_marker` is null: https://developer.box.com/guides/api-calls/pagination/marker-based
   paging: { marker: { kind: 'cursor', next: 'next_marker', send: { query: 'marker' } } },
-  // Signed over the body and then the delivery's timestamp, which must be at most ten minutes old; the body's `id` stays
-  // the same when Box retries: https://developer.box.com/guides/webhooks/v2/signatures-v2
+  // Signed over the body and then the delivery's timestamp, which must be at most ten minutes old:
+  // https://developer.box.com/guides/webhooks/v2/signatures-v2
+  // The body's `id`: "When Box retries a webhook, this ID does not change":
+  // https://developer.box.com/guides/webhooks/v2
   webhook: { kind: 'hmac', header: 'box-signature-primary', signed: '{body}{timestamp}', encoding: 'base64',
     timestamp: { header: 'box-delivery-timestamp', unit: 'iso8601', toleranceSeconds: 600 }, deliveryId: { body: ['id'] } },
   operations: {

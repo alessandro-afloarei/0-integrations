@@ -19,7 +19,7 @@ export const frameio = defineProvider({
   categories: ['storage'],
   // A Web App credential's token and revoke requests carry "Authorization: Basic Base64(clientId:clientSecret)";
   // `offline_access` returns a refresh token.
-  // https://developer.adobe.com/developer-console/docs/guides/authentication/UserAuthentication/ims/
+  // https://developer.adobe.com/developer-console/docs/guides/authentication/UserAuthentication/ims
   auth: [{ kind: 'oauth2', authorizeUrl: `${ims}/authorize/v2`, tokenUrl: `${ims}/token/v3`, clientAuth: 'basicRaw',
     authorizeParams: { response_type: 'code' } }],
   scopes: { default: ['openid', 'email', 'profile', 'offline_access', 'additional_info.roles'] },

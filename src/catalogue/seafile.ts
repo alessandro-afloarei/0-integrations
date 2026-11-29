@@ -2,23 +2,24 @@ import { defineProvider } from '../catalogue.js';
 
 /** Seafile on the person's own server: their email and password ask for an account token, which reaches every library
  * the account can, shared and group ones too. Downloads and uploads go through links the server answers, and are not
- * declared. The answers' `avatar_url` and `creator_avatar_url` are left out. A 429 asks for a backoff:
- * https://seafile-api.readme.io/reference/errors
- * Not for SeafilePlus Cloud, "a SaaS provided by Seafile" (https://www.seafile.com/en/product/seafile_plus_cloud/), whose
- * terms say "Don’t share your account credentials" (https://www.seafile.com/en/terms_of_service/): this sign-in keeps
- * the password with the app, to ask for a new token. An account with two-factor authentication cannot connect: the
- * one-time code, "only needed if 2FA is activated for your account", cannot be asked for each new token. */
+ * declared. The answers' `avatar_url` and `creator_avatar_url` are left out. Not for SeafilePlus Cloud or an account
+ * with two-factor authentication. */
 const ref = 'https://seafile-api.readme.io/reference/';
 const repo = { repo_id: { in: 'path', type: 'string', required: true, description: "The library's id." } } as const;
 
 export const seafile = defineProvider({
   id: 'seafile', name: 'Seafile', docs: `${ref}authentication`,
   categories: ['storage'],
+  // Not for SeafilePlus Cloud, "a SaaS provided by Seafile" (https://www.seafile.com/en/product/seafile_plus_cloud/),
+  // whose terms say "Don’t share your account credentials" (https://www.seafile.com/en/terms_of_service/): this sign-in
+  // keeps the password with the app, to ask for a new token. An account with two-factor authentication cannot connect:
+  // the one-time code, "only needed if 2FA is activated for your account", cannot be asked for each new token.
   fields: [{ name: 'server', title: 'Seafile server', help: 'The host name of your own Seafile server, version 11.0 or later, such as seafile.example.com, with no port or path. The server must answer on HTTPS with a publicly trusted certificate: one reached on another port (such as 8000 or 8082 with no proxy in front), under a path, on plain HTTP or with a self-signed certificate cannot connect. Not for a SeafilePlus Cloud account, or an account with two-factor authentication.' },
     { name: 'username', title: 'Email' }, { name: 'password', title: 'Password', secret: true }],
   // https://seafile-api.readme.io/reference/post_api2-auth-token
   auth: [{ kind: 'token', request: { url: 'https://{server}/api2/auth-token/', json: true, token: 'token',
     body: { username: '{username}', password: '{password}' } } }],
+  // A 429 asks for a backoff: https://seafile-api.readme.io/reference/errors
   http: { baseUrl: 'https://{server}', host: '*', retry: {} },
   paging: { history: { kind: 'cursor', next: 'next_start_commit', send: { query: 'commit_id' } } },
   // `email` is the account's unchangeable user id (https://seafile-api.readme.io/reference/terms), not its address.

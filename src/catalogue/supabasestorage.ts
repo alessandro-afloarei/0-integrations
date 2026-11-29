@@ -1,9 +1,9 @@
 import { defineProvider } from '../catalogue.js';
 
 /** Supabase Storage: a project's secret key on the `apikey` header, for a server only: it bypasses Row Level Security
- * and reaches every bucket and object of the project (https://supabase.com/docs/guides/api/api-keys). Identify checks it
- * on the bucket list. A bucket's owner is left out; a download hands over the object's bytes, never a link. An app the
- * account holder connects is one of the agents its terms let use the service: https://supabase.com/terms */
+ * and reaches every bucket and object of the project (https://supabase.com/docs/guides/api/api-keys). Identify checks
+ * it on the bucket list. A bucket's owner is left out; a download hands over the object's bytes, never a link. An app
+ * the account holder connects is one of the agents its terms let use the service: https://supabase.com/terms */
 const ref = 'https://supabase.github.io/storage/';
 const object = { bucketName: { in: 'path', type: 'string', required: true },
   path: { in: 'path', type: 'string', required: true, segments: true, description: "The object's path in the bucket, its folders split by `/`." } } as const;
