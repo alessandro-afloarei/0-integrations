@@ -15,6 +15,15 @@ header, Basic or the query, the base filled from `values` with the engine's own 
 alone: identify makes the value). For a `token` entry, `key` is the value of its secret field (a client secret, a
 password); for an OAuth 2 entry, the access token its token URL gives.
 
+A signed entry's (`send: { sigv4 }`) `key` is its secret access key: every request, before any route, is 403
+`<Error><Code>SignatureDoesNotMatch</Code></Error>` unless its `authorization` names the kit's access key id, the
+region filled from `values`, `s3` and the day of `x-amz-date`, that time is within five minutes of now,
+`x-amz-content-sha256` is the received body's SHA-256, `host`, `content-type` when received and every `x-amz-*`
+received are signed, and the signature, recomputed from the request as received (its path and query read as the
+provider reads them, decoded and encoded again; `host` from its URL), matches. An `xml` entry's answers are written as
+XML from the same values: each key an element, a list's items its element repeated, a leaf its text escaped, the
+cursor absent on the last page, an error `<Error><Code>…</Code></Error>`.
+
 - Identify's request answers `account`, or by default `kit-account` at the answer paths of `identify.id` and
   `kit-name` at those of `name`: every path a template reads (`'{org.id}/{user.id}'`), else the first of a list.
 - A `token` entry's token request answers `kit-token` (at its `token` path), `expires_in` and, at every
@@ -155,11 +164,20 @@ Beside the sweep, `e2e/mechanisms/` holds one file per engine concern that only 
 - `bodies`: chunks, compression, a body cut midway, a reset retried on a read alone, error bodies past 10 MiB;
 - `time`: a timeout and an abort that close the socket, a stated wait, a wait past the cap, pacing;
 - `webhook-bytes`: a delivery verified over the bytes sent, and a body past the app's cap left unread;
-- `guard`: with no fetch of the app's, a typed host on the loopback refused before anything is sent.
+- `guard`: with no fetch of the app's, a typed host on the loopback refused before anything is sent;
+- `signature`: a signed request recomputed from the request line, headers and body a loopback server received, its
+  path and query in the encoded form signed, a retry signed again with its own date, another origin never sent;
+- `xml`: S3's own pages read as lists of one, three and none to the absent token, a DOCTYPE refused, `SlowDown` retried.
 
 The 429 step plays the first operation the engine reads as a read: its `kind`, else a GET; a POST or a GraphQL read
 included. A sign-in with no operation is not refreshed through the app, and one with no read (every operation a write,
 such as a call that spends credits) is not sent a 429: the sweep names each such step as skipped, with its reason.
+
+The signature step changes one signed part after signing (a path byte or a body byte, through a fetch wrapper the app
+is given for one call) and expects `rejected` with no retry; the 429 step's retried call is signed again with a fresh
+date; the kit's stand-in secret appears in no recorded request, raw, base64 or hex. A path value the URL parser leaves
+raw (`'`, `(`, `*`) is sent first, and answered: it goes in the form signed. While the catalogue holds no signed entry,
+the sweep plays one of S3's shape declared beside it.
 
 The sweep cannot catch a wrong fact. It runs each entry against a fake derived from that same entry, so where an entry
 is wrong but agrees with itself (a path, a method, a host, a header name, where the credential goes, a parameter's name
