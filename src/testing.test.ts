@@ -312,18 +312,18 @@ describe('fakeProvider', () => {
       operations: { 'objects.download': { path: '/object/{bucket}/{path}', result: 'bytes', params: { bucket: { in: 'path', type: 'string', required: true },
         path: { in: 'path', type: 'string', required: true, segments: true } } } } });
     const seen: unknown[] = [];
-    const { fetch, calls } = fakeFetch(fakeProvider(stored, { key: 'k' }));
-    const answer = await client(stored, { token: 'k', fetch }).objects.download({ bucket: 'b', path: 'a b/c%/d.txt' });
+    const { fetch, calls } = fakeFetch(fakeProvider(stored, { key: 'kit-key' }));
+    const answer = await client(stored, { token: 'kit-key', fetch }).objects.download({ bucket: 'b', path: 'a b/c%/d.txt' });
     expect([answer.status, answer.headers.get('content-type'), answer.headers.get('content-length'), await answer.text()])
       .toEqual([200, 'application/octet-stream', '9', 'kit-bytes']);
-    expect(calls.map(call => [call.url, call.headers.authorization])).toEqual([['https://api.stored.test/v1/object/b/a%20b/c%25/d.txt', 'Bearer k'],
+    expect(calls.map(call => [call.url, call.headers.authorization])).toEqual([['https://api.stored.test/v1/object/b/a%20b/c%25/d.txt', 'Bearer kit-key'],
       ['https://download.kit.test/v1/object/b/a%20b/c%25/d.txt?kit-download=0', undefined]]);
-    const sent = await fetch('https://download.kit.test/v1/object/b/x', { headers: { authorization: 'Bearer k' } });
+    const sent = await fetch('https://download.kit.test/v1/object/b/x', { headers: { authorization: 'Bearer kit-key' } });
     expect([sent.status, await sent.json()]).toEqual([400, { error: 'credential_sent' }]);
     // A segments value's `/` goes as itself: one sent encoded matches no route.
-    await expect(fetch('https://api.stored.test/v1/object/b/a%2Fb', { headers: { authorization: 'Bearer k' } })).rejects.toThrow('no route');
-    const own = fakeFetch(fakeProvider(stored, { key: 'k', operations: { 'objects.download': call => { seen.push(call.path); return new Response('own'); } } }));
-    await expect((await client(stored, { token: 'k', fetch: own.fetch }).objects.download({ bucket: 'b', path: 'a b/c%/d.txt' })).text()).resolves.toBe('own');
+    await expect(fetch('https://api.stored.test/v1/object/b/a%2Fb', { headers: { authorization: 'Bearer kit-key' } })).rejects.toThrow('no route');
+    const own = fakeFetch(fakeProvider(stored, { key: 'kit-key', operations: { 'objects.download': call => { seen.push(call.path); return new Response('own'); } } }));
+    await expect((await client(stored, { token: 'kit-key', fetch: own.fetch }).objects.download({ bucket: 'b', path: 'a b/c%/d.txt' })).text()).resolves.toBe('own');
     expect(seen).toEqual([{ bucket: 'b', path: 'a b/c%/d.txt' }]);
   });
 
@@ -334,22 +334,22 @@ describe('fakeProvider', () => {
         params: { fileName: { in: 'form', type: 'string', required: true }, file: { in: 'form', type: 'bytes', required: true }, overwrite: { in: 'form', type: false, required: true },
           note: { in: 'form', type: 'string' } } } } });
     const seen: unknown[] = [];
-    const { fetch } = fakeFetch(fakeProvider(parted, { key: 'k' }));
-    const api = client(parted, { token: 'k', fetch });
+    const { fetch } = fakeFetch(fakeProvider(parted, { key: 'kit-key' }));
+    const api = client(parted, { token: 'kit-key', fetch });
     await expect(api.files.create({ fileName: 'n', file: new File(['kit-bytes'], 'f.txt'), overwrite: false, note: 'x' })).resolves.toEqual({ id: 'kit-1' });
     await expect(api.files.create({ fileName: 'n', file: new File([], 'f.txt'), overwrite: false })).rejects.toMatchObject({ code: 'request_failed', status: 400 });
     const send = (parts: [string, string | Blob][]) => {
       const form = new FormData();
       for (const [name, value] of parts) form.append(name, value);
-      return fetch('https://api.parted.test/files', { method: 'POST', body: form, headers: { authorization: 'Bearer k' } });
+      return fetch('https://api.parted.test/files', { method: 'POST', body: form, headers: { authorization: 'Bearer kit-key' } });
     };
     const file = new File(['kit-bytes'], 'f.txt');
     expect((await send([['file', file], ['fileName', 'n'], ['overwrite', 'false']])).status).toBe(400);
     expect((await send([['fileName', 'n'], ['overwrite', 'false']])).status).toBe(400);
     expect((await send([['fileName', 'n'], ['file', 'kit-bytes'], ['overwrite', 'false']])).status).toBe(400);
     expect((await send([['fileName', 'n'], ['file', file], ['overwrite', 'false']])).status).toBe(200);
-    const own = fakeFetch(fakeProvider(parted, { key: 'k', operations: { 'files.create': call => { seen.push(call.body); return { id: 'own' }; } } }));
-    await client(parted, { token: 'k', fetch: own.fetch }).files.create({ fileName: 'n', file: new File(['kit-bytes'], 'f.txt'), overwrite: false });
+    const own = fakeFetch(fakeProvider(parted, { key: 'kit-key', operations: { 'files.create': call => { seen.push(call.body); return { id: 'own' }; } } }));
+    await client(parted, { token: 'kit-key', fetch: own.fetch }).files.create({ fileName: 'n', file: new File(['kit-bytes'], 'f.txt'), overwrite: false });
     const [body] = seen as Record<string, unknown>[];
     expect([Object.keys(body ?? {}), body?.fileName, body?.file instanceof File, body?.overwrite]).toEqual([['fileName', 'file', 'overwrite'], 'n', true, 'false']);
   });
@@ -360,15 +360,15 @@ describe('fakeProvider', () => {
       operations: { 'objects.create': { method: 'POST', kind: 'write', path: '/object/{path}', result: { Key: 'string' },
         params: { path: { in: 'path', type: 'string', required: true, segments: true }, file: { in: 'body', type: 'bytes', required: true } } },
       'objects.download': { path: '/object/authenticated/{path}', result: 'bytes', params: { path: { in: 'path', type: 'string', required: true, segments: true } } } } });
-    const { fetch } = fakeFetch(fakeProvider(rawly, { key: 'k' }));
-    const api = client(rawly, { token: 'k', fetch });
+    const { fetch } = fakeFetch(fakeProvider(rawly, { key: 'kit-key' }));
+    const api = client(rawly, { token: 'kit-key', fetch });
     await expect(api.objects.create({ path: 'a/b.bin', file: new Blob([new Uint8Array([0, 255])], { type: 'application/pdf' }) })).resolves.toEqual({ Key: 'kit-1' });
     await expect(api.objects.create({ path: 'a/b.bin', file: new Blob([]) })).rejects.toMatchObject({ code: 'request_failed', status: 400 });
     expect([...new Uint8Array(await (await api.objects.download({ path: 'a/b.bin' })).arrayBuffer())]).toEqual([0, 255]);
     await expect((await api.objects.download({ path: 'other' })).text()).resolves.toBe('kit-bytes');
     const seen: number[][] = [];
-    const own = fakeFetch(fakeProvider(rawly, { key: 'k', operations: { 'objects.create': call => { seen.push([...call.bytes]); return { Key: 'own' }; } } }));
-    await client(rawly, { token: 'k', fetch: own.fetch }).objects.create({ path: 'a', file: new Blob([new Uint8Array([0, 255])]) });
+    const own = fakeFetch(fakeProvider(rawly, { key: 'kit-key', operations: { 'objects.create': call => { seen.push([...call.bytes]); return { Key: 'own' }; } } }));
+    await client(rawly, { token: 'kit-key', fetch: own.fetch }).objects.create({ path: 'a', file: new Blob([new Uint8Array([0, 255])]) });
     expect(seen).toEqual([[0, 255]]);
   });
 
