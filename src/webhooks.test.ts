@@ -1358,11 +1358,43 @@ test.each([['`byteLength`', 'byteLength', { get: () => 1 }], ['`slice`', 'slice'
   expect(counted(isoBody, { ...delivery, rawBody: rawBody as unknown as Uint8Array }, () => memory.fill(0))).toEqual(verifiedOnce);
 });
 
+/** Resizable memory, past this package's `lib`: an `ArrayBuffer` that `resize` shrinks or grows, and a
+ * `SharedArrayBuffer` that another thread may `grow`. */
+const resizable = (length: number) => new (ArrayBuffer as unknown as new (length: number, options: { maxByteLength: number }) =>
+  ArrayBuffer & { resize: (length: number) => void })(length, { maxByteLength: 256 });
+const growable = (length: number) => new (SharedArrayBuffer as unknown as new (length: number, options: { maxByteLength: number }) =>
+  SharedArrayBuffer)(length, { maxByteLength: 256 });
+/** `bytes` in `memory`, seen through a Uint8Array that tracks its length. */
+const viewOver = (memory: ArrayBufferLike, bytes: Uint8Array) => { const view = new Uint8Array(memory); view.set(bytes); return view; };
+
 test.each([['a Proxy of an ArrayBuffer', (bytes: Uint8Array) => new Proxy(Uint8Array.from(bytes).buffer, {})],
-  ['a SharedArrayBuffer', (bytes: Uint8Array) => { const shared = new SharedArrayBuffer(bytes.byteLength); new Uint8Array(shared).set(bytes); return shared; }]] as const)(
+  ['a SharedArrayBuffer', (bytes: Uint8Array) => { const shared = new SharedArrayBuffer(bytes.byteLength); new Uint8Array(shared).set(bytes); return shared; }],
+  ['a Uint8Array over a SharedArrayBuffer', (bytes: Uint8Array) => viewOver(new SharedArrayBuffer(bytes.byteLength), bytes)],
+  ['a Uint8Array tracking the length of a growable SharedArrayBuffer', (bytes: Uint8Array) => viewOver(growable(bytes.byteLength), bytes)],
+  ['a Buffer over a SharedArrayBuffer', (bytes: Uint8Array) => Buffer.from(viewOver(new SharedArrayBuffer(bytes.byteLength), bytes).buffer)]] as const)(
   'hostile: %s is false before the secret is read: zero secret reads and zero requests', (_name, as) => {
   const delivery = bodySigned(`{"timestamp":"${iso(now * 1000)}"}`);
   expect(counted(isoBody, { ...delivery, rawBody: as(delivery.rawBody) as unknown as Uint8Array })).toEqual(refusedBeforeSecret);
+});
+
+test('a view over a resizable ArrayBuffer is copied by the range it has when the body is read, never throwing: tracking its length and shrunk to the signed bytes by a getter of the declaration, it reads what remains (true); grown and rewritten once the secret is read, it changes nothing (true); shrunk below its range, fixed or tracking, it reads as empty (false from the signature); each with one secret read and zero requests', () => {
+  const raw = `{"timestamp":"${iso(now * 1000)}"}`;
+  const bytes = Buffer.from(raw);
+  const delivery = bodySigned(raw);
+  const resizingOn = (memory: { resize: (length: number) => void }, length: number) => Object.defineProperty<Webhook>({ ...isoBody }, 'header',
+    { enumerable: true, get: () => { memory.resize(length); return 'x-signature'; } });
+  const longer = resizable(bytes.length + 4);
+  const shrunk = counted(resizingOn(longer, bytes.length), { ...delivery, rawBody: viewOver(longer, Buffer.concat([bytes, Buffer.from('XXXX')])) });
+  const exact = resizable(bytes.length);
+  const tracking = viewOver(exact, bytes);
+  const grown = counted(isoBody, { ...delivery, rawBody: tracking }, () => { exact.resize(bytes.length * 2); tracking.fill(0x7b); });
+  const outOfRange = (view: (memory: ArrayBuffer) => Uint8Array) => {
+    const memory = resizable(bytes.length + 4);
+    new Uint8Array(memory).set(bytes, 4);
+    return counted(resizingOn(memory, 2), { ...delivery, rawBody: view(memory) });
+  };
+  expect([shrunk, grown, outOfRange(memory => new Uint8Array(memory, 4, bytes.length)), outOfRange(memory => new Uint8Array(memory, 4))])
+    .toEqual([verifiedOnce, verifiedOnce, refusedAfterSignature, refusedAfterSignature]);
 });
 
 test('a detached ArrayBuffer reads as an empty body, as a detached view does: true for the HMAC of no bytes, with one secret read and zero requests', () => {

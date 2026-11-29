@@ -648,9 +648,16 @@ describe('verifyWebhook reads its declaration once, before the secret keys the s
     ['a Proxy of a Uint8Array', (bytes: Uint8Array) => new Proxy(Uint8Array.from(bytes), {})],
     ['a Proxy of an ArrayBuffer', (bytes: Uint8Array) => new Proxy(Uint8Array.from(bytes).buffer, {})],
     ['a SharedArrayBuffer', (bytes: Uint8Array) => { const shared = new SharedArrayBuffer(bytes.byteLength); new Uint8Array(shared).set(bytes); return shared; }],
+    ['a Uint8Array over a SharedArrayBuffer', (bytes: Uint8Array) => { const view = new Uint8Array(new SharedArrayBuffer(bytes.byteLength)); view.set(bytes); return view; }],
+    ['a Uint8Array tracking the length of a growable SharedArrayBuffer', (bytes: Uint8Array) => {
+      const view = new Uint8Array(new (SharedArrayBuffer as unknown as new (length: number, options: { maxByteLength: number }) => SharedArrayBuffer)(
+        bytes.byteLength, { maxByteLength: 256 }));
+      view.set(bytes);
+      return view;
+    }],
     ['a DataView', (bytes: Uint8Array) => new DataView(Uint8Array.from(bytes).buffer)], ['a Uint16Array', (bytes: Uint8Array) => new Uint16Array(bytes)],
     ['a String object', (bytes: Uint8Array) => new String(Buffer.from(bytes).toString())], ['null', () => null]] as const)(
-    'hostile: a body that is %s, no Uint8Array, no ArrayBuffer and no string, is false, its handshake null and its delivery id null, before the secret is read: zero secret reads and zero requests', async (_name, as) => {
+    'hostile: a body that is %s, no Uint8Array or ArrayBuffer of memory no other thread may change and no string, is false, its handshake null and its delivery id null, before the secret is read: zero secret reads and zero requests', async (_name, as) => {
     const challenged = { kind: 'hmac', header: 'x-signature', deliveryId: { body: ['type'] },
       challenge: { when: { path: 'type', equals: 'url_verification' }, echo: 'challenge' } } as const;
     const { secret, request: sent } = fakeDelivery(challenged, { url: 'https://app.test/hook', body: { type: 'url_verification' }, challenge: true });

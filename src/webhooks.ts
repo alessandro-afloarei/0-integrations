@@ -28,28 +28,29 @@ const sha256 = (value: string) => createHash('sha256').update(value).digest();
 /** The platform's own typed array getters, taken once: each reads a view's internal slots, never a property, `valueOf`,
  * `Symbol.toPrimitive`, species or method that the view or its class defines; the tag is undefined on anything that is
  * no typed array (a Proxy of one included). */
-const { byteLength, [Symbol.toStringTag]: tag } = Object.getOwnPropertyDescriptors(Object.getPrototypeOf(Uint8Array.prototype) as Uint8Array);
+const { buffer, byteOffset, byteLength, [Symbol.toStringTag]: tag } =
+  Object.getOwnPropertyDescriptors(Object.getPrototypeOf(Uint8Array.prototype) as Uint8Array);
 /** `ArrayBuffer.prototype.byteLength`, taken once: it reads the buffer's own slot, whatever a subclass defines. */
 const { byteLength: bufferLength } = Object.getOwnPropertyDescriptors(ArrayBuffer.prototype);
 /** A delivery's body as bytes in memory of its own, or null when it is no `Uint8Array` (a `Buffer` is one), no
  * `ArrayBuffer` and no string (an app in JavaScript may pass either: a fetch handler holds the first, a string is read as
- * its UTF-8). `set` copies a `Uint8Array` source by its slots into a new buffer, and an `ArrayBuffer` through a view the
- * engine makes over it, so what the app later writes to memory it shares, or what a subclass overrides, never reaches
- * the copy. */
+ * its UTF-8). The memory and its range are read once by the platform's getters, and copied through a view of that fixed
+ * range that the engine makes, so what the app later writes to memory it shares, or what a subclass overrides, never
+ * reaches the copy, and a buffer resized later cannot change the length copied. A view over a resizable buffer is read
+ * at the range it has when the body is read: tracking the buffer's length, what remains of it; shrunk below its range,
+ * empty, as a detached one is. Nothing here runs the app's code, and no range read can lie outside its memory: no body
+ * throws. */
 function bodyBytes(body: unknown): Buffer | null {
   if (typeof body === 'string') return Buffer.from(body);
-  // The platform's brand check: false for a Proxy of a buffer and for a `SharedArrayBuffer`, whose memory another
-  // thread may change.
-  if (types.isArrayBuffer(body)) {
-    const copy = Buffer.alloc(bufferLength.get?.call(body) ?? 0);
-    // A detached buffer reads as empty, and a view over one is refused.
-    if (copy.byteLength > 0) copy.set(new Uint8Array(body));
-    return copy;
-  }
-  if (typeof body !== 'object' || body === null || tag.get?.call(body) !== 'Uint8Array') return null;
-  const copy = Buffer.alloc(byteLength.get?.call(body) ?? 0);
-  // A detached view reads as empty, and `set` refuses one.
-  if (copy.byteLength > 0) copy.set(body as Uint8Array);
+  const view = typeof body === 'object' && body !== null && tag.get?.call(body) === 'Uint8Array';
+  const memory: unknown = view ? buffer.get?.call(body) : body;
+  // The platform's brand check: false for a Proxy of a buffer and for a `SharedArrayBuffer`, bare or under a view,
+  // whose memory another thread may change, or grow between the reading of its length and the copy.
+  if (!types.isArrayBuffer(memory)) return null;
+  const [offset, length] = view ? [byteOffset.get?.call(body) ?? 0, byteLength.get?.call(body) ?? 0] : [0, bufferLength.get?.call(memory) ?? 0];
+  const copy = Buffer.alloc(length);
+  // Detached, or out of its range, the body reads as empty and no view is made.
+  if (length > 0) copy.set(new Uint8Array(memory, offset, length));
   return copy;
 }
 /** Standard Webhooks read as the HMAC it is: `<set>-signature` lists `v1,<base64>` pieces with spaces between, over
