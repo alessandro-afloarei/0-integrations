@@ -2303,6 +2303,60 @@ describe("a download's redirect to another origin", () => {
     expect({ ...reads, requests: [blocked.calls.length, forged.calls.length, ...calls] }).toEqual({ token: 5, requests: [2, 2, 2, 2, 2] });
   });
 
+  test.each([['the HTTP dependency\'s own error around a 404', () => new HTTPError(new Response('tok', { status: 404 }), new Request(SIGNED), {} as ConstructorParameters<typeof HTTPError>[2])],
+    ['a revoked Proxy', revoked], ['an object whose getters throw', () => Object.create(null, Object.fromEntries(['name', 'message', 'response', 'status'].map(key => [key, { get: trap }]))) as unknown],
+    ['a string', () => 'stopped'], ['undefined', () => undefined]] as [string, () => unknown][])(
+    "hostile: a caller's abort on the other host's hop whose reason is %s, the hop's fetch rejecting with that same value, is the caller's abort, unavailable with no status: one token read, two requests", async (_, make) => {
+      const { reads, token } = counted();
+      const controller = new AbortController();
+      const reason = make();
+      const fake = routes(moved(SIGNED), ['https://signed.files.test', () => { controller.abort(reason); throw reason; }]);
+      const error: unknown = await client(drive, { token, fetch: fake.fetch }).items.download({ id: 'i1' }, { signal: controller.signal }).then(() => 'answered', (caught: unknown) => caught);
+      expect(error).toEqual(new ProviderHttpError('unavailable', null));
+      expect({ ...reads, requests: fake.calls.length }).toEqual({ token: 1, requests: 2 });
+    });
+
+  test("hostile: a caller's abort already made when the redirect away arrives sends nothing to the other host: one token read, one request", async () => {
+    const { reads, token } = counted();
+    const controller = new AbortController();
+    const reason = new HTTPError(new Response('tok', { status: 404 }), new Request(SIGNED), {} as ConstructorParameters<typeof HTTPError>[2]);
+    // Aborted as the engine reads the redirect's Location, once the provider's hop has answered and before the next starts.
+    const fake = routes(() => {
+      const redirect = moved(SIGNED)();
+      const get = redirect.headers.get.bind(redirect.headers);
+      Object.defineProperty(redirect.headers, 'get', { value: (name: string) => { if (name === 'location') controller.abort(reason); return get(name); } });
+      return redirect;
+    });
+    await expect(client(drive, { token, fetch: fake.fetch }).items.download({ id: 'i1' }, { signal: controller.signal })).rejects.toMatchObject({ code: 'unavailable', status: null });
+    expect({ ...reads, requests: fake.calls.map(call => call.url) }).toEqual({ token: 1, requests: [`${BASE}/items/i1/content`] });
+  });
+
+  test("a caller's abort after the other host's body was handed over still stops that body, through a signal the engine made, never the caller's own or its reason: one token read, two requests", async () => {
+    const { reads, token } = counted();
+    const controller = new AbortController();
+    const seen: AbortSignal[] = [];
+    const fake = routes(moved(SIGNED), ['https://signed.files.test', () => new Response('unused')]);
+    const fetch: typeof globalThis.fetch = async (input, init) => {
+      const request = new Request(input, init);
+      if (new URL(request.url).origin === new URL(BASE).origin) return fake.fetch(input, init);
+      await fake.fetch(input, init);
+      seen.push(request.signal);
+      return new Response(new ReadableStream({ start(stream) {
+        stream.enqueue(new TextEncoder().encode('bytes'));
+        request.signal.addEventListener('abort', () => { stream.error(request.signal.reason); });
+      } }));
+    };
+    const answer = await client(drive, { token, fetch }).items.download({ id: 'i1' }, { signal: controller.signal });
+    const reader = answer.body?.getReader();
+    expect(Buffer.from((await reader?.read())?.value ?? []).toString()).toBe('bytes');
+    const reason = new Error('stopped by the app');
+    controller.abort(reason);
+    const stopped: unknown = await reader?.read().then(() => 'read', (caught: unknown) => caught);
+    expect({ aborted: stopped instanceof DOMException && stopped.name === 'AbortError', callers: stopped === reason || seen[0]?.reason === reason })
+      .toEqual({ aborted: true, callers: false });
+    expect({ ...reads, requests: fake.calls.length }).toEqual({ token: 1, requests: 2 });
+  });
+
   test("a 2xx the other host answers is handed over as it is, never read by the entry's error rules: one token read, two requests", async () => {
     const { reads, token } = counted();
     const marked = defineProvider({ ...drive, errors: { failed: { header: 'x-failed' }, rules: [{ when: { header: 'x-failed' }, code: 'rejected' }] } });

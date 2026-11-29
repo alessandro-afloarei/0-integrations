@@ -533,6 +533,33 @@ export function createClient(entry: Entry, input: HttpOptions, beforeSave = fals
     // A download's hop that has left the origin, and every hop after it, even one that comes back: a bodiless GET with
     // no header at all, sent once by the app's own fetch, else through the address guard.
     const away = { ...prepared, method: 'GET' as const, headers: new Headers(), body: undefined, limit: 0 };
+    // What another host answers or fails with is the hop's own, never the provider's: what its fetch returns is an
+    // answer, its status kept, and a 2xx is handed over unclassified; what it rejects with, of any type (an `HTTPError`
+    // around a 404 included), is marked as a rejection before the HTTP dependency can read it, and is
+    // `redirect_host_answered` with no status. Only two are kept, each known without reading or running anything of the
+    // rejection's own (its type, a getter, a prototype): the caller's abort by the caller's signal, `unavailable` as any
+    // call's abort, and the address guard's refusal by being one the guard made. Nothing of the caller's reaches the HTTP
+    // dependency either: it gets a signal the engine made, aborted with the engine's own reason as the caller's aborts.
+    const foreign = async (sent: URL): Promise<ProviderResponse> => {
+      const caller = prepared.signal;
+      const own = new AbortController();
+      const stop = () => { own.abort(); };
+      if (caller?.aborted === true) own.abort();
+      else caller?.addEventListener('abort', stop, { once: true });
+      // The link is released at once when the hop fails, is refused or answers other than a 2xx, and never for a 2xx, a
+      // download handed over whose body the caller's signal must still stop, so it lives as long as that signal: one
+      // listener a hop, on a signal the caller owns and discards, so none is kept past it or shared across calls.
+      const release = () => { caller?.removeEventListener('abort', stop); };
+      const response = await send(sent, undefined, { ...away, signal: own.signal }, rejecting(input.foreignFetch ?? guardedFetch)).catch((error: unknown) => {
+        release();
+        if (caller?.aborted === true) throw new ProviderHttpError('unavailable', null);
+        const reason = rejections.get(error as object);
+        if (refused(reason)) throw reason;
+        throw new ProviderHttpError('request_failed', null, 'redirect_host_answered');
+      });
+      if (response.status < 200 || response.status > 299) release();
+      return response;
+    };
     let url = start;
     let left = false;
     for (let hop = 0; ; hop++) {
@@ -541,18 +568,7 @@ export function createClient(entry: Entry, input: HttpOptions, beforeSave = fals
       const sent = new URL(url);
       if (!left) for (const [name, value] of query) sent.searchParams.set(name, value);
       else if (query.length > 0) sent.search = sent.search.slice(1).split('&').filter(pair => !query.some(([name]) => new URLSearchParams(pair).has(name))).join('&');
-      // What another host answers or fails with is the hop's own, never the provider's: what its fetch returns is an
-      // answer, its status kept, and a 2xx is handed over unclassified; what it rejects with, of any type (an `HTTPError`
-      // around a 404 included), is marked as a rejection before the HTTP dependency can read it, and is
-      // `redirect_host_answered` with no status. Only two are kept, each known without reading or running anything of the
-      // rejection's own (its type, a getter, a prototype): the caller's abort by the caller's signal, `unavailable` as any
-      // call's abort, and the address guard's refusal by being one the guard made.
-      const response: ProviderResponse = await (left ? send(sent, undefined, away, rejecting(input.foreignFetch ?? guardedFetch)).catch((error: unknown) => {
-        if (prepared.signal?.aborted === true) throw new ProviderHttpError('unavailable', null);
-        const reason = rejections.get(error as object);
-        if (refused(reason)) throw reason;
-        throw new ProviderHttpError('request_failed', null, 'redirect_host_answered');
-      }) : send(sent, header, prepared));
+      const response: ProviderResponse = await (left ? foreign(sent) : send(sent, header, prepared));
       const next: URL | null = hop < MAX_REDIRECTS ? redirectTarget(url, left ? 'GET' : prepared.method, response, prepared.download) : null;
       if (next === null) {
         // No refused credential, missing file or rate limit of the other host's is the provider's.
