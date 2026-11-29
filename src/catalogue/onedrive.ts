@@ -1,8 +1,9 @@
 import { defineProvider } from '../catalogue.js';
 
 /** OneDrive through Microsoft Graph on a person's delegated grant, on Microsoft's sign-in server as the `microsoft` entry
- * signs in. `Files.Read` reads the person's own files, and on a personal account the files shared with them; `User.Read`
- * lets identify read `/me`. Never `Files.ReadWrite`, which can also create sharing links. A download answers a 302 to a
+ * signs in. `Files.Read`, the narrowest read scope, reads the person's own files, and on a personal account the files
+ * shared with them; it also reads every file's content, since no scope reads metadata alone. `User.Read` lets identify
+ * read `/me`. Never `Files.ReadWrite`, which can also create sharing links. A download answers a 302 to a
  * preauthenticated URL on another host, which needs no Authorization header: the engine follows it carrying nothing the
  * call set, and never hands the link over. */
 export const onedrive = defineProvider({
