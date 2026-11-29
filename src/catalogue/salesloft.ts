@@ -1,9 +1,9 @@
 import { defineProvider } from '../catalogue.js';
 
 /** Salesloft, pages under https://developers.salesloft.com/docs/: other teams use an OAuth 2 app once Salesloft
- * allowlists it (platform/marketplace/submission-checklist/). Identify needs no scope (api/me-index/); the key, the
- * `data` envelope and paging are under platform/api-basics/ (api-key-authentication/, request-response-format/,
- * filtering-paging-sorting/); webhooks, a hex HMAC-SHA1, under platform/webhooks/delivery-headers/. */
+ * allowlists it (platform/marketplace/submission-checklist/). Identify needs no scope (api/me-index/); key, envelope,
+ * paging: platform/api-basics/ (api-key-authentication/, request-response-format/, filtering-paging-sorting/); webhooks
+ * (hex HMAC-SHA1): platform/webhooks/delivery-headers/. A person added to a cadence gets its steps: some email them. */
 const person = { id: 'integer', 'display_name?': 'string', 'email_address?': 'string', 'account?': { 'id?': 'integer' },
   'owner?': { 'id?': 'integer' }, 'created_at?': 'string', 'updated_at?': 'string' } as const;
 const perPage = { per_page: { in: 'query', type: 'integer', description: '1 to 100, 25 by default.' } } as const;
@@ -17,10 +17,12 @@ export const salesloft = defineProvider({
   id: 'salesloft', name: 'Salesloft', docs: 'https://developers.salesloft.com/docs/platform/api-basics/oauth-authentication/',
   categories: ['sales'],
   fields: [{ name: 'apiKey', title: 'API key', secret: true,
-    help: 'For your own Salesloft account: Salesloft makes API keys for customers, and an app for other people connects with the OAuth 2 sign-in. Give the key the people:read, people:write and cadences:read scopes.' }],
+    help: 'For your own Salesloft account: Salesloft makes API keys for customers, and an app for other people connects with the OAuth 2 sign-in. Give the key the people:read, people:write, cadences:read and cadences:write scopes.' }],
   auth: [{ kind: 'oauth2', authorizeUrl: 'https://accounts.salesloft.com/oauth/authorize', tokenUrl: 'https://accounts.salesloft.com/oauth/token',
     json: true, authorizeParams: { response_type: 'code' } }, { kind: 'key' }],
-  scopes: { default: ['people:read', 'people:write', 'cadences:read'] },
+  // cadences:write also lets a token import, activate and archive cadences and add people in bulk; the entry declares
+  // none of those.
+  scopes: { default: ['people:read', 'people:write', 'cadences:read', 'cadences:write'] },
   http: { baseUrl: 'https://api.salesloft.com', retry: { defaultWaitMs: 60_000 } },
   identify: { request: { path: '/v2/me' }, id: 'data.id', name: ['data.name', 'data.email'] },
   webhook: { kind: 'hmac', header: 'x-salesloft-signature', hash: 'sha1' },
@@ -37,5 +39,13 @@ export const salesloft = defineProvider({
       result: { data: person } },
     'people.update': { docs: `${api}/people-update/`, method: 'PUT', path: '/v2/people/{id}',
       params: { id, email_address: { in: 'body', type: 'string' }, ...written }, result: { data: person } },
+    // Adds a person to a cadence for the connected user: its steps then run, and an email step may email the person
+    // (https://developers.salesloft.com/docs/platform/cadence-imports/steps/). The body is multipart with no parts.
+    'cadenceMemberships.create': { docs: `${api}/cadence-memberships-create/`, method: 'POST', kind: 'write', multipart: true,
+      path: '/v2/cadence_memberships',
+      params: { person_id: { in: 'query', type: 'integer', required: true, description: 'A person the user can see.' },
+        cadence_id: { in: 'query', type: 'integer', required: true, description: 'A cadence the user can see.' } },
+      result: { data: { id: 'integer', 'current_state?': 'string', 'person?': { 'id?': 'integer' }, 'cadence?': { 'id?': 'integer' },
+        'added_at?': 'string', 'created_at?': 'string', 'updated_at?': 'string' } } },
   },
 });
