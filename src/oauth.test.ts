@@ -1474,10 +1474,21 @@ describe('a token sign-in checks every URL of the entry before its secret is rea
     'hostile: tokenSource given a kept account %j, present but unusable, is %s with zero secret reads and zero requests', async (account, refused) => {
       const http = fakeFetch([{ url: /./u, respond: () => Response.json({ access_token: 't' }) }]);
       let reads = 0;
-      await expect(tokenSource(kept, { secret: { get clientSecret() { reads += 1; return 's'; } }, values: { account } as { account: string }, fetch: http.fetch })())
+      await expect(tokenSource(kept, { secret: { get clientSecret() { reads += 1; return 's'; } }, values: { account }, fetch: http.fetch })())
         .rejects.toThrow(new TypeError(`${refused}: kept {account}`));
       expect({ reads, requests: http.calls.length }).toEqual({ reads: 0, requests: 0 });
     });
+
+  test.each(['a\r\nx-evil: 1', 'eu\n', '€'])('hostile: tokenSource given a region %j its credential header cannot carry is header_value_invalid with zero secret reads and zero requests', async region => {
+    const regioned = defineProvider({ id: 'regioned', name: 'Regioned', fields: [{ name: 'region', title: 'Region' }, { name: 'clientSecret', title: 'Secret', secret: true }],
+      auth: [{ kind: 'token', request: { url: 'https://login.x.test/token', body: { secret: '{clientSecret}' } }, send: { header: 'authorization', value: 'R {region} {token}' } }],
+      http: { baseUrl: 'https://api.x.test' } });
+    const http = fakeFetch([{ url: /./u, respond: () => Response.json({ access_token: 't' }) }]);
+    let reads = 0;
+    await expect(tokenSource(regioned, { secret: { get clientSecret() { reads += 1; return 's'; } }, values: { region }, fetch: http.fetch })())
+      .rejects.toThrow(new TypeError('header_value_invalid: regioned {region}'));
+    expect({ reads, requests: http.calls.length }).toEqual({ reads: 0, requests: 0 });
+  });
 
   test("hostile: a secret field's name in `values` is never read: the secret read once from `secret`, one request", async () => {
     const http = fakeFetch([{ url: /./u, respond: () => Response.json({ access_token: 't' }) }]);
