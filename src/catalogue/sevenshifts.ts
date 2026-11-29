@@ -1,6 +1,6 @@
 import { defineProvider } from '../catalogue.js';
 
-/** 7shifts (API v2, version 2026-01-01) on an access token: admin access to the one company it was created for, which no
+/** 7shifts (API v2, version 2026-01-01) on an access token: admin access to the one company it was made for, which no
  * setting narrows. It can also read birth dates, home addresses, wages and tips; the entry declares none. A 429 blocks
  * the token for a minute: https://developers.7shifts.com/reference/errors. Company webhooks carry no signature:
  * https://developers.7shifts.com/reference/webhooks-introduction */
