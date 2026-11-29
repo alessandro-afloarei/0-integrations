@@ -131,7 +131,8 @@ describe.each(signIns)('$label', ({ entry, kind, first, one, label }) => {
         response.writeHead(429, { 'retry-after': '0.01', 'content-type': 'application/json' }).end('{}');
       });
       const response = await call(read[0], sampleArgs(read[1]));
-      if (retries) expect([response.status, played]).toEqual([200, true]);
+      expect(played).toBe(true);
+      if (retries) expect(response.status).toBe(200);
       else expect([response.status, await response.json()]).toEqual([429, { error: 'rate_limited' }]);
     });
   } else test.skip('is not sent a 429: the sign-in has no read to call');
