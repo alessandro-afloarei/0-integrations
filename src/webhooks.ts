@@ -26,7 +26,10 @@ export function verifyWebhook(given: Webhook, request: WebhookRequest, secret: s
   // without `exactOptionalPropertyTypes`, or in JavaScript, may write `timestamp: undefined`, which is no timestamp.
   const webhook = { ...given };
   if ('timestamp' in webhook && (webhook.timestamp as object | undefined) !== undefined) webhook.timestamp = { ...webhook.timestamp };
-  const { method, url, headers, rawBody } = request;
+  const { method, url, headers } = request;
+  // The body copied once: the first-byte guard, the signature and the parse read these bytes, whatever later happens to
+  // a buffer the caller shares.
+  const rawBody = Buffer.from(request.rawBody);
   const standard = webhook.kind === 'standard';
   // Svix, the reference implementation, names them `svix-*`: the `webhook-*` set is read when it signs, else Svix's. An
   // entry that dedupes on a header reads only that header's set, so the id it dedupes on is the one signed.
@@ -66,7 +69,7 @@ export function verifyWebhook(given: Webhook, request: WebhookRequest, secret: s
   if (stamp && !inBody && !fresh(instant(timestamp))) return false;
   const bodyTime = () => {
     if (!inBody) return true;
-    const value = readPath(parseJson(Buffer.from(rawBody).toString('utf8')), stamp.path);
+    const value = readPath(parseJson(rawBody.toString('utf8')), stamp.path);
     return fresh(instant(typeof value === (stamp.unit === 'iso8601' ? 'string' : 'number') ? String(value) : ''));
   };
   // A declaration that does not sign the body, or the header timestamp it checks, can verify nothing safely; a body

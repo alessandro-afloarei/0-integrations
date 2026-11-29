@@ -1,3 +1,4 @@
+import { createHmac } from 'node:crypto';
 import { describe, expect, it, vi } from 'vitest';
 import { defineProvider, type Entry } from './catalogue.js';
 import { client } from './client.js';
@@ -564,6 +565,27 @@ describe('verifyWebhook reads its declaration once, before the secret keys the s
     const w = watcher([]);
     const verified = verifyWebhook(w.wrap(structuredClone(bodyTime), 'webhook'), w.wrap({ ...request }, 'request'), keyOf(w, secret));
     expect({ verified, ...w.verdict() }).toEqual({ verified: true, twice: [], late: [], secrets: ['token()'], requests: 0 });
+  });
+
+  it.each([['a body time', bodyTime, false], ['an unchecked `{timestamp}{body}`', { kind: 'hmac', header: 'x-signature', signed: '{timestamp}{body}',
+    timestamp: { header: 'x-t', unchecked: true } }, true]] as const)(
+    'the body read once, for %s: one reading of its bytes and no other read of it, true with one secret read and zero requests', async (_name, webhook, unchecked) => {
+    const { secret, request } = await delivered(bodyTime);
+    if (unchecked) {
+      request.headers.set('x-t', '1730000000');
+      request.headers.set('x-signature', createHmac('sha256', secret).update('1730000000').update(request.rawBody).digest('hex'));
+    }
+    const read = { bytes: 0, other: [] as string[] };
+    // `Buffer.from` takes a typed array's bytes through its `valueOf`; any other key is a read of the body besides.
+    const rawBody = new Proxy(request.rawBody, { get(target, key) {
+      if (key === 'valueOf') return () => { read.bytes += 1; return target; };
+      read.other.push(String(key));
+      return Reflect.get(target, key) as unknown;
+    } });
+    const w = watcher([]);
+    const verified = verifyWebhook(webhook, { ...request, rawBody }, keyOf(w, secret));
+    expect({ verified, read, secrets: w.verdict().secrets, requests: w.verdict().requests })
+      .toEqual({ verified: true, read: { bytes: 1, other: [] }, secrets: ['token()'], requests: 0 });
   });
 
   it('hostile: a declaration whose getters answer `path` and `unit` differently on a second read is decided by the first: true, one read of each, one secret read and zero requests', async () => {

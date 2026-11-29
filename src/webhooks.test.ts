@@ -1246,6 +1246,19 @@ test('hostile: a tampered byte beside a fresh body time is false from the signat
   parse.mockRestore();
 });
 
+/** A shared buffer that other code rewrites in place to `later` after the first reading of its bytes. */
+const rewritten = (first: string, later: string) => {
+  const bytes = Buffer.from(first);
+  let readings = 0;
+  return Object.assign(bytes, { valueOf: () => { if (readings++ === 1) bytes.set(Buffer.from(later)); return bytes; } });
+};
+
+test('hostile: a shared body rewritten in place after its first reading is decided by that reading alone: a genuine fresh delivery rewritten stale is true, one signed stale and rewritten fresh false, each with one secret read and zero requests', () => {
+  const [fresh, stale] = [`{"timestamp":"${iso(now * 1000)}"}`, `{"timestamp":"${iso(now * 1000 - 3_600_000)}"}`];
+  const sent = (signedOver: string, later: string) => ({ ...bodySigned(signedOver), rawBody: rewritten(signedOver, later) });
+  expect([counted(isoBody, sent(fresh, stale)), counted(isoBody, sent(stale, fresh))]).toEqual([verifiedOnce, refusedAfterSignature]);
+});
+
 test('an Ed25519 delivery with its time in the signed body: fresh true, stale false, tampered false', () => {
   const ed: Webhook = { kind: 'ed25519', header: 'x-signature-ed25519', timestamp: { path: 'at', unit: 'epochMs' } };
   const edSigned = (raw: string) => request({ 'x-signature-ed25519': sign(null, Buffer.from(raw), pair.privateKey).toString('hex') }, Buffer.from(raw));
