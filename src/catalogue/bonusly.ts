@@ -25,14 +25,14 @@ export const bonusly = defineProvider({
       result: { result: [user] } },
     'users.get': { docs: `${ref}/get_user.md`, path: '/v1/users/{id}', notFound: 'null',
       params: { id: { in: 'path', type: 'string', required: true } }, result: { result: user } },
-    // The company's public bonuses; their amounts are left out.
+    // The company's bonuses, private ones (an admin-only option) not asked; amounts and the text holding them left out.
     'bonuses.list': { docs: `${ref}/list_bonuses.md`, path: '/v1/bonuses', paging: 'skip', records: 'result',
       params: { start_time: { in: 'query', type: 'string', description: 'ISO 8601, inclusive.' },
         end_time: { in: 'query', type: 'string', description: 'ISO 8601, inclusive.' },
         giver_email: { in: 'query', type: 'string' }, receiver_email: { in: 'query', type: 'string' },
         hashtag: { in: 'query', type: 'string' },
         limit: { in: 'query', type: 'integer', description: '1 to 100, 20 by default.' } },
-      result: { result: [{ id: 'string', 'parent_bonus_id?': 'string', 'created_at?': 'string', reason: 'string',
-        'hashtag?': 'string', giver: { id: 'string' }, receivers: [{ id: 'string' }] }] } },
+      result: { result: [{ id: 'string', 'parent_bonus_id?': 'string', 'created_at?': 'string', 'hashtag?': 'string',
+        giver: { id: 'string' }, receivers: [{ id: 'string' }] }] } },
   },
 });
