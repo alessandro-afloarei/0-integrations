@@ -193,13 +193,25 @@ describe.each(signIns)('$label', ({ entry, kind, first, one, label }) => {
       expect(world.seen.slice(before).filter(each => !origins.has(new URL(each.url).origin) && carried(each))).toEqual([]);
     });
 
-    test.each([[429, 429], [503, 502]])('reports an upload answered %i, and never sends it again', async (status, answered) => {
-      const before = world.seen.length;
-      world.script(asked => !credential(asked) && sentFor(upload[1])(asked), (_request, response) => {
-        response.writeHead(status, { 'retry-after': '0', 'content-type': 'application/json' }).end('{}');
-      });
-      expect((await call(upload[0], sampleArgs(upload[1]))).status).toBe(answered);
-      expect(world.seen.slice(before).filter(asked => !credential(asked) && sentFor(upload[1])(asked))).toHaveLength(1);
+    // Played on the entry given a retry policy, so the engine's rule is what holds, not the entry's lack of one.
+    test.each([[429, 429], [503, 502]])('reports an upload answered %i, and never sends it again, though its entry retries', async (status, answered) => {
+      const retrying = { ...one, http: { ...one.http, retry: { ...one.http.retry, limit: 2 } } } as typeof one;
+      const other = await openApp(world, [retrying]);
+      try {
+        let done: Response;
+        if (kind === 'oauth2') {
+          const start = await loopbackFetch(`${other.url}/connect/${entry.id}`);
+          const back = (await world.fetch(new URL(start.headers.get('location') ?? ''), { redirect: 'manual' })).headers.get('location') ?? '';
+          done = await loopbackFetch(back, { headers: { cookie: start.headers.get('set-cookie')?.split(';')[0] ?? '' } });
+        } else done = await other.send('POST', `/connect/${entry.id}`, { secret: GOOD_KEY, values });
+        const { connection: id } = await done.json() as { connection: string };
+        const before = world.seen.length;
+        world.script(asked => !credential(asked) && sentFor(upload[1])(asked), (_request, response) => {
+          response.writeHead(status, { 'retry-after': '0', 'content-type': 'application/json' }).end('{}');
+        });
+        expect((await other.send('POST', `/connections/${id}/calls/${upload[0]}`, sampleArgs(upload[1]))).status).toBe(answered);
+        expect(world.seen.slice(before).filter(asked => !credential(asked) && sentFor(upload[1])(asked))).toHaveLength(1);
+      } finally { await other.close(); }
     });
 
     test('a download the world cuts short is an error, never a short file', async () => {
