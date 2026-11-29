@@ -1452,8 +1452,11 @@ payslips, compensation, benefits, documents and files, reports and analytics, su
 settings.
 
 `storage` has three halves: a file storage or sync service declares the file half; an object store the object half; a
-media, video or asset manager the media half; one half unless its pages hold two. A record holds names, ids, paths,
-sizes, times, hashes and content types. A search is declared only where it filters named fields and answers no content.
+media, video or asset manager the media half; one half unless its pages hold two. An object store's entry has one of two
+shapes, chosen by the narrowest key its provider's pages offer: account-wide, its base the service's or the region's
+host and a bucket a parameter, or one bucket per connection, the bucket a field in the host (DigitalOcean Spaces, whose
+narrowest key reaches only the buckets it names). A record holds names, ids, paths, sizes, times, hashes and content
+types. A search is declared only where it filters named fields and answers no content.
 
 No result declares a file's content, or a link or token that grants access to content: a download, preview, thumbnail,
 public, delivery or playback URL, a playback id, a signed or temporary link (`@microsoft.graph.downloadUrl`). The

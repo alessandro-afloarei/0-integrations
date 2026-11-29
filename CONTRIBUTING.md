@@ -124,8 +124,10 @@ one takes five steps:
      (one that is or ends in `url`, `uri`, `href` or `link`, or holds `download`, `preview`, `thumbnail`, `playback`,
      `signed`, `share` or `embed`; the table test lists the one exception, an upload ticket's answer on a write), and the
      leading comment names the keys left out; the scope is the narrowest, never one that can change sharing or
-     permissions, an account-wide key's `help` asks for the narrowest key and its comment says what the key reaches, and
-     every write is `kind: 'write'`;
+     permissions, an account-wide key's `help` asks for the narrowest key and its comment says what the key reaches, an
+     object store's entry is account-wide (its base the service's or the region's host, a bucket a parameter) or one
+     bucket per connection (the bucket a field in the host, as DigitalOcean Spaces), chosen by the narrowest key its
+     pages offer, and every write is `kind: 'write'`;
    - a `page` or `offset` list is paged once its page states where its numbering starts, even when no page says what a
      request past the end answers: the walk ends on an empty list, and fails on a page whose list has the same JSON text
      as the one before's or the first's (`page_repeated`) or on the provider's own error. It declares `first` only where
