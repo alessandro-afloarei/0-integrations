@@ -103,8 +103,9 @@ one takes five steps:
      create only where the page says a create, with the entry's literal, awaits approval whatever the account's policy,
      a candidate create only where the page says no mail goes to the candidate or a literal stops it, a note only where
      it stays internal, a goal create only as a forced draft, no result declares sensitive personal data (a national id,
-     bank details, pay, a date of birth, a home address, health data, a background check's result), and every write is
-     `kind: 'write'`;
+     bank details, pay, a date of birth, a home address, health data, a background check's result), a read whose media
+     type or parameter chooses a profile is fixed by a literal to the profile without personal data, a webhook whose
+     deliveries can carry such data says so in its comment, in the page's words, and every write is `kind: 'write'`;
    - a `page` or `offset` list is paged once its page states where its numbering starts, even when no page says what a
      request past the end answers: the walk ends on an empty list, and fails on a page whose list has the same JSON text
      as the one before's or the first's (`page_repeated`) or on the provider's own error. It declares `first` only where
