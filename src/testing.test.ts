@@ -1019,6 +1019,25 @@ describe("the fake's authorize step", () => {
     await expect((await connect(undefined, 'https://app.example.test/other')).finish()).rejects.toEqual(refused);
   });
 
+  test("each grant's refresh token is bound to its own callback, on an entry whose refresh repeats it: two grants, four refreshes, two refused", async () => {
+    const repeating = defineProvider({ id: 'repeating', name: 'Repeating', scopes: { default: [] },
+      auth: [{ kind: 'oauth2', authorizeUrl: 'https://id.repeating.test/authorize', tokenUrl: 'https://id.repeating.test/token', repeat: ['redirect_uri'] }],
+      http: { baseUrl: 'https://api.repeating.test' }, identify: { request: { path: '/me' }, id: 'id' } });
+    const http = fakeFetch(fakeProvider(repeating, { key: 'k' }));
+    const grants: [refreshToken: string, redirectUri: string][] = [];
+    for (const callback of ['https://one.example.test/callback', 'https://two.example.test/callback']) {
+      const begun = await startConnect(repeating, { clientId: 'kit-client', redirectUri: callback, state: 's' });
+      const { code } = await authorize(http.fetch, begun.url);
+      const { secret } = await finishConnect(repeating, { client, code: code ?? '', codeVerifier: begun.codeVerifier, redirectUri: callback, fetch: http.fetch, onRevokeFailed: () => undefined });
+      grants.push([secret.refreshToken ?? '', callback]);
+    }
+    const refreshed = (refreshToken: string, redirectUri: string) => refreshGrant(repeating, client, refreshToken, { redirectUri, fetch: http.fetch })
+      .then(() => 'refreshed', (error: unknown) => (error instanceof GrantRevoked ? 'revoked' : String(error)));
+    const [[first, one], [second, two]] = grants as [[string, string], [string, string]];
+    expect(await Promise.all([refreshed(first, one), refreshed(second, two), refreshed(first, two), refreshed(second, one)]))
+      .toEqual(['refreshed', 'refreshed', 'revoked', 'revoked']);
+  });
+
   test('each authorization issues its own code, granted once to its own verifier', async () => {
     const { fetch } = fakeFetch(fakeProvider(linear, { key: 'k' }));
     const first = await startConnect(linear, { clientId: 'kit-client', redirectUri, state: 'kit-a' });

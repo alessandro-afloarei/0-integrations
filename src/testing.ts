@@ -340,7 +340,8 @@ export function fakeProvider<const E extends Entry>(entry: E, data: { key: strin
     // kit's grant was issued on.
     const repeat = auth.repeat ?? [];
     const asked = entry.scopes?.default.join(auth.scopeSeparator ?? ' ') ?? '';
-    let grantedTo: string | undefined;
+    // Each refresh token issued, with the redirect URI its code was bound to: the first `kit-refresh`, then `kit-refresh-2` and on.
+    const grantedTo = new Map<string, string>();
     // At the authorize URL its path names, the registered client id in its `{clientId}` segment.
     routes.push(route('GET', target(new URL(filledBase(entry, { ...values, clientId }, urls.authorize))), '', ({ query }) => {
       const { client_id: id, redirect_uri: redirectUri = '', state, code_challenge: challenge, code_challenge_method: method } = query;
@@ -378,14 +379,16 @@ export function fakeProvider<const E extends Entry>(entry: E, data: { key: strin
         const bound = issued.get(sentCode);
         const refresh = body.get('grant_type') === 'refresh_token';
         if (repeat.includes('scope') && body.get('scope') !== asked) return Response.json({ error: 'invalid_scope' }, { status: 400 });
-        const granted = refresh ? url === urls.refresh && body.get('refresh_token') === 'kit-refresh'
-          && (!repeat.includes('redirect_uri') || body.get('redirect_uri') === grantedTo) : url === urls.token
+        const sentRefresh = body.get('refresh_token') ?? '';
+        const granted = refresh ? url === urls.refresh && (sentRefresh === 'kit-refresh' || grantedTo.has(sentRefresh))
+          && (!repeat.includes('redirect_uri') || body.get('redirect_uri') === grantedTo.get(sentRefresh)) : url === urls.token
           && body.get('grant_type') === 'authorization_code' && body.get('redirect_uri') === bound?.redirectUri
           && (auth.pkce === false || (verifier !== null && createHash('sha256').update(verifier).digest('base64url') === bound.challenge));
         if (!granted) return Response.json({ error: 'invalid_grant' }, { status: 400 });
-        if (!refresh) { issued.delete(sentCode); grantedTo = bound?.redirectUri; } // RFC 6749 §4.1.2: a code is used once, by its own exchange
+        const refreshToken = refresh ? sentRefresh : grantedTo.size === 0 ? 'kit-refresh' : `kit-refresh-${String(grantedTo.size + 1)}`;
+        if (!refresh) { issued.delete(sentCode); grantedTo.set(refreshToken, bound?.redirectUri ?? ''); } // RFC 6749 §4.1.2: a code is used once, by its own exchange
         const scope = entry.scopes?.requireGranted ? { scope: entry.scopes.default.join(auth.scopeSeparator ?? ' ') } : {};
-        return tokenAnswer({ access_token: key, token_type: 'bearer', refresh_token: 'kit-refresh', expires_in: expiresIn, ...scope });
+        return tokenAnswer({ access_token: key, token_type: 'bearer', refresh_token: refreshToken, expires_in: expiresIn, ...scope });
       }, true));
     }
     // A revoke the client signs: its declared method and URL, answered 204 to the request the engine builds for the kit's
