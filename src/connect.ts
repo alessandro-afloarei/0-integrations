@@ -57,12 +57,12 @@ export async function startConnect(entry: Entry, options?: OAuthStart): Promise<
   if (auth.kind !== 'oauth2') return { kind: 'form', fields: entry.fields ?? [] };
   if (!options) throw new TypeError('oauth_options_required');
   const values = plainOf(entry, options.values ?? {});
+  credentialOf(entry, 'token', values); // the credential's templates, with a stand-in token, before the client id is read
   const { clientId, redirectUri, state } = options; // each read once: the client id checked is the id sent
   checkUrls(entry, values, clientId); // before the person leaves
   const pkce = auth.pkce === false ? undefined : await pkcePair();
   const url = authorizeUrl(entry, { clientId, redirectUri, state, values, scopes: entry.scopes?.default ?? [], ...(pkce ? { codeChallenge: pkce.challenge } : {}) });
   filledHeaders(entry, values, true, clientId); // and the headers, the saved ones left out
-  credentialOf(entry, 'token', values); // and the credential's templates, with a stand-in token
   return { kind: 'redirect', url: url.toString(), ...(pkce ? { codeVerifier: pkce.verifier } : {}), values };
 }
 
@@ -94,11 +94,11 @@ export async function finishConnect(entry: Entry, input: Omit<OAuthFinish, 'clie
   if (!('code' in input)) throw new TypeError('oauth_options_required');
   // Read again, as a stored value is trusted no more than a typed one: the token URL is filled from these.
   const values = plainOf(entry, input.values ?? {});
+  credentialOf(entry, 'token', values); // as at the start
   const { client: given } = input;
   const { clientId } = given; // read once: the id checked is the id the exchange and the cleanup revoke send
   checkUrls(entry, values, clientId); // every URL checked before the code, the verifier or the client secret is read
   filledHeaders(entry, values, true, clientId); // as at the start: a hostile value never costs a grant cleanup cannot revoke
-  credentialOf(entry, 'token', values);
   // A value the callback carries: exactly one, not blank, filling the base, before the code is read (a caller's is ignored).
   const carried = Object.fromEntries(callbackNames(entry).map(name => {
     const [value = '', ...more] = input.callback?.getAll(name) ?? [];
