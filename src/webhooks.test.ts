@@ -263,7 +263,7 @@ test("refuses a Stripe header that is not a fresh `v1` signature of this body", 
   expect(verifyWebhook(stripe.webhook, request({ 'stripe-signature': `t=${t},t=${old},v1=${stripeDigest(old)}` }), secret)).toBe(false);
 });
 
-/** Qonto's shape: `t=<timestamp>,v1=<hex>` over `<timestamp>.<body>`, the timestamp signed and never read as a time. */
+/** Qonto's shape: `t=<timestamp>,v1=<hex>` over `<timestamp>.<body>`; the timestamp is signed and its age is never compared. */
 const unchecked: Webhook = { kind: 'hmac', header: 'x-qonto-signature', part: 'v1', timestamp: { part: 't', unchecked: true }, signed: '{timestamp}.{body}' };
 const uncheckedSigned = (timestamp: string, rawBody = body, key = secret) =>
   request({ 'x-qonto-signature': `t=${timestamp},v1=${createHmac('sha256', key).update(`${timestamp}.`).update(rawBody).digest('hex')}` }, rawBody);

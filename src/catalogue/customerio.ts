@@ -21,8 +21,8 @@ export const customerio = defineProvider({
   http: { baseUrl: 'https://{apiHost}/v1', host: hosts, retry: { onlyStated: true } },
   errors: { detail: 'errors.0.code' },
   // Reporting webhooks: a hex HMAC-SHA256 of `v0:{timestamp}:{body}` keyed with the webhook's signing key. No page asks
-  // a check of the timestamp or states a window, and a failed delivery is retried over 7 days: it is signed and never
-  // read as a time. https://docs.customer.io/integrations/data-out/connections/webhooks
+  // a check of the timestamp or states a window, and a failed delivery is retried over 7 days: it is signed and its age
+  // is never compared. https://docs.customer.io/integrations/data-out/connections/webhooks
   webhook: { kind: 'hmac', header: 'x-cio-signature', signed: 'v0:{timestamp}:{body}',
     timestamp: { header: 'x-cio-timestamp', unchecked: true }, deliveryId: { body: ['event_id'] } },
   identify: { request: { path: '/workspaces' } },

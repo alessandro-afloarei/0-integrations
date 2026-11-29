@@ -89,7 +89,7 @@ const unchecked = z.unknown().refine(value => value === true, '`unchecked` is `t
 /** An `hmac` timestamp: from a header or a piece, checked or `unchecked`. */
 const hmacTimestamp = z.union([timestamp.extend({ unchecked }), z.strictObject({ part: partName, unit, toleranceSeconds, unchecked })])
   .refine(stamp => !stamp.unchecked || (stamp.unit === undefined && stamp.toleranceSeconds === undefined),
-    'an `unchecked` timestamp is never read as a time: leave out its `unit` and `toleranceSeconds`');
+    "an `unchecked` timestamp's age is never compared: leave out its `unit` and `toleranceSeconds`");
 /** What every webhook kind may declare. */
 const EACH_PATH = "a `deliveryId.each` is the events list's path (no empty segment), or `true` for a body that is the list";
 const EACH_ONE = "a `deliveryId` with `each` names one body path: `eventIds` joins several with `:`, so two lists of parts could read alike";
@@ -1369,7 +1369,7 @@ test.each<[string, Record<string, unknown>]>([
 test.each<[string, Record<string, unknown>, string]>([
   ...[{ header: 'x-t', unit: 'epochMs' }, { header: 'x-t', toleranceSeconds: 60 }, { part: 't', unit: 'iso8601' }, { part: 't', toleranceSeconds: 5 }]
     .map((stamp): [string, Record<string, unknown>, string] => ['hmac', { header: 'x-signature', signed: '{timestamp}.{body}', part: 'v1',
-      timestamp: { ...stamp, unchecked: true } }, 'an `unchecked` timestamp is never read as a time: leave out its `unit` and `toleranceSeconds`']),
+      timestamp: { ...stamp, unchecked: true } }, "an `unchecked` timestamp's age is never compared: leave out its `unit` and `toleranceSeconds`"]),
   ...[false, 'true', 1].map((value): [string, Record<string, unknown>, string] => ['hmac', { header: 'x-signature', signed: '{timestamp}.{body}',
     timestamp: { header: 'x-t', unchecked: value } }, '`unchecked` is `true` or left out (the timestamp is checked)']),
   ['ed25519', { header: 'x-signature-ed25519', signed: '{timestamp}{body}', timestamp: { header: 'x-t', unchecked: true } }, 'Unrecognized key: "unchecked"'],

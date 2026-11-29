@@ -16,7 +16,7 @@ const stamped = defineProvider({ ...hooked, id: 'stamped', webhook: { kind: 'hma
   timestamp: { header: 'x-ts', toleranceSeconds: 60 } } });
 const batched = defineProvider({ ...hooked, id: 'batched', name: 'Batched', webhook: { kind: 'hmac', header: 'x-sig', deliveryId: { each: true, body: ['id'] } } });
 const numbered = defineProvider({ ...hooked, id: 'numbered', name: 'Numbered', webhook: { kind: 'hmac', header: 'x-sig', deliveryId: { body: ['id'] } } });
-/** Qonto's shape: the timestamp signed and never read as a time; `deduped` adds a body id. */
+/** Qonto's shape: the timestamp is signed and its age is never compared; `deduped` adds a body id. */
 const unchecked = defineProvider({ ...hooked, id: 'unchecked', name: 'Unchecked', webhook: { kind: 'hmac', header: 'x-qonto-signature', part: 'v1',
   timestamp: { part: 't', unchecked: true }, signed: '{timestamp}.{body}' } });
 const deduped = defineProvider({ ...unchecked, id: 'deduped', name: 'Deduped', webhook: { ...unchecked.webhook, deliveryId: { body: ['id'] } } });
