@@ -39,13 +39,18 @@ export const supabasestorage = defineProvider({
         'created_at?': 'string', 'updated_at?': 'string', 'last_accessed_at?': 'string' }] } },
     // Adds a new object at a path not in use. A path in use is refused: "the default behavior is to return a `400 Asset
     // Already Exists` error" (https://supabase.com/docs/guides/storage/uploads/standard-uploads). Overwriting happens
-    // only when a request asks for it with the `x-upsert` header, and the entry sends none. It declares none either, not
-    // even `false`: the pages show the header only as `true`, and "If you provide the `x-upsert` header the last client
-    // to complete the upload will succeed instead". The entry's rules bind what the entry sends: a header an app adds
-    // through its own client options is the app's own request, as a raw call is.
+    // only when a request asks for it with the `x-upsert` header, and the entry sends none. It declares none either,
+    // not even `false`: the pages show the header only as `true`, and "If you provide the `x-upsert` header the last
+    // client to complete the upload will succeed instead". The entry's rules bind what the entry sends: a header an app
+    // adds through its own client options is the app's own request, as a raw call is.
+    // The object is as public as its bucket. "Buckets are private by default."; in a bucket its owner made public,
+    // "Anyone with the asset URL can access the file." (https://supabase.com/docs/guides/storage/buckets/fundamentals).
+    // `buckets.create` makes only private buckets.
     'objects.create': { docs: 'https://supabase.com/docs/guides/storage/uploads/standard-uploads', method: 'POST', kind: 'write',
-      path: '/object/{bucketName}/{path}', params: { ...object, file: { in: 'body', type: 'bytes', required: true,
-        description: "The file's bytes; its type is the Blob's, else application/octet-stream." } },
+      path: '/object/{bucketName}/{path}', params: { ...object,
+        bucketName: { ...object.bucketName, description: 'The bucket the file goes in. The file is as public as this bucket: in a bucket its owner has made public, anyone with the file\'s address can read it.' },
+        file: { in: 'body', type: 'bytes', required: true,
+          description: "The file's bytes; its type is the Blob's, else application/octet-stream." } },
       result: { Key: 'string', 'Id?': 'string', 'version?': 'string' } },
     'objects.download': { docs: 'https://supabase.com/docs/guides/storage/serving/downloads', path: '/object/authenticated/{bucketName}/{path}',
       params: object, result: 'bytes' },
