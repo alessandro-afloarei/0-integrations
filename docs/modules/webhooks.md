@@ -3,7 +3,9 @@
 `webhooks` verifies HMAC and Ed25519 signatures, shared tokens, HTTP Basic credentials and Standard Webhooks with
 `verifyWebhook(entry.webhook, request, secret)` over the exact raw body bytes, and answers URL challenges with
 `challengeAnswer` ([below](#receiving-a-delivery)). Use `readCappedBody(request, maxBytes)` before verification: it gives
-the raw bytes, or null past `maxBytes`, starting the stream's cancel without waiting on it.
+the raw bytes, or null past `maxBytes`, starting the stream's cancel without waiting on it. `rawBody` is a `Uint8Array`
+(a `Buffer` is one) or a string (read as its UTF-8), copied into memory of its own as the call begins, so a buffer the
+app shares and rewrites later changes nothing checked; anything else is `false`, and null for the functions below.
 `deliveryId(entry.webhook, request)` reads what the entry declares an app dedupes on: a header, or body paths joined
 with `:`, null when one is missing or is no id (a body id is a non-empty string, or a non-negative safe integer as its
 digits: a number past 2^53 would round into another event's). A delivery that holds a list of events declares `deliveryId.each` (the list's path,

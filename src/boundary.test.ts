@@ -6,7 +6,7 @@ import { finishConnect, startConnect } from './connect.js';
 import { ProviderHttpError } from './errors.js';
 import { authorizeUrl, exchangeCode, refreshGrant, requestToken, revokeGrant, tokenSource } from './oauth.js';
 import { fakeDelivery, fakeFetch } from './testing.js';
-import { challengeAnswer, verifyWebhook } from './webhooks.js';
+import { challengeAnswer, deliveryId, verifyWebhook } from './webhooks.js';
 
 /** Every read of a caller's object, each plain object and list nested in it wrapped in a Proxy that counts, in order with
  * the secret reads (a secret path read, the token function called) and the requests the stub fetch received. */
@@ -573,8 +573,22 @@ describe('verifyWebhook reads its declaration once, before the secret keys the s
     const { secret, request } = fakeDelivery(webhook, { url: 'https://app.test/hook', body: { kit: true } });
     return { secret, request: { method: request.method, url: request.url, headers: request.headers, rawBody: new Uint8Array(await request.arrayBuffer()) } };
   };
-  /** The secret as a value whose every read is the watcher's secret read. */
-  const keyOf = (w: Watcher, secret: string) => ({ [Symbol.toPrimitive]: () => { void w.token(); return secret; } }) as unknown as string;
+  /** The secret as a value whose every read is the watcher's secret read, then `onRead`. */
+  const keyOf = (w: Watcher, secret: string, onRead = () => undefined as unknown) =>
+    ({ [Symbol.toPrimitive]: () => { void w.token(); onRead(); return secret; } }) as unknown as string;
+  /** A copy of `bytes` whose every property lookup is logged (its prototype a Proxy that logs), its own `valueOf` handing
+   * over its memory as `Buffer.from` would read it, and `zero` writing zeros into that memory. */
+  const watchedBody = (bytes: Uint8Array) => {
+    const body = Uint8Array.from(bytes);
+    const memory = new Uint8Array(body.buffer);
+    const read: string[] = [];
+    Object.setPrototypeOf(body, new Proxy(Uint8Array.prototype, { get(target, key, receiver) {
+      read.push(String(key));
+      return Reflect.get(target, key, receiver) as unknown;
+    } }));
+    Object.defineProperty(body, 'valueOf', { value: () => { read.push('valueOf'); return memory.buffer; } });
+    return { body, read, zero: () => memory.fill(0) };
+  };
 
   it('a body time: each property of the declaration and the request read once, none after the secret keys the signature: true with one secret read and zero requests', async () => {
     const { secret, request } = await delivered(bodyTime);
@@ -585,39 +599,43 @@ describe('verifyWebhook reads its declaration once, before the secret keys the s
 
   it.each([['a body time', bodyTime, false], ['an unchecked `{timestamp}{body}`', { kind: 'hmac', header: 'x-signature', signed: '{timestamp}{body}',
     timestamp: { header: 'x-t', unchecked: true } }, true]] as const)(
-    'the body read once, for %s: one reading of its bytes and no other read of it, true with one secret read and zero requests', async (_name, webhook, unchecked) => {
+    'the body read once, for %s: its bytes copied at the call with no property of it read, and its memory zeroed once the secret is read changes nothing: true with one secret read and zero requests', async (_name, webhook, unchecked) => {
     const { secret, request } = await delivered(bodyTime);
     if (unchecked) {
       request.headers.set('x-t', '1730000000');
       request.headers.set('x-signature', createHmac('sha256', secret).update('1730000000').update(request.rawBody).digest('hex'));
     }
-    const read = { bytes: 0, other: [] as string[] };
-    // `Buffer.from` takes a typed array's bytes through its `valueOf`; any other key is a read of the body besides.
-    const rawBody = new Proxy(request.rawBody, { get(target, key) {
-      if (key === 'valueOf') return () => { read.bytes += 1; return target; };
-      read.other.push(String(key));
-      return Reflect.get(target, key) as unknown;
-    } });
+    const { body: rawBody, read, zero } = watchedBody(request.rawBody);
     const w = watcher([]);
-    const verified = verifyWebhook(webhook, { ...request, rawBody }, keyOf(w, secret));
+    const verified = verifyWebhook(webhook, { ...request, rawBody }, keyOf(w, secret, zero));
     expect({ verified, read, secrets: w.verdict().secrets, requests: w.verdict().requests })
-      .toEqual({ verified: true, read: { bytes: 1, other: [] }, secrets: ['token()'], requests: 0 });
+      .toEqual({ verified: true, read: [], secrets: ['token()'], requests: 0 });
   });
 
-  it('challengeAnswer reads the request once, the body one reading of its bytes and no other read of it, and verifies that copy: answered with one secret read and zero requests', async () => {
+  it('challengeAnswer reads the request once, copies its body at the call with no property of it read, and verifies that copy, its memory zeroed once the secret is read changing nothing: answered with one secret read and zero requests', async () => {
     const webhook = { kind: 'hmac', header: 'x-signature', challenge: { when: { path: 'type', equals: 'url_verification' }, echo: 'challenge' } } as const;
     const { secret, request: sent } = fakeDelivery(webhook, { url: 'https://app.test/hook', body: { type: 'url_verification' }, challenge: true });
-    const bytes = new Uint8Array(await sent.arrayBuffer());
-    const read = { bytes: 0, other: [] as string[] };
-    const rawBody = new Proxy(bytes, { get(target, key) {
-      if (key === 'valueOf') return () => { read.bytes += 1; return target; };
-      read.other.push(String(key));
-      return Reflect.get(target, key) as unknown;
-    } });
+    const { body: rawBody, read, zero } = watchedBody(new Uint8Array(await sent.arrayBuffer()));
     const w = watcher([]);
-    const answer = challengeAnswer(webhook, w.wrap({ method: sent.method, url: sent.url, headers: sent.headers, rawBody }, 'request'), keyOf(w, secret));
+    const answer = challengeAnswer(webhook, w.wrap({ method: sent.method, url: sent.url, headers: sent.headers, rawBody }, 'request'), keyOf(w, secret, zero));
     expect({ answered: await answer?.json(), read, ...w.verdict() })
-      .toEqual({ answered: { challenge: 'kit-challenge' }, read: { bytes: 1, other: [] }, twice: [], late: [], secrets: ['token()'], requests: 0 });
+      .toEqual({ answered: { challenge: 'kit-challenge' }, read: [], twice: [], late: [], secrets: ['token()'], requests: 0 });
+  });
+
+  it.each([['an ArrayBuffer', (bytes: Uint8Array) => Uint8Array.from(bytes).buffer], ['a plain list of its bytes', (bytes: Uint8Array) => [...bytes]],
+    ['a Proxy of a Uint8Array', (bytes: Uint8Array) => new Proxy(Uint8Array.from(bytes), {})],
+    ['a DataView', (bytes: Uint8Array) => new DataView(Uint8Array.from(bytes).buffer)], ['a Uint16Array', (bytes: Uint8Array) => new Uint16Array(bytes)],
+    ['a String object', (bytes: Uint8Array) => new String(Buffer.from(bytes).toString())], ['null', () => null]] as const)(
+    'hostile: a body that is %s, no Uint8Array and no string, is false, its handshake null and its delivery id null, before the secret is read: zero secret reads and zero requests', async (_name, as) => {
+    const challenged = { kind: 'hmac', header: 'x-signature', deliveryId: { body: ['type'] },
+      challenge: { when: { path: 'type', equals: 'url_verification' }, echo: 'challenge' } } as const;
+    const { secret, request: sent } = fakeDelivery(challenged, { url: 'https://app.test/hook', body: { type: 'url_verification' }, challenge: true });
+    const request = { method: sent.method, url: sent.url, headers: sent.headers, rawBody: as(new Uint8Array(await sent.arrayBuffer())) as unknown as Uint8Array };
+    const w = watcher([]);
+    const outcome = { verified: verifyWebhook(challenged, request, keyOf(w, secret)), answer: challengeAnswer(challenged, request, keyOf(w, secret)),
+      id: deliveryId(challenged, request) };
+    expect({ outcome, secrets: w.verdict().secrets, requests: w.verdict().requests })
+      .toEqual({ outcome: { verified: false, answer: null, id: null }, secrets: [], requests: 0 });
   });
 
   it('hostile: a declaration whose getters answer `path` and `unit` differently on a second read is decided by the first: true, one read of each, one secret read and zero requests', async () => {

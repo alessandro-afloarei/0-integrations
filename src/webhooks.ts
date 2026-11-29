@@ -24,6 +24,21 @@ const readOnce = (from: object, keys: readonly string[]) => {
   return Object.fromEntries(keys.filter(key => key in source).map(key => [key, source[key]]));
 };
 const sha256 = (value: string) => createHash('sha256').update(value).digest();
+/** The platform's own typed array getters, taken once: each reads a view's internal slots, never a property, `valueOf`,
+ * `Symbol.toPrimitive`, species or method that the view or its class defines; the tag is undefined on anything that is
+ * no typed array (a Proxy of one included). */
+const { byteLength, [Symbol.toStringTag]: tag } = Object.getOwnPropertyDescriptors(Object.getPrototypeOf(Uint8Array.prototype) as Uint8Array);
+/** A delivery's body as bytes in memory of its own, or null when it is no `Uint8Array` (a `Buffer` is one) and no string
+ * (an app in JavaScript may pass one: its UTF-8). `set` copies a `Uint8Array` source by its slots into a new buffer, so
+ * what the app later writes to memory it shares, or what a subclass overrides, never reaches the copy. */
+function bodyBytes(body: unknown): Buffer | null {
+  if (typeof body === 'string') return Buffer.from(body);
+  if (typeof body !== 'object' || body === null || tag.get?.call(body) !== 'Uint8Array') return null;
+  const copy = Buffer.alloc(byteLength.get?.call(body) ?? 0);
+  // A detached view reads as empty, and `set` refuses one.
+  if (copy.byteLength > 0) copy.set(body as Uint8Array);
+  return copy;
+}
 /** Standard Webhooks read as the HMAC it is: `<set>-signature` lists `v1,<base64>` pieces with spaces between, over
  * `<set>-id.<set>-timestamp.<body>`, keyed with the secret's base64. */
 const STANDARD = (set: string): Extract<Webhook, { kind: 'hmac' }> => ({ kind: 'hmac', header: `${set}-signature`,
@@ -40,7 +55,8 @@ export function verifyWebhook(given: Webhook, request: WebhookRequest, secret: s
   const { method, url, headers } = request;
   // The body copied once: the first-byte guard, the signature and the parse read these bytes, whatever later happens to
   // a buffer the caller shares.
-  const rawBody = Buffer.from(request.rawBody);
+  const rawBody = bodyBytes(request.rawBody);
+  if (rawBody === null) return false;
   const standard = webhook.kind === 'standard';
   // Svix, the reference implementation, names them `svix-*`: the `webhook-*` set is read when it signs, else Svix's. An
   // entry that dedupes on a header reads only that header's set, so the id it dedupes on is the one signed.
@@ -133,7 +149,7 @@ export function deliveryId(webhook: Webhook, request: WebhookRequest): string | 
   const source = webhook.deliveryId;
   if (source === undefined) return null;
   if ('header' in source) return request.headers.get(source.header) || null;
-  return source.each === undefined ? idOf(source.body, parseJson(Buffer.from(request.rawBody).toString('utf8'))) : null;
+  return source.each === undefined ? idOf(source.body, parseJson(bodyBytes(request.rawBody)?.toString('utf8') ?? '')) : null;
 }
 
 /** Each event's id in a `deliveryId.each` delivery, in the list's order, read as `deliveryId` reads one; null when the
@@ -141,7 +157,7 @@ export function deliveryId(webhook: Webhook, request: WebhookRequest): string | 
 export function eventIds(webhook: Webhook, request: WebhookRequest): readonly (string | null)[] | null {
   const source = webhook.deliveryId;
   if (source === undefined || 'header' in source || source.each === undefined) return null;
-  const body = parseJson(Buffer.from(request.rawBody).toString('utf8'));
+  const body = parseJson(bodyBytes(request.rawBody)?.toString('utf8') ?? '');
   const list = source.each === true ? body : readPath(body, source.each);
   return Array.isArray(list) ? list.map(event => idOf(source.body, event)) : null;
 }
@@ -163,7 +179,8 @@ export function challengeAnswer(webhook: Webhook, request: WebhookRequest, secre
   // The request read once and its body copied once: the value echoed and the signature verified rest on the same bytes,
   // whatever later happens to a buffer the caller shares.
   const { method, url, headers } = request;
-  const rawBody = Buffer.from(request.rawBody);
+  const rawBody = bodyBytes(request.rawBody);
+  if (rawBody === null) return null;
   const body = parseJson(rawBody.toString('utf8'));
   const name = typeof echo === 'string' ? echo : 'query' in echo ? echo.query : echo.header;
   // A query handshake carries no body: a delivery to a URL that holds the parameter is an event, verified as one.

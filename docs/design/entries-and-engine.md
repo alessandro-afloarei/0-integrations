@@ -887,7 +887,10 @@ is null when the list is missing or is no list. `deliveryId` is null for such a 
    The signature is compared first and the body parsed only when it matches, so an unauthenticated body is never read.
    The declaration and the request are read once, before the secret keys the signature: each key of the declaration
    and its timestamp by name, own or inherited, and the body's bytes copied once, every check of the body reading that
-   copy.
+   copy. The copy is memory of its own, taken by the platform's typed array getters and `set`, so no `valueOf`, getter,
+   method or species of the body or its class decides what is copied, and what the app later writes to a buffer it
+   shares never reaches a check. `rawBody` is a `Uint8Array` (a `Buffer` is one) or a string (its UTF-8); anything
+   else is `false` before the secret is read, and `challengeAnswer`, `deliveryId` and `eventIds` are null for it.
    `verifyWebhook` is `false` for an app's own declaration whose `signed` lacks `{body}`, or lacks `{timestamp}` beside
    a timestamp; any other name in `signed` is signed as written. With `unchecked: true` (`hmac` only: Qonto's and Dixa's
    `t`, Close's header), the timestamp is signed as received and its age is never compared: no unit and no tolerance. It

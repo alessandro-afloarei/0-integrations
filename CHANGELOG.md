@@ -22,8 +22,11 @@ Nothing here is released yet.
 - Fix: a webhook timestamp read as epoch digits is `0` or begins with no `0`; one that begins with `0` is refused, so
   a body's trailing zeros cannot move into a timestamp signed directly after it. An app's own entry needs no change:
   only a provider that wrote its epoch with a leading `0` would be refused, and no declared provider does.
-- Fix: `verifyWebhook` copies a delivery's body once, and the first-byte check, the signature and a body time read
-  that copy: a buffer the app shares and rewrites, or a `rawBody` getter, cannot hand them different bytes.
+- Fix: `verifyWebhook` copies a delivery's body once, into memory of its own, and the first-byte check, the signature
+  and a body time read that copy: a buffer the app shares and rewrites, a `rawBody` getter, or a body whose `valueOf`,
+  getters or methods hand over other or shared memory, cannot hand them different bytes. `challengeAnswer` echoes and
+  verifies one such copy. A `rawBody` that is no `Uint8Array` and no string (an `ArrayBuffer`, a list, a `DataView`)
+  is `false`, and null for `challengeAnswer`, `deliveryId` and `eventIds`.
 - New: a webhook timestamp may be read from the signed body (`timestamp.path`) where the page asks a check of it;
   Toggl Track checks its deliveries' age.
 - New: `clientAuth: 'basicRaw'` sends an OAuth 2 client's id and secret raw in HTTP Basic, where the provider's page
