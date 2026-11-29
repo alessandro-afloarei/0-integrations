@@ -1034,10 +1034,10 @@ type Shape = 'string' | 'integer' | 'number' | 'boolean' | 'unknown' | 'bytes' |
   handed over; once handed over, a broken body is the caller's `TypeError('terminated')`, never retried or resumed.
   `timeoutMs` bounds the wait for headers; the caller's `signal` bounds the body, for as long as anything can read it (a
   reader, a clone, a tee, a pipe), once the call has returned too and whether or not the caller still holds that signal:
-  the body keeps alive what carries the abort to the transport. The engine adds no listener to a caller's signal, so an
-  app's own listener there, whatever it does (stops the event, throws, removes the listeners it sees), cannot keep the
-  abort from a body; for the hops away it keeps one relay a signal, one follower and one controller however many
-  downloads use that signal, which go with the signal or with the last body handed over on it. It stands only on a
+  the body keeps alive what carries the abort to the transport. The caller's signal is passed to the transport as it
+  is, on every hop; as for any fetch, an app's own `abort` listener that stops the event's propagation can keep the
+  transport's own from running, and a signal composed from a composite that nobody keeps can stop being followed once
+  the runtime collects that middle one (an app keeps what it composes from). It stands only on a
   read (a GET, or a POST declared `kind: 'read'`: a write's or a delete's answer is never handed over unread, nor
   followed to another origin), never pages, has no `records`, and `'bytes'` stands nowhere inside another shape (the
   table test refuses each, and `client()` refuses an app's own with `bytes_unplaced: <id>`).
@@ -1071,7 +1071,9 @@ type Shape = 'string' | 'integer' | 'number' | 'boolean' | 'unknown' | 'bytes' |
   same detail, never `unavailable`; only two stay as they are, each known without reading or running anything of the
   rejection's own (its type, a getter, a prototype): an address the guard refuses stays `address_blocked`, known as a
   refusal the guard itself made (one an app's fetch makes up is the hop's failure), and a caller's abort, known by the
-  caller's signal being aborted, is answered as any call's; a 2xx is handed over as it is, never read by the entry's `errors` rules. A 307 or 308 of a non-GET download to another origin is refused. A non-GET download (a POST) answered a
+  caller's signal being aborted, is answered as any call's, decided first, whatever the hop answered or rejected with
+  (the HTTP dependency rejects with the abort's own reason, and reads one of its own error type as an answer), a body
+  the hop handed over cancelled; a 2xx is handed over as it is, never read by the entry's `errors` rules. A 307 or 308 of a non-GET download to another origin is refused. A non-GET download (a POST) answered a
   same-origin 307 or 308 sends the same request again, its body and credential with it; a 301, 302 or 303 to another
   origin is followed as a bodiless GET, as above; a same-origin 301, 302 or 303 is not followed and is answered
   `request_failed` with its status. Any other call's redirect to another origin is answered unfollowed, as before.

@@ -2331,6 +2331,22 @@ describe("a download's redirect to another origin", () => {
       expect({ ...reads, requests: fake.calls.length }).toEqual({ token: 1, requests: 2 });
     });
 
+  test("hostile: a caller's abort made as the other host's 2xx is handed over, once the HTTP dependency has answered, is the caller's abort, unavailable with no status, that body cancelled once: one token read, two requests", async () => {
+    const { reads, token } = counted();
+    const controller = new AbortController();
+    let cancels = 0;
+    const fake = routes(moved(SIGNED), ['https://signed.files.test', () => {
+      const answer = new Response(new ReadableStream({ cancel() { cancels += 1; } }));
+      const { headers } = answer;
+      let read = 0;
+      // The first read makes the copy the HTTP dependency is handed; the second is the hand-over, after it has answered.
+      Object.defineProperty(answer, 'headers', { get: () => { if (++read === 2) controller.abort(); return headers; } });
+      return answer;
+    }]);
+    await expect(client(drive, { token, fetch: fake.fetch }).items.download({ id: 'i1' }, { signal: controller.signal })).rejects.toEqual(new ProviderHttpError('unavailable', null));
+    expect({ cancels, ...reads, requests: fake.calls.length }).toEqual({ cancels: 1, token: 1, requests: 2 });
+  });
+
   test("hostile: a caller's abort already made when the redirect away arrives sends nothing to the other host: one token read, one request", async () => {
     const { reads, token } = counted();
     const controller = new AbortController();
@@ -2346,16 +2362,14 @@ describe("a download's redirect to another origin", () => {
     expect({ ...reads, requests: fake.calls.map(call => call.url) }).toEqual({ token: 1, requests: [`${BASE}/items/i1/content`] });
   });
 
-  test("a caller's abort after the other host's body was handed over still stops that body, through a signal the engine made, never the caller's own or its reason: one token read, two requests", async () => {
+  test("a caller's abort after the other host's body was handed over stops that body: one token read, two requests", async () => {
     const { reads, token } = counted();
     const controller = new AbortController();
-    const seen: AbortSignal[] = [];
     const fake = routes(moved(SIGNED), ['https://signed.files.test', () => new Response('unused')]);
     const fetch: typeof globalThis.fetch = async (input, init) => {
       const request = new Request(input, init);
       if (new URL(request.url).origin === new URL(BASE).origin) return fake.fetch(input, init);
       await fake.fetch(input, init);
-      seen.push(request.signal);
       return new Response(new ReadableStream({ start(stream) {
         stream.enqueue(new TextEncoder().encode('bytes'));
         request.signal.addEventListener('abort', () => { stream.error(request.signal.reason); });
@@ -2366,9 +2380,7 @@ describe("a download's redirect to another origin", () => {
     expect(Buffer.from((await reader?.read())?.value ?? []).toString()).toBe('bytes');
     const reason = new Error('stopped by the app');
     controller.abort(reason);
-    const stopped: unknown = await reader?.read().then(() => 'read', (caught: unknown) => caught);
-    expect({ aborted: stopped instanceof DOMException && stopped.name === 'AbortError', callers: stopped === reason || seen[0]?.reason === reason })
-      .toEqual({ aborted: true, callers: false });
+    await expect(reader?.read()).rejects.toBe(reason);
     expect({ ...reads, requests: fake.calls.length }).toEqual({ token: 1, requests: 2 });
   });
 
@@ -2397,66 +2409,32 @@ describe("a download's redirect to another origin", () => {
   const away = () => handed.filter(call => new URL(call.url).origin !== new URL(BASE).origin).map(call => call.signal);
 
   test.each([1, 12, 100])(
-    "hostile: %i downloads through a hop away on one caller's signal, each body read to its end, leave no listener on that signal and no warning: one token read, two requests a download", async count => {
+    "hostile: %i downloads through a hop away on one caller's signal, each body read to its end, leave the signal's listeners as they were and no warning: one token read, two requests a download", async count => {
       const { reads, token } = counted();
       const fake = routes(moved(SIGNED));
       const warnings: Error[] = [];
       const warned = (warning: Error) => { warnings.push(warning); };
       process.on('warning', warned);
       const controller = new AbortController();
+      const before = getEventListeners(controller.signal, 'abort').length;
       const api = client(drive, { token, fetch: fake.fetch });
       for (let index = 0; index < count; index++) await expect((await api.items.download({ id: 'i1' }, { signal: controller.signal })).text()).resolves.toBe('bytes');
       await new Promise(resolve => { setTimeout(resolve, 10); });
       process.off('warning', warned);
       expect({ listeners: getEventListeners(controller.signal, 'abort').length, warnings, ...reads, requests: fake.calls.length })
-        .toEqual({ listeners: 0, warnings: [], token: 1, requests: 2 * count });
+        .toEqual({ listeners: before, warnings: [], token: 1, requests: 2 * count });
     });
 
-  test("one relay a caller's signal: every hop away of every call on one signal is handed the same signal the engine made, another signal another, no signal none: one token read a client, three requests a download", async () => {
+  test("every hop of a download, the provider's and the other host's, is handed the caller's own signal, and a call with no signal none: one token read, two requests a download", async () => {
     const { reads, token } = counted();
-    const fake = routes(moved(SIGNED), ['https://signed.files.test', moved('https://other.files.test/y')]);
+    const fake = routes(moved(SIGNED));
     const api = client(drive, { token, fetch: fake.fetch });
-    const [first, second] = [new AbortController(), new AbortController()];
-    handed.length = 0;
-    for (const signal of [first.signal, first.signal, second.signal, undefined]) await (await api.items.download({ id: 'i1' }, signal && { signal })).text();
-    await (await client(drive, { token, fetch: fake.fetch }).items.download({ id: 'i1' }, { signal: first.signal })).text();
-    const signals = away();
-    const [a, b] = [signals[0], signals[4]];
-    expect({ relays: signals.map(signal => signal === undefined ? 'none' : signal === a ? 'A' : signal === b ? 'B' : 'other'), distinct: a !== b,
-      callers: signals.filter(signal => signal === first.signal || signal === second.signal).length })
-      .toEqual({ relays: ['A', 'A', 'A', 'A', 'B', 'B', 'none', 'none', 'A', 'A'], distinct: true, callers: 0 });
-    expect({ ...reads, requests: fake.calls.length }).toEqual({ token: 2, requests: 15 });
-  });
-
-  test("hostile: a listener the app added to its signal before the call, stopping the abort event's propagation, does not keep the abort from stopping a handed-over body: one token read, two requests", async () => {
-    const { reads, token } = counted();
-    const { fetch, calls } = held();
     const controller = new AbortController();
-    controller.signal.addEventListener('abort', event => { event.stopImmediatePropagation(); });
-    const reader = (await client(drive, { token, fetch }).items.download({ id: 'i1' }, { signal: controller.signal })).body?.getReader();
-    expect(Buffer.from((await reader?.read())?.value ?? []).toString()).toBe('bytes');
-    controller.abort();
-    expect(await stopped(reader)).toBe('stopped');
-    expect({ ...reads, requests: calls.length }).toEqual({ token: 1, requests: 2 });
+    handed.length = 0;
+    for (const signal of [controller.signal, undefined]) await (await api.items.download({ id: 'i1' }, signal && { signal })).text();
+    expect({ handed: handed.map(call => call.signal === controller.signal ? 'caller' : call.signal === undefined ? 'none' : 'other'), away: away().length, ...reads, requests: fake.calls.length })
+      .toEqual({ handed: ['caller', 'caller', 'none', 'none'], away: 2, token: 1, requests: 4 });
   });
-
-  test.each([['an object', () => ({ why: 'app' })], ["the HTTP dependency's own error around a 404", () => new HTTPError(new Response('tok', { status: 404 }), new Request(SIGNED), {} as ConstructorParameters<typeof HTTPError>[2])],
-    ['a revoked Proxy', revoked]] as [string, () => unknown][])(
-    "hostile: the signal the HTTP dependency is handed for a hop away is never the caller's and never carries the caller's reason, %s, before or after the abort: one token read, two requests", async (_, make) => {
-      const { reads, token } = counted();
-      const { fetch, calls } = held();
-      const controller = new AbortController();
-      handed.length = 0;
-      const reader = (await client(drive, { token, fetch }).items.download({ id: 'i1' }, { signal: controller.signal })).body?.getReader();
-      await reader?.read();
-      const reason = make();
-      controller.abort(reason);
-      expect(await stopped(reader)).toBe('stopped');
-      const [signal] = away();
-      expect({ caller: signal === controller.signal, aborted: signal?.aborted, callers: signal?.reason === reason, engines: signal?.reason instanceof DOMException && signal.reason.name === 'AbortError' })
-        .toEqual({ caller: false, aborted: true, callers: false, engines: true });
-      expect({ ...reads, requests: calls.length }).toEqual({ token: 1, requests: 2 });
-    });
 
   /** Full collections, each followed by turns of the event loop for the finalizers they queue. A test empties `handed`
    * first: that record of what the HTTP dependency was handed holds those signals. */
@@ -2469,32 +2447,11 @@ describe("a download's redirect to another origin", () => {
     }
   };
 
-  test("a download's relay follows the caller's signal from the call's start, before anything is sent, so a composite whose own sources go before the redirect arrives still reaches the hop away: one token read, two requests", async () => {
-    const { reads, token } = counted();
-    const fake = routes(moved(SIGNED));
-    const order: string[] = [];
-    const signal = AbortSignal.any([new AbortController().signal]);
-    const any = AbortSignal.any.bind(AbortSignal);
-    vi.spyOn(AbortSignal, 'any').mockImplementation(signals => {
-      const all = [...signals];
-      if (all.length === 1 && all[0] === signal) order.push('relay');
-      return any(all);
-    });
-    const fetch: typeof globalThis.fetch = (input, init) => { order.push('request'); return fake.fetch(input, init); };
-    try {
-      await (await client(drive, { token, fetch }).items.download({ id: 'i1' }, { signal })).text();
-    } finally {
-      vi.restoreAllMocks();
-    }
-    expect({ order, ...reads, requests: fake.calls.length }).toEqual({ order: ['relay', 'request', 'request'], token: 1, requests: 2 });
-  });
-
   // Collected for real: the platform frees what nothing holds, so what keeps an abort on its way must be held by what
   // the caller holds, the body. A full collection frees every object unreachable at that moment, so these are certain.
   test.each([['a signal the caller keeps', (controller: AbortController) => controller.signal],
     ['a composite the caller does not keep', (controller: AbortController) => AbortSignal.any([controller.signal])],
-    ['a composite with a timeout the caller does not keep', (controller: AbortController) => AbortSignal.any([controller.signal, AbortSignal.timeout(60_000)])],
-    ['a composite of a composite the caller does not keep', (controller: AbortController) => AbortSignal.any([AbortSignal.any([controller.signal])])]] as [string, (controller: AbortController) => AbortSignal][])(
+    ['a composite with a timeout the caller does not keep', (controller: AbortController) => AbortSignal.any([controller.signal, AbortSignal.timeout(60_000)])]] as [string, (controller: AbortController) => AbortSignal][])(
     "a caller's abort stops a body handed over from a hop away after collections, through %s: one token read, two requests", async (_, signalOf) => {
       const { reads, token } = counted();
       const { fetch, calls } = held();
@@ -2527,23 +2484,6 @@ describe("a download's redirect to another origin", () => {
     controller.abort();
     expect(await stopped(reader)).toBe('stopped');
     expect({ ...reads, requests: made.length }).toEqual({ token: 1, requests: 1 });
-  });
-
-  test("a caller's abort stops a body handed over from a hop away when a composite of a composite lost its middle signal while the provider's hop was on its way: one token read, two requests", async () => {
-    const { reads, token } = counted();
-    const { fetch: away, calls } = held();
-    const fetch: typeof globalThis.fetch = async (input, init) => {
-      if (new URL(new Request(input, init).url).origin === new URL(BASE).origin) await collect();
-      return away(input, init);
-    };
-    const controller = new AbortController();
-    const reader = (await client(drive, { token, fetch }).items.download({ id: 'i1' }, { signal: AbortSignal.any([AbortSignal.any([controller.signal])]) })).body?.getReader();
-    handed.length = 0;
-    await reader?.read();
-    await collect();
-    controller.abort();
-    expect(await stopped(reader)).toBe('stopped');
-    expect({ ...reads, requests: calls.length }).toEqual({ token: 1, requests: 2 });
   });
 
   test("a caller's abort stops every handed-over body of that signal still being read, and none of another signal: one token read, six requests", async () => {

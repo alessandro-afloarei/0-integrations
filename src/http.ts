@@ -85,32 +85,9 @@ const rejecting = (fetch: typeof globalThis.fetch): typeof globalThis.fetch => a
   }
 };
 
-/** A caller's signal's one relay, the signal the HTTP dependency is handed on a hop away instead of the caller's, with
- * nothing of the caller's, neither the signal nor its reason. `follower` is aborted by the platform itself as the
- * caller's signal aborts, and aborts the relay with the engine's own reason. The engine adds no listener to the caller's
- * signal: an app's own listener there, whatever it does, cannot stop the relay or see it, and nothing piles up on that
- * signal. Per caller signal the engine keeps one follower, one controller and an entry here and in `keeps`, however many
- * calls use it; all of it goes with the signal, or with the last body handed over on it if that lives longer. Made as a
- * download starts, before anything is awaited: the platform reads a composite signal's own sources then, and forgets them
- * once a signal it was composed from is collected. Shared by every hop of every call on that signal, so its abort stops
- * every download of the signal still being read, which is what a caller's abort means. */
-const relays = new WeakMap<AbortSignal, AbortSignal>();
-/** What each key keeps alive for as long as it lives, out of sight of all other code: a relay its follower, and a body
- * handed over what carries an abort to its transport (`send`). */
-const keeps = new WeakMap<object, unknown>();
-const relayOf = (caller: AbortSignal): AbortSignal => {
-  let relayed = relays.get(caller);
-  if (relayed === undefined) {
-    const follower = AbortSignal.any([caller]);
-    const relay = new AbortController();
-    if (follower.aborted) relay.abort();
-    else follower.addEventListener('abort', () => { relay.abort(); }, { once: true });
-    relayed = relay.signal;
-    relays.set(caller, relayed);
-    keeps.set(relayed, follower);
-  }
-  return relayed;
-};
+/** What a body handed over keeps alive for as long as it lives, out of sight of all other code: what carries an abort to
+ * its transport (`send`). */
+const keeps = new WeakMap<ReadableStream, unknown>();
 
 const MAX_REDIRECTS = 5;
 /** The statuses a read is retried after: a 429, a 408 (the server's request timeout) and the passing server failures
@@ -526,8 +503,7 @@ export function createClient(entry: Entry, input: HttpOptions, beforeSave = fals
         }
         // The body, which whoever reads it holds, keeps what carries an abort to its transport: the request the transport
         // was handed (the platform's fetch follows a Request's signal only while that Request lives, and the HTTP
-        // dependency drops its own once the call returns) and the signal the dependency was handed (a relay holds its
-        // follower).
+        // dependency drops its own once the call returns) and the caller's signal.
         if (kept.body !== null) keeps.set(kept.body, [sent, signal]);
         kept = undefined;
         return handed;
@@ -567,21 +543,24 @@ export function createClient(entry: Entry, input: HttpOptions, beforeSave = fals
     // A download's hop that has left the origin, and every hop after it, even one that comes back: a bodiless GET with
     // no header at all, sent once by the app's own fetch, else through the address guard.
     const away = { ...prepared, method: 'GET' as const, headers: new Headers(), body: undefined, limit: 0 };
-    // What another host answers or fails with is the hop's own, never the provider's: what its fetch returns is an
-    // answer, its status kept, and a 2xx is handed over unclassified; what it rejects with, of any type (an `HTTPError`
-    // around a 404 included), is marked as a rejection before the HTTP dependency can read it, and is
-    // `redirect_host_answered` with no status. Only two are kept, each known without reading or running anything of the
-    // rejection's own (its type, a getter, a prototype): the caller's abort by the caller's signal, `unavailable` as any
-    // call's abort, and the address guard's refusal by being one the guard made. Nothing of the caller's reaches the HTTP
-    // dependency either: it gets the caller's signal's relay (`relayOf`), none without one.
+    // What another host answers or fails with is the hop's own, never the provider's. The caller's abort is decided
+    // first, by the caller's signal, however the hop ended: the HTTP dependency rejects with the abort's own reason, and
+    // reads one of its own type (an `HTTPError`) as an answer. It is `unavailable` as any call's abort, and a body the hop
+    // handed over is cancelled. Otherwise what its fetch returns is an answer, its status kept, and a 2xx is handed over
+    // unclassified; what it rejects with, of any type (an `HTTPError` around a 404 included), is marked as a rejection
+    // before the HTTP dependency can read it, and is `redirect_host_answered` with no status, unless it is the address
+    // guard's refusal, known by being one the guard made, without reading or running anything of the rejection's own (its
+    // type, a getter, a prototype).
     const foreign = async (sent: URL): Promise<ProviderResponse> => {
-      const caller = prepared.signal;
-      return send(sent, undefined, { ...away, signal: caller && relayOf(caller) }, rejecting(input.foreignFetch ?? guardedFetch)).catch((error: unknown) => {
-        if (caller?.aborted === true) throw new ProviderHttpError('unavailable', null);
-        const reason = rejections.get(error as object);
-        if (refused(reason)) throw reason;
-        throw new ProviderHttpError('request_failed', null, 'redirect_host_answered');
-      });
+      const hop = await send(sent, undefined, away, rejecting(input.foreignFetch ?? guardedFetch)).then(answer => ({ answer }), (error: unknown) => ({ error }));
+      if (prepared.signal?.aborted === true) {
+        if ('answer' in hop && hop.answer.data instanceof Response) void hop.answer.data.body?.cancel().catch(() => undefined);
+        throw new ProviderHttpError('unavailable', null);
+      }
+      if ('answer' in hop) return hop.answer;
+      const reason = rejections.get(hop.error as object);
+      if (refused(reason)) throw reason;
+      throw new ProviderHttpError('request_failed', null, 'redirect_host_answered');
     };
     let url = start;
     let left = false;
@@ -658,7 +637,6 @@ export function createClient(entry: Entry, input: HttpOptions, beforeSave = fals
     // same-origin 307 or 308 sends the same bytes again).
     const read = (idempotent ?? method === 'GET') && !signal && !(body instanceof Blob);
     const prepared = { method, headers, body, limit: read ? retry.limit : 0, signal, download };
-    if (download && signal) relayOf(signal); // now, before anything is awaited (`relays`)
     await input.beforeRequest?.(new URL(url));
     const sendAs = (bearer: string) => follow(url, bearer, credentialOf(entry, bearer, values), prepared);
     const bearer = await token();
