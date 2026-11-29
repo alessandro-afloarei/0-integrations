@@ -4,8 +4,21 @@
 
 Nothing here is released yet.
 
-- Changed: the derived fake answers 400 `invalid_request` to a request that breaks a declared operation's literals or
-  leaves out a required parameter.
+- Agile CRM's contacts list walks every page by the cursor in its last contact and declares its contacts; a contact
+  read declares the contact. An account with no contact ends the walk (an empty 204), and a contact that is not there
+  answers `null`.
+- Zoho Recruit lists the stages and the statuses mapped to each (`stages.list`; for an account with applications
+  enabled, the default pipeline's), paged; its consent also asks `ZohoRecruit.settings.stage.READ`, so a connection
+  made before needs a new consent to read them.
+- Reply.io's Organization API keys connect: an optional acting user ID is sent as `x-user-id` when given.
+- GetResponse's users in more than one parent account name the one they act for: an optional parent-account login is
+  sent as `x-parent-login` when given.
+- Chatwork's `messages.list` asks for the latest messages, up to 100, on every call (`force: '1'`, which a call states).
+- New for contributors: the sweep calls every operation with each fixed value changed and expects it refused with
+  nothing sent, and answers each sign-in's first write 429 and expects it reported after the one request: only a call
+  marked idempotent is retried.
+- New: the derived fake is strict: it answers 400 `invalid_request` to a request that breaks a declared operation's
+  literals or leaves out a required parameter.
 - New: a plain field may be `optional`; a header that is exactly its value is then sent only when it is given, and an
   entry whose plain fields are all optional takes its calls without `values`. JumpCloud's multi-tenant admins connect.
 - New: `noContent: 'null'` reads a 204 with no body as `null`, or as a walk's end, on a read whose page states it;
