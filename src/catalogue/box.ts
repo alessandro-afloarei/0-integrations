@@ -3,7 +3,7 @@ import { defineProvider } from '../catalogue.js';
 /** Box on a person's own grant: `root_readonly` reads every file and folder the person can reach; downloading their
  * content needs `root_readwrite`, which also changes collaborations, so it is not asked. A Box admin may have to
  * enable an unpublished app first. No `as-user` header is sent. `shared_link`, `download_url`,
- * `authenticated_download_url` and `expiring_embed_link` are left out. */
+ * `authenticated_download_url`, `expiring_embed_link` and a web link's `url` are left out. */
 const ref = 'https://developer.box.com/reference';
 const file = { file_id: { in: 'path', type: 'string', required: true, description: "The file's id, as its web address shows it." } } as const;
 
