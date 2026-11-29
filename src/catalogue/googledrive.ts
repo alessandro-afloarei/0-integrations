@@ -1,9 +1,9 @@
 import { defineProvider } from '../catalogue.js';
 
 /** Google Drive on `drive.file` alone: the app sees only the files it created or you opened or picked with it, and
- * could also share, move, rename or delete those, which this entry never does. Every read-only Drive scope reaches the
- * whole Drive and is restricted. Links (`webContentLink`, `webViewLink`, `thumbnailLink`, `iconLink`, `exportLinks`,
- * `publishedLink`), `permissions`, `resourceKey` and people are left out; a download hands over bytes, never a link. */
+ * could also share, publish, move, rename, overwrite or delete those, which this entry never does. `drive.readonly`
+ * and `drive.metadata.readonly` reach the whole Drive and are restricted. Links (`webContentLink`, `webViewLink`,
+ * `thumbnailLink`, `iconLink`, `exportLinks`, `publishedLink`), `permissions`, `resourceKey`, people: left out. */
 const ref = 'https://developers.google.com/workspace/drive/api/reference/rest/v3';
 const fileId = { fileId: { in: 'path', type: 'string', required: true, description: "The file's id, as a file's `id` answers it." } } as const;
 /** Each call names the keys it reads: without `fields` Drive picks its own. No call sends `supportsAllDrives`, so a
