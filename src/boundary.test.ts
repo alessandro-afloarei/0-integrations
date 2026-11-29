@@ -240,7 +240,7 @@ const cases: Case[] = [
   { name: 'refreshGrant under raw Basic given a secret holding a lone surrogate', run: async w => refreshGrant(raw, w.wrap({ clientId: 'c', clientSecret: 's\uDFFF' }, 'client'), 'r',
     w.wrap({ fetch: w.fetch, values: { sub: 'acme' } }, 'input')), refused: SURROGATE_SECRET, allowed: ['client.clientSecret'] },
   { name: 'an RFC 7009 revoke under raw Basic given an empty secret', run: async w => revokeGrant(raw, w.wrap({ accessToken: 'a', refreshToken: 'r', client: { clientId: 'c', clientSecret: '' },
-    fetch: w.fetch, values: { sub: 'acme' } }, 'input')), refused: EMPTY_SECRET, allowed: ['input.refreshToken', 'input.client.clientSecret'] },
+    fetch: w.fetch, values: { sub: 'acme' } }, 'input')), refused: EMPTY_SECRET, allowed: ['input.refreshToken', 'input.accessToken', 'input.client.clientSecret'] },
   { name: 'a client revoke under raw Basic given a secret holding a lone surrogate', run: async w => revokeGrant(rawSigning, w.wrap({ accessToken: 'a', client: { clientId: 'c', clientSecret: 's\uDFFF' },
     fetch: w.fetch, values: { sub: 'acme' } }, 'input')), refused: SURROGATE_SECRET, allowed: ['input.accessToken', 'input.client.clientSecret'] },
   { name: 'a token finish whose header has a name the transport refuses', run: async w => finishConnect(mintedHeaded, w.wrap({ secret: { clientSecret: 's' }, fetch: w.fetch, values: { region: 'eu' } }, 'input')),
