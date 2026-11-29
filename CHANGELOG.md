@@ -4,6 +4,35 @@
 
 Nothing here is released yet.
 
+- New: an operation may name a fixed base of `http.bases` (`base`): its request and the sign-in's credential go to that
+  base, and an app's own `baseUrl` never moves it. OneSignal lists and reads its messages (`messages.list`,
+  `messages.get`).
+- New: a download answers the platform `Response` with its body unread (`result: 'bytes'`); a path value may hold
+  several segments (`segments`), an empty segment, `.` or `..` refused before anything is sent. The call's `signal`
+  stops the body for as long as it can be read, once the call has returned too.
+- New: a download's redirect to another origin is followed with no credential and none of the entry's, the app's or
+  the call's headers, and no later hop carries the credential; a `Location` that holds the credential in any form
+  it was sent, compared as bytes, is refused; an error the other host answers, and any failure of
+  that hop's fetch but an address refusal or the caller's abort, is `request_failed`.
+- New: `multipart: true` sends an operation's form parameters as parts, a file part from a `Blob`, and a `body`
+  parameter of type `'bytes'` sends a file's bytes as the whole body. A file is passed as a `Blob` (a `File` is one),
+  never a stream, and a request that carries one is a write: never retried after a 429, a 5xx or a network failure; a
+  token renewal (after a 401 answered before the upload's end, too) or a same-origin 307 or 308 sends the same bytes
+  again. An upload is never paged.
+- New: the `storage` category (file storage and sync, object storage, media and asset storage): its entries declare
+  nothing that deletes, overwrites, moves, shares or publishes data, and no result names a link to content.
+- New entries: ImageKit (it uploads a private file that never overwrites), OneDrive (it downloads a file) and Supabase
+  Storage (it lists buckets, uploads a new object and downloads one; a path in use is refused, and no `x-upsert` header
+  is sent).
+- Hiver adds a note to a conversation (`notes.create`, a multipart body). Salesloft adds a person to a cadence
+  (`cadenceMemberships.create`): the cadence's steps then run, and an email step may email the person; its sign-in also
+  asks `cadences:write`.
+- Testing: `RecordedCall` and a derived fake's `FakeCall` carry a request's raw bytes (`bytes`). A derived fake parses
+  a multipart body, keeps each upload's bytes for that object's download, and answers a download with a 302 to a
+  second origin that serves the bytes only to a request carrying no credential.
+- New for contributors: the end-to-end sweep's bytes step uploads a file's bytes to every entry that declares an upload
+  and a download and downloads the same bytes back, checks that an upload answered 429 or 503 is never sent again, and
+  that a download cut short is an error.
 - Agile CRM's contacts list walks every page by the cursor in its last contact and declares its contacts; a contact
   read declares the contact. An account with no contact ends the walk (an empty 204), and a contact that is not there
   answers `null`.

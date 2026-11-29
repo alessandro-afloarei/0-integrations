@@ -1,6 +1,6 @@
 // Every sign-in of every entry plays its whole life through the reference app and the world, on the fake derived from
 // it: no per-entry code. An entry it cannot run is listed with its reason in NOT_RUN.
-import { randomBytes } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
@@ -8,7 +8,7 @@ import { signInWith, type Entry, type Operation } from '0-integrations/catalogue
 import { tokenSource } from '0-integrations/oauth';
 import { fakeDelivery, fakeProvider, kitValues, type RecordedCall } from '0-integrations/testing';
 import { createVault } from '0-integrations/vault';
-import { answerLike, GOOD_KEY, literalPaths, NOT_RUN, openApp, sampleArgs, sampled, sentFor } from './support/derive.js';
+import { answerLike, GOOD_KEY, KIT_FILE, literalPaths, NOT_RUN, openApp, sampleArgs, sampled, sentFor } from './support/derive.js';
 import { loopbackFetch, openWorld, type World } from './support/world.js';
 
 const catalogue = JSON.parse(readFileSync(fileURLToPath(import.meta.resolve('0-integrations/catalogue.json')), 'utf8')) as Entry[];
@@ -23,6 +23,32 @@ const forCredential = (one: Entry, values: Readonly<Record<string, string>>) => 
   return (call: RecordedCall) => refreshes(call) || call.url.split('?')[0] === at;
 };
 
+/** A URL template filled from the kit's values. */
+const filled = (template: string, values: Readonly<Record<string, string>>) => template.replace(/\{([^{}]+)\}/gu, (_all, name: string) => values[name] ?? '');
+/** The origins a sign-in's credential may go to: its base's and each of `http.bases`. */
+const declaredOrigins = (one: Entry, values: Readonly<Record<string, string>>) =>
+  new Set([one.http.baseUrl, ...Object.values(one.http.bases ?? {})].map(url => new URL(filled(url, values)).origin));
+/** Whether a request carries the sign-in's credential: its header (`authorization` by default) or a query parameter it sets. */
+const carries = (one: Entry) => {
+  const send = 'send' in one.auth[0] ? one.auth[0].send : undefined;
+  const header = send !== undefined && 'header' in send ? send.header : 'authorization';
+  const query = send !== undefined && 'query' in send ? Object.keys(send.query) : [];
+  return (asked: RecordedCall) => asked.headers[header] !== undefined || query.some(name => new URL(asked.url).searchParams.has(name));
+};
+/** Keys anywhere in an answer that name a link to content (the storage table's words). */
+const linksIn = (value: unknown): string[] => (typeof value !== 'object' || value === null ? [] : Object.entries(value).flatMap(([key, inner]) =>
+  [...(/(?:url|uri|href|link)$|download|preview|thumbnail|playback|signed|share|embed/iu.test(key) ? [key] : []), ...linksIn(inner)]));
+const digest = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex');
+/** Whether a request carries each value its operation fixes, in its place. */
+const fixedIn = (op: Operation, asked: RecordedCall) => Object.entries(op.params ?? {}).every(([name, { in: place, type }]) => {
+  const fixed = typeof type === 'boolean' || (typeof type === 'string' && !['string', 'integer', 'number', 'boolean', 'unknown', 'bytes'].includes(type));
+  if (!fixed) return true;
+  const text = String(type);
+  return place === 'query' ? new URL(asked.url).searchParams.get(name) === text : place === 'header' ? asked.headers[name] === text
+    : place === 'form' ? asked.body.includes(`name="${name}"\r\n\r\n${text}\r\n`) || new URLSearchParams(asked.body).get(name) === text
+      : place === 'body' ? (JSON.parse(asked.body) as Record<string, unknown>)[name] === type : asked.url.includes(encodeURIComponent(text));
+});
+
 test('every exception names an entry or one of its sign-ins', () => {
   for (const name of Object.keys(NOT_RUN)) expect(signIns.some(({ entry, label }) => name === entry.id || name === label)).toBe(true);
 });
@@ -35,6 +61,10 @@ describe.each(signIns)('$label', ({ entry, kind, first, one, label }) => {
   const operations = Object.entries(one.operations ?? {});
   const sendsToSignIn = one.identify?.request !== undefined || kind === 'token';
   const credential = forCredential(one, values);
+  const origins = declaredOrigins(one, values);
+  const carried = carries(one);
+  // A download answers the bytes an upload of its object put there, `kit-bytes` before one.
+  let held: Uint8Array = new TextEncoder().encode('kit-bytes');
   let world: World;
   let app: Awaited<ReturnType<typeof openApp>>;
   let connection = '';
@@ -107,14 +137,16 @@ describe.each(signIns)('$label', ({ entry, kind, first, one, label }) => {
     test(`calls ${id}${op.paging === undefined ? '' : ', walking two pages to the end'}`, async () => {
       const before = world.seen.length;
       const response = await call(id, sampleArgs(op));
-      const answer: unknown = await response.json();
+      const answer: unknown = op.result === 'bytes' ? new Uint8Array(await response.arrayBuffer()) : await response.json();
       expect({ status: response.status, answer }).toMatchObject({ status: 200 });
-      // The operation's own requests at the world, its token and refresh requests aside: one, or one a page.
-      const own = world.seen.slice(before).filter(asked => !credential(asked) && sentFor(op)(asked)).length;
+      // The operation's own requests at the world, its token and refresh requests aside: one, or one a page (a
+      // download's hop to another origin is no request of its own).
+      const own = world.seen.slice(before).filter(asked => !credential(asked) && sentFor(op)(asked) && origins.has(new URL(asked.url).origin)).length;
       expect(op.paging === undefined ? own === 1 : own >= 2).toBe(true);
+      if (Object.values(op.params ?? {}).some(param => param.type === 'bytes')) held = KIT_FILE;
       // What the fake derived from the entry answers at each path of the result; a paged call, page one's records then
-      // page two's.
-      expect(answer).toEqual(answerLike(op));
+      // page two's; a download, the bytes its object holds.
+      expect(answer).toEqual(op.result === 'bytes' ? held : answerLike(op));
     });
   }
 
@@ -171,6 +203,62 @@ describe.each(signIns)('$label', ({ entry, kind, first, one, label }) => {
       expect([played, world.seen.slice(before).filter(own).length, response.status]).toEqual([1, 1, 429]);
     });
   } else test.skip('is not sent a 429 on a write: the sign-in has no write to call');
+
+  const upload = operations.find(([, op]) => Object.values(op.params ?? {}).some(param => param.type === 'bytes'));
+  const download = operations.find(([, op]) => op.result === 'bytes');
+  if (upload && download) {
+    test("uploads a file's bytes and downloads the same bytes back", async () => {
+      const before = world.seen.length;
+      const sent = await call(upload[0], sampleArgs(upload[1]));
+      const answer: unknown = await sent.json();
+      expect({ status: sent.status, links: linksIn(answer) }).toEqual({ status: 200, links: [] });
+      // Once, carrying the whole file with its type and every value the upload fixes.
+      const asked = world.seen.slice(before).filter(each => !credential(each) && sentFor(upload[1])(each));
+      expect(asked).toHaveLength(1);
+      const [request] = asked;
+      if (request === undefined) return;
+      const raw = !upload[1].multipart;
+      expect({ file: raw ? digest(request.bytes) === digest(KIT_FILE) : Buffer.from(request.bytes).indexOf(KIT_FILE) > 0,
+        type: raw ? request.headers['content-type'] : request.headers['content-type']?.split(';')[0], fixed: fixedIn(upload[1], request) })
+        .toEqual({ file: true, type: raw ? 'application/octet-stream' : 'multipart/form-data', fixed: true });
+      held = KIT_FILE;
+      const got = await call(download[0], sampleArgs(download[1]));
+      expect([got.status, digest(new Uint8Array(await got.arrayBuffer()))]).toEqual([200, digest(KIT_FILE)]);
+      // No request to a host the entry does not declare carries the credential.
+      expect(world.seen.slice(before).filter(each => !origins.has(new URL(each.url).origin) && carried(each))).toEqual([]);
+    });
+
+    // Played on the entry given a retry policy, so the engine's rule is what holds, not the entry's lack of one.
+    test.each([[429, 429], [503, 502]])('reports an upload answered %i, and never sends it again, though its entry retries', async (status, answered) => {
+      const retrying = { ...one, http: { ...one.http, retry: { ...one.http.retry, limit: 2 } } } as typeof one;
+      const other = await openApp(world, [retrying]);
+      try {
+        let done: Response;
+        if (kind === 'oauth2') {
+          const start = await loopbackFetch(`${other.url}/connect/${entry.id}`);
+          const back = (await world.fetch(new URL(start.headers.get('location') ?? ''), { redirect: 'manual' })).headers.get('location') ?? '';
+          done = await loopbackFetch(back, { headers: { cookie: start.headers.get('set-cookie')?.split(';')[0] ?? '' } });
+        } else done = await other.send('POST', `/connect/${entry.id}`, { secret: GOOD_KEY, values });
+        const { connection: id } = await done.json() as { connection: string };
+        const before = world.seen.length;
+        world.script(asked => !credential(asked) && sentFor(upload[1])(asked), (_request, response) => {
+          response.writeHead(status, { 'retry-after': '0', 'content-type': 'application/json' }).end('{}');
+        });
+        expect((await other.send('POST', `/connections/${id}/calls/${upload[0]}`, sampleArgs(upload[1]))).status).toBe(answered);
+        expect(world.seen.slice(before).filter(asked => !credential(asked) && sentFor(upload[1])(asked))).toHaveLength(1);
+      } finally { await other.close(); }
+    });
+
+    test('a download the world cuts short is an error, never a short file', async () => {
+      world.script(asked => !credential(asked) && sentFor(download[1])(asked), (request, response) => {
+        response.writeHead(200, { 'content-type': 'application/octet-stream', 'content-length': String(KIT_FILE.length) });
+        response.write(KIT_FILE.subarray(0, KIT_FILE.length / 2));
+        setTimeout(() => request.socket.destroy(), 20);
+      });
+      const got = await call(download[0], sampleArgs(download[1]));
+      await expect(got.arrayBuffer()).rejects.toThrow();
+    });
+  }
 
   if (webhook) {
     test('takes a delivery signed as declared, refuses it tampered, and reads a replay by its delivery id', async () => {

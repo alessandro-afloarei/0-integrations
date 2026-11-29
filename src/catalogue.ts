@@ -123,19 +123,22 @@ export type Paging = ({ kind: 'cursor'; next: Path; more?: Path; send: Where } &
 /** Keys a paging kind never reads, so no entry declares one there. */
 type Without<K extends string> = { [P in K]?: never };
 /** A value's declared type: a type name, a literal (`true`, `false`, or another string: only that value), a list or an
- * object. In an object, a key ending in `?` may be missing or null, and is read as absent. */
-export type Shape = 'string' | 'integer' | 'number' | 'boolean' | 'unknown' | (string & {}) | boolean
+ * object. In an object, a key ending in `?` may be missing or null, and is read as absent. `'bytes'` is a file's bytes:
+ * a download's whole `result`, answered as the platform `Response`, its body unread; as an argument, a `Blob`. */
+export type Shape = 'string' | 'integer' | 'number' | 'boolean' | 'unknown' | 'bytes' | (string & {}) | boolean
   | readonly [Shape] | { readonly [key: string]: Shape };
 /** An operation's argument and where it is sent: `body` in a JSON object, `form` in a form-encoded body (never beside a
- * `body` one), `header` as the request header of its name; `nullable` lets it be sent as JSON `null`. */
+ * `body` one), `header` as the request header of its name; `nullable` lets it be sent as JSON `null`; `segments`: a
+ * `path` value of several `/`-joined segments, each encoded. */
 export type Param = { in: 'path' | 'query' | 'body' | 'form' | 'variables' | 'header'; type: Shape; required?: true; nullable?: true;
-  enum?: readonly string[]; description?: string };
+  enum?: readonly string[]; description?: string; segments?: true };
 /** A named read or write. `kind` defaults from the method; `paging` names an entry's shape, `records` the list in a page;
- * `json` sends a JSON body with no body parameter: `{}`.
+ * `json` sends a JSON body with no body parameter: `{}`; `base` names one of `http.bases`, a fixed URL, to send it to
+ * instead of the entry's own base; `multipart` sends its `form` parameters as `multipart/form-data` parts, in order.
  * `anyOf`: sets of argument paths (`email`, `contact.email`), of which a call gives every one of at least one set. */
 export type Operation = ({ method?: Method; path: Template } | { graphql: string }) & { docs?: string;
   kind?: 'read' | 'write' | 'delete'; params?: Readonly<Record<string, Param>>; result?: Shape; records?: Path;
-  paging?: string; notFound?: 'null'; anyOf?: readonly (readonly Path[])[]; json?: true;
+  paging?: string; notFound?: 'null'; anyOf?: readonly (readonly Path[])[]; json?: true; base?: string; multipart?: true;
   /** The page answers 204 with no body when there is nothing: `null` unpaged; in a walk, its end. */
   noContent?: 'null' };
 /** What a provider is for: a closed list of 20; a new value arrives with the first entry that needs it. */
@@ -154,7 +157,7 @@ export type Entry = { id: string; name: string; docs?: string; categories?: read
   paging?: Readonly<Record<string, Paging>>; operations?: Readonly<Record<string, Operation>> };
 
 /** The scalar each shape name stands for. */
-type Scalars = { string: string; integer: number; number: number; boolean: boolean; unknown: unknown };
+type Scalars = { string: string; integer: number; number: number; boolean: boolean; unknown: unknown; bytes: Blob };
 /** An optional shape key without its `?`; never for a required one. */
 type OptionalKey<K> = K extends `${infer N}?` ? N : never;
 /** The TypeScript type a shape declares: a `key?` is optional, never null (a null is read as absent). */

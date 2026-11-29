@@ -4,6 +4,8 @@
 `openLock`. Each provider module has a fake beside it at `<id>/fake` (`fakeHubSpot` from `hubspot/fake`, `fakeNotion`
 from `notion/fake`), whose routes answer the calls its client makes, from data the app passes. Each client's own tests
 pin its exact requests. `respondFrom(routes)` answers a request from routes or returns null, for an app's fixture mode.
+`fakeFetch`'s `calls` are `RecordedCall`s: each request's method, URL, headers, its body as UTF-8 text (`body`) and as
+its raw bytes (`bytes`, a file's).
 
 ## A fake derived from an entry
 
@@ -52,8 +54,8 @@ password); for an OAuth 2 entry, the access token its token URL gives.
     app's client signs (GitHub's) answers 204 at its method and URL to the request the engine sends for one of the kit's
     grants (each refresh token it issued) and `client`, compared as a `token` entry's request is (Basic, content type, the entry's own headers, body); another
     is 401 `{ "error": "invalid_client" }`.
-- Each operation is routed by its method and path (each `{name}` one segment, decoded into
-  `call.path`), or for GraphQL by its query. When two paths match a request, the one whose first differing segment is
+- Each operation is routed by its base (its named one of `http.bases`, else the entry's), its method and path (each
+  `{name}` one segment, or a `segments` parameter's one or more, decoded into `call.path`), or for GraphQL by its query. When two paths match a request, the one whose first differing segment is
   literal answers: `/items/recent` before `/items/{id}`, and `/a/b/{y}` before `/a/{x}/c`. Of two operations on the
   same method and path (folk's `people.list` and `people.search`), one whose required path, query, body, form and
   header parameters the request all carries (and, inside an object parameter, each of its required keys), and whose
@@ -64,10 +66,13 @@ password); for an OAuth 2 entry, the access token its token URL gives.
   candidate's literals, or leaves out a required parameter (a `null` for one not `nullable` leaves it out), with 400
   `invalid_request`, as a provider refuses it; a body parameter, or a GraphQL variable, is carried only in a body that
   parses as JSON, and a form parameter only in a form (a body that does not parse as JSON, under a type that starts
-  `application/x-www-form-urlencoded`). The type is never checked beyond that: an entry's `content-type` template and
-  an app's headers may name another. Identify's own request, at its base, by its method, on the route it shares at
-  its own query, carrying exactly the bytes identify sends (none, or `{}` with `json`), is still answered, whatever its
-  headers.
+  `application/x-www-form-urlencoded`) or as a multipart body's part (an object or a list as its JSON text); a body
+  parameter of type `'bytes'` is carried by a request that carries a body, of any size (a zero-byte body is a file;
+  a request with no body left the file out, whatever its headers say). The type is never checked beyond that and a
+  multipart body's boundary: an entry's `content-type` template and an app's headers may name another. Identify's own
+  request, at its base, by its method, on the route it shares at its own query, carrying exactly the bytes identify
+  sends (none, or `{}` with `json`, compared byte for byte), is still answered, whatever its headers: where no
+  operation on the route fits it, with identify's own answer (never a download's redirect).
   GraphQL operations are told apart by their query alone: of two with the same query, the first declared answers, and
   its variables are held to its required parameters and literals as above, except on identify's own request.
   An app's function for an operation gets `{ url, path, query, body, headers }`
@@ -75,7 +80,16 @@ password); for an OAuth 2 entry, the access token its token URL gives.
   lowercase) and returns the JSON answered with 200, `undefined` for a 404, or a `Response` answered as it is.
 - Each operation the app does not answer is answered from its `result`: each type name a kit value, a literal itself,
   a list one element (enough elements for a `records` path through a later one, `boards.1.items`), an operation with
-  no `result` `{}`. A paged operation answers two pages by its shape and then
+  no `result` `{}`. A download (`result: 'bytes'`) answers a 302 to its path on a second origin,
+  `https://download.kit.test`, as a provider's signed storage host does; there a GET with no credential and none of the
+  entry's headers is answered the bytes the last upload of its object put there (an object is its path values, so an
+  upload's and a download's of one key agree), else `kit-bytes` (`application/octet-stream`, its length), and one with
+  any of them 400 `{ "error": "credential_sent" }`. A `segments` value's `/` is matched as itself, never encoded. A multipart operation is answered only when every required part is there, each in
+  the order the entry declares, a file part a `File` of any size and any other part a string (a fixed text compared as
+  the engine sends it, each line break CRLF), else 400
+  `{ "error": "invalid_request" }`, and a raw upload (a body parameter of type `'bytes'`) when it carries its file, of
+  any size, or leaves out an optional one; each keeps a file it carries for its object. An app's function gets a multipart body's parts by
+  name as `call.body`, and every body's raw bytes as `call.bytes`. A paged operation answers two pages by its shape and then
   ends: a cursor, a page number, an offset, the last record's value, a `Link` header or a next link, each where its
   shape reads it. With `noContent`, page two names a third and the third answers an empty 204, unless the shape reads
   a `total`: that walk ends at the two pages the fake states, before a third request. An unpaged one answers its
@@ -163,8 +177,14 @@ suite proves; their own tests prove them.
 
 Beside the sweep, `e2e/mechanisms/` holds one file per engine concern that only a real exchange shows:
 
-- `redirects`: a same-origin 307 followed with its body and credential, another origin never, five hops at most;
-- `bodies`: chunks, compression, a body cut midway, a reset retried on a read alone, error bodies past 10 MiB;
+- `redirects`: a same-origin 307 followed with its body and credential, another origin never but for a download's bare
+  hop (no query credential on it, a `Location` holding the token, the Basic value or a credential's form as sent
+  refused, the other host's error
+  never the provider's, nor a reset there, a POST download's 307 refused), five hops at most;
+- `bodies`: chunks, compression, a body cut midway, a reset retried on a read alone, error bodies past 10 MiB, a
+  multipart body and a 64 MiB file sent with their lengths and sent again whole;
+- `downloads`: a file's bytes read whole by the caller however slowly they arrive, 64 MiB read through without the
+  memory growing by its size, and a body cut short an error;
 - `time`: a timeout and an abort that close the socket, a stated wait, a wait past the cap, pacing;
 - `webhook-bytes`: a delivery verified over the bytes sent, a body time a minute old refused (the sweep sends only
   fresh deliveries, so this case is what refuses a stale one), and a body past the app's cap left unread;
@@ -181,6 +201,15 @@ The write step answers the first write the engine reads as a write with a 429 th
 reported with one request: only a call marked idempotent is retried.
 The revoke step finds the token in the request: as a Basic credential's user or password, compared whole, or anywhere
 else in the request (a Basic header is read only decoded, so a pair sent unencoded is not found).
+
+The bytes step uploads a file's bytes and downloads the same bytes back: the digests match; the upload reached the
+world once, its file whole (by its digest), with its content type and every fixed value; an upload answered 429 or 5xx
+is reported, never sent again, played on the entry given a retry policy so that the engine's rule is what holds; no
+request to a host other than the base's origin (or one of `http.bases`) carries a credential; the
+app's answer holds no link; a body the world cuts short is an error, never a short file. It plays for every sign-in
+whose entry declares an upload (an operation with a `'bytes'` argument) and a download. The file is 96 KiB that are no
+UTF-8; the reference app takes it as its base64 text and sends it on as a `Blob`, and streams a download's bytes back. A
+`segments` path value is sent as two segments, and the fake refuses its `/` encoded.
 
 The sweep cannot catch a wrong fact. It runs each entry against a fake derived from that same entry, so where an entry
 is wrong but agrees with itself (a path, a method, a host, a header name, where the credential goes, a parameter's name

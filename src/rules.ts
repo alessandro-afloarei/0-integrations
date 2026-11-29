@@ -41,7 +41,15 @@ export function shapeAt(shape: Shape | undefined, path: Path): Shape | undefined
 }
 
 /** Whether a shape is a literal: `true`, `false`, or a string that is no type name. */
-export const isLiteral = (shape: Shape) => typeof shape === 'boolean' || (typeof shape === 'string' && !['string', 'integer', 'number', 'boolean', 'unknown'].includes(shape));
+export const isLiteral = (shape: Shape) => typeof shape === 'boolean' || (typeof shape === 'string' && !['string', 'integer', 'number', 'boolean', 'unknown', 'bytes'].includes(shape));
+
+/** Whether a shape is or holds `'bytes'`. */
+const bytesIn = (shape: Shape): boolean => shape === 'bytes' || (typeof shape === 'object' && Object.values(shape).some(bytesIn));
+/** Whether an operation's `'bytes'` stands where it may: as a read's whole `result` (`isRead`: a write's answer is never
+ * handed over unread, nor followed to another origin), never paged, beside `records` or on GraphQL, and inside no other
+ * shape. An upload (a parameter of type `'bytes'`) is never paged: a walk would send its pages without the file. */
+export const bytesPlaced = (op: Operation) => (op.result === 'bytes' ? isRead(op) && op.paging === undefined && op.records === undefined && !('graphql' in op)
+  : op.result === undefined || !bytesIn(op.result)) && (op.paging === undefined || !Object.values(op.params ?? {}).some(param => bytesIn(param.type)));
 
 /** The declared shape an `anyOf` path names: a parameter's `type`, then at each dot a key of an object, a `key?` named without its `?`. */
 export function argumentShape(op: Operation, path: Path): Shape | undefined {
@@ -54,8 +62,16 @@ export function argumentShape(op: Operation, path: Path): Shape | undefined {
 /** Whether a parameter has a place in its operation's request: GraphQL takes only variables; a path operation takes no
  * variables, a path parameter only where its path names it, a body or form parameter only when it is not a GET and
  * the operation has no parameter of the other of the two, and a header one only as a scalar, never `nullable`, never
- * named `content-type`, `host` or a sign-in's credential header (`authorization` unless its `send` names another). */
+ * named `content-type`, `host` or a sign-in's credential header (`authorization` unless its `send` names another).
+ * `segments` stands on a `path` parameter alone; a `form` one is a scalar, or under `multipart` a file part (`'bytes'`)
+ * or an object or list sent as its JSON; a `body` one of type `'bytes'` is the whole body, the operation's only body
+ * parameter, never on a `kind: 'read'` operation; a `'bytes'` one is never `nullable` (a file is given or left out); no
+ * other parameter's type is or holds `'bytes'`. */
 export function placed(entry: Entry, op: Operation, name: string, param: Param): boolean {
+  const part = param.in === 'form' && op.multipart === true;
+  const whole = param.in === 'body' && Object.values(op.params ?? {}).filter(each => each.in === 'body').length === 1;
+  if ((param.segments !== undefined && param.in !== 'path') || (bytesIn(param.type) && (op.kind === 'read' || param.nullable !== undefined || !((part || whole) && param.type === 'bytes')))
+    || (param.in === 'form' && !part && typeof param.type === 'object')) return false;
   const credentials = entry.auth.map(auth => ('send' in auth && 'header' in auth.send ? auth.send.header : 'authorization').toLowerCase());
   if (param.in === 'header') return !('graphql' in op) && param.nullable === undefined && typeof param.type !== 'object'
     && !['content-type', 'host', ...credentials].includes(name.toLowerCase());
@@ -64,6 +80,11 @@ export function placed(entry: Entry, op: Operation, name: string, param: Param):
       && ((param.in !== 'body' && param.in !== 'form') || ((op.method ?? 'GET') !== 'GET'
         && !Object.values(op.params ?? {}).some(each => each.in === (param.in === 'body' ? 'form' : 'body'))));
 }
+
+/** Whether an operation's `multipart` has a place: a write with a path that is no GET and never paged, with no `json` and
+ * no body parameter. */
+export const multipartPlaced = (op: Operation) => op.multipart === undefined || (!('graphql' in op) && (op.method ?? 'GET') !== 'GET'
+  && op.kind !== 'read' && op.paging === undefined && op.json === undefined && !Object.values(op.params ?? {}).some(param => param.in === 'body'));
 
 /** Whether the engine reads an operation as a read, which it retries: its `kind`, else a GET (GraphQL is a POST, so a
  * write by default). */

@@ -1,10 +1,10 @@
 import type { Entry, Operation, Shape, TypeOf } from './catalogue.js';
 import { ProviderHttpError } from './errors.js';
-import { callRequest, createClient, defaultFetch, type HttpOptions, type ProviderResponse, type RequestOptions } from './http.js';
+import { callBase, callRequest, createClient, defaultFetch, type CallOptions, type HttpOptions, type ProviderResponse, type RequestOptions } from './http.js';
 import { classify, emptyAnswers, responseJson } from './http-response.js';
 import { walk } from './paging.js';
 import { parseAnswer, parseEntries } from './parse.js';
-import { argumentShape, checkHosts, clashing, fill, isLiteral, isRead, jsonPlaced, listOf, pagedParam, pagedRecords, pagingPlaced, placed, readPath, shapeAt } from './rules.js';
+import { argumentShape, bytesPlaced, checkHosts, clashing, fill, isLiteral, isRead, jsonPlaced, listOf, multipartPlaced, pagedParam, pagedRecords, pagingPlaced, placed, readPath, shapeAt } from './rules.js';
 
 export type { ProviderResponse, RequestOptions };
 export { guardedFetch } from './guard.js';
@@ -30,7 +30,7 @@ type Get<T, P> = T extends readonly (infer E)[] ? P extends `${infer H}.${infer 
   : Index<P> extends true ? NonNullable<E> : never
   : P extends keyof T ? NonNullable<T[P]> : P extends `${infer H}.${infer R}` ? H extends keyof T ? Get<NonNullable<T[H]>, R> : never : never;
 /** An operation's answer: its `result`'s type, else unknown. */
-type Result<O> = O extends { result: infer S } ? TypeOf<S> : unknown;
+type Result<O> = O extends { result: 'bytes' } ? Response : O extends { result: infer S } ? TypeOf<S> : unknown;
 /** What a paged operation yields: an element of the list at `records`, else of a list `result`, else each page's whole
  * answer. */
 type Item<O> = O extends { records: infer P } ? Get<Result<O>, P> extends readonly (infer E)[] ? E : unknown
@@ -61,9 +61,26 @@ type ClientIdOption<E extends Entry> = [E['auth'][0]['kind']] extends ['oauth2']
 type Given = Readonly<Record<string, unknown>>;
 
 const INVALID = Symbol('invalid');
+/** A platform getter's answer for a value, never a subclass's own: it throws for an object that is no real Blob. */
+const own = (prototype: object, key: string, value: unknown) => Object.getOwnPropertyDescriptor(prototype, key)?.get?.call(value) as unknown;
+/** A `Blob` argument as the platform's own Blob (or File) over the same bytes, read once here: no getter or `stream` of a
+ * subclass reaches the request, and one whose `size` or `type` says other than its bytes is INVALID. A slice shares the
+ * bytes, so a file opened from disk stays there. */
+function platformBlob(value: unknown): Blob | typeof INVALID {
+  try {
+    if (!(value instanceof Blob)) return INVALID;
+    const [size, type] = [own(Blob.prototype, 'size', value), own(Blob.prototype, 'type', value)] as [number, string];
+    if (value.size !== size || value.type !== type) return INVALID;
+    const bytes = Blob.prototype.slice.call(value, 0, size, type);
+    return value instanceof File ? new File([bytes], own(File.prototype, 'name', value) as string, { type }) : bytes;
+  } catch {
+    return INVALID; // no real Blob: the platform's getter or its prototype refused it
+  }
+}
 /** A value read by its shape: declared keys only, a `key?` missing or null left out, a literal only itself; INVALID when it
  * does not fit. */
 function shaped(shape: Shape, value: unknown): unknown {
+  if (shape === 'bytes') return platformBlob(value);
   if (typeof shape !== 'object') {
     const fits = shape === 'integer' ? Number.isSafeInteger(value) : shape === 'number' ? Number.isFinite(value)
       : isLiteral(shape) ? value === shape : typeof value === shape;
@@ -95,8 +112,10 @@ function refuse(cause: string): never { throw new TypeError(cause); }
 const bare = () => Object.create(null) as Record<string, unknown>;
 
 /** The request an operation's arguments make: each declared one checked by its shape and sent in its place. */
-function operationRequest(id: string, op: Operation, args: Given, signal?: AbortSignal): [string, RequestOptions] {
+function operationRequest(id: string, op: Operation, args: Given, signal?: AbortSignal): [string, CallOptions] {
   const at = { path: bare(), query: bare(), body: bare(), form: bare(), variables: bare(), header: bare() };
+  const parts: [string, string | Blob][] = []; // a multipart operation's form arguments, in declared order
+  let file: Blob | undefined; // a body parameter of type 'bytes': the whole body
   const given = bare(); // each argument as checked, for `anyOf`
   for (const [name, param] of Object.entries(op.params ?? {})) {
     const value = Object.hasOwn(args, name) ? args[name] : undefined;
@@ -106,15 +125,21 @@ function operationRequest(id: string, op: Operation, args: Given, signal?: Abort
     }
     const checked = value === null ? null : shaped(param.type, value);
     const scalar = typeof checked === 'string' || typeof checked === 'number' || typeof checked === 'boolean';
-    // A path value is one segment: never empty or a dot segment, which the URL would resolve away. A header value is
+    // A path value is one segment, or with `segments` several split on `/`: never empty or a dot segment, which the URL
+    // would resolve away. Only a path value is split and encoded; every other is left as given. A header value is
     // printable ASCII, space and tab: a CR or an LF would end the header.
+    const segments = param.in !== 'path' || !scalar ? [] : param.segments ? String(checked).split('/') : [String(checked)];
     if (checked === INVALID || (checked !== null && param.enum !== undefined && !(typeof checked === 'string' && param.enum.includes(checked)))
-      || (param.in === 'path' || param.in === 'query' || param.in === 'form' || param.in === 'header') && !scalar
+      || (param.in === 'path' || param.in === 'query' || (param.in === 'form' && !op.multipart) || param.in === 'header') && !scalar
       || (param.in === 'header' && !/^[\t\x20-\x7e]*$/u.test(String(checked)))
-      || (param.in === 'path' && ['', '.', '..'].includes(String(checked)))) refuse(`param_invalid: ${name}`);
+      || (param.in === 'path' && segments.some(segment => ['', '.', '..'].includes(segment)))) refuse(`param_invalid: ${name}`);
     given[name] = checked;
-    at[param.in][name] = param.in === 'body' || param.in === 'variables' ? checked
-      : param.in === 'path' ? encodeURIComponent(String(checked)) : String(checked);
+    // A part is a file (a `'bytes'` one's Blob), a scalar's text or an object's or a list's JSON text; a `'bytes'` body
+    // parameter is the whole body. Chosen by the declared type, never by what the value is.
+    if (param.in === 'form' && op.multipart) parts.push([name, param.type === 'bytes' ? checked as Blob : scalar ? String(checked) : JSON.stringify(checked)]);
+    else if (param.type === 'bytes') file = checked as Blob;
+    else at[param.in][name] = param.in === 'body' || param.in === 'variables' ? checked
+      : param.in === 'path' ? segments.map(encodeURIComponent).join('/') : String(checked);
   }
   const blank = (value: unknown) => value === undefined || value === null || (typeof value === 'string' && value.trim() === '');
   if (op.anyOf !== undefined && !op.anyOf.some(set => set.every(path => !blank(readPath(given, path))))) refuse(`param_group_missing: ${id}`);
@@ -122,9 +147,9 @@ function operationRequest(id: string, op: Operation, args: Given, signal?: Abort
     : { method: op.method ?? 'GET', path: fill(op.path, name => at.path[name] ?? refuse(`param_missing: ${name}`), id) }, {
     ...(Object.keys(at.query).length > 0 ? { query: at.query as Record<string, string> } : {}),
     ...(Object.keys(at.header).length > 0 ? { headers: at.header as Record<string, string> } : {}),
-    // A provider may require a JSON body: an operation with a body parameter, or `json`, always sends one.
-    // One operation never declares both (`param_unplaced`).
-    ...(op.json || Object.values(op.params ?? {}).some(param => param.in === 'body') ? { json: at.body }
+    // A provider may require a JSON body: an operation with a JSON body parameter, or `json`, always sends one. A raw
+    // file left out sends no body. One operation never declares both (`param_unplaced`).
+    ...(op.multipart ? { parts } : file ? { file } : op.json || Object.values(op.params ?? {}).some(param => param.in === 'body' && param.type !== 'bytes') ? { json: at.body }
       : Object.values(op.params ?? {}).some(param => param.in === 'form') ? { form: at.form as Record<string, string> } : {}),
     variables: at.variables, idempotent: isRead(op), ...(signal ? { signal } : {}) });
 }
@@ -134,33 +159,46 @@ function operationRequest(id: string, op: Operation, args: Given, signal?: Abort
 export function client<const E extends Entry>(entry: E, options: ClientOptions & ClientIdOption<E>): Client<E> {
   const { values, baseUrl, headers, minIntervalMs, beforeRequest, fetch } = options; // each option read once
   checkHosts(entry, values); // before the client id and the token are read
-  const { clientId, token } = options;
   const operations = Object.entries(entry.operations ?? {});
   const clash = clashing(operations.map(([id]) => id));
   if (clash !== undefined) refuse(`operation_clash: ${clash}`);
+  // A named base that is no fixed URL, resolved once and kept, and a parameter or a body with no place: before the
+  // client id and the token.
+  const bases = new Map<string, string | undefined>();
+  for (const [id, op] of operations) {
+    bases.set(id, callBase(entry, op).baseUrl);
+    for (const [name, param] of Object.entries(op.params ?? {})) if (!placed(entry, op, name, param)) refuse(`param_unplaced: ${id} ${name}`);
+    if (!jsonPlaced(op)) refuse(`json_unplaced: ${id}`);
+    if (!bytesPlaced(op)) refuse(`bytes_unplaced: ${id}`);
+    if (!multipartPlaced(op)) refuse(`multipart_unplaced: ${id}`);
+    // A download hands its 2xx over unread, so it has no empty 204 to read.
+    if (op.noContent !== undefined && (!isRead(op) || op.result === undefined || op.result === 'bytes')) refuse(`no_content_unplaced: ${id}`);
+  }
+  const { clientId, token } = options;
   const http = createClient(entry, { values, clientId, baseUrl, headers, minIntervalMs, beforeRequest,
-    token: typeof token === 'function' ? token : () => Promise.resolve(token ?? ''), fetch: fetch ?? defaultFetch(entry) });
+    token: typeof token === 'function' ? token : () => Promise.resolve(token ?? ''), fetch: fetch ?? defaultFetch(entry), foreignFetch: fetch });
   const pagingOf = (name: string) => (entry.paging !== undefined && Object.hasOwn(entry.paging, name) ? entry.paging[name] : undefined)
     ?? refuse(`paging_unknown: ${name}`);
 
   function operation(id: string, op: Operation) {
     const { paging, records, result } = op;
-    for (const [name, param] of Object.entries(op.params ?? {})) if (!placed(entry, op, name, param)) refuse(`param_unplaced: ${id} ${name}`);
-    if (!jsonPlaced(op)) refuse(`json_unplaced: ${id}`);
-    if (op.noContent !== undefined && (!isRead(op) || result === undefined)) refuse(`no_content_unplaced: ${id}`);
+    const baseUrl = bases.get(id);
+    const on = baseUrl === undefined ? http : http.at(baseUrl);
     for (const path of op.anyOf?.flat() ?? []) if (argumentShape(op, path) === undefined) refuse(`param_group_unknown: ${id} ${path}`);
     // An empty set is always given whole, so it would let every call through.
     if (op.anyOf?.length === 0 || op.anyOf?.some(set => set.length === 0)) refuse(`param_group_unknown: ${id}`);
     if (paging === undefined) {
       return async (args: Given = {}, { signal }: Pick<RequestOptions, 'signal'> = {}) => {
         try {
-          const response = await http.request(...operationRequest(id, op, args, signal));
+          const request = operationRequest(id, op, args, signal);
+          // A download's 2xx is the platform Response, handed over unread: never read as empty or as JSON.
+          const response = await (result === 'bytes' ? on.download(...request) : on.request(...request));
           // An empty 2xx answers null when no result is declared, and an empty 204 with `noContent`; any other answer
           // without JSON is `invalid_response`.
           if ((result === undefined || (op.noContent !== undefined && response.status === 204)) && emptyAnswers.has(response)
             && classify(entry, response) === null) return null;
           const answer = responseJson(entry, response);
-          return result === undefined ? answer : parseAnswer(schemaOf(result), answer);
+          return result === undefined || result === 'bytes' ? answer : parseAnswer(schemaOf(result), answer);
         } catch (error) {
           if (op.notFound === 'null' && error instanceof ProviderHttpError && error.code === 'not_found') return null;
           throw error;
@@ -178,7 +216,7 @@ export function client<const E extends Entry>(entry: E, options: ClientOptions &
     const counted = (shape.kind === 'page' || shape.kind === 'offset') && shape.total !== undefined;
     // Each page's records, a bad one skipped and reported; with none, each page's whole answer.
     return async function* (args: Given = {}, { signal, onSkipped }: Pick<RequestOptions, 'signal'> & Paged = {}) {
-      for await (const answer of walk(http, shape, ...operationRequest(id, op, args, signal), op.noContent && entry)) {
+      for await (const answer of walk(on, shape, ...operationRequest(id, op, args, signal), op.noContent && entry)) {
         if (item === undefined) { yield result === undefined ? answer : parseAnswer(schemaOf(result), answer); continue; }
         const found = records === undefined ? answer : readPath(answer, records);
         if ((found === undefined || found === null) && counted) continue; // an empty page the walk ended on

@@ -94,6 +94,28 @@ const fickle = () => { let reads = 0; return { get orgId() { reads += 1; return 
 /** The stub fetch, keeping the `x-org-id` each request sent. */
 const orgSent = (w: Watcher, sent: (string | null)[]) => (async (input: Request) => { sent.push(input.headers.get('x-org-id')); return w.fetch(input); }) as typeof fetch;
 
+const onBase = defineProvider({ ...keyed, http: { ...keyed.http, bases: { upload: 'https://upload.keyed.test/v1', templated: 'https://upload.keyed.test/{region}' } },
+  operations: { 'files.get': { base: 'upload', path: '/files/{id}', params: { id: { in: 'path', type: 'string', required: true } }, result: { id: 'string' } } } });
+const stored = defineProvider({ ...keyed, operations: { 'objects.download': { path: '/object/{path}', result: 'bytes',
+  params: { path: { in: 'path', type: 'string', required: true, segments: true } } } } });
+const redirected = defineProvider({ ...stored, http: { ...stored.http, headers: { 'x-region': '{region}' } },
+  operations: { ...stored.operations, 'objects.export': { method: 'POST', kind: 'read', path: '/export/{path}', result: 'bytes',
+    params: { path: { in: 'path', type: 'string', required: true } } } } });
+const queriedDownloads = defineProvider({ ...redirected, auth: [{ kind: 'key', send: { query: { api_key: '{apiKey}' } } }] });
+type Downloads = { objects: { download: (args: unknown) => Promise<unknown>; export: (args: unknown) => Promise<unknown> } };
+const SIGNED = 'https://signed.keyed.test/b.bin?sig=s';
+const uploads = defineProvider({ ...keyed, http: { ...keyed.http, headers: { 'x-region': '{region}', 'content-type': 'application/json' } },
+  operations: { 'files.create': { method: 'POST', path: '/files', multipart: true, result: { id: 'string' },
+    params: { name: { in: 'form', type: 'string', required: true }, file: { in: 'form', type: 'bytes', required: true } } } } });
+type Uploads = { files: { create: (args: unknown) => Promise<unknown> } };
+const rawly = defineProvider({ ...keyed, operations: { 'objects.create': { method: 'POST', kind: 'write', path: '/object/{path}', result: { id: 'string' },
+  params: { path: { in: 'path', type: 'string', required: true, segments: true }, file: { in: 'body', type: 'bytes', required: true } } } } });
+const guarded = defineProvider({ ...keyed, operations: { 'objects.create': { ...rawly.operations['objects.create'],
+  params: { ...rawly.operations['objects.create'].params, 'x-overwrite': { in: 'header', type: 'false', required: true } } } } });
+const movedTo = (location: string, status = 302) => () => new Response(null, { status, headers: { location } });
+/** `onBase` with one operation on `base`, as an app's own entry built without the types. */
+const basedOn = (base: string) => ({ ...onBase, operations: { op: { base, path: '/a' } } }) as Entry;
+
 /** OAuth 2 entries whose URLs and headers name no `{clientId}`: no template sees a blank id, one of each kind of revoke. */
 const bareBase = { ...oauthBase, http: { baseUrl: oauthBase.http.baseUrl, host: oauthBase.http.host } } as const;
 const bare = defineProvider({ ...bareBase, auth: [oauthAuth], revoke: { url: 'https://{sub}.hosted.test/revoke', token: ['refresh', 'access'] } });
@@ -175,6 +197,51 @@ const cases: Case[] = [
   { name: 'a call whose credential header has a name the transport refuses', run: call(named, {}), refused: /header_value_invalid|request_failed/u },
   { name: 'a call whose own header has a name the transport refuses', run: call(keyed, { values: { region: 'eu' } }, '/a', { headers: { 'bad name': 'v' } }), refused: /request_failed/u },
   { name: 'a call whose JSON body cannot be serialized', run: call(keyed, { values: { region: 'eu' } }, '/a', { method: 'POST', json: { n: 1n } }), refused: /BigInt/u },
+  ...(['other', '__proto__', 'templated'] as const).map((base): Case => ({ name: `a client built with an operation on the base ${base}, which is no fixed \`http.bases\` value`,
+    run: w => client(basedOn(base), w.wrap({ token: w.token, fetch: w.fetch, values: { region: 'eu' } }, 'options') as never), refused: /base_unknown|base_templated/u })),
+  { name: 'a client built with an operation on a named base the URL parser refuses (a port past 65535)', refused: /base_host_refused/u,
+    run: w => client({ ...onBase, http: { ...onBase.http, bases: { upload: 'https://upload.keyed.test:99999/v1' } } },
+      w.wrap({ token: w.token, fetch: w.fetch, values: { region: 'eu' } }, 'options') as never) },
+  ...([['a paged download', { path: '/a', paging: 'cursor', result: 'bytes' }, /bytes_unplaced/u],
+    ['a multipart GET', { path: '/a', multipart: true }, /multipart_unplaced/u],
+    ["a 'bytes' query parameter", { path: '/a', params: { file: { in: 'query', type: 'bytes' } } }, /param_unplaced/u],
+    ['a download on a write', { method: 'POST', kind: 'write', path: '/a', result: 'bytes' }, /bytes_unplaced/u],
+    ["a nullable 'bytes' parameter", { method: 'POST', path: '/a', params: { file: { in: 'body', type: 'bytes', nullable: true } } }, /param_unplaced/u],
+    ['a paged raw upload', { method: 'POST', path: '/a', paging: 'cursor', params: { file: { in: 'body', type: 'bytes', required: true } } }, /bytes_unplaced/u],
+    ['a download beside noContent', { path: '/a', noContent: 'null', result: 'bytes' }, /no_content_unplaced/u],
+    ['noContent on a write', { method: 'POST', path: '/a', noContent: 'null', result: {} }, /no_content_unplaced/u]] as const).map(([what, op, refused]): Case => ({
+    name: `a client built with ${what}`, refused,
+    run: w => client({ ...keyed, operations: { op } }, w.wrap({ token: w.token, fetch: w.fetch, values: { region: 'eu' } }, 'options') as never) })),
+  { name: "an operation on a named base, the app's own baseUrl on another origin: its request and credential go to the named base alone", run: async w => {
+    const sent: string[][] = [];
+    const fetch = (async (input: Request) => { sent.push([input.url, input.headers.get('x-auth') ?? '']); return w.fetch(input); }) as typeof globalThis.fetch;
+    await (built(w, onBase, { fetch, values: { region: 'eu' }, baseUrl: 'https://proxy.app.test' }) as unknown as { files: { get: (args: unknown) => Promise<unknown> } })
+      .files.get(w.wrap({ id: 'f1' }, 'args'));
+    return sent;
+  }, check: result => { expect(result).toEqual([['https://upload.keyed.test/v1/files/f1', 'K eu tok']]); } },
+  ...(['a/../b', './x', 'a//b', ''] as const).map((path): Case => ({ name: `a download given the segments value ${JSON.stringify(path)}`,
+    run: async w => (built(w, stored, { values: { region: 'eu' } }) as unknown as Downloads).objects.download(w.wrap({ path }, 'args')), refused: /param_invalid: path/u })),
+  { name: "R4: a download answered by a 302 to another origin: the hop carries nothing the call set", run: async w => {
+    const sent: string[][] = [];
+    let hop = 0;
+    const fetch = ((input: Request) => { void w.fetch(input); sent.push([input.url, ...[...input.headers].map(([name]) => name).filter(name => name !== 'accept')]);
+      return Promise.resolve(hop++ === 0 ? movedTo(SIGNED)() : new Response('bytes')); }) as typeof globalThis.fetch;
+    await (built(w, redirected, { fetch, values: { region: 'eu' }, headers: { 'x-app': 'one' } }) as unknown as Downloads).objects.download(w.wrap({ path: 'a/b' }, 'args'));
+    return sent;
+  }, check: result => { expect(result).toEqual([['https://api.keyed.test/object/a/b', 'x-app', 'x-auth', 'x-region'], [SIGNED]]); } },
+  { name: "R4: a download answered by a 302 to another origin whose Location echoes the query credential's name: the hop's URL holds no api_key", run: async w => {
+    const sent: string[] = [];
+    let hop = 0;
+    const fetch = ((input: Request) => { void w.fetch(input); sent.push(input.url);
+      return Promise.resolve(hop++ === 0 ? movedTo('https://signed.keyed.test/b.bin?api_key=echo&sig=s')() : new Response('bytes')); }) as typeof globalThis.fetch;
+    await (built(w, queriedDownloads, { fetch, values: { region: 'eu' } }) as unknown as Downloads).objects.download(w.wrap({ path: 'a/b' }, 'args'));
+    return sent;
+  }, check: result => { expect(result).toEqual(['https://api.keyed.test/object/a/b?api_key=tok', SIGNED]); } },
+  ...([['a string', 'kit-bytes'], ['a byte array', new Uint8Array([1])], ['a stream', new ReadableStream()]] as const).map(([what, file]): Case => ({
+    name: `a multipart upload whose file part is ${what}`, refused: /param_invalid: file/u,
+    run: async w => (built(w, uploads, { values: { region: 'eu' } }) as unknown as Uploads).files.create(w.wrap({ name: 'n', file }, 'args')) })),
+  { name: 'a multipart upload of a File', run: async w => (built(w, uploads, { values: { region: 'eu' }, headers: { 'content-type': 'text/xml' } }) as unknown as Uploads)
+    .files.create(w.wrap({ name: 'n', file: new File(['kit-bytes'], 'f.txt') }, 'args')) },
   { name: 'authorizeUrl', run: w => authorizeUrl(hosted, w.wrap({ clientId: 'c', redirectUri: CB, scopes: ['a'], state: 's', codeChallenge: 'x', values: { sub: 'acme' } }, 'input')), quiet: true },
   { name: 'authorizeUrl given a blank state', run: w => authorizeUrl(hosted, w.wrap({ clientId: 'c', redirectUri: CB, scopes: ['a'], state: ' ', codeChallenge: 'x', values: { sub: 'acme' } }, 'input')), refused: /state_required/u },
   { name: 'authorizeUrl given a value its URLs refuse', run: w => authorizeUrl(hosted, w.wrap({ clientId: 'c', redirectUri: CB, scopes: ['a'], state: 's', codeChallenge: 'x', values: { sub: 'a/b' } }, 'input')), refused: /base_value_invalid/u },
@@ -519,6 +586,157 @@ describe('what a step sends is what it read once, and checked, before a secret',
     await expect(walked(api.paginate('posted', '/list', { method: 'POST', json: nothing() }))).rejects.toThrow(new ProviderHttpError('request_failed', null));
     expect({ ...reads, requests: http.calls.length, sent: http.calls.map(sent => [sent.headers['content-type'], sent.body]) })
       .toEqual({ token: 1, requests: 3, sent: [['application/json', ''], ['application/json', ''], ['application/json', '']] });
+  });
+
+  it("R4: a download's hop to another origin holds no authorization, no credential query, no header the entry, the app or the call set: one token read and two requests", async () => {
+    const queried = defineProvider({ ...redirected, auth: [{ kind: 'key', send: { query: { api_key: '{apiKey}' } } }] });
+    let hop = 0;
+    const http = fakeFetch([{ url: /./u, respond: () => (hop++ === 0 ? movedTo(SIGNED)() : new Response('bytes')) }]);
+    const { reads, token } = counting();
+    await client(queried, { token, values: { region: 'eu' }, headers: { 'x-app': 'one' }, fetch: http.fetch }).objects.download({ path: 'a/b' });
+    expect({ ...reads, sent: http.calls.map(sent => [sent.url, Object.keys(sent.headers).filter(name => name !== 'accept')]) })
+      .toEqual({ token: 1, sent: [['https://api.keyed.test/object/a/b?api_key=tok', ['x-app', 'x-region']], [SIGNED, []]] });
+  });
+
+  it("R4: a download's hop to another origin drops the query credential's names its Location echoes, and keeps the rest as written: one token read and two requests", async () => {
+    let hop = 0;
+    const http = fakeFetch([{ url: /./u, respond: () => (hop++ === 0 ? movedTo('https://signed.keyed.test/b.bin?api_key=echo&API_KEY=x&a=1%202&api%5Fkey=y')() : new Response('bytes')) }]);
+    const { reads, token } = counting();
+    await client(queriedDownloads, { token, values: { region: 'eu' }, fetch: http.fetch }).objects.download({ path: 'a/b' });
+    expect({ ...reads, sent: http.calls.map(sent => sent.url) })
+      .toEqual({ token: 1, sent: ['https://api.keyed.test/object/a/b?api_key=tok', 'https://signed.keyed.test/b.bin?API_KEY=x&a=1%202'] });
+  });
+
+  it.each(['https://signed.keyed.test/b?api_key=s3cr3t-Key', 'https://signed.keyed.test/s3cr3t-Key/b', 'https://signed.keyed.test/b#s3cr3t-Key',
+    'https://signed.keyed.test/b?k=%73%33cr3t%2DKey', 'https://signed.keyed.test/%73%33CR3T-key', 'https://s3cr3t-key.keyed.test/b'])(
+    "R4, hostile: a download moved to another origin by a Location holding the token (%s) is redirect_refused, nothing sent there: one token read and one request each, a query credential's and a header's", async location => {
+      const http = fakeFetch([{ url: /./u, respond: movedTo(location) }]);
+      const reads = { token: 0 };
+      const token = () => { reads.token += 1; return Promise.resolve('s3cr3t-Key'); };
+      for (const entry of [queriedDownloads, redirected]) {
+        await expect(client(entry, { token, values: { region: 'eu' }, fetch: http.fetch }).objects.download({ path: 'a' }))
+          .rejects.toThrow(new ProviderHttpError('request_failed', null, 'redirect_refused'));
+      }
+      expect({ ...reads, requests: http.calls.length, hosts: http.calls.map(sent => new URL(sent.url).host) })
+        .toEqual({ token: 2, requests: 2, hosts: ['api.keyed.test', 'api.keyed.test'] });
+    });
+
+  it.each(['https://signed.keyed.test/b?auth=czNjcjN0LUtleTo=', 'https://signed.keyed.test/czNjcjN0LUtleTo/b', 'https://signed.keyed.test/b?h=Basic%20czNjcjN0LUtleTo%3D'])(
+    "R4, hostile: a Basic download moved to another origin by a Location holding the Basic value it sent (%s) is redirect_refused, nothing sent there: one token read and one request", async location => {
+      const http = fakeFetch([{ url: /./u, respond: movedTo(location) }]);
+      const reads = { token: 0 };
+      const token = () => { reads.token += 1; return Promise.resolve('s3cr3t-Key'); };
+      const basic = defineProvider({ ...redirected, auth: [{ kind: 'key', send: { basic: ['{apiKey}', ''] } }] });
+      await expect(client(basic, { token, values: { region: 'eu' }, fetch: http.fetch }).objects.download({ path: 'a' }))
+        .rejects.toThrow(new ProviderHttpError('request_failed', null, 'redirect_refused'));
+      expect({ ...reads, sent: http.calls.map(sent => [new URL(sent.url).host, sent.headers.authorization]) })
+        .toEqual({ token: 1, sent: [['api.keyed.test', 'Basic czNjcjN0LUtleTo=']] });
+    });
+
+  it.each([['http://signed.keyed.test/b', 302, 'redirect_refused'], ['https://u:p@signed.keyed.test/b', 302, 'redirect_refused'], [SIGNED, 307, 'redirect_refused']] as const)(
+    'R5, hostile: a download moved to %s (%i) is refused before the hop is sent: one token read and one request', async (location, status, detail) => {
+      const http = fakeFetch([{ url: /./u, respond: movedTo(location, status) }]);
+      const { reads, token } = counting();
+      const api = client(redirected, { token, values: { region: 'eu' }, fetch: http.fetch });
+      await expect(status === 307 ? api.objects.export({ path: 'a' }) : api.objects.download({ path: 'a' })).rejects.toThrow(new ProviderHttpError('request_failed', null, detail));
+      expect({ ...reads, requests: http.calls.length }).toEqual({ token: 1, requests: 1 });
+    });
+
+  it("R5, hostile: with the app's own fetch, a download moved to https://169.254.169.254/ is address_blocked, never sent: one token read and one request", async () => {
+    const http = fakeFetch([{ url: /./u, respond: movedTo('https://169.254.169.254/latest/') }]);
+    const { reads, token } = counting();
+    await expect(client(redirected, { token, values: { region: 'eu' }, fetch: http.fetch }).objects.download({ path: 'a' }))
+      .rejects.toThrow(new ProviderHttpError('request_failed', null, 'address_blocked'));
+    expect({ ...reads, requests: http.calls.length }).toEqual({ token: 1, requests: 1 });
+  });
+
+  it('R5, hostile: with no fetch of its own, a download moved to https://localhost/, a name resolving to loopback, is address_blocked by the guard\'s lookup, never dialled: one token read and one request', async () => {
+    const http = fakeFetch([{ url: /^https:\/\/api\./u, respond: movedTo('https://localhost/latest/') }, { url: /./u, respond: () => new Response('bytes') }]);
+    const { reads, token } = counting();
+    const saved = globalThis.fetch;
+    globalThis.fetch = http.fetch;
+    try {
+      await expect(client(redirected, { token, values: { region: 'eu' } }).objects.download({ path: 'a' })).rejects.toThrow(new ProviderHttpError('request_failed', null, 'address_blocked'));
+    } finally { globalThis.fetch = saved; }
+    expect({ ...reads, requests: http.calls.length }).toEqual({ token: 1, requests: 1 });
+  });
+
+  it.each([401, 404, 429])(
+    "R4, hostile: a %i the other host of a download's hop answers is request_failed redirect_host_answered, never the provider's, renewed or sent again: one token read and two requests", async status => {
+      const http = fakeFetch([{ url: /^https:\/\/api\./u, respond: movedTo(SIGNED) }, { url: /./u, respond: () => Response.json({}, { status, headers: { 'retry-after': '0' } }) }]);
+      const { reads, token } = counting();
+      const retrying = defineProvider({ ...redirected, http: { ...redirected.http, retry: { limit: 2 } } });
+      await expect(client(retrying, { token, values: { region: 'eu' }, fetch: http.fetch }).objects.download({ path: 'a' }))
+        .rejects.toThrow(new ProviderHttpError('request_failed', status, 'redirect_host_answered'));
+      expect({ ...reads, sent: http.calls.map(sent => sent.url) }).toEqual({ token: 1, sent: ['https://api.keyed.test/object/a', SIGNED] });
+    });
+
+  it.each([['size', 4], ['type', 'text/plain\r\ncontent-disposition: form-data; name="x"']] as const)(
+    "hostile: a Blob whose own %s getter says other than its bytes is param_invalid, raw or a file part, with zero token reads and zero requests", async (key, lie) => {
+      const http = answering();
+      const { reads, token } = counting();
+      const lying = () => Object.defineProperty(new Blob(['kit-bytes'], { type: 'text/plain' }), key, { get: () => lie });
+      await expect(client(rawly, { token, values: { region: 'eu' }, fetch: http.fetch }).objects.create({ path: 'a', file: lying() }))
+        .rejects.toThrow(new TypeError('param_invalid: file'));
+      await expect(client(uploads, { token, values: { region: 'eu' }, fetch: http.fetch }).files.create({ name: 'n', file: lying() }))
+        .rejects.toThrow(new TypeError('param_invalid: file'));
+      expect({ ...reads, requests: http.calls.length }).toEqual({ token: 0, requests: 0 });
+    });
+
+  it('R6: once a download has left the origin, a 302 back to the base carries no credential: one token read and three requests', async () => {
+    const http = fakeFetch([{ url: 'https://api.keyed.test/back', respond: () => new Response('bytes') }, { url: /signed/u, respond: movedTo('https://api.keyed.test/back') },
+      { url: /./u, respond: movedTo(SIGNED) }]);
+    const { reads, token } = counting();
+    await client(redirected, { token, values: { region: 'eu' }, fetch: http.fetch }).objects.download({ path: 'a' });
+    expect({ ...reads, sent: http.calls.map(sent => [sent.url, sent.headers['x-auth'], sent.headers['x-region']]) })
+      .toEqual({ token: 1, sent: [['https://api.keyed.test/object/a', 'K eu tok', 'eu'], [SIGNED, undefined, undefined], ['https://api.keyed.test/back', undefined, undefined]] });
+  });
+
+  it('a multipart upload reads its file argument once, its getter answering another Blob each time: the first sent, one token read and one request', async () => {
+    const http = answering();
+    const { reads, token } = counting();
+    let answers = 0;
+    const args = { name: 'n', get file() { answers += 1; return new Blob([`blob-${String(answers)}`]); } };
+    await client(uploads, { token, values: { region: 'eu' }, fetch: http.fetch }).files.create(args);
+    expect({ ...reads, answers, requests: http.calls.length, holds: http.calls[0]?.body.includes('blob-1') }).toEqual({ token: 1, answers: 1, requests: 1, holds: true });
+  });
+
+  it('a multipart upload of a File named a"b\\r\\n.txt sends it escaped, its body built once and its own type over the entry\'s and the app\'s: one token read and one request', async () => {
+    const http = answering();
+    const { reads, token } = counting();
+    await client(uploads, { token, values: { region: 'eu' }, headers: { 'content-type': 'text/xml' }, fetch: http.fetch })
+      .files.create({ name: 'n', file: new File(['kit-bytes'], 'a"b\r\n.txt') });
+    const [sent] = http.calls;
+    expect({ ...reads, requests: http.calls.length, type: /^multipart\/form-data; boundary=/u.test(sent?.headers['content-type'] ?? ''),
+      escaped: sent?.body.includes('filename="a%22b%0D%0A.txt"'), raw: sent?.body.includes('a"b\r\n') }).toEqual({ token: 1, requests: 1, type: true, escaped: true, raw: false });
+  });
+
+  it('hostile: a multipart upload whose file part is a string, a byte array or a stream is param_invalid with zero token reads and zero requests', async () => {
+    const http = answering();
+    const { reads, token } = counting();
+    const api = client(uploads, { token, values: { region: 'eu' }, fetch: http.fetch });
+    for (const file of ['kit-bytes', new Uint8Array([1]), new ReadableStream()]) await expect(api.files.create({ name: 'n', file: file as never })).rejects.toThrow(new TypeError('param_invalid: file'));
+    expect({ ...reads, requests: http.calls.length }).toEqual({ token: 0, requests: 0 });
+  });
+
+  it("an operation's fixed header goes over the app's own: an upload sends x-overwrite: false under an app's x-overwrite: true, one token read and one request", async () => {
+    const http = fakeFetch([{ url: /./u, respond: () => Response.json({ id: 'x' }) }]);
+    const { reads, token } = counting();
+    await client(guarded, { token, values: { region: 'eu' }, headers: { 'x-overwrite': 'true', 'X-Overwrite': 'true' }, fetch: http.fetch })
+      .objects.create({ path: 'a.bin', file: new Blob(['kit-bytes']), 'x-overwrite': 'false' });
+    expect({ ...reads, sent: http.calls.map(sent => [sent.url, sent.headers['x-overwrite']]) })
+      .toEqual({ token: 1, sent: [['https://api.keyed.test/object/a.bin', 'false']] });
+  });
+
+  it('a raw upload refused with a 401 is sent again after the renewal with an identical body: two token reads and two requests', async () => {
+    let answered = 0;
+    const http = fakeFetch([{ url: /./u, respond: () => (answered++ === 0 ? Response.json({}, { status: 401 }) : Response.json({ id: 'x' })) }]);
+    const reads = { token: 0 };
+    const token = () => { reads.token += 1; return Promise.resolve(`tok${String(reads.token)}`); };
+    await client(rawly, { token, values: { region: 'eu' }, fetch: http.fetch }).objects.create({ path: 'a/b', file: new Blob([new Uint8Array([0, 255])]) });
+    expect({ ...reads, requests: http.calls.length, same: Buffer.from(http.calls[0]?.bytes ?? []).equals(Buffer.from(http.calls[1]?.bytes ?? [])),
+      bytes: [...(http.calls[1]?.bytes ?? [])], keys: http.calls.map(sent => sent.headers['x-auth']) })
+      .toEqual({ token: 2, requests: 2, same: true, bytes: [0, 255], keys: ['K eu tok1', 'K eu tok2'] });
   });
 
   it('startConnect reads and checks the client id before it awaits: one id read and zero requests, the id sent the id read and an id refused when read', async () => {

@@ -7,6 +7,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, test, vi } from 'vit
 import { defineProvider } from './catalogue.js';
 import { ProviderHttpError } from './errors.js';
 import { blockedAddress, guardedFetch, guardedLookup } from './guard.js';
+import { client } from './client.js';
 import { createClient } from './http.js';
 import { exchangeCode, refreshGrant, revokeGrant } from './oauth.js';
 
@@ -49,9 +50,12 @@ const silent = createServer((socket: Socket) => { seen.connections++; socket.on(
 /** The stand-in's server: what each test makes it answer. */
 let answer: (request: IncomingMessage, response: ServerResponse, body: string) => void = (_request, response) => { response.end(); };
 let hits = 0;
+/** When set, answers on a body's first chunk, before the rest is read. */
+let early: ((response: ServerResponse, request: IncomingMessage) => void) | undefined;
 const server = createHttpServer((request, response) => {
   hits++;
   const chunks: Buffer[] = [];
+  request.once('data', () => early?.(response, request));
   request.on('data', (chunk: Buffer) => chunks.push(chunk));
   request.on('end', () => { answer(request, response, Buffer.concat(chunks).toString('utf8')); });
 });
@@ -69,6 +73,7 @@ beforeEach(() => {
   seen.connections = 0;
   seen.bytes = 0;
   hits = 0;
+  early = undefined;
   answers.clear();
   lookup.mockClear();
 });
@@ -185,6 +190,83 @@ describe('guardedFetch is fetch for what the engine sends', () => {
     expect(caller.headers.get('accept-encoding')).toBe('gzip, br');
   });
 
+  test('a body of a stated length streams as it is read: the request reaches the server before its 64 MiB are read, with that length and no chunked encoding', async () => {
+    answer = (request, response, body) => {
+      response.end(JSON.stringify({ length: request.headers['content-length'], chunked: request.headers['transfer-encoding'] ?? null, bytes: Buffer.byteLength(body) }));
+    };
+    const MIB = 1024 * 1024;
+    let pulled = 0;
+    // After its first chunk, the body waits for the server to have seen the request: a guard that read it whole first
+    // would wait for ever, so the race below ends it.
+    const body = new ReadableStream<Uint8Array>({ async pull(controller) {
+      while (pulled > 0 && hits === 0) await new Promise(resolve => { setTimeout(resolve, 5); });
+      if (pulled === 64) { controller.close(); return; }
+      pulled += 1;
+      controller.enqueue(new Uint8Array(MIB));
+    } }, { highWaterMark: 0 });
+    const sent = guardedFetch(new Request(`${at}/upload`, { method: 'POST', body, duplex: 'half', headers: { 'content-length': String(64 * MIB) } }));
+    const timeout = new Promise<string>(resolve => { setTimeout(() => { resolve('read whole before sending'); }, 3000); });
+    const answered = await Promise.race([sent.then(response => response.json()), timeout]);
+    expect(answered).toEqual({ length: String(64 * MIB), chunked: null, bytes: 64 * MIB });
+  });
+
+  test('hostile: a streamed body longer or shorter than its stated length fails as it is written, its surplus never sent on as a second request on the socket', async () => {
+    const urls: string[] = [];
+    answer = (request, response, body) => { urls.push(`${request.url ?? ''} ${body}`); response.end('ok'); };
+    for (const bytes of [['abcd', 'GET /smuggled HTTP/1.1\r\nhost: stand-in.test\r\n\r\n'], ['ab']]) {
+      const body = new Blob(bytes).stream();
+      await expect(guardedFetch(new Request(`${at}/upload`, { method: 'POST', body, duplex: 'half', headers: { 'content-length': '4' } })))
+        .rejects.toThrow(new TypeError('fetch failed'));
+    }
+    await settled();
+    // The server may read the stated four bytes as the request; nothing after them reaches it.
+    expect(urls.filter(url => url !== '/upload abcd')).toEqual([]);
+  });
+
+  /** A body that sends `first`, waits for the server to answer, then sends `rest` and ends. */
+  const afterAnswer = (first: string, rest: string) => {
+    let answered = false;
+    early = response => { response.writeHead(200).end('ok'); answered = true; };
+    let step = 0;
+    return new ReadableStream<Uint8Array>({ async pull(controller) {
+      step += 1;
+      if (step === 1) { controller.enqueue(new TextEncoder().encode(first)); return; }
+      while (!answered) await new Promise(resolve => { setTimeout(resolve, 5); });
+      await new Promise(resolve => { setTimeout(resolve, 20); }); // the answer has reached the client
+      if (rest !== '' && step === 2) { controller.enqueue(new TextEncoder().encode(rest)); return; }
+      controller.close();
+    } }, { highWaterMark: 0 });
+  };
+
+  test.each([['longer', 'cdef'], ['shorter', '']])(
+    'hostile: a streamed body %s than its stated length fails the call even when the server answered 200 after its first chunk: one request', async (_, rest) => {
+      const body = afterAnswer('ab', rest);
+      await expect(guardedFetch(new Request(`${at}/upload`, { method: 'POST', body, duplex: 'half', headers: { 'content-length': '4' } })))
+        .rejects.toThrow(new TypeError('fetch failed'));
+      expect(hits).toBe(1);
+    });
+
+  test('a streamed body of its stated length answered 200 after its first chunk is answered once all of it was sent: one request', async () => {
+    const body = afterAnswer('ab', 'cd');
+    const response = await guardedFetch(new Request(`${at}/upload`, { method: 'POST', body, duplex: 'half', headers: { 'content-length': '4' } }));
+    expect([response.status, await response.text(), hits]).toEqual([200, 'ok', 1]);
+  });
+
+  /** Refuses a body on its first chunk with `status` and closes the connection, its rest unread. */
+  const refuseEarly = (status: number) => (response: ServerResponse) => {
+    response.on('finish', () => response.socket?.destroy());
+    response.writeHead(status, { connection: 'close' }).end('refused');
+  };
+  const MIB = 1024 * 1024;
+
+  test.each([401, 413, 503])(
+    'a non-2xx answered on a body of a stated length before its end, the connection then closed, is answered as itself: one request', async status => {
+      early = refuseEarly(status);
+      const response = await guardedFetch(new Request(`${at}/upload`, { method: 'POST', body: new Blob([new Uint8Array(8 * MIB)]).stream(),
+        duplex: 'half', headers: { 'content-length': String(8 * MIB) } }));
+      expect([response.status, hits]).toEqual([status, 1]);
+    });
+
   test('a Request, as ky sends one, with a JSON body', async () => {
     answer = (request, response, body) => { response.end(`${request.method ?? ''} ${request.url ?? ''} ${body}`); };
     const response = await guardedFetch(new Request(`${at}/items`, { method: 'PUT', body: JSON.stringify({ a: 1 }) }));
@@ -282,6 +364,35 @@ describe('guardedFetch is fetch for what the engine sends', () => {
       await expect(http.json('/hang', { method: 'POST' })).rejects.toEqual(new ProviderHttpError('unavailable', null));
     });
 
+    test("a file's body under an app's or a call's own transfer-encoding reaches the wire with its stated length alone: one token read, one request each", async () => {
+      answer = (request, response, body) => {
+        response.writeHead(200, { 'content-type': 'application/json' })
+          .end(JSON.stringify({ length: request.headers['content-length'] ?? null, chunked: request.headers['transfer-encoding'] ?? null, bytes: Buffer.byteLength(body) }));
+      };
+      const reads = { token: 0 };
+      const http = createClient(standIn(), { token: () => { reads.token += 1; return Promise.resolve('t'); }, fetch: guardedFetch, headers: { 'Transfer-Encoding': 'chunked' } });
+      const raw = (await http.request('/up', { method: 'POST', file: new Blob(['kit-bytes']), headers: { 'transfer-encoding': 'gzip, chunked' } })).data;
+      const parts = (await http.request('/up', { method: 'POST', parts: [['file', new Blob(['kit-bytes'])]] })).data;
+      const wire = [raw, parts].map(seen => seen as { length: string | null; chunked: string | null; bytes: number })
+        .map(({ length, chunked, bytes }) => ({ length: length === String(bytes), chunked }));
+      expect({ ...reads, hits, raw, wire }).toEqual({ token: 1, hits: 2, raw: { length: '9', chunked: null, bytes: 9 },
+        wire: [{ length: true, chunked: null }, { length: true, chunked: null }] });
+    });
+
+    test("an upload answered 401 before its end, the connection then closed, renews the token and sends the same bytes again: two token reads, two requests", async () => {
+      const entry = defineProvider({ ...standIn(), operations: { 'objects.create': { method: 'POST', kind: 'write', path: '/up/{name}', result: { id: 'string' },
+        params: { name: { in: 'path', type: 'string', required: true }, file: { in: 'body', type: 'bytes', required: true } } } } });
+      const reads: (string | undefined)[] = [];
+      const token = (rejected?: string) => { reads.push(rejected); return Promise.resolve(rejected === undefined ? 'stale' : 'fresh'); };
+      early = (response, request) => { if (request.headers.authorization === 'Bearer stale') refuseEarly(401)(response); };
+      answer = (request, response, body) => {
+        response.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ id: `${request.headers.authorization ?? ''} ${String(body === '\x07'.repeat(8 * MIB))}` }));
+      };
+      const bytes = new Uint8Array(8 * MIB).fill(7);
+      const created = await client(entry, { token, fetch: guardedFetch }).objects.create({ name: 'a.bin', file: new Blob([bytes]) });
+      expect({ created, reads, hits }).toEqual({ created: { id: 'Bearer fresh true' }, reads: [undefined, 'stale'], hits: 2 });
+    });
+
     test('an address_blocked refusal passes through unchanged and is never retried, on a read with retry', async () => {
       const fetch = vi.fn(guardedFetch);
       const entry = defineProvider({ ...standIn(), http: { baseUrl: 'https://127.0.0.1', retry: {} } });
@@ -327,4 +438,40 @@ test("an OAuth 2 request revoke on a typed host goes through the guard when the 
   expect(unguarded).not.toHaveBeenCalled();
   expect(lookup.mock.calls.map(([host]) => host)).toEqual(['chat.k.test']);
   expect(seen.bytes).toBe(0);
+});
+
+describe("a download's hop to another origin", () => {
+  const drive = defineProvider({ id: 'drive', name: 'Drive', auth: [{ kind: 'key' }], http: { baseUrl: 'https://api.drive.test' },
+    operations: { 'items.download': { path: '/items/1/content', result: 'bytes' } } });
+  /** The provider answers a 302 to `meta.test`, a name the stubbed resolver answers with the cloud metadata address. */
+  const provider = () => {
+    const sent: string[] = [];
+    const fetch = vi.fn<typeof globalThis.fetch>((input) => {
+      const url = new Request(input).url;
+      sent.push(url);
+      return Promise.resolve(url.startsWith('https://api.drive.test/') ? new Response(null, { status: 302, headers: { location: 'https://meta.test/latest/' } }) : new Response('bytes'));
+    });
+    return { sent, fetch };
+  };
+  const counted = () => { const reads = { token: 0 }; return { reads, token: () => { reads.token += 1; return Promise.resolve('tok'); } }; };
+
+  test('hostile: with no fetch of its own, the hop goes through the address guard: a name resolving to 169.254.169.254 is address_blocked, never dialled: one token read, one request', async () => {
+    answers.set('meta.test', [{ address: '169.254.169.254', family: 4 }]);
+    const { sent, fetch } = provider();
+    const { reads, token } = counted();
+    vi.stubGlobal('fetch', fetch);
+    try {
+      await expect(client(drive, { token }).items.download({})).rejects.toEqual(blocked);
+    } finally { vi.unstubAllGlobals(); }
+    expect({ ...reads, sent, looked: lookup.mock.calls.map(([host]) => host), bytes: seen.bytes })
+      .toEqual({ token: 1, sent: ['https://api.drive.test/items/1/content'], looked: ['meta.test'], bytes: 0 });
+  });
+
+  test("with the app's own fetch, the hop to a name is the app's to send, never looked up here: one token read, two requests", async () => {
+    answers.set('meta.test', [{ address: '169.254.169.254', family: 4 }]);
+    const { sent, fetch } = provider();
+    const { reads, token } = counted();
+    await expect((await client(drive, { token, fetch }).items.download({})).text()).resolves.toBe('bytes');
+    expect({ ...reads, sent, looked: lookup.mock.calls.length }).toEqual({ token: 1, sent: ['https://api.drive.test/items/1/content', 'https://meta.test/latest/'], looked: 0 });
+  });
 });

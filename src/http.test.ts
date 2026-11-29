@@ -1,3 +1,10 @@
+import { getEventListeners } from 'node:events';
+import { closeSync, mkdtempSync, openAsBlob, openSync, rmSync, writeSync } from 'node:fs';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { setFlagsFromString } from 'node:v8';
+import { runInNewContext } from 'node:vm';
+import { HTTPError } from 'ky';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { identifyAccount } from './account.js';
 import { defineProvider, signInWith, type Entry, type Retry } from './catalogue.js';
@@ -23,10 +30,23 @@ import { finishConnect, startConnect } from './connect.js';
 import { ProviderHttpError } from './errors.js';
 import * as guard from './guard.js';
 import { callRequest, createClient, defaultFetch, filledBase } from './http.js';
+import * as bytes from './normal.js';
 import { authorizeUrl, exchangeCode, refreshGrant, requestToken, revokeGrant, tokenSource } from './oauth.js';
 import { fill, hostPart } from './rules.js';
 import { walk } from './paging.js';
 import { fakeFetch, sequence } from './testing.js';
+
+/** What the HTTP dependency is handed, each call's URL and signal: the dependency itself runs unchanged. */
+const handed = vi.hoisted(() => [] as { url: string; signal: AbortSignal | undefined }[]);
+vi.mock('ky', async original => {
+  const real = await original<typeof import('ky')>();
+  const ky = new Proxy(real.default, { apply(target, _, args: Parameters<typeof real.default>) {
+    const [input, options] = args;
+    handed.push({ url: input instanceof Request ? input.url : input.toString(), signal: options?.signal ?? undefined });
+    return target(...args);
+  } });
+  return { ...real, default: ky };
+});
 
 /** GitLab's personal access token sign-in: these tests send `private-token`. */
 const gitlab = signInWith(gitlabEntry, 'key');
@@ -2025,6 +2045,762 @@ describe('a header is checked whole, as the transport carries it, before the tok
   });
 });
 
+describe("a download's redirect to another origin", () => {
+  beforeEach(() => { vi.useRealTimers(); });
+  afterEach(() => { vi.unstubAllGlobals(); });
+  const BASE = 'https://api.drive.test/v1';
+  const drive = defineProvider({ id: 'drive', name: 'Drive', auth: [{ kind: 'key', send: { header: 'x-auth', value: 'K {token}' } }],
+    http: { baseUrl: BASE, headers: { 'x-entry': 'e' } },
+    operations: {
+      'items.download': { path: '/items/{id}/content', result: 'bytes', params: { id: { in: 'path', type: 'string', required: true },
+        'x-call': { in: 'header', type: 'string' } } },
+      'items.export': { method: 'POST', kind: 'read', path: '/items/{id}/export', result: 'bytes', params: { id: { in: 'path', type: 'string', required: true },
+        format: { in: 'body', type: 'string' } } },
+      'items.get': { path: '/items/{id}', params: { id: { in: 'path', type: 'string', required: true } } },
+    } });
+  const keyQueried = defineProvider({ ...drive, auth: [{ kind: 'key', send: { query: { key: '{token}' } } }] });
+  const SIGNED = 'https://signed.files.test/x/b.bin?sig=s1';
+  const moved = (location: string, status = 302) => () => new Response(null, { status, headers: { location } });
+  const routes = (first: () => Response, ...more: [string, () => Response][]) => fakeFetch([{ url: url => url.origin === new URL(BASE).origin, respond: sequence(first) },
+    ...more.map(([origin, respond]) => ({ url: (url: URL) => url.origin === origin, respond })), { url: /./u, respond: () => new Response('bytes') }]);
+  const counted = () => { const reads = { token: 0 }; return { reads, token: () => { reads.token += 1; return Promise.resolve('tok'); } }; };
+
+  test('R4: the hop to the other origin is a GET carrying nothing the call set: no credential, no entry, app or call header, no body; one token read, two requests', async () => {
+    const { reads, token } = counted();
+    const fake = routes(moved(SIGNED));
+    const api = client(drive, { token, fetch: fake.fetch, headers: { 'x-app': 'a' } });
+    await expect((await api.items.download({ id: 'i1', 'x-call': 'c' })).text()).resolves.toBe('bytes');
+    expect({ ...reads, sent: fake.calls.map(call => [call.method, call.url, call.headers['x-auth'], call.headers['x-entry'], call.headers['x-app'], call.headers['x-call']]) })
+      .toEqual({ token: 1, sent: [['GET', `${BASE}/items/i1/content`, 'K tok', 'e', 'a', 'c'], ['GET', SIGNED, undefined, undefined, undefined, undefined]] });
+    expect(Object.keys(fake.calls[1]?.headers ?? {}).filter(name => name !== 'accept')).toEqual([]);
+  });
+
+  test('R4: a POST download answered 303 or 302 is followed to the other origin as a bodiless GET; a query credential is not set on that hop: one token read each', async () => {
+    const { reads, token } = counted();
+    for (const status of [303, 302]) {
+      const fake = routes(moved(SIGNED, status));
+      await client(drive, { token, fetch: fake.fetch }).items.export({ id: 'i1', format: 'pdf' });
+      expect(fake.calls.map(call => [call.method, call.url, call.body])).toEqual([['POST', `${BASE}/items/i1/export`, '{"format":"pdf"}'], ['GET', SIGNED, '']]);
+    }
+    const fake = routes(moved(SIGNED));
+    await client(queried, { token, fetch: fake.fetch }).items.download({ id: 'i1' });
+    expect({ ...reads, sent: fake.calls.map(call => call.url) }).toEqual({ token: 3, sent: [`${BASE}/items/i1/content?key=tok`, SIGNED] });
+  });
+
+  test.each([['http://signed.files.test/x', 302], ['https://u:p@signed.files.test/x', 302], [SIGNED, 307], [SIGNED, 308]] as const)(
+    'R5, hostile: a download moved to %s (%i) is request_failed redirect_refused, the hop never sent: one token read, one request', async (location, status) => {
+      const { reads, token } = counted();
+      const fake = routes(moved(location, status));
+      const api = client(drive, { token, fetch: fake.fetch });
+      const call = status === 302 ? api.items.download({ id: 'i1' }) : api.items.export({ id: 'i1' });
+      await expect(call).rejects.toThrow(new ProviderHttpError('request_failed', null, 'redirect_refused'));
+      expect({ ...reads, requests: fake.calls.length }).toEqual({ token: 1, requests: 1 });
+    });
+
+  test('R5, hostile: with no fetch of its own, the hop goes through the address guard: one to localhost, a name resolving to loopback, is address_blocked by its lookup, never dialled, one request', async () => {
+    const { reads, token } = counted();
+    const global = routes(moved('https://localhost/latest/meta-data/'));
+    vi.stubGlobal('fetch', global.fetch);
+    await expect(client(drive, { token }).items.download({ id: 'i1' })).rejects.toThrow(new ProviderHttpError('request_failed', null, 'address_blocked'));
+    expect({ ...reads, requests: global.calls.map(call => call.url) }).toEqual({ token: 1, requests: [`${BASE}/items/i1/content`] });
+  });
+
+  test.each(['https://169.254.169.254/latest/', 'https://10.0.0.1/b', 'https://[::1]/b'])(
+    "R5, hostile: with the app's own fetch, a download moved to the address %s is address_blocked, the hop never sent: one token read, one request", async location => {
+      const { reads, token } = counted();
+      const fake = routes(moved(location));
+      await expect(client(drive, { token, fetch: fake.fetch }).items.download({ id: 'i1' })).rejects.toThrow(new ProviderHttpError('request_failed', null, 'address_blocked'));
+      expect({ ...reads, requests: fake.calls.length }).toEqual({ token: 1, requests: 1 });
+    });
+
+  // A Basic sign-in never sends the token alone: `basic: ['{token}', '']` sends base64('tok:'), `['u', '{token}']` base64('u:tok').
+  const basic = defineProvider({ ...drive, auth: [{ kind: 'key', send: { basic: ['{token}', ''] } }] });
+  const paired = defineProvider({ ...drive, auth: [{ kind: 'key', send: { basic: ['u', '{token}'] } }] });
+  test.each([['tok:', 'https://signed.files.test/x?auth=dG9rOg=='], ['tok:', 'https://signed.files.test/dG9rOg==/x'],
+    ['tok:', 'https://signed.files.test/x?auth=dG9rOg%3D%3D'], ['tok:', 'https://signed.files.test/x?h=Basic%20dG9rOg%3D%3D'],
+    ['tok:', 'https://signed.files.test/x?auth=DG9ROG=='], ['tok:', 'https://signed.files.test/x#dG9rOg=='], ['u:tok', 'https://signed.files.test/x?a=dTp0b2s']])(
+    'R4, hostile: a Basic download of %s moved to another origin by a Location holding the value it sent (%s) is redirect_refused, nothing sent there: one token read, one request', async (pair, location) => {
+      const entry = pair === 'tok:' ? basic : paired;
+      const { reads, token } = counted();
+      const fake = routes(moved(location));
+      await expect(client(entry, { token, fetch: fake.fetch }).items.download({ id: 'i1' })).rejects.toThrow(new ProviderHttpError('request_failed', null, 'redirect_refused'));
+      expect({ ...reads, requests: fake.calls.map(call => call.headers.authorization) }).toEqual({ token: 1, requests: [entry === basic ? 'Basic dG9rOg==' : 'Basic dTp0b2s='] });
+    });
+
+  // A credential holding a percent escape, a `+` or surrounding whitespace, echoed raw, encoded again, decoded, in
+  // another hex case, or as `Headers` and the URL serializer sent it: each form is compared as sent.
+  const plain = defineProvider({ ...drive, auth: [{ kind: 'key', send: { header: 'x-auth' } }] });
+  const queried = defineProvider({ ...drive, auth: [{ kind: 'key', send: { query: { key: '{token}' } } }] });
+  const sending = { 'a header': drive, 'a bare header': plain, 'a query': keyQueried } as const;
+  test.each([['a header', 'a%2Fb', 'a%2Fb'], ['a header', 'a%2Fb', 'a%252Fb'], ['a header', 'a%2Fb', 'a/b'], ['a header', 'a%25b', 'a%25b'], ['a header', 'a%25b', 'a%b'],
+    ['a header', 'a+b', 'a+b'], ['a header', 'a+b', 'a%2Bb'], ['a header', 'a%2fb', 'a%2Fb'], ['a header', 'a%2Fb', 'A%2fB'], ['a header', 'a b', 'a+b'], ['a bare header', ' tok3n ', 'tok3n'], ['a bare header', '\ttok3n\t', 'tok3n'],
+    ['a query', 'a b', 'a+b'], ['a query', 'a b', 'a%20b'], ['a query', 'a+b', 'a%2Bb'], ['a query', 'a/b', 'a%2Fb'], ['a query', 'a%2Fb', 'a%252Fb']] as const)(
+    "R4, hostile: a download sending its credential in %s as %j, moved away by a Location holding %j, is redirect_refused, nothing sent there: one token read, one request", async (place, value, held) => {
+      const entry = sending[place];
+      const reads = { token: 0 };
+      const token = () => { reads.token += 1; return Promise.resolve(value); };
+      const fake = routes(moved(`https://signed.files.test/x?t=${held}`));
+      await expect(client(entry, { token, fetch: fake.fetch }).items.download({ id: 'i1' })).rejects.toThrow(new ProviderHttpError('request_failed', null, 'redirect_refused'));
+      expect({ ...reads, requests: fake.calls.length }).toEqual({ token: 1, requests: 1 });
+    });
+
+  // A credential holding non-ASCII text, with and without an escape, echoed raw (a header's text is one byte a
+  // character: its UTF-8 bytes, or the one byte a header carried each character in), as a URL encodes it (UTF-8, in
+  // either hex case), encoded twice, and as its one-byte form encoded: each is compared as the bytes it stands for.
+  const lowerHex = (text: string) => text.replace(/%[0-9A-F]{2}/gu, escape => escape.toLowerCase());
+  const oneByte = (value: string) => /^[\0-\xff]*$/u.test(value);
+  const latin1 = (text: string) => [...Buffer.from(text, 'latin1')].map(byte => `%${byte.toString(16).padStart(2, '0')}`).join('');
+  const wide = ['clé', 'clé%2Fx', '秘密', '秘密%2Fx', '🔑key', '🔑%2Fkey'];
+  const echoes = (value: string) => [['raw, its UTF-8 bytes', Buffer.from(value, 'utf8').toString('latin1')], ['UTF-8 encoded', encodeURIComponent(value)],
+    ['UTF-8 encoded, lower hex', lowerHex(encodeURIComponent(value))], ['encoded twice', encodeURIComponent(encodeURIComponent(value))],
+    ['in upper case, raw', Buffer.from(value.toUpperCase(), 'utf8').toString('latin1')], ['in upper case, UTF-8 encoded', encodeURIComponent(value.toUpperCase())],
+    ['in upper case, beside a byte that is no UTF-8', `${encodeURIComponent(value.toUpperCase())}&x=%FF`],
+    ...oneByte(value) ? [['raw, one byte a character', value], ['its one-byte form encoded', latin1(value)]] : [],
+    // A case variant in the one-byte reading: Latin-1's capitals (`É` is 0xC9 there, `é` 0xE9), the whole value or its
+    // non-ASCII letters alone, raw, encoded and encoded twice.
+    ...[value.toUpperCase(), value.replace(/[^\0-\x7f]/gu, letter => letter.toUpperCase())].filter(upper => oneByte(value) && oneByte(upper)).flatMap(upper => [
+      [`as ${upper}, raw, one byte a character`, upper], [`as ${upper}, its one-byte form encoded`, latin1(upper)],
+      [`as ${upper}, its one-byte form encoded, lower hex`, lowerHex(latin1(upper))], [`as ${upper}, its one-byte form encoded twice`, encodeURIComponent(latin1(upper))]])] as [string, string][];
+  test.each(Object.keys(sending).flatMap(place => wide.filter(value => place === 'a query' || oneByte(value))
+    .flatMap(value => echoes(value).map(([how, held]) => [place, value, how, held] as const))))(
+    "R4, hostile: a download sending its credential in %s as %j, moved away by a Location holding it %s (%s), is redirect_refused, nothing sent there: one token read, one request", async (place, value, _how, held) => {
+      const reads = { token: 0 };
+      const token = () => { reads.token += 1; return Promise.resolve(value); };
+      const fake = routes(moved(`https://signed.files.test/x?t=${held}`));
+      await expect(client(sending[place as keyof typeof sending], { token, fetch: fake.fetch }).items.download({ id: 'i1' }))
+        .rejects.toThrow(new ProviderHttpError('request_failed', null, 'redirect_refused'));
+      expect({ ...reads, requests: fake.calls.length }).toEqual({ token: 1, requests: 1 });
+    });
+
+  test("R4, hostile: an invalid escape is kept as its bytes, never thrown on: a credential holding `%zz` or a lone `%` moved by a Location holding it encoded is redirect_refused, one request; a Location holding them beside none of the forms is followed, two: one token read each", async () => {
+    for (const [value, location, refused] of [['k%zz1', 'https://signed.files.test/x?t=k%25zz1', true], ['k1%', 'https://signed.files.test/x?t=K1%2525', true],
+      ['tok3n', 'https://signed.files.test/x?t=%zz%&u=%', false]] as const) {
+      const reads = { token: 0 };
+      const token = () => { reads.token += 1; return Promise.resolve(value); };
+      const fake = routes(moved(location));
+      const download = client(drive, { token, fetch: fake.fetch }).items.download({ id: 'i1' });
+      if (refused) await expect(download).rejects.toThrow(new ProviderHttpError('request_failed', null, 'redirect_refused'));
+      else await expect((await download).text()).resolves.toBe('bytes');
+      expect({ ...reads, requests: fake.calls.length }).toEqual({ token: 1, requests: refused ? 1 : 2 });
+    }
+  });
+
+  test('R4: a Location holding none of the forms sent is followed, a credential that is whitespace or an escape of it alone included: one token read, two requests each', async () => {
+    for (const [entry, value, location] of [[drive, 'a%2Fb', 'https://signed.files.test/x?t=a%2Fc'], [plain, 'tok3n', 'https://signed.files.test/x?t=tok3m'],
+      [keyQueried, 'a b', 'https://signed.files.test/x?t=a-b'], [plain, 'tokEn', 'https://signed.files.test/x?t=tok%C9n&u=tok%E9n']] as const) {
+      const fake = routes(moved(location));
+      await expect((await client(entry, { token: value, fetch: fake.fetch }).items.download({ id: 'i1' })).text()).resolves.toBe('bytes');
+      expect(fake.calls).toHaveLength(2);
+    }
+  });
+
+  test('R4: a Location holding a Basic value this request did not send is followed: a header sign-in moved by base64(tok:), a Basic one by another pair: one token read, two requests each', async () => {
+    const { reads, token } = counted();
+    for (const [entry, location] of [[drive, 'https://signed.files.test/x?auth=dG9rOg=='], [basic, 'https://signed.files.test/x?auth=b3RoZXI6']] as const) {
+      const fake = routes(moved(location));
+      await expect((await client(entry, { token, fetch: fake.fetch }).items.download({ id: 'i1' })).text()).resolves.toBe('bytes');
+      expect(fake.calls.map(call => call.url)).toEqual([`${BASE}/items/i1/content`, location]);
+    }
+    expect(reads).toEqual({ token: 2 });
+  });
+
+  // The redirect space's cells a Basic sign-in changed: each download status that follows a hop away, a GET download and
+  // a POST one, the app's fetch and the library's, moved by a Location holding base64('tok:'): none sends it away.
+  test.each([[301, 'download'], [302, 'download'], [303, 'download'], [307, 'download'], [308, 'download'], [301, 'export'], [302, 'export'], [303, 'export']] as const)(
+    "R4, hostile: a Basic %i of a %s moved away by a Location holding the Basic value is redirect_refused with the app's fetch and the library's: one token read, one request each", async (status, call) => {
+      const { reads, token } = counted();
+      const fake = routes(moved('https://signed.files.test/x?auth=dG9rOg==', status));
+      const run = (api: ReturnType<typeof client<typeof basic>>) => (call === 'download' ? api.items.download({ id: 'i1' }) : api.items.export({ id: 'i1' }));
+      await expect(run(client(basic, { token, fetch: fake.fetch }))).rejects.toThrow(new ProviderHttpError('request_failed', null, 'redirect_refused'));
+      vi.stubGlobal('fetch', fake.fetch);
+      await expect(run(client(basic, { token }))).rejects.toThrow(new ProviderHttpError('request_failed', null, 'redirect_refused'));
+      expect({ ...reads, hosts: fake.calls.map(sent => new URL(sent.url).host) }).toEqual({ token: 2, hosts: ['api.drive.test', 'api.drive.test'] });
+    });
+
+  test("R5: the app's own fetch carries the hop: a second origin it serves answers the bytes, two requests", async () => {
+    const fake = routes(moved(SIGNED));
+    await expect((await client(drive, { token: 'tok', fetch: fake.fetch }).items.download({ id: 'i1' })).text()).resolves.toBe('bytes');
+    expect(fake.calls.map(call => call.url)).toEqual([`${BASE}/items/i1/content`, SIGNED]);
+  });
+
+  test('R6: once a hop has left the origin, a redirect back to the base carries no credential: one token read, three requests', async () => {
+    const { reads, token } = counted();
+    const fake = fakeFetch([{ url: `${BASE}/items/i1/raw`, respond: () => new Response('back') }, { url: `${BASE}/items/i1/content`, respond: moved(SIGNED) },
+      { url: /signed\.files/u, respond: moved(`${BASE}/items/i1/raw`) }]);
+    await expect((await client(drive, { token, fetch: fake.fetch }).items.download({ id: 'i1' })).text()).resolves.toBe('back');
+    expect({ ...reads, sent: fake.calls.map(call => [call.url, call.headers['x-auth'], call.headers['x-entry']]) })
+      .toEqual({ token: 1, sent: [[`${BASE}/items/i1/content`, 'K tok', 'e'], [SIGNED, undefined, undefined], [`${BASE}/items/i1/raw`, undefined, undefined]] });
+  });
+
+  test('the hops count toward five, the sixth answered as the other host answered it: one token read, six requests', async () => {
+    const { reads, token } = counted();
+    const far = fakeFetch([{ url: /./u, respond: sequence(moved(SIGNED), moved(SIGNED), moved(SIGNED), moved(SIGNED), moved(SIGNED), moved(SIGNED)) }]);
+    await expect(client(drive, { token, fetch: far.fetch }).items.download({ id: 'i1' }))
+      .rejects.toMatchObject({ code: 'request_failed', status: 302, detail: 'redirect_host_answered' });
+    expect({ ...reads, requests: far.calls.length }).toEqual({ token: 1, requests: 6 });
+  });
+
+  test.each([401, 403, 404, 429, 503])(
+    "hostile: a %i the other host of a download's hop answers is request_failed redirect_host_answered, never the provider's code, never renewed, waited on or sent again: one token read, two requests", async status => {
+      const { reads, token } = counted();
+      const retrying = defineProvider({ ...drive, http: { ...drive.http, retry: { limit: 2 } },
+        operations: { 'items.download': { ...drive.operations['items.download'], notFound: 'null' } } });
+      const fake = routes(moved(SIGNED), ['https://signed.files.test', () => Response.json({ error: 'tok' }, { status, headers: { 'retry-after': '0' } })]);
+      const error: unknown = await client(retrying, { token, fetch: fake.fetch }).items.download({ id: 'i1' }).then(() => 'answered', (thrown: unknown) => thrown);
+      expect(error).toEqual(new ProviderHttpError('request_failed', status, 'redirect_host_answered'));
+      expect({ ...reads, requests: fake.calls.map(call => call.url) }).toEqual({ token: 1, requests: [`${BASE}/items/i1/content`, SIGNED] });
+    });
+
+  test("hostile: a transport failure on the other host's hop is request_failed redirect_host_answered, never the provider unavailable, never sent again: one token read, two requests", async () => {
+    const { reads, token } = counted();
+    const retrying = defineProvider({ ...drive, http: { ...drive.http, retry: { limit: 2 } } });
+    const fake = routes(moved(SIGNED), ['https://signed.files.test', () => { throw new TypeError('fetch failed'); }]);
+    const error: unknown = await client(retrying, { token, fetch: fake.fetch }).items.download({ id: 'i1' }).then(() => 'answered', (thrown: unknown) => thrown);
+    expect(error).toEqual(new ProviderHttpError('request_failed', null, 'redirect_host_answered'));
+    expect({ ...reads, requests: fake.calls.map(call => call.url) }).toEqual({ token: 1, requests: [`${BASE}/items/i1/content`, SIGNED] });
+  });
+
+  test.each([['a TypeError of its own', new TypeError('weird')], ['an Error', new Error('boom')], ['a string', 'refused'], ['undefined', undefined]] as [string, unknown][])(
+    "hostile: an app's fetch rejecting the other host's hop with %s is request_failed redirect_host_answered, never sent again: one token read, two requests", async (_, thrown) => {
+      const { reads, token } = counted();
+      const retrying = defineProvider({ ...drive, http: { ...drive.http, retry: { limit: 2 } } });
+      const fake = routes(moved(SIGNED), ['https://signed.files.test', () => { throw thrown; }]);
+      const error: unknown = await client(retrying, { token, fetch: fake.fetch }).items.download({ id: 'i1' }).then(() => 'answered', (caught: unknown) => caught);
+      expect(error).toEqual(new ProviderHttpError('request_failed', null, 'redirect_host_answered'));
+      expect({ ...reads, requests: fake.calls.map(call => call.url) }).toEqual({ token: 1, requests: [`${BASE}/items/i1/content`, SIGNED] });
+    });
+
+  test.each([404, 200, 500])(
+    "hostile: an app's fetch rejecting the other host's hop with the HTTP dependency's own error around a %i is that hop's failure, no status, never the answer: one token read, two requests", async status => {
+      const { reads, token } = counted();
+      const thrown = new HTTPError(new Response('tok', { status }), new Request(SIGNED), {} as ConstructorParameters<typeof HTTPError>[2]);
+      const fake = routes(moved(SIGNED), ['https://signed.files.test', () => { throw thrown; }]);
+      const error: unknown = await client(drive, { token, fetch: fake.fetch }).items.download({ id: 'i1' }).then(() => 'answered', (caught: unknown) => caught);
+      expect(error).toEqual(new ProviderHttpError('request_failed', null, 'redirect_host_answered'));
+      expect({ ...reads, requests: fake.calls.map(call => call.url) }).toEqual({ token: 1, requests: [`${BASE}/items/i1/content`, SIGNED] });
+    });
+
+  // Values whose own code throws when read: the engine decides what a rejection is without running any of it.
+  const revoked = () => { const { proxy, revoke } = Proxy.revocable({}, {}); revoke(); return proxy; };
+  const trap = () => { throw new TypeError('read'); };
+  test.each([['a revoked Proxy', revoked], ['an error whose name, message, constructor and detail getters throw', () => Object.create(ProviderHttpError.prototype,
+    Object.fromEntries(['name', 'message', 'constructor', 'detail', 'code'].map(key => [key, { get: trap }]))) as unknown],
+  ['an object whose prototype is a Proxy that throws', () => Object.create(new Proxy({}, { getPrototypeOf: trap, get: trap })) as unknown],
+  ['a symbol', () => Symbol('rejected')], ['null', () => null]] as [string, () => unknown][])(
+    "hostile: an app's fetch rejecting the other host's hop with %s is request_failed redirect_host_answered, none of its code run: one token read, two requests", async (_, make) => {
+      const { reads, token } = counted();
+      const fake = routes(moved(SIGNED), ['https://signed.files.test', () => { throw make(); }]);
+      const error: unknown = await client(drive, { token, fetch: fake.fetch }).items.download({ id: 'i1' }).then(() => 'answered', (caught: unknown) => caught);
+      expect(error).toEqual(new ProviderHttpError('request_failed', null, 'redirect_host_answered'));
+      expect({ ...reads, requests: fake.calls.map(call => call.url) }).toEqual({ token: 1, requests: [`${BASE}/items/i1/content`, SIGNED] });
+    });
+
+  test("an app's fetch answering the other host's hop with a 404 keeps that status: one token read, two requests", async () => {
+    const { reads, token } = counted();
+    const fake = routes(moved(SIGNED), ['https://signed.files.test', () => new Response('gone', { status: 404 })]);
+    await expect(client(drive, { token, fetch: fake.fetch }).items.download({ id: 'i1' })).rejects.toThrow(new ProviderHttpError('request_failed', 404, 'redirect_host_answered'));
+    expect({ ...reads, requests: fake.calls.length }).toEqual({ token: 1, requests: 2 });
+  });
+
+  test("hostile: the other host's address refused by the guard stays address_blocked, one the app's fetch makes up is the hop's failure, and a caller's abort on that hop stays unavailable whatever the fetch rejects with, as any call's abort: one token read, two requests each", async () => {
+    const { reads, token } = counted();
+    const blocked = routes(moved(SIGNED), ['https://signed.files.test', () => { throw guard.refusal(); }]);
+    await expect(client(drive, { token, fetch: blocked.fetch }).items.download({ id: 'i1' })).rejects.toThrow(new ProviderHttpError('request_failed', null, 'address_blocked'));
+    const forged = routes(moved(SIGNED), ['https://signed.files.test', () => { throw new ProviderHttpError('request_failed', null, 'address_blocked'); }]);
+    await expect(client(drive, { token, fetch: forged.fetch }).items.download({ id: 'i1' })).rejects.toThrow(new ProviderHttpError('request_failed', null, 'redirect_host_answered'));
+    const calls = [];
+    for (const rejected of [(signal: AbortSignal) => signal.reason as unknown, () => revoked(), () => null]) {
+      const controller = new AbortController();
+      const aborted = routes(moved(SIGNED), ['https://signed.files.test', () => { controller.abort(); throw rejected(controller.signal); }]);
+      await expect(client(drive, { token, fetch: aborted.fetch }).items.download({ id: 'i1' }, { signal: controller.signal })).rejects.toMatchObject({ code: 'unavailable', status: null });
+      calls.push(aborted.calls.length);
+    }
+    expect({ ...reads, requests: [blocked.calls.length, forged.calls.length, ...calls] }).toEqual({ token: 5, requests: [2, 2, 2, 2, 2] });
+  });
+
+  test.each([['the HTTP dependency\'s own error around a 404', () => new HTTPError(new Response('tok', { status: 404 }), new Request(SIGNED), {} as ConstructorParameters<typeof HTTPError>[2])],
+    ['a revoked Proxy', revoked], ['an object whose getters throw', () => Object.create(null, Object.fromEntries(['name', 'message', 'response', 'status'].map(key => [key, { get: trap }]))) as unknown],
+    ['a string', () => 'stopped'], ['undefined', () => undefined]] as [string, () => unknown][])(
+    "hostile: a caller's abort on the other host's hop whose reason is %s, the hop's fetch rejecting with that same value, is the caller's abort, unavailable with no status: one token read, two requests", async (_, make) => {
+      const { reads, token } = counted();
+      const controller = new AbortController();
+      const reason = make();
+      const fake = routes(moved(SIGNED), ['https://signed.files.test', () => { controller.abort(reason); throw reason; }]);
+      const error: unknown = await client(drive, { token, fetch: fake.fetch }).items.download({ id: 'i1' }, { signal: controller.signal }).then(() => 'answered', (caught: unknown) => caught);
+      expect(error).toEqual(new ProviderHttpError('unavailable', null));
+      expect({ ...reads, requests: fake.calls.length }).toEqual({ token: 1, requests: 2 });
+    });
+
+  // A reason of the HTTP dependency's own error type is read by it as an answer, so that answer's `data` is the caller's.
+  const reasonAround = (data: unknown) => Object.assign(new HTTPError(new Response(null, { status: 404 }), new Request(SIGNED), {} as ConstructorParameters<typeof HTTPError>[2]), { data });
+  test("hostile: a caller's abort on the other host's hop whose reason is the HTTP dependency's own error around a status, its data a Response, is unavailable with no status, that unrelated body never cancelled and still readable: one token read, two requests", async () => {
+    const { reads, token } = counted();
+    const controller = new AbortController();
+    let cancels = 0;
+    const unrelated = new Response(new ReadableStream({ start(stream) { stream.enqueue(new TextEncoder().encode('theirs')); stream.close(); }, cancel() { cancels += 1; } }));
+    const reason = reasonAround(unrelated);
+    const fake = routes(moved(SIGNED), ['https://signed.files.test', () => { controller.abort(reason); throw reason; }]);
+    const error: unknown = await client(drive, { token, fetch: fake.fetch }).items.download({ id: 'i1' }, { signal: controller.signal }).then(() => 'answered', (caught: unknown) => caught);
+    expect(error).toEqual(new ProviderHttpError('unavailable', null));
+    expect({ cancels, text: await unrelated.text().catch(() => 'cancelled'), ...reads, requests: fake.calls.length }).toEqual({ cancels: 0, text: 'theirs', token: 1, requests: 2 });
+  });
+
+  test.each([['a revoked Proxy', revoked], ['an object whose prototype traps and getters throw', () => Object.create(new Proxy({}, { getPrototypeOf: trap, get: trap, has: trap }),
+    Object.fromEntries(['body', 'constructor', 'status'].map(key => [key, { get: trap }]))) as unknown]] as [string, () => unknown][])(
+    "hostile: a caller's abort on the other host's hop whose reason is the HTTP dependency's own error around a status, its data %s, is unavailable, never a TypeError: one token read, two requests", async (_, make) => {
+      const { reads, token } = counted();
+      const controller = new AbortController();
+      const reason = reasonAround(make());
+      const fake = routes(moved(SIGNED), ['https://signed.files.test', () => { controller.abort(reason); throw reason; }]);
+      const error: unknown = await client(drive, { token, fetch: fake.fetch }).items.download({ id: 'i1' }, { signal: controller.signal }).then(() => 'answered', (caught: unknown) => caught);
+      expect(error).toEqual(new ProviderHttpError('unavailable', null));
+      expect({ ...reads, requests: fake.calls.length }).toEqual({ token: 1, requests: 2 });
+    });
+
+  test("hostile: a caller's abort made as the other host's 2xx is handed over, once the HTTP dependency has answered, is the caller's abort, unavailable with no status, that body cancelled once: one token read, two requests", async () => {
+    const { reads, token } = counted();
+    const controller = new AbortController();
+    let cancels = 0;
+    const fake = routes(moved(SIGNED), ['https://signed.files.test', () => {
+      const answer = new Response(new ReadableStream({ cancel() { cancels += 1; } }));
+      const { headers } = answer;
+      let read = 0;
+      // The first read makes the copy the HTTP dependency is handed; the second is the hand-over, after it has answered.
+      Object.defineProperty(answer, 'headers', { get: () => { if (++read === 2) controller.abort(); return headers; } });
+      return answer;
+    }]);
+    await expect(client(drive, { token, fetch: fake.fetch }).items.download({ id: 'i1' }, { signal: controller.signal })).rejects.toEqual(new ProviderHttpError('unavailable', null));
+    expect({ cancels, ...reads, requests: fake.calls.length }).toEqual({ cancels: 1, token: 1, requests: 2 });
+  });
+
+  test("hostile: a caller's abort already made when the redirect away arrives sends nothing to the other host: one token read, one request", async () => {
+    const { reads, token } = counted();
+    const controller = new AbortController();
+    const reason = new HTTPError(new Response('tok', { status: 404 }), new Request(SIGNED), {} as ConstructorParameters<typeof HTTPError>[2]);
+    // Aborted as the engine reads the redirect's Location, once the provider's hop has answered and before the next starts.
+    const fake = routes(() => {
+      const redirect = moved(SIGNED)();
+      const get = redirect.headers.get.bind(redirect.headers);
+      Object.defineProperty(redirect.headers, 'get', { value: (name: string) => { if (name === 'location') controller.abort(reason); return get(name); } });
+      return redirect;
+    });
+    await expect(client(drive, { token, fetch: fake.fetch }).items.download({ id: 'i1' }, { signal: controller.signal })).rejects.toMatchObject({ code: 'unavailable', status: null });
+    expect({ ...reads, requests: fake.calls.map(call => call.url) }).toEqual({ token: 1, requests: [`${BASE}/items/i1/content`] });
+  });
+
+  test("a caller's abort after the other host's body was handed over stops that body: one token read, two requests", async () => {
+    const { reads, token } = counted();
+    const controller = new AbortController();
+    const fake = routes(moved(SIGNED), ['https://signed.files.test', () => new Response('unused')]);
+    const fetch: typeof globalThis.fetch = async (input, init) => {
+      const request = new Request(input, init);
+      if (new URL(request.url).origin === new URL(BASE).origin) return fake.fetch(input, init);
+      await fake.fetch(input, init);
+      return new Response(new ReadableStream({ start(stream) {
+        stream.enqueue(new TextEncoder().encode('bytes'));
+        request.signal.addEventListener('abort', () => { stream.error(request.signal.reason); });
+      } }));
+    };
+    const answer = await client(drive, { token, fetch }).items.download({ id: 'i1' }, { signal: controller.signal });
+    const reader = answer.body?.getReader();
+    expect(Buffer.from((await reader?.read())?.value ?? []).toString()).toBe('bytes');
+    const reason = new Error('stopped by the app');
+    controller.abort(reason);
+    await expect(reader?.read()).rejects.toBe(reason);
+    expect({ ...reads, requests: fake.calls.length }).toEqual({ token: 1, requests: 2 });
+  });
+
+  /** A fetch whose other host's body sends `bytes` and stays open until that hop's signal aborts, which errors it. It
+   * holds each request it makes from the one it is handed, as a transport holds its own while a body is live; that
+   * request follows the signal of the one it was handed only while that one lives, as the platform's does. */
+  const held = () => {
+    const fake = routes(moved(SIGNED));
+    const made: Request[] = [];
+    const fetch: typeof globalThis.fetch = async (input, init) => {
+      const request = new Request(input, init);
+      made.push(request);
+      const answer = await fake.fetch(input, init);
+      if (new URL(request.url).origin === new URL(BASE).origin) return answer;
+      return new Response(new ReadableStream({ start(stream) {
+        stream.enqueue(new TextEncoder().encode('bytes'));
+        request.signal.addEventListener('abort', () => { stream.error(request.signal.reason); });
+      } }));
+    };
+    return { fetch, calls: fake.calls };
+  };
+  /** Whether a handed-over body is stopped: its next read rejects, or is still open 50 ms later. */
+  const stopped = (reader: ReadableStreamDefaultReader<Uint8Array> | undefined) => Promise.race([
+    reader?.read().then(() => 'read', () => 'stopped'), new Promise(resolve => { setTimeout(() => { resolve('open'); }, 50); })]);
+  /** The signals the HTTP dependency was handed for the other host's hops. */
+  const away = () => handed.filter(call => new URL(call.url).origin !== new URL(BASE).origin).map(call => call.signal);
+
+  test.each([1, 12, 100])(
+    "hostile: %i downloads through a hop away on one caller's signal, each body read to its end, leave the signal's listeners as they were and no warning: one token read, two requests a download", async count => {
+      const { reads, token } = counted();
+      const fake = routes(moved(SIGNED));
+      const warnings: Error[] = [];
+      const warned = (warning: Error) => { warnings.push(warning); };
+      process.on('warning', warned);
+      const controller = new AbortController();
+      const before = getEventListeners(controller.signal, 'abort').length;
+      const api = client(drive, { token, fetch: fake.fetch });
+      for (let index = 0; index < count; index++) await expect((await api.items.download({ id: 'i1' }, { signal: controller.signal })).text()).resolves.toBe('bytes');
+      await new Promise(resolve => { setTimeout(resolve, 10); });
+      process.off('warning', warned);
+      expect({ listeners: getEventListeners(controller.signal, 'abort').length, warnings, ...reads, requests: fake.calls.length })
+        .toEqual({ listeners: before, warnings: [], token: 1, requests: 2 * count });
+    });
+
+  test("every hop of a download, the provider's and the other host's, is handed the caller's own signal, and a call with no signal none: one token read, two requests a download", async () => {
+    const { reads, token } = counted();
+    const fake = routes(moved(SIGNED));
+    const api = client(drive, { token, fetch: fake.fetch });
+    const controller = new AbortController();
+    handed.length = 0;
+    for (const signal of [controller.signal, undefined]) await (await api.items.download({ id: 'i1' }, signal && { signal })).text();
+    expect({ handed: handed.map(call => call.signal === controller.signal ? 'caller' : call.signal === undefined ? 'none' : 'other'), away: away().length, ...reads, requests: fake.calls.length })
+      .toEqual({ handed: ['caller', 'caller', 'none', 'none'], away: 2, token: 1, requests: 4 });
+  });
+
+  /** Full collections, each followed by turns of the event loop for the finalizers they queue. A test empties `handed`
+   * first: that record of what the HTTP dependency was handed holds those signals. */
+  const collect = async () => {
+    setFlagsFromString('--expose-gc');
+    const gc = runInNewContext('gc') as () => void;
+    for (let turn = 0; turn < 6; turn++) {
+      gc();
+      await new Promise(resolve => { setImmediate(resolve); });
+    }
+  };
+
+  // Collected for real: the platform frees what nothing holds, so what keeps an abort on its way must be held by what
+  // the caller holds, the body. A full collection frees every object unreachable at that moment, so these are certain.
+  test.each([['a signal the caller keeps', (controller: AbortController) => controller.signal],
+    ['a composite the caller does not keep', (controller: AbortController) => AbortSignal.any([controller.signal])],
+    ['a composite with a timeout the caller does not keep', (controller: AbortController) => AbortSignal.any([controller.signal, AbortSignal.timeout(60_000)])]] as [string, (controller: AbortController) => AbortSignal][])(
+    "a caller's abort stops a body handed over from a hop away after collections, through %s: one token read, two requests", async (_, signalOf) => {
+      const { reads, token } = counted();
+      const { fetch, calls } = held();
+      const controller = new AbortController();
+      const reader = (await client(drive, { token, fetch }).items.download({ id: 'i1' }, { signal: signalOf(controller) })).body?.getReader();
+      handed.length = 0;
+      await reader?.read();
+      await collect();
+      controller.abort();
+      expect(await stopped(reader)).toBe('stopped');
+      expect({ ...reads, requests: calls.length }).toEqual({ token: 1, requests: 2 });
+    });
+
+  test("a caller's abort stops a body the provider's own hop handed over, after collections: one token read, one request", async () => {
+    const { reads, token } = counted();
+    const made: Request[] = []; // held, as `held` holds its own
+    const fetch: typeof globalThis.fetch = (input, init) => {
+      const request = new Request(input, init);
+      made.push(request);
+      return Promise.resolve(new Response(new ReadableStream({ start(stream) {
+        stream.enqueue(new TextEncoder().encode('bytes'));
+        request.signal.addEventListener('abort', () => { stream.error(request.signal.reason); });
+      } })));
+    };
+    const controller = new AbortController();
+    const reader = (await client(drive, { token, fetch }).items.download({ id: 'i1' }, { signal: controller.signal })).body?.getReader();
+    handed.length = 0;
+    await reader?.read();
+    await collect();
+    controller.abort();
+    expect(await stopped(reader)).toBe('stopped');
+    expect({ ...reads, requests: made.length }).toEqual({ token: 1, requests: 1 });
+  });
+
+  test("a caller's abort stops every handed-over body of that signal still being read, and none of another signal: one token read, six requests", async () => {
+    const { reads, token } = counted();
+    const { fetch, calls } = held();
+    const api = client(drive, { token, fetch });
+    const [shared, other] = [new AbortController(), new AbortController()];
+    const readers = [];
+    for (const signal of [shared.signal, shared.signal, other.signal]) {
+      const reader = (await api.items.download({ id: 'i1' }, { signal })).body?.getReader();
+      readers.push(reader);
+    }
+    shared.abort();
+    expect(await Promise.all(readers.map(stopped))).toEqual(['stopped', 'stopped', 'read']);
+    expect({ ...reads, requests: calls.length }).toEqual({ token: 1, requests: 6 });
+  });
+
+  test("a 2xx the other host answers is handed over as it is, never read by the entry's error rules: one token read, two requests", async () => {
+    const { reads, token } = counted();
+    const marked = defineProvider({ ...drive, errors: { failed: { header: 'x-failed' }, rules: [{ when: { header: 'x-failed' }, code: 'rejected' }] } });
+    const fake = routes(moved(SIGNED), ['https://signed.files.test', () => new Response('bytes', { headers: { 'x-failed': 'yes' } })]);
+    await expect((await client(marked, { token, fetch: fake.fetch }).items.download({ id: 'i1' })).text()).resolves.toBe('bytes');
+    expect({ ...reads, requests: fake.calls.length }).toEqual({ token: 1, requests: 2 });
+  });
+
+  test("a download's 2xx is handed over untouched, never cloned or read by the engine's HTTP dependency, and a 503 before it is still retried: one token read, two requests", async () => {
+    const { reads, token } = counted();
+    const retrying = defineProvider({ ...drive, http: { ...drive.http, retry: { limit: 2, maxWaitMs: 10 } } });
+    const clones = { failed: 0, ok: 0 };
+    const counting = (response: Response, key: keyof typeof clones) => {
+      const own = response.clone.bind(response);
+      Object.defineProperty(response, 'clone', { value: () => { clones[key] += 1; return own(); } });
+      return response;
+    };
+    const fake = routes(sequence(() => counting(Response.json({}, { status: 503, headers: { 'retry-after': '0' } }), 'failed'),
+      () => counting(new Response('bytes'), 'ok')));
+    const answer = await client(retrying, { token, fetch: fake.fetch }).items.download({ id: 'i1' });
+    expect([await answer.text(), clones.ok, reads.token, fake.calls.length]).toEqual(['bytes', 0, 1, 2]);
+  });
+
+  /** A 2xx of `bytes` whose body records each `cancel()`, answered after `delayMs` whatever the request's signal says. */
+  const recorded = (delayMs: number) => {
+    const body = { cancels: 0 };
+    const fetch: typeof globalThis.fetch = () => new Promise(resolve => {
+      setTimeout(() => {
+        resolve(new Response(new ReadableStream({ start(controller) { controller.enqueue(new TextEncoder().encode('bytes')); }, cancel() { body.cancels += 1; } })));
+      }, delayMs);
+    });
+    return { body, fetch };
+  };
+
+  test("hostile: a download's 2xx that arrives after the call timed out has its body cancelled, never left open: one token read, one request", async () => {
+    const { reads, token } = counted();
+    const late = recorded(80);
+    const timed = defineProvider({ ...drive, http: { ...drive.http, timeoutMs: 20 } });
+    const fetch = vi.fn(late.fetch);
+    await expect(client(timed, { token, fetch }).items.download({ id: 'i1' })).rejects.toMatchObject({ code: 'unavailable' });
+    await vi.waitFor(() => { expect(late.body.cancels).toBe(1); }, { timeout: 500 });
+    expect({ ...reads, requests: fetch.mock.calls.length }).toEqual({ token: 1, requests: 1 });
+  });
+
+  test("a download's 2xx in time is handed over with its body, never cancelled: one token read, one request", async () => {
+    const { reads, token } = counted();
+    const prompt = recorded(0);
+    const fetch = vi.fn(prompt.fetch);
+    const answer = await client(drive, { token, fetch }).items.download({ id: 'i1' });
+    const reader = answer.body?.getReader();
+    const first = await reader?.read();
+    expect([Buffer.from(first?.value ?? []).toString(), prompt.body.cancels, reads.token, fetch.mock.calls.length]).toEqual(['bytes', 0, 1, 1]);
+  });
+
+  // Every path between a download's real 2xx arriving and the caller holding it: the body is in the caller's hands or
+  // cancelled once. `watched` answers a 2xx whose body counts each `cancel()` called on it (`cancels`), each that reached
+  // its source (`cancelled`) and each reader taken once it is answered (`readers`); a `disturbed` one had a chunk read
+  // and a `locked` one keeps its reader taken, so no Response can be built over either.
+  const watched = (state: 'fresh' | 'disturbed' | 'locked' = 'fresh') => {
+    const counts = { cancels: 0, cancelled: 0, readers: 0 };
+    const answer = async () => {
+      const response = new Response(new ReadableStream({ start(controller) { controller.enqueue(new TextEncoder().encode('bytes')); }, cancel() { counts.cancelled += 1; } }));
+      const stream = response.body;
+      if (stream === null) throw new TypeError('no body');
+      if (state !== 'fresh') {
+        const reader = stream.getReader();
+        if (state === 'disturbed') { await reader.read(); reader.releaseLock(); }
+      }
+      const [cancel, getReader] = [stream.cancel.bind(stream), stream.getReader.bind(stream)];
+      Object.assign(stream, { cancel: (reason?: unknown) => { counts.cancels += 1; return cancel(reason); },
+        getReader: () => { counts.readers += 1; return getReader(); } });
+      return response;
+    };
+    return { counts, answer };
+  };
+  const firstChunk = async (answer: Response) => Buffer.from((await answer.body?.getReader().read())?.value ?? []).toString();
+
+  test("hand-over: a download's 2xx is in the caller's hands, its one reader the caller's, never cancelled: one token read, one request", async () => {
+    const { reads, token } = counted();
+    const { counts, answer } = watched();
+    const fetch = vi.fn(answer);
+    const chunk = await firstChunk(await client(drive, { token, fetch }).items.download({ id: 'i1' }));
+    expect({ chunk, ...counts, ...reads, requests: fetch.mock.calls.length }).toEqual({ chunk: 'bytes', cancels: 0, cancelled: 0, readers: 1, token: 1, requests: 1 });
+  });
+
+  test.each([['disturbed', 1], ['locked', 0]] as const)(
+    "hostile, construction: a download's 2xx whose body is %s, so no Response can be built over it, is invalid_response with its body's cancel called once, never handed over or left open: one token read, one request", async (state, cancelled) => {
+      const { reads, token } = counted();
+      const { counts, answer } = watched(state);
+      const fetch = vi.fn(answer);
+      await expect(client(drive, { token, fetch }).items.download({ id: 'i1' })).rejects.toThrow(new ProviderHttpError('invalid_response', 200));
+      // A locked stream refuses a cancel: its reader's holder (the app's fetch) has it.
+      expect({ ...counts, ...reads, requests: fetch.mock.calls.length }).toEqual({ cancels: 1, cancelled, readers: 0, token: 1, requests: 1 });
+    });
+
+  test("hostile, a hook: one of the HTTP dependency's hooks throwing once a download's 2xx arrived leaves that body cancelled once: one token read, one request", async () => {
+    vi.resetModules();
+    vi.doMock('ky', async original => {
+      const real = await original<typeof import('ky')>();
+      type Options = NonNullable<Parameters<typeof real.default>[1]>;
+      const throwing = (url: Parameters<typeof real.default>[0], options: Options = {}) => real.default(url, { ...options,
+        hooks: { ...options.hooks, afterResponse: [...options.hooks?.afterResponse ?? [], () => { throw new Error('hook failed'); }] } });
+      return { ...real, default: Object.assign(throwing, real.default) };
+    });
+    try {
+      const { createClient: hooked } = await import('./http.js');
+      const { reads, token } = counted();
+      const { counts, answer } = watched();
+      const fetch = vi.fn(answer);
+      await expect(hooked(drive, { token, fetch }).download('/items/i1/content')).rejects.toThrow('hook failed');
+      expect({ ...counts, ...reads, requests: fetch.mock.calls.length }).toEqual({ cancels: 1, cancelled: 1, readers: 0, token: 1, requests: 1 });
+    } finally {
+      vi.doUnmock('ky');
+      vi.resetModules();
+    }
+  });
+
+  test("hostile, the timeout: a download's 2xx answered as the timeout fires (in its abort) is unavailable with its body cancelled once: one token read, one request", async () => {
+    const { reads, token } = counted();
+    const { counts, answer } = watched();
+    const timed = defineProvider({ ...drive, http: { ...drive.http, timeoutMs: 20 } });
+    const fetch = vi.fn((request: Request) => new Promise<Response>(resolve => { request.signal.addEventListener('abort', () => { resolve(answer()); }); }));
+    await expect(client(timed, { token, fetch: fetch as unknown as typeof globalThis.fetch }).items.download({ id: 'i1' })).rejects.toMatchObject({ code: 'unavailable' });
+    await vi.waitFor(() => { expect(counts.cancelled).toBe(1); }, { timeout: 500 });
+    expect({ ...counts, ...reads, requests: fetch.mock.calls.length }).toEqual({ cancels: 1, cancelled: 1, readers: 0, token: 1, requests: 1 });
+  });
+
+  test("hostile, the caller's abort: a download's 2xx answered after the caller aborted, or as it aborts, is unavailable with its body cancelled once: one token read, one request each", async () => {
+    for (const when of ['after', 'as'] as const) {
+      const { reads, token } = counted();
+      const { counts, answer } = watched();
+      const controller = new AbortController();
+      const fetch = vi.fn(async () => {
+        if (when === 'as') { controller.abort(); return answer(); }
+        await new Promise(resolve => { setTimeout(resolve, 30); });
+        return answer();
+      });
+      if (when === 'after') setTimeout(() => { controller.abort(); }, 5);
+      await expect(client(drive, { token, fetch }).items.download({ id: 'i1' }, { signal: controller.signal })).rejects.toMatchObject({ code: 'unavailable' });
+      await vi.waitFor(() => { expect(counts.cancelled).toBe(1); }, { timeout: 500 });
+      expect({ when, ...counts, ...reads, requests: fetch.mock.calls.length }).toEqual({ when, cancels: 1, cancelled: 1, readers: 0, token: 1, requests: 1 });
+    }
+  });
+
+  test("a retry: a download's 2xx after a network failure is the one handed over, never cancelled: one token read, two requests", async () => {
+    const { reads, token } = counted();
+    const { counts, answer } = watched();
+    const retrying = defineProvider({ ...drive, http: { ...drive.http, retry: { limit: 2, maxWaitMs: 10 } } });
+    const fetch = vi.fn(answer).mockImplementationOnce(() => Promise.reject(new TypeError('fetch failed')));
+    const chunk = await firstChunk(await client(retrying, { token, fetch }).items.download({ id: 'i1' }));
+    expect({ chunk, ...counts, ...reads, requests: fetch.mock.calls.length }).toEqual({ chunk: 'bytes', cancels: 0, cancelled: 0, readers: 1, token: 1, requests: 2 });
+  });
+
+  test("a foreign hop: the other host's 2xx is handed over, and one no Response can be built over is that hop's failure with its body cancelled once: one token read, two requests each", async () => {
+    for (const state of ['fresh', 'disturbed'] as const) {
+      const { reads, token } = counted();
+      const { counts, answer } = watched(state);
+      const fake = routes(moved(SIGNED), ['https://signed.files.test', () => new Response()]);
+      const fetch = vi.fn((request: Request) => (new URL(request.url).origin === 'https://signed.files.test' ? answer() : fake.fetch(request)));
+      const download = client(drive, { token, fetch: fetch as unknown as typeof globalThis.fetch }).items.download({ id: 'i1' });
+      if (state === 'fresh') await expect(download.then(firstChunk)).resolves.toBe('bytes');
+      else await expect(download).rejects.toThrow(new ProviderHttpError('request_failed', null, 'redirect_host_answered'));
+      expect({ state, ...counts, ...reads, requests: fetch.mock.calls.length })
+        .toEqual({ state, cancels: state === 'fresh' ? 0 : 1, cancelled: state === 'fresh' ? 0 : 1, readers: state === 'fresh' ? 1 : 0, token: 1, requests: 2 });
+    }
+  });
+
+  test.each([[1, 'the copy its HTTP dependency is given', new Error('headers unreadable')], [2, 'the Response handed over', new ProviderHttpError('invalid_response', 200)]] as const)(
+    "hostile: a download's kept 2xx whose headers throw when %s read for %s fails with %s, its body cancelled once: one token read, one request", async (failing, _, thrown) => {
+      const { reads, token } = counted();
+      const { counts, answer } = watched();
+      const fetch = vi.fn(async () => {
+        const response = await answer();
+        let read = 0;
+        const headers = response.headers;
+        Object.defineProperty(response, 'headers', { get() { read += 1; if (read === failing) throw new Error('headers unreadable'); return headers; } });
+        return response;
+      });
+      await expect(client(drive, { token, fetch }).items.download({ id: 'i1' })).rejects.toThrow(thrown);
+      expect({ ...counts, ...reads, requests: fetch.mock.calls.length }).toEqual({ cancels: 1, cancelled: 1, readers: 0, token: 1, requests: 1 });
+    });
+
+  test("a stub: a download's 2xx whose headers' get throws, from the provider or from the other host of its hop, is handed over with its body untouched, never cancelled: one token read, one and two requests", async () => {
+    for (const away of [false, true]) {
+      const { reads, token } = counted();
+      const { counts, answer } = watched();
+      const unreadable = async () => {
+        const response = await answer();
+        Object.defineProperty(response.headers, 'get', { value: () => { throw new Error('headers unreadable'); } });
+        return response;
+      };
+      const fetch = vi.fn((request: Request) => (away && new URL(request.url).origin !== 'https://signed.files.test' ? moved(SIGNED)() : unreadable()));
+      const chunk = await firstChunk(await client(drive, { token, fetch: fetch as unknown as typeof globalThis.fetch }).items.download({ id: 'i1' }));
+      expect({ away, chunk, ...counts, ...reads, requests: fetch.mock.calls.length }).toEqual({ away, chunk: 'bytes', cancels: 0, cancelled: 0, readers: 1, token: 1, requests: away ? 2 : 1 });
+    }
+  });
+
+  test("the credential's forms are normalised only at a call's first hop away, once: never for a call that stays home or a same-origin redirect; one token read each, one, two and three requests", async () => {
+    const normalised = vi.spyOn(bytes, 'normal');
+    const { reads, token } = counted();
+    const THIRD = 'https://third.files.test/x';
+    const home = routes(sequence(() => new Response('bytes')));
+    const back = routes(sequence(moved(`${BASE}/items/i1/raw`), () => new Response('bytes')));
+    const far = routes(moved(SIGNED), ['https://signed.files.test', moved(THIRD)], ['https://third.files.test', () => new Response('bytes')]);
+    const runs = [];
+    for (const fake of [home, back, far]) {
+      normalised.mockClear();
+      await expect((await client(drive, { token, fetch: fake.fetch }).items.download({ id: 'i1' })).text()).resolves.toBe('bytes');
+      runs.push({ requests: fake.calls.length, normalised: normalised.mock.calls.map(([text]) => text) });
+    }
+    // Away, each form once (the token, the header's whole value and its part after the scheme word), then each
+    // Location as it is compared (its URL and its header), hop by hop.
+    expect({ ...reads, runs }).toEqual({ token: 3, runs: [{ requests: 1, normalised: [] }, { requests: 2, normalised: [] },
+      { requests: 3, normalised: ['tok', 'K tok', 'tok', SIGNED, SIGNED, THIRD, THIRD] }] });
+  });
+
+  test("a call that is no download keeps its redirect to another origin unfollowed: request_failed, one request", async () => {
+    const fake = routes(moved(SIGNED));
+    await expect(client(drive, { token: 'tok', fetch: fake.fetch }).items.get({ id: 'i1' })).rejects.toMatchObject({ code: 'request_failed', status: 302 });
+    expect(fake.calls).toHaveLength(1);
+  });
+});
+
+const MIB = 1024 * 1024;
+
+describe("a request whose body is a file's bytes is a write, whatever it is called", () => {
+  const UPLOADS = 'https://api.uploads.test';
+  const uploads = defineProvider({ id: 'uploads', name: 'Uploads', auth: [{ kind: 'key' }], http: { baseUrl: UPLOADS, retry: { limit: 2, maxWaitMs: 50 } } });
+  const bodies = (): [string, { file: Blob } | { parts: [string, Blob][] }][] => [['a raw body', { file: new Blob(['kit-bytes']) }],
+    ['a multipart body', { parts: [['file', new Blob(['kit-bytes'])]] }]];
+
+  test.each([429, 500, 503])("hostile: a raw or multipart body answered %i, though the caller calls it idempotent, is never sent again: one token read and one request each", async status => {
+    const reads = { token: 0 };
+    const fake = fakeFetch([{ url: /./u, respond: () => Response.json({}, { status, headers: { 'retry-after': '0' } }) }]);
+    const http = createClient(uploads, { token: () => { reads.token += 1; return Promise.resolve('k'); }, fetch: fake.fetch });
+    for (const [, body] of bodies()) await expect(http.request('/up', { method: 'POST', idempotent: true, ...body })).resolves.toMatchObject({ status });
+    expect({ ...reads, requests: fake.calls.length }).toEqual({ token: 1, requests: 2 });
+  });
+
+  test("hostile: a raw or multipart body whose first send fails on the network, though the caller calls it idempotent, is never sent again: one request each", async () => {
+    let sent = 0;
+    const fetch = (() => { sent += 1; return Promise.reject(new TypeError('fetch failed')); }) as typeof globalThis.fetch;
+    const http = createClient(uploads, { token: () => Promise.resolve('k'), fetch });
+    for (const [, body] of bodies()) await expect(http.request('/up', { method: 'POST', idempotent: true, ...body })).rejects.toMatchObject({ code: 'unavailable' });
+    expect(sent).toBe(2);
+  });
+
+  test("a disk-backed file of 256 MiB sent as a raw body the caller calls idempotent, on an entry that retries, is read through without the memory growing by its size, and not sent again after a 503: one request", async () => {
+    const folder = mkdtempSync(fileURLToPath(new URL('../.bytes-test-', import.meta.url)));
+    try {
+      const path = join(folder, 'upload.bin');
+      const fd = openSync(path, 'w');
+      for (let mib = 0; mib < 256; mib++) writeSync(fd, Buffer.alloc(MIB, mib));
+      closeSync(fd);
+      const start = process.memoryUsage().arrayBuffers;
+      let peak = 0;
+      let read = 0;
+      let sent = 0;
+      const fetch = (async (input: Request) => {
+        sent += 1;
+        const reader = input.body?.getReader() as ReadableStreamDefaultReader<Uint8Array> | undefined;
+        for (let next = await reader?.read(); next !== undefined && !next.done; next = await reader?.read()) {
+          read += next.value.byteLength;
+          peak = Math.max(peak, process.memoryUsage().arrayBuffers - start);
+        }
+        return Response.json({}, { status: 503, headers: { 'retry-after': '0' } });
+      }) as typeof globalThis.fetch;
+      const http = createClient(uploads, { token: () => Promise.resolve('k'), fetch });
+      await expect(http.request('/up', { method: 'POST', idempotent: true, file: await openAsBlob(path) })).resolves.toMatchObject({ status: 503 });
+      expect({ sent, read: read / MIB, held: peak < 128 * MIB }).toEqual({ sent: 1, read: 256, held: true });
+    } finally { rmSync(folder, { recursive: true, force: true }); }
+  }, 30_000);
+});
+
 describe("an optional field's header: sent when the field is given, left out whole when it is blank", () => {
   const tenancy = defineProvider({ id: 'tenancy', name: 'Tenancy', fields: [{ name: 'apiKey', title: 'Key', secret: true },
     { name: 'orgId', title: 'Organization', optional: true }], auth: [{ kind: 'key', send: { header: 'x-api-key' } }],
@@ -2056,6 +2832,16 @@ describe("an optional field's header: sent when the field is given, left out who
     const fake = answering();
     await client(named, { token: 'k', values: {}, fetch: fake.fetch }).request('/items');
     expect(fake.calls.map(call => call.headers['x-inherited'] ?? 'none')).toEqual(['none']);
+  });
+
+  test("given, it is sent to the provider and never on a download's hop to another origin: one token read, two requests", async () => {
+    const stored = defineProvider({ ...tenancy, operations: { 'files.download': { path: '/files/f', result: 'bytes' } } });
+    const fake = fakeFetch([{ url: 'https://api.tenancy.test/files/f', respond: () => new Response(null, { status: 302, headers: { location: 'https://signed.files.test/f' } }) },
+      { url: /signed/u, respond: () => new Response('bytes') }]);
+    const { reads, token } = counting();
+    await expect((await client(stored, { token, values: { orgId: 'org-1' }, fetch: fake.fetch }).files.download()).text()).resolves.toBe('bytes');
+    expect({ ...reads, sent: fake.calls.map(call => [call.url, call.headers['x-org-id'] ?? 'none', call.headers['x-fixed'] ?? 'none']) }).toEqual({ token: 1,
+      sent: [['https://api.tenancy.test/files/f', 'org-1', 'v1'], ['https://signed.files.test/f', 'none', 'none']] });
   });
 
   test("an app's header of the same name replaces it, blank or given", async () => {

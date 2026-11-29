@@ -105,3 +105,12 @@ test("the suite's own request follows no redirect", async () => {
   await Promise.all([app, outside].map(server => new Promise(resolve => { server.close(resolve); })));
   expect([answer.status, answer.headers.get('location'), reached]).toEqual([302, escape, []]);
 });
+
+test('a body that is no UTF-8 is recorded as its exact bytes', async () => {
+  const world = await open();
+  world.serve([{ url: 'https://api.example.test/bin', respond: () => Response.json({ ok: true }) }]);
+  const bytes = new Uint8Array([0, 255, 0xc3, 0x28, 10, 13]);
+  await world.fetch('https://api.example.test/bin', { method: 'POST', body: bytes });
+  expect([...world.seen[0]?.bytes ?? []]).toEqual([...bytes]);
+  expect(world.seen[0]?.body).not.toBe(Buffer.from(bytes).toString('latin1'));
+});

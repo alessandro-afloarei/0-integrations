@@ -349,7 +349,12 @@ placeholder in its host needs no `http.host`. Jira's is the first: `baseUrl:
 `ProviderHttpError('request_failed', null, 'address_blocked')`, never retried, for a URL that is not https, a host that
 is a blocked address, and a name whose lookup answers none or any blocked address. It is the default `fetch` of
 `client()`, `finishConnect`, `refreshGrant` and `revokeGrant` for an entry with `http.host: '*'`; every other entry
-keeps the global one.
+keeps the global one. A body of a stated `content-length` (a file's) streams as it is read and sends exactly that
+many bytes, or the request fails: a surplus is never written to the kept socket, where it would be read as another
+request. Such a request's 2xx is answered only after the whole body was sent and its count matched: a length that
+differs fails the call even when the server accepted before the end. Any other status is answered as it arrives,
+whatever became of the upload: the server refused the body (a 401 before the end, the connection then closed, is a 401,
+so the token is renewed and the same bytes sent again).
 
 - The blocked ranges, in `node:net`'s `BlockList`. IPv4: `0.0.0.0/8`, `10.0.0.0/8`, `100.64.0.0/10`, `127.0.0.0/8`,
   `169.254.0.0/16` (the cloud metadata address), `172.16.0.0/12`, `192.0.0.0/24`, `192.0.2.0/24`, `192.88.99.0/24`,
@@ -375,7 +380,7 @@ keeps the global one.
 
 #### Arriving later
 
-Some pieces of this design are not in the code until a provider or a later step needs them: `Operation.base`, placeholders in `identify`'s request path, and `Size`.
+Some pieces of this design are not in the code until a provider or a later step needs them: placeholders in `identify`'s request path, and `Size`.
 
 An entry's **tier** (`declared`, `recorded`) is not written in the entry. The build works it out: an entry with a real
 recording beside it is `recorded`. `verified` arrives with the nightly live checks.
@@ -982,10 +987,11 @@ for `standard`.
 ```ts
 type Operation = ({ method?: Method; path: Template } | { graphql: string }) & { docs?: string;
   kind?: 'read' | 'write' | 'delete'; params?: Record<string, Param>; result?: Shape; records?: Path;
-  paging?: string; notFound?: 'null'; anyOf?: readonly (readonly Path[])[]; json?: true; noContent?: 'null' };
+  paging?: string; notFound?: 'null'; anyOf?: readonly (readonly Path[])[]; json?: true; base?: string; multipart?: true;
+  noContent?: 'null' };
 type Param = { in: 'path' | 'query' | 'body' | 'form' | 'variables' | 'header'; type: Shape; required?: true;
-  nullable?: true; enum?: readonly string[]; description?: string };
-type Shape = 'string' | 'integer' | 'number' | 'boolean' | 'unknown' | (string & {}) | boolean
+  nullable?: true; enum?: readonly string[]; description?: string; segments?: true };
+type Shape = 'string' | 'integer' | 'number' | 'boolean' | 'unknown' | 'bytes' | (string & {}) | boolean
   | readonly [Shape] | { readonly [key: string]: Shape };
 ```
 
@@ -997,7 +1003,7 @@ type Shape = 'string' | 'integer' | 'number' | 'boolean' | 'unknown' | (string &
   `kind: 'read'`.
 - A shape key ending in `?` may be missing or null, and is read as absent.
 - A shape that is neither a type name nor a list nor an object is a literal: `true`, `false`, or a string other than
-  `string`, `integer`, `number`, `boolean` and `unknown`. An argument fits it only when it is that value. A value the
+  `string`, `integer`, `number`, `boolean`, `unknown` and `bytes`. An argument fits it only when it is that value. A value the
   page fixes (a "Must be …", the one value an operation takes) is a literal, at the top level, inside an object or in
   each element of a list: the call states it, so a send reads as a send (Missive's `messages.create` is its draft with
   `drafts.send: true`). `enum` lists two or more values (the table refuses an `enum` of one value); one value is a
@@ -1012,9 +1018,97 @@ type Shape = 'string' | 'integer' | 'number' | 'boolean' | 'unknown' | (string &
   whatever its `result`, and is, in a walk, a page with no records that names no next value: the walk ends there,
   whatever `more` or `total` would say (the page holds neither). Every other empty 2xx to an operation with a `result`
   stays `invalid_response`, and a 204 to an operation without the key is read as today. The answer is classified first:
-  an error rule that holds still wins. It is declared only on a read with a `result`, where the page states the 204 for
-  that operation. The table test refuses it elsewhere, and `client()` refuses an app's own with
-  `no_content_unplaced: <id>`.
+  an error rule that holds still wins. It is declared only on a read with a `result` that is no `'bytes'` (a download
+  hands any 2xx over unread, a 204 included), where the page states the 204 for that operation. The table test
+  refuses it elsewhere, and `client()` refuses an app's own with `no_content_unplaced: <id>`.
+- `result: 'bytes'` says the answer is a file's bytes: a 2xx answers the platform `Response`, its body unread and
+  streamed, never teed (the engine keeps a download's 2xx from its HTTP dependency, which hands every answer it gets to
+  its retry hook as a clone, and gives it a bodiless copy of the status and headers instead; a 2xx it keeps is handed
+  to the caller or its body cancelled, on every path: one that arrives after the timeout or the caller's abort, or that
+  an error or another attempt leaves, is never left open; it stays kept until the `Response` handed over exists. A 2xx
+  of the provider's own that no `Response` can be built over, its body already read or locked, is cancelled and
+  answered `invalid_response`, its status kept. One from another origin, on a hop away, is cancelled and is that hop's
+  failure: `request_failed`, detail `redirect_host_answered`, no status), with the `content-type`
+  and `content-length` the provider sent; every other answer is classified as a
+  call's is, its body read up to 10 MiB as any call's. A `Response` the platform decoded keeps the provider's
+  `content-length` and `content-encoding`, which describe the encoded bytes. A download is a read, retried as any read before its 2xx is
+  handed over; once handed over, a broken body is the caller's `TypeError('terminated')`, never retried or resumed.
+  `timeoutMs` bounds the wait for headers; the caller's `signal` bounds the body, for as long as anything can read it (a
+  reader, a clone, a tee, a pipe), once the call has returned too and whether or not the caller still holds that signal:
+  the body keeps alive what carries the abort to the transport. The caller's signal is passed to the transport as it
+  is, on every hop; as for any fetch, an app's own `abort` listener that stops the event's propagation can keep the
+  transport's own from running, and a signal composed from a composite that nobody keeps can stop being followed once
+  the runtime collects that middle one (an app keeps what it composes from). It stands only on a
+  read (a GET, or a POST declared `kind: 'read'`: a write's or a delete's answer is never handed over unread, nor
+  followed to another origin), never pages, has no `records`, and `'bytes'` stands nowhere inside another shape (the
+  table test refuses each, and `client()` refuses an app's own with `bytes_unplaced: <id>`).
+- A 301, 302 or 303 (or a 307 or 308 of a GET) to another origin, answering a download, is followed as a bodiless GET
+  carrying nothing the call set: no credential (no header, no Basic, no query parameter), none of the entry's
+  `http.headers`, the app's `headers` or the call's header arguments. A name of the query credential that the
+  provider's `Location` repeats is dropped from the hop's URL, the rest of its query sent as written, and a `Location`
+  to another origin that holds the credential in any form the request sent it (the token itself; the credential
+  header's whole value and its part after the scheme word, a Basic pair's base64; each query credential's value as the
+  URL holds it and as a host decodes it), in its query, its path, after its `#` or in its host, is `redirect_refused`,
+  nothing sent there. The forms are read back as sent, after `Headers` and the URL serializer took them (a header value
+  trimmed, a query value encoded), never from the kind of sign-in, so a new way of sending a credential is covered as it
+  is added. The `Location` is compared raw against the raw forms, and, in one normalisation applied to both sides,
+  against the forms normalised the same way, as BYTES, never as text: each byte sequence a string stands for (its
+  UTF-8, as a URL encodes it, and, when every character is one byte, those bytes, as a header carries it), each `%XX`
+  then the byte XX, until stable, four passes at most (an invalid escape, `%zz` or a lone `%`, kept as its bytes); in
+  one case, since some providers compare a hex or base32 credential without regard to case, each reading in each
+  encoding its bytes may be in (the UTF-8 reading: each well-formed UTF-8 sequence its text's lower case, `É` as `é`,
+  any other byte kept, so none turns the folding off elsewhere; the one-byte reading so too, since a header's bytes may
+  be a provider's UTF-8, and by Latin-1 case, 0xC9 as 0xE9, `ß` and `ÿ` kept); each `+` a space;
+  surrounding ASCII whitespace and a base64 padding dropped. A form whose bytes
+  are found inside the `Location`'s is refused; a form that is empty once normalised is skipped. The hop is `https` with no username or password,
+  goes through the address guard unless the app passes its own `fetch` (a blocked address literal is refused whatever
+  fetch sends it), and counts toward the five hops; once a hop has
+  left the origin, no later hop carries the credential, even one that comes back. Such a hop is sent once, never
+  retried, and everything that host answers or fails with is the hop's own, never the provider's: a non-2xx is
+  `request_failed`, its status kept, detail `redirect_host_answered` (never `rejected`, `not_found`, a `notFound:
+  'null'` operation's `null`, or `rate_limited`); what the fetch returns is that answer, and every rejection there,
+  whatever the fetch rejects with (a reset, a timeout, an app's fetch throwing an error of its own, the HTTP
+  dependency's own error type around a status, a string or nothing), is `request_failed` with no status and the
+  same detail, never `unavailable`; only two stay as they are, each known without reading or running anything of the
+  rejection's own (its type, a getter, a prototype): an address the guard refuses stays `address_blocked`, known as a
+  refusal the guard itself made (one an app's fetch makes up is the hop's failure), and a caller's abort, known by the
+  caller's signal being aborted, is answered as any call's, decided first, whatever the hop answered or rejected with
+  (the HTTP dependency rejects with the abort's own reason, and reads one of its own error type as an answer, whose
+  data is then the caller's), nothing of the hop's outcome read, and only a body the engine itself handed over on that
+  hop cancelled; a 2xx is handed over as it is, never read by the entry's `errors` rules. A 307 or 308 of a non-GET download to another origin is refused. A non-GET download (a POST) answered a
+  same-origin 307 or 308 sends the same request again, its body and credential with it; a 301, 302 or 303 to another
+  origin is followed as a bodiless GET, as above; a same-origin 301, 302 or 303 is not followed and is answered
+  `request_failed` with its status. Any other call's redirect to another origin is answered unfollowed, as before.
+- `multipart: true` sends an operation's `form` parameters as `multipart/form-data` instead of a URL-encoded form, in
+  the order the entry declares them; with no `form` parameter it sends an empty multipart body, as `json: true` sends
+  `{}`. A `form` parameter of type `'bytes'` is a file part (a `Blob`; a `File`'s `name` is its filename, else the
+  parameter's name); a scalar is a text part; an object or list shape is a text part holding its JSON text. A caller
+  passes bytes as a `Blob` only (sized, read again for a renewal or a same-origin 307 or 308 without being held in
+  memory; `fs.openAsBlob(path)` reads from disk as it is sent, so its file must stay unchanged while it is: one changed
+  while it is sent fails the read, and a length other than its bytes' is never sent); a stream is refused. A `Blob` argument is copied once, where the argument is
+  read, into the platform's own `Blob` (or `File`) over the same bytes, which reads none of them (a file opened from disk
+  stays there): no `size`, `type`, `name` or `stream` of a subclass reaches the request, and one whose `size` or `type`
+  says other than the platform's (a length its bytes do not have, a type holding CR or LF) is `param_invalid` before
+  anything is read. A name or filename is escaped as the platform's
+  form encoding does it (`"` as `%22`, CR as `%0D`, LF as `%0A`). The body is built once, one `Blob` with one boundary
+  and its exact length, and a resend sends the same bytes. A multipart operation is a write, never retried. It is never
+  a GET or GraphQL, and never beside `json` or a `body` parameter (the table test refuses each, and `client()` refuses
+  an app's own with `multipart_unplaced: <id>`).
+- A `body` parameter of type `'bytes'` is the whole body: the operation's only `body` parameter, never beside `json` or
+  `multipart`, never `nullable` (as no `'bytes'` parameter is: a file is given or left out); left out where it is
+  optional, the request carries no body (an app's own `content-type` is still sent); given, it is sent as the `Blob`'s bytes with
+  `content-type` the `Blob`'s `type`, else `application/octet-stream`,
+  over the entry's and the app's, and `content-length` its size, any `transfer-encoding` the app or the call set
+  removed (a request framed two ways is read differently by a proxy and a server). A request whose body is a file's bytes (a raw body or
+  a multipart one) is a write whatever its `kind` or the caller's `idempotent` says: never retried after a 429, a 5xx
+  or a network failure, and never held in memory; a token renewal or a same-origin 307 or 308 sends the same bytes
+  again. A `'bytes'` parameter never stands on a `kind: 'read'`
+  operation (the table test refuses one, and `client()` refuses an app's own with `param_unplaced`), and an upload, raw
+  or multipart, is never paged: a walk would send its pages without the file (the table test refuses one, and
+  `client()` refuses an app's own with `bytes_unplaced` or `multipart_unplaced`).
+- `segments: true` on a `path` parameter fills its placeholder with the value split on `/`, each part encoded, joined by
+  `/`; an empty part, `.` or `..` is `param_invalid: <name>` before anything is sent. Only a path value is split and
+  encoded: every other argument (a body, a form, a query or a header value) is placed as given.
 - A path's `{name}` must be a declared `path` parameter, and a shape constant is written `as const` (widened, its
   `string` or `boolean` is no type name or literal); the compiler refuses the entry otherwise.
 - An operation id's first dot-separated segment is never `json`, `request` or `paginate` (compared for equality, so
@@ -1065,6 +1159,13 @@ type Shape = 'string' | 'integer' | 'number' | 'boolean' | 'unknown' | (string &
   a `key?` is named without its `?` (`data.thread.timelineEntries.edges` through `thread?`). A missing optional parent on
   a page reads as no records list, as the `paging` rules read one: `invalid_response`, and with a `total` an empty page
   on the page that reaches the count.
+- An operation's `base` names a fixed value of `http.bases`: its request goes there with the sign-in's credential and
+  the entry's headers, as identify's on a base does, and a same-origin redirect is read from that base's origin.
+  `client()` refuses a name the entry does not declare (`base_unknown: <name>`), a value with a placeholder
+  (`base_templated: <name>`) and one the URL parser refuses or that is no https URL (`base_host_refused: <id>`) when it
+  is built, before the client id and the token are read, and sends to the base it resolved then. An app's own `baseUrl`
+  replaces the entry's base only, never a named one. A paged operation on a base reads its next links on that base's
+  origin.
 - There are no sync concepts here: no parent and child streams, no incremental cursors, no transforms. An app calls an
   operation with the parent's id.
 
@@ -1133,8 +1234,8 @@ a provider whose OAuth 2 cannot be declared yet is not declared with a key alone
 **Operations: the category's template, no more.** An entry declares each operation of its main category's template
 that the provider documents as one plain request, and nothing else. Its id is `<noun>.<verb>`: the noun the provider's
 own plural in lowerCamelCase (`tasks`, `cards`, `pullRequests`), the verb one of `list`, `get`, `create`, `update` and
-`search` (`search` beside `list` when the docs give the object a search endpoint, in its place when that is the only
-way to list it). No `delete`.
+`search`, and in `storage` `download` (`search` beside `list` when the docs give the object a search endpoint, in its
+place when that is the only way to list it). No `delete`.
 
 | Category | Template |
 |---|---|
@@ -1152,6 +1253,7 @@ way to list it). No `delete`.
 | `marketing` | audience: `<lists>.list`, `<subscribers>.list` (or `.search`), `<subscribers>.get`, `<subscribers>.create`, `<subscribers>.update`, `<campaigns>.list`, `<campaigns>.get`; social: `<channels>.list`, `<posts>.list`, `<posts>.get`, `<posts>.create`, `<posts>.update`; forms: `<forms>.list`, `<forms>.get`, `<responses>.list` (or `.search`), `<responses>.get` (lists: lists, audiences, groups, segments, tags, contact lists, GetResponse's campaigns; subscribers: subscribers, members, contacts, customers, profiles, people, users; campaigns: campaigns, broadcasts, newsletters, emails, single sends; channels: channels, profiles, social sets, accounts; posts: posts, drafts, publishing posts, messages; forms: forms, surveys; responses: responses, submissions) |
 | `finance` | billing: `<customers>.list` (or `.search`), `<customers>.get`, `<customers>.create`, `<customers>.update`, `<invoices>.list`, `<invoices>.get`, `<invoices>.create`, `<payments>.list` (or `.search`), `<payments>.get`, `<subscriptions>.list` (or `.search`), `<subscriptions>.get`, `<products>.list` (or `.search`); accounting: `<contacts>.list` (or `.search`), `<contacts>.get`, `<contacts>.create`, `<contacts>.update`, `<invoices>.list`, `<invoices>.get`, `<invoices>.create`, `<accounts>.list`, `<bills>.list`, `<bills>.get`, `<items>.list`, `<taxRates>.list` (a tax tool: `<taxCodes>.list`); banking and spend: `<accounts>.list`, `<accounts>.get`, `<transactions>.list`, `<transactions>.get`, `<cards>.list`, `<users>.list`, `<vendors>.list`, `<vendors>.get`, `<vendors>.create`, `<vendors>.update` (billing's customers: customers, accounts, clients, contacts, donors, members; invoices: invoices, sales invoices, client invoices; payments: payments, transactions, charges, orders, donations; subscriptions: subscriptions, plans, memberships, preapprovals; products: products, plans, prices, items; accounting's contacts: contacts, customers, clients; accounts: accounts, ledger accounts, chart of accounts, categories; bills: bills, purchase invoices, supplier invoices, expenses, vouchers, purchases; items: items, products, articles, price list items, parts; tax rates: tax rates, taxes, VAT types; tax codes: tax codes, tax categories, product tax categories; banking's accounts: accounts, bank accounts, cash accounts, fund accounts, balances; transactions: transactions, card transactions, expenses, accounting entries; users: users, members, memberships, employees; vendors: vendors, suppliers, recipients, beneficiaries; beside the row, payouts: payouts, settlements) |
 | `hr` | people: `<employees>.list`, `<employees>.get`, `<orgUnits>.list`, `<locations>.list`, `<timeOff>.list`, `<timeOff>.get`, `<timeOff>.create`, `<timeOffTypes>.list`; recruiting: `<jobs>.list`, `<jobs>.get`, `<candidates>.list`, `<candidates>.get`, `<candidates>.create`, `<applications>.list`, `<stages>.list`, `<notes>.create`, `<users>.list`; time: `<users>.list`, `<projects>.list`, `<clients>.list`, `<timeEntries>.list`, `<timeEntries>.get`, `<timeEntries>.create`, `<shifts>.list`, and time off as in people; performance and learning: `<users>.list`, `<users>.get`, `<groups>.list`, `<reviewCycles>.list`, `<reviews>.list`, `<goals>.list`, `<goals>.get`, `<goals>.create`, `<feedback>.list`, `<courses>.list`, `<courses>.get`, `<enrolments>.list` (people's employees: employees, people, persons, workers, members, employments, engagements, users, system users; org units: departments, teams, groups, divisions, org units, employee groups, operational units, organizations, organization structures, user groups; locations: locations, offices, workplaces, work locations; time off: time off requests, absence periods, absences, leaves, leave requests, time away, vacation requests, calendar requests; time off types: time off types, absence types, leave types, leave categories, policies, leave rules, time away types, vacation types, event types, policy types; recruiting's jobs: jobs, postings, positions, offers, job openings; candidates: candidates, opportunities, applicants, a background check's cases; applications: applications, job applications, placements; stages: stages, interview stages, job interview stages, pipelines, workflows, hiring workflows, hiring processes; notes: notes, comments, a candidate's stream; users: users, members; time's users: users, members, employees; projects: projects, job codes; clients: clients, customers; time entries: time entries, hours, time records, timecards, time punches, timesheets, time activities; shifts: shifts, rosters, attendance shifts, scheduling assignments, assignments; performance's users: users, employees, people; groups: groups, departments, teams, branches; review cycles: review cycles, performance cycles; reviews: reviews, manager reviews; goals: goals, objectives; feedback: feedback, recognitions, bonuses, GoodVibes; courses: courses; enrolments: enrolments, enrollments, course enrollments, path enrollments) |
+| `storage` | file storage and sync: `<drives>.list`, `<items>.list` (or `.search`), `<items>.get`, `<versions>.list`, `<usage>.get`, `<folders>.create`, `<items>.create` (an upload that never overwrites), `<items>.download`; object storage: `<buckets>.list`, `<buckets>.create`, `<objects>.list`, `<objects>.get`, `<objects>.create` (an upload that never overwrites), `<objects>.download`; media and asset storage: `<folders>.list`, `<folders>.create`, `<assets>.list` (or `.search`), `<assets>.get`, `<assets>.create` (an upload, or an upload from a URL, that never overwrites and stays private), `<uploads>.create` (an upload ticket), `<usage>.get` (drives: drives, libraries, team folders, spaces, workspaces; items: files, items, entries, resources, children; versions: versions, revisions; usage: usage, quota, space; folders: folders, directories, collections, boards, sections, projects; buckets: buckets, containers; objects: objects, files; assets: assets, files, media, resources, videos; uploads: uploads, upload sessions, upload requests, direct uploads, upload tokens) |
 
 A category gains its template with the batch that first writes it; its entries written before then (Google, Microsoft,
 Unipile, Fathom, Fireflies, Granola and Zoom for `mail`, `calendar` and `meetings`) are not reshaped to it.
@@ -1303,6 +1405,55 @@ delivery's body to the app whole. Every write is
 payslips, compensation, benefits, documents and files, reports and analytics, surveys, webhook management and admin
 settings.
 
+`storage` has three halves: a file storage or sync service declares the file half; an object store the object half; a
+media, video or asset manager the media half; one half unless its pages hold two. A record holds names, ids, paths,
+sizes, times, hashes and content types. A search is declared only where it filters named fields and answers no content.
+
+No result declares a file's content, or a link or token that grants access to content: a download, preview, thumbnail,
+public, delivery or playback URL, a playback id, a signed or temporary link (`@microsoft.graph.downloadUrl`). The
+engine drops what a result does not declare; the entry's leading comment names the keys it leaves out. A read whose
+only answer is such a link is not declared. The table holds it for every storage entry: every operation declares a
+`result` (a write whose page shows a JSON answer declares it, an empty object being a shape; one whose answer has no
+body is not declared); no result holds `'unknown'` (an id whose type no page states is typed from a read's sample, and
+with no sample the key is left out); no result key is or ends in `url`, `uri`, `href` or `link`, or holds `download`,
+`preview`, `thumbnail`, `playback`, `signed`, `share` or `embed`, except the one key of an upload ticket's answer on a
+write, which the table test lists with its entry and reason. A content type, a hash and a size are no links.
+
+A storage write only adds: a folder or container create, unless a page says it replaces an existing one (a renamed copy
+on a name clash only adds); an upload ticket (a write whose answer is an upload URL or token for an empty slot that can
+only become a new asset), only where the entry fixes its lifetime or the page states one, its comment saying the answer
+is a write credential; an upload from a URL (the provider fetches an address the caller gives), only where the entry
+fixes never-overwrite and private, with no caller-chosen request header declared, and never where the asset is public
+by default with no private setting; an upload of a file's bytes, only where a fixed value or the page forces it never to
+overwrite (Supabase's `400 Asset Already Exists` on a path in use, ImageKit's `overwriteFile: false`) and private where
+the provider publishes by default. A provider that can only overwrite keeps its upload undeclared. In a storage entry a
+fixed value is a guard: its parameter is required and no key above it is optional. An entry's rules bind what the entry
+sends: a header an app adds through its own client options (`headers`) is the app's own request, as a raw call is.
+Supabase Storage's upload as declared sends no `x-upsert`, so a path in use is refused (`400 Asset Already Exists`, the
+page's default), and it declares none, not even `false`: its pages give that header only the value `true`, and say that
+providing it lets the last upload win.
+
+Never declared: a delete (to trash or for good), an overwrite, a move, a rename, a copy onto a name, a share link or
+public URL created, a permission, collaborator, ACL or policy change, a pre-signed URL, SAS or pre-authenticated request
+created, a key created, a lifecycle rule; they are rows under [Declared in part](../waiting-list.md#declared-in-part).
+No header that acts as another user or as an admin is ever sent: the table refuses `dropbox-api-select-user`,
+`dropbox-api-select-admin` and `as-user` in `http.headers` and as a header parameter.
+
+A download is `<items>.download` or `<objects>.download`, a read whose `result` is `'bytes'`: it answers the platform
+`Response`, and the engine follows a redirect the provider's page states to the bytes itself, never handing a link to
+the caller.
+
+The scope asked is the narrowest the provider offers, metadata only where one exists (where the only read scope also
+reads content, the comment says so), and never one that can also change sharing, permissions or collaborations; a
+write scope is asked only where it cannot. An account-wide key is an entry's credential where the provider documents
+it for server-side use and its terms do not keep it to the account's own use; its field's help asks for the narrowest
+key the provider offers, and the comment says what the key reaches (Supabase's secret key bypasses row-level security).
+
+A self-hosted server is a host the person types, under the address guard, with no default host. A product with its own
+identify gets its own id on its company's sign-in server (`onedrive` beside `microsoft`), and two principals of one
+company are two ids. Every write is `kind: 'write'`, the sentence on what it does directly above it. Outside the row:
+deletes, sharing, permissions, trash, change feeds, webhook management, and admin and team settings.
+
 **Result shapes.** A record declares, when the docs name them, its id, its title or name, its state, its parent's id,
 its web URL and its created and updated times: at most eight keys, nested at most two objects deep below the record
 (JSON:API's `attributes` counts as one). A key is required only when the docs explicitly mark it required (a
@@ -1319,8 +1470,8 @@ say are writable; `required` and `enum` only where the docs say so, a parameter 
 A header the page requires on one operation is a required `header` parameter (PagerDuty's `From`). `http.headers` holds
 the value most declared operations share; an operation whose page fixes another ("Must be set to …") declares it as a
 required `header` parameter whose type is that value (Cal.com's `cal-api-version`).
-A send that needs a multipart body (attachments) or a raw RFC 5322 message is declared with only the plain fields its
-page lets it take; a multipart body waits.
+A send that needs a raw RFC 5322 message is declared with only the plain fields its page lets it take; one whose page
+requires a `multipart/form-data` body declares `multipart`.
 When a page states that at least one of several equal inputs is required to find or create one record (in a sentence, a
 schema's "one of", or an error documented for a call with none), none is `required`: the operation declares the
 page's sets as `anyOf`, and the descriptions do not repeat them. A rule that reads two ways gives the sets of the
@@ -1395,8 +1546,9 @@ One table test, `src/catalogue/catalogue.test.ts`, runs over every entry in the 
    parameters require, refuse it with each fixed value changed, nothing sent, walk every paged list over two pages to
    its end, refresh on expiry before a first call where the sign-in has an operation to call, retry a 429 that states
    its wait on a first read where it has one, report a 429 on a first write after its one request, accept a webhook
-   delivery signed as declared, refuse it tampered, read a replay by its delivery id, answer a challenge, and
-   revoke. It runs the built package by its own name, never `src/`. Every entry passes the end-to-end sweep; an entry
+   delivery signed as declared, refuse it tampered, read a replay by its delivery id, answer a challenge, upload a
+   file's bytes and download the same bytes back where it declares both, and revoke. It runs the built package by its
+   own name, never `src/`. Every entry passes the end-to-end sweep; an entry
    it cannot run is a finding, listed with its reason in the sweep's own table, and a step a sign-in has nothing to run
    on is named in the sweep's output with its reason: never skipped in silence. The fake is derived from the entry it
    checks, so a fact that is wrong but agrees with itself (a path, a header, a paging key, a parameter's name) passes:
@@ -1463,7 +1615,7 @@ its docs, and engine tests as proof:
    five-step guide to adding a provider (`CONTRIBUTING.md`).
 
 Arriving later, each when a provider needs it: extra token parameters, token paths and a default expiry in the OAuth
-code flow; a nested `token` request body and an `expiresIn` path; a revoke for the `token` kind; `Operation.base`;
+code flow; a nested `token` request body and an `expiresIn` path; a revoke for the `token` kind;
 placeholders in `bases`; `{ value, title }` choices; retry of writes with an `Idempotency-Key`; second challenge shapes; webhook schemes that are code
 (Twilio, HubSpot v3, PayPal, SendGrid); a recorder for webhooks and the OAuth exchange.
 
@@ -1478,11 +1630,13 @@ bodies included, waits for three providers.
 
 - No published `.d.ts` names zod.
 - Errors carry no provider body and no secret. The six error codes and their status mapping stay.
-- A credential never leaves its provider's origin: manual redirects, same origin, at most five hops.
+- A credential never leaves its provider's origin: manual redirects, same origin, at most five hops; a download's
+  redirect to another origin is followed carrying nothing the call set.
 - Retries only where safe: reads, never with a caller's `signal`, waits capped.
 - Refresh under a lock, re-read inside it, saved by compare-and-swap; the old refresh token is kept when none returns.
 - The vault's formats and its key handling.
-- Answers are parsed and undeclared keys are dropped. One bad list entry is skipped and reported, never failing a page.
+- Answers are parsed and undeclared keys are dropped; a download's bytes are handed over unread. One bad list entry is
+  skipped and reported, never failing a page.
 - Webhooks: raw bytes, constant-time compare, timestamp tolerance, a capped body.
 - Every endpoint is https. Fixtures hold no real person's data.
 - ESM only, Node 22 or later, three runtime dependencies pinned exactly.

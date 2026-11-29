@@ -178,7 +178,7 @@ describe('fakeProvider', () => {
     await expect(api.pages.markdown({ pageId: 'p 1' })).resolves.toEqual({ markdown: '# Plan', truncated: false });
     expect(fake.calls[0]?.url).toBe('https://api.notion.com/v1/pages/p%201/markdown?markdown_version=v2');
     expect(calls).toEqual([{ url: 'https://api.notion.com/v1/pages/p%201/markdown?markdown_version=v2', path: { pageId: 'p 1' }, query: { markdown_version: 'v2' }, body: undefined,
-      headers: { authorization: 'Bearer k', 'content-type': 'application/json', 'notion-version': '2026-03-11' } }]);
+      headers: { authorization: 'Bearer k', 'content-type': 'application/json', 'notion-version': '2026-03-11' }, bytes: new Uint8Array() }]);
     await expect(client(notion, { token: 'x', fetch: fake.fetch }).pages.markdown({ pageId: 'p' })).rejects.toMatchObject({ code: 'rejected' });
   });
 
@@ -202,7 +202,8 @@ describe('fakeProvider', () => {
     const { fetch } = fakeFetch(fakeProvider(fireflies, { key: 'k', operations: { user: call => { calls.push(call); return { data: { user } }; } } }));
     await expect(client(fireflies, { token: 'k', fetch }).user()).resolves.toEqual({ data: { user } });
     expect(calls).toEqual([{ url: 'https://api.fireflies.ai/graphql', path: {}, query: {}, body: { query: fireflies.operations.user.graphql, variables: {} },
-      headers: { authorization: 'Bearer k', 'content-type': 'application/json' } }]);
+      headers: { authorization: 'Bearer k', 'content-type': 'application/json' },
+      bytes: new TextEncoder().encode(JSON.stringify({ query: fireflies.operations.user.graphql, variables: {} })) }]);
     await expect(fetch('https://api.fireflies.ai/graphql', { method: 'POST', headers: { authorization: 'Bearer k' },
       body: JSON.stringify({ query: 'query Other { other }' }) }))
       .rejects.toThrow('fakeProvider: no answer for this GraphQL query at POST https://api.fireflies.ai/graphql');
@@ -295,6 +296,141 @@ describe('fakeProvider', () => {
     await expect(finishConnect(root, { secret: { apiKey: 'k' }, fetch })).resolves.toMatchObject({ account: { id: 'kit-account' } });
   });
 
+  test("an operation on a named base is answered under that base with the entry's credential, and the same path on the base is the other operation's", async () => {
+    const based = defineProvider({ id: 'based', name: 'Based', fields: [{ name: 'apiKey', title: 'API key', secret: true }],
+      auth: [{ kind: 'key', send: { header: 'x-key' } }], http: { baseUrl: 'https://api.based.test/apps/a1', bases: { api: 'https://api.based.test' } },
+      operations: { 'messages.list': { base: 'api', path: '/items', result: { on: 'string' } }, 'items.list': { path: '/items', result: { here: 'string' } } } });
+    const { fetch, calls } = fakeFetch(fakeProvider(based, { key: 'k' }));
+    await expect(client(based, { token: 'k', fetch }).messages.list()).resolves.toEqual({ on: 'kit-1' });
+    await expect(client(based, { token: 'k', fetch }).items.list()).resolves.toEqual({ here: 'kit-1' });
+    await expect(client(based, { token: 'bad', fetch }).messages.list()).rejects.toMatchObject({ code: 'rejected' });
+    expect(calls.map(call => call.url)).toEqual(['https://api.based.test/items', 'https://api.based.test/apps/a1/items', 'https://api.based.test/items']);
+  });
+
+  test("a download is answered by a 302 to a second origin, which answers `kit-bytes` (before an upload), its type and length, to a request with no credential; a segments value is read whole and decoded", async () => {
+    const stored = defineProvider({ id: 'stored', name: 'Stored', fields: [{ name: 'apiKey', title: 'API key', secret: true }], auth: [{ kind: 'key' }],
+      http: { baseUrl: 'https://api.stored.test/v1' },
+      operations: { 'objects.download': { path: '/object/{bucket}/{path}', result: 'bytes', params: { bucket: { in: 'path', type: 'string', required: true },
+        path: { in: 'path', type: 'string', required: true, segments: true } } } } });
+    const seen: unknown[] = [];
+    const { fetch, calls } = fakeFetch(fakeProvider(stored, { key: 'kit-key' }));
+    const answer = await client(stored, { token: 'kit-key', fetch }).objects.download({ bucket: 'b', path: 'a b/c%/d.txt' });
+    expect([answer.status, answer.headers.get('content-type'), answer.headers.get('content-length'), await answer.text()])
+      .toEqual([200, 'application/octet-stream', '9', 'kit-bytes']);
+    expect(calls.map(call => [call.url, call.headers.authorization])).toEqual([['https://api.stored.test/v1/object/b/a%20b/c%25/d.txt', 'Bearer kit-key'],
+      ['https://download.kit.test/v1/object/b/a%20b/c%25/d.txt?kit-download=0', undefined]]);
+    const sent = await fetch('https://download.kit.test/v1/object/b/x', { headers: { authorization: 'Bearer kit-key' } });
+    expect([sent.status, await sent.json()]).toEqual([400, { error: 'credential_sent' }]);
+    // A segments value's `/` goes as itself: one sent encoded matches no route.
+    await expect(fetch('https://api.stored.test/v1/object/b/a%2Fb', { headers: { authorization: 'Bearer kit-key' } })).rejects.toThrow('no route');
+    const own = fakeFetch(fakeProvider(stored, { key: 'kit-key', operations: { 'objects.download': call => { seen.push(call.path); return new Response('own'); } } }));
+    await expect((await client(stored, { token: 'kit-key', fetch: own.fetch }).objects.download({ bucket: 'b', path: 'a b/c%/d.txt' })).text()).resolves.toBe('own');
+    expect(seen).toEqual([{ bucket: 'b', path: 'a b/c%/d.txt' }]);
+  });
+
+  test('a multipart operation is answered only with every required part, a file part a File of any size, text parts strings, in declared order, else 400', async () => {
+    const parted = defineProvider({ id: 'parted', name: 'Parted', fields: [{ name: 'apiKey', title: 'API key', secret: true }], auth: [{ kind: 'key' }],
+      http: { baseUrl: 'https://api.parted.test' },
+      operations: { 'files.create': { method: 'POST', path: '/files', multipart: true, result: { id: 'string' },
+        params: { fileName: { in: 'form', type: 'string', required: true }, file: { in: 'form', type: 'bytes', required: true }, overwrite: { in: 'form', type: false, required: true },
+          note: { in: 'form', type: 'string' } } } } });
+    const seen: unknown[] = [];
+    const { fetch } = fakeFetch(fakeProvider(parted, { key: 'kit-key' }));
+    const api = client(parted, { token: 'kit-key', fetch });
+    await expect(api.files.create({ fileName: 'n', file: new File(['kit-bytes'], 'f.txt'), overwrite: false, note: 'x' })).resolves.toEqual({ id: 'kit-1' });
+    await expect(api.files.create({ fileName: 'n', file: new File([], 'f.txt'), overwrite: false })).resolves.toEqual({ id: 'kit-1' });
+    await expect(api.files.create({ fileName: 'n', file: new Blob([]), overwrite: false })).resolves.toEqual({ id: 'kit-1' });
+    const send = (parts: [string, string | Blob][]) => {
+      const form = new FormData();
+      for (const [name, value] of parts) form.append(name, value);
+      return fetch('https://api.parted.test/files', { method: 'POST', body: form, headers: { authorization: 'Bearer kit-key' } });
+    };
+    const file = new File(['kit-bytes'], 'f.txt');
+    expect((await send([['file', file], ['fileName', 'n'], ['overwrite', 'false']])).status).toBe(400);
+    expect((await send([['fileName', 'n'], ['overwrite', 'false']])).status).toBe(400);
+    expect((await send([['fileName', 'n'], ['file', 'kit-bytes'], ['overwrite', 'false']])).status).toBe(400);
+    expect((await send([['fileName', 'n'], ['file', file], ['overwrite', 'false']])).status).toBe(200);
+    // A fixed part changed, or a file part where a required text part should be: no operation fits.
+    expect((await send([['fileName', 'n'], ['file', file], ['overwrite', 'true']])).status).toBe(400);
+    expect((await send([['fileName', file], ['file', file], ['overwrite', 'false']])).status).toBe(400);
+    const own = fakeFetch(fakeProvider(parted, { key: 'kit-key', operations: { 'files.create': call => { seen.push(call.body); return { id: 'own' }; } } }));
+    await client(parted, { token: 'kit-key', fetch: own.fetch }).files.create({ fileName: 'n', file: new File(['kit-bytes'], 'f.txt'), overwrite: false });
+    const [body] = seen as Record<string, unknown>[];
+    expect([Object.keys(body ?? {}), body?.fileName, body?.file instanceof File, body?.overwrite]).toEqual([['fileName', 'file', 'overwrite'], 'n', true, 'false']);
+  });
+
+  test("a raw upload is answered with its body, of any size; the download of its object answers those bytes; an app's function gets its bytes", async () => {
+    const rawly = defineProvider({ id: 'rawly', name: 'Rawly', fields: [{ name: 'apiKey', title: 'API key', secret: true }], auth: [{ kind: 'key' }],
+      http: { baseUrl: 'https://api.rawly.test' },
+      operations: { 'objects.create': { method: 'POST', kind: 'write', path: '/object/{path}', result: { Key: 'string' },
+        params: { path: { in: 'path', type: 'string', required: true, segments: true }, file: { in: 'body', type: 'bytes', required: true } } },
+      'objects.download': { path: '/object/authenticated/{path}', result: 'bytes', params: { path: { in: 'path', type: 'string', required: true, segments: true } } } } });
+    const { fetch } = fakeFetch(fakeProvider(rawly, { key: 'kit-key' }));
+    const api = client(rawly, { token: 'kit-key', fetch });
+    await expect(api.objects.create({ path: 'a/b.bin', file: new Blob([new Uint8Array([0, 255])], { type: 'application/pdf' }) })).resolves.toEqual({ Key: 'kit-1' });
+    expect([...new Uint8Array(await (await api.objects.download({ path: 'a/b.bin' })).arrayBuffer())]).toEqual([0, 255]);
+    await expect(api.objects.create({ path: 'a/empty', file: new Blob([]) })).resolves.toEqual({ Key: 'kit-1' });
+    const empty = await api.objects.download({ path: 'a/empty' });
+    expect([empty.headers.get('content-length'), (await empty.arrayBuffer()).byteLength]).toEqual(['0', 0]);
+    await expect((await api.objects.download({ path: 'other' })).text()).resolves.toBe('kit-bytes');
+    const seen: number[][] = [];
+    const own = fakeFetch(fakeProvider(rawly, { key: 'kit-key', operations: { 'objects.create': call => { seen.push([...call.bytes]); return { Key: 'own' }; } } }));
+    await client(rawly, { token: 'kit-key', fetch: own.fetch }).objects.create({ path: 'a', file: new Blob([new Uint8Array([0, 255])]) });
+    expect(seen).toEqual([[0, 255]]);
+  });
+
+  test("identify on a download's route, carrying none of the download's required query arguments, is answered identify's account; the download still answers its bytes", async () => {
+    const shared = defineProvider({ id: 'shared', name: 'Shared', fields: [{ name: 'apiKey', title: 'API key', secret: true }], auth: [{ kind: 'key' }],
+      http: { baseUrl: 'https://api.shared.test' }, identify: { request: { path: '/files' }, id: 'id' },
+      operations: { 'files.download': { path: '/files', result: 'bytes', params: { id: { in: 'query', type: 'string', required: true } } } } });
+    const { fetch, calls } = fakeFetch(fakeProvider(shared, { key: 'kit-key' }));
+    await expect(finishConnect(shared, { secret: { apiKey: 'kit-key' }, fetch })).resolves.toMatchObject({ account: { id: 'kit-account' } });
+    await expect((await client(shared, { token: 'kit-key', fetch }).files.download({ id: 'f1' })).text()).resolves.toBe('kit-bytes');
+    expect(calls.map(call => call.url)).toEqual(['https://api.shared.test/files', 'https://api.shared.test/files?id=f1', 'https://download.kit.test/files?kit-download=0']);
+  });
+
+  test('a fixed multipart text holding a newline is compared as it is sent, its line breaks CRLF: answered, and another text still 400', async () => {
+    const fixed = defineProvider({ id: 'fixed', name: 'Fixed', fields: [{ name: 'apiKey', title: 'API key', secret: true }], auth: [{ kind: 'key' }],
+      http: { baseUrl: 'https://api.fixed.test' },
+      operations: { 'notes.create': { method: 'POST', kind: 'write', path: '/notes', multipart: true, result: { id: 'string' },
+        params: { header: { in: 'form', type: 'line one\nline two', required: true }, body: { in: 'form', type: 'string', required: true } } } } });
+    const { fetch } = fakeFetch(fakeProvider(fixed, { key: 'kit-key' }));
+    await expect(client(fixed, { token: 'kit-key', fetch }).notes.create({ header: 'line one\nline two', body: 'b' })).resolves.toEqual({ id: 'kit-1' });
+    const form = new FormData();
+    form.append('header', 'line one\r\nline three');
+    form.append('body', 'b');
+    expect((await fetch('https://api.fixed.test/notes', { method: 'POST', body: form, headers: { authorization: 'Bearer kit-key' } })).status).toBe(400);
+  });
+
+  test('an optional raw file left out is answered, and nothing is kept for its object: the download answers kit-bytes', async () => {
+    const optional = defineProvider({ id: 'optional', name: 'Optional', fields: [{ name: 'apiKey', title: 'API key', secret: true }], auth: [{ kind: 'key' }],
+      http: { baseUrl: 'https://api.optional.test' },
+      operations: { 'objects.create': { method: 'POST', kind: 'write', path: '/object/{path}', result: { Key: 'string' },
+        params: { path: { in: 'path', type: 'string', required: true }, file: { in: 'body', type: 'bytes' } } },
+      'objects.download': { path: '/object/{path}', result: 'bytes', params: { path: { in: 'path', type: 'string', required: true } } } } });
+    const { fetch, calls } = fakeFetch(fakeProvider(optional, { key: 'kit-key' }));
+    const api = client(optional, { token: 'kit-key', fetch });
+    await expect(api.objects.create({ path: 'a' })).resolves.toEqual({ Key: 'kit-1' });
+    await expect((await api.objects.download({ path: 'a' })).text()).resolves.toBe('kit-bytes');
+    expect([calls[0]?.bytes.length, calls[0]?.headers['content-type']]).toEqual([0, undefined]);
+  });
+
+  test("an optional raw file left out uploads nothing even under an app's own content-type: the bytes kept before stay; a zero-byte Blob is a zero-byte upload", async () => {
+    const optional = defineProvider({ id: 'optional', name: 'Optional', fields: [{ name: 'apiKey', title: 'API key', secret: true }], auth: [{ kind: 'key' }],
+      http: { baseUrl: 'https://api.optional.test' },
+      operations: { 'objects.create': { method: 'POST', kind: 'write', path: '/object/{path}', result: { Key: 'string' },
+        params: { path: { in: 'path', type: 'string', required: true }, file: { in: 'body', type: 'bytes' } } },
+      'objects.download': { path: '/object/{path}', result: 'bytes', params: { path: { in: 'path', type: 'string', required: true } } } } });
+    const { fetch, calls } = fakeFetch(fakeProvider(optional, { key: 'kit-key' }));
+    const api = client(optional, { token: 'kit-key', fetch, headers: { 'content-type': 'application/octet-stream' } });
+    const bytes = async (path: string) => [...new Uint8Array(await (await api.objects.download({ path })).arrayBuffer())];
+    await api.objects.create({ path: 'a', file: new Blob([new Uint8Array([1, 2, 3])]) });
+    await api.objects.create({ path: 'a' });
+    expect([await bytes('a'), calls[1]?.headers['content-type'], calls[1]?.bytes.length]).toEqual([[1, 2, 3], 'application/octet-stream', 0]);
+    await api.objects.create({ path: 'a', file: new Blob([]) });
+    expect(await bytes('a')).toEqual([]);
+  });
+
   test('`/items` and `/items/` are two paths, as the engine sends them', async () => {
     const slashed = defineProvider({ id: 'slashed', name: 'Slashed', fields: [{ name: 'apiKey', title: 'API key', secret: true }],
       auth: [{ kind: 'key' }], http: { baseUrl: 'https://api.slashed.test' },
@@ -363,7 +499,7 @@ describe('fakeProvider', () => {
     await expect(api.notes.create({ text: 'a & b', pinned: true })).resolves.toEqual({ by: 'create' });
     await expect(api.notes.update({ id: 7 })).resolves.toEqual({ by: 'update' });
     expect(calls).toEqual([{ url: 'https://api.formed.test/notes', path: {}, query: {}, body: { text: 'a & b', pinned: 'true' },
-      headers: { authorization: 'Bearer k', 'content-type': 'application/x-www-form-urlencoded;charset=UTF-8' } }]);
+      headers: { authorization: 'Bearer k', 'content-type': 'application/x-www-form-urlencoded;charset=UTF-8' }, bytes: new TextEncoder().encode('text=a+%26+b&pinned=true') }]);
   });
 
   test("lemlist's create and update share a route: the update answers a body carrying its required contactId", async () => {
@@ -604,6 +740,22 @@ describe('fakeProvider', () => {
     const json = 'application/json';
     expect(await Promise.all([sent(shared(), undefined), sent(shared(), '{"name":', json), sent(shared(), undefined, json),
       sent(shared(true), '{}', json), sent(shared(true), '{', json), sent(shared(), '{"name":"a"}', json)])).toEqual([200, 400, 200, 200, 400, 200]);
+    // Decided on the bytes: a byte order mark, which a UTF-8 text read drops, is a byte identify does not send.
+    expect(await Promise.all([sent(shared(true), '\uFEFF{}', json), sent(shared(), '\uFEFF')])).toEqual([400, 400]);
+  });
+
+  test("a multipart operation's object part is read as its JSON text, as the engine sends it: its required keys and literals held, else 400", async () => {
+    const tagged = defineProvider({ id: 'tagged', name: 'Tagged', auth: [{ kind: 'key' }], http: { baseUrl: 'https://api.tagged.test' },
+      operations: { 'notes.create': { method: 'POST', kind: 'write', path: '/notes', multipart: true, result: { id: 'string' },
+        params: { meta: { in: 'form', type: { kind: 'note', id: 'string' }, required: true } } } } });
+    const { fetch } = fakeFetch(fakeProvider(tagged, { key: 'k' }));
+    await expect(client(tagged, { token: 'k', fetch }).notes.create({ meta: { kind: 'note', id: 'a' } })).resolves.toEqual({ id: 'kit-1' });
+    const send = (meta: string) => {
+      const form = new FormData();
+      form.append('meta', meta);
+      return fetch('https://api.tagged.test/notes', { method: 'POST', body: form, headers: { authorization: 'Bearer k' } }).then(response => response.status);
+    };
+    expect(await Promise.all([send('{"kind":"note","id":"a"}'), send('{"kind":"task","id":"a"}'), send('{"kind":"note"}'), send('{')])).toEqual([200, 400, 400, 400]);
   });
 
   test("a body parameter is carried in a body that parses as JSON and a form parameter in a form, whatever the type's label: an entry's or an app's own type is answered", async () => {
@@ -938,7 +1090,7 @@ test('answers the first matching route and records the call', async () => {
   expect(await response.text()).toBe('first');
   expect(fake.calls).toEqual([{
     method: 'POST', url: 'https://api.test/items?q=one',
-    headers: { 'content-type': 'text/plain;charset=UTF-8', 'x-api-key': 'k' }, body: 'body',
+    headers: { 'content-type': 'text/plain;charset=UTF-8', 'x-api-key': 'k' }, body: 'body', bytes: new TextEncoder().encode('body'),
   }]);
   expect(await (await fake.fetch(new Request('https://api.test/other?q=two'))).text()).toBe('second');
 });
