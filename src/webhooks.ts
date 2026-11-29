@@ -76,9 +76,10 @@ export function verifyWebhook(webhook: Webhook, request: WebhookRequest, secret:
   if (!exact || key.every(byte => byte === 0)) return false;
   const hmac = createHmac(scheme.hash ?? 'sha256', key).update(content);
   const expected = Buffer.from((scheme.prefix ?? '') + hmac.digest(scheme.encoding ?? 'hex'));
-  // A bare list's pieces are trimmed of spaces and tabs, as an HTTP list is read: a header sent twice joins with `, `.
+  // A bare list's pieces are trimmed of spaces and tabs, as an HTTP list is read: a header sent twice joins with `, `. A
+  // trailing run is matched only from its first character, so a long run inside a piece is passed once.
   return (scheme.part !== undefined ? named(scheme.part) : scheme.between === undefined ? [received]
-    : pieces.map(piece => piece.replace(/^[ \t]+|[ \t]+$/gu, ''))).some(candidate => {
+    : pieces.map(piece => piece.replace(/^[ \t]+|(?<![ \t])[ \t]+$/gu, ''))).some(candidate => {
     const actual = Buffer.from(candidate);
     return actual.length === expected.length && timingSafeEqual(actual, expected);
   });
