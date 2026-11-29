@@ -1,9 +1,9 @@
 import { defineProvider } from '../catalogue.js';
 
 /** Brandfolder by Smartsheet: a user's API key as Bearer. Each answer holds what that user can reach, and the key does
- * whatever the user can, deleting and inviting included. The API License Agreement it links shows only a redirect
- * notice, so the key's help says it is for your own account. An asset's `thumbnail_url`, an expiring link, is left out,
- * and no `fields` asks for `cdn_url`. */
+ * whatever the user can, deleting and inviting included. Its API License Agreement, Smartsheet's Developer Program
+ * Agreement, offers an app to other customers "only after Smartsheet reviews and provides its written approval": the
+ * key is for your own account. An asset's expiring link `thumbnail_url` is left out; no `fields` asks `cdn_url`. */
 const ref = 'https://developers.smartsheet.com/api/brandfolder/openapi';
 const section = { id: 'string', 'type?': 'string',
   'attributes?': { 'name?': 'string', 'default_asset_type?': 'string', 'position?': 'integer' } } as const;
@@ -16,6 +16,8 @@ export const brandfolder = defineProvider({
   categories: ['storage'],
   fields: [{ name: 'apiKey', title: 'API key', secret: true,
     help: 'For your own account: copy it from brandfolder.com/profile#integrations. It can do whatever your Brandfolder user can, deleting and inviting included.' }],
+  // Brandfolder's agreement page redirects to this one; the approval is its section 2.1:
+  // https://www.smartsheet.com/legal/developer-program-agreement
   auth: [{ kind: 'key' }],
   // Every V4 request names both media types. A 429, with no wait stated:
   // https://developers.smartsheet.com/api/brandfolder/error-codes
