@@ -118,9 +118,11 @@ and raw calls.
     out of identify: the place decides, never the value. A plain field marked `optional: true` may be left blank. An
     `http.headers` value that is exactly that field's placeholder (`'{orgId}'`) is then left out whole on every
     request the entry's headers go to (a call and its hops, identify, a token request, a request revoke); given, it is
-    filled and checked as every header value is. It stands nowhere else: an optional field in a base, a URL, `send`, a
-    body, a query or a header value with other text is refused, so a credential, a host or a path never depends on
-    whether a value was typed. `startConnect`'s form carries `optional`. Each is filled from the connection's
+    filled and checked as every header value is. In a catalogue entry it stands nowhere else: the table test refuses an
+    optional field in a base, a URL, `send`, a body, a query or a header value with other text, so a credential, a host
+    or a path never depends on whether a value was typed. In an app's own entry, where the field stands anywhere else a
+    blank value is `template_missing`, and nothing is sent. `startConnect`'s form carries `optional`.
+    Each is filled from the connection's
     `values` on every request the entry's headers go to (a call, its redirect hops, a request revoke, a `token`
     sign-in's token request), before the token is read and before anything is sent; a missing or blank value is
     `template_missing`, as in a base, and nothing is sent. A header that names a `save` key is not sent on identify's
