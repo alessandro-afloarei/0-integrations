@@ -32,20 +32,25 @@ export function verifyWebhook(webhook: Webhook, request: WebhookRequest, secret:
   // with no password keys nothing.
   if (scheme.kind === 'basic') return /^[^:]*:./su.test(secret) && /^basic /iu.test(received)
     && timingSafeEqual(sha256(received.slice(6)), sha256(Buffer.from(secret).toString('base64')));
-  // With `part`, the header is `name=value` pieces split on `,` (Standard Webhooks: `name,value` on spaces). A name holds
-  // neither separator (the table's rule), so a piece is that name's exactly when it starts with the name and `assign`.
-  const [between, assign] = standard ? [' ', ','] : [',', '='];
-  const named = (name: string) => received.split(between).filter(piece => piece.startsWith(name + assign)).map(piece => piece.slice(name.length + 1));
+  // With `part`, the header is `name=value` pieces split on `between` (Standard Webhooks: `name,value` on spaces). A name
+  // holds neither separator (the table's rule), so a piece is that name's exactly when it starts with the name and `assign`.
+  const [between, assign] = standard ? [' ', ','] : [scheme.kind === 'hmac' ? scheme.between ?? ',' : ',', '='];
+  const pieces = received.split(between);
+  const named = (name: string) => pieces.filter(piece => piece.startsWith(name + assign)).map(piece => piece.slice(name.length + 1));
   const stamp = scheme.timestamp;
   const timestamp = stamp === undefined ? '' : 'part' in stamp ? named(stamp.part)[0] ?? '' : request.headers.get(stamp.header) ?? '';
-  // Seconds, milliseconds or an ISO 8601 instant within the tolerance; the header's text is what is signed.
-  const at = stamp?.unit === 'iso8601' ? instantMs(timestamp)
-    : /^\d+$/.test(timestamp) ? Number(timestamp) * (stamp?.unit === 'epochMs' ? 1 : 1000) : undefined;
+  // Seconds, milliseconds or an ISO 8601 instant, within the tolerance unless an `hmac` timestamp is `unchecked: true`:
+  // read as digits even then. Signed directly before the body, a body that begins with a digit is refused, so the two
+  // trade no bytes; a separator between them leaves nothing to trade. `{body}{timestamp}` is not guarded (a body that
+  // ends in digits could trade them), and no entry declares it. The header's text is what is signed.
+  const at = stamp?.unchecked !== true && stamp?.unit === 'iso8601' ? instantMs(timestamp)
+    : /^\d{1,15}$/u.test(timestamp) ? Number(timestamp) * (stamp?.unit === 'epochMs' ? 1 : 1000) : undefined;
   const now = stamp?.unit === undefined ? Math.floor(Date.now() / 1000) * 1000 : Date.now();
-  if (stamp && !(at !== undefined && Math.abs(now - at) <= (stamp.toleranceSeconds ?? 300) * 1000)) return false;
+  if (stamp && !(at !== undefined && ((stamp.unchecked === true && scheme.kind === 'hmac') || Math.abs(now - at) <= (stamp.toleranceSeconds ?? 300) * 1000))) return false;
   // A declaration that does not sign the body, or the timestamp it checks, can verify nothing safely.
   const signed = scheme.signed ?? '{body}';
-  if (!signed.includes('{body}') || (stamp !== undefined && !signed.includes('{timestamp}'))) return false;
+  if (!signed.includes('{body}') || (stamp !== undefined && !signed.includes('{timestamp}'))
+    || (stamp?.unchecked === true && signed.includes('{timestamp}{body}') && /^\d/u.test(String.fromCharCode(request.rawBody[0] ?? 0)))) return false;
   const id = standard ? request.headers.get(`${set}-id`) || null : '';
   // The specification bars a `.` from the id: `a.<t>` and a body starting `<digits>.` would sign the same bytes.
   if (id === null || id.includes('.')) return false;
@@ -74,7 +79,10 @@ export function verifyWebhook(webhook: Webhook, request: WebhookRequest, secret:
   if (!exact || key.every(byte => byte === 0)) return false;
   const hmac = createHmac(scheme.hash ?? 'sha256', key).update(content);
   const expected = Buffer.from((scheme.prefix ?? '') + hmac.digest(scheme.encoding ?? 'hex'));
-  return (scheme.part === undefined ? [received] : named(scheme.part)).some(candidate => {
+  // A bare list's pieces are trimmed of spaces and tabs, as an HTTP list is read: a header sent twice joins with `, `. A
+  // trailing run is matched only from its first character, so a long run inside a piece is passed once.
+  return (scheme.part !== undefined ? named(scheme.part) : scheme.between === undefined ? [received]
+    : pieces.map(piece => piece.replace(/^[ \t]+|(?<![ \t])[ \t]+$/gu, ''))).some(candidate => {
     const actual = Buffer.from(candidate);
     return actual.length === expected.length && timingSafeEqual(actual, expected);
   });
