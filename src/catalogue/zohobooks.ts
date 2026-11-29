@@ -31,6 +31,8 @@ export const zohobooks = defineProvider({
     scopeSeparator: ',', authorizeParams: { response_type: 'code', access_type: 'offline' },
     send: { header: 'authorization', value: 'Zoho-oauthtoken {token}' } }],
   // settings.READ (the organizations, items and taxes) also reads expense categories, users and currencies.
+  // contacts.CREATE also lets a token email, text and invite a contact and add its cards and bank accounts; the entry
+  // declares none of them.
   scopes: { default: ['ZohoBooks.contacts.READ', 'ZohoBooks.settings.READ', 'ZohoBooks.contacts.CREATE', 'ZohoBooks.invoices.READ',
     'ZohoBooks.accountants.READ', 'ZohoBooks.bills.READ'] },
   save: { apiDomain: 'tokenAnswer.api_domain' },
@@ -39,11 +41,11 @@ export const zohobooks = defineProvider({
   errors: { detail: 'code' },
   // One login reaches every organization it belongs to: a credential check, no account id.
   identify: { request: { path: '/organizations' } },
-  // Invoices, accounts and bills end on the first empty page: their examples hold no `page_context`, or a list of one.
+  // Invoices and accounts end on the first empty page: their examples hold no `page_context`, or a list of one.
   paging: { contacts: { kind: 'page', send: { query: 'page' }, list: 'contacts', more: 'page_context.has_more_page' },
     invoices: { kind: 'page', send: { query: 'page' }, list: 'invoices' },
     accounts: { kind: 'page', send: { query: 'page' }, list: 'chartofaccounts' },
-    bills: { kind: 'page', send: { query: 'page' }, list: 'bills' },
+    bills: { kind: 'page', send: { query: 'page' }, list: 'bills', more },
     items: { kind: 'page', send: { query: 'page' }, list: 'items', more },
     taxes: { kind: 'page', send: { query: 'page' }, list: 'taxes', more } },
   operations: {
