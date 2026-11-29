@@ -14,7 +14,7 @@ export const air = defineProvider({
   id: 'air', name: 'Air', docs: 'https://developer.air.inc/page/public-api-oauth',
   categories: ['storage'],
   fields: [{ name: 'workspaceId', title: 'Workspace ID',
-    help: 'The UUID of the Air workspace to reach; GET /v1/workspaces lists the ones a person can access.' }],
+    help: 'The UUID of the Air workspace to reach. Air lists a person\'s workspaces (GET /v1/workspaces) only to a token with workspace.read, which this connection does not ask.' }],
   // A confidential client's id and secret in the form body; a refresh token is issued only to a client Air configures
   // for one.
   auth: [{ kind: 'oauth2', authorizeUrl: 'https://app.air.inc/oauth/consent', tokenUrl: 'https://auth.air.inc/oauth2/token',
@@ -24,7 +24,8 @@ export const air = defineProvider({
   http: { baseUrl: 'https://api.air.inc/v1', headers: { 'x-air-workspace-id': '{workspaceId}' }, retry: {} },
   // No call names the person; reading a board checks the token on the workspace.
   identify: { request: { path: '/boards', query: { limit: '1' } } },
-  errors: { detail: ['extra.reason', 'type'], revoked: ['grant_revoked'] },
+  // `grant_revoked` after a disconnect; `missing_grant`: "Send the user through the Air OAuth consent flow".
+  errors: { detail: ['extra.reason', 'type'], revoked: ['grant_revoked', 'missing_grant'] },
   paging: { cursor: { kind: 'cursor', next: 'pagination.cursor', more: 'pagination.hasMore', send: { query: 'cursor' } } },
   operations: {
     'boards.list': { docs: `${ref}/get_v1-boards`, path: '/boards', paging: 'cursor', records: 'data', params: page,
