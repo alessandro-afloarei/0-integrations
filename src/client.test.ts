@@ -1145,3 +1145,12 @@ test("hostile: an app's nullable 'bytes' parameter, raw or a file part, is refus
   expect(() => client(entry({ method: 'POST', path: '/a', multipart: true, params: { file: { in: 'form', type: 'bytes', nullable: true } } }), { token, fetch })).toThrow(new TypeError('param_unplaced: op file'));
   expect({ ...reads, requests: sent.length }).toEqual({ token: 0, requests: 0 });
 });
+
+test('a JSON body whose object declares the keys toString, valueOf and constructor is sent as declared: one request', async () => {
+  const keyed = defineProvider({ id: 'keys', name: 'Keys', auth: [{ kind: 'key' }], http: { baseUrl: BASE },
+    operations: { 'items.create': { method: 'POST', kind: 'write', path: '/items',
+      params: { item: { in: 'body', type: { toString: 'string', valueOf: 'string', constructor: 'string' }, required: true } } } } });
+  const { sent, fetch } = recording(() => Response.json({}));
+  await client(keyed, { token: 'k', fetch }).items.create({ item: { toString: 'a', valueOf: 'b', constructor: 'c' } });
+  expect(sent.map(one => JSON.parse(one.body.toString('utf8')) as unknown)).toEqual([{ item: { toString: 'a', valueOf: 'b', constructor: 'c' } }]);
+});

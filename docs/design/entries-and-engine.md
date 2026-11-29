@@ -1072,7 +1072,8 @@ type Shape = 'string' | 'integer' | 'number' | 'boolean' | 'unknown' | 'bytes' |
   or multipart, is never paged: a walk would send its pages without the file (the table test refuses one, and
   `client()` refuses an app's own with `bytes_unplaced` or `multipart_unplaced`).
 - `segments: true` on a `path` parameter fills its placeholder with the value split on `/`, each part encoded, joined by
-  `/`; an empty part, `.` or `..` is `param_invalid: <name>` before anything is sent.
+  `/`; an empty part, `.` or `..` is `param_invalid: <name>` before anything is sent. Only a path value is split and
+  encoded: every other argument (a body, a form, a query or a header value) is placed as given.
 - A path's `{name}` must be a declared `path` parameter, and a shape constant is written `as const` (widened, its
   `string` or `boolean` is no type name or literal); the compiler refuses the entry otherwise.
 - An operation id's first dot-separated segment is never `json`, `request` or `paginate` (compared for equality, so

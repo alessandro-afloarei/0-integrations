@@ -126,8 +126,9 @@ function operationRequest(id: string, op: Operation, args: Given, signal?: Abort
     const checked = value === null ? null : shaped(param.type, value);
     const scalar = typeof checked === 'string' || typeof checked === 'number' || typeof checked === 'boolean';
     // A path value is one segment, or with `segments` several split on `/`: never empty or a dot segment, which the URL
-    // would resolve away. A header value is printable ASCII, space and tab: a CR or an LF would end the header.
-    const segments = param.segments ? String(checked).split('/') : [String(checked)];
+    // would resolve away. Only a path value is split and encoded; every other is left as given. A header value is
+    // printable ASCII, space and tab: a CR or an LF would end the header.
+    const segments = param.in !== 'path' || !scalar ? [] : param.segments ? String(checked).split('/') : [String(checked)];
     if (checked === INVALID || (checked !== null && param.enum !== undefined && !(typeof checked === 'string' && param.enum.includes(checked)))
       || (param.in === 'path' || param.in === 'query' || (param.in === 'form' && !op.multipart) || param.in === 'header') && !scalar
       || (param.in === 'header' && !/^[\t\x20-\x7e]*$/u.test(String(checked)))
