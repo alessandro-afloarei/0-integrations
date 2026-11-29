@@ -529,6 +529,18 @@ describe('what a step sends is what it read once, and checked, before a secret',
         .toEqual({ token: 2, requests: 2, hosts: ['api.keyed.test', 'api.keyed.test'] });
     });
 
+  it.each(['https://signed.keyed.test/b?auth=czNjcjN0LUtleTo=', 'https://signed.keyed.test/czNjcjN0LUtleTo/b', 'https://signed.keyed.test/b?h=Basic%20czNjcjN0LUtleTo%3D'])(
+    "R4, hostile: a Basic download moved to another origin by a Location holding the Basic value it sent (%s) is redirect_refused, nothing sent there: one token read and one request", async location => {
+      const http = fakeFetch([{ url: /./u, respond: movedTo(location) }]);
+      const reads = { token: 0 };
+      const token = () => { reads.token += 1; return Promise.resolve('s3cr3t-Key'); };
+      const basic = defineProvider({ ...redirected, auth: [{ kind: 'key', send: { basic: ['{apiKey}', ''] } }] });
+      await expect(client(basic, { token, values: { region: 'eu' }, fetch: http.fetch }).objects.download({ path: 'a' }))
+        .rejects.toThrow(new ProviderHttpError('request_failed', null, 'redirect_refused'));
+      expect({ ...reads, sent: http.calls.map(sent => [new URL(sent.url).host, sent.headers.authorization]) })
+        .toEqual({ token: 1, sent: [['api.keyed.test', 'Basic czNjcjN0LUtleTo=']] });
+    });
+
   it.each([['http://signed.keyed.test/b', 302, 'redirect_refused'], ['https://u:p@signed.keyed.test/b', 302, 'redirect_refused'], [SIGNED, 307, 'redirect_refused']] as const)(
     'R5, hostile: a download moved to %s (%i) is refused before the hop is sent: one token read and one request', async (location, status, detail) => {
       const http = fakeFetch([{ url: /./u, respond: movedTo(location, status) }]);

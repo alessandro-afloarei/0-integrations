@@ -2096,6 +2096,30 @@ describe("a download's redirect to another origin", () => {
       expect({ ...reads, requests: fake.calls.length }).toEqual({ token: 1, requests: 1 });
     });
 
+  // A Basic sign-in never sends the token alone: `basic: ['{token}', '']` sends base64('tok:'), `['u', '{token}']` base64('u:tok').
+  const basic = defineProvider({ ...drive, auth: [{ kind: 'key', send: { basic: ['{token}', ''] } }] });
+  const paired = defineProvider({ ...drive, auth: [{ kind: 'key', send: { basic: ['u', '{token}'] } }] });
+  test.each([['tok:', 'https://signed.files.test/x?auth=dG9rOg=='], ['tok:', 'https://signed.files.test/dG9rOg==/x'],
+    ['tok:', 'https://signed.files.test/x?auth=dG9rOg%3D%3D'], ['tok:', 'https://signed.files.test/x?h=Basic%20dG9rOg%3D%3D'],
+    ['tok:', 'https://signed.files.test/x?auth=DG9ROG=='], ['tok:', 'https://signed.files.test/x#dG9rOg=='], ['u:tok', 'https://signed.files.test/x?a=dTp0b2s']])(
+    'R4, hostile: a Basic download of %s moved to another origin by a Location holding the value it sent (%s) is redirect_refused, nothing sent there: one token read, one request', async (pair, location) => {
+      const entry = pair === 'tok:' ? basic : paired;
+      const { reads, token } = counted();
+      const fake = routes(moved(location));
+      await expect(client(entry, { token, fetch: fake.fetch }).items.download({ id: 'i1' })).rejects.toThrow(new ProviderHttpError('request_failed', null, 'redirect_refused'));
+      expect({ ...reads, requests: fake.calls.map(call => call.headers.authorization) }).toEqual({ token: 1, requests: [entry === basic ? 'Basic dG9rOg==' : 'Basic dTp0b2s='] });
+    });
+
+  test('R4: a Location holding a Basic value this request did not send is followed: a header sign-in moved by base64(tok:), a Basic one by another pair: one token read, two requests each', async () => {
+    const { reads, token } = counted();
+    for (const [entry, location] of [[drive, 'https://signed.files.test/x?auth=dG9rOg=='], [basic, 'https://signed.files.test/x?auth=b3RoZXI6']] as const) {
+      const fake = routes(moved(location));
+      await expect((await client(entry, { token, fetch: fake.fetch }).items.download({ id: 'i1' })).text()).resolves.toBe('bytes');
+      expect(fake.calls.map(call => call.url)).toEqual([`${BASE}/items/i1/content`, location]);
+    }
+    expect(reads).toEqual({ token: 2 });
+  });
+
   test("R5: the app's own fetch carries the hop: a second origin it serves answers the bytes, two requests", async () => {
     const fake = routes(moved(SIGNED));
     await expect((await client(drive, { token: 'tok', fetch: fake.fetch }).items.download({ id: 'i1' })).text()).resolves.toBe('bytes');

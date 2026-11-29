@@ -104,6 +104,12 @@ function redirectTarget(url: URL, method: string, response: ProviderResponse, do
 /** What a request's credential adds: a header, or query parameters set on every hop; `taken`, each value its templates
  * took, which a provider code may echo. */
 type Credential = { header?: [name: string, value: string]; query?: [name: string, value: string][]; taken?: string[] };
+/** Every form in which a request's credential travels, read from what it sends: the token, the credential header's whole
+ * value and its part after the scheme word (a Basic pair's base64), each query value; each without a base64 padding, which
+ * a reader adds back. A form that changes how the credential is sent is in here by construction. */
+const sentForms = (token: string, { header, query = [] }: Credential) =>
+  [token, ...header ? [header[1], header[1].slice(header[1].indexOf(' ') + 1)] : [], ...query.map(([, value]) => value)]
+    .map(form => form.replace(/=+$/u, '')).filter(form => form.trim() !== '');
 /** A call as every hop, retry and renewal sends it: its body's bytes and every header but the credential; `download`
  * hands a 2xx over unread. */
 type Prepared = { method: Method; headers: Headers; body: string | Blob | undefined; limit: number; signal: AbortSignal | undefined; download: boolean };
@@ -455,11 +461,11 @@ export function createClient(entry: Entry, input: HttpOptions, beforeSave = fals
     }
   }
 
-  async function follow(start: URL, bearer: string, { header, query = [], taken = [] }: Credential, prepared: Prepared): Promise<ProviderResponse> {
-    // Every value the credential rendered (the token, each value a template took, a header's value, each query value): a
-    // code echoing one is no detail. A header's value is kept after its first space (`Bot `, `Basic `): a detail never
-    // holds a space.
-    const rendered = [bearer, ...taken, ...query.map(([, value]) => value), ...header ? [header[1].slice(header[1].indexOf(' ') + 1)] : []];
+  async function follow(start: URL, bearer: string, credential: Credential, prepared: Prepared): Promise<ProviderResponse> {
+    const secrets = sentForms(bearer, credential);
+    // A code echoing a value the credential rendered (each form above, each value a template took) is no detail.
+    const rendered = [...secrets, ...credential.taken ?? []];
+    const { header, query = [] } = credential;
     // A download's hop that has left the origin, and every hop after it, even one that comes back: a bodiless GET with
     // no header at all, sent once by the app's own fetch, else through the address guard.
     const away = { ...prepared, method: 'GET' as const, headers: new Headers(), body: undefined, limit: 0 };
@@ -479,8 +485,10 @@ export function createClient(entry: Entry, input: HttpOptions, beforeSave = fals
         return sentWith(response, rendered);
       }
       left ||= next.origin !== start.origin;
-      // A Location away that holds the token itself, anywhere, raw or percent-encoded, in any case: no hop can strip it.
-      if (left && [next.href, response.headers.get('location') ?? ''].some(text => decoded(text).toLowerCase().includes(bearer.toLowerCase()))) {
+      // A Location away that holds the credential in any form it was sent, anywhere, raw or percent-encoded, in any case:
+      // no hop can strip it.
+      const texts = [next.href, response.headers.get('location') ?? ''].map(text => decoded(text).toLowerCase());
+      if (left && secrets.some(secret => texts.some(text => text.includes(secret.toLowerCase())))) {
         throw new ProviderHttpError('request_failed', null, 'redirect_refused');
       }
       url = next;
