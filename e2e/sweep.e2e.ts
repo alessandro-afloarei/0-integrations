@@ -19,8 +19,10 @@ const signedKit = defineProvider({ id: 'kitsigned', name: 'Kit signed', docs: 'h
   identify: { request: { path: '/' }, id: 'ListAllMyBucketsResult.Owner.ID' },
   paging: { token: { kind: 'cursor', next: 'ListBucketResult.NextContinuationToken', send: { query: 'continuation-token' } } },
   operations: { 'buckets.list': { path: '/', result: { ListAllMyBucketsResult: { Buckets: { Bucket: [{ Name: 'string' }] } } } },
-    'objects.list': { path: '/{bucket}', paging: 'token', records: 'ListBucketResult.Contents', params: { bucket: { in: 'path', type: 'string', required: true } },
-      result: { ListBucketResult: { Contents: [{ Key: 'string', Size: 'string' }], 'NextContinuationToken?': 'string' } } } } });
+    'objects.list': { path: '/{bucket}', paging: 'token', records: 'ListBucketResult.Contents',
+      params: { bucket: { in: 'path', type: 'string', required: true }, 'list-type': { in: 'query', type: '2', required: true } },
+      result: { ListBucketResult: { Contents: [{ Key: 'string', Size: 'string' }], 'NextContinuationToken?': 'string' } } },
+    'buckets.create': { method: 'PUT', kind: 'write', path: '/{bucket}', params: { bucket: { in: 'path', type: 'string', required: true } } } } });
 const signs = (one: Entry) => one.auth[0].send !== undefined && 'sigv4' in one.auth[0].send;
 const listed = JSON.parse(readFileSync(fileURLToPath(import.meta.resolve('0-integrations/catalogue.json')), 'utf8')) as Entry[];
 const catalogue = listed.some(signs) ? listed : [...listed, signedKit];

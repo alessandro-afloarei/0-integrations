@@ -229,7 +229,8 @@ The signature step changes one signed part after signing (a path byte or a body 
 is given for one call) and expects `rejected` with no retry; the 429 step's retried call is signed again with a fresh
 date; the kit's stand-in secret appears in no recorded request, raw, base64 or hex. A path value the URL parser leaves
 raw (`'`, `(`, `*`) is sent first, and answered: it goes in the form signed. While the catalogue holds no signed entry,
-the sweep plays one of S3's shape declared beside it. The fake recomputes a signature with the engine's own canonical
+the sweep plays one of S3's shape declared beside it, with a fixed query value and a write, so the fixed-value step and
+the write's 429 step run on a signed entry too; the bytes step never does, since a signed entry carries no file. The fake recomputes a signature with the engine's own canonical
 request and signing key, so a defect inside those functions passes the step: the unit tests that pin each step of the
 algorithm from AWS's page, and the `signature` file's own verifier, are what catch it.
 
