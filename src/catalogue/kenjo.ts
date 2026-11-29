@@ -1,8 +1,8 @@
 import { defineProvider } from '../catalogue.js';
 
-/** Kenjo, API v1: the API key logs in at /auth/login for a token, already "Bearer …", on the production or the sandbox
- * host; the login is the credential check. A key always reaches employees, whose financial, home and confidential
- * sections hold bank details, tax ids, birthdates and home addresses; compensation holds salaries. The entry declares
+/** Kenjo, API v1: the API key logs in at /auth/login for a token, already "Bearer …", on the production or sandbox
+ * host; the login is the credential check. A key always reaches employees, whose personal, address and financial
+ * sections hold birthdates, home addresses, bank details and tax ids; compensation holds salaries. The entry declares
  * none. No rate limit is stated for reads. */
 const hosts = ['api.kenjo.io', 'sandbox-api.kenjo.io'] as const;
 const account = { _id: 'string', 'email?': 'string', 'externalId?': 'string', 'language?': 'string' } as const;
