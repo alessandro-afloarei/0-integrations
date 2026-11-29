@@ -167,7 +167,8 @@ Beside the sweep, `e2e/mechanisms/` holds one file per engine concern that only 
 - `webhook-bytes`: a delivery verified over the bytes sent, and a body past the app's cap left unread;
 - `guard`: with no fetch of the app's, a typed host on the loopback refused before anything is sent;
 - `signature`: a signed request recomputed from the request line, headers and body a loopback server received, its
-  path and query in the encoded form signed, a retry signed again with its own date, another origin never sent;
+  path and query in the encoded form signed, a non-default port in its host, a retry signed again with its own date,
+  another origin never sent;
 - `xml`: S3's own pages read as lists of one, three and none to the absent token, a DOCTYPE refused, `SlowDown` retried.
 
 The 429 step plays the first operation the engine reads as a read: its `kind`, else a GET; a POST or a GraphQL read
@@ -178,7 +179,9 @@ The signature step changes one signed part after signing (a path byte or a body 
 is given for one call) and expects `rejected` with no retry; the 429 step's retried call is signed again with a fresh
 date; the kit's stand-in secret appears in no recorded request, raw, base64 or hex. A path value the URL parser leaves
 raw (`'`, `(`, `*`) is sent first, and answered: it goes in the form signed. While the catalogue holds no signed entry,
-the sweep plays one of S3's shape declared beside it.
+the sweep plays one of S3's shape declared beside it. The fake recomputes a signature with the engine's own canonical
+request and signing key, so a defect inside those functions passes the step: the unit tests that pin each step of the
+algorithm from AWS's page, and the `signature` file's own verifier, are what catch it.
 
 The sweep cannot catch a wrong fact. It runs each entry against a fake derived from that same entry, so where an entry
 is wrong but agrees with itself (a path, a method, a host, a header name, where the credential goes, a parameter's name
