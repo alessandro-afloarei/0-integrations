@@ -143,7 +143,7 @@ export function client<const E extends Entry>(entry: E, options: ClientOptions &
   for (const [, op] of operations) callBase(entry, op); // a named base that is no fixed URL: before the client id and the token
   const { clientId, token } = options;
   const http = createClient(entry, { values, clientId, baseUrl, headers, minIntervalMs, beforeRequest,
-    token: typeof token === 'function' ? token : () => Promise.resolve(token ?? ''), fetch: fetch ?? defaultFetch(entry) });
+    token: typeof token === 'function' ? token : () => Promise.resolve(token ?? ''), fetch: fetch ?? defaultFetch(entry), foreignFetch: fetch });
   const pagingOf = (name: string) => (entry.paging !== undefined && Object.hasOwn(entry.paging, name) ? entry.paging[name] : undefined)
     ?? refuse(`paging_unknown: ${name}`);
 

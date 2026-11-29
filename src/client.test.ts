@@ -842,14 +842,14 @@ test('a download whose body is cut midway rejects the caller\'s read with `termi
   expect(seen.requests).toBe(1);
 });
 
-test('a download is a read: a 503 before its 2xx is sent again, a 404 with notFound is null, a 403 is rejected, a 3xx to another origin is request_failed', async () => {
+test('a download is a read: a 503 before its 2xx is sent again, a 404 with notFound is null, a 403 is rejected, a 300 is request_failed', async () => {
   const twice = streaming(() => Response.json({}, { status: 503 }), () => new Response('kit-bytes'));
   await expect((await download(twice.fetch))?.text()).resolves.toBe('kit-bytes');
   expect(twice.seen.requests).toBe(2);
   await expect(download(streaming(() => Response.json({ error: 'gone' }, { status: 404 })).fetch)).resolves.toBeNull();
   await expect(download(streaming(() => Response.json({ error: 'no' }, { status: 403 })).fetch)).rejects.toMatchObject({ code: 'rejected', status: 403 });
-  const moved = streaming(() => new Response(null, { status: 302, headers: { location: 'https://signed.other.test/x' } }));
-  await expect(download(moved.fetch)).rejects.toMatchObject({ code: 'request_failed', status: 302 });
+  const moved = streaming(() => new Response(null, { status: 300, headers: { location: 'https://signed.other.test/x' } }));
+  await expect(download(moved.fetch)).rejects.toMatchObject({ code: 'request_failed', status: 300 });
   expect(moved.seen.urls).toEqual([`${BASE}/object/b1/a/b.txt`]);
 });
 

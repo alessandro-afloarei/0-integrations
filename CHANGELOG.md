@@ -6,6 +6,7 @@ Nothing here is released yet.
 
 - New: a download answers the platform `Response` unread (`result: 'bytes'`); a path value may hold several segments
   (`segments`).
+- New: a download's redirect to another origin is followed with no credential and none of the call's headers.
 - New: an operation may name a fixed base of `http.bases` (`base`); OneSignal lists and reads its messages.
 - New: a sign-in host chosen from a field's list may stand beside an API host the token answer names; an OAuth 2
   sign-in may say how its token travels (`send`: a header or Basic, never the query, which an entry built without the

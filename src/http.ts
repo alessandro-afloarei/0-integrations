@@ -73,21 +73,23 @@ const MAX_REDIRECTS = 5;
 const RETRIED = [408, 429, 500, 502, 503, 504];
 
 /**
- * The redirect to follow, as fetch would: only to the same origin, since the credential must not reach another host,
- * and only when it keeps the request as it was (307/308, or 301–303 for a GET). Breakcold's universal endpoint
- * redirects a signed-in request to its region this way.
+ * The redirect to follow, as fetch would: on the same origin, carrying the credential, only when it keeps the request as
+ * it was (307/308, or 301–303 for a GET). Breakcold's universal endpoint redirects a signed-in request to its region this
+ * way. A download's 301–303 (or 307/308 of a GET) to another origin is followed too, as a bodiless GET carrying nothing
+ * the call set (`follow`): one to http, with a username or a password, or a 307/308 that would resend a body there, is
+ * `redirect_refused`.
  */
-function redirectTarget(url: URL, method: string, response: ProviderResponse): URL | null {
-  const keepsRequest = response.status === 307 || response.status === 308
-    || (method === 'GET' && (response.status === 301 || response.status === 302 || response.status === 303));
+function redirectTarget(url: URL, method: string, response: ProviderResponse, download: boolean): URL | null {
+  const { status } = response;
+  const keepsRequest = status === 307 || status === 308 || (method === 'GET' && (status === 301 || status === 302 || status === 303));
   const location = response.headers.get('location');
-  if (!keepsRequest || location === null) return null;
-  try {
-    const next = new URL(location, url);
-    return next.origin === url.origin && next.username === '' && next.password === '' ? next : null;
-  } catch {
-    return null;
-  }
+  const next = location !== null && URL.canParse(location, url.href) ? new URL(location, url) : null;
+  if (next === null || ![301, 302, 303, 307, 308].includes(status)) return null;
+  const userinfo = next.username !== '' || next.password !== '';
+  if (next.origin === url.origin && !userinfo) return keepsRequest ? next : null;
+  if (!download) return null;
+  if (next.protocol !== 'https:' || userinfo || (status >= 307 && method !== 'GET')) throw new ProviderHttpError('request_failed', null, 'redirect_refused');
+  return next;
 }
 
 /** What a request's credential adds: a header, or query parameters set on every hop; `taken`, each value its templates
@@ -303,6 +305,8 @@ export type HttpOptions = {
   /** The app's OAuth client id, for an `http.headers` value naming `{clientId}` (Deel's `x-client-id`). */
   clientId?: string | undefined;
   baseUrl?: string | undefined; headers?: Readonly<Record<string, string>> | undefined; minIntervalMs?: number | undefined;
+  /** The fetch a download's redirect to another origin is sent with: the app's own, else the address guard. */
+  foreignFetch?: typeof fetch | undefined;
   /** Runs once per call, before anything is sent (an app's metering); what it throws reaches the caller unchanged. */
   beforeRequest?: ((url: URL) => void | Promise<void>) | undefined;
 };
@@ -338,6 +342,9 @@ export function createClient(entry: Entry, input: HttpOptions, beforeSave = fals
   let nextSend = 0;
   let cachedToken: Promise<string> | undefined;
   const renewals = new Map<string, Promise<string>>();
+  /** The answers of a host a download's redirect led to: no 401 there renews the token, which never went there. */
+  const foreigners = new WeakSet<ProviderResponse>();
+  const foreign = (response: ProviderResponse) => { foreigners.add(response); return response; };
 
   /** A blank token is never sent: it would be an empty credential. */
   const nonBlank = (value: string) => {
@@ -368,12 +375,13 @@ export function createClient(entry: Entry, input: HttpOptions, beforeSave = fals
   }
 
   /** One hop: the prepared request, the credential put in last (only the token can fail there). */
-  async function send(url: URL, credential: [string, string] | undefined, { method, headers: prepared, body, limit, signal, download }: Prepared): Promise<ProviderResponse> {
+  async function send(url: URL, credential: [string, string] | undefined, { method, headers: prepared, body, limit, signal, download }: Prepared,
+    fetch = input.fetch): Promise<ProviderResponse> {
     const headers = headerSet(prepared, credential ? [credential] : []);
     try {
       const pending = ky(url, {
         // Redirects are followed by `follow`, which never sends the credential to another host.
-        method, headers, timeout: timeoutMs, fetch: input.fetch, redirect: 'manual',
+        method, headers, timeout: timeoutMs, fetch, redirect: 'manual',
         ...(signal ? { signal } : {}),
         ...(body !== undefined ? { body } : {}),
         // A status is retried by the hook below; ky retries only a network failure, after the backoff, on the request's
@@ -434,14 +442,19 @@ export function createClient(entry: Entry, input: HttpOptions, beforeSave = fals
     // code echoing one is no detail. A header's value is kept after its first space (`Bot `, `Basic `): a detail never
     // holds a space.
     const rendered = [bearer, ...taken, ...query.map(([, value]) => value), ...header ? [header[1].slice(header[1].indexOf(' ') + 1)] : []];
+    // A download's hop that has left the origin, and every hop after it, even one that comes back: a bodiless GET with
+    // no header at all, sent by the app's own fetch, else through the address guard.
+    const away = { ...prepared, method: 'GET' as const, headers: new Headers(), body: undefined };
     let url = start;
+    let left = false;
     for (let hop = 0; ; hop++) {
       // Set on each hop's copy, replacing the caller's or a Location's value; `start` never holds it.
       const sent = new URL(url);
-      for (const [name, value] of query) sent.searchParams.set(name, value);
-      const response = await send(sent, header, prepared);
-      const next = hop < MAX_REDIRECTS ? redirectTarget(url, prepared.method, response) : null;
-      if (next === null) return sentWith(response, rendered);
+      if (!left) for (const [name, value] of query) sent.searchParams.set(name, value);
+      const response: ProviderResponse = await (left ? send(sent, undefined, away, input.foreignFetch ?? guardedFetch) : send(sent, header, prepared));
+      const next: URL | null = hop < MAX_REDIRECTS ? redirectTarget(url, left ? 'GET' : prepared.method, response, prepared.download) : null;
+      if (next === null) return sentWith(left ? foreign(response) : response, rendered);
+      left ||= next.origin !== start.origin;
       url = next;
     }
   }
@@ -483,7 +496,7 @@ export function createClient(entry: Entry, input: HttpOptions, beforeSave = fals
     const response = await sendAs(bearer);
     // A 401 a rate-limit rule marks is a limit, not a refused token: never renewed and sent before its stated time. One
     // `retry.unless` names is reported as it is: neither renewed nor sent again.
-    if (response.status !== 401 || declaredLimit(classify(entry, response))
+    if (response.status !== 401 || foreigners.has(response) || declaredLimit(classify(entry, response))
       || stops({ status: 401, headers: response.headers, body: response.data })) return response;
     const renewed = await renew(bearer);
     return renewed === bearer ? response : sendAs(renewed);

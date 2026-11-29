@@ -961,6 +961,12 @@ type Shape = 'string' | 'integer' | 'number' | 'boolean' | 'unknown' | 'bytes' |
   `timeoutMs` bounds the wait for headers; the caller's `signal` bounds the body. It never pages, has no `records`, and
   `'bytes'` stands nowhere inside another shape (the table test refuses each, and `client()` refuses an app's own with
   `bytes_unplaced: <id>`). A download sent with a request body is still `kind: 'read'`.
+- A 301, 302 or 303 (or a 307 or 308 of a GET) to another origin, answering a download, is followed as a bodiless GET
+  carrying nothing the call set: no credential (no header, no Basic, no query parameter), none of the entry's
+  `http.headers`, the app's `headers` or the call's header arguments. The hop is `https` with no username or password,
+  goes through the address guard unless the app passes its own `fetch`, and counts toward the five hops; once a hop has
+  left the origin, no later hop carries the credential, even one that comes back. A 307 or 308 of a non-GET download to
+  another origin is refused. Any other call's redirect to another origin is answered unfollowed, as before.
 - `segments: true` on a `path` parameter fills its placeholder with the value split on `/`, each part encoded, joined by
   `/`; an empty part, `.` or `..` is `param_invalid: <name>` before anything is sent.
 - A path's `{name}` must be a declared `path` parameter, and a shape constant is written `as const` (widened, its
@@ -1431,7 +1437,8 @@ bodies included, waits for three providers.
 
 - No published `.d.ts` names zod.
 - Errors carry no provider body and no secret. The six error codes and their status mapping stay.
-- A credential never leaves its provider's origin: manual redirects, same origin, at most five hops.
+- A credential never leaves its provider's origin: manual redirects, same origin, at most five hops; a download's
+  redirect to another origin is followed carrying nothing the call set.
 - Retries only where safe: reads, never with a caller's `signal`, waits capped.
 - Refresh under a lock, re-read inside it, saved by compare-and-swap; the old refresh token is kept when none returns.
 - The vault's formats and its key handling.

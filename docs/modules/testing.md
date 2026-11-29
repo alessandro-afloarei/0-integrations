@@ -51,8 +51,8 @@ password); for an OAuth 2 entry, the access token its token URL gives.
     app's client signs (GitHub's) answers 204 at its method and URL to the request the engine sends for one of the kit's
     grants (each refresh token it issued) and `client`, compared as a `token` entry's request is (Basic, content type, the entry's own headers, body); another
     is 401 `{ "error": "invalid_client" }`.
-- Each operation is routed by its method and path (each `{name}` one segment, decoded into
-  `call.path`), or for GraphQL by its query. When two paths match a request, the one whose first differing segment is
+- Each operation is routed by its base (its named one of `http.bases`, else the entry's), its method and path (each
+  `{name}` one segment, or a `segments` parameter's one or more, decoded into `call.path`), or for GraphQL by its query. When two paths match a request, the one whose first differing segment is
   literal answers: `/items/recent` before `/items/{id}`, and `/a/b/{y}` before `/a/{x}/c`. Of two operations on the
   same method and path (folk's `people.list` and `people.search`), one whose required path, query, body, form and
   header parameters the request all carries (and, inside an object parameter, each of its required keys), and whose
@@ -66,7 +66,10 @@ password); for an OAuth 2 entry, the access token its token URL gives.
   lowercase) and returns the JSON answered with 200, `undefined` for a 404, or a `Response` answered as it is.
 - Each operation the app does not answer is answered from its `result`: each type name a kit value, a literal itself,
   a list one element (enough elements for a `records` path through a later one, `boards.1.items`), an operation with
-  no `result` `{}`. A paged operation answers two pages by its shape and then
+  no `result` `{}`. A download (`result: 'bytes'`) answers a 302 to the same path and query on a second origin,
+  `https://download.kit.test`, as a provider's signed storage host does; there a GET with no credential and none of the
+  entry's headers is answered `kit-bytes` (`application/octet-stream`, its length), and one with any of them 400
+  `{ "error": "credential_sent" }`. A paged operation answers two pages by its shape and then
   ends: a cursor, a page number, an offset, the last record's value, a `Link` header or a next link, each where its
   shape reads it. With `more`, a next link's page two keeps its link and sets the flag false, so only the flag ends
   the walk. A request declared `json` (an operation, identify, a request revoke) is answered only when its body is a

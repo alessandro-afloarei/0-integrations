@@ -305,16 +305,20 @@ describe('fakeProvider', () => {
     expect(calls.map(call => call.url)).toEqual(['https://api.based.test/items', 'https://api.based.test/apps/a1/items', 'https://api.based.test/items']);
   });
 
-  test("a download is answered 200 with `kit-bytes`, its type and length, a segments value read whole and decoded", async () => {
+  test("a download is answered by a 302 to a second origin, which answers `kit-bytes`, its type and length, to a request with no credential; a segments value is read whole and decoded", async () => {
     const stored = defineProvider({ id: 'stored', name: 'Stored', fields: [{ name: 'apiKey', title: 'API key', secret: true }], auth: [{ kind: 'key' }],
       http: { baseUrl: 'https://api.stored.test/v1' },
       operations: { 'objects.download': { path: '/object/{bucket}/{path}', result: 'bytes', params: { bucket: { in: 'path', type: 'string', required: true },
         path: { in: 'path', type: 'string', required: true, segments: true } } } } });
     const seen: unknown[] = [];
-    const { fetch } = fakeFetch(fakeProvider(stored, { key: 'k' }));
+    const { fetch, calls } = fakeFetch(fakeProvider(stored, { key: 'k' }));
     const answer = await client(stored, { token: 'k', fetch }).objects.download({ bucket: 'b', path: 'a b/c%/d.txt' });
     expect([answer.status, answer.headers.get('content-type'), answer.headers.get('content-length'), await answer.text()])
       .toEqual([200, 'application/octet-stream', '9', 'kit-bytes']);
+    expect(calls.map(call => [call.url, call.headers.authorization])).toEqual([['https://api.stored.test/v1/object/b/a%20b/c%25/d.txt', 'Bearer k'],
+      ['https://download.kit.test/v1/object/b/a%20b/c%25/d.txt', undefined]]);
+    const sent = await fetch('https://download.kit.test/v1/object/b/x', { headers: { authorization: 'Bearer k' } });
+    expect([sent.status, await sent.json()]).toEqual([400, { error: 'credential_sent' }]);
     const own = fakeFetch(fakeProvider(stored, { key: 'k', operations: { 'objects.download': call => { seen.push(call.path); return new Response('own'); } } }));
     await expect((await client(stored, { token: 'k', fetch: own.fetch }).objects.download({ bucket: 'b', path: 'a b/c%/d.txt' })).text()).resolves.toBe('own');
     expect(seen).toEqual([{ bucket: 'b', path: 'a b/c%/d.txt' }]);

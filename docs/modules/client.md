@@ -167,7 +167,10 @@ An operation's dotted id is a path on the client: `'pages.markdown'` is `api.pag
 - A download (`result: 'bytes'`) answers the platform `Response`, its body unread: buffer it
   (`await response.arrayBuffer()`) or stream it (`response.body`); a body that breaks rejects that read with
   `TypeError('terminated')` and is never sent again. `timeoutMs` bounds the wait for the headers, and the call's
-  `signal` the body. A `path` parameter declared `segments` takes a value of several `/`-separated segments (an object
+  `signal` the body. A download its provider redirects to another origin (a signed storage host) follows that hop with
+  no credential and none of the call's headers, through the address guard unless the app passes its own `fetch`; a
+  hop to http, with a username or a password, or a 307 or 308 that would resend a body there, is `request_failed`,
+  detail `redirect_refused`. A `path` parameter declared `segments` takes a value of several `/`-separated segments (an object
   key), each encoded; an empty segment, `.` or `..` is `param_invalid` before anything is sent.
 - A paged operation is read with `for await`. It yields the records at `records`, or, with no `records`, the elements of
   a list `result` (an answer that is a list), page by page; a record that does not fit is skipped, and the `onSkipped(ids)` option hears once from each page that skipped any.

@@ -36,3 +36,21 @@ test('a query credential is set on each hop, over the one a Location names', asy
   await client(queried, { token: 'k', fetch: world.fetch }).json('/q');
   expect(world.seen.map(call => new URL(call.url).searchParams.getAll('api_key'))).toEqual([['k'], ['k']]);
 });
+
+const drive = defineProvider({ ...mech, http: { baseUrl: base, headers: { 'x-entry': 'e' } },
+  operations: { 'items.download': { path: '/items/{id}/content', result: 'bytes', params: { id: { in: 'path', type: 'string', required: true } } } } });
+
+test("a download's 302 to another origin is followed on real sockets carrying no authorization, no cookie and no entry header", async () => {
+  world.serve([{ url: `${base}/items/i1/content`, respond: moved(302, 'https://signed.files.test/b.bin?sig=s') },
+    { url: 'https://signed.files.test/b.bin', respond: () => new Response('the bytes') }]);
+  const answer = await client(drive, { token: 'k', fetch: world.fetch, headers: { cookie: 'session=1' } }).items.download({ id: 'i1' });
+  await expect(answer.text()).resolves.toBe('the bytes');
+  expect(world.seen.map(call => [call.url, call.headers.authorization, call.headers.cookie, call.headers['x-entry']]))
+    .toEqual([[`${base}/items/i1/content`, 'Bearer k', 'session=1', 'e'], ['https://signed.files.test/b.bin?sig=s', undefined, undefined, undefined]]);
+});
+
+test("a download's 302 to an http Location is refused, and that hop is never dialled", async () => {
+  world.serve([{ url: `${base}/items/i2/content`, respond: moved(302, 'http://signed.files.test/b.bin') }]);
+  await expect(client(drive, { token: 'k', fetch: world.fetch }).items.download({ id: 'i2' })).rejects.toMatchObject({ code: 'request_failed', detail: 'redirect_refused' });
+  expect(world.seen.map(call => call.url)).toEqual([`${base}/items/i2/content`]);
+});

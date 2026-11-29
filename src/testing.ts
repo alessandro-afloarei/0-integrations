@@ -89,6 +89,10 @@ export type FakeCall = { url: string; path: Readonly<Record<string, string>>; qu
   headers: Readonly<Record<string, string>> };
 type Answer = (call: FakeCall) => unknown;
 
+/** Where the derived fake serves every download's bytes: a second origin, as a provider's signed storage host is. */
+const DOWNLOADS = 'https://download.kit.test';
+/** A download's bytes as the fake serves them. */
+const kitBytes = () => new Response('kit-bytes', { headers: { 'content-type': 'application/octet-stream', 'content-length': '9' } });
 /** A URL as a route compares it: no query, and a bare origin without its `/`. */
 const target = (url: URL) => `${url.origin}${url.pathname === '/' ? '' : url.pathname}`;
 const escaped = (text: string) => text.replace(/[.*+?^${}()|[\]\\/]/gu, '\\$&');
@@ -221,7 +225,8 @@ export function fakeProvider<const E extends Entry>(entry: E, data: { key: strin
   /** An operation's answer from its `result` (none is `{}`); a paged one's page by its shape: two pages, then the end. */
   const derived = (op: Operation): Answer => call => {
     const shape = op.paging === undefined ? undefined : entry.paging?.[op.paging];
-    if (op.result === 'bytes') return new Response('kit-bytes', { headers: { 'content-type': 'application/octet-stream', 'content-length': '9' } });
+    // A download moves to the second origin, as a signed host's does: the bytes are served there, to a bare request.
+    if (op.result === 'bytes') return new Response(null, { status: 302, headers: { location: `${DOWNLOADS}${new URL(call.url).pathname}${new URL(call.url).search}` } });
     if (shape === undefined) return sample(op.result ?? {}, 1);
     const send = 'send' in shape ? shape.send : undefined;
     const sent = send === undefined ? undefined : 'query' in send ? call.query[send.query] : readPath(call.body, 'body' in send ? send.body : `variables.${send.variables}`);
@@ -409,6 +414,13 @@ export function fakeProvider<const E extends Entry>(entry: E, data: { key: strin
         return new Response(null, { status: 204 });
       }, true));
     }
+  }
+  // The second origin answers a request that carries the credential, a credential query or an entry's header 400.
+  const bare = (request: Request) => header === undefined || !request.headers.has(header[0]);
+  const unheaded = (request: Request) => Object.keys(entry.http.headers ?? {}).every(name => !request.headers.has(name));
+  if (Object.values(entry.operations ?? {}).some(op => op.result === 'bytes')) {
+    routes.push([[], { method: 'GET', url: url => url.origin === DOWNLOADS, respond: request => (bare(request) && unheaded(request)
+      && query.every(([name]) => !new URL(request.url).searchParams.has(name)) ? kitBytes() : Response.json({ error: 'credential_sent' }, { status: 400 })) }]);
   }
   // Stable: the more specific route first, and on a tie an operation beats identify. Where the callback carries a base
   // value, any other one on the base's origin is a company the grant was not given: 403.

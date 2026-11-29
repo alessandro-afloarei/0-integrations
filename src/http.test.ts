@@ -2024,3 +2024,94 @@ describe('a header is checked whole, as the transport carries it, before the tok
     expect({ reads, token: token.mock.calls.length, sent: http.calls.map(call => call.headers['x-call']) }).toEqual({ reads: 1, token: 1, sent: ['ok'] });
   });
 });
+
+describe("a download's redirect to another origin", () => {
+  beforeEach(() => { vi.useRealTimers(); });
+  afterEach(() => { vi.unstubAllGlobals(); });
+  const BASE = 'https://api.drive.test/v1';
+  const drive = defineProvider({ id: 'drive', name: 'Drive', auth: [{ kind: 'key', send: { header: 'x-auth', value: 'K {token}' } }],
+    http: { baseUrl: BASE, headers: { 'x-entry': 'e' } },
+    operations: {
+      'items.download': { path: '/items/{id}/content', result: 'bytes', params: { id: { in: 'path', type: 'string', required: true },
+        'x-call': { in: 'header', type: 'string' } } },
+      'items.export': { method: 'POST', kind: 'read', path: '/items/{id}/export', result: 'bytes', params: { id: { in: 'path', type: 'string', required: true },
+        format: { in: 'body', type: 'string' } } },
+      'items.get': { path: '/items/{id}', params: { id: { in: 'path', type: 'string', required: true } } },
+    } });
+  const queried = defineProvider({ ...drive, auth: [{ kind: 'key', send: { query: { key: '{token}' } } }] });
+  const SIGNED = 'https://signed.files.test/x/b.bin?sig=s1';
+  const moved = (location: string, status = 302) => () => new Response(null, { status, headers: { location } });
+  const routes = (first: () => Response, ...more: [string, () => Response][]) => fakeFetch([{ url: url => url.origin === new URL(BASE).origin, respond: sequence(first) },
+    ...more.map(([origin, respond]) => ({ url: (url: URL) => url.origin === origin, respond })), { url: /./u, respond: () => new Response('bytes') }]);
+  const counted = () => { const reads = { token: 0 }; return { reads, token: () => { reads.token += 1; return Promise.resolve('tok'); } }; };
+
+  test('R4: the hop to the other origin is a GET carrying nothing the call set: no credential, no entry, app or call header, no body; one token read, two requests', async () => {
+    const { reads, token } = counted();
+    const fake = routes(moved(SIGNED));
+    const api = client(drive, { token, fetch: fake.fetch, headers: { 'x-app': 'a' } });
+    await expect((await api.items.download({ id: 'i1', 'x-call': 'c' })).text()).resolves.toBe('bytes');
+    expect({ ...reads, sent: fake.calls.map(call => [call.method, call.url, call.headers['x-auth'], call.headers['x-entry'], call.headers['x-app'], call.headers['x-call']]) })
+      .toEqual({ token: 1, sent: [['GET', `${BASE}/items/i1/content`, 'K tok', 'e', 'a', 'c'], ['GET', SIGNED, undefined, undefined, undefined, undefined]] });
+    expect(Object.keys(fake.calls[1]?.headers ?? {}).filter(name => name !== 'accept')).toEqual([]);
+  });
+
+  test('R4: a POST download answered 303 or 302 is followed to the other origin as a bodiless GET; a query credential is not set on that hop: one token read each', async () => {
+    const { reads, token } = counted();
+    for (const status of [303, 302]) {
+      const fake = routes(moved(SIGNED, status));
+      await client(drive, { token, fetch: fake.fetch }).items.export({ id: 'i1', format: 'pdf' });
+      expect(fake.calls.map(call => [call.method, call.url, call.body])).toEqual([['POST', `${BASE}/items/i1/export`, '{"format":"pdf"}'], ['GET', SIGNED, '']]);
+    }
+    const fake = routes(moved(SIGNED));
+    await client(queried, { token, fetch: fake.fetch }).items.download({ id: 'i1' });
+    expect({ ...reads, sent: fake.calls.map(call => call.url) }).toEqual({ token: 3, sent: [`${BASE}/items/i1/content?key=tok`, SIGNED] });
+  });
+
+  test.each([['http://signed.files.test/x', 302], ['https://u:p@signed.files.test/x', 302], [SIGNED, 307], [SIGNED, 308]] as const)(
+    'R5, hostile: a download moved to %s (%i) is request_failed redirect_refused, the hop never sent: one token read, one request', async (location, status) => {
+      const { reads, token } = counted();
+      const fake = routes(moved(location, status));
+      const api = client(drive, { token, fetch: fake.fetch });
+      const call = status === 302 ? api.items.download({ id: 'i1' }) : api.items.export({ id: 'i1' });
+      await expect(call).rejects.toThrow(new ProviderHttpError('request_failed', null, 'redirect_refused'));
+      expect({ ...reads, requests: fake.calls.length }).toEqual({ token: 1, requests: 1 });
+    });
+
+  test('R5, hostile: with no fetch of its own, the hop goes through the address guard: one to 169.254.169.254 is address_blocked, never dialled, one request', async () => {
+    const { reads, token } = counted();
+    const global = routes(moved('https://169.254.169.254/latest/meta-data/'));
+    vi.stubGlobal('fetch', global.fetch);
+    await expect(client(drive, { token }).items.download({ id: 'i1' })).rejects.toThrow(new ProviderHttpError('request_failed', null, 'address_blocked'));
+    expect({ ...reads, requests: global.calls.map(call => call.url) }).toEqual({ token: 1, requests: [`${BASE}/items/i1/content`] });
+  });
+
+  test("R5: the app's own fetch carries the hop: a second origin it serves answers the bytes, two requests", async () => {
+    const fake = routes(moved(SIGNED));
+    await expect((await client(drive, { token: 'tok', fetch: fake.fetch }).items.download({ id: 'i1' })).text()).resolves.toBe('bytes');
+    expect(fake.calls.map(call => call.url)).toEqual([`${BASE}/items/i1/content`, SIGNED]);
+  });
+
+  test('R6: once a hop has left the origin, a redirect back to the base carries no credential: one token read, three requests', async () => {
+    const { reads, token } = counted();
+    const fake = fakeFetch([{ url: `${BASE}/items/i1/raw`, respond: () => new Response('back') }, { url: `${BASE}/items/i1/content`, respond: moved(SIGNED) },
+      { url: /signed\.files/u, respond: moved(`${BASE}/items/i1/raw`) }]);
+    await expect((await client(drive, { token, fetch: fake.fetch }).items.download({ id: 'i1' })).text()).resolves.toBe('back');
+    expect({ ...reads, sent: fake.calls.map(call => [call.url, call.headers['x-auth'], call.headers['x-entry']]) })
+      .toEqual({ token: 1, sent: [[`${BASE}/items/i1/content`, 'K tok', 'e'], [SIGNED, undefined, undefined], [`${BASE}/items/i1/raw`, undefined, undefined]] });
+  });
+
+  test('the hops count toward five, and a 401 on the other origin renews nothing: one token read each', async () => {
+    const { reads, token } = counted();
+    const far = fakeFetch([{ url: /./u, respond: sequence(moved(SIGNED), moved(SIGNED), moved(SIGNED), moved(SIGNED), moved(SIGNED), moved(SIGNED)) }]);
+    await expect(client(drive, { token, fetch: far.fetch }).items.download({ id: 'i1' })).rejects.toMatchObject({ code: 'request_failed', status: 302 });
+    const refused = routes(moved(SIGNED), ['https://signed.files.test', () => Response.json({}, { status: 401 })]);
+    await expect(client(drive, { token, fetch: refused.fetch }).items.download({ id: 'i1' })).rejects.toMatchObject({ code: 'rejected', status: 401 });
+    expect({ ...reads, requests: [far.calls.length, refused.calls.length] }).toEqual({ token: 2, requests: [6, 2] });
+  });
+
+  test("a call that is no download keeps its redirect to another origin unfollowed: request_failed, one request", async () => {
+    const fake = routes(moved(SIGNED));
+    await expect(client(drive, { token: 'tok', fetch: fake.fetch }).items.get({ id: 'i1' })).rejects.toMatchObject({ code: 'request_failed', status: 302 });
+    expect(fake.calls).toHaveLength(1);
+  });
+});
