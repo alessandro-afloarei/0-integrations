@@ -469,6 +469,20 @@ describe('what a step sends is what it read once, and checked, before a secret',
     expect([...order, http.calls.length]).toEqual(['id', 'verifier', 'code', 'secret', 2]);
   });
 
+  it('hostile: an exchange or a finish given a redirect URI that is no string is redirect_uri_required with zero verifier, code and secret reads and zero requests, and a code that is no string is refused before the client secret', async () => {
+    const http = answering();
+    const reads = { verifier: 0, code: 0, secret: 0 };
+    const app = { clientId: 'c', get clientSecret() { reads.secret += 1; return 's'; } };
+    const input = (redirectUri: unknown, code: unknown = 'k') => ({ get code() { reads.code += 1; return code; }, get codeVerifier() { reads.verifier += 1; return 'v'; },
+      redirectUri, values: { sub: 'acme' }, fetch: http.fetch }) as never;
+    await expect(exchangeCode(hosted, app, input(Symbol('cb')))).rejects.toThrow(new TypeError('redirect_uri_required: hosted'));
+    await expect(finishConnect(hosted, Object.assign(input({ toString: () => CB }), { client: app, onRevokeFailed: () => undefined })))
+      .rejects.toThrow(new TypeError('redirect_uri_required: hosted'));
+    const refused = { ...reads, requests: http.calls.length };
+    await expect(exchangeCode(hosted, app, input(CB, Symbol('k')))).rejects.toThrow(TypeError);
+    expect({ refused, ...reads, requests: http.calls.length }).toEqual({ refused: { verifier: 0, code: 0, secret: 0, requests: 0 }, verifier: 1, code: 1, secret: 0, requests: 0 });
+  });
+
   it('a getter-backed client secret is read once a refresh, and a rotated one is sent by the next: two secret reads and two requests', async () => {
     const http = answering();
     let reads = 0;

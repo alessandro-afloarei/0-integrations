@@ -225,15 +225,16 @@ function grant(answer: oauth.TokenEndpointResponse, fallback: string | null): Gr
 export async function exchangeCode<const E extends Entry>(entry: E, client: OAuthClient<E>, input: { code: string; redirectUri: string;
   codeVerifier?: string | undefined; fetch?: typeof globalThis.fetch } & ValuesOption<Plain<E>>): Promise<{ grant: Grant; extras: Record<string, unknown> }> {
   const { values, redirectUri, fetch } = input; // each input read once: the verifier, the client and the code after the checks
+  if (typeof redirectUri !== 'string' || !redirectUri.trim()) throw new TypeError(`redirect_uri_required: ${entry.id}`);
   const urls = endpoints(entry, readValues(entry, values));
   const app = idFirst(entry, client); // the public id before the verifier, the client secret last
   const { codeVerifier } = input; // the verifier checked is the verifier sent and redacted
   if (urls.config.pkce !== false && !codeVerifier?.trim()) throw new TypeError('code_verifier_required');
   const { code } = input;
-  const c = context(entry, app, fetch, false, urls);
-  const params = new URLSearchParams({ code, redirect_uri: redirectUri });
+  const params = new URLSearchParams({ code, redirect_uri: redirectUri }); // the form, before the client secret is read
   if (codeVerifier) params.set('code_verifier', codeVerifier);
-  if (c.config.repeat?.includes('scope')) params.set('scope', askedScope(entry, c.config.scopeSeparator));
+  if (urls.config.repeat?.includes('scope')) params.set('scope', askedScope(entry, urls.config.scopeSeparator));
+  const c = context(entry, app, fetch, false, urls);
   const secrets = [...c.secrets, code, codeVerifier ?? ''];
   const response = await send(c, entry, secrets, () => oauth.genericTokenEndpointRequest(c.as, c.client, c.auth, 'authorization_code', params, c.options), true);
   const refused = firstTokenError(entry, await firstAnswer(response.ok ? response.clone() : response, secrets), secrets, c.config.failed);

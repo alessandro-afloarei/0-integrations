@@ -95,6 +95,7 @@ export async function finishConnect(entry: Entry, input: Omit<OAuthFinish, 'clie
   }
   if (!('code' in input)) throw new TypeError('oauth_options_required');
   const { client: app, redirectUri, onRevokeFailed } = input;
+  if (typeof redirectUri !== 'string' || !redirectUri.trim()) throw new TypeError(`redirect_uri_required: ${entry.id}`);
   const callback = new URLSearchParams(input.callback); // a copy: the values checked are the values kept
   // Read again, as a stored value is trusted no more than a typed one: the token URL is filled from these.
   const values = plainOf(entry, given);
