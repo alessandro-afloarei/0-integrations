@@ -1,9 +1,9 @@
 import { defineProvider } from '../catalogue.js';
 
 /** Workable (SPI v3) on an account's API access token, scoped when it is made. It can also read candidates' addresses,
- * phone numbers and offers, and with `r_employees` confidential employee data; the entry declares none. Lists answer
- * one page: their next link names another Workable host. Webhooks state no digest encoding, so none is declared:
- * https://workable.readme.io/reference/webhook-subscriptions-candidates-employees */
+ * phone numbers and offers (with `r_employees`, employee data), and `w_candidates` also updates, moves, disqualifies,
+ * copies, relocates, rates and tags candidates; the entry declares none of it. A 429 waits out the 10-second interval:
+ * https://workable.readme.io/reference/rate-limits */
 const ref = 'https://workable.readme.io/reference';
 const page = { limit: { in: 'query', type: 'integer', description: 'Per page; 50 by default where stated.' },
   since_id: { in: 'query', type: 'string', description: 'Records with an id greater than or equal to this one.' } } as const;
@@ -20,10 +20,14 @@ export const workable = defineProvider({
     help: 'Your account\'s subdomain, from the company profile settings: the part before .workable.com.' },
   { name: 'accessToken', title: 'API access token', secret: true,
     help: 'From Integrations, Generate new token, with r_jobs, r_candidates and w_candidates (or w_comments for comments alone). r_employees, which reads confidential employee data, is not needed.' }],
+  // Third parties that borrow account tokens are "legacy partners" to the rate-limit page; no page bars them.
   auth: [{ kind: 'key' }],
-  http: { baseUrl: 'https://{subdomain}.workable.com/spi/v3', host: '*.workable.com' },
+  http: { baseUrl: 'https://{subdomain}.workable.com/spi/v3', host: '*.workable.com',
+    retry: { defaultWaitMs: 10_000 } },
   // The account is read on another host (workable.com): a credential check on the stages read.
   identify: { request: { path: '/stages' } },
+  // Lists answer one page: their next link names another Workable host. Webhooks state no digest encoding, so none is
+  // declared: https://workable.readme.io/reference/webhook-subscriptions-candidates-employees
   operations: {
     'jobs.list': { docs: `${ref}/jobs`, path: '/jobs',
       params: { state: { in: 'query', type: 'string', enum: ['draft', 'published', 'archived', 'closed'] }, ...page },
