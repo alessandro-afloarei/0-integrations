@@ -263,9 +263,11 @@ export function fakeProvider<const E extends Entry>(entry: E, data: { key: strin
     // over it at its own keys, else the default kit values where it holds none.
     const onIdentify = identify !== undefined && identify.base === undefined && ('graphql' in op ? op.graphql === identify.graphql
       : identify.graphql === undefined && (op.method ?? 'GET') === (identify.method ?? 'GET') && op.path === (identify.path ?? ''));
-    const answer: Answer = bodied(op.json ?? (onIdentify ? identify.json : undefined), onIdentify ? async call => { const value = await own(call);
+    // Identify's `json` holds on a call carrying identify's own query, never on an operation's at another.
+    const answer: Answer = call => bodied(op.json ?? (onIdentify && Object.entries(identify.query ?? {}).every(([name, value]) => call.query[name] === value)
+      ? identify.json : undefined), onIdentify ? async call => { const value = await own(call);
       return typeof value === 'object' && value !== null && !Array.isArray(value) && !(value instanceof Response)
-        ? identified(structuredClone(value) as Record<string, unknown>) : value; } : own);
+        ? identified(structuredClone(value) as Record<string, unknown>) : value; } : own)(call);
     if ('graphql' in op) graphql.push([base(), op.graphql, answer]);
     else paths.push([op.method ?? 'GET', op.path, op, answer]);
   }

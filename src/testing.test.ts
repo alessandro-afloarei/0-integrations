@@ -59,6 +59,18 @@ describe('fakeProvider', () => {
     }
   });
 
+  test("identify's `json` holds only on a call carrying identify's query: a form operation on its method and path at another query is answered", async () => {
+    const entry = defineProvider({ id: 'moded', name: 'Moded', auth: [{ kind: 'key' }], http: { baseUrl: 'https://api.moded.test' },
+      identify: { request: { method: 'POST', path: '/x', query: { mode: 'identify' }, json: true }, id: 'id' },
+      operations: { 'items.search': { method: 'POST', kind: 'read', path: '/x', params: { mode: { in: 'query', type: 'search', required: true },
+        q: { in: 'form', type: 'string', required: true } } } } });
+    const { fetch } = fakeFetch(fakeProvider(entry, { key: 'k' }));
+    const post = (mode: string, body: string, type: string) => fetch(`https://api.moded.test/x?mode=${mode}`, { method: 'POST',
+      headers: { authorization: 'Bearer k', 'content-type': type }, body });
+    expect([(await post('identify', '{}', 'application/json')).status, (await post('identify', 'q=a', 'application/x-www-form-urlencoded')).status,
+      (await post('search', 'q=a', 'application/x-www-form-urlencoded')).status]).toEqual([200, 400, 200]);
+  });
+
   test("Trello's fake checks its `OAuth …` header, the app's key and the person's token", async () => {
     const { fetch } = fakeFetch(fakeProvider(trello, { key: 'k', values: { apiKey: 'a' } }));
     const sent = (apiKey: string, token: string) => fetch('https://api.trello.com/1/members/me',
