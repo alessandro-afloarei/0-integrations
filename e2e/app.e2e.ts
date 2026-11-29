@@ -1,4 +1,6 @@
 // What the sweep cannot show about the reference app: its own guards, a token entry's renewal, and its ordering.
+import type { ServerResponse } from 'node:http';
+import { gzipSync } from 'node:zlib';
 import { afterEach, beforeEach, expect, test } from 'vitest';
 import { defineProvider, signInWith } from '0-integrations/catalogue';
 import { gitlab } from '0-integrations/catalogue/gitlab';
@@ -147,4 +149,23 @@ test("the call route's bytes path: a 'bytes' argument goes as its base64 text an
   const downloaded = await app.send('POST', `/connections/${connection}/calls/objects.download`, { bucket: 'b', path: 'a/b.bin' });
   expect([downloaded.status, downloaded.headers.get('content-type'), [...new Uint8Array(await downloaded.arrayBuffer())]]).toEqual([200, 'application/octet-stream', [...bytes]]);
   expect(world.seen.map(call => new URL(call.url).origin).slice(-2)).toEqual(['https://api.stored.test', 'https://download.kit.test']);
+});
+
+test('a download forwards its length only while it counts the bytes forwarded: never beside a body fetch decoded', async () => {
+  world.serve(fakeProvider(stored, { key: GOOD_KEY }));
+  const app = await open([stored]);
+  const { connection } = await (await app.send('POST', '/connect/stored', { secret: GOOD_KEY })).json() as { connection: string };
+  const file = Buffer.from('kit file, '.repeat(2400));
+  const packed = gzipSync(file);
+  const answer = (headers: Record<string, string>, body: Buffer) => (_request: unknown, response: ServerResponse) => {
+    response.writeHead(200, { 'content-type': 'application/octet-stream', 'content-length': String(body.length), ...headers }).end(body);
+  };
+  world.script(call => call.url.startsWith('https://download.kit.test/'), answer({}, file), answer({ 'content-encoding': 'gzip' }, packed));
+  const download = async () => {
+    const got = await app.send('POST', `/connections/${connection}/calls/objects.download`, { bucket: 'b', path: 'a/b.bin' });
+    return [got.status, got.headers.get('content-length'), Buffer.from(await got.arrayBuffer()).equals(file)];
+  };
+  expect(await download()).toEqual([200, String(file.length), true]);
+  // Fetch decodes the gzip body but keeps the provider's length, which counts the compressed bytes.
+  expect(await download()).toEqual([200, null, true]);
 });

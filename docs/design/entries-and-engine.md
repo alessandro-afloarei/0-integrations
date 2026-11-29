@@ -1030,7 +1030,8 @@ type Shape = 'string' | 'integer' | 'number' | 'boolean' | 'unknown' | 'bytes' |
   answered `invalid_response`, its status kept. One from another origin, on a hop away, is cancelled and is that hop's
   failure: `request_failed`, detail `redirect_host_answered`, no status), with the `content-type`
   and `content-length` the provider sent; every other answer is classified as a
-  call's is, its body read up to 10 MiB as any call's. A download is a read, retried as any read before its 2xx is
+  call's is, its body read up to 10 MiB as any call's. A `Response` the platform decoded keeps the provider's
+  `content-length` and `content-encoding`, which describe the encoded bytes. A download is a read, retried as any read before its 2xx is
   handed over; once handed over, a broken body is the caller's `TypeError('terminated')`, never retried or resumed.
   `timeoutMs` bounds the wait for headers; the caller's `signal` bounds the body, for as long as anything can read it (a
   reader, a clone, a tee, a pipe), once the call has returned too and whether or not the caller still holds that signal:
