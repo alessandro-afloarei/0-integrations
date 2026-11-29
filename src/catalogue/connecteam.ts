@@ -1,9 +1,7 @@
 import { defineProvider } from '../catalogue.js';
 
 /** Connecteam (API v1) on an API key or an OAuth 2.0 client-credentials app of the same account. Both can also read
- * users' kiosk codes, phone numbers and custom fields, punch locations and pay rates; the entry declares none. A webhook
- * delivery can hold a user's custom fields and a punch's location: https://developer.connecteam.com/docs/users-webhook,
- * https://developer.connecteam.com/docs/time-activity-webhook-1 */
+ * users' kiosk codes, phone numbers and custom fields, punch locations and pay rates; the entry declares none. */
 const hosts = ['api.connecteam.com', 'api-au.connecteam.com'] as const;
 const ref = 'https://developer.connecteam.com/reference';
 const apiHost = { name: 'apiHost', title: 'Region', choices: hosts, default: 'api.connecteam.com',
@@ -15,7 +13,7 @@ export const connecteam = defineProvider({
   id: 'connecteam', name: 'Connecteam', docs: 'https://developer.connecteam.com/docs/authentication-1',
   categories: ['hr'],
   fields: [apiHost, { name: 'apiKey', title: 'API key', secret: true,
-    help: 'From Settings, API Keys, Add API key. The API needs the Expert plan or higher; time clocks and schedules need the Operations hub, time off the HR & Skills hub.' }],
+    help: 'An owner makes it: General Settings, API keys (a setting accessible to owners only), Add API key. The API needs the Expert plan or higher; time clocks and schedules need the Operations hub, time off the HR & Skills hub.' }],
   auth: [{ kind: 'key', send: { header: 'x-api-key' } },
     // An app made in the account's own Integration Center; its scopes are chosen there and sent with no request.
     { kind: 'token', fields: [apiHost, { name: 'clientId', title: 'Client ID',
@@ -36,6 +34,11 @@ export const connecteam = defineProvider({
   paging: { users: { kind: 'offset', send: { query: 'offset' }, list: 'data.users' },
     shifts: { kind: 'offset', send: { query: 'offset' }, list: 'data.shifts' },
     requests: { kind: 'offset', send: { query: 'offset' }, list: 'data.requests' } },
+  // A delivery can hold a user's kiosk code ("Code for kiosk app access"), phone number and custom fields, a punch's
+  // location, and a form submission's answers ("Array of question answers"):
+  // https://developer.connecteam.com/docs/users-webhook
+  // https://developer.connecteam.com/docs/time-activity-webhook-1
+  // https://developer.connecteam.com/docs/forms-webhook
   // The secret the app sets on the webhook, sent as it is; no delivery id (`requestId` correlates, it does not dedupe):
   // https://developer.connecteam.com/docs/setting-up-webhook-via-api
   webhook: { kind: 'token', header: 'x-webhook-secret' },
