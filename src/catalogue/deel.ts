@@ -23,6 +23,6 @@ export const deel = defineProvider({
       params: { offset: { in: 'query', type: 'integer', description: '0 by default.' }, limit: { in: 'query', type: 'integer' },
         search: { in: 'query', type: 'string' } },
       result: { data: [{ id: 'string', 'full_name?': 'string', 'first_name?': 'string', 'last_name?': 'string', 'job_title?': 'string',
-        'hiring_status?': 'string', 'worker_id?': 'string', 'updated_at?': 'string' }] } },
+        'hiring_status?': 'string', 'worker_id?': 'unknown', 'updated_at?': 'string' }] } },
   },
 });
