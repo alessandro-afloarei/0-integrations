@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { defineProvider, type Entry } from './catalogue.js';
+import { supabasestorage } from './catalogue/supabasestorage.js';
 import { client } from './client.js';
 import { finishConnect, startConnect } from './connect.js';
 import { ProviderHttpError } from './errors.js';
@@ -589,6 +590,15 @@ describe('what a step sends is what it read once, and checked, before a secret',
     const api = client(uploads, { token, values: { region: 'eu' }, fetch: http.fetch });
     for (const file of ['kit-bytes', new Uint8Array([1]), new ReadableStream()]) await expect(api.files.create({ name: 'n', file: file as never })).rejects.toThrow(new TypeError('param_invalid: file'));
     expect({ ...reads, requests: http.calls.length }).toEqual({ token: 0, requests: 0 });
+  });
+
+  it("an operation's fixed header goes over the app's own: Supabase Storage's upload sends x-upsert: false under an app's x-upsert: true, one token read and one request", async () => {
+    const http = fakeFetch([{ url: /./u, respond: () => Response.json({ Key: 'b/a.bin' }) }]);
+    const { reads, token } = counting();
+    await client(supabasestorage, { token, values: { projectRef: 'abcd' }, headers: { 'x-upsert': 'true', 'X-Upsert': 'true' }, fetch: http.fetch })
+      .objects.create({ bucketName: 'b', path: 'a.bin', file: new Blob(['kit-bytes']), 'x-upsert': 'false' });
+    expect({ ...reads, sent: http.calls.map(sent => [sent.url, sent.headers['x-upsert']]) })
+      .toEqual({ token: 1, sent: [['https://abcd.supabase.co/storage/v1/object/b/a.bin', 'false']] });
   });
 
   it('a raw upload refused with a 401 is sent again after the renewal with an identical body: two token reads and two requests', async () => {

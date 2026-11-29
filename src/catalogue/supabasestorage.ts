@@ -22,11 +22,13 @@ export const supabasestorage = defineProvider({
     'buckets.list': { docs: ref, path: '/bucket/', paging: 'offset', params: { limit: { in: 'query', type: 'integer' } },
       result: [{ id: 'string', name: 'string', 'public?': 'boolean', 'type?': 'string', 'versioning_status?': 'string',
         'file_size_limit?': 'integer', 'allowed_mime_types?': ['string'], 'created_at?': 'string', 'updated_at?': 'string' }] },
-    // Adds a new object at a path not in use: a path already in use answers 400 Asset Already Exists, since no x-upsert
-    // is sent.
+    // Adds a new object at a path not in use: a path already in use answers 400 Asset Already Exists. `x-upsert` is fixed
+    // to `false`, the value the upload's `upsert` option takes off (the page names the option and the header as one), so
+    // an app's own `x-upsert: true` header never turns the upload into an overwrite: the operation's header goes over it.
     'objects.create': { docs: 'https://supabase.com/docs/guides/storage/uploads/standard-uploads', method: 'POST', kind: 'write',
       path: '/object/{bucketName}/{path}', params: { ...object, file: { in: 'body', type: 'bytes', required: true,
-        description: "The file's bytes; its type is the Blob's, else application/octet-stream." } },
+        description: "The file's bytes; its type is the Blob's, else application/octet-stream." },
+      'x-upsert': { in: 'header', type: 'false', required: true, description: 'A path already in use is an error, never replaced.' } },
       result: { Key: 'string', 'Id?': 'string', 'version?': 'string' } },
     'objects.download': { docs: 'https://supabase.com/docs/guides/storage/serving/downloads', path: '/object/authenticated/{bucketName}/{path}',
       params: object, result: 'bytes' },

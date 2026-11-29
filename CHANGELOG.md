@@ -5,7 +5,8 @@
 Nothing here is released yet.
 
 - New: a download answers the platform `Response` unread (`result: 'bytes'`); a path value may hold several segments
-  (`segments`). Supabase Storage is a new entry: it lists buckets, uploads a new object and downloads one.
+  (`segments`). Supabase Storage is a new entry: it lists buckets, uploads a new object (`x-upsert: false`, which an app's own
+  header never replaces) and downloads one.
 - New: a download's redirect to another origin is followed with no credential and none of the call's headers.
   OneDrive is a new entry: it downloads a file.
 - New: `multipart: true` sends an operation's form parameters as parts, a file part from a `Blob`. Hiver's notes are
