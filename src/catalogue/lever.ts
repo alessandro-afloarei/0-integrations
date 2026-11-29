@@ -2,8 +2,8 @@ import { defineProvider } from '../catalogue.js';
 
 /** Lever (Data API v1): OAuth 2 for apps in Lever's partner integration program, whose client Lever's team creates and
  * whose production credentials follow its review (https://hire.lever.co/developer/partner); a Super Admin grants it.
- * Both credentials can also read offers, EEO answers, résumés and addresses; the entry declares none. Webhooks sign a
- * field of the body, which is not verified here. A 429 is retried: https://hire.lever.co/developer/documentation */
+ * Both credentials can also read offers, EEO answers, résumés and addresses, and the notes scope also updates and
+ * deletes notes made through the API; the entry declares none of it. Webhooks sign a body field, not verified here. */
 const ref = 'https://hire.lever.co/developer/documentation';
 const limit = { limit: { in: 'query', type: 'integer', description: '1 to 100, 100 by default.' } } as const;
 const id = { id: { in: 'path', type: 'string', required: true } } as const;
@@ -17,7 +17,7 @@ export const lever = defineProvider({
   id: 'lever', name: 'Lever', docs: `${ref}#authentication`,
   categories: ['hr'],
   fields: [{ name: 'apiKey', title: 'API key', secret: true,
-    help: 'For your own Lever account: a key from Settings, Integrations and API, API Credentials, allowed the opportunities, postings, stages, users and notes endpoints.' }],
+    help: 'For your own Lever account, which needs Lever\'s Data API feature: a key from Settings, Integrations and API, API Credentials, allowed the opportunities, postings, stages, users and notes endpoints.' }],
   auth: [{ kind: 'oauth2', authorizeUrl: 'https://auth.lever.co/authorize', tokenUrl: 'https://auth.lever.co/oauth/token',
     authorizeParams: { response_type: 'code', audience: 'https://api.lever.co/v1/' } },
   { kind: 'key', send: { basic: ['{apiKey}', ''] } }],
@@ -47,8 +47,8 @@ export const lever = defineProvider({
       params: { email: { in: 'query', type: 'string' }, includeDeactivated: { in: 'query', type: 'boolean' }, ...limit },
       result: { data: [{ id: 'string', 'name?': 'string', 'username?': 'string', 'email?': 'string', 'accessRole?': 'string',
         'jobTitle?': 'string', 'createdAt?': 'number', 'deactivatedAt?': 'number' }] } },
-    // Adds a secret note to a candidate's profile, notifying no follower; a user it @-mentions is notified. It names no
-    // acting user, so Lever records it on behalf of none (the page's default).
+    // Adds a secret note to a candidate's profile, notifying no follower; a user it @-mentions is notified. It sends no
+    // `perform_as`, the page's default (null).
     'notes.create': { docs: `${ref}#create-a-note`, method: 'POST', path: '/opportunities/{opportunity}/notes', kind: 'write',
       params: { opportunity: { in: 'path', type: 'string', required: true },
         value: { in: 'body', type: 'string', required: true, description: 'The note. A user named with @username is notified.' },
