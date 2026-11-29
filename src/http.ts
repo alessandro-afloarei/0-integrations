@@ -34,6 +34,8 @@ export type HttpClient = {
   /** `json`'s answer with the response's headers (a `Link` header). */
   answer(path: string, options?: RequestOptions): Promise<{ data: unknown; headers: Headers }>;
   request(path: string, options?: RequestOptions): Promise<ProviderResponse>;
+  /** This client with the app's values and headers read now, once, for every call it makes: a walk's pages. */
+  once(): HttpClient;
 };
 
 /** The body of an answer the retry reads, or null when it does not arrive within `timeoutMs`. */
@@ -436,11 +438,14 @@ export function createClient(entry: Entry, input: HttpOptions, beforeSave = fals
     }
   }
 
-  const request = async (path: string, call: RequestOptions = {}): Promise<ProviderResponse> => {
-    // The call and the app's values and headers, each read once, here: what is checked below is what every hop, retry and
-    // renewal sends, and nothing of the caller's is read once the token is. A later call reads them again.
+  /** The app's values and headers, each read once: every declared URL well formed, the hosts one, before a base is used. */
+  const appSide = () => ({ values: readValues(entry, input.values), appHeaders: Object.entries(input.headers ?? {}) });
+
+  const request = async (path: string, call: RequestOptions = {}, { values, appHeaders } = appSide()): Promise<ProviderResponse> => {
+    // The call and the app's values and headers, each read once, here (a walk's once for all its pages): what is checked
+    // below is what every hop, retry and renewal sends, and nothing of the caller's is read once the token is. A later
+    // call reads them again.
     const { method = 'GET', query = {}, headers: own = {}, idempotent, signal, json, form } = call;
-    const values = readValues(entry, input.values); // every declared URL well formed, the hosts one: before a base is used
     const { url: baseUrl, origin } = based(values);
     const url = new URL(baseUrl + path);
     // The credential never leaves the base's origin, the first request included (`https://api.x.test` + `@evil.test`).
@@ -456,7 +461,7 @@ export function createClient(entry: Entry, input: HttpOptions, beforeSave = fals
     const body = form !== undefined ? new URLSearchParams(form).toString() : json === undefined ? undefined : JSON.stringify(json);
     checkCredential(entry, values); // its templates and its header
     filledHeaders(entry, values, beforeSave, 'client'); // every other value first, before the client id is read
-    const headers = headerSet(filledHeaders(entry, values, beforeSave, input.clientId), Object.entries(input.headers ?? {}), Object.entries(own));
+    const headers = headerSet(filledHeaders(entry, values, beforeSave, input.clientId), appHeaders, Object.entries(own));
     if (form !== undefined) headers.set('content-type', 'application/x-www-form-urlencoded;charset=UTF-8');
     else if (json !== undefined && !headers.has('content-type')) headers.set('content-type', 'application/json');
     base ??= { url: baseUrl, origin }; // every check passed
@@ -474,14 +479,16 @@ export function createClient(entry: Entry, input: HttpOptions, beforeSave = fals
     return renewed === bearer ? response : sendAs(renewed);
   };
 
-  const answer = async (path: string, options?: RequestOptions) => {
-    const response = await request(path, options);
+  const answer = async (path: string, options?: RequestOptions, app?: ReturnType<typeof appSide>) => {
+    const response = await request(path, options, app);
     return { data: responseJson(entry, response), headers: response.headers };
   };
-  return {
-    get baseUrl() { return based(readValues(entry, input.values)).url; },
-    request,
-    answer,
-    async json(path, options) { return (await answer(path, options)).data; },
-  };
+  const view = (app?: ReturnType<typeof appSide>): HttpClient => ({
+    get baseUrl() { return based((app ?? appSide()).values).url; },
+    request: (path, options) => request(path, options, app),
+    answer: (path, options) => answer(path, options, app),
+    async json(path, options) { return (await answer(path, options, app)).data; },
+    once: () => view(appSide()),
+  });
+  return view();
 }

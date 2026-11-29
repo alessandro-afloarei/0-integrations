@@ -299,6 +299,22 @@ describe('what a step sends is what it read once, and checked, before a secret',
       .toEqual({ refused: { token: 0, requests: 0 }, token: 1, requests: 1, sent: ['https://second.regional.test/a'] });
   });
 
+  it("a paged walk is one call: the app's values and headers read once, before the token, and a change between its pages changes neither page, one token read and two requests", async () => {
+    let page = 0;
+    const http = fakeFetch([{ url: /./u, respond: () => Response.json({ next: page++ === 0 ? 'c2' : null }) }]);
+    const { reads, token } = counting();
+    const app = { region: 'eu', header: 'one' };
+    const seen: number[] = []; // the token reads made before each read of a value or a header
+    const values = { get region() { seen.push(reads.token); return app.region; } };
+    const headers = { get 'x-app'() { seen.push(reads.token); return app.header; } };
+    for await (const answer of client(keyed, { token, values, headers, fetch: http.fetch }).paginate('cursor', '/list')) {
+      expect(answer).toBeTypeOf('object');
+      Object.assign(app, { region: 'us', header: 'two' });
+    }
+    expect({ ...reads, requests: http.calls.length, seen, sent: http.calls.map(sent => [sent.url, sent.headers['x-auth'], sent.headers['x-region'], sent.headers['x-app']]) })
+      .toEqual({ token: 1, requests: 2, seen: [0, 0], sent: [['https://api.keyed.test/list', 'K eu tok', 'eu', 'one'], ['https://api.keyed.test/list?cursor=c2', 'K eu tok', 'eu', 'one']] });
+  });
+
   it('a getter-backed client secret is read once a refresh, and a rotated one is sent by the next: two secret reads and two requests', async () => {
     const http = answering();
     let reads = 0;
