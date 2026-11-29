@@ -41,7 +41,7 @@ Nothing here is released yet.
   jumpcloud, justworks, kenjo, officient, okta, onelogin, paychex, personio, trinet), each with its category's
   operations. Every entry is `declared`. None declares anything that acts on a person or pays, and no result holds
   sensitive personal data.
-- New entries: 10 hr providers, the recruiting half (ashby, breezyhr, certn, greenhouse, lever, pinpoint, recruitee,
+- New entries: 9 hr providers, the recruiting half (ashby, breezyhr, greenhouse, lever, pinpoint, recruitee,
   smartrecruiters, teamtailor, workable), each with its category's operations. Every entry is `declared`. None
   declares anything that acts on a person or pays, and no result holds sensitive personal data.
 - New entries: 9 hr providers, the time half (clockify, connecteam, deputy, everhour, homebase, hubstaff, sevenshifts,
