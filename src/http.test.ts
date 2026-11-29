@@ -27,6 +27,7 @@ import { finishConnect, startConnect } from './connect.js';
 import { ProviderHttpError } from './errors.js';
 import * as guard from './guard.js';
 import { callRequest, createClient, defaultFetch, filledBase } from './http.js';
+import * as bytes from './normal.js';
 import { authorizeUrl, exchangeCode, refreshGrant, requestToken, revokeGrant, tokenSource } from './oauth.js';
 import { fill, hostPart } from './rules.js';
 import { walk } from './paging.js';
@@ -2462,6 +2463,25 @@ describe("a download's redirect to another origin", () => {
       await expect(client(drive, { token, fetch }).items.download({ id: 'i1' })).rejects.toThrow(thrown);
       expect({ ...counts, ...reads, requests: fetch.mock.calls.length }).toEqual({ cancels: 1, cancelled: 1, readers: 0, token: 1, requests: 1 });
     });
+
+  test("the credential's forms are normalised only at a call's first hop away, once: never for a call that stays home or a same-origin redirect; one token read each, one, two and three requests", async () => {
+    const normalised = vi.spyOn(bytes, 'normal');
+    const { reads, token } = counted();
+    const THIRD = 'https://third.files.test/x';
+    const home = routes(sequence(() => new Response('bytes')));
+    const back = routes(sequence(moved(`${BASE}/items/i1/raw`), () => new Response('bytes')));
+    const far = routes(moved(SIGNED), ['https://signed.files.test', moved(THIRD)], ['https://third.files.test', () => new Response('bytes')]);
+    const runs = [];
+    for (const fake of [home, back, far]) {
+      normalised.mockClear();
+      await expect((await client(drive, { token, fetch: fake.fetch }).items.download({ id: 'i1' })).text()).resolves.toBe('bytes');
+      runs.push({ requests: fake.calls.length, normalised: normalised.mock.calls.map(([text]) => text) });
+    }
+    // Away, each form once (the token, the header's whole value and its part after the scheme word), then each
+    // Location as it is compared (its URL and its header), hop by hop.
+    expect({ ...reads, runs }).toEqual({ token: 3, runs: [{ requests: 1, normalised: [] }, { requests: 2, normalised: [] },
+      { requests: 3, normalised: ['tok', 'K tok', 'tok', SIGNED, SIGNED, THIRD, THIRD] }] });
+  });
 
   test("a call that is no download keeps its redirect to another origin unfollowed: request_failed, one request", async () => {
     const fake = routes(moved(SIGNED));
