@@ -21,7 +21,8 @@ export const recruitee = defineProvider({
   auth: [{ kind: 'key' }],
   http: { baseUrl: 'https://api.recruitee.com/c/{companyId}', minIntervalMs: 60, retry: { defaultWaitMs: 60_000 } },
   errors: { detail: 'error_code' },
-  identify: { request: { path: '/admin' }, id: 'admin.id', name: 'admin.email' },
+  // A token is per user and per company, so the account is the admin in this company.
+  identify: { request: { path: '/admin' }, id: '{admin.company_id}:{admin.id}', name: 'admin.email' },
   // A delivery's candidate carries its emails and phones; a disqualification carries its reason. Its body `id`
   // "Uniquely identifies the event. Subsequent delivery retries will have the same id":
   // https://docs.recruitee.com/docs/webhooks
@@ -46,7 +47,8 @@ export const recruitee = defineProvider({
     'candidates.get': { docs: `${ref}#candidate.web.candidate-candidate.web.candidate-get-1`, path: '/candidates/{id}',
       notFound: 'null', params: { id: { in: 'path', type: 'integer', required: true } }, result: { candidate } },
     // Adds a candidate by hand, in no job: "the candidate will not receive the auto-confirmation email". `offers` is
-    // left out: it places them in a job's first stage, whose stage actions may run.
+    // left out: it places them in a job's first stage, whose stage actions may run. An account with GDPR AutoConsent
+    // on mails its own candidates near expiry, not this call: "in 30 days we'll have to delete your personal data".
     'candidates.create': { docs: `${docs}/candidates-post`, method: 'POST', kind: 'write', path: '/candidates',
       params: { candidate: { in: 'body', required: true, type: { name: 'string', 'emails?': ['string'], 'phones?': ['string'],
         'links?': ['string'], 'cover_letter?': 'string', 'sources?': ['string'] },
