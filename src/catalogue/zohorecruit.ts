@@ -52,6 +52,7 @@ export const zohorecruit = defineProvider({
       result: { users: [{ id: 'unknown', 'full_name?': 'string', 'email?': 'string', 'status?': 'string', 'confirm?': 'boolean',
         'role?': named, 'profile?': named }] } },
     // A user without the Customize Zoho Recruit permission is answered 403; an organization with no stage, an empty 204.
+    // For an account with applications enabled, the stages and statuses are the default pipeline's.
     'stages.list': { docs: `${ref}/get-all-stages.html`, path: '/settings/stages', paging: 'stages', records: 'stages',
       params: perPage, noContent: 'null', result: { stages: [stage] } },
   },
