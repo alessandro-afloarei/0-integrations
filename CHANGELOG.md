@@ -14,9 +14,9 @@ Nothing here is released yet.
 - Unthread's and Ortto's identify send `{}` as their JSON body, as their pages give that request a JSON object body.
   Nothing an app calls or reads changes.
 - Constant Contact retries a read's 429 once, after a second, unless it is the day's quota (`error_key`
-  `quota_exceeded`), which is still reported at once (`rate_limited`); before, every 429 was reported at once. An app
-  that retried a read's per-second 429 itself may stop: such a read now answers a second later, or fails after the
-  library's one retry.
+  `quota_exceeded`), which is still reported at once (`rate_limited`); before, every 429 was reported at once; a read's
+  408, 5xx or dropped connection is now retried once too. An app that retried a read's per-second 429 itself may stop:
+  such a read now answers a second later, or fails after the library's one retry.
 
 - Breaking: Stripe sends `Stripe-Version: 2026-11-18.endive` on every request. Its sign-in check (`GET /v1/balance`)
   now carries it; an app's own raw calls through the library get this version instead of the account's default. An
