@@ -231,7 +231,7 @@ export type HttpOptions = {
   /** The connection's plain values, for a credential or a base built from them (Aircall's `{apiId}`, Intercom's `{apiHost}`). */
   values?: Values;
   /** The app's OAuth client id, for an `http.headers` value naming `{clientId}` (Deel's `x-client-id`). */
-  clientId?: string;
+  clientId?: string | undefined;
   baseUrl?: string; headers?: Readonly<Record<string, string>>; minIntervalMs?: number;
   /** Runs once per call, before anything is sent (an app's metering); what it throws reaches the caller unchanged. */
   beforeRequest?: (url: URL) => void | Promise<void>;

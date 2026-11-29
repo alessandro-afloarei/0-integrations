@@ -281,11 +281,11 @@ export async function revokeGrant<const E extends Entry>(entry: E, input: { acce
     if ('client' in revoke) {
       const { client } = input;
       if (client === undefined) throw new TypeError('oauth_client_required');
-      // Every URL filled and checked once, before a token is read: plain values and `{clientId}` fill its URL, never
-      // the secret or the token.
-      const { config, clientRevoke } = endpoints(entry, input.values, client.clientId);
+      // Every URL filled and checked with a stand-in id, before the client id or a token is read; then plain values and
+      // `{clientId}` fill its URL, never the secret or the token.
+      const { config } = endpoints(entry, input.values);
       const { client: signed } = revoke;
-      const url = clientRevoke?.href ?? '';
+      const url = endpoints(entry, input.values, client.clientId).clientRevoke?.href ?? '';
       const values: Values = input.values ?? {};
       const headers = filledHeaders(entry, values, false, client.clientId); // checked, as a call's are, before the token is read
       const token = signed.token === 'refresh' ? input.refreshToken : input.accessToken;
@@ -313,8 +313,10 @@ export async function revokeGrant<const E extends Entry>(entry: E, input: { acce
       if (failed) throw failed;
       return;
     }
+    const { client } = input;
+    // The client id is read with the headers, once the base passes.
     const http = createClient(entry, { token: () => Promise.resolve(accessToken ?? ''), fetch: statusFirst(input.fetch ?? defaultFetch(entry)),
-      values: input.values ?? {}, ...input.client && { clientId: input.client.clientId }, ...callBase(entry, revoke.request) });
+      values: input.values ?? {}, get clientId() { return client?.clientId; }, ...callBase(entry, revoke.request) });
     // The base it is sent to, filled and checked as a call checks it (`baseUrl`), then the token, read once.
     const accessToken = http.baseUrl && input.accessToken;
     if (accessToken === undefined) return;

@@ -1251,6 +1251,29 @@ describe('a revoke the app\'s client signs', () => {
     expect(fake.calls).toEqual([]);
   });
 
+  test.each([['a `client` revoke', 'https://auth.test/{tenant}/disconnect'], ['a `client` revoke naming `{clientId}`', 'https://auth.test/{tenant}/{clientId}']])(
+    'hostile: %s given a plain value its URL refuses is refused with zero client id, client secret and token reads and zero requests', async (_, url) => {
+      const pathed = defineProvider({ ...posting, fields: [{ name: 'tenant', title: 'Tenant' }], revoke: { client: { ...posting.revoke.client, url } } });
+      const reads = { clientId: 0, clientSecret: 0, token: 0 };
+      const fake = answering(() => new Response(null, { status: 204 }));
+      await expect(revokeGrant(pathed, { values: { tenant: '..' }, fetch: fake.fetch, get refreshToken() { reads.token += 1; return 'r'; },
+        client: { get clientId() { reads.clientId += 1; return 'id'; }, get clientSecret() { reads.clientSecret += 1; return 's'; } } }))
+        .rejects.toThrow(new TypeError('base_value_invalid: pkced {tenant}'));
+      expect({ ...reads, requests: fake.calls.length }).toEqual({ clientId: 0, clientSecret: 0, token: 0, requests: 0 });
+    });
+
+  test('hostile: a revoke sent as a request whose headers name `{clientId}`, given a plain value its base refuses, is refused with zero client id, client secret and token reads and zero requests', async () => {
+    const headed = defineProvider({ id: 'headed', name: 'Headed', fields: [{ name: 'tenant', title: 'Tenant' }],
+      auth: [{ kind: 'oauth2', authorizeUrl: 'https://auth.test/authorize', tokenUrl: 'https://auth.test/token' }],
+      http: { baseUrl: 'https://api.auth.test/{tenant}', headers: { 'x-client-id': '{clientId}' } }, revoke: { request: { method: 'POST', path: '/revoke' } } });
+    const reads = { clientId: 0, clientSecret: 0, token: 0 };
+    const fake = answering(() => new Response(null, { status: 204 }));
+    await expect(revokeGrant(headed, { values: { tenant: '..' }, fetch: fake.fetch, get accessToken() { reads.token += 1; return 'a'; },
+      client: { get clientId() { reads.clientId += 1; return 'id'; }, get clientSecret() { reads.clientSecret += 1; return 's'; } } }))
+      .rejects.toThrow(new TypeError('base_value_invalid: headed {tenant}'));
+    expect({ ...reads, requests: fake.calls.length }).toEqual({ clientId: 0, clientSecret: 0, token: 0, requests: 0 });
+  });
+
   test('the client id is one encoded path segment', async () => {
     const fake = answering(() => new Response(null, { status: 204 }));
     await revokeGrant(deleting, { ...grant, client: { clientId: 'a/b', clientSecret: 's' }, fetch: fake.fetch });
