@@ -43,3 +43,20 @@ test("a download cut midway rejects the caller's read with `terminated`, never a
   await expect(answer.arrayBuffer()).rejects.toThrow('terminated');
   expect(world.seen).toHaveLength(1);
 });
+
+test("the caller's signal stops a download's body after it was handed over: the read rejects with the abort, and the socket closes", async () => {
+  let closed: () => void = () => undefined;
+  const socketClosed = new Promise<void>(resolve => { closed = resolve; });
+  world.script(() => true, (request, response) => {
+    request.socket.once('close', () => { closed(); });
+    response.writeHead(200, { 'content-length': String(1024 * 1024) });
+    response.write(Buffer.alloc(1024));
+  });
+  const controller = new AbortController();
+  const answer = await client(stored, { token: 'k', fetch: world.fetch }).objects.download({ path: 'a.bin' }, { signal: controller.signal });
+  const reading = answer.arrayBuffer();
+  controller.abort(new Error('stopped by the app'));
+  await expect(reading).rejects.toThrow('stopped by the app');
+  await expect(socketClosed).resolves.toBeUndefined();
+  expect(world.seen).toHaveLength(1);
+});
