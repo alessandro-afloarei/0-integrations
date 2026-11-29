@@ -235,7 +235,7 @@ export async function refreshGrant<const E extends Entry>(entry: E, client: OAut
   const c = context(entry, client, input ?? {}, true, urls);
   // oauth4webapi sets `refresh_token` and `grant_type` after these: the engine's own are never replaced.
   const additionalParameters = { ...repeat.includes('scope') && { scope: askedScope(entry, c.config.scopeSeparator) },
-    ...repeat.includes('redirect_uri') && { redirect_uri: redirectUri ?? '' } };
+    ...typeof redirectUri === 'string' && repeat.includes('redirect_uri') && { redirect_uri: redirectUri } };
   const secrets = [...c.secrets, refreshToken];
   const response = await send(c, entry, secrets, () => oauth.refreshTokenGrantRequest(c.as, c.client, c.auth, refreshToken, { ...c.options, additionalParameters }));
   try {

@@ -345,8 +345,7 @@ export function fakeProvider<const E extends Entry>(entry: E, data: { key: strin
     routes.push(route('GET', target(new URL(filledBase(entry, { ...values, clientId }, urls.authorize))), '', ({ query }) => {
       const { client_id: id, redirect_uri: redirectUri = '', state, code_challenge: challenge, code_challenge_method: method } = query;
       // The scopes the entry asks for, where it asks for any, joined as it declares.
-      const scopes = entry.scopes?.default.join(auth.scopeSeparator ?? ' ') ?? '';
-      if (id !== clientId || !URL.canParse(redirectUri) || (auth.pkce !== false && (method !== 'S256' || !challenge)) || (scopes !== '' && query.scope !== scopes)) {
+      if (id !== clientId || !URL.canParse(redirectUri) || (auth.pkce !== false && (method !== 'S256' || !challenge)) || (asked !== '' && query.scope !== asked)) {
         return Response.json({ error: 'invalid_request' }, { status: 400 });
       }
       consents += 1;
