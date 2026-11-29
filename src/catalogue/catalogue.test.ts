@@ -121,7 +121,7 @@ const RETRY_UNLESS = '`retry.unless` lists one or more conditions, each stating 
 const KEY_THEN_TOKEN = 'the `key` sign-in before the `token` one: the recorder records the first that is not OAuth 2, the key a person pastes';
 const OAUTH_FIRST = 'OAuth 2 first, then the key or token: an entry used whole is its first sign-in, the one providers ask apps for other people to use';
 const OWN_FIRST = "no own `fields`, `http`, `identify` or `save` on the first sign-in: its part is the entry's top level";
-const CLIENT_AUTH = "`clientAuth` is `'basic'` or `'none'`, or left out (the client's id and secret in the body)";
+const CLIENT_AUTH = "`clientAuth` is `'basic'`, `'basicRaw'` or `'none'`, or left out (the client's id and secret in the body)";
 const PUBLIC_PKCE = "a public client (`clientAuth: 'none'`) needs PKCE: leave `pkce` out";
 const REPEAT_NAME = "`repeat` names `scope` and `redirect_uri`, each at most once: a token request sends the engine's own parameters itself";
 const REPEAT_SCOPE = "`repeat: ['scope']` beside a non-empty `scopes.default` and `scopes.requireGranted`: a refresh never names a scope the grant lacks";
@@ -147,7 +147,7 @@ const entrySchema = z.strictObject({
     z.strictObject({ kind: z.literal('key'), send: send.optional(), ...own }),
     z.strictObject({ kind: z.literal('oauth2'), authorizeUrl: https, tokenUrl: https, refreshUrl: https.optional(),
       json: z.literal(true, '`json` is `true` or left out').optional(), pkce: z.literal(false).optional(),
-      clientAuth: z.enum(['basic', 'none'], CLIENT_AUTH).optional(), scopeSeparator: z.literal(',').optional(),
+      clientAuth: z.enum(['basic', 'basicRaw', 'none'], CLIENT_AUTH).optional(), scopeSeparator: z.literal(',').optional(),
       authorizeParams: z.record(z.string(), z.string()).refine(params => !ENGINE_PARAMS.some(name => name in params), OWN_PARAM).optional(), tokenTypes: z.array(z.string()).optional(),
       failed: when.optional(), reusesGrant: z.literal(true).optional(), send: z.custom(item => typeof item !== 'object' || item === null || !('query' in item), OAUTH_SEND).pipe(send).optional(),
       repeat: z.array(z.enum(['scope', 'redirect_uri'], REPEAT_NAME)).refine(names => new Set(names).size === names.length, REPEAT_NAME).optional() })
@@ -1177,8 +1177,12 @@ test.each([{ query: { access_token: '{token}' } }, { basic: ['{token}', ''], que
   expect(entrySchema.safeParse(bad).error?.issues.map(issue => issue.message)).toEqual([OAUTH_SEND]);
 });
 
-test.each(['basic', 'none'])('clientAuth %o passes the schema', value => {
+test.each(['basic', 'basicRaw', 'none'])('clientAuth %o passes the schema', value => {
   expect(entrySchema.safeParse({ ...oauth2, scopes: { default: [] }, auth: [{ ...oauth2.auth[0], clientAuth: value }] }).error).toBeUndefined();
+});
+
+test.each(['basic', 'basicRaw'])('clientAuth %o beside `pkce: false` passes the schema: a confidential client needs no PKCE', value => {
+  expect(entrySchema.safeParse({ ...oauth2, scopes: { default: [] }, auth: [{ ...oauth2.auth[0], clientAuth: value, pkce: false }] }).error).toBeUndefined();
 });
 
 test.each(['', '  '])('a token request whose `token` path is %j fails the schema, with what to fix', token => {

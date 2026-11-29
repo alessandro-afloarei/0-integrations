@@ -26,12 +26,12 @@ export type TokenRequest = { url: Template; body: Readonly<Record<string, Templa
   basic?: readonly [Template, Template]; token?: Path };
 /** `oauth2.refreshUrl`: where a refresh posts (else `tokenUrl`). `json`: the token endpoint, its refresh and an RFC 7009
  * revoke take the parameters as one JSON object instead of a form. `clientAuth`: the client's id and secret go in the
- * body, unless `'basic'` sends them by HTTP Basic; `'none'` is a public client, its id alone in the body and PKCE
- * required. `token`: one declared request gives the token. */
+ * body, unless `'basic'` sends them by HTTP Basic, form-encoded first, or `'basicRaw'` as given; `'none'` is a public
+ * client, its id alone in the body and PKCE required. `token`: one declared request gives the token. */
 export type Auth =
   | { kind: 'key'; send?: Send }
   | { kind: 'oauth2'; authorizeUrl: string; tokenUrl: string; refreshUrl?: string; json?: true; pkce?: false;
-    clientAuth?: 'basic' | 'none'; scopeSeparator?: ','; authorizeParams?: Readonly<Record<string, string>>;
+    clientAuth?: 'basic' | 'basicRaw' | 'none'; scopeSeparator?: ','; authorizeParams?: Readonly<Record<string, string>>;
     tokenTypes?: readonly string[]; failed?: When; reusesGrant?: true;
     /** How the access token goes on a call: a header (its `value` filled) or HTTP Basic; Bearer when left out. Never in
      * the query, beside either or alone. */

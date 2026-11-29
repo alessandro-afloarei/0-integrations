@@ -382,7 +382,7 @@ accepts only a string or a number from them.
 type Auth =
   | { kind: 'key'; send?: Send }
   | { kind: 'oauth2'; authorizeUrl: string; tokenUrl: string; refreshUrl?: string; json?: true; pkce?: false;
-      clientAuth?: 'basic' | 'none'; scopeSeparator?: ','; authorizeParams?: Record<string, string>;
+      clientAuth?: 'basic' | 'basicRaw' | 'none'; scopeSeparator?: ','; authorizeParams?: Record<string, string>;
       tokenTypes?: readonly string[]; failed?: When; reusesGrant?: true; send?: Exclude<Send, { query: unknown }>;
       repeat?: readonly ('scope' | 'redirect_uri')[] }
   | { kind: 'token'; request: TokenRequest; send?: Send };
@@ -426,6 +426,11 @@ type TokenRequest = { url: Template; body: Record<string, Template>; json?: true
   `state`, `code_challenge`, `code_challenge_method`), which the table also refuses there.
 - `oauth2.clientAuth` says how the client authenticates on every request: its id and secret in the body by default,
   or by HTTP Basic with `'basic'`. No error detail echoes the secret or its Basic value, whichever the request sends.
+  `'basicRaw'` is HTTP Basic of the client id and secret as given, not form-encoded first: declared where the
+  provider's page says the header takes the raw value (Remote's "use the raw unencoded value"), or writes the header as
+  `base64(client_id:client_secret)` with no encoding step; a sample's command alone states nothing. A client id holding
+  `:` is refused under it (`client_id_invalid: <entry id>`) before the client secret is read: Basic splits the user
+  from the password at the first colon; the secret may hold one. No error detail holds the raw or the encoded pair.
   `'none'` is a public client (Dynamic Client Registration, a client ID metadata document, or an app registered with
   the provider): every request sends `client_id` in the body and no secret, whatever the app passes; it needs PKCE
   (the table refuses it beside `pkce: false`, and the engine refuses such an entry before anything is sent, a revoke
@@ -497,6 +502,8 @@ type TokenRequest = { url: Template; body: Record<string, Template>; json?: true
     no detail. A 2xx is read whole (an exchange's by oauth4webapi), with no bound. No detail holds a secret field, a body value filled from one, or the
     Basic value sent.
     The request is sent once, never retried: it is no read of the provider's API.
+  - A `token` sign-in's `basic` and a `client` revoke's `basic` are always sent raw; on OAuth 2, `'basic'` form-encodes
+    the pair first, as RFC 6749 section 2.3.1 says.
   - `tokenSource(entry, { secret, values, fetch? })` (from `./oauth`) is the token function `client()` takes: it keeps
     the token until it is passed back as refused or a call comes within 60 seconds of its expiry, or after it (that
     call requests a new one; nothing renews by itself), concurrent calls share one

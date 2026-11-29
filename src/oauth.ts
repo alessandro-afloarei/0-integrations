@@ -12,9 +12,15 @@ export type OAuthClient<E extends Entry = Entry> = E['auth'][0] extends { client
   : { clientId: string; clientSecret: string };
 type AnyClient = { clientId: string; clientSecret?: string }; // an untyped caller's secret for a public client is never sent
 /** @internal The app's client id, checked as a `{clientId}` template checks it (a string, not blank), before a credential
- * is read: an entry whose URLs and headers name none still sends it. */
-export const clientIdOf = (entry: Entry, clientId: unknown): string =>
-  fill('{clientId}', () => (typeof clientId === 'string' ? plainValue({ clientId }, 'clientId') : undefined), entry.id);
+ * is read: an entry whose URLs and headers name none still sends it. Raw Basic splits the user from the password at the
+ * first colon, so under `'basicRaw'` the id holds none (the secret may). */
+export function clientIdOf(entry: Entry, clientId: unknown): string {
+  const id = fill('{clientId}', () => (typeof clientId === 'string' ? plainValue({ clientId }, 'clientId') : undefined), entry.id);
+  if (entry.auth[0].kind === 'oauth2' && entry.auth[0].clientAuth === 'basicRaw' && id.includes(':')) throw new TypeError(`client_id_invalid: ${entry.id}`);
+  return id;
+}
+/** HTTP Basic's value of a user and a password as given (RFC 7617), UTF-8. */
+const basic = (user: string, password: string) => Buffer.from(`${user}:${password}`).toString('base64');
 /** The client with its public id read and checked now and its secret read only when a request needs it, once. */
 const idFirst = (entry: Entry, client: AnyClient): AnyClient => {
   const clientId = clientIdOf(entry, client.clientId);
@@ -128,7 +134,9 @@ function context(entry: Entry, credentials: AnyClient, given: typeof globalThis.
   const clientId = clientIdOf(entry, credentials.clientId); // read once, after the URLs: the id sent is the id kept from any detail
   const client = { client_id: clientId };
   const secret = config.clientAuth === 'none' ? undefined : credentials.clientSecret ?? ''; // read once; a public client has none
-  const auth = secret === undefined ? oauth.None() : (config.clientAuth === 'basic' ? oauth.ClientSecretBasic : oauth.ClientSecretPost)(secret);
+  const auth: oauth.ClientAuth = secret === undefined ? oauth.None() : config.clientAuth === 'basicRaw'
+    ? (_as, { client_id: id }, _body, headers) => { headers.set('authorization', `Basic ${basic(id, secret)}`); }
+    : (config.clientAuth === 'basic' ? oauth.ClientSecretBasic : oauth.ClientSecretPost)(secret);
   return {
     config, as, client, auth, secrets: [secret ?? '', ...basicValues(clientId, secret)],
     options: { [oauth.customFetch]: asRfc6749(config.json ? jsonBodies(fetch) : fetch, config.scopeSeparator ?? ' '), signal: AbortSignal.timeout(entry.http.timeoutMs ?? 30_000) },
@@ -144,7 +152,7 @@ function basicValues(clientId: string, secret: string | undefined): string[] {
   if (secret === undefined) return [];
   const sent = new Headers();
   void oauth.ClientSecretBasic(secret)({ issuer: 'https://client.invalid' }, { client_id: clientId }, new URLSearchParams(), sent);
-  return [Buffer.from(`${clientId}:${secret}`).toString('base64'), sent.get('authorization')?.slice('Basic '.length) ?? ''];
+  return [basic(clientId, secret), sent.get('authorization')?.slice('Basic '.length) ?? ''];
 }
 
 /** A limit or an outage, read by its status and headers alone, as a call's answer with no body and no error rules is (the
@@ -384,12 +392,12 @@ async function sendSigned(entry: Entry, url: string, signed: { method?: 'DELETE'
   secret: (name: string) => boolean, fetch: typeof globalThis.fetch, known: readonly string[]): Promise<{ response: ProviderResponse; secrets: string[] }> {
   const filled = (template: string) => fill(template, read, entry.id);
   const body = Object.fromEntries(Object.entries(signed.body).map(([name, template]) => [name, filled(template)]));
-  const basic = signed.basic && Buffer.from(`${filled(signed.basic[0])}:${filled(signed.basic[1])}`).toString('base64');
-  const secrets = [...known, basic ?? '', ...Object.entries(signed.body)
+  const pair = signed.basic && basic(filled(signed.basic[0]), filled(signed.basic[1]));
+  const secrets = [...known, pair ?? '', ...Object.entries(signed.body)
     .filter(([, template]) => placeholders(template).some(secret)).map(([name]) => body[name] ?? '')];
   const headers = new Headers(sent);
   headers.set('content-type', signed.json ? 'application/json' : 'application/x-www-form-urlencoded;charset=UTF-8');
-  if (basic !== undefined) headers.set('authorization', `Basic ${basic}`);
+  if (pair !== undefined) headers.set('authorization', `Basic ${pair}`);
   try {
     const answer = await fetch(url, { method: signed.method ?? 'POST', headers, redirect: 'manual',
       body: signed.json ? JSON.stringify(body) : new URLSearchParams(body), signal: AbortSignal.timeout(entry.http.timeoutMs ?? 30_000) });

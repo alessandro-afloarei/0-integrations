@@ -87,6 +87,10 @@ const bareSigning = defineProvider({ ...bareBase, auth: [oauthAuth],
   revoke: { client: { url: 'https://{sub}.hosted.test/revoke', body: { token: '{token}', client_id: '{clientId}', client_secret: '{clientSecret}' }, token: 'access' } } });
 const bareRequesting = defineProvider({ ...bareBase, auth: [oauthAuth], revoke: { request: { method: 'POST', path: '/revoke' } } });
 const BLANK_ID = /template_missing: hosted \{clientId\}/u;
+/** Raw Basic client authentication: a colon in the client id would move Basic's split. */
+const raw = defineProvider({ ...hosted, auth: [{ ...oauthAuth, clientAuth: 'basicRaw' }] });
+const COLON_ID = /client_id_invalid: hosted/u;
+const colonClient = { clientId: 'c:x', clientSecret: 's' };
 
 const CB = 'https://app.test/cb';
 type Api = ReturnType<typeof client<typeof keyed>>;
@@ -204,6 +208,15 @@ const cases: Case[] = [
   { name: 'startConnect given a blank client id', run: async w => startConnect(bare, w.wrap({ clientId: '', redirectUri: CB, state: 's', values: { sub: 'acme' } }, 'input')), refused: BLANK_ID },
   { name: 'an OAuth finish given a blank client id', run: async w => finishConnect(bare, w.wrap({ client: { clientId: '', clientSecret: 's' }, code: 'k', redirectUri: CB, codeVerifier: 'v', fetch: w.fetch,
     onRevokeFailed: () => undefined, values: { sub: 'acme' } }, 'input')), refused: BLANK_ID },
+  { name: 'exchangeCode under raw Basic', run: async w => exchangeCode(raw, w.wrap({ clientId: 'c', clientSecret: 's' }, 'client'), w.wrap({ code: 'k', redirectUri: CB, codeVerifier: 'v', fetch: w.fetch, values: { sub: 'acme' } }, 'input')) },
+  { name: 'exchangeCode under raw Basic given a client id holding `:`', run: async w => exchangeCode(raw, w.wrap(colonClient, 'client'), w.wrap({ code: 'k', redirectUri: CB, codeVerifier: 'v', fetch: w.fetch, values: { sub: 'acme' } }, 'input')),
+    refused: COLON_ID },
+  { name: 'refreshGrant under raw Basic given a client id holding `:`', run: async w => refreshGrant(raw, w.wrap(colonClient, 'client'), 'r', w.wrap({ fetch: w.fetch, values: { sub: 'acme' } }, 'input')), refused: COLON_ID },
+  { name: 'an RFC 7009 revoke under raw Basic given a client id holding `:`', run: async w => revokeGrant(raw, w.wrap({ accessToken: 'a', refreshToken: 'r', client: colonClient, fetch: w.fetch, values: { sub: 'acme' } }, 'input')),
+    refused: COLON_ID },
+  { name: 'an OAuth finish under raw Basic given a client id holding `:`', run: async w => finishConnect(raw, w.wrap({ client: colonClient, code: 'k', redirectUri: CB, codeVerifier: 'v', fetch: w.fetch,
+    onRevokeFailed: () => undefined, values: { sub: 'acme' } }, 'input')), refused: COLON_ID },
+  { name: 'startConnect under raw Basic given a client id holding `:`', run: async w => startConnect(raw, w.wrap({ clientId: 'c:x', redirectUri: CB, state: 's', values: { sub: 'acme' } }, 'input')), refused: COLON_ID },
   { name: 'a token finish whose header has a name the transport refuses', run: async w => finishConnect(mintedHeaded, w.wrap({ secret: { clientSecret: 's' }, fetch: w.fetch, values: { region: 'eu' } }, 'input')),
     refused: /invalid header name|request_failed/u },
 ];
@@ -497,6 +510,23 @@ describe('what a step sends is what it read once, and checked, before a secret',
     const refused = { ...reads, requests: http.calls.length };
     await expect(exchangeCode(hosted, app, input(CB, Symbol('k')))).rejects.toThrow(TypeError);
     expect({ refused, ...reads, requests: http.calls.length }).toEqual({ refused: { verifier: 0, code: 0, secret: 0, requests: 0 }, verifier: 1, code: 1, secret: 0, requests: 0 });
+  });
+
+  it("hostile: under raw Basic a client id holding `:` is refused, and a getter id that answers one after its check sends the id checked: an exchange, a refresh, an RFC 7009 revoke and a finish with zero verifier, code, secret and token reads and zero requests refused, then one id read and one secret read a step, the token requests' Basic the id checked, and five requests", async () => {
+    const http = answering();
+    const reads = { id: 0, verifier: 0, code: 0, secret: 0, token: 0 };
+    let ids: string[] = [];
+    const app = { get clientId() { reads.id += 1; return ids.shift() ?? 'c:x'; }, get clientSecret() { reads.secret += 1; return 's'; } };
+    const code = () => ({ get code() { reads.code += 1; return 'k'; }, get codeVerifier() { reads.verifier += 1; return 'v'; }, redirectUri: CB, values: { sub: 'acme' }, fetch: http.fetch });
+    const revoke = () => ({ client: app, get refreshToken() { reads.token += 1; return 'r'; }, values: { sub: 'acme' }, fetch: http.fetch });
+    const steps = [() => exchangeCode(raw, app, code()), () => refreshGrant(raw, app, 'r', { values: { sub: 'acme' }, fetch: http.fetch }),
+      () => revokeGrant(raw, revoke()), () => finishConnect(raw, Object.assign(code(), { client: app, onRevokeFailed: () => undefined }))];
+    for (const step of steps) await expect(step()).rejects.toThrow(new TypeError('client_id_invalid: hosted'));
+    const refused = { ...reads, requests: http.calls.length };
+    for (const step of steps) { ids = ['c', 'c:x']; await step(); }
+    expect({ refused, ...reads, requests: http.calls.length, sent: [...new Set(http.calls.map(sent => sent.headers.authorization))] })
+      .toEqual({ refused: { id: 4, verifier: 0, code: 0, secret: 0, token: 0, requests: 0 }, id: 8, verifier: 2, code: 2, secret: 4, token: 1, requests: 5,
+        sent: [`Basic ${Buffer.from('c:s').toString('base64')}`, 'Bearer a'] }); // the finish's identify carries the token
   });
 
   it('a getter-backed client secret is read once a refresh, and a rotated one is sent by the next: two secret reads and two requests', async () => {
