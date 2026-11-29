@@ -13,7 +13,7 @@ export const mux = defineProvider({
   categories: ['storage'],
   fields: [{ name: 'tokenId', title: 'Access token ID' },
     { name: 'tokenSecret', title: 'Access token secret', secret: true,
-      help: 'An access token of the environment to connect, made by an admin in Settings > Access Tokens, with Mux Video Read and Write: the narrowest that creates assets and direct uploads; it can also delete them. Mux lets a token go only to "your employees or other authorized agents": keep it on your server.' }],
+      help: 'An access token of the environment to connect, made by an admin in Settings > Access Tokens, with Mux Video Read and Write, which creating an asset or a direct upload needs and which can also delete assets; Read alone where the app only lists and reads assets. Mux lets a token go only to "your employees or other authorized agents": keep it on your server.' }],
   auth: [{ kind: 'key', send: { basic: ['{tokenId}', '{tokenSecret}'] } }],
   // A full bucket answers 429, to be retried "after your request bucket starts to refill"; buckets refill every second.
   http: { baseUrl: 'https://api.mux.com', retry: {} },
