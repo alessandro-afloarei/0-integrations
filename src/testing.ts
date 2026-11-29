@@ -280,7 +280,7 @@ export function fakeProvider<const E extends Entry>(entry: E, data: { key: strin
   // One route per method and path: of its operations, one whose required path, query, body, form and header parameters
   // the call all carries and whose literals all hold in it, the most literals first, then the most required parameters.
   // A call that fits none is 400, as a provider refuses it, unless it is identify's own: on its route, at its query, and
-  // breaking no body or header literal of an operation there.
+  // breaking no body, form or header literal of an operation there, nor carrying part of one's body.
   for (const [method, path] of paths.filter(([method, path], at) => paths.findIndex(([m, p]) => m === method && p === path) === at)) {
     const identifies = identify !== undefined && identify.base === undefined && identify.graphql === undefined
       && method === (identify.method ?? 'GET') && path === (identify.path ?? '');
@@ -299,8 +299,10 @@ export function fakeProvider<const E extends Entry>(entry: E, data: { key: strin
         });
         const sent = Object.fromEntries(args.map(([name, , , value]) => [name, value]));
         const held = literalsHeld(Object.fromEntries(args.map(([name, param, type]) => [param.required ? name : `${name}?`, type])), sent);
-        const breaks = literalsHeld(Object.fromEntries(args.filter(([, param]) => param.in === 'body' || param.in === 'header')
-          .map(([name, , type]) => [`${name}?`, type])), sent) < 0;
+        // Identify sends no body, so a call carrying one of the operation's body or form parameters must hold its required ones.
+        const carried = args.some(([, param, , value]) => (param.in === 'body' || param.in === 'form') && value !== undefined);
+        const breaks = literalsHeld(Object.fromEntries(args.filter(([, param]) => param.in === 'body' || param.in === 'form' || param.in === 'header')
+          .map(([name, param, type]) => [carried && param.required && param.in !== 'header' ? name : `${name}?`, type])), sent) < 0;
         return [held, held < 0 ? 0 : params.filter(([, param]) => param.required).length, answer, breaks] as const;
       });
       const [held, , answer] = candidates.reduce((best, next) => (next[0] > best[0] || (next[0] === best[0] && next[1] > best[1]) ? next : best));
