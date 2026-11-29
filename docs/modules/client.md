@@ -188,7 +188,8 @@ An operation's dotted id is a path on the client: `'pages.markdown'` is `api.pag
   `signal` the body. A download its provider redirects to another origin (a signed storage host) follows that hop with
   no credential and none of the call's headers, through the address guard unless the app passes its own `fetch`
   (a query credential's name its `Location` repeats is dropped; a `Location` holding the credential in any form the
-  request sent it, the token or a Basic pair's base64 among them, raw, encoded again, decoded or in another case, is
+  request sent it, the token or a Basic pair's base64 among them, raw, encoded again, decoded or in another case, compared
+  as bytes (non-ASCII text by its UTF-8 and, where a header carried it, its one-byte form), is
   refused), sent
   once: an error that other host answers, or any rejection of that hop's fetch (a transport failure, or whatever an
   app's own fetch throws) but the address guard's refusal and the caller's abort, is `request_failed`, detail

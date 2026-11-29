@@ -1042,9 +1042,13 @@ type Shape = 'string' | 'integer' | 'number' | 'boolean' | 'unknown' | 'bytes' |
   URL holds it and as a host decodes it), in its query, its path, after its `#` or in its host, is `redirect_refused`,
   nothing sent there. The forms are read back as sent, after `Headers` and the URL serializer took them (a header value
   trimmed, a query value encoded), never from the kind of sign-in, so a new way of sending a credential is covered as it
-  is added. The `Location` is compared raw against the raw forms, and, in one normalisation applied to both sides
-  (percent-decoded until stable, four times at most; case-folded; each `+` a space; surrounding whitespace and a base64
-  padding dropped), against the forms normalised the same way; a form that is empty once normalised is skipped. The hop is `https` with no username or password,
+  is added. The `Location` is compared raw against the raw forms, and, in one normalisation applied to both sides,
+  against the forms normalised the same way, as BYTES, never as text: each byte sequence a string stands for (its
+  UTF-8, as a URL encodes it, and, when every character is one byte, those bytes, as a header carries it), each `%XX`
+  then the byte XX, until stable, four passes at most (an invalid escape, `%zz` or a lone `%`, kept as its bytes); in
+  one case (valid UTF-8 as its text's lower case, `É` as `é`, any other bytes each ASCII letter's); each `+` a space;
+  surrounding ASCII whitespace and a base64 padding dropped. A form whose bytes
+  are found inside the `Location`'s is refused; a form that is empty once normalised is skipped. The hop is `https` with no username or password,
   goes through the address guard unless the app passes its own `fetch` (a blocked address literal is refused whatever
   fetch sends it), and counts toward the five hops; once a hop has
   left the origin, no later hop carries the credential, even one that comes back. Such a hop is sent once, never

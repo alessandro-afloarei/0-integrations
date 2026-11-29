@@ -2127,6 +2127,41 @@ describe("a download's redirect to another origin", () => {
       expect({ ...reads, requests: fake.calls.length }).toEqual({ token: 1, requests: 1 });
     });
 
+  // A credential holding non-ASCII text, with and without an escape, echoed raw (a header's text is one byte a
+  // character: its UTF-8 bytes, or the one byte a header carried each character in), as a URL encodes it (UTF-8, in
+  // either hex case), encoded twice, and as its one-byte form encoded: each is compared as the bytes it stands for.
+  const lowerHex = (text: string) => text.replace(/%[0-9A-F]{2}/gu, escape => escape.toLowerCase());
+  const oneByte = (value: string) => /^[\0-\xff]*$/u.test(value);
+  const latin1 = (text: string) => [...Buffer.from(text, 'latin1')].map(byte => `%${byte.toString(16).padStart(2, '0')}`).join('');
+  const wide = ['clé', 'clé%2Fx', '秘密', '秘密%2Fx', '🔑key', '🔑%2Fkey'];
+  const echoes = (value: string) => [['raw, its UTF-8 bytes', Buffer.from(value, 'utf8').toString('latin1')], ['UTF-8 encoded', encodeURIComponent(value)],
+    ['UTF-8 encoded, lower hex', lowerHex(encodeURIComponent(value))], ['encoded twice', encodeURIComponent(encodeURIComponent(value))],
+    ['in upper case, raw', Buffer.from(value.toUpperCase(), 'utf8').toString('latin1')], ['in upper case, UTF-8 encoded', encodeURIComponent(value.toUpperCase())],
+    ...oneByte(value) ? [['raw, one byte a character', value], ['its one-byte form encoded', latin1(value)]] : []] as [string, string][];
+  test.each(Object.keys(sending).flatMap(place => wide.filter(value => place === 'a query' || oneByte(value))
+    .flatMap(value => echoes(value).map(([how, held]) => [place, value, how, held] as const))))(
+    "R4, hostile: a download sending its credential in %s as %j, moved away by a Location holding it %s (%s), is redirect_refused, nothing sent there: one token read, one request", async (place, value, _how, held) => {
+      const reads = { token: 0 };
+      const token = () => { reads.token += 1; return Promise.resolve(value); };
+      const fake = routes(moved(`https://signed.files.test/x?t=${held}`));
+      await expect(client(sending[place as keyof typeof sending], { token, fetch: fake.fetch }).items.download({ id: 'i1' }))
+        .rejects.toThrow(new ProviderHttpError('request_failed', null, 'redirect_refused'));
+      expect({ ...reads, requests: fake.calls.length }).toEqual({ token: 1, requests: 1 });
+    });
+
+  test("R4, hostile: an invalid escape is kept as its bytes, never thrown on: a credential holding `%zz` or a lone `%` moved by a Location holding it encoded is redirect_refused, one request; a Location holding them beside none of the forms is followed, two: one token read each", async () => {
+    for (const [value, location, refused] of [['k%zz1', 'https://signed.files.test/x?t=k%25zz1', true], ['k1%', 'https://signed.files.test/x?t=K1%2525', true],
+      ['tok3n', 'https://signed.files.test/x?t=%zz%&u=%', false]] as const) {
+      const reads = { token: 0 };
+      const token = () => { reads.token += 1; return Promise.resolve(value); };
+      const fake = routes(moved(location));
+      const download = client(drive, { token, fetch: fake.fetch }).items.download({ id: 'i1' });
+      if (refused) await expect(download).rejects.toThrow(new ProviderHttpError('request_failed', null, 'redirect_refused'));
+      else await expect((await download).text()).resolves.toBe('bytes');
+      expect({ ...reads, requests: fake.calls.length }).toEqual({ token: 1, requests: refused ? 1 : 2 });
+    }
+  });
+
   test('R4: a Location holding none of the forms sent is followed, a credential that is whitespace or an escape of it alone included: one token read, two requests each', async () => {
     for (const [entry, value, location] of [[drive, 'a%2Fb', 'https://signed.files.test/x?t=a%2Fc'], [plain, 'tok3n', 'https://signed.files.test/x?t=tok3m'],
       [keyQueried, 'a b', 'https://signed.files.test/x?t=a-b']] as const) {

@@ -71,16 +71,42 @@ async function retryBody(response: Response, timeoutMs: number): Promise<string 
   }
 }
 
-/** Text as a host reads it: each `%XX` its byte, the bytes as UTF-8 (a header's and a URL's text is Latin-1 code units). */
-const decoded = (text: string) => Buffer.from(text.replace(/%([0-9a-f]{2})/giu, (_, hex: string) => String.fromCharCode(Number.parseInt(hex, 16))), 'latin1').toString('utf8');
-/** The one normalisation a foreign `Location` and the credential's forms are compared in: percent-decoded until stable
- * (four times at most: `%252F` is `/`), case-folded, each `+` a space (as a query is read), without surrounding
- * whitespace or a base64 padding. */
-const normal = (text: string) => {
-  let out = text;
-  for (let pass = 0; pass < 4 && /%[0-9a-f]{2}/iu.test(out); pass++) out = decoded(out);
-  return out.toLowerCase().replaceAll('+', ' ').trim().replace(/=+$/u, '');
-};
+/** Bytes with each `%XX` the byte XX; an escape that is no `%` and two hex digits (`%zz`, a lone `%`) kept as its bytes. */
+function unescaped(bytes: Buffer): Buffer {
+  const out: number[] = [];
+  for (let at = 0; at < bytes.length; at++) {
+    const hex = bytes.subarray(at + 1, at + 3).toString('latin1');
+    if (bytes[at] === 0x25 && /^[0-9a-f]{2}$/iu.test(hex)) {
+      out.push(Number.parseInt(hex, 16));
+      at += 2;
+    } else out.push(bytes[at] ?? 0);
+  }
+  return Buffer.from(out);
+}
+const asciiSpace = (byte: number | undefined) => byte === 0x20 || (byte !== undefined && byte >= 0x09 && byte <= 0x0d);
+const UTF8 = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
+/** Bytes in one case: valid UTF-8 as its text's lower case (`É` is `é`), any other each ASCII letter's. */
+function lowered(bytes: Buffer): Buffer {
+  try {
+    return Buffer.from(UTF8.decode(bytes).toLowerCase(), 'utf8');
+  } catch {
+    return Buffer.from(bytes.map(byte => (byte >= 0x41 && byte <= 0x5a ? byte + 0x20 : byte)));
+  }
+}
+/** The one normalisation a foreign `Location` and the credential's forms are compared in, as BYTES, never as text: each
+ * byte sequence a string stands for (its UTF-8, as a URL encodes it, and, when every code unit is one byte, those bytes,
+ * as a header carries it), percent-decoded byte by byte until stable (four passes at most: `%252F` is `/`), in one case
+ * (`lowered`), each `+` a space (as a query is read), without surrounding ASCII whitespace or a base64 padding. */
+const normal = (text: string): Buffer[] => [Buffer.from(text, 'utf8'), ...(/^[\0-\xff]*$/u.test(text) ? [Buffer.from(text, 'latin1')] : [])].map(bytes => {
+  let out: Buffer = bytes;
+  for (let pass = 0, next = unescaped(out); pass < 4 && !next.equals(out); pass++, next = unescaped(out)) out = next;
+  const folded = Buffer.from(lowered(out).map(byte => (byte === 0x2b ? 0x20 : byte)));
+  let [start, end] = [0, folded.length];
+  while (start < end && asciiSpace(folded[start])) start++;
+  while (end > start && asciiSpace(folded[end - 1])) end--;
+  while (end > start && folded[end - 1] === 0x3d) end--;
+  return folded.subarray(start, end);
+});
 
 const MAX_REDIRECTS = 5;
 /** The statuses a read is retried after: a 429, a 408 (the server's request timeout) and the passing server failures
@@ -517,7 +543,7 @@ export function createClient(entry: Entry, input: HttpOptions, beforeSave = fals
     const pairs = home.search.slice(1).split('&');
     const forms = [bearer, ...headed === undefined ? [] : [headed, headed.slice(headed.indexOf(' ') + 1)],
       ...query.flatMap(([name]) => [home.searchParams.get(name) ?? '', ...pairs.filter(pair => new URLSearchParams(pair).has(name)).map(pair => pair.slice(pair.indexOf('=') + 1))])]
-      .map(form => [form, normal(form)] as const).filter(([, folded]) => folded !== '');
+      .map(form => [form, normal(form).filter(bytes => bytes.length > 0)] as const).filter(([, folded]) => folded.length > 0);
     // A download's hop that has left the origin, and every hop after it, even one that comes back: a bodiless GET with
     // no header at all, sent once by the app's own fetch, else through the address guard.
     const away = { ...prepared, method: 'GET' as const, headers: new Headers(), body: undefined, limit: 0 };
@@ -545,10 +571,10 @@ export function createClient(entry: Entry, input: HttpOptions, beforeSave = fals
       }
       left ||= next.origin !== start.origin;
       // A Location away that holds the credential in any form it was sent, anywhere: raw against raw, and normalised
-      // against normalised (encoded again, decoded, in any case): no hop can strip it.
+      // against normalised, byte for byte (encoded again, decoded, in any case, in any byte form): no hop can strip it.
       const texts = [next.href, response.headers.get('location') ?? ''];
-      const folded = texts.map(normal);
-      if (left && forms.some(([raw, form]) => texts.some(text => text.includes(raw)) || folded.some(text => text.includes(form)))) {
+      const folded = texts.flatMap(normal);
+      if (left && forms.some(([raw, readings]) => texts.some(text => text.includes(raw)) || folded.some(bytes => readings.some(form => bytes.includes(form))))) {
         throw new ProviderHttpError('request_failed', null, 'redirect_refused');
       }
       url = next;
