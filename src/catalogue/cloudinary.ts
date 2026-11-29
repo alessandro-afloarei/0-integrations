@@ -1,9 +1,9 @@
 import { defineProvider } from '../catalogue.js';
 
-/** Cloudinary: a product environment's API key and secret as HTTP Basic (https://cloudinary.com/documentation/admin_api#overview).
- * The environment's root key has full administrative permissions; another key does what its role allows. Assets answer
- * `url` and `secure_url` (the delivery links, public for the `upload` type), `derived` assets, an upload `eager`,
- * `signature` and `api_key`: none is declared. OAuth 2 is in beta, its scope names not stated. */
+/** Cloudinary: a product environment's key and secret as HTTP Basic (the root key has full administrative permissions).
+ * Assets answer `url`, `secure_url` and `derived` links, none declared; OAuth 2 is in beta, its scope names not stated.
+ * No upload: the pages put a REST upload's delivery type in the path or a form field; one sent as `upload` is public:
+ * https://cloudinary.com/documentation/upload_parameters#delivery_types */
 const ref = 'https://cloudinary.com/documentation/admin_api';
 const hosts = ['api.cloudinary.com', 'api-eu.cloudinary.com', 'api-ap.cloudinary.com'] as const;
 const asset = { asset_id: 'string', 'public_id?': 'string', 'resource_type?': 'string', 'type?': 'string', 'format?': 'string',
@@ -16,7 +16,7 @@ export const cloudinary = defineProvider({
     help: 'The US by default; an Enterprise account set up in the EU or Asia Pacific uses its own.' },
   { name: 'cloudName', title: 'Cloud name', help: 'The product environment\'s cloud name, on the API Keys page of the Console Settings.' },
   { name: 'apiKey', title: 'API key',
-    help: 'A key of the product environment (not its root key, which has full administrative permissions) whose role holds only what the app does, such as View all folders and assets, Create folders in all locations and Upload assets.' },
+    help: 'A key of the product environment, not its root key (which has full administrative permissions). Custom roles are Enterprise only: there, give it one with only View all folders and assets and Create folders in all locations. On other plans the narrowest system role that creates folders is the legacy Editor ("All legacy Contributor permissions, plus moderate, delete, and download all assets, and create folders"), which also moves, renames and overwrites assets and changes their access control.' },
   { name: 'apiSecret', title: 'API secret', secret: true, help: 'The secret paired with that key.' }],
   auth: [{ kind: 'key', send: { basic: ['{apiKey}', '{apiSecret}'] } }],
   http: { baseUrl: 'https://{apiHost}/v1_1/{cloudName}', host: hosts },
@@ -42,18 +42,5 @@ export const cloudinary = defineProvider({
     'folders.create': { docs: `${ref}#create_folder`, method: 'POST', kind: 'write', path: '/folders/{folder}',
       params: { folder: { in: 'path', type: 'string', required: true, segments: true, description: 'The full path of the new folder, such as `product/test`.' } },
       result: { 'success?': 'boolean', 'path?': 'string', 'name?': 'string' } },
-    // Adds an asset Cloudinary fetches from the address given, as given (credentials in the URL included). With no public
-    // id it gets a random one; with `overwrite: false` an asset already at its id answers at once, unchanged.
-    // `authenticated` keeps the original and its derived versions behind signed URLs (`upload`, the default, is public).
-    // What the call sends wins over an upload preset's; the rest comes from the account's default preset:
-    // https://cloudinary.com/documentation/upload_presets#upload_preset_precedence
-    'resources.create': { docs: 'https://cloudinary.com/documentation/image_upload_api_reference#upload', method: 'POST', kind: 'write',
-      path: '/{resourceType}/upload',
-      params: { resourceType: { in: 'path', type: 'string', required: true, enum: ['image', 'raw', 'video', 'auto'] },
-        file: { in: 'form', type: 'string', required: true, description: 'The http or https address of the file, which Cloudinary fetches.' },
-        overwrite: { in: 'form', type: false, required: true, description: 'An asset already at the same public id is never replaced.' },
-        type: { in: 'form', type: 'authenticated', required: true, description: 'The original and its derived versions are reached only through signed URLs.' },
-        asset_folder: { in: 'form', type: 'string', description: 'The folder to place it in, the root by default.' } },
-      result: asset },
   },
 });
