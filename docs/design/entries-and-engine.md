@@ -546,7 +546,10 @@ the same lookup, where `{id}` is the id already found: `'Portal {id}'`.
   own base needs the connection's `values`, which `revokeGrant` takes; without them it fails closed (`template_missing`)
   with nothing sent. Its answer is read as a call's, but a 3xx it does not follow, a 429 and a 5xx by their status
   alone, before the body, as a `client` revoke's are: never done, whatever code the body names.
-- Identify's request and a request revoke take `json` as an operation does.
+- Identify's request and a request revoke on a path with a `method` other than GET may take `json`: it is sent `{}`.
+  The table test refuses one on a GET or a GraphQL call. Only operations are checked at run time (`json_unplaced`): on
+  an app's own entry, `json` on a GET identify or revoke fails before anything is sent (fetch takes no body on a GET),
+  and on a GraphQL call it is not read.
 - With no `id`, identify is only a credential check. There is no separate `verify`: none of the 17 providers needs
   the two apart.
 - Only the paths an entry names leave the token answer. Nothing else of it is returned or stored.
@@ -843,7 +846,7 @@ for `standard`.
 ```ts
 type Operation = ({ method?: Method; path: Template } | { graphql: string }) & { docs?: string;
   kind?: 'read' | 'write' | 'delete'; params?: Record<string, Param>; result?: Shape; records?: Path;
-  paging?: string; notFound?: 'null'; base?: string; anyOf?: readonly (readonly Path[])[]; json?: true };
+  paging?: string; notFound?: 'null'; anyOf?: readonly (readonly Path[])[]; json?: true };
 type Param = { in: 'path' | 'query' | 'body' | 'form' | 'variables' | 'header'; type: Shape; required?: true;
   nullable?: true; enum?: readonly string[]; description?: string };
 type Shape = 'string' | 'integer' | 'number' | 'boolean' | 'unknown' | (string & {}) | boolean
