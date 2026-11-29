@@ -24,7 +24,7 @@ import { zoom } from './catalogue/zoom.js';
 import { client } from './client.js';
 import { finishConnect, startConnect } from './connect.js';
 import { GrantRevoked, ProviderHttpError } from './errors.js';
-import { authorizeUrl, exchangeCode, pkcePair, refreshGrant, requestToken, revokeGrant, tokenSource } from './oauth.js';
+import { authorizeUrl, exchangeCode, pkcePair, refreshGrant, requestToken, revokeGrant, tokenSource, type Grant } from './oauth.js';
 import { checkCredentialStore, fakeDelivery, fakeFetch, fakeProvider, kitValues, memoryStores, respondFrom, sequence, type FakeCall } from './testing.js';
 import type { Sealed } from './vault.js';
 import { challengeAnswer, deliveryId, eventIds, verifyWebhook } from './webhooks.js';
@@ -1036,6 +1036,22 @@ describe("the fake's authorize step", () => {
     const [[first, one], [second, two]] = grants as [[string, string], [string, string]];
     expect(await Promise.all([refreshed(first, one), refreshed(second, two), refreshed(first, two), refreshed(second, one)]))
       .toEqual(['refreshed', 'refreshed', 'revoked', 'revoked']);
+  });
+
+  test("a revoke the client signs is accepted for each refresh token the fake issued: two grants, two revokes, both done", async () => {
+    const signing = defineProvider({ id: 'signing', name: 'Signing', scopes: { default: [] },
+      auth: [{ kind: 'oauth2', authorizeUrl: 'https://id.signing.test/authorize', tokenUrl: 'https://id.signing.test/token' }],
+      revoke: { client: { url: 'https://id.signing.test/revoke', token: 'refresh', body: { token: '{token}', client_id: '{clientId}', client_secret: '{clientSecret}' } } },
+      http: { baseUrl: 'https://api.signing.test' }, identify: { request: { path: '/me' }, id: 'id' } });
+    const http = fakeFetch(fakeProvider(signing, { key: 'k' }));
+    const grants: Grant[] = [];
+    for (const state of ['a', 'b']) {
+      const begun = await startConnect(signing, { clientId: 'kit-client', redirectUri, state });
+      const { code } = await authorize(http.fetch, begun.url);
+      grants.push((await finishConnect(signing, { client, code: code ?? '', codeVerifier: begun.codeVerifier, redirectUri, fetch: http.fetch, onRevokeFailed: () => undefined })).secret);
+    }
+    const revoked = (grant: Grant) => revokeGrant(signing, { ...grant, client, fetch: http.fetch }).then(() => 'done', (error: unknown) => String(error));
+    expect([grants.map(grant => grant.refreshToken), await Promise.all(grants.map(revoked))]).toEqual([['kit-refresh', 'kit-refresh-2'], ['done', 'done']]);
   });
 
   test('each authorization issues its own code, granted once to its own verifier', async () => {

@@ -391,15 +391,14 @@ export function fakeProvider<const E extends Entry>(entry: E, data: { key: strin
         return tokenAnswer({ access_token: key, token_type: 'bearer', refresh_token: refreshToken, expires_in: expiresIn, ...scope });
       }, true));
     }
-    // A revoke the client signs: its declared method and URL, answered 204 to the request the engine builds for the kit's
-    // grant and the good client, as a token request is compared.
+    // A revoke the client signs: its declared method and URL, answered 204 to the request the engine builds for one of the
+    // kit's grants (each refresh token it issued) and the good client, as a token request is compared.
     const signed = entry.revoke !== undefined && 'client' in entry.revoke ? entry.revoke.client : undefined;
     if (signed !== undefined) {
-      let expected: Promise<string> | undefined;
       routes.push(route(signed.method ?? 'POST', target(new URL(filledBase(entry, { ...values, clientId }, signed.url))), '', async (_call, sent) => {
-        const built = await (expected ??= captured(entry, fetch => revokeGrant(entry as Entry, { accessToken: key, refreshToken: 'kit-refresh',
-          client: { clientId, clientSecret }, values, fetch })));
-        if (await signature(entry, sent) !== built) return Response.json({ error: 'invalid_client' }, { status: 401 });
+        const built = await Promise.all([...new Set(['kit-refresh', ...grantedTo.keys()])].map(refreshToken => captured(entry, fetch => revokeGrant(entry as Entry,
+          { accessToken: key, refreshToken, client: { clientId, clientSecret }, values, fetch }))));
+        if (!built.includes(await signature(entry, sent))) return Response.json({ error: 'invalid_client' }, { status: 401 });
         return new Response(null, { status: 204 });
       }, true));
     }

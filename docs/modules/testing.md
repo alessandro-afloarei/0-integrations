@@ -48,8 +48,8 @@ password); for an OAuth 2 entry, the access token its token URL gives.
   - The revoke URL answers 200 to a request naming a `token`, and 400 `{ "error": "invalid_request" }` to one naming
     none; on a revoke URL that is also the token or refresh URL, a request with a `grant_type` is that grant. A revoke
     the entry sends as a request (Slack's) carries the credential, as identify does, and is answered `{}`. A revoke the
-    app's client signs (GitHub's) answers 204 at its method and URL to the request the engine sends for the kit's grant
-    and `client`, compared as a `token` entry's request is (Basic, content type, the entry's own headers, body); another
+    app's client signs (GitHub's) answers 204 at its method and URL to the request the engine sends for one of the kit's
+    grants (each refresh token it issued) and `client`, compared as a `token` entry's request is (Basic, content type, the entry's own headers, body); another
     is 401 `{ "error": "invalid_client" }`.
 - Each operation is routed by its method and path (each `{name}` one segment, decoded into
   `call.path`), or for GraphQL by its query. When two paths match a request, the one whose first differing segment is
