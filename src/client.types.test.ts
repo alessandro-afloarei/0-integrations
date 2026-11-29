@@ -2,6 +2,7 @@ import { expect, expectTypeOf, test } from 'vitest';
 import { defineProvider, signInWith, type Entry } from './catalogue.js';
 import { aircall } from './catalogue/aircall.js';
 import { attio } from './catalogue/attio.js';
+import { deel } from './catalogue/deel.js';
 import { intercom } from './catalogue/intercom.js';
 import { metabase } from './catalogue/metabase.js';
 import { paypal } from './catalogue/paypal.js';
@@ -195,7 +196,22 @@ async function tokenFinish(clientSecret: string, password: string, host: string,
   await finishConnect(paypal, { secret: { clientSecret }, values: { clientId: 'c' } });
 }
 
+// The app's client id goes with an OAuth 2 sign-in whose headers name it, never with the key, and is a string.
+const clientIds = () => {
+  // @ts-expect-error Deel's OAuth 2 calls carry `x-client-id`: the client needs the app's client id
+  client(deel, { token: 't' });
+  client(deel, { token: 't', clientId: 'app' });
+  client(signInWith(deel, 'key'), { token: 't' });
+  // @ts-expect-error a key sign-in has no OAuth client
+  client(signInWith(deel, 'key'), { token: 't', clientId: 'app' });
+  // @ts-expect-error a client id is a string
+  client(deel, { token: 't', clientId: 7 });
+  // An entry typed `Entry` may take one.
+  client(deel as Entry, { token: 't', clientId: 'app' });
+};
+
 test('defineProvider keeps an entry with operations', () => {
+  expect(clientIds).toBeTypeOf('function');
   expect(defaults).toBeTypeOf('function');
   expect(tokenFinish).toBeTypeOf('function');
   expect(region).toBeTypeOf('function');

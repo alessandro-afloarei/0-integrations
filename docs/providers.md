@@ -1,7 +1,7 @@
 # Providers
 
-Generated from `src/catalogue/` by `pnpm providers`: do not edit. 211 providers: 211 declared, 0 recorded;
-1187 typed operations; webhooks: basic 6, ed25519 1, hmac 66, standard 11, token 8. What waits is in the [waiting list](waiting-list.md).
+Generated from `src/catalogue/` by `pnpm providers`: do not edit. 213 providers: 213 declared, 0 recorded;
+1189 typed operations; webhooks: basic 6, ed25519 1, hmac 66, standard 11, token 8. What waits is in the [waiting list](waiting-list.md).
 
 | Provider | Categories | Sign-in | Operations | Webhook | Tier |
 |---|---|---|---|---|---|
@@ -42,6 +42,7 @@ Generated from `src/catalogue/` by `pnpm providers`: do not edit. 211 providers:
 | [ChartMogul](https://dev.chartmogul.com/docs/authentication) | finance | key | customers.list, customers.get, customers.create, invoices.list, invoices.get, transactions.get, subscriptions.list, plans.list | — | declared |
 | [Chatwoot](https://developers.chatwoot.com/api-reference/profile/fetch-user-profile) | support | key | conversations.list, conversations.get, conversations.create, conversations.update, messages.list, messages.create, contacts.list | hmac | declared |
 | [Chatwork](https://developer.chatwork.com/docs/endpoints) | chat | OAuth 2, key | rooms.list, messages.list, messages.create, contacts.list | hmac | declared |
+| [Checkr](https://docs.checkr.com/partners/getting-started) | hr | OAuth 2, key | candidates.list | — | declared |
 | [Circleback](https://circleback.ai/docs/api) | meetings | key | meetings.list, meetings.search, meetings.get, transcripts.get | hmac | declared |
 | [CircleCI](https://circleci.com/docs/api/v3/conventions.md) | code | key | runs.list, runs.get, runs.create, projects.list | hmac | declared |
 | [Clay](https://developers.clay.com/public-api/authentication) | sales | key | — | hmac | declared |
@@ -55,6 +56,7 @@ Generated from `src/catalogue/` by `pnpm providers`: do not edit. 211 providers:
 | [Customer.io](https://docs.customer.io/accounts/settings/managing-credentials) | marketing | key | segments.list, customers.search, customers.get, newsletters.list, newsletters.get | hmac | declared |
 | [Customerly](https://customerly.readme.io/reference/get_officialcustomerly_apipublic_v2_me_me_getme) | support | key | conversations.list, conversations.get, conversations.create, conversations.update, messages.list, messages.create, contacts.list | — | declared |
 | [Daily](https://docs.daily.co/docs/rest-api/authentication) | meetings | key | rooms.list, rooms.get, recordings.list, rooms.create, rooms.update | — | declared |
+| [Deel](https://developer.deel.com/api/oauth) | hr | OAuth 2, key | people.list | — | declared |
 | [Demio](https://api-docs.demio.com/) | meetings | key | events.list, events.get | — | declared |
 | [DevRev](https://developer.devrev.ai/about/authentication) | support | key | works.list, works.get, works.create, works.update, timelineEntries.list, timelineEntries.create, revUsers.list | — | declared |
 | [Discord](https://docs.discord.com/developers/reference) | chat | key | — | ed25519 | declared |

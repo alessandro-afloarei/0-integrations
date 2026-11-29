@@ -6,6 +6,8 @@ Nothing here is released yet.
 
 - New: a sign-in host chosen from a field's list may stand beside an API host the token answer names; an OAuth 2
   sign-in may say how its token travels (`send`: a header or Basic). Zoho Books is a new entry.
+- New: `{clientId}`, the app's OAuth client id, fills an authorize URL's path segment and an `http.headers` value;
+  `client()` takes `clientId` for an entry whose headers name it. Deel and Checkr are new entries.
 
 - Breaking: Stripe sends `Stripe-Version: 2026-11-18.endive` on every request. Its sign-in check (`GET /v1/balance`)
   now carries it; an app's own raw calls through the library get this version instead of the account's default. An
