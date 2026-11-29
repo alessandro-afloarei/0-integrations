@@ -154,7 +154,8 @@ Beside the sweep, `e2e/mechanisms/` holds one file per engine concern that only 
 - `redirects`: a same-origin 307 followed with its body and credential, another origin never, five hops at most;
 - `bodies`: chunks, compression, a body cut midway, a reset retried on a read alone, error bodies past 10 MiB;
 - `time`: a timeout and an abort that close the socket, a stated wait, a wait past the cap, pacing;
-- `webhook-bytes`: a delivery verified over the bytes sent, and a body past the app's cap left unread;
+- `webhook-bytes`: a delivery verified over the bytes sent, a body time a minute old refused (the sweep sends only
+  fresh deliveries, so this case is what refuses a stale one), and a body past the app's cap left unread;
 - `guard`: with no fetch of the app's, a typed host on the loopback refused before anything is sent.
 
 The 429 step plays the first operation the engine reads as a read: its `kind`, else a GET; a POST or a GraphQL read
