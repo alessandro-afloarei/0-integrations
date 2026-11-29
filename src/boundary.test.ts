@@ -79,6 +79,13 @@ const kept = defineProvider({ ...minted, save: { account: 'id' }, http: { baseUr
 const regional = defineProvider({ id: 'regional', name: 'Regional', fields: [{ name: 'sub', title: 'Sub' }, { name: 'region', title: 'Region' }, { name: 'apiKey', title: 'Key', secret: true }],
   auth: [{ kind: 'key', send: { header: 'x-auth' } }], http: { baseUrl: 'https://{sub}.regional.test', host: '*.regional.test', headers: { 'x-region': '{region}' } },
   identify: { request: { path: '/me' } } });
+/** A plain field that may be left blank: its whole-value header is then not sent. */
+const tenancy = defineProvider({ id: 'tenancy', name: 'Tenancy', fields: [{ name: 'apiKey', title: 'Key', secret: true }, { name: 'orgId', title: 'Organization', optional: true }],
+  auth: [{ kind: 'key', send: { header: 'x-api-key' } }], http: { baseUrl: 'https://api.tenancy.test', headers: { 'x-org-id': '{orgId}' } }, identify: { request: { path: '/me' }, id: 'id' } });
+/** Values whose optional field answers a value on its first read and blank after: one read decides presence and value. */
+const fickle = () => { let reads = 0; return { get orgId() { reads += 1; return reads === 1 ? 'org-1' : ''; } }; };
+/** The stub fetch, keeping the `x-org-id` each request sent. */
+const orgSent = (w: Watcher, sent: (string | null)[]) => (async (input: Request) => { sent.push(input.headers.get('x-org-id')); return w.fetch(input); }) as typeof fetch;
 
 /** OAuth 2 entries whose URLs and headers name no `{clientId}`: no template sees a blank id, one of each kind of revoke. */
 const bareBase = { ...oauthBase, http: { baseUrl: oauthBase.http.baseUrl, host: oauthBase.http.host } } as const;
@@ -204,6 +211,20 @@ const cases: Case[] = [
   { name: 'startConnect given a blank client id', run: async w => startConnect(bare, w.wrap({ clientId: '', redirectUri: CB, state: 's', values: { sub: 'acme' } }, 'input')), refused: BLANK_ID },
   { name: 'an OAuth finish given a blank client id', run: async w => finishConnect(bare, w.wrap({ client: { clientId: '', clientSecret: 's' }, code: 'k', redirectUri: CB, codeVerifier: 'v', fetch: w.fetch,
     onRevokeFailed: () => undefined, values: { sub: 'acme' } }, 'input')), refused: BLANK_ID },
+  { name: "a call whose optional field's getter answers a value, then blank: read once, the value sent", run: async w => {
+    const sent: (string | null)[] = [];
+    await built(w, tenancy, { values: fickle(), fetch: orgSent(w, sent) }).request('/a', {});
+    return sent;
+  }, check: result => { expect(result).toEqual(['org-1']); } },
+  { name: "a key finish whose optional field's getter answers a value, then blank: read once, the value sent", run: async w => {
+    const sent: (string | null)[] = [];
+    await finishConnect(tenancy, w.wrap({ secret: { apiKey: 'k' }, fetch: orgSent(w, sent), values: fickle() }, 'input'));
+    return sent;
+  }, check: result => { expect(result).toEqual(['org-1']); } },
+  { name: 'a call given an optional field with an LF', run: call(tenancy, { values: { orgId: 'o\nrg' } }), refused: /header_value_invalid/u },
+  { name: 'a call given an optional field that is an object', run: call(tenancy, { values: { orgId: { id: 1 } } }), refused: /template_missing/u },
+  { name: 'a key finish given an optional field with an LF', run: async w => finishConnect(tenancy, w.wrap({ secret: { apiKey: 'k' }, fetch: w.fetch, values: { orgId: 'o\nrg' } }, 'input')),
+    refused: /header_value_invalid/u },
   { name: 'a token finish whose header has a name the transport refuses', run: async w => finishConnect(mintedHeaded, w.wrap({ secret: { clientSecret: 's' }, fetch: w.fetch, values: { region: 'eu' } }, 'input')),
     refused: /invalid header name|request_failed/u },
 ];

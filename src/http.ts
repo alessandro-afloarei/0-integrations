@@ -5,7 +5,7 @@ import { ProviderHttpError } from './errors.js';
 import { blockedHost, guardedFetch, refusal } from './guard.js';
 import { backoffMs, classify, codeOf, declaredLimit, declaredWait, emptyAnswers, responseJson, retryPolicy, sentWith } from './http-response.js';
 import { retryAfterMs } from './retry-after.js';
-import { declaredUrls, fill, holds, hostPart, namedHosts, parseJson, placeholders, plainFields, plainValue, readValues } from './rules.js';
+import { declaredUrls, fill, holds, hostPart, namedHosts, optionalIn, parseJson, placeholders, plainFields, plainValue, readValues } from './rules.js';
 
 /** A call holds one body at most: a JSON one or a form. */
 export type RequestOptions = {
@@ -204,8 +204,9 @@ export function filledBase(entry: Entry, values: Values, baseUrl = entry.http.ba
 
 /** The entry's `http.headers` as the set sent, each filled from the plain fields and the `save` keys, never a secret or the token, and
  * on an OAuth 2 sign-in `{clientId}` from the app's client id (a blank one is missing); one naming a `save` key left out `beforeSave` (identify's
- * request and a token request, which come before the value), its plain values still checked, and one naming
- * `{clientId}` on a sign-in with neither left out whole. A value holding anything but printable ASCII, space and tab
+ * request and a token request, which come before the value), its plain values still checked, one naming
+ * `{clientId}` on a sign-in with neither left out whole, and one that is exactly an optional field's placeholder left out
+ * whole while the field is blank. A value holding anything but printable ASCII, space and tab
  * would end or split the header: refused before it is sent, a character the template itself holds included. */
 export function filledHeaders(entry: Entry, values: Values, beforeSave = false, clientId?: string): Headers {
   const saved = Object.keys(entry.save ?? {});
@@ -213,6 +214,10 @@ export function filledHeaders(entry: Entry, values: Values, beforeSave = false, 
   const oauth = entry.auth[0].kind === 'oauth2';
   return headerSet(Object.entries(entry.http.headers ?? {}).flatMap(([header, template]): [string, string][] => {
     if (!oauth && !named.includes('clientId') && placeholders(template).includes('clientId')) return [];
+    // An optional field left out, null or blank: its header is not sent, rather than sent empty.
+    const optional = optionalIn(entry, template);
+    const entered = optional === undefined ? undefined : values[optional];
+    if (optional !== undefined && (entered === undefined || entered === null || (typeof entered === 'string' && entered.trim() === ''))) return [];
     const later = beforeSave && placeholders(template).some(name => saved.includes(name));
     const value = fill(template, name => {
       if (later && saved.includes(name)) return '';

@@ -37,7 +37,7 @@ type FormFinish<E extends Entry = Entry> = E extends Entry ? E['auth'][0]['kind'
 function read(field: Field, source: Values): readonly [string, string] {
   const given: unknown = Object.hasOwn(source, field.name) ? source[field.name] : undefined;
   if (given !== undefined && typeof given !== 'string') throw new TypeError(`connect_field_invalid: ${field.name}`);
-  const value = given !== undefined && given.trim() !== '' ? given : field.secret ? undefined : field.default;
+  const value = given !== undefined && given.trim() !== '' ? given : field.secret ? undefined : field.optional ? '' : field.default;
   if (value === undefined) throw new TypeError(`connect_field_required: ${field.name}`);
   if (field.choices !== undefined && !field.choices.includes(value)) throw new TypeError(`connect_field_invalid: ${field.name}`);
   return [field.name, value];

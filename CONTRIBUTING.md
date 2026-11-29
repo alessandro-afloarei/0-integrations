@@ -172,7 +172,8 @@ entry:
   one in its `url`, whose host placeholder needs `http.host`), sends the secret field in its body or Basic, and its
   `send` names no secret field; a sign-in's field names are unique; a field's `choices` are a non-empty list of
   unique values holding its `default`, each of them and the `default` fills every declared URL to a host `http.host`
-  takes, and a secret field has neither; a host chosen from `choices` needs a domain in `http.host`, never `'*'`, and
+  takes, and a secret field has neither; an `optional` field is plain, has neither, and is named only as a whole
+  `http.headers` value (`'{orgId}'`), declared where the page says some accounts need the header and others do not; a host chosen from `choices` needs a domain in `http.host`, never `'*'`, and
   at most one such field fills a host on each sign-in (an environment that moves two hosts declares its live ones), and
   may stand beside the API host the token answer names (Zoho's data centre), never beside an `http.bases` value; an
   OAuth 2 sign-in's `send` is a header or Basic, never `query`, and names no secret field, and its `repeat` names

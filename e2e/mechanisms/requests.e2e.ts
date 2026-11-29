@@ -78,3 +78,18 @@ test("identify's and a read's `json` arrive as `{}` with its type and length, an
   expect(arrived).toEqual([['/v1/me', 'application/json', '2'], ['/v1/kinds', 'application/json', '2'], ['/v1/kinds', 'application/json', '2']]);
   expect(world.seen.map(call => [call.method, call.body])).toEqual([['POST', '{}'], ['POST', '{}'], ['POST', '{}']]);
 });
+
+const tenancy = defineProvider({ id: 'tenancy', name: 'Tenancy', fields: [{ name: 'apiKey', title: 'API key', secret: true },
+  { name: 'orgId', title: 'Organization', optional: true }], auth: [{ kind: 'key', send: { header: 'x-api-key' } }],
+http: { baseUrl: base, headers: { 'x-org-id': '{orgId}' } }, identify: { request: { path: '/me' } } });
+
+test('an optional field: blank, no header of its name reaches the socket on identify or a call; given, it does on both; an LF, no socket', async () => {
+  world.serve([{ url: /./u, respond: () => Response.json({}) }]);
+  for (const orgId of ['', 'org-1']) {
+    const { values } = await finishConnect(tenancy, { secret: { apiKey: 'k' }, values: { orgId }, fetch: world.fetch });
+    await client(tenancy, { token: 'k', values, fetch: world.fetch }).json('/items');
+  }
+  await expect(client(tenancy, { token: 'k', values: { orgId: 'org\n1' }, fetch: world.fetch }).json('/items')).rejects.toThrow('header_value_invalid: tenancy {orgId}');
+  expect(world.seen.map(call => [new URL(call.url).pathname, 'x-org-id' in call.headers ? call.headers['x-org-id'] : 'none']))
+    .toEqual([['/v1/me', 'none'], ['/v1/items', 'none'], ['/v1/me', 'org-1'], ['/v1/items', 'org-1']]);
+});

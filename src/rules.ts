@@ -123,6 +123,10 @@ export function placeholders(template: Template): string[] {
 /** The entry's fields that are not secret: what a connection keeps, and what fills a URL. */
 export const plainFields = (entry: Entry): Field[] => (entry.fields ?? []).filter(field => !field.secret);
 
+/** The optional plain field a template is exactly the placeholder of (`'{orgId}'`), whose header is left out whole when
+ * it is blank; the only place one may stand. */
+export const optionalIn = (entry: Entry, template: Template) => plainFields(entry).find(field => field.optional && template === `{${field.name}}`)?.name;
+
 /** A well-formed URL template: `https://`, an authority of ASCII letters, digits, `.`, `-` and `{name}`s with an optional
  * literal port, then `/` or the end. The URL parser ends an authority at `/`, `\`, `?` or `#`, reads userinfo before `@`
  * and drops tabs and newlines: none can occur in it, so the host it parses is this authority, filled. */

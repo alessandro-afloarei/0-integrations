@@ -13,7 +13,9 @@ export type Values = Readonly<Record<string, unknown>>;
 export type When = { status?: number | 'error'; header?: string; path?: Path; detail?: string | true;
   equals?: string | number | boolean; in?: readonly string[]; startsWith?: string; contains?: string };
 /** What a person enters. `choices` lists every value a plain field accepts; `default` fills it when left blank. */
-export type Field = { name: string; title: string; secret?: true; default?: string; help?: string; choices?: readonly string[] };
+export type Field = { name: string; title: string; secret?: true; default?: string; help?: string; choices?: readonly string[];
+  /** May be left blank: its whole-value header is then not sent. */
+  optional?: true };
 /** How the credential travels. None: `authorization: Bearer {token}`. A header: its `value` filled (Discord's
  * `Bot {token}`), else the bare `{token}`. `query`: each parameter's template, set on the URL of every request and
  * redirect hop. */
@@ -191,9 +193,10 @@ type Saved<E extends Entry> = E extends { save: infer S } ? keyof S & string : n
 export type Secrets<E extends Entry> = Keyed<E, Extract<Fields<E>, { secret: true }>['name'], string>;
 type PlainFields<E extends Entry> = Exclude<Fields<E>, { secret: true }>;
 export type Plain<E extends Entry> = E extends Entry ? Keyed<E, PlainFields<E>['name'], string> : never;
-/** The plain values a finish takes: a field with a default may be left out. */
-export type Entered<E extends Entry> = Unnamed<E> extends true ? Values : Keyed<E, Exclude<PlainFields<E>, { default: string }>['name'], string>
-  & Partial<Keyed<E, Extract<PlainFields<E>, { default: string }>['name'], string>>;
+/** The plain values a finish takes: a field with a default, or an optional one, may be left out. */
+type Blankable = { default: string } | { optional: true };
+export type Entered<E extends Entry> = Unnamed<E> extends true ? Values : Keyed<E, Exclude<PlainFields<E>, Blankable>['name'], string>
+  & Partial<Keyed<E, Extract<PlainFields<E>, Blankable>['name'], string>>;
 export type Kept<E extends Entry> = E extends Entry ? Unnamed<E> extends true ? Values : Plain<E> & { readonly [K in Saved<E>]?: unknown } : never;
 /** `values` as an input takes them: required when one is, optional when none is or the names are unknown, else empty. */
 export type ValuesOption<V> = V extends unknown ? [keyof V] extends [never] ? { values?: Readonly<Record<string, never>> }
