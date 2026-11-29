@@ -16,10 +16,18 @@ const stamped = defineProvider({ ...hooked, id: 'stamped', webhook: { kind: 'hma
   timestamp: { header: 'x-ts', toleranceSeconds: 60 } } });
 const batched = defineProvider({ ...hooked, id: 'batched', name: 'Batched', webhook: { kind: 'hmac', header: 'x-sig', deliveryId: { each: true, body: ['id'] } } });
 const numbered = defineProvider({ ...hooked, id: 'numbered', name: 'Numbered', webhook: { kind: 'hmac', header: 'x-sig', deliveryId: { body: ['id'] } } });
+/** Qonto's shape: the timestamp signed and never read as a time; `deduped` adds a body id. */
+const unchecked = defineProvider({ ...hooked, id: 'unchecked', name: 'Unchecked', webhook: { kind: 'hmac', header: 'x-qonto-signature', part: 'v1',
+  timestamp: { part: 't', unchecked: true }, signed: '{timestamp}.{body}' } });
+const deduped = defineProvider({ ...unchecked, id: 'deduped', name: 'Deduped', webhook: { ...unchecked.webhook, deliveryId: { body: ['id'] } } });
 const SECRET = 'kit-webhook-secret';
 let world: World;
 let app: Awaited<ReturnType<typeof openApp>>;
-beforeEach(async () => { world = await openWorld(); app = await openApp(world, [hooked, stamped, batched, numbered], { hooked: SECRET, stamped: SECRET, batched: SECRET, numbered: SECRET }); });
+beforeEach(async () => {
+  world = await openWorld();
+  app = await openApp(world, [hooked, stamped, batched, numbered, unchecked, deduped],
+    { hooked: SECRET, stamped: SECRET, batched: SECRET, numbered: SECRET, unchecked: 'test-secret', deduped: SECRET });
+});
 afterEach(() => Promise.all([app.close(), world.close()]));
 
 /** Posts `parts` one at a time, each after the last was written; ends early once the app answered. */
@@ -80,4 +88,24 @@ test('two ids past 2^53 that one number would round together are no delivery id:
     answers.push((await post(`${app.url}/webhooks/numbered`, headers, [raw])).body);
   }
   expect(answers).toEqual(['{"duplicate":false}', '{"duplicate":false}']);
+});
+
+test("Qonto's page vector, two years old, is taken from its raw bytes; a changed body byte or `t` is refused", async () => {
+  const vector = Buffer.from('{"test":"data"}');
+  const header = 't=1704110400,v1=56aff06dc227db80d6568a5070f912c601c31f20451745d257cbc0b5dfa93805';
+  const status = async (signature: string, raw: Buffer) =>
+    (await post(`${app.url}/webhooks/unchecked`, { 'x-qonto-signature': signature, 'content-type': 'application/json' }, [raw])).status;
+  expect([await status(header, vector), await status(header, Buffer.from('{"test":"date"}')),
+    await status(header.replace('t=1704110400', 't=1704110401'), vector)]).toEqual([200, 401, 401]);
+});
+
+test('an unchecked timestamp takes the same bytes twice; the delivery id dedupes the second', async () => {
+  const raw = Buffer.from('{"id":"evt-1"}');
+  const t = '1704110400';
+  const headers = { 'x-qonto-signature': `t=${t},v1=${createHmac('sha256', SECRET).update(`${t}.`).update(raw).digest('hex')}`, 'content-type': 'application/json' };
+  const id = () => deliveryId(deduped.webhook, { method: 'POST', url: `${app.url}/webhooks/deduped`, headers: new Headers(headers), rawBody: raw });
+  const first = await post(`${app.url}/webhooks/deduped`, headers, [raw]);
+  const again = await post(`${app.url}/webhooks/deduped`, headers, [raw]);
+  expect([id(), id(), first.status, first.body, again.status, again.body])
+    .toEqual(['evt-1', 'evt-1', 200, '{"duplicate":false}', 200, '{"duplicate":true}']);
 });

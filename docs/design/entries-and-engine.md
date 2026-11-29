@@ -739,11 +739,14 @@ repeated-cursor guard.
 ### `webhook`
 
 ```ts
-type Timestamp = { header: string; unit?: 'epochMs' | 'iso8601'; toleranceSeconds?: number };
+type Checked = { unit?: 'epochMs' | 'iso8601'; toleranceSeconds?: number; unchecked?: never };
+/** Signed as received and never read as a time. */
+type Unchecked = { unchecked: true; unit?: never; toleranceSeconds?: never };
+type Timestamp = { header: string } & Checked;
 type Webhook = (
   | { kind: 'hmac'; header: string; signed?: Template; prefix?: string; encoding?: 'base64'; hash?: 'sha1';
       secret?: 'base64' | 'hex'; part?: string;
-      timestamp?: Timestamp | { part: string; unit?: 'epochMs' | 'iso8601'; toleranceSeconds?: number } }
+      timestamp?: ({ header: string } | { part: string }) & (Checked | Unchecked) }
   | { kind: 'ed25519'; header: string; signed?: Template; timestamp?: Timestamp }
   | { kind: 'token'; header: string }
   | { kind: 'standard' }
@@ -782,12 +785,17 @@ is null when the list is missing or is no list. `deliveryId` is null for such a 
 3. A timestamp is plain epoch seconds by default; `unit: 'epochMs'` reads whole epoch milliseconds, and
    `unit: 'iso8601'` an ISO 8601 instant with its zone, read as a `Wait` reads one (a fraction, `Z` or an offset; a date
    alone, no zone or a time the calendar lacks is none). Each is checked within `toleranceSeconds` (300 by default) of
-   now. The header's text, as received, is what is signed. Seconds are compared in whole seconds.
+   now, unless it is `unchecked`. The header's text, as received, is what is signed. Seconds are compared in whole seconds.
    `timestamp: { part }` reads the timestamp from the first piece of that name in the same header; `{timestamp}` in
    `signed` is that value. `timestamp.part` needs `part`, and `{timestamp}` is in `signed` exactly when there is a
    `timestamp`: a tolerance on a timestamp that is not signed would let a replay pass with a fresh one. `verifyWebhook`
    is `false` for an app's own declaration whose `signed` lacks `{body}`, or lacks `{timestamp}` beside a timestamp;
-   any other name in `signed` is signed as written.
+   any other name in `signed` is signed as written. With `unchecked: true` (`hmac` only: Qonto's and Dixa's `t`,
+   BambooHR's header), the timestamp is signed as received and never read as a time: no unit and no tolerance. It is
+   declared only where the provider's page signs a timestamp, asks no check of it and states no window. A missing or
+   empty timestamp is still `false`. Nothing then refuses a replay of the same bytes, as for a signature over the body
+   alone: an app dedupes on `deliveryId` where the entry has one, and the entry's leading comment says it has none
+   where it has none.
 4. `ed25519` (Discord): the secret is the provider's public key as 64 hex characters; the header holds a
    128-hex-character signature over the filled `signed`. A bad key, a bad signature or a wrong length is `false`.
 5. `token` (Google Calendar push): the header must equal the secret, compared over the SHA-256 digests of both, so its
@@ -820,7 +828,8 @@ In the code today: `hmac` (Breakcold, Fireflies, Slack), with `hash` (Intercom),
 Chatwork, Close), `ed25519` and `Send.value` (Discord, Trello), `token` (Google; on `authorization`: Krisp),
 `standard` (GitLab; Svix's names: AgentMail, Resend, Fellow, Recall.ai's older accounts), `basic` (Mailjet, Pipedrive,
 Postmark) and `challenge` (Slack, Discord; as text: Front from a header, and `unsigned`, Fellow from the body and Nylas
-from a query). Timestamps are seconds but for Zendesk (`iso8601`) and Front (`epochMs`). A secret
+from a query). Timestamps are seconds but for Zendesk (`iso8601`) and Front (`epochMs`), and an unchecked timestamp
+(Qonto, Dixa). A secret
 that keys nothing (one that does not decode exactly, a key of only zero bytes, or a Basic secret without a password) is
 `false`. The table test also refuses a `challenge.when` with a `status` or `detail`, a body `echo` whose `when` reads no
 body `path`, an `echo` path holding a `.`, an empty query name, a query or header `echo` without `text`, a header `echo`

@@ -38,11 +38,12 @@ export function verifyWebhook(webhook: Webhook, request: WebhookRequest, secret:
   const named = (name: string) => received.split(between).filter(piece => piece.startsWith(name + assign)).map(piece => piece.slice(name.length + 1));
   const stamp = scheme.timestamp;
   const timestamp = stamp === undefined ? '' : 'part' in stamp ? named(stamp.part)[0] ?? '' : request.headers.get(stamp.header) ?? '';
-  // Seconds, milliseconds or an ISO 8601 instant within the tolerance; the header's text is what is signed.
+  // Seconds, milliseconds or an ISO 8601 instant within the tolerance, or with `unchecked` any text but blank; the
+  // header's text is what is signed.
   const at = stamp?.unit === 'iso8601' ? instantMs(timestamp)
     : /^\d+$/.test(timestamp) ? Number(timestamp) * (stamp?.unit === 'epochMs' ? 1 : 1000) : undefined;
   const now = stamp?.unit === undefined ? Math.floor(Date.now() / 1000) * 1000 : Date.now();
-  if (stamp && !(at !== undefined && Math.abs(now - at) <= (stamp.toleranceSeconds ?? 300) * 1000)) return false;
+  if (stamp && !(stamp.unchecked ? timestamp.trim() !== '' : at !== undefined && Math.abs(now - at) <= (stamp.toleranceSeconds ?? 300) * 1000)) return false;
   // A declaration that does not sign the body, or the timestamp it checks, can verify nothing safely.
   const signed = scheme.signed ?? '{body}';
   if (!signed.includes('{body}') || (stamp !== undefined && !signed.includes('{timestamp}'))) return false;

@@ -65,7 +65,10 @@ export type Http = { baseUrl: Template;
   timeoutMs?: number; minIntervalMs?: number; retry?: Retry; rateLimit?: RateLimit };
 export type Errors = { detail?: Path | readonly Path[]; allow?: readonly string[]; failed?: When;
   revoked?: readonly string[]; rules?: readonly { when: When; code: ProviderErrorCode; detail?: string }[] };
-type Timestamp = { header: string; unit?: 'epochMs' | 'iso8601'; toleranceSeconds?: number };
+type Checked = { unit?: 'epochMs' | 'iso8601'; toleranceSeconds?: number; unchecked?: never };
+/** Signed as received and never read as a time. */
+type Unchecked = { unchecked: true; unit?: never; toleranceSeconds?: never };
+type Timestamp = { header: string } & Checked;
 /** How a delivery is signed. `hmac`: `hash: 'sha1'` is HMAC-SHA1 (else SHA-256); `secret`: the key is the secret's
  * exact `base64` or `hex` decoding (else its bytes); `part`: the header is a comma-separated list of `name=value`
  * pieces, each piece named `part` a signature, any of which may match; `timestamp.part` reads the timestamp from the
@@ -80,7 +83,7 @@ type Timestamp = { header: string; unit?: 'epochMs' | 'iso8601'; toleranceSecond
  * carries no signature. */
 export type Webhook = (
   | { kind: 'hmac'; header: string; signed?: Template; prefix?: string; encoding?: 'base64'; hash?: 'sha1';
-    secret?: 'base64' | 'hex'; part?: string; timestamp?: Timestamp | { part: string; unit?: 'epochMs' | 'iso8601'; toleranceSeconds?: number } }
+    secret?: 'base64' | 'hex'; part?: string; timestamp?: ({ header: string } | { part: string }) & (Checked | Unchecked) }
   | { kind: 'ed25519'; header: string; signed?: Template; timestamp?: Timestamp }
   | { kind: 'token'; header: string }
   | { kind: 'standard' }

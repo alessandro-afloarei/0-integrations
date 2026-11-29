@@ -254,6 +254,59 @@ test("refuses a Stripe header that is not a fresh `v1` signature of this body", 
   expect(verifyWebhook(stripe.webhook, request({ 'stripe-signature': `t=${t},t=${old},v1=${stripeDigest(old)}` }), secret)).toBe(false);
 });
 
+/** Qonto's shape: `t=<timestamp>,v1=<hex>` over `<timestamp>.<body>`, the timestamp signed and never read as a time. */
+const unchecked: Webhook = { kind: 'hmac', header: 'x-qonto-signature', part: 'v1', timestamp: { part: 't', unchecked: true }, signed: '{timestamp}.{body}' };
+const uncheckedSigned = (timestamp: string, rawBody = body, key = secret) =>
+  request({ 'x-qonto-signature': `t=${timestamp},v1=${createHmac('sha256', key).update(`${timestamp}.`).update(rawBody).digest('hex')}` }, rawBody);
+
+test("an unchecked timestamp verifies Qonto's page vector, two years old", () => {
+  const vector = Buffer.from('{"test":"data"}');
+  const header = 't=1704110400,v1=56aff06dc227db80d6568a5070f912c601c31f20451745d257cbc0b5dfa93805';
+  expect(verifyWebhook(unchecked, request({ 'x-qonto-signature': header }, vector), 'test-secret')).toBe(true);
+  const changed = Buffer.from(vector);
+  changed[2] = 0x75;
+  expect(verifyWebhook(unchecked, request({ 'x-qonto-signature': header }, changed), 'test-secret')).toBe(false);
+  expect(verifyWebhook(unchecked, request({ 'x-qonto-signature': header.replace('t=1704110400', 't=1704110401') }, vector), 'test-secret')).toBe(false);
+});
+
+test('an unchecked timestamp missing, empty or only whitespace is false', () => {
+  const digest = createHmac('sha256', secret).update('.').update(body).digest('hex');
+  for (const header of [`v1=${digest}`, `t=,v1=${digest}`, `t= ,v1=${createHmac('sha256', secret).update(' .').update(body).digest('hex')}`,
+    `t=\t,v1=${createHmac('sha256', secret).update('\t.').update(body).digest('hex')}`]) {
+    expect(verifyWebhook(unchecked, request({ 'x-qonto-signature': header }), secret)).toBe(false);
+  }
+  const byHeader: Webhook = { kind: 'hmac', header: 'x-sig', signed: '{timestamp}.{body}', timestamp: { header: 'x-ts', unchecked: true } };
+  const signedBy = (timestamp: string) => createHmac('sha256', secret).update(`${timestamp}.`).update(body).digest('hex');
+  expect(verifyWebhook(byHeader, request({ 'x-sig': signedBy('') }), secret)).toBe(false);
+  expect(verifyWebhook(byHeader, request({ 'x-sig': signedBy(''), 'x-ts': '' }), secret)).toBe(false);
+  expect(verifyWebhook(byHeader, request({ 'x-sig': signedBy(' '), 'x-ts': ' ' }), secret)).toBe(false);
+  expect(verifyWebhook(byHeader, request({ 'x-sig': signedBy('1'), 'x-ts': '1' }), secret)).toBe(true);
+});
+
+test.each(['1e400', '2024-01-01T12:00:00Z', '-1', '0'])('an unchecked timestamp %j is signed as text, never read', timestamp => {
+  expect(verifyWebhook(unchecked, uncheckedSigned(timestamp), secret)).toBe(true);
+  expect(verifyWebhook(unchecked, uncheckedSigned(timestamp, body, 'another-secret'), secret)).toBe(false);
+});
+
+test('an unchecked timestamp header holding an HTTP date is signed as text', () => {
+  const byHeader: Webhook = { kind: 'hmac', header: 'x-sig', signed: '{timestamp}.{body}', timestamp: { header: 'x-ts', unchecked: true } };
+  const date = 'Thu, 04 Jan 2024 18:05:25 GMT';
+  const digest = createHmac('sha256', secret).update(`${date}.`).update(body).digest('hex');
+  expect(verifyWebhook(byHeader, request({ 'x-sig': digest, 'x-ts': date }), secret)).toBe(true);
+  expect(verifyWebhook(byHeader, request({ 'x-sig': digest, 'x-ts': 'Thu, 04 Jan 2024 18:05:26 GMT' }), secret)).toBe(false);
+});
+
+test('an unchecked timestamp is the first `t`: a second one signs nothing', () => {
+  const digest = (timestamp: string) => createHmac('sha256', secret).update(`${timestamp}.`).update(body).digest('hex');
+  expect(verifyWebhook(unchecked, request({ 'x-qonto-signature': `t=1,t=2,v1=${digest('1')}` }), secret)).toBe(true);
+  expect(verifyWebhook(unchecked, request({ 'x-qonto-signature': `t=1,t=2,v1=${digest('2')}` }), secret)).toBe(false);
+});
+
+test('an unchecked timestamp refuses no replay: the same bytes verify twice', () => {
+  const delivery = uncheckedSigned('1704110400');
+  expect([verifyWebhook(unchecked, delivery, secret), verifyWebhook(unchecked, delivery, secret)]).toEqual([true, true]);
+});
+
 test('a signature header over 8 KiB is false before it is parsed', () => {
   // The unknown entry is ignored, so only the cap refuses it; one just under passes.
   expect(verifyWebhook(stripe.webhook, stripeSigned(t, `,payload=${'a'.repeat(9 * 1024)}`), secret)).toBe(false);

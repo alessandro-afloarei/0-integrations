@@ -84,6 +84,12 @@ const unit = z.string().refine(value => ['epochMs', 'iso8601'].includes(value),
 const timestamp = z.strictObject({ header: headerName, unit, toleranceSeconds });
 /** A piece's name in a `name=value,…` header: what splits the pieces never sits in it. */
 const partName = z.string().regex(/^[^\s,=]+$/u, 'a `part` names one `name=value` piece: give it a name with no `,`, `=` or space');
+/** A refinement, as `unit` is, so the union of the two timestamp forms names this message. */
+const unchecked = z.unknown().refine(value => value === true, '`unchecked` is `true` or left out (the timestamp is checked)').optional();
+/** An `hmac` timestamp: from a header or a piece, checked or `unchecked`. */
+const hmacTimestamp = z.union([timestamp.extend({ unchecked }), z.strictObject({ part: partName, unit, toleranceSeconds, unchecked })])
+  .refine(stamp => !stamp.unchecked || (stamp.unit === undefined && stamp.toleranceSeconds === undefined),
+    'an `unchecked` timestamp is never read as a time: leave out its `unit` and `toleranceSeconds`');
 /** What every webhook kind may declare. */
 const EACH_PATH = "a `deliveryId.each` is the events list's path (no empty segment), or `true` for a body that is the list";
 const EACH_ONE = "a `deliveryId` with `each` names one body path: `eventIds` joins several with `:`, so two lists of parts could read alike";
@@ -173,7 +179,7 @@ const entrySchema = z.strictObject({
       encoding: z.literal('base64').optional(), hash: z.literal('sha1', "`hash` is 'sha1' or left out (SHA-256)").optional(),
       secret: z.enum(['base64', 'hex'], "`secret` is 'base64', 'hex' or left out (the key is the secret's own bytes)").optional(),
       part: partName.optional(),
-      timestamp: z.union([timestamp, z.strictObject({ part: partName, unit, toleranceSeconds })]).optional(),
+      timestamp: hmacTimestamp.optional(),
       ...webhookParts }),
     // A signature checked with a public key: no digest to prefix, encode, hash or pick from a list.
     z.strictObject({ kind: z.literal('ed25519'), header: headerName, signed: template.optional(), timestamp: timestamp.optional(),
@@ -1349,6 +1355,18 @@ test.each<[string, Record<string, unknown>]>([
   const bad = { ...key, auth: [{ kind: 'key' }], fields: [secret], webhook: { kind, ...parts } };
   expect(entrySchema.safeParse(bad).error?.issues.map(issue => issue.message))
     .toEqual(["a webhook timestamp's `unit` is 'epochMs' or 'iso8601', or left out (epoch seconds)"]);
+});
+
+test.each<[string, Record<string, unknown>, string]>([
+  ...[{ header: 'x-t', unit: 'epochMs' }, { header: 'x-t', toleranceSeconds: 60 }, { part: 't', unit: 'iso8601' }, { part: 't', toleranceSeconds: 5 }]
+    .map((stamp): [string, Record<string, unknown>, string] => ['hmac', { header: 'x-signature', signed: '{timestamp}.{body}', part: 'v1',
+      timestamp: { ...stamp, unchecked: true } }, 'an `unchecked` timestamp is never read as a time: leave out its `unit` and `toleranceSeconds`']),
+  ...[false, 'true', 1].map((value): [string, Record<string, unknown>, string] => ['hmac', { header: 'x-signature', signed: '{timestamp}.{body}',
+    timestamp: { header: 'x-t', unchecked: value } }, '`unchecked` is `true` or left out (the timestamp is checked)']),
+  ['ed25519', { header: 'x-signature-ed25519', signed: '{timestamp}{body}', timestamp: { header: 'x-t', unchecked: true } }, 'Unrecognized key: "unchecked"'],
+])('a `%s` webhook timestamp %j fails the schema, with what to fix', (kind, parts, message) => {
+  const bad = { ...key, auth: [{ kind: 'key' }], fields: [secret], webhook: { kind, ...parts } };
+  expect(entrySchema.safeParse(bad).error?.issues.map(issue => issue.message)).toEqual([message]);
 });
 
 test.each(['prefix', 'encoding', 'hash', 'part'])('an `ed25519` webhook with `%s` fails the schema, with what to fix', part => {
