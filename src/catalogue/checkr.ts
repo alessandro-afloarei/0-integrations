@@ -34,7 +34,8 @@ export const checkr = defineProvider({
       params: { id: { in: 'path', type: 'string', required: true } }, result: candidate },
   },
   // HMAC-SHA256 of the raw body, hex: keyed by the partner app's client secret for a partner token's objects, else by
-  // the account's oldest secret API key. With include_object a delivery holds the whole candidate or report, results
-  // and personal data included: https://docs.checkr.com/apis/webhooks
+  // the account's oldest secret API key. "When `include_object` is ON, the full related object is included in
+  // `data.object`": a candidate's date of birth, the last four digits of its SSN, its driver licence numbers, postal
+  // address, mother's maiden name and adjudication, or a report's result: https://docs.checkr.com/apis/webhooks
   webhook: { kind: 'hmac', header: 'x-checkr-signature', deliveryId: { body: ['id'] } },
 });
