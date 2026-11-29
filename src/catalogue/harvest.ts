@@ -1,9 +1,9 @@
 import { defineProvider } from '../catalogue.js';
 
 /** Harvest (API v2) on OAuth 2, a self-serve app made in Harvest ID's Developers section; register it for Harvest
- * alone. The account is the first account the grant reaches: its id is saved and sent as `Harvest-Account-Id`. Every
- * request names its client in `User-Agent` (an app names itself on its own calls) and a 429 states its wait in
- * `Retry-After`: https://help.getharvest.com/api-v2/introduction/overview/general/ */
+ * alone. Its account is the first the grant reaches, whose id is saved and sent as `Harvest-Account-Id`; the personal
+ * access token, second and for your own scripts, sends the account id typed beside it. `User-Agent` names the client
+ * and a 429 states its wait: https://help.getharvest.com/api-v2/introduction/overview/general/ */
 const ref = 'https://help.getharvest.com/api-v2';
 const client = { id: 'integer', 'name?': 'string', 'is_active?': 'boolean', 'address?': 'string', 'currency?': 'string',
   'created_at?': 'string', 'updated_at?': 'string' } as const;
@@ -22,7 +22,12 @@ export const harvest = defineProvider({
   id: 'harvest', name: 'Harvest', docs: `${ref}/authentication-api/authentication/authentication/`,
   categories: ['finance'],
   auth: [{ kind: 'oauth2', authorizeUrl: 'https://id.getharvest.com/oauth2/authorize', tokenUrl: 'https://id.getharvest.com/api/v2/oauth2/token',
-    authorizeParams: { response_type: 'code' } }],
+    authorizeParams: { response_type: 'code' } },
+  { kind: 'key', fields: [{ name: 'accountId', title: 'Account ID', help: 'One of the account IDs Harvest ID lists with your token.' },
+    { name: 'accessToken', title: 'Personal access token', secret: true,
+      help: 'For your own account: a personal access token from the Developers section of Harvest ID. It reaches all your accounts.' }],
+  // The company of the account the token is sent for; the account is the id typed, as OAuth 2's is the one it saves.
+  identify: { request: { path: '/company' }, id: '{connection.accountId}', name: 'name' }, save: {} }],
   // The app's access (Harvest, one account or several) is chosen when it is registered; the request names no scope.
   scopes: { default: [] },
   http: { baseUrl: 'https://api.harvestapp.com/v2', bases: { id: 'https://id.getharvest.com' },
