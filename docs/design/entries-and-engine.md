@@ -1416,8 +1416,9 @@ only answer is such a link is not declared. The table holds it for every storage
 `result` (a write whose page shows a JSON answer declares it, an empty object being a shape; one whose answer has no
 body is not declared); no result holds `'unknown'` (an id whose type no page states is typed from a read's sample, and
 with no sample the key is left out); no result key is or ends in `url`, `uri`, `href` or `link`, or holds `download`,
-`preview`, `thumbnail`, `playback`, `signed`, `share` or `embed`, except the one key of an upload ticket's answer on a
-write, which the table test lists with its entry and reason. A content type, a hash and a size are no links.
+`preview`, `thumbnail`, `playback`, `signed`, `share` or `embed`, except `_embedded` holding a record or a list of
+records (a container of an item's children, whose keys are read as any record's) and the one key of an upload ticket's
+answer on a write, which the table test lists with its entry and reason. A content type, a hash and a size are no links.
 
 A storage write only adds: a folder or container create, unless a page says it replaces an existing one (a renamed copy
 on a name clash only adds); an upload ticket (a write whose answer is an upload URL or token for an empty slot that can
