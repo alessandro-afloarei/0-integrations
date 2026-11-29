@@ -476,6 +476,24 @@ describe("the derived fake checks the signature from the request as it received 
     await expect(client(signed, { token: 'kit-secret', values, fetch: tampered }).request('/')).resolves.toMatchObject({ status: 403 });
   });
 
+  test('a signed header whose name holds `_`, a token character, is answered as the engine signed it', async () => {
+    const http = fakeFetch(routes());
+    const response = await client(signed, { token: 'kit-secret', values, headers: { 'x-amz-meta-my_key': 'v' }, fetch: http.fetch }).request('/');
+    expect([response.status, http.calls[0]?.headers.authorization?.includes('SignedHeaders=host;x-amz-content-sha256;x-amz-date;x-amz-meta-my_key,')]).toEqual([200, true]);
+  });
+
+  test('a request whose host header was changed after signing is 403, as a server that signs the host it received refuses it', async () => {
+    const url = new URL(`${BASE}/`);
+    const headers = new Headers({ 'x-amz-content-sha256': EMPTY });
+    for (const [name, value] of signedHeaders(signing, 'GET', url, headers, new Date())) headers.set(name, value);
+    const status = async (host?: string) => {
+      const sent = new Headers(headers);
+      if (host !== undefined) sent.set('host', host);
+      return (await respondFrom(routes())(new Request(url, { headers: sent })))?.status;
+    };
+    expect([await status(), await status(url.host), await status('other.s3.kit.test')]).toEqual([200, 200, 403]);
+  });
+
   test("a path signed as the URL parser writes it (`it's`) is read as the provider reads it (`it%27s`): refused, and the canonical one answered", async () => {
     const status = async (path: string) => {
       const url = new URL(`${BASE}${path}`);

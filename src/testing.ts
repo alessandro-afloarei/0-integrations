@@ -577,14 +577,16 @@ const SIGNATURE_REFUSED = () => new Response('<Error><Code>SignatureDoesNotMatch
  * query read as the provider reads them, decoded and encoded again; `host` its URL's), compared in constant time. */
 function signedRight(signing: Signing, request: Request, body: Uint8Array): boolean {
   const url = new URL(request.url);
-  // A provider reads `%2F` in a path's key as `/`, which no signature of the path as sent covers.
-  if (/%2f/iu.test(url.pathname)) return false;
+  // A provider reads `%2F` in a path's key as `/`, which no signature of the path as sent covers; and it signs the host
+  // it received, so a `host` header other than the URL's authority signs another request.
+  if (/%2f/iu.test(url.pathname) || (request.headers.has('host') && request.headers.get('host') !== url.host)) return false;
   try {
     canonicalize(url);
   } catch {
     return false;
   }
-  const [, accessKey, day, region, names = '', signature = ''] = /^AWS4-HMAC-SHA256 Credential=([^/,]+)\/(\d{8})\/([a-z0-9-]+)\/s3\/aws4_request, SignedHeaders=([a-z0-9;-]+), Signature=([0-9a-f]{64})$/u
+  // Each signed name a header name (RFC 9110's token), `;` between them.
+  const [, accessKey, day, region, names = '', signature = ''] = /^AWS4-HMAC-SHA256 Credential=([^/,]+)\/(\d{8})\/([a-z0-9-]+)\/s3\/aws4_request, SignedHeaders=((?:[!#$%&'*+.^_`|~0-9A-Za-z-]+;)*[!#$%&'*+.^_`|~0-9A-Za-z-]+), Signature=([0-9a-f]{64})$/u
     .exec(request.headers.get('authorization') ?? '') ?? [];
   if (signature === '') return false; // no header to check: never a name read from it
   const date = request.headers.get('x-amz-date') ?? '';
