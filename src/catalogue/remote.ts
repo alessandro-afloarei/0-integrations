@@ -29,7 +29,8 @@ export const remote = defineProvider({
   identify: { request: { path: '/v1/identity/current' }, id: 'data.company.id', name: 'data.company.name' },
   errors: { detail: ['message.code', 'message.0.code'] },
   // Hex HMAC-SHA256 of `{body}:{timestamp}` keyed by the callback's signing key; deliveries name records by id only:
-  // https://developer.remote.com/docs/verifying-webhooks
+  // https://developer.remote.com/docs/verifying-webhooks. No delivery id is declared: the page asks to de-duplicate on
+  // an event id, and the payloads hold none.
   webhook: { kind: 'hmac', header: 'x-remote-signature', signed: '{body}:{timestamp}',
     timestamp: { header: 'x-remote-timestamp', unit: 'epochMs' } },
   paging: {
