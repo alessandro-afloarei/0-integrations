@@ -16,8 +16,8 @@ Nothing here is released yet.
 - Fix: a credential template (`send`) is filled from the plain values with a stand-in token before a connect reads a
   secret or exchanges a code, and before a client reads its token: a missing value is `template_missing`, and one its
   header cannot hold is `header_value_invalid` (it was `request_failed`, after the token was read).
-- Fix: a `token` sign-in's token function checks every URL of the entry before it reads a secret or sends its token
-  request.
+- Fix: a `token` sign-in's token function checks every URL of the entry, with the saved values it is given, before it
+  reads a secret or sends its token request, and reads no value but a declared plain or saved one.
 - New: `oauth2.repeat` sends an authorize parameter again on the token requests: `scope` on the code exchange and the
   refresh, `redirect_uri` on the refresh, which then takes the app's `redirectUri` (`refreshGrant(entry, client,
   refreshToken, { values, redirectUri, fetch? })`).

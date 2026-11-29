@@ -385,13 +385,15 @@ export async function requestToken(entry: Entry, input: TokenInput): Promise<{ t
   if (auth.kind !== 'token') throw new TypeError('token_unsupported');
   checkHosts(entry, input.values);
   const { request } = auth;
-  const values = { ...input.values }; // own values, each read once, for the URL, the body and Basic
+  const given: Values = input.values ?? {};
+  // The plain and saved values given, each read once, for the URLs, the body and Basic; never a secret field's name.
+  const values = Object.fromEntries([...plainFields(entry).map(({ name }) => name), ...Object.keys(entry.save ?? {})]
+    .filter(name => Object.hasOwn(given, name)).map(name => [name, given[name]]));
   const secretNames = new Set((entry.fields ?? []).filter(field => field.secret).map(field => field.name));
-  // The URL is filled from the plain fields only (a secret field's name there is missing, whatever `values` holds), and
-  // every URL of the entry, its base included, is checked before any secret is read.
-  const plain = Object.fromEntries(plainFields(entry).map(({ name }) => [name, values[name]]));
-  checkUrls(entry, plain);
-  const url = filledBase(entry, plain, request.url);
+  // Every URL of the entry, its base included, is checked before any secret is read, with the saved values given; the
+  // token request's is filled from the plain fields only (no saved value exists before its answer).
+  checkUrls(entry, values);
+  const url = filledBase(entry, Object.fromEntries(plainFields(entry).map(({ name }) => [name, values[name]])), request.url);
   const headers = filledHeaders(entry, values, true);
   // One read of each secret (an app's may be a getter), so the value redacted is the value sent.
   const secret = { ...input.secret };

@@ -486,7 +486,9 @@ type TokenRequest = { url: Template; body: Record<string, Template>; json?: true
     call requests a new one; nothing renews by itself), concurrent calls share one
     request, and a failed request is not kept. It applies no field's `default`, so an app passes it, and `client`, the
     connection's `values` as `finishConnect` returned them: required for an entry with a plain field, optional with
-    only saved keys, empty with neither.
+    only saved keys, empty with neither. Each token request reads only the declared plain and saved values, each once,
+    and checks every URL of the entry with them before a secret is read (a kept segment `..` is refused there, the
+    token never requested); a secret field's name in `values` is never read.
   - `startConnect` returns the form. `finishConnect(entry, { secret, values?, fetch? })` reads the fields as a key
     entry does (defaults, choices), requests a token (the credential check), identifies with it, with the token
     answer's keys the entry names as `tokenAnswer.*`, and returns the secret fields as `secret`; the token is not

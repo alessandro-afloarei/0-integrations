@@ -1434,6 +1434,26 @@ describe('a token sign-in checks every URL of the entry before its secret is rea
       await expect(tokenSource(based, { secret, values, fetch: http.fetch })()).rejects.toThrow(new TypeError(refused));
       expect({ reads, requests: http.calls.length }).toEqual({ reads: 0, requests: 0 });
     });
+
+  /** A base path segment kept from identify's answer (an account id), beside the token request's fixed host. */
+  const kept = defineProvider({ id: 'kept', name: 'Kept', fields: [{ name: 'clientSecret', title: 'Secret', secret: true }], save: { account: 'id' },
+    auth: [{ kind: 'token', request: { url: 'https://login.x.test/token', body: { secret: '{clientSecret}' } } }],
+    http: { baseUrl: 'https://api.x.test/accounts/{account}' }, identify: { request: { path: '/me' }, id: 'id' } });
+  test.each(['..', '.'])('hostile: tokenSource given a kept account %j is base_value_invalid with zero secret reads and zero requests', async account => {
+    const http = fakeFetch([{ url: /./u, respond: () => Response.json({ access_token: 't' }) }]);
+    let reads = 0;
+    await expect(tokenSource(kept, { secret: { get clientSecret() { reads += 1; return 's'; } }, values: { account }, fetch: http.fetch })())
+      .rejects.toThrow(new TypeError('base_value_invalid: kept {account}'));
+    expect({ reads, requests: http.calls.length }).toEqual({ reads: 0, requests: 0 });
+  });
+
+  test("hostile: a secret field's name in `values` is never read: the secret read once from `secret`, one request", async () => {
+    const http = fakeFetch([{ url: /./u, respond: () => Response.json({ access_token: 't' }) }]);
+    const reads = { secret: 0, values: 0 };
+    const values = { account: 'acme', get clientSecret() { reads.values += 1; return 'leak'; } };
+    await expect(tokenSource(kept, { secret: { get clientSecret() { reads.secret += 1; return 's'; } }, values, fetch: http.fetch })()).resolves.toBe('t');
+    expect({ ...reads, requests: http.calls.map(call => [call.url, call.body]) }).toEqual({ secret: 1, values: 0, requests: [['https://login.x.test/token', 'secret=s']] });
+  });
 });
 
 describe('a token request that sends an authorize parameter again (`repeat`)', () => {
