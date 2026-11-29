@@ -48,6 +48,10 @@ function signed(timestamp: string, rawBody = body): WebhookRequest {
   const digest = createHmac('sha256', secret).update(`${timestamp}.`).update(rawBody).digest('hex');
   return request({ 'x-webhook-timestamp': timestamp, 'x-webhook-signature': `sha256=${digest}` }, rawBody);
 }
+/** Breakcold's shape, declared here so the window is the engine's, whatever an entry's page says: `sha256=` and the hex
+ * HMAC of `<seconds>.<body>`, its timestamp checked within the default 300 seconds. */
+const seconds: Webhook = { kind: 'hmac', header: 'x-webhook-signature', signed: '{timestamp}.{body}', prefix: 'sha256=',
+  timestamp: { header: 'x-webhook-timestamp' } };
 
 test("verifies Breakcold's signature", () => {
   const req = signed(String(now));
@@ -55,8 +59,13 @@ test("verifies Breakcold's signature", () => {
   const changed = Buffer.from(body);
   changed[0] = 1;
   expect(verifyWebhook(breakcold.webhook, { ...req, rawBody: changed }, secret)).toBe(false);
-  expect(verifyWebhook(breakcold.webhook, signed(String(now - 301)), secret)).toBe(false);
-  expect(verifyWebhook(breakcold.webhook, signed(String(now - 300)), secret)).toBe(true);
+  expect(verifyWebhook(seconds, signed(String(now - 301)), secret)).toBe(false);
+  expect(verifyWebhook(seconds, signed(String(now - 300)), secret)).toBe(true);
+  // Breakcold asks no check of its timestamp: a delivery a year old verifies, and so does a replay of the same bytes,
+  // which `deliveryId` tells apart by the signed body's `eventId`.
+  const yearOld = signed(String(now - 365 * 24 * 3600), Buffer.from('{"eventId":"evt_abc123"}'));
+  expect([verifyWebhook(breakcold.webhook, yearOld, secret), verifyWebhook(breakcold.webhook, yearOld, secret)]).toEqual([true, true]);
+  expect(deliveryId(breakcold.webhook, yearOld)).toBe('evt_abc123');
 });
 
 test("verifies Fireflies' signature", () => {
@@ -70,17 +79,17 @@ test("verifies Fireflies' signature", () => {
 
 test('refuses a timestamp that is not plain seconds', () => {
   for (const timestamp of ['+1730000000', '1730000000.5', '1730000000000', '']) {
-    expect(verifyWebhook(breakcold.webhook, signed(timestamp), secret)).toBe(false);
+    expect(verifyWebhook(seconds, signed(timestamp), secret)).toBe(false);
   }
 });
 
 test('a timestamp in plain seconds keeps its edges on both sides of now', () => {
   for (const [at, verdict] of [[now - 300, true], [now + 300, true], [now - 301, false], [now + 301, false]] as const) {
-    expect(verifyWebhook(breakcold.webhook, signed(String(at)), secret)).toBe(verdict);
+    expect(verifyWebhook(seconds, signed(String(at)), secret)).toBe(verdict);
   }
   // An instant in another unit is no number of seconds near now.
   for (const timestamp of [String(now * 1000), new Date(now * 1000).toISOString()]) {
-    expect(verifyWebhook(breakcold.webhook, signed(timestamp), secret)).toBe(false);
+    expect(verifyWebhook(seconds, signed(timestamp), secret)).toBe(false);
   }
 });
 
@@ -166,7 +175,7 @@ test('a timestamp and body that sign the same bytes with the boundary moved by o
 });
 
 test('a valid delivery replayed past its tolerance is false, in every unit', () => {
-  const deliveries = [[breakcold.webhook, signed(t), secret], [millis, millisSigned(String(now * 1000)), secret],
+  const deliveries = [[seconds, signed(t), secret], [millis, millisSigned(String(now * 1000)), secret],
     [zendesk.webhook, zendeskSigned(iso(now * 1000)), zendeskSecret]] as const;
   for (const [webhook, delivery, key] of deliveries) expect(verifyWebhook(webhook, delivery, key)).toBe(true);
   vi.setSystemTime(now * 1000 + 301_000);
@@ -283,18 +292,40 @@ test('an unchecked timestamp missing, empty or only whitespace is false', () => 
   expect(verifyWebhook(byHeader, request({ 'x-sig': signedBy('1'), 'x-ts': '1' }), secret)).toBe(true);
 });
 
-test.each(['1e400', '2024-01-01T12:00:00Z', '-1', '0'])('an unchecked timestamp %j is signed as text, never read', timestamp => {
+test.each(['0', '1704110400', '1704110400000'])('an unchecked timestamp %j, epoch seconds or milliseconds of any age, verifies', timestamp => {
   expect(verifyWebhook(unchecked, uncheckedSigned(timestamp), secret)).toBe(true);
   expect(verifyWebhook(unchecked, uncheckedSigned(timestamp, body, 'another-secret'), secret)).toBe(false);
 });
 
-test('an unchecked timestamp header holding an HTTP date is signed as text', () => {
+test.each(['1e400', '2024-01-01T12:00:00Z', '-1', '+1', '1.5', ' 1', '1 '])('an unchecked timestamp %j is no epoch digits: refused, though signed', timestamp => {
+  expect(verifyWebhook(unchecked, uncheckedSigned(timestamp), secret)).toBe(false);
+});
+
+test('an unchecked timestamp header holding an HTTP date is refused, though signed', () => {
   const byHeader: Webhook = { kind: 'hmac', header: 'x-sig', signed: '{timestamp}.{body}', timestamp: { header: 'x-ts', unchecked: true } };
   const date = 'Thu, 04 Jan 2024 18:05:25 GMT';
   const digest = createHmac('sha256', secret).update(`${date}.`).update(body).digest('hex');
-  expect(verifyWebhook(byHeader, request({ 'x-sig': digest, 'x-ts': date }), secret)).toBe(true);
-  expect(verifyWebhook(byHeader, request({ 'x-sig': digest, 'x-ts': 'Thu, 04 Jan 2024 18:05:26 GMT' }), secret)).toBe(false);
+  expect(verifyWebhook(byHeader, request({ 'x-sig': digest, 'x-ts': date }), secret)).toBe(false);
 });
+
+test.each([
+  ['a header, nothing between (Close\'s shape)', { kind: 'hmac', header: 'x-sig', signed: '{timestamp}{body}', timestamp: { header: 'x-ts', unchecked: true } },
+    '{"event":"created"}', '{', '"event":"created"}'],
+  ['a header, `:` between (Customer.io\'s shape)', { kind: 'hmac', header: 'x-sig', signed: 'v0:{timestamp}:{body}', timestamp: { header: 'x-ts', unchecked: true } },
+    '{"event":"created"}', ':{"event"', '"created"}'],
+  ['a part, `.` between (Qonto\'s shape)', unchecked, '{"amount":1.5}', '.{"amount":1', '5}'],
+] as const satisfies readonly (readonly [string, Webhook, string, string, string])[])(
+  'an unchecked timestamp on %s takes no part of the body: a year-old delivery verifies, the boundary moved is refused',
+  (_shape, webhook, raw, taken, rest) => {
+    const send = (timestamp: string, text: string) => {
+      const digest = createHmac('sha256', secret).update((webhook.signed ?? '').replace('{timestamp}', timestamp).replace('{body}', text)).digest('hex');
+      return request('part' in webhook ? { 'x-qonto-signature': `t=${timestamp},v1=${digest}` } : { 'x-sig': digest, 'x-ts': timestamp }, Buffer.from(text));
+    };
+    const t = String(now - 365 * 24 * 3600);
+    expect(verifyWebhook(webhook, send(t, raw), secret)).toBe(true);
+    // The same signed bytes, the timestamp holding the body's first byte, or the body up to its first `.` or `:`.
+    expect(verifyWebhook(webhook, send(t + taken, rest), secret)).toBe(false);
+  });
 
 test('an unchecked timestamp is the first `t`: a second one signs nothing', () => {
   const digest = (timestamp: string) => createHmac('sha256', secret).update(`${timestamp}.`).update(body).digest('hex');
@@ -639,14 +670,25 @@ const closeKey = '058bfb6a3d8cfdc4da7c3be5901b16ae11da982b46a25fb2cd7016e97a140a
 const closeSigned = (timestamp: string, signedAt = timestamp, key: Buffer | string = Buffer.from(closeKey, 'hex')) =>
   request({ 'close-sig-hash': hmacHex(key, Buffer.concat([Buffer.from(signedAt), body])), 'close-sig-timestamp': timestamp });
 
+/** Close's shape, declared here: the hex HMAC of the seconds and the body with nothing between, the key hex. */
+const closeShape: Webhook = { kind: 'hmac', header: 'close-sig-hash', signed: '{timestamp}{body}', secret: 'hex',
+  timestamp: { header: 'close-sig-timestamp' } };
+
 test("verifies Close's `close-sig-hash` over `close-sig-timestamp` and the body, keyed with the hex `signature_key` decoded", () => {
   expect(verifyWebhook(close.webhook, closeSigned(t), closeKey)).toBe(true);
   expect(verifyWebhook(close.webhook, closeSigned(t, t, closeKey), closeKey)).toBe(false);
-  expect(verifyWebhook(close.webhook, closeSigned(String(now - 300)), closeKey)).toBe(true);
-  expect(verifyWebhook(close.webhook, closeSigned(String(now - 301)), closeKey)).toBe(false);
+  expect(verifyWebhook(closeShape, closeSigned(String(now - 300)), closeKey)).toBe(true);
+  expect(verifyWebhook(closeShape, closeSigned(String(now - 301)), closeKey)).toBe(false);
   expect(verifyWebhook(close.webhook, closeSigned(t, String(now - 3600)), closeKey)).toBe(false);
   expect(verifyWebhook(close.webhook, { ...closeSigned(t), headers: new Headers({ 'close-sig-hash': hmacHex(Buffer.from(closeKey, 'hex')) }) }, closeKey)).toBe(false);
   expect(verifyWebhook(close.webhook, closeSigned(t), closeKey.slice(1))).toBe(false);
+  // Close asks no check of its timestamp: a delivery a year old verifies, and so does a replay of the same bytes; the
+  // timestamp is still digits, so it takes no byte of the body.
+  const yearOld = closeSigned(String(now - 365 * 24 * 3600));
+  expect([verifyWebhook(close.webhook, yearOld, closeKey), verifyWebhook(close.webhook, yearOld, closeKey)]).toEqual([true, true]);
+  const moved = { ...closeSigned(t), rawBody: body.subarray(1),
+    headers: new Headers({ 'close-sig-hash': closeSigned(t).headers.get('close-sig-hash') ?? '', 'close-sig-timestamp': `${t}{` }) };
+  expect(verifyWebhook(close.webhook, moved, closeKey)).toBe(false);
 });
 
 test('an empty secret accepts nothing, whatever the kind', () => {
@@ -759,12 +801,18 @@ function frontSigned(json: string, headers: Record<string, string> = {}, at = St
   return request({ 'x-front-signature': signature, 'x-front-request-timestamp': at, ...headers }, Buffer.from(json));
 }
 
+/** Front's shape, declared here: the base64 HMAC of `<milliseconds>:<body>`, checked within the default 300 seconds,
+ * and its challenge from a header. */
+const frontShape: Webhook = { kind: 'hmac', header: 'x-front-signature', signed: '{timestamp}:{body}', encoding: 'base64',
+  timestamp: { header: 'x-front-request-timestamp', unit: 'epochMs' },
+  challenge: { when: { path: 'type', equals: 'sync' }, echo: { header: 'x-front-challenge' }, text: true } };
+
 test("verifies Front's base64 signature of its millisecond timestamp, a `:` and the body", () => {
   expect(verifyWebhook(front.webhook, frontSigned(body.toString()), secret)).toBe(true);
-  expect(verifyWebhook(front.webhook, frontSigned(body.toString(), {}, String(now * 1000 - 300_001)), secret)).toBe(false);
-  expect(verifyWebhook(front.webhook, frontSigned(body.toString(), {}, String(now * 1000 + 300_001)), secret)).toBe(false);
+  expect(verifyWebhook(frontShape, frontSigned(body.toString(), {}, String(now * 1000 - 300_001)), secret)).toBe(false);
+  expect(verifyWebhook(frontShape, frontSigned(body.toString(), {}, String(now * 1000 + 300_001)), secret)).toBe(false);
   // Seconds where Front writes milliseconds: January 1970, not now.
-  expect(verifyWebhook(front.webhook, frontSigned(body.toString(), {}, String(now)), secret)).toBe(false);
+  expect(verifyWebhook(frontShape, frontSigned(body.toString(), {}, String(now)), secret)).toBe(false);
   expect(verifyWebhook(front.webhook, frontSigned(body.toString(), {}, 'x', 'another-secret'), secret)).toBe(false);
   expect(verifyWebhook(front.webhook, frontSigned(body.toString()), 'another-secret')).toBe(false);
   const changed = frontSigned(body.toString());
@@ -779,8 +827,8 @@ test("answers Front's validation request with `x-front-challenge` alone, as text
   expect(challengeAnswer(front.webhook, frontSigned(frontSync), secret)).toBeNull();
   // An event is no handshake, though it carries the header.
   expect(challengeAnswer(front.webhook, frontSigned('{"type":"inbound_received","authorization":{"id":"cmp_abc"}}', { 'x-front-challenge': value }), secret)).toBeNull();
-  expect(challengeAnswer(front.webhook, frontSigned(frontSync, { 'x-front-challenge': value }, String(now * 1000 - 301_000)), secret)).toBeNull();
-  expect(challengeAnswer(front.webhook, frontSigned(frontSync, { 'x-front-challenge': value }, String(now)), secret)).toBeNull();
+  expect(challengeAnswer(frontShape, frontSigned(frontSync, { 'x-front-challenge': value }, String(now * 1000 - 301_000)), secret)).toBeNull();
+  expect(challengeAnswer(frontShape, frontSigned(frontSync, { 'x-front-challenge': value }, String(now)), secret)).toBeNull();
   for (const hostile of ['a b', 'a<b', 'a>b', 'é', 'x'.repeat(513)]) {
     expect(challengeAnswer(front.webhook, frontSigned(frontSync, { 'x-front-challenge': hostile }), secret)).toBeNull();
   }
@@ -949,9 +997,12 @@ test('Breakcold, PagerDuty and TidyCal dedupe on the id their signed body holds,
     expect(verifyWebhook(webhook, { ...sent, rawBody: flipped }, key)).toBe(false);
     expect(verifyWebhook(webhook, sent, 'another-secret')).toBe(false);
   }
-  // Breakcold's and TidyCal's timestamps are seconds, signed: a stale one is false.
+  // Breakcold's shape and TidyCal's timestamps are seconds, signed: a stale one is false.
   vi.setSystemTime((now + 301) * 1000);
-  for (const [webhook, key, , sign, json] of [samples[0], samples[2]]) expect(verifyWebhook(webhook, sign(json, {}), key)).toBe(false);
+  const [, , , breakcoldSign, breakcoldJson] = samples[0];
+  expect(verifyWebhook(seconds, breakcoldSign(breakcoldJson, {}), secret)).toBe(false);
+  const [, tidycalKey, , tidycalSign, tidycalJson] = samples[2];
+  expect(verifyWebhook(tidycal.webhook, tidycalSign(tidycalJson, {}), tidycalKey)).toBe(false);
 });
 
 test('Linear, Sentry, RocketReach and Todoist declare no delivery id: their id headers are not signed', () => {
