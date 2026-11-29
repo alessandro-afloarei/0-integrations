@@ -408,6 +408,22 @@ describe('what a step sends is what it read once, and checked, before a secret',
       .toEqual({ token: 1, requests: 5, bodies: [big, big, big, big, '{"n":9007199254740993,"q":1,"cursor":"c2"}'] });
   });
 
+  it("a walk sends every value of its JSON body as first serialized, a raw string and a raw number included: on a call, on both pages of a walk with a query cursor and beside a body cursor, one token read and five requests", async () => {
+    let page = 0;
+    const http = fakeFetch([{ url: /\/list/u, respond: () => Response.json({ next: page++ % 2 === 0 ? 'c2' : null }) }, { url: /./u, respond: () => Response.json({}) }]);
+    const { reads, token } = counting();
+    const { rawJSON } = JSON as unknown as { rawJSON: (text: string) => unknown };
+    const body = () => ({ toJSON: () => ({ s: rawJSON('"\\u0061"'), n: rawJSON('9007199254740993'), t: true, f: false, z: null,
+      o: { a: { b: 1 } }, l: [1, 'x', [null]], e: 'say "hi" é' }) });
+    const api = client(keyed, { token, values: { region: 'eu' }, fetch: http.fetch });
+    await api.request('/one', { method: 'POST', json: body() });
+    await walked(api.paginate('cursor', '/list', { method: 'POST', json: body() }));
+    await walked(api.paginate('posted', '/list', { method: 'POST', json: body() }));
+    const sent = '{"s":"\\u0061","n":9007199254740993,"t":true,"f":false,"z":null,"o":{"a":{"b":1}},"l":[1,"x",[null]],"e":"say \\"hi\\" é"';
+    expect({ ...reads, requests: http.calls.length, bodies: http.calls.map(call => call.body) })
+      .toEqual({ token: 1, requests: 5, bodies: [`${sent}}`, `${sent}}`, `${sent}}`, `${sent}}`, `${sent},"cursor":"c2"}`] });
+  });
+
   it("a JSON body that serializes to nothing goes with no bytes under JSON's type from a call and on both pages of a walk, and a body cursor has no place in it: one token read and three requests", async () => {
     let page = 0;
     const http = fakeFetch([{ url: /\/list/u, respond: () => Response.json({ next: page++ === 0 ? 'c2' : null }) }, { url: /./u, respond: () => Response.json({}) }]);

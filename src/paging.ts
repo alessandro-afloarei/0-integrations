@@ -113,12 +113,13 @@ function listed(http: HttpClient, shape: Listed, path: string, options: RequestO
 export async function* walk(client: HttpClient, shape: Paging, path: string, given: RequestOptions = {}): AsyncGenerator<unknown, void, undefined> {
   // A walk is one call: the app's values and headers and the caller's options read once, before the first page, and
   // every page built from this copy, its JSON body as a call serializes it, as the root value, read back with each
-  // number as the text it was serialized as (one no double holds included). A body that serializes to nothing is still
+  // string, number and boolean as the text it was serialized as (a raw string, or a number no double holds, included;
+  // a null stays one, so a body cursor may still go beneath it). A body that serializes to nothing is still
   // one, sent with no bytes under JSON's type as a call sends it, and no cursor can be written into it.
   const http = client.once();
   const { method, query, headers, idempotent, signal, json, form } = given;
   const text = json === undefined ? undefined : JSON.stringify(json);
-  const kept = (_key: string, value: unknown, context?: { source: string }) => (typeof value === 'number' && context ? rawJSON(context.source) : value);
+  const kept = (_key: string, value: unknown, context?: { source: string }) => (typeof value !== 'object' && context ? rawJSON(context.source) : value);
   const options = { method, query: query && { ...query }, headers: headers && { ...headers }, idempotent, signal,
     json: text === undefined ? json && Symbol('nothing') : JSON.parse(text, kept) as unknown, form: form && { ...form } } as RequestOptions;
   if ('send' in shape) withCursor(shape.send, options, 0); // a request no next value can be written into fails before the first
