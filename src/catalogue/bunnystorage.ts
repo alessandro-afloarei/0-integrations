@@ -5,6 +5,8 @@ const hosts = ['storage.bunnycdn.com', 'uk.storage.bunnycdn.com', 'ny.storage.bu
   'sg.storage.bunnycdn.com', 'se.storage.bunnycdn.com', 'br.storage.bunnycdn.com', 'jh.storage.bunnycdn.com',
   'syd.storage.bunnycdn.com'] as const;
 const ref = 'https://bunny.net/docs/api-reference/storage';
+const file = { Guid: 'string', 'ObjectName?': 'string', 'Path?': 'string', 'Length?': 'integer', 'IsDirectory?': 'boolean',
+  'LastChanged?': 'string', 'DateCreated?': 'string' } as const;
 
 /** Bunny Storage: a zone's password on the `AccessKey` header, on the zone's region host. The read-only password lists
  * and downloads the whole zone; the main one also uploads and deletes. Identify checks it on the zone's root listing;
@@ -26,9 +28,10 @@ export const bunnystorage = defineProvider({
   operations: {
     'files.list': { docs: `${ref}/browse-files/list-files`, path: '/{path}/',
       params: { path: { in: 'path', type: 'string', required: true, segments: true,
-        description: 'A folder in the zone, its parts split by `/` (the root is the listing identify reads).' } },
-      result: [{ Guid: 'string', 'ObjectName?': 'string', 'Path?': 'string', 'Length?': 'integer', 'IsDirectory?': 'boolean',
-        'LastChanged?': 'string', 'DateCreated?': 'string' }] },
+        description: 'A folder in the zone, its parts split by `/` (the root is `files.listRoot`).' } },
+      result: [file] },
+    // The same listing of the zone's root, `/{storageZoneName}/`: its own read, since `files.list`'s path is never empty.
+    'files.listRoot': { docs: `${ref}/browse-files/list-files`, path: '/', result: [file] },
     'files.download': { docs: `${ref}/manage-files/download-file`, path: '/{path}',
       params: { path: { in: 'path', type: 'string', required: true, segments: true,
         description: "The file's path in the zone, its folders split by `/`." } }, result: 'bytes' },

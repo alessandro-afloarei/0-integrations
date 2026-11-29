@@ -1,7 +1,7 @@
 # Providers
 
 Generated from `src/catalogue/` by `pnpm providers`: do not edit. 280 providers: 280 declared, 0 recorded;
-1562 typed operations; webhooks: basic 6, ed25519 1, hmac 92, standard 13, token 12. What waits is in the [waiting list](waiting-list.md).
+1563 typed operations; webhooks: basic 6, ed25519 1, hmac 92, standard 13, token 12. What waits is in the [waiting list](waiting-list.md).
 
 | Provider | Categories | Sign-in | Operations | Webhook | Tier |
 |---|---|---|---|---|---|
@@ -41,7 +41,7 @@ Generated from `src/catalogue/` by `pnpm providers`: do not edit. 280 providers:
 | [Brex](https://developer.brex.com/guides/partner_authentication) | finance | OAuth 2, key | accounts.list, accounts.get, transactions.list, cards.list, users.list, vendors.list, vendors.get, vendors.create | standard | declared |
 | [Buffer](https://developers.buffer.com/guides/authentication.html) | marketing | OAuth 2, key | channels.list, posts.list, posts.get | — | declared |
 | [Buildkite](https://buildkite.com/docs/apis/rest-api#authentication) | code | key | builds.list, builds.get, builds.create, pipelines.list | hmac | declared |
-| [Bunny Storage](https://bunny.net/docs/storage/http) | storage | key | files.list, files.download | — | declared |
+| [Bunny Storage](https://bunny.net/docs/storage/http) | storage | key | files.list, files.listRoot, files.download | — | declared |
 | [Bunny Stream](https://bunny.net/docs/stream/authentication) | storage | key | videos.list, videos.get, collections.list, collections.create | hmac | declared |
 | [Buttondown](https://docs.buttondown.com/api-authentication) | marketing | key | tags.list, subscribers.list, subscribers.get, subscribers.create, subscribers.update, emails.list, emails.get, emails.create | hmac | declared |
 | [Bynder](https://developers.bynder.com/getting-started) | storage | OAuth 2 | collections.list, assets.list, assets.get | — | declared |
