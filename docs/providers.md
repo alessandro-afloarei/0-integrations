@@ -1,7 +1,7 @@
 # Providers
 
-Generated from `src/catalogue/` by `pnpm providers`: do not edit. 210 providers: 210 declared, 0 recorded;
-1186 typed operations; webhooks: basic 6, ed25519 1, hmac 66, standard 11, token 8. What waits is in the [waiting list](waiting-list.md).
+Generated from `src/catalogue/` by `pnpm providers`: do not edit. 211 providers: 211 declared, 0 recorded;
+1187 typed operations; webhooks: basic 6, ed25519 1, hmac 66, standard 11, token 8. What waits is in the [waiting list](waiting-list.md).
 
 | Provider | Categories | Sign-in | Operations | Webhook | Tier |
 |---|---|---|---|---|---|
@@ -211,6 +211,7 @@ Generated from `src/catalogue/` by `pnpm providers`: do not edit. 210 providers:
 | [Zammad](https://docs.zammad.org/en/latest/api/intro.html) | support | key | tickets.list, tickets.search, tickets.get, tickets.create, tickets.update, articles.list, articles.create, users.list | hmac | declared |
 | [Zendesk](https://developer.zendesk.com/api-reference/introduction/security-and-auth/) | support | OAuth 2, key | tickets.list, tickets.get, tickets.create, tickets.update, comments.list, users.list, users.search | hmac | declared |
 | [Zernio](https://docs.zernio.com/quickstart) | marketing | OAuth 2, key | accounts.list, posts.list, posts.get, posts.create | hmac | declared |
+| [Zoho Books](https://www.zoho.com/books/api/v3/oauth/) | finance | OAuth 2 | contacts.list | — | declared |
 | [Zoom](https://developers.zoom.us/docs/internal-apps/s2s-oauth/) | meetings | token | — | — | declared |
 | [ZoomInfo](https://docs.gtm.ai/docs/client-credentials-flow) | sales | token | contacts.search, contacts.get, companies.search, companies.get | — | declared |
 | [Zulip](https://zulip.com/api/http-headers) | chat | key | channels.list, messages.list, messages.create, users.list | — | declared |

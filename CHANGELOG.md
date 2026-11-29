@@ -4,6 +4,9 @@
 
 Nothing here is released yet.
 
+- New: a sign-in host chosen from a field's list may stand beside an API host the token answer names; an OAuth 2
+  sign-in may say how its token travels (`send`: a header or Basic). Zoho Books is a new entry.
+
 - Breaking: Stripe sends `Stripe-Version: 2026-11-18.endive` on every request. Its sign-in check (`GET /v1/balance`)
   now carries it; an app's own raw calls through the library get this version instead of the account's default. An
   app that needs another version on a call passes its own `stripe-version` header on that call, which overrides it.
