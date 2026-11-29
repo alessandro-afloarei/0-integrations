@@ -117,6 +117,9 @@ function partsOf(body: Uint8Array, boundary: string): Record<string, string | Fi
   }
   return Object.fromEntries(parts);
 }
+/** A raw upload's file as the request carries it: its bytes, of any size, when it carries bytes or a content type (the
+ * engine always types a file it sends); none for a request with neither, a file left out. Presence is never its size. */
+const rawFile = (call: FakeCall) => (call.bytes.length > 0 || call.headers['content-type'] !== undefined ? call.bytes : undefined);
 /** A URL as a route compares it: no query, and a bare origin without its `/`. */
 const target = (url: URL) => `${url.origin}${url.pathname === '/' ? '' : url.pathname}`;
 const escaped = (text: string) => text.replace(/[.*+?^${}()|[\]\\/]/gu, '\\$&');
@@ -306,13 +309,13 @@ export function fakeProvider<const E extends Entry>(entry: E, data: { key: strin
     return shape.kind === 'linkHeader' && (n === 1 || quiet) ? Response.json(body, { headers: { link: `<${next.href}>; rel="next"` } }) : body;
   };
   /** A multipart operation is answered from its `result` only when every required part is there, each in the order the
-   * entry declares, a file part a File of one byte or more and any other a string, as a provider that parses the form
-   * answers; the file's bytes are kept for its object. */
+   * entry declares, a file part a File (of any size) and any other a string, as a provider that parses the form answers;
+   * the file's bytes are kept for its object. */
   const parted = (op: Operation, answer: Answer): Answer => async call => {
     if (!op.multipart) return answer(call);
     const declared = Object.entries(op.params ?? {}).filter(([, param]) => param.in === 'form');
     const sent = typeof call.body === 'object' && call.body !== null ? call.body as Record<string, unknown> : {};
-    const kept = declared.flatMap(([name, param]) => (param.type === 'bytes' && sent[name] instanceof File && sent[name].size > 0 ? [sent[name]] : []));
+    const kept = declared.flatMap(([name, param]) => (param.type === 'bytes' && sent[name] instanceof File ? [sent[name]] : []));
     const fits = declared.every(([name, param]) => !Object.hasOwn(sent, name) || (param.type === 'bytes' ? kept.includes(sent[name] as File) : typeof sent[name] === 'string'));
     const whole = /^multipart\/form-data;/u.test(call.headers['content-type'] ?? '') && fits
       && declared.every(([name, param]) => !param.required || Object.hasOwn(sent, name))
@@ -321,12 +324,14 @@ export function fakeProvider<const E extends Entry>(entry: E, data: { key: strin
     for (const file of kept) files.set(objectOf(call), new Uint8Array(await file.arrayBuffer()));
     return answer(call);
   };
-  /** A raw upload (a body parameter of type `'bytes'`) is answered from its `result` only when its body is one byte or
-   * more; the bytes are kept for its object. */
+  /** A raw upload (a body parameter of type `'bytes'`) is answered from its `result` when it carries its file (of any
+   * size), or leaves out an optional one; a file carried is kept for its object. */
   const whole = (op: Operation, answer: Answer): Answer => call => {
-    if (!Object.values(op.params ?? {}).some(param => param.in === 'body' && param.type === 'bytes')) return answer(call);
-    if (call.bytes.length === 0) return Response.json({ error: 'invalid_request' }, { status: 400 });
-    files.set(objectOf(call), call.bytes);
+    const param = Object.values(op.params ?? {}).find(each => each.in === 'body' && each.type === 'bytes');
+    if (param === undefined) return answer(call);
+    const file = rawFile(call);
+    if (file === undefined && param.required) return Response.json({ error: 'invalid_request' }, { status: 400 });
+    if (file !== undefined) files.set(objectOf(call), file);
     return answer(call);
   };
   /** With `json`, a request is answered only when its body is a JSON object, as a provider that requires one answers. */
@@ -359,7 +364,7 @@ export function fakeProvider<const E extends Entry>(entry: E, data: { key: strin
     else paths.push([base(callBase(entry, op).baseUrl), op.method ?? 'GET', op.path, op, answer]);
   }
   /** How many of an operation's literals a call holds, or -1 when it breaks one or leaves out a required parameter. A
-   * body parameter is read only from a JSON body (one of type `'bytes'` from the body's bytes, one byte or more), a form
+   * body parameter is read only from a JSON body (one of type `'bytes'` from the body's bytes, `rawFile`), a form
    * one only from a form or a multipart body's parts (an object or a list as its JSON text), a variable from the GraphQL
    * body's `variables`: a body that is neither carries none. */
   const fit = (op: Operation, call: FakeCall) => {
@@ -371,7 +376,7 @@ export function fakeProvider<const E extends Entry>(entry: E, data: { key: strin
       const found = param.in === 'path' || param.in === 'query' ? readPath(call[param.in], name)
         : param.in === 'header' ? readPath(call.headers, name.toLowerCase())
         : param.in === 'variables' ? readPath(readPath(call.body, 'variables'), name)
-        : param.in === 'body' && param.type === 'bytes' ? (call.bytes.length > 0 ? call.bytes : undefined)
+        : param.in === 'body' && param.type === 'bytes' ? rawFile(call)
         : (param.in === 'form') === isForm(call) ? readPath(call.body, name) : undefined;
       const value = op.multipart && typeof param.type === 'object' && typeof found === 'string' ? parseJson(found) : found;
       const type = param.nullable && value === null ? 'unknown'

@@ -67,7 +67,8 @@ password); for an OAuth 2 entry, the access token its token URL gives.
   `invalid_request`, as a provider refuses it; a body parameter, or a GraphQL variable, is carried only in a body that
   parses as JSON, and a form parameter only in a form (a body that does not parse as JSON, under a type that starts
   `application/x-www-form-urlencoded`) or as a multipart body's part (an object or a list as its JSON text); a body
-  parameter of type `'bytes'` is carried by a body of one byte or more. The type is never checked beyond that and a
+  parameter of type `'bytes'` is carried by a body that holds bytes or a content type, of any size (zero bytes are a
+  file; a request with neither left the file out). The type is never checked beyond that and a
   multipart body's boundary: an entry's `content-type` template and an app's headers may name another. Identify's own
   request, at its base, by its method, on the route it shares at its own query, carrying exactly the bytes identify
   sends (none, or `{}` with `json`, compared byte for byte), is still answered, whatever its headers.
@@ -83,9 +84,9 @@ password); for an OAuth 2 entry, the access token its token URL gives.
   entry's headers is answered the bytes the last upload of its object put there (an object is its path values, so an
   upload's and a download's of one key agree), else `kit-bytes` (`application/octet-stream`, its length), and one with
   any of them 400 `{ "error": "credential_sent" }`. A `segments` value's `/` is matched as itself, never encoded. A multipart operation is answered only when every required part is there, each in
-  the order the entry declares, a file part a `File` of one byte or more and any other part a string, else 400
-  `{ "error": "invalid_request" }`, and a raw upload (a body parameter of type `'bytes'`) only when its body is one byte
-  or more; each keeps its file's bytes for its object. An app's function gets a multipart body's parts by
+  the order the entry declares, a file part a `File` of any size and any other part a string, else 400
+  `{ "error": "invalid_request" }`, and a raw upload (a body parameter of type `'bytes'`) when it carries its file, of
+  any size, or leaves out an optional one; each keeps a file it carries for its object. An app's function gets a multipart body's parts by
   name as `call.body`, and every body's raw bytes as `call.bytes`. A paged operation answers two pages by its shape and then
   ends: a cursor, a page number, an offset, the last record's value, a `Link` header or a next link, each where its
   shape reads it. With `noContent`, page two names a third and the third answers an empty 204, unless the shape reads

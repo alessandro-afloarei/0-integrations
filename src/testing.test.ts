@@ -328,7 +328,7 @@ describe('fakeProvider', () => {
     expect(seen).toEqual([{ bucket: 'b', path: 'a b/c%/d.txt' }]);
   });
 
-  test('a multipart operation is answered only with every required part, a file part a File of a byte or more, text parts strings, in declared order, else 400', async () => {
+  test('a multipart operation is answered only with every required part, a file part a File of any size, text parts strings, in declared order, else 400', async () => {
     const parted = defineProvider({ id: 'parted', name: 'Parted', fields: [{ name: 'apiKey', title: 'API key', secret: true }], auth: [{ kind: 'key' }],
       http: { baseUrl: 'https://api.parted.test' },
       operations: { 'files.create': { method: 'POST', path: '/files', multipart: true, result: { id: 'string' },
@@ -338,7 +338,8 @@ describe('fakeProvider', () => {
     const { fetch } = fakeFetch(fakeProvider(parted, { key: 'kit-key' }));
     const api = client(parted, { token: 'kit-key', fetch });
     await expect(api.files.create({ fileName: 'n', file: new File(['kit-bytes'], 'f.txt'), overwrite: false, note: 'x' })).resolves.toEqual({ id: 'kit-1' });
-    await expect(api.files.create({ fileName: 'n', file: new File([], 'f.txt'), overwrite: false })).rejects.toMatchObject({ code: 'request_failed', status: 400 });
+    await expect(api.files.create({ fileName: 'n', file: new File([], 'f.txt'), overwrite: false })).resolves.toEqual({ id: 'kit-1' });
+    await expect(api.files.create({ fileName: 'n', file: new Blob([]), overwrite: false })).resolves.toEqual({ id: 'kit-1' });
     const send = (parts: [string, string | Blob][]) => {
       const form = new FormData();
       for (const [name, value] of parts) form.append(name, value);
@@ -358,7 +359,7 @@ describe('fakeProvider', () => {
     expect([Object.keys(body ?? {}), body?.fileName, body?.file instanceof File, body?.overwrite]).toEqual([['fileName', 'file', 'overwrite'], 'n', true, 'false']);
   });
 
-  test("a raw upload is answered only with a body of a byte or more, else 400; the download of its object answers those bytes; an app's function gets its bytes", async () => {
+  test("a raw upload is answered with its body, of any size; the download of its object answers those bytes; an app's function gets its bytes", async () => {
     const rawly = defineProvider({ id: 'rawly', name: 'Rawly', fields: [{ name: 'apiKey', title: 'API key', secret: true }], auth: [{ kind: 'key' }],
       http: { baseUrl: 'https://api.rawly.test' },
       operations: { 'objects.create': { method: 'POST', kind: 'write', path: '/object/{path}', result: { Key: 'string' },
@@ -367,13 +368,28 @@ describe('fakeProvider', () => {
     const { fetch } = fakeFetch(fakeProvider(rawly, { key: 'kit-key' }));
     const api = client(rawly, { token: 'kit-key', fetch });
     await expect(api.objects.create({ path: 'a/b.bin', file: new Blob([new Uint8Array([0, 255])], { type: 'application/pdf' }) })).resolves.toEqual({ Key: 'kit-1' });
-    await expect(api.objects.create({ path: 'a/b.bin', file: new Blob([]) })).rejects.toMatchObject({ code: 'request_failed', status: 400 });
     expect([...new Uint8Array(await (await api.objects.download({ path: 'a/b.bin' })).arrayBuffer())]).toEqual([0, 255]);
+    await expect(api.objects.create({ path: 'a/empty', file: new Blob([]) })).resolves.toEqual({ Key: 'kit-1' });
+    const empty = await api.objects.download({ path: 'a/empty' });
+    expect([empty.headers.get('content-length'), (await empty.arrayBuffer()).byteLength]).toEqual(['0', 0]);
     await expect((await api.objects.download({ path: 'other' })).text()).resolves.toBe('kit-bytes');
     const seen: number[][] = [];
     const own = fakeFetch(fakeProvider(rawly, { key: 'kit-key', operations: { 'objects.create': call => { seen.push([...call.bytes]); return { Key: 'own' }; } } }));
     await client(rawly, { token: 'kit-key', fetch: own.fetch }).objects.create({ path: 'a', file: new Blob([new Uint8Array([0, 255])]) });
     expect(seen).toEqual([[0, 255]]);
+  });
+
+  test('an optional raw file left out is answered, and nothing is kept for its object: the download answers kit-bytes', async () => {
+    const optional = defineProvider({ id: 'optional', name: 'Optional', fields: [{ name: 'apiKey', title: 'API key', secret: true }], auth: [{ kind: 'key' }],
+      http: { baseUrl: 'https://api.optional.test' },
+      operations: { 'objects.create': { method: 'POST', kind: 'write', path: '/object/{path}', result: { Key: 'string' },
+        params: { path: { in: 'path', type: 'string', required: true }, file: { in: 'body', type: 'bytes' } } },
+      'objects.download': { path: '/object/{path}', result: 'bytes', params: { path: { in: 'path', type: 'string', required: true } } } } });
+    const { fetch, calls } = fakeFetch(fakeProvider(optional, { key: 'kit-key' }));
+    const api = client(optional, { token: 'kit-key', fetch });
+    await expect(api.objects.create({ path: 'a' })).resolves.toEqual({ Key: 'kit-1' });
+    await expect((await api.objects.download({ path: 'a' })).text()).resolves.toBe('kit-bytes');
+    expect([calls[0]?.bytes.length, calls[0]?.headers['content-type']]).toEqual([0, undefined]);
   });
 
   test('`/items` and `/items/` are two paths, as the engine sends them', async () => {
