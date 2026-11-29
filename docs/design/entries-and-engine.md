@@ -414,6 +414,19 @@ type TokenRequest = { url: Template; body: Record<string, Template>; json?: true
   header the entry's `retry.wait` names, a `rateLimit.when` rule that holds on the headers and its own wait), and a
   5xx `unavailable`, whatever rate limit rule its headers match, with the wait a call's 5xx no rule matches carries
   (its `Retry-After`), whatever the body says, which is never read: never `GrantRevoked`. Neither is retried.
+- `oauth2.repeat` names authorize parameters the provider's token requests require again. `'scope'`: the code exchange
+  and the refresh send `scope`, the scopes the authorize request asked (`scopes.default`, joined by `scopeSeparator`),
+  which needs `scopes.requireGranted`, so a connection exists only where the grant holds every scope a refresh then
+  names (RFC 6749 §6: a refresh's scope never exceeds the grant); `authorizeUrl` asked for other scopes is
+  `TypeError('scopes_fixed: <entry id>')` before the URL is built. `'redirect_uri'`: the refresh sends `redirect_uri`,
+  as the code exchange always does. The engine's own parameters (`grant_type`, `refresh_token`, `code`,
+  `code_verifier`, the client's) are never replaced. An entry repeats a parameter where its page says the request
+  includes it (Zendesk's "You must specify a scope"), not for a sample alone. `refreshGrant` then takes `redirectUri`:
+  the app's own configuration, the very URI its authorize request and code exchange sent, passed by the app, never
+  read from `values` (it is no value of the connection); one left out or blank is
+  `TypeError('redirect_uri_required: <entry id>')` before the refresh token is read. A wrong redirect URI on a refresh
+  is answered `invalid_grant` (RFC 6749 §5.2), which the engine reads as a revoked grant (`GrantRevoked`): an app that
+  changes its redirect URI must keep sending the one each connection was made with.
 - A code exchange's answer is read and classified as a `token` sign-in's token answer is (below), by the same
   function, since no grant existed; a 200 the entry's `failed` marks is `rejected` too.
   `GrantRevoked` means a grant that existed (a refresh, a call). A refusal of the exchange, a refresh or a revoke is
@@ -1151,7 +1164,7 @@ The core functions keep their names and take an entry. `ProviderDefinition`, `./
 | `catalogue` (new) | `defineProvider`, the entry types, the template and path helpers. |
 | `http` (internal) | `createClient(entry, options)` reads `auth.send`, `http`, `errors`, `rateLimit` from the entry, and `classify` interprets the declared rules. `./http` is no longer a subpath: `client` is the public client. |
 | `connect` | `startConnect(entry, …)` and `finishConnect(entry, …)` run any entry: a form or OAuth 2; an OAuth 2 start takes and returns the plain `values`, and its finish takes them back. The scopes are the entry's; `requireGranted` compares the grant with them and refuses a short one as `rejected` (`scope_missing`). Identify is generic. A failed identify revokes the fresh grant unless `reusesGrant`. `finishConnect` returns `{ secret, values, account }`, typed from the entry. Its `fetch` is optional, defaulting as `client`'s. |
-| `oauth`, `credentials` | Driven by the entry. `refreshGrant(entry, client, refreshToken, { values, fetch? })`. `revokeGrant(entry, { accessToken?, refreshToken?, client?, values, fetch? })` is the one revoke (`client` only for an RFC 7009 or a `client` revoke); both take the connection's `values`, required for an entry with a plain field, optional with only saved keys, empty with neither: by RFC 7009, by request or signed by the client, as the entry declares; a 2xx, `invalid_grant`, a revoked grant and the entry's `goneErrors` are done, and an RFC 7009 revoke's 404 (a request or `client` revoke's 404 is a missing route, `not_found`); a `client` revoke counts `invalid_grant` only on a 400 or a 401 and a 2xx naming an RFC 6749 error as `request_failed`, and it and a request revoke read a 3xx, a 429 and a 5xx by their status and headers alone, before the body. |
+| `oauth`, `credentials` | Driven by the entry. `refreshGrant(entry, client, refreshToken, { values, redirectUri?, fetch? })`. `revokeGrant(entry, { accessToken?, refreshToken?, client?, values, fetch? })` is the one revoke (`client` only for an RFC 7009 or a `client` revoke); both take the connection's `values`, required for an entry with a plain field, optional with only saved keys, empty with neither: by RFC 7009, by request or signed by the client, as the entry declares; a 2xx, `invalid_grant`, a revoked grant and the entry's `goneErrors` are done, and an RFC 7009 revoke's 404 (a request or `client` revoke's 404 is a missing route, `not_found`); a `client` revoke counts `invalid_grant` only on a 400 or a 401 and a 2xx naming an RFC 6749 error as `request_failed`, and it and a request revoke read a 3xx, a 429 and a 5xx by their status and headers alone, before the body. |
 | `paginate` | Unchanged. The walker for the declared shapes is built on it. |
 | `webhooks` | `challengeAnswer(entry.webhook, request, secret)`, then `verifyWebhook(entry.webhook, request, secret)` and `deliveryId(entry.webhook, request)`, or `eventIds` for a delivery of many events. |
 | `client` (new) | `client(entry, options)` takes the HTTP client's options (`token`, `values?`, `baseUrl?`, `headers?`, `minIntervalMs?`, `beforeRequest?`, `fetch?`) and returns the typed operations, plus `json`, `request` and `paginate` for raw calls. `token` is a string or a function that renews it; a missing or blank one is refused when a request needs it (`token_missing`). `fetch` is the global one by default, or `guardedFetch` for an entry whose host is typed. |

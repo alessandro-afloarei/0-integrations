@@ -326,6 +326,11 @@ export function fakeProvider<const E extends Entry>(entry: E, data: { key: strin
     // redirect URI and the S256 challenge it was asked with (RFC 7636 §4.3), until it is granted once.
     const issued = new Map<string, { redirectUri: string; challenge: string | undefined }>();
     let consents = 0;
+    // A token request that repeats the scope asks the consent's own; one that repeats the redirect URI names the one the
+    // kit's grant was issued on.
+    const repeat = auth.repeat ?? [];
+    const asked = entry.scopes?.default.join(auth.scopeSeparator ?? ' ') ?? '';
+    let grantedTo: string | undefined;
     // At the authorize URL its path names, the registered client id in its `{clientId}` segment.
     routes.push(route('GET', target(new URL(filledBase(entry, { ...values, clientId }, urls.authorize))), '', ({ query }) => {
       const { client_id: id, redirect_uri: redirectUri = '', state, code_challenge: challenge, code_challenge_method: method } = query;
@@ -363,11 +368,13 @@ export function fakeProvider<const E extends Entry>(entry: E, data: { key: strin
         const sentCode = body.get('code') ?? '';
         const bound = issued.get(sentCode);
         const refresh = body.get('grant_type') === 'refresh_token';
-        const granted = refresh ? url === urls.refresh && body.get('refresh_token') === 'kit-refresh' : url === urls.token
+        if (repeat.includes('scope') && body.get('scope') !== asked) return Response.json({ error: 'invalid_scope' }, { status: 400 });
+        const granted = refresh ? url === urls.refresh && body.get('refresh_token') === 'kit-refresh'
+          && (!repeat.includes('redirect_uri') || body.get('redirect_uri') === grantedTo) : url === urls.token
           && body.get('grant_type') === 'authorization_code' && body.get('redirect_uri') === bound?.redirectUri
           && (auth.pkce === false || (verifier !== null && createHash('sha256').update(verifier).digest('base64url') === bound.challenge));
         if (!granted) return Response.json({ error: 'invalid_grant' }, { status: 400 });
-        if (!refresh) issued.delete(sentCode); // RFC 6749 §4.1.2: a code is used once, by its own exchange
+        if (!refresh) { issued.delete(sentCode); grantedTo = bound?.redirectUri; } // RFC 6749 §4.1.2: a code is used once, by its own exchange
         const scope = entry.scopes?.requireGranted ? { scope: entry.scopes.default.join(auth.scopeSeparator ?? ' ') } : {};
         return tokenAnswer({ access_token: key, token_type: 'bearer', refresh_token: 'kit-refresh', expires_in: expiresIn, ...scope });
       }, true));

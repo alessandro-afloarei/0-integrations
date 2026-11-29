@@ -1412,3 +1412,83 @@ describe('a token sign-in checks every URL of the entry before its secret is rea
       expect({ reads, requests: http.calls.length }).toEqual({ reads: 0, requests: 0 });
     });
 });
+
+describe('a token request that sends an authorize parameter again (`repeat`)', () => {
+  const client = { clientId: 'cid', clientSecret: 'shh' };
+  /** Deputy's shape: both parameters repeated, a form body; the refresh on the host the token answer names. */
+  const urls = { kind: 'oauth2', authorizeUrl: 'https://once.rep.test/login', tokenUrl: 'https://once.rep.test/token', refreshUrl: 'https://{endpoint}/token' } as const;
+  const repeating = defineProvider({ id: 'rep', name: 'Rep', scopes: { default: ['a.read', 'b.read'], requireGranted: true },
+    auth: [{ ...urls, scopeSeparator: ',', repeat: ['scope', 'redirect_uri'] }],
+    save: { endpoint: 'tokenAnswer.endpoint' }, http: { baseUrl: 'https://{endpoint}/api', host: '*.rep.test' } });
+  const values = { endpoint: 'acme.rep.test' };
+  const answers = () => fakeFetch([{ url: /./u, respond: () => Response.json({ access_token: 'a', refresh_token: 'r2', token_type: 'bearer', scope: 'a.read,b.read', endpoint: 'acme.rep.test' }) }]);
+  const counted = () => { const reads = { refresh: 0 }; return { reads, refresh: { [Symbol.toPrimitive]: () => { reads.refresh += 1; return 'r'; } } as unknown as string }; };
+  const body = (call: { body: string; headers: Record<string, string> }) => (call.headers['content-type']?.startsWith('application/json')
+    ? new URLSearchParams(JSON.parse(call.body) as Record<string, string>) : new URLSearchParams(call.body));
+
+  test.each([['a form, scopes joined by `,`', repeating], ['one JSON object, scopes joined by a space', defineProvider({ ...repeating,
+    auth: [{ ...urls, json: true, repeat: ['scope', 'redirect_uri'] }] })]] as const)(
+    "the exchange's and the refresh's `scope` equal the authorize URL's byte for byte (%s), the refresh token sent once, two requests", async (_, entry) => {
+      const asked = authorizeUrl(entry, { clientId: 'cid', redirectUri: 'https://app.test/cb', scopes: repeating.scopes.default, state: 's', codeChallenge: 'c' }).searchParams.get('scope');
+      const http = answers();
+      await exchangeCode(entry, client, { code: 'c', redirectUri: 'https://app.test/cb', codeVerifier: 'v'.repeat(43), fetch: http.fetch });
+      await refreshGrant(entry, client, 'r', { values, redirectUri: 'https://app.test/cb', fetch: http.fetch });
+      expect(http.calls.map(call => [call.url, body(call).get('scope'), body(call).get('redirect_uri')])).toEqual([
+        ['https://once.rep.test/token', asked, 'https://app.test/cb'], ['https://acme.rep.test/token', asked, 'https://app.test/cb']]);
+      expect([http.calls.filter(call => body(call).get('refresh_token') === 'r').length, http.calls.length]).toEqual([1, 2]);
+    });
+
+  test.each([undefined, '', '  ', 7, null])('hostile: a refresh given %j for `redirectUri` is redirect_uri_required with zero refresh token reads and zero requests', async redirectUri => {
+    const http = answers();
+    const { reads, refresh } = counted();
+    await expect(refreshGrant(repeating as Entry, client, refresh, { values, redirectUri, fetch: http.fetch } as never)).rejects.toThrow(new TypeError('redirect_uri_required: rep'));
+    expect([reads.refresh, http.calls.length]).toEqual([0, 0]);
+  });
+
+  test('hostile: `values.redirectUri` is value_undeclared with zero refresh token reads and zero requests: a redirect URI is never a value', async () => {
+    const http = answers();
+    const { reads, refresh } = counted();
+    await expect(refreshGrant(repeating, client, refresh, { values: { ...values, redirectUri: 'https://evil.test/cb' } as never, redirectUri: 'https://app.test/cb', fetch: http.fetch }))
+      .rejects.toThrow(new TypeError('value_undeclared: rep redirectUri'));
+    expect([reads.refresh, http.calls.length]).toEqual([0, 0]);
+  });
+
+  test('hostile: a kept named host outside `http.host` sends nothing, with zero refresh token reads and zero requests', async () => {
+    const http = answers();
+    const { reads, refresh } = counted();
+    await expect(refreshGrant(repeating, client, refresh, { values: { endpoint: 'evil.test' }, redirectUri: 'https://app.test/cb', fetch: http.fetch }))
+      .rejects.toThrow(new TypeError('base_host_refused: rep'));
+    expect([reads.refresh, http.calls.length]).toEqual([0, 0]);
+  });
+
+  test('an entry without `repeat` sends neither on its refresh, and a `redirectUri` passed anyway is not sent (the refresh token sent once, one request)', async () => {
+    const plain = defineProvider({ ...repeating, auth: [{ ...urls, scopeSeparator: ',' }] });
+    const http = answers();
+    await refreshGrant(plain, client, 'r', { values, redirectUri: 'https://app.test/cb', fetch: http.fetch });
+    const sent = body(http.calls[0] ?? { body: '', headers: {} });
+    expect([[...sent.keys()].sort(), sent.getAll('refresh_token'), http.calls.length]).toEqual([['client_id', 'client_secret', 'grant_type', 'refresh_token'], ['r'], 1]);
+  });
+
+  test("hostile: a `repeat` naming the engine's own parameters replaces neither `refresh_token` nor `grant_type` (the refresh token sent once, one request)", async () => {
+    const untyped = { ...repeating, auth: [{ ...repeating.auth[0], repeat: ['refresh_token', 'grant_type', 'client_id', 'redirect_uri'] }] } as unknown as Entry;
+    const http = answers();
+    await refreshGrant(untyped, client, 'r', { values, redirectUri: 'https://app.test/cb', fetch: http.fetch });
+    const sent = body(http.calls[0] ?? { body: '', headers: {} });
+    expect([sent.getAll('refresh_token'), sent.getAll('grant_type'), sent.getAll('client_id'), sent.get('redirect_uri'), sent.has('scope'), http.calls.length])
+      .toEqual([['r'], ['refresh_token'], ['cid'], 'https://app.test/cb', false, 1]);
+  });
+
+  test("hostile: on an entry that repeats `scope`, an authorize URL asking other scopes is scopes_fixed before the URL is built", () => {
+    expect(() => authorizeUrl(repeating, { clientId: 'cid', redirectUri: 'https://app.test/cb', scopes: ['a.read'], state: 's', codeChallenge: 'c' }))
+      .toThrow(new TypeError('scopes_fixed: rep'));
+  });
+
+  test('hostile: a short grant on a repeating entry is scope_missing at connect, and the fresh grant revoked (two requests)', async () => {
+    const revoking = defineProvider({ ...repeating, revoke: { url: 'https://once.rep.test/revoke', token: ['refresh'] } });
+    const http = fakeFetch([{ url: 'https://once.rep.test/token', respond: () => Response.json({ access_token: 'a', refresh_token: 'r', token_type: 'bearer', scope: 'a.read', endpoint: 'acme.rep.test' }) },
+      { url: 'https://once.rep.test/revoke', respond: () => new Response(null, { status: 200 }) }]);
+    await expect(finishConnect(revoking, { client, code: 'c', redirectUri: 'https://app.test/cb', codeVerifier: 'v'.repeat(43), fetch: http.fetch, onRevokeFailed: () => undefined }))
+      .rejects.toEqual(new ProviderHttpError('rejected', null, 'scope_missing'));
+    expect(http.calls.map(call => call.url)).toEqual(['https://once.rep.test/token', 'https://once.rep.test/revoke']);
+  });
+});

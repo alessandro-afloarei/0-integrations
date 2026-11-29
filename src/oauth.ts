@@ -11,8 +11,13 @@ export type Grant = { accessToken: string; refreshToken: string | null; expiresA
 export type OAuthClient<E extends Entry = Entry> = E['auth'][0] extends { clientAuth: 'none' } ? { clientId: string }
   : { clientId: string; clientSecret: string };
 type AnyClient = { clientId: string; clientSecret?: string }; // an untyped caller's secret for a public client is never sent
-/** A refresh's input, which may be left out only when its values may. */
-type RefreshInput<E extends Entry, I = { fetch?: typeof globalThis.fetch } & ValuesOption<Kept<E>>> = Partial<I> extends I ? [input?: I] : [input: I];
+/** A refresh's input, which may be left out only when its values may, and needs the app's `redirectUri` where the entry
+ * repeats it. */
+type RefreshInput<E extends Entry, I = { fetch?: typeof globalThis.fetch; redirectUri?: string } & ValuesOption<Kept<E>>
+  & (E['auth'][0] extends { repeat: readonly (infer R)[] } ? 'redirect_uri' extends R ? { redirectUri: string } : unknown : unknown)>
+  = Partial<I> extends I ? [input?: I] : [input: I];
+/** The scope a token request repeats: the authorize request's (`scopes.default`, joined as it joins them). */
+const askedScope = (entry: Entry, separator = ' ') => (entry.scopes?.default ?? []).join(separator);
 
 /** @internal The entry's OAuth 2 URLs, each filled and checked by the base's rule from the plain fields alone (no secret,
  * no saved value: none exists before the exchange); the refresh URL as a refresh is sent, a named host also (Wrike's).
@@ -53,6 +58,7 @@ export function authorizeUrl<const E extends Entry>(entry: E, input: {
   clientId: string; redirectUri: string; scopes: readonly string[]; state: string; codeChallenge?: string } & ValuesOption<Plain<E>>): URL {
   const { config, authorize: url } = endpoints(entry, input.values, input.clientId);
   if (!input.state.trim()) throw new TypeError('state_required');
+  if (config.repeat?.includes('scope') && JSON.stringify(input.scopes) !== JSON.stringify(entry.scopes?.default ?? [])) throw new TypeError(`scopes_fixed: ${entry.id}`);
   if (config.pkce !== false && !input.codeChallenge) throw new TypeError('code_challenge_required');
   url.searchParams.set('client_id', input.clientId);
   if (input.scopes.length > 0) url.searchParams.set('scope', input.scopes.join(config.scopeSeparator ?? ' '));
@@ -206,6 +212,7 @@ export async function exchangeCode<const E extends Entry>(entry: E, client: OAut
   if (c.config.pkce !== false && !codeVerifier?.trim()) throw new TypeError('code_verifier_required');
   const params = new URLSearchParams({ code, redirect_uri: input.redirectUri });
   if (codeVerifier) params.set('code_verifier', codeVerifier);
+  if (c.config.repeat?.includes('scope')) params.set('scope', askedScope(entry, c.config.scopeSeparator));
   const secrets = [...c.secrets, code, codeVerifier ?? ''];
   const response = await send(c, entry, secrets, () => oauth.genericTokenEndpointRequest(c.as, c.client, c.auth, 'authorization_code', params, c.options), true);
   const refused = firstTokenError(entry, await firstAnswer(response.ok ? response.clone() : response, secrets), secrets, c.config.failed);
@@ -221,8 +228,14 @@ export async function exchangeCode<const E extends Entry>(entry: E, client: OAut
 export async function refreshGrant<const E extends Entry>(entry: E, client: OAuthClient<E>, refreshToken: string,
   ...[input]: RefreshInput<E>): Promise<Grant> {
   const c = context(entry, client, input ?? {}, true);
+  const repeat = c.config.repeat ?? [];
+  const { redirectUri } = input ?? {}; // read once: the URI checked is the URI sent, the app's own, never a value
+  if (repeat.includes('redirect_uri') && (typeof redirectUri !== 'string' || !redirectUri.trim())) throw new TypeError(`redirect_uri_required: ${entry.id}`);
+  // oauth4webapi sets `refresh_token` and `grant_type` after these: the engine's own are never replaced.
+  const additionalParameters = { ...repeat.includes('scope') && { scope: askedScope(entry, c.config.scopeSeparator) },
+    ...repeat.includes('redirect_uri') && { redirect_uri: redirectUri ?? '' } };
   const secrets = [...c.secrets, refreshToken];
-  const response = await send(c, entry, secrets, () => oauth.refreshTokenGrantRequest(c.as, c.client, c.auth, refreshToken, c.options));
+  const response = await send(c, entry, secrets, () => oauth.refreshTokenGrantRequest(c.as, c.client, c.auth, refreshToken, { ...c.options, additionalParameters }));
   try {
     return grant(await oauth.processRefreshTokenResponse(c.as, c.client, response, c.processing), refreshToken);
   } catch (error) {

@@ -34,7 +34,9 @@ export type Auth =
     clientAuth?: 'basic' | 'none'; scopeSeparator?: ','; authorizeParams?: Readonly<Record<string, string>>;
     tokenTypes?: readonly string[]; failed?: When; reusesGrant?: true;
     /** How the access token goes on a call: a header (its `value` filled) or HTTP Basic; Bearer when left out. */
-    send?: Exclude<Send, { query: unknown }> }
+    send?: Exclude<Send, { query: unknown }>;
+    /** Authorize parameters its token requests send again: `scope` on the exchange and the refresh, `redirect_uri` on the refresh. */
+    repeat?: readonly ('scope' | 'redirect_uri')[] }
   | { kind: 'token'; request: TokenRequest; send?: Send };
 /** A declared request. `base` names one of `http.bases` to send it to instead of the entry's own base. */
 export type Call = { method?: Method; path?: Template; query?: Readonly<Record<string, string>>; graphql?: string; base?: string };

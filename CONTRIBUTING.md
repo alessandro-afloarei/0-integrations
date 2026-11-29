@@ -163,7 +163,9 @@ entry:
   takes, and a secret field has neither; a host chosen from `choices` needs a domain in `http.host`, never `'*'`, and
   at most one such field fills a host on each sign-in (an environment that moves two hosts declares its live ones), and
   may stand beside the API host the token answer names (Zoho's data centre), never beside an `http.bases` value; an
-  OAuth 2 sign-in's `send` is a header or Basic, never `query`, and names no secret field; `{clientId}`, the app's
+  OAuth 2 sign-in's `send` is a header or Basic, never `query`, and names no secret field, and its `repeat` names
+  `scope` (beside a non-empty `scopes.default` and `scopes.requireGranted`) and `redirect_uri`, each once, where the
+  page says its token request includes them; `{clientId}`, the app's
   client id, stands only in an OAuth 2 authorize URL's path on a fixed host, a `client` revoke's path and
   `http.headers`, and no OAuth 2 sign-in has a field of that name;
 - declares a webhook the engine can trust: `{body}` is signed (by default, or in `signed`), and `{timestamp}` exactly

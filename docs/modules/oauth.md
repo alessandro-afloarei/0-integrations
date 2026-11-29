@@ -25,7 +25,7 @@ refresh URL also from a host the token answer named, below) and checked as a bas
 given is `template_missing` before anything is sent. Each function types `values` by the entry, as `startConnect` and
 `finishConnect` do. `authorizeUrl(entry, { …, values })`
 and `exchangeCode(entry, client, { …, values })` take the plain fields, since nothing is saved before the exchange;
-`refreshGrant(entry, client, refreshToken, { values, fetch? })`, `revokeGrant(entry, { …, values })` and `tokenSource`
+`refreshGrant(entry, client, refreshToken, { values, redirectUri?, fetch? })`, `revokeGrant(entry, { …, values })` and `tokenSource`
 take the connection's `values` as `finishConnect` returned them, plain and saved. `values` is required when the entry
 declares a plain field; optional when it declares only `save` keys (for the three that take a connection's values) or
 when the entry is typed `Entry`; and otherwise empty, so a connection's own empty `values` may be handed back. A key the
@@ -52,7 +52,9 @@ of its URL (as of an authorize URL's path: Checkr's `/authorize/{clientId}`, fil
 the token or the client's Basic value, raw or form-encoded, whether it is sent or not; `revokeGrant` needs `client` for
 it.
 
-`refreshGrant` posts to the entry's `refreshUrl` when it names one (Figma), else to `tokenUrl`; a refresh answer
+`refreshGrant` posts to the entry's `refreshUrl` when it names one (Figma), else to `tokenUrl`; an entry whose
+`repeat` names `'redirect_uri'` needs the app's `redirectUri`, the one the connection was made with (another is
+answered `invalid_grant`, a `GrantRevoked`), and one that names `'scope'` sends the scopes the consent asked; a refresh answer
 without a `refresh_token` keeps the one sent. The refresh URL alone may be on the host the token answer named (Wrike's
 data centre, `https://{host}/oauth2/token`, the base's whole host): it is filled from the connection's kept `values`
 and checked against the entry's pattern as the base is when the refresh is sent, before the refresh token is, and a

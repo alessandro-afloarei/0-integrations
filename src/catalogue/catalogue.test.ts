@@ -115,6 +115,8 @@ const OAUTH_FIRST = 'OAuth 2 first, then the key or token: an entry used whole i
 const OWN_FIRST = "no own `fields`, `http`, `identify` or `save` on the first sign-in: its part is the entry's top level";
 const CLIENT_AUTH = "`clientAuth` is `'basic'` or `'none'`, or left out (the client's id and secret in the body)";
 const PUBLIC_PKCE = "a public client (`clientAuth: 'none'`) needs PKCE: leave `pkce` out";
+const REPEAT_NAME = "`repeat` names `scope` and `redirect_uri`, each at most once: a token request sends the engine's own parameters itself";
+const REPEAT_SCOPE = "`repeat: ['scope']` beside a non-empty `scopes.default` and `scopes.requireGranted`: a refresh never names a scope the grant lacks";
 const OAUTH_SEND = "an OAuth 2 sign-in's `send` is a header or Basic: never `query`, which would put the token in a URL";
 const OWN_PARAM = `\`authorizeParams\` never names a parameter the engine sends (${ENGINE_PARAMS.join(', ')}): leave it out`;
 const fields = z.array(z.strictObject({ name: z.string(), title: z.string().min(1, "a field's title says what to enter: give it words"),
@@ -139,7 +141,8 @@ const entrySchema = z.strictObject({
       json: z.literal(true, '`json` is `true` or left out').optional(), pkce: z.literal(false).optional(),
       clientAuth: z.enum(['basic', 'none'], CLIENT_AUTH).optional(), scopeSeparator: z.literal(',').optional(),
       authorizeParams: z.record(z.string(), z.string()).refine(params => !ENGINE_PARAMS.some(name => name in params), OWN_PARAM).optional(), tokenTypes: z.array(z.string()).optional(),
-      failed: when.optional(), reusesGrant: z.literal(true).optional(), send: send.refine(item => !('query' in item), OAUTH_SEND).optional() })
+      failed: when.optional(), reusesGrant: z.literal(true).optional(), send: send.refine(item => !('query' in item), OAUTH_SEND).optional(),
+      repeat: z.array(z.enum(['scope', 'redirect_uri'], REPEAT_NAME)).refine(names => new Set(names).size === names.length, REPEAT_NAME).optional() })
       .refine(item => !(item.clientAuth === 'none' && item.pkce === false), PUBLIC_PKCE),
     z.strictObject({ kind: z.literal('token'), send: send.optional(), ...own, request: z.strictObject({ url: https,
       body: z.record(z.string(), z.string("a token request's body is a flat record of templates")), json: z.literal(true).optional(), basic: z.tuple([template, template]).optional(),
@@ -512,6 +515,8 @@ const runnable = {
     .every(name => plainFields(entry).includes(name) || (which === 'refresh' && Object.hasOwn(namedHosts(entry), name)) || (which === 'authorize' && name === 'clientId'))),
   // The rule the engine runs before every OAuth 2 request and every call on a named base.
   [HOST_SPLIT]: (entry: Entry) => !hostSplit(entry),
+  [REPEAT_SCOPE]: (entry: Entry) => entry.auth[0].kind !== 'oauth2' || !entry.auth[0].repeat?.includes('scope')
+    || ((entry.scopes?.default.length ?? 0) > 0 && entry.scopes?.requireGranted === true),
   // The client's secret and the grant's token travel only where the page puts them: never in a URL, never twice.
   [CLIENT_REVOKE]: (entry: Entry) => {
     const signed = entry.revoke !== undefined && 'client' in entry.revoke ? entry.revoke.client : undefined;
@@ -606,7 +611,7 @@ describe.each(entries)('%s', (id, entry) => {
         // A token answer's value is the kit's for a named host, else `kit-<path>`; a value read from identify's answer is the kit's.
         expect(values).toMatchObject(Object.fromEntries(Object.entries(one.save ?? {}).map(([name, read]) => [name,
           typeof read === 'string' && read.startsWith('tokenAnswer.') ? kitValues(one)[name] ?? `kit-${read.slice('tokenAnswer.'.length)}` : expect.anything()])));
-        await expect(refreshGrant(one, client, 'kit-refresh', { fetch, values })).resolves.toMatchObject(grant);
+        await expect(refreshGrant(one, client, 'kit-refresh', { fetch, values, redirectUri })).resolves.toMatchObject(grant);
         const { revoke } = one;
         if (revoke === undefined) return;
         const before = calls.length;
@@ -799,6 +804,9 @@ test.each<[Rule, Entry]>([
     http: { ...key.http, headers: { 'x-client-id': '{clientId}' } } })],
   ["`auth.send` templates: name only the entry's fields and {token}", defineProvider({ ...oauth2, scopes: { default: [] },
     auth: [{ ...oauth2.auth[0], send: { header: 'authorization', value: 'T {token} {clientId}' } }] })],
+  // A repeated scope is the consent's own, and a grant that lacks one is refused at connect.
+  [REPEAT_SCOPE, defineProvider({ ...oauth2, scopes: { default: [], requireGranted: true }, auth: [{ ...oauth2.auth[0], repeat: ['scope'] }] })],
+  [REPEAT_SCOPE, defineProvider({ ...oauth2, scopes: { default: ['a'] }, auth: [{ ...oauth2.auth[0], repeat: ['scope', 'redirect_uri'] }] })],
   // A named host's placeholder that is also a field with choices would be a chosen host read from the token answer.
   ["`save` keys apart from the fields' names", defineProvider({ ...named, fields: [{ name: 'host', title: 'Host', choices: ['a.k.test'] }] })],
   ['at most one secret field in `fields`, exactly one on a key or token entry', defineProvider({ ...key, auth: [{ kind: 'key' }] })],
@@ -1367,6 +1375,15 @@ test("a later sign-in's own host may list several patterns, as `http.host` may",
 test('a token request whose body holds an object fails the schema, with what to fix', () => {
   const bad = { ...tokened, auth: [{ ...tokened.auth[0], request: { ...tokened.auth[0].request, body: { grant: { type: 'x' } } } }] };
   expect(entrySchema.safeParse(bad).error?.issues.map(issue => issue.message)).toEqual(["a token request's body is a flat record of templates"]);
+});
+
+test.each([[['scope', 'scope']], [['code']], [['client_id', 'scope']]])("an OAuth 2 sign-in repeating %j fails the schema, with what to fix", repeat => {
+  const bad = { ...oauth2, scopes: { default: ['a'], requireGranted: true }, auth: [{ ...oauth2.auth[0], repeat }] };
+  expect(entrySchema.safeParse(bad).error?.issues.map(issue => issue.message)).toEqual([REPEAT_NAME]);
+});
+
+test("a key repeating a parameter fails the schema: only an OAuth 2 sign-in has token requests to repeat it on", () => {
+  expect(entrySchema.safeParse({ ...key, fields: [secret], auth: [{ kind: 'key', repeat: ['scope'] }] }).success).toBe(false);
 });
 
 test("an OAuth 2 sign-in's `send` by query fails the schema, with what to fix: the token would sit in a URL", () => {
