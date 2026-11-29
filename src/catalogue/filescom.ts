@@ -2,8 +2,9 @@ import { defineProvider } from '../catalogue.js';
 
 /** Files.com on the site's own host, with an API key. A Files Only key works on files and folders alone, and a path
  * restriction keeps it to one folder; a site-wide Full Access key acts as a Site Administrator. The answers'
- * `download_uri`, previews and custom metadata are left out, and so are identify's `key`, `aws_access_key_id` and
- * `aws_secret_key`, the key itself: https://www.files.com/docs/security/authentication-and-credentials/api-keys */
+ * `download_uri`, `direct_connection_info` (its `direct_uri` and `ca_pem`), previews and custom metadata are left out,
+ * and so are identify's `key`, `aws_access_key_id` and `aws_secret_key`, the key itself:
+ * https://www.files.com/docs/security/authentication-and-credentials/api-keys */
 const ref = 'https://developers.files.com/rest/files/files/';
 const path = { path: { in: 'path', type: 'string', required: true, segments: true,
   description: 'The path, its folders split by `/`, with no `/` at either end.' } } as const;
@@ -29,6 +30,8 @@ export const filescom = defineProvider({
       params: { ...path, mkdir_parents: { in: 'body', type: 'boolean', description: 'Whether missing parent folders are created.' },
         provided_mtime: { in: 'body', type: 'string', description: 'The modification time to keep, as ISO 8601.' } },
       result: file },
+    // A folder's own webhook can be set to fire "When a file is downloaded from your folder":
+    // https://www.files.com/docs/automation-and-flow/outbound-webhooks/folder-webhooks
     'files.download': { docs: ref, path: '/file_contents/{path}', params: path, result: 'bytes' },
   },
 });
