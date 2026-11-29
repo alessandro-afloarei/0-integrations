@@ -527,8 +527,12 @@ export function createClient(entry: Entry, input: HttpOptions, beforeSave = fals
     else if (boundary !== undefined) headers.set('content-type', `multipart/form-data; boundary=${boundary}`);
     else if (file !== undefined) headers.set('content-type', file.type || 'application/octet-stream');
     else if (json !== undefined && !headers.has('content-type')) headers.set('content-type', 'application/json');
-    // A file's body says its length, which a fetch that sees only a Request's stream cannot read (`guardedFetch`).
-    if (body instanceof Blob) headers.set('content-length', String(body.size));
+    // A file's body says its length, which a fetch that sees only a Request's stream cannot read (`guardedFetch`), and
+    // that alone: an app's or a call's `transfer-encoding` beside it would frame one request two ways.
+    if (body instanceof Blob) {
+      headers.set('content-length', String(body.size));
+      headers.delete('transfer-encoding');
+    }
     if (named === undefined) base ??= { url: baseUrl, origin }; // every check passed
     // A GET is a read unless the caller says otherwise (an operation declared a write). A file's bytes (a raw or a
     // multipart body) are a write whatever the caller says: never sent again, and never held for a resend.

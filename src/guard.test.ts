@@ -315,6 +315,21 @@ describe('guardedFetch is fetch for what the engine sends', () => {
       await expect(http.json('/hang', { method: 'POST' })).rejects.toEqual(new ProviderHttpError('unavailable', null));
     });
 
+    test("a file's body under an app's or a call's own transfer-encoding reaches the wire with its stated length alone: one token read, one request each", async () => {
+      answer = (request, response, body) => {
+        response.writeHead(200, { 'content-type': 'application/json' })
+          .end(JSON.stringify({ length: request.headers['content-length'] ?? null, chunked: request.headers['transfer-encoding'] ?? null, bytes: Buffer.byteLength(body) }));
+      };
+      const reads = { token: 0 };
+      const http = createClient(standIn(), { token: () => { reads.token += 1; return Promise.resolve('t'); }, fetch: guardedFetch, headers: { 'Transfer-Encoding': 'chunked' } });
+      const raw = await http.json('/up', { method: 'POST', file: new Blob(['kit-bytes']), headers: { 'transfer-encoding': 'gzip, chunked' } });
+      const parts = await http.json('/up', { method: 'POST', parts: [['file', new Blob(['kit-bytes'])]] });
+      const wire = [raw, parts].map(seen => seen as { length: string | null; chunked: string | null; bytes: number })
+        .map(({ length, chunked, bytes }) => ({ length: length === String(bytes), chunked }));
+      expect({ ...reads, hits, raw, wire }).toEqual({ token: 1, hits: 2, raw: { length: '9', chunked: null, bytes: 9 },
+        wire: [{ length: true, chunked: null }, { length: true, chunked: null }] });
+    });
+
     test('an address_blocked refusal passes through unchanged and is never retried, on a read with retry', async () => {
       const fetch = vi.fn(guardedFetch);
       const entry = defineProvider({ ...standIn(), http: { baseUrl: 'https://127.0.0.1', retry: {} } });
