@@ -35,9 +35,7 @@ export const anrok = defineProvider({
     // A premium feature, which Anrok enables on request (hello@anrok.com).
     'transactions.list': { docs: `${ref}/Transactions/operation/transactionsList`, method: 'POST', kind: 'read', path: '/v1/seller/transactions/list',
       paging: 'cursor', records: 'transactions',
-      params: { filter: { in: 'body', type: 'unknown',
-        description: '{ type: "lastModifiedAfter", value: <ISO 8601 UTC> } or { type: "filingInfo", value: <the filing> }.' },
-      limit: { in: 'body', type: 'integer', description: '10 by default, 20 at most.' } },
+      params: { limit: { in: 'body', type: 'integer', description: '10 by default, 20 at most.' } },
       result: { transactions: [transaction] } },
     'transactions.get': { docs: `${ref}/Transactions/operation/transactionsGet`, method: 'POST', kind: 'read',
       path: '/v1/seller/transactions/id:{transactionId}/get', json: true,
