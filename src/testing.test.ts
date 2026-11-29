@@ -415,6 +415,22 @@ describe('fakeProvider', () => {
     expect([calls[0]?.bytes.length, calls[0]?.headers['content-type']]).toEqual([0, undefined]);
   });
 
+  test("an optional raw file left out uploads nothing even under an app's own content-type: the bytes kept before stay; a zero-byte Blob is a zero-byte upload", async () => {
+    const optional = defineProvider({ id: 'optional', name: 'Optional', fields: [{ name: 'apiKey', title: 'API key', secret: true }], auth: [{ kind: 'key' }],
+      http: { baseUrl: 'https://api.optional.test' },
+      operations: { 'objects.create': { method: 'POST', kind: 'write', path: '/object/{path}', result: { Key: 'string' },
+        params: { path: { in: 'path', type: 'string', required: true }, file: { in: 'body', type: 'bytes' } } },
+      'objects.download': { path: '/object/{path}', result: 'bytes', params: { path: { in: 'path', type: 'string', required: true } } } } });
+    const { fetch, calls } = fakeFetch(fakeProvider(optional, { key: 'kit-key' }));
+    const api = client(optional, { token: 'kit-key', fetch, headers: { 'content-type': 'application/octet-stream' } });
+    const bytes = async (path: string) => [...new Uint8Array(await (await api.objects.download({ path })).arrayBuffer())];
+    await api.objects.create({ path: 'a', file: new Blob([new Uint8Array([1, 2, 3])]) });
+    await api.objects.create({ path: 'a' });
+    expect([await bytes('a'), calls[1]?.headers['content-type'], calls[1]?.bytes.length]).toEqual([[1, 2, 3], 'application/octet-stream', 0]);
+    await api.objects.create({ path: 'a', file: new Blob([]) });
+    expect(await bytes('a')).toEqual([]);
+  });
+
   test('`/items` and `/items/` are two paths, as the engine sends them', async () => {
     const slashed = defineProvider({ id: 'slashed', name: 'Slashed', fields: [{ name: 'apiKey', title: 'API key', secret: true }],
       auth: [{ kind: 'key' }], http: { baseUrl: 'https://api.slashed.test' },

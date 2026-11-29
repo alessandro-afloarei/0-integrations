@@ -117,9 +117,6 @@ function partsOf(body: Uint8Array, boundary: string): Record<string, string | Fi
   }
   return Object.fromEntries(parts);
 }
-/** A raw upload's file as the request carries it: its bytes, of any size, when it carries bytes or a content type (the
- * engine always types a file it sends); none for a request with neither, a file left out. Presence is never its size. */
-const rawFile = (call: FakeCall) => (call.bytes.length > 0 || call.headers['content-type'] !== undefined ? call.bytes : undefined);
 /** A URL as a route compares it: no query, and a bare origin without its `/`. */
 const target = (url: URL) => `${url.origin}${url.pathname === '/' ? '' : url.pathname}`;
 const escaped = (text: string) => text.replace(/[.*+?^${}()|[\]\\/]/gu, '\\$&');
@@ -224,6 +221,11 @@ export function fakeProvider<const E extends Entry>(entry: E, data: { key: strin
   // boundary aside). A form's fields and a multipart body's parts are a form's.
   const forms = new WeakSet<FakeCall>();
   const isForm = (call: FakeCall) => forms.has(call);
+  // Each call whose request carries a body at all, read before the body is: presence is never its size or its headers.
+  const carrying = new WeakSet<FakeCall>();
+  /** A raw upload's file: the request's bytes, of any size (a zero-byte Blob's none), when it carries a body; none for a
+   * request with no body, a file left out, whatever its headers say. */
+  const rawFile = (call: FakeCall) => (carrying.has(call) ? call.bytes : undefined);
   // Each templated header as the engine fills it and `Headers` sends it (outer spaces trimmed): one naming a plain field
   // checked on every guarded route, one naming a saved value on an operation's alone (identify makes the value, so never
   // sees it), unless the value is unknown here. A `content-type` is never checked: it is a label the engine (a form's own
@@ -256,6 +258,7 @@ export function fakeProvider<const E extends Entry>(entry: E, data: { key: strin
       // A multipart body as its parts by name, in the order sent: a file a File, a text a string. Any other is read by
       // what it is: JSON when it parses as JSON, else a form under a form's type.
       const boundary = /^multipart\/form-data; boundary=(.+)$/u.exec(type)?.[1];
+      const carried = request.body !== null;
       const bytes = new Uint8Array(await request.clone().arrayBuffer());
       const parts = boundary === undefined ? undefined : partsOf(bytes, boundary);
       const text = parts === undefined ? new TextDecoder().decode(bytes) : '';
@@ -265,6 +268,7 @@ export function fakeProvider<const E extends Entry>(entry: E, data: { key: strin
         query: Object.fromEntries(url.searchParams), body: parts ?? (form ? Object.fromEntries(new URLSearchParams(text)) : json),
         headers: Object.fromEntries(request.headers), bytes };
       if (parts !== undefined || form) forms.add(call);
+      if (carried) carrying.add(call);
       const value = await answer(call, request);
       return value instanceof Response ? value : value === undefined ? Response.json({ error: 'not_found' }, { status: 404 }) : Response.json(value);
     } }];

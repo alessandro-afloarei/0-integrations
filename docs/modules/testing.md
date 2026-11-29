@@ -67,8 +67,8 @@ password); for an OAuth 2 entry, the access token its token URL gives.
   `invalid_request`, as a provider refuses it; a body parameter, or a GraphQL variable, is carried only in a body that
   parses as JSON, and a form parameter only in a form (a body that does not parse as JSON, under a type that starts
   `application/x-www-form-urlencoded`) or as a multipart body's part (an object or a list as its JSON text); a body
-  parameter of type `'bytes'` is carried by a body that holds bytes or a content type, of any size (zero bytes are a
-  file; a request with neither left the file out). The type is never checked beyond that and a
+  parameter of type `'bytes'` is carried by a request that carries a body, of any size (a zero-byte body is a file;
+  a request with no body left the file out, whatever its headers say). The type is never checked beyond that and a
   multipart body's boundary: an entry's `content-type` template and an app's headers may name another. Identify's own
   request, at its base, by its method, on the route it shares at its own query, carrying exactly the bytes identify
   sends (none, or `{}` with `json`, compared byte for byte), is still answered, whatever its headers: where no

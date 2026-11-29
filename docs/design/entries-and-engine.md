@@ -1071,7 +1071,7 @@ type Shape = 'string' | 'integer' | 'number' | 'boolean' | 'unknown' | 'bytes' |
   an app's own with `multipart_unplaced: <id>`).
 - A `body` parameter of type `'bytes'` is the whole body: the operation's only `body` parameter, never beside `json` or
   `multipart`, never `nullable` (as no `'bytes'` parameter is: a file is given or left out); left out where it is
-  optional, the request carries no body and no content type; given, it is sent as the `Blob`'s bytes with
+  optional, the request carries no body (an app's own `content-type` is still sent); given, it is sent as the `Blob`'s bytes with
   `content-type` the `Blob`'s `type`, else `application/octet-stream`,
   over the entry's and the app's, and `content-length` its size, any `transfer-encoding` the app or the call set
   removed (a request framed two ways is read differently by a proxy and a server). A request whose body is a file's bytes (a raw body or
