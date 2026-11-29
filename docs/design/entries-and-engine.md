@@ -925,13 +925,14 @@ is null when the list is missing or is no list. `deliveryId` is null for such a 
    digits, or holds the separator, could trade bytes with the timestamp. A timestamp thus has them on one side at most,
    and an unchecked one stands apart from them by a literal that is not only digits or, signed directly before the body,
    by a body that begins with no digit and is not followed by the URL or the method with only digits between. Beside a
-   checked timestamp `{body}{timestamp}` stands: epoch digits never begin with `0`, so a digit moved across the boundary
-   multiplies or divides the epoch by ten or more, far outside any window, and an ISO 8601 value that gains or loses a
-   byte at its start has a year of three or five digits, which is no instant. An app's own declaration with another
-   value, or on `ed25519` (the table refuses both), is read as a time. It is declared only where the provider's page
-   signs a timestamp, asks no check of it and states no window. A missing or empty timestamp is still `false`. Nothing
-   then refuses a replay of the same bytes, as for a signature over the body alone: an app dedupes on `deliveryId` where
-   the entry has one, and the entry's leading comment says it has none where it has none.
+   checked timestamp `{body}{timestamp}` stands (Box's, the body then an ISO 8601 time): epoch digits never begin with
+   `0`, so a digit moved across the boundary multiplies or divides the epoch by ten or more, far outside any window, and
+   an ISO 8601 value that gains or loses a byte at its start has a year of three or five digits, which is no instant. An
+   app's own declaration with another value, or on `ed25519` (the table refuses both), is read as a time. It is declared
+   only where the provider's page signs a timestamp, asks no check of it and states no window. A missing or empty
+   timestamp is still `false`. Nothing then refuses a replay of the same bytes, as for a signature over the body alone:
+   an app dedupes on `deliveryId` where the entry has one, and the entry's leading comment says it has none where it has
+   none.
 4. `ed25519` (Discord): the secret is the provider's public key as 64 hex characters; the header holds a
    128-hex-character signature over the filled `signed`. A bad key, a bad signature or a wrong length is `false`.
 5. `token` (Google Calendar push): the header must equal the secret, compared over the SHA-256 digests of both, so its
@@ -1421,17 +1422,18 @@ records (a container of an item's children, whose keys are read as any record's)
 answer on a write, which the table test lists with its entry and reason. A content type, a hash and a size are no links.
 
 A storage write only adds: a folder or container create, unless a page says it replaces an existing one (a renamed copy
-on a name clash only adds); an upload ticket (a write whose answer is an upload URL or token for an empty slot that can
-only become a new asset), only where the entry fixes its lifetime or the page states one, its comment saying the answer
-is a write credential; an upload from a URL (the provider fetches an address the caller gives), only where the entry
-fixes never-overwrite and private, with no caller-chosen request header declared, and never where the asset is public
-by default with no private setting; an upload of a file's bytes, only where a fixed value or the page forces it never to
-overwrite (Supabase's `400 Asset Already Exists` on a path in use, ImageKit's `overwriteFile: false`) and private where
-the provider publishes by default. A provider that can only overwrite keeps its upload undeclared. In a storage entry a
-fixed value is a guard: its parameter is required and no key above it is optional. An entry's rules bind what the entry
-sends: a header an app adds through its own client options (`headers`) is the app's own request, as a raw call is.
-Supabase Storage's upload as declared sends no `x-upsert`, so a path in use is refused (`400 Asset Already Exists`, the
-page's default), and it declares none, not even `false`: its pages give that header only the value `true`, and say that
+on a name clash only adds, as Seafile's does); an upload ticket (a write whose answer is an upload URL or token for an
+empty slot that can only become a new asset), only where the entry fixes its lifetime or the page states one, its
+comment saying the answer is a write credential (Mux's direct upload); an upload from a URL (the provider fetches an
+address the caller gives), only where the entry fixes never-overwrite and private, with no caller-chosen request header
+declared, and never where the asset is public by default with no private setting (Mux's asset with `playback_policies:
+['signed']`, api.video's video with `public: false`); an upload of a file's bytes, only where a fixed value or the page
+forces it never to overwrite (Supabase's `400 Asset Already Exists` on a path in use) and private where the provider
+publishes by default. A provider that can only overwrite keeps its upload undeclared. In a storage entry a fixed value
+is a guard: its parameter is required and no key above it is optional. An entry's rules bind what the entry sends: a
+header an app adds through its own client options (`headers`) is the app's own request, as a raw call is. Supabase
+Storage's upload as declared sends no `x-upsert`, so a path in use is refused (`400 Asset Already Exists`, the page's
+default), and it declares none, not even `false`: its pages give that header only the value `true`, and say that
 providing it lets the last upload win.
 
 Never declared: a delete (to trash or for good), an overwrite, a move, a rename, a copy onto a name, a share link or
@@ -1445,14 +1447,16 @@ A download is `<items>.download` or `<objects>.download`, a read whose `result` 
 the caller.
 
 The scope asked is the narrowest the provider offers, metadata only where one exists (where the only read scope also
-reads content, the comment says so), and never one that can also change sharing, permissions or collaborations; a
-write scope is asked only where it cannot. An account-wide key is an entry's credential where the provider documents
-it for server-side use and its terms do not keep it to the account's own use; its field's help asks for the narrowest
-key the provider offers, and the comment says what the key reaches (Supabase's secret key bypasses row-level security).
+reads content, the comment says so), and never one that can also change sharing, permissions or collaborations (Box asks
+`root_readonly`); a write scope is asked only where it cannot. An account-wide key is an entry's credential where the
+provider documents it for server-side use and its terms do not keep it to the account's own use; its field's help asks
+for the narrowest key the provider offers (Files.com's a Files Only key), and the comment says what the key reaches
+(Supabase's secret key bypasses row-level security).
 
-A self-hosted server is a host the person types, under the address guard, with no default host. A product with its own
-identify gets its own id on its company's sign-in server (`onedrive` beside `microsoft`), and two principals of one
-company are two ids. Every write is `kind: 'write'`, the sentence on what it does directly above it. Outside the row:
+A self-hosted server is a host the person types, under the address guard, with no default host (Seafile, Pydio Cells). A
+product with its own identify gets its own id on its company's sign-in server (`onedrive` beside `microsoft`,
+`googledrive` and `googlecloudstorage` beside `google`), and two principals of one company are two ids (`bunnystream`
+and `bunnystorage`). Every write is `kind: 'write'`, the sentence on what it does directly above it. Outside the row:
 deletes, sharing, permissions, trash, change feeds, webhook management, and admin and team settings.
 
 **Result shapes.** A record declares, when the docs name them, its id, its title or name, its state, its parent's id,
