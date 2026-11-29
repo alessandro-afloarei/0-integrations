@@ -2,8 +2,7 @@ import { defineProvider } from '../catalogue.js';
 
 /** Dixa: an administrator's API token, sent bare (https://docs.dixa.io/docs/tutorial-create-an-api-token); 10 requests
  * a second per token, then a 429: https://docs.dixa.io/docs/api-standards-rules. An Outbound message (`agentId`) on
- * `messages.create` or `conversations.create` reaches the customer. No conversation list but the search, no update.
- * Webhooks sign `t` (13 digits in its example), which the page asks no check of: https://docs.dixa.io/docs/webhooks/webhooks-security */
+ * `messages.create` or `conversations.create` reaches the customer. No conversation list but the search, no update. */
 const conversation = { id: 'integer', requesterId: 'string', channel: 'string', createdAt: 'string', 'state?': 'string',
   'direction?': 'string', 'subject?': 'string', 'assignment?': { 'agentId?': 'string', 'assignedAt?': 'string' } } as const;
 const content = { value: 'string', '_type?': 'string' } as const;
@@ -19,8 +18,9 @@ export const dixa = defineProvider({
   auth: [{ kind: 'key', send: { header: 'authorization' } }],
   http: { baseUrl: 'https://dev.dixa.io', minIntervalMs: 100, retry: { defaultWaitMs: 1_000 } },
   identify: { request: { path: '/v1/organization' }, id: 'data.id', name: 'data.name' },
-  // The secret and the digest are hex; a delivery is deduped on the signed body's `event_id`, "the UUID identifier of the
-  // domain event": https://docs.dixa.io/docs/webhooks/webhooks-guide
+  // `t` (13 digits in its example) is signed and the page asks no check of it; the secret and the digest are hex:
+  // https://docs.dixa.io/docs/webhooks/webhooks-security. A delivery is deduped on the signed body's `event_id`, "the
+  // UUID identifier of the domain event": https://docs.dixa.io/docs/webhooks/webhooks-guide
   webhook: { kind: 'hmac', header: 'x-dixa-signature', part: 'v1', timestamp: { part: 't', unchecked: true }, signed: '{timestamp}.{body}',
     secret: 'hex', deliveryId: { body: ['event_id'] } },
   paging: { next: { kind: 'nextUrl', next: 'meta.next' } },
