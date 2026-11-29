@@ -825,6 +825,8 @@ test('names the scenario that failed, not the restore that followed', async () =
 });
 
 describe('the answers a fake derives', () => {
+  /** A paged operation of `a` called by its kind, as an untyped caller would. */
+  const untypedWalk = (api: unknown, kind: string) => ((api as { a: Record<string, () => AsyncIterable<unknown>> }).a[kind] ?? (() => { throw new Error(kind); }))();
   const item = [{ id: 'string', 'n?': 'integer' }] as const;
   const pages = defineProvider({ id: 'pages', name: 'Pages', fields: [{ name: 'apiKey', title: 'API key', secret: true }],
     auth: [{ kind: 'key' }], http: { baseUrl: 'https://api.pages.test/v1' },
@@ -864,6 +866,18 @@ describe('the answers a fake derives', () => {
       expect(walked).toHaveLength(2);
       expect(new Set(walked.map(record => JSON.stringify(record))).size).toBe(2);
       expect(fake.calls).toHaveLength(requests);
+    });
+
+  test.each([['cursor', 3], ['page', 2], ['offset', 3], ['counted', 2], ['start', 3], ['numbered', 3], ['last', 3], ['link', 3], ['next', 3], ['flagged', 3]] as const)(
+    'a %s operation with `noContent` answers two pages, then an empty 204 where it ends', async (kind, requests) => {
+      const quiet = { ...pages, operations: Object.fromEntries(Object.entries(pages.operations).map(([id, op]) => [id, 'paging' in op ? { ...op, noContent: 'null' } : op])) } as Entry;
+      const { fetch } = fakeFetch(fakeProvider(quiet, { key: 'k' }));
+      const statuses: number[] = [];
+      const counted: typeof fetch = async (input, init) => { const response = await fetch(input, init); statuses.push(response.status); return response; };
+      const walked = [];
+      for await (const record of untypedWalk(client(quiet, { token: 'k', fetch: counted }), kind)) walked.push(record);
+      expect([walked.length, new Set(walked.map(record => JSON.stringify(record))).size]).toEqual([2, 2]);
+      expect(statuses).toEqual([...Array<number>(requests - 1).fill(200), requests === 3 ? 204 : 200]);
     });
 
   test('a `nextUrl` shape with `more` answers page two with the flag false and its link still there', async () => {

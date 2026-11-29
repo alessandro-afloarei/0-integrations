@@ -70,6 +70,8 @@ one takes five steps:
    - a request with no body parameter whose page marks its body required, or states that every request carries a JSON
      object, declares `json: true` (identify's request and a request revoke too), so it sends `{}`; never on a GET, a
      GraphQL call or a form operation;
+   - a read whose own page states a 204 with no body when there is nothing (an empty list, a record that is not there)
+     declares `noContent: 'null'` beside its `result`; a status page that lists 204 for every request is no statement;
    - a value the page fixes (a "Must be …", the one value an operation takes) is a literal type: `send: true`,
      `actor_type: 'agent'`, at the top level, inside an object or in each list element, so the call states it; never in
      a `result`;
@@ -197,7 +199,7 @@ entry:
   literal type, no literal is empty or differs from a type name by its case or one edit (`'strng'`, `'Integer'`), no
   parameter whose type is a literal is `nullable` (it would send `null` beside its one value), a paged operation names
   a declared shape and no `notFound` (a GraphQL one, a shape sent in `variables`; an operation with a path, never
-  one), a records path leads to a list (on a `page`, `offset` or `last` shape, the shape's `list`) through object keys
+  one), `noContent` stands only on a read with a `result`, a records path leads to a list (on a `page`, `offset` or `last` shape, the shape's `list`) through object keys
   (a `key?` named without its `?`; a `?` in the path is refused) and canonical list indexes (`boards.0`, never `01`),
   one whose records list is itself a `key?` in its `result`, on a `page` or `offset` shape, declares a `total`, `first`
   is `1` on `page` and `0` or `1` on `offset`, never beside `zeroBased`, an `anyOf` has two or more sets whose paths

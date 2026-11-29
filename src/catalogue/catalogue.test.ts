@@ -12,7 +12,7 @@ import { callBase, credentialOf, filledBase } from '../http.js';
 import { refreshGrant, revokeGrant } from '../oauth.js';
 import { retryPolicy } from '../http-response.js';
 import { BAD_KEY, catalogueEntries, catalogueRecordings, GOOD_KEY, recordedSignIn, replayProblem, signIn } from '../kit.test-support.js';
-import { argumentShape, callbackDerived, callbackNames, callbackRefused, clashing, declaredUrls, ENGINE_PARAMS, hostPart, hostSplit, isLiteral, jsonPlaced, keepsPath, namedHosts, oauthUrls, pagedParam, pagedRecords, pagingPlaced, placed, placeholders, shapeAt } from '../rules.js';
+import { argumentShape, callbackDerived, callbackNames, callbackRefused, clashing, declaredUrls, ENGINE_PARAMS, hostPart, hostSplit, isLiteral, isRead, jsonPlaced, keepsPath, namedHosts, oauthUrls, pagedParam, pagedRecords, pagingPlaced, placed, placeholders, shapeAt } from '../rules.js';
 import { fakeDelivery, fakeFetch, fakeProvider, kitValues } from '../testing.js';
 import { tierOf } from '../tier.js';
 import { challengeAnswer, verifyWebhook } from '../webhooks.js';
@@ -77,7 +77,7 @@ const operationParts = { docs: https.optional(), kind: z.enum(['read', 'write', 
     description: z.string().optional() }))
     .refine(params => Object.entries(params).every(([name, param]) => param.in !== 'header' || headerName.safeParse(name).success), headerMessage)
     .optional(),
-  result: shape.optional(), records: z.string().optional(), paging: z.string().optional(), notFound: z.literal('null').optional(),
+  result: shape.optional(), records: z.string().optional(), paging: z.string().optional(), notFound: z.literal('null').optional(), noContent: z.literal('null').optional(),
   anyOf: z.array(z.array(z.string())).optional(), json: z.literal(true).optional() };
 const toleranceSeconds = z.number().int().positive().optional();
 /** A refinement, not an enum, so a union of the two timestamp forms names this message rather than its own. */
@@ -286,6 +286,8 @@ const CALLBACK_HEADER = 'no `http.headers` value names a callback value or a sav
 const CLIENT_REVOKE = "a `client` revoke on an OAuth 2 entry, its body naming `{token}`, its templates only `{token}`, `{clientId}`, `{clientSecret}` and plain fields, its URL no `{token}` or `{clientSecret}` and no `{clientId}` in its host, and `{clientSecret}` once (in `basic` or the body), never beside `clientAuth: 'none'`";
 const ONE_CHOSEN_HOST = 'at most one plain field with `choices` fills a host on each sign-in (two would let a live sign-in pair with a sandbox base): an environment that moves two hosts declares its live hosts';
 const PLACED = "a `params[].in` the operation's request has (a path parameter in its `path`, no body or form on a GET, never a body beside a form, only variables on GraphQL, a header a scalar, never `nullable`, never named `content-type`, `host` or a sign-in's credential header)";
+const NO_CONTENT_READ = "`noContent` only on a read (a GET, or `kind: 'read'`)";
+const NO_CONTENT_RESULT = '`noContent` only beside a `result` (an operation without one already answers an empty 2xx with null)';
 const JSON_PLACED = '`json: true` only on a request with a path and a `method` other than GET, with no `body` or `form` parameter (a GraphQL call and a body parameter send JSON already; a form is no JSON)';
 const runnable = {
   // The host the URL parser reads is then the host part every other rule reads.
@@ -459,6 +461,9 @@ const runnable = {
   [RESULT_LITERAL]: (entry: Entry) => operations(entry).every(op => op.result === undefined || !literalIn(op.result)),
   // A paged operation yields its records: a 404 is no record to answer null for.
   '`notFound` only on an operation with no `paging`': (entry: Entry) => operations(entry).every(op => op.paging === undefined || op.notFound === undefined),
+  // An empty 204 is read as nothing only where the engine would retry the call and a result says what something is.
+  [NO_CONTENT_READ]: (entry: Entry) => operations(entry).every(op => op.noContent === undefined || isRead(op)),
+  [NO_CONTENT_RESULT]: (entry: Entry) => operations(entry).every(op => op.noContent === undefined || op.result !== undefined),
   // A saved value would replace the field the person entered, which `Connected` types as a string.
   "`save` keys apart from the fields' names": (entry: Entry) =>
     Object.keys(entry.save ?? {}).every(name => !(entry.fields ?? []).some(field => field.name === name)),
@@ -830,6 +835,11 @@ test.each<[Rule, Entry]>([
   [REPEAT_SCOPE, defineProvider({ ...oauth2, scopes: { default: [], requireGranted: true }, auth: [{ ...oauth2.auth[0], repeat: ['scope'] }] })],
   [REPEAT_SCOPE, defineProvider({ ...oauth2, scopes: { default: ['a'] }, auth: [{ ...oauth2.auth[0], repeat: ['scope', 'redirect_uri'] }] })],
   // A named host's placeholder that is also a field with choices would be a chosen host read from the token answer.
+  ...([[NO_CONTENT_READ, { add: { method: 'POST', path: '/items', noContent: 'null', result: { id: 'string' } } }],
+    [NO_CONTENT_READ, { get: { kind: 'write', path: '/items', noContent: 'null', result: { id: 'string' } } }],
+    [NO_CONTENT_READ, { me: { graphql: 'query { me { id } }', noContent: 'null', result: { me: { id: 'string' } } } }],
+    [NO_CONTENT_RESULT, { list: { path: '/items', noContent: 'null' } }],
+  ] as const).map(([rule, operations]): [Rule, Entry] => [rule, defineProvider({ ...key, auth: [{ kind: 'key' }], fields: [secret], operations })]),
   ["`save` keys apart from the fields' names", defineProvider({ ...named, fields: [{ name: 'host', title: 'Host', choices: ['a.k.test'] }] })],
   ['at most one secret field in `fields`, exactly one on a key or token entry', defineProvider({ ...key, auth: [{ kind: 'key' }] })],
   ...([[{ name: 'token', title: 'Token', secret: true }], [secret, { name: 'token', title: 'Token' }]] as const).map((fields): [Rule, Entry] => [

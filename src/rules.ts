@@ -65,6 +65,10 @@ export function placed(entry: Entry, op: Operation, name: string, param: Param):
         && !Object.values(op.params ?? {}).some(each => each.in === (param.in === 'body' ? 'form' : 'body'))));
 }
 
+/** Whether the engine reads an operation as a read, which it retries: its `kind`, else a GET (GraphQL is a POST, so a
+ * write by default). */
+export const isRead = (op: Operation) => (op.kind === undefined ? !('graphql' in op) && (op.method ?? 'GET') === 'GET' : op.kind === 'read');
+
 /** Whether a request's `json` has a place: a path request that is no GET, with no body or form parameter. */
 export const jsonPlaced = (call: Call | Operation) => call.json === undefined || (!('graphql' in call) && (call.method ?? 'GET') !== 'GET'
   && !Object.values(('params' in call ? call.params : undefined) ?? {}).some(param => param.in === 'body' || param.in === 'form'));

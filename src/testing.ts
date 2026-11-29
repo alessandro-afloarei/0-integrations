@@ -215,18 +215,21 @@ export function fakeProvider<const E extends Entry>(entry: E, data: { key: strin
       return value instanceof Response ? value : value === undefined ? Response.json({ error: 'not_found' }, { status: 404 }) : Response.json(value);
     } }];
   };
-  /** An operation's answer from its `result` (none is `{}`); a paged one's page by its shape: two pages, then the end. */
+  /** An operation's answer from its `result` (none is `{}`); a paged one's page by its shape: two pages, then the end.
+   * With `noContent`, page two names a third, and every page past the second is an empty 204. */
   const derived = (op: Operation): Answer => call => {
     const shape = op.paging === undefined ? undefined : entry.paging?.[op.paging];
     if (shape === undefined) return sample(op.result ?? {}, 1);
     const send = 'send' in shape ? shape.send : undefined;
     const sent = send === undefined ? undefined : 'query' in send ? call.query[send.query] : readPath(call.body, 'body' in send ? send.body : `variables.${send.variables}`);
     const next = new URL(call.url);
-    const linked = next.searchParams.has('kit-page');
-    next.searchParams.set('kit-page', '2');
+    const quiet = op.noContent !== undefined;
+    const linked = Number(next.searchParams.get('kit-page') ?? 1);
+    next.searchParams.set('kit-page', String(quiet ? linked + 1 : 2));
     // An offset counted from `first`: the first page sends it.
-    const n = shape.kind === 'offset' ? Number(sent ?? 0) - (shape.first ?? 0) + 1 : shape.kind === 'linkHeader' || shape.kind === 'nextUrl' ? Number(linked) + 1
-      : sent === undefined ? 1 : shape.kind === 'cursor' ? 2 : Number((textOf(sent) ?? '').replace(/^kit-/u, '')) + (shape.kind === 'page' && !shape.zeroBased ? 0 : 1);
+    const n = shape.kind === 'offset' ? Number(sent ?? 0) - (shape.first ?? 0) + 1 : shape.kind === 'linkHeader' || shape.kind === 'nextUrl' ? linked
+      : sent === undefined ? 1 : shape.kind === 'cursor' ? (sent === 'kit-cursor-3' ? 3 : 2) : Number((textOf(sent) ?? '').replace(/^kit-/u, '')) + (shape.kind === 'page' && !shape.zeroBased ? 0 : 1);
+    if (quiet && n > 2) return new Response(null, { status: 204 });
     const listed = shape.kind === 'page' || shape.kind === 'offset' || shape.kind === 'last';
     const body = sample(op.result ?? (op.records === undefined ? (listed ? ['unknown'] : {}) : put({}, op.records, ['unknown']) as Shape), n);
     let at: unknown = body; // a records path through a later list element (`boards.1.items`): each list holds it
@@ -236,14 +239,14 @@ export function fakeProvider<const E extends Entry>(entry: E, data: { key: strin
     }
     const records = op.records === undefined ? body : readPath(body, op.records);
     if (shape.kind === 'last' && Array.isArray(records)) for (const record of records) if (readPath(record, shape.next) === undefined) write(record, shape.next, `kit-${String(n)}`);
-    if (shape.kind === 'cursor') write(body, shape.next, n === 1 ? 'kit-cursor' : '');
-    if ('more' in shape) write(body, shape.more, n === 1);
+    if (shape.kind === 'cursor') write(body, shape.next, n === 1 ? 'kit-cursor' : quiet ? 'kit-cursor-3' : '');
+    if ('more' in shape) write(body, shape.more, n === 1 || quiet);
     const total = shape.kind === 'page' || shape.kind === 'offset' ? shape.total : undefined;
     if (total !== undefined) write(body, 'pages' in total ? total.pages : total.entries, 2);
     // With `more`, page two keeps its link, so only the flag can end the walk.
-    if (shape.kind === 'nextUrl') write(body, shape.next, n === 1 || shape.more !== undefined ? next.href : null);
+    if (shape.kind === 'nextUrl') write(body, shape.next, n === 1 || quiet || shape.more !== undefined ? next.href : null);
     if (listed && n > 2) return op.records === undefined ? [] : (write(body, op.records, []), body);
-    return shape.kind === 'linkHeader' && n === 1 ? Response.json(body, { headers: { link: `<${next.href}>; rel="next"` } }) : body;
+    return shape.kind === 'linkHeader' && (n === 1 || quiet) ? Response.json(body, { headers: { link: `<${next.href}>; rel="next"` } }) : body;
   };
   /** With `json`, a request is answered only when its body is a JSON object sent as JSON, as a provider that requires one answers. */
   const bodied = (json: true | undefined, answer: Answer): Answer => call => (json && (typeof call.body !== 'object' || call.body === null

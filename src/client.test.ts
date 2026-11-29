@@ -237,6 +237,69 @@ test('notFound: null answers a 404 with null; any other operation keeps not_foun
   await expect(api.issues.create({ title: 'x' })).rejects.toMatchObject({ code: 'not_found', status: 404 });
 });
 
+// A provider whose reads answer an empty 204 when there is nothing; a header it sets on any answer marks a failure.
+const quiet = defineProvider({ id: 'quiet', name: 'Quiet', auth: [{ kind: 'key' }], http: { baseUrl: BASE },
+  errors: { failed: { header: 'x-failed' }, rules: [{ when: { header: 'x-failed', equals: 'limit' }, code: 'rate_limited' }] },
+  paging: { cursor: { kind: 'cursor', next: 'next', send: { query: 'cursor' } },
+    counted: { kind: 'page', send: { query: 'page' }, list: 'items', total: { pages: 'pages' } } },
+  operations: {
+    'items.get': { path: '/items/{id}', noContent: 'null', notFound: 'null', params: { id: { in: 'path', type: 'string', required: true } },
+      result: { id: 'string' } },
+    'items.list': { path: '/items', paging: 'cursor', records: 'items', noContent: 'null', result: { 'next?': 'string', items: [{ id: 'string' }] } },
+    'items.counted': { path: '/counted', paging: 'counted', records: 'items', noContent: 'null', result: { items: [{ id: 'string' }], pages: 'integer' } },
+  } });
+const quietly = (...answers: (() => Response)[]) => {
+  const fake = fakeFetch([{ url: /https:/, respond: sequence(...answers) }]);
+  return { fake, api: client(quiet, { token: 'k', fetch: fake.fetch }) };
+};
+/** A 204 that carries a body, as an app's own fetch may hand one over: the constructor refuses one, so a 200 relabelled. */
+const bodied204 = (body: string) => () => Object.defineProperty(new Response(body), 'status', { value: 204 });
+
+test('noContent: an empty 204 answers null whatever the result; an empty 200 is invalid_response; a 204 with a body is read as any body', async () => {
+  const { fake, api } = quietly(answered(204), answered(200), bodied204('{"id":"a","x":1}'), bodied204('<html>'), json({ message: 'gone' }, 404));
+  expect(await api.items.get({ id: 'a' })).toBeNull();
+  await expect(api.items.get({ id: 'a' })).rejects.toMatchObject({ code: 'invalid_response', status: 200 });
+  expect(await api.items.get({ id: 'a' })).toEqual({ id: 'a' });
+  await expect(api.items.get({ id: 'a' })).rejects.toMatchObject({ code: 'invalid_response', status: 204 });
+  // `notFound` beside it: a 404 answers null too.
+  expect(await api.items.get({ id: 'a' })).toBeNull();
+  expect(fake.calls).toHaveLength(5);
+});
+
+test('hostile: an empty 204 an error rule marks is that error, unpaged and in a walk', async () => {
+  const marked = () => new Response(null, { status: 204, headers: { 'x-failed': 'limit' } });
+  const { fake, api } = quietly(marked, marked);
+  await expect(api.items.get({ id: 'a' })).rejects.toMatchObject({ code: 'rate_limited', status: 204 });
+  await expect(api.items.list().next()).rejects.toMatchObject({ code: 'rate_limited', status: 204 });
+  expect(fake.calls).toHaveLength(2);
+});
+
+test('noContent: in a walk an empty 204 is a page with no records that ends it, on page one, after a cursor, and before a count', async () => {
+  const read = async (items: AsyncIterable<unknown>) => { const seen = []; for await (const item of items) seen.push(item); return seen; };
+  const first = quietly(answered(204));
+  await expect(read(first.api.items.list())).resolves.toEqual([]);
+  expect(first.fake.calls).toHaveLength(1);
+  const second = quietly(json({ next: 'c2', items: [{ id: 'a' }] }), answered(204));
+  await expect(read(second.api.items.list())).resolves.toEqual([{ id: 'a' }]);
+  expect(wire(second.fake).map(([, url]) => url)).toEqual([`${BASE}/items`, `${BASE}/items?cursor=c2`]);
+  // Three pages counted, the second an empty 204: no count to compare, so the walk ends.
+  const counted = quietly(json({ items: [{ id: 'a' }], pages: 3 }), answered(204));
+  await expect(read(counted.api.items.counted())).resolves.toEqual([{ id: 'a' }]);
+  expect(counted.fake.calls).toHaveLength(2);
+  // A raw walk never reads the key: its empty 204 is invalid_response.
+  await expect(read(quietly(answered(204)).api.paginate('cursor', '/items'))).rejects.toMatchObject({ code: 'invalid_response', status: 204 });
+});
+
+test("an app's `noContent` off a read with a result is refused when its client is built", () => {
+  const entry = (op: object) => ({ id: 'w', name: 'W', auth: [{ kind: 'key' }], http: { baseUrl: BASE }, operations: { op } }) as Entry;
+  for (const op of [{ path: '/a', noContent: 'null' }, { method: 'POST', path: '/a', noContent: 'null', result: {} },
+    { kind: 'write', path: '/a', noContent: 'null', result: {} }, { kind: 'delete', path: '/a', noContent: 'null', result: {} },
+    { graphql: 'query { a }', noContent: 'null', result: {} }]) {
+    expect(() => client(entry(op), { token: 'k' })).toThrow(new TypeError('no_content_unplaced: op'));
+  }
+  expect(() => client(entry({ method: 'POST', kind: 'read', path: '/a', noContent: 'null', result: {} }), { token: 'k' })).not.toThrow();
+});
+
 test('a read is retried after a 429, a POST read included; a write never, a GET write included', async () => {
   const limited = () => sequence(json({}, 429), json({}));
   type Api = ReturnType<typeof setup>['api'];

@@ -131,7 +131,9 @@ export type Param = { in: 'path' | 'query' | 'body' | 'form' | 'variables' | 'he
  * `anyOf`: sets of argument paths (`email`, `contact.email`), of which a call gives every one of at least one set. */
 export type Operation = ({ method?: Method; path: Template } | { graphql: string }) & { docs?: string;
   kind?: 'read' | 'write' | 'delete'; params?: Readonly<Record<string, Param>>; result?: Shape; records?: Path;
-  paging?: string; notFound?: 'null'; anyOf?: readonly (readonly Path[])[]; json?: true };
+  paging?: string; notFound?: 'null'; anyOf?: readonly (readonly Path[])[]; json?: true;
+  /** The page answers 204 with no body when there is nothing: `null` unpaged; in a walk, its end. */
+  noContent?: 'null' };
 /** What a provider is for: a closed list of 20; a new value arrives with the first entry that needs it. */
 export type Category = 'tasks' | 'docs' | 'chat' | 'code' | 'monitoring' | 'crm' | 'sales' | 'mail' | 'calendar' | 'meetings'
   | 'support' | 'marketing' | 'finance' | 'hr' | 'storage' | 'ecommerce' | 'phone' | 'design' | 'analytics' | 'search';

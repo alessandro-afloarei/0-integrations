@@ -800,6 +800,8 @@ a shape's `send` writes: the walk sends it.
   as it resolves; else it is `invalid_response` (`next_link_foreign`) before anything is sent to it. `//host/…`,
   `/\host/…`, another origin, `/../x` and a percent-encoded dot segment are refused. A link that comes back is
   `cursor_repeated`, through the one `paginate` guard.
+- An operation's `noContent` ends its walk on an empty 204, on any page and on every shape (`operations`). A raw
+  `paginate` never reads `noContent`: only an operation's walk does.
 
 A module keeps its own public cursor and builds its own requests, and reads its next cursor through its entry's shape,
 so its stop rules are the engine's. A module whose cursor is not a provider's cursor (a page number, a restart point,
@@ -930,7 +932,7 @@ for `standard`.
 ```ts
 type Operation = ({ method?: Method; path: Template } | { graphql: string }) & { docs?: string;
   kind?: 'read' | 'write' | 'delete'; params?: Record<string, Param>; result?: Shape; records?: Path;
-  paging?: string; notFound?: 'null'; anyOf?: readonly (readonly Path[])[]; json?: true };
+  paging?: string; notFound?: 'null'; anyOf?: readonly (readonly Path[])[]; json?: true; noContent?: 'null' };
 type Param = { in: 'path' | 'query' | 'body' | 'form' | 'variables' | 'header'; type: Shape; required?: true;
   nullable?: true; enum?: readonly string[]; description?: string };
 type Shape = 'string' | 'integer' | 'number' | 'boolean' | 'unknown' | (string & {}) | boolean
@@ -953,7 +955,16 @@ type Shape = 'string' | 'integer' | 'number' | 'boolean' | 'unknown' | (string &
   both. A literal equal to a type name cannot be written, and an entry that needs one waits.
 - `result` is checked by a small walker that drops undeclared keys. Without `result` the answer is `unknown`, and a 2xx
   with an empty body (a 202, a 201, a 204) answers `null`, which `unknown` already covers. Any other answer without
-  JSON, and an empty 2xx to an operation with a `result`, is `invalid_response`.
+  JSON, and an empty 2xx to an operation with a `result`, is `invalid_response`. `notFound: 'null'` answers a 404
+  `null`.
+- `noContent: 'null'` says the operation's page answers 204 with no body when there is nothing to return (an empty
+  list, a record that is not there). A 204 whose body is empty (whitespace only) then answers `null` to an unpaged call
+  whatever its `result`, and is, in a walk, a page with no records that names no next value: the walk ends there,
+  whatever `more` or `total` would say (the page holds neither). Every other empty 2xx to an operation with a `result`
+  stays `invalid_response`, and a 204 to an operation without the key is read as today. The answer is classified first:
+  an error rule that holds still wins. It is declared only on a read with a `result`, where the page states the 204 for
+  that operation. The table test refuses it elsewhere, and `client()` refuses an app's own with
+  `no_content_unplaced: <id>`.
 - A path's `{name}` must be a declared `path` parameter, and a shape constant is written `as const` (widened, its
   `string` or `boolean` is no type name or literal); the compiler refuses the entry otherwise.
 - An operation id's first dot-separated segment is never `json`, `request` or `paginate` (compared for equality, so
