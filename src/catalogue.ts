@@ -69,11 +69,15 @@ export type Http = { baseUrl: Template;
   timeoutMs?: number; minIntervalMs?: number; retry?: Retry; rateLimit?: RateLimit };
 export type Errors = { detail?: Path | readonly Path[]; allow?: readonly string[]; failed?: When;
   revoked?: readonly string[]; rules?: readonly { when: When; code: ProviderErrorCode; detail?: string }[] };
-type Timestamp = { header: string; unit?: 'epochMs' | 'iso8601'; toleranceSeconds?: number };
+type Checked = { unit?: 'epochMs' | 'iso8601'; toleranceSeconds?: number; unchecked?: never };
+/** Signed as received and read as epoch digits, its age never compared. */
+type Unchecked = { unchecked: true; unit?: never; toleranceSeconds?: never };
+type Timestamp = { header: string } & Checked;
 /** How a delivery is signed. `hmac`: `hash: 'sha1'` is HMAC-SHA1 (else SHA-256); `secret`: the key is the secret's
- * exact `base64` or `hex` decoding (else its bytes); `part`: the header is a comma-separated list of `name=value`
- * pieces, each piece named `part` a signature, any of which may match; `timestamp.part` reads the timestamp from the
- * same list. `ed25519`: the header is the hex signature of `signed`, the secret the provider's public key in hex.
+ * exact `base64` or `hex` decoding (else its bytes); `part`: the header is a list of `name=value` pieces split on
+ * `between` (`,` by default), each piece named `part` a signature, any of which may match; `timestamp.part` reads the
+ * timestamp from the same list; `between` without `part`: every piece is a signature. `ed25519`: the header is the
+ * hex signature of `signed`, the secret the provider's public key in hex.
  * `token`: the header is the secret itself. `basic`: `authorization` is HTTP Basic of the secret, `user:password`.
  * `standard`: Standard Webhooks, the secret base64 after an optional `whsec_`. `deliveryId` is what an app dedupes on:
  * with `each`, the delivery is a list of events (at that path, or the body itself with `true`), each deduped on its own
@@ -84,7 +88,7 @@ type Timestamp = { header: string; unit?: 'epochMs' | 'iso8601'; toleranceSecond
  * carries no signature. */
 export type Webhook = (
   | { kind: 'hmac'; header: string; signed?: Template; prefix?: string; encoding?: 'base64'; hash?: 'sha1';
-    secret?: 'base64' | 'hex'; part?: string; timestamp?: Timestamp | { part: string; unit?: 'epochMs' | 'iso8601'; toleranceSeconds?: number } }
+    secret?: 'base64' | 'hex'; part?: string; between?: ',' | ' ' | ';'; timestamp?: ({ header: string } | { part: string }) & (Checked | Unchecked) }
   | { kind: 'ed25519'; header: string; signed?: Template; timestamp?: Timestamp }
   | { kind: 'token'; header: string }
   | { kind: 'standard' }

@@ -478,10 +478,13 @@ export function fakeDelivery(webhook: Webhook, input: { url: string; body?: unkn
     if (stamp !== undefined && 'header' in stamp) headers.set(stamp.header, timestamp);
     const parts = new Map([['{body}', raw], ['{timestamp}', timestamp], ['{method}', method], ['{url}', url.href]]);
     const content = (webhook.signed ?? '{body}').split(/(\{body\}|\{timestamp\}|\{method\}|\{url\})/u).map(piece => parts.get(piece) ?? piece).join('');
-    const signature = webhook.kind === 'ed25519' ? sign(null, Buffer.from(content), kitPair()).toString('hex')
-      : (webhook.prefix ?? '') + createHmac(webhook.hash ?? 'sha256', KIT_SECRET).update(content).digest(webhook.encoding ?? 'hex');
-    headers.set(webhook.header, webhook.kind === 'ed25519' || webhook.part === undefined ? signature
-      : [...stamp !== undefined && 'part' in stamp ? [`${stamp.part}=${timestamp}`] : [], `${webhook.part}=${signature}`].join(','));
+    const signature = (key: Buffer) => (webhook.kind === 'ed25519' ? sign(null, Buffer.from(content), kitPair()).toString('hex')
+      : (webhook.prefix ?? '') + createHmac(webhook.hash ?? 'sha256', key).update(content).digest(webhook.encoding ?? 'hex'));
+    // With `between`, a wrong signature comes first: any one of the pieces may match.
+    const wrong = webhook.kind === 'hmac' && webhook.between !== undefined ? [signature(Buffer.from('kit-wrong'))] : [];
+    headers.set(webhook.header, webhook.kind === 'ed25519' || (webhook.part === undefined && webhook.between === undefined) ? signature(KIT_SECRET)
+      : [...stamp !== undefined && 'part' in stamp ? [`${stamp.part}=${timestamp}`] : [],
+        ...[...wrong, signature(KIT_SECRET)].map(one => (webhook.part === undefined ? one : `${webhook.part}=${one}`))].join(webhook.between ?? ','));
   }
   return delivery();
 }
