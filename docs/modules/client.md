@@ -203,7 +203,7 @@ A wrong entry throws when its client is built: a URL that is not a well-formed t
 parameter with no place in the request, such as a body or form parameter on a GET, the two in one operation, or a
 header parameter on GraphQL, `nullable`, not a scalar or named `content-type`, `host` or a sign-in's credential header
 (`param_unplaced: <id> <name>`), `json: true` on a GET, a GraphQL operation or one with a body or form parameter
-(`json_unplaced: <id>`), `'bytes'` other than a download's whole `result` (`bytes_unplaced: <id>`), `multipart` on a GET, a GraphQL or a paged
+(`json_unplaced: <id>`), `'bytes'` other than a download's whole `result`, or an upload on a paged operation (`bytes_unplaced: <id>`), `multipart` on a GET, a GraphQL or a paged
 operation, a read, or beside `json` or a body parameter (`multipart_unplaced: <id>`), `noContent` on an operation that is
 no read, has no `result` or is a download (`no_content_unplaced: <id>`), a paging
 shape the entry does not declare (`paging_unknown: <name>`), `notFound` on a paged operation (`not_found_paged: <id>`), a `records` path that leads

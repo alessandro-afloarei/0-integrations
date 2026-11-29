@@ -14,7 +14,7 @@ Nothing here is released yet.
 - New: `multipart: true` sends an operation's form parameters as parts, a file part from a `Blob`, and a `body`
   parameter of type `'bytes'` sends a file's bytes as the whole body. A file is passed as a `Blob` (a `File` is one),
   never a stream, and a request that carries one is a write: never retried after a 429, a 5xx or a network failure; a
-  token renewal or a same-origin 307 or 308 sends the same bytes again.
+  token renewal or a same-origin 307 or 308 sends the same bytes again. An upload is never paged.
 - New: the `storage` category (file storage and sync, object storage, media and asset storage): its entries declare
   nothing that deletes, overwrites, moves, shares or publishes data, and no result names a link to content.
 - New entries: ImageKit (it uploads a private file that never overwrites), OneDrive (it downloads a file) and Supabase

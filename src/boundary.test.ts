@@ -202,6 +202,7 @@ const cases: Case[] = [
   ...([['a paged download', { path: '/a', paging: 'cursor', result: 'bytes' }, /bytes_unplaced/u],
     ['a multipart GET', { path: '/a', multipart: true }, /multipart_unplaced/u],
     ["a 'bytes' query parameter", { path: '/a', params: { file: { in: 'query', type: 'bytes' } } }, /param_unplaced/u],
+    ['a paged raw upload', { method: 'POST', path: '/a', paging: 'cursor', params: { file: { in: 'body', type: 'bytes', required: true } } }, /bytes_unplaced/u],
     ['a download beside noContent', { path: '/a', noContent: 'null', result: 'bytes' }, /no_content_unplaced/u],
     ['noContent on a write', { method: 'POST', path: '/a', noContent: 'null', result: {} }, /no_content_unplaced/u]] as const).map(([what, op, refused]): Case => ({
     name: `a client built with ${what}`, refused,

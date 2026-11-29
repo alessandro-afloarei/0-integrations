@@ -1065,7 +1065,9 @@ type Shape = 'string' | 'integer' | 'number' | 'boolean' | 'unknown' | 'bytes' |
   a multipart one) is a write whatever its `kind` or the caller's `idempotent` says: never retried after a 429, a 5xx
   or a network failure, and never held in memory; a token renewal or a same-origin 307 or 308 sends the same bytes
   again. A `'bytes'` parameter never stands on a `kind: 'read'`
-  operation (the table test refuses one, and `client()` refuses an app's own with `param_unplaced`).
+  operation (the table test refuses one, and `client()` refuses an app's own with `param_unplaced`), and an upload, raw
+  or multipart, is never paged: a walk would send its pages without the file (the table test refuses one, and
+  `client()` refuses an app's own with `bytes_unplaced` or `multipart_unplaced`).
 - `segments: true` on a `path` parameter fills its placeholder with the value split on `/`, each part encoded, joined by
   `/`; an empty part, `.` or `..` is `param_invalid: <name>` before anything is sent.
 - A path's `{name}` must be a declared `path` parameter, and a shape constant is written `as const` (widened, its
