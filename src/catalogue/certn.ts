@@ -20,7 +20,7 @@ export const certn = defineProvider({
   auth: [{ kind: 'key', send: { header: 'authorization', value: 'Api-Key {token}' } }],
   http: { baseUrl: 'https://{host}/api/public', host: hosts },
   errors: { detail: 'errors.0.code' },
-  identify: { request: { path: '/account/' }, id: 'id', name: 'auth0_display_name' },
+  identify: { request: { path: '/account/' }, id: 'id', name: ['auth0_display_name', 'auth0_name'] },
   // The endpoint check is a GET with `?challenge=`, echoed as text; deliveries carry a case's and a check's status and
   // the steps a check needs, and "Each webhook has a unique event_id":
   // https://centric-api-docs.certn.co/reference/webhooks.md
