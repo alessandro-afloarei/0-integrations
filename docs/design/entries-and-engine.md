@@ -526,7 +526,9 @@ is not a second sign-in.
    sign-in reads its plain fields: `startConnect` asks for them and returns them; the app keeps them with `state`;
    every later call takes them (`finishConnect`, `refreshGrant`, `revokeGrant`, `client`). It reads every one (in its
    URLs, the base, or `connection.*`), so a plain field only the key reads (a Basic email beside OAuth 2) is the key's
-   own.
+   own. A value two sign-ins of one entry declare under one name is the same value on either: Harvest's `accountId`, a
+   field on its personal access token and a value its OAuth 2 keeps, names the same account on the same host, so each
+   narrowing takes the one the other kept.
 5. `scopes` and `revoke` belong to the OAuth 2 sign-in: narrowed to `key`, the entry drops them. `errors`, `paging`,
    `webhook` and `operations` are shared by every sign-in, and `save`, `identify`, `fields` and the base and host of
    `http` too, except what a later sign-in declares for itself; `send` is per sign-in already.
