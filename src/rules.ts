@@ -45,10 +45,10 @@ export const isLiteral = (shape: Shape) => typeof shape === 'boolean' || (typeof
 
 /** Whether a shape is or holds `'bytes'`. */
 const bytesIn = (shape: Shape): boolean => shape === 'bytes' || (typeof shape === 'object' && Object.values(shape).some(bytesIn));
-/** Whether an operation's `'bytes'` stands where it may: as its whole `result`, never paged, beside `records` or on
- * GraphQL, and inside no other shape. An upload (a parameter of type `'bytes'`) is never paged: a walk would send its
- * pages without the file. */
-export const bytesPlaced = (op: Operation) => (op.result === 'bytes' ? op.paging === undefined && op.records === undefined && !('graphql' in op)
+/** Whether an operation's `'bytes'` stands where it may: as a read's whole `result` (`isRead`: a write's answer is never
+ * handed over unread, nor followed to another origin), never paged, beside `records` or on GraphQL, and inside no other
+ * shape. An upload (a parameter of type `'bytes'`) is never paged: a walk would send its pages without the file. */
+export const bytesPlaced = (op: Operation) => (op.result === 'bytes' ? isRead(op) && op.paging === undefined && op.records === undefined && !('graphql' in op)
   : op.result === undefined || !bytesIn(op.result)) && (op.paging === undefined || !Object.values(op.params ?? {}).some(param => bytesIn(param.type)));
 
 /** The declared shape an `anyOf` path names: a parameter's `type`, then at each dot a key of an object, a `key?` named without its `?`. */

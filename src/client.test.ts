@@ -1115,3 +1115,12 @@ test("hostile: an app's paged upload, a raw body or a multipart file part, is re
   expect(() => client(entry({ method: 'POST', path: '/a', paging: 'cursor', multipart: true, params: { file: { in: 'form', type: 'bytes', required: true } } }), { token, fetch })).toThrow(TypeError);
   expect({ ...reads, requests: sent.length }).toEqual({ token: 0, requests: 0 });
 });
+
+test.each([['a write', { method: 'POST', kind: 'write', path: '/a' }], ['a POST that names no kind', { method: 'POST', path: '/a' }], ['a DELETE', { method: 'DELETE', path: '/a' }],
+  ['a PUT', { method: 'PUT', path: '/a' }]] as const)("hostile: an app's download on %s is refused when its client is built with zero token reads and zero requests", (_, op) => {
+  const reads = { token: 0 };
+  const { sent, fetch } = recording();
+  const entry = { id: 'w', name: 'W', auth: [{ kind: 'key' }], http: { baseUrl: BASE }, operations: { op: { ...op, result: 'bytes' } } } as Entry;
+  expect(() => client(entry, { token: () => { reads.token += 1; return Promise.resolve('k'); }, fetch })).toThrow(new TypeError('bytes_unplaced: op'));
+  expect({ ...reads, requests: sent.length }).toEqual({ token: 0, requests: 0 });
+});

@@ -1022,9 +1022,10 @@ type Shape = 'string' | 'integer' | 'number' | 'boolean' | 'unknown' | 'bytes' |
   streamed, with the `content-type` and `content-length` the provider sent; every other answer is classified as a
   call's is, its body read up to 10 MiB as any call's. A download is a read, retried as any read before its 2xx is
   handed over; once handed over, a broken body is the caller's `TypeError('terminated')`, never retried or resumed.
-  `timeoutMs` bounds the wait for headers; the caller's `signal` bounds the body. It never pages, has no `records`, and
-  `'bytes'` stands nowhere inside another shape (the table test refuses each, and `client()` refuses an app's own with
-  `bytes_unplaced: <id>`). A download sent with a request body is still `kind: 'read'`.
+  `timeoutMs` bounds the wait for headers; the caller's `signal` bounds the body. It stands only on a read (a GET, or a
+  POST declared `kind: 'read'`: a write's or a delete's answer is never handed over unread, nor followed to another
+  origin), never pages, has no `records`, and `'bytes'` stands nowhere inside another shape (the table test refuses
+  each, and `client()` refuses an app's own with `bytes_unplaced: <id>`).
 - A 301, 302 or 303 (or a 307 or 308 of a GET) to another origin, answering a download, is followed as a bodiless GET
   carrying nothing the call set: no credential (no header, no Basic, no query parameter), none of the entry's
   `http.headers`, the app's `headers` or the call's header arguments. A name of the query credential that the

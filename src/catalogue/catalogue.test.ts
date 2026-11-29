@@ -316,7 +316,7 @@ const CLIENT_REVOKE = "a `client` revoke on an OAuth 2 entry, its body naming `{
 const ONE_CHOSEN_HOST = 'at most one plain field with `choices` fills a host on each sign-in (two would let a live sign-in pair with a sandbox base): an environment that moves two hosts declares its live hosts';
 const PLACED = "a `params[].in` the operation's request has (a path parameter in its `path`, no body or form on a GET, never a body beside a form, only variables on GraphQL, a header a scalar, never `nullable`, never named `content-type`, `host` or a sign-in's credential header, `segments` on a path parameter alone, no `'bytes'` in a parameter's type, nor on a `kind: 'read'` operation)";
 const MULTIPART_PLACED = '`multipart` only on a write with a path and a `method` other than GET, never paged, with no `json` or `body` parameter, its part names HTTP tokens (`form` parameters are its parts)';
-const BYTES_PLACED = "`'bytes'` only as an operation's whole `result` (a download), never paged, beside `records` or on GraphQL, and inside no other shape; an upload (a parameter of type `'bytes'`) never paged";
+const BYTES_PLACED = "`'bytes'` only as a read's whole `result` (a download: a GET, or a POST declared `kind: 'read'`), never paged, beside `records` or on GraphQL, and inside no other shape; an upload (a parameter of type `'bytes'`) never paged";
 const NO_CONTENT_READ = "`noContent` only on a read (a GET, or `kind: 'read'`)";
 const NO_CONTENT_RESULT = "`noContent` only beside a `result` that is no `'bytes'` (an operation without one already answers an empty 2xx with null, and a download hands its 2xx over unread)";
 const OPTIONAL_PLAIN = '`optional` only on a plain field: a secret is the credential, never left blank';
@@ -1109,6 +1109,8 @@ test.each<[Rule, Entry]>([
     [BYTES_PLACED, { list: { path: '/items', paging: 'cursor', result: 'bytes' } }],
     [BYTES_PLACED, { get: { path: '/items', records: 'items', result: 'bytes' } }],
     [BYTES_PLACED, { me: { graphql: 'query { me { id } }', result: 'bytes' } }],
+    [BYTES_PLACED, { add: { method: 'POST', kind: 'write', path: '/items', result: 'bytes' } }],
+    [BYTES_PLACED, { remove: { method: 'DELETE', path: '/items', result: 'bytes' } }],
     [BYTES_PLACED, { add: { method: 'POST', path: '/items', paging: 'cursor', params: { file: { in: 'body', type: 'bytes', required: true } } } }],
     [MULTIPART_PLACED, { add: { method: 'POST', path: '/items', paging: 'cursor', multipart: true, params: { file: { in: 'form', type: 'bytes', required: true } } } }],
     [MULTIPART_PLACED, { get: { path: '/items', multipart: true } }],
