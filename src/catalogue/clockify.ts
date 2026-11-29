@@ -29,8 +29,8 @@ export const clockify = defineProvider({
   auth: [{ kind: 'key', send: { header: 'x-api-key' } }],
   http: { baseUrl: 'https://{apiHost}/api/v1', host: hosts },
   identify: { request: { path: '/user' }, id: 'id', name: ['name', 'email'] },
-  // Lists that take `page` and `pageSize` count pages from 1: https://docs.clockify.me/#section/Pagination. The time-off
-  // list takes its `page` in the body (1 by default) and ends at `count`, "Total count of time off requests."
+  // Lists that take `page` and `pageSize` count pages from 1: https://docs.clockify.me/#section/Pagination. The
+  // time-off list takes its `page` in the body (1 by default) and ends at `count`, "Total count of time off requests."
   paging: { page: { kind: 'page', send: { query: 'page' } },
     timeOff: { kind: 'page', send: { body: 'page' }, list: 'requests', total: { entries: 'count' } } },
   operations: {
