@@ -1429,12 +1429,15 @@ address the caller gives), only where the entry fixes never-overwrite and privat
 declared, and never where the asset is public by default with no private setting (Mux's asset with `playback_policies:
 ['signed']`, api.video's video with `public: false`); an upload of a file's bytes, only where a fixed value or the page
 forces it never to overwrite (Supabase's `400 Asset Already Exists` on a path in use) and private where the provider
-publishes by default. A provider that can only overwrite keeps its upload undeclared. In a storage entry a fixed value
-is a guard: its parameter is required and no key above it is optional. An entry's rules bind what the entry sends: a
-header an app adds through its own client options (`headers`) is the app's own request, as a raw call is. Supabase
-Storage's upload as declared sends no `x-upsert`, so a path in use is refused (`400 Asset Already Exists`, the page's
-default), and it declares none, not even `false`: its pages give that header only the value `true`, and say that
-providing it lets the last upload win.
+publishes by default. A provider that can only overwrite keeps its upload undeclared. A storage write is not declared
+where the write itself, or the provider's default for the container it writes into, puts the file in public reach; a
+container its owner has deliberately made public is the owner's own setting, and an upload into it is as public as that
+container (Supabase's buckets are private by default, so its upload stands; imgix's Sources are not secured by default,
+so its upload is left out). In a storage entry a fixed value is a guard: its parameter is required and no key above it
+is optional. An entry's rules bind what the entry sends: a header an app adds through its own client options (`headers`)
+is the app's own request, as a raw call is. Supabase Storage's upload as declared sends no `x-upsert`, so a path in use
+is refused (`400 Asset Already Exists`, the page's default), and it declares none, not even `false`: its pages give that
+header only the value `true`, and say that providing it lets the last upload win.
 
 Never declared: a delete (to trash or for good), an overwrite, a move, a rename, a copy onto a name, a share link or
 public URL created, a permission, collaborator, ACL or policy change, a pre-signed URL, SAS or pre-authenticated request
@@ -1446,12 +1449,15 @@ A download is `<items>.download` or `<objects>.download`, a read whose `result` 
 `Response`, and the engine follows a redirect the provider's page states to the bytes itself, never handing a link to
 the caller.
 
-The scope asked is the narrowest the provider offers, metadata only where one exists (where the only read scope also
-reads content, the comment says so), and never one that can also change sharing, permissions or collaborations (Box asks
-`root_readonly`); a write scope is asked only where it cannot. An account-wide key is an entry's credential where the
-provider documents it for server-side use and its terms do not keep it to the account's own use; its field's help asks
-for the narrowest key the provider offers (Files.com's a Files Only key), and the comment says what the key reaches
-(Supabase's secret key bypasses row-level security).
+Where a scope reads metadata alone, it is the one asked (where the only read scope also reads content, the comment says
+so). The scope asked is the one of narrowest reach: a write scope that reaches files the person did not hand to the app
+and can also share, move or delete them is not asked, and the write waits (Box asks `root_readonly`); a scope that
+reaches only what the app created or the person opened or picked with it may be asked though it can share those, its
+comment saying all it can do (Google Drive's `drive.file`); a provider's one documented scope set, with no narrower one,
+is read as an all-powerful key is, the entry declaring only what the category allows (Pydio Cells). An account-wide key
+is an entry's credential where the provider documents it for server-side use and its terms do not keep it to the
+account's own use; its field's help asks for the narrowest key the provider offers (Files.com's a Files Only key), and
+the comment says what the key reaches (Supabase's secret key bypasses row-level security).
 
 A self-hosted server is a host the person types, under the address guard, with no default host (Seafile, Pydio Cells). A
 product with its own identify gets its own id on its company's sign-in server (`onedrive` beside `microsoft`,
