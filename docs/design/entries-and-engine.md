@@ -122,8 +122,8 @@ and raw calls.
     optional field in a base, a URL, `send`, a body, a query or a header value with other text, so a credential, a host
     or a path never depends on whether a value was typed. In an app's own entry, where the field stands anywhere else a
     blank value is `template_missing`, and nothing is sent. `startConnect`'s form carries `optional`. An entry whose
-    plain fields are all optional takes its calls without `values`, and a call on any entry may leave an optional key out.
-    Each is filled from the connection's
+    plain fields are all optional takes its calls without `values`, and a call on any entry may leave an optional key
+    out. Each is filled from the connection's
     `values` on every request the entry's headers go to (a call, its redirect hops, a request revoke, a `token`
     sign-in's token request), before the token is read and before anything is sent; a missing or blank value is
     `template_missing`, as in a base, and nothing is sent. A header that names a `save` key is not sent on identify's

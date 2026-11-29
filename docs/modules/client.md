@@ -174,9 +174,10 @@ A wrong entry throws when its client is built: a URL that is not a well-formed t
 parameter with no place in the request, such as a body or form parameter on a GET, the two in one operation, or a
 header parameter on GraphQL, `nullable`, not a scalar or named `content-type`, `host` or a sign-in's credential header
 (`param_unplaced: <id> <name>`), `json: true` on a GET, a GraphQL operation or one with a body or form parameter
-(`json_unplaced: <id>`), `noContent` on an operation that is no read or has no `result` (`no_content_unplaced: <id>`), a paging
-shape the entry does not declare (`paging_unknown: <name>`), `notFound` on a paged operation (`not_found_paged: <id>`), a `records` path that leads
-to no list in the `result` (`records_unshaped: <id>`), an operation on a `page`, `offset` or `last` shape whose `records` is
+(`json_unplaced: <id>`), `noContent` on an operation that is no read or has no `result` (`no_content_unplaced: <id>`), a
+paging shape the entry does not declare (`paging_unknown: <name>`), `notFound` on a paged operation
+(`not_found_paged: <id>`), a `records` path that leads to no list in the `result` (`records_unshaped: <id>`), an
+operation on a `page`, `offset` or `last` shape whose `records` is
 not the shape's `list` (`records_unpaged: <id>`), a GraphQL operation on a shape whose `send` is not `variables`, or
 an operation with a path on one whose `send` is (`paging_unplaced: <id>`), and a parameter (or a literal query in its path) in the place its
 paging shape's `send` writes, which the walk sends itself (for a body path, a body parameter named its first segment
