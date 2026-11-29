@@ -6,6 +6,8 @@ import { defineProvider } from '../catalogue.js';
  * A 429 states its wait in `Retry-After`: https://harvestdocs.greenhouse.io/docs/api-rate-limiting */
 const ref = 'https://harvestdocs.greenhouse.io/reference';
 const perPage = { per_page: { in: 'query', type: 'integer', description: '100 by default, at most 500.' } } as const;
+const scopes = ['harvest:jobs:list', 'harvest:candidates:list', 'harvest:applications:list',
+  'harvest:job_interview_stages:list', 'harvest:users:list', 'harvest:notes:create'];
 const job = { id: 'integer', 'name?': 'string', 'status?': 'string', 'department_id?': 'integer', 'opened_at?': 'string',
   'closed_at?': 'string', 'created_at?': 'string', 'updated_at?': 'string' } as const;
 
@@ -17,17 +19,17 @@ export const greenhouse = defineProvider({
   { kind: 'token', request: { url: 'https://auth.greenhouse.io/token', body: { grant_type: 'client_credentials', sub: '{userId}' },
     basic: ['{clientId}', '{clientSecret}'] },
   fields: [{ name: 'clientId', title: 'Client ID' }, { name: 'clientSecret', title: 'Client secret', secret: true,
-    help: 'For your own Greenhouse account: API Credentials, Create new API credentials, Harvest V3 (OAuth), with the scopes of the calls you make.' },
+    help: `For your own Greenhouse account: API Credentials, Create new API credentials, Harvest V3 (OAuth), with the scopes ${scopes.join(', ')}.` },
   { name: 'userId', title: 'User ID',
     help: 'The numeric id of the Greenhouse user the token acts as, from that user\'s page URL. List calls need a Site Admin.' }] }],
-  scopes: { default: ['harvest:jobs:list', 'harvest:candidates:list', 'harvest:applications:list',
-    'harvest:job_interview_stages:list', 'harvest:users:list', 'harvest:notes:create'] },
+  scopes: { default: scopes },
   http: { baseUrl: 'https://harvest.greenhouse.io/v3', retry: { onlyStated: true } },
   // No endpoint names the organization: a credential check on the smallest jobs read.
   identify: { request: { path: '/jobs', query: { per_page: '1' } } },
   paging: { link: { kind: 'linkHeader' } },
   // `sha256 ` and the hex HMAC-SHA256 of the raw body, keyed with the webhook's secret key; its only id is an unsigned
-  // header. A delivery may hold a candidate's home address and an offer's compensation fields, whole:
+  // header. A delivery may hold, whole, a candidate's home address and phone numbers, salary custom fields
+  // ("current_salary", "desired_salary", "salary"), résumé and offer-letter links and an offer's compensation fields:
   // https://docs.greenhouse.io/webhooks.html
   webhook: { kind: 'hmac', header: 'signature', prefix: 'sha256 ' },
   operations: {
