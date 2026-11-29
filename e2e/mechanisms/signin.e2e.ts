@@ -150,20 +150,26 @@ test("a chosen accounts host beside the API host the token answer names: each re
     { url: 'https://accounts.mech.eu.test/oauth/v2/token', respond: () => Response.json({ access_token: 'z', refresh_token: 'zr', api_domain: 'https://api.mech.eu.test' }) },
     { url: url => url.hostname === 'api.mech.eu.test', respond: request => (request.headers.get('authorization') === 'Zoho-oauthtoken z'
       ? Response.json({ organizations: [] }) : Response.json({}, { status: 401 })) }]);
-  const consent = await world.fetch('https://accounts.mech.test/oauth/v2/auth?client_id=cid', { redirect: 'manual' });
+  const begun = await startConnect(zoho, { clientId: 'cid', redirectUri: 'https://app.mech.test/cb', state: 's', values: { accountsHost: 'accounts.mech.eu.test' } });
+  const consent = await world.fetch(begun.url, { redirect: 'manual' });
   const code = new URL(consent.headers.get('location') ?? '').searchParams.get('code') ?? '';
-  const { values } = await finishConnect(zoho, { client, code, redirectUri: 'https://app.mech.test/cb', values: { accountsHost: 'accounts.mech.eu.test' },
+  const { values } = await finishConnect(zoho, { client, code, redirectUri: 'https://app.mech.test/cb', values: begun.values,
     fetch: world.fetch, onRevokeFailed: () => undefined });
   expect(values).toEqual({ accountsHost: 'accounts.mech.eu.test', apiDomain: 'https://api.mech.eu.test' });
   await apiClient(zoho, { token: 'z', values, fetch: world.fetch }).request('/contacts');
   await refreshGrant(zoho, client, 'zr', { values, fetch: world.fetch });
   const sent = world.seen.length;
-  // A kept value tampered with, either host, reaches no one.
-  await expect(refreshGrant(zoho, client, 'zr', { values: { ...values, accountsHost: 'evil.test' }, fetch: world.fetch })).rejects.toThrow(new TypeError('base_host_refused: mech'));
-  await expect(apiClient(zoho, { token: 'z', values: { ...values, apiDomain: 'evil.test' }, fetch: world.fetch }).request('/contacts')).rejects.toThrow(new TypeError('base_host_refused: mech'));
+  // A kept value tampered with reaches no one: a foreign host, or one of the entry's hosts in the other's place (the API
+  // host as the accounts host, a chosen accounts host as the API host).
+  for (const accountsHost of ['evil.test', 'api.mech.eu.test']) {
+    await expect(refreshGrant(zoho, client, 'zr', { values: { ...values, accountsHost }, fetch: world.fetch })).rejects.toThrow(new TypeError('base_host_refused: mech'));
+  }
+  for (const apiDomain of ['evil.test', 'accounts.mech.test', 'https://accounts.mech.eu.test']) {
+    await expect(apiClient(zoho, { token: 'z', values: { ...values, apiDomain }, fetch: world.fetch }).request('/contacts')).rejects.toThrow(new TypeError('base_host_refused: mech'));
+  }
   expect(world.seen.length).toBe(sent);
   expect(world.seen.map(call => [call.method, call.url, call.headers.authorization?.startsWith('Basic') ? 'Basic' : call.headers.authorization])).toEqual([
-    ['GET', 'https://accounts.mech.test/oauth/v2/auth?client_id=cid', undefined], ['POST', 'https://accounts.mech.eu.test/oauth/v2/token', undefined],
+    ['GET', begun.url, undefined], ['POST', 'https://accounts.mech.eu.test/oauth/v2/token', undefined],
     ['GET', 'https://api.mech.eu.test/books/v3/organizations', 'Zoho-oauthtoken z'], ['GET', 'https://api.mech.eu.test/books/v3/contacts', 'Zoho-oauthtoken z'],
     ['POST', 'https://accounts.mech.eu.test/oauth/v2/token', undefined]]);
 });
