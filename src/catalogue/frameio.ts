@@ -2,8 +2,8 @@ import { defineProvider } from '../catalogue.js';
 
 /** Frame.io (V4) on Adobe IMS: a user's OAuth 2 token, its credential made in the Adobe Developer Console, for accounts
  * administered in the Adobe Admin Console or switched to Adobe authentication. IMS scopes are fixed; what the token
- * reaches is the user's Frame.io roles, deleting and sharing included. A record's `view_url` and every `media_links`
- * link are left out, as is the remote upload's status link. Adobe's terms page answered 403 when read. */
+ * reaches is the user's Frame.io roles, deleting and sharing included. A record's `view_url`, an account's and a
+ * project's `image` and every `media_links` link are left out. Adobe's developer terms could not be read. */
 const ref = 'https://developer.frame.io/platform/v4/api-reference';
 const ims = 'https://ims-na1.adobelogin.com/ims';
 const folder = { id: 'string', 'name?': 'string', 'type?': 'string', 'parent_id?': 'string', 'project_id?': 'string',
@@ -24,8 +24,11 @@ export const frameio = defineProvider({
     authorizeParams: { response_type: 'code' } }],
   scopes: { default: ['openid', 'email', 'profile', 'offline_access', 'additional_info.roles'] },
   revoke: { url: `${ims}/revoke`, token: ['refresh', 'access'] },
-  // A 429 is answered after at least a second's pause: https://developer.frame.io/platform/v4/docs/getting-started
-  http: { baseUrl: 'https://api.frame.io/v4', retry: {} },
+  // A 429 is answered after at least a second's pause. Of a 5xx: "Clients should be wait a minimum of 30 seconds before
+  // retrying the event", longer than any retry here, so a 5xx is reported, not retried.
+  // https://developer.frame.io/platform/v4/docs/getting-started
+  http: { baseUrl: 'https://api.frame.io/v4',
+    retry: { unless: [{ status: 500 }, { status: 502 }, { status: 503 }, { status: 504 }] } },
   identify: { request: { path: '/me' }, id: 'data.id', name: ['data.name', 'data.email'] },
   // The next link keeps only its cursor, so no list declares a query parameter it would drop.
   paging: { next: { kind: 'nextUrl', next: 'links.next' } },
