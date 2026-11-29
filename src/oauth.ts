@@ -56,11 +56,13 @@ function tokenAnswerOf(entry: Entry, answer: unknown): Record<string, unknown> {
  * value its token or revoke URL (an RFC 7009 or a `client` revoke) would refuse is refused before the person is sent anywhere. */
 export function authorizeUrl<const E extends Entry>(entry: E, input: {
   clientId: string; redirectUri: string; scopes: readonly string[]; state: string; codeChallenge?: string } & ValuesOption<Plain<E>>): URL {
-  const { config, authorize: url } = endpoints(entry, input.values, input.clientId);
+  const { config } = endpoints(entry, input.values); // every URL checked with a stand-in id, before the client id is read
   if (!input.state.trim()) throw new TypeError('state_required');
   if (config.repeat?.includes('scope') && JSON.stringify(input.scopes) !== JSON.stringify(entry.scopes?.default ?? [])) throw new TypeError(`scopes_fixed: ${entry.id}`);
   if (config.pkce !== false && !input.codeChallenge) throw new TypeError('code_challenge_required');
-  url.searchParams.set('client_id', input.clientId);
+  const { clientId } = input; // read once: the id its path takes is the id sent
+  const url = endpoints(entry, input.values, clientId).authorize;
+  url.searchParams.set('client_id', clientId);
   if (input.scopes.length > 0) url.searchParams.set('scope', input.scopes.join(config.scopeSeparator ?? ' '));
   url.searchParams.set('redirect_uri', input.redirectUri);
   url.searchParams.set('state', input.state);

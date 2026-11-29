@@ -1527,12 +1527,25 @@ describe('a token request that sends an authorize parameter again (`repeat`)', (
       .toEqual([['r'], ['refresh_token'], ['cid'], 'https://app.test/cb', false, 1]);
   });
 
-  test("hostile: on an entry that repeats `scope`, an authorize URL asking other scopes is scopes_fixed before the URL is built, the client id read once for its URL, zero client secret reads and zero requests", () => {
+  test("hostile: on an entry that repeats `scope`, an authorize URL asking other scopes is scopes_fixed before the URL is built, with zero client id, client secret and refresh token reads and zero requests", () => {
     const sent = vi.spyOn(globalThis, 'fetch');
     const { reads, app } = counted();
     expect(() => authorizeUrl(repeating, { get clientId() { return app.clientId; }, redirectUri: 'https://app.test/cb', scopes: ['a.read'], state: 's', codeChallenge: 'c' }))
       .toThrow(new TypeError('scopes_fixed: rep'));
-    expect({ ...reads, requests: sent.mock.calls.length }).toEqual({ clientId: 1, clientSecret: 0, refresh: 0, requests: 0 });
+    expect({ ...reads, requests: sent.mock.calls.length }).toEqual({ clientId: 0, clientSecret: 0, refresh: 0, requests: 0 });
+    sent.mockRestore();
+  });
+
+  test('hostile: an authorize URL given a value one of its URLs refuses is base_value_invalid with zero client id reads and zero requests; a good one reads the client id once', () => {
+    const fielded = defineProvider({ ...repeating, fields: [{ name: 'tenant', title: 'Tenant' }], auth: [{ ...repeating.auth[0], tokenUrl: 'https://once.rep.test/{tenant}/token' }] });
+    const sent = vi.spyOn(globalThis, 'fetch');
+    const asked = (tenant: string) => {
+      const { reads, app } = counted();
+      const url = (() => { try { return authorizeUrl(fielded, { get clientId() { return app.clientId; }, redirectUri: 'https://app.test/cb',
+        scopes: repeating.scopes.default, state: 's', codeChallenge: 'c', values: { tenant } }).searchParams.get('client_id'); } catch (error) { return String(error); } })();
+      return { url, clientId: reads.clientId };
+    };
+    expect([asked('..'), asked('acme'), sent.mock.calls.length]).toEqual([{ url: 'TypeError: base_value_invalid: rep {tenant}', clientId: 0 }, { url: 'cid', clientId: 1 }, 0]);
     sent.mockRestore();
   });
 
