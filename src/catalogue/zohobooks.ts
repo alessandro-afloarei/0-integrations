@@ -19,7 +19,7 @@ export const zohobooks = defineProvider({
   id: 'zohobooks', name: 'Zoho Books', docs: `${ref}/oauth/`,
   categories: ['finance'],
   fields: [{ name: 'accountsHost', title: 'Data centre', choices: accounts, default: 'accounts.zoho.com',
-    help: 'The Zoho Accounts host of your data centre: books.zoho.eu in the Zoho Books address is accounts.zoho.eu.' }],
+    help: 'The Zoho Accounts host of your data centre, by the domain you reach Zoho Books on: United States (.com) accounts.zoho.com, Europe (.eu) accounts.zoho.eu, India (.in) accounts.zoho.in, Australia (.com.au) accounts.zoho.com.au, Japan (.jp) accounts.zoho.jp, Canada (.ca) accounts.zohocloud.ca, Saudi Arabia (.sa) accounts.zoho.sa.' }],
   auth: [{ kind: 'oauth2', authorizeUrl: 'https://{accountsHost}/oauth/v2/auth', tokenUrl: 'https://{accountsHost}/oauth/v2/token',
     scopeSeparator: ',', authorizeParams: { response_type: 'code', access_type: 'offline' },
     send: { header: 'authorization', value: 'Zoho-oauthtoken {token}' } }],
