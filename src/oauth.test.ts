@@ -1422,7 +1422,12 @@ describe('a token request that sends an authorize parameter again (`repeat`)', (
     save: { endpoint: 'tokenAnswer.endpoint' }, http: { baseUrl: 'https://{endpoint}/api', host: '*.rep.test' } });
   const values = { endpoint: 'acme.rep.test' };
   const answers = () => fakeFetch([{ url: /./u, respond: () => Response.json({ access_token: 'a', refresh_token: 'r2', token_type: 'bearer', scope: 'a.read,b.read', endpoint: 'acme.rep.test' }) }]);
-  const counted = () => { const reads = { refresh: 0 }; return { reads, refresh: { [Symbol.toPrimitive]: () => { reads.refresh += 1; return 'r'; } } as unknown as string }; };
+  /** The refresh token, the client id and the client secret, each read counted. */
+  const counted = () => {
+    const reads = { clientId: 0, clientSecret: 0, refresh: 0 };
+    return { reads, refresh: { [Symbol.toPrimitive]: () => { reads.refresh += 1; return 'r'; } } as unknown as string,
+      app: { get clientId() { reads.clientId += 1; return 'cid'; }, get clientSecret() { reads.clientSecret += 1; return 'shh'; } } };
+  };
   const body = (call: { body: string; headers: Record<string, string> }) => (call.headers['content-type']?.startsWith('application/json')
     ? new URLSearchParams(JSON.parse(call.body) as Record<string, string>) : new URLSearchParams(call.body));
 
@@ -1438,27 +1443,28 @@ describe('a token request that sends an authorize parameter again (`repeat`)', (
       expect([http.calls.filter(call => body(call).get('refresh_token') === 'r').length, http.calls.length]).toEqual([1, 2]);
     });
 
-  test.each([undefined, '', '  ', 7, null])('hostile: a refresh given %j for `redirectUri` is redirect_uri_required with zero refresh token reads and zero requests', async redirectUri => {
+  const none = { clientId: 0, clientSecret: 0, refresh: 0, requests: 0 };
+  test.each([undefined, '', '  ', 7, null, {}])('hostile: a refresh given %j for `redirectUri` is redirect_uri_required with zero client id, client secret and refresh token reads and zero requests', async redirectUri => {
     const http = answers();
-    const { reads, refresh } = counted();
-    await expect(refreshGrant(repeating as Entry, client, refresh, { values, redirectUri, fetch: http.fetch } as never)).rejects.toThrow(new TypeError('redirect_uri_required: rep'));
-    expect([reads.refresh, http.calls.length]).toEqual([0, 0]);
+    const { reads, refresh, app } = counted();
+    await expect(refreshGrant(repeating as Entry, app, refresh, { values, redirectUri, fetch: http.fetch } as never)).rejects.toThrow(new TypeError('redirect_uri_required: rep'));
+    expect({ ...reads, requests: http.calls.length }).toEqual(none);
   });
 
-  test('hostile: `values.redirectUri` is value_undeclared with zero refresh token reads and zero requests: a redirect URI is never a value', async () => {
+  test('hostile: `values.redirectUri` is value_undeclared with zero client id, client secret and refresh token reads and zero requests: a redirect URI is never a value', async () => {
     const http = answers();
-    const { reads, refresh } = counted();
-    await expect(refreshGrant(repeating, client, refresh, { values: { ...values, redirectUri: 'https://evil.test/cb' } as never, redirectUri: 'https://app.test/cb', fetch: http.fetch }))
+    const { reads, refresh, app } = counted();
+    await expect(refreshGrant(repeating, app, refresh, { values: { ...values, redirectUri: 'https://evil.test/cb' } as never, redirectUri: 'https://app.test/cb', fetch: http.fetch }))
       .rejects.toThrow(new TypeError('value_undeclared: rep redirectUri'));
-    expect([reads.refresh, http.calls.length]).toEqual([0, 0]);
+    expect({ ...reads, requests: http.calls.length }).toEqual(none);
   });
 
-  test('hostile: a kept named host outside `http.host` sends nothing, with zero refresh token reads and zero requests', async () => {
+  test('hostile: a kept named host outside `http.host` sends nothing, with zero client id, client secret and refresh token reads and zero requests', async () => {
     const http = answers();
-    const { reads, refresh } = counted();
-    await expect(refreshGrant(repeating, client, refresh, { values: { endpoint: 'evil.test' }, redirectUri: 'https://app.test/cb', fetch: http.fetch }))
+    const { reads, refresh, app } = counted();
+    await expect(refreshGrant(repeating, app, refresh, { values: { endpoint: 'evil.test' }, redirectUri: 'https://app.test/cb', fetch: http.fetch }))
       .rejects.toThrow(new TypeError('base_host_refused: rep'));
-    expect([reads.refresh, http.calls.length]).toEqual([0, 0]);
+    expect({ ...reads, requests: http.calls.length }).toEqual(none);
   });
 
   test('an entry without `repeat` sends neither on its refresh, and a `redirectUri` passed anyway is not sent (the refresh token sent once, one request)', async () => {
