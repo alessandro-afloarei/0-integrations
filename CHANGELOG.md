@@ -4,7 +4,8 @@
 
 Nothing here is released yet.
 
-- Breaking: a `nextUrl` walk may end on a `more` flag; Recurly's lists return an async iterator of records.
+- Breaking: a `nextUrl` walk may end on a `more` flag. Recurly's lists now walk every page and return an async
+  iterator of records: an app reads them with `for await` where it read `data`, `has_more` and `next` before.
 - New: `json: true` sends `{}` on a declared request with no body parameter (identify, a request revoke, an
   operation). Anrok is a new entry.
 
