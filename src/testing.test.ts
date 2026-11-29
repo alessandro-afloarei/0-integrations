@@ -1053,6 +1053,17 @@ describe('fakeDelivery', () => {
     }
   });
 
+  test('an unchecked timestamp, in a header or a part: what fakeDelivery signs verifies now and a year old, tampered refused', async () => {
+    for (const webhook of [{ kind: 'hmac', header: 'x-sig', signed: '{timestamp}{body}', timestamp: { header: 'x-ts', unchecked: true } },
+      { kind: 'hmac', header: 'x-sig', part: 'v1', signed: '{timestamp}.{body}', timestamp: { part: 't', unchecked: true } }] as const) {
+      for (const at of [Date.now(), Date.now() - 365 * 24 * 3600 * 1000]) {
+        const { secret, request } = fakeDelivery(webhook, { url, at });
+        expect(verifyWebhook(webhook, await received(request), secret)).toBe(true);
+        expect(verifyWebhook(webhook, await received(request, true), secret)).toBe(false);
+      }
+    }
+  });
+
   test('with `between`, the pieces are joined by it and a wrong signature comes first: the right one alone verifies', async () => {
     for (const webhook of [{ kind: 'hmac', header: 'x-sig', part: 'h1', between: ';', signed: '{timestamp}:{body}', timestamp: { part: 'ts' } },
       { kind: 'hmac', header: 'x-sig', between: ',' }] as const) {

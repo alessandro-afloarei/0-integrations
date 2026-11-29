@@ -30,8 +30,8 @@ table test refuses an entry that breaks either, and `verifyWebhook` is `false` f
 `2021-03-25T05:09:27Z`, read as a `Wait` reads one); a value in another unit, a date alone or an instant with no zone
 is `false`, and the header's text as sent is what is signed. Zendesk states no window, so the five minutes apply.
 Where a page signs a timestamp and asks no check of it (Qonto's and Dixa's `t`), the entry declares
-`timestamp: { part: 't', unchecked: true }`: the timestamp is signed as sent and never read as a time, so a delivery of
-any age verifies, and a missing or empty one is `false`. Only `deliveryId` tells a replay apart there (Dixa's
+`timestamp: { part: 't', unchecked: true }`: the timestamp is signed as sent and its age never compared, so a delivery of
+any age verifies; a missing one, or one that is not epoch digits, is `false`. Only `deliveryId` tells a replay apart there (Dixa's
 `event_id`; Qonto names none).
 
 `secret: 'base64'` or `'hex'` keys the HMAC with the secret's decoding instead of its text: pass the secret as the

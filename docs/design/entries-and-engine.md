@@ -740,7 +740,7 @@ repeated-cursor guard.
 
 ```ts
 type Checked = { unit?: 'epochMs' | 'iso8601'; toleranceSeconds?: number; unchecked?: never };
-/** Signed as received and never read as a time. */
+/** Signed as received and read as epoch digits, its age never compared. */
 type Unchecked = { unchecked: true; unit?: never; toleranceSeconds?: never };
 type Timestamp = { header: string } & Checked;
 type Webhook = (
@@ -795,8 +795,10 @@ is null when the list is missing or is no list. `deliveryId` is null for such a 
    `timestamp`: a tolerance on a timestamp that is not signed would let a replay pass with a fresh one. `verifyWebhook`
    is `false` for an app's own declaration whose `signed` lacks `{body}`, or lacks `{timestamp}` beside a timestamp;
    any other name in `signed` is signed as written. With `unchecked: true` (`hmac` only: Qonto's and Dixa's `t`,
-   BambooHR's header), the timestamp is signed as received and never read as a time: no unit and no tolerance. An app's
-   own declaration with another value, or on `ed25519` (the table refuses both), is read as a time. It is declared only
+   BambooHR's header), the timestamp is signed as received and its age is never compared: no unit and no tolerance. It
+   is still read as epoch digits (seconds or milliseconds), and any other text is `false`, so a timestamp can never take
+   the start of the body as its own. An app's own declaration with another value, or on `ed25519` (the table refuses
+   both), is read as a time. It is declared only
    where the provider's page signs a timestamp, asks no check of it and states no window. A missing or empty timestamp
    is still `false`. Nothing then refuses a replay of the same bytes, as for a signature over the body
    alone: an app dedupes on `deliveryId` where the entry has one, and the entry's leading comment says it has none

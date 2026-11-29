@@ -283,18 +283,40 @@ test('an unchecked timestamp missing, empty or only whitespace is false', () => 
   expect(verifyWebhook(byHeader, request({ 'x-sig': signedBy('1'), 'x-ts': '1' }), secret)).toBe(true);
 });
 
-test.each(['1e400', '2024-01-01T12:00:00Z', '-1', '0'])('an unchecked timestamp %j is signed as text, never read', timestamp => {
+test.each(['0', '1704110400', '1704110400000'])('an unchecked timestamp %j, epoch seconds or milliseconds of any age, verifies', timestamp => {
   expect(verifyWebhook(unchecked, uncheckedSigned(timestamp), secret)).toBe(true);
   expect(verifyWebhook(unchecked, uncheckedSigned(timestamp, body, 'another-secret'), secret)).toBe(false);
 });
 
-test('an unchecked timestamp header holding an HTTP date is signed as text', () => {
+test.each(['1e400', '2024-01-01T12:00:00Z', '-1', '+1', '1.5', ' 1', '1 '])('an unchecked timestamp %j is no epoch digits: refused, though signed', timestamp => {
+  expect(verifyWebhook(unchecked, uncheckedSigned(timestamp), secret)).toBe(false);
+});
+
+test('an unchecked timestamp header holding an HTTP date is refused, though signed', () => {
   const byHeader: Webhook = { kind: 'hmac', header: 'x-sig', signed: '{timestamp}.{body}', timestamp: { header: 'x-ts', unchecked: true } };
   const date = 'Thu, 04 Jan 2024 18:05:25 GMT';
   const digest = createHmac('sha256', secret).update(`${date}.`).update(body).digest('hex');
-  expect(verifyWebhook(byHeader, request({ 'x-sig': digest, 'x-ts': date }), secret)).toBe(true);
-  expect(verifyWebhook(byHeader, request({ 'x-sig': digest, 'x-ts': 'Thu, 04 Jan 2024 18:05:26 GMT' }), secret)).toBe(false);
+  expect(verifyWebhook(byHeader, request({ 'x-sig': digest, 'x-ts': date }), secret)).toBe(false);
 });
+
+test.each([
+  ['a header, nothing between (Close\'s shape)', { kind: 'hmac', header: 'x-sig', signed: '{timestamp}{body}', timestamp: { header: 'x-ts', unchecked: true } },
+    '{"event":"created"}', '{', '"event":"created"}'],
+  ['a header, `:` between (Customer.io\'s shape)', { kind: 'hmac', header: 'x-sig', signed: 'v0:{timestamp}:{body}', timestamp: { header: 'x-ts', unchecked: true } },
+    '{"event":"created"}', ':{"event"', '"created"}'],
+  ['a part, `.` between (Qonto\'s shape)', unchecked, '{"amount":1.5}', '.{"amount":1', '5}'],
+] as const satisfies readonly (readonly [string, Webhook, string, string, string])[])(
+  'an unchecked timestamp on %s takes no part of the body: a year-old delivery verifies, the boundary moved is refused',
+  (_shape, webhook, raw, taken, rest) => {
+    const send = (timestamp: string, text: string) => {
+      const digest = createHmac('sha256', secret).update((webhook.signed ?? '').replace('{timestamp}', timestamp).replace('{body}', text)).digest('hex');
+      return request('part' in webhook ? { 'x-qonto-signature': `t=${timestamp},v1=${digest}` } : { 'x-sig': digest, 'x-ts': timestamp }, Buffer.from(text));
+    };
+    const t = String(now - 365 * 24 * 3600);
+    expect(verifyWebhook(webhook, send(t, raw), secret)).toBe(true);
+    // The same signed bytes, the timestamp holding the body's first byte, or the body up to its first `.` or `:`.
+    expect(verifyWebhook(webhook, send(t + taken, rest), secret)).toBe(false);
+  });
 
 test('an unchecked timestamp is the first `t`: a second one signs nothing', () => {
   const digest = (timestamp: string) => createHmac('sha256', secret).update(`${timestamp}.`).update(body).digest('hex');

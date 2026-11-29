@@ -4,8 +4,8 @@
 
 Nothing here is released yet.
 
-- New: a webhook may sign a timestamp it never reads as a time (`timestamp.unchecked`), where the page asks no check;
-  Qonto and Dixa verify their webhooks.
+- New: a webhook may sign a timestamp whose age it never compares (`timestamp.unchecked`), where the page asks no
+  check; the timestamp must still be epoch digits, and any other text is refused. Qonto and Dixa verify their webhooks.
 - New: `webhook.between` reads a signature header that carries several signatures, any of which may match; Orb and
   Paddle verify their webhooks, a secret rotation included. A header sent as several lines is read as the platform
   joins them, with `, `; with another separator only what that separator splits is compared.
