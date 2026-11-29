@@ -20,7 +20,7 @@ export const jumpcloud = defineProvider({
   { name: 'apiKey', title: 'API key', secret: true,
     help: 'Your own administrator API key, from API Settings under your username at the top right of the Admin Console. It reaches everything your console account can see.' },
   { name: 'orgId', title: 'Organization ID', optional: true,
-    help: 'Only for a multi-tenant admin: the organization every call is made for, shown below its contact information on its Settings page. Leave it blank for a single organization.' }],
+    help: 'Only for a multi-tenant admin, whose connect is refused without it: the organization every call is made for, shown below its contact information on its Settings page. Leave it blank for a single organization.' }],
   auth: [{ kind: 'key', send: { header: 'x-api-key' } }],
   http: { baseUrl: 'https://{apiHost}/api', host: hosts, headers: { 'x-org-id': '{orgId}' }, retry: {} },
   // No endpoint names the administrator or the key: the directories list checks it.
