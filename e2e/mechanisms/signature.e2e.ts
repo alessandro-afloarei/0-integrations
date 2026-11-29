@@ -70,8 +70,16 @@ test('a 307 to another origin is answered, and no second request is sent', async
   expect(world.seen.map(call => call.url)).toEqual(['https://s3.sig.test/a']);
 });
 
+const ported = defineProvider({ ...signed, http: { ...signed.http, baseUrl: 'https://s3.sig.test:8443' } });
+
+test("a non-default port is signed in host: the provider's side recomputes it from the URL as restored, never the loopback's own", async () => {
+  const seen: [string, boolean][] = [];
+  world.script(() => true, checked(seen));
+  await client(ported, { token: SECRET, values, fetch: world.fetch }).json('/');
+  expect([seen, world.seen.map(call => call.url)]).toEqual([[['/', true]], ['https://s3.sig.test:8443/']]);
+});
+
 test("the derived fake signs over the URL as restored, a non-default port in host, never the loopback's own", async () => {
-  const ported = defineProvider({ ...signed, http: { ...signed.http, baseUrl: 'https://s3.sig.test:8443' } });
   world.serve(fakeProvider(ported, { key: SECRET, values }));
   await expect(finishConnect(ported, { secret: { secretAccessKey: SECRET }, values, fetch: world.fetch })).resolves.toMatchObject({ account: null });
   await expect(finishConnect(ported, { secret: { secretAccessKey: 'kit-bad-key' }, values, fetch: world.fetch })).rejects.toMatchObject({ code: 'rejected' });
