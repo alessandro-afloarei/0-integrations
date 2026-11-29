@@ -27,6 +27,8 @@ export const okta = defineProvider({
     retry: { onlyStated: true, wait: { header: 'x-rate-limit-reset', unit: 'epochSeconds' } } },
   errors: { detail: 'errorCode' },
   identify: { request: { path: '/users/me' }, id: 'id', name: ['profile.email', 'profile.login'] },
+  // A delivery holds its events whole: the page's sample event carries the client's `ipAddress` and its `ipChain`
+  // (each IP with its city and geolocation).
   webhook: { kind: 'token', header: 'authorization', deliveryId: { body: ['eventId'] } },
   paging: { link: { kind: 'linkHeader' } },
   operations: {
