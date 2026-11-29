@@ -1,9 +1,9 @@
 import { defineProvider } from '../catalogue.js';
 
-/** Factorial HR, API version 2026-10-01: OAuth 2 for the company (an admin makes the app under Settings; an app for other
- * companies registers with Factorial and agrees its scopes: https://apidoc.factorialhr.com/docs/getting-started), then
- * the key. Both read the whole company, social security numbers, national ids, bank details, birthdays and home
- * addresses included, and the scopes write too; the entry declares none. 429s: https://apidoc.factorialhr.com/docs/faqs */
+/** Factorial HR, API version 2026-10-01: OAuth 2 for the company (an admin makes the app under Settings; an app for
+ * other companies registers with Factorial and agrees its scopes), then the key. Both read the whole company, social
+ * security numbers, national ids, bank details, birthdays and home addresses included, and the scopes write too; the
+ * entry declares none. 429s: https://apidoc.factorialhr.com/docs/faqs */
 const employee = { id: 'string', 'first_name?': 'string', 'last_name?': 'string', 'email?': 'string', 'location_id?': 'string',
   'manager_id?': 'string', 'active?': 'boolean', 'updated_at?': 'string' } as const;
 const leave = { id: 'string', 'employee_id?': 'string', 'start_on?': 'string', 'finish_on?': 'string', 'leave_type_id?': 'string',
@@ -18,14 +18,17 @@ export const factorial = defineProvider({
   fields: [{ name: 'apiKey', title: 'API key', secret: true,
     help: 'For your own company: a key a Factorial admin creates under Settings, then API Keys. It reaches every scope and does not expire. An app other companies connect uses the OAuth 2 sign-in.' }],
   // A company token (`resource_owner_type=company`); without it the token is a user's:
-  // https://apidoc.factorialhr.com/docs/oauth2-partner-guide
+  // https://apidoc.factorialhr.com/docs/oauth2-partner-guide. An app for other companies registers with Factorial:
+  // https://apidoc.factorialhr.com/docs/getting-started
   auth: [{ kind: 'oauth2', authorizeUrl: 'https://id.factorialhr.com/oauth/authorize', tokenUrl: 'https://id.factorialhr.com/api/oauth/token',
     authorizeParams: { response_type: 'code', resource_owner_type: 'company' } }, { kind: 'key', send: { header: 'x-api-key' } }],
   scopes: { default: ['employees', 'company_locations', 'time_off'] },
   http: { baseUrl: 'https://api.factorialhr.com/api/2026-10-01/resources', retry: {} },
   identify: { request: { path: '/api_public/credentials' }, id: 'data.0.company_id', name: 'data.0.name' },
   // The secret is the `challenge` the app sets on its subscription (sent only when one is set); no delivery id:
-  // https://apidoc.factorialhr.com/docs/webhooks-what
+  // https://apidoc.factorialhr.com/docs/webhooks-what. "Deliveries may include personal and financial fields such as
+  // national identifiers, bank details and social security numbers":
+  // https://apidoc.factorialhr.com/docs/payloads-event-types
   webhook: { kind: 'token', header: 'x-factorial-wh-challenge' },
   paging: { cursor: { kind: 'cursor', next: 'meta.end_cursor', more: 'meta.has_next_page', send: { query: 'after_id' } } },
   operations: {
