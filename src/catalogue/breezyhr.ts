@@ -3,7 +3,7 @@ import { defineProvider } from '../catalogue.js';
 /** Breezy HR: a Personal Access Token as Bearer, acting as its user in every company the user belongs to; each path
  * names the company. The token also reads candidates' home addresses, resumes, background checks and positions'
  * salaries; the entry declares none. 100 requests a minute per token, a 429 with Retry-After (the API's description:
- * https://developer.breezy.hr/reference/getuser). Webhooks sign the body re-serialised as JSON: left out. */
+ * https://developer.breezy.hr/reference/getuser). Webhooks are available on Pro plans only. */
 const candidate = { _id: 'string', 'name?': 'string', 'email_address?': 'string', 'phone_number?': 'string',
   'headline?': 'string', 'origin?': 'string', 'creation_date?': 'string', 'updated_date?': 'string' } as const;
 const position = { _id: 'string', 'name?': 'string', 'state?': 'string', 'friendly_id?': 'string', 'department?': 'string',
@@ -23,6 +23,11 @@ export const breezyhr = defineProvider({
   http: { baseUrl: 'https://api.breezy.hr/v3', minIntervalMs: 600, retry: {} },
   errors: { detail: 'error.type' },
   identify: { request: { path: '/user' }, id: '_id', name: ['name', 'email_address'] },
+  // Hex HMAC-SHA256 of the raw body in `X-Hook-Signature`, keyed by the endpoint's secret as UTF-8; dedupe on the
+  // envelope's `_id`. A delivery holds a candidate's name, email_address, phone_number, profile_photo_url and tags, and
+  // a team note's body and attachments: https://developer.breezy.hr/reference/webhook-security,
+  // https://developer.breezy.hr/reference/webhook-events
+  webhook: { kind: 'hmac', header: 'x-hook-signature', deliveryId: { body: ['_id'] } },
   paging: { page: { kind: 'page', send: { query: 'page' } } },
   operations: {
     'companies.list': { docs: `${ref}/listcompanies`, path: '/companies',
