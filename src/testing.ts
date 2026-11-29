@@ -257,10 +257,9 @@ export function fakeProvider<const E extends Entry>(entry: E, data: { key: strin
   // GraphQL posts every query to its base; the app's answers come first, so an operation sharing identify's request answers it.
   const graphql: [at: string, query: string, answer: Answer][] = [];
   const paths: [method: string, path: string, op: Operation, answer: Answer][] = [];
-  // Identify's query as the engine sends it, its path's then its declared one: a call carrying any other is an operation's.
-  const identifyQuery = Object.entries({ ...Object.fromEntries(new URLSearchParams(identify?.path?.split('?')[1])), ...identify?.query });
-  const identifying = (query: Record<string, string>) => Object.keys(query).length === identifyQuery.length
-    && identifyQuery.every(([name, value]) => query[name] === value);
+  // Identify's query as the engine sends it, its path's then its declared one set over it: a call carrying any other is an operation's.
+  const identifyQuery = new URL(`https://kit.test${identify?.path ?? ''}`).searchParams;
+  for (const [name, value] of Object.entries(identify?.query ?? {})) identifyQuery.set(name, value);
   for (const [id, op] of Object.entries(entry.operations ?? {})) {
     const own = (Object.hasOwn(operations, id) ? operations[id] : undefined) ?? derived(op);
     // An answer on identify's request holds identify's answer too, so the sign-in it shares reads its account: `account`
@@ -268,7 +267,7 @@ export function fakeProvider<const E extends Entry>(entry: E, data: { key: strin
     const onIdentify = identify !== undefined && identify.base === undefined && ('graphql' in op ? op.graphql === identify.graphql
       : identify.graphql === undefined && (op.method ?? 'GET') === (identify.method ?? 'GET') && op.path === (identify.path ?? ''));
     // Identify's `json` holds on identify's own call, never on an operation's at another query.
-    const answer: Answer = call => bodied(op.json ?? (onIdentify && identifying(call.query) ? identify.json : undefined),
+    const answer: Answer = call => bodied(op.json ?? (onIdentify && new URL(call.url).searchParams.toString() === identifyQuery.toString() ? identify.json : undefined),
       onIdentify ? async call => { const value = await own(call);
       return typeof value === 'object' && value !== null && !Array.isArray(value) && !(value instanceof Response)
         ? identified(structuredClone(value) as Record<string, unknown>) : value; } : own)(call);

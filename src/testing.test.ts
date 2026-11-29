@@ -84,6 +84,21 @@ describe('fakeProvider', () => {
     expect((await post('', 'q=a', 'application/x-www-form-urlencoded')).status).toBe(400);
   });
 
+  // Identify's path holds its whole query, a value's `?` included (`b?c`, never `b`), and each pair of a repeated name
+  // (`mode=a&mode=b`, never `mode=b` alone): a form operation on that path setting `mode=b` is not identify's call.
+  test.each([['a `?` in a value', '/x?mode=b?c'], ['a repeated parameter', '/x?mode=a&mode=b']])(
+    "identify's `json` holds only on identify's complete query: a form operation on its path, identify's path holding %s, is answered", async (_, path) => {
+      const entry = defineProvider({ id: 'pathed', name: 'Pathed', fields: [{ name: 'apiKey', title: 'API key', secret: true }], auth: [{ kind: 'key' }],
+        http: { baseUrl: 'https://api.pathed.test' }, identify: { request: { method: 'POST', path, json: true }, id: 'id' },
+        operations: { 'items.search': { method: 'POST', kind: 'read', path, params: { mode: { in: 'query', type: 'b', required: true },
+          q: { in: 'form', type: 'string', required: true } } } } });
+      const { fetch } = fakeFetch(fakeProvider(entry, { key: 'k', operations: { 'items.search': call => call.body } }));
+      await expect(client(entry, { token: 'k', fetch }).items.search({ mode: 'b', q: 'z' })).resolves.toMatchObject({ q: 'z' });
+      await expect(finishConnect(entry, { secret: { apiKey: 'k' }, fetch })).resolves.toMatchObject({ account: { id: 'kit-account' } });
+      expect((await fetch(`https://api.pathed.test${path}`, { method: 'POST',
+        headers: { authorization: 'Bearer k', 'content-type': 'application/x-www-form-urlencoded' }, body: 'q=z' })).status).toBe(400);
+    });
+
   test("Trello's fake checks its `OAuth …` header, the app's key and the person's token", async () => {
     const { fetch } = fakeFetch(fakeProvider(trello, { key: 'k', values: { apiKey: 'a' } }));
     const sent = (apiKey: string, token: string) => fetch('https://api.trello.com/1/members/me',
@@ -415,7 +430,7 @@ describe('fakeProvider', () => {
   });
 
   test('a path literal chooses its operation on a shared route, as its text', async () => {
-    const pathed = defineProvider({ id: 'pathed', name: 'Pathed', auth: [{ kind: 'key' }], http: { baseUrl: 'https://api.pathed.test' }, operations: {
+    const pathed = defineProvider({ id: 'pathed', name: 'Pathed', fields: [{ name: 'apiKey', title: 'API key', secret: true }], auth: [{ kind: 'key' }], http: { baseUrl: 'https://api.pathed.test' }, operations: {
       'x.get': { path: '/x/{mode}', params: { mode: { in: 'path', type: 'string', required: true } } },
       'x.on': { path: '/x/{mode}', params: { mode: { in: 'path', type: true, required: true } } },
       'x.archived': { path: '/x/{mode}', params: { mode: { in: 'path', type: 'archived', required: true } } } } });
