@@ -28,7 +28,8 @@ Nothing here is released yet.
   the secret, a credential header's as `header_value_invalid`, a token request's or a `client` revoke's as
   `request_failed`; a saved value given as `undefined` is checked as given; a GET given a body, or a GET walk whose cursor
   goes in the body, is `request_failed` before the token is read (a GET operation paged so is `paging_unplaced`); a
-  blank OAuth 2 client id is `template_missing` before a credential is read.
+  blank OAuth 2 client id is `template_missing` before a credential is read; a walk's JSON body is the bytes a call sends,
+  a number no double holds included.
 - New: `oauth2.repeat` sends an authorize parameter again on the token requests: `scope` on the code exchange and the
   refresh, `redirect_uri` on the refresh, which then takes the app's `redirectUri` (`refreshGrant(entry, client,
   refreshToken, { values, redirectUri, fetch? })`).

@@ -393,6 +393,21 @@ describe('what a step sends is what it read once, and checked, before a secret',
     expect({ ...reads, requests: http.calls.length }).toEqual({ token: 0, requests: 0 });
   });
 
+  it("a walk sends its JSON body's first serialization, a number no double holds included: on a call, on both pages of a walk with a query cursor and beside a body cursor, one token read and five requests", async () => {
+    let page = 0;
+    const http = fakeFetch([{ url: /\/list/u, respond: () => Response.json({ next: page++ % 2 === 0 ? 'c2' : null }) }, { url: /./u, respond: () => Response.json({}) }]);
+    const { reads, token } = counting();
+    const { rawJSON } = JSON as unknown as { rawJSON: (text: string) => unknown };
+    const body = () => ({ toJSON: () => ({ n: rawJSON('9007199254740993'), q: 1 }) });
+    const api = client(keyed, { token, values: { region: 'eu' }, fetch: http.fetch });
+    await api.request('/one', { method: 'POST', json: body() });
+    await walked(api.paginate('cursor', '/list', { method: 'POST', json: body() }));
+    await walked(api.paginate('posted', '/list', { method: 'POST', json: body() }));
+    const big = '{"n":9007199254740993,"q":1}';
+    expect({ ...reads, requests: http.calls.length, bodies: http.calls.map(sent => sent.body) })
+      .toEqual({ token: 1, requests: 5, bodies: [big, big, big, big, '{"n":9007199254740993,"q":1,"cursor":"c2"}'] });
+  });
+
   it('startConnect reads and checks the client id before it awaits: one id read and zero requests, the id sent the id read and an id refused when read', async () => {
     const http = answering();
     let reads = 0;

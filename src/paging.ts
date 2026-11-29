@@ -4,6 +4,9 @@ import type { HttpClient, RequestOptions } from './http.js';
 import { paginate } from './paginate.js';
 import { readPath, textOf } from './rules.js';
 
+/** JSON's source text access, not yet in TypeScript's lib: a number held as the text it was serialized as. */
+const { rawJSON, isRawJSON } = JSON as unknown as { rawJSON: (text: string) => object; isRawJSON: (value: unknown) => boolean };
+
 type Cursor = Extract<Paging, { kind: 'cursor' | 'last' | 'nextUrl' }>;
 type Linked = Extract<Paging, { kind: 'linkHeader' | 'nextUrl' }>;
 type Listed = Extract<Paging, { kind: 'page' | 'offset' | 'last' }>;
@@ -56,7 +59,7 @@ function relNext(header: string | null): string | undefined {
  * is `request_failed`. */
 function written(record: unknown, [key = '', ...rest]: readonly string[], value: unknown): Record<string, unknown> {
   const object = (record ?? {}) as Record<string, unknown>;
-  if (typeof object !== 'object' || Array.isArray(object)) throw new ProviderHttpError('request_failed', null);
+  if (typeof object !== 'object' || Array.isArray(object) || isRawJSON(object)) throw new ProviderHttpError('request_failed', null);
   return { ...object, [key]: rest.length === 0 ? value : written(Object.hasOwn(object, key) ? object[key] : undefined, rest, value) };
 }
 
@@ -109,12 +112,14 @@ function listed(http: HttpClient, shape: Listed, path: string, options: RequestO
 /** Every page's answer, in order, until the shape names no next page; a cursor that comes back is `cursor_repeated`. */
 export async function* walk(client: HttpClient, shape: Paging, path: string, given: RequestOptions = {}): AsyncGenerator<unknown, void, undefined> {
   // A walk is one call: the app's values and headers and the caller's options read once, before the first page, and
-  // every page built from this copy, its JSON body as a call serializes it, as the root value.
+  // every page built from this copy, its JSON body as a call serializes it, as the root value, read back with each
+  // number as the text it was serialized as (one no double holds included).
   const http = client.once();
   const { method, query, headers, idempotent, signal, json, form } = given;
   const text = json === undefined ? undefined : JSON.stringify(json);
+  const kept = (_key: string, value: unknown, context?: { source: string }) => (typeof value === 'number' && context ? rawJSON(context.source) : value);
   const options = { method, query: query && { ...query }, headers: headers && { ...headers }, idempotent, signal,
-    json: text === undefined ? undefined : JSON.parse(text) as unknown, form: form && { ...form } } as RequestOptions;
+    json: text === undefined ? undefined : JSON.parse(text, kept) as unknown, form: form && { ...form } } as RequestOptions;
   if ('send' in shape) withCursor(shape.send, options, 0); // a request no next value can be written into fails before the first
   const load = shape.kind === 'cursor'
     ? async (cursor: string | undefined) => {
