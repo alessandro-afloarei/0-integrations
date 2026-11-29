@@ -1,9 +1,9 @@
 import { defineProvider } from '../catalogue.js';
 
-/** Gusto App Integrations API: OAuth 2 alone. Gusto vets every integration, issues production credentials after its
- * approval and security review and assigns the app's scopes then: https://docs.gusto.com/app-integrations/docs/authentication
- * The token can read dates of birth and home addresses, and pay with compensations:read; the entry declares none.
- * 200 calls a minute per grant: https://docs.gusto.com/app-integrations/docs/rate-limits */
+/** Gusto App Integrations API: OAuth 2 alone. Gusto vets every integration and issues production credentials after its
+ * approval and security review: https://docs.gusto.com/app-integrations/docs/authentication
+ * Ask its review for employees:read, departments:read, companies:read, time_off_requests:read, time_off_policies:read;
+ * never compensations:read (pay). The token can read dates of birth and home addresses; the entry declares none. */
 const employee = { uuid: 'string', first_name: 'string', last_name: 'string', 'work_email?': 'string', 'title?': 'string',
   'department_uuid?': 'string', 'manager_uuid?': 'string', 'terminated?': 'boolean' } as const;
 const per = { per: { in: 'query', type: 'integer', description: '25 by default.' } } as const;
@@ -16,11 +16,13 @@ export const gusto = defineProvider({
   categories: ['hr'],
   auth: [{ kind: 'oauth2', authorizeUrl: 'https://api.gusto.com/oauth/authorize', tokenUrl: 'https://api.gusto.com/oauth/token',
     json: true, authorizeParams: { response_type: 'code' } }],
+  // Assigned at Gusto's review, so none is sent: https://docs.gusto.com/app-integrations/docs/scopes
   scopes: { default: [] },
   // The access token "can no longer be used to make requests nor can it be refreshed":
   // https://docs.gusto.com/app-integrations/reference/revoke-access-token
   revoke: { client: { url: 'https://api.gusto.com/oauth/revoke', token: 'access', json: true,
     body: { client_id: '{clientId}', client_secret: '{clientSecret}', token: '{token}' } } },
+  // 200 calls a minute per grant: https://docs.gusto.com/app-integrations/docs/rate-limits
   http: { baseUrl: 'https://api.gusto.com', headers: { 'x-gusto-api-version': '2026-06-15' }, minIntervalMs: 300,
     retry: { defaultWaitMs: 60_000 } },
   // One grant reaches one company: https://docs.gusto.com/app-integrations/docs/strict-access
