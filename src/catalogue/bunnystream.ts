@@ -33,8 +33,9 @@ export const bunnystream = defineProvider({
     'collections.list': { docs: `${ref}/manage-collections/get-collection-list`, path: '/collections', paging: 'page',
       records: 'items', params: pageSize, result: { 'items?': [collection] } },
     // Adds a collection, a folder of the library that is never public; what a name already in use does is not stated.
+    // The name is "Required, up to 255 characters."
     'collections.create': { docs: `${ref}/manage-collections/create-collection`, method: 'POST', kind: 'write',
-      path: '/collections', params: { name: { in: 'body', type: 'string', description: "The collection's name." } },
+      path: '/collections', params: { name: { in: 'body', type: 'string', required: true, description: "The collection's name, up to 255 characters." } },
       result: collection },
   },
 });
