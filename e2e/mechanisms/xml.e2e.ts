@@ -82,6 +82,30 @@ test('a HEAD whose server writes a stray answer after its headers reads its head
   expect(world.seen.map(call => [call.method, new URL(call.url).pathname])).toEqual([['HEAD', '/kit/a.txt'], ['GET', '/kit']]);
 });
 
+// The platform's fetch never hands a HEAD a body; an app's own fetch can. Here it asks the world a GET, whose body the
+// socket holds open: on a JSON entry and on a signed XML one, the answer is never read and its body is cancelled, so the
+// connection closes.
+test("a HEAD whose app's fetch hands over a body held open reads its headers, and the socket closes", async () => {
+  const bare = defineProvider({ id: 'bare', name: 'Bare', fields: [{ name: 'apiKey', title: 'API key', secret: true }], auth: [{ kind: 'key' }],
+    http: { baseUrl: base }, operations: { 'objects.get': sized.operations['objects.get'] } });
+  const asGet: typeof fetch = (input, init) => {
+    const request = new Request(input, init);
+    return world.fetch(request.url, { method: 'GET', headers: request.headers, redirect: 'manual' });
+  };
+  for (const api of [client(bare, { token: 'k', fetch: asGet }), client(sized, { token: 'kit-secret', values: { region: 'fr-par', accessKeyId: 'KITACCESSKEY' }, fetch: asGet })]) {
+    let closed: () => void = () => undefined;
+    const socketClosed = new Promise<void>(resolve => { closed = resolve; });
+    world.script(() => true, (request, response) => {
+      request.socket.once('close', () => { closed(); });
+      response.writeHead(200, { 'content-length': '100000' });
+      response.write('0123456789');
+    });
+    await expect(api.objects.get({ key: 'a.txt' })).resolves.toEqual({ 'content-length': 100000 });
+    await expect(socketClosed).resolves.toBeUndefined();
+  }
+  expect(world.seen.map(call => [call.method, new URL(call.url).pathname])).toEqual([['GET', '/kit/a.txt'], ['GET', '/kit/a.txt']]);
+});
+
 test('an XML list whose Size is no canonical integer skips that record and reports it', async () => {
   const listed = defineProvider({ ...sized, paging: { token: { kind: 'cursor', next: 'ListBucketResult.NextContinuationToken', send: { query: 'continuation-token' } } },
     operations: { 'objects.list': { path: '/kit', paging: 'token', records: 'ListBucketResult.Contents',
