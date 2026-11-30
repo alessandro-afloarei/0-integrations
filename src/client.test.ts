@@ -1624,13 +1624,14 @@ test("an XML walk's `key?` records list left out reads as no records only beside
   }
 });
 
-test.each(['cursor', 'url'] as const)('on a %s walk, a page leaving its `key?` list out beside a next value of no supported type is invalid_response; none ends the walk', async kind => {
-  for (const next of [{}, true, -1, 1.5, ['t']]) {
+test.each(['cursor', 'url'] as const)('on a %s walk, a page leaving its `key?` list out beside a malformed next value is invalid_response; an end marker ends the walk', async kind => {
+  // A cursor walk refuses an object, a list or `true`, and reads any other number as an end; a link walk refuses any non-text.
+  for (const next of kind === 'cursor' ? [{}, true, ['t']] : [{}, true, -1, 1.5, ['t']]) {
     expect(await sparseWalk('items', optional, kind, [['t', { items: [{ id: 'a' }] }], [undefined, { nextPageToken: next }]]), JSON.stringify(next))
       .toEqual([[{ id: 'a' }], expect.objectContaining({ code: 'invalid_response' }), 2]);
   }
   // A next link that is blank names no address, which a link walk refuses on any page.
-  for (const next of kind === 'cursor' ? ['', null] : [null]) {
+  for (const next of kind === 'cursor' ? ['', null, false, 0, -1, 1.5] : [null]) {
     expect(await sparseWalk('items', optional, kind, [['t', { items: [{ id: 'a' }] }], [undefined, { nextPageToken: next }]])).toEqual([[{ id: 'a' }], undefined, 2]);
   }
 });

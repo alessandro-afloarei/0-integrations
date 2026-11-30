@@ -4,6 +4,8 @@
 
 Nothing here is released yet.
 
+- Breaking: a cursor walk whose answer names its next page with an object, a list or `true` fails
+  (`invalid_response`); it ended quietly after that page. A next value of `0` ends the walk; it was sent as `0`.
 - New: `firstPage` on a paged operation's query or body parameter: the walk sends it on its first request only (a
   filter a provider refuses beside its cursor). BILL's lists take their filters and sort.
 - New entries: 18 providers, each with the operations of its category's template the engine can say (what waits is

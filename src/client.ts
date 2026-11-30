@@ -4,7 +4,7 @@ import { appKeyOf, callBase, callRequest, createClient, defaultFetch, type CallO
 import { classify, emptyAnswers, responseJson } from './http-response.js';
 import { walk } from './paging.js';
 import { parseAnswer, parseEntries } from './parse.js';
-import { argumentShape, bytesPlaced, clashing, fill, firstPagePlaced, headPlaced, isLiteral, isRead, jsonPlaced, listOf, multipartPlaced, optionalRecords, pagedParam, pagedRecords, pagingPlaced, placed, placeholders, readPath, readValues, shapeAt, textOf } from './rules.js';
+import { argumentShape, bytesPlaced, clashing, fill, firstPagePlaced, headPlaced, isLiteral, isRead, jsonPlaced, listOf, multipartPlaced, optionalRecords, pagedParam, pagedRecords, pagingPlaced, placed, placeholders, readPath, readValues, shapeAt } from './rules.js';
 
 export type { ProviderResponse, RequestOptions };
 export { guardedFetch } from './guard.js';
@@ -252,10 +252,8 @@ export function client<const E extends Entry>(entry: E, options: ClientOptions &
         const read = records === undefined ? answer : readPath(answer, records);
         const found = xml && (read !== undefined || holder === undefined) ? [read ?? []].flat() : read; // XML's records: none, one or several
         // An empty page the walk ended on, or, on a walk an empty list never ends, a `key?` list left out beside its holder
-        // and, on a cursor walk, a next value that is none, blank or text (a link walk's link is its reader's to refuse).
-        const next = shape.kind === 'cursor' ? readPath(answer, shape.next) : undefined;
-        if ((found === undefined || found === null) && (counted || (holder !== undefined && shaped({}, holder.reduce<unknown>((value, key) => readPath(value, key), answer), xml) !== INVALID
-          && (textOf(next) !== null || [undefined, null, ''].includes(next as string))))) continue;
+        // (the walk has read the page's next value, or refused it).
+        if ((found === undefined || found === null) && (counted || (holder !== undefined && shaped({}, holder.reduce<unknown>((value, key) => readPath(value, key), answer), xml) !== INVALID))) continue;
         if (!Array.isArray(found)) throw new ProviderHttpError('invalid_response', null);
         const page = parseEntries(schemaOf(item, xml), found);
         if (page.skipped.length > 0) onSkipped?.(page.skipped);

@@ -177,3 +177,15 @@ test('firstPage: a filter goes on the first request only, so a provider that ref
   expect(world.seen.map(call => [new URL(call.url).search, call.body])).toEqual([['?filters=name%3Aeq%3AAcme&max=5', ''], ['?max=5&page=P2', ''],
     ['', '{"filter":{"after":"2026-01-01"},"limit":5}'], ['', '{"limit":5,"cursor":"C2"}']]);
 });
+
+const accounts = defineProvider({ id: 'mech', name: 'Mechanism', auth: [{ kind: 'key' }], http: { baseUrl: 'https://api.mech.test' },
+  paging: { cursor: { kind: 'cursor', next: 'next', send: { query: 'cursor' } } },
+  operations: { 'accounts.list': { path: '/accounts', paging: 'cursor', records: 'data', result: { data: [{ id: 'string' }] } } } });
+
+test('a next value that is an object is invalid_response after the pages before it, and nothing more is asked', async () => {
+  world.script(any, body('{"next":"c2","data":[{"id":"a"}]}'), body('{"next":{},"data":[{"id":"b"}]}'), body('{"data":[{"id":"c"}]}'));
+  const seen: unknown[] = [];
+  await expect((async () => { for await (const account of client(accounts, { token: 'k', fetch: world.fetch }).accounts.list()) seen.push(account); })())
+    .rejects.toMatchObject({ code: 'invalid_response' });
+  expect([seen, world.seen.map(call => new URL(call.url).search)]).toEqual([[{ id: 'a' }], ['', '?cursor=c2']]);
+});

@@ -831,9 +831,12 @@ The engine owns the stop rules, and entries hold no stop expressions. An operati
 a shape's `send` writes: the walk sends it.
 
 - `cursor`: with `more`, stop when it is falsy; a truthy `more` with a blank cursor is `invalid_response`
-  (`cursor_missing`). Without `more`, a blank cursor stops. A repeated cursor is `invalid_response`. A cursor is a
-  non-empty string, or a non-negative safe integer sent as a string of its digits, in the query and in a JSON body alike
-  (Vercel's `pagination.next`), as `errors.detail` reads a code; any other value is blank.
+  (`cursor_missing`). Without `more`, a blank cursor stops. A repeated cursor is `invalid_response`. A next value
+  that is an object, a list or `true` is `invalid_response`, the page holding it refused whole (its records are not
+  yielded). Absent, `null`, `''`, `false`, `0`, a negative or fractional number, or a number past the safe integers
+  ends the walk, as each marks an end on some provider's page. A string, or a positive safe integer, is the next value,
+  sent as its text (a number as its digits) in the query and in a JSON body alike (Vercel's `pagination.next`). With
+  `more`, the order stays: a falsy `more` ends the walk first; a truthy one with no next value is `cursor_missing`.
 - `page`: sends nothing on the first request, then 2, 3 and so on (with `zeroBased`, 1, 2 and so on), in `send`'s
   place; a page number in the body is a number. With `first: 1`, the first request sends 1, then 2, 3, in `send`'s
   place, for a provider whose list is unpaged without it. It stops on a falsy `more` when one is declared, and on a page

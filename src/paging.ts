@@ -17,9 +17,12 @@ type Reader = (path: string, options: RequestOptions) => Promise<{ data: unknown
 const END = { items: [], skipped: [], cursor: null };
 
 /** The next cursor, or null on the last page: with `more`, a falsy one ends the list and a truthy one needs a cursor;
- * without it, a blank cursor ends the list. `next` is read in `record` (the answer by default), as `textOf` reads it. */
+ * without it, a blank cursor ends the list. `next` is read in `record` (the answer by default), as `textOf` reads it, 0
+ * an end. Without `more`, an object, a list or `true` names neither a page nor an end: `invalid_response`. */
 export function nextCursor(shape: Cursor, answer: unknown, record: unknown = answer): string | null {
-  const cursor = textOf(readPath(record, shape.next));
+  const value = readPath(record, shape.next);
+  const cursor = value === 0 ? null : textOf(value);
+  if (shape.more === undefined && (value === true || (typeof value === 'object' && value !== null))) throw new ProviderHttpError('invalid_response', null);
   if (shape.more === undefined) return cursor;
   if (!readPath(answer, shape.more)) return null;
   if (cursor === null) throw new ProviderHttpError('invalid_response', null, 'cursor_missing');
