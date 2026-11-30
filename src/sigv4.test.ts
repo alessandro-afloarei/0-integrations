@@ -276,7 +276,7 @@ describe('hostile: every refusal before the secret is read and before a byte is 
 
   // Sent as `%2F`, which a provider reading a path's key decoded signs as `/`: a good key would read as refused, and the
   // path would name another resource.
-  const pathed =defineProvider({ ...signed, http: { ...signed.http, baseUrl: 'https://s3.kit.test/{bucket}', host: 's3.kit.test' },
+  const pathed = defineProvider({ ...signed, http: { ...signed.http, baseUrl: 'https://s3.kit.test/{bucket}', host: 's3.kit.test' },
     operations: { 'objects.get': { path: '/{prefix}', params: { prefix: { in: 'path', type: 'string', required: true } } } } });
   test('a path value holding a slash is param_invalid, and a base path value so base_value_invalid, with zero token reads and zero requests', async () => {
     const { http, reads, token } = stub(() => Response.json({}));
