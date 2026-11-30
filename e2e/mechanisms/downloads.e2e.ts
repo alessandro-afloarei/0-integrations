@@ -7,7 +7,7 @@ import { client } from '0-integrations/client';
 import { openWorld, type World } from '../support/world.js';
 
 const base = 'https://api.mech.test/v1';
-// Every case's budget fits a loaded machine; the slow case sets its own short one.
+// Every case's budget fits a loaded machine; the slow case sets its own.
 const stored = (timeoutMs = 10_000) => defineProvider({ id: 'stored', name: 'Stored', fields: [{ name: 'apiKey', title: 'API key', secret: true }], auth: [{ kind: 'key' }],
   http: { baseUrl: base, timeoutMs },
   operations: { 'objects.download': { path: '/object/{path}', result: 'bytes', params: { path: { in: 'path', type: 'string', required: true, segments: true } } } } });
@@ -16,21 +16,31 @@ beforeEach(async () => { world = await openWorld(); });
 afterEach(() => world.close());
 const download = (entry = stored()) => client(entry, { token: 'k', fetch: world.fetch }).objects.download({ path: 'reports/2026/q3.bin' });
 
-/** Five chunks of 1 KiB, 60 ms apart: the last arrives well past the 100 ms timeout. */
-const slowly = (_: unknown, response: ServerResponse) => {
-  response.writeHead(200, { 'content-type': 'application/octet-stream', 'content-length': String(5 * 1024) });
-  let sent = 0;
-  const next = () => { response.write(Buffer.alloc(1024, sent)); sent += 1; if (sent === 5) response.end(); else setTimeout(next, 60); };
-  next();
+/** Five chunks of 1 KiB with their head: four at once, the last only once the test releases it. */
+const held = () => {
+  let release: () => void = () => undefined;
+  const released = new Promise<void>(resolve => { release = resolve; });
+  const answer = (_: unknown, response: ServerResponse) => {
+    response.writeHead(200, { 'content-type': 'application/octet-stream', 'content-length': String(5 * 1024) });
+    for (let chunk = 0; chunk < 4; chunk++) response.write(Buffer.alloc(1024, chunk));
+    void released.then(() => { response.end(Buffer.alloc(1024, 4)); });
+  };
+  return { answer, release };
 };
 
-test('a download whose chunks arrive past timeoutMs is read whole by the caller, with its headers: one request', async () => {
-  world.script(() => true, slowly);
-  const answer = await download(stored(100));
-  const started = Date.now();
-  const bytes = new Uint8Array(await answer.arrayBuffer());
-  expect({ length: bytes.length, last: bytes.at(-1), slow: Date.now() - started >= 200, type: answer.headers.get('content-type') })
-    .toEqual({ length: 5 * 1024, last: 4, slow: true, type: 'application/octet-stream' });
+test('a download whose last chunk arrives past timeoutMs is read whole by the caller, with its headers: one request', async () => {
+  // The head has the whole budget; the last chunk is sent only once timeoutMs has passed since the caller had the
+  // answer, so a timer the engine left on the body, from the request or from the answer, has fired before it.
+  const timeoutMs = 2000;
+  const slowly = held();
+  world.script(() => true, slowly.answer);
+  const answer = await download(stored(timeoutMs));
+  const reading = answer.arrayBuffer();
+  await new Promise(resolve => { setTimeout(resolve, timeoutMs + 100); });
+  slowly.release();
+  const bytes = new Uint8Array(await reading);
+  expect({ length: bytes.length, last: bytes.at(-1), type: answer.headers.get('content-type') })
+    .toEqual({ length: 5 * 1024, last: 4, type: 'application/octet-stream' });
   expect(world.seen.map(call => [call.url, call.headers.authorization])).toEqual([[`${base}/object/reports/2026/q3.bin`, 'Bearer k']]);
 });
 
