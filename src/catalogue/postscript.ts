@@ -13,7 +13,7 @@ export const postscript = defineProvider({
   id: 'postscript', name: 'Postscript', docs: 'https://developers.postscript.io/docs/api-authentication',
   categories: ['marketing'],
   fields: [{ name: 'apiKey', title: 'Private API key', secret: true,
-    help: 'The shop\'s Private API Key, shown on the API page of the shop\'s Postscript account; a shop on any plan can connect it to this app, and its Public Key does not connect. Postscript offers no narrower key: with this app\'s partner key it reads the shop\'s subscribers, keywords and sent messages, updates subscribers, unsubscribes and redacts them, sends custom events that can start the shop\'s flows, sends a text message to any subscriber and manages the shop\'s webhooks.' }],
+    help: 'The shop\'s Private API Key, shown on the API page of the shop\'s Postscript account; a shop on any plan can connect it to this app, and its Public Key does not connect. Postscript offers no narrower key: with this app\'s partner key it reads the shop\'s subscribers, keywords, sent messages and message requests, adds subscribers (an opt-in keyword\'s reply then texts them), updates subscribers, unsubscribes and redacts them, sends custom events that can start the shop\'s flows, sends a text message to any subscriber and manages the shop\'s webhooks.' }],
   auth: [{ kind: 'key', send: { header: 'x-postscript-shop-token' } }],
   http: { baseUrl: 'https://api.postscript.io/api/v2', headers: { authorization: 'Bearer {appKey}' } },
   // The shop the keys act for: https://developers.postscript.io/reference/verify-identity
@@ -23,7 +23,8 @@ export const postscript = defineProvider({
   operations: {
     // Returns personal data: each subscriber's phone number and email.
     'subscribers.list': { docs: `${ref}/get-subscribers`, path: '/subscribers', paging: 'page', records: 'subscribers',
-      params: { subscription_type: { in: 'query', type: 'string', enum: ['promotional', 'transactional', 'all'], description: 'promotional by default.' },
+      params: { subscription_type: { in: 'query', type: 'string', enum: ['promotional', 'transactional', 'all'],
+        description: 'Whether to fetch promotional subscribers, transactional subscribers or all subscribers (both transactional and promotional); promotional by default, which leaves out subscribers who are only transactional.' },
         email__eq: filter('The email, exactly.'), phone_number__eq: filter('The phone number, exactly.'),
         created_at__gte: filter('Created at or after this date-time.'), updated_at__gte: filter('Updated at or after this date-time.'),
         sort: filter('`{field}__asc` or `{field}__desc`, over `created_at`, `updated_at`, `phone_number` or `shopify_customer_id`.') },
