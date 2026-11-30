@@ -1251,11 +1251,13 @@ describe('a typed host may carry a port and a path prefix: `name[:port][/segment
       expect({ tokenReads: fake.token.mock.calls.length, requests: fake.calls.length }).toEqual({ tokenReads: 0, requests: 0 });
     });
 
-  test('a port on a chosen host is base_value_invalid, never a choice', () => {
-    const chosen = defineProvider({ ...site, fields: [{ name: 'host', title: 'Host', choices: ['api.example.test'] }, site.fields[1]],
-      http: { baseUrl: 'https://{host}/api', host: 'api.example.test' } });
-    expect(() => filledBase(chosen, { host: 'api.example.test:8443' })).toThrow(new TypeError('base_value_invalid: site {host}'));
-  });
+  test.each(['api.example.test:8443', 'api.example.test/kit'])(
+    'a port or a prefix on a whole host a field chooses (%j, itself the choice) is base_value_invalid, refused with zero secret reads and zero requests', async choice => {
+      const chosen = defineProvider({ ...site, fields: [{ name: 'host', title: 'Host', choices: [choice] }, site.fields[1]] });
+      const fake = filled(chosen, { host: choice });
+      await expect(fake.client.json('/a')).rejects.toThrow(new TypeError('base_value_invalid: site {host}'));
+      expect({ tokenReads: fake.token.mock.calls.length, requests: fake.calls.length }).toEqual({ tokenReads: 0, requests: 0 });
+    });
 
   test("an app's own base on another port of the typed host's name is base_host_refused, refused with zero secret reads and zero requests", async () => {
     const fake = fakeFetch([{ url: /https:/, respond: ok }]);
