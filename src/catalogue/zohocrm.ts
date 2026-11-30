@@ -1,10 +1,9 @@
 import { defineProvider } from '../catalogue.js';
 
 /** Zoho CRM (v8) on OAuth 2, per data centre: the consent on accounts.zoho.com, the token requests on the person's Zoho
- * Accounts host, calls on the token answer's `api_domain`; the app enables Multi DC for its client in Zoho's console,
- * where "the client secret differs from one DC to another" unless it keeps one: it passes the kept centre's secret.
- * Offered: the US and EU centres, the two whose API host the CRM pages name. No revoke, no writes. Each call spends
- * credits of the org's daily allowance: https://www.zoho.com/crm/developer/docs/api/v8/api-limits.html */
+ * Accounts host, calls on the token answer's `api_domain`. Offered: the US and EU centres, the two whose API host the
+ * CRM pages name. No revoke, no writes. Each call spends credits of the org's daily allowance:
+ * https://www.zoho.com/crm/developer/docs/api/v8/api-limits.html */
 const ref = 'https://www.zoho.com/crm/developer/docs/api/v8';
 const accounts = ['accounts.zoho.com', 'accounts.zoho.eu'] as const;
 const lookup = { 'name?': 'string', 'id?': 'string' } as const;
@@ -19,6 +18,10 @@ export const zohocrm = defineProvider({
   categories: ['crm'],
   fields: [{ name: 'accountsHost', title: 'Data centre', choices: accounts, default: 'accounts.zoho.com',
     help: 'The Zoho Accounts host of your data centre: United States accounts.zoho.com, Europe accounts.zoho.eu.' }],
+  // The client is registered in Zoho's US centre, the consent host being the centre "where your app is registered"
+  // (https://www.zoho.com/developer/oauth/web-server-apps/get-authorization-code.html): one registered in another
+  // centre cannot use this entry. It enables Multi DC, its id common to all centres, its secret per centre (an app
+  // passes the connection's centre's) unless one serves all: https://www.zoho.com/developer/oauth/multi-dc-support.html
   auth: [{ kind: 'oauth2', authorizeUrl: 'https://accounts.zoho.com/oauth/v2/auth', tokenUrl: 'https://{accountsHost}/oauth/v2/token',
     scopeSeparator: ',', authorizeParams: { response_type: 'code', access_type: 'offline' },
     send: { header: 'authorization', value: 'Zoho-oauthtoken {token}' } }],

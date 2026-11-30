@@ -13,7 +13,7 @@ is the calendar's owner when the calendar's id is their address. Google answers 
 once more after a second, as after a 429. A 403 `quotaExceeded` (Calendar's usage limits, which last hours) is
 `rate_limited` too, and never tried again.
 
-Signing a member in, each account's id and revoking a grant: [connect › Google and Microsoft](connect.md#google-and-microsoft).
+Signing a member in, each account's id, and why the entry declares no revoke: [connect › Google and Microsoft](connect.md#google-and-microsoft).
 
 The entry's `webhook` is Calendar push: `verifyWebhook(google.webhook, request, channelToken)` checks the
 `x-goog-channel-token` header against the channel's token.

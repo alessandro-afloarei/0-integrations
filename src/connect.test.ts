@@ -600,7 +600,7 @@ describe('connect review regressions', () => {
     expect(http.calls.some(call => call.url === revokeUrl)).toBe(false);
   });
 
-  it('refuses and revokes a grant short of a scope the entry requires, before identity', async () => {
+  it('refuses a google grant short of a scope the entry requires, before identity, with one request and no revoke', async () => {
     const redirectUri = 'https://app.test/api/integrations/google/callback';
     const http = fakeFetch(fakeGoogle({ client, redirectUri, signIn: () => 'lee@lumen.test', mailboxes: () => null,
       granted: () => ['https://www.googleapis.com/auth/gmail.readonly'] }));
@@ -610,7 +610,7 @@ describe('connect review regressions', () => {
     const onRevokeFailed = vi.fn();
     await expect(finishConnect(google, { client, code, redirectUri, codeVerifier: begun.codeVerifier, fetch: http.fetch, onRevokeFailed }))
       .rejects.toEqual(new ProviderHttpError('rejected', null, 'scope_missing'));
-    expect(http.calls.map(call => call.url.split('?')[0]).slice(1)).toEqual(['https://oauth2.googleapis.com/token', 'https://oauth2.googleapis.com/revoke']);
+    expect(http.calls.map(call => call.url.split('?')[0]).slice(1)).toEqual(['https://oauth2.googleapis.com/token']);
     expect(onRevokeFailed).not.toHaveBeenCalled();
   });
 
