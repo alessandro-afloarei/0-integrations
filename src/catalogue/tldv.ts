@@ -1,10 +1,10 @@
 import { defineProvider } from '../catalogue.js';
 
 /** tl;dv's API (alpha, v1alpha1): a person's key; its sign-in checks the key on the folders list, naming no account,
- * so a connection has no account id. A meetings walk stops at 10,000 results (narrow the dates). No rate limit is
- * stated, and webhooks carry no signature. Meetings also carry the organizer's and invitees' names and emails and a
- * phone number; the entry declares none of them. */
-const meeting = { id: 'string', name: 'string', happenedAt: 'string', url: 'string', duration: 'number' } as const;
+ * so a connection has no account id. A meetings list holds at most 10,000 results (past that, narrow the dates). No
+ * rate limit is stated; webhooks carry no signature. Meetings also carry their page `url`, the organizer's and
+ * invitees' names and emails and a phone number; the entry declares none of them. */
+const meeting = { id: 'string', name: 'string', happenedAt: 'string', duration: 'number' } as const;
 const meetingId = { meetingId: { in: 'path', type: 'string', required: true } } as const;
 const ref = 'https://doc.tldv.io/index.html';
 
@@ -12,7 +12,7 @@ export const tldv = defineProvider({
   id: 'tldv', name: 'tl;dv', docs: 'https://doc.tldv.io/index.html',
   categories: ['meetings'],
   fields: [{ name: 'apiKey', title: 'API key', secret: true,
-    help: 'For your own tl;dv account, from Settings, Personal settings, API keys. It reads the meetings you can see whose organizer is on a Pro, Business or Enterprise plan (a meeting a Free organizer recorded is not readable through the API), and it can import and upload meetings.' }],
+    help: 'From Settings, Personal settings, API keys. It reads the meetings you can see whose organizer is on a Pro, Business or Enterprise plan (a meeting whose organizer is on the Free plan is not readable through the API), and it can import and upload meetings.' }],
   auth: [{ kind: 'key', send: { header: 'x-api-key' } }],
   // tl;dv asks each request to name its integration in `User-Agent`; this is the library's own.
   http: { baseUrl: 'https://pasta.tldv.io/v1alpha1',
