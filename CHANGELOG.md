@@ -8,6 +8,23 @@ Nothing here is released yet.
   the fresh grant. Google's revocation ends every grant the person gave the app's project, so that cleanup ended the
   person's other live Google connections; an app that means to end the whole grant calls Google's revoke itself.
   The test fake (`./google/fake`) serves no revoke route.
+- New: `exchangeParams`, fixed values an OAuth 2 code exchange sends. Shopify connects (expiring offline tokens).
+- New: an OAuth 2 sign-in may carry a `help` line for the person consenting.
+- New: `{appKey}`, the app's own key a provider requires on every call, passed as `appKey` and never kept with a
+  connection. Visma e-conomic connects: its account, a customer and a booked invoice, read (`accounts.get`,
+  `customers.get`, `invoices.get`).
+- New entries: BILL (finance), on a customer's AP & AR sync token, which cannot pay, and the app's developer key as
+  `appKey`: customers, invoices, bills, the chart of accounts and items, read; Google Meet (meetings), its own entry on
+  Google's sign-in: conference records and their recordings, read, with no revoke; Jira Service Management (support),
+  its own entry beside Jira: customer requests and their comments, read; Postscript (marketing), on a shop's Private
+  API Key and the app's partner key as `appKey`: subscribers, read; Shopify (ecommerce) and Visma e-conomic (finance),
+  as above.
+- The OAuth 2 sign-ins of Azure DevOps, Box, Brex, Bynder, Checkr, Deel, Deputy, Dropbox, Employment Hero, Everhour,
+  Factorial, Fortnox, Frame.io, FreeAgent, FreshBooks, Front, Google (Gmail and Calendar), Google Cloud Storage, Google
+  Drive, Greenhouse, Gusto, Help Scout, Kit, Lever, Mollie, Moneybird, Okta, OneDrive, Pydio Cells, Ramp, Remote, Sage
+  Accounting, Salesloft, Timely, Transloadit, TriNet, Webex, Wistia, Xero, Yandex Disk, Zoho Books, Zoho Recruit and
+  Zoho WorkDrive carry a `help` line: what the consent reaches beyond the declared operations, or who may give it or
+  connect.
 - New: an operation may be a `HEAD` read, its result the answer's headers. New: an XML leaf or a header declared
   `'integer'` or `'boolean'` is read as one, canonical forms only. DigitalOcean Spaces reads an object's metadata
   (`objects.get`), and its sizes are integers and `IsTruncated` a boolean; a missing object answers `null`, and so does

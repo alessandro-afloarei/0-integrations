@@ -1,10 +1,10 @@
-import type { Entry, Operation, Shape, TypeOf } from './catalogue.js';
+import type { AppKeyOption, Entry, Operation, Shape, TypeOf } from './catalogue.js';
 import { ProviderHttpError } from './errors.js';
-import { callBase, callRequest, createClient, defaultFetch, type CallOptions, type HttpOptions, type ProviderResponse, type RequestOptions, signsEach } from './http.js';
+import { appKeyOf, callBase, callRequest, createClient, defaultFetch, type CallOptions, type HttpOptions, type ProviderResponse, type RequestOptions, signsEach } from './http.js';
 import { classify, emptyAnswers, responseJson } from './http-response.js';
 import { walk } from './paging.js';
 import { parseAnswer, parseEntries } from './parse.js';
-import { argumentShape, bytesPlaced, checkHosts, clashing, fill, headPlaced, isLiteral, isRead, jsonPlaced, listOf, multipartPlaced, optionalRecords, pagedParam, pagedRecords, pagingPlaced, placed, readPath, shapeAt, textOf } from './rules.js';
+import { argumentShape, bytesPlaced, checkHosts, clashing, fill, headPlaced, isLiteral, isRead, jsonPlaced, listOf, multipartPlaced, optionalRecords, pagedParam, pagedRecords, pagingPlaced, placed, placeholders, readPath, shapeAt, textOf } from './rules.js';
 
 export type { ProviderResponse, RequestOptions };
 export { guardedFetch } from './guard.js';
@@ -50,7 +50,7 @@ export type Client<E extends Entry> = Nest<{ [K in keyof E['operations']]: Metho
 
 /** `createClient`'s options, with `token` also a plain string (a missing or blank one is refused when a request needs it)
  * and `fetch` by default the global one, or `guardedFetch` for an entry whose host is typed (`http.host: '*'`). */
-export type ClientOptions = Omit<HttpOptions, 'token' | 'fetch'> & { token: string | undefined | HttpOptions['token']; fetch?: typeof fetch };
+export type ClientOptions = Omit<HttpOptions, 'token' | 'fetch' | 'appKey'> & { token: string | undefined | HttpOptions['token']; fetch?: typeof fetch };
 /** `clientId` is required where the entry's sign-in is OAuth 2 and its headers name `{clientId}`, refused on a key or
  * token sign-in and on an OAuth 2 sign-in whose headers do not name it, and optional where the types cannot tell (an
  * entry typed `Entry`). */
@@ -164,7 +164,7 @@ function operationRequest(id: string, op: Operation, args: Given, signal: AbortS
 
 /** The client of an entry: its operations, nested by id, and `json`, `request` and `paginate` for raw calls. A wrong
  * entry throws here, as the table test refuses one of this library's; a wrong argument throws when it is called. */
-export function client<const E extends Entry>(entry: E, options: ClientOptions & ClientIdOption<E>): Client<E> {
+export function client<const E extends Entry>(entry: E, options: ClientOptions & ClientIdOption<E> & AppKeyOption<E>): Client<E> {
   const { values, baseUrl, headers, minIntervalMs, beforeRequest, fetch } = options; // each option read once
   checkHosts(entry, values); // before the client id and the token are read
   const operations = Object.entries(entry.operations ?? {});
@@ -180,11 +180,14 @@ export function client<const E extends Entry>(entry: E, options: ClientOptions &
     if (!jsonPlaced(op)) refuse(`json_unplaced: ${id}`);
     if (!bytesPlaced(op)) refuse(`bytes_unplaced: ${id}`);
     if (!multipartPlaced(op)) refuse(`multipart_unplaced: ${id}`);
+    if ('path' in op && placeholders(op.path).includes('appKey')) refuse(`app_key_unplaced: ${entry.id}`); // a path value is the caller's, never the app's key
     // A download hands its 2xx over unread, so it has no empty 204 to read.
     if (op.noContent !== undefined && (!isRead(op) || op.result === undefined || op.result === 'bytes')) refuse(`no_content_unplaced: ${id}`);
   }
-  const { clientId, token } = options;
-  const http = createClient(entry, { values, clientId, baseUrl, headers, minIntervalMs, beforeRequest,
+  const { clientId } = options;
+  const appKey = appKeyOf(entry, options); // a credential: read where named, checked, before the token
+  const { token } = options;
+  const http = createClient(entry, { values, clientId, appKey, baseUrl, headers, minIntervalMs, beforeRequest,
     token: typeof token === 'function' ? token : () => Promise.resolve(token ?? ''), fetch: fetch ?? defaultFetch(entry), foreignFetch: fetch });
   const xml = entry.http.xml === true;
   const signed = signsEach(entry);

@@ -46,12 +46,12 @@ const isId = (value: unknown): value is string | number => (typeof value === 'st
 /** The account an entry's `identify` names and the values its `save` keeps. The request is sent at most once: when a
  * value reads its answer, or at once when no `id` or `name` is declared (a credential check). */
 export async function identifyAccount(entry: Entry, input: { fetch: typeof fetch; token: string; values?: Values;
-  tokenAnswer?: Values; clientId?: string }): Promise<{ account: Account | null; values: Values }> {
+  tokenAnswer?: Values; clientId?: string; appKey?: string | undefined }): Promise<{ account: Account | null; values: Values }> {
   const { identify = {}, save = {} } = entry;
   const values = input.values ?? {};
   // A call on a second base never fills the entry's own: Jira identifies before the cloud id its base takes exists.
   const http = createClient(entry, { token: () => Promise.resolve(input.token), fetch: input.fetch, values,
-    clientId: input.clientId, ...callBase(entry, identify.request ?? {}) }, true);
+    clientId: input.clientId, appKey: input.appKey, ...callBase(entry, identify.request ?? {}) }, true);
   let answer: Promise<{ status: number; body: unknown }> | undefined;
   const answered = () => (answer ??= ask(entry, http, identify));
   let id: string | undefined;

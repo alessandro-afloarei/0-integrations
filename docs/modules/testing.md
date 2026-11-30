@@ -41,8 +41,12 @@ the last page, an error `<Error><Code>…</Code></Error>`.
   body, `client_id` alone and no Basic header for a public client, `'none'`, else `client_id` and `client_secret` in the
   body and no Basic header) against `client`, by default
   `{ clientId: 'kit-client', clientSecret: 'kit-secret' }`: another is 401 `{ "error": "invalid_client" }`.
+- Where an entry names `{appKey}`, the fake fills it with `kit-app-key`: a call or identify without that header value
+  is 401, and a token request whose body or headers differ is 400 `{ "error": "invalid_client" }`.
   - A grant whose `content-type` is not the entry's encoding (`application/x-www-form-urlencoded`, or
-    `application/json` with `json`) is 400 `{ "error": "invalid_request" }`, before its client is checked.
+    `application/json` with `json`) is 400 `{ "error": "invalid_request" }`, before its client is checked. A code
+    exchange lacking a value the entry's `exchangeParams` declares, or carrying another, is 400 `{ "error":
+    "invalid_request" }` too.
   - An OAuth 2 entry's authorize URL answers a 302 to the `redirect_uri` with the `code` and the `state` sent, for the
     client's `client_id`, a `redirect_uri` that is a URL, the entry's default scopes as its `scope` (joined as it
     declares; none asked where it declares none) and, unless the entry turns PKCE off, an S256 `code_challenge`; any

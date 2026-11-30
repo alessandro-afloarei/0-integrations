@@ -25,6 +25,8 @@ export type AppConfig = {
   withLock: WithLock;
   /** Each entry's webhook secret, by entry id. */
   webhookSecrets: Readonly<Record<string, string>>;
+  /** The app's own key a provider issued it, by entry id, for an entry that names `{appKey}`: never a person's value. */
+  appKeys: Readonly<Record<string, string>>;
   /** None in production: the engine's own fetch, the address guard included. */
   fetch?: typeof fetch;
 };
@@ -79,6 +81,8 @@ export function referenceApp(config: AppConfig): Server {
   const connections = new Map<string, Connection>();
   const delivered = new Set<string>();
   const entryOf = (id: string) => config.entries.find(entry => entry.id === id);
+  /** The app's own key for an entry, given only where it holds one. */
+  const appKeyFor = (id: string) => (Object.hasOwn(config.appKeys, id) ? { appKey: config.appKeys[id] } : {});
 
   /** An OAuth 2 connection keeps the client it was made with, for its refresh and its revoke. */
   async function keep(entry: Entry, secret: unknown, values: Readonly<Record<string, unknown>>, client?: Client) {
@@ -88,7 +92,7 @@ export function referenceApp(config: AppConfig): Server {
     const token = auth.kind === 'oauth2' && client ? (rejected?: string) => accessToken({ connectionId: connection, secrets, vault, withLock, provider: entry, rejected,
       // The app's one redirect URI per entry, which it keeps for every connection, for an entry whose refresh repeats it.
       refresh: (refreshToken: string) => refreshGrant(entry, client, refreshToken, { ...options, values, redirectUri: `${config.baseUrl}/callback/${entry.id}` }) })
-      : auth.kind === 'token' ? tokenSource(entry, { secret: secret as Record<string, string>, values, ...options }) : undefined;
+      : auth.kind === 'token' ? tokenSource(entry, { secret: secret as Record<string, string>, values, ...appKeyFor(entry.id), ...options }) : undefined;
     connections.set(connection, { entry, values, ...(client ? { client } : {}), ...(token ? { token } : {}) });
     return connection;
   }
@@ -112,7 +116,7 @@ export function referenceApp(config: AppConfig): Server {
       if (body === undefined) return;
       const { secret, values = {} } = body as { secret: string; values?: Record<string, string> };
       const field = entry.fields?.find(each => each.secret === true)?.name ?? '';
-      const done = await finishConnect(entry, { secret: { [field]: secret }, values, ...options });
+      const done = await finishConnect(entry, { secret: { [field]: secret }, values, ...appKeyFor(id), ...options });
       json(res, 201, { connection: await keep(entry, done.secret, done.values), account: done.account });
     } else if (area === 'callback' && entry) {
       const state = url.searchParams.get('state') ?? '';
@@ -121,7 +125,7 @@ export function referenceApp(config: AppConfig): Server {
       if (kept === undefined || own === undefined || kept.entry !== entry || !(req.headers.cookie ?? '').split(/;\s*/u).includes(`${cookie.name}=${state}`)) { json(res, 400, { error: 'state_mismatch' }); return; }
       pending.delete(state);
       const done = await finishConnect(entry, { client: own.client, code: url.searchParams.get('code') ?? '', redirectUri: `${config.baseUrl}/callback/${id}`,
-        codeVerifier: kept.codeVerifier, values: kept.values, callback: url.searchParams, onRevokeFailed: () => undefined, ...options });
+        codeVerifier: kept.codeVerifier, values: kept.values, callback: url.searchParams, onRevokeFailed: () => undefined, ...appKeyFor(id), ...options });
       json(res, 201, { connection: await keep(entry, done.secret, done.values, own.client), account: done.account }, { 'set-cookie': cookie.clear });
     } else if (area === 'connections') {
       const connection = connections.get(id);
@@ -130,7 +134,7 @@ export function referenceApp(config: AppConfig): Server {
       if (req.method === 'DELETE') {
         if (held !== undefined && provider.revoke !== undefined) {
           const grant = (await readSecret({ connectionId: id, secrets, vault })).value as Grant;
-          await revokeGrant(provider, { ...grant, client: held, values, ...options });
+          await revokeGrant(provider, { ...grant, client: held, values, ...appKeyFor(provider.id), ...options });
         }
         connections.delete(id);
         json(res, 204);
@@ -147,7 +151,7 @@ export function referenceApp(config: AppConfig): Server {
         if (param.type === 'bytes' && typeof text === 'string') args[name] = new Blob([Buffer.from(text, 'base64')], { type: 'application/octet-stream' });
       }
       const token = connection.token ?? (async () => Object.values((await readSecret({ connectionId: id, secrets, vault })).value as Record<string, string>)[0] ?? '');
-      const api = client(provider, { token, values, ...held && { clientId: held.clientId }, ...options }) as unknown as Record<string, unknown>;
+      const api = client(provider, { token, values, ...held && { clientId: held.clientId }, ...appKeyFor(provider.id), ...options }) as unknown as Record<string, unknown>;
       const method = op.split('.').reduce<unknown>((at, name) => (at as Record<string, unknown>)[name], api) as (args: unknown) => unknown;
       const answer = method(args);
       if (declared?.result === 'bytes') {

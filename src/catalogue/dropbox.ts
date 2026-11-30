@@ -1,8 +1,7 @@
 import { defineProvider } from '../catalogue.js';
 
 /** Dropbox on a person's own grant; once an app links 50 people it has two weeks to pass Dropbox's production review.
- * An App folder app reaches only its own folder, a Full Dropbox app every file. `files.content.read` reads content;
- * `files.content.write` also overwrites, deletes, moves and copies (sharing has its own scopes). No team header is sent
+ * App folder access, chosen when the app is registered, is the narrowest reach the help names. No team header is sent
  * (`Dropbox-API-Select-User`, `-Admin`). `preview_url`, `sharing_info`, `profile_photo_url`, `referral_link`: out. */
 const ref = 'https://docs.dropboxapi.com/dropbox-api/api-reference/user-endpoints';
 
@@ -10,7 +9,8 @@ export const dropbox = defineProvider({
   id: 'dropbox', name: 'Dropbox', docs: 'https://docs.dropboxapi.com/dropbox-api/docs/get-started/authorization',
   categories: ['storage'],
   auth: [{ kind: 'oauth2', authorizeUrl: 'https://www.dropbox.com/oauth2/authorize', tokenUrl: 'https://api.dropboxapi.com/oauth2/token',
-    authorizeParams: { response_type: 'code', token_access_type: 'offline' } }],
+    authorizeParams: { response_type: 'code', token_access_type: 'offline' },
+    help: "Depending on how the app was registered, it reaches only its own folder in your Dropbox's Apps folder, or everything in your Dropbox. There it can read your files and their contents, and add, overwrite, delete, move and copy files and folders; sharing needs permissions it does not ask for." }],
   scopes: { default: ['account_info.read', 'files.metadata.read', 'files.content.read', 'files.content.write'] },
   // Disables the access token and its refresh token, and every other access token of that refresh token.
   revoke: { request: { method: 'POST', path: '/auth/token/revoke' } },

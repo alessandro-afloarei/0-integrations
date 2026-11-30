@@ -1,9 +1,8 @@
 import { defineProvider } from '../catalogue.js';
 
 /** Checkr on OAuth 2, its Partner Program ("Your customers run checks through your platform"): "Live/production
- * activity requires approval" after Checkr's integration review. A token is account-level, valid until revoked; the
- * key is for your own account. Both read results, SSNs and birth dates, and can order checks; the entry reads ids:
- * https://docs.checkr.com/partners/production-approval */
+ * activity requires approval" after Checkr's integration review. The key is for your own account and reaches what the
+ * OAuth 2 help names; the entry reads ids: https://docs.checkr.com/partners/production-approval */
 const ref = 'https://docs.checkr.com/apis/openapi/candidates';
 // A background check's case: its candidate's ids and its reports' ids, never a name, a result or an adjudication.
 const candidate = { id: 'string', 'custom_id?': 'string', 'report_ids?': ['string'], 'uri?': 'string' } as const;
@@ -12,7 +11,8 @@ export const checkr = defineProvider({
   id: 'checkr', name: 'Checkr', docs: 'https://docs.checkr.com/partners/getting-started',
   categories: ['hr'],
   auth: [{ kind: 'oauth2', authorizeUrl: 'https://partners.checkr.com/authorize/{clientId}', tokenUrl: 'https://api.checkr.com/oauth/tokens',
-    authorizeParams: { response_type: 'code' }, send: { basic: ['{token}', ''] }, reusesGrant: true },
+    authorizeParams: { response_type: 'code' }, send: { basic: ['{token}', ''] }, reusesGrant: true,
+    help: "Only a Checkr user with the Admin role can connect an existing Checkr account. Its token is an account-level key for your whole Checkr account, valid until revoked: it can read candidates' birth dates, the last four digits of their SSNs, their driver licence numbers, postal addresses, mothers' maiden names and adjudications, read reports with their results, and order new background checks." },
     { kind: 'key', fields: [{ name: 'apiKey', title: 'API key', secret: true,
       help: 'For your own Checkr account: its Customer Agreement bars sharing API keys with your service providers unless Checkr approves it in writing.' }],
     send: { basic: ['{apiKey}', ''] } }],

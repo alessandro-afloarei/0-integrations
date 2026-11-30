@@ -1,9 +1,9 @@
 import { defineProvider } from '../catalogue.js';
 
-/** Confluence Cloud on a member's 3LO grant. The account is the first site the grant reaches: its cloud id is saved,
- * and the API base takes it as a path segment. A list answers one page, its next link being relative to the site: pass
- * back that link's `cursor`. A read is retried only with a `Retry-After`; a 429 reports its reset:
- * https://developer.atlassian.com/cloud/confluence/rate-limiting/ */
+/** Confluence Cloud on a member's 3LO grant: the account is the first site it reaches, its cloud id saved for the API
+ * base. A list answers one page, its next link relative to the site: pass back that link's `cursor`. A read is retried
+ * only with a `Retry-After`; a 429 reports its reset: https://developer.atlassian.com/cloud/confluence/rate-limiting/
+ * An app connecting several Atlassian entries for a person registers an OAuth 2 app each, or later scopes override. */
 const page = { id: 'string', 'status?': 'string', 'title?': 'string', 'spaceId?': 'string', 'parentId?': 'string',
   'createdAt?': 'string', 'version?': { 'number?': 'integer', 'createdAt?': 'string' }, '_links?': { 'webui?': 'string' } } as const;
 const pageId = { in: 'path', type: 'integer', required: true, description: 'The page\'s id, as a number.' } as const;

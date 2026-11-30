@@ -413,6 +413,17 @@ describe("a signed download's hop to another origin", () => {
     expect({ ...reads, requests: http.calls.length }).toEqual({ token: 1, requests: 1 });
   });
 
+  // `Headers` keeps a session token that is only a no-break space, which `trim()` would make nothing.
+  test.each(['%C2%A0', '%A0', '%C2%A0%C2%A0'])('hostile: a session token of no-break spaces echoed in a Location away as %j is redirect_refused: one token read and one request', async echo => {
+    const session = echo === '%C2%A0%C2%A0' ? '  ' : ' ';
+    const http = fakeFetch([{ url: /./u, respond: () => (http.calls.length === 1 ? moved(`https://cdn.other.test/f?x=${echo}`) : new Response('kit-bytes')) }]);
+    const reads = { token: 0 };
+    const token = () => { reads.token += 1; return Promise.resolve('kit-secret'); };
+    const api = client(downloading, { token, values, headers: { 'x-amz-security-token': session }, fetch: http.fetch }) as unknown as Downloading;
+    await expect(api.objects.download({ key: 'a' })).rejects.toThrow(new ProviderHttpError('request_failed', null, 'redirect_refused'));
+    expect({ ...reads, requests: http.calls.length, sent: http.calls[0]?.headers['x-amz-security-token'] }).toEqual({ token: 1, requests: 1, sent: session });
+  });
+
   test("a pre-signed Location away of another key, dated the same second, is followed as written, bare", async () => {
     const location = `https://cdn.other.test/f?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=OTHERKEY%2F20261129%2Ffr-par%2Fs3%2Faws4_request&X-Amz-Date=20261129T120000Z&X-Amz-Expires=60&X-Amz-SignedHeaders=host&X-Amz-Signature=${'a'.repeat(64)}`;
     const { http, reads, api } = answering(() => moved(location));

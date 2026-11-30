@@ -13,13 +13,14 @@ import { classify } from './http-response.js';
 import { defaultFetch, filledBase } from './http.js';
 import { answerReads, BAD_KEY, GOOD_KEY, onlyRead, playScenario, recordedSignIn, recorder, replay, replayProblem, scrub, signIn, type Exchange,
   type KitScenario, type Recording, type Swap, waitHeaders } from './kit.test-support.js';
-import { parseJson, placeholders, readPath } from './rules.js';
+import { namesAppKey, parseJson, placeholders, readPath } from './rules.js';
 import { fakeFetch, fakeProvider, kitValues } from './testing.js';
 import { tierOf } from './tier.js';
 
 /**
  * Records a provider from a test account, replacing its recording:
- * `RECORD_PROVIDER=<id> RECORD_KEY=… [RECORD_VALUES='{"<plain field>":"…"}'] pnpm vitest run src/record.test.ts`.
+ * `RECORD_PROVIDER=<id> RECORD_KEY=… [RECORD_VALUES='{"<plain field>":"…"}'] [RECORD_APP_KEY=…] pnpm vitest run src/record.test.ts`,
+ * `RECORD_APP_KEY` the app's own key, for an entry that names `{appKey}`.
  * A module's kit scenario of that name is recorded; else an entry with no module, `src/catalogue/<id>.ts`, signs in,
  * and only what the entry reads from each answer is written. A scenario that names a stand-in also takes the test account's own as
  * `RECORD_ACCOUNT`. Read the file before committing it: a scenario's recording keeps each answer whole.
@@ -96,13 +97,16 @@ async function recordEntry(whole: Entry, secret: string, given: Readonly<Record<
   const [auth] = entry.auth;
   if (auth.kind !== 'token' && entry.identify?.request === undefined) throw new Error(`${entry.id} sends no request when it signs in: nothing to record`);
   const kit = kitValues(entry);
+  // The app's own key, swapped for the kit's as the person's key is.
+  const appKey = namesAppKey(entry) ? process.env.RECORD_APP_KEY ?? '' : 'kit-app-key';
+  if (appKey.trim() === '') throw new Error(`${entry.id} names the app's own key: give it in RECORD_APP_KEY`);
   const waits = waitHeaders(entry);
   const good = recorder(real, 'good', waits);
   const bad = recorder(real, 'bad', waits);
-  await signIn(entry, secret, good.fetch, { ...kit, ...given }).catch((error: unknown) => {
+  await signIn(entry, secret, good.fetch, { ...kit, ...given }, appKey).catch((error: unknown) => {
     throw new Error(failure('recording stopped: the sign-in with the key failed with', error));
   });
-  const refused = await signIn(entry, BAD_KEY, bad.fetch, { ...kit, ...given }).then(() => undefined, (error: unknown) => error);
+  const refused = await signIn(entry, BAD_KEY, bad.fetch, { ...kit, ...given }, appKey).then(() => undefined, (error: unknown) => error);
   if (refused === undefined) throw new Error('recording stopped: the bad key signed in; it must be refused as rejected');
   if (!(refused instanceof ProviderHttpError && refused.code === 'rejected')) {
     throw new Error(failure('recording stopped: the bad key must be refused as rejected, not', refused));
@@ -124,7 +128,7 @@ async function recordEntry(whole: Entry, secret: string, given: Readonly<Record<
     response: onlyRead(exchange.response, [...values, ...codes], unaccepted(exchange) ? [...values, ...codes] : codes) ?? null,
     headers: Object.fromEntries(Object.entries(exchange.headers ?? {}).filter(([name]) => name === 'retry-after' || waits.includes(name))) });
   const swaps: { sent: Swap[]; answered: Swap[] } = {
-    sent: [[secret, GOOD_KEY],
+    sent: [[secret, GOOD_KEY], ...appKey === 'kit-app-key' ? [] : [[appKey, 'kit-app-key'] as Swap],
       ...Object.entries(kit).flatMap(([name, stand]): Swap[] => (given[name] === undefined || given[name] === stand ? [] : [[given[name], stand]])),
       ...auth.kind === 'token' ? found([auth.request.token ?? 'access_token'], 'kit-token') : []],
     answered: [...found(identityPaths(entry.identify?.id), 'kit-account'), ...found(identityPaths(entry.identify?.name), 'kit-name'),
@@ -392,6 +396,26 @@ describe('recording an entry with no module, on its derived fake standing in for
     auth: [{ kind: 'token', request: { url: 'https://api.acme.test/oauth2/token', body: { grant_type: 'client_credentials' },
       basic: ['{clientId}', '{clientSecret}'] } }],
     http: { baseUrl: 'https://api.acme.test' }, identify: { id: 'tokenAnswer.app_id' } });
+
+  /** BILL's shape: the app's own key in the token request's body, beside the person's sync token. */
+  const appMinted = defineProvider({ id: 'acme', name: 'Acme', docs: 'https://acme.test/docs', fields: [{ name: 'syncToken', title: 'Sync token', secret: true }],
+    auth: [{ kind: 'token', request: { url: 'https://api.acme.test/login', json: true, body: { password: '{syncToken}', devKey: '{appKey}' }, token: 'sessionId' },
+      send: { header: 'sessionid' } }], http: { baseUrl: 'https://api.acme.test' }, identify: { request: { path: '/me' }, id: 'id' } });
+  /** A provider that takes the app's real key where the fake takes the kit's. */
+  const takingAppKey: Wrap = fetch => async (input, init) => {
+    const request = new Request(input, init);
+    const body = (await request.text()).replaceAll('real-app-key-1', 'kit-app-key');
+    return fetch(new Request(request.url, { method: request.method, headers: request.headers, ...request.method === 'GET' ? {} : { body } }));
+  };
+
+  test("the app's own key is taken from RECORD_APP_KEY and written as kit-app-key; without it the recording is refused", async () => {
+    expect((await recordOnFake(appMinted, { key: 'real-key-1', wrap: takingAppKey })).refused).toBe("acme names the app's own key: give it in RECORD_APP_KEY");
+    vi.stubEnv('RECORD_APP_KEY', 'real-app-key-1');
+    try {
+      const { text, recording } = await recordOnFake(appMinted, { key: 'real-key-1', wrap: takingAppKey });
+      expect([text.includes('real-app-key-1'), recording?.exchanges[0]?.body]).toEqual([false, { password: GOOD_KEY, devKey: 'kit-app-key' }]);
+    } finally { vi.unstubAllEnvs(); }
+  });
 
   test('an id read from the token answer is written as the kit account, and the token answer keeps nothing else', async () => {
     const { text, recording } = await recordOnFake(tokenRead, { key: 'real-key-1', values: { clientId: 'real-cid-1' },

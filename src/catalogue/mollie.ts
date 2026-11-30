@@ -28,11 +28,11 @@ export const mollie = defineProvider({
   // earlier authorizations, and a connect may get the organization's live one back, so a failed connect revokes
   // nothing (`reusesGrant`). The second sign-in is an advanced access token: a profile's API key acts for one profile.
   auth: [{ kind: 'oauth2', authorizeUrl: 'https://my.mollie.com/oauth2/authorize', tokenUrl: 'https://api.mollie.com/oauth2/tokens',
-    clientAuth: 'basic', authorizeParams: { response_type: 'code' }, reusesGrant: true },
+    clientAuth: 'basic', authorizeParams: { response_type: 'code' }, reusesGrant: true,
+    help: 'Its customer permission also lets it change and delete customers, which cancels their mandates and subscriptions; its sales invoice permission lets it change and delete draft invoices, and issue an invoice by email or mark it paid.' },
   { kind: 'key', fields: [{ name: 'accessToken', title: 'Advanced access token', secret: true,
     help: 'For your own Mollie organization: an advanced access token (access_…) made under Developers > API access tokens in the Web app (only an Admin can make one), with the permissions organizations.read, which sign-in reads, and customers.read, customers.write, payments.read, subscriptions.read, sales-invoices.read and sales-invoices.write. An app that talks to the Mollie API on behalf of other users connects with the OAuth 2 sign-in.' }] }],
-  // sales-invoices.write is "Create, update, and manage sales invoices.": its update can issue and email an invoice
-  // (https://docs.mollie.com/reference/update-sales-invoice); this entry declares neither the update nor an issue.
+  // The entry declares none of what the OAuth 2 help names: https://docs.mollie.com/reference/update-sales-invoice
   scopes: { default: ['organizations.read', 'customers.read', 'customers.write', 'payments.read', 'subscriptions.read',
     'sales-invoices.read', 'sales-invoices.write'] },
   // Revoking the refresh token "revokes all access tokens that were created using the same authorization", the

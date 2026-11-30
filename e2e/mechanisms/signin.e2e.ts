@@ -1,6 +1,6 @@
 // Sign-in and tokens on a real exchange: what each sign-in writes on the wire, and what it never writes.
 import { afterEach, beforeEach, expect, test } from 'vitest';
-import { defineProvider, signInWith } from '0-integrations/catalogue';
+import { defineProvider, signInWith, type Entry } from '0-integrations/catalogue';
 import { pipedrive } from '0-integrations/catalogue/pipedrive';
 import { client as apiClient } from '0-integrations/client';
 import { finishConnect, startConnect } from '0-integrations/connect';
@@ -212,6 +212,61 @@ test("the app's client id: one encoded segment of the authorize path, and a head
   expect(world.seen.map(call => [call.method, new URL(call.url).pathname, call.headers['x-client-id']])).toEqual([
     ['GET', '/authorize/c%2Fi%20d', undefined], ['POST', '/oauth/token', undefined], ['GET', '/v1/me', app.clientId],
     ['GET', '/v1/moved', app.clientId], ['GET', '/v1/me', app.clientId], ['POST', '/oauth/token', undefined], ['GET', '/v1/me', undefined]]);
+});
+
+test("the app's own key: on identify, every call and a same-origin hop, and in a token request's body; never on an OAuth 2 exchange or refresh, nor a download's hop away; blank, no socket opens", async () => {
+  const KEY = 'App.Key-1';
+  const keyed = defineProvider({ id: 'mech', name: 'Mechanism', fields: [{ name: 'grant', title: 'Grant token', secret: true }],
+    auth: [{ kind: 'key', send: { header: 'x-grant' } }], http: { baseUrl: base, headers: { 'x-app-secret': '{appKey}' } },
+    identify: { request: { path: '/me' }, id: 'id' },
+    operations: { 'files.download': { path: '/files/{id}', result: 'bytes', params: { id: { in: 'path', type: 'string', required: true } } } } });
+  const minted = defineProvider({ id: 'mech', name: 'Mechanism', fields: [{ name: 'syncToken', title: 'Sync token', secret: true }],
+    auth: [{ kind: 'token', request: { url: `${base}/login`, json: true, body: { password: '{syncToken}', devKey: '{appKey}' }, token: 'sessionId' },
+      send: { header: 'sessionid' } }], http: { baseUrl: base, headers: { devkey: '{appKey}' } }, identify: { request: { path: '/me' }, id: 'id' } });
+  const oauthed = defineProvider({ ...oauth, http: { baseUrl: base, headers: { 'x-app-key': '{appKey}' } } });
+  const away = 'https://files.mech.test/f';
+  world.serve([
+    { url: tokenUrl, respond: () => Response.json({ access_token: 'a', refresh_token: 'r', scope: 'read' }) },
+    { url: `${base}/login`, respond: () => Response.json({ sessionId: 'sess' }) },
+    { url: `${base}/me`, respond: () => Response.json({ id: 'acct' }) },
+    { url: `${base}/moved`, respond: () => new Response(null, { status: 307, headers: { location: '/v1/me' } }) },
+    { url: `${base}/files/near`, respond: () => new Response(null, { status: 302, headers: { location: away } }) },
+    { url: `${base}/files/leaky`, respond: () => new Response(null, { status: 302, headers: { location: `${away}?k=${KEY.toLowerCase()}` } }) },
+    { url: url => url.origin === 'https://files.mech.test', respond: () => new Response('bytes') }]);
+  await finishConnect(keyed, { secret: { grant: 'g' }, appKey: KEY, fetch: world.fetch });
+  const api = apiClient(keyed, { token: 'g', appKey: KEY, fetch: world.fetch });
+  await api.request('/moved');
+  await finishConnect(minted, { secret: { syncToken: 's' }, appKey: KEY, fetch: world.fetch });
+  await finishConnect(oauthed, { client, code: 'c', redirectUri: 'https://app.mech.test/cb', appKey: KEY, fetch: world.fetch, onRevokeFailed: () => undefined });
+  await refreshGrant(oauthed, client, 'r', { fetch: world.fetch });
+  expect(await (await api.files.download({ id: 'near' })).text()).toBe('bytes');
+  await expect(api.files.download({ id: 'leaky' })).rejects.toMatchObject({ code: 'request_failed', detail: 'redirect_refused' });
+  const sent = world.seen.length;
+  await expect(finishConnect(keyed, { secret: { grant: 'g' }, appKey: ' ', fetch: world.fetch })).rejects.toThrow('template_missing: mech {appKey}');
+  expect(() => apiClient(keyed, { token: 'g', appKey: '', fetch: world.fetch })).toThrow('template_missing: mech {appKey}');
+  // Each header value and body field that is the key, exactly: a key sent wrong but holding the right one is none.
+  const fields = (body: string) => (body.startsWith('{') ? Object.values(JSON.parse(body) as Record<string, unknown>) : [...new URLSearchParams(body).values()]);
+  const carried = (call: (typeof world.seen)[number]) => [...Object.values(call.headers), ...fields(call.body)].filter(value => value === KEY).length;
+  expect([world.seen.length - sent, world.seen.map(call => [call.method, call.url.replace(/^https:\/\/[^/]+/u, ''), carried(call)])]).toEqual([0, [
+    ['GET', '/v1/me', 1], ['GET', '/v1/moved', 1], ['GET', '/v1/me', 1], ['POST', '/v1/login', 2], ['GET', '/v1/me', 1],
+    ['POST', '/oauth/token', 0], ['GET', '/v1/me', 1], ['POST', '/oauth/token', 0], ['GET', '/v1/files/near', 1], ['GET', '/f', 0], ['GET', '/v1/files/leaky', 1]]]);
+});
+
+test("fixed values on the code exchange: `expiring=1` beside the code, the redirect URI, the grant and the verifier; none on the refresh; an app's own `Code` is refused before anything is sent", async () => {
+  const expiring = defineProvider({ id: 'mech', name: 'Mechanism', auth: [{ kind: 'oauth2', authorizeUrl: 'https://auth.mech.test/authorize', tokenUrl,
+    clientAuth: 'basic', exchangeParams: { expiring: '1' } }], http: { baseUrl: base }, identify: { request: { path: '/me' }, id: 'id' } });
+  world.serve([{ url: tokenUrl, respond: () => Response.json({ access_token: 'a', refresh_token: 'r', scope: 'read' }) },
+    { url: `${base}/me`, respond: () => Response.json({ id: 'acct' }) }]);
+  const verifier = 'v'.repeat(43);
+  await finishConnect(expiring, { client, code: 'the-code', codeVerifier: verifier, redirectUri: 'https://app.mech.test/cb', fetch: world.fetch, onRevokeFailed: () => undefined });
+  await refreshGrant(expiring, client, 'r', { fetch: world.fetch });
+  const own: Entry = { ...expiring, auth: [{ ...expiring.auth[0], exchangeParams: { expiring: '1', Code: 'evil' } }] };
+  const sent = world.seen.length;
+  await expect(finishConnect(own, { client, code: 'the-code', codeVerifier: verifier, redirectUri: 'https://app.mech.test/cb', fetch: world.fetch, onRevokeFailed: () => undefined }))
+    .rejects.toThrow('exchange_param_refused: mech');
+  expect([world.seen.length - sent, world.seen.filter(isToken).map(call => Object.fromEntries(new URLSearchParams(call.body)))]).toEqual([0, [
+    { code: 'the-code', redirect_uri: 'https://app.mech.test/cb', code_verifier: verifier, expiring: '1', grant_type: 'authorization_code' },
+    { refresh_token: 'r', grant_type: 'refresh_token' }]]);
 });
 
 test("Pipedrive's two sign-ins: each keeps only its own values and sends only to its own base", async () => {

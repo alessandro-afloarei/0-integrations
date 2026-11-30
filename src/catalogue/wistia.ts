@@ -1,9 +1,8 @@
 import { defineProvider } from '../catalogue.js';
 
 /** Wistia: OAuth 2, which Wistia enables for an account on request, its permissions chosen on the app (`media:read`
- * covers these reads); only an account's Managers and Owners can authorize it. Then the Account Owner's API token. Both
- * reach every folder and media of the account. A media's `assets`, `thumbnail` and `embedCode`, and a folder's
- * `public_id` and `medias` link are left out. */
+ * covers these reads). Then the Account Owner's API token. Both reach every folder and media of the account. A media's
+ * `assets`, `thumbnail` and `embedCode`, and a folder's `public_id` and `medias` link are left out. */
 const ref = 'https://docs.wistia.com/reference';
 // A media's `hashed_id` is its id in the API (`medias.get` takes it); it also builds the public HLS address of a media
 // that is not protected. Its `archived` flag is left out.
@@ -15,7 +14,7 @@ export const wistia = defineProvider({
   id: 'wistia', name: 'Wistia', docs: 'https://docs.wistia.com/docs/authenticating-with-oauth2',
   categories: ['storage'],
   auth: [{ kind: 'oauth2', authorizeUrl: 'https://app.wistia.com/oauth/authorize', tokenUrl: 'https://api.wistia.com/oauth/token',
-    authorizeParams: { response_type: 'code' } },
+    authorizeParams: { response_type: 'code' }, help: "Only an account's Managers and Owners can authorize it." },
   { kind: 'key', fields: [{ name: 'apiToken', title: 'API token', secret: true,
     help: 'An API token the Account Owner makes in Account Settings > API, with the Read all folder and media data permission. It reaches every folder and media of the account.' }] }],
   scopes: { default: [] },

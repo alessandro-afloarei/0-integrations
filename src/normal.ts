@@ -10,6 +10,12 @@ function unescaped(bytes: Buffer): Buffer {
   }
   return Buffer.from(out);
 }
+/** Bytes and each of their percent-decodings (`unescaped`) until stable, four at most: `%252F`, `%2F`, `/`. */
+export function decodings(bytes: Buffer): Buffer[] {
+  const out = [bytes];
+  for (let next = unescaped(bytes); out.length < 5 && !next.equals(out.at(-1) ?? bytes); next = unescaped(next)) out.push(next);
+  return out;
+}
 const asciiSpace = (byte: number | undefined) => byte === 0x20 || (byte !== undefined && byte >= 0x09 && byte <= 0x0d);
 const UTF8 = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
 /** The UTF-8 sequence's text at a lead byte, or undefined where the bytes there are no well-formed sequence. */
@@ -47,9 +53,7 @@ const latinLowered = (bytes: Buffer) => Buffer.from(bytes.map(byte => ((byte >= 
  * provider's UTF-8 (`CLÃ\x89` is `CLÉ`). */
 export const normal = (text: string): Buffer[] => [[Buffer.from(text, 'utf8'), lowered] as const,
   ...(/^[\0-\xff]*$/u.test(text) ? [lowered, latinLowered].map(fold => [Buffer.from(text, 'latin1'), fold] as const) : [])].map(([bytes, fold]) => {
-  let out: Buffer = bytes;
-  for (let pass = 0, next = unescaped(out); pass < 4 && !next.equals(out); pass++, next = unescaped(out)) out = next;
-  const folded = Buffer.from(fold(out).map(byte => (byte === 0x2b ? 0x20 : byte)));
+  const folded = Buffer.from(fold(decodings(bytes).at(-1) ?? bytes).map(byte => (byte === 0x2b ? 0x20 : byte)));
   let [start, end] = [0, folded.length];
   while (start < end && asciiSpace(folded[start])) start++;
   while (end > start && asciiSpace(folded[end - 1])) end--;

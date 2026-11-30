@@ -96,6 +96,8 @@ type Answer = (call: FakeCall) => unknown;
 const DOWNLOADS = 'https://download.kit.test';
 /** The bytes a download answers when no upload put any there. */
 const KIT_BYTES = new TextEncoder().encode('kit-bytes');
+/** The app's own key the fake expects wherever an entry names `{appKey}`: a request without it is refused. */
+const KIT_APP_KEY = 'kit-app-key';
 const served = (bytes: Uint8Array) => new Response(bytes, { headers: { 'content-type': 'application/octet-stream', 'content-length': String(bytes.length) } });
 /** An object as the fake keeps it: its path values, in order (an upload's and a download's of one object agree). */
 const objectOf = (call: FakeCall) => JSON.stringify(Object.values(call.path));
@@ -193,7 +195,7 @@ export function kitValues(entry: Entry): Record<string, string> {
 /** Routes that answer as the entry declares, for one credential: identify (by default an answer holding a kit account
  * at the entry's id and name paths), a token request for a `token` entry, an OAuth 2 entry's token, refresh and revoke
  * URLs for `client` and `code`, and each declared operation, as the app answers it or else from its `result`. A request
- * without the credential the entry sends is 401. Of two routes that match, the one whose first differing segment is
+ * without the credential the entry sends, or without `kit-app-key` where the entry names `{appKey}`, is refused. Of two routes that match, the one whose first differing segment is
  * literal answers. */
 export function fakeProvider<const E extends Entry>(entry: E, data: { key: string; values?: Values; account?: unknown; client?: OAuthClient<E>; code?: string;
   /** The token answers' `expires_in`: under the 15-minute margin, the next call refreshes. */
@@ -242,7 +244,7 @@ export function fakeProvider<const E extends Entry>(entry: E, data: { key: strin
   const savedIn = (template: string) => placeholders(template).some(name => Object.hasOwn(entry.save ?? {}, name));
   const filledHeader = Object.entries(entry.http.headers ?? {}).filter(([name, template]) => name.toLowerCase() !== 'content-type' && placeholders(template).length > 0
     && !(savedIn(template) && placeholders(template).some(name => values[name] === undefined)))
-    .map(([name, template]) => [name, new Headers(filledHeaders({ ...entry, http: { ...entry.http, headers: { [name]: template } } }, values, false, clientId)).get(name), savedIn(template)] as const);
+    .map(([name, template]) => [name, new Headers(filledHeaders({ ...entry, http: { ...entry.http, headers: { [name]: template } } }, values, false, clientId, KIT_APP_KEY)).get(name), savedIn(template)] as const);
   /** A route for a path template under a base, each `{name}` one segment (or, named in `wide`, one or more), and its
    * specificity; an API route answers 401 to a request without the credential. */
   const route = (method: string, at: string, path: string, answer: (call: FakeCall, sent: Request) => unknown, open = false, operation = false,
@@ -461,7 +463,7 @@ export function fakeProvider<const E extends Entry>(entry: E, data: { key: strin
     let expected: Promise<string> | undefined;
     // At the token URL exactly as `requestToken` sends it (its own `filledBase`), a trailing `/` included.
     routes.push(route('POST', target(new URL(filledBase(entry, values, request.url))), '', async (_call, sent) => {
-      const built = await (expected ??= captured(entry, fetch => requestToken(entry, { secret: { [secret]: key }, values, fetch })));
+      const built = await (expected ??= captured(entry, fetch => requestToken(entry, { secret: { [secret]: key }, values, fetch, appKey: KIT_APP_KEY })));
       // RFC 6749 §5.2: a client whose request differs is refused, and so is one without a plain templated header the
       // engine sends here, or with one naming a saved value, which comes only after this request (known here or not).
       if (await signature(entry, sent) !== built
@@ -524,6 +526,8 @@ export function fakeProvider<const E extends Entry>(entry: E, data: { key: strin
         const sentCode = body.get('code') ?? '';
         const bound = issued.get(sentCode);
         const refresh = body.get('grant_type') === 'refresh_token';
+        // An exchange lacking a fixed value the entry declares (Shopify's `expiring`) is refused, as its provider refuses it.
+        if (!refresh && Object.entries(auth.exchangeParams ?? {}).some(([name, value]) => body.get(name) !== value)) return Response.json({ error: 'invalid_request' }, { status: 400 });
         if (repeat.includes('scope') && body.get('scope') !== asked) return Response.json({ error: 'invalid_scope' }, { status: 400 });
         const sentRefresh = body.get('refresh_token') ?? '';
         const granted = refresh ? url === urls.refresh && (sentRefresh === 'kit-refresh' || grantedTo.has(sentRefresh))
@@ -543,7 +547,7 @@ export function fakeProvider<const E extends Entry>(entry: E, data: { key: strin
     if (signed !== undefined) {
       routes.push(route(signed.method ?? 'POST', target(new URL(filledBase(entry, { ...values, clientId }, signed.url))), '', async (_call, sent) => {
         const built = await Promise.all([...new Set(['kit-refresh', ...grantedTo.keys()])].map(refreshToken => captured(entry, fetch => revokeGrant(entry as Entry,
-          { accessToken: key, refreshToken, client: { clientId, clientSecret }, values, fetch }))));
+          { accessToken: key, refreshToken, client: { clientId, clientSecret }, values, fetch, appKey: KIT_APP_KEY }))));
         if (!built.includes(await signature(entry, sent))) return Response.json({ error: 'invalid_client' }, { status: 401 });
         return new Response(null, { status: 204 });
       }, true));

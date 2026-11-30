@@ -2,8 +2,8 @@ import { defineProvider } from '../catalogue.js';
 
 /** Deel on OAuth 2, an app "acting as the organization" (its client id in `x-client-id` on every call), open to every
  * Deel customer once Deel reviews it; tokens and OAuth apps need the Customer Due Diligence check; refresh tokens are
- * single-use. Both sign-ins read birth dates, addresses, nationalities, national and tax ids, pay and (time-off:read)
- * free-text time-off reasons; none declared: https://developer.deel.com/api/stable/partners/publishing-to-app-store */
+ * single-use. The organization token reads what the OAuth 2 help names; none is declared:
+ * https://developer.deel.com/api/stable/partners/publishing-to-app-store */
 const ref = 'https://developer.deel.com/api/stable/hris-endpoints';
 const profile = { hris_profile_id: { in: 'path', type: 'string', required: true, description: 'A person\'s `id` from people.list.' } } as const;
 const person = { id: 'string', 'full_name?': 'string', 'first_name?': 'string', 'last_name?': 'string', 'job_title?': 'string',
@@ -15,7 +15,8 @@ export const deel = defineProvider({
   // The token and refresh requests take HTTP Basic as the page writes it, "base64(client_id:client_secret)": the pair
   // raw, not form-encoded first. No real exchange has been recorded yet.
   auth: [{ kind: 'oauth2', authorizeUrl: 'https://app.deel.com/oauth2/authorize', tokenUrl: 'https://app.deel.com/oauth2/tokens', clientAuth: 'basicRaw',
-    authorizeParams: { response_type: 'code' }, repeat: ['redirect_uri'] },
+    authorizeParams: { response_type: 'code' }, repeat: ['redirect_uri'],
+    help: "It can also read people's birth dates, addresses, nationalities, national and tax ids, pay rates, gender, ethnicity and emergency contacts, and the reasons they give for time off." },
     { kind: 'key', fields: [{ name: 'apiToken', title: 'Organization token', secret: true,
       help: 'For your own organization: an organization token, from All Settings, Developer, Tokens, acts for the whole organization. Give it the read scopes organizations:read, people:read, worker:read and time-off:read. Its Hide personally identifiable information and Hide compensation data switches redact those fields.' }] }],
   // The organization and its working locations, people and org structures, each person's time off and policies.

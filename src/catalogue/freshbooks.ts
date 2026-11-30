@@ -24,10 +24,10 @@ export const freshbooks = defineProvider({
   auth: [{ kind: 'oauth2', authorizeUrl: 'https://auth.freshbooks.com/oauth/authorize/', tokenUrl: 'https://api.freshbooks.com/auth/oauth/token',
     json: true, authorizeParams: { response_type: 'code' },
     // A refresh follows the exchange's template, its `redirect_uri` included (the page's "same template").
-    repeat: ['redirect_uri'] }],
+    repeat: ['redirect_uri'],
+    help: 'Its client and invoice permissions let it change clients and invoices in any way, archiving and deleting included, and mark an invoice as sent or email it to its recipients.' }],
   // Each object's read and write scopes, beside the profile scope /users/me needs:
-  // https://www.freshbooks.com/api/scopes. user:invoices:write also lets a token mark an invoice sent or send it by
-  // email (`action_mark_as_sent`, `action_email`); the entry declares neither.
+  // https://www.freshbooks.com/api/scopes. The entry declares none of what the OAuth 2 help names.
   scopes: { default: ['user:profile:read', 'user:clients:read', 'user:clients:write', 'user:invoices:read', 'user:invoices:write',
     'user:bills:read', 'user:billable_items:read', 'user:taxes:read'] },
   http: { baseUrl: 'https://api.freshbooks.com/accounting/account/{accountId}', bases: { api: 'https://api.freshbooks.com' } },

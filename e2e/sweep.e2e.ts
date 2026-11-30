@@ -8,7 +8,7 @@ import { defineProvider, signInWith, type Entry, type Operation } from '0-integr
 import { tokenSource } from '0-integrations/oauth';
 import { fakeDelivery, fakeProvider, kitValues, type RecordedCall } from '0-integrations/testing';
 import { createVault } from '0-integrations/vault';
-import { answerLike, GOOD_KEY, KIT_FILE, literalPaths, NOT_RUN, openApp, sampleArgs, sampled, sentFor } from './support/derive.js';
+import { answerLike, GOOD_KEY, KIT_APP_KEY, KIT_FILE, literalPaths, NOT_RUN, openApp, sampleArgs, sampled, sentFor } from './support/derive.js';
 import { loopbackFetch, openWorld, type World } from './support/world.js';
 
 /** A signed entry the sweep plays beside the catalogue's: S3's shape, every request signed and every answer XML, with a
@@ -87,6 +87,16 @@ describe.each(signIns)('$label', ({ entry, kind, first, one, label }) => {
   // One call's request changed after the app signed it, as a man in the middle would.
   let tamper: ((request: Request) => Promise<Request>) | undefined;
   const call = (id: string, args: unknown) => app.send('POST', `/connections/${connection}/calls/${id}`, args);
+  // Whether the sign-in's templates name the app's own key (a header, a token request's body): then each step takes it.
+  const appKeyed = [...Object.values(one.http.headers ?? {}), ...one.auth.flatMap(auth => (auth.kind === 'token' ? Object.values(auth.request.body) : []))]
+    .some(template => template.includes('{appKey}'));
+  /** A connect through another app, its OAuth 2 consent played by the world: the answer to its last step. */
+  const connectOn = async (other: Awaited<ReturnType<typeof openApp>>) => {
+    if (kind !== 'oauth2') return other.send('POST', `/connect/${entry.id}`, { secret: GOOD_KEY, values });
+    const start = await loopbackFetch(`${other.url}/connect/${entry.id}`);
+    const back = (await world.fetch(new URL(start.headers.get('location') ?? ''), { redirect: 'manual' })).headers.get('location') ?? '';
+    return loopbackFetch(back, { headers: { cookie: start.headers.get('set-cookie')?.split(';')[0] ?? '' } });
+  };
   beforeAll(async () => {
     world = await openWorld();
     world.serve(fakeProvider(one, { key: GOOD_KEY, values, expiresIn: 30 }));
@@ -185,7 +195,7 @@ describe.each(signIns)('$label', ({ entry, kind, first, one, label }) => {
   if (kind === 'token') {
     test('requests a new token once the one held is near its end', async () => {
       const secret = one.fields?.find(field => field.secret === true)?.name ?? '';
-      const token = tokenSource(one, { secret: { [secret]: GOOD_KEY }, values, fetch: world.fetch });
+      const token = tokenSource(one, { secret: { [secret]: GOOD_KEY }, values, fetch: world.fetch, ...appKeyed && { appKey: KIT_APP_KEY } });
       await token();
       const before = world.seen.length;
       await token();
@@ -226,6 +236,16 @@ describe.each(signIns)('$label', ({ entry, kind, first, one, label }) => {
         });
       }
     }
+  }
+
+  // The app's own key changed: the provider refuses the connect where it is checked (identify, a token request).
+  if (appKeyed && sendsToSignIn) {
+    test("refuses a connect whose app's own key is changed", async () => {
+      const other = await openApp(world, [one], {}, undefined, 'kit-changed');
+      try {
+        expect((await connectOn(other)).status).toBe(401);
+      } finally { await other.close(); }
+    });
   }
 
   // On a signed entry each host value no field chooses, given with a capital: the connect is refused, and nothing is sent.
@@ -334,13 +354,7 @@ describe.each(signIns)('$label', ({ entry, kind, first, one, label }) => {
       const retrying = { ...one, http: { ...one.http, retry: { ...one.http.retry, limit: 2 } } } as typeof one;
       const other = await openApp(world, [retrying]);
       try {
-        let done: Response;
-        if (kind === 'oauth2') {
-          const start = await loopbackFetch(`${other.url}/connect/${entry.id}`);
-          const back = (await world.fetch(new URL(start.headers.get('location') ?? ''), { redirect: 'manual' })).headers.get('location') ?? '';
-          done = await loopbackFetch(back, { headers: { cookie: start.headers.get('set-cookie')?.split(';')[0] ?? '' } });
-        } else done = await other.send('POST', `/connect/${entry.id}`, { secret: GOOD_KEY, values });
-        const { connection: id } = await done.json() as { connection: string };
+        const { connection: id } = await (await connectOn(other)).json() as { connection: string };
         const before = world.seen.length;
         world.script(asked => !credential(asked) && sentFor(upload[1])(asked), (_request, response) => {
           response.writeHead(status, { 'retry-after': '0', 'content-type': 'application/json' }).end('{}');

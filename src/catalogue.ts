@@ -32,16 +32,18 @@ export type TokenRequest = { url: Template; body: Readonly<Record<string, Templa
  * body, unless `'basic'` sends them by HTTP Basic, form-encoded first, or `'basicRaw'` as given; `'none'` is a public
  * client, its id alone in the body and PKCE required. `token`: one declared request gives the token. */
 export type Auth =
-  | { kind: 'key'; send?: Send }
+  | { kind: 'key'; send?: Send; help?: never }
   | { kind: 'oauth2'; authorizeUrl: string; tokenUrl: string; refreshUrl?: string; json?: true; pkce?: false;
     clientAuth?: 'basic' | 'basicRaw' | 'none'; scopeSeparator?: ','; authorizeParams?: Readonly<Record<string, string>>;
     tokenTypes?: readonly string[]; failed?: When; reusesGrant?: true;
+    /** A line a person reads before consenting: what the grant reaches beyond what the entry declares, or who may authorize. */
+    help?: string; exchangeParams?: Readonly<Record<string, string>>;
     /** How the access token goes on a call: a header (its `value` filled) or HTTP Basic; Bearer when left out. Never in
      * the query, beside either or alone. */
     send?: Exclude<Send, { query: unknown } | { sigv4: unknown }> & { query?: never; sigv4?: never };
     /** Authorize parameters its token requests send again: `scope` on the exchange and the refresh, `redirect_uri` on the refresh. */
     repeat?: readonly ('scope' | 'redirect_uri')[] }
-  | { kind: 'token'; request: TokenRequest; send?: Exclude<Send, { sigv4: unknown }> };
+  | { kind: 'token'; request: TokenRequest; send?: Exclude<Send, { sigv4: unknown }>; help?: never };
 /** A declared request. `base` names one of `http.bases` to send it to instead of the entry's own base; `json` sends `{}`
  * as its JSON body. */
 export type Call = { method?: Method; path?: Template; query?: Readonly<Record<string, string>>; graphql?: string; base?: string; json?: true };
@@ -212,6 +214,16 @@ export type Kept<E extends Entry> = E extends Entry ? Unnamed<E> extends true ? 
 /** `values` as an input takes them: required when one is, optional when none is or the names are unknown, else empty. */
 export type ValuesOption<V> = V extends unknown ? [keyof V] extends [never] ? { values?: Readonly<Record<string, never>> }
   : string extends keyof V ? { values?: V } : Partial<V> extends V ? { values?: V } : { values: V } : never;
+
+/** The templates that may name `{appKey}`: the `http.headers` values and a `token` request's body values. */
+type AppKeyed<E extends Entry> = (E['http'] extends { headers: infer H } ? H[keyof H] : never)
+  | (E['auth'][number] extends infer A ? A extends { request: { body: infer B } } ? B[keyof B] : never : never);
+/** `appKey`, the app's own key: required where each entry's templates name `{appKey}`, refused where none does, and
+ * optional where the types cannot tell (an entry typed `Entry`, a union whose members differ: `KeyUse`, member by member). */
+export type AppKeyOption<E extends Entry> = [KeyUse<E>] extends ['named'] ? { appKey: string } : [KeyUse<E>] extends ['none'] ? { appKey?: never }
+  : { appKey?: string | undefined };
+type KeyUse<E extends Entry> = E extends Entry ? string extends AppKeyed<E> ? 'any'
+  : [Extract<AppKeyed<E>, `${string}{appKey}${string}`>] extends [never] ? 'none' : 'named' : never;
 
 type Kinds<E extends Entry> = E['auth'][number]['kind'];
 /** An entry narrowed to one sign-in: `scopes` and `revoke` belong to OAuth 2 alone, so a key or token sign-in drops them,

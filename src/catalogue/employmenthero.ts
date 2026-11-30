@@ -1,9 +1,9 @@
 import { defineProvider } from '../catalogue.js';
 
 /** Employment Hero (API v1, a Platinum plan or above): OAuth 2 alone, the app registered in the Developer Portal with
- * its scopes chosen once; a token reaches what the signing-in account's roles reach, and lasts 15 minutes. It can also
- * read dates of birth, addresses, bank accounts, pay and payslips; the entry declares none. Requests and limits:
- * https://developer.employmenthero.com/postman-collection.json https://developer.employmenthero.com/api-references */
+ * its scopes chosen once; a token lasts 15 minutes. The entry declares none of the data the help names. Requests and
+ * limits: https://developer.employmenthero.com/postman-collection.json
+ * https://developer.employmenthero.com/api-references */
 const ref = 'https://developer.employmenthero.com/api-references';
 const org = { organisation_id: { in: 'path', type: 'string', required: true,
   description: 'An organisation\'s id, from organisations.list.' } } as const;
@@ -18,7 +18,8 @@ export const employmenthero = defineProvider({
   id: 'employmenthero', name: 'Employment Hero', docs: `${ref}/authentication/obtain-access-token.md`,
   categories: ['hr'],
   auth: [{ kind: 'oauth2', authorizeUrl: 'https://oauth.employmenthero.com/oauth2/authorize',
-    tokenUrl: 'https://oauth.employmenthero.com/oauth2/token', authorizeParams: { response_type: 'code' } }],
+    tokenUrl: 'https://oauth.employmenthero.com/oauth2/token', authorizeParams: { response_type: 'code' },
+    help: "It reaches what your Employment Hero roles allow, within the permissions the app was registered with, which can include employees' dates of birth, addresses, bank accounts, pay and payslips, and UK national insurance numbers and taxpayer references." }],
   // No scope is sent: the app's scopes are picked once, when it is made in the Developer Portal.
   scopes: { default: [] },
   http: { baseUrl: 'https://api.employmenthero.com/api', retry: { defaultWaitMs: 60_000 } },

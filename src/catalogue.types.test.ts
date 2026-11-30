@@ -36,6 +36,11 @@ test('defineProvider keeps the literal', () => {
   defineProvider({ id: 'bad', name: 'Bad', auth: [{ ...oauth, send: sigv4 }], http: { baseUrl: 'https://x.test' } });
   // @ts-expect-error a token sign-in's call carries the token it was given
   defineProvider({ id: 'bad', name: 'Bad', auth: [{ kind: 'token', request: { url: 'https://x.test/token', body: {} }, send: sigv4 }], http: { baseUrl: 'https://x.test' } });
+  defineProvider({ id: 'ok', name: 'Ok', auth: [{ ...oauth, help: 'Only an admin can approve it.' }], http: { baseUrl: 'https://x.test' } });
+  // @ts-expect-error a key sign-in's line for the person is its field's help
+  defineProvider({ id: 'bad', name: 'Bad', auth: [{ kind: 'key', help: 'A key.' }], http: { baseUrl: 'https://x.test' } });
+  // @ts-expect-error and a token sign-in's too
+  defineProvider({ id: 'bad', name: 'Bad', auth: [{ kind: 'token', request: { url: 'https://x.test/token', body: {} }, help: 'A token.' }], http: { baseUrl: 'https://x.test' } });
 });
 
 test('a paging key stands only on the kinds that read it', () => {
@@ -156,6 +161,10 @@ async function valuesByEntry(own: OAuthClient, refreshToken: string, host: strin
   // @ts-expect-error the host is required
   await exchangeCode(oauth, own, exchange);
   await exchangeCode(oauth, own, { ...exchange, values: { host } });
+  // Three parameters: the fixed exchange values are the entry's own, never a caller's.
+  expectTypeOf<Parameters<typeof exchangeCode>['length']>().toEqualTypeOf<3>();
+  // @ts-expect-error no fourth argument
+  await exchangeCode(oauth, own, { ...exchange, values: { host } }, [['expiring', '1']]);
   // @ts-expect-error the host is required
   await refreshGrant(oauth, own, refreshToken, {});
   // @ts-expect-error the host is required
