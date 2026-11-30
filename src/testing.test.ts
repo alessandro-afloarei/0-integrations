@@ -1286,6 +1286,16 @@ describe('the answers a fake derives', () => {
     expect([refused.status, await refused.text(), calls.map(call => call.method)]).toEqual([401, '', ['HEAD', 'HEAD', 'HEAD']]);
   });
 
+  test("an XML entry's HEAD answered by an app's own Response keeps its headers and converts no body, an empty one included", async () => {
+    const heads = defineProvider({ id: 'xheads', name: 'XHeads', auth: [{ kind: 'key' }], http: { baseUrl: 'https://api.xheads.test', xml: true },
+      operations: { 'objects.get': { method: 'HEAD', path: '/o', result: { 'content-type?': 'string', 'x-meta?': 'string' } } } });
+    const own = () => new Response(null, { headers: { 'content-type': 'application/json', 'x-meta': 'm' } });
+    const { fetch } = fakeFetch(fakeProvider(heads, { key: 'k', operations: { 'objects.get': own } }));
+    const answered = await fetch('https://api.xheads.test/o', { method: 'HEAD', headers: { authorization: 'Bearer k' } });
+    expect([answered.status, answered.headers.get('content-type'), answered.headers.get('x-meta'), await answered.text()]).toEqual([200, 'application/json', 'm', '']);
+    await expect(client(heads, { token: 'k', fetch }).objects.get()).resolves.toEqual({ 'content-type': 'application/json', 'x-meta': 'm' });
+  });
+
   test('a `nextUrl` shape with `more` answers page two with the flag false and its link still there', async () => {
     const { fetch } = fakeFetch(fakeProvider(pages, { key: 'k' }));
     const read = async (url: string) => (await fetch(url, { headers: { authorization: 'Bearer k' } })).json() as Promise<{ has_more: boolean; next: string }>;
