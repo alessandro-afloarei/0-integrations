@@ -1824,7 +1824,7 @@ describe("the app's own key (`{appKey}`): on every call, never kept, never in an
   const forms = (key: string) => [key, key.toUpperCase(), key.toLowerCase(), encodeURIComponent(key), new URLSearchParams({ k: key }).toString().slice(2),
     Buffer.from(key).toString('hex').replace(/../gu, '%$&'), Buffer.from(key).toString('hex').toUpperCase().replace(/../gu, '%$&')];
 
-  it("enumerated: each form of the key (raw, URL-encoded, case-folded) × each place a value leaves the engine (an error detail of identify, a call, a token request and a request revoke; a download's foreign Location and the request it would make) × each sign-in kind: zero cells carry the key", async () => {
+  it("enumerated: each form of the key (raw, URL-encoded, case-folded) × each place a value leaves the engine (an error detail of identify, a call, a token request and a request revoke; a download's foreign Location, refused with one token read and one request) × each sign-in kind: zero cells carry the key", async () => {
     const carrying: string[] = [];
     const holds = (text: string | null) => text !== null && text.toLowerCase().includes(KEY.toLowerCase());
     for (const form of forms(KEY)) {
@@ -1839,12 +1839,14 @@ describe("the app's own key (`{appKey}`): on every call, never kept, never in an
         ['OAuth 2 call', apiClient(oauthed, { token: 'a', appKey: KEY, fetch: echoing(400, form).fetch }).json('/a')],
         ['OAuth 2 request revoke', revokeGrant(oauthed, { accessToken: 'a', client, appKey: KEY, fetch: echoing(400, form).fetch })],
       ] as const) if (holds(await detailOf(pending))) carrying.push(`${form} in the detail of ${where}`);
-      // A download moved to another host whose Location holds the form: refused, the other host never asked.
+      // A download moved to another host whose Location holds the form: refused after the first hop, its one token read
+      // and its one request; the other host never asked.
       const http = fakeFetch([{ url: /^https:\/\/api\./u, respond: () => new Response(null, { status: 302, headers: { location: `https://files.other.test/f?k=${form}` } }) },
         { url: /./u, respond: () => new Response('bytes') }]);
-      const refused = await detailOf(apiClient(keyed, { token: 'g', appKey: KEY, fetch: http.fetch }).files.download({ id: 'f' }));
-      if (refused !== 'redirect_refused') carrying.push(`${form} in a foreign Location (${String(refused)})`);
-      if (http.calls.some(call => !call.url.startsWith('https://api.'))) carrying.push(`${form}: the foreign host was asked`);
+      let reads = 0;
+      const token = () => { reads += 1; return Promise.resolve('g'); };
+      const refused = await detailOf(apiClient(keyed, { token, appKey: KEY, fetch: http.fetch }).files.download({ id: 'f' }));
+      if (refused !== 'redirect_refused' || reads !== 1 || http.calls.length !== 1) carrying.push(`${form} in a foreign Location (${String(refused)}, ${String(reads)} token reads, ${String(http.calls.length)} requests)`);
     }
     expect(carrying).toEqual([]);
   });
