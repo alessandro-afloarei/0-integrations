@@ -611,31 +611,33 @@ describe('a client and its token source keep the values they were built with', (
     return { seen, fetch, revoke: () => { revoked = true; } };
   };
 
-  it.each(['before', 'after'] as const)('hostile: values the app changes %s the first call send every request, the renewal\'s password included, to the host built with: three token requests at most, all on it', async when => {
+  it.each(['before', 'after'] as const)('hostile: values the app changes %s the first call send every request, the renewal\'s password included, to the host built with: three token requests at most, all on it, two password reads and one token option read', async when => {
     const world = server();
     const values = { server: 'a.served.test', username: 'me@a.test' };
-    const token = tokenSource(served, { secret: { password: 'pw' }, values, fetch: world.fetch });
-    const api = client(served, { token, values, fetch: world.fetch });
+    const reads = { password: 0, token: 0 };
+    const token = tokenSource(served, { secret: { get password() { reads.password += 1; return 'pw'; } }, values, fetch: world.fetch });
+    const api = client(served, { get token() { reads.token += 1; return token; }, values, fetch: world.fetch });
     if (when === 'before') values.server = 'b.served.test';
     await api.request('/me');
     values.server = 'b.served.test';
     world.revoke();
     await api.request('/me');
     expect(world.seen.filter(line => !line.startsWith('a.served.test '))).toEqual([]);
-    expect(world.seen).toEqual(['a.served.test password pw', 'a.served.test Bearer tok-1@a.served.test', 'a.served.test Bearer tok-1@a.served.test',
-      'a.served.test password pw', 'a.served.test Bearer tok-2@a.served.test']);
+    expect({ reads, seen: world.seen }).toEqual({ reads: { password: 2, token: 1 }, seen: ['a.served.test password pw', 'a.served.test Bearer tok-1@a.served.test',
+      'a.served.test Bearer tok-1@a.served.test', 'a.served.test password pw', 'a.served.test Bearer tok-2@a.served.test'] });
   });
 
-  it.each(['before', 'after'] as const)('hostile: an OAuth 2 client whose values the app changes %s the first call sends every call, and its credential value, as built: two requests', async when => {
+  it.each(['before', 'after'] as const)('hostile: an OAuth 2 client whose values the app changes %s the first call sends every call, and its credential value, as built: one client id and one token option read, two requests', async when => {
     const sent: string[] = [];
     const fetch = ((input: Request) => { sent.push(`${new URL(input.url).host} ${input.headers.get('authorization') ?? ''}`); return Promise.resolve(Response.json({})); }) as typeof globalThis.fetch;
     const values = { sub: 'one' };
-    const api = client(requesting, { token: 'tok', clientId: 'c', values, fetch });
+    const reads = { clientId: 0, token: 0 };
+    const api = client(requesting, { get token() { reads.token += 1; return 'tok'; }, get clientId() { reads.clientId += 1; return 'c'; }, values, fetch });
     if (when === 'before') values.sub = 'two';
     await api.request('/me');
     values.sub = 'two';
     await api.request('/me');
-    expect(sent).toEqual(['one.hosted.test R one tok', 'one.hosted.test R one tok']);
+    expect({ reads, sent }).toEqual({ reads: { clientId: 1, token: 1 }, sent: ['one.hosted.test R one tok', 'one.hosted.test R one tok'] });
   });
 });
 

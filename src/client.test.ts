@@ -1045,16 +1045,18 @@ const answering = (xml: boolean) => ({ id: 'answering', name: 'Answering', auth:
   'items.get': { path: '/i', result: { a: 'string' } }, 'items.delete': { method: 'DELETE', path: '/i' },
   'items.head': { method: 'HEAD', path: '/i', result: { 'content-length?': 'integer' } }, 'items.download': { path: '/f', result: 'bytes' } } }) as Entry;
 type Answering = { items: Record<'get' | 'delete' | 'head' | 'download', () => Promise<unknown>> };
-test.each(notResponses)("hostile: an app's fetch resolving with %s is invalid_response on every call kind of a JSON and an XML entry, a read and a write with no result, a HEAD and a download, never a success: one request each", async (_label, answer) => {
+test.each(notResponses)("hostile: an app's fetch resolving with %s is invalid_response on every call kind of a JSON and an XML entry, a read and a write with no result, a HEAD and a download, never a success: one client id and one token option read per client, one request each", async (_label, answer) => {
   for (const xml of [false, true]) {
-    let requests = 0;
-    const fetch = (() => { requests += 1; return Promise.resolve(answer()); }) as typeof globalThis.fetch;
-    const api = client(answering(xml), { token: 'k', fetch });
+    const reads = { clientId: 0, token: 0, requests: 0 };
+    const fetch = (() => { reads.requests += 1; return Promise.resolve(answer()); }) as typeof globalThis.fetch;
+    const options = { fetch, get token() { reads.token += 1; return 'k'; }, get clientId() { reads.clientId += 1; return 'c'; } };
+    const api = client(answering(xml), options as never);
     const { items } = api as unknown as Answering;
     const calls = [() => api.json('/x'), () => api.request('/x'), () => api.request('/x', { method: 'DELETE' }), () => api.request('/x', { method: 'HEAD' }),
       items.get, items.delete, items.head, items.download];
     const outcomes = await Promise.all(calls.map(call => call().then(value => ({ value }), (error: unknown) => error)));
-    expect({ outcomes, requests }, xml ? 'xml' : 'json').toEqual({ outcomes: calls.map(() => new ProviderHttpError('invalid_response', null)), requests: calls.length });
+    expect({ outcomes, reads }, xml ? 'xml' : 'json').toEqual({ outcomes: calls.map(() => new ProviderHttpError('invalid_response', null)),
+      reads: { clientId: 1, token: 1, requests: calls.length } });
   }
 });
 
