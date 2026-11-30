@@ -242,3 +242,7 @@ Google connection the person made to the app's project. An app that means to end
 revoke URL, `https://oauth2.googleapis.com/revoke`, itself. A Google project in "Testing" gets
 refresh tokens that expire after 7 days, and a password change ends a grant with Gmail scopes: both refresh as
 `GrantRevoked`.
+
+An app that connects more than one Atlassian entry (`jira`, `confluence`, `jiraservicemanagement`) for the same person
+registers a separate OAuth 2 app for each: Atlassian replaces a person's grant with the latest consent's scopes, so a
+second entry's consent to the same app would leave the first connection holding only the second entry's scopes.
