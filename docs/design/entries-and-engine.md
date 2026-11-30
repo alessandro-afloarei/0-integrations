@@ -354,7 +354,8 @@ many bytes, or the request fails: a surplus is never written to the kept socket,
 request. Such a request's 2xx is answered only after the whole body was sent and its count matched: a length that
 differs fails the call even when the server accepted before the end. Any other status is answered as it arrives,
 whatever became of the upload: the server refused the body (a 401 before the end, the connection then closed, is a 401,
-so the token is renewed and the same bytes sent again).
+so the token is renewed and the same bytes sent again). An answer's body streams as it arrives, and cancelling it
+destroys the answer and closes its connection at once, a read pending or not, as the platform's `fetch` does.
 
 - The blocked ranges, in `node:net`'s `BlockList`. IPv4: `0.0.0.0/8`, `10.0.0.0/8`, `100.64.0.0/10`, `127.0.0.0/8`,
   `169.254.0.0/16` (the cloud metadata address), `172.16.0.0/12`, `192.0.0.0/24`, `192.0.2.0/24`, `192.88.99.0/24`,

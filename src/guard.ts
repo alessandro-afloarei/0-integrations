@@ -1,4 +1,5 @@
 import { lookup, type LookupAddress, type LookupOptions } from 'node:dns';
+import type { IncomingMessage } from 'node:http';
 import { Agent, request as dial } from 'node:https';
 import { BlockList, isIP, type LookupFunction } from 'node:net';
 import { Readable, Transform, pipeline } from 'node:stream';
@@ -42,13 +43,22 @@ export const refused = (value: unknown) => refusals.has(value as object);
 /** The guard's own sockets: the global agent may follow `HTTPS_PROXY` (`NODE_USE_ENV_PROXY`), dialling past the lookup. */
 const agent = new Agent({ keepAlive: true });
 
-/** An answer's body as fetch streams it: a connection lost midway is `TypeError('terminated')`, an abort its reason. */
-async function* bodyOf(incoming: AsyncIterable<Uint8Array>, signal: AbortSignal) {
-  try {
-    yield* incoming;
-  } catch (error) {
-    throw signal.aborted ? signal.reason as Error : new TypeError('terminated', { cause: error });
-  }
+/** An answer's body as fetch streams it: a connection lost midway is `TypeError('terminated')`, an abort its reason. A
+ * cancel destroys the answer and so its connection, at once, as fetch's does: an async iterator's own return would
+ * wait for a read pending on a stalled connection, which would stay open. */
+function bodyOf(incoming: IncomingMessage, signal: AbortSignal): ReadableStream<Uint8Array> {
+  const chunks = incoming[Symbol.asyncIterator]() as AsyncIterator<Uint8Array, undefined>;
+  return new ReadableStream({
+    async pull(controller) {
+      try {
+        const { done, value } = await chunks.next();
+        if (done) controller.close(); else controller.enqueue(value);
+      } catch (error) {
+        throw signal.aborted ? signal.reason as Error : new TypeError('terminated', { cause: error });
+      }
+    },
+    cancel() { incoming.destroy(); },
+  }, { highWaterMark: 0 });
 }
 
 /** A body's bytes passed on only up to its stated length, and failing short of it: a surplus written to a kept socket
@@ -117,7 +127,7 @@ export const guardedFetch: typeof fetch = async (input, init) => {
       if (empty) incoming.resume();
       let response: Response;
       try {
-        response = new Response(empty ? null : ReadableStream.from(bodyOf(incoming, request.signal)), { status, headers });
+        response = new Response(empty ? null : bodyOf(incoming, request.signal), { status, headers });
       } catch (error) {
         outgoing.destroy();
         reject(new TypeError('fetch failed', { cause: error }));
