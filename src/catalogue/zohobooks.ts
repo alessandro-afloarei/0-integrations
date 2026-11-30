@@ -35,10 +35,9 @@ export const zohobooks = defineProvider({
   // passes the connection's centre's) unless one serves all: https://www.zoho.com/developer/oauth/multi-dc-support.html
   auth: [{ kind: 'oauth2', authorizeUrl: 'https://accounts.zoho.com/oauth/v2/auth', tokenUrl: 'https://{accountsHost}/oauth/v2/token',
     scopeSeparator: ',', authorizeParams: { response_type: 'code', access_type: 'offline' },
-    send: { header: 'authorization', value: 'Zoho-oauthtoken {token}' } }],
-  // settings.READ (the organizations, items and taxes) also reads expense categories, users and currencies.
-  // contacts.CREATE also lets a token email, text and invite a contact and add its cards and bank accounts; the entry
-  // declares none of them.
+    send: { header: 'authorization', value: 'Zoho-oauthtoken {token}' },
+    help: 'Its contact permission also lets it email and text your contacts, invite them to your client portal, add bank accounts and cards to them, turn their automated payment reminders on or off, mark them inactive and merge them; its settings permission also reads your users, expense categories and currencies.' }],
+  // settings.READ covers the organizations, items and taxes; the entry declares none of what the OAuth 2 help names.
   scopes: { default: ['ZohoBooks.contacts.READ', 'ZohoBooks.settings.READ', 'ZohoBooks.contacts.CREATE', 'ZohoBooks.invoices.READ',
     'ZohoBooks.accountants.READ', 'ZohoBooks.bills.READ'] },
   save: { apiDomain: 'tokenAnswer.api_domain' },

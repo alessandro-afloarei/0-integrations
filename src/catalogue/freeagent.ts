@@ -28,8 +28,9 @@ export const freeagent = defineProvider({
   fields: [{ name: 'apiHost', title: 'Environment', choices: hosts, default: 'api.freeagent.com',
     help: 'Live, or the sandbox for testing.' }],
   auth: [{ kind: 'oauth2', authorizeUrl: 'https://{apiHost}/v2/approve_app', tokenUrl: 'https://{apiHost}/v2/token_endpoint',
-    clientAuth: 'basic', authorizeParams: { response_type: 'code' } }],
-  // No scope is named on any page: access follows the signed-in user's permission level.
+    clientAuth: 'basic', authorizeParams: { response_type: 'code' },
+    help: 'It can read and change whatever your FreeAgent user permissions allow.' }],
+  // No scope is named on any page.
   scopes: { default: [] },
   http: { baseUrl: 'https://{apiHost}/v2', host: hosts,
     headers: { accept: 'application/json', 'content-type': 'application/json',
