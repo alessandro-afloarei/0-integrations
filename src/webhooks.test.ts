@@ -1714,6 +1714,15 @@ test('a `publicKey` timestamp follows the rule of every timestamp: signed, insid
   expect([keyCounted(setKeyed, missing, set), keyCounted({ ...setKeyed, signed: '{body}' }, setSigned('rsa-1'), set)]).toEqual([keyUnread, keyUnread]);
 });
 
+test('a `publicKey` body time is read from the signed body after the signature: inside the tolerance true, stale false', () => {
+  const inBodyTime: Webhook = { kind: 'publicKey', header: 'x-sig', algorithm: 'rsa-sha256', timestamp: { path: 'sent', unit: 'iso8601', toleranceSeconds: 60 } };
+  const sentAt = (seconds: number) => {
+    const raw = Buffer.from(`{"sent":"${new Date(seconds * 1000).toISOString()}"}`);
+    return request({ 'x-sig': rsaSigned(raw, 'sha256') }, raw);
+  };
+  expect([keyCounted(inBodyTime, sentAt(now - 60), pem), keyCounted(inBodyTime, sentAt(now - 61), pem)]).toEqual([keyTaken, notSigned]);
+});
+
 test("the algorithm is the entry's: an app's own declaration with another, or none, is false before the secret is read", () => {
   const delivery = request({ 'x-lxo-signature': rsaSigned(body) });
   expect(['rsa-md5', 'RSA-SHA512', 'sha512', 'constructor', undefined].map(algorithm => keyCounted({ ...keyed, algorithm } as unknown as Webhook, delivery, pem)))
