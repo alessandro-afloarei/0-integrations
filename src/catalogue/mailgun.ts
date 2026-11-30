@@ -32,7 +32,7 @@ export const mailgun = defineProvider({
     'events.list': { docs: `${ref}/events/get-v3-domain_name-events`, path: '/v3/{domain_name}/events',
       params: { ...domain, begin: { in: 'query', type: 'string', description: 'The start of the time range, in epoch seconds.' },
         end: { in: 'query', type: 'string', description: 'The end of the time range, in epoch seconds.' },
-        ascending: { in: 'query', type: 'string', enum: ['yes', 'no'], description: 'The time order; needed when `end` is left out.' },
+        ascending: { in: 'query', type: 'string', enum: ['yes', 'no'], description: 'The time order.' },
         limit: { in: 'query', type: 'integer', description: 'At most 300.' }, event: { in: 'query', type: 'string' },
         'message-id': { in: 'query', type: 'string', description: 'The id a send answered.' } },
       anyOf: [['end'], ['ascending']],
