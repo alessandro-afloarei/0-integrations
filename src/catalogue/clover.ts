@@ -16,7 +16,7 @@ export const clover = defineProvider({
   id: 'clover', name: 'Clover', docs: 'https://docs.clover.com/dev/docs/high-trust-app-auth-flow',
   categories: ['ecommerce'],
   fields: [{ name: 'merchantId', title: 'Merchant ID',
-    help: 'The 13-character merchant ID of the business location: on the Merchant Dashboard\'s User Settings page below the merchant\'s name, or in the dashboard\'s address (88TJMM2T52WQ2 in clover.com/home/m/88TJMM2T52WQ2/items). Clover also sends it to your app as merchant_id with the authorization code. A merchant with several locations has one ID for each.' }],
+    help: 'The 13-character merchant ID of the business location: on the Merchant Dashboard\'s User Settings page below the merchant\'s name, or in the dashboard\'s web address, after /m/. Clover also sends it to your app as merchant_id with the authorization code. A merchant with several locations has one ID for each.' }],
   // The token request and its refresh are JSON; the answer states the token's end as a Unix time (no `expires_in`),
   // so a token is used until it is refused. A refresh token is single use:
   // https://docs.clover.com/dev/docs/refresh-access-tokens
