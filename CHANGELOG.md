@@ -11,8 +11,10 @@ Nothing here is released yet.
 - Fixed: an app's or a call's own `content-length` and `transfer-encoding` are dropped from every request, as a HEAD's
   already were: the engine frames each body it sends (a file's length is its size), and a request with no body sends neither.
 - Breaking: `client()` and `tokenSource()` each read the connection's `values` once, when built: an object the app
-  changes later changes nothing either sends, so a renewal's secret never goes to a host the calls do not use. A value
-  `tokenSource` does not declare is refused when it is built.
+  changes later changes nothing either sends, so a renewal's secret never goes to a host the calls do not use. Every refusal
+  of the entry or its values (a value it does not declare, hosts that split, an entry it refuses) is now thrown
+  synchronously by `tokenSource()` when the source is built, not by its first call: build the source where the app
+  catches a throw, as it does for `client()`.
 - New: a signed entry may declare a download (`result: 'bytes'`); DigitalOcean Spaces downloads an object.
 - Changed: the derived fake names an uploaded object by its path values and the query values its operation does not
   fix, and an upload that names none is what a download of an unnamed object reads. Google Drive uploads a file

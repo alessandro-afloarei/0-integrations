@@ -114,7 +114,8 @@ export async function handler() {
 ```
 
 Build one source per connection and keep it for the process's life: a new source requests a new token (for Metabase,
-a new session; each process signs in its own).
+a new session; each process signs in its own). Building it reads `values` once and checks them against the entry, as
+`client()` does: a refusal (a value the entry does not declare, hosts that split) is thrown there, before any request.
 
 `secret` is the entry's secret field by name (`{ clientSecret }`), `values` the plain ones (`{ accountId, clientId }`):
 pass the connection's, as `finishConnect` returned them, since neither `tokenSource` nor `client` applies a field's
