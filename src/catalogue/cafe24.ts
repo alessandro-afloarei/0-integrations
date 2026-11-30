@@ -7,7 +7,7 @@ import { defineProvider } from '../catalogue.js';
 const product = { product_no: 'integer', 'product_code?': 'string', 'product_name?': 'string', 'display?': 'string', 'selling?': 'string',
   'created_date?': 'string', 'updated_date?': 'string' } as const;
 const order = { order_id: 'string', 'currency?': 'string', 'order_date?': 'string', 'payment_date?': 'string', 'paid?': 'string',
-  'canceled?': 'string', 'payment_amount?': 'number', 'member_id?': 'string' } as const;
+  'canceled?': 'string', 'member_id?': 'string' } as const;
 const customer = { member_id: 'string', 'name?': 'string', 'email?': 'string', 'cellphone?': 'string', 'phone?': 'string',
   'address1?': 'string', 'zipcode?': 'string', 'created_date?': 'string' } as const;
 const limit = (most: string) => ({ limit: { in: 'query', type: 'integer', description: `How many records a page holds, at most ${most}.` } } as const);
@@ -35,7 +35,7 @@ export const cafe24 = defineProvider({
     orders: { kind: 'offset', send: { query: 'offset' }, list: 'orders' },
     customers: { kind: 'offset', send: { query: 'offset' }, list: 'customersprivacy' } },
   operations: {
-    // Prices are a number in the schema and a string in its example: left out.
+    // Prices and order totals are a number in the schema and a string in its examples: left out.
     'products.list': { docs: `${ref}/get-products`, path: '/products', paging: 'products', records: 'products', params: limit('100'),
       result: { products: [product] } },
     'products.get': { docs: `${ref}/get-products-by-product-no`, path: '/products/{product_no}',
