@@ -26,7 +26,7 @@ export const skio = defineProvider({
   id: 'skio', name: 'Skio', docs: ref,
   categories: ['ecommerce'],
   fields: [{ name: 'apiToken', title: 'API token', secret: true,
-    help: 'A token from API in the Skio dashboard\'s left navigation. Skio\'s tokens have no permissions to narrow: this one reads and changes everything in the store, including customers\' contact details and addresses, subscriptions, orders and products, and it can bill, skip, pause and cancel subscriptions. A revoked token can keep working for up to 10 minutes.' }],
+    help: 'A token from API in the Skio dashboard\'s left navigation. Skio\'s tokens have no permissions to narrow: this one reads and changes everything in the store, including customers\' contact details and addresses, subscriptions, orders, products and the store\'s settings. It can bill, skip, pause and cancel subscriptions, change their payment methods, shipping addresses and prices, and make one-click login links into customers\' portals. A revoked token can keep working for up to 10 minutes.' }],
   auth: [{ kind: 'key', send: { header: 'authorization', value: 'API {token}' } }],
   http: { baseUrl: 'https://graphql.skio.com/v1/graphql', headers: { 'content-type': 'application/json' } },
   // No query names the store without its Skio ID: the page's own one-subscription request checks the token.
