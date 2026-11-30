@@ -1,8 +1,8 @@
 import { defineProvider } from '../catalogue.js';
 
 /** Encharge's REST API with the account's API key, for your own account. Its OAuth 2 client comes by a form, and the
- * flow names no scope while each operation asks one (`people:read`). It creates and updates people only with a JSON
- * list, and has no campaign read: the entry reads. No page states a limit, an error code or a webhook signature:
+ * flow names no scope while its operations ask some (`people:read`). It creates and updates people only with a JSON
+ * list, and has no campaign read: the entry reads. No page states a limit, a read's error code or a webhook signature:
  * https://app-encharge-resources.s3.amazonaws.com/redoc.html */
 const person = { id: 'string', 'email?': 'string', 'userId?': 'string', 'name?': 'string', 'firstName?': 'string',
   'lastName?': 'string' } as const;
@@ -13,7 +13,7 @@ export const encharge = defineProvider({
   id: 'encharge', name: 'Encharge', docs: 'https://app-encharge-resources.s3.amazonaws.com/redoc.html#tag/Authentication',
   categories: ['marketing'],
   fields: [{ name: 'apiKey', title: 'API key', secret: true,
-    help: 'For your own Encharge account: Encharge asks an app that others use to sign in with OAuth 2, which this connection does not offer. Find it under Account, Info. It reaches everything in your account, sending broadcasts and deleting people included.' }],
+    help: 'For your own Encharge account: Encharge asks an app that others use to sign in with OAuth 2, which this connection does not offer. Find it under Account, Info. It reaches everything in your account, sending broadcasts and transactional emails and deleting people included.' }],
   auth: [{ kind: 'key', send: { header: 'x-encharge-token' } }],
   http: { baseUrl: 'https://api.encharge.io/v1' },
   identify: { request: { path: '/accounts/info' }, id: 'accountId', name: 'name' },
