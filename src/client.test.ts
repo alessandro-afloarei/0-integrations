@@ -1582,3 +1582,14 @@ test("an XML walk's `key?` records list left out reads as no records only beside
     expect([walk.seen, walk.error, fake.calls.length], last).toEqual([[{ Key: 'a' }], error, 2]);
   }
 });
+
+test.each(['cursor', 'url'] as const)('on a %s walk, a page leaving its `key?` list out beside a next value of no supported type is invalid_response; none ends the walk', async kind => {
+  for (const next of [{}, true, -1, 1.5, ['t']]) {
+    expect(await sparseWalk('items', optional, kind, [['t', { items: [{ id: 'a' }] }], [undefined, { nextPageToken: next }]]), JSON.stringify(next))
+      .toEqual([[{ id: 'a' }], expect.objectContaining({ code: 'invalid_response' }), 2]);
+  }
+  // A next link that is blank names no address, which a link walk refuses on any page.
+  for (const next of kind === 'cursor' ? ['', null] : [null]) {
+    expect(await sparseWalk('items', optional, kind, [['t', { items: [{ id: 'a' }] }], [undefined, { nextPageToken: next }]])).toEqual([[{ id: 'a' }], undefined, 2]);
+  }
+});
