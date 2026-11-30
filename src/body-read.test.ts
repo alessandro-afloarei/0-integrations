@@ -168,10 +168,22 @@ describe.each(transports)('over %s', name => {
   test.each([['a 2xx', 200], ['an error', 500]] as const)("R3: the caller's abort during an XML body's read on %s ends it as unavailable before the timeout, its connection closed", async (_label, status) => {
     answer = stalled(status);
     const controller = new AbortController();
-    // Once the server has the request; the entry's timeout is past the limit, so only the abort can end the call in it.
-    arrived = () => { setTimeout(() => { controller.abort(); }, 20); };
-    const { outcome, closed } = await run(() => api(6 * LIMIT).json('/x', { signal: controller.signal }));
-    expect({ outcome, closed }).toEqual({ outcome: unavailable(null), closed: true });
+    // As the engine's one read of the body (R1 counts it) is pending: the entry's timeout is past the limit, so only the
+    // abort can end the call in it, and an abort that came before the head would leave `reading` false.
+    let reading = false;
+    const getReader = Object.getOwnPropertyDescriptor(ReadableStream.prototype, 'getReader')?.value as (this: ReadableStream<Uint8Array>) => ReadableStreamDefaultReader<Uint8Array>;
+    const reads = vi.spyOn(ReadableStream.prototype, 'getReader').mockImplementation(function (this: ReadableStream<Uint8Array>) {
+      const reader = getReader.call(this);
+      const read = reader.read.bind(reader);
+      reader.read = () => {
+        const pending = read();
+        if (!controller.signal.aborted) { reading = true; controller.abort(); }
+        return pending;
+      };
+      return reader;
+    } as typeof ReadableStream.prototype.getReader);
+    const { outcome, closed } = await run(() => api(6 * LIMIT).json('/x', { signal: controller.signal })).finally(() => { reads.mockRestore(); });
+    expect({ outcome, closed, reading }).toEqual({ outcome: unavailable(null), closed: true, reading: true });
   });
 
   test.each([['a 2xx', 200, new ProviderHttpError('invalid_response', 200, null)], ['an error', 500, unavailable(500)]] as const)(
