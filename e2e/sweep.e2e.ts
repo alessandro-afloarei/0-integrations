@@ -138,10 +138,10 @@ describe.each(signIns)('$label', ({ entry, kind, first, one, label }) => {
 
   const [firstOperation] = operations;
   // A typed host given a port and a path prefix: the connect, identify and a call go to that origin under that prefix;
-  // given port 443, the connect is refused and nothing is sent.
+  // given port 443 or a port the Fetch standard blocks (25), the connect is refused and nothing is sent.
   const typed = one.http.host === '*' ? /^https:\/\/\{([^{}]+)\}(?:\/|$)/u.exec(one.http.baseUrl)?.[1] : undefined;
   if (typed !== undefined) {
-    test('connects and calls on its typed host with a port and a path prefix, and refuses port 443, sending nothing', async () => {
+    test('connects and calls on its typed host with a port and a path prefix, and refuses port 443 and a blocked port, sending nothing', async () => {
       const own = await openWorld();
       own.serve(fakeProvider(one, { key: GOOD_KEY, values: { ...values, [typed]: `kit-${typed}:8443/kit` } }));
       const connect = async (host: string) => {
@@ -162,11 +162,13 @@ describe.each(signIns)('$label', ({ entry, kind, first, one, label }) => {
           if (firstOperation) expect((await other.send('POST', `/connections/${id}/calls/${firstOperation[0]}`, sampleArgs(firstOperation[1]))).status).toBe(200);
           expect(own.seen.length > 0 && own.seen.every(asked => asked.url.startsWith(site))).toBe(true);
         } finally { await other.close(); }
-        const before = own.seen.length;
-        const refused = await connect(`kit-${typed}:443`);
-        try {
-          expect([refused.done.status, await refused.done.json(), own.seen.length - before]).toEqual([400, { error: `base_value_invalid: ${entry.id} {${typed}}` }, 0]);
-        } finally { await refused.other.close(); }
+        for (const port of ['443', '25']) {
+          const before = own.seen.length;
+          const refused = await connect(`kit-${typed}:${port}`);
+          try {
+            expect([refused.done.status, await refused.done.json(), own.seen.length - before]).toEqual([400, { error: `base_value_invalid: ${entry.id} {${typed}}` }, 0]);
+          } finally { await refused.other.close(); }
+        }
       } finally { await own.close(); }
     });
   }
