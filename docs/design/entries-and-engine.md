@@ -1624,7 +1624,8 @@ operation declares a `result`, an object or a list with no `'unknown'` in it, an
 (split on `_`, `-` and a change of case, a plural read as its singular). A name, a nickname, a username, a city, a
 region, a province, a state or a country is a contact only in or below a key naming a person (an order's `state` and a
 product's `name` stay), a page's token (`nextPageToken`) is no access token, and the one link declared is a product's
-own public page, in a products read (`url`, `onlineStoreUrl`).
+own public page, in a products read (`url`, `onlineStoreUrl`). One key naming a checkout passes, and only where it holds
+a list's records: `checkoutForms`, Allegro's own noun for its orders.
 
 The narrowest read scopes are asked; a key that cannot be narrowed is declared for reads, its help saying all it can
 do. Both sign-ins where both are documented, OAuth 2 first; a gated OAuth 2 is declared with its gate named; OAuth 2
