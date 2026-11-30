@@ -1341,6 +1341,29 @@ describe('fixed values on the code exchange (`exchangeParams`)', () => {
       { ...exchange, codeVerifier: 'v'.repeat(43), fetch: fake.fetch });
     expect({ ...reads, requests: fake.calls.length, sent: new URLSearchParams(fake.calls[0]?.body).get('expiring') }).toEqual({ params: 1, secret: 1, requests: 1, sent: '1' });
   });
+
+  test('hostile: on a finish too, read once before the app key, the code and the client secret: a getter answering two values sends the first, each read once', async () => {
+    const fake = endpoint(token);
+    const reads = { params: 0, secret: 0, code: 0 };
+    const auth = { ...expiring.auth[0], get exchangeParams() { reads.params += 1; return reads.params === 1 ? { expiring: '1' } : { expiring: '0', code: 'evil' }; } };
+    await finishConnect({ ...expiring, auth: [auth] }, { redirectUri: exchange.redirectUri, codeVerifier: 'v'.repeat(43), onRevokeFailed: () => undefined,
+      get code() { reads.code += 1; return 'k'; }, client: { clientId: 'id', get clientSecret() { reads.secret += 1; return 's'; } }, fetch: fake.fetch });
+    const exchanged = new URLSearchParams(fake.calls[0]?.body);
+    expect({ ...reads, sent: [exchanged.get('expiring'), exchanged.get('code')] }).toEqual({ params: 1, secret: 1, code: 1, sent: ['1', 'k'] });
+  });
+
+  test.each([[5], [['1']], [{ a: '1' }], [null], [true]])("hostile: an app's own entry whose `exchangeParams` value is %j is refused on an exchange and a finish, with zero code, verifier, client secret and app key reads and zero requests", async value => {
+    const fake = endpoint(token);
+    const reads = { code: 0, verifier: 0, secret: 0, appKey: 0 };
+    const entry = { ...expiring, http: { ...expiring.http, headers: { 'x-app': '{appKey}' } },
+      auth: [{ ...expiring.auth[0], exchangeParams: { expiring: value } }] } as unknown as Entry;
+    const app = { clientId: 'id', get clientSecret() { reads.secret += 1; return 's'; } };
+    const input = () => ({ redirectUri: exchange.redirectUri, get code() { reads.code += 1; return 'k'; }, get codeVerifier() { reads.verifier += 1; return 'v'.repeat(43); },
+      get appKey() { reads.appKey += 1; return 'app'; }, client: app, onRevokeFailed: () => undefined, fetch: fake.fetch });
+    await expect(exchangeCode(entry, app, input())).rejects.toThrow(new TypeError('exchange_param_refused: expiring'));
+    await expect(finishConnect(entry, input())).rejects.toThrow(new TypeError('exchange_param_refused: expiring'));
+    expect({ ...reads, requests: fake.calls.length }).toEqual({ code: 0, verifier: 0, secret: 0, appKey: 0, requests: 0 });
+  });
 });
 
 describe('a revoke sent as a request', () => {

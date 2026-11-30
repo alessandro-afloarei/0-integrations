@@ -4,7 +4,7 @@ import type { AppKeyOption, Entry, Kept, Plain, Values, ValuesOption, When } fro
 import { GrantRevoked, ProviderHttpError } from './errors.js';
 import { appKeyOf, callBase, callRequest, checkSigned, createClient, defaultFetch, filledBase, filledHeaders, keyForms, preflight, type ProviderResponse } from './http.js';
 import { classify, codeOf, readCappedBody, responseJson, safeDetail, sentWith } from './http-response.js';
-import { ENGINE_PARAMS, exchangeName, fill, holds, listOf, namedHosts, oauthUrls, parseJson, placeholders, plainFields, plainValue, readPath, readValues } from './rules.js';
+import { ENGINE_PARAMS, exchangeParamsOf, fill, holds, listOf, namedHosts, oauthUrls, parseJson, placeholders, plainFields, plainValue, readPath, readValues } from './rules.js';
 
 export type Grant = { accessToken: string; refreshToken: string | null; expiresAt: string | null };
 /** The app's OAuth 2 client: a public client's (`clientAuth: 'none'`) has no secret. */
@@ -241,14 +241,12 @@ function grant(answer: oauth.TokenEndpointResponse, fallback: string | null): Gr
     expiresAt: answer.expires_in === undefined ? null : new Date(Date.now() + answer.expires_in * 1000).toISOString() };
 }
 
+/** `fixed`: the entry's `exchangeParams` read once and checked, before any credential (`finishConnect` passes its own). */
 export async function exchangeCode<const E extends Entry>(entry: E, client: OAuthClient<E>, input: { code: string; redirectUri: string;
-  codeVerifier?: string | undefined; fetch?: typeof globalThis.fetch } & ValuesOption<Plain<E>>): Promise<{ grant: Grant; extras: Record<string, unknown> }> {
+  codeVerifier?: string | undefined; fetch?: typeof globalThis.fetch } & ValuesOption<Plain<E>>, fixed = exchangeParamsOf(entry)): Promise<{ grant: Grant; extras: Record<string, unknown> }> {
   const { values, redirectUri, fetch } = input; // each input read once: the verifier, the client and the code after the checks
   if (typeof redirectUri !== 'string' || !redirectUri.trim()) throw new TypeError(`redirect_uri_required: ${entry.id}`);
   const urls = endpoints(entry, readValues(entry, values));
-  // The entry's fixed values (Shopify's `expiring`), read once with it and checked before the code or a secret is read.
-  const fixed = Object.entries(urls.config.exchangeParams ?? {});
-  if (!fixed.every(([name]) => exchangeName(name))) throw new TypeError(`exchange_param_refused: ${entry.id}`);
   const app = idFirst(entry, client); // the public id before the verifier, the client secret last
   const { codeVerifier } = input; // the verifier checked is the verifier sent and redacted
   if (urls.config.pkce !== false && !codeVerifier?.trim()) throw new TypeError('code_verifier_required');
