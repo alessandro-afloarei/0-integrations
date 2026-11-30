@@ -20,7 +20,7 @@ export const recharge = defineProvider({
   id: 'recharge', name: 'Recharge', docs: `${ref}/authentication`,
   categories: ['ecommerce'],
   fields: [{ name: 'apiToken', title: 'API token', secret: true,
-    help: 'A Recharge API token (Tools & apps > API tokens; only the store owner sees that page unless they let staff in), with Read access for Store, Customers, Orders, Subscriptions and Products and No access for everything else. With those it reads the store\'s details, its customers with their names, emails and phone numbers, its orders with buyers\' emails and addresses, its subscriptions and its products, and changes nothing. The token\'s API Client Secret, on its edit page, signs its webhooks.' }],
+    help: 'A Recharge API token (Tools & apps > API tokens; only the store owner sees that page unless they let staff in), with Read access for Store, Customers, Orders, Subscriptions and Products and No access for everything else. With those it reads the store\'s details; its customers with their names, emails, phone numbers and addresses; its orders and charges, with buyers\' emails and addresses; its subscriptions and one-time purchases; its products and collections; and their metafields. It changes nothing. The token\'s API Client Secret, on its edit page, signs the webhooks it creates.' }],
   auth: [{ kind: 'key', send: { header: 'x-recharge-access-token' } }],
   // Each call names V2 (also "2021-11"), which would otherwise follow the store's default version:
   // https://developer.rechargepayments.com/v2/versioning. After a 429, "sleep for at least 2 seconds and then retry":
