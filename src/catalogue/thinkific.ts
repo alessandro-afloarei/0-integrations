@@ -25,8 +25,9 @@ export const thinkific = defineProvider({
     help: 'For your own Thinkific site: Thinkific makes API Access Tokens for one site and its private or one-off app; an '
       + 'app other sites use signs in with OAuth, which this connection does not offer. Create one under Settings, Code & '
       + 'Analytics, API Access Tokens, on the Grow/Pro + Growth plan or higher; it stops working at the expiry date you '
-      + 'pick. It acts as the Site Owner: it can also create, change and delete users, enrollments, groups, categories, '
-      + 'coupons, promotions and instructors, read orders, and record external orders and refunds.' }],
+      + 'pick. It acts as the Site Owner: it can also create, change and delete users, categories, coupons, promotions '
+      + 'and instructors, create and change enrollments, create and delete groups, read orders, get a learner\'s express '
+      + 'sign-in link, and record external orders and refunds.' }],
   auth: [{ kind: 'key' }],
   http: { baseUrl: 'https://api.thinkific.com/api/public/v1', headers: { 'content-type': 'application/json' },
     retry: { defaultWaitMs: 60_000 } },
