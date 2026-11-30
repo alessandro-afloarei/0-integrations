@@ -1594,3 +1594,19 @@ test.each(['cursor', 'url'] as const)('on a %s walk, a page leaving its `key?` l
     expect(await sparseWalk('items', optional, kind, [['t', { items: [{ id: 'a' }] }], [undefined, { nextPageToken: next }]])).toEqual([[{ id: 'a' }], undefined, 2]);
   }
 });
+
+test('on a link walk a false `more` ends the walk whatever its link holds, its `key?` list left out or empty; a true or absent one hands the link to its reader, which refuses a malformed one', async () => {
+  const plain = sparse('items', { ...optional, 'more?': 'boolean' });
+  const flagged = { ...plain, paging: { ...plain.paging, url: { kind: 'nextUrl', next: 'nextPageToken', more: 'more' } } } as Entry;
+  const walk = async (entry: Entry, last: object) => {
+    const fake = fakeFetch([{ url: /https:/, respond: pagesOf('url', [['t', { items: [{ id: 'a' }], more: true }], [undefined, last]]) }]);
+    const { seen, error } = await walked((client(entry, { token: 'k', fetch: fake.fetch }) as unknown as { a: { url: () => AsyncIterable<unknown> } }).a.url());
+    return [seen, error, fake.calls.length];
+  };
+  for (const list of [{ items: [] }, {}]) {
+    expect(await walk(flagged, { ...list, more: false, nextPageToken: {} }), JSON.stringify(list)).toEqual([[{ id: 'a' }], undefined, 2]);
+    for (const [entry, more] of [[flagged, { more: true }], [plain, {}]] as const) {
+      expect(await walk(entry, { ...list, ...more, nextPageToken: {} }), JSON.stringify([list, more])).toEqual([[{ id: 'a' }], expect.objectContaining({ code: 'invalid_response' }), 2]);
+    }
+  }
+});
