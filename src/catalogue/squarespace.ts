@@ -24,7 +24,7 @@ export const squarespace = defineProvider({
   // The site that owns the key: https://developers.squarespace.com/commerce-apis/retrieve-basic-site-info
   identify: { request: { path: '/1.0/authorization/website' }, id: 'id', name: 'title' },
   errors: { detail: 'type' },
-  // The orders page sends a cursor alone ("Cannot be used with other parameters."), so the orders filters go on the
+  // The orders page says a cursor goes alone ("Cannot be used with other parameters."), so the orders filters go on the
   // first page only; the products page states no such rule, and products are listed unfiltered. An empty list may come
   // as null.
   paging: { cursor },
