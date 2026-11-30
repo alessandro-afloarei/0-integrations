@@ -29,9 +29,17 @@ Nothing here is released yet.
   again. An upload is never paged.
 - New: the `storage` category (file storage and sync, object storage, media and asset storage): its entries declare
   nothing that deletes, overwrites, moves, shares or publishes data, and no result names a link to content.
-- New entries: ImageKit (it uploads a private file that never overwrites), OneDrive (it downloads a file) and Supabase
-  Storage (it lists buckets, uploads a new object and downloads one; a path in use is refused, and no `x-upsert` header
-  is sent).
+- New entries: ImageKit, OneDrive (it downloads a file) and Supabase Storage (it lists buckets, uploads a new object and
+  downloads one; a path in use is refused, and no `x-upsert` header is sent).
+- Supabase Storage, OneDrive and ImageKit gain storage operations: Supabase Storage walks a bucket's objects and
+  creates a private bucket; OneDrive lists drives, a folder's items and an item's versions and reads an item; ImageKit
+  lists and reads files and their versions, reads its usage and creates a folder. ImageKit declares no
+  upload: a private file is still served through a named transformation, which carries no signature.
+- New entries: 23 storage providers (apivideo, box, brandfolder, bunnystorage, bunnystream, bynder, cloudflarer2,
+  cloudinary, couchdrop, dropbox, filescom, frameio, googlecloudstorage, googledrive, imgix, linodeobjects, mux, pydio,
+  seafile, transloadit, wistia, yandexdisk, zohoworkdrive), each with its category's operations. Every entry is
+  `declared`. None declares anything that deletes, overwrites, moves, shares or publishes data, and no result names a
+  link to content but Mux's direct upload URL, a write credential for one new asset.
 - DigitalOcean Spaces is a new entry: one bucket per connection, every request signed, and it reads one page of
   ListObjectsV2 (`objects.list`).
 - Hiver adds a note to a conversation (`notes.create`, a multipart body). Salesloft adds a person to a cadence
