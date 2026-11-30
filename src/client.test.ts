@@ -1538,3 +1538,12 @@ test("an app's HEAD operation that pages, holds a body, a form or `json`, is Gra
   }
   expect(token).not.toHaveBeenCalled();
 });
+
+test("a HEAD sends no framing header: an app's or a call's content-length and transfer-encoding are dropped", async () => {
+  const framing = { 'content-length': '5', 'transfer-encoding': 'chunked' };
+  const fake = fakeFetch([{ url: /https:/, respond: () => new Response(null, { headers: { 'content-length': '7' } }) }]);
+  await client(metadata as Entry, { token: 'k', headers: framing, fetch: fake.fetch }).request('/o/a', { method: 'HEAD', headers: framing });
+  await (client(metadata as Entry, { token: 'k', headers: framing, fetch: fake.fetch }) as unknown as { objects: { get: (args: object) => Promise<unknown> } }).objects.get({ key: 'a' });
+  expect(fake.calls.map(call => [call.method, call.headers['content-length'], call.headers['transfer-encoding'], call.bytes.length]))
+    .toEqual([['HEAD', undefined, undefined, 0], ['HEAD', undefined, undefined, 0]]);
+});

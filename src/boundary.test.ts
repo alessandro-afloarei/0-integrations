@@ -455,13 +455,13 @@ describe('what a step sends is what it read once, and checked, before a secret',
       .toEqual({ token: 1, requests: 2, sent: [['K eu tok', 'one', 'eu'], ['K us tok', 'two', 'us']] });
   });
 
-  it("a signed HEAD given the app's content-length 5 sends no body, signed over the empty payload's hash: one secret read and one request", async () => {
+  it("a signed HEAD given the app's content-length 5 sends no body and no content-length, signed over the empty payload's hash: one secret read and one request", async () => {
     const http = fakeFetch([{ url: /./u, respond: () => new Response(null, { headers: { 'content-type': 'text/plain' } }) }]);
     const { reads, token } = counting();
     const api = client(signedHead, { token, values: signedValues, headers: { 'content-length': '5' }, fetch: http.fetch });
     await expect(api.objects.get({ key: 'a' })).resolves.toEqual({ 'content-type': 'text/plain' });
-    expect({ ...reads, sent: http.calls.map(sent => [sent.method, sent.bytes.length, sent.headers['x-amz-content-sha256']]) })
-      .toEqual({ token: 1, sent: [['HEAD', 0, sha256('')]] });
+    expect({ ...reads, sent: http.calls.map(sent => [sent.method, sent.bytes.length, sent.headers['x-amz-content-sha256'], sent.headers['content-length']]) })
+      .toEqual({ token: 1, sent: [['HEAD', 0, sha256(''), undefined]] });
   });
 
   it("a call's headers read through a getter are read once and sent as read: one token read and one request", async () => {
