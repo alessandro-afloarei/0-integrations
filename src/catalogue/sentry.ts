@@ -15,7 +15,7 @@ export const sentry = defineProvider({
   id: 'sentry', name: 'Sentry', docs: 'https://docs.sentry.io/api/auth/',
   categories: ['monitoring'],
   fields: [{ name: 'host', title: 'Sentry host', default: 'sentry.io',
-    help: 'sentry.io, your region\'s host (us.sentry.io or de.sentry.io), or the host name of your own Sentry, without https://, with its port if it is not 443 (sentry.example.com:8443). A self-hosted Sentry reached on its own port 9000 (plain HTTP) rather than through a load balancer that ends TLS, or one with a certificate that is not publicly trusted, cannot connect.' },
+    help: 'sentry.io, your region\'s host (us.sentry.io or de.sentry.io), or the host name of your own Sentry, without https://, with its port if it is not 443 (sentry.example.com:8443). A server on plain HTTP (such as a self-hosted Sentry reached on its own port 9000 rather than through a load balancer that ends TLS), or one with a certificate that is not publicly trusted, cannot connect.' },
   { name: 'authToken', title: 'Auth token', secret: true,
     help: 'A personal token (under User settings, then Personal Tokens) or an internal integration\'s token, with the org:read and event:write scopes: a personal token\'s scopes are chosen when it is made.' }],
   auth: [{ kind: 'key' }],
