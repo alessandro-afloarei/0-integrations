@@ -100,7 +100,8 @@ between the two is refused. It answers a redirect without following it, as `redi
 compression (`accept-encoding: identity`, replacing a caller's), and decodes none. A body of a stated length sends
 exactly that many bytes, or the request fails. Its 2xx is answered only once all of it was sent and counted, so a
 server that accepts before the end never hides a length that differs; any other status is answered as it arrives (a
-401 before the end is a 401, whatever became of the upload).
+401 before the end is a 401, whatever became of the upload, unless the server reset the connection before it could be
+read: that is a network failure).
 
 An entry whose host the person types uses it when the app passes no `fetch`:
 
