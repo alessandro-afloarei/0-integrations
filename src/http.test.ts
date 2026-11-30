@@ -1151,6 +1151,149 @@ test('client() and finishConnect on GitLab with no fetch send through guardedFet
       .toEqual(['https://gitlab.example.test/api/v4/user', 'https://gitlab.example.test/api/v4/user']);
   } finally { guarded.mockRestore(); }
 });
+describe('a typed host may carry a port and a path prefix: `name[:port][/segment…]`', () => {
+  /** A typed host, as GitLab's: a key on any host the person types, and a walk by next link. */
+  const site = defineProvider({ id: 'site', name: 'Site', fields: [{ name: 'host', title: 'Host' }, { name: 'apiKey', title: 'Key', secret: true }],
+    auth: [{ kind: 'key' }], http: { baseUrl: 'https://{host}/api', host: '*' }, paging: { next: { kind: 'nextUrl', next: 'next' } },
+    operations: { 'items.list': { path: '/items', paging: 'next', records: 'items', result: { items: ['string'], next: 'string' } } } });
+  /** The ports a typed host never names: 443, which the URL parser drops, and the Fetch standard's bad ports, which the
+   * platform's fetch refuses (Node 22's own list). */
+  const REFUSED = new Set([443, 1, 7, 9, 11, 13, 15, 17, 19, 20, 21, 22, 23, 25, 37, 42, 43, 53, 69, 77, 79, 87, 95, 101, 102, 103, 104, 109, 110, 111,
+    113, 115, 117, 119, 123, 135, 137, 139, 143, 161, 179, 389, 427, 465, 512, 513, 514, 515, 526, 530, 531, 532, 540, 548, 554, 556, 563, 587, 601,
+    636, 989, 990, 993, 995, 1719, 1720, 1723, 2049, 3659, 4045, 4190, 5060, 5061, 6000, 6566, 6665, 6666, 6667, 6668, 6669, 6679, 6697, 10080]);
+  const port = (text: string) => /^[1-9][0-9]*$/u.test(text) && Number(text) <= 65535 && !REFUSED.has(Number(text));
+  const segment = (text: string) => /^[A-Za-z0-9._~-]+$/u.test(text) && text !== '.' && text !== '..';
+  /** The URL the engine fills from a value, or undefined when it refuses the value, and only as `base_value_invalid`. */
+  const sent = (value: string) => {
+    try {
+      return new URL(filledBase(site, { host: value }));
+    } catch (error) {
+      if ((error as Error).message !== 'base_value_invalid: site {host}') throw error;
+      return undefined;
+    }
+  };
+
+  test("every digit string of up to six digits after `h:`, and each of those up to four digits long with a hostile character at each place: exactly the canonical ports 1 to 65535 but 443 and the bad ports, each sent as written: zero mismatches", () => {
+    const hostile = ['+', '-', '.', 'e', 'E', ' ', '\t', '%', '/', '?', '#', '@', '\\', '[', ']', ':', '\uFF11', '\u0663'];
+    const mismatches: string[] = [];
+    const check = (text: string) => {
+      const [first = '', ...rest] = text.split('/');
+      const expected = port(first) && rest.every(segment);
+      const url = sent(`h:${text}`);
+      if ((url !== undefined) !== expected || (url !== undefined && (url.port !== first || url.pathname !== `${rest.map(part => `/${part}`).join('')}/api`))) mismatches.push(text);
+    };
+    let checked = 0;
+    for (let length = 0; length <= 6; length++) {
+      for (let n = 0; n < 10 ** length; n++) {
+        const digits = length === 0 ? '' : String(n).padStart(length, '0');
+        check(digits);
+        checked++;
+        if (length > 4) continue;
+        for (let at = 0; at <= length; at++) for (const character of hostile) { check(digits.slice(0, at) + character + digits.slice(at)); checked++; }
+      }
+    }
+    expect({ checked, mismatches }).toEqual({ checked: 1_111_111 + 18 * (1 + 2 * 10 + 3 * 100 + 4 * 1000 + 5 * 10000), mismatches: [] });
+  }, 120_000);
+
+  test('every value of up to three ASCII characters after `example.com/`: accepted exactly when each segment is plain (letters, digits, `-`, `.`, `_`, `~`, never `.` or `..`), and then sent as written: zero mismatches', () => {
+    const mismatches: string[] = [];
+    let checked = 0;
+    const check = (rest: string) => {
+      const url = sent(`example.com/${rest}`);
+      const expected = rest.split('/').every(segment);
+      if ((url !== undefined) !== expected || (url !== undefined && (url.host !== 'example.com' || url.pathname !== `/${rest}/api`))) mismatches.push(rest);
+      checked++;
+    };
+    const ascii = Array.from({ length: 128 }, (_, code) => String.fromCharCode(code));
+    check('');
+    for (const a of ascii) {
+      check(a);
+      for (const b of ascii) {
+        check(a + b);
+        for (const c of ascii) check(a + b + c);
+      }
+    }
+    expect({ checked, mismatches }).toEqual({ checked: 1 + 128 + 128 ** 2 + 128 ** 3, mismatches: [] });
+  }, 120_000);
+
+  test.each(['h:0', 'h:65536', 'h:99999', 'h:443', 'h:0443', 'h:08443', 'h:+1', 'h: 1', 'h:1e3', 'h:\uFF11\uFF12\uFF13', 'h:', ':8443', 'h:1:2',
+    '[::1]:8443', 'user@h:8443', 'h:25', 'h:6000', 'h:10080', 'h/..', 'h/.', 'h/%2e%2e', 'h/%2f', 'h/a?b', 'h/a#b', 'h/a\\b', 'h//a', 'h/a/',
+    'h/\u00E9', 'h/a b', 'h/a:1', 'h:8443/', 'h:8443/a/../b'])(
+    'a typed host %j is base_value_invalid, refused with zero secret reads and zero requests', async host => {
+      const fake = filled(site, { host });
+      await expect(fake.client.json('/a')).rejects.toThrow(new TypeError('base_value_invalid: site {host}'));
+      expect({ tokenReads: fake.token.mock.calls.length, before: fake.before.mock.calls.length, requests: fake.calls.length })
+        .toEqual({ tokenReads: 0, before: 0, requests: 0 });
+    });
+
+  test("a typed host that is a blocked address with a port (127.0.0.1:8443) is address_blocked, refused with zero secret reads and zero requests", async () => {
+    const fake = filled(site, { host: '127.0.0.1:8443/kit' });
+    await expect(fake.client.json('/a')).rejects.toEqual(addressBlocked);
+    expect({ tokenReads: fake.token.mock.calls.length, requests: fake.calls.length }).toEqual({ tokenReads: 0, requests: 0 });
+  });
+
+  test('a typed host with a port and a prefix: every request, identify and an OAuth 2 URL go to that origin, under that prefix', async () => {
+    const fake = filled(gitlab, { host: 'gitlab.example.test:2443/tools/gitlab' });
+    await fake.client.json('/user');
+    expect(fake.calls.map(call => [call.url, call.headers['private-token']])).toEqual([['https://gitlab.example.test:2443/tools/gitlab/api/v4/user', 't']]);
+    const start = await startConnect(gitlabEntry, { clientId: 'c', redirectUri: 'https://app.test/cb', state: 's', values: { host: 'gitlab.example.test:2443/tools/gitlab' } });
+    expect(start.url.split('?')[0]).toBe('https://gitlab.example.test:2443/tools/gitlab/oauth/authorize');
+  });
+
+  test.each([['a hosted name', { baseUrl: 'https://{host}.example.test/api', host: '*.example.test' }, 'eu:8443'],
+    ['a hosted name', { baseUrl: 'https://{host}.example.test/api', host: '*.example.test' }, 'eu/kit'],
+    ['a host composed into another on `*`', { baseUrl: 'https://{host}.example.test/api', host: '*' }, 'eu:8443'],
+    ['a host composed into another on `*`', { baseUrl: 'https://api.{host}/api', host: '*' }, 'example.test/kit'],
+    ['a host the entry wrote', { baseUrl: 'https://{host}/api', host: 'api.example.test' }, 'api.example.test:8443']] as const)(
+    'a port or a prefix on %s (%j) is base_value_invalid: only a typed host takes one, refused with zero secret reads and zero requests', async (_what, http, host) => {
+      const fake = filled(defineProvider({ ...site, http }), { host });
+      await expect(fake.client.json('/a')).rejects.toThrow(new TypeError('base_value_invalid: site {host}'));
+      expect({ tokenReads: fake.token.mock.calls.length, requests: fake.calls.length }).toEqual({ tokenReads: 0, requests: 0 });
+    });
+
+  test('a port on a chosen host is base_value_invalid, never a choice', () => {
+    const chosen = defineProvider({ ...site, fields: [{ name: 'host', title: 'Host', choices: ['api.example.test'] }, site.fields[1]],
+      http: { baseUrl: 'https://{host}/api', host: 'api.example.test' } });
+    expect(() => filledBase(chosen, { host: 'api.example.test:8443' })).toThrow(new TypeError('base_value_invalid: site {host}'));
+  });
+
+  test("an app's own base on another port of the typed host's name is base_host_refused, refused with zero secret reads and zero requests", async () => {
+    const fake = fakeFetch([{ url: /https:/, respond: ok }]);
+    const token = vi.fn<() => Promise<string>>().mockResolvedValue('t');
+    for (const baseUrl of ['https://gitlab.example.test/api/v4', 'https://gitlab.example.test:8443/api/v4']) {
+      await expect(createClient(gitlab, { token, values: { host: 'gitlab.example.test:2443' }, fetch: fake.fetch, baseUrl }).json('/user'))
+        .rejects.toThrow(new TypeError('base_host_refused: gitlab'));
+    }
+    expect({ tokenReads: token.mock.calls.length, requests: fake.calls.length }).toEqual({ tokenReads: 0, requests: 0 });
+  });
+
+  test('a redirect to the same name on another port is another origin: never followed with the credential', async () => {
+    const fake = fakeFetch([{ url: /https:/, respond: () => new Response(null, { status: 302, headers: { location: 'https://gitlab.example.test/api/v4/user' } }) }]);
+    const client = createClient(gitlab, { token: () => Promise.resolve('t'), values: { host: 'gitlab.example.test:2443' }, fetch: fake.fetch });
+    await expect(client.json('/user')).rejects.toMatchObject({ code: 'request_failed', status: 302 });
+    expect(fake.calls.map(call => call.url)).toEqual(['https://gitlab.example.test:2443/api/v4/user']);
+  });
+
+  test.each(['https://h.example.test:8443/api/items?page=2', 'https://h.example.test/kit/api/items?page=2', 'https://h.example.test:2443/api/items?page=2',
+    'https://h.example.test:2443/other/api/items?page=2', '/api/items?page=2'])(
+    'a next link %j on another port or outside the prefix is next_link_foreign, never a request', async link => {
+      const fake = fakeFetch([{ url: /https:/, respond: () => Response.json({ items: ['a'], next: link }) }]);
+      const api = client(site, { token: 't', values: { host: 'h.example.test:2443/kit' }, fetch: fake.fetch });
+      const read: string[] = [];
+      await expect((async () => { for await (const item of api.items.list()) read.push(item); })())
+        .rejects.toMatchObject({ code: 'invalid_response', detail: 'next_link_foreign' });
+      expect([read, fake.calls.map(call => call.url)]).toEqual([[], ['https://h.example.test:2443/kit/api/items']]);
+    });
+
+  test('a next link on the ported origin, under the prefix, is followed', async () => {
+    const fake = fakeFetch([{ url: /https:/, respond: sequence(() => Response.json({ items: ['a'], next: 'https://h.example.test:2443/kit/api/items?page=2' }),
+      () => Response.json({ items: ['b'] })) }]);
+    const read: string[] = [];
+    for await (const item of client(site, { token: 't', values: { host: 'h.example.test:2443/kit' }, fetch: fake.fetch }).items.list()) read.push(item);
+    expect([read, fake.calls.map(call => call.url)]).toEqual([['a', 'b'], ['https://h.example.test:2443/kit/api/items', 'https://h.example.test:2443/kit/api/items?page=2']]);
+  });
+});
+
 
 /** An entry that declares `retry`, and an answer with a status and headers. */
 const retrying = (retry: Retry, extra: Partial<Entry> = {}) => defineProvider({ id: 'retrying', name: 'Retrying',

@@ -115,6 +115,10 @@ const api = client(gitlab, { token: accessToken, values: { host } }); // `host` 
 const user = await api.json('/user');
 ```
 
+A typed host may carry a port and a path prefix (`gitlab.example.com:2443`, `example.com/gitlab`): the port is part of
+the origin the credential is held to, never `443` or one of the Fetch standard's bad ports, and the prefix goes before
+every path the host fills. The guard looks up the name alone and dials that port.
+
 What the guard does not cover:
 
 - An app's own `fetch` (a test fake, a wrapper, a proxy): the library cannot see what it resolves, so for a typed host
@@ -122,8 +126,6 @@ What the guard does not cover:
   `fetch`, in production for an entry whose host is typed.
 - An IPv6-only host behind NAT64: a typed host with only an IPv4 address resolves to a `64:ff9b::/96` address, which
   is blocked, so it is refused.
-- A port: a typed host is a name alone (`gitlab.example.com`, never `gitlab.example.com:8443`) until a provider needs
-  one.
 - A proxy: `guardedFetch` dials through its own agent and never through a proxy, even when Node is told to follow
   `HTTPS_PROXY` (`NODE_USE_ENV_PROXY=1`); a proxy an app's own `fetch` sends through resolves and dials for it,
   unchecked.

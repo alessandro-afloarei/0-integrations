@@ -445,7 +445,7 @@ describe('a token entry', () => {
 
   it('a host that is no host name is base_value_invalid, before anything is sent', async () => {
     const fetch = vi.fn<typeof globalThis.fetch>();
-    await expect(finishConnect(metabase, { ...metabaseInput('x/y'), fetch })).rejects.toThrow(new TypeError('base_value_invalid: metabase {host}'));
+    await expect(finishConnect(metabase, { ...metabaseInput('x/..'), fetch })).rejects.toThrow(new TypeError('base_value_invalid: metabase {host}'));
     expect(fetch).not.toHaveBeenCalled();
   });
 });
@@ -712,7 +712,7 @@ describe('an OAuth 2 sign-in that reads plain fields', () => {
     ['0x7f.1', new ProviderHttpError('request_failed', null, 'address_blocked')],
     ['a.k.test:443', new TypeError('base_value_invalid: own {host}')],
     ['a@b', new TypeError('base_value_invalid: own {host}')],
-    ['a/b', new TypeError('base_value_invalid: own {host}')],
+    ['a/..', new TypeError('base_value_invalid: own {host}')],
     ['', new TypeError('connect_field_required: host')],
     ['Kelvin.k.test', new TypeError('base_value_invalid: own {host}')],
   ])('refuses the host %j before a URL is returned', async (host, refused) => {

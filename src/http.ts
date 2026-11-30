@@ -278,9 +278,16 @@ function signable(url: URL): boolean {
   return ![...url.searchParams.keys()].some(name => name.toLowerCase().startsWith('x-amz-'));
 }
 
-/** A value a base's placeholder takes: a host name's ASCII labels. Never a port (`http.host` checks the name alone), a
- * `/`, `@`, `#`, space or empty label; no `i` flag, which would let the Kelvin sign and the long s pass as `k` and `s`. */
+/** A value a base's placeholder takes: a host name's ASCII labels. Never a `/`, `@`, `#`, space or empty label, nor a
+ * port but on a typed host (`SITE`); no `i` flag, which would let the Kelvin sign and the long s pass as `k` and `s`. */
 const BASE_VALUE = /^[a-zA-Z0-9-]+(\.[a-zA-Z0-9-]+)*$/u;
+/** A typed host's value: a name, a port written canonically and a path prefix of plain segments, none `.` or `..`. */
+const SITE = /^[a-zA-Z0-9-]+(?:\.[a-zA-Z0-9-]+)*(?::([1-9]\d{0,4}))?(?:\/(?!\.\.?(?:\/|$))[\w.~-]+)*$/u;
+/** The ports a typed host never names: 443, which the URL parser drops (`name:443` and `name` are one origin), and the
+ * Fetch standard's bad ports, which the platform's fetch refuses and `guardedFetch` would dial. */
+const REFUSED_PORTS = new Set(('443 1 7 9 11 13 15 17 19 20 21 22 23 25 37 42 43 53 69 77 79 87 95 101 102 103 104 109 110 111 113 115 117 119 123 135 '
+  + '137 139 143 161 179 389 427 465 512 513 514 515 526 530 531 532 540 548 554 556 563 587 601 636 989 990 993 995 1719 1720 1723 2049 3659 '
+  + '4045 4190 5060 5061 6000 6566 6665 6666 6667 6668 6669 6679 6697 10080').split(' ').map(Number));
 
 /** The one check of every URL the library sends to (an entry's base, an app's own, a token URL): it parses, is https and
  * holds no username or password. Refused by entry id alone: Node's own errors name the URL (`ERR_INVALID_URL` keeps it
@@ -306,13 +313,17 @@ export function filledBase(entry: Entry, values: Values, baseUrl = entry.http.ba
   const invalid = (name: string) => new TypeError(`base_value_invalid: ${entry.id} {${name}}`);
   const filled = fill(head, name => {
     const given = plainValue(values, name);
+    const named = Object.hasOwn(namedHosts(entry), name);
     // A named host may be an https origin (Pipedrive's `api_domain`): its host, checked as a typed one, is the rest.
-    const value = Object.hasOwn(namedHosts(entry), name) && typeof given === 'string' ? /^https:\/\/([^/]*)\/?$/u.exec(given)?.[1] ?? given : given;
-    if (value !== undefined && !BASE_VALUE.test(String(value))) throw invalid(name);
-    // A named host is never a host a field chooses (Zoho's accounts hosts): the access token never goes to a sign-in host.
-    if (value !== undefined && Object.hasOwn(namedHosts(entry), name) && entry.fields?.some(field => field.choices?.some(choice => choice.toLowerCase() === String(value).toLowerCase()))) throw new TypeError(`base_host_refused: ${entry.id}`);
+    const value = named && typeof given === 'string' ? /^https:\/\/([^/]*)\/?$/u.exec(given)?.[1] ?? given : given;
     // The URL parser lowercases a name before `http.host` reads it: only the choices refuse `API.EU.INTERCOM.IO`.
     const choices = entry.fields?.find(field => field.name === name)?.choices;
+    // A typed host (the whole host, `http.host: '*'`) alone may add a port and a path prefix: `name[:port][/segment…]`.
+    const site = host === '*' && head === `https://{${name}}` && !named && !Array.isArray(choices) ? SITE.exec(String(value)) : null;
+    const port = Number(site?.[1] ?? 0);
+    if (value !== undefined && (site === null ? !BASE_VALUE.test(String(value)) : port > 65535 || REFUSED_PORTS.has(port))) throw invalid(name);
+    // A named host is never a host a field chooses (Zoho's accounts hosts): the access token never goes to a sign-in host.
+    if (value !== undefined && named && entry.fields?.some(field => field.choices?.some(choice => choice.toLowerCase() === String(value).toLowerCase()))) throw new TypeError(`base_host_refused: ${entry.id}`);
     // On a signed entry a host value no field chooses is one DNS label (a bucket): a dot would reach another host.
     if (value !== undefined && !Array.isArray(choices) && signsEach(entry) && String(value).includes('.')) throw invalid(name);
     if (value !== undefined && Array.isArray(choices) && (typeof value !== 'string' || !choices.includes(value))) throw new TypeError(`base_host_refused: ${entry.id}`);

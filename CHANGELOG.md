@@ -4,6 +4,9 @@
 
 Nothing here is released yet.
 
+- New: a typed host (`http.host: '*'`) may carry a port and a path prefix (`gitlab.example.com:2443`,
+  `example.com/gitlab`); the port is part of the origin, the prefix goes before every path the host fills. GitLab
+  connects on another port or under a relative URL.
 - New: a key sign-in may sign every request with AWS Signature Version 4 (`send: { sigv4 }`). A signed request carries
   no file's bytes: a raw or a multipart file body is refused before the secret is read, and a signed download or upload
   is not declared. A signed object key may hold several segments (`segments`), each encoded as S3 signs a key, and a
