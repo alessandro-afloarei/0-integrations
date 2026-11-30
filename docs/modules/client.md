@@ -100,8 +100,8 @@ between the two is refused. It answers a redirect without following it, as `redi
 compression (`accept-encoding: identity`, replacing a caller's), and decodes none. A body of a stated length sends
 exactly that many bytes, or the request fails. Its 2xx is answered only once all of it was sent and counted, so a
 server that accepts before the end never hides a length that differs; any other status is answered as it arrives (a
-401 before the end is a 401, whatever became of the upload, unless the server reset the connection before it could be
-read: that is a network failure).
+401 before the end is a 401, whatever became of the upload, as long as it can be read: a server that closes at once,
+the body unread, resets the connection, and a write that meets the reset first fails the call as a network failure).
 
 An entry whose host the person types uses it when the app passes no `fetch`:
 
@@ -182,7 +182,10 @@ An operation's dotted id is a path on the client: `'pages.markdown'` is `api.pag
   `application/octet-stream`) over any other and its size as the length (an app's or a call's own `transfer-encoding`
   is dropped); a renewal or a same-origin 307 or 308 sends it again
   whole. A file's bytes, raw or multipart, are never sent again after a 429, a 5xx or a network failure, whatever the
-  operation's `kind`.
+  operation's `kind`. `timeoutMs` covers an upload's whole send: it runs until the answer's head arrives, which a
+  server that accepts sends once it has read the last byte (`guardedFetch` answers a 2xx only after the last byte was
+  sent), so a large file on a slow link needs an entry whose `timeoutMs` allows for it; an upload that times out is not
+  sent again.
 - A download (`result: 'bytes'`) answers the platform `Response`, its body unread: buffer it
   (`await response.arrayBuffer()`) or stream it (`response.body`); a body that breaks rejects that read with
   `TypeError('terminated')` and is never sent again. `timeoutMs` bounds the wait for the headers, and the call's
