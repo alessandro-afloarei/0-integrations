@@ -3,7 +3,7 @@ import { defineProvider } from '../catalogue.js';
 /** PrestaShop 9's Admin API: an API client's id and secret buy a token on the shop's own `/admin-api/access_token`
  * (client credentials); the entry only reads. Each scope goes as one repeated `scope[]`, so the request asks one,
  * `product_read`: customers and order returns, each needing its own scope, are not declared, and the Admin API has no
- * orders list. Answer shapes: https://devdocs.prestashop-project.org/9/admin-api/swagger-doc/ (its OpenAPI file). */
+ * orders list. A product's `coverThumbnailUrl` is not declared. Answer shapes: the swagger-doc page's OpenAPI file. */
 const ref = 'https://devdocs.prestashop-project.org/9/admin-api/swagger-doc/';
 
 export const prestashopadmin = defineProvider({
@@ -14,8 +14,9 @@ export const prestashopadmin = defineProvider({
   { name: 'clientId', title: 'Client ID',
     help: 'Make an API client under Advanced Parameters, then Admin API (on by default in PrestaShop 9), with the product_read scope alone, and give its Client ID.' },
   { name: 'clientSecret', title: 'Client secret', secret: true,
-    help: 'The client secret, shown once when the client is saved. It gets a token for any scope its client has: product_read reads products, their combinations and images; any other scope the client is given (a write scope creates, changes and deletes) the secret can use too.' }],
-  // The answer is `{ token_type, expires_in, access_token }`, a JWT that lasts the client's Lifetime (3,600 s in the sample).
+    help: 'The client secret, shown once when the client is saved. It gets a token for any scope its client has: product_read reads products, their combinations and images, and any of the client\'s tokens can also delete a product image, which the Admin API\'s description guards with no scope; any other scope the client is given (a write scope creates, changes and deletes) the secret can use too.' }],
+  // The answer is `{ token_type, expires_in, access_token }`, a JWT that lasts the client's Lifetime (3,600 s in
+  // the sample).
   auth: [{ kind: 'token', request: { url: 'https://{host}/admin-api/access_token',
     body: { grant_type: 'client_credentials', client_id: '{clientId}', client_secret: '{clientSecret}', 'scope[]': 'product_read' } } }],
   http: { baseUrl: 'https://{host}/admin-api', host: '*' },
