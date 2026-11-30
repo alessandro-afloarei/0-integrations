@@ -100,6 +100,7 @@ describe('a typed host under the provider\'s own domain beside fixed hosts', () 
   test('a token issued by a host that is not typed reaching a typed host, two typed fields, a typed host beside a named one, or `*`, is a split', () => {
     const keka = oauth({ authorizeUrl: 'https://login.k.test/authorize', tokenUrl: 'https://login.k.test/token' }, 'https://{v}.k.test/api');
     const fixedRefresh = oauth({ authorizeUrl: 'https://login.k.test/authorize', tokenUrl: 'https://login.k.test/token', refreshUrl: 'https://{v}.k.test/token' }, 'https://api.k.test');
+    const refreshedAtFixed = oauth({ authorizeUrl: 'https://{v}.k.test/authorize', tokenUrl: 'https://{v}.k.test/token', refreshUrl: 'https://login.k.test/refresh' }, 'https://{v}.k.test/api');
     const fixedRevoke = { ...oauth({ authorizeUrl: 'https://{v}.k.test/authorize', tokenUrl: 'https://login.k.test/token' }, 'https://api.k.test'),
       revoke: { url: 'https://{v}.k.test/revoke', token: ['refresh'] } } as Entry;
     const chosenIssuer = { ...oauth({ authorizeUrl: 'https://login.k.test/authorize', tokenUrl: 'https://{region}/token' }, 'https://{v}.k.test/api'),
@@ -114,7 +115,7 @@ describe('a typed host under the provider\'s own domain beside fixed hosts', () 
     const any = { ...thinkific, http: { ...thinkific.http, host: '*' } } as Entry;
     const anyInList = { ...thinkific, http: { ...thinkific.http, host: ['*.k.test', '*'] } } as Entry;
     const composed = oauth({ authorizeUrl: 'https://x-{v}.k.test/authorize', tokenUrl: 'https://x-{v}.k.test/token' }, 'https://api.k.test');
-    expect([keka, fixedRefresh, fixedRevoke, chosenIssuer, freshservice, named, minted, keyed, any, anyInList, composed].map(hostSplit))
-      .toEqual(Array.from({ length: 11 }, () => true));
+    expect([keka, fixedRefresh, refreshedAtFixed, fixedRevoke, chosenIssuer, freshservice, named, minted, keyed, any, anyInList, composed].map(hostSplit))
+      .toEqual(Array.from({ length: 12 }, () => true));
   });
 });

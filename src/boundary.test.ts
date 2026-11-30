@@ -183,6 +183,9 @@ const siteOauth = defineProvider({ id: 'site', name: 'Site', scopes: { default: 
   http: { baseUrl: 'https://api.site.test/v1', host: '*.site.test' }, identify: { request: { path: '/me' }, id: 'id' } });
 const kekaShaped = { ...siteOauth, auth: [{ kind: 'oauth2', authorizeUrl: 'https://login.site.test/authorize', tokenUrl: 'https://login.site.test/token' }],
   http: { baseUrl: 'https://{v}.site.test/api', host: '*.site.test' } } as Entry;
+/** A typed token URL beside a fixed refresh URL and a typed base: the token the fixed host issues would reach the typed host. */
+const refreshedAtFixed = { ...siteOauth, auth: [{ ...siteOauth.auth[0], refreshUrl: 'https://login.site.test/refresh' }],
+  http: { baseUrl: 'https://{v}.site.test/api', host: '*.site.test' } } as Entry;
 const twoTyped = { ...siteOauth, fields: [{ name: 'v', title: 'Site' }, { name: 'w', title: 'Org' }],
   auth: [{ kind: 'oauth2', authorizeUrl: 'https://{w}.site.test/authorize', tokenUrl: 'https://{w}.site.test/token' }],
   http: { baseUrl: 'https://{v}.site.test', host: '*.site.test' } } as Entry;
@@ -617,6 +620,26 @@ const cases: Case[] = [
       w.wrap({ fetch: w.fetch, values: { v: 'acme', w: 'org' } }, 'input')), refused: /host_split: site/u },
     { name: `a client built with ${what}`, run: w => client(entry, w.wrap({ token: w.token, fetch: w.fetch, values: { v: 'acme', w: 'org' } }, 'options')),
       refused: /host_split: site/u }]),
+  { name: 'a connect, a refresh at a fixed host and a call on a typed base', refused: /host_split: site/u, run: async w => {
+    // Each token names the host that issued it; one sent to another host is the leak.
+    const leaks: string[] = [];
+    const fetch = ((input: string | Request, init?: RequestInit) => {
+      void w.fetch(input);
+      const request = new Request(input, init);
+      const { host } = new URL(request.url);
+      const issuer = /^Bearer \w+@(.+)$/u.exec(request.headers.get('authorization') ?? '')?.[1];
+      if (issuer !== undefined && issuer !== host) leaks.push(`${issuer}'s token sent to ${host}`);
+      return Promise.resolve(Response.json({ id: 'x', access_token: `a@${host}`, refresh_token: `r@${host}`, token_type: 'bearer' }));
+    }) as typeof globalThis.fetch;
+    const values = { v: 'acme' };
+    await finishConnect(refreshedAtFixed, w.wrap({ client: { clientId: 'c', clientSecret: 's' }, code: 'k', redirectUri: CB, codeVerifier: 'v', fetch,
+      onRevokeFailed: () => undefined, values }, 'input'));
+    w.phase();
+    const { accessToken } = await refreshGrant(refreshedAtFixed, w.wrap({ clientId: 'c', clientSecret: 's' }, 'client'), 'r', w.wrap({ fetch, values }, 'input'));
+    w.phase();
+    await call(refreshedAtFixed, { fetch, values, token: () => Promise.resolve(accessToken) })(w);
+    throw new Error(leaks.join('; '));
+  } },
   { name: 'a call, a refresh and a connect on a paired region', run: async w => {
     await finishConnect(pairedOauth, w.wrap({ client: { clientId: 'c', clientSecret: 's' }, code: 'k', redirectUri: CB, codeVerifier: 'v', fetch: w.fetch,
       onRevokeFailed: () => undefined, values: { apiHost: 'api.eu.paired.test' } }, 'input'));
