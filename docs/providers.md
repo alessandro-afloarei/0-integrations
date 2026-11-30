@@ -1,7 +1,7 @@
 # Providers
 
-Generated from `src/catalogue/` by `pnpm providers`: do not edit. 296 providers: 296 declared, 0 recorded;
-1623 typed operations; webhooks: basic 6, ed25519 1, hmac 92, standard 13, token 13. What waits is in the [waiting list](waiting-list.md).
+Generated from `src/catalogue/` by `pnpm providers`: do not edit. 297 providers: 297 declared, 0 recorded;
+1631 typed operations; webhooks: basic 6, ed25519 1, hmac 93, standard 13, token 13. What waits is in the [waiting list](waiting-list.md).
 
 | Provider | Categories | Sign-in | Operations | Webhook | Tier |
 |---|---|---|---|---|---|
@@ -226,6 +226,7 @@ Generated from `src/catalogue/` by `pnpm providers`: do not edit. 296 providers:
 | [Razorpay](https://razorpay.com/docs/api/authentication) | finance | OAuth 2, key | customers.list, customers.get, invoices.list, invoices.get, payments.list, payments.get, subscriptions.list, subscriptions.get, plans.list | hmac | declared |
 | [Re:amaze](https://www.reamaze.com/api) | support | key | conversations.list, conversations.get, conversations.create, conversations.update, messages.list, messages.create, contacts.list | — | declared |
 | [Recall.ai](https://docs.recall.ai/reference/authentication) | meetings | key | recordings.list, recordings.get, transcripts.get | standard | declared |
+| [Recharge](https://developer.rechargepayments.com/v2/authentication) | ecommerce | key | customers.list, customers.get, orders.list, orders.get, subscriptions.list, subscriptions.get, products.list, products.get | hmac | declared |
 | [Recruitee](https://docs.recruitee.com/reference/getting-started) | hr | key | offers.list, offers.get, candidates.list, candidates.get, candidates.create, placements.list, stages.list | hmac | declared |
 | [Recurly](https://recurly.com/developers/api/v2021-02-25/) | finance | key | accounts.list, accounts.get, accounts.create, invoices.list, invoices.get, transactions.list, transactions.get, subscriptions.list, subscriptions.get, plans.list | basic | declared |
 | [Remote](https://developer.remote.com/docs/authorization-code-flow) | hr | OAuth 2, key | employments.list, employments.get, companyDepartments.list, timeoff.list, timeoff.get, timeoffTypes.list | hmac | declared |
