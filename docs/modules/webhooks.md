@@ -1,6 +1,6 @@
 # `webhooks`
 
-`webhooks` verifies HMAC and Ed25519 signatures, shared tokens, HTTP Basic credentials and Standard Webhooks with
+`webhooks` verifies HMAC, Ed25519 and RSA signatures, shared tokens, HTTP Basic credentials and Standard Webhooks with
 `verifyWebhook(entry.webhook, request, secret)` over the exact raw body bytes, and answers URL challenges with
 `challengeAnswer` ([below](#receiving-a-delivery)). Use `readCappedBody(request, maxBytes)` before verification: it gives
 the raw bytes, or null past `maxBytes`, starting the stream's cancel without waiting on it. `rawBody` is a `Uint8Array`
@@ -15,7 +15,7 @@ with `:`, null when one is missing or is no id (a body id is a non-empty string,
 digits: a number past 2^53 would round into another event's). A delivery that holds a list of events declares `deliveryId.each` (the list's path,
 or `true` when the body is the list: EmailOctopus's `{ each: true, body: ['id'] }`), and `eventIds(entry.webhook,
 request)` gives each event's id in the list's order, null for an event without one (null when the list is missing or
-no list); `deliveryId` is then null, and the app dedupes event by event. A catalogue entry on a signed scheme (`hmac`, `ed25519`) declares a body path,
+no list); `deliveryId` is then null, and the app dedupes event by event. A catalogue entry on a signed scheme (`hmac`, `ed25519`, `publicKey`) declares a body path,
 never a header (the table refuses a header id there): its signature covers no header, so a replay could rename one.
 Read it only after `verifyWebhook` accepted the request: a
 body id such as Stripe's event `id` is no secret, so deduplicating before verifying lets a forged post that copies it
@@ -76,6 +76,19 @@ provider's public key, passed as `secret` in 64 hex characters, as the provider'
 not 128 hex characters, a key that is not 64, a key that is no Ed25519 point and a wrong signature are all `false`; the
 timestamp rule is the same as `hmac`'s. Discord asks for a `401` when the check fails.
 
+`kind: 'publicKey'` (Lexware Office) checks a base64 RSA signature (PKCS #1 v1.5) of the filled `signed` with SHA-256 or
+SHA-512, as the entry's `algorithm` says, never as the delivery says. Pass the provider's public key as `secret`, SPKI as
+PEM (`-----BEGIN PUBLIC KEY-----`), as you copy it from the provider's page or the account's settings. An entry with
+`keyId` names the request header that picks the key: pass the provider's key set (a JSON Web Key Set, `{ "keys": [...] }`)
+as you last fetched it from the URL the entry's comment names, and the key is the one RSA key whose `kid` equals that
+header. The library fetches no key, ever: fetch the set from that fixed URL yourself, keep it, and fetch it again when a
+delivery names a key you do not hold (with a cooldown, since anyone can send a delivery naming a new key). A key that is
+not RSA (EC, Ed25519, RSA-PSS), is shorter than 2048 bits, or is no public key (a private key, a certificate, a JSON Web
+Key holding `d`: Node would read a public key out of each, the library does not), a key id that matches no key or two,
+and a signature that is not strict base64 (the `+` and `/` alphabet with its `=` padding) are all `false`. Lexware
+Office signs the body alone and sends no timestamp and no id, so a replay of the same bytes verifies: dedupe on what the
+body holds, if it holds anything that tells events apart.
+
 Slack's entry signs `v0:{timestamp}:{body}` with the app's signing secret: `X-Slack-Signature: v0=<hex>` and an
 `X-Slack-Request-Timestamp` within five minutes.
 
@@ -132,6 +145,8 @@ const pieces: Webhook = { kind: 'hmac', header: 'stripe-signature', signed: '{ti
 // `ed25519`: the secret is the provider's public key (Discord)
 const signedWithKey: Webhook = { kind: 'ed25519', header: 'x-signature-ed25519', signed: '{timestamp}{body}',
   timestamp: { header: 'x-signature-timestamp' } };
+// `publicKey`: the secret is the provider's RSA public key, SPKI as PEM (Lexware Office)
+const signedWithRsa: Webhook = { kind: 'publicKey', header: 'x-lxo-signature', algorithm: 'rsa-sha512' };
 // `token`: the header is the secret itself (Google Calendar push)
 const sharedToken: Webhook = { kind: 'token', header: 'x-goog-channel-token' };
 // `hmac` over an ISO 8601 timestamp header and the body, base64 (Zendesk)
@@ -197,7 +212,7 @@ async function receive(webhook: Webhook, request: Request, secret: string,
   return handle(deliveryId(webhook, delivery), rawBody); // the app dedupes on the id, when the entry declares one
 }
 // receive(slack.webhook, request, signingSecret, …), receive(discord.webhook, request, publicKey, …),
-// or receive(nylas.webhook, request, webhookSecret, …)
+// receive(lexware.webhook, request, publicKeyPem, …), or receive(nylas.webhook, request, webhookSecret, …)
 ```
 
 To test the route, [`fakeDelivery`](testing.md#a-delivery-for-a-webhook-route) signs a delivery as the entry declares:

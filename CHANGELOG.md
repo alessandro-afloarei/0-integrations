@@ -4,6 +4,8 @@
 
 Nothing here is released yet.
 
+- New: `publicKey` webhooks, signed with the provider's RSA key (SHA-256 or SHA-512); the app passes the key, or the
+  key set it fetched with `keyId` choosing the key; the engine fetches none. Lexware Office verifies its webhooks.
 - New entries: 18 providers, each with the operations of its category's template the engine can say (what waits is
   in the waiting list): sales (smartlead, snovio, woodpecker), crm (streak), mail (mailgun, sparkpost), calendar
   (cronofy, oncehub), meetings (gong, grain, jiminny, tldv), support (drift, gladly, kustomer, userlike), docs

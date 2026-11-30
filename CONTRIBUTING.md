@@ -250,7 +250,7 @@ entry:
   (seconds unless `unit` is `epochMs` or `iso8601`), or `unchecked: true` with no unit or tolerance where the page asks
   no check of it and states no window (`hmac` only: still epoch digits, its age never compared, so a replay of the same
   bytes verifies and an app dedupes on the delivery id, or the leading comment says there is none), its `deliveryId` a
-  body path the page names as the event's or the delivery's id where it is `hmac` or `ed25519`; a `part` name holds no
+  body path the page names as the event's or the delivery's id where it is `hmac`, `ed25519` or `publicKey`; a `part` name holds no
   `,`, `=`, whitespace or `between` character (`,`, a space or `;`), and no `prefix` sits beside it; every header name
   (a webhook's, a send's, a wait's, `http.headers` keys) is one lowercase HTTP token; a
   `challenge` echoes a top-level body key where its `when` compares a body `path` (`equals` or `in`), or a query
