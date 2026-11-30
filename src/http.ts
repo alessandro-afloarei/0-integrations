@@ -117,6 +117,9 @@ const isErrorResponse = (answer: Response) => {
   }
 };
 
+/** A URL as the parser reads it, or null: never asked of `URL.canParse` first, which, run hot, can accept a one-byte string
+ * the parser then refuses with an error that names it (Node 22). */
+const parsedUrl = (text: string, base?: URL) => { try { return new URL(text, base); } catch { return null; } };
 const MAX_REDIRECTS = 5;
 /** A GET or a HEAD: safe, and holding no body (RFC 9110). */
 const bodiless = (method: string) => method === 'GET' || method === 'HEAD';
@@ -137,7 +140,7 @@ function redirectTarget(url: URL, method: string, status: number, read: () => st
   if (![301, 302, 303, 307, 308].includes(status)) return null;
   const keepsRequest = status === 307 || status === 308 || (bodiless(method) && (status === 301 || status === 302 || status === 303));
   const location = read();
-  const next = location !== null && URL.canParse(location, url.href) ? new URL(location, url) : null;
+  const next = location === null ? null : parsedUrl(location, url);
   if (next === null) return null;
   const userinfo = next.username !== '' || next.password !== '';
   if (next.origin === url.origin && !userinfo) return keepsRequest ? next : null;
@@ -759,7 +762,7 @@ export function createClient(entry: Entry, input: HttpOptions, beforeSave = fals
     const linkIn = (response: ProviderResponse, at: Path | true) => {
       const data = responseJson(entry, response);
       const link = at === true ? data : readPath(data, at);
-      if (typeof link !== 'string' || !URL.canParse(link) || !/^https?:$/u.test(new URL(link).protocol)) throw new ProviderHttpError('invalid_response', response.status, 'link_missing');
+      if (typeof link !== 'string' || !/^https?:$/u.test(parsedUrl(link)?.protocol ?? '')) throw new ProviderHttpError('invalid_response', response.status, 'link_missing');
       return link;
     };
     let url = start;

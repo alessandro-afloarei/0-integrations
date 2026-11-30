@@ -1539,6 +1539,31 @@ describe('a linked download reads its link from the answer and fetches it bare, 
     expect([w.reads.token, http.calls.length]).toEqual([1, 1]);
   });
 
+  /** A link whose host is the token's UTF-8 read one byte a character, which the URL parser refuses; `URL.canParse` run
+   * hot first, as a busy server runs it, when it may accept what the parser then refuses with an error naming it. */
+  const RAW = Buffer.from(`https://秘密${TOKEN}.cdn.test/f.bin`, 'utf8').toString('latin1');
+  const hot = () => {
+    for (let n = 0; n < 200_000; n++) { URL.canParse(`https://warm.test/${String(n)}`); URL.canParse(`/${String(n)}`, 'https://warm.test/'); }
+  };
+
+  it('hostile: a link the URL parser refuses, read once URL.canParse runs hot, is invalid_response link_missing and no error names it: one token read and one request', async () => {
+    hot();
+    const w = world({ s3_file: RAW });
+    const error = await call(w).catch((caught: unknown) => caught);
+    expect(error).toMatchObject({ code: 'invalid_response', detail: 'link_missing' });
+    expect([w.reads.token, w.http.calls.length, carried(error).includes(TOKEN), Object.hasOwn(error as object, 'input')]).toEqual([1, 1, false, false]);
+  });
+
+  it("hostile: a download's Location the URL parser refuses, once URL.canParse runs hot, is the 302 it is and no error names it: one token read and one request", async () => {
+    hot();
+    const w = world({});
+    const http = fakeFetch([{ url: /./u, respond: () => new Response(null, { status: 302, headers: { location: RAW } }) }]);
+    const plain = defineProvider({ ...keyed, operations: { 'assets.download': { path: download.path, result: 'bytes', params: download.params } } });
+    const error = await call({ ...w, http }, plain).catch((caught: unknown) => caught);
+    expect(error).toMatchObject({ code: 'request_failed', status: 302 });
+    expect([w.reads.token, http.calls.length, carried(error).includes(TOKEN), Object.hasOwn(error as object, 'input')]).toEqual([1, 1, false, false]);
+  });
+
   it('hostile: a link answered after five same-origin redirects is past the hops: request_failed redirect_refused, one token read, six requests, the link never fetched', async () => {
     const w = world({});
     let hops = 0;
