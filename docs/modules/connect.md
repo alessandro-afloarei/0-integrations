@@ -74,7 +74,8 @@ name), the plain values to keep (the plain fields by name, and what the entry's 
 it), and the account `{ id, name }`, which is `null` only for an entry whose `identify` names no id. The app owns nonce
 validation, the registered redirect URI, verifier storage and sealing the secret. **Never send the start's
 `codeVerifier` to the browser:** keep it on the server and redirect with `url` alone. Blank OAuth states and missing
-required verifiers are refused.
+required verifiers are refused. A callback that arrives as a POST (`authorizeParams: { response_mode: 'form_post' }`)
+is a cross-site POST: a `SameSite=Lax` cookie is not sent on it, so the app keeps its `state` where such a POST can read it.
 
 A key provider's connect is a form, then one call:
 
