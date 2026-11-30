@@ -15,10 +15,11 @@ export const drift = defineProvider({
   id: 'drift', name: 'Drift', docs: `${ref}/authentication-and-scopes`,
   categories: ['support'],
   fields: [{ name: 'accessToken', title: 'Access token', secret: true,
-    help: "For your own Drift account: Drift's token for an app installed to your own organization, under Install App to Drift on dev.drift.com. Give the app the conversation_read and conversation_write scopes; the token reaches everything its scopes allow." }],
+    help: "For your own Drift account: the token won't work for anybody else, and an app other organizations install connects with the OAuth 2 sign-in. Drift's token for an app installed to your own organization, under Install App to Drift on dev.drift.com. Give the app the conversation_read and conversation_write scopes; the token reaches everything its scopes allow." }],
   auth: [{ kind: 'oauth2', authorizeUrl: 'https://dev.drift.com/authorize', tokenUrl: 'https://driftapi.com/oauth2/token',
     authorizeParams: { response_type: 'code' },
     help: "An admin of the Drift organization connects it. It reaches everything the app's scopes allow, set on the app's OAuth & Permissions page." },
+  // No read names the organization but one that carries the token in its body: a token connection has no account id.
   { kind: 'key', identify: { request: { base: 'list', path: '/conversations/list', query: { limit: '1' } } } }],
   // The app's scopes are chosen on its OAuth & Permissions page, not in the authorize request.
   scopes: { default: [] },
