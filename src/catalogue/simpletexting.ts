@@ -1,9 +1,9 @@
 import { defineProvider } from '../catalogue.js';
 
-/** SimpleTexting API v2: the account's API token as Bearer. `/api/tenant` names only the account's email, so a sign-in
- * only checks the token and a connection has no account id. No page states a rate limit or an error code. Sends spend
- * the account's credits, and a contact joining a list can start its autoresponders, which no parameter stops: no send,
- * contact create or update is here (https://help.simpletexting.com/en/articles/2637970-setting-up-autoresponders). */
+/** SimpleTexting API v2, by approval and on a paid plan (https://simpletexting.com/api/): the token as Bearer. The
+ * tenant read names only the account's email: a connection has no account id. No page states a rate limit or error.
+ * A send spends credits and a contact joining a list can start its autoresponders, which no parameter stops: no send,
+ * contact create or update (https://help.simpletexting.com/en/articles/2637970-setting-up-autoresponders). */
 const ref = 'https://api-doc.simpletexting.com/#operation';
 const size = { size: { in: 'query', type: 'integer', description: 'Results a page: 50 by default, at most 500.' } } as const;
 // A contact must have a phone number; it "can also hold … first name, last name, and email address".
@@ -16,7 +16,7 @@ export const simpletexting = defineProvider({
   id: 'simpletexting', name: 'SimpleTexting', docs: 'https://api-doc.simpletexting.com/#section/Authentication',
   categories: ['marketing'],
   fields: [{ name: 'apiToken', title: 'API token', secret: true,
-    help: 'Shown under Settings, API (Settings is open to account owners and managers). SimpleTexting\'s API is by approval only: an account with no token there requests access from SimpleTexting support, describing its use case (https://help.simpletexting.com/en/articles/1040620-can-i-try-your-api). The token is the account\'s one API key: besides these reads it sends texts and campaigns, which spend the account\'s credits, adds, changes and deletes contacts and lists, uploads and deletes media and manages webhooks. It also signs the account\'s webhooks.' }],
+    help: 'For your own SimpleTexting account: its API terms bar distributing or sublicensing API access to third parties. Shown under Integrations, API & Webhooks (Developer Tools); older help pages place it under Settings, API, which only account owners and managers open. SimpleTexting\'s API is by approval only and for paid plans (a free account may ask for testing access): an account with no token asks SimpleTexting support for access, with a complete user profile (contact number, time zone, physical address, website), a description of its use case and a written acceptance of SimpleTexting\'s terms, and its compliance team usually reviews it within 1 to 2 business days (https://simpletexting.com/api/). The token is the account\'s one API key: besides these reads it reads the account\'s messages, sends texts and campaigns, which spend the account\'s credits, adds, changes and deletes contacts and lists, uploads and deletes media and manages webhooks. It also signs the account\'s webhooks.' }],
   auth: [{ kind: 'key' }],
   http: { baseUrl: 'https://api-app2.simpletexting.com/v2' },
   identify: { request: { path: '/api/tenant' } },
