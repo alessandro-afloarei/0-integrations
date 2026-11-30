@@ -18,7 +18,7 @@ export const shippo = defineProvider({
   // The access token "never expires" and has no refresh; the terms (https://goshippo.com/terms) render no text to read.
   auth: [{ kind: 'oauth2', authorizeUrl: 'https://goshippo.com/oauth/authorize', tokenUrl: 'https://goshippo.com/oauth/access_token',
     authorizeParams: { response_type: 'code' },
-    help: 'Shippo gives an app its client only after a partner request to its sales team, with every callback URL registered in advance. You may be asked to register or sign in to a Shippo account and to add billing details. Its only scope gives the app full access to your Shippo account: it can also buy labels and batches, request label refunds, schedule pickups, register tracking that costs per tracking number, and manage webhooks and carrier accounts.' }],
+    help: 'Shippo gives an app its client only after a partner request to its sales team, with every callback URL registered in advance. You may be asked to register or sign in to a Shippo account and to add billing details. Its only scope gives the app full access to your Shippo account: it can also buy labels and batches (a label linked to an order can email its recipient tracking updates), request label refunds, schedule pickups, register tracking that costs per tracking number, and manage webhooks and carrier accounts.' }],
   scopes: { default: ['*'] },
   // "All API requests made on behalf of another Shippo user require API version 2018-02-08 or higher". Limits are per
   // minute and a 429 says no wait: https://docs.goshippo.com/api-concepts/rate-limits
