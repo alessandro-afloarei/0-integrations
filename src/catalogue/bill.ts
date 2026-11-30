@@ -6,8 +6,11 @@ import { defineProvider } from '../catalogue.js';
  * logins an hour per developer key, shared by all its connections: https://developer.bill.com/docs/api-rate-limits */
 const ref = 'https://developer.bill.com/reference';
 const max = { max: { in: 'query', type: 'integer', description: 'Results a page: 20 by default, at most 100.' } } as const;
+const filterForm = '`{field}:{op}:{value}`, several joined by commas (`updatedTime:gte:"2026-09-01"`); `op` is eq, ne, gt, gte, lt, lte, in, nin or sw.';
 /** A later page sets no `filters` or `sort`: its `nextPage` value stands for the search. */
-const searched = { ...max, filters: { in: 'query', type: 'string', firstPage: true }, sort: { in: 'query', type: 'string', firstPage: true } } as const;
+const searched = { ...max, filters: { in: 'query', type: 'string', firstPage: true, description: filterForm },
+  sort: { in: 'query', type: 'string', firstPage: true,
+    description: '`{field}:{asc|desc}`, several joined by commas, applied in order; ascending by default.' } } as const;
 const customer = { id: 'string', name: 'string', email: 'string', 'companyName?': 'string', 'archived?': 'boolean',
   'invoiceCurrency?': 'string', 'createdTime?': 'string', 'updatedTime?': 'string' } as const;
 const invoice = { id: 'string', 'invoiceNumber?': 'string', 'invoiceDate?': 'string', 'dueDate?': 'string', 'customerId?': 'string',
@@ -30,21 +33,22 @@ export const bill = defineProvider({
   // A later page sends no filter or sort (`firstPage`): https://developer.bill.com/docs/search-op-with-lists
   paging: { page: { kind: 'cursor', next: 'nextPage', send: { query: 'page' } } },
   operations: {
-    'customers.list': { docs: `${ref}/listcustomers`, path: '/v3/customers', paging: 'page', records: 'results', params: searched,
+    'customers.list': { docs: `${ref}/listcustomers`, path: '/v3/customers', paging: 'page', records: 'results',
+      params: { ...searched, filters: { ...searched.filters, description: `${filterForm} \`name:fz:<words>\` matches names loosely and does not page.` } },
       result: { results: [customer] } },
     'customers.get': { docs: `${ref}/getcustomer`, path: '/v3/customers/{customerId}',
       params: { customerId: { in: 'path', type: 'string', required: true, description: 'The customer\'s id, beginning with `0cu`.' } }, result: customer },
-    'invoices.list': { docs: `${ref}/listinvoices`, path: '/v3/invoices', paging: 'page', records: 'results', params: max,
+    'invoices.list': { docs: `${ref}/listinvoices`, path: '/v3/invoices', paging: 'page', records: 'results', params: searched,
       result: { results: [invoice] } },
     'invoices.get': { docs: `${ref}/getinvoice`, path: '/v3/invoices/{invoiceId}',
       params: { invoiceId: { in: 'path', type: 'string', required: true, description: 'The invoice\'s id, beginning with `00e`.' } }, result: invoice },
     'chartOfAccounts.list': { docs: `${ref}/listclassificationchartofaccounts`, path: '/v3/classifications/chart-of-accounts', paging: 'page',
-      records: 'results', params: max,
+      records: 'results', params: searched,
       result: { results: [{ id: 'string', 'name?': 'string', 'archived?': 'boolean', 'parentId?': 'string', 'updatedTime?': 'string' }] } },
-    'bills.list': { docs: `${ref}/listbills`, path: '/v3/bills', paging: 'page', records: 'results', params: max, result: { results: [billRecord] } },
+    'bills.list': { docs: `${ref}/listbills`, path: '/v3/bills', paging: 'page', records: 'results', params: searched, result: { results: [billRecord] } },
     'bills.get': { docs: `${ref}/getbill`, path: '/v3/bills/{billId}',
       params: { billId: { in: 'path', type: 'string', required: true, description: 'The bill\'s id, beginning with `00n`.' } }, result: billRecord },
-    'items.list': { docs: `${ref}/listclassificationitems`, path: '/v3/classifications/items', paging: 'page', records: 'results', params: max,
+    'items.list': { docs: `${ref}/listclassificationitems`, path: '/v3/classifications/items', paging: 'page', records: 'results', params: searched,
       result: { results: [{ id: 'string', 'name?': 'string', 'type?': 'string', 'price?': 'number', 'archived?': 'boolean', 'updatedTime?': 'string' }] } },
   },
 });
