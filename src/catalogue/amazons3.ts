@@ -16,7 +16,7 @@ export const amazons3 = defineProvider({
     'eu-central-1', 'eu-west-1', 'eu-west-2', 'eu-south-1', 'eu-west-3', 'eu-south-2', 'eu-north-1', 'eu-central-2',
     'il-central-1', 'mx-central-1', 'me-south-1', 'me-central-1', 'sa-east-1', 'us-gov-east-1', 'us-gov-west-1'],
   help: "The bucket's region, as in <bucket>.s3.<region>.amazonaws.com." },
-  { name: 'bucket', title: 'Bucket', help: "The bucket's name. A name holding a dot (.) cannot connect: its host's certificate does not match it. Nor can a directory bucket (S3 Express One Zone)." },
+  { name: 'bucket', title: 'Bucket', help: "The bucket's name. A name holding a dot (.) cannot connect: its host's certificate does not match it. Nor can a directory bucket (S3 Express One Zone). Nor can an older bucket whose name holds a capital letter or an underscore." },
   { name: 'accessKeyId', title: 'Access key ID', help: 'The access key ID of an IAM user made for this app alone.' },
   { name: 'secretAccessKey', title: 'Secret access key', secret: true,
     help: "Its secret access key. Give that IAM user a policy that allows s3:ListBucket on this bucket and nothing else: the app only lists the bucket's objects, and that permission does not open them. A key with s3:GetObject can download them, and your account's root user has complete access to every bucket and setting, so never use its key. AWS advises a role, not an IAM user's key, for another company's service; replace this key when needed." }],
