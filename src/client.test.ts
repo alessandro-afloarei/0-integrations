@@ -5,6 +5,7 @@ import { HTTPError } from 'ky';
 import { afterEach, expect, test, vi } from 'vitest';
 import { defineProvider, type Entry, type Paging } from './catalogue.js';
 import { helpscout } from './catalogue/helpscout.js';
+import { shopify } from './catalogue/shopify.js';
 import { client, type ClientOptions } from './client.js';
 import { ProviderHttpError } from './errors.js';
 import { fakeFetch, fakeProvider, sequence } from './testing.js';
@@ -185,6 +186,15 @@ test("Help Scout's create keeps a thread's `draft` as given, so a call that save
   await client(helpscout, { token: 'k', fetch: fake.fetch }).conversations.create({ subject: 'Hi', type: 'email', mailboxId: 1,
     status: 'active', customer: { email: 'ana@example.test' }, threads: [{ type: 'reply', text: 'Hello', draft: true }] });
   expect(JSON.parse(fake.calls[0]?.body ?? '{}')).toMatchObject({ threads: [{ type: 'reply', text: 'Hello', draft: true }] });
+});
+
+test("Shopify's 200 holding `errors` fails: THROTTLED is rate_limited, and ACCESS_DENIED beside an empty page is no empty shop", async () => {
+  const errors = (code: string, data: unknown) => json({ errors: [{ message: code, extensions: { code } }], data });
+  const page = { products: { nodes: [], pageInfo: { hasNextPage: false } } };
+  const walk = (respond: () => Response) => client(shopify, { token: 't', values: { shop: 'acme' }, fetch: fakeFetch([{ url: /https:/, respond }]).fetch })
+    .products.list({ first: 5 }).next();
+  await expect(walk(errors('THROTTLED', null))).rejects.toMatchObject({ code: 'rate_limited', status: 200, detail: 'THROTTLED' });
+  await expect(walk(errors('ACCESS_DENIED', page))).rejects.toMatchObject({ code: 'request_failed', status: 200, detail: 'ACCESS_DENIED' });
 });
 
 test('hostile: an own `__proto__` key beside a literal is read by the declared keys only', async () => {

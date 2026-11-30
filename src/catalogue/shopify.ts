@@ -15,6 +15,8 @@ export const shopify = defineProvider({
   scopes: { default: ['read_products'] },
   http: { baseUrl: 'https://{shop}.myshopify.com/admin/api/2026-10/graphql.json', host: '*.myshopify.com' },
   identify: { request: { graphql: 'query Shop { shop { id name } }' }, id: 'data.shop.id', name: 'data.shop.name' },
+  // A 200 can hold `errors`, its code at `extensions.code`: https://shopify.dev/docs/api/admin-graphql/latest#200-ok
+  errors: { detail: 'errors.0.extensions.code', failed: { path: 'errors.0' }, rules: [{ when: { detail: 'THROTTLED' }, code: 'rate_limited' }] },
   paging: { products: { kind: 'cursor', next: 'data.products.pageInfo.endCursor', more: 'data.products.pageInfo.hasNextPage', send: { variables: 'after' } } },
   operations: {
     'products.list': { docs: 'https://shopify.dev/docs/api/admin-graphql/latest/queries/products', kind: 'read', paging: 'products', records: 'data.products.nodes',
