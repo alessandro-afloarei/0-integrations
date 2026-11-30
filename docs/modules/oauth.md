@@ -42,10 +42,10 @@ refresh and a revoke read it wherever an OAuth 2 URL names it (every OAuth 2 URL
 `refreshGrant` and `revokeGrant` take `values: { appHost }`; wherever such a value fills a URL, one that is not exactly
 one of the choices is `base_host_refused` before the client secret or a token is read (Intercom declares no revoke: its
 `revokeGrant` sends nothing). Such a chosen host may also stand beside the API host the token answer names: Zoho Books'
-`accountsHost` fills its authorize and token URLs, and its `apiDomain`, read from the token answer, its base; a refresh
-takes `values: { accountsHost, apiDomain }` and posts to the kept data centre. An entry's `send` (`Zoho-oauthtoken
-{token}`, or Basic) is how a call and a request revoke carry the access token; the exchange, a refresh and an RFC 7009
-revoke never carry it. `exchangeCode`, `refreshGrant` and
+`accountsHost` fills its token URL (its consent is on accounts.zoho.com), and its `apiDomain`, read from the token
+answer, its base; a refresh takes `values: { accountsHost, apiDomain }` and posts to the kept data centre. An entry's
+`send` (`Zoho-oauthtoken {token}`, or Basic) is how a call and a request revoke carry the access token; the exchange, a
+refresh and an RFC 7009 revoke never carry it. `exchangeCode`, `refreshGrant` and
 `revokeGrant` default `fetch` to `guardedFetch` for an entry whose host is typed, else the global one. The exchange, a
 refresh and an RFC 7009 revoke never follow a redirect (a 3xx is `request_failed`); a revoke by request is an ordinary
 call, which follows a redirect only on the same origin, never to another host. A `client` revoke (GitHub's
