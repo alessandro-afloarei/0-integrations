@@ -433,7 +433,7 @@ const STORAGE_GUARD = "in a `storage` entry a literal is a guard: its parameter 
 const STORAGE_DOWNLOAD = "a `storage` operation id ending in `.download` exactly when its `result` is `'bytes'`: a download hands the caller a file's bytes, and nothing else does";
 const STORAGE_DELETE = "no `storage` operation that deletes (`kind: 'delete'` or `method: 'DELETE'`): a delete destroys someone's data";
 const STORAGE_ACT_AS = "no `dropbox-api-select-user`, `dropbox-api-select-admin` or `as-user` header in a `storage` entry, in `http.headers` or as a `header` parameter: no request acts as another user or as an admin";
-const ECOMMERCE_READS = "an `ecommerce` entry declares reads only: no `kind: 'write'` or `'delete'`, a path operation's method `GET`, `HEAD`, or `POST` declared `kind: 'read'`, and a GraphQL operation declared `kind: 'read'` whose text begins with a query (`query` or `{`: never a mutation, a subscription or a fragment first)";
+const ECOMMERCE_READS = "an `ecommerce` entry declares reads only: each operation's verb, its id after the last dot, a read's (`list`, `get` or `search`), no `kind: 'write'` or `'delete'`, a path operation's method `GET`, `HEAD`, or `POST` declared `kind: 'read'`, and a GraphQL operation declared `kind: 'read'` whose text begins with a query (`query` or `{`: never a mutation, a subscription or a fragment first)";
 const ECOMMERCE_RESULT = "a `result` on every `ecommerce` operation, an object or a list with no `'unknown'` in it: without one, or with a part left unread, a buyer's data could reach the caller whole, and a file (a label, an invoice) carries an address";
 const ECOMMERCE_CONTACT = "no `ecommerce` result key outside `customers.list` and `customers.get`, at any depth, whose words (`keyWords`: split on `_`, `-`, any other mark and a change of case or between letters and digits, lowercased, `?` dropped, a plural read as its singular) name a buyer's contact (`CONTACT_WORDS`), or a name or a place (`PERSON_PARTS`) in or below a key naming a person (`PERSON_WORDS`): a buyer's contact is declared on the customers reads alone";
 const ECOMMERCE_NEVER = "no `ecommerce` result key, at any depth, whose words name a card, a PIN, a place or an access link or token (`NEVER_WORDS`, but a page's token: a key of `PAGING_WORDS` and `token` alone, a paging word in it or in the key above), that is exactly `hash`, or whose last word is a link (`LINK_WORDS`), but a product's own page: in a products read, a link whose other words are `PAGE_WORDS`, below keys of `CONTAINER_WORDS` alone";
@@ -805,7 +805,8 @@ const runnable = {
     .some(name => ACT_AS.includes(name.toLowerCase())),
   // A shop's reads alone: nearly every write here moves money or goods, tells a buyer something, or needs a scope that can
   // also publish, reprice or delete. Each answer is declared whole, a buyer's contact on the customers reads alone.
-  [ECOMMERCE_READS]: (entry: Entry) => !sells(entry) || operations(entry).every(op => isRead(op)
+  [ECOMMERCE_READS]: (entry: Entry) => !sells(entry) || Object.entries(entry.operations ?? {}).every(([id, op]) => isRead(op)
+    && ['list', 'get', 'search'].includes(id.slice(id.lastIndexOf('.') + 1))
     && ('graphql' in op ? QUERY_FIRST.test(op.graphql) : ['GET', 'HEAD', 'POST'].includes(op.method ?? 'GET'))),
   [ECOMMERCE_RESULT]: (entry: Entry) => !sells(entry) || operations(entry).every(op => typeof op.result === 'object' && !holdsUnknown(op.result)),
   [ECOMMERCE_CONTACT]: (entry: Entry) => !sells(entry) || contactKeys(entry).length === 0,
@@ -1608,6 +1609,10 @@ test.each<[Rule, Entry]>([
     ...(['mutation P { productCreate { id } }', '  mutation { productCreate { id } }', '# a read\nmutation P { productCreate { id } }', ', mutation { a { id } }',
       'subscription S { orders { id } }', 'fragment F on Product { id } mutation P { productCreate { ...F } }', 'queryP { products { id } }']
       .map(graphql => ({ 'products.list': { docs: 'https://k.test/docs/p', graphql, kind: 'read', result: { products: [{ id: 'string' }] } } } as const))),
+    // A write named by its verb, declared a read: the verb after the last dot is a read's.
+    ...(['orders.cancel', 'orders.create', 'returns.approve'] as const).map(id => ({ [id]: { docs: 'https://k.test/docs/o', method: 'POST', path: '/o/{id}/act',
+      kind: 'read', json: true, params: idParam, result: { id: 'string' } } } as const)),
+    { 'orders.cancel': { docs: 'https://k.test/docs/o', path: '/o/{id}/cancel', kind: 'read', params: idParam, result: { id: 'string' } } },
   ] as const).map((operations): [Rule, Entry] => [ECOMMERCE_READS, defineProvider({ ...sold, operations })]),
   ...([
     { 'orders.list': { docs: 'https://k.test/docs/o', path: '/o' } },
