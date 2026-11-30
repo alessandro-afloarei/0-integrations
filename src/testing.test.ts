@@ -169,9 +169,14 @@ describe('fakeProvider', () => {
       http: { baseUrl: 'https://api.storepath.test/{storeId}' }, operations: { 'items.list': { path: '/items', result: [{ id: 'integer' }] } } });
     expect(kitValues(pathed)).toEqual({ storeId: 'kit-storeId' });
     const http = fakeFetch(fakeProvider(pathed, { key: 'k', values: kitValues(pathed) }));
+    const tokenAnswers: unknown[] = [];
+    const fetch: typeof http.fetch = async (input, init) => { const response = await http.fetch(input, init);
+      if (http.calls.at(-1)?.url === 'https://login.storepath.test/token') tokenAnswers.push(await response.clone().json());
+      return response; };
     const codeVerifier = await consent(pathed, http.fetch);
     const connected = await finishConnect(pathed, { client: { clientId: 'kit-client', clientSecret: 'kit-secret' }, code: 'kit-code', redirectUri,
-      codeVerifier, fetch: http.fetch, onRevokeFailed: () => undefined });
+      codeVerifier, fetch, onRevokeFailed: () => undefined });
+    expect(tokenAnswers).toMatchObject([{ user_id: 'kit-storeId', store_id: 'kit-storeId' }]);
     expect(connected).toMatchObject({ values: { storeId: 'kit-storeId' }, account: { id: 'kit-storeId' } });
     await expect(client(pathed, { token: 'k', values: connected.values, fetch: http.fetch }).items.list()).resolves.toEqual([{ id: 1 }]);
     expect(http.calls.at(-1)?.url).toBe('https://api.storepath.test/kit-storeId/items');
