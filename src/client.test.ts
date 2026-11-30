@@ -1549,6 +1549,14 @@ test("a HEAD sends no framing header: an app's or a call's content-length and tr
     .toEqual([['HEAD', undefined, undefined, 0], ['HEAD', undefined, undefined, 0]]);
 });
 
+test.each(['GET', 'DELETE', 'POST'] as const)("a %s that sends no body sends no framing header: an app's or a call's content-length and transfer-encoding are dropped", async method => {
+  const framing = { 'content-length': '5', 'transfer-encoding': 'chunked' };
+  const fake = fakeFetch([{ url: /https:/, respond: () => Response.json({}) }]);
+  await client(metadata as Entry, { token: 'k', headers: framing, fetch: fake.fetch }).request('/o/a', { method, headers: framing });
+  expect(fake.calls.map(call => [call.method, call.headers['content-length'], call.headers['transfer-encoding'], call.bytes.length]))
+    .toEqual([[method, undefined, undefined, 0]]);
+});
+
 test('a records list is optional or required as its declared key reads it, a key holding a dot included', async () => {
   // One key `a.items?`: a page without it has no records.
   expect(await sparseWalk('a.items', { 'a.items?': [{ id: 'string' }], 'nextPageToken?': 'string' }, 'cursor', [['t', { 'a.items': [{ id: 'a' }] }], [undefined, {}]]))

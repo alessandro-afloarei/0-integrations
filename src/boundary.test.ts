@@ -561,6 +561,16 @@ describe('what a step sends is what it read once, and checked, before a secret',
       .toEqual({ token: 1, sent: [['HEAD', 0, sha256(''), undefined]] });
   });
 
+  it("a signed GET given the app's content-length and transfer-encoding sends neither and signs neither: one secret read and one request", async () => {
+    const http = fakeFetch([{ url: /./u, respond: () => new Response('<R/>', { headers: { 'content-type': 'application/xml' } }) }]);
+    const { reads, token } = counting();
+    const api = client(signed, { token, values: signedValues, headers: { 'content-length': '5', 'transfer-encoding': 'chunked' }, fetch: http.fetch });
+    await api.request('/a');
+    expect({ ...reads, sent: http.calls.map(sent => [sent.method, sent.headers['content-length'], sent.headers['transfer-encoding'],
+      /SignedHeaders=([^,]+)/u.exec(sent.headers.authorization ?? '')?.[1]]) })
+      .toEqual({ token: 1, sent: [['GET', undefined, undefined, 'host;x-amz-content-sha256;x-amz-date']] });
+  });
+
   it("a call's headers read through a getter are read once and sent as read: one token read and one request", async () => {
     const http = answering();
     const { reads, token } = counting();

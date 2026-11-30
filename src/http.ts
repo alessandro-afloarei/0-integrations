@@ -782,9 +782,9 @@ export function createClient(entry: Entry, input: HttpOptions, beforeSave = fals
     else if (file !== undefined) headers.set('content-type', file.type || 'application/octet-stream');
     else if (json !== undefined && !headers.has('content-type')) headers.set('content-type', 'application/json');
     // A file's body says its length, which a fetch that sees only a Request's stream cannot read (`guardedFetch`), and
-    // that alone: an app's or a call's `transfer-encoding` beside it would frame one request two ways. A HEAD, which
-    // sends no body, says neither.
-    if (body instanceof Blob || method === 'HEAD') {
+    // that alone: an app's or a call's `transfer-encoding` beside it would frame one request two ways. A request that
+    // sends no body says neither.
+    if (body instanceof Blob || body === undefined) {
       if (body instanceof Blob) headers.set('content-length', String(body.size)); else headers.delete('content-length');
       headers.delete('transfer-encoding');
     }

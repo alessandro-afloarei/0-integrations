@@ -5,6 +5,7 @@
 Nothing here is released yet.
 
 - New: `client(entry, { timeoutMs })` sets each attempt's timeout for that client.
+- Fixed: a request that sends no body sends no `content-length` or `transfer-encoding`: an app's or a call's own is dropped, as a HEAD's already was.
 - Breaking: `client()` and `tokenSource()` each read the connection's `values` once, when built: an object the app
   changes later changes nothing either sends, so a renewal's secret never goes to a host the calls do not use. A value
   `tokenSource` does not declare is refused when it is built.
