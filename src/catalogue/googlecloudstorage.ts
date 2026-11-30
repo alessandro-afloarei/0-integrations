@@ -25,6 +25,7 @@ export const googlecloudstorage = defineProvider({
   // "If this is the last page of results, then no continuation token is returned."
   paging: { pageToken: { kind: 'cursor', next: 'nextPageToken', send: { query: 'pageToken' } } },
   // Each list walks its pages: "Note that the next page may be empty.", and no page says an empty page carries `items`.
+  // A walk returns its records alone, so `delimiter`'s folder names, a second list (`prefixes`), are left out.
   operations: {
     'buckets.list': { docs: `${ref}/buckets/list`, path: '/b', paging: 'pageToken', records: 'items',
       params: { project: { in: 'query', type: 'string', required: true, description: 'The id of the project whose buckets are listed.' },
@@ -34,9 +35,8 @@ export const googlecloudstorage = defineProvider({
         'updated?': 'string' }], 'nextPageToken?': 'string' } },
     'objects.list': { docs: `${ref}/objects/list`, path: '/b/{bucket}/o', paging: 'pageToken', records: 'items',
       params: { ...bucket, prefix: { in: 'query', type: 'string', description: 'Only objects whose names begin with this prefix.' },
-        delimiter: { in: 'query', type: 'string', description: 'With `/`, a directory-like listing: deeper names are left out, their prefixes in `prefixes`.' },
         maxResults: { in: 'query', type: 'integer', description: 'At most this many entries a page.' } },
-      result: { 'items?': [object], 'prefixes?': ['string'], 'nextPageToken?': 'string' } },
+      result: { 'items?': [object], 'nextPageToken?': 'string' } },
     'objects.get': { docs: `${ref}/objects/get`, path: '/b/{bucket}/o/{object}', params: named, result: object },
     'objects.download': { docs: `${ref}/objects/get`, path: '/b/{bucket}/o/{object}',
       params: { ...named, alt: { in: 'query', type: 'media', required: true, description: "The object's data, not its metadata." } },
