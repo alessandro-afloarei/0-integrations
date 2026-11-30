@@ -312,7 +312,7 @@ const onePlain = (entry: Entry, template: string) => /^\{[^{}]+\}$/u.test(templa
 const SIGV4_ACCESS_KEY = "a `sigv4` `accessKey` that is exactly one plain field's placeholder (`{accessKeyId}`): the access key id travels in clear";
 const SIGV4_REGION = "a `sigv4` `region` that is a literal of 1 to 64 of `a–z`, `0–9` and `-`, or exactly one plain field's placeholder (never a secret field or a `save` key)";
 const SIGV4_XML = 'a `sigv4` entry reads its answers as XML: `http.xml: true`';
-const SIGV4_BYTES = "no file's bytes on a `sigv4` entry: no parameter of type `'bytes'`, no `multipart` and no `result: 'bytes'`: a signed download or upload waits";
+const SIGV4_BYTES = "no file's bytes sent on a `sigv4` entry: no parameter of type `'bytes'` and no `multipart`: a signed upload waits";
 /** Every type name a shape holds. */
 const typeNames = (item: Shape): string[] => (typeof item === 'object' ? Object.values(item as Record<string, Shape>).flatMap(typeNames) : typeof item === 'string' ? [item] : []);
 const XML_TEXT = "no `number` in an `xml` entry's `result`, which is an object of one key (the document element) unless it is a `HEAD`'s: XML is read as text, an `integer` or a `boolean` only in its canonical form";
@@ -670,7 +670,7 @@ const runnable = {
       && operations(entry).every(op => Object.entries(op.params ?? {}).every(([name, param]) => !['header', 'query'].includes(param.in) || !amz(name)));
   },
   [SIGV4_XML]: (entry: Entry) => sigv4Of(entry) === undefined || entry.http.xml === true,
-  [SIGV4_BYTES]: (entry: Entry) => sigv4Of(entry) === undefined || operations(entry).every(op => op.result !== 'bytes' && op.multipart !== true
+  [SIGV4_BYTES]: (entry: Entry) => sigv4Of(entry) === undefined || operations(entry).every(op => op.multipart !== true
     && Object.values(op.params ?? {}).every(param => !typeNames(param.type).includes('bytes'))),
   [XML_TEXT]: (entry: Entry) => entry.http.xml !== true || operations(entry).every(op => op.result === undefined || op.result === 'bytes' || ('method' in op && op.method === 'HEAD')
     || (typeof op.result === 'object' && !Array.isArray(op.result) && Object.keys(op.result).length === 1 && !typeNames(op.result).includes('number'))),
@@ -963,6 +963,11 @@ test('an S3 entry comparing text and reading paths without an index passes every
   const good = defineProvider({ ...s3, errors: { detail: 'Error.Code', rules: [{ when: { path: 'Error.Code', equals: 'SlowDown' }, code: 'unavailable' }] },
     paging: { list: { kind: 'cursor', next: 'ListBucketResult.NextContinuationToken', send: { query: 'continuation-token' } } },
     operations: { 'objects.list': { docs: 'https://k.test/docs/list', path: '/?list-type=2', paging: 'list', records: 'ListBucketResult.Contents', result: { ListBucketResult: { Contents: [{ Key: 'string' }] } } } } });
+  expect([entrySchema.safeParse(good).error, Object.keys(runnable).filter(rule => !runnable[rule as Rule](good))]).toEqual([undefined, []]);
+});
+test('a signed download passes every rule: its payload is empty, so no file is hashed', () => {
+  const good = defineProvider({ ...s3, operations: { 'objects.download': { docs: 'https://k.test/docs/get', path: '/{key}', result: 'bytes',
+    params: { key: { in: 'path', type: 'string', required: true, segments: true } } } } });
   expect([entrySchema.safeParse(good).error, Object.keys(runnable).filter(rule => !runnable[rule as Rule](good))]).toEqual([undefined, []]);
 });
 test('a `sigv4` send fails the schema on an OAuth 2 or a token sign-in, and with a service other than s3', () => {
@@ -1394,7 +1399,7 @@ test.each<[Rule, Entry]>([
   [SIGV4_SIGNED, defineProvider({ ...s3, paging: { list: { kind: 'cursor', next: 'R.Next', send: { query: 'X-Amz-Date' } } } })],
   [SIGV4_XML, defineProvider({ ...s3, http: key.http })],
   // Its payload hash would read the file before it is sent.
-  ...([{ 'objects.get': { path: '/a', result: 'bytes' } }, { 'objects.create': { method: 'POST', kind: 'write', path: '/a', result: { R: 'string' },
+  ...([{ 'objects.create': { method: 'POST', kind: 'write', path: '/a', result: { R: 'string' },
     params: { file: { in: 'body', type: 'bytes', required: true } } } },
   { 'objects.create': { method: 'POST', kind: 'write', path: '/a', multipart: true, result: { R: 'string' }, params: { name: { in: 'form', type: 'string', required: true } } } }] as const)
     .map((operations): [Rule, Entry] => [SIGV4_BYTES, defineProvider({ ...s3, operations })]),

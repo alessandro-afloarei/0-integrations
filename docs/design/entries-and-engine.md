@@ -457,7 +457,8 @@ type TokenRequest = { url: Template; body: Record<string, Template>; json?: true
     chooses (a bucket) takes one DNS label: a value holding `.` is `base_value_invalid` before the secret is read. The
     access key id, each signature and a session token the app sends (`x-amz-security-token`) are never an error detail. A signed request carries no file: a raw or a multipart
     file body is `request_failed` before it is hashed and before the secret is read, and the table refuses a
-    `'bytes'` parameter, `multipart` and `result: 'bytes'` on a `sigv4` entry (a signed download or upload waits).
+    `'bytes'` parameter and `multipart` on a `sigv4` entry (a signed upload waits); a signed download is a GET whose
+    payload is empty, signed for each attempt, its hop away bare.
     Temporary credentials, the query (pre-signed) form, `UNSIGNED-PAYLOAD` and other services are not declared.
 - `oauth2` states only what differs: PKCE on, the client secret in the body, scopes joined by a space. An entry turns
   PKCE off (`pkce: false`) only where the provider's page states that the server refuses it (Slack's

@@ -1,7 +1,7 @@
 # Providers
 
 Generated from `src/catalogue/` by `pnpm providers`: do not edit. 285 providers: 285 declared, 0 recorded;
-1573 typed operations; webhooks: basic 6, ed25519 1, hmac 92, standard 13, token 13. What waits is in the [waiting list](waiting-list.md).
+1574 typed operations; webhooks: basic 6, ed25519 1, hmac 92, standard 13, token 13. What waits is in the [waiting list](waiting-list.md).
 
 | Provider | Categories | Sign-in | Operations | Webhook | Tier |
 |---|---|---|---|---|---|
@@ -80,7 +80,7 @@ Generated from `src/catalogue/` by `pnpm providers`: do not edit. 285 providers:
 | [Demio](https://api-docs.demio.com/) | meetings | key | events.list, events.get | — | declared |
 | [Deputy](https://developer.deputy.com/docs/using-oauth-20) | hr | OAuth 2, key | employees.list, timesheets.list, timesheets.get, rosters.list, leaveRequests.list, leaveRequests.get, leaveRequests.create, leaveRules.list, locations.list | — | declared |
 | [DevRev](https://developer.devrev.ai/about/authentication) | support | key | works.list, works.get, works.create, works.update, timelineEntries.list, timelineEntries.create, revUsers.list | — | declared |
-| [DigitalOcean Spaces](https://docs.digitalocean.com/reference/api/spaces/) | storage | key | objects.list, objects.get | — | declared |
+| [DigitalOcean Spaces](https://docs.digitalocean.com/reference/api/spaces/) | storage | key | objects.list, objects.get, objects.download | — | declared |
 | [Discord](https://docs.discord.com/developers/reference) | chat | key | — | ed25519 | declared |
 | [Dixa](https://docs.dixa.io/openapi/dixa-api/v1/organization/getorganization) | support | key | conversations.search, conversations.get, conversations.create, messages.list, messages.create, notes.create, endUsers.list | hmac | declared |
 | [Donorbox](https://github.com/donorbox/donorbox-api#make-api-calls-to-donorbox) | finance | key | donors.list, donations.list, plans.list | — | declared |
