@@ -1,7 +1,7 @@
 # Providers
 
-Generated from `src/catalogue/` by `pnpm providers`: do not edit. 292 providers: 292 declared, 0 recorded;
-1599 typed operations; webhooks: basic 6, ed25519 1, hmac 92, standard 13, token 13. What waits is in the [waiting list](waiting-list.md).
+Generated from `src/catalogue/` by `pnpm providers`: do not edit. 293 providers: 293 declared, 0 recorded;
+1605 typed operations; webhooks: basic 6, ed25519 1, hmac 92, standard 13, token 13. What waits is in the [waiting list](waiting-list.md).
 
 | Provider | Categories | Sign-in | Operations | Webhook | Tier |
 |---|---|---|---|---|---|
@@ -68,6 +68,7 @@ Generated from `src/catalogue/` by `pnpm providers`: do not edit. 292 providers:
 | [Cloudinary](https://cloudinary.com/documentation/admin_api#overview) | storage | key | resources.list, resources.get, folders.list, usage.get, folders.create | — | declared |
 | [Superhuman Docs (formerly Coda)](https://docs.superhuman.com/developers/apis/v1#operation/whoami) | docs | key | pages.list, pages.get, pages.create, pages.update, docs.list | — | declared |
 | [Cognism](https://developers.cognism.com/#authentication) | sales | key | contacts.search, contacts.get, accounts.search, accounts.get | — | declared |
+| [commercetools](https://docs.commercetools.com/api/authorization) | ecommerce | token | products.list, products.get, orders.list, orders.get, customers.list, customers.get | — | declared |
 | [Confluence](https://developer.atlassian.com/cloud/confluence/oauth-2-3lo-apps/) | docs | OAuth 2 | pages.list, pages.get, pages.create, pages.update, spaces.list | — | declared |
 | [Connecteam](https://developer.connecteam.com/docs/authentication-1) | hr | key, token | users.list, timeClocks.list, timeActivities.list, timeOffRequests.list, policyTypes.list, schedulers.list, shifts.list | token | declared |
 | [Constant Contact](https://v3.developer.constantcontact.com/api_guide/oauth2-authorization/server-flow) | marketing | OAuth 2 | contactLists.list, contacts.list, contacts.get, contacts.create, emailCampaigns.list, emailCampaigns.get | — | declared |
