@@ -1,6 +1,6 @@
 import { defineProvider } from '../catalogue.js';
 
-/** Front: OAuth 2 (scopes set on the app; an admin authorizes; an app is private to its own instance until Front's team
+/** Front: OAuth 2 (scopes set on the app; an app is private to its own instance until Front's team
  * publishes it: https://dev.frontapp.com/docs/create-and-manage-apps), or an API token. Identify (the company):
  * https://dev.frontapp.com/reference/api-token-details. `messages.create` emails people; `replies.create` reaches the
  * customer. 429: `Retry-After`, https://dev.frontapp.com/docs/rate-limiting. Lists: one page (company-host next). */
@@ -27,7 +27,7 @@ export const front = defineProvider({
     help: 'For your own Front instance: an app for every Front customer connects with the OAuth 2 sign-in, as Front requires. An admin makes the token under Settings, Developers, API Tokens, with Access resources and the read, write and send permissions on the inboxes the app uses.' }],
   // PKCE S256: https://app.frontapp.com/.well-known/oauth-authorization-server
   auth: [{ kind: 'oauth2', authorizeUrl: 'https://app.frontapp.com/oauth/authorize', tokenUrl: 'https://app.frontapp.com/oauth/token',
-    clientAuth: 'basic', authorizeParams: { response_type: 'code' } }, { kind: 'key' }],
+    clientAuth: 'basic', authorizeParams: { response_type: 'code' }, help: 'Only a Front admin can authorize it.' }, { kind: 'key' }],
   scopes: { default: [] },
   http: { baseUrl: 'https://api2.frontapp.com', retry: {} },
   identify: { request: { path: '/me' }, id: 'id', name: 'name' },
