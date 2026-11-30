@@ -30,7 +30,8 @@ export const gocardless = defineProvider({
   scopes: { default: ['read_only'] },
   revoke: { url: 'https://connect.gocardless.com/oauth/revoke', token: ['access'] },
   http: { baseUrl: 'https://api.gocardless.com', headers: { 'gocardless-version': '2015-07-06', accept: 'application/json' },
-    retry: { defaultWaitMs: 60_000 } },
+    // "ratelimit-reset: Thu, 03 May 2018 16:00:00 GMT": the 429 waits until it; with none, the minute window.
+    retry: { defaultWaitMs: 60_000, wait: { header: 'ratelimit-reset', unit: 'httpDate' } } },
   identify: { id: 'tokenAnswer.organisation_id', name: 'tokenAnswer.email' },
   errors: { detail: ['error.errors.0.reason', 'error.type'] },
   // HMAC-SHA256 hex of the raw body in `Webhook-Signature`; a delivery holds several events, each deduped on its
