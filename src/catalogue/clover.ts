@@ -1,9 +1,9 @@
 import { defineProvider } from '../catalogue.js';
 
-/** Clover: OAuth 2 (v2, a high-trust app with its secret), North America only; Clover approves the developer account
- * and an app before it is published in its App Market. The merchant read also holds its owner's `pin` and
- * `unhashedPin`, orders their `customers`, `payments` and `note`; none is declared. Its developer agreement's text is
- * drawn by a script and shows nothing to a plain fetch. A 429 past 16 calls a second per token:
+/** Clover: OAuth 2 (v2, a high-trust app with its secret), in the three regions its pages state; Clover approves the
+ * developer account and an app before it is published in its App Market. The merchant read also holds its owner's
+ * `pin` and `unhashedPin`, orders their `customers`, `payments` and `note`; none is declared. Its developer agreement's
+ * text is drawn by a script and shows nothing to a plain fetch. A 429 past 16 calls a second per token:
  * https://docs.clover.com/dev/docs/api-usage-rate-limits */
 const ref = 'https://docs.clover.com/dev/reference';
 const item = { id: 'string', 'name?': 'string', 'sku?': 'string', 'price?': 'integer', 'priceType?': 'string',
@@ -12,24 +12,31 @@ const order = { id: 'string', 'currency?': 'string', 'total?': 'integer', 'payme
   'createdTime?': 'integer', 'modifiedTime?': 'integer' } as const;
 const customer = { id: 'string', 'firstName?': 'string', 'lastName?': 'string', 'customerSince?': 'integer' } as const;
 const limit = { in: 'query', type: 'integer', description: '100 by default, at most 1000.' } as const;
+// Each region pairs its sign-in host with its API host, which serves the token, the refresh and the calls:
+// https://docs.clover.com/dev/docs/high-trust-app-auth-flow, https://docs.clover.com/dev/docs/making-rest-api-calls
+const webHosts = { 'api.clover.com': 'www.clover.com', 'api.eu.clover.com': 'www.eu.clover.com',
+  'api.la.clover.com': 'www.la.clover.com' } as const;
 
 export const clover = defineProvider({
   id: 'clover', name: 'Clover', docs: 'https://docs.clover.com/dev/docs/high-trust-app-auth-flow',
   categories: ['ecommerce'],
+  fields: [{ name: 'apiHost', title: 'Region', choices: ['api.clover.com', 'api.eu.clover.com', 'api.la.clover.com'], default: 'api.clover.com',
+    help: "The merchant's Clover region: North America (api.clover.com), Europe (api.eu.clover.com) or Latin America (api.la.clover.com).",
+    hosts: { webHost: webHosts } }],
   // The token request and its refresh are JSON; the answer states the token's end as a Unix time (no `expires_in`),
   // so a token is used until it is refused. A refresh token is single use, and Clover limits the number of active
   // refresh tokens an app can have for each merchant (past it, prior tokens become invalid):
   // https://docs.clover.com/dev/docs/refresh-access-tokens
-  auth: [{ kind: 'oauth2', authorizeUrl: 'https://www.clover.com/oauth/v2/authorize', tokenUrl: 'https://api.clover.com/oauth/v2/token',
-    refreshUrl: 'https://api.clover.com/oauth/v2/refresh', json: true,
-    help: 'For a Clover merchant in North America: a merchant elsewhere (Europe, Latin America, Japan) cannot connect, a Payments Plus merchant cannot reach items or orders, and a healthcare merchant in a category Clover restricts cannot install an app that reads customers or inventory. Clover approves the developer\'s account, then reviews an app before it is published in the Clover App Market. The grant holds every permission the app was given, which the merchant approved when installing it (Read or Write for each data category, such as customers, employees, inventory, merchant, orders and payments), not only the reads this connection makes. Each business location is its own merchant and connects on its own.' }],
+  auth: [{ kind: 'oauth2', authorizeUrl: 'https://{webHost}/oauth/v2/authorize', tokenUrl: 'https://{apiHost}/oauth/v2/token',
+    refreshUrl: 'https://{apiHost}/oauth/v2/refresh', json: true,
+    help: 'For a Clover merchant in North America, Europe or Latin America: a merchant in Asia Pacific (Japan among them) cannot connect, since Clover\'s pages state no host for that region, a Payments Plus merchant cannot reach items or orders, and a healthcare merchant in a category Clover restricts cannot install an app that reads customers or inventory. Clover approves the developer\'s account, then reviews an app before it is published in the Clover App Market. The grant holds every permission the app was given, which the merchant approved when installing it (Read or Write for each data category, such as customers, employees, inventory, merchant, orders and payments), not only the reads this connection makes. Each business location is its own merchant and connects on its own.' }],
   scopes: { default: [] },
   // The redirect carries the merchant (`merchant_id`) beside the code; identify proves it on the base:
   // https://docs.clover.com/dev/docs/high-trust-app-auth-flow
   save: { merchant_id: 'callback.merchant_id' },
   // `User-Agent` is required on every call, to identify the application: the library sends its own; an app may send
   // its own on its calls.
-  http: { baseUrl: 'https://api.clover.com/v3/merchants/{merchant_id}',
+  http: { baseUrl: 'https://{apiHost}/v3/merchants/{merchant_id}', host: ['api.clover.com', 'api.eu.clover.com', 'api.la.clover.com', 'www.clover.com', 'www.eu.clover.com', 'www.la.clover.com'],
     headers: { 'user-agent': '0-integrations (https://www.npmjs.com/package/0-integrations)' }, retry: {} },
   identify: { request: {}, id: 'id', name: 'name' },
   // The `X-Clover-Auth` header holds the app's Clover Auth Code key; a message names no delivery id. The first POST to

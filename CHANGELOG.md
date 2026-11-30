@@ -10,6 +10,9 @@ Nothing here is released yet.
   (helpscoutdocs) and marketing (simpletexting). Every entry is `declared`. Smartlead declares its sign-in and its
   signed webhook, and no operation.
 - New: `client(entry, { timeoutMs })` sets each attempt's timeout for that client.
+- New: `hosts` on a chosen field: a region's sign-in host and API host chosen together by one value, never mixed.
+  Clover connects in Europe and Latin America. An app's own entry with two fields that each choose a host is refused,
+  `host_split`.
 - Breaking: every answer but a download is read once and bounded: 256 MiB for a JSON 2xx, 10 MiB for an XML 2xx and
   every error body; past it a 2xx is `invalid_response` and an error is classified by its status and headers alone. An
   error body a retry reads is the one the answer reads, within one timeout.
