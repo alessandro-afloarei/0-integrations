@@ -37,6 +37,7 @@ export const hunter = defineProvider({
       params: { email: { in: 'query', type: 'string', description: 'The person\'s email; with both, linkedin_handle wins.' },
         linkedin_handle: { in: 'query', type: 'string', description: 'The person\'s LinkedIn handle.' } },
       result: { data: person } },
+    // Discover pages "up to a maximum offset of 10,000": a walk reads no further; no page says what answers past it.
     'companies.search': { docs: `${api}#discover`, method: 'POST', path: '/discover', kind: 'read', paging: 'companies',
       records: 'data',
       params: { query: { in: 'body', type: 'string', required: true,
