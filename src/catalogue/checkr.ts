@@ -12,7 +12,7 @@ export const checkr = defineProvider({
   categories: ['hr'],
   auth: [{ kind: 'oauth2', authorizeUrl: 'https://partners.checkr.com/authorize/{clientId}', tokenUrl: 'https://api.checkr.com/oauth/tokens',
     authorizeParams: { response_type: 'code' }, send: { basic: ['{token}', ''] }, reusesGrant: true,
-    help: "Its token is an account-level key for your whole Checkr account, valid until revoked: it can read candidates' birth dates, the last four digits of their SSNs and their driver licence numbers, read reports with their results, and order new background checks." },
+    help: "Only a Checkr user with the Admin role can connect an existing Checkr account. Its token is an account-level key for your whole Checkr account, valid until revoked: it can read candidates' birth dates, the last four digits of their SSNs, their driver licence numbers, postal addresses, mothers' maiden names and adjudications, read reports with their results, and order new background checks." },
     { kind: 'key', fields: [{ name: 'apiKey', title: 'API key', secret: true,
       help: 'For your own Checkr account: its Customer Agreement bars sharing API keys with your service providers unless Checkr approves it in writing.' }],
     send: { basic: ['{apiKey}', ''] } }],

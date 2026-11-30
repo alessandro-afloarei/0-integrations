@@ -16,7 +16,7 @@ export const gusto = defineProvider({
   categories: ['hr'],
   auth: [{ kind: 'oauth2', authorizeUrl: 'https://api.gusto.com/oauth/authorize', tokenUrl: 'https://api.gusto.com/oauth/token',
     json: true, authorizeParams: { response_type: 'code' },
-    help: "It can read employees' dates of birth and home addresses." }],
+    help: "It can read employees' dates of birth and home addresses, and their wage garnishments, such as court-ordered payments for child support or back taxes." }],
   // Assigned at Gusto's review, so none is sent: https://docs.gusto.com/app-integrations/docs/scopes
   scopes: { default: [] },
   // The access token "can no longer be used to make requests nor can it be refreshed":

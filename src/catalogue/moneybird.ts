@@ -27,7 +27,7 @@ export const moneybird = defineProvider({
     help: 'For your own Moneybird account: an app for other people connects with the OAuth 2 sign-in. Tick the sales invoices, documents and settings scopes.' }],
   auth: [{ kind: 'oauth2', authorizeUrl: 'https://moneybird.com/oauth/authorize', tokenUrl: 'https://moneybird.com/oauth/token',
     authorizeParams: { response_type: 'code' },
-    help: 'Its sales invoice permission also lets it send invoices and reminders to your customers, register and delete payments, change, credit, pause and delete invoices, and mark them dubious or uncollectible.' }, { kind: 'key' }],
+    help: 'Only an owner of the Moneybird administration can authorize it. Its sales invoice permission also lets it send invoices and reminders to your customers, register and delete payments, change, credit, pause and delete invoices, mark them dubious or uncollectible, and cancel subscriptions; its documents permission lets it create, change and delete purchase invoices and register payments for them.' }, { kind: 'key' }],
   // The entry declares none of what the OAuth 2 help names: https://developer.moneybird.com/api/sales_invoices
   scopes: { default: ['sales_invoices', 'documents', 'settings'] },
   // Revoking either token ends the authorization.
