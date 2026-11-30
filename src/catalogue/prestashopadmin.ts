@@ -36,7 +36,7 @@ export const prestashopadmin = defineProvider({
         'priceTaxExcluded?': 'number', 'priceTaxIncluded?': 'number', 'visibility?': 'string' } },
     'products.search': { docs: ref, path: '/products/search', paging: 'page',
       params: { phrase: { in: 'query', type: 'string', required: true, description: 'The words to find.' },
-        resultsLimit: { in: 'query', type: 'integer', required: true, description: 'The most results to return, 20 by default.' },
+        resultsLimit: { in: 'query', type: 'integer', required: true, description: 'The most results to return.' },
         isoCode: { in: 'query', type: 'string', required: true, description: 'A currency\'s ISO code (EUR, USD) for the prices.' } },
       result: [{ productId: 'integer', 'name?': 'string', 'priceTaxIncl?': 'number', 'priceTaxExcl?': 'number', 'stock?': 'integer',
         'availableOutOfStock?': 'boolean' }] },
