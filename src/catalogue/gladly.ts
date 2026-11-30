@@ -35,14 +35,16 @@ export const gladly = defineProvider({
     'conversationItems.list': { docs: `${ref}/getConversationItems`, path: '/conversations/{conversationId}/items', params: conversationId,
       result: [{ id: 'string', customerId: 'string', 'conversationId?': 'string', timestamp: 'string',
         'initiator?': { 'id?': 'string', 'type?': 'string' }, content: 'unknown' }] },
-    // Sends the reply to the customer on the item's channel, as the token's user (who is assigned if no one is).
+    // Sends the reply to the customer, on the channel its `content.type` names; a conversation with no agent is
+    // assigned to the token's user.
     'replies.create': { docs: `${ref}/replyToMessage`, method: 'POST', path: '/conversation-items/{itemId}/reply', kind: 'write',
       params: { itemId: { in: 'path', type: 'string', required: true, description: 'The conversation item replied to.' },
         content: { in: 'body', type: { type: 'string', body: 'string', 'bodyPlain?': 'string' }, required: true,
           description: 'type EMAIL, CHAT_MESSAGE, FACEBOOK_MESSAGE, INSTAGRAM_DIRECT, SMS, TWITTER or WHATSAPP; body the text (HTML for EMAIL).' } } },
     // An internal note on the conversation.
     'notes.create': { docs: `${ref}/addNoteToConversation`, method: 'POST', path: '/conversations/{conversationId}/notes',
-      params: { ...conversationId, body: { in: 'body', type: 'string', required: true, description: 'Plain text or rich content.' } } },
+      params: { ...conversationId, content: { in: 'body', type: { body: 'string' }, required: true,
+        description: 'body: plain text or rich content.' } } },
     // Finds customers by one of email, phone number or external id; returns their personal data.
     'customers.search': { docs: `${ref}/findCustomers`, path: '/customer-profiles',
       params: { email: { in: 'query', type: 'string' }, phoneNumber: { in: 'query', type: 'string', description: 'E.164.' },
