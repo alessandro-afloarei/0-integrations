@@ -3,7 +3,7 @@ import { defineProvider } from '../catalogue.js';
 /** SumUp: OAuth 2 for an application any SumUp merchant account registers, then a secret API key for your own account.
  * A connection has no account id: no read names the caller, so identify checks the credential on its memberships. A
  * transaction also carries `user` (the merchant's email), `card_type`, `entry_mode` and, read alone, `card`, `lat`,
- * `lon`, `location` and `links`; the entry declares none of them: https://developer.sumup.com/openapi.json */
+ * `lon`, `location`, `links` and `elv_account` (an IBAN); none is declared: https://developer.sumup.com/openapi.json */
 const ref = 'https://developer.sumup.com/api';
 const transaction = { id: 'string', 'transaction_code?': 'string', 'amount?': 'number', 'currency?': 'string',
   'timestamp?': 'string', 'status?': 'string', 'payment_type?': 'string', 'refunded_amount?': 'number' } as const;
@@ -19,7 +19,7 @@ export const sumup = defineProvider({
   // mobile app's settings. A refresh "may also return a new refresh token".
   auth: [{ kind: 'oauth2', authorizeUrl: 'https://api.sumup.com/authorize', tokenUrl: 'https://api.sumup.com/token',
     authorizeParams: { response_type: 'code' },
-    help: 'The grant only reads: the merchant\'s transactions and transaction history (with each card\'s network and last 4 digits, and where a card reader took the payment), and the user\'s profile details and memberships.' },
+    help: 'The grant only reads: the merchant\'s transactions and transaction history (with each card\'s network and last 4 digits, an ELV card account\'s IBAN, and where a card reader took the payment), and the user\'s profile details and memberships.' },
   { kind: 'key' }],
   scopes: { default: ['transactions.history', 'user.profile_readonly'] },
   http: { baseUrl: 'https://api.sumup.com' },
