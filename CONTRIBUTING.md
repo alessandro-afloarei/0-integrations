@@ -50,7 +50,10 @@ one takes five steps:
    (authorize and token URLs, scopes, refresh), its leading comment naming the review (its `help`, a line the person
    reads before consenting, says what the grant reaches beyond the entry or who may authorize, never the developer's
    notes); a URL or scope given only after onboarding is left out, and the provider waits or declares its key alone.
-   The key is then the second sign-in, its field's `help` saying "for your own account" where the page says so.
+   The key is then the second sign-in. A key the page reserves for the account's own use is declared, alone where the
+   other sign-in cannot be, its `help` opening "For your own <provider> account" and naming the sign-in the page asks
+   of an app many accounts use; a terms clause that bars the account's owner from using it in their own app keeps the
+   entry out.
    Start from the entry of the same sign-ins: a key, `src/catalogue/serpapi.ts`; OAuth 2 and a key,
    `src/catalogue/linear.ts`; an OAuth 2 grant alone, `src/catalogue/microsoft.ts` (drop the skeleton's secret field:
    the grant is the secret); a token request, `src/catalogue/zoom.ts`. Write every header name
@@ -154,8 +157,8 @@ one takes five steps:
      the last answers the last page again or no page states what it answers; a records list the page marks optional or
      nullable needs that `total`;
    - every header the docs say each request needs is in `http.headers`, `content-type` included;
-   - when the provider says an app for other people must use OAuth, the key's `help` says the key is for the person's
-     own account, and a provider whose OAuth 2 cannot be declared yet waits instead of being declared with a key alone;
+   - when the provider says an app for other people must use OAuth, the key's `help` opens "For your own <provider>
+     account" and names that sign-in, and the key is declared alone while the OAuth 2 cannot be declared yet;
    - `revoke` holds only what the docs state; when either token is accepted and the docs do not say which ends the
      authorization, the refresh token goes first;
    - an OAuth 2 sign-in sends PKCE: an entry turns PKCE off (`pkce: false`) only where the provider's page states that

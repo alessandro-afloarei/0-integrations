@@ -1339,12 +1339,13 @@ after the key, where the provider documents both. An OAuth 2 sign-in whose clien
 partner review is declared when the provider's public pages document the whole flow (the authorize and token URLs,
 the scopes, how a token is refreshed): the entry's leading comment says the provider issues the client after its
 partner review, as a paid-only API names its plan. A URL or a scope given only after
-onboarding is not declared: the provider then waits, or declares its key alone where its pages do not bar the key for
-apps that serve other people. The key is the second sign-in, its field's help saying it is for your own account where
-the page says so.
-[Sign-in alternatives](#sign-in-alternatives) gives the rules. When the provider's
-own rules say an app for other people must use OAuth, the key's `help` says the key is for the person's own account, and
-a provider whose OAuth 2 cannot be declared yet is not declared with a key alone: it goes on the waiting list.
+onboarding is not declared: the provider then waits, or declares its key alone. The key is the second sign-in. A key or
+token the provider's page reserves for the account's own use is declared too, alone where the provider's other sign-in
+cannot be declared: its field's help opens "For your own <provider> account" (or store) and names the sign-in the page
+asks of an app many accounts use (AfterShip, ShipBob, SumUp, Yotpo). An owner who connects their own account in their
+own app is the use such a page allows; a terms clause that bars that owner from using the key in their own app keeps
+the entry out.
+[Sign-in alternatives](#sign-in-alternatives) gives the rules.
 
 - `fields`: the secret named as the docs name it (`apiKey`, `accessToken`, `apiToken`); a plain field only for what the
   credential, the base or a header every request needs. The key's `help` names the credential the declared operations need (a token type,
@@ -1605,7 +1606,8 @@ a declared operation that needs it, though it can also delete or move, its comme
 asked though it can share those, its comment saying all it can do (Google Drive's `drive.file`); a provider's one
 documented scope set, with no narrower one, is read as an all-powerful key is, the entry declaring only what the
 category allows (Pydio Cells). An account-wide key is an entry's credential where the provider documents it for
-server-side use and its terms do not keep it to the account's own use; its field's help asks for the narrowest key the
+server-side use (one its terms keep to the account's own use is declared as any such key is, "For your own <provider>
+account"); its field's help asks for the narrowest key the
 provider offers (Files.com's a Files Only key), and the comment says what the key reaches (Supabase's secret key
 bypasses row-level security).
 
