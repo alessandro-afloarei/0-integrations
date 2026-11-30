@@ -1,9 +1,9 @@
 import { defineProvider } from '../catalogue.js';
 
-/** commercetools: an API Client's id and secret make a token (client credentials, 48 hours, no refresh); no terms page
- * is public. A walk stops at offset 10,000, the maximum: https://docs.commercetools.com/api/limits. Orders also carry
- * `customerEmail`, `billingAddress`, `shippingAddress`, `itemShippingAddresses` and `paymentInfo`; customers carry
- * `password`, `dateOfBirth`, `vatId` and `addresses`; the entry declares none of them. */
+/** commercetools: an API Client's id and secret make a token (client credentials, 48 hours, no refresh), for the
+ * Project's own use (its terms bar giving a third party access: https://commercetools.com/msa, 1.7(e)). A walk stops at
+ * offset 10,000: https://docs.commercetools.com/api/limits. Orders also carry `customerEmail`, the addresses and
+ * `paymentInfo`; customers `password`, `dateOfBirth`, `vatId` and `addresses`; the entry declares none of them. */
 const money = { centAmount: 'integer', currencyCode: 'string' } as const;
 const order = { id: 'string', 'orderNumber?': 'string', 'customerId?': 'string', orderState: 'string', 'paymentState?': 'string',
   totalPrice: money, createdAt: 'string', lastModifiedAt: 'string' } as const;
@@ -23,7 +23,7 @@ export const commercetools = defineProvider({
   fields: [{ name: 'projectKey', title: 'Project key',
     help: 'The key of your commercetools Project, in the North America (Google Cloud, Iowa) Region: a Project in any other Region cannot connect.' },
   { name: 'clientId', title: 'Client ID',
-    help: 'For your own commercetools Project: an API Client made in the Merchant Center (Settings > Developer settings) with the View scopes for Products, Orders, Customers and Project settings, and no Manage scope. The client then reads all products, product types, channels, inventory, reviews and product discounts; all carts, orders and zones; all customers with their emails, names and addresses; and the Project\'s settings.' },
+    help: 'For your own commercetools Project: an API Client made in the Merchant Center (Settings > Developer settings) with the View scopes for Products, Orders, Customers and Project settings, and no Manage scope. The client then reads all products, product types, channels, inventory, reviews, product discounts, categories and tax categories; all carts and orders, associate carts and orders, zones, cart discounts, discount codes, states and shipping methods; all customers with their emails, names and addresses, and customer groups; all custom objects; and the Project\'s settings.' },
   { name: 'clientSecret', title: 'Client secret', secret: true }],
   auth: [{ kind: 'token', request: { url: 'https://auth.us-central1.gcp.commercetools.com/oauth/token',
     body: { grant_type: 'client_credentials', scope: 'view_products:{projectKey} view_orders:{projectKey} view_customers:{projectKey} view_project_settings:{projectKey}' },
