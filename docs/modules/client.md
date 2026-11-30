@@ -99,8 +99,10 @@ the wait it states. A call not marked idempotent, a timeout (it is `unavailable`
 rule marks and an `address_blocked` refusal are never retried; an idempotent DELETE is. A GET or a HEAD is idempotent unless
 `idempotent` says otherwise. The limit counts per request sent: a redirect hop and the resend after a 401 each get
 their own. An error answer is a `ProviderHttpError` or a `GrantRevoked` ([errors](errors.md)), classified by the
-entry's rules. An error the app's own `fetch` throws reaches the caller as it is, unless it is a network failure
-(`unavailable`); the library's own errors never hold the URL.
+entry's rules. What the app's own `fetch` throws reaches the caller only where the engine made it (the address
+guard's refusal, the engine's own `invalid_response`); anything else is `unavailable` with no message, name or cause,
+on calls and on every OAuth request alike, since a fetch adapter's error can hold the request's headers. The library's
+own errors never hold the URL.
 
 ## The address guard
 

@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import type { ReadableStreamDefaultReader } from 'node:stream/web';
-import ky, { HTTPError, isNetworkError, isTimeoutError } from 'ky';
+import ky, { HTTPError, isNetworkError } from 'ky';
 import type { Call, Entry, Method, Path, Values } from './catalogue.js';
 import { ProviderHttpError } from './errors.js';
 import { blockedHost, guardedFetch, refusal, refused } from './guard.js';
@@ -90,6 +90,9 @@ async function bodyText(response: Response, timeoutMs: number, maxBytes: number)
  * the bound is ''. A body that fails as it is read states no wait, and its error is the provider's, never ours. */
 const retryText = (read: Promise<string | null | undefined>) => read.then(text => (text === undefined ? '' : text), () => '');
 
+/** The errors the engine makes while a request is out, known by identity: what an app's fetch throws is never one. */
+const made = new WeakSet<object>();
+const ours = <T extends object>(error: T) => { made.add(error); return error; };
 /** What a foreign hop's fetch rejected with, whatever it was, kept unread under a marker the engine made: no value of the
  * app's reaches the HTTP dependency, which could read it as an answer, or any code that would read it. */
 const rejections = new WeakMap<object, unknown>();
@@ -97,7 +100,7 @@ const rejecting = (fetch: typeof globalThis.fetch): typeof globalThis.fetch => a
   try {
     return await fetch(...args);
   } catch (reason) {
-    const marker = new Error('rejected');
+    const marker = ours(new Error('rejected'));
     rejections.set(marker, reason);
     throw marker;
   }
@@ -603,7 +606,7 @@ export function createClient(entry: Entry, input: HttpOptions, beforeSave = fals
     const keeping: typeof globalThis.fetch = async (...args) => {
       // Anything but a Response (an object, an Error an app's wrapper returned) is no answer, as the HTTP dependency reads it.
       const answer = await fetch(...args);
-      if (Object.prototype.toString.call(answer) !== '[object Response]') throw new ProviderHttpError('invalid_response', null);
+      if (Object.prototype.toString.call(answer) !== '[object Response]') throw ours(new ProviderHttpError('invalid_response', null));
       release();
       kept = answer;
       sent = args;
@@ -611,14 +614,14 @@ export function createClient(entry: Entry, input: HttpOptions, beforeSave = fals
       if (ended || method === 'HEAD') release();
       // ky is always handed a Response the engine made, never the app's object, whose `clone()` or `body` could hand it a
       // stream to tee. A `Response.error()`, whose status 0 no copy can carry, is handed a fresh one; any other answer no
-      // copy can be made of (a status or headers no Response holds) is no answer. An app's getter that throws, throws as
-      // it is.
+      // copy can be made of (a status or headers no Response holds) is no answer. An answer's getter that throws fails as
+      // its fetch would: unavailable.
       const { status, headers } = answer;
       try {
         return new Response(null, { status, headers });
       } catch {
         if (isErrorResponse(answer)) return Response.error();
-        throw new ProviderHttpError('invalid_response', null);
+        throw ours(new ProviderHttpError('invalid_response', null));
       }
     };
     try {
@@ -671,7 +674,7 @@ export function createClient(entry: Entry, input: HttpOptions, beforeSave = fals
         try {
           handed = { status: kept.status, headers: kept.headers, data: new Response(kept.body, kept) };
         } catch {
-          throw new ProviderHttpError('invalid_response', kept.status);
+          throw ours(new ProviderHttpError('invalid_response', kept.status));
         }
         // The body, which whoever reads it holds, keeps what carries an abort to its transport: the request the transport
         // was handed (the platform's fetch follows a Request's signal only while that Request lives, and the HTTP
@@ -690,7 +693,7 @@ export function createClient(entry: Entry, input: HttpOptions, beforeSave = fals
       // A 2xx past its bound is no answer; one that fails or does not arrive in time is unavailable, as any is.
       const text = await answered(xml ? MAX_ANSWER_BYTES : MAX_JSON_BYTES).catch(() => null);
       if (text === null || signal?.aborted) throw new ProviderHttpError('unavailable', null);
-      if (text === undefined) throw new ProviderHttpError('invalid_response', response.status);
+      if (text === undefined) throw ours(new ProviderHttpError('invalid_response', response.status));
       const answer = { status: response.status, headers: response.headers, data: parse(text) };
       if (text.trim() === '') emptyAnswers.add(answer);
       return answer;
@@ -701,7 +704,9 @@ export function createClient(entry: Entry, input: HttpOptions, beforeSave = fals
         return { status: error.response.status, headers: error.response.headers,
           data: xml || method === 'HEAD' ? undefined : typeof error.data === 'string' ? parse(error.data) : error.data };
       }
-      if (isNetworkError(error) || isTimeoutError(error) || signal?.aborted) throw new ProviderHttpError('unavailable', null);
+      // Only what the engine made passes, and the guard's refusal: anything else an app's fetch throws (an adapter's error
+      // can hold the request's headers) is unavailable, as a network failure, a timeout and the caller's abort are.
+      if (signal?.aborted || !(made.has(error as object) || refused(error))) throw new ProviderHttpError('unavailable', null);
       throw error;
     } finally {
       ended = true;

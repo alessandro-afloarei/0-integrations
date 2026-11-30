@@ -133,7 +133,8 @@ the last page, an error `<Error><Code>…</Code></Error>`.
   value its base or credential takes throws `template_missing` when it is made; a `token` entry's answers its token
   request with an error, so the sign-in fails as `unavailable`.
 - `operations` is typed from the entry's own: an entry read as a wide `Entry` (from `catalogue.json`) takes none.
-- A request no route matches is `fakeFetch`'s own "no route" error.
+- A request no route matches is `fakeFetch`'s own "no route" error; a client, as for anything an app's own `fetch`
+  throws, answers it `unavailable`.
 
 ```ts
 // An app's test, for an entry with no module:

@@ -229,9 +229,10 @@ describe('fakeProvider', () => {
       .rejects.toThrow('fakeProvider: no answer for this GraphQL query at POST https://api.fireflies.ai/graphql');
   });
 
-  test('a request no route matches is fakeFetch\'s own "no route" error', async () => {
+  test('a request no route matches is fakeFetch\'s own "no route" error, which a client, as for anything an app\'s fetch throws, answers unavailable', async () => {
     const { fetch } = fakeFetch(fakeProvider(notion, { key: 'k' }));
-    await expect(client(notion, { token: 'k', fetch }).json('/nope')).rejects.toThrow('fakeFetch: no route for GET https://api.notion.com/v1/nope');
+    await expect(fetch('https://api.notion.com/v1/nope')).rejects.toThrow('fakeFetch: no route for GET https://api.notion.com/v1/nope');
+    await expect(client(notion, { token: 'k', fetch }).json('/nope')).rejects.toThrow(new ProviderHttpError('unavailable', null));
   });
 
   test("Zoom's fake answers the token request to the right Basic, and invalid_client to another", async () => {

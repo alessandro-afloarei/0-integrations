@@ -1,7 +1,8 @@
 import { createHmac } from 'node:crypto';
+import { inspect } from 'node:util';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { defineProvider, type Entry } from './catalogue.js';
-import { client } from './client.js';
+import { client, guardedFetch } from './client.js';
 import { finishConnect, startConnect } from './connect.js';
 import { ProviderHttpError } from './errors.js';
 import { authorizeUrl, exchangeCode, refreshGrant, requestToken, revokeGrant, tokenSource } from './oauth.js';
@@ -1578,5 +1579,94 @@ describe('a linked download reads its link from the answer and fetches it bare, 
     const http = fakeFetch([{ url: /./u, respond: () => Response.json({ code: 'nope' }, { status: 401 }) }]);
     await expect(call({ ...w, http })).rejects.toMatchObject({ code: 'rejected', status: 401 });
     expect([w.reads.token, http.calls.length]).toEqual([2, 2]);
+  });
+});
+
+describe("what an app's own fetch throws reaches the caller only where the engine made it", () => {
+  const TOKEN = 'Tok-S3cr3t-Value';
+  const CLIENT_SECRET = 'Cl1ent-S3cr3t-Value';
+  const CODE = 'C0de-S3cr3t-Value';
+  const REFRESH = 'R3fresh-S3cr3t-Value';
+  const ACCESS = 'Acc3ss-S3cr3t-Value';
+  const SECRETS = [TOKEN, CLIENT_SECRET, CODE, REFRESH, ACCESS, 'AWS4-HMAC-SHA256'];
+  /** What an app's fetch adapter throws, each holding the request it was handed: its URL, its headers and its body. */
+  const THROWN: [string, (sent: string) => unknown][] = [
+    ['an Error whose message holds the request', sent => new Error(`failed: ${sent}`)],
+    ['an Error whose name holds it', sent => Object.assign(new Error('failed'), { name: sent })],
+    ['an Error whose cause holds it', sent => new Error('failed', { cause: sent })],
+    ['an Error whose own property holds it', sent => Object.assign(new Error('failed'), { request: sent })],
+    ['a string', sent => sent],
+    ['an object', sent => ({ request: sent })],
+    ['an AbortError with no caller abort', sent => new DOMException(sent, 'AbortError')],
+    ['a ProviderHttpError whose detail holds it', sent => new ProviderHttpError('request_failed', null, sent)],
+    ['a ProviderHttpError subclass', sent => new (class extends ProviderHttpError {})('rejected', 401, sent)],
+    ["a made-up address_blocked refusal", () => new ProviderHttpError('request_failed', null, 'address_blocked')],
+    ['an object whose code getter throws', sent => ({ get code(): never { throw new Error(sent); } })],
+  ];
+  /** Each request a path sends, and the app's fetch that throws `thrown` of what it was handed. */
+  const throwing = (thrown: (sent: string) => unknown) => {
+    const seen = { requests: 0, thrown: [] as unknown[] };
+    const fetch = (async (...args: Parameters<typeof globalThis.fetch>) => {
+      const request = new Request(...args);
+      seen.requests += 1;
+      const value = thrown(JSON.stringify([request.url, [...request.headers], await request.text()]));
+      seen.thrown.push(value);
+      throw value;
+    }) as typeof globalThis.fetch;
+    return { seen, fetch };
+  };
+  const client_ = { clientId: 'c', clientSecret: CLIENT_SECRET };
+  const PATHS: [string, (fetch: typeof globalThis.fetch) => Promise<unknown>][] = [
+    ['a call on a key entry', fetch => client(keyed, { token: TOKEN, values: { region: 'eu' }, fetch }).request('/a', { method: 'POST' })],
+    ['a call on a signed entry', fetch => client(signed, { token: TOKEN, values: signedValues, fetch }).request('/a', { method: 'POST' })],
+    ['exchangeCode', fetch => exchangeCode(hosted, client_, { code: CODE, redirectUri: CB, codeVerifier: 'v', fetch, values: { sub: 'acme' } })],
+    ['refreshGrant', fetch => refreshGrant(hosted, client_, REFRESH, { fetch, values: { sub: 'acme' } })],
+    ['a token request', fetch => requestToken(minted, { secret: { clientSecret: CLIENT_SECRET }, fetch, values: { region: 'eu' } })],
+    ['a client revoke', fetch => revokeGrant(signing, { accessToken: ACCESS, client: client_, fetch, values: { sub: 'acme' } })],
+    ['an RFC 7009 revoke', fetch => revokeGrant(hosted, { refreshToken: REFRESH, client: client_, fetch, values: { sub: 'acme' } })],
+  ];
+  /** Everything an error carries: its message, name, code, status, detail, own and hidden properties and cause, deep. */
+  const carried = (error: unknown) => inspect(error, { depth: 8, showHidden: true });
+
+  describe.each(PATHS)('%s', (_path, run) => {
+    it.each(THROWN)("hostile: an app's fetch throwing %s is unavailable, holding nothing of it: one request", async (_what, thrown) => {
+      const { seen, fetch } = throwing(thrown);
+      const error = await run(fetch).then(() => 'resolved', (caught: unknown) => caught);
+      expect(error).toBeInstanceOf(ProviderHttpError);
+      expect({ code: (error as ProviderHttpError).code, status: (error as ProviderHttpError).status, detail: (error as ProviderHttpError).detail,
+        message: (error as Error).message, name: (error as Error).name, cause: (error as Error).cause, theirs: seen.thrown.includes(error) })
+        .toEqual({ code: 'unavailable', status: null, detail: null, message: 'unavailable', name: 'ProviderHttpError', cause: undefined, theirs: false });
+      expect([seen.requests, SECRETS.filter(secret => carried(error).includes(secret))]).toEqual([1, []]);
+    });
+
+    it("the address guard's own refusal, which an app's fetch passes on, stays address_blocked: one request", async () => {
+      let requests = 0;
+      const fetch = (async () => { requests += 1; return guardedFetch('https://127.0.0.1/x'); }) as typeof globalThis.fetch;
+      await expect(run(fetch)).rejects.toMatchObject({ code: 'request_failed', detail: 'address_blocked' });
+      expect(requests).toBe(1);
+    });
+  });
+
+  it("an app's fetch failing as the network does (`fetch failed`) is still retried once on a read, then unavailable with no cause: two requests", async () => {
+    const { seen, fetch } = throwing(sent => new TypeError('fetch failed', { cause: new Error(sent) }));
+    const retrying = defineProvider({ ...keyed, http: { ...keyed.http, retry: { limit: 1, maxWaitMs: 10 } } });
+    const error = await client(retrying, { token: TOKEN, values: { region: 'eu' }, fetch }).request('/a').catch((caught: unknown) => caught);
+    expect({ code: (error as ProviderHttpError).code, cause: (error as Error).cause, requests: seen.requests, holds: carried(error).includes(TOKEN) })
+      .toEqual({ code: 'unavailable', cause: undefined, requests: 2, holds: false });
+  });
+
+  it("the caller's own abort is unavailable, as before, whatever the app's fetch then throws: one request", async () => {
+    const controller = new AbortController();
+    const { seen, fetch } = throwing(sent => { controller.abort(new Error(sent)); return controller.signal.reason; });
+    const error = await client(keyed, { token: TOKEN, values: { region: 'eu' }, fetch }).request('/a', { signal: controller.signal }).catch((caught: unknown) => caught);
+    expect({ code: (error as ProviderHttpError).code, cause: (error as Error).cause, requests: seen.requests, holds: carried(error).includes(TOKEN) })
+      .toEqual({ code: 'unavailable', cause: undefined, requests: 1, holds: false });
+  });
+
+  it("the engine's own invalid_response, for an answer that is no Response, still passes: one request", async () => {
+    let requests = 0;
+    const fetch = (async () => { requests += 1; return Promise.resolve({ status: 200 }); }) as unknown as typeof globalThis.fetch;
+    await expect(client(keyed, { token: TOKEN, values: { region: 'eu' }, fetch }).request('/a')).rejects.toMatchObject({ code: 'invalid_response', status: null });
+    expect(requests).toBe(1);
   });
 });

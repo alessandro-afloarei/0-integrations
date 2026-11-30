@@ -416,6 +416,13 @@ Node writes no more of an upload once a whole answer has arrived.
 - It dials through its own agent, never Node's global one, which follows `HTTPS_PROXY` when `NODE_USE_ENV_PROXY=1` or
   `--use-env-proxy` is set (Node 22.21 and later) and would hand the name to the proxy unchecked. So the guard never
   sends through a proxy, whatever the environment says.
+- What an app's own `fetch` throws is passed on only where the engine made it: the address guard's refusal, and the
+  engine's own `invalid_response`, each known by identity, never by type or by reading the error. Anything else is
+  `unavailable` with no message, name or cause, on calls and on every OAuth request alike: a fetch adapter's error can
+  hold the request's headers, and an app logs its errors. A network failure is still retried as before; a caller's
+  abort is still decided by the caller's signal. A getter of the answer an app's `fetch` returns that throws fails as
+  that fetch would; what an app hands the engine before a request is out (its options, values, token function,
+  `beforeRequest`) throws as it is.
 - Outside the guard: an app's own `fetch` (a test fake, a wrapper, a proxy). The engine cannot see what it resolves, so
   only a host that is an address literal is checked. A proxy that an app's own `fetch` sends through resolves and dials
   for it, unchecked. In production pass `guardedFetch`, or no `fetch`, for an entry whose host is typed.
