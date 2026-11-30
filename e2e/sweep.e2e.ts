@@ -224,6 +224,17 @@ describe.each(signIns)('$label', ({ entry, kind, first, one, label }) => {
     }
   }
 
+  // On a signed entry each host value no field chooses, given with a capital: the connect is refused, and nothing is sent.
+  const unchosen = [.../^https:\/\/([^/]*)/u.exec(one.http.baseUrl)?.[1]?.matchAll(/\{([^{}]+)\}/gu) ?? []].map(([, name = '']) => name)
+    .filter(name => !(one.fields ?? []).some(field => field.name === name && field.choices !== undefined));
+  for (const name of signs(one) ? unchosen : []) {
+    test(`refuses a connect with its host value ${name} given a capital, sending nothing`, async () => {
+      const before = world.seen.length;
+      const response = await app.send('POST', `/connect/${entry.id}`, { secret: GOOD_KEY, values: { ...values, [name]: `Kit-${name}` } });
+      expect([response.status, await response.json(), world.seen.length - before]).toEqual([400, { error: `base_value_invalid: ${entry.id} {${name}}` }, 0]);
+    });
+  }
+
   // The first read by the engine's own rule: its `kind`, else a GET that is no GraphQL query (a POST or a GraphQL read
   // included; a call that spends credits is a write, never retried).
   const reads = ([, op]: [string, Operation]) => (op.kind === undefined ? !('graphql' in op) && (op.method ?? 'GET') === 'GET' : op.kind === 'read');

@@ -324,8 +324,9 @@ export function filledBase(entry: Entry, values: Values, baseUrl = entry.http.ba
     if (value !== undefined && (site === null ? !BASE_VALUE.test(String(value)) : port > 65535 || REFUSED_PORTS.has(port))) throw invalid(name);
     // A named host is never a host a field chooses (Zoho's accounts hosts): the access token never goes to a sign-in host.
     if (value !== undefined && named && entry.fields?.some(field => field.choices?.some(choice => choice.toLowerCase() === String(value).toLowerCase()))) throw new TypeError(`base_host_refused: ${entry.id}`);
-    // On a signed entry a host value no field chooses is one DNS label (a bucket): a dot would reach another host.
-    if (value !== undefined && !Array.isArray(choices) && signsEach(entry) && String(value).includes('.')) throw invalid(name);
+    // On a signed entry a host value no field chooses is one lowercase DNS label (a bucket): a dot would reach another
+    // host, and a capital another bucket, since the URL parser lowercases a host. Refused, never lowercased.
+    if (value !== undefined && !Array.isArray(choices) && signsEach(entry) && !/^[a-z0-9-]+$/u.test(String(value))) throw invalid(name);
     if (value !== undefined && Array.isArray(choices) && (typeof value !== 'string' || !choices.includes(value))) throw new TypeError(`base_host_refused: ${entry.id}`);
     return value;
   }, entry.id) + fill(tail, name => {

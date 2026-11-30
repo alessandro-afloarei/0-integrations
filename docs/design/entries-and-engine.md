@@ -467,8 +467,10 @@ type TokenRequest = { url: Template; body: Record<string, Template>; json?: true
     time and URL, an operation's named base for its own host (an app's `baseUrl` never moves it); the body and every other header are the same bytes. A request is never signed for another origin: a
     download's hop away is bare, as every entry's is.
   - The access key id is 1 to 128 printable ASCII characters without a space, `,`, `/`, `;` or `=`, and the region 1 to
-    64 of `a–z`, `0–9` and `-`: else `header_value_invalid` before the secret is read. A host placeholder no field
-    chooses (a bucket) takes one DNS label: a value holding `.` is `base_value_invalid` before the secret is read. The
+    64 of `a–z`, `0–9` and `-`: else `header_value_invalid` before the secret is read. On a signed entry
+    (`send: { sigv4 }`), a host value that no field chooses is one DNS label of lowercase letters, digits and `-` (a
+    bucket, Backblaze's typed region): a `.` would reach another host, and a capital would reach another bucket, since
+    a host carries no case. Anything else is `base_value_invalid` before the secret is read; it is never lowercased. The
     access key id, each signature and a session token the app sends (`x-amz-security-token`) are never an error detail. A signed request carries no file: a raw or a multipart
     file body is `request_failed` before it is hashed and before the secret is read, and the table refuses a
     `'bytes'` parameter, `multipart` and `result: 'bytes'` on a `sigv4` entry (a signed download or upload waits).

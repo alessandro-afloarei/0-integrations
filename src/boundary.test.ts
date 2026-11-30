@@ -399,6 +399,9 @@ const cases: Case[] = [
     run: async w => (built(w, signedFiles, { values: signedValues }) as unknown as { objects: Record<'raw' | 'multipart', (args: unknown) => Promise<unknown>> })
       .objects[body](w.wrap({ file: new Blob(['kit']) }, 'args')), refused: /request_failed/u })),
   { name: 'a signed call given a bucket holding a dot', run: call(bucketed, { values: { ...signedValues, bucket: 'a.b' } }), refused: /base_value_invalid: signed \{bucket\}/u },
+  { name: 'a signed call given a bucket holding a capital', run: call(bucketed, { values: { ...signedValues, bucket: 'MyBucket' } }), refused: /base_value_invalid: signed \{bucket\}/u },
+  { name: 'a signed key finish given a bucket holding a capital', run: async w => finishConnect(bucketed, w.wrap({ secret: { secretAccessKey: 's' }, fetch: w.fetch, values: { ...signedValues, bucket: 'MyBucket' } }, 'input')),
+    refused: /base_value_invalid: signed \{bucket\}/u },
   { name: 'a signed operation given a path value holding a slash', run: async w => (built(w, pathStyled, { values: { ...signedValues, bucket: 'b' } }) as unknown as ReturnType<typeof client<typeof pathStyled>>)
     .objects.get(w.wrap({ prefix: 'a/b' }, 'args')), refused: /param_invalid: prefix/u },
   { name: 'a signed call given a base path value holding a slash', run: call(pathStyled, { values: { ...signedValues, bucket: 'a/b' } }), refused: /base_value_invalid: signed \{bucket\}/u },

@@ -1293,6 +1293,64 @@ describe('a typed host may carry a port and a path prefix: `name[:port][/segment
     expect([read, fake.calls.map(call => call.url)]).toEqual([['a', 'b'], ['https://h.example.test:2443/kit/api/items', 'https://h.example.test:2443/kit/api/items?page=2']]);
   });
 });
+describe('on a signed entry, a host value no field chooses is one lowercase DNS label', () => {
+  const bucketed = defineProvider({ id: 'signed', name: 'Signed', fields: [{ name: 'region', title: 'Region' }, { name: 'accessKeyId', title: 'Access key' },
+    { name: 'bucket', title: 'Bucket' }, { name: 'secretAccessKey', title: 'Secret key', secret: true }],
+  auth: [{ kind: 'key', send: { sigv4: { accessKey: '{accessKeyId}', region: '{region}', service: 's3' } } }],
+  http: { baseUrl: 'https://{bucket}.s3.kit.test', host: '*.s3.kit.test' }, identify: { request: { path: '/' } } });
+  const signedValues = { region: 'fr-par', accessKeyId: 'KITACCESSKEY' };
+
+  test('every ASCII string of one to three characters, and every other code point alone and between two letters: accepted exactly when it is lowercase letters, digits and `-`, and then the label sent is the label typed: zero mismatches', () => {
+    const mismatches: string[] = [];
+    let checked = 0;
+    const check = (bucket: string) => {
+      checked++;
+      let host: string | undefined;
+      try {
+        host = new URL(filledBase(bucketed, { ...signedValues, bucket })).hostname;
+      } catch (error) {
+        // A blank value is no value: missing, as every blank value is.
+        if ((error as Error).message !== (bucket.trim() === '' ? 'template_missing: signed {bucket}' : 'base_value_invalid: signed {bucket}')) throw error;
+      }
+      if ((host !== undefined) !== /^[a-z0-9-]+$/u.test(bucket) || (host !== undefined && host.split('.')[0] !== bucket)) mismatches.push(bucket);
+    };
+    const ascii = Array.from({ length: 128 }, (_, code) => String.fromCharCode(code));
+    for (const a of ascii) {
+      check(a);
+      for (const b of ascii) {
+        check(a + b);
+        for (const c of ascii) check(a + b + c);
+      }
+    }
+    for (let code = 0x80; code <= 0x10FFFF; code++) {
+      const character = String.fromCodePoint(code);
+      check(character);
+      check(`a${character}b`);
+    }
+    expect({ checked, mismatches }).toEqual({ checked: 128 + 128 ** 2 + 128 ** 3 + 2 * (0x110000 - 0x80), mismatches: [] });
+  }, 120_000);
+
+  test.each([['MyBucket', 'base_value_invalid'], ['a.b', 'base_value_invalid'], ['a_b', 'base_value_invalid'], ['\u00E4', 'base_value_invalid'],
+    ['\u212A', 'base_value_invalid'], ['kit\u212A', 'base_value_invalid'], ['KIT', 'base_value_invalid'], ['', 'template_missing|connect_field_required']])(
+    'the bucket %j is %s, refused with zero secret reads and zero requests, on a call and a connect', async (bucket, code) => {
+      const fake = fakeFetch([{ url: /./u, respond: () => Response.json({}) }]);
+      let reads = 0;
+      const token = () => { reads += 1; return Promise.resolve('kit-secret'); };
+      const refused = new RegExp(`^(${code}): (signed \\{)?bucket`, 'u');
+      await expect(client(bucketed, { token, values: { ...signedValues, bucket }, fetch: fake.fetch }).request('/')).rejects.toThrow(refused);
+      await expect(finishConnect(bucketed, { secret: { get secretAccessKey() { reads += 1; return 'kit-secret'; } }, values: { ...signedValues, bucket }, fetch: fake.fetch }))
+        .rejects.toThrow(refused);
+      expect({ reads, requests: fake.calls.length }).toEqual({ reads: 0, requests: 0 });
+    });
+
+  test('a label of 64 characters goes as typed: the provider decides its own length', async () => {
+    const bucket = 'a'.repeat(64);
+    const fake = fakeFetch([{ url: /./u, respond: () => Response.json({}) }]);
+    await client(bucketed, { token: 'kit-secret', values: { ...signedValues, bucket }, fetch: fake.fetch }).request('/');
+    expect(fake.calls.map(call => new URL(call.url).hostname)).toEqual([`${bucket}.s3.kit.test`]);
+  });
+});
+
 
 
 /** An entry that declares `retry`, and an answer with a status and headers. */
