@@ -14,7 +14,7 @@ export const pydio = defineProvider({
   id: 'pydio', name: 'Pydio Cells', docs: 'https://docs.pydio.com/latest/developer-guide/introduction/authentication/',
   categories: ['storage'],
   fields: [{ name: 'host', title: 'Pydio Cells host',
-    help: 'The host name of your own Pydio Cells server, with no port or path, on HTTPS with a publicly trusted certificate: a server on another port, under a path, on plain HTTP or on Cells\' self-signed certificate cannot connect. Its admin first registers this app there as an OAuth 2 client (Enterprise: Authentication, then + OAUTH2 Client; Home: staticClients in pydio.json), with the scope openid email profile pydio offline and the app\'s callback URL; a server without that client cannot connect.' }],
+    help: 'The host name of your own Pydio Cells server, without https://; if its site binds a port other than 443, add it (cells.example.com:8443). It must answer on HTTPS with a publicly trusted certificate: a site on plain HTTP, or on the self-signed certificate Cells generates for its default 0.0.0.0:8080, cannot connect. Its admin first registers this app there as an OAuth 2 client (Enterprise: Authentication, then + OAUTH2 Client; Home: staticClients in pydio.json), with the scope openid email profile pydio offline and the app\'s callback URL; a server without that client cannot connect.' }],
   // The admin registers the client; every client whose grant types a page lists has the authorization-code grant
   // alone, so the server may give no refresh token or refuse a refresh, and the person connects again:
   // https://docs.pydio.com/latest/knowledge-base/identity-management/using-pydio-cells-as-an-identity-provider-for-wordpress/
