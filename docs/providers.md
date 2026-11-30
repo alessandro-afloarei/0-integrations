@@ -1,7 +1,7 @@
 # Providers
 
-Generated from `src/catalogue/` by `pnpm providers`: do not edit. 295 providers: 295 declared, 0 recorded;
-1611 typed operations; webhooks: basic 6, ed25519 1, hmac 95, standard 14, token 13. What waits is in the [waiting list](waiting-list.md).
+Generated from `src/catalogue/` by `pnpm providers`: do not edit. 296 providers: 296 declared, 0 recorded;
+1616 typed operations; webhooks: basic 6, ed25519 1, hmac 95, standard 14, token 13. What waits is in the [waiting list](waiting-list.md).
 
 | Provider | Categories | Sign-in | Operations | Webhook | Tier |
 |---|---|---|---|---|---|
@@ -289,6 +289,7 @@ Generated from `src/catalogue/` by `pnpm providers`: do not edit. 295 providers:
 | [Xendit](https://docs.xendit.co/apidocs/quick-setup) | finance | key | customers.search, customers.get, customers.create, customers.update, transactions.list, transactions.get | token | declared |
 | [Xero](https://developer.xero.com/documentation/guides/oauth2/auth-flow) | finance | OAuth 2 | contacts.list, contacts.get, contacts.create, contacts.update, invoices.list, invoices.get, invoices.create, accounts.list, items.list, taxRates.list | hmac | declared |
 | [Yandex Disk](https://yandex.ru/dev/id/doc/en/codes/code-url) | storage | OAuth 2 | resources.list, resources.get, space.get | — | declared |
+| [Yotpo](https://docs.yotpo.com/reference/yotpo-authentication) | ecommerce | token | products.list, products.get, orders.list, orders.get, customers.list | — | declared |
 | [Zammad](https://docs.zammad.org/en/latest/api/intro.html) | support | key | tickets.list, tickets.search, tickets.get, tickets.create, tickets.update, articles.list, articles.create, users.list | hmac | declared |
 | [Zendesk](https://developer.zendesk.com/api-reference/introduction/security-and-auth/) | support | OAuth 2, key | tickets.list, tickets.get, tickets.create, tickets.update, comments.list, users.list, users.search | hmac | declared |
 | [Zernio](https://docs.zernio.com/quickstart) | marketing | OAuth 2, key | accounts.list, posts.list, posts.get, posts.create | hmac | declared |
