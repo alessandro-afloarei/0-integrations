@@ -53,7 +53,8 @@ export const deel = defineProvider({
   },
   // https://developer.deel.com/api/stable/webhooks/introduction: HMAC-SHA256, hex, of "POST" and the raw body, by the
   // subscription's key; no timestamp. Repeats: the sample dedupes on `data.meta.event_id`, on no event page, so no
-  // delivery id. They carry birth dates, gross salaries, compensation and its changes, KYC identity, immigration cases,
-  // background-check results, payslips, tax documents; a worker update names a changed address, phone or custom field.
+  // delivery id. Events carry birth dates, gross salaries, compensation and its changes, KYC identity, immigration
+  // cases, background-check results, payslips, tax documents; a worker update names a changed address, phone or custom
+  // field.
   webhook: { kind: 'hmac', header: 'x-deel-signature', signed: 'POST{body}' },
 });

@@ -29,10 +29,10 @@ export const zohobooks = defineProvider({
   categories: ['finance'],
   fields: [{ name: 'accountsHost', title: 'Data centre', choices: accounts, default: 'accounts.zoho.com',
     help: 'The Zoho Accounts host of your data centre, by the domain you reach Zoho Books on: United States (.com) accounts.zoho.com, Europe (.eu) accounts.zoho.eu, India (.in) accounts.zoho.in, Australia (.com.au) accounts.zoho.com.au, Japan (.jp) accounts.zoho.jp, Canada (.ca) accounts.zohocloud.ca, Saudi Arabia (.sa) accounts.zoho.sa.' }],
-  // The client is registered in Zoho's US centre (the consent host is the centre "where your app is registered":
-  // https://www.zoho.com/developer/oauth/web-server-apps/get-authorization-code.html) and enables Multi DC, to make the
-  // "/oauth/v2/token call to the respective DC based on the user's location" (Books' page), its id common to all
-  // centres, its secret per centre unless it keeps one: https://www.zoho.com/developer/oauth/multi-dc-support.html
+  // The client is registered in Zoho's US centre, the consent host being the centre "where your app is registered"
+  // (https://www.zoho.com/developer/oauth/web-server-apps/get-authorization-code.html): one registered in another
+  // centre cannot use this entry. It enables Multi DC, its id common to all centres, its secret per centre (an app
+  // passes the connection's centre's) unless one serves all: https://www.zoho.com/developer/oauth/multi-dc-support.html
   auth: [{ kind: 'oauth2', authorizeUrl: 'https://accounts.zoho.com/oauth/v2/auth', tokenUrl: 'https://{accountsHost}/oauth/v2/token',
     scopeSeparator: ',', authorizeParams: { response_type: 'code', access_type: 'offline' },
     send: { header: 'authorization', value: 'Zoho-oauthtoken {token}' } }],

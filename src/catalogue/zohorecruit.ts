@@ -24,10 +24,10 @@ export const zohorecruit = defineProvider({
   categories: ['hr'],
   fields: [{ name: 'accountsHost', title: 'Data centre', choices: accounts, default: 'accounts.zoho.com',
     help: 'The Zoho Accounts host of your data centre: United States accounts.zoho.com, Europe accounts.zoho.eu.' }],
-  // The client is registered in Zoho's US centre (the consent host is the centre "where your app is registered":
-  // https://www.zoho.com/developer/oauth/web-server-apps/get-authorization-code.html) and enables Multi DC in Zoho's
-  // console, where "the client secret differs from one DC to another" unless it keeps one: it passes the kept centre's
-  // secret.
+  // The client is registered in Zoho's US centre, the consent host being the centre "where your app is registered"
+  // (https://www.zoho.com/developer/oauth/web-server-apps/get-authorization-code.html): one registered in another
+  // centre cannot use this entry. It enables Multi DC, its id common to all centres, its secret per centre (an app
+  // passes the connection's centre's) unless one serves all: https://www.zoho.com/developer/oauth/multi-dc-support.html
   auth: [{ kind: 'oauth2', authorizeUrl: 'https://accounts.zoho.com/oauth/v2/auth', tokenUrl: 'https://{accountsHost}/oauth/v2/token',
     scopeSeparator: ',', authorizeParams: { response_type: 'code', access_type: 'offline', prompt: 'consent' },
     send: { header: 'authorization', value: 'Zoho-oauthtoken {token}' } }],
