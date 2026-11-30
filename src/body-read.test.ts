@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { getEventListeners } from 'node:events';
 import { createServer, type IncomingMessage, type RequestOptions, type ServerResponse } from 'node:http';
 import type { AddressInfo, Socket } from 'node:net';
@@ -35,13 +36,17 @@ type Connection = { closed: Promise<void>; written: number };
 const connections: Connection[] = [];
 const bySocket = new WeakMap<Socket, Connection>();
 let answer: (request: IncomingMessage, response: ServerResponse, connection: Connection) => void = (_request, response) => { response.end(); };
-let requests = 0;
+/** The path of each request the server saw in a case. A request an earlier case's call sent can still arrive in a later one
+ * (100 stalled calls under load): a case counts only requests to its own path (`fresh`). */
+const paths: string[] = [];
+const fresh = () => `/${randomUUID()}`;
+const sentTo = (path: string) => paths.filter(seen => seen === path).length;
 /** Called as each request reaches the server. */
 let arrived: () => void = () => undefined;
 /** The requests the app's fetch below made in a case. */
 const made: Request[] = [];
 const server = createServer((request, response) => {
-  requests++;
+  paths.push(request.url ?? '');
   arrived();
   const { socket } = request;
   let connection = bySocket.get(socket);
@@ -66,7 +71,7 @@ beforeEach(async () => {
   server.closeAllConnections();
   await wait(10);
   connections.length = 0;
-  requests = 0;
+  paths.length = 0;
   arrived = () => undefined;
   made.length = 0;
 });
@@ -142,20 +147,30 @@ describe.each(transports)('over %s', name => {
   const api = (timeoutMs?: number) => client(xmlEntry(timeoutMs), { token: 'k', fetch, baseUrl: base() });
 
   test("R1: an XML 503 whose body completes past the timeout is unread for the retry and the answer alike: classified by its status, no detail, one request", async () => {
-    // The body's last piece waits for the call's end: whatever the call read, it read before the body was whole.
+    // The body's last piece waits for the call's end: whatever the call read, it read before the body was whole, and only
+    // the read's timeout ends it. That timeout is half the case's limit, so no load makes the head itself miss it.
     let ended: () => void = () => undefined;
     answer = trickled(503, '<Error><Code>NoRetry</Code></Error>', new Promise<void>(resolve => { ended = resolve; }));
-    const { outcome } = await run(() => api().json('/x').finally(ended));
-    expect({ outcome, requests }).toEqual({ outcome: unavailable(503), requests: 1 });
+    const path = fresh();
+    const { outcome } = await run(() => api(LIMIT / 2).json(path).finally(ended));
+    expect({ outcome, requests: sentTo(path) }).toEqual({ outcome: unavailable(503), requests: 1 });
   });
 
   test("R1: an XML 503 whose body completes within the timeout is read once, for the retry and the answer: its `unless` holds, its code the detail", async () => {
-    answer = trickled(503, '<Error><Code>NoRetry</Code></Error>');
+    // Each piece is written once the last has reached the socket, no timer between them, and the entry's timeout is past
+    // the case's own limit: no load can make the read miss it.
+    answer = (_request, response) => {
+      const pieces = ['<Error>', '<Code>', 'NoRetry', '</Code>', '</Error>'];
+      response.writeHead(503, XML);
+      const next = () => { const piece = pieces.shift(); if (piece === undefined) response.end(); else response.write(piece, next); };
+      next();
+    };
     const reads = vi.spyOn(ReadableStream.prototype, 'getReader');
-    const { outcome } = await run(() => api(LIMIT).json('/x'));
+    const path = fresh();
+    const { outcome } = await run(() => api(6 * LIMIT).json(path));
     const count = reads.mock.calls.length;
     reads.mockRestore();
-    expect({ outcome, requests, reads: count }).toEqual({ outcome: unavailable(503, 'NoRetry'), requests: 1, reads: 1 });
+    expect({ outcome, requests: sentTo(path), reads: count }).toEqual({ outcome: unavailable(503, 'NoRetry'), requests: 1, reads: 1 });
   });
 
   test.each([['a 2xx', 200, 'GET'], ['a final error', 500, 'POST'], ['a retryable error', 503, 'GET']] as const)(
