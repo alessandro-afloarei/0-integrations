@@ -301,6 +301,56 @@ const contentLinks = (entry: Entry, tickets = UPLOAD_TICKETS) => Object.entries(
   shapePaths(op.result ?? {}, embedded).filter(path => LINK_KEY.test(lastKey(path)) && !(op.kind === 'write'
     && tickets.some(ticket => ticket.entry === entry.id && ticket.operation === id && samePath(ticket.path, path)))).map(path => `${id} ${lastKey(path)}`));
 const ACT_AS = ['dropbox-api-select-user', 'dropbox-api-select-admin', 'as-user'];
+/** The `ecommerce` rules bind an entry whose first category is `ecommerce`. */
+const sells = (entry: Entry) => entry.categories?.[0] === 'ecommerce';
+/** A key's words: split on `_`, `-`, any other mark, a change of case and one between letters and digits, lowercased
+ * (`NextPageToken`, `next_page_token` and `next-page-token` are `next page token`; `last4` is `last 4`). */
+const keyWords = (name: string) => (name.match(/\p{Lu}+(?!\p{Ll})|\p{Lu}?\p{Ll}+|\p{N}+/gu) ?? []).map(word => word.toLowerCase());
+/** Whether words hold a term of a list (one word, or two side by side), a plural (`s`, `es`) read as its singular. */
+const holds = (terms: readonly string[], words: readonly string[]) => words.some((word, at) => [word, `${word} ${words[at + 1] ?? ''}`]
+  .some(term => [term, term.replace(/s$/u, ''), term.replace(/es$/u, '')].some(form => terms.includes(form))));
+/** A buyer's contact: in an `ecommerce` result only on the customers reads. */
+const CONTACT_WORDS = ['email', 'e mail', 'phone', 'mobile', 'telephone', 'fax', 'address', 'street', 'postal', 'zip', 'zipcode', 'postcode', 'birth',
+  'birthday', 'birthdate', 'dob', 'identification', 'tax number', 'vat number', 'first name', 'last name', 'full name', 'given name', 'family name',
+  'middle name', 'firstname', 'lastname', 'fullname', 'givenname', 'familyname', 'middlename', 'surname'];
+/** A name or a place, a contact only in or below a key naming a person: a product's `name`, an order's `state` and a
+ * shop's `country` stay. */
+const PERSON_PARTS = ['name', 'nickname', 'username', 'city', 'region', 'province', 'state', 'country'];
+const PERSON_WORDS = ['customer', 'buyer', 'billing', 'shipping', 'recipient', 'receiver', 'destination', 'contact', 'consumer', 'guest', 'reviewer',
+  'author', 'user', 'ship to'];
+/** A card or its parts, a PIN, the place of a sale, an access link or token: never in an `ecommerce` result. */
+const NEVER_WORDS = ['card', 'pan', 'first 6', 'first six', 'last 4', 'last four', 'cvv', 'cvc', 'iban', 'account number', 'routing number', 'pin',
+  'latitude', 'longitude', 'lat', 'lng', 'gps', 'coordinate', 'geolocation', 'ip', 'user agent', 'useragent', 'token', 'secret', 'password', 'passwd',
+  'session', 'magic', 'portal', 'checkout', 'qr', 'secure key', 'order key', 'status page'];
+/** A page's token is a key of these words and `token` alone, with one of these in it or in the key above (`nextPageToken`,
+ * `pagination.token`): it opens the next page of what the credential already reads. */
+const PAGING_WORDS = ['next', 'prev', 'previous', 'page', 'continuation', 'cursor', 'pagination', 'paging'];
+/** A link's last word. A product's own public page is the one link declared: in a products read, a link whose other words
+ * are `PAGE_WORDS` (`url`, `onlineStoreUrl`), below keys of `CONTAINER_WORDS` alone. */
+const LINK_WORDS = ['url', 'uri', 'href', 'link', 'permalink'];
+const PAGE_WORDS = ['online', 'store', 'storefront', 'shop', 'web', 'canonical', 'product', 'listing', 'page'];
+const CONTAINER_WORDS = ['data', 'result', 'item', 'node', 'edge', 'product', 'listing', 'offer', 'catalog', 'shop', 'store'];
+const PRODUCT_NOUNS = ['products', 'items', 'listings', 'offers', 'catalogItems'];
+const CUSTOMERS_READS = ['customers.list', 'customers.get'];
+/** A result path's keys, list steps skipped, each as its words. */
+const keysOf = (path: ResultPath) => path.filter(step => step !== LIST).map(step => keyWords(step));
+const namesContact = (path: ResultPath) => { const keys = keysOf(path); const own = keys.at(-1) ?? [];
+  return holds(CONTACT_WORDS, own) || (holds(PERSON_PARTS, own) && keys.some(words => holds(PERSON_WORDS, words))); };
+const neverKey = (id: string, path: ResultPath) => {
+  const keys = keysOf(path); const own = keys.at(-1) ?? []; const above = keys.slice(0, -1);
+  const pageToken = own.every(word => word === 'token' || PAGING_WORDS.includes(word)) && [...own, ...(above.at(-1) ?? [])].some(word => PAGING_WORDS.includes(word));
+  const productPage = PRODUCT_NOUNS.some(noun => id.startsWith(`${noun}.`)) && own.slice(0, -1).every(word => PAGE_WORDS.includes(word))
+    && above.every(words => words.every(word => holds(CONTAINER_WORDS, [word])));
+  return (!pageToken && holds(NEVER_WORDS, own)) || lastKey(path) === 'hash' || (holds(LINK_WORDS, own.slice(-1)) && !productPage);
+};
+/** An entry's result keys `refused` names, as `<operation> <key>`. */
+const resultKeys = (entry: Entry, refused: (id: string, path: ResultPath) => boolean) => Object.entries(entry.operations ?? {}).flatMap(([id, op]) =>
+  shapePaths(op.result ?? {}).filter(path => refused(id, path)).map(path => `${id} ${lastKey(path)}`));
+const contactKeys = (entry: Entry) => resultKeys(entry, (id, path) => !CUSTOMERS_READS.includes(id) && namesContact(path));
+const neverKeys = (entry: Entry) => resultKeys(entry, neverKey);
+/** A GraphQL text that begins with a query (`query` or `{`, after spaces, commas and `#` comments): never a mutation, a
+ * subscription, or a fragment first. A second operation in the text is refused by the server: the engine names none. */
+const QUERY_FIRST = /^[\s,]*(?:#[^\n\r]*[\s,]*)*(?:query\b|\{)/u;
 /** The templates a send fills: Basic's pair, the query's values or a header's `value`. */
 const sentTemplates = (entry: Entry) => {
   const auth = entry.auth[0];
@@ -378,6 +428,10 @@ const STORAGE_GUARD = "in a `storage` entry a literal is a guard: its parameter 
 const STORAGE_DOWNLOAD = "a `storage` operation id ending in `.download` exactly when its `result` is `'bytes'`: a download hands the caller a file's bytes, and nothing else does";
 const STORAGE_DELETE = "no `storage` operation that deletes (`kind: 'delete'` or `method: 'DELETE'`): a delete destroys someone's data";
 const STORAGE_ACT_AS = "no `dropbox-api-select-user`, `dropbox-api-select-admin` or `as-user` header in a `storage` entry, in `http.headers` or as a `header` parameter: no request acts as another user or as an admin";
+const ECOMMERCE_READS = "an `ecommerce` entry declares reads only: no `kind: 'write'` or `'delete'`, a path operation's method `GET`, `HEAD`, or `POST` declared `kind: 'read'`, and a GraphQL operation declared `kind: 'read'` whose text begins with a query (`query` or `{`: never a mutation, a subscription or a fragment first)";
+const ECOMMERCE_RESULT = "a `result` on every `ecommerce` operation, an object or a list with no `'unknown'` in it: without one, or with a part left unread, a buyer's data could reach the caller whole, and a file (a label, an invoice) carries an address";
+const ECOMMERCE_CONTACT = "no `ecommerce` result key outside `customers.list` and `customers.get`, at any depth, whose words (`keyWords`: split on `_`, `-`, any other mark and a change of case or between letters and digits, lowercased, `?` dropped, a plural read as its singular) name a buyer's contact (`CONTACT_WORDS`), or a name or a place (`PERSON_PARTS`) in or below a key naming a person (`PERSON_WORDS`): a buyer's contact is declared on the customers reads alone";
+const ECOMMERCE_NEVER = "no `ecommerce` result key, at any depth, whose words name a card, a PIN, a place or an access link or token (`NEVER_WORDS`, but a page's token: a key of `PAGING_WORDS` and `token` alone, a paging word in it or in the key above), that is exactly `hash`, or whose last word is a link (`LINK_WORDS`), but a product's own page: in a products read, a link whose other words are `PAGE_WORDS`, below keys of `CONTAINER_WORDS` alone";
 const runnable = {
   // The host the URL parser reads is then the host part every other rule reads.
   [WELL_FORMED_URLS]: (entry: Entry) => declaredUrls(entry).every(url => hostPart(url) !== undefined && keepsPath(url)),
@@ -744,6 +798,13 @@ const runnable = {
   [STORAGE_ACT_AS]: (entry: Entry) => !stores(entry) || ![...Object.keys(entry.http.headers ?? {}), ...operations(entry)
     .flatMap(op => Object.entries(op.params ?? {}).filter(([, param]) => param.in === 'header').map(([name]) => name))]
     .some(name => ACT_AS.includes(name.toLowerCase())),
+  // A shop's reads alone: nearly every write here moves money or goods, tells a buyer something, or needs a scope that can
+  // also publish, reprice or delete. Each answer is declared whole, a buyer's contact on the customers reads alone.
+  [ECOMMERCE_READS]: (entry: Entry) => !sells(entry) || operations(entry).every(op => isRead(op)
+    && ('graphql' in op ? QUERY_FIRST.test(op.graphql) : ['GET', 'HEAD', 'POST'].includes(op.method ?? 'GET'))),
+  [ECOMMERCE_RESULT]: (entry: Entry) => !sells(entry) || operations(entry).every(op => typeof op.result === 'object' && !holdsUnknown(op.result)),
+  [ECOMMERCE_CONTACT]: (entry: Entry) => !sells(entry) || contactKeys(entry).length === 0,
+  [ECOMMERCE_NEVER]: (entry: Entry) => !sells(entry) || neverKeys(entry).length === 0,
 };
 type Rule = keyof typeof runnable;
 
@@ -928,6 +989,15 @@ const oauth2 = { ...key, auth: [{ kind: 'oauth2', authorizeUrl: 'https://k.test/
 const secret = { name: 'apiKey', title: 'API key', secret: true } as const;
 /** A key entry in `storage`, whose rules bind it. */
 const stored = { ...key, categories: ['storage'], auth: [{ kind: 'key' }], fields: [secret] } as const;
+/** A key entry whose first category is `ecommerce`, whose rules bind it. */
+const sold = { ...key, categories: ['ecommerce'], auth: [{ kind: 'key' }], fields: [secret] } as const;
+const idParam = { id: { in: 'path', type: 'string', required: true } } as const;
+/** `ecommerce` reads holding the result key `name`: at a record's top, two objects down, and in a list's records. */
+const soldAtDepths = (name: string, noun = 'orders') => [
+  { [`${noun}.get`]: { docs: 'https://k.test/docs/o', path: '/o/{id}', params: idParam, result: { id: 'string', [name]: 'string' } } },
+  { [`${noun}.get`]: { docs: 'https://k.test/docs/o', path: '/o/{id}', params: idParam, result: { id: 'string', detail: { totals: { [name]: 'string' } } } } },
+  { [`${noun}.list`]: { docs: 'https://k.test/docs/o', path: '/o', result: { data: [{ id: 'string', [name]: 'string' }] } } },
+] as const;
 /** A token entry with Zoom's shape: a plain client id, one secret, Basic client authentication. */
 const tokened = { ...key, fields: [{ name: 'clientId', title: 'Client ID' }, { name: 'clientSecret', title: 'Client secret', secret: true }],
   auth: [{ kind: 'token', request: { url: 'https://k.test/token', body: { grant_type: 'client_credentials' },
@@ -1516,6 +1586,65 @@ test.each<[Rule, Entry]>([
   ] as const).map(([rule, operations]): [Rule, Entry] => [rule, defineProvider({ ...stored, operations })]),
   ...(['dropbox-api-select-user', 'dropbox-api-select-admin', 'as-user'] as const).map((name): [Rule, Entry] => [STORAGE_ACT_AS,
     defineProvider({ ...stored, http: { ...key.http, headers: { [name]: 'dbmid:fixed' } } })]),
+  // A write however hidden, a method that writes declared a read, and a GraphQL text that is no query first.
+  ...([
+    { 'products.create': { docs: 'https://k.test/docs/p', method: 'POST', path: '/p', kind: 'write', json: true, result: { id: 'string' } } },
+    { 'orders.cancel': { docs: 'https://k.test/docs/o', method: 'POST', path: '/o/{id}/cancel', kind: 'delete', params: idParam, result: { id: 'string' } } },
+    { 'orders.search': { docs: 'https://k.test/docs/o', method: 'POST', path: '/o/search', result: { orders: [{ id: 'string' }] } } },
+    ...(['PUT', 'PATCH', 'DELETE'] as const).map(method => ({ 'orders.get': { docs: 'https://k.test/docs/o', method, path: '/o/{id}', kind: 'read', params: idParam,
+      result: { id: 'string' } } } as const)),
+    { 'products.list': { docs: 'https://k.test/docs/p', graphql: 'query P { products { id } }', result: { products: [{ id: 'string' }] } } },
+    { 'products.list': { docs: 'https://k.test/docs/p', graphql: 'query P { products { id } }', kind: 'write', result: { products: [{ id: 'string' }] } } },
+    ...(['mutation P { productCreate { id } }', '  mutation { productCreate { id } }', '# a read\nmutation P { productCreate { id } }', ', mutation { a { id } }',
+      'subscription S { orders { id } }', 'fragment F on Product { id } mutation P { productCreate { ...F } }', 'queryP { products { id } }']
+      .map(graphql => ({ 'products.list': { docs: 'https://k.test/docs/p', graphql, kind: 'read', result: { products: [{ id: 'string' }] } } } as const))),
+  ] as const).map((operations): [Rule, Entry] => [ECOMMERCE_READS, defineProvider({ ...sold, operations })]),
+  ...([
+    { 'orders.list': { docs: 'https://k.test/docs/o', path: '/o' } },
+    { 'orders.get': { docs: 'https://k.test/docs/o', path: '/o/{id}', params: idParam, result: 'unknown' } },
+    { 'orders.list': { docs: 'https://k.test/docs/o', path: '/o', result: { orders: [{ id: 'string', 'shipping?': 'unknown' }] } } },
+    { 'orders.get': { docs: 'https://k.test/docs/o', path: '/o/{id}', params: idParam, result: { id: 'string', detail: { lines: [{ meta: 'unknown' }] } } } },
+    { 'shipments.get': { docs: 'https://k.test/docs/s', path: '/s/{id}/label', params: idParam, result: 'bytes' } },
+    { 'orders.get': { docs: 'https://k.test/docs/o', path: '/o/{id}', params: idParam, result: 'string' } },
+  ] as const).map((operations): [Rule, Entry] => [ECOMMERCE_RESULT, defineProvider({ ...sold, operations })]),
+  // Each class of word, in any letter case and with or without `?`, at a record's top, two objects down and in a list.
+  ...(['email', 'Email?', 'buyer_email', 'e-mail', 'emails', 'phone', 'phoneNumber?', 'mobile', 'Telephone', 'fax', 'address1', 'shippingAddress', 'addresses',
+    'street', 'postal_code', 'zip', 'zipCode', 'zipcode', 'postcode', 'birth_date', 'dateOfBirth', 'birthday', 'birthdate', 'dob', 'identification',
+    'tax_number', 'VATNumber', 'first_name', 'lastName', 'full-name', 'givenName?', 'family_name', 'middle_name', 'firstname', 'lastname', 'fullname',
+    'givenname', 'familyname', 'middlename', 'surname', 'customer_name', 'buyerNickname', 'billing_city', 'shipping-country', 'recipientName',
+    'receiver_state', 'destination_region', 'contactName', 'consumer_province', 'guest_name', 'reviewer_name', 'AuthorName', 'user_name', 'shipToCity',
+    'customer_username', 'Customers_Name'] as const)
+    .flatMap(name => soldAtDepths(name).map((operations): [Rule, Entry] => [ECOMMERCE_CONTACT, defineProvider({ ...sold, operations })])),
+  // A name or a place below a key naming a person, however far down, in a list or not.
+  ...([{ customer: { name: 'string' } }, { 'buyer?': { profile: { nickname: 'string' } } }, { billing: { City: 'string' } }, { shipping: { 'country?': 'string' } },
+    { shipTo: { state: 'string' } }, { recipients: [{ region: 'string' }] }, { reviewer: { username: 'string' } }, { user: { name: 'string' } },
+    { Customers: [{ details: { province: 'string' } }] }, { address_to: { country: 'string' } }] as const)
+    .map((part): [Rule, Entry] => [ECOMMERCE_CONTACT, defineProvider({ ...sold, operations: { 'orders.list': { docs: 'https://k.test/docs/o', path: '/o',
+      result: { orders: [{ id: 'string', ...part }] } } } })]),
+  // The customers reads are `customers.list` and `customers.get` alone: no other id carries a contact.
+  ...(['customers.search', 'customer.get', 'buyers.list', 'customers.listAll'] as const).map((id): [Rule, Entry] => [ECOMMERCE_CONTACT,
+    defineProvider({ ...sold, operations: { [id]: { docs: 'https://k.test/docs/c', path: '/c', result: { customers: [{ id: 'string', email: 'string' }] } } } })]),
+  ...(['card', 'credit_card', 'Cards?', 'cardBrand', 'pan', 'maskedPan', 'first6', 'first_6', 'firstSix', 'last4', 'last_4', 'lastFour', 'cvv', 'CVC', 'iban',
+    'account_number', 'routingNumber', 'pin', 'unhashedPin', 'latitude', 'Longitude', 'lat', 'lng', 'gpsCoordinates', 'coordinates', 'geolocation', 'ip',
+    'ip_address', 'browserIp', 'user_agent', 'userAgent', 'useragent', 'token', 'access_token', 'checkoutToken', 'cart_token', 'tokens', 'next_access_token',
+    'secret', 'password', 'passwd', 'reset_password_token', 'session_id', 'magicLink', 'portal', 'customer_portal', 'checkout', 'checkout_id', 'qr_code',
+    'secure_key', 'secureKey', 'order_key', 'status_page', 'hash', 'Hash?', 'url', 'URL', 'statusPageUrl', 'label_url', 'invoiceUrl', 'tracking_url', 'href',
+    'uri', 'link', 'links', 'permalink', 'checkout_url', 'public_url', 'web_url', 'onlineStoreUrl'] as const)
+    .flatMap(name => soldAtDepths(name).map((operations): [Rule, Entry] => [ECOMMERCE_NEVER, defineProvider({ ...sold, operations })])),
+  // A page's token is paging words and `token` alone; a customers read is held to the same words.
+  ...([{ pagination: { access_token: 'string' } }, { customer: { token: 'string' } }, { page: { session_token: 'string' } }, { cursor: { secret: 'string' } }] as const)
+    .map((part): [Rule, Entry] => [ECOMMERCE_NEVER, defineProvider({ ...sold, operations: { 'orders.list': { docs: 'https://k.test/docs/o', path: '/o',
+      result: { orders: [{ id: 'string' }], ...part } } } })]),
+  [ECOMMERCE_NEVER, defineProvider({ ...sold, operations: { 'customers.list': { docs: 'https://k.test/docs/c', path: '/c',
+    result: { customers: [{ id: 'string', email: 'string', 'card?': { last4: 'string' } }] } } } })],
+  // A product's own page passes in a products read alone, below containers alone, and never as an access link.
+  ...([{ 'onlineStorePreviewUrl?': 'string' }, { status_page_url: 'string' }, { downloads: [{ url: 'string' }] }, { label: { url: 'string' } },
+    { images: [{ url: 'string' }] }, { product: { download: { web_url: 'string' } } }, { product: { tracking_url: 'string' } }, { variants: [{ checkout_url: 'string' }] },
+    { public_url: 'string' }, { secure_url: 'string' }] as const)
+    .map((part): [Rule, Entry] => [ECOMMERCE_NEVER, defineProvider({ ...sold, operations: { 'products.get': { docs: 'https://k.test/docs/p', path: '/p/{id}',
+      params: idParam, result: { id: 'string', ...part } } } })]),
+  ...(['orders.list', 'shipments.list', 'locations.list', 'productReviews.list'] as const).map((id): [Rule, Entry] => [ECOMMERCE_NEVER, defineProvider({ ...sold,
+    operations: { [id]: { docs: 'https://k.test/docs/o', path: '/o', result: { data: [{ id: 'string', items: [{ url: 'string' }] }] } } } })]),
 ])('an entry without %s is refused', (rule, bad) => { expect(runnable[rule](bad)).toBe(false); });
 
 test('a storage entry whose reads answer names, ids, sizes, times, hashes and content types, and whose writes are guarded, passes every rule', () => {
@@ -1552,6 +1681,54 @@ test('the storage rules bind a storage entry only: a tasks entry may delete, lea
     'tasks.remove': { docs: 'https://k.test/docs/tasks', method: 'DELETE', path: '/tasks/{id}', params: { id: { in: 'path', type: 'string', required: true } } },
   } });
   expect(([STORAGE_RESULT, STORAGE_UNKNOWN, STORAGE_LINK, STORAGE_GUARD, STORAGE_DELETE, STORAGE_ACT_AS] as Rule[]).filter(rule => !runnable[rule](other))).toEqual([]);
+});
+
+test("an ecommerce entry whose reads answer ids, statuses, totals, things' names, a product's own page and a page's token, its contacts on the customers reads, passes every rule", () => {
+  const good = defineProvider({ ...sold, operations: {
+    'products.list': { docs: 'https://k.test/docs/p', kind: 'read', graphql: '# the products\n query P($after: String) { products(after: $after) { nodes { id } } }',
+      result: { data: { products: { nodes: [{ id: 'string', 'name?': 'string', 'title?': 'string', 'status?': 'string', 'onlineStoreUrl?': 'string',
+        'url?': 'string', 'permalink?': 'string', 'shop?': { 'name?': 'string', 'country?': 'string', 'url?': 'string' } }],
+        pageInfo: { 'endCursor?': 'string', 'nextPageToken?': 'string' } } } } },
+    'products.get': { docs: 'https://k.test/docs/p', path: '/p/{id}', params: idParam,
+      result: { product: { id: 'string', 'canonical_url?': 'string', 'web_url?': 'string', 'product_page_url?': 'string', 'content_hash?': 'string' } } },
+    'items.search': { docs: 'https://k.test/docs/i', kind: 'read', graphql: '{ items { id } }', result: { items: [{ id: 'string', 'listing_url?': 'string' }] } },
+    'orders.list': { docs: 'https://k.test/docs/o', path: '/o', result: { orders: [{ id: 'string', 'status?': 'string', 'state?': 'string', 'total?': 'string',
+      'currency?': 'string', 'customer_id?': 'string', 'customer?': { id: 'string' }, 'country?': 'string',
+      'line_items?': [{ 'name?': 'string', 'quantity?': 'integer' }], 'shipping_lines?': [{ 'title?': 'string' }] }],
+      'next_page_token?': 'string', 'pagination?': { 'token?': 'string', 'next_token?': 'string' }, 'NextContinuationToken?': 'string' } },
+    'orders.search': { docs: 'https://k.test/docs/o', method: 'POST', path: '/o/search', kind: 'read', json: true, result: { orders: [{ id: 'string' }] } },
+    'orders.get': { docs: 'https://k.test/docs/o', method: 'HEAD', path: '/o/{id}', params: idParam, result: { 'x-order-status': 'string' } },
+    'customers.list': { docs: 'https://k.test/docs/c', path: '/c', result: { customers: [{ id: 'string', 'email?': 'string', 'phone?': 'string',
+      'first_name?': 'string', 'default_address?': { 'city?': 'string', 'country?': 'string', 'zip?': 'string' } }] } },
+    'customers.get': { docs: 'https://k.test/docs/c', path: '/c/{id}', params: idParam, result: { id: 'string', 'name?': 'string', 'emailAddress?': 'string' } },
+    'locations.list': { docs: 'https://k.test/docs/l', path: '/l', result: { locations: [{ id: 'string', 'name?': 'string', 'country?': 'string' }] } },
+  } });
+  expect(broken(good)).toEqual([]);
+  expect(entrySchema.safeParse(good).error).toBeUndefined();
+});
+
+test.each([['nextPageToken', 'next page token'], ['next_page_token', 'next page token'], ['NextContinuationToken', 'next continuation token'],
+  ['HTMLUrl?', 'html url'], ['last4', 'last 4'], ['ip_address', 'ip address'], ['e-mail', 'e mail'], ['@url', 'url']] as const)(
+  'the key %j reads as the words %j', (name, words) => { expect(keyWords(name).join(' ')).toBe(words); });
+
+test('the ecommerce rules name each key they refuse, and none of a record its own name, status, state, country or page', () => {
+  const read = (result: Shape, id = 'orders.list') => defineProvider({ ...sold, operations: { [id]: { docs: 'https://k.test/docs/o', path: '/o', result } } });
+  expect(contactKeys(read({ orders: [{ name: 'string', state: 'string', country: 'string', customer: { name: 'string', 'email?': 'string' } }] })))
+    .toEqual(['orders.list name', 'orders.list email']);
+  expect(neverKeys(read({ data: [{ url: 'string', product: { url: 'string' }, preview: { url: 'string' } }] }, 'products.list')))
+    .toEqual(['products.list url']);
+  expect(neverKeys(read({ data: [{ url: 'string' }], next_page_token: 'string', access_token: 'string' }))).toEqual(['orders.list url', 'orders.list access_token']);
+});
+
+test("the ecommerce rules bind an entry whose first category is ecommerce: one that holds it second, or holds another, may write and answer contacts and links", () => {
+  for (const categories of [['finance', 'ecommerce'], ['crm']] as const) {
+    const other = defineProvider({ ...sold, categories, operations: {
+      'invoices.create': { docs: 'https://k.test/docs/i', method: 'POST', path: '/i', kind: 'write', json: true, result: { id: 'string', 'public_url?': 'string' } },
+      'orders.list': { docs: 'https://k.test/docs/o', path: '/o', result: { orders: [{ id: 'string', 'email?': 'string', 'card?': 'unknown' }] } },
+      'orders.get': { docs: 'https://k.test/docs/o', path: '/o/{id}', params: idParam },
+    } });
+    expect(([ECOMMERCE_READS, ECOMMERCE_RESULT, ECOMMERCE_CONTACT, ECOMMERCE_NEVER] as Rule[]).filter(rule => !runnable[rule](other))).toEqual([]);
+  }
 });
 
 test("an upload ticket's listed key passes on its own write only: not on a write by default, not beside another link, not for another entry or operation", () => {
