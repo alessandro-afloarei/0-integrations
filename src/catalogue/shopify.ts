@@ -21,7 +21,7 @@ export const shopify = defineProvider({
   operations: {
     'products.list': { docs: 'https://shopify.dev/docs/api/admin-graphql/latest/queries/products', kind: 'read', paging: 'products', records: 'data.products.nodes',
       graphql: 'query Products($first: Int!, $after: String) { products(first: $first, after: $after) { nodes { id title status updatedAt } pageInfo { hasNextPage endCursor } } }',
-      params: { first: { in: 'variables', type: 'integer', required: true, description: 'How many products a page holds.' } },
+      params: { first: { in: 'variables', type: 'integer', required: true, description: 'How many products a page holds, at most 250.' } },
       result: { data: { products: { nodes: [{ id: 'string', 'title?': 'string', 'status?': 'string', 'updatedAt?': 'string' }],
         pageInfo: { 'hasNextPage?': 'boolean', 'endCursor?': 'string' } } } } },
   },

@@ -5,6 +5,7 @@ import { client } from './client.js';
 import { finishConnect, startConnect } from './connect.js';
 import { ProviderHttpError } from './errors.js';
 import { authorizeUrl, exchangeCode, refreshGrant, requestToken, revokeGrant, tokenSource } from './oauth.js';
+import { shopify } from './catalogue/shopify.js';
 import { fakeDelivery, fakeFetch, fakeProvider, respondFrom } from './testing.js';
 import { challengeAnswer, deliveryId, verifyWebhook } from './webhooks.js';
 
@@ -312,6 +313,14 @@ const cases: Case[] = [
       run: async w => finishConnect(fixing, w.wrap({ client: { clientId: 'c', clientSecret: 's' }, code: 'k', redirectUri: CB, codeVerifier: 'v', fetch: w.fetch,
         onRevokeFailed: () => undefined, values: { sub: 'acme' } }, 'input')) }];
   }),
+  ...['a.b', '-acme'].flatMap((shop): Case[] => [
+    { name: `startConnect of Shopify given the shop ${JSON.stringify(shop)}`, refused: /base_value_invalid: shopify \{shop\}/u,
+      run: async w => startConnect(shopify, w.wrap({ clientId: 'c', redirectUri: CB, state: 's', values: { shop } }, 'input')) },
+    { name: `an OAuth finish of Shopify given the shop ${JSON.stringify(shop)}`, refused: /base_value_invalid: shopify \{shop\}/u,
+      run: async w => finishConnect(shopify, w.wrap({ client: { clientId: 'c', clientSecret: 's' }, code: 'k', redirectUri: CB, codeVerifier: 'v', fetch: w.fetch,
+        onRevokeFailed: () => undefined, values: { shop } }, 'input')) },
+    { name: `a Shopify client and a call given the shop ${JSON.stringify(shop)}`, refused: /base_value_invalid: shopify \{shop\}/u,
+      run: call(shopify, { values: { shop } }) }]),
   { name: 'a key finish', run: async w => finishConnect(keyed, w.wrap({ secret: { apiKey: 'k' }, fetch: w.fetch, get values() { return { region: 'eu' }; } }, 'input')) },
   { name: 'a key finish whose credential header has a name the transport refuses', run: async w => finishConnect(named, w.wrap({ secret: { apiKey: 'k' }, fetch: w.fetch }, 'input')),
     refused: /header_value_invalid|request_failed/u },

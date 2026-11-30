@@ -755,6 +755,12 @@ const filled = (entry: Entry, values: Record<string, unknown>) => {
   return { ...fake, token, before, client: createClient(entry, { token, values, fetch: fake.fetch, minIntervalMs: 0, beforeRequest: before }) };
 };
 
+test.each(['eu-1', '9x', 'Eu'])("a base's label placeholder takes %j, a letter or digit then letters, digits and hyphens", async sub => {
+  const fake = filled(regional, { sub });
+  await fake.client.json('/a');
+  expect(fake.calls.map(call => call.url)).toEqual([`https://${sub.toLowerCase()}.example.com/v1/a`]);
+});
+
 test("a base's host is filled from a plain value once, on the first request", async () => {
   const fake = filled(regional, { sub: 'eu' });
   await fake.client.json('/a');
@@ -766,7 +772,9 @@ test("a base's host is filled from a plain value once, on the first request", as
 test.each([['a.example.com@evil.test', 'base_value_invalid: regional {sub}'], ['evil.test/x', 'base_value_invalid: regional {sub}'],
   ['evil.test#', 'base_value_invalid: regional {sub}'], ['a b', 'base_value_invalid: regional {sub}'], ['x.', 'base_value_invalid: regional {sub}'],
   ['eu:8443', 'base_value_invalid: regional {sub}'], ['\u212A', 'base_value_invalid: regional {sub}'],
-  ['\u017F', 'base_value_invalid: regional {sub}'], ['', 'template_missing: regional {sub}']])(
+  ['\u017F', 'base_value_invalid: regional {sub}'], ['', 'template_missing: regional {sub}'],
+  // One label where a dot follows the placeholder, as a wildcard certificate covers one: a letter or digit first.
+  ['a.b', 'base_value_invalid: regional {sub}'], ['evil.com', 'base_value_invalid: regional {sub}'], ['-eu', 'base_value_invalid: regional {sub}']])(
   "a hostile base value %j is refused before the token is read, beforeRequest runs or anything is sent", async (sub, message) => {
     const fake = filled(regional, { sub });
     await expect(fake.client.json('/a')).rejects.toThrow(new TypeError(message));
