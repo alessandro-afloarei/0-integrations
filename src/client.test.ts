@@ -1028,6 +1028,26 @@ test.each<[string, () => unknown, ProviderHttpError, Entry[]]>([
   expect(outcomes).toEqual(entries.map(() => expected));
 });
 
+// An app's fetch that resolves with what is no Response: a logging wrapper's `catch (error) { return error; }` among them.
+const notResponses: [string, () => unknown][] = [['a plain object', () => ({})], ['an object holding a status', () => ({ status: 204 })],
+  ['an array', () => []], ['a returned Error', () => new Error('x')], ['a Date', () => new Date()], ['a Map', () => new Map()], ['a Request', () => new Request(BASE)]];
+const answering = (xml: boolean) => ({ id: 'answering', name: 'Answering', auth: [{ kind: 'key' }], http: { baseUrl: BASE, xml }, operations: {
+  'items.get': { path: '/i', result: { a: 'string' } }, 'items.delete': { method: 'DELETE', path: '/i' },
+  'items.head': { method: 'HEAD', path: '/i', result: { 'content-length?': 'integer' } }, 'items.download': { path: '/f', result: 'bytes' } } }) as Entry;
+type Answering = { items: Record<'get' | 'delete' | 'head' | 'download', () => Promise<unknown>> };
+test.each(notResponses)("hostile: an app's fetch resolving with %s is invalid_response on every call kind of a JSON and an XML entry, a read and a write with no result, a HEAD and a download, never a success: one request each", async (_label, answer) => {
+  for (const xml of [false, true]) {
+    let requests = 0;
+    const fetch = (() => { requests += 1; return Promise.resolve(answer()); }) as typeof globalThis.fetch;
+    const api = client(answering(xml), { token: 'k', fetch });
+    const { items } = api as unknown as Answering;
+    const calls = [() => api.json('/x'), () => api.request('/x'), () => api.request('/x', { method: 'DELETE' }), () => api.request('/x', { method: 'HEAD' }),
+      items.get, items.delete, items.head, items.download];
+    const outcomes = await Promise.all(calls.map(call => call().then(value => ({ value }), (error: unknown) => error)));
+    expect({ outcomes, requests }, `xml ${xml}`).toEqual({ outcomes: calls.map(() => new ProviderHttpError('invalid_response', null)), requests: calls.length });
+  }
+});
+
 test('the derived fake answers an xml entry in XML: a page of records, the next one with no token, and a refusal as <Error><Code>', async () => {
   const { fetch, calls } = fakeFetch(fakeProvider(listed, { key: 'k' }));
   const items: unknown[] = [];

@@ -566,8 +566,9 @@ export function createClient(entry: Entry, input: HttpOptions, beforeSave = fals
     };
     const answered = (maxBytes = MAX_ANSWER_BYTES) => (reading ??= kept ? bodyText(kept, timeoutMs, maxBytes) : Promise.resolve(''));
     const keeping: typeof globalThis.fetch = async (...args) => {
-      const answer = await fetch(...args) as Response | null | undefined;
-      if (typeof answer !== 'object' || answer === null) throw new ProviderHttpError('invalid_response', null);
+      // Anything but a Response (an object, an Error an app's wrapper returned) is no answer, as the HTTP dependency reads it.
+      const answer = await fetch(...args);
+      if (Object.prototype.toString.call(answer) !== '[object Response]') throw new ProviderHttpError('invalid_response', null);
       release();
       kept = answer;
       sent = args;
