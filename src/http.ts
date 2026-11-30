@@ -84,10 +84,9 @@ async function bodyText(response: Response, timeoutMs: number, maxBytes: number)
     void reader.cancel().catch(() => undefined);
   }
 }
-/** The body of an answer the retry reads, or an XML entry's error, or null when it does not arrive within `timeoutMs`;
- * one past `maxBytes` is ''. A body that fails as it is read states no wait, and its error is the provider's, never ours. */
-const retryBody = (response: Response, timeoutMs: number, maxBytes = Infinity) =>
-  bodyText(response, timeoutMs, maxBytes).then(text => (text === undefined ? '' : text), () => '');
+/** A body as the retry reads it, and an XML entry's error: its text, or null when it does not arrive in time; one past
+ * the bound is ''. A body that fails as it is read states no wait, and its error is the provider's, never ours. */
+const retryText = (read: Promise<string | null | undefined>) => read.then(text => (text === undefined ? '' : text), () => '');
 
 /** What a foreign hop's fetch rejected with, whatever it was, kept unread under a marker the engine made: no value of the
  * app's reaches the HTTP dependency, which could read it as an answer, or any code that would read it. */
@@ -535,21 +534,26 @@ export function createClient(entry: Entry, input: HttpOptions, beforeSave = fals
     const signs = sign === undefined ? [] : [({ request }: { request: Request }) => {
       for (const [name, value] of sign(request.method, new URL(request.url), request.headers)) request.headers.set(name, value);
     }];
-    // A download's 2xx is kept here as the transport answered it, and ky is handed a bodiless copy of its status and
-    // headers: ky passes every response it gets to its hook as a clone, a tee of its body. Any other answer goes to ky
-    // as it is, so the hook below decides its retry. A 2xx kept is handed to the caller or cancelled, on every path: one
-    // that arrives once this hop has ended (after its timeout or the caller's abort), and one this hop leaves for an
-    // error or another attempt, has its body cancelled, never left open.
+    // A download's 2xx, and any answer of an XML entry, is kept here as the transport answered it, and ky is handed a
+    // bodiless copy of its status and headers: ky passes every response it gets to its hook as a clone, a tee of its
+    // body. A JSON entry's other answers go to ky as they are, so the hook below decides its retry. An XML answer's body
+    // is read once (`answered`), by whichever of the retry and the answer asks first, within one timeout and the bound,
+    // and both read that one result. A kept answer is handed to the caller, read or cancelled, on every path: one that
+    // arrives once this hop has ended (after its timeout or the caller's abort), and one this hop leaves for an error or
+    // another attempt, has its body cancelled, never left open.
     let kept: Response | undefined;
+    let reading: Promise<string | null | undefined> | undefined;
     let sent: Parameters<typeof globalThis.fetch> | undefined;
     let ended = false;
     const release = () => {
       void kept?.body?.cancel().catch(() => undefined);
       kept = undefined;
+      reading = undefined;
     };
+    const answered = () => (reading ??= kept ? bodyText(kept, timeoutMs, MAX_XML_BYTES) : Promise.resolve(''));
     const keeping: typeof globalThis.fetch = async (...args) => {
       const answer = await fetch(...args);
-      if (answer.status < 200 || answer.status > 299) return answer;
+      if (!xml && (answer.status < 200 || answer.status > 299)) return answer;
       release();
       kept = answer;
       sent = args;
@@ -559,7 +563,7 @@ export function createClient(entry: Entry, input: HttpOptions, beforeSave = fals
     try {
       const pending = ky(url, {
         // Redirects are followed by `follow`, which never sends the credential to another host.
-        method, headers, timeout: timeoutMs, fetch: download ? keeping : fetch, redirect: 'manual', throwHttpErrors: !xml,
+        method, headers, timeout: timeoutMs, fetch: download || xml ? keeping : fetch, redirect: 'manual', throwHttpErrors: !xml,
         ...(signal ? { signal } : {}),
         ...(body !== undefined ? { body } : {}),
         // A status is retried by the hook below; ky retries only a network failure, after the backoff, on the request's
@@ -578,7 +582,7 @@ export function createClient(entry: Entry, input: HttpOptions, beforeSave = fals
             // An `unless` condition reads the body only for a path or a provider code, on the statuses it names.
             const mayStop = unless.some(rule => (rule.path !== undefined || rule.detail !== undefined) && [undefined, 'error', status].includes(rule.status));
             const read = mayLimit || mayStop || (wait !== undefined && 'path' in wait && !retryAfterMs(headers, now));
-            const text = read ? await retryBody(response, timeoutMs, xml ? MAX_XML_BYTES : Infinity) : '';
+            const text = read ? await retryText(xml ? answered() : bodyText(response, timeoutMs, Infinity)) : '';
             // A body that never arrives is not retried: the answer is classified by its status and headers.
             if (text === null) return;
             const body = parse(text);
@@ -593,15 +597,17 @@ export function createClient(entry: Entry, input: HttpOptions, beforeSave = fals
             if ((stated === undefined ? onlyStated : stated > retry.maxWaitMs) || own > retry.maxWaitMs) return;
             // Without a stated wait, a rate limit waits the provider's default, no jitter; another status the backoff.
             const fallback = limited ? retry.defaultWaitMs : backoffMs(retry.maxWaitMs, retryCount);
+            release();
             return ky.retry({ delay: Math.min(Math.max(stated ?? fallback, own), retry.maxWaitMs) });
           }],
         },
       });
       const response = await pending;
-      // Only a 2xx gets here. A download's goes over as a fresh Response over the body the transport answered, never read
-      // or teed here: ky's own body reads race its timeout, which bounds the wait for the headers alone. It stays kept
-      // until that Response exists: one that cannot be built (a body already read or locked) is cancelled by `finally`.
-      if (download && kept !== undefined) {
+      // Only a 2xx gets here, or an XML entry's error. A download's 2xx goes over as a fresh Response over the body the
+      // transport answered, never read or teed here: ky's own body reads race its timeout, which bounds the wait for the
+      // headers alone. It stays kept until that Response exists: one that cannot be built (a body already read or
+      // locked) is cancelled by `finally`.
+      if (download && kept !== undefined && response.status >= 200 && response.status <= 299) {
         let handed: ProviderResponse;
         try {
           handed = { status: kept.status, headers: kept.headers, data: new Response(kept.body, kept) };
@@ -615,15 +621,15 @@ export function createClient(entry: Entry, input: HttpOptions, beforeSave = fals
         kept = undefined;
         return handed;
       }
-      // An XML entry's error is read as its 2xx and its retry's are, never by its label (the HTTP dependency picks a
-      // decoder by `content-type`): the same bytes, UTF-8, within the same bound and time.
+      // An XML entry's error is read as its 2xx is, never by its label (the HTTP dependency picks a decoder by
+      // `content-type`): the same bytes, UTF-8, within the same bound and time, and the retry's read is this one.
       if (xml && (response.status < 200 || response.status > 299)) {
-        const text = await retryBody(response, timeoutMs, MAX_XML_BYTES);
+        const text = await retryText(answered());
         if (signal?.aborted) throw new ProviderHttpError('unavailable', null);
         return { status: response.status, headers: response.headers, data: text === null ? undefined : parse(text) };
       }
       // An XML 2xx past the bound states nothing; one that fails or does not arrive in time is unavailable, as any is.
-      const text = xml ? await bodyText(response, timeoutMs, MAX_XML_BYTES).catch(() => null) : TEXT.decode(await pending.arrayBuffer());
+      const text = xml ? await answered().catch(() => null) : TEXT.decode(await pending.arrayBuffer());
       if (text === null || (xml && signal?.aborted)) throw new ProviderHttpError('unavailable', null);
       const answer = { status: response.status, headers: response.headers, data: text === undefined ? undefined : parse(text) };
       if (text?.trim() === '') emptyAnswers.add(answer);

@@ -1050,10 +1050,12 @@ type Shape = 'string' | 'integer' | 'number' | 'boolean' | 'unknown' | 'bytes' |
   name or an `xmlns:` declaration, text beside child elements, a second root, a name outside `[A-Za-z_][A-Za-z0-9._-]*`
   or `__proto__`, `constructor`, `prototype`, a character XML does not allow (raw or as a reference), depth past 32
   and a text past 10 MiB: such an answer is `invalid_response` on a 2xx, and classified by its status on an error.
-  Every path reads the body one way, a retry's included: up to 10 MiB as received (a byte order mark's bytes counted)
-  and no further, the read stopped and the body cancelled past it, which then states nothing (a 2xx is
-  `invalid_response`, an error is classified by its status alone, and the retry decides as the final answer does);
-  then decoded as UTF-8 whatever its `content-type` says, one leading byte order mark skipped (a second is refused).
+  An answer's body is read once, by the retry or the final answer, whichever asks first, and both use that one read:
+  up to 10 MiB as received (a byte order mark's bytes counted) and no further, within one `timeoutMs`. Past the bound
+  the read stops and the body is cancelled, which then states nothing (a 2xx is `invalid_response`, an error is
+  classified by its status alone, and the retry decides as the final answer does); one that does not arrive in time is
+  cancelled too and states nothing the same way, a 2xx `unavailable`; cancelling it closes its connection. The text is
+  decoded as UTF-8 whatever its `content-type` says, one leading byte order mark skipped (a second is refused).
   The bound is an XML entry's alone: a JSON entry's answer is read by the HTTP dependency. Read against a declared shape, a list reads an
   absent element as `[]` and a single one as `[it]`, and an object reads `''` as `{}`, for a `result` and a `records`
   path alike. A download (`result: 'bytes'`) is handed over before any of this, never read. Every leaf is text, so an

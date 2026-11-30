@@ -33,9 +33,11 @@ type Connection = { opened: number; closed: number | undefined; written: number 
 const connections: Connection[] = [];
 const bySocket = new WeakMap<Socket, Connection>();
 let answer: (request: IncomingMessage, response: ServerResponse, connection: Connection) => void = (_request, response) => { response.end(); };
+let requests = 0;
 /** The requests the app's fetch below made in a case. */
 const made: Request[] = [];
 const server = createServer((request, response) => {
+  requests++;
   const { socket } = request;
   let connection = bySocket.get(socket);
   if (connection === undefined) {
@@ -60,6 +62,7 @@ beforeEach(async () => {
   server.closeAllConnections();
   await wait(10);
   connections.length = 0;
+  requests = 0;
   made.length = 0;
 });
 
@@ -68,6 +71,18 @@ const XML = { 'content-type': 'application/xml' };
 const stalled = (status: number) => (_request: IncomingMessage, response: ServerResponse) => {
   response.writeHead(status, XML);
   response.write('<Error><Code>NoRetry</Code>');
+};
+/** The head at once, then `body` in ten pieces, the last one written `ms` after the head. */
+const trickled = (status: number, body: string, ms: number) => (_request: IncomingMessage, response: ServerResponse) => {
+  response.writeHead(status, XML);
+  const size = Math.ceil(body.length / 10);
+  for (let piece = 0; piece < 10; piece++) {
+    setTimeout(() => {
+      if (response.destroyed) return;
+      const part = body.slice(piece * size, (piece + 1) * size);
+      if (piece === 9) response.end(part); else response.write(part);
+    }, (ms * (piece + 1)) / 10);
+  }
 };
 /** 64 MiB in 64 KiB chunks, each written once the last was taken, counted only once the socket took it. */
 const flooded = (status: number) => (_request: IncomingMessage, response: ServerResponse, connection: Connection) => {
@@ -120,7 +135,22 @@ describe.each(transports)('over %s', name => {
   const fetch = TRANSPORTS[name];
   const api = (timeoutMs?: number) => client(xmlEntry(timeoutMs), { token: 'k', fetch, baseUrl: base() });
 
-  test.each([['a 2xx', 200, 'GET'], ['a final error', 500, 'POST']] as const)(
+  test("R1: an XML 503 whose body completes past the timeout is unread for the retry and the answer alike: classified by its status, no detail, one request", async () => {
+    answer = trickled(503, '<Error><Code>NoRetry</Code></Error>', TIMEOUT * 1.5);
+    const { outcome } = await run(() => api().json('/x'));
+    expect({ outcome, requests }).toEqual({ outcome: unavailable(503), requests: 1 });
+  });
+
+  test("R1: an XML 503 whose body completes within the timeout is read once, for the retry and the answer: its `unless` holds, its code the detail", async () => {
+    answer = trickled(503, '<Error><Code>NoRetry</Code></Error>', TIMEOUT / 2);
+    const reads = vi.spyOn(ReadableStream.prototype, 'getReader');
+    const { outcome } = await run(() => api().json('/x'));
+    const count = reads.mock.calls.length;
+    reads.mockRestore();
+    expect({ outcome, requests, reads: count }).toEqual({ outcome: unavailable(503, 'NoRetry'), requests: 1, reads: 1 });
+  });
+
+  test.each([['a 2xx', 200, 'GET'], ['a final error', 500, 'POST'], ['a retryable error', 503, 'GET']] as const)(
     'R2: a stalled XML body on %s ends as unavailable within the timeout, its connection closed by the client', async (_label, status, method) => {
       answer = stalled(status);
       const { outcome, took, closed } = await run(() => api().json('/x', { method }));
