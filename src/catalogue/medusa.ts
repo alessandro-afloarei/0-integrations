@@ -2,8 +2,8 @@ import { defineProvider } from '../catalogue.js';
 
 /** Medusa (Admin API v2), a secret API key sent as `Basic <key>`, unencoded; the entry only reads, and a connection has
  * no account id (`/admin/users/me` takes no key). Orders also carry `email`, `shipping_address`, `billing_address`,
- * `customer` and `transactions`; customers `addresses`; stock locations `address`; products and line items `thumbnail`:
- * none is declared. Answer shapes: https://docs.medusajs.com/api/download/admin (the reference's OpenAPI file). */
+ * `customer`, `transactions` and `payment_collections`; customers `addresses`; stock locations `address`; products and
+ * line items `thumbnail`: none is declared. Answer shapes: https://docs.medusajs.com/api/download/admin (OpenAPI). */
 const ref = 'https://docs.medusajs.com/api/admin';
 const id = { id: { in: 'path', type: 'string', required: true } } as const;
 const limit = { limit: { in: 'query', type: 'integer', description: 'The most items a page holds.' } } as const;
@@ -23,7 +23,7 @@ export const medusa = defineProvider({
   fields: [{ name: 'host', title: 'Medusa backend host',
     help: 'The host of your Medusa application\'s backend URL, the server whose routes start with /admin, without https:// (a Medusa Cloud backend is <subdomain>.medusajs.app, or its custom domain), and its port if it is not 443 (api.example.com:8443). A backend on plain HTTP, such as the development server on localhost:9000, or with a certificate that is not publicly trusted, cannot connect.' },
   { name: 'apiKey', title: 'Secret API key', secret: true,
-    help: 'A secret API key, made under Settings, then Secret API Keys, in the Medusa Admin. It acts with the roles of the admin user who made it: without the RBAC module (an enterprise feature) Medusa enforces no access control, so the key can do all the Admin API does: create, change and delete products, customers and orders, cancel orders, create fulfillments and shipments, and capture and refund payments. With the RBAC module, make it as a user whose role is Read only.' }],
+    help: 'A secret API key, made under Settings, then Secret API Keys, in the Medusa Admin. It acts with the roles of the admin user who made it: without the RBAC module (an enterprise feature) Medusa enforces no access control, so the key can do all the Admin API does: create, change and delete products and customers, change and cancel orders and create them from draft orders, create fulfillments and shipments, capture and refund payments, invite and delete admin users, and make more API keys. With the RBAC module, make it as a user whose roles grant only view permissions (the Read only template) and api_key:create, which making a key needs.' }],
   // "Secret API keys must be sent using HTTP Basic authentication, not as a Bearer token": the key alone after `Basic`.
   auth: [{ kind: 'key', send: { header: 'authorization', value: 'Basic {token}' } }],
   http: { baseUrl: 'https://{host}/admin', host: '*' },
