@@ -435,9 +435,11 @@ export function checkSigned(entry: Entry, values: Values): void {
 }
 
 /** The base a call's path is read after, and its origin: the app's own (identify's named base among them), else the
- * entry's filled. Read without a trailing slash, so a path after it never makes `//` (`https://x/v1/` + `/a`). An app's
- * own base passes the same check as the entry's; on a typed host it may move the path, never the origin. */
+ * entry's filled. Read without a trailing slash, so a path after it never makes `//` (`https://x/v1/` + `/a`); one ending
+ * in `//` is refused. An app's own base passes the same check as the entry's; on a typed host it may move the path, never
+ * the origin. */
 function baseOf(entry: Entry, values: Values, appBase?: string): { url: string; origin: string } {
+  if (appBase?.endsWith('//')) throw new TypeError(`base_host_refused: ${entry.id}`);
   const url = (appBase ?? filledBase(entry, values)).replace(/\/+$/u, '');
   const origin = sendable(entry, url).origin;
   const authority = hostPart(entry.http.baseUrl) ?? ''; // well formed: `checkHosts` ran
@@ -798,7 +800,8 @@ export function createClient(entry: Entry, input: HttpOptions, beforeSave = fals
     const { method = 'GET', query = {}, headers: own = {}, idempotent, signal, json, form, parts, file } = call;
     // A named base is a fixed URL of the entry: its origin is the call's, and no app's own base moves it.
     const home = named === undefined ? based(values) : { url: named, origin: sendable(entry, named).origin };
-    const url = callUrl(entry, home, path, query);
+    // A call with no path (GraphQL) goes to the base as written, its one trailing `/` kept (Saleor's `/graphql/`).
+    const url = callUrl(entry, home, path === '' && named === undefined && /[^/]\/$/u.test(input.baseUrl ?? entry.http.baseUrl) ? '/' : path, query);
     // A call holds one body: an untyped caller's second would go out under the other's type.
     if ([json, form, parts, file].filter(body => body !== undefined).length > 1) throw new ProviderHttpError('request_failed', null);
     // The body as the bytes sent; the entry's headers, the app's, the call's, then the body's type (JSON's unless one is set).

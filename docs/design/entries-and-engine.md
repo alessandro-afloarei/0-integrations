@@ -223,6 +223,11 @@ placeholder in its host needs no `http.host`. Jira's is the first: `baseUrl:
   after the one check below that every URL the library sends to passes; on a typed, chosen or named host it must keep the
   filled base's origin (else `base_host_refused`, before the token is read); on a fixed base it is the app's own
   explicit choice of origin.
+- A call with no path (a GraphQL call) is sent to the base as written, its one trailing `/` kept; a call with a path is
+  joined to the base with one `/`, so a path never makes `//`. An entry's base may end in one `/` only where every call
+  with no path is GraphQL (the table test refuses a base ending in `//`, and one ending in `/` beside a REST call with no
+  path; an app's own base ending in `//` is `base_host_refused`, before the token is read). A named base (`Call.base`)
+  is read without its trailing `/`, as before.
 - The value is the connection's plain value or saved value, read from the `values` the app passes; none (or a blank
   one) is `template_missing`. Only `startConnect` and `finishConnect` apply a field's `default` (and return it in
   `values`): a client, a refresh and a revoke never do, so they need the connection's `values`. A value in the host

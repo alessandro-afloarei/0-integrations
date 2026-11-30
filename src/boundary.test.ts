@@ -889,6 +889,16 @@ describe('what a step sends is what it read once, and checked, before a secret',
     expect({ ...reads, requests: http.calls.length }).toEqual({ token: 0, requests: 0 });
   });
 
+  it("hostile: a GraphQL call on an app's own base ending in `//` is base_host_refused: zero token reads and zero requests", async () => {
+    const http = fakeFetch([{ url: /./u, respond: () => Response.json({}) }]);
+    const { reads, token } = counting();
+    const graphql = defineProvider({ id: 'graphed', name: 'Graphed', auth: [{ kind: 'key' }], http: { baseUrl: 'https://api.graphed.test/graphql/' },
+      operations: { 'products.list': { graphql: 'query { products { id } }' } } });
+    await expect(client(graphql, { token, baseUrl: 'https://api.graphed.test/graphql//', fetch: http.fetch }).products.list())
+      .rejects.toThrow(new TypeError('base_host_refused: graphed'));
+    expect({ ...reads, requests: http.calls.length }).toEqual({ token: 0, requests: 0 });
+  });
+
   it('hostile: an operation whose `firstPage` parameter is unpaged, or in its path, is param_first_unplaced when its client is built: zero token reads and zero requests', () => {
     const http = fakeFetch([{ url: /./u, respond: () => Response.json({}) }]);
     const { reads, token } = counting();

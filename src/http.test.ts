@@ -3144,3 +3144,38 @@ describe("an optional field's header: sent when the field is given, left out who
       expect({ ...reads, secret, requests: fake.calls.length }).toEqual({ token: 0, secret: 0, requests: 0 });
     });
 });
+
+const slashed = defineProvider({ id: 'slashed', name: 'Slashed', auth: [{ kind: 'key' }], fields: [{ name: 'host', title: 'Host' }],
+  http: { baseUrl: 'https://{host}/graphql/', host: '*' },
+  operations: { 'products.list': { graphql: 'query { products { id } }' }, 'files.get': { path: '/files' } } });
+const fixedSlashed = defineProvider({ id: 'fixed', name: 'Fixed', auth: [{ kind: 'key' }],
+  http: { baseUrl: 'https://api.example.com/graphql/', bases: { admin: 'https://admin.example.com/graphql/' } },
+  operations: { 'products.list': { graphql: 'query { products { id } }' }, 'admin.read': { graphql: 'query { shop { id } }', base: 'admin' } } });
+test("a base whose path ends in `/` keeps it for a call with no path, an app's own too; a path is joined with one `/`, and a named base reads as before", async () => {
+  const fake = fakeFetch([{ url: /./u, respond: () => Response.json({}) }]);
+  const values = { host: 'shop.example.com' };
+  const api = client(slashed, { token: 'k', values, fetch: fake.fetch });
+  await api.products.list();
+  await api.files.get();
+  const fixedApi = client(fixedSlashed, { token: 'k', fetch: fake.fetch });
+  await fixedApi.products.list();
+  await fixedApi.admin.read();
+  await client(slashed, { token: 'k', values, baseUrl: 'https://shop.example.com/graphql/', fetch: fake.fetch }).products.list();
+  await client(slashed, { token: 'k', values, baseUrl: 'https://shop.example.com/graphql', fetch: fake.fetch }).products.list();
+  expect(fake.calls.map(call => call.url)).toEqual(['https://shop.example.com/graphql/', 'https://shop.example.com/graphql/files',
+    'https://api.example.com/graphql/', 'https://admin.example.com/graphql', 'https://shop.example.com/graphql/', 'https://shop.example.com/graphql']);
+  // A typed host's prefix still never ends in `/`.
+  const typed = defineProvider({ id: 'typed', name: 'Typed', auth: [{ kind: 'key' }], fields: [{ name: 'host', title: 'Host' }],
+    http: { baseUrl: 'https://{host}', host: '*' }, operations: { 'products.list': { graphql: 'query { products { id } }' } } });
+  await expect(client(typed, { token: 'k', values: { host: 'shop.example.com/graphql/' }, fetch: fake.fetch }).products.list())
+    .rejects.toThrow(new TypeError('base_value_invalid: typed {host}'));
+  expect(fake.calls).toHaveLength(6);
+});
+
+test('a same-origin redirect from a base ending in `/` to the same path without it is followed as any', async () => {
+  const fake = fakeFetch([{ url: 'https://shop.example.com/graphql/', respond: () => new Response(null, { status: 308, headers: { location: '/graphql' } }) },
+    { url: 'https://shop.example.com/graphql', respond: () => Response.json({ data: {} }) }]);
+  await expect(client(slashed, { token: 'k', values: { host: 'shop.example.com' }, fetch: fake.fetch }).products.list()).resolves.toEqual({ data: {} });
+  expect(fake.calls.map(call => [call.method, call.url, call.headers.authorization])).toEqual([['POST', 'https://shop.example.com/graphql/', 'Bearer k'],
+    ['POST', 'https://shop.example.com/graphql', 'Bearer k']]);
+});

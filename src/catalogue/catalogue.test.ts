@@ -407,6 +407,8 @@ const ANY_HOST = "`http.host: '*'` only on a base whose whole host is one placeh
 const OAUTH_READS = 'every plain field read by an `oauth2` sign-in (in its URLs, the base, a header, or `connection.*`): its connect asks the person for each';
 const OAUTH_PLAIN_URLS = 'an `oauth2` URL that names only plain fields (no secret, and no saved value: none exists before the exchange); a refresh URL may name the host the token answer names, and an authorize URL `{clientId}`';
 const HOST_SPLIT = 'the base, `http.bases`, the OAuth 2 URLs and a token request\'s URL on one host when any of them is typed (`hostSplit`): on a typed host a credential goes only to that host';
+const BASE_SLASHES = 'no base ends in `//`: a call with no path keeps one trailing `/` at most';
+const BASE_SLASH_GRAPHQL = 'a base ending in `/` only where every call with no path is GraphQL: a REST call there would move to the `/`';
 const WELL_FORMED_URLS = 'every URL a well-formed template (`hostPart`): `https://`, then letters, digits, `.`, `-` and `{name}`s with an optional literal port, then `/` or the end, and a path no dot segment changes (`keepsPath`: a `..` would climb out of a typed host\'s prefix)';
 const LITERAL_PORT = "no literal port in a declared URL (`https://api.k.test:8443`), and a whole host's `default` a bare name (`gitlab.com`, no port and no path prefix): a provider's own cloud is reached on 443, and a server's own port and prefix are the person's to type in its host";
 const HEADER_NAMES = "`http.headers` placeholders that name a plain field, a `save` key, `{clientId}` or `{appKey}` (never a secret field or `{token}`: a header's value is no credential, and an error may echo it; the app's own key is kept from every error)";
@@ -448,6 +450,10 @@ const ECOMMERCE_NEVER = "no `ecommerce` result key, at any depth, whose words na
 const runnable = {
   // The host the URL parser reads is then the host part every other rule reads.
   [WELL_FORMED_URLS]: (entry: Entry) => declaredUrls(entry).every(url => hostPart(url) !== undefined && keepsPath(url)),
+  [BASE_SLASHES]: (entry: Entry) => ![entry.http.baseUrl, ...Object.values(entry.http.bases ?? {})].some(url => url.endsWith('//')),
+  [BASE_SLASH_GRAPHQL]: (entry: Entry) => !entry.http.baseUrl.endsWith('/') || [...operations(entry), entry.identify?.request,
+    entry.revoke !== undefined && 'request' in entry.revoke ? entry.revoke.request : undefined]
+    .every(call => { const { graphql, path } = (call ?? { graphql: 'none' }) as { graphql?: string; path?: string }; return Boolean(graphql) || Boolean(path); }),
   [LITERAL_PORT]: (entry: Entry) => declaredUrls(entry).every(url => !/:\d+$/u.test(hostPart(url) ?? '') && (entry.fields ?? [])
     .every(field => field.default === undefined || hostPart(url) !== `https://{${field.name}}` || /^[A-Za-z0-9.-]+$/u.test(field.default))),
   [TODO_RULE]: (entry: Entry) => !stringsIn(entry).some(text => text.includes('TODO')),
@@ -1481,6 +1487,11 @@ test.each<[Rule, Entry]>([
   ...(['https:///{region}/api', 'https://{region}@k.test', 'HTTPS://api.k.test', 'https://{region}/../api', 'https://{region}/a/./api', 'https://{region}/%2e%2e/api'] as const).map((baseUrl): [Rule, Entry] => [WELL_FORMED_URLS,
     defineProvider({ ...key, auth: [{ kind: 'key' }], fields: [secret, { name: 'region', title: 'Region' }], http: { baseUrl, host: '*' } })]),
   [WELL_FORMED_URLS, defineProvider({ ...oauth2, scopes: { default: [] }, auth: [{ ...oauth2.auth[0], tokenUrl: 'https:///k.test/token' }] })],
+  ...([{ baseUrl: 'https://k.test/graphql//' }, { baseUrl: 'https://k.test/graphql', bases: { admin: 'https://admin.k.test//' } }] as const)
+    .map((http): [Rule, Entry] => [BASE_SLASHES, defineProvider({ ...key, auth: [{ kind: 'key' }], fields: [secret], http })]),
+  ...([{ operations: { 'items.list': { docs: 'https://k.test/docs/items', path: '' } } }, { identify: { request: {}, id: 'id' } },
+    { scopes: { default: [] }, revoke: { request: { method: 'POST' } } }] as const).map((part): [Rule, Entry] => [BASE_SLASH_GRAPHQL,
+    defineProvider({ ...key, auth: [{ kind: 'key' }], fields: [secret], http: { baseUrl: 'https://k.test/graphql/' }, ...part })]),
   ...(['https://api.k.test:8443/v1', 'https://api.k.test:443'] as const).map((baseUrl): [Rule, Entry] => [LITERAL_PORT,
     defineProvider({ ...key, auth: [{ kind: 'key' }], fields: [secret], http: { baseUrl } })]),
   [LITERAL_PORT, defineProvider({ ...oauth2, scopes: { default: [] }, auth: [{ ...oauth2.auth[0], tokenUrl: 'https://k.test:8443/token' }] })],

@@ -452,7 +452,8 @@ export function fakeProvider<const E extends Entry>(entry: E, data: { key: strin
   const revoke = entry.revoke !== undefined && 'request' in entry.revoke ? entry.revoke.request : undefined;
   if (revoke !== undefined) routes.push(route(revoke.method ?? 'GET', base(callBase(entry, revoke).baseUrl), revoke.path ?? '', bodied(revoke.json, () => ({}))));
   for (const at of new Set(graphql.map(([at]) => at))) {
-    routes.push(route('POST', at, '', call => {
+    // At the base as written: one ending in `/` keeps it for a call with no path.
+    routes.push(route('POST', at, at === base() && /[^/]\/$/u.test(entry.http.baseUrl) ? '/' : '', call => {
       const found = graphql.find(([where, text]) => where === at && text === readPath(call.body, 'query'));
       if (found === undefined) throw new Error(`fakeProvider: no answer for this GraphQL query at POST ${at}`);
       // Identify's query at identify's own base.

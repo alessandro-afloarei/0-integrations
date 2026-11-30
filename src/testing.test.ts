@@ -45,6 +45,18 @@ describe('fakeProvider', () => {
     expect(await answer(await fetch('https://serpapi.com/account?api_key=x'))).toEqual(unauthorized);
   });
 
+  test('a GraphQL entry whose base ends in `/` is answered at the base as written, a typed host with a port and a prefix included', async () => {
+    const entry = defineProvider({ id: 'slashed', name: 'Slashed', auth: [{ kind: 'key' }], fields: [{ name: 'host', title: 'Host' }],
+      http: { baseUrl: 'https://{host}/graphql/', host: '*' }, identify: { request: { graphql: 'query { app { id } }' }, id: 'data.app.id' },
+      operations: { 'products.list': { graphql: 'query { products { id } }', result: { data: { products: [{ id: 'string' }] } } } } });
+    for (const host of ['shop.example.com', 'shop.example.com:8443/x']) {
+      const { fetch } = fakeFetch(fakeProvider(entry, { key: 'k', values: { host } }));
+      expect((await client(entry, { token: 'k', values: { host }, fetch }).products.list()).data.products).toHaveLength(1);
+      await expect(fetch(`https://${host}/graphql`, { method: 'POST', headers: { authorization: 'Bearer k', 'content-type': 'application/json' },
+        body: JSON.stringify({ query: 'query { products { id } }', variables: {} }) })).rejects.toThrow(/no route/u);
+    }
+  });
+
   test('a first-page parameter beside the next value is 400, as its provider refuses it: a walk that sends it again fails, the operation\'s walks to its end', async () => {
     const entry = defineProvider({ id: 'firsts', name: 'Firsts', auth: [{ kind: 'key' }], http: { baseUrl: 'https://api.firsts.test' },
       paging: { list: { kind: 'cursor', next: 'next', send: { query: 'page' } }, posted: { kind: 'cursor', next: 'next', send: { body: 'cursor' } } },
