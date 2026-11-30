@@ -1908,8 +1908,8 @@ describe("the app's own key (`{appKey}`): on every call, never kept, never in an
   it("hostile: a misplaced HEAD on an entry naming it is head_unplaced when its client is built, with zero key and token reads and zero requests", () => {
     const http = answering();
     const reads = { token: 0, appKey: 0 };
-    expect(() => apiClient({ ...headed, operations: { 'files.get': { ...headed.operations['files.get'], json: true } } } as Entry, {
-      token: () => { reads.token += 1; return Promise.resolve('t'); }, get appKey() { reads.appKey += 1; return KEY; }, fetch: http.fetch } as never))
+    expect(() => apiClient({ ...headed, operations: { 'files.get': { ...headed.operations['files.get'], json: true } } }, {
+      token: () => { reads.token += 1; return Promise.resolve('t'); }, get appKey() { reads.appKey += 1; return KEY; }, fetch: http.fetch }))
       .toThrow(new TypeError('head_unplaced: files.get'));
     expect({ ...reads, requests: http.calls.length }).toEqual({ token: 0, appKey: 0, requests: 0 });
   });
