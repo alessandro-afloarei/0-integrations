@@ -40,7 +40,7 @@ export const gladly = defineProvider({
     'replies.create': { docs: `${ref}/replyToMessage`, method: 'POST', path: '/conversation-items/{itemId}/reply', kind: 'write',
       params: { itemId: { in: 'path', type: 'string', required: true, description: 'The conversation item replied to.' },
         content: { in: 'body', type: { type: 'string', body: 'string', 'bodyPlain?': 'string' }, required: true,
-          description: 'type EMAIL, CHAT_MESSAGE, FACEBOOK_MESSAGE, INSTAGRAM_DIRECT, SMS, TWITTER or WHATSAPP; body the text (HTML for EMAIL).' } } },
+          description: 'type EMAIL, CHAT_MESSAGE, FACEBOOK_MESSAGE, INSTAGRAM_DIRECT, SMS or WHATSAPP; body the text (HTML for EMAIL).' } } },
     // An internal note on the conversation.
     'notes.create': { docs: `${ref}/addNoteToConversation`, method: 'POST', path: '/conversations/{conversationId}/notes',
       params: { ...conversationId, content: { in: 'body', type: { body: 'string' }, required: true,
