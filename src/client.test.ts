@@ -788,10 +788,13 @@ test('a `key?` records list whose optional parent is missing or null is invalid_
   expect(await sparseWalk('data.items', nested, 'cursor', [['t', { data: { items: [{ id: 'a' }] } }], [undefined, { data: {} }]])).toEqual([[{ id: 'a' }], undefined, 2]);
 });
 
-test("an app's `key?` records list on a `last` shape, which an empty list ends and which has no `total`, is refused when built", () => {
+test("an app's `key?` records list on a `last` shape, which an empty list ends and which has no `total`, is refused when built, the token never called and nothing sent", () => {
   const entry = { id: 'w', name: 'W', auth: [{ kind: 'key' }], http: { baseUrl: BASE }, paging: { last: { kind: 'last', next: 'id', send: { query: 'after' }, list: 'items' } },
     operations: { 'things.list': { path: '/things', paging: 'last', records: 'items', result: { 'items?': [{ id: 'string' }] } } } } as Entry;
-  expect(() => client(entry, { token: 'k' })).toThrow(new TypeError('records_unpaged: things.list'));
+  const token = vi.fn(() => Promise.resolve('k'));
+  const { fetch, calls } = fakeFetch([]);
+  expect(() => client(entry, { token, fetch })).toThrow(new TypeError('records_unpaged: things.list'));
+  expect([token.mock.calls.length, calls.length]).toEqual([0, 0]);
 });
 
 test("an app's client sends every header naming a saved value, whatever options it is given", async () => {
