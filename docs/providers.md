@@ -1,7 +1,7 @@
 # Providers
 
-Generated from `src/catalogue/` by `pnpm providers`: do not edit. 293 providers: 293 declared, 0 recorded;
-1604 typed operations; webhooks: basic 6, ed25519 1, hmac 92, standard 13, token 14. What waits is in the [waiting list](waiting-list.md).
+Generated from `src/catalogue/` by `pnpm providers`: do not edit. 294 providers: 294 declared, 0 recorded;
+1610 typed operations; webhooks: basic 6, ed25519 1, hmac 92, standard 13, token 14. What waits is in the [waiting list](waiting-list.md).
 
 | Provider | Categories | Sign-in | Operations | Webhook | Tier |
 |---|---|---|---|---|---|
@@ -250,6 +250,7 @@ Generated from `src/catalogue/` by `pnpm providers`: do not edit. 293 providers:
 | [Slite](https://developers.slite.com/docs/getting-started) | docs | key | notes.list, notes.get, notes.create, notes.update | — | declared |
 | [SmartRecruiters](https://developers.smartrecruiters.com/docs/authentication) | hr | key, token | candidates.list, candidates.get, jobs.list, jobs.get, hiringProcesses.list, users.list | token | declared |
 | [Smartsheet](https://developers.smartsheet.com/api/smartsheet/guides/basics/authentication.md) | tasks | key | rows.list, rows.get, rows.create, rows.update, sheets.list | — | declared |
+| [Snov.io](https://snov.io/api#Authentification) | sales | token | campaigns.list, lists.list, prospects.list, prospects.get, prospects.create, people.get | — | declared |
 | [Spendesk](https://developer.spendesk.com/reference/how-to-authenticate) | finance | OAuth 2, token | users.list, suppliers.list, suppliers.get | — | declared |
 | [Sprout Social](https://api.sproutsocial.com/docs/#accessing-the-apis) | marketing | key, token | profiles.list, publishingPosts.get, publishingPosts.create | — | declared |
 | [Square](https://developer.squareup.com/docs/oauth-api/overview) | finance | OAuth 2, key | customers.list, customers.get, customers.create, customers.update, invoices.list, invoices.get, payments.list, payments.get, subscriptions.search, subscriptions.get, items.list | hmac | declared |
