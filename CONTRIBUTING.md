@@ -51,8 +51,9 @@ one takes five steps:
    reads before consenting, says what the grant reaches beyond the entry or who may authorize, never the developer's
    notes); a URL or scope given only after onboarding is left out, and the provider waits or declares its key alone.
    The key is then the second sign-in. A key the page reserves for the account's own use is declared, alone where the
-   other sign-in cannot be, its `help` opening "For your own <provider> account" and naming the sign-in the page asks
-   of an app many accounts use; a terms clause that bars the account's owner from using it in their own app keeps the
+   other sign-in cannot be, its `help` opening "For your own <provider> account" (or the provider's own noun: a store,
+   a Project) and, where the page names one, naming the sign-in it asks of an app many accounts use; a terms clause
+   that bars the account's owner from using it in their own app keeps the
    entry out.
    Start from the entry of the same sign-ins: a key, `src/catalogue/serpapi.ts`; OAuth 2 and a key,
    `src/catalogue/linear.ts`; an OAuth 2 grant alone, `src/catalogue/microsoft.ts` (drop the skeleton's secret field:
@@ -158,7 +159,8 @@ one takes five steps:
      nullable needs that `total`;
    - every header the docs say each request needs is in `http.headers`, `content-type` included;
    - when the provider says an app for other people must use OAuth, the key's `help` opens "For your own <provider>
-     account" and names that sign-in, and the key is declared alone while the OAuth 2 cannot be declared yet;
+     account" (or the provider's own noun) and names that sign-in, and the key is declared alone while the OAuth 2
+     cannot be declared yet;
    - `revoke` holds only what the docs state; when either token is accepted and the docs do not say which ends the
      authorization, the refresh token goes first;
    - an OAuth 2 sign-in sends PKCE: an entry turns PKCE off (`pkce: false`) only where the provider's page states that
