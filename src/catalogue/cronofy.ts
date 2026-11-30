@@ -13,7 +13,7 @@ export const cronofy = defineProvider({
   categories: ['calendar'],
   auth: [{ kind: 'oauth2', authorizeUrl: 'https://app.cronofy.com/oauth/authorize', tokenUrl: 'https://api.cronofy.com/oauth/token',
     authorizeParams: { response_type: 'code' },
-    help: "Connects calendars through Cronofy's United States data centre: an account in its Australia, Canada, Germany, Singapore or United Kingdom data centre cannot connect. The app reads the events of every connected calendar and creates and changes events; whatever the app asks, Cronofy asks the calendar provider for full access to the calendar account." }],
+    help: "Connects calendars through Cronofy's United States data centre: an account in its Australia, Canada, Germany, Singapore or United Kingdom data centre cannot connect. The app reads the events of every connected calendar, creates events and changes the events it created; whatever the app asks, Cronofy asks the calendar provider for full access to the calendar account." }],
   // A refresh token is advised: revoking either token ends the authorization and all its access tokens.
   revoke: { url: 'https://api.cronofy.com/oauth/token/revoke', token: ['refresh', 'access'] },
   scopes: { default: ['read_events', 'create_event'] },
