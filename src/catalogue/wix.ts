@@ -16,7 +16,7 @@ export const wix = defineProvider({
   categories: ['ecommerce'],
   fields: [{ name: 'siteId', title: 'Site ID', help: 'In your site\'s dashboard address, the part after /dashboard/.' },
     { name: 'apiKey', title: 'API key', secret: true,
-      help: 'An account owner or co-owner creates it in the API Keys Manager. Give it this site alone and the permissions Read v3 catalog (PII), Read products in v3 catalog and Read Orders: a key can reach every site of the account and do what its permissions allow. It stays valid until you revoke it. A store still on Wix Stores\' first catalog version cannot use the product reads.' }],
+      help: 'An account owner or co-owner creates it in the API Keys Manager. Give it this site alone and the permissions Read v3 catalog (PII), Read products in v3 catalog and Read Orders: a key can reach every site of the account and do what its permissions allow. Read Orders also shows each order\'s buyer, with their email, and its billing, shipping and recipient details, the final recipient\'s address and contact details among them. It stays valid until you revoke it. A store still on Wix Stores\' first catalog version cannot use the product reads.' }],
   auth: [{ kind: 'key', send: { header: 'authorization' } }],
   http: { baseUrl: 'https://www.wixapis.com', headers: { 'wix-site-id': '{siteId}' }, retry: {} },
   identify: { request: { path: '/stores/v3/provision/version' } },

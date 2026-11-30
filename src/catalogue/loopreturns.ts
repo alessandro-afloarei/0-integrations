@@ -10,7 +10,7 @@ export const loopreturns = defineProvider({
   id: 'loopreturns', name: 'Loop Returns', docs: 'https://docs.loopreturns.com/api-reference/authentication.md',
   categories: ['ecommerce'],
   fields: [{ name: 'apiKey', title: 'API key', secret: true,
-    help: 'Generate it in the Loop Admin under Returns Management > Tools & integrations > Developer Tools, with the Returns scope alone. Loop has no read-only returns key: the Returns scope also processes returns (which fulfils their remaining outcomes, such as placing exchange orders or creating gift cards), cancels, closes and flags them, removes their line items, writes notes and fraud reports, grades items and assesses their dispositions.' }],
+    help: 'Generate it in the Loop Admin under Returns Management > Tools & integrations > Developer Tools, with the Returns scope alone. Loop has no read-only returns key: the Returns scope also processes returns (which fulfils their remaining outcomes, such as placing exchange orders or creating gift cards), cancels, closes and flags them, removes their line items, writes notes and fraud reports, grades items and assesses their dispositions. The key also reads each return\'s shopper email and shipping country, and its label, status-page and QR code links.' }],
   auth: [{ kind: 'key', send: { header: 'x-authorization' } }],
   // The version is in each path; a next page's link may name another alias of it, so the base stops at `/api`:
   // https://docs.loopreturns.com/api-reference/versioning.md, https://docs.loopreturns.com/api-reference/pagination.md

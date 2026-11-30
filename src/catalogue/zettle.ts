@@ -17,7 +17,7 @@ export const zettle = defineProvider({
   // merchant from it, and the merchant's webhooks with it.
   auth: [{ kind: 'oauth2', authorizeUrl: 'https://oauth.zettle.com/authorize', tokenUrl: 'https://oauth.zettle.com/token',
     authorizeParams: { response_type: 'code' },
-    help: `The grant only reads the merchant's purchases (READ:PURCHASE): their amounts, products and payments (a masked card number), the staff member who took each and where it was made. ${markets}` },
+    help: `The grant only reads the merchant's purchases (READ:PURCHASE): their amounts, products and payments (a masked card number), the staff member who took each and where it was made. A connection unused for 180 days ends. ${markets}` },
   // The merchant makes the key at my.zettle.com and shares it with its client ID; a token lasts 7200 seconds and the
   // same key asks the next one:
   // https://developer.zettle.com/docs/api/oauth/user-guides/set-up-app-authorisation/set-up-authorisation-assertion-grant
