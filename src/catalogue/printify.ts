@@ -25,14 +25,16 @@ export const printify = defineProvider({
   // A webhook's secret is the one set on its subscription; `id` names the event.
   webhook: { kind: 'hmac', header: 'x-pfy-signature', prefix: 'sha256=', deliveryId: { body: ['id'] } },
   // Pages count from 1; `last_page` is the last.
-  paging: { page: { kind: 'page', send: { query: 'page' }, list: 'data', total: { pages: 'last_page' } } },
+  paging: { page: { kind: 'page', send: { query: 'page' }, list: 'data', total: { pages: 'last_page' } },
+    orders: { kind: 'page', send: { query: 'page' }, list: 'data' } },
   operations: {
     'shops.list': { docs: ref, path: '/shops.json', result: [{ id: 'integer', 'title?': 'string', 'sales_channel?': 'string' }] },
     'products.list': { docs: ref, path: '/shops/{shop_id}/products.json', paging: 'page', records: 'data', params: { ...shopId, ...page },
       result: { data: [product] } },
     'products.get': { docs: ref, path: '/shops/{shop_id}/products/{product_id}.json', notFound: 'null',
       params: { ...shopId, product_id: { in: 'path', type: 'string', required: true } }, result: product },
-    'orders.list': { docs: ref, path: '/shops/{shop_id}/orders.json', paging: 'page', records: 'data',
+    // Orders' samples carry no `last_page`, so an empty page ends the walk:
+    'orders.list': { docs: ref, path: '/shops/{shop_id}/orders.json', paging: 'orders', records: 'data',
       params: { ...shopId, ...page, status: { in: 'query', type: 'string', description: 'An order status (pending, on-hold, in-production, fulfilled, canceled…).' },
         sku: { in: 'query', type: 'string', description: 'Orders holding a product of this SKU.' } },
       result: { data: [order] } },
