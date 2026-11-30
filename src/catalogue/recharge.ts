@@ -4,7 +4,7 @@ import { defineProvider } from '../catalogue.js';
  * apps, which a store installs from Recharge's link. Customers carry `hash` (their portal link's id), orders
  * `billing_address`, `shipping_address`, `client_details` and the customer's email; none is declared. A list refuses a
  * filter beside a cursor, so the lists take none: https://developer.rechargepayments.com/v2/cursor_pagination */
-const customer = { id: 'integer', email: 'string', 'first_name?': 'string', 'last_name?': 'string', 'phone?': 'string',
+const customer = { id: 'integer', 'email?': 'string', 'first_name?': 'string', 'last_name?': 'string', 'phone?': 'string',
   'subscriptions_active_count?': 'integer', 'created_at?': 'string', 'updated_at?': 'string' } as const;
 const order = { id: 'integer', 'customer?': { id: 'integer' }, 'status?': 'string', 'type?': 'string', 'total_price?': 'string',
   'currency?': 'string', 'processed_at?': 'string', 'updated_at?': 'string' } as const;
