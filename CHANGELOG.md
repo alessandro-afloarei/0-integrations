@@ -8,6 +8,9 @@ Nothing here is released yet.
   the fresh grant. Google's revocation ends every grant the person gave the app's project, so that cleanup ended the
   person's other live Google connections; an app that means to end the whole grant calls Google's revoke itself.
   The test fake (`./google/fake`) serves no revoke route.
+- Testing: `kitValues` fills a value the token answer names that the base places in its path (`kit-<name>`, as a
+  plain field), and the derived fake's token answer carries it at each path a `save` reads, a list's paths included,
+  so the connection's values hold it and the calls go under it. Before, such an entry failed `template_missing`.
 - New: `exchangeParams`, fixed values an OAuth 2 code exchange sends. Shopify connects (expiring offline tokens).
 - New: an OAuth 2 sign-in may carry a `help` line for the person consenting.
 - New: `{appKey}`, the app's own key a provider requires on every call, passed as `appKey` and never kept with a

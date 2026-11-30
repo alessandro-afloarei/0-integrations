@@ -162,6 +162,21 @@ describe('fakeProvider', () => {
     expect(() => fakeProvider(named, { key: 'k' })).toThrow('template_missing: named {host}');
   });
 
+  test("a value the token answer names, placed in the base's path: the kit fills it, the fake's token answer names it at each path read, and the calls go there", async () => {
+    const pathed = defineProvider({ id: 'storepath', name: 'Store path', scopes: { default: [] },
+      save: { storeId: ['tokenAnswer.user_id', 'tokenAnswer.store_id'] }, identify: { id: ['tokenAnswer.user_id', 'tokenAnswer.store_id'] },
+      auth: [{ kind: 'oauth2', authorizeUrl: 'https://login.storepath.test/authorize', tokenUrl: 'https://login.storepath.test/token' }],
+      http: { baseUrl: 'https://api.storepath.test/{storeId}' }, operations: { 'items.list': { path: '/items', result: [{ id: 'integer' }] } } });
+    expect(kitValues(pathed)).toEqual({ storeId: 'kit-storeId' });
+    const http = fakeFetch(fakeProvider(pathed, { key: 'k', values: kitValues(pathed) }));
+    const codeVerifier = await consent(pathed, http.fetch);
+    const connected = await finishConnect(pathed, { client: { clientId: 'kit-client', clientSecret: 'kit-secret' }, code: 'kit-code', redirectUri,
+      codeVerifier, fetch: http.fetch, onRevokeFailed: () => undefined });
+    expect(connected).toMatchObject({ values: { storeId: 'kit-storeId' }, account: { id: 'kit-storeId' } });
+    await expect(client(pathed, { token: 'k', values: connected.values, fetch: http.fetch }).items.list()).resolves.toEqual([{ id: 1 }]);
+    expect(http.calls.at(-1)?.url).toBe('https://api.storepath.test/kit-storeId/items');
+  });
+
   test('`account` replaces the default answer of identify', async () => {
     const { fetch } = fakeFetch(fakeProvider(serpapi, { key: 'k', account: { account_id: 'acct_1', account_email: 'a@example.test' } }));
     await expect(finishConnect(serpapi, { secret: { apiKey: 'k' }, fetch }))
