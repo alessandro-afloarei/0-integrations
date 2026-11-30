@@ -1,6 +1,7 @@
 import { closeSync, mkdtempSync, openAsBlob, openSync, rmSync, writeSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { HTTPError } from 'ky';
 import { afterEach, expect, test, vi } from 'vitest';
 import { defineProvider, type Entry, type Paging } from './catalogue.js';
 import { helpscout } from './catalogue/helpscout.js';
@@ -937,6 +938,21 @@ test("a JSON entry's error is read by its JSON label, as before", async () => {
   const api = client(jsonErrors, { token: 'k', fetch });
   await expect(api.json('/x')).rejects.toEqual(new ProviderHttpError('not_found', 404, 'gone'));
   await expect(api.json('/x')).rejects.toEqual(new ProviderHttpError('not_found', 404, 'gone'));
+});
+
+/** An app's fetch that rejects with the HTTP dependency's own error around a 403 holding `data`. */
+const rejectingWith = (data: unknown) => (() => Promise.reject(Object.assign(new HTTPError(new Response(null, { status: 403 }), new Request(BASE),
+  {} as ConstructorParameters<typeof HTTPError>[2]), { data }))) as typeof globalThis.fetch;
+
+test("an app's fetch rejecting with the HTTP dependency's own error is classified by its status on an XML entry: its data, parsed or text, is no error body", async () => {
+  const runs = await Promise.all([{ Error: { Code: 'SlowDown' } }, '<Error><Code>SlowDown</Code></Error>']
+    .map(data => client(listed, { token: 'k', fetch: rejectingWith(data) }).json('/x').catch((error: unknown) => error)));
+  expect(runs).toEqual([new ProviderHttpError('rejected', 403, null), new ProviderHttpError('rejected', 403, null)]);
+});
+
+test("an app's fetch rejecting with the HTTP dependency's own error on a JSON entry reads its data as before", async () => {
+  const jsonErrors = defineProvider({ id: 'jsoned', name: 'Jsoned', auth: [{ kind: 'key' }], http: { baseUrl: BASE }, errors: { detail: 'code' } });
+  await expect(client(jsonErrors, { token: 'k', fetch: rejectingWith({ code: 'gone' }) }).json('/x')).rejects.toEqual(new ProviderHttpError('rejected', 403, 'gone'));
 });
 
 test('the derived fake answers an xml entry in XML: a page of records, the next one with no token, and a refusal as <Error><Code>', async () => {
