@@ -1392,6 +1392,19 @@ describe('fixed values on the code exchange (`exchangeParams`)', () => {
       expect({ ...reads, requests: fake.calls.length }).toEqual({ code: 0, verifier: 0, secret: 0, appKey: 0, requests: 0 });
     });
 
+  test("hostile: an app's own entry whose `exchangeParams` is no plain object and has a getter that throws is refused on an exchange and a finish, the getter never run, with zero code, verifier, client secret and app key reads and zero requests", async () => {
+    const fake = endpoint(token);
+    const reads = { getter: 0, code: 0, verifier: 0, secret: 0, appKey: 0 };
+    const declared = Object.defineProperty(Object.create({}) as object, 'expiring', { enumerable: true, get() { reads.getter += 1; throw new Error('getter ran'); } });
+    const entry = { ...expiring, http: { ...expiring.http, headers: { 'x-app': '{appKey}' } }, auth: [{ ...expiring.auth[0], exchangeParams: declared }] } as unknown as Entry;
+    const app = { clientId: 'id', get clientSecret() { reads.secret += 1; return 's'; } };
+    const input = () => ({ redirectUri: exchange.redirectUri, get code() { reads.code += 1; return 'k'; }, get codeVerifier() { reads.verifier += 1; return 'v'.repeat(43); },
+      get appKey() { reads.appKey += 1; return 'app'; }, client: app, onRevokeFailed: () => undefined, fetch: fake.fetch });
+    await expect(exchangeCode(entry, app, input())).rejects.toThrow(new TypeError('exchange_param_refused: expiring'));
+    await expect(finishConnect(entry, input())).rejects.toThrow(new TypeError('exchange_param_refused: expiring'));
+    expect({ ...reads, requests: fake.calls.length }).toEqual({ getter: 0, code: 0, verifier: 0, secret: 0, appKey: 0, requests: 0 });
+  });
+
   test("an app's own entry whose `exchangeParams` is null sends none, as one leaving them out: the engine's own alone, one request", async () => {
     const fake = endpoint(token);
     const entry = { ...expiring, auth: [{ ...expiring.auth[0], exchangeParams: null }] } as unknown as Entry;

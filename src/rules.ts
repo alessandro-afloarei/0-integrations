@@ -229,8 +229,8 @@ export const exchangeName = (name: string) => /^[\w.-]+$/u.test(name) && !EXCHAN
 /** An OAuth 2 sign-in's `exchangeParams` read once, a plain object of strings each under such a name, else `exchange_param_refused`: what `exchangeCode` sends. */
 export function exchangeParamsOf(entry: Entry): [string, string][] {
   const declared: object = (entry.auth[0].kind === 'oauth2' ? entry.auth[0].exchangeParams : undefined) ?? {};
-  const fixed: [string, unknown][] = Object.entries(declared);
-  if ((Object.getPrototypeOf(declared) ?? Object.prototype) === Object.prototype && fixed.every((param): param is [string, string] => exchangeName(param[0]) && typeof param[1] === 'string')) return fixed;
+  const fixed: false | [string, unknown][] = (Object.getPrototypeOf(declared) ?? Object.prototype) === Object.prototype && Object.entries(declared);
+  if (fixed && fixed.every((param): param is [string, string] => exchangeName(param[0]) && typeof param[1] === 'string')) return fixed;
   throw new TypeError(`exchange_param_refused: ${entry.id}`);
 }
 
