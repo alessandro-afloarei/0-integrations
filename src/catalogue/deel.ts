@@ -46,16 +46,14 @@ export const deel = defineProvider({
       result: { data: [{ id: 'string', 'status?': 'string', 'start_date?': 'string', 'end_date?': 'string', 'time_off_type_id?': 'string',
         'requested_at?': 'string', 'approved_at?': 'string', 'updated_at?': 'string' }] } },
     // One worker's policies, so ids alone: a policy's or a type's name beside one person can say what kind of leave
-    // it was. The organization's own policy list names each by its id.
+    // they may take. The organization's own policy list names each by its id.
     'policies.list': { docs: `${ref}/time-off/get-time-off-policies`, path: '/time_offs/profile/{hris_profile_id}/policies',
       params: profile,
       result: { 'policies?': [{ id: 'string', 'leave_type?': 'string', 'time_off_types?': [{ 'id?': 'string' }] }] } },
   },
-  // HMAC-SHA256 of "POST" and the raw body, hex, keyed by the subscription's signing key; no timestamp. Deliveries may
-  // come more than once; the introduction's sample dedupes on `data.meta.event_id`, which no event page lists, so no
-  // delivery id is read. A delivery can carry a date of birth and a gross annual salary (contract events),
-  // compensation (employee events), identity fields (a KYC change), immigration case events, a background-check
-  // result, compensation changes and payslip and tax-document events; a worker update names a change to compensation,
-  // an address, a phone or custom fields: https://developer.deel.com/api/stable/webhooks/introduction
+  // https://developer.deel.com/api/stable/webhooks/introduction: HMAC-SHA256, hex, of "POST" and the raw body, by the
+  // subscription's key; no timestamp. Repeats: the sample dedupes on `data.meta.event_id`, on no event page, so no
+  // delivery id. They carry birth dates, gross salaries, compensation and its changes, KYC identity, immigration cases,
+  // background-check results, payslips, tax documents; a worker update names a changed address, phone or custom field.
   webhook: { kind: 'hmac', header: 'x-deel-signature', signed: 'POST{body}' },
 });

@@ -27,9 +27,9 @@ export const zohoworkdrive = defineProvider({
   fields: [{ name: 'accountsHost', title: 'Data centre', choices: accounts, default: 'accounts.zoho.com',
     help: 'The Zoho Accounts host of your data centre, by the domain you reach WorkDrive on: United States (zoho.com) accounts.zoho.com, Europe (zoho.eu) accounts.zoho.eu, India (zoho.in) accounts.zoho.in, Australia (zoho.com.au) accounts.zoho.com.au, Japan (zoho.jp) accounts.zoho.jp, Canada (zohocloud.ca) accounts.zohocloud.ca, Saudi Arabia (zoho.sa) accounts.zoho.sa.' }],
   // The client is registered in Zoho's US centre (the consent host is the centre "where your app is registered":
-  // https://www.zoho.com/accounts/protocol/oauth/web-apps/authorization.html) and enables each other centre in the API
-  // console, its id common to all centres, its secret per centre unless it keeps one:
-  // https://www.zoho.com/accounts/protocol/oauth/multi-dc.html
+  // https://www.zoho.com/developer/oauth/web-server-apps/get-authorization-code.html) and enables each other centre in
+  // the API console, its id common to all centres, its secret per centre unless it keeps one:
+  // https://www.zoho.com/developer/oauth/multi-dc-support.html
   auth: [{ kind: 'oauth2', authorizeUrl: 'https://accounts.zoho.com/oauth/v2/auth', tokenUrl: 'https://{accountsHost}/oauth/v2/token',
     scopeSeparator: ',', authorizeParams: { response_type: 'code', access_type: 'offline' },
     send: { header: 'authorization', value: 'Zoho-oauthtoken {token}' } }],

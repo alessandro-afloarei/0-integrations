@@ -20,10 +20,11 @@ export const onedrive = defineProvider({
   // The address names the account; only the immutable id says who it is.
   identify: { request: { path: '/me', query: { $select: 'id,mail,userPrincipalName' } }, id: 'id',
     name: ['mail', 'userPrincipalName'], lowercase: true },
-  // A collection past its page size carries `@odata.nextLink`, the next page's URL: https://learn.microsoft.com/en-us/graph/paging
+  // A collection past its page size carries `@odata.nextLink`, the next page's URL:
+  // https://learn.microsoft.com/en-us/graph/paging
   paging: { nextLink: { kind: 'nextUrl', next: '@odata.nextLink', pathPrefix: '/me/' } },
   operations: {
-    // A drive's `owner` is left out.
+    // A drive's `owner` and `webUrl` are left out.
     'drives.list': { docs: `${graph}/drive-list?view=graph-rest-1.0`, path: '/me/drives', paging: 'nextLink', records: 'value',
       result: { value: [{ id: 'string', 'name?': 'string', 'driveType?': 'string', 'createdDateTime?': 'string', 'lastModifiedDateTime?': 'string',
         'quota?': { 'total?': 'integer', 'used?': 'integer', 'remaining?': 'integer', 'state?': 'string' } }] } },
