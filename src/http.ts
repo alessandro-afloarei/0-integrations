@@ -699,7 +699,7 @@ export function createClient(entry: Entry, input: HttpOptions, beforeSave = fals
     // The forms as sent, read back after `Headers` and the URL serializer took them (a header value trimmed, a query
     // value encoded): the token, the header's whole value and its part after the scheme word, each query value as the
     // URL holds it and as a host decodes it. They are normalised only at the call's first hop away, once: a call that
-    // stays home never pays for it. A form empty once normalised (`+`, `=`) is matched raw alone, trimmed.
+    // stays home never pays for it. Each form is matched as given, trimmed and normalised, whichever of them is not empty.
     const home = new URL(start);
     for (const [name, value] of query) home.searchParams.set(name, value);
     const headed = header === undefined ? undefined : headerSet([header]).get(header[0]) ?? '';
@@ -707,7 +707,7 @@ export function createClient(entry: Entry, input: HttpOptions, beforeSave = fals
     const asSent = [bearer, ...headed === undefined ? [] : [headed, headed.slice(headed.indexOf(' ') + 1)],
       ...query.flatMap(([name]) => [home.searchParams.get(name) ?? '', ...pairs.filter(pair => new URLSearchParams(pair).has(name)).map(pair => pair.slice(pair.indexOf('=') + 1))]),
       ...app];
-    let forms: (readonly [raw: string, readings: Buffer[]])[] | undefined;
+    let forms: (readonly [raws: string[], readings: Buffer[]])[] | undefined;
     // A download's hop that has left the origin, and every hop after it, even one that comes back: a bodiless GET with
     // no header at all, sent once by the app's own fetch, else through the address guard.
     const away = { ...prepared, method: 'GET' as const, headers: new Headers(), body: undefined, limit: 0 };
@@ -758,11 +758,11 @@ export function createClient(entry: Entry, input: HttpOptions, beforeSave = fals
       // A Location away that holds the credential in any form it was sent, anywhere: raw against raw and its decodings, and
       // normalised against normalised, byte for byte (encoded again, decoded, in any case, in any byte form): no hop strips it.
       if (left) {
-        forms ??= [...asSent, ...signedForms()].map(form => [form.trim(), normal(form).filter(bytes => bytes.length > 0)] as const).filter(([raw]) => raw !== '');
+        forms ??= [...asSent, ...signedForms()].map(form => [[form, form.trim()].filter(raw => raw !== ''), normal(form).filter(bytes => bytes.length > 0)] as const);
         const texts = [next.href, response.headers.get('location') ?? ''];
         const decoded = texts.flatMap(text => decodings(Buffer.from(text, 'latin1')).map(bytes => bytes.toString('latin1')));
         const folded = texts.flatMap(normal);
-        if (forms.some(([raw, readings]) => decoded.some(text => text.includes(raw)) || folded.some(bytes => readings.some(form => bytes.includes(form))))) {
+        if (forms.some(([raws, readings]) => decoded.some(text => raws.some(raw => text.includes(raw))) || folded.some(bytes => readings.some(form => bytes.includes(form))))) {
           throw new ProviderHttpError('request_failed', null, 'redirect_refused');
         }
       }

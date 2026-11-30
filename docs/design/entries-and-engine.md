@@ -1165,7 +1165,7 @@ type Shape = 'string' | 'integer' | 'number' | 'boolean' | 'unknown' | 'bytes' |
   nothing sent there. The forms are read back as sent, after `Headers` and the URL serializer took them (a header value
   trimmed, a query value encoded), never from the kind of sign-in, so a new way of sending a credential is covered as it
   is added. The `Location` and each of its percent-decodings (one byte a character, until stable, four at most) are
-  compared raw against the raw forms, each trimmed, and, in one normalisation applied to both sides,
+  compared raw against the raw forms, each as given and trimmed, and, in one normalisation applied to both sides,
   against the forms normalised the same way, as BYTES, never as text: each byte sequence a string stands for (its
   UTF-8, as a URL encodes it, and, when every character is one byte, those bytes, as a header carries it), each `%XX`
   then the byte XX, until stable, four passes at most (an invalid escape, `%zz` or a lone `%`, kept as its bytes); in
@@ -1174,7 +1174,7 @@ type Shape = 'string' | 'integer' | 'number' | 'boolean' | 'unknown' | 'bytes' |
   any other byte kept, so none turns the folding off elsewhere; the one-byte reading so too, since a header's bytes may
   be a provider's UTF-8, and by Latin-1 case, 0xC9 as 0xE9, `ß` and `ÿ` kept); each `+` a space;
   surrounding ASCII whitespace and a base64 padding dropped. A form whose bytes
-  are found inside the `Location`'s is refused; a form that is empty once normalised (`+`, `=`) is compared raw alone. The hop is `https` with no username or password,
+  are found inside the `Location`'s is refused; a form is compared in each of these readings that is not empty (`+` and `=` raw alone, a lone no-break space as given and normalised). The hop is `https` with no username or password,
   goes through the address guard unless the app passes its own `fetch` (a blocked address literal is refused whatever
   fetch sends it), and counts toward the five hops; once a hop has
   left the origin, no later hop carries the credential, even one that comes back. Such a hop is sent once, never
