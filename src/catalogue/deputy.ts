@@ -1,9 +1,8 @@
 import { defineProvider } from '../catalogue.js';
 
 /** Deputy (API v1, Resource API) on OAuth 2, a client set up in Deputy's Once area from a trial install; the token
- * answer names the one install the person chose. Then the permanent token, for your own install. Either reads as its
- * user, and can also read dates of birth, genders, home addresses, pay rates and labor costs; the entry declares none,
- * no `join` and no `search` (a clause on any field). */
+ * answer names the one install the person chose. Then the permanent token, for your own install, which can read what
+ * the OAuth 2 help names. The entry declares none of it, no `join` and no `search` (a clause on any field). */
 const ref = 'https://developer.deputy.com/reference';
 const query = { max: { in: 'body', type: 'integer', description: '100 by default, at most 500.' } } as const;
 const id = { id: { in: 'path', type: 'integer', required: true } } as const;
@@ -22,7 +21,8 @@ export const deputy = defineProvider({
   // replaces the old: https://developer.deputy.com/docs/using-oauth-20
   auth: [{ kind: 'oauth2', authorizeUrl: 'https://once.deputy.com/my/oauth/login',
     tokenUrl: 'https://once.deputy.com/my/oauth/access_token', refreshUrl: 'https://{endpoint}/oauth/access_token',
-    authorizeParams: { response_type: 'code' }, repeat: ['scope', 'redirect_uri'] },
+    authorizeParams: { response_type: 'code' }, repeat: ['scope', 'redirect_uri'],
+    help: "It reads your Deputy install with your user's access, which can include employees' dates of birth, genders, home addresses, pay rates and labor costs." },
   // The permanent token, made on the install itself: https://developer.deputy.com/docs/using-a-permanent-token
   { kind: 'key', fields: [{ name: 'host', title: 'Install address',
     help: 'Your Deputy install\'s address, such as acme.au.deputy.com: the name and the region in the address you sign in at.' },

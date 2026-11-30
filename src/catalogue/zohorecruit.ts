@@ -2,8 +2,8 @@ import { defineProvider } from '../catalogue.js';
 
 /** Zoho Recruit (API v2) on OAuth 2, per data centre: the consent on accounts.zoho.com, the token requests on the
  * person's Zoho Accounts host, calls on the token answer's `api_domain`. Offered: the US and EU centres; China's API
- * host is named too, but its consent runs on accounts.zoho.com.cn. No revoke, no writes. Its token also reads
- * candidates' addresses and salaries and users' birth dates; the entry declares none. */
+ * host is named too, but its consent runs on accounts.zoho.com.cn. No revoke, no writes; the entry declares none of
+ * the data the help names. */
 const ref = 'https://www.zoho.com/recruit/developer-guide/apiv2';
 const accounts = ['accounts.zoho.com', 'accounts.zoho.eu'] as const;
 const perPage = { per_page: { in: 'query', type: 'integer', description: '200 by default and at most.' } } as const;
@@ -30,7 +30,8 @@ export const zohorecruit = defineProvider({
   // passes the connection's centre's) unless one serves all: https://www.zoho.com/developer/oauth/multi-dc-support.html
   auth: [{ kind: 'oauth2', authorizeUrl: 'https://accounts.zoho.com/oauth/v2/auth', tokenUrl: 'https://{accountsHost}/oauth/v2/token',
     scopeSeparator: ',', authorizeParams: { response_type: 'code', access_type: 'offline', prompt: 'consent' },
-    send: { header: 'authorization', value: 'Zoho-oauthtoken {token}' } }],
+    send: { header: 'authorization', value: 'Zoho-oauthtoken {token}' },
+    help: "It can also read candidates' addresses and salaries and users' dates of birth." }],
   scopes: { default: ['ZohoRecruit.users.READ', 'ZohoRecruit.modules.candidate.READ', 'ZohoRecruit.modules.jobopening.READ',
     'ZohoRecruit.settings.stage.READ'] },
   save: { apiDomain: 'tokenAnswer.api_domain' },

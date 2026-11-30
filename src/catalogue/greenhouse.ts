@@ -1,8 +1,8 @@
 import { defineProvider } from '../catalogue.js';
 
 /** Greenhouse (Harvest v3): OAuth 2 for partners, whose client Greenhouse issues after a signed partnership agreement
- * (https://harvestdocs.greenhouse.io/docs/harvest-partner-oauth); list calls need a Site Admin as the authorizing user.
- * Both credentials can also read candidates' home addresses, offers and compensation fields; the entry declares none.
+ * (https://harvestdocs.greenhouse.io/docs/harvest-partner-oauth). The client-credentials token, on the same scopes,
+ * reaches what the OAuth 2 help names; the entry declares none of that data.
  * A 429 states its wait in `Retry-After`: https://harvestdocs.greenhouse.io/docs/api-rate-limiting */
 const ref = 'https://harvestdocs.greenhouse.io/reference';
 const perPage = { per_page: { in: 'query', type: 'integer', description: '100 by default, at most 500.' } } as const;
@@ -15,7 +15,8 @@ export const greenhouse = defineProvider({
   id: 'greenhouse', name: 'Greenhouse', docs: 'https://harvestdocs.greenhouse.io/docs/authentication',
   categories: ['hr'],
   auth: [{ kind: 'oauth2', authorizeUrl: 'https://auth.greenhouse.io/authorize', tokenUrl: 'https://auth.greenhouse.io/token',
-    clientAuth: 'basic', authorizeParams: { response_type: 'code' } },
+    clientAuth: 'basic', authorizeParams: { response_type: 'code' },
+    help: "Its list calls work only when a Site Admin authorizes it. It can also read candidates' postal addresses, home ones included, phone numbers and custom fields, and applications' answers and custom fields." },
   { kind: 'token', request: { url: 'https://auth.greenhouse.io/token', body: { grant_type: 'client_credentials', sub: '{userId}' },
     basic: ['{clientId}', '{clientSecret}'] },
   fields: [{ name: 'clientId', title: 'Client ID' }, { name: 'clientSecret', title: 'Client secret', secret: true,

@@ -1,8 +1,8 @@
 import { defineProvider } from '../catalogue.js';
 
 /** Okta (Management API v1): OAuth 2 on the org's own Okta domain, its app made inside each org and its Okta API scopes
- * granted there by a Super Admin, or an admin's SSWS token. Both can also read users' addresses and phone numbers; the
- * entry declares none. A 429 waits for `X-Rate-Limit-Reset`: https://developer.okta.com/docs/reference/rl2-monitor/
+ * granted there by a Super Admin, or an admin's SSWS token, which also reaches what the help names (none declared).
+ * A 429 waits for `X-Rate-Limit-Reset`: https://developer.okta.com/docs/reference/rl2-monitor/
  * Event hooks: https://developer.okta.com/docs/concepts/event-hooks/ (the app answers the one-off verification GET). */
 const ref = 'https://developer.okta.com/docs/api/openapi/okta-management/management/tags';
 const hosts = ['*.okta.com', '*.oktapreview.com', '*.okta-emea.com'] as const;
@@ -17,7 +17,8 @@ export const okta = defineProvider({
   categories: ['hr'],
   fields: [domain],
   auth: [{ kind: 'oauth2', authorizeUrl: 'https://{domain}/oauth2/v1/authorize', tokenUrl: 'https://{domain}/oauth2/v1/token',
-    authorizeParams: { response_type: 'code' } },
+    authorizeParams: { response_type: 'code' },
+    help: "It can read your Okta org's users, their addresses and phone numbers included, and its groups." },
   { kind: 'key', send: { header: 'authorization', value: 'SSWS {token}' }, fields: [domain,
     { name: 'apiToken', title: 'API token', secret: true,
       help: 'An Okta API token. It acts with the privileges of the admin who created it, and expires after 30 days unused. Okta recommends OAuth 2.0 instead.' }] }],

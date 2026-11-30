@@ -2,8 +2,8 @@ import { defineProvider } from '../catalogue.js';
 
 /** Remote API v1: OAuth 2 for a partner's product (Remote's partnerships team provisions the client and its scopes, and
  * your callback URL is registered by Remote when your credentials are created), then a Customer API token for your own
- * company. Both act as a company admin and can read home addresses, bank and personal details; the entry declares
- * none. Remote offers no read of locations. */
+ * company, which acts as its admin and reaches what the OAuth 2 help names; the entry declares none of that data.
+ * Remote offers no read of locations. */
 const hosts = ['gateway.remote.com', 'gateway.remote-sandbox.com'] as const;
 const employment = { id: 'string', full_name: 'string', status: 'string', type: 'string', 'job_title?': 'string',
   'employment_model?': 'string', 'work_email?': 'string', 'department_id?': 'string' } as const;
@@ -24,7 +24,8 @@ export const remote = defineProvider({
   // The token requests take the client id and secret in HTTP Basic, "the raw unencoded value" (a client id may hold
   // `+`), never in the body alone: https://developer.remote.com/docs/authorization-code-flow
   auth: [{ kind: 'oauth2', authorizeUrl: 'https://{host}/auth/oauth2/authorize', tokenUrl: 'https://{host}/auth/oauth2/token',
-    clientAuth: 'basicRaw', authorizeParams: { response_type: 'code' } }, { kind: 'key' }],
+    clientAuth: 'basicRaw', authorizeParams: { response_type: 'code' },
+    help: "Only an Owner or Admin of your Remote company can approve it. It acts as you for that one company and can also read employees' home addresses, bank account details and personal details such as dates of birth." }, { kind: 'key' }],
   scopes: { default: ['employment:read', 'company_department:read', 'timeoff:read'] },
   // Limits per company (per client id for partners): https://developer.remote.com/docs/rate-limit
   http: { baseUrl: 'https://{host}', host: hosts, retry: { wait: { header: 'x-ratelimit-reset', unit: 'ms' } } },
