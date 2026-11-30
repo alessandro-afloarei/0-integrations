@@ -151,11 +151,11 @@ and raw calls.
     refresh and an RFC 7009 revoke never carry `http.headers`, so they never carry it. In `authorization` it stands
     alone or after `Bearer`, and only on an entry whose every sign-in sends its credential in another header; never on
     OAuth 2. It is a credential: read once, at each step's top with the other options, checked as a header value is (a
-    character outside printable ASCII, space and tab, a CR, an LF, a NUL or `é`, is `header_value_invalid: <entry
-    id> {appKey}`), and blank or missing is `template_missing: <entry id> {appKey}`, before the person's secret, a
-    code or the token is read and before anything is sent. No error detail holds it, and a download's hop to another host whose `Location` holds it in any
-    form it was sent is refused with nothing sent. The table refuses it anywhere else in an entry. At run time the
-    engine refuses it in every template it fills, and a field or a `save` key named `appKey`, as
+    character outside printable ASCII, space and tab, a CR, an LF, a NUL or `é`, is `header_value_invalid: <entry id>
+    {appKey}`), and blank or missing is `template_missing: <entry id> {appKey}`, before the person's secret, a code or
+    the token is read and before anything is sent. No error detail holds it, and a download's hop to another host whose
+    `Location` holds it in any form it was sent is refused with nothing sent. The table refuses it anywhere else in an
+    entry. At run time the engine refuses it in every template it fills, and a field or a `save` key named `appKey`, as
     `app_key_unplaced: <entry id>` before the token is read (an operation's path when its client is built).
   - `identify` and `save` values: the lookup described under `identify`.
   - `webhook.signed`: `{body}`, `{timestamp}`, `{method}`, `{url}`.
