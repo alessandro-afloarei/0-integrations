@@ -15,10 +15,16 @@ Nothing here is released yet.
   of the entry or its values (a value it does not declare, hosts that split, an entry it refuses) is now thrown
   synchronously by `tokenSource()` when the source is built, not by its first call: build the source where the app
   catches a throw, as it does for `client()`.
-- New: a signed entry may declare a download (`result: 'bytes'`); DigitalOcean Spaces downloads an object.
+- New: a signed entry may declare a download (`result: 'bytes'`); DigitalOcean Spaces, Amazon S3, Backblaze B2,
+  Scaleway Object Storage and Tigris download an object (`objects.download`, GetObject). A missing object is
+  `not_found`.
 - Changed: the derived fake names an uploaded object by its path values and the query values its operation does not
   fix, and an upload that names none is what a download of an unnamed object reads. Google Drive uploads a file
-  (`files.create`).
+  (`files.create`), and Google Cloud Storage an object (`objects.create`, never over a live object, with no
+  `predefinedAcl`); Google Cloud Storage now asks `devstorage.read_write` in place of `devstorage.read_only`.
+- Google Cloud Storage's `devstorage.read_write` reads, adds, replaces and deletes any object the person may, in every
+  bucket they reach; it cannot read or change an access control list or an IAM policy. An object it adds is as public
+  as the bucket it goes in.
 - Breaking: `google` declares no revoke: `revokeGrant(google, …)` sends nothing, and a failed connect no longer revokes
   the fresh grant. Google's revocation ends every grant the person gave the app's project, so that cleanup ended the
   person's other live Google connections; an app that means to end the whole grant calls Google's revoke itself.
@@ -50,7 +56,8 @@ Nothing here is released yet.
 - Amazon S3, Backblaze B2, Scaleway Object Storage and Tigris read an object's metadata (`objects.get`, a HEAD read). A
   missing object answers `null`, and so does a bucket that no longer exists, since a HEAD's error carries no code; on
   Scaleway, whose pages state no answer for a missing object, both are `not_found`. Amazon S3 and Tigris need
-  `s3:GetObject` for it alone, Backblaze B2 a key with `readFiles`, as each key's help says. Amazon S3's and Tigris's
+  `s3:GetObject` for it and for a download, Backblaze B2 a key with `readFiles`, as each key's help says; Backblaze
+  B2's help now asks first for a key that can only list files and their details. Amazon S3's and Tigris's
   listed `Size` is an integer.
 - Square's `customers.list`, `invoices.list`, `payments.list`, `items.list` and `subscriptions.search` walk their pages
   (their `cursor` parameters leave); a list with nothing in it answers no records.
