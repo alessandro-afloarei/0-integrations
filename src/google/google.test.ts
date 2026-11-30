@@ -1,7 +1,6 @@
 import { expect, test } from 'vitest';
 import { google } from '../catalogue/google.js';
 import { finishConnect, startConnect } from '../connect.js';
-import { GrantRevoked } from '../errors.js';
 import { GOOD_KEY, providerKit, type Recording } from '../kit.test-support.js';
 import type { FakeMailbox } from '../mailbox/fake.js';
 import { KIT_MAILBOX, kitMailbox } from '../mailbox/kit.test-support.js';
@@ -106,7 +105,7 @@ test("reads events with their own offset, a Meet link, an all-day date and the m
     .toEqual(['2026-11-01T00:00:00.000Z', '2026-12-01T00:00:00.000Z', 'true', 'startTime']);
 });
 
-test('signs a mailbox in with PKCE, keeps its refresh token, and revokes the grant once, then again harmlessly', async () => {
+test('signs a mailbox in with PKCE and keeps its refresh token; declaring no revoke, revokeGrant sends nothing', async () => {
   const fake = fakeFetch(kitGoogle());
   const started = await startConnect(google, { clientId: KIT_CLIENT.clientId, redirectUri: KIT_REDIRECT, state: 'state-1' });
   if (!started.codeVerifier) throw new Error('expected a PKCE verifier');
@@ -118,9 +117,10 @@ test('signs a mailbox in with PKCE, keeps its refresh token, and revokes the gra
   expect(connected.account).toEqual({ id: KIT_MAILBOX, name: KIT_MAILBOX });
   const refresh = connected.secret.refreshToken ?? '';
   expect((await refreshGrant(google, KIT_CLIENT, refresh, { fetch: fake.fetch })).refreshToken).toBe(refresh);
-  await revokeGrant(google, { ...connected.secret, client: KIT_CLIENT, fetch: fake.fetch });
-  await expect(refreshGrant(google, KIT_CLIENT, refresh, { fetch: fake.fetch })).rejects.toBeInstanceOf(GrantRevoked);
+  const sent = fake.calls.length;
   await expect(revokeGrant(google, { ...connected.secret, client: KIT_CLIENT, fetch: fake.fetch })).resolves.toBeUndefined();
+  expect(fake.calls).toHaveLength(sent);
+  expect((await refreshGrant(google, KIT_CLIENT, refresh, { fetch: fake.fetch })).refreshToken).toBe(refresh);
 });
 
 test("never reads an attachment's parts as the body, a text part inside an attached message included", async () => {
