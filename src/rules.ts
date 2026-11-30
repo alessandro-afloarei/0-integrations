@@ -203,6 +203,8 @@ export function declaredUrls(entry: Entry): string[] {
 export const ENGINE_PARAMS: readonly string[] = ['client_id', 'scope', 'redirect_uri', 'state', 'code_challenge', 'code_challenge_method'];
 /** The values the engine sends on a code exchange or a refresh: an entry's `exchangeParams` never replace one. */
 export const EXCHANGE_PARAMS: readonly string[] = ['grant_type', 'code', 'redirect_uri', 'code_verifier', 'client_id', 'client_secret', 'scope', 'refresh_token'];
+/** A name `exchangeParams` may give: none of those in any letter case, and only letters, digits, `_`, `.` and `-`. */
+export const exchangeName = (name: string) => /^[\w.-]+$/u.test(name) && !EXCHANGE_PARAMS.includes(name.toLowerCase());
 
 /** The `save` keys a value the OAuth 2 callback carries fills: `realmId: 'callback.realmId'` (QuickBooks'). */
 export const callbackNames = (entry: Pick<Entry, 'save'>): string[] => Object.entries(entry.save ?? {})

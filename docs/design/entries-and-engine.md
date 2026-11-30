@@ -493,8 +493,10 @@ type TokenRequest = { url: Template; body: Record<string, Template>; json?: true
   values the code exchange sends beside the engine's own (form or JSON, as the exchange is sent): never a key the engine
   sends, never a template, never on the refresh or a revoke. They arrive, each, when a provider needs one: Shopify's
   `expiring: '1'`. The table refuses a key the engine sends on an exchange or a refresh (`grant_type`, `code`,
-  `redirect_uri`, `code_verifier`, `client_id`, `client_secret`, `scope`, `refresh_token`) and a value holding `{`; an
-  app's own entry naming such a key leaves the engine's value in place, as `authorizeParams` does.
+  `redirect_uri`, `code_verifier`, `client_id`, `client_secret`, `scope`, `refresh_token`) in any letter case, a key
+  holding anything but letters, digits, `_`, `.` and `-`, and a value holding `{`; an app's own entry with such a key
+  is `TypeError('exchange_param_refused: <entry id>')` before the code, the verifier, the app's own key or the
+  client secret is read and before anything is sent.
 - `oauth2.clientAuth` says how the client authenticates on every request: its id and secret in the body by default,
   or by HTTP Basic with `'basic'`. No error detail echoes the secret or its Basic value, whichever the request sends.
   `'basicRaw'` is HTTP Basic of the client id and secret as given, not form-encoded first: declared where the

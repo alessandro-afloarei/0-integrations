@@ -227,7 +227,8 @@ entry:
   page says its token request includes them; `{clientId}`, the app's
   client id, stands only in an OAuth 2 authorize URL's path on a fixed host, a `client` revoke's path (a segment no
   dot segment removes) and `http.headers`, and no OAuth 2 sign-in has a field or a `save` key of that name;
-  `exchangeParams` name no value the engine sends on an exchange or a refresh and hold no template;
+  `exchangeParams` name no value the engine sends on an exchange or a refresh, in any letter case, use only letters,
+  digits, `_`, `.` and `-` in a name, and hold no template;
   `{appKey}`, the app's own key, stands only in an `http.headers` value or a `token` request's body value, no field or
   `save` key is named `appKey`, and in `authorization` it is `{appKey}` or `Bearer {appKey}` alone, on an entry whose
   every sign-in sends its credential in another header;

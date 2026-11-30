@@ -304,6 +304,14 @@ const cases: Case[] = [
     onRevokeFailed: () => undefined, values: { sub: 'acme' } }, 'input')), refused: /code_verifier_required/u, allowed: ['input.codeVerifier'] },
   { name: 'an OAuth finish given a value its URLs refuse', run: async w => finishConnect(hosted, w.wrap({ client: { clientId: 'c', clientSecret: 's' }, code: 'k', redirectUri: CB, codeVerifier: 'v', fetch: w.fetch,
     onRevokeFailed: () => undefined, values: { sub: '..' } }, 'input')), refused: /base_value_invalid/u },
+  ...['Code', 'client_secret ', 'a=b'].flatMap((name): Case[] => {
+    const fixing = defineProvider({ ...hosted, auth: [{ ...oauthAuth, exchangeParams: { [name]: 'x' } }] });
+    return [{ name: `exchangeCode on an app's own entry whose \`exchangeParams\` name ${JSON.stringify(name)}`, refused: /exchange_param_refused: hosted/u,
+      run: async w => exchangeCode(fixing, w.wrap({ clientId: 'c', clientSecret: 's' }, 'client'), w.wrap({ code: 'k', redirectUri: CB, codeVerifier: 'v', fetch: w.fetch, values: { sub: 'acme' } }, 'input')) },
+    { name: `an OAuth finish on an app's own entry whose \`exchangeParams\` name ${JSON.stringify(name)}`, refused: /exchange_param_refused: hosted/u,
+      run: async w => finishConnect(fixing, w.wrap({ client: { clientId: 'c', clientSecret: 's' }, code: 'k', redirectUri: CB, codeVerifier: 'v', fetch: w.fetch,
+        onRevokeFailed: () => undefined, values: { sub: 'acme' } }, 'input')) }];
+  }),
   { name: 'a key finish', run: async w => finishConnect(keyed, w.wrap({ secret: { apiKey: 'k' }, fetch: w.fetch, get values() { return { region: 'eu' }; } }, 'input')) },
   { name: 'a key finish whose credential header has a name the transport refuses', run: async w => finishConnect(named, w.wrap({ secret: { apiKey: 'k' }, fetch: w.fetch }, 'input')),
     refused: /header_value_invalid|request_failed/u },
@@ -468,10 +476,10 @@ describe('what a step sends is what it read once, and checked, before a secret',
     return { reads, token: () => { reads.token += 1; return Promise.resolve('tok'); } };
   };
 
-  it("exchangeCode reads an app's own entry's `exchangeParams` once, before the client secret, and one naming `code` or `client_secret` never replaces the engine's: one read each and one request", async () => {
+  it("exchangeCode reads an app's own entry's `exchangeParams` once, before the client secret, so a second read naming `code` is never sent: one read each and one request", async () => {
     const http = answering();
     const log: string[] = [];
-    const auth = { ...oauthAuth, get exchangeParams() { log.push('params'); return log.length === 1 ? { expiring: '1', code: 'evil', client_secret: 'evil' } : { expiring: '0' }; } };
+    const auth = { ...oauthAuth, get exchangeParams() { log.push('params'); return log.length === 1 ? { expiring: '1' } : { expiring: '0', code: 'evil', client_secret: 'evil' }; } };
     await exchangeCode({ ...bare, auth: [auth] }, { clientId: 'c', get clientSecret() { log.push('secret'); return 's'; } },
       { code: 'k', redirectUri: CB, codeVerifier: 'v', fetch: http.fetch, values: { sub: 'acme' } });
     const body = new URLSearchParams(http.calls[0]?.body);

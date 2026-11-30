@@ -3,7 +3,7 @@ import type { AppKeyOption, Entered, Entry, Field, Kept, Plain, Secrets, Value, 
 import { ProviderHttpError } from './errors.js';
 import { appKeyOf, defaultFetch, filledBase, preflight } from './http.js';
 import { authorizeUrl, clientIdOf, exchangeCode, pkcePair, requestToken, revokeGrant, type Grant, type OAuthClient } from './oauth.js';
-import { callbackNames, checkHosts, hostPart, namedHosts, plainFields, plainValue, readPath } from './rules.js';
+import { callbackNames, checkHosts, exchangeName, hostPart, namedHosts, plainFields, plainValue, readPath } from './rules.js';
 
 type Redirect<E extends Entry = Entry> = { kind: 'redirect'; url: string; codeVerifier?: string; values: Plain<E> };
 type Form = { kind: 'form'; fields: readonly Field[] };
@@ -113,6 +113,7 @@ export async function finishConnect(entry: Entry, input: (Omit<OAuthFinish, 'cli
   // Then with the id, before the code, the verifier or the client secret is read: a hostile value never costs a grant
   // cleanup cannot revoke.
   preflight(entry, values, clientId);
+  if (!Object.keys(auth.exchangeParams ?? {}).every(exchangeName)) throw new TypeError(`exchange_param_refused: ${entry.id}`);
   const appKey = appKeyOf(entry, input); // a credential, before the code, the verifier and the client secret
   const { codeVerifier } = input; // read once, before the client secret and the code: a missing one is refused unread
   if (auth.pkce !== false && !codeVerifier?.trim()) throw new TypeError('code_verifier_required');

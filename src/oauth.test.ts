@@ -1315,14 +1315,20 @@ describe('fixed values on the code exchange (`exchangeParams`)', () => {
       .toEqual(['1', true, false]);
   });
 
-  test("an app's own entry naming a value the engine sends never replaces it: the real code, verifier, redirect URI, grant and client go", async () => {
+  /** Each engine name in another case or padded, and a name a form or a provider could read as another. */
+  const REFUSED = ['code', 'Code', 'CODE', 'Grant_Type', 'REDIRECT_URI', 'Code_Verifier', 'Client_Id', 'CLIENT_SECRET', 'Scope', 'Refresh_Token',
+    'code ', ' code', 'client_secret\u0000', 'a b', 'a=b', 'a&b', 'a%62', 'é', ''];
+  test.each(REFUSED)("hostile: an app's own entry whose `exchangeParams` name %j is refused on an exchange and a finish, with zero code, verifier, client secret and app key reads and zero requests", async name => {
     const fake = endpoint(token);
-    const own = { code: 'evil', redirect_uri: 'https://evil.test', code_verifier: 'x', grant_type: 'implicit', client_id: 'evil', client_secret: 'evil',
-      scope: 'all', refresh_token: 'evil' };
-    const overriding = { ...expiring, auth: [{ ...expiring.auth[0], exchangeParams: { ...own, expiring: '1' } }] } as Entry;
-    await exchangeCode(overriding, client, { ...exchange, codeVerifier: 'v'.repeat(43), fetch: fake.fetch });
-    expect(Object.fromEntries(new URLSearchParams(fake.calls[0]?.body))).toEqual({ code: exchange.code, redirect_uri: exchange.redirectUri,
-      code_verifier: 'v'.repeat(43), expiring: '1', grant_type: 'authorization_code', client_id: 'id', client_secret: client.clientSecret });
+    const reads = { code: 0, verifier: 0, secret: 0, appKey: 0 };
+    const entry = { ...expiring, http: { ...expiring.http, headers: { 'x-app': '{appKey}' } },
+      auth: [{ ...expiring.auth[0], exchangeParams: { expiring: '1', [name]: 'evil' } }] } as Entry;
+    const app = { clientId: 'id', get clientSecret() { reads.secret += 1; return 's'; } };
+    const input = () => ({ redirectUri: exchange.redirectUri, get code() { reads.code += 1; return 'k'; }, get codeVerifier() { reads.verifier += 1; return 'v'.repeat(43); },
+      get appKey() { reads.appKey += 1; return 'app'; }, client: app, onRevokeFailed: () => undefined, fetch: fake.fetch });
+    await expect(exchangeCode(entry, app, input())).rejects.toThrow(new TypeError('exchange_param_refused: expiring'));
+    await expect(finishConnect(entry, input())).rejects.toThrow(new TypeError('exchange_param_refused: expiring'));
+    expect({ ...reads, requests: fake.calls.length }).toEqual({ code: 0, verifier: 0, secret: 0, appKey: 0, requests: 0 });
   });
 
   test('hostile: read once with the entry, before the client secret: a getter answering two values sends the first, its secret read once and one request', async () => {
