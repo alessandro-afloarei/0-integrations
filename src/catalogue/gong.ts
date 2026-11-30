@@ -30,7 +30,7 @@ export const gong = defineProvider({
       result: { calls: [call] } },
     'calls.get': { docs: `${ref}/retrieve-data-for-a-specific-call`, path: '/v2/calls/{id}',
       params: { id: { in: 'path', type: 'string', required: true } }, result: { call } },
-    // Transcripts are read by filter: the calls' ids, a date range or both.
+    // Transcripts are read by filter: the calls' ids, a date range, both, or neither (every call the key reads).
     'transcripts.list': { docs: `${ref}/retrieve-transcripts-of-calls`, method: 'POST', path: '/v2/calls/transcript', kind: 'read',
       paging: 'body', records: 'callTranscripts',
       params: { filter: { in: 'body', type: { 'fromDateTime?': 'string', 'toDateTime?': 'string', 'workspaceId?': 'string',
