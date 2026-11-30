@@ -4,6 +4,9 @@
 
 Nothing here is released yet.
 
+- New: an operation may be a `HEAD` read, its result the answer's headers. New: an XML leaf or a header declared
+  `'integer'` or `'boolean'` is read as one, canonical forms only. DigitalOcean Spaces reads an object's metadata
+  (`objects.get`), and its sizes are integers.
 - New: a cursor, `nextUrl` or `linkHeader` walk reads an absent optional records list as an empty page. Google Cloud
   Storage's bucket and object lists walk their pages (their `pageToken` parameters leave).
 - New: a key sign-in may sign every request with AWS Signature Version 4 (`send: { sigv4 }`). A signed request carries
