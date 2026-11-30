@@ -14,7 +14,7 @@ export const woodpecker = defineProvider({
   id: 'woodpecker', name: 'Woodpecker', docs: `${ref}/getting-started/authentication`,
   categories: ['sales'],
   fields: [{ name: 'apiKey', title: 'API key', secret: true,
-    help: 'Under Add-ons, then API & Integrations, then API keys: Create a key. The account needs the "API keys & integrations" add-on (trial accounts have it); an agency connects a client account with that account\'s own key. A key has no scopes: it can also run, pause, stop and delete campaigns, send an email, delete prospects, connect mailboxes, spend the account\'s credits on enrichments, buy domains and mailboxes from its prepaid funds and, on an agency account, manage client companies and their keys.' }],
+    help: 'Under Add-ons, then API & Integrations, then API keys: Create a key. The account needs the "API keys & integrations" add-on (trial accounts have it); an agency connects a client account with that account\'s own key. A key has no scopes: it can also run, pause, stop and delete campaigns, send an email and reply to prospects by email and on LinkedIn, delete prospects, connect mailboxes, spend the account\'s credits on enrichments, buy domains and mailboxes from its prepaid funds and, on an agency account, manage client companies, their keys and their guests.' }],
   auth: [{ kind: 'key', send: { header: 'x-api-key' } }],
   http: { baseUrl: 'https://api.woodpecker.co/rest', retry: {},
     rateLimit: { when: [{ status: 409, detail: 'E_TOO_MANY_REQUESTS' }] } },
