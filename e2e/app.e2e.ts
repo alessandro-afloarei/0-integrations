@@ -58,6 +58,21 @@ test('an OAuth 2 connect goes to the host its client was registered on, never on
   expect(world.seen.filter(call => new URL(call.url).hostname === 'attacker.kit.test')).toEqual([]);
 });
 
+test("a disconnect revokes with the entry's own app key: the revoke carries it, and the connection is forgotten", async () => {
+  // An OAuth 2 entry whose every request, its revoke sent as a request among them, carries the app's own key.
+  const keyed = defineProvider({ id: 'appkeyed', name: 'App keyed', scopes: { default: [] }, auth: [{ kind: 'oauth2', authorizeUrl: 'https://auth.appkeyed.kit.test/authorize',
+    tokenUrl: 'https://auth.appkeyed.kit.test/token' }], revoke: { request: { method: 'POST', path: '/revoke' } },
+    http: { baseUrl: 'https://api.appkeyed.kit.test', headers: { 'x-app-key': '{appKey}' } }, identify: { request: { path: '/me' }, id: 'id' } });
+  world.serve(fakeProvider(keyed, { key: GOOD_KEY }));
+  const app = await open([keyed]);
+  const { connection } = await (await browse(world.fetch, `${app.url}/connect/appkeyed`)).json() as { connection: string };
+  const before = world.seen.length;
+  const gone = await app.send('DELETE', `/connections/${connection}`);
+  const revoke = world.seen.slice(before).filter(call => call.url.endsWith('/revoke'));
+  const again = await app.send('DELETE', `/connections/${connection}`);
+  expect([gone.status, revoke.map(call => call.headers['x-app-key']), again.status]).toEqual([204, ['kit-app-key'], 404]);
+});
+
 test('three calls at once on an expiring grant refresh it once, under the lock', async () => {
   world.serve(fakeProvider(linear, { key: GOOD_KEY, expiresIn: 30 }));
   const app = await open([linear]);

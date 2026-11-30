@@ -134,7 +134,7 @@ export function referenceApp(config: AppConfig): Server {
       if (req.method === 'DELETE') {
         if (held !== undefined && provider.revoke !== undefined) {
           const grant = (await readSecret({ connectionId: id, secrets, vault })).value as Grant;
-          await revokeGrant(provider, { ...grant, client: held, values, ...appKeyFor(id), ...options });
+          await revokeGrant(provider, { ...grant, client: held, values, ...appKeyFor(provider.id), ...options });
         }
         connections.delete(id);
         json(res, 204);
