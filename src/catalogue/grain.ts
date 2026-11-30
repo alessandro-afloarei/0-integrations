@@ -12,7 +12,7 @@ export const grain = defineProvider({
   id: 'grain', name: 'Grain', docs: 'https://developers.grain.com/authentication.html',
   categories: ['meetings'],
   fields: [{ name: 'accessToken', title: 'Personal access token', secret: true,
-    help: 'For your own Grain account: Grain's OAuth is for integrations other Grain users connect. Generate a Personal Access Token from Settings, Integrations, the API tab (not a Workspace Access Token). It acts as you, with the same access you have in Grain: it reads your recordings and their transcripts and downloads, can rename, tag and share recordings, create, change and delete clips and playlists, add uploads and set up hooks, and does not expire until you revoke it.' }],
+    help: "For your own Grain account: Grain's OAuth is for integrations other Grain users connect. Generate a Personal Access Token from Settings, Integrations, the API tab (not a Workspace Access Token). It acts as you, with the same access you have in Grain: it reads your recordings and their transcripts and downloads, can rename, tag and share recordings, create, change and delete clips and playlists, add uploads and set up hooks, and does not expire until you revoke it." }],
   auth: [{ kind: 'oauth2', authorizeUrl: 'https://grain.com/_/public-api/oauth2/authorize',
     tokenUrl: 'https://api.grain.com/_/public-api/oauth2/token', json: true, clientAuth: 'none',
     authorizeParams: { response_type: 'code' },
