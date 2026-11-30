@@ -1,9 +1,9 @@
 import { defineProvider } from '../catalogue.js';
 
-/** Squarespace: a site's API key, for a custom application (its OAuth 2's token request needs a `User-Agent`, which the
- * engine does not send there). Every call sends `User-Agent`, which Squarespace asks to describe the app; an app may set
- * its own. Orders also carry `customerEmail`, `billingAddress`, `shippingAddress` and fulfilments' `trackingUrl`; the
- * entry declares none. A webhook subscription is OAuth only: none. https://developers.squarespace.com/commerce-apis/rate-limits */
+/** Squarespace: a site's API key, for a custom application (its OAuth 2's token request needs a `User-Agent`). Each
+ * call sends `User-Agent`, which Squarespace asks to describe the app; an app may set its own. Orders also carry
+ * `customerEmail`, `billingAddress`, `shippingAddress` and `trackingUrl`; none is declared. Webhooks: OAuth only. 429s:
+ * https://developers.squarespace.com/commerce-apis/rate-limits */
 const product = { id: 'string', 'type?': 'string', 'name?': 'string', 'storePageId?': 'string', 'urlSlug?': 'string',
   'isVisible?': 'boolean', 'createdOn?': 'string', 'modifiedOn?': 'string' } as const;
 const order = { id: 'string', 'orderNumber?': 'string', 'createdOn?': 'string', 'modifiedOn?': 'string', 'fulfillmentStatus?': 'string',
