@@ -206,8 +206,9 @@ Beside the sweep, `e2e/mechanisms/` holds one file per engine concern that only 
   path and query in the encoded form signed, a non-default port in its host, a retry signed again with its own date,
   another origin never sent;
 - `xml`: S3's own pages read as lists of one, three and none to the absent token, a DOCTYPE refused, `SlowDown` retried;
-  a signed HEAD answered a length and no body read from its headers at once, the next request answered; a size `01`
-  skipped and reported.
+  a HEAD read from its headers alone, whether answered a length and no body or a stray answer after its headers (the
+  next request then reading its own answer), or handed by an app's fetch a body held open (its socket closed, on a JSON
+  entry and a signed one); a size `01` skipped and reported.
 
 For every operation, every literal at any path of a parameter's type (through list elements and optional keys alike),
 the sweep calls through the app with the parameter filled whole and that literal changed, and expects 400
