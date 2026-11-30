@@ -1,7 +1,7 @@
 import { defineProvider } from '../catalogue.js';
 
-/** Yotpo API V3 for one merchant's own store; an app many merchants install uses Yotpo's partner OAuth 2.0, begun by
- * Yotpo's install and not declared. Orders also carry the customer's email, names and phone, `billing_address`,
+/** Yotpo API V3 for one merchant's own store; an app many merchants install uses Yotpo's partner OAuth 2.0, installed
+ * through Yotpo and not declared. Orders also carry the customer's email, names and phone, `billing_address`,
  * `shipping_address`, `custom_properties` (a customer's address and phone), `checkout_token`, `landing_site_url` and
  * tracking links: none declared. Webhooks are unsigned: https://docs.yotpo.com/docs/about-webhook-events */
 const ref = 'https://docs.yotpo.com/reference';
@@ -19,7 +19,7 @@ export const yotpo = defineProvider({
   categories: ['ecommerce'],
   fields: [{ name: 'storeId', title: 'Store ID', help: 'Your Yotpo Store ID (formerly called the app key): every API path names it.' },
   { name: 'apiSecret', title: 'API secret', secret: true,
-    help: 'For your own Yotpo store: Yotpo says this token integrates one merchant\'s store, and an app that many merchants install uses its app partners OAuth 2.0 instead, which this connection does not offer (Yotpo admits partners after a qualification, and their apps are installed from Yotpo). Only a Yotpo account admin can see the API secret: a teammate with staff permissions cannot connect. Yotpo has no read-only secret: the token reaches the whole store on api.yotpo.com, so it can also create and update orders, fulfillments, products, collections and customers (an order with a successful fulfillment can send its customer a review request email), send the store\'s events with shopper data to any address through webhook subscriptions, move customers between VIP tiers, and delete or anonymize a shopper\'s data.' }],
+    help: 'For your own Yotpo store: Yotpo says this token integrates one merchant\'s store, and an app that many merchants install uses its app partners OAuth 2.0 instead, which this connection does not offer (Yotpo admits partners after a qualification, and their apps are installed through Yotpo). Only a Yotpo account admin can see the API secret: a teammate with staff permissions cannot connect. No Yotpo page offers a read-only secret: the token reaches the whole store on api.yotpo.com, so it can also create and update orders, fulfillments, products, collections and customers (an order with a successful fulfillment can send its customer a review request email), send the store\'s events with shopper data to any address through webhook subscriptions, move customers between VIP tiers, and delete or anonymize a shopper\'s data.' }],
   // No expiry is stated: the token is kept until a call refuses it. https://docs.yotpo.com/reference/authentication
   auth: [{ kind: 'token', send: { header: 'x-yotpo-token' },
     request: { url: 'https://api.yotpo.com/core/v3/stores/{storeId}/access_tokens', json: true, body: { secret: '{apiSecret}' } } }],
@@ -36,9 +36,9 @@ export const yotpo = defineProvider({
       result: { products: [product] } },
     'products.get': { docs: `${ref}/retrieve-product-by-id`, path: '/products/{yotpo_product_id}', notFound: 'null',
       params: { yotpo_product_id: { in: 'path', type: 'integer', required: true } }, result: { product } },
+    // No `external_ids`: the page says it "Can't come with page_info or limit.", and a walk sends `page_info`.
     'orders.list': { docs: `${ref}/retrieve-orders`, path: '/orders', paging: 'cursor', records: 'orders',
-      params: { ...limit, external_ids: { in: 'query', type: 'string', description: 'Up to 100 of your store\'s order ids, comma-separated.' },
-        order_date_min: orderDate('on or after'), order_date_max: orderDate('on or before') },
+      params: { ...limit, order_date_min: orderDate('on or after'), order_date_max: orderDate('on or before') },
       result: { orders: [order] } },
     'orders.get': { docs: `${ref}/retrieve-order-by-id`, path: '/orders/{yotpo_order_id}', notFound: 'null',
       params: { yotpo_order_id: { in: 'path', type: 'string', required: true } }, result: { order } },
