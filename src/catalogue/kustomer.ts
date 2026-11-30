@@ -53,7 +53,7 @@ export const kustomer = defineProvider({
       result: { data: { id: 'string', attributes: { body: 'string', createdAt: 'string' } } } },
     // Returns customers' personal data; the first 10,000 only.
     'customers.list': { docs: `${ref}/get-customers`, path: '/customers', paging: 'next', records: 'data',
-      params: { pageSize: { in: 'query', type: 'integer', description: 'At most 1,000; one that divides 10,000 reads all of them.' } },
+      params: { pageSize: { in: 'query', type: 'integer', description: 'At most 1,000, 100 by default; 100, 250 or 500 reach all of the first 10,000.' } },
       result: { data: [{ id: 'string', attributes: { name: 'string', 'emails?': [{ 'email?': 'string' }],
         'phones?': [{ 'phone?': 'string' }], createdAt: 'string', updatedAt: 'string' } }] } },
   },
