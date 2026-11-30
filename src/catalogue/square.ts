@@ -40,7 +40,8 @@ export const square = defineProvider({
   // https://developer.squareup.com/docs/oauth-api/overview. `session=false` makes a seller sign in, as production
   // requires. No revoke: RevokeToken takes `Authorization: Client <application secret>`.
   auth: [{ kind: 'oauth2', authorizeUrl: 'https://{host}/oauth2/authorize', tokenUrl: 'https://{host}/oauth2/token',
-    json: true, pkce: false, authorizeParams: { session: 'false' } },
+    json: true, pkce: false, authorizeParams: { session: 'false' },
+    help: 'It can read your business and locations, customers with their groups and segments, invoices, payments and refunds, cards on file, Terminal checkouts, refunds and actions, subscriptions, the catalog, orders, inventory, and the custom attributes of your business, locations, customers and orders, and it can create, change and delete customers, customer groups and customer custom attributes. A connection made before this app asked for a new permission must connect again to grant it.' },
   // Square forbids asking sellers for their personal access tokens:
   // https://developer.squareup.com/docs/oauth-api/movetoprod
   { kind: 'key', fields: [host, { name: 'accessToken', title: 'Personal access token', secret: true,
