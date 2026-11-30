@@ -1,7 +1,7 @@
 # Providers
 
-Generated from `src/catalogue/` by `pnpm providers`: do not edit. 299 providers: 299 declared, 0 recorded;
-1630 typed operations; webhooks: basic 7, ed25519 1, hmac 94, standard 14, token 14. What waits is in the [waiting list](waiting-list.md).
+Generated from `src/catalogue/` by `pnpm providers`: do not edit. 303 providers: 303 declared, 0 recorded;
+1642 typed operations; webhooks: basic 7, ed25519 1, hmac 94, standard 14, token 14. What waits is in the [waiting list](waiting-list.md).
 
 | Provider | Categories | Sign-in | Operations | Webhook | Tier |
 |---|---|---|---|---|---|
@@ -121,11 +121,13 @@ Generated from `src/catalogue/` by `pnpm providers`: do not edit. 299 providers:
 | [GitLab](https://docs.gitlab.com/api/rest/authentication/) | code | OAuth 2, key | — | standard | declared |
 | [Givebutter](https://docs.givebutter.com/api-reference/authentication) | finance | key | contacts.list, contacts.get, contacts.create, transactions.list, transactions.get, plans.list, plans.get, payouts.list, payouts.get | — | declared |
 | [GoCardless](https://docs.gocardless.com/docs/api-reference/oauth-reference) | finance | OAuth 2, key | customers.list, customers.get, payments.list, payments.get, subscriptions.list, subscriptions.get, refunds.list, refunds.get, payouts.list, payouts.get | hmac | declared |
+| [Gong](https://help.gong.io/apidocs/introduction) | meetings | key | calls.list, calls.get, transcripts.list | — | declared |
 | [Google](https://developers.google.com/identity/protocols/oauth2/web-server) | mail, calendar | OAuth 2 | — | token | declared |
 | [Google Cloud Storage](https://cloud.google.com/storage/docs/oauth-scopes) | storage | OAuth 2 | buckets.list, objects.list, objects.get, objects.download, objects.create | — | declared |
 | [Google Drive](https://developers.google.com/workspace/drive/api/guides/api-specific-auth) | storage | OAuth 2 | files.get, revisions.list, quota.get, folders.create, files.create, files.download | — | declared |
 | [Google Meet](https://developers.google.com/workspace/meet/api/guides/authenticate-authorize) | meetings | OAuth 2 | conferenceRecords.list, conferenceRecords.get, recordings.list | — | declared |
 | [GoTo Meeting](https://developer.goto.com/guides/Authentication/03_HOW_accessToken/) | meetings | OAuth 2 | meetings.list, meetings.get, meetings.create, meetings.update | — | declared |
+| [Grain](https://developers.grain.com/authentication.html) | meetings | OAuth 2, key | recordings.list, recordings.get, transcripts.get | — | declared |
 | [Granola](https://docs.granola.ai/introduction) | meetings | key | — | — | declared |
 | [Greenhouse](https://harvestdocs.greenhouse.io/docs/authentication) | hr | OAuth 2, token | jobs.list, candidates.list, applications.list, jobInterviewStages.list, users.list, notes.create | hmac | declared |
 | [Groove](https://www.groovehq.com/docs) | support | key | tickets.list, tickets.get, tickets.create, tickets.update, messages.list, messages.create, customers.list | — | declared |
@@ -152,6 +154,7 @@ Generated from `src/catalogue/` by `pnpm providers`: do not edit. 299 providers:
 | [Intercom](https://developers.intercom.com/docs/references/rest-api/api.intercom.io/admins/identifyadmin) | support | OAuth 2, key | conversations.list, conversations.search, conversations.get, conversations.update, replies.create, contacts.list | hmac | declared |
 | [Invoice Ninja](https://api-docs.invoicing.co/) | finance | key | clients.list, clients.get, clients.create, invoices.list, invoices.get, products.list, taxRates.list, expenses.list, expenses.get | — | declared |
 | [Iterable](https://api.iterable.com/api/docs) | marketing | key | lists.list, users.get, users.create, subscriptions.create, events.create, campaigns.list, campaigns.get, campaigns.create | token | declared |
+| [Jiminny](https://jiminny.github.io/customer-api-docs/swagger.yaml) | meetings | key | activities.list, activities.get, transcriptions.get | — | declared |
 | [Jira](https://developer.atlassian.com/cloud/jira/platform/oauth-2-3lo-apps/) | tasks | OAuth 2 | — | — | declared |
 | [Jira Service Management](https://developer.atlassian.com/cloud/jira/service-desk/oauth-2-authorization-code-grants-3lo-for-apps/) | support | OAuth 2 | requests.list, requests.get, comments.list | — | declared |
 | [Jotform](https://api.jotform.com/docs/) | marketing | key | forms.list, forms.get, submissions.list, submissions.get | — | declared |
@@ -272,6 +275,7 @@ Generated from `src/catalogue/` by `pnpm providers`: do not edit. 299 providers:
 | [TidyCal](https://tidycal.com/developer/docs) | calendar | key | bookingTypes.list, bookings.list, bookings.get, bookings.create | hmac | declared |
 | [Tigris](https://www.tigrisdata.com/docs/api/s3/) | storage | key | objects.list, objects.get, objects.download | token | declared |
 | [Timely](https://developer.timely.com/) | hr | OAuth 2 | users.list, projects.list, clients.list, hours.list, hours.get, hours.create | — | declared |
+| [tl;dv](https://doc.tldv.io/index.html) | meetings | key | meetings.list, meetings.get, transcripts.get | — | declared |
 | [Todoist](https://developer.todoist.com/api/v1/authorization.md) | tasks | OAuth 2, key | tasks.list, tasks.get, tasks.create, tasks.update, projects.list | hmac | declared |
 | [Toggl Track](https://engineering.toggl.com/docs/track/authentication/) | hr | key | workspaces.list, users.list, projects.list, clients.list, timeEntries.list, timeEntries.get, timeEntries.create | hmac | declared |
 | [Transloadit](https://transloadit.com/docs/api/authentication) | storage | OAuth 2, token | assets.list, assets.get, folders.list | — | declared |
