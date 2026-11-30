@@ -1,9 +1,8 @@
 import { defineProvider } from '../catalogue.js';
 
 /** Bynder: OAuth 2 on the person's portal, `{portal}.bynder.com`; its client is registered in a portal's own settings,
- * so an app holds one client per portal it connects. The token reaches what its user can see; `asset:read` also reads
- * download locations. Left out: an asset's `thumbnails`, `original`, `mediaItems`, `videoPreviewURLs` and
- * `transformBaseUrl`, and a collection's `cover`, all links to content. */
+ * so an app holds one client per portal it connects. Left out: an asset's `thumbnails`, `original`, `mediaItems`,
+ * `videoPreviewURLs` and `transformBaseUrl`, and a collection's `cover`, all links to content. */
 const media = 'https://developers.bynder.com/apis/asset-management-api-1/versions/64e724cb-c252-4fd4-a0fa-ba559b3e4044';
 const asset = { id: 'string', 'name?': 'string', 'type?': 'string', 'extension?': ['string'], 'fileSize?': 'integer',
   'dateCreated?': 'string', 'dateModified?': 'string', 'brandId?': 'string' } as const;
@@ -16,7 +15,8 @@ export const bynder = defineProvider({
     help: 'The part before .bynder.com in your portal\'s address. A portal at another address (on getbynder.com, or on a domain of its own) cannot connect here.' }],
   // The API terms license use "for Customer's internal business purposes" and bind the third parties and end users a
   // customer gives access: https://www.bynder.com/en/legal/api-terms-of-use/
-  auth: [{ kind: 'oauth2', authorizeUrl: `${oauth}/auth`, tokenUrl: `${oauth}/token`, authorizeParams: { response_type: 'code' } }],
+  auth: [{ kind: 'oauth2', authorizeUrl: `${oauth}/auth`, tokenUrl: `${oauth}/token`, authorizeParams: { response_type: 'code' },
+    help: 'It can read your Bynder user, your assets with their download locations and versions, recently removed assets, and your collections with the assets in them. It never reaches more than your Bynder user can already do.' }],
   // `offline` as the OAuth 2.0 specification's examples ask it (`offline asset:read`); no page says what it grants:
   // https://developers.bynder.com/apis/o-auth-20-1/versions/09a25bc1-038b-40be-a677-10c314a6ec04
   // The others are the read scopes of https://developers.bynder.com/integrate

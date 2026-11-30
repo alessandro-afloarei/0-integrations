@@ -1,9 +1,9 @@
 import { defineProvider } from '../catalogue.js';
 
 /** Zoho WorkDrive (API v1) on OAuth 2, per data centre: the consent on accounts.zoho.com, the token requests on the
- * person's Zoho Accounts host, calls on the token answer's `api_domain`. It reaches every team folder and file the
- * person sees; `WorkDrive.files.READ` also reads each file's content. Answers also carry `download_url`, `permalink`,
- * `thumbnail_url`, `shortcut_link`, `share_data`, `embed_props` and `links`; none is declared. No revoke or upload. */
+ * person's Zoho Accounts host, calls on the token answer's `api_domain`. Answers also carry `download_url`,
+ * `permalink`, `thumbnail_url`, `shortcut_link`, `share_data`, `embed_props` and `links`; none is declared. No revoke
+ * or upload. */
 const ref = 'https://www.zoho.com/workdrive/developer/docs/api/v1';
 /** US, EU, IN, AU, JP, CA and SA: the accounts hosts the Zoho Accounts page lists, and WorkDrive's API host of each. */
 const accounts = ['accounts.zoho.com', 'accounts.zoho.eu', 'accounts.zoho.in', 'accounts.zoho.com.au', 'accounts.zoho.jp',
@@ -32,9 +32,9 @@ export const zohoworkdrive = defineProvider({
   // passes the connection's centre's) unless one serves all: https://www.zoho.com/developer/oauth/multi-dc-support.html
   auth: [{ kind: 'oauth2', authorizeUrl: 'https://accounts.zoho.com/oauth/v2/auth', tokenUrl: 'https://{accountsHost}/oauth/v2/token',
     scopeSeparator: ',', authorizeParams: { response_type: 'code', access_type: 'offline' },
-    send: { header: 'authorization', value: 'Zoho-oauthtoken {token}' } }],
-  // Sharing, members and external links have scopes of their own; files.CREATE also uploads new versions and copies
-  // files, which the entry never sends.
+    send: { header: 'authorization', value: 'Zoho-oauthtoken {token}' },
+    help: "It reaches every team folder and file you can see in Zoho WorkDrive, each file's content included. It could also upload files and new versions of them, copy files and folders, and create or convert Zoho documents." }],
+  // Sharing, members and external links have scopes of their own; the entry never sends what else files.CREATE does.
   scopes: { default: ['WorkDrive.users.READ', 'WorkDrive.teamfolders.READ', 'WorkDrive.files.READ', 'WorkDrive.files.CREATE'] },
   save: { apiDomain: 'tokenAnswer.api_domain' },
   // The API hosts first, so the kit's named host is one. Every request names the JSON:API media type (415 without it):

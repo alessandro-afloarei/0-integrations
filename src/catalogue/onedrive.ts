@@ -1,9 +1,8 @@
 import { defineProvider } from '../catalogue.js';
 
 /** OneDrive through Microsoft Graph on a person's delegated grant, on Microsoft's sign-in server as the `microsoft`
- * entry signs in. `Files.Read`, the narrowest read scope, reads the person's own files, and on a personal account the
- * files shared with them; it also reads every file's content, since no scope reads metadata alone. `User.Read` lets
- * identify read `/me`. Never `Files.ReadWrite`, which can also create sharing links. */
+ * entry signs in. `Files.Read` is the narrowest read scope (no scope reads metadata alone); `User.Read` lets identify
+ * read `/me`. Never `Files.ReadWrite`, which can also create sharing links. */
 const graph = 'https://learn.microsoft.com/en-us/graph/api';
 const itemId = { itemId: { in: 'path', type: 'string', required: true, description: "A file's or folder's id, as an item's `id` answers it." } } as const;
 /** A file or folder: its hashes, its people and every link (`@microsoft.graph.downloadUrl`, `webUrl`) are left out. */
@@ -14,7 +13,8 @@ export const onedrive = defineProvider({
   docs: 'https://learn.microsoft.com/en-us/onedrive/developer/rest-api/concepts/permissions_reference',
   categories: ['storage'],
   auth: [{ kind: 'oauth2', authorizeUrl: 'https://login.microsoftonline.com/common/oauth2/v2.0/authorize',
-    tokenUrl: 'https://login.microsoftonline.com/common/oauth2/v2.0/token', authorizeParams: { response_type: 'code', response_mode: 'query' } }],
+    tokenUrl: 'https://login.microsoftonline.com/common/oauth2/v2.0/token', authorizeParams: { response_type: 'code', response_mode: 'query' },
+    help: 'It can read all your OneDrive files, their contents included, and on a personal Microsoft account the files shared with you too.' }],
   scopes: { default: ['offline_access', 'User.Read', 'Files.Read'] },
   http: { baseUrl: 'https://graph.microsoft.com/v1.0' },
   // The address names the account; only the immutable id says who it is.

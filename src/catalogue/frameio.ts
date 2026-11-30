@@ -1,9 +1,8 @@
 import { defineProvider } from '../catalogue.js';
 
-/** Frame.io (V4) on Adobe IMS: a user's OAuth 2 token, its credential made in the Adobe Developer Console, for accounts
- * administered in the Adobe Admin Console or switched to Adobe authentication. IMS scopes are fixed; what the token
- * reaches is the user's Frame.io roles, deleting and sharing included. A record's `view_url`, an account's and a
- * project's `image` and every `media_links` link are left out. Adobe's developer terms could not be read. */
+/** Frame.io (V4) on Adobe IMS: a user's OAuth 2 token, its credential made in the Adobe Developer Console; IMS scopes
+ * are fixed. A record's `view_url`, an account's and a project's `image` and every `media_links` link are left out.
+ * Adobe's developer terms could not be read. */
 const ref = 'https://developer.frame.io/platform/v4/api-reference';
 const ims = 'https://ims-na1.adobelogin.com/ims';
 const folder = { id: 'string', 'name?': 'string', 'type?': 'string', 'parent_id?': 'string', 'project_id?': 'string',
@@ -21,7 +20,8 @@ export const frameio = defineProvider({
   // `offline_access` returns a refresh token.
   // https://developer.adobe.com/developer-console/docs/guides/authentication/UserAuthentication/ims
   auth: [{ kind: 'oauth2', authorizeUrl: `${ims}/authorize/v2`, tokenUrl: `${ims}/token/v3`, clientAuth: 'basicRaw',
-    authorizeParams: { response_type: 'code' } }],
+    authorizeParams: { response_type: 'code' },
+    help: 'Only an account administered in the Adobe Admin Console, or a Frame.io account switched to Adobe authentication, can connect. It acts as you, with everything your Frame.io roles and permissions allow, deleting and sharing included.' }],
   scopes: { default: ['openid', 'email', 'profile', 'offline_access', 'additional_info.roles'] },
   revoke: { url: `${ims}/revoke`, token: ['refresh', 'access'] },
   // A 429 is answered after at least a second's pause. Of a 5xx: "Clients should be wait a minimum of 30 seconds before
