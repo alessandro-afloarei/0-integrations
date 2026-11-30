@@ -29,7 +29,9 @@ export const netlify = defineProvider({
     'builds.get': { docs: `${ref}/build/operation/getSiteBuild`, path: '/builds/{build_id}',
       params: { build_id: { in: 'path', type: 'string', required: true } }, result: build },
     // Starts a build of the project's linked repository as a draft deploy, which "uses the deploy-preview context and
-    // is never published": `draft` is fixed to true, so the call makes no production deploy.
+    // is never published": `draft` is fixed to true, so the call makes no production deploy. On a Legacy plan each
+    // build accrues build minutes, charged past the plan's allotment:
+    // https://docs.netlify.com/manage/accounts-and-billing/billing/billing-for-legacy-plans/billing-for-legacy-plans/
     'builds.create': { docs: `${ref}/build/operation/createSiteBuild`, method: 'POST', path: '/sites/{site_id}/builds', kind: 'write',
       params: { ...siteId, draft: { in: 'query', type: true, required: true, description: 'Fixed to true: a draft deploy is never published.' },
         branch: { in: 'query', type: 'string' }, commit_sha: { in: 'query', type: 'string',
