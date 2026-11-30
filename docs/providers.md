@@ -1,7 +1,7 @@
 # Providers
 
-Generated from `src/catalogue/` by `pnpm providers`: do not edit. 294 providers: 294 declared, 0 recorded;
-1617 typed operations; webhooks: basic 6, ed25519 1, hmac 92, standard 13, token 13. What waits is in the [waiting list](waiting-list.md).
+Generated from `src/catalogue/` by `pnpm providers`: do not edit. 295 providers: 295 declared, 0 recorded;
+1621 typed operations; webhooks: basic 6, ed25519 1, hmac 92, standard 13, token 13. What waits is in the [waiting list](waiting-list.md).
 
 | Provider | Categories | Sign-in | Operations | Webhook | Tier |
 |---|---|---|---|---|---|
@@ -179,6 +179,7 @@ Generated from `src/catalogue/` by `pnpm providers`: do not edit. 294 providers:
 | [Mattermost](https://docs.mattermost.com/api/reference/mattermost-api) | chat | OAuth 2, key | channels.list, posts.list, posts.create, users.list | — | declared |
 | [Maxio Advanced Billing](https://developers.maxio.com/http/getting-started/authentication) | finance | key | customers.list, customers.get, customers.create, invoices.list, invoices.get, invoices.create, subscriptions.list, subscriptions.get, products.list | hmac | declared |
 | [MeetGeek](https://docs.meetgeek.ai/api/getting-started/authorization) | meetings | key | meetings.list, meetings.get, transcripts.get | hmac | declared |
+| [Mercado Libre](https://developers.mercadolibre.com.ar/en_us/authentication-and-authorization) | ecommerce | OAuth 2 | orders.search, orders.get, items.search, items.get | — | declared |
 | [Mercado Pago](https://www.mercadopago.com.ar/developers/en/docs/checkout-api-payments/additional-content/security/oauth/creation) | finance | OAuth 2, key | customers.search, customers.get, customers.create, payments.search, payments.get, preapprovals.search, plans.search, preapprovals.get | — | declared |
 | [Metabase](https://www.metabase.com/articles/set-up-metabase-from-code-with-the-api) | analytics | token | — | — | declared |
 | [Microsoft](https://learn.microsoft.com/en-us/graph/auth-v2-user) | mail, calendar | OAuth 2 | — | — | declared |
