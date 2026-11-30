@@ -4,6 +4,8 @@
 
 Nothing here is released yet.
 
+- New: `link` on a download: the engine reads the file's link from the answer and fetches it bare; the link never
+  reaches the app. Bynder downloads an asset.
 - New entries: 18 providers, each with the operations of its category's template the engine can say (what waits is
   in the waiting list): sales (smartlead, snovio, woodpecker), crm (streak), mail (mailgun, sparkpost), calendar
   (cronofy, oncehub), meetings (gong, grain, jiminny, tldv), support (drift, gladly, kustomer, userlike), docs

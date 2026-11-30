@@ -298,10 +298,12 @@ export function fakeProvider<const E extends Entry>(entry: E, data: { key: strin
   const derived = (op: Operation): Answer => call => {
     const shape = op.paging === undefined ? undefined : entry.paging?.[op.paging];
     // A download moves to the second origin, as a signed host's does: the bytes its object holds, else those of the last
-    // upload that named no object (`kit-bytes` before an upload), are served there, to a bare request.
+    // upload that named no object (`kit-bytes` before an upload), are served there, to a bare request. A linked one names
+    // that address in its JSON answer, at its `link` read as one key, or as the whole answer.
     if (op.result === 'bytes') {
       downloads.push(files.get(objectOf(op, call)) ?? files.get('[]') ?? KIT_BYTES);
-      return new Response(null, { status: 302, headers: { location: `${DOWNLOADS}${new URL(call.url).pathname}?kit-download=${String(downloads.length - 1)}` } });
+      const location = `${DOWNLOADS}${new URL(call.url).pathname}?kit-download=${String(downloads.length - 1)}`;
+      return op.link === undefined ? new Response(null, { status: 302, headers: { location } }) : Response.json(op.link === true ? location : { [op.link]: location });
     }
     // A HEAD answers its result's sample as headers, each as its text.
     if ('method' in op && op.method === 'HEAD') return new Response(null, { headers: Object.entries(sample(op.result ?? {}, 1) as object).map(([name, value]) => [name, String(value)]) });

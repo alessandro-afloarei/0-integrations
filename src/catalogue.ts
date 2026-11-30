@@ -145,7 +145,10 @@ export type Operation = ({ method?: Method; path: Template } | { graphql: string
   kind?: 'read' | 'write' | 'delete'; params?: Readonly<Record<string, Param>>; result?: Shape; records?: Path;
   paging?: string; notFound?: 'null'; anyOf?: readonly (readonly Path[])[]; json?: true; base?: string; multipart?: true;
   /** The page answers 204 with no body when there is nothing: `null` unpaged; in a walk, its end. */
-  noContent?: 'null' };
+  noContent?: 'null';
+  /** With `result: 'bytes'`: the 2xx is JSON naming the file's link at this path (`true`: the whole answer), which the
+   * engine fetches bare, as a download's hop away. The link never reaches the caller. */
+  link?: Path | true };
 /** What a provider is for: a closed list of 20; a new value arrives with the first entry that needs it. */
 export type Category = 'tasks' | 'docs' | 'chat' | 'code' | 'monitoring' | 'crm' | 'sales' | 'mail' | 'calendar' | 'meetings'
   | 'support' | 'marketing' | 'finance' | 'hr' | 'storage' | 'ecommerce' | 'phone' | 'design' | 'analytics' | 'search';

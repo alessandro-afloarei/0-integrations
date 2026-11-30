@@ -327,6 +327,17 @@ describe('fakeProvider', () => {
     expect(calls.map(call => call.url)).toEqual(['https://api.based.test/items', 'https://api.based.test/apps/a1/items', 'https://api.based.test/items']);
   });
 
+  test.each([['at a path', 'media_links.original.download_url'], ['as the whole answer', true]] as const)(
+    'a linked download is answered by a JSON 200 naming the second origin %s, whose bytes reach the caller from a request with no credential', async (_where, link) => {
+      const linked = defineProvider({ id: 'linked', name: 'Linked', fields: [{ name: 'apiKey', title: 'API key', secret: true }], auth: [{ kind: 'key' }],
+        http: { baseUrl: 'https://api.linked.test/v1' },
+        operations: { 'files.download': { path: '/files/{id}', result: 'bytes', link, params: { id: { in: 'path', type: 'string', required: true } } } } });
+      const { fetch, calls } = fakeFetch(fakeProvider(linked, { key: 'kit-key' }));
+      await expect((await client(linked, { token: 'kit-key', fetch }).files.download({ id: 'f1' })).text()).resolves.toBe('kit-bytes');
+      expect(calls.map(call => [call.url, call.headers.authorization])).toEqual([['https://api.linked.test/v1/files/f1', 'Bearer kit-key'],
+        ['https://download.kit.test/v1/files/f1?kit-download=0', undefined]]);
+    });
+
   test("a download is answered by a 302 to a second origin, which answers `kit-bytes` (before an upload), its type and length, to a request with no credential; a segments value is read whole and decoded", async () => {
     const stored = defineProvider({ id: 'stored', name: 'Stored', fields: [{ name: 'apiKey', title: 'API key', secret: true }], auth: [{ kind: 'key' }],
       http: { baseUrl: 'https://api.stored.test/v1' },

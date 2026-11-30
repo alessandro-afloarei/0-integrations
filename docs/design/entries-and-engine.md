@@ -1222,6 +1222,21 @@ type Shape = 'string' | 'integer' | 'number' | 'boolean' | 'unknown' | 'bytes' |
   same-origin 307 or 308 sends the same request again, its body and credential with it; a 301, 302 or 303 to another
   origin is followed as a bodiless GET, as above; a same-origin 301, 302 or 303 is not followed and is answered
   `request_failed` with its status. Any other call's redirect to another origin is answered unfollowed, as before.
+- An operation with `link` and `result: 'bytes'` sends its request as any read; its 2xx is read as JSON by the bounded
+  reader and classified by the entry's rules; the value at `link` (the whole answer with `true`) must be a string that
+  parses as an absolute `https` URL with no username or password, whose host the address guard does not block, holding
+  no form of the credential the request sent (the token in any form, the app key; the same comparison a foreign
+  `Location` meets). It is then fetched as a download's hop that has left the origin, even when it names the base's own
+  origin: a bodiless GET with no header, once, through the app's own `fetch` else the address guard; it may redirect on
+  as such a hop may. Its 2xx is answered as a download's, the platform `Response` with an empty `url`; anything else is
+  `request_failed` with its status, detail `redirect_host_answered`. A link that is missing, not a string or not such a
+  URL is `invalid_response`, detail `link_missing`; one that holds the credential, or is not `https`, is
+  `request_failed`, detail `redirect_refused`. The link is in no result, no error and no detail. Not such a URL: a
+  relative one, or one on a scheme other than http and https (`data:`, `file:`); one on http, or with a username or a
+  password, is not `https`; one naming a blocked address is the guard's `address_blocked`. The link counts toward the
+  five hops: one reached past them is `redirect_refused`. `link` stands only beside `result: 'bytes'` (so on a read
+  that never pages and has no `records`), on no HEAD, beside no `notFound` or `noContent`, at a path through no list
+  index; the table test refuses it elsewhere, and `client()` refuses an app's own with `link_unplaced: <id>`.
 - `multipart: true` sends an operation's `form` parameters as `multipart/form-data` instead of a URL-encoded form, in
   the order the entry declares them; with no `form` parameter it sends an empty multipart body, as `json: true` sends
   `{}`. A `form` parameter of type `'bytes'` is a file part (a `Blob`; a `File`'s `name` is its filename, else the
@@ -1561,7 +1576,8 @@ types. A search is declared only where it filters named fields and answers no co
 No result declares a file's content, or a link or token that grants access to content: a download, preview, thumbnail,
 public, delivery or playback URL, a playback id, a signed or temporary link (`@microsoft.graph.downloadUrl`). The
 engine drops what a result does not declare; the entry's leading comment names the keys it leaves out. A read whose
-only answer is such a link is not declared. The table holds it for every storage entry: every operation declares a
+only answer is such a link is declared only as a download with `link`, whose link the engine fetches and never hands
+over. The table holds it for every storage entry: every operation declares a
 `result` (a write whose page shows a JSON answer declares it, an empty object being a shape; one whose answer has no
 body is not declared); no result holds `'unknown'` (an id whose type no page states is typed from a read's sample, and
 with no sample the key is left out); no result key is or ends in `url`, `uri`, `href` or `link`, or holds `download`,
@@ -1594,8 +1610,8 @@ No header that acts as another user or as an admin is ever sent: the table refus
 `dropbox-api-select-admin` and `as-user` in `http.headers` and as a header parameter.
 
 A download is `<items>.download` or `<objects>.download`, a read whose `result` is `'bytes'`: it answers the platform
-`Response`, and the engine follows a redirect the provider's page states to the bytes itself, never handing a link to
-the caller.
+`Response`, and the engine follows a redirect the provider's page states, or the link its JSON answer names (`link`),
+to the bytes itself, never handing a link to the caller.
 
 Where a scope reads metadata alone, it is the one asked (where the only read scope also reads content, the comment says
 so). The scope asked is the one of narrowest reach: a write scope that reaches files the person did not hand to the app

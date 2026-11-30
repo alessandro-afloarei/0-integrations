@@ -220,7 +220,10 @@ An operation's dotted id is a path on the client: `'pages.markdown'` is `api.pag
   `redirect_host_answered`, never the provider's `rejected`, `not_found` or `unavailable`, and a 2xx it answers is
   handed over as it is, never read by the entry's `errors` rules; a hop to http, with a username or a password, or a 307 or 308 that would resend a body there, is `request_failed`,
   detail `redirect_refused`, and one to a blocked address literal (`169.254.169.254`) is `address_blocked`, whatever
-  fetch sends it. A `path` parameter declared `segments` takes a value of several `/`-separated segments (an object
+  fetch sends it. A download declared with `link` reads the file's link from its JSON 2xx (classified first) and
+  fetches it as that hop away, even on the provider's own origin, so the link never reaches the app: one missing, not a
+  string or not an http or https URL is `invalid_response`, detail `link_missing`, and one on http, with a username or
+  a password, or holding the credential or the app's key in any form is `redirect_refused`, nothing sent to it. A `path` parameter declared `segments` takes a value of several `/`-separated segments (an object
   key), each encoded; an empty segment, `.` or `..` is `param_invalid` before anything is sent.
 - A paged operation is read with `for await`. It yields the records at `records`, or, with no `records`, the elements of
   a list `result` (an answer that is a list), page by page; a record that does not fit is skipped, and the `onSkipped(ids)` option hears once from each page that skipped any.
@@ -235,7 +238,7 @@ A wrong entry throws when its client is built: a URL that is not a well-formed t
 parameter with no place in the request, such as a body or form parameter on a GET, the two in one operation, or a
 header parameter on GraphQL, `nullable`, not a scalar or named `content-type`, `host` or a sign-in's credential header
 (`param_unplaced: <id> <name>`), `json: true` on a GET, a GraphQL operation or one with a body or form parameter
-(`json_unplaced: <id>`), `'bytes'` other than a read's whole `result` (a download is a GET, or a POST declared `kind: 'read'`), or an upload on a paged operation (`bytes_unplaced: <id>`), `multipart` on a GET, a GraphQL or a paged
+(`json_unplaced: <id>`), `'bytes'` other than a read's whole `result` (a download is a GET, or a POST declared `kind: 'read'`), or an upload on a paged operation (`bytes_unplaced: <id>`), `link` beside no `result: 'bytes'`, on a HEAD, beside `notFound` or `noContent`, or at a path through a list index (`link_unplaced: <id>`), `multipart` on a GET, a GraphQL or a paged
 operation, a read, or beside `json` or a body parameter (`multipart_unplaced: <id>`), `noContent` on an operation that is
 no read, has no `result` or is a download (`no_content_unplaced: <id>`), a `HEAD` operation that is GraphQL, pages, has `records`,
 `json`, `multipart`, `noContent`, a body or form parameter, or a `result` that is no flat object of lowercase header names, each a
