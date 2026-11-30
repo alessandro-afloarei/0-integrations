@@ -190,7 +190,7 @@ An operation's dotted id is a path on the client: `'pages.markdown'` is `api.pag
   arrived and the last byte was sent, so there the first wait covers the whole upload, and any other status (a 401
   before the end) as soon as its head arrives; another `fetch` may answer as soon as the head arrives, which a server
   can send before it has read the last byte. A large file on a slow link needs an entry whose `timeoutMs` allows for
-  it; an upload that times out is not sent again.
+  it: the first wait running out ends the call, and the upload is not sent again.
 - A download (`result: 'bytes'`) answers the platform `Response`, its body unread: buffer it
   (`await response.arrayBuffer()`) or stream it (`response.body`); a body that breaks rejects that read with
   `TypeError('terminated')` and is never sent again. `timeoutMs` bounds the wait for the headers, and the call's
