@@ -37,10 +37,10 @@ test('a download whose last chunk arrives past timeoutMs is read whole by the ca
   const slowly = held();
   world.script(() => true, slowly.answer);
   const answer = await download(stored(timeoutMs));
-  const reading = answer.arrayBuffer();
-  await new Promise(resolve => { setTimeout(resolve, timeoutMs + 100); });
-  slowly.release();
-  const bytes = new Uint8Array(await reading);
+  // The read and the hold are awaited together: a body that fails during the hold rejects this at once.
+  const [body] = await Promise.all([answer.arrayBuffer(),
+    new Promise(resolve => { setTimeout(resolve, timeoutMs + 100); }).then(() => { slowly.release(); })]);
+  const bytes = new Uint8Array(body);
   expect({ length: bytes.length, last: bytes.at(-1), type: answer.headers.get('content-type') })
     .toEqual({ length: 5 * 1024, last: 4, type: 'application/octet-stream' });
   expect(world.seen.map(call => [call.url, call.headers.authorization])).toEqual([[`${base}/object/reports/2026/q3.bin`, 'Bearer k']]);
