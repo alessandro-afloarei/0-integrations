@@ -12,9 +12,9 @@ export const mailgun = defineProvider({
   id: 'mailgun', name: 'Mailgun', docs: 'https://documentation.mailgun.com/docs/mailgun/api-reference/mg-auth',
   categories: ['mail'],
   fields: [{ name: 'apiHost', title: 'Region', choices: hosts, default: 'api.mailgun.net',
-    help: 'The region your sending domains were created in: api.mailgun.net (US), api.eu.mailgun.net (EU) or api.au.mailgun.net (AU, contract only). Domains, messages and events stay in their region.' },
+    help: 'The region your sending domains were created in: api.mailgun.net (US), api.eu.mailgun.net (EU) or api.au.mailgun.net (AU, contract only). Domains, messages and events stay in their region; API keys are shared across regions, except AU.' },
   { name: 'apiKey', title: 'API key', secret: true,
-    help: 'An account API key, from Account Settings, then API Keys (shown once). On Enterprise and certain Business plans, make it with the Developer role: it reads and writes domains, messages, webhooks, suppressions, routes, mailing lists, templates, IPs and subaccounts, and reads SMTP credentials and API keys. Otherwise an account key has complete access to your account. Every message sent is charged, test mode included.' }],
+    help: 'An account API key, from Account Settings, then API Keys (shown once). On Enterprise and certain Business plans, make it with the Developer role: it reads and writes domains, messages, webhooks, logs, tags, metrics, suppressions, routes, mailing lists, templates, IPs, IP pools, subaccounts, validations, secure tracking, the IP allowlist and account management (account settings and the webhook signing key), reads the custom message limit, and lists SMTP credential metadata and API keys. Otherwise an account key has complete access to your account. A message sent to a mailing list\'s address goes to each of its members. Every message sent is charged, test mode included.' }],
   auth: [{ kind: 'key', send: { basic: ['api', '{apiKey}'] } }],
   http: { baseUrl: 'https://{apiHost}', host: hosts,
     retry: { onlyStated: true, wait: { header: 'x-ratelimit-reset', unit: 'epochMs' } } },
@@ -44,11 +44,13 @@ export const mailgun = defineProvider({
         description: "An event's storage key, kept for the domain's message retention." } },
       result: { 'Message-Id': 'string', 'From?': 'string', 'To?': 'string', 'Subject?': 'string', 'sender?': 'string',
         'recipients?': 'string', 'body-plain?': 'unknown', 'body-html?': 'unknown' } },
-    // Sends the message to every recipient: it emails them and is charged.
+    // Sends the message to every recipient: it emails them and is charged. A mailing list's address as a recipient
+    // sends a copy to each of its members:
+    // https://documentation.mailgun.com/docs/mailgun/user-manual/sending-messages/mailing-lists
     'messages.create': { docs: `${ref}/messages/post-v3--domain-name--messages`, method: 'POST', path: '/v3/{domain_name}/messages',
       kind: 'write', multipart: true,
       params: { ...domain, from: { in: 'form', type: 'string', required: true, description: 'An address of the domain, or "Name <address>".' },
-        to: { in: 'form', type: 'string', required: true, description: 'One recipient, or several separated by commas.' },
+        to: { in: 'form', type: 'string', required: true, description: 'One recipient, or several separated by commas; a mailing list\'s address reaches each of its members.' },
         cc: { in: 'form', type: 'string' }, bcc: { in: 'form', type: 'string' },
         subject: { in: 'form', type: 'string', required: true }, text: { in: 'form', type: 'string' }, html: { in: 'form', type: 'string' } },
       anyOf: [['text'], ['html']], result: { id: 'string', message: 'string' } },
