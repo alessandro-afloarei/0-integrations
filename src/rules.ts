@@ -232,6 +232,8 @@ export function exchangeParamsOf(entry: Entry): [string, string][] {
   if (fixed.every((param): param is [string, string] => exchangeName(param[0]) && typeof param[1] === 'string')) return fixed;
   throw new TypeError(`exchange_param_refused: ${entry.id}`);
 }
+/** `finishConnect`'s one read of `exchangeParamsOf`, by the client it hands `exchangeCode`, which sends that read: never a caller's. */
+export const exchangeReads = new WeakMap<object, [string, string][]>();
 
 /** The `save` keys a value the OAuth 2 callback carries fills: `realmId: 'callback.realmId'` (QuickBooks'). */
 export const callbackNames = (entry: Pick<Entry, 'save'>): string[] => Object.entries(entry.save ?? {})

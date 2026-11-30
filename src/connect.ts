@@ -3,7 +3,7 @@ import type { AppKeyOption, Entered, Entry, Field, Kept, Plain, Secrets, Value, 
 import { ProviderHttpError } from './errors.js';
 import { appKeyOf, defaultFetch, filledBase, preflight } from './http.js';
 import { authorizeUrl, clientIdOf, exchangeCode, pkcePair, requestToken, revokeGrant, type Grant, type OAuthClient } from './oauth.js';
-import { callbackNames, checkHosts, exchangeParamsOf, hostPart, namedHosts, plainFields, plainValue, readPath } from './rules.js';
+import { callbackNames, checkHosts, exchangeParamsOf, exchangeReads, hostPart, namedHosts, plainFields, plainValue, readPath } from './rules.js';
 
 type Redirect<E extends Entry = Entry> = { kind: 'redirect'; url: string; codeVerifier?: string; values: Plain<E> };
 type Form = { kind: 'form'; fields: readonly Field[] };
@@ -120,7 +120,8 @@ export async function finishConnect(entry: Entry, input: (Omit<OAuthFinish, 'cli
   const { code } = input; // then the code, the client secret last, as the exchange reads them
   // Typed by its entry: a public client's has no secret, and an untyped caller's is never read for one.
   const client = (auth.clientAuth === 'none' ? { clientId } : { clientId, clientSecret: (app as Partial<OAuthClient>).clientSecret }) as OAuthClient;
-  const { grant, extras } = await exchangeCode(entry, client, { code, codeVerifier, redirectUri, values, fetch }, fixed);
+  exchangeReads.set(client, fixed);
+  const { grant, extras } = await exchangeCode(entry, client, { code, codeVerifier, redirectUri, values, fetch });
   // A host the token answer names (Wrike's data centre) is kept before identify, which sends to it; never a caller's.
   const named = Object.fromEntries(Object.entries(namedHosts(entry)).map(([name, path]) => [name, readPath({ tokenAnswer: extras }, path)]));
   try {

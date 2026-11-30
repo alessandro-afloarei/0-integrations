@@ -4,7 +4,7 @@ import type { AppKeyOption, Entry, Kept, Plain, Values, ValuesOption, When } fro
 import { GrantRevoked, ProviderHttpError } from './errors.js';
 import { appKeyOf, callBase, callRequest, checkSigned, createClient, defaultFetch, filledBase, filledHeaders, keyForms, preflight, type ProviderResponse } from './http.js';
 import { classify, codeOf, readCappedBody, responseJson, safeDetail, sentWith } from './http-response.js';
-import { ENGINE_PARAMS, exchangeParamsOf, fill, holds, listOf, namedHosts, oauthUrls, parseJson, placeholders, plainFields, plainValue, readPath, readValues } from './rules.js';
+import { ENGINE_PARAMS, exchangeParamsOf, exchangeReads, fill, holds, listOf, namedHosts, oauthUrls, parseJson, placeholders, plainFields, plainValue, readPath, readValues } from './rules.js';
 
 export type Grant = { accessToken: string; refreshToken: string | null; expiresAt: string | null };
 /** The app's OAuth 2 client: a public client's (`clientAuth: 'none'`) has no secret. */
@@ -242,7 +242,8 @@ function grant(answer: oauth.TokenEndpointResponse, fallback: string | null): Gr
 }
 
 export async function exchangeCode<const E extends Entry>(entry: E, client: OAuthClient<E>, input: { code: string; redirectUri: string;
-  codeVerifier?: string | undefined; fetch?: typeof globalThis.fetch } & ValuesOption<Plain<E>>, fixed = exchangeParamsOf(entry)): Promise<{ grant: Grant; extras: Record<string, unknown> }> {
+  codeVerifier?: string | undefined; fetch?: typeof globalThis.fetch } & ValuesOption<Plain<E>>): Promise<{ grant: Grant; extras: Record<string, unknown> }> {
+  const fixed = exchangeReads.get(client) ?? exchangeParamsOf(entry); // a finish's read, else one here, before the input and the client
   const { values, redirectUri, fetch } = input; // each input read once: the verifier, the client and the code after the checks
   if (typeof redirectUri !== 'string' || !redirectUri.trim()) throw new TypeError(`redirect_uri_required: ${entry.id}`);
   const urls = endpoints(entry, readValues(entry, values));

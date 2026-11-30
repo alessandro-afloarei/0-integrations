@@ -161,6 +161,10 @@ async function valuesByEntry(own: OAuthClient, refreshToken: string, host: strin
   // @ts-expect-error the host is required
   await exchangeCode(oauth, own, exchange);
   await exchangeCode(oauth, own, { ...exchange, values: { host } });
+  // Three parameters: the fixed exchange values are the entry's own, never a caller's.
+  expectTypeOf<Parameters<typeof exchangeCode>['length']>().toEqualTypeOf<3>();
+  // @ts-expect-error no fourth argument
+  await exchangeCode(oauth, own, { ...exchange, values: { host } }, [['expiring', '1']]);
   // @ts-expect-error the host is required
   await refreshGrant(oauth, own, refreshToken, {});
   // @ts-expect-error the host is required

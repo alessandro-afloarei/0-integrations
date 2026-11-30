@@ -1342,6 +1342,16 @@ describe('fixed values on the code exchange (`exchangeParams`)', () => {
     expect({ ...reads, requests: fake.calls.length, sent: new URLSearchParams(fake.calls[0]?.body).get('expiring') }).toEqual({ params: 1, secret: 1, requests: 1, sent: '1' });
   });
 
+  test("hostile: a JavaScript caller's fourth argument is ignored: the entry's own value is sent, no engine value replaced, one request", async () => {
+    const fake = endpoint(token);
+    const untyped = exchangeCode as (...args: unknown[]) => ReturnType<typeof exchangeCode>;
+    await untyped(expiring, { clientId: 'id', clientSecret: 's' }, { ...exchange, codeVerifier: 'v'.repeat(43), fetch: fake.fetch },
+      [['expiring', '0'], ['code', 'evil'], ['client_secret', 'evil'], ['grant_type', 'evil']]);
+    const body = new URLSearchParams(fake.calls[0]?.body);
+    expect([fake.calls.length, body.getAll('expiring'), body.getAll('code'), body.getAll('grant_type'), body.toString().includes('evil')])
+      .toEqual([1, ['1'], [exchange.code], ['authorization_code'], false]);
+  });
+
   test('hostile: on a finish too, read once before the app key, the code and the client secret: a getter answering two values sends the first, each read once', async () => {
     const fake = endpoint(token);
     const reads = { params: 0, secret: 0, code: 0 };
