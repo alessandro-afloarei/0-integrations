@@ -1352,14 +1352,16 @@ describe('fixed values on the code exchange (`exchangeParams`)', () => {
       .toEqual([1, ['1'], [exchange.code], ['authorization_code'], false]);
   });
 
-  test('hostile: on a finish too, read once before the app key, the code and the client secret: a getter answering two values sends the first, each read once', async () => {
+  test('hostile: on a finish too, read once before the app key, the verifier, the code and the client secret, in that order: a getter answering two values sends the first, each read once', async () => {
     const fake = endpoint(token);
-    const reads = { params: 0, secret: 0, code: 0 };
-    const auth = { ...expiring.auth[0], get exchangeParams() { reads.params += 1; return reads.params === 1 ? { expiring: '1' } : { expiring: '0', code: 'evil' }; } };
-    await finishConnect({ ...expiring, auth: [auth] }, { redirectUri: exchange.redirectUri, codeVerifier: 'v'.repeat(43), onRevokeFailed: () => undefined,
-      get code() { reads.code += 1; return 'k'; }, client: { clientId: 'id', get clientSecret() { reads.secret += 1; return 's'; } }, fetch: fake.fetch });
+    const log: string[] = [];
+    const read = <T>(name: string, value: T) => { log.push(name); return value; };
+    const auth = { ...expiring.auth[0], get exchangeParams() { return read('params', log.includes('params') ? { expiring: '0', code: 'evil' } : { expiring: '1' }); } };
+    await finishConnect({ ...expiring, http: { ...expiring.http, headers: { 'x-app': '{appKey}' } }, auth: [auth] }, { redirectUri: exchange.redirectUri,
+      get appKey() { return read('appKey', 'app'); }, get codeVerifier() { return read('verifier', 'v'.repeat(43)); }, get code() { return read('code', 'k'); },
+      client: { clientId: 'id', get clientSecret() { return read('secret', 's'); } }, onRevokeFailed: () => undefined, fetch: fake.fetch });
     const exchanged = new URLSearchParams(fake.calls[0]?.body);
-    expect({ ...reads, sent: [exchanged.get('expiring'), exchanged.get('code')] }).toEqual({ params: 1, secret: 1, code: 1, sent: ['1', 'k'] });
+    expect({ log, sent: [exchanged.get('expiring'), exchanged.get('code')] }).toEqual({ log: ['params', 'appKey', 'verifier', 'code', 'secret'], sent: ['1', 'k'] });
   });
 
   test.each<[string, unknown]>([['an array', ['1']], ['a string', 'ab'], ['a Map', new Map([['expiring', '1']])], ['a number', 5],
