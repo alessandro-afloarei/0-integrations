@@ -42,6 +42,10 @@ Nothing here is released yet.
   link to content but Mux's direct upload URL, a write credential for one new asset.
 - DigitalOcean Spaces is a new entry: one bucket per connection, every request signed, and it reads one page of
   ListObjectsV2 (`objects.list`).
+- New entries: Amazon S3, Backblaze B2, Scaleway Object Storage and Tigris list a bucket's objects (`objects.list`),
+  each one bucket per connection, every request signed. Amazon S3, Backblaze B2 and Tigris walk ListObjectsV2;
+  Scaleway reads one page of ListObjects. Tigris also verifies its webhook: the `Authorization` header its
+  notifications send, compared whole.
 - Hiver adds a note to a conversation (`notes.create`, a multipart body). Salesloft adds a person to a cadence
   (`cadenceMemberships.create`): the cadence's steps then run, and an email step may email the person; its sign-in also
   asks `cadences:write`.
