@@ -66,9 +66,11 @@ export const square = defineProvider({
   // its list left out, a page with no records:
   // https://developer.squareup.com/docs/build-basics/general-considerations/using-rest-api
   operations: {
+    // It returns personal data: each customer's name, company, email and phone, read with CUSTOMERS_READ.
     'customers.list': { docs: `${ref}/customers-api/list-customers`, path: '/customers', paging: 'list', records: 'customers',
       params: { limit: { in: 'query', type: 'integer', description: '100 by default, from 1 to 100.' } },
       result: { 'customers?': [customer], 'cursor?': 'string' } },
+    // It returns personal data: the customer's name, company, email and phone, read with CUSTOMERS_READ.
     'customers.get': { docs: `${ref}/customers-api/retrieve-customer`, path: '/customers/{customer_id}', notFound: 'null',
       params: { customer_id: { in: 'path', type: 'string', required: true } }, result: { customer } },
     // Makes a customer profile from contact fields.
