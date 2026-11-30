@@ -116,6 +116,8 @@ const isErrorResponse = (answer: Response) => {
 };
 
 const MAX_REDIRECTS = 5;
+/** A GET or a HEAD: safe, and holding no body (RFC 9110). */
+const bodiless = (method: string) => method === 'GET' || method === 'HEAD';
 /** The statuses a read is retried after: a 429, a 408 (the server's request timeout) and the passing server failures
  * (never 501). */
 const RETRIED = [408, 429, 500, 502, 503, 504];
@@ -132,7 +134,7 @@ function redirectTarget(url: URL, method: string, response: ProviderResponse, do
   const { status } = response;
   // A Location is read only for a redirect: no other answer's header is read here, a 2xx handed over included.
   if (![301, 302, 303, 307, 308].includes(status)) return null;
-  const keepsRequest = status === 307 || status === 308 || (method === 'GET' && (status === 301 || status === 302 || status === 303));
+  const keepsRequest = status === 307 || status === 308 || (bodiless(method) && (status === 301 || status === 302 || status === 303));
   const location = response.headers.get('location');
   const next = location !== null && URL.canParse(location, url.href) ? new URL(location, url) : null;
   if (next === null) return null;
@@ -558,13 +560,13 @@ export function createClient(entry: Entry, input: HttpOptions, beforeSave = fals
     const signs = sign === undefined ? [] : [({ request }: { request: Request }) => {
       for (const [name, value] of sign(request.method, new URL(request.url), request.headers)) request.headers.set(name, value);
     }];
-    // A download's 2xx, and any answer of an XML entry, is kept here as the transport answered it, and ky is handed a
-    // bodiless copy of its status and headers: ky passes every response it gets to its hook as a clone, a tee of its
-    // body. A JSON entry's other answers go to ky as they are, so the hook below decides its retry. An XML answer's body
-    // is read once (`answered`), by whichever of the retry and the answer asks first, within one timeout and the bound,
-    // and both read that one result. A kept answer is handed to the caller, read or cancelled, on every path: one that
-    // arrives once this hop has ended (after its timeout or the caller's abort), and one this hop leaves for an error or
-    // another attempt, has its body cancelled, never left open.
+    // A download's 2xx, and any answer of an XML entry or to a HEAD, is kept here as the transport answered it, and ky is
+    // handed a bodiless copy of its status and headers: ky passes every response it gets to its hook as a clone, a tee of
+    // its body. A JSON entry's other answers but a HEAD's go to ky as they are, so the hook below decides its retry. An
+    // XML answer's body is read once (`answered`), by whichever of the retry and the answer asks first, within one timeout
+    // and the bound, and both read that one result. A kept answer is handed to the caller, read or cancelled, on every
+    // path: one that arrives once this hop has ended (after its timeout or the caller's abort), and one this hop leaves
+    // for an error or another attempt, has its body cancelled, never left open.
     let kept: Response | undefined;
     let reading: Promise<string | null | undefined> | undefined;
     let sent: Parameters<typeof globalThis.fetch> | undefined;
@@ -578,11 +580,12 @@ export function createClient(entry: Entry, input: HttpOptions, beforeSave = fals
     const keeping: typeof globalThis.fetch = async (...args) => {
       const answer = await fetch(...args) as Response | null | undefined;
       if (typeof answer !== 'object' || answer === null) throw new ProviderHttpError('invalid_response', null);
-      if (!xml && (answer.status < 200 || answer.status > 299)) return answer;
+      if (!xml && method !== 'HEAD' && (answer.status < 200 || answer.status > 299)) return answer;
       release();
       kept = answer;
       sent = args;
-      if (ended) release();
+      // An answer to a HEAD is never read, whatever the app's fetch answered: its body is cancelled at once.
+      if (ended || method === 'HEAD') release();
       // ky is always handed a Response the engine made, never the app's object, whose `clone()` or `body` could hand it a
       // stream to tee. A `Response.error()`, whose status 0 no copy can carry, is handed a fresh one; any other answer no
       // copy can be made of (a status or headers no Response holds) is no answer. An app's getter that throws, throws as
@@ -598,7 +601,7 @@ export function createClient(entry: Entry, input: HttpOptions, beforeSave = fals
     try {
       const pending = ky(url, {
         // Redirects are followed by `follow`, which never sends the credential to another host.
-        method, headers, timeout: timeoutMs, fetch: download || xml ? keeping : fetch, redirect: 'manual', throwHttpErrors: !xml,
+        method, headers, timeout: timeoutMs, fetch: download || xml || method === 'HEAD' ? keeping : fetch, redirect: 'manual', throwHttpErrors: !xml,
         ...(signal ? { signal } : {}),
         ...(body !== undefined ? { body } : {}),
         // A status is retried by the hook below; ky retries only a network failure, after the backoff, on the request's
@@ -672,9 +675,9 @@ export function createClient(entry: Entry, input: HttpOptions, beforeSave = fals
     } catch (error) {
       if (error instanceof HTTPError) {
         // An XML entry's errors are never thrown (`throwHttpErrors`): one here is an app's fetch's, whose data, parsed or
-        // text, is no body the engine read. Classified by its status alone.
+        // text, is no body the engine read. Classified by its status and headers alone, as a HEAD's error always is.
         return { status: error.response.status, headers: error.response.headers,
-          data: xml ? undefined : typeof error.data === 'string' ? parse(error.data) : error.data };
+          data: xml || method === 'HEAD' ? undefined : typeof error.data === 'string' ? parse(error.data) : error.data };
       }
       if (isNetworkError(error) || isTimeoutError(error) || signal?.aborted) throw new ProviderHttpError('unavailable', null);
       throw error;
@@ -782,9 +785,9 @@ export function createClient(entry: Entry, input: HttpOptions, beforeSave = fals
     const boundary = parts === undefined ? undefined : `0-integrations-${randomUUID()}`;
     const body = form !== undefined ? new URLSearchParams(form).toString() : boundary !== undefined ? multipartBody(parts ?? [], boundary)
       : file ?? (json === undefined ? undefined : JSON.stringify(json));
-    // A GET holds none: the transport would refuse it only once the token is read. A signed request never carries a file
-    // (a raw or a multipart body): its payload hash would read the file before it is sent.
-    if ((body !== undefined && method === 'GET') || (sigv4 && body instanceof Blob)) throw new ProviderHttpError('request_failed', null);
+    // A GET or a HEAD holds none: the transport would refuse it only once the token is read. A signed request never
+    // carries a file (a raw or a multipart body): its payload hash would read the file before it is sent.
+    if ((body !== undefined && bodiless(method)) || (sigv4 && body instanceof Blob)) throw new ProviderHttpError('request_failed', null);
     checkCredential(entry, values); // its templates and its header
     filledHeaders(entry, values, beforeSave, 'client', 'app-key'); // every other value first, before the client id and the app's key are read
     const { clientId, appKey } = input;
@@ -794,9 +797,10 @@ export function createClient(entry: Entry, input: HttpOptions, beforeSave = fals
     else if (file !== undefined) headers.set('content-type', file.type || 'application/octet-stream');
     else if (json !== undefined && !headers.has('content-type')) headers.set('content-type', 'application/json');
     // A file's body says its length, which a fetch that sees only a Request's stream cannot read (`guardedFetch`), and
-    // that alone: an app's or a call's `transfer-encoding` beside it would frame one request two ways.
-    if (body instanceof Blob) {
-      headers.set('content-length', String(body.size));
+    // that alone: an app's or a call's `transfer-encoding` beside it would frame one request two ways. A HEAD, which
+    // sends no body, says neither.
+    if (body instanceof Blob || method === 'HEAD') {
+      if (body instanceof Blob) headers.set('content-length', String(body.size)); else headers.delete('content-length');
       headers.delete('transfer-encoding');
     }
     if (sigv4) {
@@ -804,10 +808,10 @@ export function createClient(entry: Entry, input: HttpOptions, beforeSave = fals
       headers.set('x-amz-content-sha256', sha256(typeof body === 'string' ? body : '')); // the text sent, hashed once for every attempt
     }
     if (named === undefined) base ??= home; // every check passed
-    // A GET is a read unless the caller says otherwise (an operation declared a write). A file's bytes (a raw or a
-    // multipart body) are a write whatever the caller says: never retried, and never held in memory (a renewal or a
+    // A GET or a HEAD is a read unless the caller says otherwise (an operation declared a write). A file's bytes (a raw
+    // or a multipart body) are a write whatever the caller says: never retried, and never held in memory (a renewal or a
     // same-origin 307 or 308 sends the same bytes again).
-    const read = (idempotent ?? method === 'GET') && !signal && !(body instanceof Blob);
+    const read = (idempotent ?? bodiless(method)) && !signal && !(body instanceof Blob);
     const prepared = { method, headers, body, limit: read ? retry.limit : 0, signal, download, appKey };
     await input.beforeRequest?.(new URL(url));
     const sendAs = (bearer: string) => follow(url, bearer, credentialOf(entry, bearer, values), prepared);

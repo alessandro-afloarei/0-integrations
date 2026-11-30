@@ -24,7 +24,6 @@ const contact = { given_name: { in: 'body', type: 'string' }, family_name: { in:
   phone_number: { in: 'body', type: 'string' }, address: { in: 'body', type: address },
   reference_id: { in: 'body', type: 'string' }, note: { in: 'body', type: 'string' } } as const;
 const cleared = { in: 'body', type: 'string', nullable: true } as const;
-const cursor = { in: 'query', type: 'string', description: 'A cursor from the last answer, which lives 5 minutes.' } as const;
 const ref = 'https://developer.squareup.com/reference/square';
 
 export const square = defineProvider({
@@ -55,12 +54,16 @@ export const square = defineProvider({
   // https://developer.squareup.com/docs/webhooks/step4manage
   webhook: { kind: 'hmac', header: 'x-square-hmacsha256-signature', signed: '{url}{body}', encoding: 'base64',
     deliveryId: { body: ['event_id'] } },
-  // Every list answers one page, its cursor an ordinary parameter: "If there are no objects for a list call to return,
-  // it returns an empty JSON object", with no list, which a walk reads as a broken answer:
+  // "The last page of the result set doesn't include a cursor": a GET sends it in the query, a POST in its body:
+  // https://developer.squareup.com/docs/build-basics/common-api-patterns/pagination
+  paging: { list: { kind: 'cursor', next: 'cursor', send: { query: 'cursor' } },
+    search: { kind: 'cursor', next: 'cursor', send: { body: 'cursor' } } },
+  // Every list walks its pages: "If there are no objects for a list call to return, it returns an empty JSON object",
+  // its list left out, a page with no records:
   // https://developer.squareup.com/docs/build-basics/general-considerations/using-rest-api
   operations: {
-    'customers.list': { docs: `${ref}/customers-api/list-customers`, path: '/customers',
-      params: { cursor, limit: { in: 'query', type: 'integer', description: '100 by default, from 1 to 100.' } },
+    'customers.list': { docs: `${ref}/customers-api/list-customers`, path: '/customers', paging: 'list', records: 'customers',
+      params: { limit: { in: 'query', type: 'integer', description: '100 by default, from 1 to 100.' } },
       result: { 'customers?': [customer], 'cursor?': 'string' } },
     'customers.get': { docs: `${ref}/customers-api/retrieve-customer`, path: '/customers/{customer_id}', notFound: 'null',
       params: { customer_id: { in: 'path', type: 'string', required: true } }, result: { customer } },
@@ -76,14 +79,14 @@ export const square = defineProvider({
         address: { in: 'body', type: address, nullable: true }, reference_id: cleared, note: cleared,
         version: { in: 'body', type: 'integer', description: 'The profile\'s current version, for optimistic concurrency.' } },
       result: { customer } },
-    'invoices.list': { docs: `${ref}/invoices-api/list-invoices`, path: '/invoices',
-      params: { location_id: { in: 'query', type: 'string', required: true }, cursor,
+    'invoices.list': { docs: `${ref}/invoices-api/list-invoices`, path: '/invoices', paging: 'list', records: 'invoices',
+      params: { location_id: { in: 'query', type: 'string', required: true },
         limit: { in: 'query', type: 'integer', description: '100 by default, at most 200.' } },
       result: { 'invoices?': [invoice], 'cursor?': 'string' } },
     'invoices.get': { docs: `${ref}/invoices-api/get-invoice`, path: '/invoices/{invoice_id}', notFound: 'null',
       params: { invoice_id: { in: 'path', type: 'string', required: true } }, result: { invoice } },
-    'payments.list': { docs: `${ref}/payments-api/list-payments`, path: '/payments',
-      params: { cursor, begin_time: { in: 'query', type: 'string', description: 'RFC 3339; a year ago by default.' },
+    'payments.list': { docs: `${ref}/payments-api/list-payments`, path: '/payments', paging: 'list', records: 'payments',
+      params: { begin_time: { in: 'query', type: 'string', description: 'RFC 3339; a year ago by default.' },
         end_time: { in: 'query', type: 'string', description: 'RFC 3339; now by default.' },
         location_id: { in: 'query', type: 'string', description: 'The main location by default.' },
         limit: { in: 'query', type: 'integer', description: '100, the default and the maximum.' } },
@@ -91,15 +94,15 @@ export const square = defineProvider({
     'payments.get': { docs: `${ref}/payments-api/get-payment`, path: '/payments/{payment_id}', notFound: 'null',
       params: { payment_id: { in: 'path', type: 'string', required: true } }, result: { payment } },
     'subscriptions.search': { docs: `${ref}/subscriptions-api/search-subscriptions`, method: 'POST', kind: 'read',
-      path: '/subscriptions/search',
-      params: { cursor: { in: 'body', type: 'string', description: 'A cursor from the last answer, which lives 5 minutes.' }, query: { in: 'body', type: 'unknown', description: 'Filters (location_ids, customer_ids, …); none returns every subscription.' },
+      path: '/subscriptions/search', paging: 'search', records: 'subscriptions',
+      params: { query: { in: 'body', type: 'unknown', description: 'Filters (location_ids, customer_ids, …); none returns every subscription.' },
         limit: { in: 'body', type: 'integer' } },
       result: { 'subscriptions?': [subscription], 'cursor?': 'string' } },
     'subscriptions.get': { docs: `${ref}/subscriptions-api/retrieve-subscription`,
       path: '/subscriptions/{subscription_id}', notFound: 'null',
       params: { subscription_id: { in: 'path', type: 'string', required: true } }, result: { subscription } },
-    'items.list': { docs: `${ref}/catalog-api/list-catalog`, path: '/catalog/list',
-      params: { types: { in: 'query', type: 'ITEM', required: true, description: 'ITEM: the catalog\'s items.' }, cursor },
+    'items.list': { docs: `${ref}/catalog-api/list-catalog`, path: '/catalog/list', paging: 'list', records: 'objects',
+      params: { types: { in: 'query', type: 'ITEM', required: true, description: 'ITEM: the catalog\'s items.' } },
       result: { 'objects?': [item], 'cursor?': 'string' } },
   },
 });

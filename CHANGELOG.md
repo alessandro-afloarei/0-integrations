@@ -12,13 +12,28 @@ Nothing here is released yet.
 - New: an OAuth 2 sign-in may carry a `help` line for the person consenting.
 - New: `{appKey}`, the app's own key a provider requires on every call, passed as `appKey` and never kept with a
   connection. Visma e-conomic connects.
+- New: an operation may be a `HEAD` read, its result the answer's headers. New: an XML leaf or a header declared
+  `'integer'` or `'boolean'` is read as one, canonical forms only. DigitalOcean Spaces reads an object's metadata
+  (`objects.get`), and its sizes are integers and `IsTruncated` a boolean; a missing object answers `null`, and so does
+  a bucket that no longer exists.
+- New: a cursor, `nextUrl` or `linkHeader` walk reads an absent optional records list as an empty page. Google Cloud
+  Storage's bucket and object lists walk their pages (their `pageToken` parameters leave, and `objects.list`'s
+  `delimiter`, whose folder names a walk does not return).
+- Amazon S3, Backblaze B2, Scaleway Object Storage and Tigris read an object's metadata (`objects.get`, a HEAD read). A
+  missing object answers `null`, and so does a bucket that no longer exists, since a HEAD's error carries no code; on
+  Scaleway, whose pages state no answer for a missing object, both are `not_found`. Amazon S3 and Tigris need
+  `s3:GetObject` for it alone, Backblaze B2 a key with `readFiles`, as each key's help says. Amazon S3's and Tigris's
+  listed `Size` is an integer.
+- Square's `customers.list`, `invoices.list`, `payments.list`, `items.list` and `subscriptions.search` walk their pages
+  (their `cursor` parameters leave); a list with nothing in it answers no records.
 - New: a key sign-in may sign every request with AWS Signature Version 4 (`send: { sigv4 }`). A signed request carries
   no file's bytes: a raw or a multipart file body is refused before the secret is read, and a signed download or upload
   is not declared. A signed object key may hold several segments (`segments`), each encoded as S3 signs a key, and a
   raw path holding an encoded slash (`%2F`) is refused before the secret is read.
-- New: an entry's answers may be XML (`http.xml`), read strictly, every leaf as text; an answer and an error body are
-  read up to 10 MiB as received and no further, once for the retry and the answer alike, within one `timeoutMs`, and
-  decoded as UTF-8 whatever its `content-type` says; an XML entry's download is handed over unread.
+- New: an entry's answers may be XML (`http.xml`), read strictly, every leaf as text but one declared `'integer'` or
+  `'boolean'`; an answer and an error body are read up to 10 MiB as received and no further, once for the retry and the
+  answer alike, within one `timeoutMs`, and decoded as UTF-8 whatever its `content-type` says; an XML entry's download
+  is handed over unread.
 - New: an operation may name a fixed base of `http.bases` (`base`): its request and the sign-in's credential go to that
   base, and an app's own `baseUrl` never moves it. OneSignal lists and reads its messages (`messages.list`,
   `messages.get`).

@@ -745,13 +745,66 @@ test("a records path that holds a `?`, a non-canonical index, or an index on an 
 });
 
 // What a spread config, or JavaScript, may hand the engine: a `total` on a shape that reads none.
-test('a cursor shape holding a total key reads a page with no records list as invalid_response', async () => {
+test('a cursor shape holding a total key reads a page with no required records list as invalid_response', async () => {
   const stray = defineProvider({ id: 'stray', name: 'Stray', auth: [{ kind: 'key' }], http: { baseUrl: 'https://api.stray.test' },
     paging: { c: { kind: 'cursor', next: 'next', send: { query: 'c' }, total: undefined } as unknown as Paging },
-    operations: { 'items.list': { path: '/items', paging: 'c', records: 'items', result: { 'items?': [{ id: 'string' }], 'next?': 'string' } } } });
+    operations: { 'items.list': { path: '/items', paging: 'c', records: 'items', result: { items: [{ id: 'string' }], 'next?': 'string' } } } });
   const fake = fakeFetch([{ url: /https:/, respond: sequence(() => Response.json({ items: [{ id: 'a' }], next: 'c2' }), () => Response.json({})) }]);
   const walk = await walked(client(stray, { token: 'k', fetch: fake.fetch }).items.list());
   expect([walk.seen, walk.error, fake.calls.length]).toEqual([[{ id: 'a' }], expect.objectContaining({ code: 'invalid_response' }), 2]);
+});
+
+// A records list the result declares `key?`, on the three walks an empty list never ends: Google Cloud Storage's "the next
+// page may be empty".
+const sparse = (records: string, result: object) => ({ id: 'sparse', name: 'Sparse', auth: [{ kind: 'key' }], http: { baseUrl: 'https://api.sparse.test' },
+  paging: { cursor: { kind: 'cursor', next: 'nextPageToken', send: { query: 'pageToken' } }, url: { kind: 'nextUrl', next: 'nextPageToken' }, header: { kind: 'linkHeader' } },
+  operations: { 'a.cursor': { path: '/a', paging: 'cursor', records, result }, 'a.url': { path: '/a', paging: 'url', records, result },
+    'a.header': { path: '/a', paging: 'header', records, result } } }) as Entry;
+const optional = { 'items?': [{ id: 'string' }], 'nextPageToken?': 'string' };
+/** Each walk's pages: the next value a page names, as each kind writes it, beside the rest of the page. */
+const pagesOf = (kind: 'cursor' | 'url' | 'header', pages: readonly (readonly [next: string | undefined, rest: object])[]) => sequence(...pages.map(([next, rest]) => () => {
+  const link = next === undefined ? undefined : kind === 'cursor' ? next : `https://api.sparse.test/a?p=${next}`;
+  return Response.json({ ...rest, ...(link !== undefined && kind !== 'header' ? { nextPageToken: link } : {}) },
+    link !== undefined && kind === 'header' ? { headers: { link: `<${link}>; rel="next"` } } : {});
+}));
+const sparseWalk = async (records: string, result: object, kind: 'cursor' | 'url' | 'header', pages: Parameters<typeof pagesOf>[1]) => {
+  const fake = fakeFetch([{ url: /https:/, respond: pagesOf(kind, pages) }]);
+  const api = client(sparse(records, result), { token: 'k', fetch: fake.fetch }) as unknown as { a: Record<typeof kind, () => AsyncIterable<unknown>> };
+  const walk = await walked(api.a[kind]());
+  return [walk.seen, walk.error, fake.calls.length];
+};
+
+test.each(['cursor', 'url', 'header'] as const)('a `key?` records list on a %s walk reads absent or null as no records, the next value alone ending the walk', async kind => {
+  for (const empty of [{}, { items: null }]) {
+    expect(await sparseWalk('items', optional, kind, [['t', { items: [{ id: 'a' }] }], ['u', empty], [undefined, {}]])).toEqual([[{ id: 'a' }], undefined, 3]);
+  }
+});
+
+test.each(['cursor', 'url', 'header'] as const)('on a %s walk, a records value that is no list, or a required records key missing, is invalid_response', async kind => {
+  for (const wrong of [{ items: 'x' }, { items: {} }]) {
+    expect(await sparseWalk('items', optional, kind, [['t', { items: [{ id: 'a' }] }], ['u', wrong]]))
+      .toEqual([[{ id: 'a' }], expect.objectContaining({ code: 'invalid_response' }), 2]);
+  }
+  expect(await sparseWalk('items', { items: [{ id: 'string' }], 'nextPageToken?': 'string' }, kind, [['t', { items: [{ id: 'a' }] }], ['u', {}]]))
+    .toEqual([[{ id: 'a' }], expect.objectContaining({ code: 'invalid_response' }), 2]);
+});
+
+test('a `key?` records list whose optional parent is missing or null is invalid_response; its parent present, the page has no records', async () => {
+  const nested = { 'data?': { 'items?': [{ id: 'string' }] }, 'nextPageToken?': 'string' };
+  for (const gone of [{}, { data: null }]) {
+    expect(await sparseWalk('data.items', nested, 'cursor', [['t', { data: { items: [{ id: 'a' }] } }], ['u', gone]]))
+      .toEqual([[{ id: 'a' }], expect.objectContaining({ code: 'invalid_response' }), 2]);
+  }
+  expect(await sparseWalk('data.items', nested, 'cursor', [['t', { data: { items: [{ id: 'a' }] } }], [undefined, { data: {} }]])).toEqual([[{ id: 'a' }], undefined, 2]);
+});
+
+test("an app's `key?` records list on a `last` shape, which an empty list ends and which has no `total`, is refused when built, the token never called and nothing sent", () => {
+  const entry = { id: 'w', name: 'W', auth: [{ kind: 'key' }], http: { baseUrl: BASE }, paging: { last: { kind: 'last', next: 'id', send: { query: 'after' }, list: 'items' } },
+    operations: { 'things.list': { path: '/things', paging: 'last', records: 'items', result: { 'items?': [{ id: 'string' }] } } } } as Entry;
+  const token = vi.fn(() => Promise.resolve('k'));
+  const { fetch, calls } = fakeFetch([]);
+  expect(() => client(entry, { token, fetch })).toThrow(new TypeError('records_unpaged: things.list'));
+  expect([token.mock.calls.length, calls.length]).toEqual([0, 0]);
 });
 
 test("an app's client sends every header naming a saved value, whatever options it is given", async () => {
@@ -1413,4 +1466,164 @@ test("an operation's named base is read once, when its client is built: a base t
     operations: { op } } as unknown as Entry;
   await (client(entry, { token: 'k', fetch }) as unknown as { op: () => Promise<unknown> }).op();
   expect([reads, sent.map(one => one.url)]).toEqual([1, ['https://upload.test/v1/a']]);
+});
+
+// An object's metadata answered as its headers, with no body: S3's HeadObject.
+const metadata = { id: 'headed', name: 'Headed', auth: [{ kind: 'key' }], http: { baseUrl: BASE }, operations: {
+  'objects.get': { method: 'HEAD', path: '/o/{key}', notFound: 'null', params: { key: { in: 'path', type: 'string', required: true } },
+    result: { 'content-length': 'integer', 'content-type?': 'string', 'x-flag?': 'boolean' } } } } as const satisfies Entry;
+const headOf = (headers: Record<string, string>, status = 200) => {
+  const fake = fakeFetch([{ url: /https:/, respond: () => new Response(null, { status, headers }) }]);
+  return { fake, get: client(metadata as Entry, { token: 'k', fetch: fake.fetch }) as unknown as { objects: { get: (args: object) => Promise<unknown> } } };
+};
+
+test('a HEAD read answers its headers: lowercase names, an integer and a boolean read from their canonical text, a `key?` header left out', async () => {
+  const { fake, get } = headOf({ 'Content-Length': '13', 'content-type': 'text/plain', 'x-flag': 'false', 'x-other': 'dropped' });
+  await expect(get.objects.get({ key: 'a.txt' })).resolves.toEqual({ 'content-length': 13, 'content-type': 'text/plain', 'x-flag': false });
+  expect(fake.calls.map(call => [call.method, call.url, call.body])).toEqual([['HEAD', `${BASE}/o/a.txt`, '']]);
+  await expect(headOf({ 'content-length': '0' }).get.objects.get({ key: 'a' })).resolves.toEqual({ 'content-length': 0 });
+});
+
+test('a HEAD whose header is no canonical integer or boolean, or lacks a required header, is invalid_response; a 404 is null', async () => {
+  // `Headers` trims a value's outer spaces, as HTTP does: ` 13` arrives as `13`.
+  for (const length of ['abc', '-1', '01', '1e3', '0x10', '9007199254740993', '']) {
+    await expect(headOf({ 'content-length': length }).get.objects.get({ key: 'a' }), length).rejects.toMatchObject({ code: 'invalid_response' });
+  }
+  for (const flag of ['TRUE', '1', 'yes']) {
+    await expect(headOf({ 'content-length': '1', 'x-flag': flag }).get.objects.get({ key: 'a' }), flag).rejects.toMatchObject({ code: 'invalid_response' });
+  }
+  await expect(headOf({ 'content-type': 'text/plain' }).get.objects.get({ key: 'a' })).rejects.toMatchObject({ code: 'invalid_response' });
+  await expect(headOf({}, 404).get.objects.get({ key: 'a' })).resolves.toBeNull();
+});
+
+test("a HEAD answered a body by an app's fetch never reads it: a 2xx reads its headers, an error is classified by its status, a rule on the body never holds", async () => {
+  const errors = { failed: { path: 'E.ok', equals: 'no' }, rules: [{ when: { path: 'E.code', equals: 'from_body' }, code: 'unavailable' }] } as const;
+  for (const xmlEntry of [false, true]) {
+    const entry = { id: 'bodied', name: 'Bodied', auth: [{ kind: 'key' }], http: { baseUrl: BASE, xml: xmlEntry }, errors,
+      operations: { 'objects.get': { method: 'HEAD', path: '/o', result: { 'content-length': 'integer' } } } } as Entry;
+    for (const [status, outcome] of [[200, { 'content-length': 7 }], [400, 'request_failed']] as const) {
+      let pulls = 0;
+      const text = xmlEntry ? '<E><ok>no</ok><code>from_body</code></E>' : '{"E":{"ok":"no","code":"from_body"}}';
+      const body = new ReadableStream({ pull(controller) { pulls += 1; controller.enqueue(new TextEncoder().encode(text)); controller.close(); } }, { highWaterMark: 0 });
+      const { fetch } = fakeFetch([{ url: /https:/, respond: () => new Response(body, { status, headers: { 'content-length': '7' } }) }]);
+      const call = (client(entry, { token: 'k', fetch }) as unknown as { objects: { get: () => Promise<unknown> } }).objects.get();
+      await (typeof outcome === 'string' ? expect(call).rejects.toMatchObject({ code: outcome }) : expect(call).resolves.toEqual(outcome));
+      expect(pulls, `${String(xmlEntry)} ${String(status)}`).toBe(0);
+    }
+  }
+});
+
+test("a JSON entry's text declared an integer or a boolean is still refused: only XML text and a HEAD's headers are read as one", async () => {
+  const counted = defineProvider({ id: 'counted', name: 'Counted', auth: [{ kind: 'key' }], http: { baseUrl: BASE },
+    operations: { 'a.get': { path: '/a', result: { n: 'integer', ok: 'boolean' } } } });
+  for (const body of [{ n: '13', ok: true }, { n: 13, ok: 'true' }]) {
+    const { fetch } = fakeFetch([{ url: /https:/, respond: json(body) }]);
+    await expect(client(counted, { token: 'k', fetch }).a.get()).rejects.toMatchObject({ code: 'invalid_response' });
+  }
+});
+
+test("an XML list's record whose integer or boolean leaf is not canonical is skipped and reported; the rest are read as numbers and booleans", async () => {
+  const sized = defineProvider({ id: 'sized', name: 'Sized', auth: [{ kind: 'key' }], http: { baseUrl: BASE, xml: true },
+    paging: { token: { kind: 'cursor', next: 'R.Next', send: { query: 't' } } },
+    operations: { 'objects.list': { path: '/b', paging: 'token', records: 'R.Contents', result: { R: { Contents: [{ Key: 'string', 'Size?': 'integer', 'Kept?': 'boolean' }], 'Next?': 'string' } } } } });
+  const object = (key: string, size: string, kept = 'true') => `<Contents><Key>${key}</Key><Size>${size}</Size><Kept>${kept}</Kept></Contents>`;
+  const { fetch } = fakeFetch([{ url: /./u, respond: xml(`<R>${object('a', '13')}${object('b', '01')}${object('c', '0', 'false')}${object('d', '-1')}${object('e', '7', 'TRUE')}${object('f', '2', '1')}${object('g', ' 13')}</R>`) }]);
+  const skipped: unknown[] = [];
+  const read: unknown[] = [];
+  for await (const item of client(sized, { token: 'k', fetch }).objects.list({}, { onSkipped: ids => skipped.push(...ids) })) read.push(item);
+  expect({ read, skipped }).toEqual({ read: [{ Key: 'a', Size: 13, Kept: true }, { Key: 'c', Size: 0, Kept: false }], skipped: [null, null, null, null, null] });
+});
+
+test("an app's HEAD operation that pages, holds a body, a form or `json`, is GraphQL, or whose result is no flat object of lowercase header names or names a credential or a link, is refused when built, before the token", () => {
+  const token = vi.fn(() => Promise.resolve('k'));
+  const head = { method: 'HEAD', path: '/o', result: { 'content-length': 'integer' } } as const;
+  for (const op of [{ ...head, paging: 'c' }, { ...head, json: true }, { ...head, params: { a: { in: 'body', type: 'string' } } }, { ...head, params: { a: { in: 'form', type: 'string' } } },
+    { ...head, result: { 'set-cookie': 'string' } }, { ...head, result: { 'Content-Length': 'integer' } }, { ...head, result: { 'x-a': 'unknown' } }, { ...head, result: { 'x-a': 'number' } },
+    { ...head, result: { 'x-a': { b: 'string' } } }, { ...head, result: ['string'] }, { ...head, result: 'bytes' }, { method: 'HEAD', path: '/o' }, { ...head, result: null },
+    { graphql: 'query { a }', method: 'HEAD', result: { 'content-length': 'integer' } }, { ...head, noContent: 'null' },
+    { ...head, result: { 'x.request-id': 'string' } }, // a dot in a result key is a path in every shape
+    ...['set-cookie2', 'authorization', 'proxy-authorization', 'www-authenticate', 'proxy-authenticate', 'location'].map(name => ({ ...head, result: { [`${name}?`]: 'string' } }))]) {
+    const entry = { id: 'w', name: 'W', auth: [{ kind: 'key' }], http: { baseUrl: BASE }, paging: { c: { kind: 'cursor', next: 'n', send: { query: 'c' } } },
+      operations: { 'o.get': op } } as Entry;
+    expect(() => client(entry, { token, fetch: fakeFetch([]).fetch }), JSON.stringify(op)).toThrow(new TypeError('head_unplaced: o.get'));
+  }
+  expect(token).not.toHaveBeenCalled();
+});
+
+test("a HEAD sends no framing header: an app's or a call's content-length and transfer-encoding are dropped", async () => {
+  const framing = { 'content-length': '5', 'transfer-encoding': 'chunked' };
+  const fake = fakeFetch([{ url: /https:/, respond: () => new Response(null, { headers: { 'content-length': '7' } }) }]);
+  await client(metadata as Entry, { token: 'k', headers: framing, fetch: fake.fetch }).request('/o/a', { method: 'HEAD', headers: framing });
+  await (client(metadata as Entry, { token: 'k', headers: framing, fetch: fake.fetch }) as unknown as { objects: { get: (args: object) => Promise<unknown> } }).objects.get({ key: 'a' });
+  expect(fake.calls.map(call => [call.method, call.headers['content-length'], call.headers['transfer-encoding'], call.bytes.length]))
+    .toEqual([['HEAD', undefined, undefined, 0], ['HEAD', undefined, undefined, 0]]);
+});
+
+test('a records list is optional or required as its declared key reads it, a key holding a dot included', async () => {
+  // One key `a.items?`: a page without it has no records.
+  expect(await sparseWalk('a.items', { 'a.items?': [{ id: 'string' }], 'nextPageToken?': 'string' }, 'cursor', [['t', { 'a.items': [{ id: 'a' }] }], [undefined, {}]]))
+    .toEqual([[{ id: 'a' }], undefined, 2]);
+  // A required `a.items` beside a nested `a: { items? }`: the required key is the list, and a page without it is malformed.
+  expect(await sparseWalk('a.items', { 'a.items': [{ id: 'string' }], 'a?': { 'items?': [{ id: 'string' }] }, 'nextPageToken?': 'string' }, 'cursor',
+    [['t', { 'a.items': [{ id: 'a' }] }], [undefined, { a: {} }]])).toEqual([[{ id: 'a' }], expect.objectContaining({ code: 'invalid_response' }), 2]);
+});
+
+test("a HEAD's error is classified by its status and headers, never a body: a header rule holds, a body rule never does, the error thrown or answered", async () => {
+  const entry = { id: 'ruled', name: 'Ruled', auth: [{ kind: 'key' }], http: { baseUrl: BASE },
+    errors: { rules: [{ when: { header: 'x-why', equals: 'slow' }, code: 'rate_limited' }, { when: { path: 'E.code', equals: 'from_body' }, code: 'unavailable' }] },
+    operations: { 'objects.get': { method: 'HEAD', path: '/o', result: { 'content-length': 'integer' } } } } as Entry;
+  const thrown = (headers: Record<string, string>): typeof fetch => (input, init) => {
+    const error = new HTTPError(new Response(null, { status: 400, headers }), new Request(input, init), {} as never);
+    return Promise.reject(Object.assign(error, { data: { E: { code: 'from_body' } } }));
+  };
+  const answered = (headers: Record<string, string>) => fakeFetch([{ url: /https:/, respond: () => Response.json({ E: { code: 'from_body' } }, { status: 400, headers }) }]).fetch;
+  for (const [fetch, code] of [[thrown({}), 'request_failed'], [thrown({ 'x-why': 'slow' }), 'rate_limited'],
+    [answered({}), 'request_failed'], [answered({ 'x-why': 'slow' }), 'rate_limited']] as const) {
+    await expect((client(entry, { token: 'k', fetch }) as unknown as { objects: { get: () => Promise<unknown> } }).objects.get()).rejects.toMatchObject({ code, status: 400 });
+  }
+});
+
+test("an XML walk's `key?` records list left out reads as no records only beside its holder: a page without the holder is invalid_response", async () => {
+  const listed = defineProvider({ id: 'listed', name: 'Listed', auth: [{ kind: 'key' }], http: { baseUrl: BASE, xml: true },
+    paging: { token: { kind: 'cursor', next: 'R.Next', send: { query: 't' } } },
+    operations: { 'objects.list': { path: '/b', paging: 'token', records: 'R.Items', result: { R: { 'Items?': [{ Key: 'string' }], 'Next?': 'string' } } } } });
+  for (const [last, error] of [['<R/>', undefined], ['<B/>', expect.objectContaining({ code: 'invalid_response' })]] as const) {
+    const fake = fakeFetch([{ url: /./u, respond: sequence(xml('<R><Items><Key>a</Key></Items><Next>t</Next></R>'), xml(last)) }]);
+    const walk = await walked(client(listed, { token: 'k', fetch: fake.fetch }).objects.list());
+    expect([walk.seen, walk.error, fake.calls.length], last).toEqual([[{ Key: 'a' }], error, 2]);
+  }
+});
+
+test.each(['cursor', 'url'] as const)('on a %s walk, a page leaving its `key?` list out beside a next value of no supported type is invalid_response; none ends the walk', async kind => {
+  for (const next of [{}, true, -1, 1.5, ['t']]) {
+    expect(await sparseWalk('items', optional, kind, [['t', { items: [{ id: 'a' }] }], [undefined, { nextPageToken: next }]]), JSON.stringify(next))
+      .toEqual([[{ id: 'a' }], expect.objectContaining({ code: 'invalid_response' }), 2]);
+  }
+  // A next link that is blank names no address, which a link walk refuses on any page.
+  for (const next of kind === 'cursor' ? ['', null] : [null]) {
+    expect(await sparseWalk('items', optional, kind, [['t', { items: [{ id: 'a' }] }], [undefined, { nextPageToken: next }]])).toEqual([[{ id: 'a' }], undefined, 2]);
+  }
+});
+
+test('on a link walk a false `more` ends the walk whatever its link holds, its `key?` list left out or empty; a true or absent one hands the link to its reader, which refuses a malformed one', async () => {
+  const plain = sparse('items', { ...optional, 'more?': 'boolean' });
+  const flagged = { ...plain, paging: { ...plain.paging, url: { kind: 'nextUrl', next: 'nextPageToken', more: 'more' } } } as Entry;
+  const walk = async (entry: Entry, last: object) => {
+    const fake = fakeFetch([{ url: /https:/, respond: pagesOf('url', [['t', { items: [{ id: 'a' }], more: true }], [undefined, last]]) }]);
+    const { seen, error } = await walked((client(entry, { token: 'k', fetch: fake.fetch }) as unknown as { a: { url: () => AsyncIterable<unknown> } }).a.url());
+    return [seen, error, fake.calls.length];
+  };
+  for (const list of [{ items: [] }, {}]) {
+    expect(await walk(flagged, { ...list, more: false, nextPageToken: {} }), JSON.stringify(list)).toEqual([[{ id: 'a' }], undefined, 2]);
+    for (const [entry, more] of [[flagged, { more: true }], [plain, {}]] as const) {
+      expect(await walk(entry, { ...list, ...more, nextPageToken: {} }), JSON.stringify([list, more])).toEqual([[{ id: 'a' }], expect.objectContaining({ code: 'invalid_response' }), 2]);
+    }
+  }
+});
+
+test("a `key?` records list behind nested keys has its holder read by the keys its path resolved to, never by a key holding the holder's dotted path", async () => {
+  const nested = { a: { b: { 'c.items?': [{ id: 'string' }] } }, 'nextPageToken?': 'string' };
+  const first = ['t', { a: { b: { 'c.items': [{ id: 'a' }] } } }] as const;
+  expect(await sparseWalk('a.b.c.items', nested, 'cursor', [first, [undefined, { 'a.b': null, a: { b: {} } }]])).toEqual([[{ id: 'a' }], undefined, 2]);
+  expect(await sparseWalk('a.b.c.items', nested, 'cursor', [first, [undefined, { 'a.b': {} }]])).toEqual([[{ id: 'a' }], expect.objectContaining({ code: 'invalid_response' }), 2]);
 });

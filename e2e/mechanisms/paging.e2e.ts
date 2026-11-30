@@ -126,3 +126,22 @@ test('noContent: a walk whose second page is a real 204 yields the first page, a
   await expect(api.rooms.get()).rejects.toMatchObject({ code: 'invalid_response', status: 200 });
   expect(world.seen).toHaveLength(4);
 });
+
+// A cursor walk whose page may hold no records: "Note that the next page may be empty." Only the next value ends it.
+const sparse = (items: 'items' | 'items?') => defineProvider({ id: 'sparse', name: 'Sparse', auth: [{ kind: 'key' }], http: { baseUrl: 'https://api.mech.test' },
+  paging: { token: { kind: 'cursor', next: 'nextPageToken', send: { query: 'pageToken' } } },
+  operations: { 'objects.list': { path: '/o', paging: 'token', records: 'items', result: { [items]: [{ id: 'string' }], 'nextPageToken?': 'string' } } } });
+
+test('a `key?` records list left out of a page is no records: the walk reads three pages, the third naming no next value', async () => {
+  world.script(any, body('{"items":[{"id":"a"}],"nextPageToken":"t"}'), body('{"nextPageToken":"u"}'), body('{}'));
+  await expect(read(client(sparse('items?'), { token: 'k', fetch: world.fetch }).objects.list())).resolves.toEqual([{ id: 'a' }]);
+  expect(world.seen.map(call => new URL(call.url).search)).toEqual(['', '?pageToken=t', '?pageToken=u']);
+});
+
+test('a required records list left out of a page is invalid_response at that page', async () => {
+  world.script(any, body('{"items":[{"id":"a"}],"nextPageToken":"t"}'), body('{"nextPageToken":"u"}'), body('{}'));
+  const seen: unknown[] = [];
+  await expect((async () => { for await (const item of client(sparse('items'), { token: 'k', fetch: world.fetch }).objects.list()) seen.push(item); })())
+    .rejects.toMatchObject({ code: 'invalid_response' });
+  expect([seen, world.seen.length]).toEqual([[{ id: 'a' }], 2]);
+});
