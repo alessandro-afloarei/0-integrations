@@ -4,6 +4,9 @@
 
 Nothing here is released yet.
 
+- Breaking: `google` declares no revoke. Google's revocation ends every grant the person gave the app's project, so a
+  failed reconnect ended the person's other live Google connections; an app that means to end the whole grant calls
+  Google's revoke itself.
 - New: a key sign-in may sign every request with AWS Signature Version 4 (`send: { sigv4 }`). A signed request carries
   no file's bytes: a raw or a multipart file body is refused before the secret is read, and a signed download or upload
   is not declared. A signed object key may hold several segments (`segments`), each encoded as S3 signs a key, and a

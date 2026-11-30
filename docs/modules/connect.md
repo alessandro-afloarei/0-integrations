@@ -233,8 +233,9 @@ signed in (nOAuth). A Microsoft user with no address
 signs in; the mailbox reader refuses it (`no_mailbox`) at its first read. Microsoft rotates the refresh token on every
 refresh (`accessToken` stores the successor) and has no endpoint that revokes one app's delegated grant, so its entry
 declares no revoke: the grant lapses once the app deletes its tokens. Google's consent screen lets the member untick a
-scope: its entry's `requireGranted` refuses a grant short of either (`rejected`, `scope_missing`), and `finishConnect`
-revokes it. Google keeps the refresh token until it is revoked; `revokeGrant(google, { ...grant, client, fetch })`
-revokes it, and a token already revoked resolves. A Google project in "Testing" gets
+scope: its entry's `requireGranted` refuses a grant short of either (`rejected`, `scope_missing`). `google` declares no
+revoke: Google's revocation "removes all OAuth 2.0 scopes previously granted to a project", so one call would end every
+Google connection the person made to the app's project. An app that means to end the person's whole grant calls Google's
+revoke URL itself. A Google project in "Testing" gets
 refresh tokens that expire after 7 days, and a password change ends a grant with Gmail scopes: both refresh as
 `GrantRevoked`.
