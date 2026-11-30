@@ -4,6 +4,11 @@
 
 Nothing here is released yet.
 
+- New entries: 18 providers, each with the operations of its category's template the engine can say (what waits is
+  in the waiting list): sales (smartlead, snovio, woodpecker), crm (streak), mail (mailgun, sparkpost), calendar
+  (cronofy, oncehub), meetings (gong, grain, jiminny, tldv), support (drift, gladly, kustomer, userlike), docs
+  (helpscoutdocs) and marketing (simpletexting). Every entry is `declared`. Smartlead declares its sign-in and its
+  signed webhook, and no operation.
 - New: `client(entry, { timeoutMs })` sets each attempt's timeout for that client.
 - Breaking: every answer but a download is read once and bounded: 256 MiB for a JSON 2xx, 10 MiB for an XML 2xx and
   every error body; past it a 2xx is `invalid_response` and an error is classified by its status and headers alone. An
