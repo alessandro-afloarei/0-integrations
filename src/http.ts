@@ -394,15 +394,42 @@ export function checkSigned(entry: Entry, values: Values): void {
   if (entry.revoke !== undefined && 'client' in entry.revoke) filled(entry.revoke.client, ['token', 'clientId', 'clientSecret']);
 }
 
-/** A signed entry's identify request as its URL is sent (its base, path and fixed query), checked as every signed request
- * is (`signable`): `request_failed` before a secret is read. */
+/** The base a call's path is read after, and its origin: the app's own (identify's named base among them), else the
+ * entry's filled. Read without a trailing slash, so a path after it never makes `//` (`https://x/v1/` + `/a`). An app's
+ * own base passes the same check as the entry's; on a typed host it may move the path, never the origin. */
+function baseOf(entry: Entry, values: Values, appBase?: string): { url: string; origin: string } {
+  const url = (appBase ?? filledBase(entry, values)).replace(/\/+$/u, '');
+  const origin = sendable(entry, url).origin;
+  const authority = hostPart(entry.http.baseUrl) ?? ''; // well formed: `checkHosts` ran
+  if (appBase !== undefined && placeholders(authority).length > 0
+    && origin !== new URL(filledBase(entry, values, authority)).origin) throw new TypeError(`base_host_refused: ${entry.id}`);
+  return { url, origin };
+}
+
+/** A call's URL as it is sent: its path after the base, on the base's origin and never run into its last segment, the
+ * call's query set, a query credential's names left out, and on a signed entry one that can be signed (`signable`). The
+ * one assembly of a dispatched call and of identify's URL at a connect's preflight: each refusal before anything is read. */
+function callUrl(entry: Entry, { url: baseUrl, origin }: { url: string; origin: string }, path: string, query: Readonly<Record<string, string>>): URL {
+  const url = new URL(baseUrl + path);
+  // The credential never leaves the base's origin, the first request included (`https://api.x.test` + `@evil.test`).
+  if (url.origin !== origin) throw new TypeError('url_outside_origin');
+  // A path is read after the base, so one without its `/` would run into the base's last segment (`/v1users`).
+  if (path !== '' && !path.startsWith('/') && !path.startsWith('?')) throw new TypeError('url_path_relative');
+  for (const [key, value] of Object.entries(query)) url.searchParams.set(key, value);
+  // A next link may echo a query credential: `beforeRequest` never sees one.
+  const [auth] = entry.auth;
+  if ('send' in auth && 'query' in auth.send) for (const name of Object.keys(auth.send.query)) url.searchParams.delete(name);
+  if (signsEach(entry) && !signable(url)) throw new ProviderHttpError('request_failed', null);
+  return url;
+}
+
+/** A signed entry's identify request as its URL is sent, assembled and checked as dispatch does (`callUrl`): refused
+ * before a secret is read. */
 function checkIdentify(entry: Entry, values: Values): void {
   const call = entry.identify?.request;
   if (!signsEach(entry) || call === undefined) return;
   const [path, { query = {} }] = callRequest(call);
-  const url = new URL((callBase(entry, call).baseUrl ?? filledBase(entry, values)).replace(/\/+$/u, '') + path);
-  for (const [key, value] of Object.entries(query)) url.searchParams.set(key, value);
-  if (!signable(url)) throw new ProviderHttpError('request_failed', null);
+  callUrl(entry, baseOf(entry, values, callBase(entry, call).baseUrl), path, query);
 }
 
 /** The check a sign-in step (a connect's start and finish, a token request) runs over its values before it reads the client
@@ -451,21 +478,9 @@ export type HttpOptions = {
 /** `beforeSave`: identify's client, which leaves out a header naming a `save` key, since identify makes the value. */
 export function createClient(entry: Entry, input: HttpOptions, beforeSave = false): HttpClient {
   // Kept from the first call whose checks pass, filled from that call's values: a wrong value throws before it is sent,
-  // never when the client is built, and a refused call keeps nothing. An app's own base is used as given. Read without a
-  // trailing slash, so a path after it never makes `//` (`https://x/v1/` + `/a`).
+  // never when the client is built, and a refused call keeps nothing. An app's own base is used as given.
   let base: { url: string; origin: string } | undefined;
-  const based = (values: Values) => {
-    if (base) return base;
-    const url = (input.baseUrl ?? filledBase(entry, values)).replace(/\/+$/u, '');
-    // An app's own base passes the same check as the entry's; on a typed host it may move the path, never the origin.
-    const origin = sendable(entry, url).origin;
-    const authority = hostPart(entry.http.baseUrl) ?? ''; // well formed: `checkHosts` ran
-    if (input.baseUrl !== undefined && placeholders(authority).length > 0
-      && origin !== new URL(filledBase(entry, values, authority)).origin) throw new TypeError(`base_host_refused: ${entry.id}`);
-    return { url, origin };
-  };
-  const [auth] = entry.auth;
-  const queried = 'send' in auth && 'query' in auth.send ? Object.keys(auth.send.query) : [];
+  const based = (values: Values) => base ?? baseOf(entry, values, input.baseUrl);
   const sigv4 = signsEach(entry);
   // An entry's answers are read one way: XML, error bodies included, or JSON.
   const xml = entry.http.xml === true;
@@ -714,18 +729,10 @@ export function createClient(entry: Entry, input: HttpOptions, beforeSave = fals
     // what every hop, retry and renewal sends, and nothing of the caller's is read once the token is.
     const { method = 'GET', query = {}, headers: own = {}, idempotent, signal, json, form, parts, file } = call;
     // A named base is a fixed URL of the entry: its origin is the call's, and no app's own base moves it.
-    const { url: baseUrl, origin } = named === undefined ? based(values) : { url: named, origin: sendable(entry, named).origin };
-    const url = new URL(baseUrl + path);
-    // The credential never leaves the base's origin, the first request included (`https://api.x.test` + `@evil.test`).
-    if (url.origin !== origin) throw new TypeError('url_outside_origin');
-    // A path is read after the base, so one without its `/` would run into the base's last segment (`/v1users`).
-    if (path !== '' && !path.startsWith('/') && !path.startsWith('?')) throw new TypeError('url_path_relative');
+    const home = named === undefined ? based(values) : { url: named, origin: sendable(entry, named).origin };
+    const url = callUrl(entry, home, path, query);
     // A call holds one body: an untyped caller's second would go out under the other's type.
     if ([json, form, parts, file].filter(body => body !== undefined).length > 1) throw new ProviderHttpError('request_failed', null);
-    for (const [key, value] of Object.entries(query)) url.searchParams.set(key, value);
-    // A next link may echo a query credential: `beforeRequest` never sees one.
-    for (const name of queried) url.searchParams.delete(name);
-    if (sigv4 && !signable(url)) throw new ProviderHttpError('request_failed', null);
     // The body as the bytes sent; the entry's headers, the app's, the call's, then the body's type (JSON's unless one is set).
     const boundary = parts === undefined ? undefined : `0-integrations-${randomUUID()}`;
     const body = form !== undefined ? new URLSearchParams(form).toString() : boundary !== undefined ? multipartBody(parts ?? [], boundary)
@@ -750,7 +757,7 @@ export function createClient(entry: Entry, input: HttpOptions, beforeSave = fals
       headers.delete('host'); // the signature covers the URL's host: an app's own fetch could send another
       headers.set('x-amz-content-sha256', sha256(typeof body === 'string' ? body : '')); // the text sent, hashed once for every attempt
     }
-    if (named === undefined) base ??= { url: baseUrl, origin }; // every check passed
+    if (named === undefined) base ??= home; // every check passed
     // A GET is a read unless the caller says otherwise (an operation declared a write). A file's bytes (a raw or a
     // multipart body) are a write whatever the caller says: never retried, and never held in memory (a renewal or a
     // same-origin 307 or 308 sends the same bytes again).

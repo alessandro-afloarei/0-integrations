@@ -324,6 +324,23 @@ describe('hostile: every refusal before the secret is read and before a byte is 
     expect({ reads, requests: http.calls.length }).toEqual({ reads: 0, requests: 0 });
   });
 
+  test.each<[string, string, TypeError]>([['a userinfo `@` that leaves the origin', '@other.kit.test/', new TypeError('url_outside_origin')],
+    ['a scheme', 'https://other.kit.test/', new TypeError('url_outside_origin')], ['a backslash for its slash', '\\\\other.kit.test', new TypeError('url_path_relative')]])(
+    'a key finish whose identify path has %s is refused as dispatch refuses it, with zero secret reads and zero requests', async (_, path, refused) => {
+      const leaving = defineProvider({ ...signed, identify: { request: { path } } });
+      const http = fakeFetch([{ url: /./u, respond: () => Response.json({}) }]);
+      let reads = 0;
+      await expect(finishConnect(leaving, { secret: { get secretAccessKey() { reads += 1; return 'kit-secret'; } }, values, fetch: http.fetch })).rejects.toThrow(refused);
+      expect({ reads, requests: http.calls.length }).toEqual({ reads: 0, requests: 0 });
+    });
+
+  test('a key finish whose identify path opens with `//` stays on the base: sent there alone, signed, as dispatch sends it', async () => {
+    const doubled = defineProvider({ ...signed, identify: { request: { path: '//other.kit.test/' } } });
+    const http = fakeFetch([{ url: /./u, respond: () => Response.json({}) }]);
+    await finishConnect(doubled, { secret: { secretAccessKey: 'kit-secret' }, values, fetch: http.fetch });
+    expect(http.calls.map(call => [call.url, valid(call)])).toEqual([[`${BASE}//other.kit.test/`, true]]);
+  });
+
   test("an app's own entry whose access key names the secret field is template_missing: the secret is never in clear", async () => {
     const leaking = defineProvider({ ...signed, auth: [{ kind: 'key', send: { sigv4: { accessKey: '{secretAccessKey}', region: '{region}', service: 's3' } } }] });
     const { http, reads, token } = stub(() => Response.json({}));
