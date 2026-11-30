@@ -35,7 +35,8 @@ export const drift = defineProvider({
       result: { data: [conversation] } },
     'conversations.get': { docs: `${ref}/retrieve-a-conversation`, path: '/conversations/{conversationId}', notFound: 'null',
       params: conversationId, result: { data: conversation } },
-    // Opens a conversation with the contact who has this email (made if none); the contact can see it on your site.
+    // Opens a conversation with the contact who has this email (made if none); the contact can see it on your site,
+    // and, where the account emails unread messages, is emailed it once unread for a while (typically 30 minutes).
     'conversations.create': { docs: `${ref}/creating-a-conversation`, method: 'POST', path: '/conversations/new', kind: 'write',
       params: { email: { in: 'body', type: 'string', required: true },
         message: { in: 'body', type: { body: 'string' }, required: true, description: 'The first message, as HTML.' } },
