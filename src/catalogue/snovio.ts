@@ -21,6 +21,7 @@ export const snovio = defineProvider({
     'campaigns.list': { docs: `${api}#UserCampaigns`, path: '/v1/get-user-campaigns',
       result: [{ id: 'integer', 'campaign?': 'string', 'list_id?': 'integer', 'status?': 'string',
         'created_at?': 'integer', 'updated_at?': 'integer', 'started_at?': 'integer' }] },
+    // The prospect lists: each one's id is the `listId` that `prospects.list` and `prospects.create` take.
     'lists.list': { docs: `${api}#UserLists`, path: '/v1/get-user-lists',
       result: [{ id: 'integer', 'name?': 'string', 'contacts?': 'integer', 'isDeleted?': 'boolean' }] },
     'prospects.list': { docs: `${api}#ViewProspectsInList`, method: 'POST', kind: 'read', path: '/v1/prospect-list',
