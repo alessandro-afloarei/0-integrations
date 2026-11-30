@@ -409,7 +409,7 @@ const cases: Case[] = [
     refused: /url_outside_origin/u })),
   { name: 'a signed key finish', run: async w => finishConnect(signed, w.wrap({ secret: { secretAccessKey: 's' }, fetch: w.fetch, get values() { return signedValues; } }, 'input')) },
   ...[{ paging: 'c' }, { params: { a: { in: 'body', type: 'string' } } }, { json: true }, { result: { 'set-cookie': 'string' } }, { result: { 'Content-Length': 'integer' } },
-    { graphql: 'query { a }' }]
+    { graphql: 'query { a }' }, { noContent: 'null' }]
     .map((op): Case => ({ name: `a client built with an own HEAD operation holding ${JSON.stringify(op)}`, run: w => client(ownHead(op), w.wrap({ token: w.token, fetch: w.fetch, values: { region: 'eu' } }, 'options') as never),
       refused: /head_unplaced: o\.get/u })),
   { name: "a signed HEAD read, with the app's content-length", run: async w => (built(w, signedHead, { values: signedValues, headers: { 'content-length': '5' } }) as unknown as ReturnType<typeof client<typeof signedHead>>)

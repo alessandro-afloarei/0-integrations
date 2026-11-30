@@ -1530,7 +1530,7 @@ test("an app's HEAD operation that pages, holds a body, a form or `json`, is Gra
   for (const op of [{ ...head, paging: 'c' }, { ...head, json: true }, { ...head, params: { a: { in: 'body', type: 'string' } } }, { ...head, params: { a: { in: 'form', type: 'string' } } },
     { ...head, result: { 'set-cookie': 'string' } }, { ...head, result: { 'Content-Length': 'integer' } }, { ...head, result: { 'x-a': 'unknown' } }, { ...head, result: { 'x-a': 'number' } },
     { ...head, result: { 'x-a': { b: 'string' } } }, { ...head, result: ['string'] }, { ...head, result: 'bytes' }, { method: 'HEAD', path: '/o' }, { ...head, result: null },
-    { graphql: 'query { a }', method: 'HEAD', result: { 'content-length': 'integer' } },
+    { graphql: 'query { a }', method: 'HEAD', result: { 'content-length': 'integer' } }, { ...head, noContent: 'null' },
     ...['set-cookie2', 'authorization', 'proxy-authorization', 'www-authenticate', 'proxy-authenticate', 'location'].map(name => ({ ...head, result: { [`${name}?`]: 'string' } }))]) {
     const entry = { id: 'w', name: 'W', auth: [{ kind: 'key' }], http: { baseUrl: BASE }, paging: { c: { kind: 'cursor', next: 'n', send: { query: 'c' } } },
       operations: { 'o.get': op } } as Entry;
