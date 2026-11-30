@@ -1947,3 +1947,61 @@ describe("the app's own key (`{appKey}`): on every call, never kept, never in an
     expect({ ...reads, requests: http.calls.length }).toEqual({ token: 0, appKey: 0, requests: 0 });
   });
 });
+
+describe("a typed host with a port and a path prefix beside the app's own key: the key goes to that origin and prefix alone", () => {
+  const KEY = 'App.Key-1_x';
+  /** GitLab's typed host and e-conomic's app key on one entry: a key on any host the person types, the app's key on every call. */
+  const sited = defineProvider({ id: 'sited', name: 'Sited', fields: [{ name: 'host', title: 'Host' }, { name: 'grantToken', title: 'Grant token', secret: true }],
+    auth: [{ kind: 'key', send: { header: 'x-grant' } }], http: { baseUrl: 'https://{host}/api', host: '*', headers: { 'x-app-secret': '{appKey}' } },
+    identify: { request: { path: '/self' }, id: 'id' }, paging: { next: { kind: 'nextUrl', next: 'next' } },
+    operations: { 'items.list': { path: '/items', paging: 'next', records: 'items', result: { items: ['string'], next: 'string' } },
+      'files.download': { path: '/files/{id}', result: 'bytes', params: { id: { in: 'path', type: 'string', required: true } } } } });
+  const values = { host: 'site.test:2443/kit' };
+  const sentWith = (calls: readonly { url: string; headers: Record<string, string> }[]) => calls.map(call => [call.url, call.headers['x-app-secret'], call.headers['x-grant']]);
+
+  it('identify, a call, its same-origin 307 hop, every page of a walk and a download carry the key, each to that origin under that prefix', async () => {
+    const http = fakeFetch([
+      { url: /\/moved$/u, respond: () => new Response(null, { status: 307, headers: { location: '/kit/api/next' } }) },
+      { url: /\/items$/u, respond: () => Response.json({ items: ['a'], next: 'https://site.test:2443/kit/api/items?page=2' }) },
+      { url: /\/items\?page=2$/u, respond: () => Response.json({ items: ['b'] }) },
+      { url: /\/files\//u, respond: () => new Response('bytes') },
+      { url: /./u, respond: () => Response.json({ id: 'acct' }) }]);
+    const connected = await finishConnect(sited, { secret: { grantToken: 'g' }, values, appKey: KEY, fetch: http.fetch });
+    const api = apiClient(sited, { token: 'g', appKey: KEY, values: connected.values, fetch: http.fetch });
+    await api.request('/moved');
+    const items: string[] = [];
+    for await (const item of api.items.list()) items.push(item);
+    await api.files.download({ id: 'f' });
+    expect([connected.values, items]).toEqual([values, ['a', 'b']]);
+    expect(sentWith(http.calls)).toEqual([['https://site.test:2443/kit/api/self', KEY, 'g'], ['https://site.test:2443/kit/api/moved', KEY, 'g'],
+      ['https://site.test:2443/kit/api/next', KEY, 'g'], ['https://site.test:2443/kit/api/items', KEY, 'g'],
+      ['https://site.test:2443/kit/api/items?page=2', KEY, 'g'], ['https://site.test:2443/kit/api/files/f', KEY, 'g']]);
+  });
+
+  it('a redirect to the same name on port 443 is another origin: a call is not followed, and a download follows it with neither the key nor the token', async () => {
+    const away = 'https://site.test/kit/api/next';
+    const http = fakeFetch([{ url: /:2443\//u, respond: () => new Response(null, { status: 302, headers: { location: away } }) },
+      { url: /./u, respond: () => new Response('bytes') }]);
+    const api = apiClient(sited, { token: 'g', appKey: KEY, values, fetch: http.fetch });
+    await expect(api.json('/a')).rejects.toMatchObject({ code: 'request_failed', status: 302 });
+    await api.files.download({ id: 'f' });
+    expect([sentWith(http.calls), http.calls.at(-1)?.headers]).toEqual([[['https://site.test:2443/kit/api/a', KEY, 'g'],
+      ['https://site.test:2443/kit/api/files/f', KEY, 'g'], [away, undefined, undefined]], {}]);
+  });
+
+  // A connect checks every URL before it reads the app's key; a client reads the key once, as it is made, and the call
+  // that would fill the host is refused before the token is read or anything is sent.
+  it.each(['site.test:25/kit', 'site.test:0/kit', 'site.test:65536/kit', 'site.test:443/kit', 'site.test:6000', 'site.test:2443/kit/..'])(
+    'hostile: the host %j is base_value_invalid on a connect (zero app key and secret reads) and a call (the key read once as the client is made, zero token reads), zero requests', async host => {
+      const http = fakeFetch([{ url: /./u, respond: () => Response.json({ id: 'acct' }) }]);
+      const connect = { appKey: 0, secret: 0 };
+      const call = { appKey: 0, token: 0 };
+      const refused = new TypeError('base_value_invalid: sited {host}');
+      await expect(finishConnect(sited, { secret: { get grantToken() { connect.secret += 1; return 'g'; } }, values: { host },
+        get appKey() { connect.appKey += 1; return KEY; }, fetch: http.fetch })).rejects.toThrow(refused);
+      const api = apiClient(sited, { token: () => { call.token += 1; return Promise.resolve('g'); }, values: { host },
+        get appKey() { call.appKey += 1; return KEY; }, fetch: http.fetch });
+      await expect(api.request('/a')).rejects.toThrow(refused);
+      expect({ connect, call, requests: http.calls.length }).toEqual({ connect: { appKey: 0, secret: 0 }, call: { appKey: 1, token: 0 }, requests: 0 });
+    });
+});
