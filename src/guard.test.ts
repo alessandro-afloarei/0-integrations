@@ -252,10 +252,11 @@ describe('guardedFetch is fetch for what the engine sends', () => {
     expect([response.status, await response.text(), hits]).toEqual([200, 'ok', 1]);
   });
 
-  /** Refuses a body on its first chunk with `status` and closes the connection as HTTP asks a server to (RFC 9112
-   * §9.6): the answer, then its write side closed, the rest read until the client closes. Node's own close after
-   * `connection: close` destroys the socket with the rest unread, which resets the connection, and a client that writes
-   * again before it reads then never sees the answer (the case below). */
+  /** Refuses a body on its first chunk with `status` and closes the connection in stages, as RFC 9112 §9.6 describes:
+   * the answer, then its write side closed, the rest read until the client closes. Node's response-finish handler calls
+   * the socket's `destroySoon()` after a `connection: close` answer, which closes at once with the rest unread and
+   * resets the connection; this replaces it with an orderly `end()`. Should a later Node stop calling it, the close
+   * falls back to an at-once one, and these tests still pass. */
   const refuseEarly = (status: number) => (response: ServerResponse) => {
     const { socket } = response;
     if (socket) socket.destroySoon = () => { socket.end(); };
@@ -271,36 +272,35 @@ describe('guardedFetch is fetch for what the engine sends', () => {
       expect([response.status, hits]).toEqual([status, 1]);
     });
 
-  test.each([['as HTTP asks, its end sent and the rest read until the client closes', 401], ['at once, the rest unread, which resets the connection', 'fetch failed']])(
-    'a 401 before the end, the client writing again before it reads: closed %s, it is %s: one request', async (_, outcome) => {
-      // Scripted byte by byte: on the body's first chunk the 401, then the close, then at once the client's next chunk.
-      let release: (value?: unknown) => void = () => undefined;
-      const released = new Promise(resolve => { release = resolve; });
-      const requests = { count: 0 };
-      const refusing = createServer(socket => {
-        requests.count += 1;
-        socket.once('data', () => {
-          socket.write('HTTP/1.1 401 Unauthorized\r\nconnection: close\r\ncontent-length: 7\r\n\r\nrefused', () => {
-            if (outcome === 401) { socket.end(); socket.resume(); } else socket.resetAndDestroy();
-            release();
-          });
+  test('a 401 before the end, the client writing again before it reads, the connection closed in stages, is a 401: one request', async () => {
+    // Scripted byte by byte: on the body's first chunk the 401, then the close, then at once the client's next chunk.
+    // A server that resets instead can lose the answer, an ordering of the platform's client and the kernel that no case here pins.
+    let release: (value?: unknown) => void = () => undefined;
+    const released = new Promise(resolve => { release = resolve; });
+    const requests = { count: 0 };
+    const refusing = createServer(socket => {
+      requests.count += 1;
+      socket.once('data', () => {
+        socket.write('HTTP/1.1 401 Unauthorized\r\nconnection: close\r\ncontent-length: 7\r\n\r\nrefused', () => {
+          socket.end(); socket.resume(); release();
         });
       });
-      refusing.listen(0, '127.0.0.1');
-      await once(refusing, 'listening');
-      let step = 0;
-      const body = new ReadableStream<Uint8Array>({ async pull(controller) {
-        step += 1;
-        if (step === 2) await released;
-        if (step === 3) { controller.close(); return; }
-        controller.enqueue(new TextEncoder().encode(step === 1 ? 'ab' : 'cd'));
-      } }, { highWaterMark: 0 });
-      try {
-        const answered = guardedFetch(new Request(`https://stand-in.test:${String((refusing.address() as AddressInfo).port)}/upload`,
-          { method: 'POST', body, duplex: 'half', headers: { 'content-length': '4' } })).then(response => response.status, (error: unknown) => (error as Error).message);
-        expect([await answered, requests.count]).toEqual([outcome, 1]);
-      } finally { refusing.close(); }
     });
+    refusing.listen(0, '127.0.0.1');
+    await once(refusing, 'listening');
+    let step = 0;
+    const body = new ReadableStream<Uint8Array>({ async pull(controller) {
+      step += 1;
+      if (step === 2) await released;
+      if (step === 3) { controller.close(); return; }
+      controller.enqueue(new TextEncoder().encode(step === 1 ? 'ab' : 'cd'));
+    } }, { highWaterMark: 0 });
+    try {
+      const answered = guardedFetch(new Request(`https://stand-in.test:${String((refusing.address() as AddressInfo).port)}/upload`,
+        { method: 'POST', body, duplex: 'half', headers: { 'content-length': '4' } })).then(response => response.status, (error: unknown) => (error as Error).message);
+      expect([await answered, requests.count]).toEqual([401, 1]);
+    } finally { refusing.close(); }
+  });
 
   test('a Request, as ky sends one, with a JSON body', async () => {
     answer = (request, response, body) => { response.end(`${request.method ?? ''} ${request.url ?? ''} ${body}`); };
