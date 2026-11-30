@@ -779,13 +779,11 @@ export function createClient(entry: Entry, input: HttpOptions, beforeSave = fals
     else if (boundary !== undefined) headers.set('content-type', `multipart/form-data; boundary=${boundary}`);
     else if (file !== undefined) headers.set('content-type', file.type || 'application/octet-stream');
     else if (json !== undefined && !headers.has('content-type')) headers.set('content-type', 'application/json');
-    // A file's body says its length, which a fetch that sees only a Request's stream cannot read (`guardedFetch`), and
-    // that alone: an app's or a call's `transfer-encoding` beside it would frame one request two ways. A request that
-    // sends no body says neither.
-    if (body instanceof Blob || body === undefined) {
-      if (body instanceof Blob) headers.set('content-length', String(body.size)); else headers.delete('content-length');
-      headers.delete('transfer-encoding');
-    }
+    // An app's or a call's framing never goes out: beside the transport's own it would frame one request two ways. A
+    // file's body says its length, which a fetch that sees only a Request's stream cannot read (`guardedFetch`).
+    headers.delete('content-length');
+    headers.delete('transfer-encoding');
+    if (body instanceof Blob) headers.set('content-length', String(body.size));
     if (sigv4) {
       headers.delete('host'); // the signature covers the URL's host: an app's own fetch could send another
       headers.set('x-amz-content-sha256', sha256(typeof body === 'string' ? body : '')); // the text sent, hashed once for every attempt

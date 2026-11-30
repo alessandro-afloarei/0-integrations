@@ -8,7 +8,8 @@ Nothing here is released yet.
 - Breaking: every answer but a download is read once and bounded: 256 MiB for a JSON 2xx, 10 MiB for an XML 2xx and
   every error body; past it a 2xx is `invalid_response` and an error is classified by its status. An error body a retry
   reads is the one the answer reads, within one timeout.
-- Fixed: a request that sends no body sends no `content-length` or `transfer-encoding`: an app's or a call's own is dropped, as a HEAD's already was.
+- Fixed: an app's or a call's own `content-length` and `transfer-encoding` are dropped from every request, as a HEAD's
+  already were: the engine frames each body it sends (a file's length is its size), and a request with no body sends neither.
 - Breaking: `client()` and `tokenSource()` each read the connection's `values` once, when built: an object the app
   changes later changes nothing either sends, so a renewal's secret never goes to a host the calls do not use. A value
   `tokenSource` does not declare is refused when it is built.

@@ -571,6 +571,26 @@ describe('what a step sends is what it read once, and checked, before a secret',
       .toEqual({ token: 1, sent: [['GET', undefined, undefined, 'host;x-amz-content-sha256;x-amz-date']] });
   });
 
+  it("a body the engine sends goes out framed by the engine alone: an app's and a call's content-length and transfer-encoding are dropped and never signed, a file's length set: one secret read per client and one request per call", async () => {
+    const framing = { 'content-length': '5', 'transfer-encoding': 'chunked' };
+    const http = fakeFetch([{ url: /./u, respond: () => Response.json({}) }]);
+    const { reads, token } = counting();
+    const keyedFiles = defineProvider({ ...keyed, operations: signedFiles.operations });
+    const plain = client(keyedFiles, { token, values: { region: 'eu' }, headers: framing, fetch: http.fetch });
+    const sigv4 = client(signed, { token, values: signedValues, headers: framing, fetch: http.fetch });
+    const bodies = [{ json: { a: 1 } }, { json: null }, { form: { a: 'b' } }, { form: {} }] as const;
+    for (const api of [plain, sigv4]) for (const body of bodies) await api.request('/a', { method: 'POST', headers: framing, ...body });
+    const files = plain as unknown as { objects: Record<'raw' | 'multipart', (args: object) => Promise<unknown>> };
+    await files.objects.raw({ file: new Blob(['kit-bytes']) });
+    await files.objects.multipart({ file: new Blob(['kit-bytes']) });
+    expect({ ...reads, sent: http.calls.map(sent => [sent.headers['content-length'], sent.headers['transfer-encoding'],
+      /SignedHeaders=([^,]+)/u.exec(sent.headers.authorization ?? '')?.[1], sent.bytes.length]) })
+      .toEqual({ token: 2, sent: [
+        ...[7, 4, 3, 0].map(length => [undefined, undefined, undefined, length]),
+        ...[7, 4, 3, 0].map(length => [undefined, undefined, 'content-type;host;x-amz-content-sha256;x-amz-date', length]),
+        ['9', undefined, undefined, 9], [String(http.calls.at(-1)?.bytes.length), undefined, undefined, http.calls.at(-1)?.bytes.length]] });
+  });
+
   it("a call's headers read through a getter are read once and sent as read: one token read and one request", async () => {
     const http = answering();
     const { reads, token } = counting();
