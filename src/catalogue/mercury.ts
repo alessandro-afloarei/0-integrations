@@ -1,7 +1,7 @@
 import { defineProvider } from '../catalogue.js';
 
 /** Mercury: a token for your own account, reads only. No page states a rate limit or an error code. The answers also
- * hold account and routing numbers, recipients' bank details and a card's name, which the entry leaves out. Webhooks,
+ * hold, left out: account and routing numbers, recipients' bank details, a card's name, the EIN. Webhooks,
  * the body's `id` the event's (https://docs.mercury.com/reference/events): https://docs.mercury.com/reference/webhooks
  * Terms (software the customer connects acts under its keys): https://mercury.com/legal/terms */
 const page = { page: { 'nextPage?': 'string', 'previousPage?': 'string' } } as const;
@@ -23,7 +23,7 @@ export const mercury = defineProvider({
   id: 'mercury', name: 'Mercury', docs: 'https://docs.mercury.com/docs/getting-started',
   categories: ['finance'],
   fields: [{ name: 'apiToken', title: 'API token', secret: true,
-    help: "For your own Mercury account: an app that connects other Mercury customers uses Mercury's OAuth2 sign-in, which needs Mercury's prior approval and which this connection does not offer. In Mercury, under Settings, then Tokens, create a Read Only token and paste it whole, with its secret-token: prefix. A Read Only token fetches all the account's data, its account and routing numbers, its EIN and its recipients' bank details included, and needs no IP allowlist; a Read and Write token also sends money without admin approval and manages recipients, which this entry never does. A token unused for 45 days is deleted, and one with more permissions than it uses in 45 days is downgraded." }],
+    help: "For your own Mercury account: an app that connects other Mercury customers uses Mercury's OAuth2 sign-in, which needs Mercury's prior approval and which this connection does not offer. In Mercury, under Settings, then Tokens, create a Read Only token and paste it whole, with its secret-token: prefix. A Read Only token fetches all the account's data, its account and routing numbers, its EIN and its recipients' bank details included, and needs no IP allowlist; no Mercury page says whether it is kept from the Vault, which reveals an agent card's full number, expiration date and CVC. A Custom token limited to the reads your app makes is narrower, but no Mercury page names its scopes. A Read and Write token also sends money without admin approval and manages recipients, which this entry never does. A token unused for 45 days is deleted, and one with more permissions than it uses in 45 days is downgraded." }],
   auth: [{ kind: 'key' }],
   http: { baseUrl: 'https://api.mercury.com/api/v1' },
   identify: { request: { path: '/organization' }, id: 'organization.id', name: 'organization.legalBusinessName' },
