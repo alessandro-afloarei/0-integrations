@@ -68,6 +68,20 @@ test('a signed HEAD answered a length and no body reads its headers at once, and
     .toEqual([['HEAD', '/kit/a.txt', 0, EMPTY, true], ['GET', '/kit', 0, EMPTY, true]]);
 });
 
+// A server that writes bytes after a HEAD's headers, against the standard: they are no answer to the next request.
+test('a HEAD whose server writes a stray answer after its headers reads its headers, and the next request reads its own answer', async () => {
+  world.script(() => true, (_request, response) => {
+    response.writeHead(200, { 'content-length': '13' });
+    response.flushHeaders();
+    response.socket?.write(`HTTP/1.1 200 OK\r\ncontent-type: application/xml\r\ncontent-length: 40\r\n\r\n${page(object('stray', 1))}`);
+    response.end();
+  }, (_request, response) => { response.writeHead(200, { 'content-type': 'application/xml' }).end(page(object('a', 13))); });
+  const api = signedApi();
+  await expect(api.objects.get({ key: 'a.txt' })).resolves.toEqual({ 'content-length': 13 });
+  await expect(api.objects.list()).resolves.toEqual({ ListBucketResult: { Contents: [{ Key: 'a', Size: 13 }], IsTruncated: false } });
+  expect(world.seen.map(call => [call.method, new URL(call.url).pathname])).toEqual([['HEAD', '/kit/a.txt'], ['GET', '/kit']]);
+});
+
 test('an XML list whose Size is no canonical integer skips that record and reports it', async () => {
   const listed = defineProvider({ ...sized, paging: { token: { kind: 'cursor', next: 'ListBucketResult.NextContinuationToken', send: { query: 'continuation-token' } } },
     operations: { 'objects.list': { path: '/kit', paging: 'token', records: 'ListBucketResult.Contents',
