@@ -1,7 +1,7 @@
 # Providers
 
-Generated from `src/catalogue/` by `pnpm providers`: do not edit. 294 providers: 294 declared, 0 recorded;
-1613 typed operations; webhooks: basic 6, ed25519 1, hmac 93, standard 13, token 14. What waits is in the [waiting list](waiting-list.md).
+Generated from `src/catalogue/` by `pnpm providers`: do not edit. 295 providers: 295 declared, 0 recorded;
+1616 typed operations; webhooks: basic 6, ed25519 1, hmac 93, standard 13, token 14. What waits is in the [waiting list](waiting-list.md).
 
 | Provider | Categories | Sign-in | Operations | Webhook | Tier |
 |---|---|---|---|---|---|
@@ -256,6 +256,7 @@ Generated from `src/catalogue/` by `pnpm providers`: do not edit. 294 providers:
 | [Sprout Social](https://api.sproutsocial.com/docs/#accessing-the-apis) | marketing | key, token | profiles.list, publishingPosts.get, publishingPosts.create | — | declared |
 | [Square](https://developer.squareup.com/docs/oauth-api/overview) | finance, ecommerce | OAuth 2, key | customers.list, customers.get, customers.create, customers.update, invoices.list, invoices.get, payments.list, payments.get, subscriptions.search, subscriptions.get, items.list, orders.search, orders.get, locations.list, inventoryCounts.list | hmac | declared |
 | [Stripe](https://docs.stripe.com/api/authentication) | finance | key | customers.list, customers.get, customers.create, customers.update, invoices.list, invoices.get, invoices.create, charges.list, charges.get, subscriptions.list, subscriptions.get, products.list | hmac | declared |
+| [SumUp](https://developer.sumup.com/tools/authorization/oauth/) | ecommerce | OAuth 2, key | memberships.list, transactions.list, transactions.get | — | declared |
 | [Supabase Storage](https://supabase.com/docs/guides/api/api-keys) | storage | key | buckets.list, buckets.create, objects.list, objects.create, objects.download | — | declared |
 | [SurveyMonkey](https://api.surveymonkey.com/v3/docs) | marketing | OAuth 2 | surveys.list, surveys.get, responses.list, responses.get | hmac | declared |
 | [Tally](https://developers.tally.so/api-reference/api-keys) | marketing | key | forms.list, forms.get, submissions.list, submissions.get | — | declared |
