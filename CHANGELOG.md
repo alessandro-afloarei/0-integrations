@@ -17,12 +17,14 @@ Nothing here is released yet.
   `appKey`: customers, invoices, bills, the chart of accounts and items, read; Google Meet (meetings), its own entry on
   Google's sign-in: conference records and their recordings, read, with no revoke; Jira Service Management (support),
   its own entry beside Jira: customer requests and their comments, read; Postscript (marketing), on a shop's Private
-  API Key and the app's partner key as `appKey`: subscribers, read.
+  API Key and the app's partner key as `appKey`: subscribers, read; Shopify (ecommerce) and Visma e-conomic (finance),
+  as above.
 - The OAuth 2 sign-ins of Azure DevOps, Box, Brex, Bynder, Checkr, Deel, Deputy, Dropbox, Employment Hero, Everhour,
   Factorial, Fortnox, Frame.io, FreeAgent, FreshBooks, Front, Google (Gmail and Calendar), Google Cloud Storage, Google
   Drive, Greenhouse, Gusto, Help Scout, Kit, Lever, Mollie, Moneybird, Okta, OneDrive, Pydio Cells, Ramp, Remote, Sage
-  Accounting, Salesloft, Timely, Transloadit, TriNet, Webex, Xero, Yandex Disk, Zoho Books, Zoho Recruit and Zoho
-  WorkDrive carry a `help` line: what the consent reaches beyond the declared operations, or who may give it or connect.
+  Accounting, Salesloft, Timely, Transloadit, TriNet, Webex, Wistia, Xero, Yandex Disk, Zoho Books, Zoho Recruit and
+  Zoho WorkDrive carry a `help` line: what the consent reaches beyond the declared operations, or who may give it or
+  connect.
 - New: an operation may be a `HEAD` read, its result the answer's headers. New: an XML leaf or a header declared
   `'integer'` or `'boolean'` is read as one, canonical forms only. DigitalOcean Spaces reads an object's metadata
   (`objects.get`), and its sizes are integers and `IsTruncated` a boolean; a missing object answers `null`, and so does
