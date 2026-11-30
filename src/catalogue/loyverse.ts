@@ -18,18 +18,18 @@ export const loyverse = defineProvider({
   id: 'loyverse', name: 'Loyverse', docs,
   categories: ['ecommerce'],
   fields: [{ name: 'accessToken', title: 'Personal access token', secret: true,
-    help: 'For your own Loyverse account: a personal access token from the Access tokens page under Integrations in your Back Office. Loyverse says it gives unlimited access to the account: besides reading the merchant\'s details, stores, items, inventory, receipts and customers (their names, emails, phones and addresses), it creates sales receipts and refund receipts, changes inventory levels, uploads item images, and creates, changes and deletes items, variants, categories, modifiers, customers, discounts, taxes, suppliers, POS devices and webhooks. Loyverse prefers OAuth 2 for an app.' }],
+    help: 'For your own Loyverse account: a personal access token from the Access tokens page under Integrations in your Back Office. Loyverse says it gives unlimited access to the account: besides reading the merchant\'s details, stores, items, inventory, receipts (with masked card numbers), customers (their names, emails, phones and addresses) and employees (their names, emails and phones), it creates sales receipts and refund receipts, changes inventory levels, uploads and deletes item images, and creates, changes and deletes items, variants, categories, modifiers, customers, discounts, taxes, suppliers, POS devices and webhooks. Loyverse prefers OAuth 2 for an app.' }],
   // The permissions are written in upper case, as the scope table and the token answer write them.
   auth: [{ kind: 'oauth2', authorizeUrl: 'https://api.loyverse.com/oauth/authorize', tokenUrl: 'https://api.loyverse.com/oauth/token',
     authorizeParams: { response_type: 'code' },
-    help: 'The grant only reads: the merchant\'s details, stores, items, inventory levels, receipts and customers, with each customer\'s name, email, phone and address.' },
+    help: 'The grant only reads: the merchant\'s details, stores, items (with their categories, discounts and modifiers), inventory levels, receipts (with each card payment\'s masked card number) and customers, with each customer\'s name, email, phone and address.' },
   { kind: 'key' }],
   scopes: { default: ['MERCHANT_READ', 'STORES_READ', 'ITEMS_READ', 'INVENTORY_READ', 'RECEIPTS_READ', 'CUSTOMERS_READ'] },
   http: { baseUrl: 'https://api.loyverse.com/v1.0', retry: {} },
   errors: { detail: 'errors.0.code' },
   identify: { request: { path: '/merchant/' }, id: 'id', name: 'business_name' },
   // A webhook an OAuth 2 app makes is signed with its client secret: HMAC-SHA1 of the raw body, lowercase hex. A
-  // notification names no delivery id.
+  // notification names no delivery id. One a personal token made comes without `X-Loyverse-Signature`, and is refused.
   webhook: { kind: 'hmac', header: 'x-loyverse-signature', hash: 'sha1' },
   // "When the endpoint sends the final set of results, the response body will not include a cursor field".
   paging: { cursor: { kind: 'cursor', next: 'cursor', send: { query: 'cursor' } } },
