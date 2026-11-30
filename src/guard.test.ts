@@ -15,14 +15,17 @@ import { exchangeCode, refreshGrant, revokeGrant } from './oauth.js';
 // through a seam in this file only, for two names: `stand-in.test` is a TLS-free stand-in over `node:http` that dials
 // the local server and reports a public remote address, so fetch's behaviour can be read; `rebind.test` is real TLS
 // dialling 127.0.0.1 behind the guard's lookup, as a name rebound after its check would be.
-const { answers, lookup } = vi.hoisted(() => {
+const { answers, lookup, wire } = vi.hoisted(() => {
   const answers = new Map<string, { address: string; family: number }[]>();
   const lookup = vi.fn((host: string, _options: unknown, callback: (error: Error | null, addresses?: unknown) => void) => {
     const answer = answers.get(host);
     if (answer) callback(null, answer);
     else callback(Object.assign(new Error(`getaddrinfo ENOTFOUND ${host}`), { code: 'ENOTFOUND' }));
   });
-  return { answers, lookup };
+  /** The test each stand-in connection last carried a request for, by the client's local port: a request a timed-out
+   * test left on the wire reaches the server late, and is then not the next test's. */
+  const wire = { test: 0, ports: new Map<number | undefined, number>() };
+  return { answers, lookup, wire };
 });
 vi.mock('node:dns', () => ({ lookup }));
 vi.mock('node:https', async () => {
@@ -37,7 +40,12 @@ vi.mock('node:https', async () => {
     }
     if (url.hostname !== 'stand-in.test') return https.request(url, options);
     const outgoing = http.request({ ...options, agent: undefined, host: '127.0.0.1', port: url.port, path: url.pathname + url.search });
-    outgoing.on('socket', socket => Object.defineProperty(socket, 'remoteAddress', { get: () => '8.8.8.8', configurable: true }));
+    const sender = wire.test;
+    outgoing.on('socket', socket => {
+      Object.defineProperty(socket, 'remoteAddress', { get: () => '8.8.8.8', configurable: true });
+      const mark = () => { wire.ports.set(socket.localPort, sender); };
+      if (socket.localPort === undefined) socket.once('connect', mark); else mark();
+    });
     return outgoing;
   } };
 });
@@ -53,6 +61,7 @@ let hits = 0;
 /** When set, answers on a body's first chunk, before the rest is read; the rest then gets no second answer. */
 let early: ((response: ServerResponse, request: IncomingMessage) => void) | undefined;
 const server = createHttpServer((request, response) => {
+  if (wire.ports.get(request.socket.remotePort) !== wire.test) { request.socket.destroy(); return; }
   hits++;
   const chunks: Buffer[] = [];
   request.once('data', () => early?.(response, request));
@@ -70,6 +79,7 @@ beforeAll(async () => {
 });
 afterAll(() => { silent.close(); server.closeAllConnections(); server.close(); });
 beforeEach(() => {
+  wire.test += 1;
   seen.connections = 0;
   seen.bytes = 0;
   hits = 0;
@@ -369,8 +379,9 @@ describe('guardedFetch is fetch for what the engine sends', () => {
   });
 
   describe('through the engine', () => {
+    // Every case's budget fits a loaded machine sending megabytes; the hanging case sets its own short one.
     const standIn = () => defineProvider({ id: 'standin', name: 'Stand-in', auth: [{ kind: 'key' }],
-      fields: [{ name: 'apiKey', title: 'API key', secret: true }], http: { baseUrl: at, timeoutMs: 200, retry: {} } });
+      fields: [{ name: 'apiKey', title: 'API key', secret: true }], http: { baseUrl: at, timeoutMs: 10_000, retry: {} } });
 
     test('a read, a JSON write and a same-origin redirect', async () => {
       answer = (request, response, body) => {
@@ -395,7 +406,7 @@ describe('guardedFetch is fetch for what the engine sends', () => {
 
     test('the entry timeout aborts a hanging request as unavailable', async () => {
       answer = () => undefined;
-      const http = createClient(standIn(), { token: () => Promise.resolve('t'), fetch: guardedFetch });
+      const http = createClient(defineProvider({ ...standIn(), http: { baseUrl: at, timeoutMs: 200, retry: {} } }), { token: () => Promise.resolve('t'), fetch: guardedFetch });
       await expect(http.json('/hang', { method: 'POST' })).rejects.toEqual(new ProviderHttpError('unavailable', null));
     });
 
@@ -415,8 +426,7 @@ describe('guardedFetch is fetch for what the engine sends', () => {
     });
 
     test("an upload answered 401 before its end, the connection then closed, renews the token and sends the same bytes again: two token reads, two requests", async () => {
-      // The stand-in's 200 ms is a hanging call's budget: a loaded machine takes longer than that to send 8 MiB twice.
-      const entry = defineProvider({ ...standIn(), http: { baseUrl: at, timeoutMs: 10_000, retry: {} }, operations: { 'objects.create': { method: 'POST', kind: 'write', path: '/up/{name}', result: { id: 'string' },
+      const entry = defineProvider({ ...standIn(), operations: { 'objects.create': { method: 'POST', kind: 'write', path: '/up/{name}', result: { id: 'string' },
         params: { name: { in: 'path', type: 'string', required: true }, file: { in: 'body', type: 'bytes', required: true } } } } });
       const reads: (string | undefined)[] = [];
       const token = (rejected?: string) => { reads.push(rejected); return Promise.resolve(rejected === undefined ? 'stale' : 'fresh'); };
