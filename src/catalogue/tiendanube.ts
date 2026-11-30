@@ -37,7 +37,10 @@ export const tiendanube = defineProvider({
     'products.get': { docs: `${ref}/product`, path: '/products/{id}', params: id, result: product },
     // Order numbers are a number or a string in the page's samples: left out. A query matching more than 10,000
     // orders is refused with an error.
-    'orders.list': { docs: `${ref}/order`, path: '/orders', paging: 'link', params: perPage, result: [order] },
+    'orders.list': { docs: `${ref}/order`, path: '/orders', paging: 'link',
+      params: { created_at_min: { in: 'query', type: 'string', description: 'Orders created after this ISO 8601 date.' },
+        created_at_max: { in: 'query', type: 'string', description: 'Orders created before this ISO 8601 date.' }, ...perPage },
+      result: [order] },
     'orders.get': { docs: `${ref}/order`, path: '/orders/{id}', params: id, result: order },
     // Returns personal data: customers' names, emails and phones, behind `read_customers`; `identification` left out.
     'customers.list': { docs: `${ref}/customer`, path: '/customers', paging: 'link', params: perPage, result: [customer] },
