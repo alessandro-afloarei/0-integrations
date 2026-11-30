@@ -344,7 +344,7 @@ const WELL_FORMED_URLS = 'every URL a well-formed template (`hostPart`): `https:
 const HEADER_NAMES = "`http.headers` placeholders that name a plain field, a `save` key, `{clientId}` or `{appKey}` (never a secret field or `{token}`: a header's value is no credential, and an error may echo it; the app's own key is kept from every error)";
 const CLIENT_ID = "`{clientId}` on an `oauth2` sign-in only as whole path segments of its authorize URL, on a fixed host, or of a `client` revoke's URL (never a host, a query or part of a segment, and no `.` or `..` segment, raw or encoded, removes one), and no field or `save` key named `clientId` there: the app's client id fills it, never a value";
 const HEADER_PLACE = 'no templated `http.headers` value named, in any letter case, `authorization` (but `{appKey}` alone or after `Bearer`, as its own rule says), `proxy-authorization`, `cookie`, `host`, `content-type`, a header that frames or routes the request (`content-length`, `transfer-encoding`, `connection`, `upgrade`, `expect`, `keep-alive`, `te`, `trailer`, `proxy-connection`) or a sign-in\'s credential header';
-const APP_KEY = "`{appKey}`, the app's own key, only in an `http.headers` value or a `token` request's body value (never a URL, a base, a query, a path, a `send` or Basic), no field or `save` key named `appKey`, and in `authorization` only as `{appKey}` or `Bearer {appKey}` on an entry whose every sign-in sends its credential in another header (never OAuth 2, Basic or a signature)";
+const APP_KEY = "`{appKey}`, the app's own key, only in an `http.headers` value or a `token` request's body value (nowhere else in the entry: a URL, a base, a query, a path, a `send` or Basic, a GraphQL text, a field's default or choices, a `save` value, a fixed OAuth 2 value, a scope, an error rule's detail, a webhook's signed text), no field or `save` key named `appKey`, and in `authorization` only as `{appKey}` or `Bearer {appKey}` on an entry whose every sign-in sends its credential in another header (never OAuth 2, Basic or a signature)";
 const HEADER_SAVED_REVOKE = 'no `http.headers` value naming a `save` key beside a request revoke (the revoke after a failed identify has no saved value yet)';
 const NEAR_TYPE_NAME = 'no string literal that differs from a type name by its case or one edit (`strng`, `Integer`): write the type name, or another literal';
 const NULLABLE_LITERAL = 'no `nullable` on a parameter whose type is a literal (it would send `null` beside the one value): leave `nullable` out';
@@ -429,7 +429,9 @@ const runnable = {
     Object.values(entry.http.bases ?? {}).every(base => placeholders(base).length === 0),
   // A header is filled from what the connection keeps in plain view; a secret travels only through `send`.
   [HEADER_NAMES]: (entry: Entry) => headerReads(entry).every(name => ['clientId', 'appKey'].includes(name) || plainFields(entry).includes(name) || Object.hasOwn(entry.save ?? {}, name)),
-  [APP_KEY]: (entry: Entry) => appKeyPlaced(entry) && !operations(entry).some(op => 'path' in op && placeholders(op.path).includes('appKey')),
+  // The whole entry but its two places, as written: the table reads no getter.
+  [APP_KEY]: (entry: Entry) => appKeyPlaced(entry) && !JSON.stringify({ ...entry, http: { ...entry.http, headers: {} },
+    auth: entry.auth.map(auth => (auth.kind === 'token' ? { ...auth, request: { ...auth.request, body: {} } } : auth)) }).includes('{appKey}'),
   [CLIENT_ID]: (entry: Entry) => {
     if (entry.auth[0].kind !== 'oauth2') return true;
     const authorize = oauthUrls(entry)?.authorize;
@@ -1153,6 +1155,16 @@ test.each<[Rule, Entry]>([
     [{ auth: [{ kind: 'key', send: { header: 'x-api-key' } }, { kind: 'oauth2', authorizeUrl: 'https://k.test/authorize', tokenUrl: 'https://k.test/token' }],
       scopes: { default: [] }, http: { ...key.http, headers: { authorization: 'Bearer {appKey}' } } }],
     [{ ...tokened, auth: [{ ...tokened.auth[0], request: { ...tokened.auth[0].request, basic: ['{clientId}', '{appKey}'] } }], fields: [...tokened.fields] }],
+    // Anywhere else in the entry, filled or not: a GraphQL text, a field's default or choices, a `save` value, a fixed
+    // OAuth 2 value, a scope, an error rule's detail, a webhook's signed text.
+    [{ operations: { 'items.list': { docs: 'https://k.test/docs/items', graphql: 'query { items(app: "{appKey}") { id } }' } } }],
+    [{ fields: [secret, { name: 'region', title: 'Region', default: '{appKey}' }] }], [{ fields: [secret, { name: 'region', title: 'Region', choices: ['{appKey}'] }] }],
+    [{ save: { app: '{appKey}' }, identify: { request: { path: '/me' }, id: 'id' } }],
+    [{ ...oauth2, auth: [{ ...oauth2.auth[0], authorizeParams: { app: '{appKey}' } }], scopes: { default: [] } }],
+    [{ ...oauth2, auth: [{ ...oauth2.auth[0], exchangeParams: { app: '{appKey}' } }], scopes: { default: [] } }],
+    [{ ...oauth2, scopes: { default: ['{appKey}'] } }],
+    [{ errors: { rules: [{ when: { status: 400 }, code: 'request_failed', detail: '{appKey}' }] } }],
+    [{ webhook: { kind: 'hmac', header: 'x-signature', signed: '{appKey}.{body}' } }],
   ] as const).map(([part]): [Rule, Entry] => [APP_KEY, { ...key, auth: [{ kind: 'key', send: { header: 'x-api-key' } }], fields: [secret], ...part }]),
   ...(['authorization', 'proxy-authorization', 'cookie', 'host', 'content-type', 'x-api-key', 'content-length', 'transfer-encoding', 'connection',
     'upgrade', 'expect', 'keep-alive', 'te', 'trailer', 'proxy-connection', 'Content-Length', 'TE', 'X-Api-Key'] as const).map((name): [Rule, Entry] => [HEADER_PLACE,
