@@ -7,7 +7,7 @@ import { defineProvider } from '../catalogue.js';
 export const metabase = defineProvider({
   id: 'metabase', name: 'Metabase', docs: 'https://www.metabase.com/articles/set-up-metabase-from-code-with-the-api',
   categories: ['analytics'],
-  fields: [{ name: 'host', title: 'Metabase host', help: 'The host name of your Metabase, such as metabase.example.com.' },
+  fields: [{ name: 'host', title: 'Metabase host', help: 'The host name of your Metabase, such as metabase.example.com, without https://. If its HTTPS port (MB_JETTY_SSL_PORT) is not 443, add it (metabase.example.com:8443). Its HTTP port (MB_JETTY_PORT, 3000 by default) and any other plain HTTP server, or one with a certificate that is not publicly trusted, cannot connect.' },
     { name: 'username', title: 'Email' }, { name: 'password', title: 'Password', secret: true }],
   auth: [{ kind: 'token', send: { header: 'x-metabase-session' }, request: { url: 'https://{host}/api/session',
     json: true, token: 'id', body: { username: '{username}', password: '{password}' } } }],
