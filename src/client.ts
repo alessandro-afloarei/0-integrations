@@ -175,11 +175,11 @@ export function client<const E extends Entry>(entry: E, options: ClientOptions &
   const bases = new Map<string, string | undefined>();
   for (const [id, op] of operations) {
     bases.set(id, callBase(entry, op).baseUrl);
+    if (!headPlaced(op)) refuse(`head_unplaced: ${id}`);
     for (const [name, param] of Object.entries(op.params ?? {})) if (!placed(entry, op, name, param)) refuse(`param_unplaced: ${id} ${name}`);
     if (!jsonPlaced(op)) refuse(`json_unplaced: ${id}`);
     if (!bytesPlaced(op)) refuse(`bytes_unplaced: ${id}`);
     if (!multipartPlaced(op)) refuse(`multipart_unplaced: ${id}`);
-    if (!headPlaced(op)) refuse(`head_unplaced: ${id}`);
     // A download hands its 2xx over unread, so it has no empty 204 to read.
     if (op.noContent !== undefined && (!isRead(op) || op.result === undefined || op.result === 'bytes')) refuse(`no_content_unplaced: ${id}`);
   }

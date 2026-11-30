@@ -223,7 +223,7 @@ header parameter on GraphQL, `nullable`, not a scalar or named `content-type`, `
 (`param_unplaced: <id> <name>`), `json: true` on a GET, a GraphQL operation or one with a body or form parameter
 (`json_unplaced: <id>`), `'bytes'` other than a read's whole `result` (a download is a GET, or a POST declared `kind: 'read'`), or an upload on a paged operation (`bytes_unplaced: <id>`), `multipart` on a GET, a GraphQL or a paged
 operation, a read, or beside `json` or a body parameter (`multipart_unplaced: <id>`), `noContent` on an operation that is
-no read, has no `result` or is a download (`no_content_unplaced: <id>`), a `HEAD` operation that pages, has `records`,
+no read, has no `result` or is a download (`no_content_unplaced: <id>`), a `HEAD` operation that is GraphQL, pages, has `records`,
 `json`, `multipart`, a body or form parameter, or a `result` that is no flat object of lowercase header names, each a
 `'string'`, `'integer'` or `'boolean'`, or holds `set-cookie` (`head_unplaced: <id>`), a paging
 shape the entry does not declare (`paging_unknown: <name>`), `notFound` on a paged operation (`not_found_paged: <id>`), a `records` path that leads

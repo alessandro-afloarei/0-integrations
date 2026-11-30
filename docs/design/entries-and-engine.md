@@ -1044,7 +1044,7 @@ type Shape = 'string' | 'integer' | 'number' | 'boolean' | 'unknown' | 'bytes' |
 - A `HEAD` operation is a read whose answer is its headers: on a 2xx its `result` reads the answer's headers as one
   record of lowercase names to text, the body never read; its result is a flat object of header names
   (`content-length`, `etag`), each `'string'`, `'integer'` or `'boolean'`. An error is classified by its status, as a
-  bodiless answer is; `notFound: 'null'` answers a 404 with `null`. It never pages, and has no `records`, `json`,
+  bodiless answer is; `notFound: 'null'` answers a 404 with `null`. It is no GraphQL operation, never pages, and has no `records`, `json`,
   `multipart`, `body` or `form` parameter, and no `set-cookie` key (the table test refuses each, and `client()` refuses
   an app's own with `head_unplaced: <id>`). Like a GET it holds no body, and a same-origin 301, 302 or 303 is followed
   as a HEAD.
