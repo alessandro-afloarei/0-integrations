@@ -16,6 +16,7 @@ export const tigris = defineProvider({
   auth: [{ kind: 'key', send: { sigv4: { accessKey: '{accessKeyId}', region: 'auto', service: 's3' } } }],
   http: { baseUrl: 'https://{bucket}.t3.storage.dev', host: '*.t3.storage.dev', xml: true },
   identify: { request: { path: '/', query: { 'list-type': '2', 'max-keys': '1' } } },
+  errors: { detail: 'Error.Code' },
   paging: { token: { kind: 'cursor', next: 'ListBucketResult.NextContinuationToken', send: { query: 'continuation-token' } } },
   // The Authorization header a bucket's notifications send, "Bearer <token>" or "Basic <base64>" as set in the
   // Dashboard, compared whole; nothing is signed and no id dedupes a retry:
