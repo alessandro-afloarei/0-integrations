@@ -27,8 +27,9 @@ const me = await api.json('/users/me');
   client never does, so it needs the connection's `values` (a GitLab client given none would otherwise send a self-managed token to
   gitlab.com). A value the entry names that is missing, blank or neither a string nor a finite number is
   `TypeError('template_missing: <entry id> {<name>}')` before anything is sent (a base's value also before the token is
-  read). A base is filled and checked on the first request (see [catalogue](catalogue.md)), not when the client is
-  built.
+  read). The values are read once, when the client is built: an object the app changes later changes nothing the client
+  sends (`tokenSource` keeps its own copy the same way). A base is filled and checked on the first request (see
+  [catalogue](catalogue.md)), not when the client is built.
 - `baseUrl` replaces the entry's base, for a test server or another path or version on the provider's host: used as
   given, neither filled nor checked against `http.host`, but like every URL the library sends to it must parse and be
   https with no username or password, and for an entry whose host is templated it must keep the filled base's origin

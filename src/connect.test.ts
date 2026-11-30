@@ -828,7 +828,7 @@ describe("a sign-in's own part", () => {
     await expect(exchangeCode(oauthFirst, client, { code: 'c', redirectUri: callback, codeVerifier: 'v'.repeat(43), values, fetch: http.fetch }))
       .rejects.toThrow(refused);
     expect(() => consentUrl(oauthFirst, { ...start, scopes: [], codeChallenge: 'c', values })).toThrow(refused);
-    await expect(tokenSource(tokenFirst, { secret: { secret: 's' }, values, fetch: http.fetch })()).rejects.toThrow(refused);
+    expect(() => tokenSource(tokenFirst, { secret: { secret: 's' }, values, fetch: http.fetch })).toThrow(refused);
     expect(http.calls).toEqual([]);
   });
 
@@ -879,7 +879,7 @@ describe("a sign-in's own part", () => {
     let reads = 0;
     const secret = { get clientSecret() { reads++; return 's'; } };
     const values = { accountId: 'a', clientId: 'c', host: 'evil.test' } as unknown as { accountId: string; clientId: string };
-    await expect(tokenSource(zoom, { secret, values, fetch: http.fetch })()).rejects.toThrow(new TypeError('value_undeclared: zoom host'));
+    expect(() => tokenSource(zoom, { secret, values, fetch: http.fetch })).toThrow(new TypeError('value_undeclared: zoom host'));
     await expect(finishConnect(zoom, { secret, values, fetch: http.fetch })).rejects.toThrow(new TypeError('value_undeclared: zoom host'));
     expect([reads, http.calls]).toEqual([0, []]);
   });
@@ -950,7 +950,7 @@ describe("a sign-in's own part", () => {
           fields: [{ name: 'host', title: 'Host' }, { name: 'secret', title: 'Secret', secret: true }], http: { baseUrl: 'https://{host}/api', host: '*' } }] }), 'token');
     const http = anything();
     await expect(finishConnect(split, { secret: { secret: 's' }, values: { host: 'h.test' }, fetch: http.fetch })).rejects.toThrow(new TypeError('host_split: split'));
-    await expect(tokenSource(split, { secret: { secret: 's' }, values: { host: 'h.test' }, fetch: http.fetch })()).rejects.toThrow(new TypeError('host_split: split'));
+    expect(() => tokenSource(split, { secret: { secret: 's' }, values: { host: 'h.test' }, fetch: http.fetch })).toThrow(new TypeError('host_split: split'));
     expect(http.calls).toEqual([]);
   });
 });

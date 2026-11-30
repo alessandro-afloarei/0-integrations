@@ -191,7 +191,7 @@ const cases: Case[] = [
   { name: 'a call, with headers, a JSON body and a credential value', run: call(keyed, { values: { region: 'eu' }, headers: { 'x-app': 'one' } }, '/a',
     { method: 'POST', headers: { 'x-call': 'v' }, json: { name: 'n', list: [1, 2] } }) },
   { name: 'a call whose headers are read through a getter', run: call(keyed, { values: { region: 'eu' } }, '/a', { get headers() { return { 'x-call': 'v' }; } }) },
-  { name: 'a hook or caller that changes a header and a credential value between two calls: the second sends the new ones', run: async w => {
+  { name: 'a hook or caller that changes a header and a credential value between two calls: the second sends the new header, the value as the client was built', run: async w => {
     const values = { region: 'eu' };
     const headers = { 'x-app': 'one' };
     const sent: string[][] = [];
@@ -201,7 +201,7 @@ const cases: Case[] = [
     w.phase();
     await api.request('/b', {});
     return sent;
-  }, check: result => { expect(result).toEqual([['K eu tok', 'one'], ['K us tok', 'two']]); } },
+  }, check: result => { expect(result).toEqual([['K eu tok', 'one'], ['K eu tok', 'two']]); } },
   { name: 'an operation, its arguments nested', run: async w => (built(w, keyed, { values: { region: 'eu' } }) as unknown as Api)
     .items.create(w.wrap({ item: { name: 'n', tags: ['a', 'b'] } }, 'args')) },
   { name: 'an operation given an argument its shape refuses', run: async w => (built(w, keyed, { values: { region: 'eu' } }) as unknown as Api)
@@ -456,6 +456,62 @@ describe("a client's own `timeoutMs`", () => {
   });
 });
 
+describe('a client and its token source keep the values they were built with', () => {
+  /** A `token` sign-in on the person's own server, as Seafile's: the password asks for a token on the host it fills. */
+  const served = defineProvider({ id: 'served', name: 'Served', fields: [{ name: 'server', title: 'Server' }, { name: 'username', title: 'Email' },
+    { name: 'password', title: 'Password', secret: true }],
+  auth: [{ kind: 'token', request: { url: 'https://{server}/auth-token/', json: true, token: 'token', body: { username: '{username}', password: '{password}' } } }],
+  http: { baseUrl: 'https://{server}', host: '*' } });
+  /** Every request's host and what it carried: the token request the password, a call its token; a call's first attempt
+   * after `revoke` is refused, as a server that revoked its tokens answers. */
+  const server = () => {
+    const seen: string[] = [];
+    let issued = 0;
+    let revoked = false;
+    const fetch = (async (input: string | Request, init?: RequestInit) => {
+      const request = new Request(input, init);
+      const { host, pathname } = new URL(request.url);
+      if (pathname === '/auth-token/') {
+        seen.push(`${host} password ${String((await request.json() as { password?: unknown }).password)}`);
+        issued += 1;
+        return Response.json({ token: `tok-${String(issued)}@${host}` });
+      }
+      const token = request.headers.get('authorization') ?? '';
+      seen.push(`${host} ${token}`);
+      if (revoked && token.endsWith('tok-1@a.served.test')) return Response.json({}, { status: 401 });
+      return Response.json({});
+    }) as typeof globalThis.fetch;
+    return { seen, fetch, revoke: () => { revoked = true; } };
+  };
+
+  it.each(['before', 'after'] as const)('hostile: values the app changes %s the first call send every request, the renewal\'s password included, to the host built with: three token requests at most, all on it', async when => {
+    const world = server();
+    const values = { server: 'a.served.test', username: 'me@a.test' };
+    const token = tokenSource(served, { secret: { password: 'pw' }, values, fetch: world.fetch });
+    const api = client(served, { token, values, fetch: world.fetch });
+    if (when === 'before') values.server = 'b.served.test';
+    await api.request('/me');
+    values.server = 'b.served.test';
+    world.revoke();
+    await api.request('/me');
+    expect(world.seen.filter(line => !line.startsWith('a.served.test '))).toEqual([]);
+    expect(world.seen).toEqual(['a.served.test password pw', 'a.served.test Bearer tok-1@a.served.test', 'a.served.test Bearer tok-1@a.served.test',
+      'a.served.test password pw', 'a.served.test Bearer tok-2@a.served.test']);
+  });
+
+  it.each(['before', 'after'] as const)('hostile: an OAuth 2 client whose values the app changes %s the first call sends every call, and its credential value, as built: two requests', async when => {
+    const sent: string[] = [];
+    const fetch = ((input: Request) => { sent.push(`${new URL(input.url).host} ${input.headers.get('authorization') ?? ''}`); return Promise.resolve(Response.json({})); }) as typeof globalThis.fetch;
+    const values = { sub: 'one' };
+    const api = client(requesting, { token: 'tok', clientId: 'c', values, fetch });
+    if (when === 'before') values.sub = 'two';
+    await api.request('/me');
+    values.sub = 'two';
+    await api.request('/me');
+    expect(sent).toEqual(['one.hosted.test R one tok', 'one.hosted.test R one tok']);
+  });
+});
+
 describe('what a step sends is what it read once, and checked, before a secret', () => {
   const answering = () => fakeFetch([{ url: /./u, respond: () => Response.json({ id: 'x', access_token: 'a', refresh_token: 'r', token_type: 'bearer' }) }]);
   const counting = () => {
@@ -463,7 +519,7 @@ describe('what a step sends is what it read once, and checked, before a secret',
     return { reads, token: () => { reads.token += 1; return Promise.resolve('tok'); } };
   };
 
-  it('two calls on one client, a header and a credential value changed between them: the second sends the new ones, one token read and two requests', async () => {
+  it('two calls on one client, a header and a credential value changed between them: the second sends the new header and the value as built, one token read and two requests', async () => {
     const http = answering();
     const { reads, token } = counting();
     const values = { region: 'eu' };
@@ -474,7 +530,7 @@ describe('what a step sends is what it read once, and checked, before a secret',
     headers['x-app'] = 'two';
     await api.request('/b');
     expect({ ...reads, requests: http.calls.length, sent: http.calls.map(sent => [sent.headers['x-auth'], sent.headers['x-app'], sent.headers['x-region']]) })
-      .toEqual({ token: 1, requests: 2, sent: [['K eu tok', 'one', 'eu'], ['K us tok', 'two', 'us']] });
+      .toEqual({ token: 1, requests: 2, sent: [['K eu tok', 'one', 'eu'], ['K eu tok', 'two', 'eu']] });
   });
 
   it("a signed HEAD given the app's content-length 5 sends no body and no content-length, signed over the empty payload's hash: one secret read and one request", async () => {
@@ -579,16 +635,17 @@ describe('what a step sends is what it read once, and checked, before a secret',
     expect({ secret, requests: http.calls.length }).toEqual({ secret: 1, requests: 1 });
   });
 
-  it('hostile: a call its headers refuse leaves no base behind: zero token reads and zero requests, then the corrected call goes to the corrected host, one and one', async () => {
+  it('hostile: a call its values refuse is refused again whatever the app then changes: the client keeps the values it was built with, zero token reads and zero requests; a client built with corrected values sends, one and one', async () => {
     const http = answering();
     const { reads, token } = counting();
     const values = { sub: 'first', region: 'e\r\nu' };
     const api = client(regional, { token, values, fetch: http.fetch });
     await expect(api.request('/a')).rejects.toThrow(new TypeError('header_value_invalid: regional {region}'));
-    const refused = { ...reads, requests: http.calls.length };
     values.sub = 'second';
     values.region = 'eu';
-    await api.request('/a');
+    await expect(api.request('/a')).rejects.toThrow(new TypeError('header_value_invalid: regional {region}'));
+    const refused = { ...reads, requests: http.calls.length };
+    await client(regional, { token, values, fetch: http.fetch }).request('/a');
     expect({ refused, ...reads, requests: http.calls.length, sent: http.calls.map(sent => sent.url) })
       .toEqual({ refused: { token: 0, requests: 0 }, token: 1, requests: 1, sent: ['https://second.regional.test/a'] });
   });

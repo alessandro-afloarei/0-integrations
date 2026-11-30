@@ -457,9 +457,12 @@ export async function requestToken(entry: Entry, input: TokenInput): Promise<{ t
 export function tokenSource<const E extends Entry>(entry: E, input: Omit<TokenInput, 'values'> & ValuesOption<Kept<E>>): (rejected?: string) => Promise<string> {
   let kept: Promise<{ token: string; expiresAt: number | null }> | undefined;
   let settled = false;
+  // The values as built, as `client()` keeps its own copy, so a renewal goes to the host the calls go to; the rest of the
+  // input is read through to `input` at each request, as before.
+  const fixed = Object.create(input, { values: { value: readValues(entry, input.values) } }) as TokenInput;
   const request = () => {
     settled = false;
-    const pending = requestToken(entry, input).then(answer => { if (kept === pending) settled = true; return answer; },
+    const pending = requestToken(entry, fixed).then(answer => { if (kept === pending) settled = true; return answer; },
       (error: unknown) => { if (kept === pending) kept = undefined; throw error; });
     return (kept = pending);
   };

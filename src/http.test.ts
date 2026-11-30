@@ -1609,7 +1609,7 @@ test.each<[string, Entry]>([
   const refused = new TypeError('host_split: named');
   const values = { host: 'a.named.test' };
   await expect(finishConnect(tokened, { secret: { secret: 's' }, fetch: fake.fetch })).rejects.toThrow(refused);
-  await expect(tokenSource(tokened, { secret: { secret: 's' }, values, fetch: fake.fetch })()).rejects.toThrow(refused);
+  expect(() => tokenSource(tokened, { secret: { secret: 's' }, values, fetch: fake.fetch })).toThrow(refused);
   expect(() => client(tokened, { token: 't', values, fetch: fake.fetch })).toThrow(refused);
   expect(fake.calls).toEqual([]);
 });

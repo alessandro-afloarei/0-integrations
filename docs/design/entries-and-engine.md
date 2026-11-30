@@ -263,8 +263,10 @@ placeholder in its host needs no `http.host`. Jira's is the first: `baseUrl:
   checked as a `{clientId}` template checks it wherever it is sent: a blank one is `template_missing`. An exchange's
   redirect URI that is no string, or blank, is `redirect_uri_required` at its top, and its form is built before the
   client secret is read. A paged walk is one call, every page sent from its one copy: its JSON body the bytes a call
-  sends, a body cursor written beside the text of every other value. A client keeps only the base of its first call
-  whose checks pass, so a value or a header an app changes between two calls goes with the second.
+  sends, a body cursor written beside the text of every other value. A client keeps the values it was built with, each
+  read once then, as a token source keeps its own: a value an app changes later goes with no call and no renewal, so a
+  renewal's secret never goes to another host than the calls; a header an app changes between two calls goes with the
+  second. A client keeps the base of its first call whose checks pass.
 - **A value the callback carries.** On an entry whose one sign-in is OAuth 2, `save: { realmId: 'callback.realmId' }`
   keeps the redirect's `realmId` (QuickBooks') and fills the base's `{realmId}`, a path segment. `save` keeps it under
   the parameter's own name. Its placeholder occurs once in the base, as one whole segment of its path: never in a
@@ -560,9 +562,10 @@ type TokenRequest = { url: Template; body: Record<string, Template>; json?: true
     call requests a new one; nothing renews by itself), concurrent calls share one
     request, and a failed request is not kept. It applies no field's `default`, so an app passes it, and `client`, the
     connection's `values` as `finishConnect` returned them: required for an entry with a plain field that is not
-    optional, optional with only optional fields or saved keys, empty with neither. Each token request reads only the
-    declared plain and saved values, each once,
-    and checks every URL of the entry, its headers and its credential template with them before a secret is read (a
+    optional, optional with only optional fields or saved keys, empty with neither. It reads only the declared plain
+    and saved values, each once, when it is built (a value it does not declare refused then, as `client()` refuses it),
+    and each token request checks every URL of the entry, its headers and its credential template with them before a
+    secret is read (a
     kept segment `..`, or a kept value of another type, is refused there, the token never requested: a stand-in takes
     the place only of a saved value not given); a secret field's name in `values` is never read.
   - `startConnect` returns the form. `finishConnect(entry, { secret, values?, fetch? })` reads the fields as a key

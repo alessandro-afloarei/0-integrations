@@ -5,6 +5,9 @@
 Nothing here is released yet.
 
 - New: `client(entry, { timeoutMs })` sets each attempt's timeout for that client.
+- Breaking: `client()` and `tokenSource()` each read the connection's `values` once, when built: an object the app
+  changes later changes nothing either sends, so a renewal's secret never goes to a host the calls do not use. A value
+  `tokenSource` does not declare is refused when it is built.
 - New: a signed entry may declare a download (`result: 'bytes'`); DigitalOcean Spaces downloads an object.
 - Changed: the derived fake names an uploaded object by its path values and the query values its operation does not
   fix, and an upload that names none is what a download of an unnamed object reads. Google Drive uploads a file
