@@ -21,7 +21,6 @@ export type GoogleFakeData = {
 const GMAIL = google.http.baseUrl;
 const AUTHORIZE = google.auth[0].authorizeUrl;
 const TOKEN = google.auth[0].tokenUrl;
-const REVOKE = google.revoke.url;
 const SCOPES = google.scopes.default;
 const LABELS: Record<string, string> = { inbox: 'INBOX', sent: 'SENT', drafts: 'DRAFT', trash: 'TRASH', spam: 'SPAM' };
 const RESPONSES = { yes: 'accepted', no: 'declined', maybe: 'tentative', noreply: 'needsAction' } as const;
@@ -179,17 +178,6 @@ export function fakeGoogle(data: GoogleFakeData): Route[] {
         return address === undefined ? invalidGrant() : tokenAnswer(address, refresh, false);
       }
       return Response.json({ error: 'unsupported_grant_type' }, { status: 400 });
-    } },
-    { method: 'POST', url: REVOKE, async respond(request) {
-      const token = new URLSearchParams(await request.text()).get('token') ?? '';
-      const refresh = refreshTokens.has(token) ? token : accessTokens.get(token)?.refresh ?? null;
-      if (refresh === null || !refreshTokens.has(refresh)) {
-        return Response.json({ error: 'invalid_token', error_description: 'Token expired or revoked' }, { status: 400 });
-      }
-      // Revoking the grant ends its refresh token and every access token it gave.
-      refreshTokens.delete(refresh);
-      for (const [access, held] of accessTokens) if (held.refresh === refresh) accessTokens.delete(access);
-      return Response.json({});
     } },
     api(GMAIL, /^\/users\/me\/profile$/u, mailbox => Response.json({ emailAddress: mailbox.address,
       messagesTotal: mailbox.emails.length, threadsTotal: new Set(mailbox.emails.map(email => email.thread_id)).size, historyId: '1' })),
