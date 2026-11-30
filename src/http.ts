@@ -318,9 +318,12 @@ export function filledBase(entry: Entry, values: Values, baseUrl = entry.http.ba
     // A named host may be an https origin (Pipedrive's `api_domain`): its host, checked as a typed one, is the rest.
     const value = named && typeof given === 'string' ? /^https:\/\/([^/]*)\/?$/u.exec(given)?.[1] ?? given : given;
     // The URL parser lowercases a name before `http.host` reads it: only the choices refuse `API.EU.INTERCOM.IO`.
-    const choices = entry.fields?.find(field => field.name === name)?.choices;
-    // A typed host (the whole host, `http.host: '*'`) alone may add a port and a path prefix: `name[:port][/segment…]`.
-    const site = host === '*' && head === `https://{${name}}` && !named && !Array.isArray(choices) ? SITE.exec(String(value)) : null;
+    const field = entry.fields?.find(each => each.name === name);
+    const choices = field?.choices;
+    // A typed host (the whole host, `http.host: '*'`, a plain field the person types that no `save` key shares, so never
+    // a value an answer gave) alone may add a port and a path prefix: `name[:port][/segment…]`.
+    const site = host === '*' && head === `https://{${name}}` && field !== undefined && field.secret !== true
+      && !Object.hasOwn(entry.save ?? {}, name) && !Array.isArray(choices) ? SITE.exec(String(value)) : null;
     const port = Number(site?.[1] ?? 0);
     if (value !== undefined && (site === null ? !BASE_VALUE.test(String(value)) : port > 65535 || REFUSED_PORTS.has(port))) throw invalid(name);
     // A named host is never a host a field chooses (Zoho's accounts hosts): the access token never goes to a sign-in host.

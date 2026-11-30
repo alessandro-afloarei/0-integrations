@@ -1163,24 +1163,29 @@ describe('a typed host may carry a port and a path prefix: `name[:port][/segment
     636, 989, 990, 993, 995, 1719, 1720, 1723, 2049, 3659, 4045, 4190, 5060, 5061, 6000, 6566, 6665, 6666, 6667, 6668, 6669, 6679, 6697, 10080]);
   const port = (text: string) => /^[1-9][0-9]*$/u.test(text) && Number(text) <= 65535 && !REFUSED.has(Number(text));
   const segment = (text: string) => /^[A-Za-z0-9._~-]+$/u.test(text) && text !== '.' && text !== '..';
+  /** The same whole host as it arrives otherwise: from `save` alone (identify's answer), and from a field a `save` key
+   * shares. Neither takes a port or a prefix. */
+  const both = defineProvider({ ...site, identify: { request: { path: '/me' } }, save: { host: 'host' } });
+  const arrived = [defineProvider({ ...both, fields: [site.fields[1]] }), both];
   /** The URL the engine fills from a value, or undefined when it refuses the value, and only as `base_value_invalid`. */
-  const sent = (value: string) => {
+  const sent = (value: string, entry: Entry = site) => {
     try {
-      return new URL(filledBase(site, { host: value }));
+      return new URL(filledBase(entry, { host: value }));
     } catch (error) {
       if ((error as Error).message !== 'base_value_invalid: site {host}') throw error;
       return undefined;
     }
   };
 
-  test("every digit string of up to six digits after `h:`, and each of those up to four digits long with a hostile character at each place: exactly the canonical ports 1 to 65535 but 443 and the bad ports, each sent as written: zero mismatches", () => {
+  test("every digit string of up to six digits after `h:`, and each of those up to four digits long with a hostile character at each place: exactly the canonical ports 1 to 65535 but 443 and the bad ports, each sent as written, and every one refused where `save` fills the host: zero mismatches", () => {
     const hostile = ['+', '-', '.', 'e', 'E', ' ', '\t', '%', '/', '?', '#', '@', '\\', '[', ']', ':', '\uFF11', '\u0663'];
     const mismatches: string[] = [];
     const check = (text: string) => {
       const [first = '', ...rest] = text.split('/');
       const expected = port(first) && rest.every(segment);
       const url = sent(`h:${text}`);
-      if ((url !== undefined) !== expected || (url !== undefined && (url.port !== first || url.pathname !== `${rest.map(part => `/${part}`).join('')}/api`))) mismatches.push(text);
+      if ((url !== undefined) !== expected || (url !== undefined && (url.port !== first || url.pathname !== `${rest.map(part => `/${part}`).join('')}/api`))
+        || arrived.some(entry => sent(`h:${text}`, entry) !== undefined)) mismatches.push(text);
     };
     let checked = 0;
     for (let length = 0; length <= 6; length++) {
@@ -1195,13 +1200,14 @@ describe('a typed host may carry a port and a path prefix: `name[:port][/segment
     expect({ checked, mismatches }).toEqual({ checked: 1_111_111 + 18 * (1 + 2 * 10 + 3 * 100 + 4 * 1000 + 5 * 10000), mismatches: [] });
   }, 120_000);
 
-  test('every value of up to three ASCII characters after `example.com/`: accepted exactly when each segment is plain (letters, digits, `-`, `.`, `_`, `~`, never `.` or `..`), and then sent as written: zero mismatches', () => {
+  test('every value of up to three ASCII characters after `example.com/`: accepted exactly when each segment is plain (letters, digits, `-`, `.`, `_`, `~`, never `.` or `..`), and then sent as written, and every one refused where `save` fills the host: zero mismatches', () => {
     const mismatches: string[] = [];
     let checked = 0;
     const check = (rest: string) => {
       const url = sent(`example.com/${rest}`);
       const expected = rest.split('/').every(segment);
-      if ((url !== undefined) !== expected || (url !== undefined && (url.host !== 'example.com' || url.pathname !== `/${rest}/api`))) mismatches.push(rest);
+      if ((url !== undefined) !== expected || (url !== undefined && (url.host !== 'example.com' || url.pathname !== `/${rest}/api`))
+        || arrived.some(entry => sent(`example.com/${rest}`, entry) !== undefined)) mismatches.push(rest);
       checked++;
     };
     const ascii = Array.from({ length: 128 }, (_, code) => String.fromCharCode(code));
@@ -1258,6 +1264,34 @@ describe('a typed host may carry a port and a path prefix: `name[:port][/segment
       await expect(fake.client.json('/a')).rejects.toThrow(new TypeError('base_value_invalid: site {host}'));
       expect({ tokenReads: fake.token.mock.calls.length, requests: fake.calls.length }).toEqual({ tokenReads: 0, requests: 0 });
     });
+
+  /** A whole host on `*` that `save` alone fills (a value the connect kept, not a field the person types). */
+  const kept = defineProvider({ id: 'kept', name: 'Kept', fields: [{ name: 'domain', title: 'Domain' }, { name: 'apiKey', title: 'Key', secret: true }],
+    auth: [{ kind: 'key' }], http: { baseUrl: 'https://{site}/api', host: '*' }, identify: { id: 'connection.domain' }, save: { site: 'connection.domain' } });
+
+  test.each(['h.example.test:8443', 'h.example.test/kit', 'h.example.test:8443/kit'])(
+    'a port or a prefix (%j) on a whole host only `save` fills is base_value_invalid on a finished connect\'s client, refused with zero secret reads and zero requests', async value => {
+      const fake = fakeFetch([{ url: /./u, respond: ok }]);
+      const { values } = await finishConnect(kept, { secret: { apiKey: 'k' }, values: { domain: value }, fetch: fake.fetch });
+      expect(values).toEqual({ domain: value, site: value });
+      const token = vi.fn<() => Promise<string>>().mockResolvedValue('t');
+      await expect(client(kept, { token, values, fetch: fake.fetch }).request('/a')).rejects.toThrow(new TypeError('base_value_invalid: kept {site}'));
+      expect({ tokenReads: token.mock.calls.length, requests: fake.calls.length }).toEqual({ tokenReads: 0, requests: 0 });
+    });
+
+  test('a whole host that is both a field and a `save` key keeps the typed value over the answer\'s, and takes neither a port nor a prefix, refused with zero secret reads and zero requests; a name alone is sent', async () => {
+    const answer = fakeFetch([{ url: /./u, respond: () => Response.json({ host: 'answer.example.test' }) }]);
+    const { values } = await finishConnect(both, { secret: { apiKey: 'k' }, values: { host: 'typed.example.test' }, fetch: answer.fetch });
+    expect([values, answer.calls.map(call => call.url)]).toEqual([{ host: 'typed.example.test' }, ['https://typed.example.test/api/me']]);
+    for (const host of ['h.example.test:8443', 'h.example.test/kit']) {
+      const fake = filled(both, { host });
+      await expect(fake.client.json('/a')).rejects.toThrow(new TypeError('base_value_invalid: site {host}'));
+      expect({ tokenReads: fake.token.mock.calls.length, requests: fake.calls.length }).toEqual({ tokenReads: 0, requests: 0 });
+    }
+    const fake = filled(both, { host: 'h.example.test' });
+    await fake.client.json('/a');
+    expect(fake.calls.map(call => call.url)).toEqual(['https://h.example.test/api/a']);
+  });
 
   test("an app's own base on another port of the typed host's name is base_host_refused, refused with zero secret reads and zero requests", async () => {
     const fake = fakeFetch([{ url: /https:/, respond: ok }]);

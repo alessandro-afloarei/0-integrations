@@ -126,7 +126,10 @@ const typedOauth = defineProvider({ id: 'typed', name: 'Typed', scopes: { defaul
 const typedToken = defineProvider({ id: 'typed', name: 'Typed', fields: [{ name: 'server', title: 'Server' }, { name: 'password', title: 'Password', secret: true }],
   auth: [{ kind: 'token', request: { url: 'https://{server}/api2/auth-token/', body: { password: '{password}' } } }],
   http: { baseUrl: 'https://{server}/api2', host: '*' }, identify: { request: { path: '/me' }, id: 'id' } });
-const PORT_REFUSED = /base_value_invalid: typed \{(host|server)\}/u;
+/** A whole host on `*` that `save` alone fills (a value the connect kept), never a field the person types. */
+const typedSaved = defineProvider({ id: 'typed', name: 'Typed', fields: [{ name: 'domain', title: 'Domain' }, { name: 'apiKey', title: 'Key', secret: true }],
+  auth: [{ kind: 'key' }], http: { baseUrl: 'https://{site}/api', host: '*' }, identify: { id: 'connection.domain' }, save: { site: 'connection.domain' } });
+const PORT_REFUSED = /base_value_invalid: typed \{(host|server|site)\}/u;
 
 const signedFields = [{ name: 'region', title: 'Region' }, { name: 'accessKeyId', title: 'Access key' }, { name: 'secretAccessKey', title: 'Secret key', secret: true }] as const;
 const signed = defineProvider({ id: 'signed', name: 'Signed', fields: signedFields,
@@ -420,6 +423,8 @@ const cases: Case[] = [
   ...['h:443', 'h:0', 'h:65536', 'h:08443', 'h:1:2', ':8443', 'h:25', 'h/..', 'h/%2e%2e', 'h/a?b', 'h/a#b', 'h/a\\b', 'h//a', 'h/a/', 'h/\u00E9'].map((host): Case => ({
     name: `a call on a typed host given ${JSON.stringify(host)}`, run: call(typedKey, { values: { host } }), refused: PORT_REFUSED })),
   { name: 'a call on a typed host with a port and a prefix', run: call(typedKey, { values: { host: 'h.typed.test:8443/kit' } }) },
+  ...['h.typed.test:8443', 'h.typed.test/kit'].map((site): Case => ({ name: `a call on a whole host only \`save\` fills given ${JSON.stringify(site)}`,
+    run: call(typedSaved, { values: { site } }), refused: PORT_REFUSED })),
   { name: 'a call on a typed host given a blocked address with a port', refused: /request_failed address_blocked/u,
     run: w => built(w, typedKey, { values: { host: '127.0.0.1:8443' } }).request('/a', {})
       .catch((error: unknown) => { throw new Error(`${(error as Error).message} ${String((error as ProviderHttpError).detail)}`); }) },

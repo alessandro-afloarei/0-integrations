@@ -223,8 +223,8 @@ placeholder in its host needs no `http.host`. Jira's is the first: `baseUrl:
   stand in the authority, so the host the parser reads is that host part, filled. An entry with any other declared URL
   is `base_host_refused` before anything is sent, on every path (`checkHosts`, which then runs `hostSplit`), and the
   table refuses it.
-- A typed host (a declared URL's whole host, one placeholder, `http.host: '*'`) may carry a port and a path prefix:
-  `name[:port][/segment…]`. The port is `1` to `65535`, written without a leading zero, never `443` (the URL parser
+- A typed host (a declared URL's whole host, one placeholder of a plain field the person types and no `save` key,
+  `http.host: '*'`) may carry a port and a path prefix: `name[:port][/segment…]`. The port is `1` to `65535`, written without a leading zero, never `443` (the URL parser
   drops it, so `name:443` and `name` would be two spellings of one origin), and never one of the Fetch standard's bad
   ports. The prefix is one or more segments of ASCII letters, digits, `-`, `.`, `_` and `~`, none `.` or `..`, with no
   `%`, `?`, `#`, `@`, `\`, empty segment or trailing `/`; it goes before the path of every URL the host fills, the
@@ -232,9 +232,10 @@ placeholder in its host needs no `http.host`. Jira's is the first: `baseUrl:
   - The port is part of the origin: the credential goes to that origin alone, a redirect to the same name on another
     port is another origin, and a next link must be on it. The prefix is no boundary: the credential goes to the
     origin, as the web treats one, so two apps under two prefixes of one origin are one trust domain.
-  - A host the entry wrote, a chosen host, a named host and a placeholder composed into a host take no port and no
-    prefix (`base_value_invalid`): a provider's own cloud is reached on 443. The address guard reads the name alone; a
-    port never lets a blocked address through. A catalogue entry's URL holds no literal port.
+  - A host the entry wrote, a chosen host, a named host, a value `save` fills (an answer never chooses a port or a
+    path) and a placeholder composed into a host take no port and no prefix (`base_value_invalid`): a provider's own
+    cloud is reached on 443. The address guard reads the name alone; a port never lets a blocked address through. A
+    catalogue entry's URL holds no literal port.
 - `host: '*'` is a host the person types (GitLab's own server). It is allowed only on a base whose whole host is one
   placeholder, never in a list (the table refuses it there, and the engine matches no host with it), and the entry is
   reached through the address guard below. A filled host that is a blocked address (`127.0.0.1`, `2130706433`) is
