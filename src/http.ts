@@ -747,6 +747,8 @@ export function createClient(entry: Entry, input: HttpOptions, beforeSave = fals
         throw new ProviderHttpError('unavailable', null);
       }
       if ('answer' in hop) return hop.answer;
+      // What its fetch resolved with that is no answer is the engine's own error, as on every call (no rejection is one).
+      if (hop.error instanceof ProviderHttpError && hop.error.code === 'invalid_response' && hop.error.status === null) throw hop.error;
       const reason = rejections.get(hop.error as object);
       if (refused(reason)) throw reason;
       throw new ProviderHttpError('request_failed', null, 'redirect_host_answered');
