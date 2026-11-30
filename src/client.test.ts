@@ -1547,3 +1547,12 @@ test("a HEAD sends no framing header: an app's or a call's content-length and tr
   expect(fake.calls.map(call => [call.method, call.headers['content-length'], call.headers['transfer-encoding'], call.bytes.length]))
     .toEqual([['HEAD', undefined, undefined, 0], ['HEAD', undefined, undefined, 0]]);
 });
+
+test('a records list is optional or required as its declared key reads it, a key holding a dot included', async () => {
+  // One key `a.items?`: a page without it has no records.
+  expect(await sparseWalk('a.items', { 'a.items?': [{ id: 'string' }], 'nextPageToken?': 'string' }, 'cursor', [['t', { 'a.items': [{ id: 'a' }] }], [undefined, {}]]))
+    .toEqual([[{ id: 'a' }], undefined, 2]);
+  // A required `a.items` beside a nested `a: { items? }`: the required key is the list, and a page without it is malformed.
+  expect(await sparseWalk('a.items', { 'a.items': [{ id: 'string' }], 'a?': { 'items?': [{ id: 'string' }] }, 'nextPageToken?': 'string' }, 'cursor',
+    [['t', { 'a.items': [{ id: 'a' }] }], [undefined, { a: {} }]])).toEqual([[{ id: 'a' }], expect.objectContaining({ code: 'invalid_response' }), 2]);
+});

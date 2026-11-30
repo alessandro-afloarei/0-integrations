@@ -27,17 +27,20 @@ export const textOf = (value: unknown) => typeof value === 'string' && value !==
 export const echoable = (value: string) => /^[!-;=?-~]{1,512}$/u.test(value);
 
 /** The shape at a dotted path as `readPath` reads an answer: an object's key (a `key?` named without its `?`), the whole
- * rest tried as one key first, or a list's element by a canonical index (`0`, `12`; never `01`, `-1`, `1e0`). */
-export function shapeAt(shape: Shape | undefined, path: Path): Shape | undefined {
+ * rest tried as one key first, or a list's element by a canonical index (`0`, `12`; never `01`, `-1`, `1e0`). `last`
+ * is handed the object and the key (named without its `?`) where the path ends on one. */
+export function shapeAt(shape: Shape | undefined, path: Path, last?: (keys: object, key: string) => void): Shape | undefined {
   if (typeof shape !== 'object') return undefined;
   const dot = path.indexOf('.');
   if (Array.isArray(shape)) {
     const element = /^(?:0|[1-9]\d*)$/u.test(dot === -1 ? path : path.slice(0, dot)) ? (shape as readonly [Shape])[0] : undefined;
-    return dot === -1 ? element : shapeAt(element, path.slice(dot + 1));
+    return dot === -1 ? element : shapeAt(element, path.slice(dot + 1), last);
   }
   const keys = shape as { readonly [key: string]: Shape }; // `isArray` does not narrow a readonly tuple away
   const own = (key: string) => key.endsWith('?') ? undefined : Object.hasOwn(keys, key) ? keys[key] : Object.hasOwn(keys, `${key}?`) ? keys[`${key}?`] : undefined;
-  return own(path) ?? (dot === -1 ? undefined : shapeAt(own(path.slice(0, dot)), path.slice(dot + 1)));
+  const whole = own(path);
+  if (whole !== undefined) last?.(keys, path);
+  return whole ?? (dot === -1 ? undefined : shapeAt(own(path.slice(0, dot)), path.slice(dot + 1), last));
 }
 
 /** Whether a shape is a literal: `true`, `false`, or a string that is no type name. */
@@ -110,13 +113,12 @@ export function pagedRecords(op: Operation, shape: Paging): boolean {
   return !(shape.kind === 'page' || shape.kind === 'offset' || shape.kind === 'last') || op.records === shape.list;
 }
 
-/** The object holding a paged operation's `records` list (`''`: the answer itself) when its `result` declares the list's
- * last key `key?`; none for a required list. */
+/** The object holding a paged operation's `records` list (`''`: the answer itself) when its `result` declares the key
+ * `shapeAt` reads the list at as `key?`; none for a required list. */
 export function optionalRecords({ records, result }: Operation): string | undefined {
-  const dot = records?.lastIndexOf('.') ?? -1;
-  const holder = records?.slice(0, Math.max(dot, 0));
-  const parent = holder ? shapeAt(result, holder) : result;
-  return records !== undefined && typeof parent === 'object' && Object.hasOwn(parent, `${records.slice(dot + 1)}?`) ? holder : undefined;
+  let holder: string | undefined;
+  if (records !== undefined) shapeAt(result, records, (keys, key) => { holder = Object.hasOwn(keys, key) ? undefined : records.slice(0, Math.max(records.length - key.length - 1, 0)); });
+  return holder;
 }
 
 /** Whether a paged operation's request has room where its shape writes: a GraphQL one only in its variables, a path one
