@@ -1,7 +1,7 @@
 # Providers
 
-Generated from `src/catalogue/` by `pnpm providers`: do not edit. 292 providers: 292 declared, 0 recorded;
-1605 typed operations; webhooks: basic 6, ed25519 1, hmac 93, standard 13, token 13. What waits is in the [waiting list](waiting-list.md).
+Generated from `src/catalogue/` by `pnpm providers`: do not edit. 293 providers: 293 declared, 0 recorded;
+1611 typed operations; webhooks: basic 6, ed25519 1, hmac 93, standard 13, token 14. What waits is in the [waiting list](waiting-list.md).
 
 | Provider | Categories | Sign-in | Operations | Webhook | Tier |
 |---|---|---|---|---|---|
@@ -66,6 +66,7 @@ Generated from `src/catalogue/` by `pnpm providers`: do not edit. 292 providers:
 | [Close](https://developer.close.com/api/overview/oauth-authentication) | crm | OAuth 2, key | contacts.list, contacts.get, contacts.create, contacts.update, contacts.search, leads.list, opportunities.list | hmac | declared |
 | [Cloudflare R2](https://developers.cloudflare.com/api/resources/r2/subresources/buckets/methods/list/) | storage | key | buckets.list, objects.list, objects.download | — | declared |
 | [Cloudinary](https://cloudinary.com/documentation/admin_api#overview) | storage | key | resources.list, resources.get, folders.list, usage.get, folders.create | — | declared |
+| [Clover](https://docs.clover.com/dev/docs/high-trust-app-auth-flow) | ecommerce | OAuth 2 | items.list, items.get, orders.list, orders.get, customers.list, customers.get | token | declared |
 | [Superhuman Docs (formerly Coda)](https://docs.superhuman.com/developers/apis/v1#operation/whoami) | docs | key | pages.list, pages.get, pages.create, pages.update, docs.list | — | declared |
 | [Cognism](https://developers.cognism.com/#authentication) | sales | key | contacts.search, contacts.get, accounts.search, accounts.get | — | declared |
 | [Confluence](https://developer.atlassian.com/cloud/confluence/oauth-2-3lo-apps/) | docs | OAuth 2 | pages.list, pages.get, pages.create, pages.update, spaces.list | — | declared |
