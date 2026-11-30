@@ -44,7 +44,9 @@ the last page, an error `<Error><Code>…</Code></Error>`.
 - Where an entry names `{appKey}`, the fake fills it with `kit-app-key`: a call or identify without that header value
   is 401, and a token request whose body or headers differ is 400 `{ "error": "invalid_client" }`.
   - A grant whose `content-type` is not the entry's encoding (`application/x-www-form-urlencoded`, or
-    `application/json` with `json`) is 400 `{ "error": "invalid_request" }`, before its client is checked.
+    `application/json` with `json`) is 400 `{ "error": "invalid_request" }`, before its client is checked. A code
+    exchange lacking a value the entry's `exchangeParams` declares, or carrying another, is 400 `{ "error":
+    "invalid_request" }` too.
   - An OAuth 2 entry's authorize URL answers a 302 to the `redirect_uri` with the `code` and the `state` sent, for the
     client's `client_id`, a `redirect_uri` that is a URL, the entry's default scopes as its `scope` (joined as it
     declares; none asked where it declares none) and, unless the entry turns PKCE off, an S256 `code_challenge`; any

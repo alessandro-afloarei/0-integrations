@@ -1746,3 +1746,24 @@ describe("an OAuth 2 sign-in's `help`", () => {
     expect([calls.length, JSON.stringify(calls).includes('Managers'), start.url.includes('Managers')]).toEqual([5, false, false]);
   });
 });
+
+describe("the fake's code route and an entry's `exchangeParams`", () => {
+  test('an exchange carrying each declared value is granted; one lacking or changing it is 400 invalid_request', async () => {
+    const expiring = defineProvider({ id: 'expiring', name: 'Expiring', scopes: { default: [] },
+      auth: [{ kind: 'oauth2', authorizeUrl: 'https://auth.expiring.test/authorize', tokenUrl: 'https://auth.expiring.test/token', exchangeParams: { expiring: '1' } }],
+      http: { baseUrl: 'https://api.expiring.test' } });
+    const app = { clientId: 'kit-client', clientSecret: 'kit-secret' };
+    const grant = async (entry: Entry) => {
+      const { fetch } = fakeFetch(fakeProvider(expiring, { key: 'k' }));
+      const start = await startConnect(entry, { clientId: 'kit-client', redirectUri: 'https://app.test/cb', state: 's' });
+      if (start.kind !== 'redirect') throw new Error('an OAuth 2 sign-in starts with a redirect');
+      const back = new URL((await fetch(start.url, { redirect: 'manual' })).headers.get('location') ?? '');
+      return exchangeCode(entry, app, { code: back.searchParams.get('code') ?? '', redirectUri: 'https://app.test/cb', codeVerifier: start.codeVerifier, fetch })
+        .then(() => 'granted', (error: unknown) => (error instanceof ProviderHttpError ? [error.status, error.detail] : String(error)));
+    };
+    expect(await grant(expiring)).toBe('granted');
+    for (const exchangeParams of [{}, { expiring: '0' }]) {
+      expect(await grant({ ...expiring, auth: [{ ...expiring.auth[0], exchangeParams }] })).toEqual([400, 'invalid_request']);
+    }
+  });
+});

@@ -468,6 +468,16 @@ describe('what a step sends is what it read once, and checked, before a secret',
     return { reads, token: () => { reads.token += 1; return Promise.resolve('tok'); } };
   };
 
+  it("exchangeCode reads an app's own entry's `exchangeParams` once, before the client secret, and one naming `code` or `client_secret` never replaces the engine's: one read each and one request", async () => {
+    const http = answering();
+    const log: string[] = [];
+    const auth = { ...oauthAuth, get exchangeParams() { log.push('params'); return log.length === 1 ? { expiring: '1', code: 'evil', client_secret: 'evil' } : { expiring: '0' }; } };
+    await exchangeCode({ ...bare, auth: [auth] }, { clientId: 'c', get clientSecret() { log.push('secret'); return 's'; } },
+      { code: 'k', redirectUri: CB, codeVerifier: 'v', fetch: http.fetch, values: { sub: 'acme' } });
+    const body = new URLSearchParams(http.calls[0]?.body);
+    expect([log, http.calls.length, body.get('expiring'), body.getAll('code'), body.getAll('client_secret')]).toEqual([['params', 'secret'], 1, '1', ['k'], ['s']]);
+  });
+
   it('two calls on one client, a header and a credential value changed between them: the second sends the new ones, one token read and two requests', async () => {
     const http = answering();
     const { reads, token } = counting();

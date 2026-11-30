@@ -4,7 +4,7 @@ import type { AppKeyOption, Entry, Kept, Plain, Values, ValuesOption, When } fro
 import { GrantRevoked, ProviderHttpError } from './errors.js';
 import { appKeyOf, callBase, callRequest, checkSigned, createClient, defaultFetch, filledBase, filledHeaders, keyForms, preflight, type ProviderResponse } from './http.js';
 import { classify, codeOf, readCappedBody, responseJson, safeDetail, sentWith } from './http-response.js';
-import { ENGINE_PARAMS, fill, holds, listOf, namedHosts, oauthUrls, parseJson, placeholders, plainFields, plainValue, readPath, readValues } from './rules.js';
+import { ENGINE_PARAMS, EXCHANGE_PARAMS, fill, holds, listOf, namedHosts, oauthUrls, parseJson, placeholders, plainFields, plainValue, readPath, readValues } from './rules.js';
 
 export type Grant = { accessToken: string; refreshToken: string | null; expiresAt: string | null };
 /** The app's OAuth 2 client: a public client's (`clientAuth: 'none'`) has no secret. */
@@ -253,6 +253,8 @@ export async function exchangeCode<const E extends Entry>(entry: E, client: OAut
   const params = new URLSearchParams({ code, redirect_uri: redirectUri }); // the form, before the client secret is read
   if (codeVerifier) params.set('code_verifier', codeVerifier);
   if (urls.config.repeat?.includes('scope')) params.set('scope', askedScope(entry, urls.config.scopeSeparator));
+  // The entry's fixed values (Shopify's `expiring`), read once with it, never over the engine's own.
+  for (const [key, value] of Object.entries(urls.config.exchangeParams ?? {})) if (!EXCHANGE_PARAMS.includes(key)) params.set(key, value);
   const c = context(entry, app, fetch, false, urls);
   const secrets = [...c.secrets, code, codeVerifier ?? ''];
   const response = await send(c, entry, secrets, () => oauth.genericTokenEndpointRequest(c.as, c.client, c.auth, 'authorization_code', params, c.options), true);

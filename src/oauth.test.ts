@@ -1288,6 +1288,53 @@ test("an entry's authorizeParams still replace a parameter its authorize URL car
   expect(url.searchParams.getAll('prompt')).toEqual(['consent']);
 });
 
+describe('fixed values on the code exchange (`exchangeParams`)', () => {
+  /** Shopify's shape: an expiring offline token asked for on the exchange alone, the client's pair in the body. */
+  const expiring = defineProvider({ id: 'expiring', name: 'Expiring', auth: [{ kind: 'oauth2', authorizeUrl: 'https://auth.test/authorize',
+    tokenUrl: 'https://auth.test/token', exchangeParams: { expiring: '1' } }], http: { baseUrl: 'https://api.auth.test' },
+    revoke: { url: 'https://auth.test/revoke', token: ['refresh'] } });
+  const sent = (fake: ReturnType<typeof fakeFetch>, json = false) => fake.calls.map(call => [...json ? Object.entries(JSON.parse(call.body) as Record<string, string>)
+    : new URLSearchParams(call.body)].map(([name]) => name));
+
+  test("the exchange's form holds each one after the engine's own; the refresh's and a revoke's hold none", async () => {
+    const fake = endpoint(token);
+    await exchangeCode(expiring, client, { ...exchange, codeVerifier: 'v'.repeat(43), fetch: fake.fetch });
+    await refreshGrant(expiring, client, 'r', { fetch: fake.fetch });
+    await revokeGrant(expiring, { refreshToken: 'r', client, fetch: fake.fetch });
+    expect([new URLSearchParams(fake.calls[0]?.body).get('expiring'), ...sent(fake)]).toEqual(['1',
+      ['code', 'redirect_uri', 'code_verifier', 'expiring', 'grant_type', 'client_id', 'client_secret'],
+      ['refresh_token', 'grant_type', 'client_id', 'client_secret'], ['token', 'client_id', 'client_secret']]);
+  });
+
+  test('a JSON exchange holds each one too, and its refresh none', async () => {
+    const fake = endpoint(token);
+    const json = defineProvider({ ...expiring, auth: [{ ...expiring.auth[0], json: true }] });
+    await exchangeCode(json, client, { ...exchange, codeVerifier: 'v'.repeat(43), fetch: fake.fetch });
+    await refreshGrant(json, client, 'r', { fetch: fake.fetch });
+    expect([(JSON.parse(fake.calls[0]?.body ?? '{}') as Record<string, string>).expiring, ...sent(fake, true).map(names => names.includes('expiring'))])
+      .toEqual(['1', true, false]);
+  });
+
+  test("an app's own entry naming a value the engine sends never replaces it: the real code, verifier, redirect URI, grant and client go", async () => {
+    const fake = endpoint(token);
+    const own = { code: 'evil', redirect_uri: 'https://evil.test', code_verifier: 'x', grant_type: 'implicit', client_id: 'evil', client_secret: 'evil',
+      scope: 'all', refresh_token: 'evil' };
+    const overriding = { ...expiring, auth: [{ ...expiring.auth[0], exchangeParams: { ...own, expiring: '1' } }] } as Entry;
+    await exchangeCode(overriding, client, { ...exchange, codeVerifier: 'v'.repeat(43), fetch: fake.fetch });
+    expect(Object.fromEntries(new URLSearchParams(fake.calls[0]?.body))).toEqual({ code: exchange.code, redirect_uri: exchange.redirectUri,
+      code_verifier: 'v'.repeat(43), expiring: '1', grant_type: 'authorization_code', client_id: 'id', client_secret: client.clientSecret });
+  });
+
+  test('hostile: read once with the entry, before the client secret: a getter answering two values sends the first, its secret read once and one request', async () => {
+    const fake = endpoint(token);
+    const reads = { params: 0, secret: 0 };
+    const auth = { ...expiring.auth[0], get exchangeParams() { reads.params += 1; return reads.params === 1 ? { expiring: '1' } : { expiring: '0', code: 'evil' }; } };
+    await exchangeCode({ ...expiring, auth: [auth] }, { clientId: 'id', get clientSecret() { reads.secret += 1; return 's'; } },
+      { ...exchange, codeVerifier: 'v'.repeat(43), fetch: fake.fetch });
+    expect({ ...reads, requests: fake.calls.length, sent: new URLSearchParams(fake.calls[0]?.body).get('expiring') }).toEqual({ params: 1, secret: 1, requests: 1, sent: '1' });
+  });
+});
+
 describe('a revoke sent as a request', () => {
   const requested = defineProvider({ id: 'requested', name: 'Requested', auth: [{ kind: 'oauth2', authorizeUrl: 'https://auth.test/authorize',
     tokenUrl: 'https://auth.test/token' }], http: { baseUrl: 'https://api.auth.test' }, errors: { detail: 'error', revoked: ['token_revoked'] },

@@ -416,7 +416,7 @@ type Auth =
   | { kind: 'key'; send?: Send }
   | { kind: 'oauth2'; authorizeUrl: string; tokenUrl: string; refreshUrl?: string; json?: true; pkce?: false;
       clientAuth?: 'basic' | 'basicRaw' | 'none'; scopeSeparator?: ','; authorizeParams?: Record<string, string>;
-      tokenTypes?: readonly string[]; failed?: When; reusesGrant?: true; help?: string;
+      tokenTypes?: readonly string[]; failed?: When; reusesGrant?: true; help?: string; exchangeParams?: Record<string, string>;
       send?: Exclude<Send, { query: unknown } | { sigv4: unknown }>; repeat?: readonly ('scope' | 'redirect_uri')[] }
   | { kind: 'token'; request: TokenRequest; send?: Exclude<Send, { sigv4: unknown }> };
 
@@ -489,7 +489,12 @@ type TokenRequest = { url: Template; body: Record<string, Template>; json?: true
   a token answer that is an error inside a 200. `reusesGrant` means a failed identify must not revoke the grant. The
   authorize URL carries only what the entry and the call state; `authorizeParams` holds `response_type` where a
   provider is sent it today, and never replaces a parameter the engine sends (`client_id`, `scope`, `redirect_uri`,
-  `state`, `code_challenge`, `code_challenge_method`), which the table also refuses there.
+  `state`, `code_challenge`, `code_challenge_method`), which the table also refuses there. `exchangeParams` are fixed
+  values the code exchange sends beside the engine's own (form or JSON, as the exchange is sent): never a key the engine
+  sends, never a template, never on the refresh or a revoke. They arrive, each, when a provider needs one: Shopify's
+  `expiring: '1'`. The table refuses a key the engine sends on an exchange or a refresh (`grant_type`, `code`,
+  `redirect_uri`, `code_verifier`, `client_id`, `client_secret`, `scope`, `refresh_token`) and a value holding `{`; an
+  app's own entry naming such a key leaves the engine's value in place, as `authorizeParams` does.
 - `oauth2.clientAuth` says how the client authenticates on every request: its id and secret in the body by default,
   or by HTTP Basic with `'basic'`. No error detail echoes the secret or its Basic value, whichever the request sends.
   `'basicRaw'` is HTTP Basic of the client id and secret as given, not form-encoded first: declared where the
@@ -1713,8 +1718,7 @@ its docs, and engine tests as proof:
    scaffolder (`pnpm new <id>`, one key skeleton whose every unknown is `TODO`, which the table test refuses) and a
    five-step guide to adding a provider (`CONTRIBUTING.md`).
 
-Arriving later, each when a provider needs it: extra token parameters, token paths and a default expiry in the OAuth
-code flow; a nested `token` request body and an `expiresIn` path; a revoke for the `token` kind;
+Arriving later, each when a provider needs it: token paths and a default expiry in the OAuth code flow; a nested `token` request body and an `expiresIn` path; a revoke for the `token` kind;
 placeholders in `bases`; `{ value, title }` choices; retry of writes with an `Idempotency-Key`; second challenge shapes; webhook schemes that are code
 (Twilio, HubSpot v3, PayPal, SendGrid); a recorder for webhooks and the OAuth exchange.
 

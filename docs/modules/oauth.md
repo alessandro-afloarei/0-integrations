@@ -17,8 +17,9 @@ its wait, whatever the body says, which is never read; neither is retried.
 An exchange answer whose body breaks while it is read, refused or a 200, is `unavailable`. A refusal is read from its
 body even beside a `WWW-Authenticate` challenge, as Doorkeeper sends on every error. An entry's `authorizeParams` never
 replace a parameter the engine sends (`client_id`, `scope`, `redirect_uri`, `state`, `code_challenge`,
-`code_challenge_method`). The client's secret, the code and the verifier are each read once, so the value checked is
-the value sent and redacted.
+`code_challenge_method`), and its `exchangeParams` (Shopify's `expiring: '1'`) go on the code exchange alone, after the
+engine's own and never over them. The client's secret, the code and the verifier are each read once, so the value
+checked is the value sent and redacted.
 
 Every OAuth 2 URL (authorize, token, refresh, an RFC 7009 revoke) is filled from the plain fields in `values` (the
 refresh URL also from a host the token answer named, below) and checked as a base is, and a URL that names a value not

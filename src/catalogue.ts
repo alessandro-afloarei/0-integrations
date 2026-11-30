@@ -37,7 +37,7 @@ export type Auth =
     clientAuth?: 'basic' | 'basicRaw' | 'none'; scopeSeparator?: ','; authorizeParams?: Readonly<Record<string, string>>;
     tokenTypes?: readonly string[]; failed?: When; reusesGrant?: true;
     /** A line a person reads before consenting: what the grant reaches beyond what the entry declares, or who may authorize. */
-    help?: string;
+    help?: string; exchangeParams?: Readonly<Record<string, string>>;
     /** How the access token goes on a call: a header (its `value` filled) or HTTP Basic; Bearer when left out. Never in
      * the query, beside either or alone. */
     send?: Exclude<Send, { query: unknown } | { sigv4: unknown }> & { query?: never; sigv4?: never };

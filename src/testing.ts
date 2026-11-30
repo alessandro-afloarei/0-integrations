@@ -518,6 +518,8 @@ export function fakeProvider<const E extends Entry>(entry: E, data: { key: strin
         const sentCode = body.get('code') ?? '';
         const bound = issued.get(sentCode);
         const refresh = body.get('grant_type') === 'refresh_token';
+        // An exchange lacking a fixed value the entry declares (Shopify's `expiring`) is refused, as its provider refuses it.
+        if (!refresh && Object.entries(auth.exchangeParams ?? {}).some(([name, value]) => body.get(name) !== value)) return Response.json({ error: 'invalid_request' }, { status: 400 });
         if (repeat.includes('scope') && body.get('scope') !== asked) return Response.json({ error: 'invalid_scope' }, { status: 400 });
         const sentRefresh = body.get('refresh_token') ?? '';
         const granted = refresh ? url === urls.refresh && (sentRefresh === 'kit-refresh' || grantedTo.has(sentRefresh))

@@ -12,7 +12,7 @@ import { callBase, credentialOf, filledBase } from '../http.js';
 import { refreshGrant, revokeGrant } from '../oauth.js';
 import { retryPolicy } from '../http-response.js';
 import { BAD_KEY, catalogueEntries, catalogueRecordings, GOOD_KEY, recordedSignIn, replayProblem, signIn } from '../kit.test-support.js';
-import { appKeyPlaced, argumentShape, bytesPlaced, callbackDerived, multipartPlaced, callbackNames, callbackRefused, clashing, declaredUrls, ENGINE_PARAMS, hostPart, hostSplit, isLiteral, isRead, jsonPlaced, optionalIn, keepsPath, namedHosts, oauthUrls, pagedParam, pagedRecords, pagingPlaced, placed, placeholders, shapeAt } from '../rules.js';
+import { appKeyPlaced, argumentShape, bytesPlaced, callbackDerived, multipartPlaced, callbackNames, callbackRefused, clashing, declaredUrls, ENGINE_PARAMS, EXCHANGE_PARAMS, hostPart, hostSplit, isLiteral, isRead, jsonPlaced, optionalIn, keepsPath, namedHosts, oauthUrls, pagedParam, pagedRecords, pagingPlaced, placed, placeholders, shapeAt } from '../rules.js';
 import { fakeDelivery, fakeFetch, fakeProvider, kitValues } from '../testing.js';
 import { tierOf } from '../tier.js';
 import { challengeAnswer, verifyWebhook } from '../webhooks.js';
@@ -137,6 +137,8 @@ const REPEAT_NAME = "`repeat` names `scope` and `redirect_uri`, each at most onc
 const REPEAT_SCOPE = "`repeat: ['scope']` beside a non-empty `scopes.default` and `scopes.requireGranted`: a refresh never names a scope the grant lacks";
 const OAUTH_SEND = "an OAuth 2 sign-in's `send` is a header or Basic: never `query`, which would put the token in a URL";
 const OWN_PARAM = `\`authorizeParams\` never names a parameter the engine sends (${ENGINE_PARAMS.join(', ')}): leave it out`;
+const EXCHANGE_OWN = `\`exchangeParams\` never names a value the engine sends on an exchange or a refresh (${EXCHANGE_PARAMS.join(', ')}): leave it out`;
+const EXCHANGE_FIXED = '`exchangeParams` values are fixed text, never a template: no `{`';
 /** A line a person reads, a field's or an OAuth 2 sign-in's: words, of any length. */
 const help = z.string().regex(/\p{L}/u, "a field's help is a line a person reads: give it words, or leave it out").optional();
 const fields = z.array(z.strictObject({ name: z.string(), title: z.string().min(1, "a field's title says what to enter: give it words"),
@@ -160,7 +162,9 @@ const entrySchema = z.strictObject({
       json: z.literal(true, '`json` is `true` or left out').optional(), pkce: z.literal(false).optional(),
       clientAuth: z.enum(['basic', 'basicRaw', 'none'], CLIENT_AUTH).optional(), scopeSeparator: z.literal(',').optional(),
       authorizeParams: z.record(z.string(), z.string()).refine(params => !ENGINE_PARAMS.some(name => name in params), OWN_PARAM).optional(), tokenTypes: z.array(z.string()).optional(),
-      failed: when.optional(), reusesGrant: z.literal(true).optional(), help, send: z.custom(item => typeof item !== 'object' || item === null || !('query' in item), OAUTH_SEND).pipe(send).optional(),
+      failed: when.optional(), reusesGrant: z.literal(true).optional(), help,
+      exchangeParams: z.record(z.string(), z.string().refine(value => !value.includes('{'), EXCHANGE_FIXED))
+        .refine(params => !EXCHANGE_PARAMS.some(name => name in params), EXCHANGE_OWN).optional(), send: z.custom(item => typeof item !== 'object' || item === null || !('query' in item), OAUTH_SEND).pipe(send).optional(),
       repeat: z.array(z.enum(['scope', 'redirect_uri'], REPEAT_NAME)).refine(names => new Set(names).size === names.length, REPEAT_NAME).optional() })
       .refine(item => !(item.clientAuth === 'none' && item.pkce === false), PUBLIC_PKCE),
     z.strictObject({ kind: z.literal('token'), send: send.optional(), ...own, request: z.strictObject({ url: https,
@@ -1576,7 +1580,10 @@ test.each([[{ title: '' }, "a field's title says what to enter: give it words"],
 
 test.each<[Record<string, unknown>, string, string]>([[{ refreshUrl: 'http://k.test/refresh' }, 'refreshUrl', 'Invalid string: must start with "https://"'],
   [{ json: false }, 'json', '`json` is `true` or left out'],
-  ...['', '  ', '…'].map((line): [Record<string, unknown>, string, string] => [{ help: line }, 'help', "a field's help is a line a person reads: give it words, or leave it out"])])(
+  ...['', '  ', '…'].map((line): [Record<string, unknown>, string, string] => [{ help: line }, 'help', "a field's help is a line a person reads: give it words, or leave it out"]),
+  ...['grant_type', 'code', 'redirect_uri', 'code_verifier', 'client_id', 'client_secret', 'scope', 'refresh_token'].map((name): [Record<string, unknown>, string, string] =>
+    [{ exchangeParams: { [name]: 'x' } }, 'exchangeParams', EXCHANGE_OWN]),
+  [{ exchangeParams: { expiring: '{expiring}' } }, 'expiring', EXCHANGE_FIXED]])(
   'an oauth2 sign-in with %j fails the schema, with what to fix', (part, key, message) => {
     const bad = { ...oauth2, scopes: { default: [] }, auth: [{ ...oauth2.auth[0], ...part }] };
     expect(entrySchema.safeParse(bad).error?.issues.map(issue => [issue.path.at(-1), issue.message])).toEqual([[key, message]]);
@@ -1601,6 +1608,15 @@ test.each([{ query: { access_token: '{token}' } }, { basic: ['{token}', ''], que
   { header: 'x-token', value: 'T {token}', query: { access_token: '{token}' } }])("an OAuth 2 `send` %j fails the schema, with what to fix", send => {
   const bad = { ...oauth2, scopes: { default: [] }, auth: [{ ...oauth2.auth[0], send }] };
   expect(entrySchema.safeParse(bad).error?.issues.map(issue => issue.message)).toEqual([OAUTH_SEND]);
+});
+
+test("`exchangeParams` on a key or token sign-in fails the schema, and Shopify's shape on OAuth 2 passes it and every rule", () => {
+  for (const bad of [{ ...key, fields: [secret], auth: [{ kind: 'key', exchangeParams: { expiring: '1' } }] },
+    { ...tokened, auth: [{ ...tokened.auth[0], exchangeParams: { expiring: '1' } }] }]) {
+    expect(entrySchema.safeParse(bad).error?.issues.map(issue => issue.message)).toEqual(['Unrecognized key: "exchangeParams"']);
+  }
+  const expiring = { ...oauth2, scopes: { default: [] }, auth: [{ ...oauth2.auth[0], exchangeParams: { expiring: '1' } }] } as const;
+  expect([entrySchema.safeParse(expiring).error, broken(defineProvider(expiring))]).toEqual([undefined, []]);
 });
 
 test('an oauth2 sign-in with a help line passes the schema and every rule', () => {
