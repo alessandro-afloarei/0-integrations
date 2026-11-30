@@ -1,7 +1,7 @@
 # Providers
 
-Generated from `src/catalogue/` by `pnpm providers`: do not edit. 290 providers: 290 declared, 0 recorded;
-1586 typed operations; webhooks: basic 6, ed25519 1, hmac 92, standard 13, token 13. What waits is in the [waiting list](waiting-list.md).
+Generated from `src/catalogue/` by `pnpm providers`: do not edit. 291 providers: 291 declared, 0 recorded;
+1588 typed operations; webhooks: basic 6, ed25519 1, hmac 92, standard 13, token 13. What waits is in the [waiting list](waiting-list.md).
 
 | Provider | Categories | Sign-in | Operations | Webhook | Tier |
 |---|---|---|---|---|---|
@@ -214,6 +214,7 @@ Generated from `src/catalogue/` by `pnpm providers`: do not edit. 290 providers:
 | [Pleo](https://developers.pleo.io/docs/current/integration-design/auth/oauth/getting-set-up/oauth-client-configuration) | finance | OAuth 2 | accounts.list, transactions.list, transactions.get, users.list, vendors.list, vendors.get | — | declared |
 | [Polar](https://polar.sh/docs/integrate/oauth2/connect) | finance | OAuth 2, key | customers.list, customers.get, customers.create, orders.list, orders.get, subscriptions.list, subscriptions.get, products.list | standard | declared |
 | [Postmark](https://postmarkapp.com/developer/api/overview) | mail | key | messages.list, messages.get, messages.create | basic | declared |
+| [Postscript](https://developers.postscript.io/docs/api-authentication) | marketing | key | subscribers.list, subscribers.get | — | declared |
 | [Pydio Cells](https://docs.pydio.com/latest/developer-guide/introduction/authentication/) | storage | OAuth 2 | files.get, files.list | — | declared |
 | [Pylon](https://docs.usepylon.com/pylon-docs/developer/api/authentication) | support | key | issues.list, issues.search, issues.get, issues.create, issues.update, messages.list, messages.create, notes.create, contacts.list, contacts.search | hmac | declared |
 | [Qonto](https://docs.qonto.com/guides/authentication/oauth-flow.md) | finance | OAuth 2, key | accounts.list, accounts.get, transactions.list, transactions.get, cards.list, users.list, vendors.list, vendors.get | hmac | declared |
