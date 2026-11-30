@@ -8,6 +8,12 @@ Nothing here is released yet.
   the fresh grant. Google's revocation ends every grant the person gave the app's project, so that cleanup ended the
   person's other live Google connections; an app that means to end the whole grant calls Google's revoke itself.
   The test fake (`./google/fake`) serves no revoke route.
+- Fix: Gusto's time-off requests no longer declare `request_type`, and Deel's per-worker policies (`policies.list`)
+  declare their ids without names (no `name`, `description` or time-off type `name`): a leave type's name beside one
+  person can say what kind of leave it was.
+- Fix: Zoho Books asks for consent on accounts.zoho.com, the centre where its client is registered, as Zoho CRM, Zoho
+  Recruit and Zoho WorkDrive do; the token requests still go to the chosen Zoho Accounts host. An app registers its
+  client in Zoho's US centre and enables Multi DC for the other centres.
 - New: a key sign-in may sign every request with AWS Signature Version 4 (`send: { sigv4 }`). A signed request carries
   no file's bytes: a raw or a multipart file body is refused before the secret is read, and a signed download or upload
   is not declared. A signed object key may hold several segments (`segments`), each encoded as S3 signs a key, and a
