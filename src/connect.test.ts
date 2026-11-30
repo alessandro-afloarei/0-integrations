@@ -1859,6 +1859,20 @@ describe("the app's own key (`{appKey}`): on every call, never kept, never in an
       ['https://api.appkeyed.test/files/f', true], ['https://files.other.test/f', false]]);
   });
 
+  // `+`, `=`, whitespace and their escapes are nothing once normalised (a query's `+` is a space, a padding is dropped):
+  // such a key, or such a token, is still matched as sent, and in the Location's percent-decodings.
+  it.each([['app key', '+', '+'], ['app key', '+=', '+='], ['app key', ' += ', '+='], ['app key', '%2B', '%2B'], ['token', '+=', '+='],
+    ['app key', '+', '%2b'], ['app key', '+=', '%2B%3D'], ['app key', '%2B', '%252B'], ['token', '+=', '%252B%253d']] as const)(
+    "hostile: a foreign Location holding the %s %j that normalises to nothing, as %j, is redirect_refused after one token read and one request", async (what, value, sent) => {
+      const [appKey, bearer] = what === 'token' ? [KEY, value] : [value, 'g'];
+      const http = fakeFetch([{ url: /^https:\/\/api\./u, respond: () => new Response(null, { status: 302, headers: { location: `https://files.other.test/f?k=${sent}` } }) },
+        { url: /./u, respond: () => new Response('bytes') }]);
+      let reads = 0;
+      const token = () => { reads += 1; return Promise.resolve(bearer); };
+      expect(await detailOf(apiClient(keyed, { token, appKey, fetch: http.fetch }).files.download({ id: 'f' }))).toBe('redirect_refused');
+      expect({ reads, requests: http.calls.length }).toEqual({ reads: 1, requests: 1 });
+    });
+
   it.each([['the base', { http: { baseUrl: 'https://api.appkeyed.test/{appKey}' } }],
     ['a named base', { http: { baseUrl: 'https://api.appkeyed.test', bases: { up: 'https://up.appkeyed.test/{appKey}' } } }],
     ['a query send', { auth: [{ kind: 'key', send: { query: { key: '{grantToken}', app: '{appKey}' } } }] }],

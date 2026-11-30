@@ -5,7 +5,7 @@ import type { Call, Entry, Method, Values } from './catalogue.js';
 import { ProviderHttpError } from './errors.js';
 import { blockedHost, guardedFetch, refusal, refused } from './guard.js';
 import { backoffMs, classify, codeOf, declaredLimit, declaredWait, emptyAnswers, foreignAnswers, responseJson, retryPolicy, sentWith } from './http-response.js';
-import { normal } from './normal.js';
+import { decodings, normal } from './normal.js';
 import { retryAfterMs } from './retry-after.js';
 import { declaredUrls, fill, holds, hostPart, namedHosts, namesAppKey, optionalIn, parseJson, placeholders, plainFields, plainValue, readValues } from './rules.js';
 import { canonicalize, sha256, signedHeaders } from './sigv4.js';
@@ -699,7 +699,7 @@ export function createClient(entry: Entry, input: HttpOptions, beforeSave = fals
     // The forms as sent, read back after `Headers` and the URL serializer took them (a header value trimmed, a query
     // value encoded): the token, the header's whole value and its part after the scheme word, each query value as the
     // URL holds it and as a host decodes it. They are normalised only at the call's first hop away, once: a call that
-    // stays home never pays for it. A form that is empty once normalised is no form.
+    // stays home never pays for it. A form empty once normalised (`+`, `=`) is matched raw alone, trimmed.
     const home = new URL(start);
     for (const [name, value] of query) home.searchParams.set(name, value);
     const headed = header === undefined ? undefined : headerSet([header]).get(header[0]) ?? '';
@@ -755,13 +755,14 @@ export function createClient(entry: Entry, input: HttpOptions, beforeSave = fals
       // (refused); a hop away is never signed.
       if (sign !== undefined && !left && slashed(next)) throw new ProviderHttpError('request_failed', null, 'redirect_refused');
       if (sign !== undefined && !left && !signable(next)) return sentWith(response, rendered());
-      // A Location away that holds the credential in any form it was sent, anywhere: raw against raw, and normalised
-      // against normalised, byte for byte (encoded again, decoded, in any case, in any byte form): no hop can strip it.
+      // A Location away that holds the credential in any form it was sent, anywhere: raw against raw and its decodings, and
+      // normalised against normalised, byte for byte (encoded again, decoded, in any case, in any byte form): no hop strips it.
       if (left) {
-        forms ??= [...asSent, ...signedForms()].map(form => [form, normal(form).filter(bytes => bytes.length > 0)] as const).filter(([, folded]) => folded.length > 0);
+        forms ??= [...asSent, ...signedForms()].map(form => [form.trim(), normal(form).filter(bytes => bytes.length > 0)] as const).filter(([raw]) => raw !== '');
         const texts = [next.href, response.headers.get('location') ?? ''];
+        const decoded = texts.flatMap(text => decodings(Buffer.from(text, 'latin1')).map(bytes => bytes.toString('latin1')));
         const folded = texts.flatMap(normal);
-        if (forms.some(([raw, readings]) => texts.some(text => text.includes(raw)) || folded.some(bytes => readings.some(form => bytes.includes(form))))) {
+        if (forms.some(([raw, readings]) => decoded.some(text => text.includes(raw)) || folded.some(bytes => readings.some(form => bytes.includes(form))))) {
           throw new ProviderHttpError('request_failed', null, 'redirect_refused');
         }
       }
