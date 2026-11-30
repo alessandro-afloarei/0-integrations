@@ -10,7 +10,8 @@ Nothing here is released yet.
   The test fake (`./google/fake`) serves no revoke route.
 - New: an operation may be a `HEAD` read, its result the answer's headers. New: an XML leaf or a header declared
   `'integer'` or `'boolean'` is read as one, canonical forms only. DigitalOcean Spaces reads an object's metadata
-  (`objects.get`), and its sizes are integers.
+  (`objects.get`), and its sizes are integers and `IsTruncated` a boolean; a missing object answers `null`, and so does
+  a bucket that no longer exists.
 - New: a cursor, `nextUrl` or `linkHeader` walk reads an absent optional records list as an empty page. Google Cloud
   Storage's bucket and object lists walk their pages (their `pageToken` parameters leave, and `objects.list`'s
   `delimiter`, whose folder names a walk does not return).
