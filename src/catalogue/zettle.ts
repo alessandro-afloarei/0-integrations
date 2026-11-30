@@ -25,7 +25,7 @@ export const zettle = defineProvider({
     body: { grant_type: 'urn:ietf:params:oauth:grant-type:jwt-bearer', client_id: '{clientId}', assertion: '{apiKey}' } },
   fields: [{ name: 'clientId', title: 'Client ID', help: 'The client ID Zettle created together with the API key.' },
     { name: 'apiKey', title: 'API key', secret: true,
-      help: `An API key the Zettle merchant account owner creates at my.zettle.com (Integrations, then API Keys under Integration tools) with the READ:PURCHASE scope alone, which reads purchases with their payments (a masked card number), the staff member who took each and where it was made: a key reaches all the scopes chosen when it was made. It stays valid until the merchant revokes it there. ${markets}` }] }],
+      help: `For your own Zettle account (Zettle's self-hosted app: one you run, or a developer you hire runs for you): an API key the Zettle merchant account owner creates at my.zettle.com (Integrations, then API Keys under Integration tools) with the READ:PURCHASE scope alone, which reads purchases with their payments (a masked card number), the staff member who took each and where it was made: a key reaches all the scopes chosen when it was made. It stays valid until the merchant revokes it there. ${markets}` }] }],
   scopes: { default: ['READ:PURCHASE'] },
   http: { baseUrl: 'https://purchase.izettle.com', bases: { oauth: 'https://oauth.zettle.com' }, retry: {} },
   identify: { request: { path: '/users/self', base: 'oauth' }, id: 'organizationUuid' },
