@@ -873,6 +873,41 @@ test("an XML error with one byte order mark is classified as without it: the ret
   expect(without.calls).toBe(2);
 });
 
+/** The most an XML entry's answer or error is read to, in bytes as received: a byte order mark's three count. */
+const XML_CAP = 10 * 1024 * 1024;
+/** An XML error naming `code`, grown with spaces to `bytes` bytes as sent, after `lead`. */
+const sized = (bytes: number, code: string, lead = '') => {
+  const shell = `${lead}<Error><Code>${code}</Code></Error>`;
+  return shell.replace('</Error>', `${' '.repeat(bytes - Buffer.byteLength(shell))}</Error>`);
+};
+
+test("an XML 2xx past 10 MiB is invalid_response, its read stopped near the bound: a 16 MiB answer is never pulled whole", async () => {
+  const chunk = 64 * 1024;
+  const pulled = { bytes: 0 };
+  const stream = new ReadableStream<Uint8Array>({ pull(controller) {
+    if (pulled.bytes >= 16 * 1024 * 1024) { controller.close(); return; }
+    pulled.bytes += chunk;
+    controller.enqueue(new Uint8Array(chunk).fill(0x20));
+  } }, { highWaterMark: 0 });
+  const { fetch } = fakeFetch([{ url: /./u, respond: () => new Response(stream, { headers: { 'content-type': 'application/xml' } }) }]);
+  await expect(client(listed, { token: 'k', fetch }).json('/x')).rejects.toEqual(new ProviderHttpError('invalid_response', 200, null));
+  expect({ pastCap: pulled.bytes > XML_CAP, withinTwoChunks: pulled.bytes <= XML_CAP + 2 * chunk }).toEqual({ pastCap: true, withinTwoChunks: true });
+});
+
+test('an XML 2xx of 10 MiB as received is read; one byte order mark past it is not', async () => {
+  const leaf = `<a>${'x'.repeat(XML_CAP - '<a></a>'.length)}</a>`;
+  const exact = await markedRun(leaf, 200);
+  expect([(exact.outcome as { a?: string }).a?.length, exact.calls]).toEqual([XML_CAP - '<a></a>'.length, 1]);
+  const { fetch } = fakeFetch([{ url: /./u, respond: xml(MARK + leaf) }]);
+  await expect(client(marked, { token: 'k', fetch }).json('/x')).rejects.toEqual(new ProviderHttpError('invalid_response', 200, null));
+});
+
+test("an XML 503 at 10 MiB, at 10 MiB and a byte order mark, and a byte past: the retry and the final answer read each alike", async () => {
+  const runs = [await markedRun(sized(XML_CAP, 'NoRetry'), 503), await markedRun(MARK + sized(XML_CAP, 'NoRetry'), 503), await markedRun(sized(XML_CAP + 1, 'NoRetry'), 503)];
+  expect(runs).toEqual([{ outcome: new ProviderHttpError('unavailable', 503, 'NoRetry'), calls: 1 },
+    { outcome: new ProviderHttpError('unavailable', 503, null), calls: 2 }, { outcome: new ProviderHttpError('unavailable', 503, null), calls: 2 }]);
+});
+
 /** An XML error under any label, read as the retry reads it and the answer does: its bytes, UTF-8. */
 const labelled = (bytes: Uint8Array | string, status: number, type: string | undefined) => () =>
   new Response(bytes, { status, headers: type === undefined ? {} : { 'content-type': type } });

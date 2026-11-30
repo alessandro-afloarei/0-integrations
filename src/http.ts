@@ -52,11 +52,13 @@ export type HttpClient = {
 /** An answer's text, the retry's and the final answer's alike, as the HTTP dependency decodes an error body: UTF-8, a bad
  * byte replaced, one leading byte order mark skipped (the platform's `Response.text()` may skip two). */
 const TEXT = new TextDecoder();
-/** The most an error body is read to (the HTTP dependency's own bound): past it, the body states nothing. */
-const MAX_ERROR_BYTES = 10 * 1024 * 1024;
-/** The body of an answer the retry reads, or an XML entry's error, or null when it does not arrive within `timeoutMs`;
- * one past `maxBytes` is ''. */
-async function retryBody(response: Response, timeoutMs: number, maxBytes = Infinity): Promise<string | null> {
+/** The most an XML entry's answer, its error and its retry's read are read to (the HTTP dependency's own bound on an
+ * error body), counted in bytes as received, a byte order mark's included: past it, the read stops and the body states
+ * nothing. */
+const MAX_XML_BYTES = 10 * 1024 * 1024;
+/** An answer's body as received, or null when it does not arrive within `timeoutMs`, or undefined once past `maxBytes`:
+ * read no further, the body cancelled. One that fails as it is read rejects. */
+async function bodyText(response: Response, timeoutMs: number, maxBytes: number): Promise<string | null | undefined> {
   const reader = response.body?.getReader() as ReadableStreamDefaultReader<Uint8Array> | undefined;
   if (!reader) return '';
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -70,10 +72,10 @@ async function retryBody(response: Response, timeoutMs: number, maxBytes = Infin
       const { done, value } = await reader.read();
       if (done) return TEXT.decode(Buffer.concat(chunks));
       bytes += value.byteLength;
-      if (bytes > maxBytes) return '';
+      if (bytes > maxBytes) return undefined;
       chunks.push(value);
     }
-  })().catch(() => ''); // a body that fails as it is read states no wait, and its error is the provider's, never ours
+  })();
   try {
     return await Promise.race([body, timeout]);
   } finally {
@@ -82,6 +84,10 @@ async function retryBody(response: Response, timeoutMs: number, maxBytes = Infin
     void reader.cancel().catch(() => undefined);
   }
 }
+/** The body of an answer the retry reads, or an XML entry's error, or null when it does not arrive within `timeoutMs`;
+ * one past `maxBytes` is ''. A body that fails as it is read states no wait, and its error is the provider's, never ours. */
+const retryBody = (response: Response, timeoutMs: number, maxBytes = Infinity) =>
+  bodyText(response, timeoutMs, maxBytes).then(text => (text === undefined ? '' : text), () => '');
 
 /** What a foreign hop's fetch rejected with, whatever it was, kept unread under a marker the engine made: no value of the
  * app's reaches the HTTP dependency, which could read it as an answer, or any code that would read it. */
@@ -557,7 +563,7 @@ export function createClient(entry: Entry, input: HttpOptions, beforeSave = fals
             // An `unless` condition reads the body only for a path or a provider code, on the statuses it names.
             const mayStop = unless.some(rule => (rule.path !== undefined || rule.detail !== undefined) && [undefined, 'error', status].includes(rule.status));
             const read = mayLimit || mayStop || (wait !== undefined && 'path' in wait && !retryAfterMs(headers, now));
-            const text = read ? await retryBody(response, timeoutMs) : '';
+            const text = read ? await retryBody(response, timeoutMs, xml ? MAX_XML_BYTES : Infinity) : '';
             // A body that never arrives is not retried: the answer is classified by its status and headers.
             if (text === null) return;
             const body = parse(text);
@@ -595,15 +601,17 @@ export function createClient(entry: Entry, input: HttpOptions, beforeSave = fals
         return handed;
       }
       // An XML entry's error is read as its 2xx and its retry's are, never by its label (the HTTP dependency picks a
-      // decoder by `content-type`): the same bytes, UTF-8, within the error path's bound and time.
+      // decoder by `content-type`): the same bytes, UTF-8, within the same bound and time.
       if (xml && (response.status < 200 || response.status > 299)) {
-        const text = await retryBody(response, timeoutMs, MAX_ERROR_BYTES);
+        const text = await retryBody(response, timeoutMs, MAX_XML_BYTES);
         if (signal?.aborted) throw new ProviderHttpError('unavailable', null);
         return { status: response.status, headers: response.headers, data: text === null ? undefined : parse(text) };
       }
-      const text = TEXT.decode(await pending.arrayBuffer());
-      const answer = { status: response.status, headers: response.headers, data: parse(text) };
-      if (text.trim() === '') emptyAnswers.add(answer);
+      // An XML 2xx past the bound states nothing; one that fails or does not arrive in time is unavailable, as any is.
+      const text = xml ? await bodyText(response, timeoutMs, MAX_XML_BYTES).catch(() => null) : TEXT.decode(await pending.arrayBuffer());
+      if (text === null || (xml && signal?.aborted)) throw new ProviderHttpError('unavailable', null);
+      const answer = { status: response.status, headers: response.headers, data: text === undefined ? undefined : parse(text) };
+      if (text?.trim() === '') emptyAnswers.add(answer);
       return answer;
     } catch (error) {
       if (error instanceof HTTPError) {
