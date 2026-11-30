@@ -1,11 +1,13 @@
 import { defineProvider } from '../catalogue.js';
 
 /** Shopify: OAuth 2 on the shop's own host (https://shopify.dev/docs/apps/build/authentication-authorization/authenticate-standalone-apps),
- * for an app outside the Shopify admin. Shopify issues a public app's client after its App Store review. The code
- * exchange asks an expiring offline token (`expiring=1`), which every app created from December 2026 must use: it
- * lasts an hour, and each refresh returns a new refresh token. No token revoke exists: an uninstall ends the app's
- * access. Its terms ask an app to delete a shop's data within 30 days of an uninstall. `read_products` also reads
- * variants and collections. A walk stops at 25,000 objects. */
+ * for an app outside the Shopify admin. Shopify approves a public app before merchants can install it. The callback's
+ * `hmac` is not checked: the shop is the value the person typed, never the callback's, and the `state` and the client
+ * secret on the exchange stand for it; an app may check it itself. The code exchange asks an expiring offline token
+ * (`expiring=1`), which every app created from December 2026 must use: it lasts an hour, and each refresh returns a new
+ * refresh token. No token revoke exists: an uninstall ends the app's access. Its terms ask an app to delete a shop's
+ * data within 30 days of an uninstall. `read_products` also reads variants and collections. A walk stops at 25,000
+ * objects. */
 export const shopify = defineProvider({
   id: 'shopify', name: 'Shopify', docs: 'https://shopify.dev/docs/api/admin-graphql',
   categories: ['ecommerce'],

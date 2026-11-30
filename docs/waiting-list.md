@@ -128,6 +128,7 @@ A mechanism is built once three providers wait for it, with one of them as its f
 | A Standard Webhooks signature whose secret is not base64 | ImageKit ("make sure to base64 encode your webhook secret before passing it to the library", [Webhooks](https://imagekit.io/docs/webhooks.md)) |
 | A header that one sign-in alone sends on every call | Frame.io (its legacy developer token: "you must add the `x-frameio-legacy-token-auth` header with a value of `true` to all API requests", [Authentication](https://developer.frame.io/platform/v4/docs/guides/authentication/overview)) |
 | A call that must not carry a header every other call needs | Air (its workspaces list: "Do not include `x-air-workspace-id` for this endpoint.", while every other call carries it, [OAuth](https://developer.air.inc/page/public-api-oauth)) |
+| An OAuth 2 callback whose query is signed with an HMAC the app must check | Shopify ("Remove the `hmac` parameter from the query string, sort the remaining parameters alphabetically, and compute an HMAC-SHA256 hash using your client secret.", [Authenticate a standalone app](https://shopify.dev/docs/apps/build/authentication-authorization/authenticate-standalone-apps)) |
 
 ## Declared in part
 
