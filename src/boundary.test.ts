@@ -905,7 +905,7 @@ describe('what a step sends is what it read once, and checked, before a secret',
     for (const operations of [{ 'items.list': { path: '/items', params: { q: { in: 'query', type: 'string', firstPage: true } } } },
       { 'items.list': { path: '/items/{q}', paging: 'cursor', params: { q: { in: 'path', type: 'string', firstPage: true } } } }] as const) {
       expect(() => client(defineProvider({ ...keyed, operations }), { token, values: { region: 'eu' }, fetch: http.fetch }))
-        .toThrow(new TypeError('param_first_unplaced: keyed q'));
+        .toThrow(new TypeError('param_first_unplaced: items.list q'));
     }
     expect({ ...reads, requests: http.calls.length }).toEqual({ token: 0, requests: 0 });
   });

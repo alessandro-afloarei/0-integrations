@@ -943,7 +943,7 @@ a shape's `send` writes: the walk sends it.
 - `firstPage` stands only on a `query` or `body` parameter of an operation paged on a shape that writes its next value:
   never on an unpaged operation, in `path`, `header`, `form` or `variables`, or on a `linkHeader` or `nextUrl` walk, whose
   link carries its own query (the table test refuses one, and `client()` refuses an app's own with
-  `param_first_unplaced: <entry id> <name>` when it is built, before the client id, the app's key and the token are
+  `param_first_unplaced: <id> <name>` when it is built, before the client id, the app's key and the token are
   read). A body parameter named a body cursor's first segment is `param_paged` when it is `firstPage`: dropping it
   would drop the cursor's holder.
 

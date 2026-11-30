@@ -182,7 +182,7 @@ export function client<const E extends Entry>(entry: E, options: ClientOptions &
     if (!headPlaced(op)) refuse(`head_unplaced: ${id}`);
     for (const [name, param] of Object.entries(op.params ?? {})) {
       if (!placed(entry, op, name, param)) refuse(`param_unplaced: ${id} ${name}`);
-      if (!firstPagePlaced(entry, op, param)) refuse(`param_first_unplaced: ${entry.id} ${name}`);
+      if (!firstPagePlaced(entry, op, param)) refuse(`param_first_unplaced: ${id} ${name}`);
     }
     if (!jsonPlaced(op)) refuse(`json_unplaced: ${id}`);
     if (!bytesPlaced(op)) refuse(`bytes_unplaced: ${id}`);

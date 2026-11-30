@@ -247,7 +247,7 @@ an operation with a path on one whose `send` is (`paging_unplaced: <id>`), and a
 paging shape's `send` writes, which the walk sends itself (for a body path, a body parameter named its first segment
 whose type declares the rest, is no object or is `firstPage`), or a body cursor beside a form parameter, whose JSON would
 replace the form from the second page (`param_paged: <id> <name>`), and a `firstPage` parameter anywhere but a `query` or
-`body` one of an operation paged on a shape that writes its next value (`param_first_unplaced: <entry id> <name>`). A
+`body` one of an operation paged on a shape that writes its next value (`param_first_unplaced: <id> <name>`). A
 wrong value throws when the call is made, before anything is sent.
 
 An app's own entry declares operations the same way:

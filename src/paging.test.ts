@@ -776,15 +776,15 @@ test('firstPage: refused when built where no later page can leave it out, and be
   const first = (place: string) => ({ params: { id: { in: 'path', type: 'string' }, f: { in: place, type: 'string', firstPage: true } } });
   for (const op of [first('query'), { paging: 'list', ...first('header') }, { paging: 'list', ...first('form') },
     { paging: 'list', params: { id: { in: 'path', type: 'string', firstPage: true } } }]) {
-    expect(() => client(entry(op), { token })).toThrow(new TypeError(`param_first_unplaced: firsts ${'f' in op.params ? 'f' : 'id'}`));
+    expect(() => client(entry(op), { token })).toThrow(new TypeError(`param_first_unplaced: items.list ${'f' in op.params ? 'f' : 'id'}`));
   }
   for (const shape of [{ kind: 'linkHeader' }, { kind: 'nextUrl', next: 'next' }]) {
-    expect(() => client(entry({ paging: 'list', ...first('query') }, shape), { token })).toThrow(new TypeError('param_first_unplaced: firsts f'));
+    expect(() => client(entry({ paging: 'list', ...first('query') }, shape), { token })).toThrow(new TypeError('param_first_unplaced: items.list f'));
   }
   const graphql = { id: 'firsts', name: 'Firsts', auth: [{ kind: 'key' }], http: { baseUrl: 'https://api.acme.test' },
     paging: { list: { kind: 'cursor', next: 'next', send: { variables: 'after' } } },
     operations: { 'items.list': { graphql: 'query { items { id } }', paging: 'list', params: { f: { in: 'variables', type: 'string', firstPage: true } } } } };
-  expect(() => client(graphql as unknown as Parameters<typeof client>[0], { token })).toThrow(new TypeError('param_first_unplaced: firsts f'));
+  expect(() => client(graphql as unknown as Parameters<typeof client>[0], { token })).toThrow(new TypeError('param_first_unplaced: items.list f'));
   // The walk writes its cursor inside `filter`: dropping `filter` would drop the cursor's holder.
   expect(() => client(entry({ path: '/items', paging: 'list', params: { filter: { in: 'body', type: { 'after?': 'string' }, firstPage: true } } },
     { kind: 'cursor', next: 'next', send: { body: 'filter.cursor' } }), { token })).toThrow(new TypeError('param_paged: items.list filter'));
