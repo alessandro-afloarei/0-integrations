@@ -762,7 +762,7 @@ export function createClient(entry: Entry, input: HttpOptions, beforeSave = fals
         const texts = [next.href, response.headers.get('location') ?? ''];
         const latin = (text: string) => decodings(Buffer.from(text, 'latin1')).map(bytes => bytes.toString('latin1'));
         const [decoded, folded] = [texts.flatMap(latin), texts.flatMap(normal).map(bytes => bytes.toString('latin1'))];
-        const whole = [...next.pathname.split('/'), ...next.search.slice(1).split('&').flatMap(pair => pair.split(/=(.*)/su)), next.hash.slice(1)].flatMap(latin); // segments, query names and values, fragment
+        const whole = [...next.pathname.split('/'), ...next.search.slice(1).split('&').flatMap(pair => pair.split(/=(.*)/su)), next.hash.slice(1)].flatMap(latin).map(part => part.trim()); // segments, query names and values, fragment
         const held = (form: string, within: string[]) => form !== '' && (/^[!#$&'()*+,/:;=?@[\]]+$/u.test(form) ? whole.includes(form) : within.some(text => text.includes(form)));
         if (forms.some(([raws, readings]) => raws.some(raw => held(raw, decoded)) || readings.some(reading => held(reading, folded)))) {
           throw new ProviderHttpError('request_failed', null, 'redirect_refused');

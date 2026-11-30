@@ -1177,7 +1177,7 @@ type Shape = 'string' | 'integer' | 'number' | 'boolean' | 'unknown' | 'bytes' |
   refused; a form is compared in each of these readings that is not empty (`+` and `=` raw alone, a lone no-break space
   as given and normalised). A form made only of a URL's delimiters (RFC 3986's reserved characters: `=`, `&`, `/`,
   `+`…), as given or once normalised, is compared instead with each path segment, query name and query value and the
-  fragment, each with its percent-decodings, as a whole: the address's own delimiters never hold it, and an echo of it
+  fragment, each with its percent-decodings, trimmed, as a whole: the address's own delimiters never hold it, and an echo of it
   as a segment, a name, a value or the fragment does. The hop is `https` with no username or password, goes through the
   address guard unless the app passes its own `fetch` (a blocked address literal is refused whatever
   fetch sends it), and counts toward the five hops; once a hop has

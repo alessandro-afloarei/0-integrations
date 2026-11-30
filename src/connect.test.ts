@@ -1896,7 +1896,7 @@ describe("the app's own key (`{appKey}`): on every call, never kept, never in an
       expect([await detailOf(download), reads.token, http.calls.length]).toEqual(['resolved', 1, 2]);
     });
   it.each([['app key', '=', '/a/%3D/f'], ['app key', '=', '/f?%3D=1'], ['app key', '=', '/f?k=%3D'], ['app key', '=', '/f?k=%253D'], ['app key', '=', '/f?k=='],
-    ['app key', '&', '/f?k=%26'], ['app key', '/', '/f?k=%2F'], ['app key', '=&', '/f?k=%3D%26'], ['app key', '=', '/f#%3D'], ['token', '=', '/f?k=%3D'], ['token', '&', '/%26']] as const)(
+    ['app key', '&', '/f?k=%26'], ['app key', '/', '/f?k=%2F'], ['app key', '=&', '/f?k=%3D%26'], ['app key', '=', '/f#%3D'], ['app key', '+=', '/f?k=%20%2B%3D'], ['app key', ' += ', '/a/%20%2B%3D%20/f'], ['token', '=', '/f?k=%3D'], ['token', '&', '/%26']] as const)(
     'hostile: the %s %j echoed in a Location away as %j, a segment, a name or a value, is redirect_refused after one token read and one request', async (what, value, path) => {
       const { http, reads, download } = delimited(what, value, `https://files.other.test${path}`);
       expect([await detailOf(download), reads.token, http.calls.length]).toEqual(['redirect_refused', 1, 1]);
