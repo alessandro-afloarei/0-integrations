@@ -1362,6 +1362,27 @@ describe('fixed values on the code exchange (`exchangeParams`)', () => {
     expect({ ...reads, sent: [exchanged.get('expiring'), exchanged.get('code')] }).toEqual({ params: 1, secret: 1, code: 1, sent: ['1', 'k'] });
   });
 
+  test.each<[string, unknown]>([['an array', ['1']], ['a string', 'ab'], ['a Map', new Map([['expiring', '1']])], ['a number', 5],
+    ['an object holding its value by its prototype', Object.create({ expiring: '1' }) as unknown]])(
+    "hostile: an app's own entry whose `exchangeParams` is %s, no plain object, is refused on an exchange and a finish, with zero code, verifier, client secret and app key reads and zero requests", async (_, declared) => {
+      const fake = endpoint(token);
+      const reads = { code: 0, verifier: 0, secret: 0, appKey: 0 };
+      const entry = { ...expiring, http: { ...expiring.http, headers: { 'x-app': '{appKey}' } }, auth: [{ ...expiring.auth[0], exchangeParams: declared }] } as unknown as Entry;
+      const app = { clientId: 'id', get clientSecret() { reads.secret += 1; return 's'; } };
+      const input = () => ({ redirectUri: exchange.redirectUri, get code() { reads.code += 1; return 'k'; }, get codeVerifier() { reads.verifier += 1; return 'v'.repeat(43); },
+        get appKey() { reads.appKey += 1; return 'app'; }, client: app, onRevokeFailed: () => undefined, fetch: fake.fetch });
+      await expect(exchangeCode(entry, app, input())).rejects.toThrow(new TypeError('exchange_param_refused: expiring'));
+      await expect(finishConnect(entry, input())).rejects.toThrow(new TypeError('exchange_param_refused: expiring'));
+      expect({ ...reads, requests: fake.calls.length }).toEqual({ code: 0, verifier: 0, secret: 0, appKey: 0, requests: 0 });
+    });
+
+  test("an app's own entry whose `exchangeParams` is null sends none, as one leaving them out: the engine's own alone, one request", async () => {
+    const fake = endpoint(token);
+    const entry = { ...expiring, auth: [{ ...expiring.auth[0], exchangeParams: null }] } as unknown as Entry;
+    await exchangeCode(entry, { clientId: 'id', clientSecret: 's' }, { ...exchange, codeVerifier: 'v'.repeat(43), fetch: fake.fetch });
+    expect(sent(fake)).toEqual([['code', 'redirect_uri', 'code_verifier', 'grant_type', 'client_id', 'client_secret']]);
+  });
+
   test.each([[5], [['1']], [{ a: '1' }], [null], [true]])("hostile: an app's own entry whose `exchangeParams` value is %j is refused on an exchange and a finish, with zero code, verifier, client secret and app key reads and zero requests", async value => {
     const fake = endpoint(token);
     const reads = { code: 0, verifier: 0, secret: 0, appKey: 0 };

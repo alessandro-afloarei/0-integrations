@@ -1620,7 +1620,9 @@ test.each<[Record<string, unknown>, string, string]>([[{ refreshUrl: 'http://k.t
   ...['', '  ', '…'].map((line): [Record<string, unknown>, string, string] => [{ help: line }, 'help', "a field's help is a line a person reads: give it words, or leave it out"]),
   ...['grant_type', 'code', 'redirect_uri', 'code_verifier', 'client_id', 'client_secret', 'scope', 'refresh_token', 'Code', 'CLIENT_SECRET', 'Grant_Type',
     'code ', 'client_secret\u0000', 'a b', 'a=b', 'a&b', 'é', ''].map((name): [Record<string, unknown>, string, string] => [{ exchangeParams: { [name]: 'x' } }, 'exchangeParams', EXCHANGE_OWN]),
-  [{ exchangeParams: { expiring: '{expiring}' } }, 'expiring', EXCHANGE_FIXED]])(
+  [{ exchangeParams: { expiring: '{expiring}' } }, 'expiring', EXCHANGE_FIXED],
+  ...[['1'], 'ab', new Map([['expiring', '1']]), null].map((value): [Record<string, unknown>, string, string] => [{ exchangeParams: value }, 'exchangeParams',
+    `Invalid input: expected record, received ${value instanceof Map ? 'Map' : Array.isArray(value) ? 'array' : value === null ? 'null' : 'string'}`])])(
   'an oauth2 sign-in with %j fails the schema, with what to fix', (part, key, message) => {
     const bad = { ...oauth2, scopes: { default: [] }, auth: [{ ...oauth2.auth[0], ...part }] };
     expect(entrySchema.safeParse(bad).error?.issues.map(issue => [issue.path.at(-1), issue.message])).toEqual([[key, message]]);
