@@ -1044,7 +1044,7 @@ test.each(notResponses)("hostile: an app's fetch resolving with %s is invalid_re
     const calls = [() => api.json('/x'), () => api.request('/x'), () => api.request('/x', { method: 'DELETE' }), () => api.request('/x', { method: 'HEAD' }),
       items.get, items.delete, items.head, items.download];
     const outcomes = await Promise.all(calls.map(call => call().then(value => ({ value }), (error: unknown) => error)));
-    expect({ outcomes, requests }, `xml ${xml}`).toEqual({ outcomes: calls.map(() => new ProviderHttpError('invalid_response', null)), requests: calls.length });
+    expect({ outcomes, requests }, xml ? 'xml' : 'json').toEqual({ outcomes: calls.map(() => new ProviderHttpError('invalid_response', null)), requests: calls.length });
   }
 });
 
