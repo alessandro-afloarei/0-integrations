@@ -13,12 +13,12 @@ const ref = 'https://docs.shipstation.com/apis/shipengine/openapi';
 export const shipengine = defineProvider({
   id: 'shipengine', name: 'ShipStation API (ShipEngine)', docs: 'https://docs.shipstation.com/apis/shipengine/docs/guides/auth',
   categories: ['ecommerce'],
-  // The terms' "Developer credentials may not be embedded in open source projects" binds an app's own credentials: the
-  // library holds none (https://www.shipstation.com/terms-of-service/, 6. API TERMS).
+  // Its API terms keep a key to "your API Application" ("prevent and discourage other API Applications from using your
+  // credentials"): https://www.shipstation.com/terms-of-service/ (ShipStation API, API Terms of Service, 5.b).
   fields: [{ name: 'host', title: 'API host', choices: hosts, default: 'api.shipengine.com',
     help: 'The host your account\'s calls go to: api.shipengine.com, or api.eu.shipengine.com.' },
   { name: 'apiKey', title: 'API key', secret: true,
-    help: 'A production API key from the ShipStation API dashboard (formerly ShipEngine), Production environment; a key starting TEST_ is a sandbox key, for testing without real costs. Every key reaches all of the account\'s data: it can also buy labels and void them for a refund, add funds to carriers and to Shipsurance insurance, schedule pickups, cancel shipments and delete warehouses.' }],
+    help: 'For your own ShipStation API account: its API terms keep a key to the account holder\'s own application. A production API key from the ShipStation API dashboard (formerly ShipEngine), Production environment; a key starting TEST_ is a sandbox key, for testing without real costs. Every key reaches all of the account\'s data: it can also buy labels, postage and freight shipments, void labels for a refund, add funds to carriers and to Shipsurance insurance, schedule pickups, connect and disconnect carrier accounts, cancel shipments, delete warehouses, add webhooks that send the account\'s data to any address, and make the calls the plan meters (rates, address validation, tracking).' }],
   auth: [{ kind: 'key', send: { header: 'api-key' } }],
   // 200 requests a minute (the sandbox 20); a 429 carries `Retry-After` in seconds:
   // https://docs.shipstation.com/apis/shipengine/docs/guides/rate-limits
