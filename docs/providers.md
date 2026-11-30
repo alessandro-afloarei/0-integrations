@@ -1,7 +1,7 @@
 # Providers
 
-Generated from `src/catalogue/` by `pnpm providers`: do not edit. 287 providers: 287 declared, 0 recorded;
-1570 typed operations; webhooks: basic 6, ed25519 1, hmac 92, standard 13, token 13. What waits is in the [waiting list](waiting-list.md).
+Generated from `src/catalogue/` by `pnpm providers`: do not edit. 291 providers: 291 declared, 0 recorded;
+1588 typed operations; webhooks: basic 6, ed25519 1, hmac 92, standard 13, token 13. What waits is in the [waiting list](waiting-list.md).
 
 | Provider | Categories | Sign-in | Operations | Webhook | Tier |
 |---|---|---|---|---|---|
@@ -31,6 +31,7 @@ Generated from `src/catalogue/` by `pnpm providers`: do not edit. 287 providers:
 | [BambooHR](https://documentation.bamboohr.com/docs/getting-started.md) | hr | OAuth 2, key | employees.list, employees.get, timeOffRequests.list, timeOffRequests.get, timeOffRequests.create, timeOffTypes.list | — | declared |
 | [Baremetrics](https://developers.baremetrics.com/reference/authentication) | finance | key | sources.list, customers.list, customers.get, customers.create, subscriptions.list, subscriptions.get, plans.list, charges.list, charges.get, refunds.list, refunds.get | — | declared |
 | [Better Stack](https://betterstack.com/docs/uptime/api/getting-started-with-uptime-api/) | monitoring | key | incidents.list, incidents.get, incidents.create, incidents.update, monitors.list | — | declared |
+| [BILL](https://developer.bill.com/docs/token-based-sign-in) | finance | token | customers.list, customers.get, invoices.list, invoices.get, chartOfAccounts.list, bills.list, bills.get, items.list | — | declared |
 | [Bitbucket](https://developer.atlassian.com/cloud/bitbucket/rest/intro/#authentication) | code | OAuth 2, key | repositories.list, repositories.get, pullRequests.list, pullRequests.get, pullRequests.create | hmac | declared |
 | [Bonusly](https://docs.bonus.ly/docs/authentication.md) | hr | key | users.list, users.get, bonuses.list | — | declared |
 | [Box](https://developer.box.com/guides/authentication/oauth2/without-sdk) | storage | OAuth 2 | items.list, files.get, versions.list | hmac | declared |
@@ -85,7 +86,7 @@ Generated from `src/catalogue/` by `pnpm providers`: do not edit. 287 providers:
 | [Dixa](https://docs.dixa.io/openapi/dixa-api/v1/organization/getorganization) | support | key | conversations.search, conversations.get, conversations.create, messages.list, messages.create, notes.create, endUsers.list | hmac | declared |
 | [Donorbox](https://github.com/donorbox/donorbox-api#make-api-calls-to-donorbox) | finance | key | donors.list, donations.list, plans.list | — | declared |
 | [Dropbox](https://docs.dropboxapi.com/dropbox-api/docs/get-started/authorization) | storage | OAuth 2 | files.get, revisions.list, usage.get, folders.create, files.download | hmac | declared |
-| [Visma e-conomic](https://restdocs.e-conomic.com/) | finance | key | accounts.get | — | declared |
+| [Visma e-conomic](https://restdocs.e-conomic.com/) | finance | key | accounts.get, customers.get, invoices.get | — | declared |
 | [eDesk](https://developers.edesk.com/reference/whoami) | support | key | tickets.list, tickets.get, tickets.create, tickets.update, messages.list, messages.create, contacts.list, channels.list | — | declared |
 | [EmailOctopus](https://emailoctopus.com/api-documentation/v2) | marketing | key | lists.list, contacts.list, contacts.get, contacts.create, contacts.update, campaigns.list, campaigns.get | hmac | declared |
 | [Employment Hero](https://developer.employmenthero.com/api-references/authentication/obtain-access-token.md) | hr | OAuth 2 | organisations.list, employees.list, employees.get, teams.list, workLocations.list, leaveRequests.list, leaveRequests.get, leaveCategories.list | — | declared |
@@ -122,6 +123,7 @@ Generated from `src/catalogue/` by `pnpm providers`: do not edit. 287 providers:
 | [Google](https://developers.google.com/identity/protocols/oauth2/web-server) | mail, calendar | OAuth 2 | — | token | declared |
 | [Google Cloud Storage](https://cloud.google.com/storage/docs/oauth-scopes) | storage | OAuth 2 | buckets.list, objects.list, objects.get, objects.download | — | declared |
 | [Google Drive](https://developers.google.com/workspace/drive/api/guides/api-specific-auth) | storage | OAuth 2 | files.get, revisions.list, quota.get, folders.create, files.download | — | declared |
+| [Google Meet](https://developers.google.com/workspace/meet/api/guides/authenticate-authorize) | meetings | OAuth 2 | conferenceRecords.list, conferenceRecords.get, recordings.list | — | declared |
 | [GoTo Meeting](https://developer.goto.com/guides/Authentication/03_HOW_accessToken/) | meetings | OAuth 2 | meetings.list, meetings.get, meetings.create, meetings.update | — | declared |
 | [Granola](https://docs.granola.ai/introduction) | meetings | key | — | — | declared |
 | [Greenhouse](https://harvestdocs.greenhouse.io/docs/authentication) | hr | OAuth 2, token | jobs.list, candidates.list, applications.list, jobInterviewStages.list, users.list, notes.create | hmac | declared |
@@ -150,6 +152,7 @@ Generated from `src/catalogue/` by `pnpm providers`: do not edit. 287 providers:
 | [Invoice Ninja](https://api-docs.invoicing.co/) | finance | key | clients.list, clients.get, clients.create, invoices.list, invoices.get, products.list, taxRates.list, expenses.list, expenses.get | — | declared |
 | [Iterable](https://api.iterable.com/api/docs) | marketing | key | lists.list, users.get, users.create, subscriptions.create, events.create, campaigns.list, campaigns.get, campaigns.create | token | declared |
 | [Jira](https://developer.atlassian.com/cloud/jira/platform/oauth-2-3lo-apps/) | tasks | OAuth 2 | — | — | declared |
+| [Jira Service Management](https://developer.atlassian.com/cloud/jira/service-desk/oauth-2-authorization-code-grants-3lo-for-apps/) | support | OAuth 2 | requests.list, requests.get, comments.list | — | declared |
 | [Jotform](https://api.jotform.com/docs/) | marketing | key | forms.list, forms.get, submissions.list, submissions.get | — | declared |
 | [JumpCloud](https://docs.jumpcloud.com/api/1.0/index.html) | hr | key | systemUsers.list, systemUsers.get, userGroups.list | — | declared |
 | [Justworks](https://developer.justworks.com/docs/authentication/oauth) | hr | OAuth 2 | members.list, members.get, departments.list, timeOffRequests.list, timeOffPolicies.list | hmac | declared |
@@ -211,6 +214,7 @@ Generated from `src/catalogue/` by `pnpm providers`: do not edit. 287 providers:
 | [Pleo](https://developers.pleo.io/docs/current/integration-design/auth/oauth/getting-set-up/oauth-client-configuration) | finance | OAuth 2 | accounts.list, transactions.list, transactions.get, users.list, vendors.list, vendors.get | — | declared |
 | [Polar](https://polar.sh/docs/integrate/oauth2/connect) | finance | OAuth 2, key | customers.list, customers.get, customers.create, orders.list, orders.get, subscriptions.list, subscriptions.get, products.list | standard | declared |
 | [Postmark](https://postmarkapp.com/developer/api/overview) | mail | key | messages.list, messages.get, messages.create | basic | declared |
+| [Postscript](https://developers.postscript.io/docs/api-authentication) | marketing | key | subscribers.list, subscribers.get | — | declared |
 | [Pydio Cells](https://docs.pydio.com/latest/developer-guide/introduction/authentication/) | storage | OAuth 2 | files.get, files.list | — | declared |
 | [Pylon](https://docs.usepylon.com/pylon-docs/developer/api/authentication) | support | key | issues.list, issues.search, issues.get, issues.create, issues.update, messages.list, messages.create, notes.create, contacts.list, contacts.search | hmac | declared |
 | [Qonto](https://docs.qonto.com/guides/authentication/oauth-flow.md) | finance | OAuth 2, key | accounts.list, accounts.get, transactions.list, transactions.get, cards.list, users.list, vendors.list, vendors.get | hmac | declared |
