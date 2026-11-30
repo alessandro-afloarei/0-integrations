@@ -256,15 +256,19 @@ const plainFields = (entry: Entry) => (entry.fields ?? []).filter(field => field
 const calls = (entry: Entry) => [entry.identify?.request, entry.revoke !== undefined && 'request' in entry.revoke ? entry.revoke.request : undefined];
 const params = (entry: Entry) => operations(entry).flatMap(op => Object.values(op.params ?? {}));
 const stores = (entry: Entry) => entry.categories?.includes('storage') === true;
-/** Every key of a shape, at any depth, as its path (`?` dropped, case kept, a list passing through), but a key `skip`
- * names (its own keys still read). */
-const shapePaths = (item: Shape, skip: (name: string, inner: Shape) => boolean = () => false, at = ''): string[] =>
+/** A path's step into a list's elements: no key's name, so a list never reads as a record holding the same keys. */
+const LIST = Symbol('list');
+/** A result path: each key passed, by its whole name (`?` dropped, case kept), and `LIST` for each list entered. */
+type ResultPath = readonly (string | typeof LIST)[];
+/** Every key of a shape, at any depth, as its path, but a key `skip` names (its own keys still read). */
+const shapePaths = (item: Shape, skip: (name: string, inner: Shape) => boolean = () => false, at: ResultPath = []): ResultPath[] =>
   (typeof item !== 'object' ? [] : Object.entries(item as Record<string, Shape>).flatMap(([name, inner]) => {
-    const path = Array.isArray(item) ? at : `${at}${at === '' ? '' : '.'}${name.replace(/\?$/u, '')}`;
+    const path: ResultPath = [...at, Array.isArray(item) ? LIST : name.replace(/\?$/u, '')];
     return [...(Array.isArray(item) || skip(name, inner) ? [] : [path]), ...shapePaths(inner, skip, path)];
   }));
-/** A path's last key, lowercased: what the link rule reads. */
-const lastKey = (path: string) => path.slice(path.lastIndexOf('.') + 1).toLowerCase();
+/** A path's key, its last step, lowercased: what the link rule reads, whatever characters the name holds. */
+const lastKey = (path: ResultPath) => String(path.at(-1)).toLowerCase();
+const samePath = (a: ResultPath, b: ResultPath) => a.length === b.length && a.every((step, i) => step === b[i]);
 const holdsUnknown = (item: Shape): boolean => item === 'unknown'
   || (typeof item === 'object' && Object.values(item as Record<string, Shape>).some(holdsUnknown));
 /** Whether every literal in a shape is reached through keys a caller cannot leave out (a list's elements pass through). */
@@ -279,14 +283,14 @@ const embedded = (name: string, inner: Shape) => name.replace(/\?$/u, '') === '_
 /** The one result key a storage write may declare though it names a link: an upload ticket's answer (an upload URL or token
  * for an empty slot that can only become a new asset, a write credential), with its entry, its `kind: 'write'` operation,
  * the key's exact result path as `shapePaths` gives it and the reason: each row a finding, as the sweep's exception table's are. */
-const UPLOAD_TICKETS: readonly { entry: string; operation: string; path: string; reason: string }[] = [
-  { entry: 'mux', operation: 'uploads.create', path: 'data.url',
+const UPLOAD_TICKETS: readonly { entry: string; operation: string; path: ResultPath; reason: string }[] = [
+  { entry: 'mux', operation: 'uploads.create', path: ['data', 'url'],
     reason: 'a direct upload: the URL takes the bytes of one new asset, for 3600 seconds by default (the entry sends no timeout)' },
 ];
 /** A storage entry's result keys that name a link, as `<operation> <key>`, but each listed ticket's path on its write. */
 const contentLinks = (entry: Entry, tickets = UPLOAD_TICKETS) => Object.entries(entry.operations ?? {}).flatMap(([id, op]) =>
   shapePaths(op.result ?? {}, embedded).filter(path => LINK_KEY.test(lastKey(path)) && !(op.kind === 'write'
-    && tickets.some(ticket => ticket.entry === entry.id && ticket.operation === id && ticket.path === path))).map(path => `${id} ${lastKey(path)}`));
+    && tickets.some(ticket => ticket.entry === entry.id && ticket.operation === id && samePath(ticket.path, path)))).map(path => `${id} ${lastKey(path)}`));
 const ACT_AS = ['dropbox-api-select-user', 'dropbox-api-select-admin', 'as-user'];
 /** The templates a send fills: Basic's pair, the query's values or a header's `value`. */
 const sentTemplates = (entry: Entry) => {
@@ -1382,7 +1386,7 @@ test('the storage rules bind a storage entry only: a tasks entry may delete, lea
 });
 
 test("an upload ticket's listed key passes on its own write only: not on a write by default, not beside another link, not for another entry or operation", () => {
-  const ticket = { entry: 'k', operation: 'uploads.create', path: 'upload_url', reason: 'the answer is a write credential for an empty slot' } as const;
+  const ticket = { entry: 'k', operation: 'uploads.create', path: ['upload_url'], reason: 'the answer is a write credential for an empty slot' } as const;
   const upload = (op: Record<string, unknown>, id = 'k', name = 'uploads.create') => defineProvider({ ...stored, id, operations: { [name]: {
     docs: 'https://k.test/docs/uploads', method: 'POST', path: '/uploads', json: true, result: { id: 'string', 'upload_url?': 'string' }, ...op } } });
   expect(contentLinks(upload({ kind: 'write' }), [ticket])).toEqual([]);
@@ -1401,6 +1405,25 @@ test("an upload ticket's listed result path passes", () => {
   expect(contentLinks(muxUpload({ data: { id: 'string', 'url?': 'string' } }))).toEqual([]);
 });
 
+test.each([['a key named `data.url`', { id: 'string', 'data.url': 'string' }, 'data.url'],
+  ['`url` in the records of a list `data`', { data: [{ url: 'string' }] }, 'url']] as const)(
+  "an upload ticket's listed path is an object `data` holding `url`: %s still fails", (_, result, key) => {
+    expect(contentLinks(muxUpload(result))).toEqual([`uploads.create ${key}`]);
+  });
+
+/** A storage read whose result holds a key of that name. */
+const fileWith = (name: string) => defineProvider({ ...stored, operations: { 'files.get': { docs: 'https://k.test/docs/files',
+  path: '/files/{id}', params: { id: { in: 'path', type: 'string', required: true } }, result: { id: 'string', [name]: 'string' } } } });
+
+test.each([['preview.label', 'preview.label'], ['thumbnail.x?', 'thumbnail.x'], ['label.preview', 'label.preview']] as const)(
+  'a key whose name holds a dot is read whole: %s fails', (name, key) => {
+    expect(contentLinks(fileWith(name))).toEqual([`files.get ${key}`]);
+  });
+
+test('a dotted key name that names no link passes', () => {
+  expect(contentLinks(fileWith('meta.size'))).toEqual([]);
+});
+
 test.each([['other.url', { data: { 'url?': 'string' }, other: { url: 'string' } }], ['data.URL', { data: { 'url?': 'string', URL: 'string' } }],
   ['data.nested.url', { data: { 'url?': 'string', nested: { url: 'string' } } }]] as const)(
   "beside an upload ticket's listed result path, %s still fails", (_, result) => {
@@ -1411,8 +1434,8 @@ test("every upload ticket listed names a storage entry's write whose result hold
   for (const ticket of UPLOAD_TICKETS) {
     const entry = entries.find(([id]) => id === ticket.entry)?.[1];
     const op = entry?.operations?.[ticket.operation];
-    expect([entry !== undefined && stores(entry), op?.kind, shapePaths(op?.result ?? {}).includes(ticket.path), ticket.reason !== ''],
-      `${ticket.entry} ${ticket.operation} ${ticket.path}`).toEqual([true, 'write', true, true]);
+    expect([entry !== undefined && stores(entry), op?.kind, shapePaths(op?.result ?? {}).some(path => samePath(path, ticket.path)),
+      ticket.reason !== ''], `${ticket.entry} ${ticket.operation} ${ticket.path.map(String).join(' ')}`).toEqual([true, 'write', true, true]);
   }
 });
 
