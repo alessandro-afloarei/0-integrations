@@ -335,7 +335,7 @@ const ANY_HOST = "`http.host: '*'` only on a base whose whole host is one placeh
 const OAUTH_READS = 'every plain field read by an `oauth2` sign-in (in its URLs, the base, a header, or `connection.*`): its connect asks the person for each';
 const OAUTH_PLAIN_URLS = 'an `oauth2` URL that names only plain fields (no secret, and no saved value: none exists before the exchange); a refresh URL may name the host the token answer names, and an authorize URL `{clientId}`';
 const HOST_SPLIT = 'the base, `http.bases`, the OAuth 2 URLs and a token request\'s URL on one host when any of them is typed (`hostSplit`): on a typed host a credential goes only to that host';
-const WELL_FORMED_URLS = 'every URL a well-formed template (`hostPart`): `https://`, then letters, digits, `.`, `-` and `{name}`s with an optional literal port, then `/` or the end';
+const WELL_FORMED_URLS = 'every URL a well-formed template (`hostPart`): `https://`, then letters, digits, `.`, `-` and `{name}`s with an optional literal port, then `/` or the end, and a path no dot segment changes (`keepsPath`: a `..` would climb out of a typed host\'s prefix)';
 const LITERAL_PORT = "no literal port in a declared URL (`https://api.k.test:8443`): a provider's own cloud is reached on 443, and a server's own port is the person's to type in its host";
 const HEADER_NAMES = "`http.headers` placeholders that name a plain field, a `save` key or `{clientId}` (never a secret field or `{token}`: a header's value is no credential, and an error may echo it)";
 const CLIENT_ID = "`{clientId}` on an `oauth2` sign-in only as whole path segments of its authorize URL, on a fixed host, or of a `client` revoke's URL (never a host, a query or part of a segment, and no `.` or `..` segment, raw or encoded, removes one), and no field or `save` key named `clientId` there: the app's client id fills it, never a value";
@@ -370,7 +370,7 @@ const STORAGE_DELETE = "no `storage` operation that deletes (`kind: 'delete'` or
 const STORAGE_ACT_AS = "no `dropbox-api-select-user`, `dropbox-api-select-admin` or `as-user` header in a `storage` entry, in `http.headers` or as a `header` parameter: no request acts as another user or as an admin";
 const runnable = {
   // The host the URL parser reads is then the host part every other rule reads.
-  [WELL_FORMED_URLS]: (entry: Entry) => declaredUrls(entry).every(url => hostPart(url) !== undefined),
+  [WELL_FORMED_URLS]: (entry: Entry) => declaredUrls(entry).every(url => hostPart(url) !== undefined && keepsPath(url)),
   [LITERAL_PORT]: (entry: Entry) => declaredUrls(entry).every(url => !/:\d+$/u.test(hostPart(url) ?? '')),
   [TODO_RULE]: (entry: Entry) => !stringsIn(entry).some(text => text.includes('TODO')),
   // A Basic or query send that names no secret would send a credential anyone could make.
@@ -1315,7 +1315,7 @@ test.each<[Rule, Entry]>([
   // A typed host in the OAuth 2 URLs alone needs the pattern too: they are filled by the base's rule.
   [HOST_PATTERN, defineProvider({ ...oauth2, scopes: { default: [] }, fields: [{ name: 'host', title: 'Host' }],
     auth: [{ kind: 'oauth2', authorizeUrl: 'https://{host}/authorize', tokenUrl: 'https://{host}/token' }] })],
-  ...(['https:///{region}/api', 'https://{region}@k.test', 'HTTPS://api.k.test'] as const).map((baseUrl): [Rule, Entry] => [WELL_FORMED_URLS,
+  ...(['https:///{region}/api', 'https://{region}@k.test', 'HTTPS://api.k.test', 'https://{region}/../api', 'https://{region}/a/./api', 'https://{region}/%2e%2e/api'] as const).map((baseUrl): [Rule, Entry] => [WELL_FORMED_URLS,
     defineProvider({ ...key, auth: [{ kind: 'key' }], fields: [secret, { name: 'region', title: 'Region' }], http: { baseUrl, host: '*' } })]),
   [WELL_FORMED_URLS, defineProvider({ ...oauth2, scopes: { default: [] }, auth: [{ ...oauth2.auth[0], tokenUrl: 'https:///k.test/token' }] })],
   ...(['https://api.k.test:8443/v1', 'https://api.k.test:443'] as const).map((baseUrl): [Rule, Entry] => [LITERAL_PORT,
@@ -1747,6 +1747,7 @@ test.each<[string, Entry, string[]]>([
       : what === 'a host' ? [`${HOST_SPLIT} (oauth2)`, `${CALLBACK_VALUE} (oauth2)`]
       : what === 'an `http.bases` value' ? ['`http.bases` written out in full, with no placeholder (none is ever filled) (oauth2)', `${CALLBACK_VALUE} (oauth2)`]
       : what.startsWith('a header') ? [`${CALLBACK_VALUE} (oauth2)`, `${CALLBACK_HEADER} (oauth2)`]
+      : what.endsWith('after it') ? [`${WELL_FORMED_URLS} (oauth2)`, `${CALLBACK_VALUE} (oauth2)`]
         : [`${CALLBACK_VALUE} (oauth2)`]]),
   ...([
     ['the token in its URL', { url: 'https://k.test/revoke/{token}' }],
