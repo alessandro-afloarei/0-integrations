@@ -50,6 +50,8 @@ const SEND_VALUE = 'a header `value` holds no control character and nothing past
 const send = z.union([z.strictObject({ header: headerName, value: template.regex(/^[^\p{Cc}\u{100}-\u{10FFFF}]*$/u, SEND_VALUE).optional() }), z.strictObject({ basic: z.tuple([template, template]) }),
   z.strictObject({ query: z.record(z.string(), template) })])
   .refine(item => !('query' in item) || Object.keys(item.query).length > 0, 'a query send names at least one parameter');
+/** A key sign-in's send may also sign each request, for S3 alone. */
+const keySend = z.union([send, z.strictObject({ sigv4: z.strictObject({ accessKey: template, region: template, service: z.literal('s3') }) })]);
 const value = z.union([z.string(), z.array(z.string())]);
 const method = z.enum(['GET', 'POST', 'PUT', 'PATCH', 'DELETE']);
 const request = z.strictObject({ method: method.optional(), path: template.optional(),
@@ -152,7 +154,7 @@ const entrySchema = z.strictObject({
   categories: z.array(z.enum(Object.keys(CATEGORIES) as [Category, ...Category[]])).optional(),
   fields,
   auth: z.array(z.discriminatedUnion('kind', [
-    z.strictObject({ kind: z.literal('key'), send: send.optional(), ...own }),
+    z.strictObject({ kind: z.literal('key'), send: keySend.optional(), ...own }),
     z.strictObject({ kind: z.literal('oauth2'), authorizeUrl: https, tokenUrl: https, refreshUrl: https.optional(),
       json: z.literal(true, '`json` is `true` or left out').optional(), pkce: z.literal(false).optional(),
       clientAuth: z.enum(['basic', 'basicRaw', 'none'], CLIENT_AUTH).optional(), scopeSeparator: z.literal(',').optional(),
@@ -177,7 +179,7 @@ const entrySchema = z.strictObject({
       token: z.enum(['access', 'refresh']), body: z.record(z.string(), z.string()), json: z.literal(true).optional(),
       basic: z.tuple([template, template]).optional() }), goneErrors: z.array(z.string()).optional() })]).optional(),
   http: z.strictObject({ baseUrl: https, host: hostPatterns, bases: z.record(z.string(), https).optional(), headers: z.record(headerName, template.regex(/^\P{Cc}*$/u, 'an `http.headers` value holds no control character'), { error: issue => (issue.code === 'invalid_key' ? headerMessage : undefined) }).optional(),
-    timeoutMs: z.number().int().positive().optional(), minIntervalMs: z.number().int().nonnegative().optional(),
+    timeoutMs: z.number().int().positive().optional(), minIntervalMs: z.number().int().nonnegative().optional(), xml: z.literal(true).optional(),
     retry: z.strictObject({ limit: z.number().int().nonnegative().optional(), maxWaitMs: z.number().int().nonnegative().optional(),
       defaultWaitMs: z.number().int().nonnegative().optional(), onlyStated: z.literal(true).optional(), wait: wait.optional(),
       unless: z.array(when.refine(item => Object.keys(item).length > 0, RETRY_UNLESS)).min(1, RETRY_UNLESS).optional() }).optional(),
@@ -256,9 +258,19 @@ const plainFields = (entry: Entry) => (entry.fields ?? []).filter(field => field
 const calls = (entry: Entry) => [entry.identify?.request, entry.revoke !== undefined && 'request' in entry.revoke ? entry.revoke.request : undefined];
 const params = (entry: Entry) => operations(entry).flatMap(op => Object.values(op.params ?? {}));
 const stores = (entry: Entry) => entry.categories?.includes('storage') === true;
-/** Every key of a shape, at any depth, lowercased with its `?` dropped. */
-const shapeKeys = (item: Shape): string[] => (typeof item !== 'object' ? [] : Object.entries(item as Record<string, Shape>)
-  .flatMap(([name, inner]) => [...(Array.isArray(item) ? [] : [name.replace(/\?$/u, '').toLowerCase()]), ...shapeKeys(inner)]));
+/** A path's step into a list's elements: no key's name, so a list never reads as a record holding the same keys. */
+const LIST = Symbol('list');
+/** A result path: each key passed, by its whole name (`?` dropped, case kept), and `LIST` for each list entered. */
+type ResultPath = readonly (string | typeof LIST)[];
+/** Every key of a shape, at any depth, as its path, but a key `skip` names (its own keys still read). */
+const shapePaths = (item: Shape, skip: (name: string, inner: Shape) => boolean = () => false, at: ResultPath = []): ResultPath[] =>
+  (typeof item !== 'object' ? [] : Object.entries(item as Record<string, Shape>).flatMap(([name, inner]) => {
+    const path: ResultPath = [...at, Array.isArray(item) ? LIST : name.replace(/\?$/u, '')];
+    return [...(Array.isArray(item) || skip(name, inner) ? [] : [path]), ...shapePaths(inner, skip, path)];
+  }));
+/** A path's key, its last step, lowercased: what the link rule reads, whatever characters the name holds. */
+const lastKey = (path: ResultPath) => String(path.at(-1)).toLowerCase();
+const samePath = (a: ResultPath, b: ResultPath) => a.length === b.length && a.every((step, i) => step === b[i]);
 const holdsUnknown = (item: Shape): boolean => item === 'unknown'
   || (typeof item === 'object' && Object.values(item as Record<string, Shape>).some(holdsUnknown));
 /** Whether every literal in a shape is reached through keys a caller cannot leave out (a list's elements pass through). */
@@ -266,22 +278,44 @@ const guarded = (item: Shape): boolean => typeof item !== 'object' || Object.ent
   .every(([name, inner]) => (name.endsWith('?') ? !literalIn(inner) : guarded(inner)));
 /** A key that names a link to content, or a token that opens it. A content type, a hash and a size are no links. */
 const LINK_KEY = /(?:url|uri|href|link)$|download|preview|thumbnail|playback|signed|share|embed/u;
+const isRecord = (item: Shape) => typeof item === 'object' && !Array.isArray(item);
+/** `_embedded` exactly, holding a record or a list of records: HAL's container of an item's children, no link. */
+const embedded = (name: string, inner: Shape) => name.replace(/\?$/u, '') === '_embedded'
+  && (isRecord(inner) || (Array.isArray(inner) && inner.every(isRecord)));
 /** The one result key a storage write may declare though it names a link: an upload ticket's answer (an upload URL or token
  * for an empty slot that can only become a new asset, a write credential), with its entry, its `kind: 'write'` operation,
- * the key as `shapeKeys` gives it and the reason: each row a finding, as the sweep's exception table's are. */
-const UPLOAD_TICKETS: readonly { entry: string; operation: string; key: string; reason: string }[] = [];
-/** A storage entry's result keys that name a link, as `<operation> <key>`, but each listed ticket's key on its write. */
+ * the key's exact result path as `shapePaths` gives it and the reason: each row a finding, as the sweep's exception table's are. */
+const UPLOAD_TICKETS: readonly { entry: string; operation: string; path: ResultPath; reason: string }[] = [
+  { entry: 'mux', operation: 'uploads.create', path: ['data', 'url'],
+    reason: 'a direct upload: the URL takes the bytes of one new asset, for 3600 seconds by default (the entry sends no timeout)' },
+];
+/** A storage entry's result keys that name a link, as `<operation> <key>`, but each listed ticket's path on its write. */
 const contentLinks = (entry: Entry, tickets = UPLOAD_TICKETS) => Object.entries(entry.operations ?? {}).flatMap(([id, op]) =>
-  shapeKeys(op.result ?? {}).filter(name => LINK_KEY.test(name) && !(op.kind === 'write'
-    && tickets.some(ticket => ticket.entry === entry.id && ticket.operation === id && ticket.key === name))).map(name => `${id} ${name}`));
+  shapePaths(op.result ?? {}, embedded).filter(path => LINK_KEY.test(lastKey(path)) && !(op.kind === 'write'
+    && tickets.some(ticket => ticket.entry === entry.id && ticket.operation === id && samePath(ticket.path, path)))).map(path => `${id} ${lastKey(path)}`));
 const ACT_AS = ['dropbox-api-select-user', 'dropbox-api-select-admin', 'as-user'];
 /** The templates a send fills: Basic's pair, the query's values or a header's `value`. */
 const sentTemplates = (entry: Entry) => {
   const auth = entry.auth[0];
   if (!('send' in auth)) return [];
   if ('header' in auth.send) return auth.send.value === undefined ? [] : [auth.send.value];
+  if ('sigv4' in auth.send) return []; // the secret signs; no template carries it
   return 'basic' in auth.send ? auth.send.basic : Object.values(auth.send.query);
 };
+/** A key sign-in's signature, when it signs each request. */
+const sigv4Of = (entry: Entry) => { const { send } = entry.auth[0]; return send !== undefined && 'sigv4' in send ? send.sigv4 : undefined; };
+/** Whether a template is exactly one plain field's placeholder. */
+const onePlain = (entry: Entry, template: string) => /^\{[^{}]+\}$/u.test(template) && plainFields(entry).includes(template.slice(1, -1));
+const SIGV4_ACCESS_KEY = "a `sigv4` `accessKey` that is exactly one plain field's placeholder (`{accessKeyId}`): the access key id travels in clear";
+const SIGV4_REGION = "a `sigv4` `region` that is a literal of 1 to 64 of `a–z`, `0–9` and `-`, or exactly one plain field's placeholder (never a secret field or a `save` key)";
+const SIGV4_XML = 'a `sigv4` entry reads its answers as XML: `http.xml: true`';
+const SIGV4_BYTES = "no file's bytes on a `sigv4` entry: no parameter of type `'bytes'`, no `multipart` and no `result: 'bytes'`: a signed download or upload waits";
+/** Every type name a shape holds. */
+const typeNames = (item: Shape): string[] => (typeof item === 'object' ? Object.values(item as Record<string, Shape>).flatMap(typeNames) : typeof item === 'string' ? [item] : []);
+const XML_TEXT = "no `integer`, `number` or `boolean` in an `xml` entry's `result`, which is an object of one key (the document element): XML is read as text";
+const XML_PAGING = 'an `xml` entry pages by `cursor`, `nextUrl` or `linkHeader`, with no `more`: text is never falsy, and a page of one record is no list';
+const XML_LEAVES = "on an `xml` entry, every `equals` a string, and no path through a list index (`Contents.0.Key`) in identify, `save`, `errors`, a `When`, a wait, `paging` or `records`: every leaf is text, and a list of one is one element";
+const SIGV4_SIGNED = "on a `sigv4` entry, no `http.headers` named `authorization`, `host` or `x-amz-*`, and no operation `header` or `query` parameter, call `query` or literal query named `x-amz-*` in any case: the engine signs and sets those, and a signed query is a pre-signed URL";
 /** An `hmac` webhook, the one kind with a digest's `prefix` and `part`. */
 const hmac = (entry: Entry) => (entry.webhook?.kind === 'hmac' ? entry.webhook : undefined);
 /** A webhook whose entry declares what is signed: `hmac` or `ed25519`. */
@@ -328,7 +362,7 @@ const optionals = (entry: Entry) => (entry.fields ?? []).filter(field => field.o
 const JSON_PLACED = '`json: true` only on a request with a path and a `method` other than GET, with no `body` or `form` parameter (a GraphQL call and a body parameter send JSON already; a form is no JSON)';
 const STORAGE_RESULT = "a `result` on every `storage` operation: without one the provider's whole answer reaches the caller, and a link to content could ride in it";
 const STORAGE_UNKNOWN = "no `'unknown'` in a `storage` operation's `result`, which would pass its whole subtree unread: type the key from a read's sample, or leave it out";
-const STORAGE_LINK = "no `storage` result key, at any depth (lowercased, `?` dropped), that is or ends in `url`, `uri`, `href` or `link`, or holds `download`, `preview`, `thumbnail`, `playback`, `signed`, `share` or `embed`, but an upload ticket's key on its `kind: 'write'` listed in `UPLOAD_TICKETS`: leave the link out";
+const STORAGE_LINK = "no `storage` result key, at any depth (lowercased, `?` dropped), that is or ends in `url`, `uri`, `href` or `link`, or holds `download`, `preview`, `thumbnail`, `playback`, `signed`, `share` or `embed`, but `_embedded` holding a record or a list of records (a container, its keys read as any record's) and an upload ticket's key at the exact result path `UPLOAD_TICKETS` lists for its `kind: 'write'`: leave the link out";
 const STORAGE_GUARD = "in a `storage` entry a literal is a guard: its parameter is `required` and no key above it ends in `?`, so every call sends it";
 const STORAGE_DOWNLOAD = "a `storage` operation id ending in `.download` exactly when its `result` is `'bytes'`: a download hands the caller a file's bytes, and nothing else does";
 const STORAGE_DELETE = "no `storage` operation that deletes (`kind: 'delete'` or `method: 'DELETE'`): a delete destroys someone's data";
@@ -619,6 +653,37 @@ const runnable = {
       && !placeholders(signed.url).some(name => name === 'token' || name === 'clientSecret') && !placeholders(hostPart(signed.url) ?? '').includes('clientId')
       && secrets <= 1 && !(auth.clientAuth === 'none' && secrets > 0);
   },
+  [SIGV4_ACCESS_KEY]: (entry: Entry) => { const signed = sigv4Of(entry); return signed === undefined || onePlain(entry, signed.accessKey); },
+  [SIGV4_REGION]: (entry: Entry) => { const signed = sigv4Of(entry); return signed === undefined || /^[a-z0-9-]{1,64}$/u.test(signed.region) || onePlain(entry, signed.region); },
+  [SIGV4_SIGNED]: (entry: Entry) => {
+    if (sigv4Of(entry) === undefined) return true;
+    const amz = (name: string) => name.toLowerCase().startsWith('x-amz-');
+    const queried = [...operations(entry), ...calls(entry)].flatMap(call => (call === undefined ? [] : [...Object.keys(('query' in call ? call.query : undefined) ?? {}),
+      ...'path' in call ? new URL(`https://a.test${call.path}`).searchParams.keys() : []]))
+      .concat(Object.values(entry.paging ?? {}).flatMap(shape => ('send' in shape && 'query' in shape.send ? [shape.send.query] : [])));
+    return Object.keys(entry.http.headers ?? {}).every(name => !['authorization', 'host'].includes(name) && !amz(name)) && !queried.some(amz)
+      && operations(entry).every(op => Object.entries(op.params ?? {}).every(([name, param]) => !['header', 'query'].includes(param.in) || !amz(name)));
+  },
+  [SIGV4_XML]: (entry: Entry) => sigv4Of(entry) === undefined || entry.http.xml === true,
+  [SIGV4_BYTES]: (entry: Entry) => sigv4Of(entry) === undefined || operations(entry).every(op => op.result !== 'bytes' && op.multipart !== true
+    && Object.values(op.params ?? {}).every(param => !typeNames(param.type).includes('bytes'))),
+  [XML_TEXT]: (entry: Entry) => entry.http.xml !== true || operations(entry).every(({ result }) => result === undefined || result === 'bytes' || (typeof result === 'object' && !Array.isArray(result)
+    && Object.keys(result).length === 1 && !typeNames(result).some(name => ['integer', 'number', 'boolean'].includes(name)))),
+  [XML_LEAVES]: (entry: Entry) => {
+    if (entry.http.xml !== true) return true;
+    // An OAuth 2 sign-in's `failed` reads its token answer, which is JSON; a webhook's delivery is no answer.
+    const parts = [entry, ...entry.auth.slice(1)];
+    const whens = [...parts.flatMap(part => part.identify?.rejectWhen ?? []), ...entry.errors?.failed ? [entry.errors.failed] : [],
+      ...(entry.errors?.rules ?? []).map(rule => rule.when), ...entry.http.retry?.unless ?? [], ...entry.http.rateLimit?.when ?? []];
+    const waits = [entry.http.retry?.wait, ...(entry.http.rateLimit?.when ?? []).map(rule => rule.wait)];
+    const paths = [...whens.map(when => when.path), ...waits.map(wait => (wait !== undefined && 'path' in wait ? wait.path : undefined)), entry.errors?.detail,
+      ...parts.flatMap(part => [part.identify?.id, part.identify?.name, ...Object.values(part.save ?? {})]),
+      ...Object.values(entry.paging ?? {}).map(shape => ('next' in shape ? shape.next : undefined)), ...operations(entry).map(op => op.records)].flat();
+    return whens.every(when => when.equals === undefined || typeof when.equals === 'string')
+      && !paths.some(path => path !== undefined && /(?:^|[.{])\d+(?:[.}]|$)/u.test(path));
+  },
+  [XML_PAGING]: (entry: Entry) => entry.http.xml !== true || Object.values(entry.paging ?? {}).every(shape => ['cursor', 'nextUrl', 'linkHeader'].includes(shape.kind)
+    && !Object.hasOwn(shape, 'more')),
   [ONE_CHOSEN_HOST]: (entry: Entry) => new Set(declaredUrls(entry).flatMap(url => placeholders(hostPart(url) ?? ''))
     .filter(name => (entry.fields ?? []).some(field => field.name === name && field.choices !== undefined))).size <= 1,
   // The callback is the person's browser: what it carries is plain data, proven by identify before it is kept.
@@ -865,6 +930,28 @@ test('a challenge from a query or the body, answered as text and unsigned beside
 const named = { ...key, scopes: { default: [] }, save: { host: 'tokenAnswer.host' }, identify: { request: { path: '/me' }, id: 'id' },
   auth: [{ kind: 'oauth2', authorizeUrl: 'https://login.k.test/authorize', tokenUrl: 'https://login.k.test/token', refreshUrl: 'https://{host}/token' }],
   http: { baseUrl: 'https://{host}/api', host: '*.k.test' } } as const;
+/** An S3 entry: each request signed, its access key id and its region plain fields. */
+const s3 = { ...key, fields: [{ name: 'region', title: 'Region' }, { name: 'accessKeyId', title: 'Access key' }, { name: 'secretAccessKey', title: 'Secret key', secret: true }],
+  auth: [{ kind: 'key', send: { sigv4: { accessKey: '{accessKeyId}', region: '{region}', service: 's3' } } }], http: { ...key.http, xml: true },
+  identify: { request: { path: '/' } } } as const;
+test('an S3 entry passes the schema and every rule, its region a field or a literal', () => {
+  for (const region of ['{region}', 'fr-par']) {
+    const good = defineProvider({ ...s3, auth: [{ kind: 'key', send: { sigv4: { ...s3.auth[0].send.sigv4, region } } }] });
+    expect([entrySchema.safeParse(good).error, Object.keys(runnable).filter(rule => !runnable[rule as Rule](good))]).toEqual([undefined, []]);
+  }
+});
+test('an S3 entry comparing text and reading paths without an index passes every rule', () => {
+  const good = defineProvider({ ...s3, errors: { detail: 'Error.Code', rules: [{ when: { path: 'Error.Code', equals: 'SlowDown' }, code: 'unavailable' }] },
+    paging: { list: { kind: 'cursor', next: 'ListBucketResult.NextContinuationToken', send: { query: 'continuation-token' } } },
+    operations: { 'objects.list': { docs: 'https://k.test/docs/list', path: '/?list-type=2', paging: 'list', records: 'ListBucketResult.Contents', result: { ListBucketResult: { Contents: [{ Key: 'string' }] } } } } });
+  expect([entrySchema.safeParse(good).error, Object.keys(runnable).filter(rule => !runnable[rule as Rule](good))]).toEqual([undefined, []]);
+});
+test('a `sigv4` send fails the schema on an OAuth 2 or a token sign-in, and with a service other than s3', () => {
+  const sigv4 = { sigv4: { accessKey: '{clientId}', region: 'eu', service: 's3' } };
+  expect(entrySchema.safeParse({ ...oauth2, scopes: { default: [] }, auth: [{ ...oauth2.auth[0], send: sigv4 }] }).success).toBe(false);
+  expect(entrySchema.safeParse({ ...tokened, auth: [{ ...tokened.auth[0], send: sigv4 }] }).success).toBe(false);
+  expect(entrySchema.safeParse({ ...s3, auth: [{ kind: 'key', send: { sigv4: { ...s3.auth[0].send.sigv4, service: 'ec2' } } }] }).success).toBe(false);
+});
 test.each<[Rule, Entry]>([
   ['a `docs` link to the provider\'s page, https', defineProvider({ id: 'k', name: 'K', http: key.http, auth: [{ kind: 'key' }], fields: [secret] })],
   ['a `docs` link to the provider\'s page, https', defineProvider({ ...key, docs: 'http://k.test/docs', auth: [{ kind: 'key' }], fields: [secret] })],
@@ -1276,6 +1363,36 @@ test.each<[Rule, Entry]>([
   // A closed list names its hosts: the address guard's `*` is for a host a person types.
   [ANY_HOST, defineProvider({ ...key, auth: [{ kind: 'key' }], fields: [secret, { name: 'region', title: 'Region', choices: ['api.k.test'] }],
     http: { baseUrl: 'https://{region}', host: '*' } })],
+  ...['{secretAccessKey}', 'AK{accessKeyId}', '{accessKeyId}{region}', 'KITACCESSKEY'].map((accessKey): [Rule, Entry] => [SIGV4_ACCESS_KEY,
+    defineProvider({ ...s3, auth: [{ kind: 'key', send: { sigv4: { ...s3.auth[0].send.sigv4, accessKey } } }] })]),
+  ...['{secretAccessKey}', '{region}-{accessKeyId}', 'FR-PAR', 'fr par', 'fr-par/x', '{account}'].map((region): [Rule, Entry] => [SIGV4_REGION,
+    defineProvider({ ...s3, save: { account: 'id' }, auth: [{ kind: 'key', send: { sigv4: { ...s3.auth[0].send.sigv4, region } } }] })]),
+  ...['authorization', 'host', 'x-amz-acl'].map((name): [Rule, Entry] => [SIGV4_SIGNED, defineProvider({ ...s3, http: { ...s3.http, headers: { [name]: 'private' } } })]),
+  ...([{ in: 'header', name: 'x-amz-acl' }, { in: 'query', name: 'X-Amz-Signature' }] as const).map((param): [Rule, Entry] => [SIGV4_SIGNED,
+    defineProvider({ ...s3, operations: { 'objects.list': { path: '/', params: { [param.name]: { in: param.in, type: 'string' } } } } })]),
+  [SIGV4_SIGNED, defineProvider({ ...s3, operations: { 'objects.list': { path: '/?x-amz-credential=x' } } })],
+  [SIGV4_SIGNED, defineProvider({ ...s3, identify: { request: { path: '/', query: { 'X-Amz-Date': 'x' } } } })],
+  [SIGV4_SIGNED, defineProvider({ ...s3, paging: { list: { kind: 'cursor', next: 'R.Next', send: { query: 'X-Amz-Date' } } } })],
+  [SIGV4_XML, defineProvider({ ...s3, http: key.http })],
+  // Its payload hash would read the file before it is sent.
+  ...([{ 'objects.get': { path: '/a', result: 'bytes' } }, { 'objects.create': { method: 'POST', kind: 'write', path: '/a', result: { R: 'string' },
+    params: { file: { in: 'body', type: 'bytes', required: true } } } },
+  { 'objects.create': { method: 'POST', kind: 'write', path: '/a', multipart: true, result: { R: 'string' }, params: { name: { in: 'form', type: 'string', required: true } } } }] as const)
+    .map((operations): [Rule, Entry] => [SIGV4_BYTES, defineProvider({ ...s3, operations })]),
+  // Every leaf is text, and a list of one is one element: a number or a boolean never equals one, an index reads nothing.
+  ...([{ errors: { rules: [{ when: { path: 'Error.Retryable', equals: true }, code: 'unavailable' }] } }, { errors: { failed: { path: 'Error.Count', equals: 0 } } },
+    { http: { ...s3.http, retry: { unless: [{ path: 'Error.Retryable', equals: false }] } } }, { http: { ...s3.http, rateLimit: { when: [{ status: 503, path: 'Error.Slow', equals: 1 }] } } },
+    { identify: { ...s3.identify, rejectWhen: [{ path: 'Error.Denied', equals: true }] } },
+    { identify: { ...s3.identify, id: 'R.Owner.0.ID' } }, { identify: { ...s3.identify, name: ['R.Name', 'R.Owners.1.Name'] } }, { save: { owner: '{R.Owner.0.ID}' } },
+    { errors: { detail: ['Error.Code', 'Errors.0.Code'] } }, { errors: { rules: [{ when: { path: 'Error.0.Code', equals: 'SlowDown' }, code: 'unavailable' }] } },
+    { paging: { list: { kind: 'cursor', next: 'R.Tokens.0', send: { query: 'token' } } } }, { operations: { 'objects.list': { path: '/', records: 'R.Contents.0' } } }] as const)
+    .map((part): [Rule, Entry] => [XML_LEAVES, defineProvider({ ...s3, ...part })]),
+  ...(['integer', 'number', 'boolean'] as const).map((type): [Rule, Entry] => [XML_TEXT, defineProvider({ ...s3, operations: { 'objects.list': { path: '/',
+    result: { ListBucketResult: { Contents: [{ Size: type }] } } } } })]),
+  ...([['string'], { a: 'string', b: 'string' }] as const).map((result): [Rule, Entry] => [XML_TEXT, defineProvider({ ...s3, operations: { 'objects.list': { path: '/', result } } })]),
+  ...([{ kind: 'cursor', next: 'a.next', more: 'a.more', send: { query: 'c' } }, { kind: 'nextUrl', next: 'a.next', more: 'a.more' }, { kind: 'page', send: { query: 'page' } },
+    { kind: 'offset', send: { query: 'offset' } }, { kind: 'last', next: 'id', send: { query: 'after' } }] as const).map((shape): [Rule, Entry] => [XML_PAGING,
+    defineProvider({ ...s3, paging: { list: shape } })]),
   // Every declared URL is filled with each choice: an authorize host `http.host` does not take is refused too.
   ["`fields[].choices` and `default` that fill every declared URL to a host `http.host` takes", defineProvider({ ...oauth2, scopes: { default: [] },
     fields: [{ name: 'region', title: 'Region', choices: ['login.k.test', 'login.k.example'] }],
@@ -1289,11 +1406,20 @@ test.each<[Rule, Entry]>([
     [STORAGE_UNKNOWN, { 'files.list': { docs: 'https://k.test/docs/files', path: '/files', result: { files: [{ id: 'string', 'metadata?': 'unknown' }] } } }],
     // Each word and ending, at the top, in a list's records and two objects down, in any letter case and with or without `?`.
     ...(['url', 'webUrl?', 'Download_URI', 'href', 'permalink', 'mediaLink', '@microsoft.graph.downloadUrl', 'downloads', 'preview?', 'thumbnails',
-      'playback_ids', 'is_signed', 'shared?', 'embedCode'] as const).flatMap(name => [
+      'playback_ids', 'is_signed', 'shared?', 'embedCode', 'embed_url', 'embed_props', 'expiring_embed_link', 'embedded_link',
+      '_Embedded'] as const).flatMap(name => [
       [STORAGE_LINK, { 'files.get': { docs: 'https://k.test/docs/files', path: '/files/{id}', result: { id: 'string', [name]: 'string' },
         params: { id: { in: 'path', type: 'string', required: true } } } }],
       [STORAGE_LINK, { 'files.list': { docs: 'https://k.test/docs/files', path: '/files', result: { data: { entries: [{ file: { [name]: 'string' } }] } } } }],
     ] as const),
+    // `_embedded` holds an item's children: its records' keys are read as any record's, at every depth.
+    [STORAGE_LINK, { 'files.get': { docs: 'https://k.test/docs/files', path: '/files/{id}', params: { id: { in: 'path', type: 'string', required: true } },
+      result: { id: 'string', _embedded: { items: [{ preview: 'string' }] } } } }],
+    [STORAGE_LINK, { 'files.list': { docs: 'https://k.test/docs/files', path: '/files', result: { '_embedded?': [{ name: 'string', files: [{ embed_url: 'string' }] }] } } }],
+    // A container holds a record or a list of records: as a plain value it is a key that holds `embed`.
+    [STORAGE_LINK, { 'files.get': { docs: 'https://k.test/docs/files', path: '/files/{id}', params: { id: { in: 'path', type: 'string', required: true } },
+      result: { id: 'string', _embedded: 'string' } } }],
+    [STORAGE_LINK, { 'files.list': { docs: 'https://k.test/docs/files', path: '/files', result: { _embedded: ['string'] } } }],
     // A write's answer names no link either, unless the upload ticket table lists that key for that write.
     [STORAGE_LINK, { 'uploads.create': { docs: 'https://k.test/docs/uploads', method: 'POST', path: '/uploads', kind: 'write', json: true,
       result: { id: 'string', url: 'string' } } }],
@@ -1340,6 +1466,15 @@ test('a storage entry whose reads answer names, ids, sizes, times, hashes and co
   expect(entrySchema.safeParse(good).error).toBeUndefined();
 });
 
+test("`_embedded` (an item's children) is a container, no link key: the records in it pass, their links do not", () => {
+  const folder = (embedded: Shape) => defineProvider({ ...stored, operations: { 'files.get': { docs: 'https://k.test/docs/files',
+    path: '/files/{id}', params: { id: { in: 'path', type: 'string', required: true } }, result: { id: 'string', '_embedded?': embedded } } } });
+  expect(contentLinks(folder({ items: [{ name: 'string' }] }))).toEqual([]);
+  expect(contentLinks(folder([{ name: 'string', _embedded: { 'total?': 'integer' } }]))).toEqual([]);
+  expect(contentLinks(folder({ 'items?': [{ name: 'string', 'preview?': 'string' }] }))).toEqual(['files.get preview']);
+  expect(broken(folder({ items: [{ name: 'string' }], 'total?': 'integer' }))).toEqual([]);
+});
+
 test('the storage rules bind a storage entry only: a tasks entry may delete, leave a literal out and answer a link', () => {
   const other = defineProvider({ ...stored, categories: ['tasks'], http: { ...key.http, headers: { 'as-user': 'fixed' } }, operations: {
     'tasks.list': { docs: 'https://k.test/docs/tasks', path: '/tasks', params: { state: { in: 'query', type: 'open' } },
@@ -1351,7 +1486,7 @@ test('the storage rules bind a storage entry only: a tasks entry may delete, lea
 });
 
 test("an upload ticket's listed key passes on its own write only: not on a write by default, not beside another link, not for another entry or operation", () => {
-  const ticket = { entry: 'k', operation: 'uploads.create', key: 'upload_url', reason: 'the answer is a write credential for an empty slot' } as const;
+  const ticket = { entry: 'k', operation: 'uploads.create', path: ['upload_url'], reason: 'the answer is a write credential for an empty slot' } as const;
   const upload = (op: Record<string, unknown>, id = 'k', name = 'uploads.create') => defineProvider({ ...stored, id, operations: { [name]: {
     docs: 'https://k.test/docs/uploads', method: 'POST', path: '/uploads', json: true, result: { id: 'string', 'upload_url?': 'string' }, ...op } } });
   expect(contentLinks(upload({ kind: 'write' }), [ticket])).toEqual([]);
@@ -1362,12 +1497,45 @@ test("an upload ticket's listed key passes on its own write only: not on a write
   expect(contentLinks(upload({ kind: 'write' }, 'k', 'directUploads.create'), [ticket])).toEqual(['directUploads.create upload_url']);
 });
 
+/** Mux's listed write, its result `data.url` and what else it holds. */
+const muxUpload = (result: Shape) => defineProvider({ ...stored, id: 'mux', operations: { 'uploads.create': {
+  docs: 'https://k.test/docs/uploads', method: 'POST', path: '/uploads', kind: 'write', json: true, result } } });
+
+test("an upload ticket's listed result path passes", () => {
+  expect(contentLinks(muxUpload({ data: { id: 'string', 'url?': 'string' } }))).toEqual([]);
+});
+
+test.each([['a key named `data.url`', { id: 'string', 'data.url': 'string' }, 'data.url'],
+  ['`url` in the records of a list `data`', { data: [{ url: 'string' }] }, 'url']] as const)(
+  "an upload ticket's listed path is an object `data` holding `url`: %s still fails", (_, result, key) => {
+    expect(contentLinks(muxUpload(result))).toEqual([`uploads.create ${key}`]);
+  });
+
+/** A storage read whose result holds a key of that name. */
+const fileWith = (name: string) => defineProvider({ ...stored, operations: { 'files.get': { docs: 'https://k.test/docs/files',
+  path: '/files/{id}', params: { id: { in: 'path', type: 'string', required: true } }, result: { id: 'string', [name]: 'string' } } } });
+
+test.each([['preview.label', 'preview.label'], ['thumbnail.x?', 'thumbnail.x'], ['label.preview', 'label.preview']] as const)(
+  'a key whose name holds a dot is read whole: %s fails', (name, key) => {
+    expect(contentLinks(fileWith(name))).toEqual([`files.get ${key}`]);
+  });
+
+test('a dotted key name that names no link passes', () => {
+  expect(contentLinks(fileWith('meta.size'))).toEqual([]);
+});
+
+test.each([['other.url', { data: { 'url?': 'string' }, other: { url: 'string' } }], ['data.URL', { data: { 'url?': 'string', URL: 'string' } }],
+  ['data.nested.url', { data: { 'url?': 'string', nested: { url: 'string' } } }]] as const)(
+  "beside an upload ticket's listed result path, %s still fails", (_, result) => {
+    expect(contentLinks(muxUpload(result))).toEqual(['uploads.create url']);
+  });
+
 test("every upload ticket listed names a storage entry's write whose result holds its key, and says why", () => {
   for (const ticket of UPLOAD_TICKETS) {
     const entry = entries.find(([id]) => id === ticket.entry)?.[1];
     const op = entry?.operations?.[ticket.operation];
-    expect([entry !== undefined && stores(entry), op?.kind, shapeKeys(op?.result ?? {}).includes(ticket.key), ticket.reason !== ''],
-      `${ticket.entry} ${ticket.operation} ${ticket.key}`).toEqual([true, 'write', true, true]);
+    expect([entry !== undefined && stores(entry), op?.kind, shapePaths(op?.result ?? {}).some(path => samePath(path, ticket.path)),
+      ticket.reason !== ''], `${ticket.entry} ${ticket.operation} ${ticket.path.map(String).join(' ')}`).toEqual([true, 'write', true, true]);
   }
 });
 

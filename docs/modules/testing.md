@@ -18,6 +18,17 @@ alone: identify makes the value). A `content-type` filled from a value is not co
 the app's to set. For a `token` entry, `key` is the value of its secret field (a client secret, a
 password); for an OAuth 2 entry, the access token its token URL gives.
 
+A signed entry's (`send: { sigv4 }`) `key` is its secret access key: every request, before any route, is 403
+`<Error><Code>SignatureDoesNotMatch</Code></Error>` unless its `authorization` names the kit's access key id, the
+region filled from `values`, `s3` and the day of `x-amz-date`, that time is within five minutes of now,
+`x-amz-content-sha256` is the received body's SHA-256, `host`, `content-type` when received and every `x-amz-*`
+received are signed, and the signature, recomputed from the request as received (its path and query read as the
+provider reads them, decoded and encoded again; `host` from its URL), matches; a path holding `%2F` is refused too,
+since a provider reading an object key decoded signs it as `/`, and so is a `host` header other than the URL's
+authority, since a provider signs the host it received. An `xml` entry's answers are written as XML from the
+same values: each key an element, a list's items its element repeated, a leaf its text escaped, the cursor absent on
+the last page, an error `<Error><Code>…</Code></Error>`.
+
 - Identify's request answers `account`, or by default `kit-account` at the answer paths of `identify.id` and
   `kit-name` at those of `name`: every path a template reads (`'{org.id}/{user.id}'`), else the first of a list.
 - A `token` entry's token request answers `kit-token` (at its `token` path), `expires_in` and, at every
@@ -82,7 +93,7 @@ password); for an OAuth 2 entry, the access token its token URL gives.
   a list one element (enough elements for a `records` path through a later one, `boards.1.items`), an operation with
   no `result` `{}`. A download (`result: 'bytes'`) answers a 302 to its path on a second origin,
   `https://download.kit.test`, as a provider's signed storage host does; there a GET with no credential and none of the
-  entry's headers is answered the bytes the last upload of its object put there (an object is its path values, so an
+  entry's headers (on a `sigv4` entry, no `authorization` and no `x-amz-*` header either) is answered the bytes the last upload of its object put there (an object is its path values, so an
   upload's and a download's of one key agree), else `kit-bytes` (`application/octet-stream`, its length), and one with
   any of them 400 `{ "error": "credential_sent" }`. A `segments` value's `/` is matched as itself, never encoded. A multipart operation is answered only when every required part is there, each in
   the order the entry declares, a file part a `File` of any size and any other part a string (a fixed text compared as
@@ -188,7 +199,11 @@ Beside the sweep, `e2e/mechanisms/` holds one file per engine concern that only 
 - `time`: a timeout and an abort that close the socket, a stated wait, a wait past the cap, pacing;
 - `webhook-bytes`: a delivery verified over the bytes sent, a body time a minute old refused (the sweep sends only
   fresh deliveries, so this case is what refuses a stale one), and a body past the app's cap left unread;
-- `guard`: with no fetch of the app's, a typed host on the loopback refused before anything is sent.
+- `guard`: with no fetch of the app's, a typed host on the loopback refused before anything is sent;
+- `signature`: a signed request recomputed from the request line, headers and body a loopback server received, its
+  path and query in the encoded form signed, a non-default port in its host, a retry signed again with its own date,
+  another origin never sent;
+- `xml`: S3's own pages read as lists of one, three and none to the absent token, a DOCTYPE refused, `SlowDown` retried.
 
 For every operation, every literal at any path of a parameter's type (through list elements and optional keys alike),
 the sweep calls through the app with the parameter filled whole and that literal changed, and expects 400
@@ -210,6 +225,17 @@ app's answer holds no link; a body the world cuts short is an error, never a sho
 whose entry declares an upload (an operation with a `'bytes'` argument) and a download. The file is 96 KiB that are no
 UTF-8; the reference app takes it as its base64 text and sends it on as a `Blob`, and streams a download's bytes back. A
 `segments` path value is sent as two segments, and the fake refuses its `/` encoded.
+
+The signature step changes one signed part after signing (a path byte or a body byte, through a fetch wrapper the app is
+given for one call) and expects `rejected` with no retry; the 429 step's retried call is signed again with a fresh date;
+the kit's stand-in secret appears in no recorded request, raw, base64 or hex. A path value the URL parser leaves raw
+(`'`, `(`, `*`) is sent first, and answered: it goes in the form signed. Beside the catalogue's signed entries the sweep
+always plays one of S3's shape declared in the sweep itself (`kitsigned`), with a path value, a fixed query value and a
+write, so the signature step's path value, the fixed-value step and the write's 429 step run on a signed entry whatever
+the catalogue's signed entries declare; the bytes step never does, since a signed request carries no file's bytes. The
+fake recomputes a signature with the engine's own canonical request and signing key, so a defect inside those functions
+passes the step: the unit tests that pin each step of the algorithm from AWS's page, and the `signature` file's own
+verifier, are what catch it.
 
 The sweep cannot catch a wrong fact. It runs each entry against a fake derived from that same entry, so where an entry
 is wrong but agrees with itself (a path, a method, a host, a header name, where the credential goes, a parameter's name

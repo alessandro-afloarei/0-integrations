@@ -3,15 +3,31 @@
 import { createHash, randomBytes } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { afterAll, beforeAll, describe, expect, test } from 'vitest';
-import { signInWith, type Entry, type Operation } from '0-integrations/catalogue';
+import { afterAll, beforeAll, describe, expect, test, vi } from 'vitest';
+import { defineProvider, signInWith, type Entry, type Operation } from '0-integrations/catalogue';
 import { tokenSource } from '0-integrations/oauth';
 import { fakeDelivery, fakeProvider, kitValues, type RecordedCall } from '0-integrations/testing';
 import { createVault } from '0-integrations/vault';
 import { answerLike, GOOD_KEY, KIT_FILE, literalPaths, NOT_RUN, openApp, sampleArgs, sampled, sentFor } from './support/derive.js';
 import { loopbackFetch, openWorld, type World } from './support/world.js';
 
-const catalogue = JSON.parse(readFileSync(fileURLToPath(import.meta.resolve('0-integrations/catalogue.json')), 'utf8')) as Entry[];
+/** A signed entry the sweep plays beside the catalogue's: S3's shape, every request signed and every answer XML, with a
+ * path value, a fixed value and a write, so each step a signed request needs runs whatever the catalogue's signed
+ * entries declare. */
+const signedKit = defineProvider({ id: 'kitsigned', name: 'Kit signed', docs: 'https://kit.test/docs', categories: ['storage'],
+  fields: [{ name: 'region', title: 'Region', choices: ['kit-1', 'kit-2'] }, { name: 'accessKeyId', title: 'Access key' }, { name: 'secretAccessKey', title: 'Secret key', secret: true }],
+  auth: [{ kind: 'key', send: { sigv4: { accessKey: '{accessKeyId}', region: '{region}', service: 's3' } } }],
+  http: { baseUrl: 'https://{region}.s3.kit.test', host: ['kit-1.s3.kit.test', 'kit-2.s3.kit.test'], xml: true, retry: { limit: 1, maxWaitMs: 1000 } },
+  identify: { request: { path: '/' }, id: 'ListAllMyBucketsResult.Owner.ID' },
+  paging: { token: { kind: 'cursor', next: 'ListBucketResult.NextContinuationToken', send: { query: 'continuation-token' } } },
+  operations: { 'buckets.list': { path: '/', result: { ListAllMyBucketsResult: { Buckets: { Bucket: [{ Name: 'string' }] } } } },
+    'objects.list': { path: '/{bucket}', paging: 'token', records: 'ListBucketResult.Contents',
+      params: { bucket: { in: 'path', type: 'string', required: true }, 'list-type': { in: 'query', type: '2', required: true } },
+      result: { ListBucketResult: { Contents: [{ Key: 'string', Size: 'string' }], 'NextContinuationToken?': 'string' } } },
+    'buckets.create': { method: 'PUT', kind: 'write', path: '/{bucket}', params: { bucket: { in: 'path', type: 'string', required: true } } } } });
+const signs = (one: Entry) => one.auth[0].send !== undefined && 'sigv4' in one.auth[0].send;
+const listed = JSON.parse(readFileSync(fileURLToPath(import.meta.resolve('0-integrations/catalogue.json')), 'utf8')) as Entry[];
+const catalogue = [...listed, signedKit];
 type SignIn = { entry: Entry; kind: Entry['auth'][number]['kind']; first: boolean; one: Entry; label: string };
 const signIns = catalogue.flatMap(entry => entry.auth.map(({ kind }, at): SignIn => ({ entry, kind, first: at === 0,
   one: signInWith(entry, kind), label: entry.auth.length > 1 ? `${entry.id} (${kind})` : entry.id })));
@@ -68,11 +84,18 @@ describe.each(signIns)('$label', ({ entry, kind, first, one, label }) => {
   let world: World;
   let app: Awaited<ReturnType<typeof openApp>>;
   let connection = '';
+  // One call's request changed after the app signed it, as a man in the middle would.
+  let tamper: ((request: Request) => Promise<Request>) | undefined;
   const call = (id: string, args: unknown) => app.send('POST', `/connections/${connection}/calls/${id}`, args);
   beforeAll(async () => {
     world = await openWorld();
     world.serve(fakeProvider(one, { key: GOOD_KEY, values, expiresIn: 30 }));
-    app = await openApp(world, [one], webhook ? { [entry.id]: fakeDelivery(webhook, { url: 'https://kit.test' }).secret } : {});
+    const fetch: typeof globalThis.fetch = async (input, init) => {
+      const change = tamper;
+      tamper = undefined;
+      return world.fetch(change === undefined ? new Request(input, init) : await change(new Request(input, init)));
+    };
+    app = await openApp({ ...world, fetch }, [one], webhook ? { [entry.id]: fakeDelivery(webhook, { url: 'https://kit.test' }).secret } : {});
   });
   afterAll(async () => { await Promise.all([world.close(), app.close()]); });
 
@@ -175,18 +198,48 @@ describe.each(signIns)('$label', ({ entry, kind, first, one, label }) => {
   const retries = one.http.retry !== undefined && one.http.retry.limit !== 0;
   if (read) {
     test(retries ? 'retries a 429 that states its wait' : 'reports a 429, declaring no retry', async () => {
-      // The read's own first request is answered 429: a 200 after it is the read sent again.
+      // The read's own first request is answered 429: a 200 after it is the read sent again. A signed one is signed
+      // again: the clock moves on between the two, and the second carries its own date.
       let played = false;
+      const before = world.seen.length;
+      if (signs(one)) vi.useFakeTimers({ toFake: ['Date'] });
       world.script(asked => !credential(asked) && sentFor(read[1])(asked), (_request, response) => {
         played = true;
+        if (signs(one)) vi.setSystemTime(Date.now() + 2000);
         response.writeHead(429, { 'retry-after': '0.01', 'content-type': 'application/json' }).end('{}');
       });
-      const response = await call(read[0], sampleArgs(read[1]));
+      const response = await call(read[0], sampleArgs(read[1])).finally(() => { vi.useRealTimers(); });
       expect(played).toBe(true);
       if (retries) expect(response.status).toBe(200);
       else expect([response.status, await response.json()]).toEqual([429, { error: 'rate_limited' }]);
+      const dates = world.seen.slice(before).filter(asked => sentFor(read[1])(asked)).map(asked => asked.headers['x-amz-date']);
+      if (signs(one) && retries) expect(new Set(dates).size).toBe(2);
     });
   } else test.skip('is not sent a 429: the sign-in has no read to call');
+
+  const pathed = operations.find(([, op]) => Object.values(op.params ?? {}).some(param => param.in === 'path' && param.type === 'string'));
+  if (signs(one) && firstOperation) {
+    test('signs each call as declared, and is refused with a signed part changed', async () => {
+      // A path value the URL parser leaves raw (`'`, `(`, `*`) goes in the form signed.
+      if (pathed !== undefined) {
+        const [id, op] = pathed;
+        const args = Object.fromEntries(Object.entries(sampleArgs(op)).map(([name, value]) => [name, op.params?.[name]?.in === 'path' ? "kit 1'(~*" : value]));
+        expect((await call(id, args)).status).toBe(200);
+      }
+      // A path byte changed after signing: refused, never sent again.
+      tamper = async request => {
+        const url = new URL(request.url);
+        url.pathname += 'x';
+        return new Request(url, { method: request.method, headers: request.headers, ...request.body ? { body: await request.arrayBuffer() } : {} });
+      };
+      const before = world.seen.length;
+      const refused = await call(firstOperation[0], sampleArgs(firstOperation[1]));
+      expect([refused.status, await refused.json(), world.seen.length - before]).toEqual([401, { error: 'rejected' }, 1]);
+      // The secret travels in no request, raw or encoded.
+      const seen = JSON.stringify(world.seen);
+      for (const encoding of ['utf8', 'base64', 'hex'] as const) expect(seen).not.toContain(Buffer.from(GOOD_KEY).toString(encoding));
+    });
+  }
 
   // The first write by the same rule, answered 429 with a short stated wait: reported, and never sent again.
   const write = operations.find(entry => !reads(entry));

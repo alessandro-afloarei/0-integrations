@@ -1,0 +1,33 @@
+import { defineProvider } from '../catalogue.js';
+
+/** DigitalOcean Spaces: one bucket per connection, SigV4. A Limited access key's Read reaches every object of its
+ * buckets, a Full one all buckets and their settings:
+ * https://docs.digitalocean.com/products/spaces/how-to/manage-access/
+ * Owner and checksums left out. Regions: https://docs.digitalocean.com/products/spaces/details/availability/ A list is
+ * one page: "The Spaces API does not currently support `list-objects-v2` pagination."
+ * https://docs.digitalocean.com/products/spaces/details/limits/ */
+const ref = 'https://docs.digitalocean.com/reference/api/spaces/';
+
+export const digitaloceanspaces = defineProvider({
+  id: 'digitaloceanspaces', name: 'DigitalOcean Spaces', docs: ref,
+  categories: ['storage'],
+  fields: [{ name: 'region', title: 'Region', choices: ['nyc3', 'ams3', 'sfo2', 'sfo3', 'sgp1', 'lon1', 'fra1', 'tor1', 'blr1', 'syd1', 'atl1', 'ric1', 'mkc1'], help: "The bucket's region, as in <bucket>.<region>.digitaloceanspaces.com." },
+    { name: 'bucket', title: 'Bucket', help: "The bucket's name. A name holding a dot (.) cannot connect: its host's certificate does not match it." },
+    { name: 'accessKeyId', title: 'Access key', help: 'The access key of a Spaces key pair.' },
+    { name: 'secretAccessKey', title: 'Secret key', secret: true,
+      help: 'Its secret. Create a Limited access key with Read on this bucket alone: the app only lists it, though Read also lets the key download every object in it. A bucket with a bucket policy takes no Limited access key. A Full access key reaches every bucket of the account and its settings.' }],
+  auth: [{ kind: 'key', send: { sigv4: { accessKey: '{accessKeyId}', region: '{region}', service: 's3' } } }],
+  http: { baseUrl: 'https://{bucket}.{region}.digitaloceanspaces.com', host: ['*.nyc3.digitaloceanspaces.com', '*.ams3.digitaloceanspaces.com',
+    '*.sfo2.digitaloceanspaces.com', '*.sfo3.digitaloceanspaces.com', '*.sgp1.digitaloceanspaces.com', '*.lon1.digitaloceanspaces.com',
+    '*.fra1.digitaloceanspaces.com', '*.tor1.digitaloceanspaces.com', '*.blr1.digitaloceanspaces.com', '*.syd1.digitaloceanspaces.com',
+    '*.atl1.digitaloceanspaces.com', '*.ric1.digitaloceanspaces.com', '*.mkc1.digitaloceanspaces.com'], xml: true, retry: {} },
+  identify: { request: { path: '/', query: { 'list-type': '2', 'max-keys': '1' } } },
+  operations: {
+    'objects.list': { docs: ref, path: '/',
+      params: { 'list-type': { in: 'query', type: '2', required: true, description: 'ListObjectsV2.' },
+        prefix: { in: 'query', type: 'string', description: 'Only objects whose key begins with this prefix.' },
+        'max-keys': { in: 'query', type: 'integer', description: 'At most 1,000 objects a page.' } },
+      result: { ListBucketResult: { Contents: [{ Key: 'string', 'LastModified?': 'string', 'ETag?': 'string', 'Size?': 'string',
+        'StorageClass?': 'string' }], 'IsTruncated?': 'string' } } },
+  },
+});

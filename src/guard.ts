@@ -1,4 +1,5 @@
 import { lookup, type LookupAddress, type LookupOptions } from 'node:dns';
+import type { IncomingMessage } from 'node:http';
 import { Agent, request as dial } from 'node:https';
 import { BlockList, isIP, type LookupFunction } from 'node:net';
 import { Readable, Transform, pipeline } from 'node:stream';
@@ -42,13 +43,24 @@ export const refused = (value: unknown) => refusals.has(value as object);
 /** The guard's own sockets: the global agent may follow `HTTPS_PROXY` (`NODE_USE_ENV_PROXY`), dialling past the lookup. */
 const agent = new Agent({ keepAlive: true });
 
-/** An answer's body as fetch streams it: a connection lost midway is `TypeError('terminated')`, an abort its reason. */
-async function* bodyOf(incoming: AsyncIterable<Uint8Array>, signal: AbortSignal) {
-  try {
-    yield* incoming;
-  } catch (error) {
-    throw signal.aborted ? signal.reason as Error : new TypeError('terminated', { cause: error });
-  }
+/** An answer's body as fetch streams it: a connection lost midway is `TypeError('terminated')`, an abort its reason. A
+ * cancel lets go of the exchange at once, as fetch's does (an async iterator's own return would wait for a read pending
+ * on a stalled connection, which would stay open), and so does the body's end: a cancel after it reaches no source. */
+function bodyOf(incoming: IncomingMessage, signal: AbortSignal, letGo: () => void): ReadableStream<Uint8Array> {
+  const chunks = incoming[Symbol.asyncIterator]() as AsyncIterator<Uint8Array, undefined>;
+  return new ReadableStream({
+    async pull(controller) {
+      try {
+        const { done, value } = await chunks.next();
+        if (!done) { controller.enqueue(value); return; }
+        controller.close();
+        letGo();
+      } catch (error) {
+        throw signal.aborted ? signal.reason as Error : new TypeError('terminated', { cause: error });
+      }
+    },
+    cancel: letGo,
+  }, { highWaterMark: 0 });
 }
 
 /** A body's bytes passed on only up to its stated length, and failing short of it: a surplus written to a kept socket
@@ -115,16 +127,24 @@ export const guardedFetch: typeof fetch = async (input, init) => {
       const status = incoming.statusCode ?? 0;
       const empty = request.method === 'HEAD' || [204, 205, 304].includes(status);
       if (empty) incoming.resume();
+      // Letting go of the exchange, the one way a cancel, the body's end and a failure each take: the answer, and the
+      // request while its upload is unfinished. An answer destroyed once it has all arrived leaves its socket to that
+      // request, and Node writes no more of an upload once a whole answer has arrived, so the socket would stay open.
+      // Destroying the request closes the socket and ends the upload's pipeline, which cancels its source.
+      const letGo = () => {
+        incoming.destroy();
+        if (!outgoing.writableFinished) outgoing.destroy();
+      };
       let response: Response;
       try {
-        response = new Response(empty ? null : ReadableStream.from(bodyOf(incoming, request.signal)), { status, headers });
+        response = new Response(empty ? null : bodyOf(incoming, request.signal, letGo), { status, headers });
       } catch (error) {
-        outgoing.destroy();
+        letGo();
         reject(new TypeError('fetch failed', { cause: error }));
         return;
       }
       if (status < 200 || status > 299) resolve(response);
-      else uploaded.then(() => { resolve(response); }, (error: unknown) => { incoming.destroy(); fail(error); });
+      else uploaded.then(() => { resolve(response); }, (error: unknown) => { letGo(); fail(error); });
     });
     if (streamed === null) outgoing.end(body);
   });

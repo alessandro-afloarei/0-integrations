@@ -4,16 +4,24 @@
 
 Nothing here is released yet.
 
+- New: a key sign-in may sign every request with AWS Signature Version 4 (`send: { sigv4 }`). A signed request carries
+  no file's bytes: a raw or a multipart file body is refused before the secret is read, and a signed download or upload
+  is not declared. A signed object key may hold several segments (`segments`), each encoded as S3 signs a key, and a
+  raw path holding an encoded slash (`%2F`) is refused before the secret is read.
+- New: an entry's answers may be XML (`http.xml`), read strictly, every leaf as text; an answer and an error body are
+  read up to 10 MiB as received and no further, once for the retry and the answer alike, within one `timeoutMs`, and
+  decoded as UTF-8 whatever its `content-type` says; an XML entry's download is handed over unread.
 - New: an operation may name a fixed base of `http.bases` (`base`): its request and the sign-in's credential go to that
   base, and an app's own `baseUrl` never moves it. OneSignal lists and reads its messages (`messages.list`,
   `messages.get`).
 - New: a download answers the platform `Response` with its body unread (`result: 'bytes'`); a path value may hold
   several segments (`segments`), an empty segment, `.` or `..` refused before anything is sent. The call's `signal`
   stops the body for as long as it can be read, once the call has returned too.
-- New: a download's redirect to another origin is followed with no credential and none of the entry's, the app's or
-  the call's headers, and no later hop carries the credential; a `Location` that holds the credential in any form
-  it was sent, compared as bytes, is refused; an error the other host answers, and any failure of
-  that hop's fetch but an address refusal or the caller's abort, is `request_failed`.
+- New: a download's redirect to another origin is followed with no credential and none of the entry's, the app's or the
+  call's headers, and is never signed; no later hop carries the credential or a signature. A `Location` that holds the
+  credential in any form it was sent (on a signed request the access key id, each signature header and its parts too),
+  compared as bytes, is refused; an error the other host answers, and any failure of that hop's fetch but an address
+  refusal or the caller's abort, is `request_failed`.
 - New: `multipart: true` sends an operation's form parameters as parts, a file part from a `Blob`, and a `body`
   parameter of type `'bytes'` sends a file's bytes as the whole body. A file is passed as a `Blob` (a `File` is one),
   never a stream, and a request that carries one is a write: never retried after a 429, a 5xx or a network failure; a
@@ -21,15 +29,25 @@ Nothing here is released yet.
   again. An upload is never paged.
 - New: the `storage` category (file storage and sync, object storage, media and asset storage): its entries declare
   nothing that deletes, overwrites, moves, shares or publishes data, and no result names a link to content.
-- New entries: ImageKit (it uploads a private file that never overwrites), OneDrive (it downloads a file) and Supabase
-  Storage (it lists buckets, uploads a new object and downloads one; a path in use is refused, and no `x-upsert` header
-  is sent).
+- New entries: ImageKit, OneDrive (it downloads a file) and Supabase Storage (it lists buckets, uploads a new object and
+  downloads one; a path in use is refused, and no `x-upsert` header is sent).
+- Supabase Storage, OneDrive and ImageKit gain storage operations: Supabase Storage walks a bucket's objects and
+  creates a private bucket; OneDrive lists drives, a folder's items and an item's versions and reads an item; ImageKit
+  lists and reads files and their versions, reads its usage and creates a folder. ImageKit declares no
+  upload: a private file is still served through a named transformation, which carries no signature.
+- New entries: 23 storage providers (apivideo, box, brandfolder, bunnystorage, bunnystream, bynder, cloudflarer2,
+  cloudinary, couchdrop, dropbox, filescom, frameio, googlecloudstorage, googledrive, imgix, linodeobjects, mux, pydio,
+  seafile, transloadit, wistia, yandexdisk, zohoworkdrive), each with its category's operations. Every entry is
+  `declared`. None declares anything that deletes, overwrites, moves, shares or publishes data, and no result names a
+  link to content but Mux's direct upload URL, a write credential for one new asset.
+- DigitalOcean Spaces is a new entry: one bucket per connection, every request signed, and it reads one page of
+  ListObjectsV2 (`objects.list`).
 - Hiver adds a note to a conversation (`notes.create`, a multipart body). Salesloft adds a person to a cadence
   (`cadenceMemberships.create`): the cadence's steps then run, and an email step may email the person; its sign-in also
   asks `cadences:write`.
 - Testing: `RecordedCall` and a derived fake's `FakeCall` carry a request's raw bytes (`bytes`). A derived fake parses
   a multipart body, keeps each upload's bytes for that object's download, and answers a download with a 302 to a
-  second origin that serves the bytes only to a request carrying no credential.
+  second origin that serves the bytes only to a request carrying no credential and, on a signed entry, no signature.
 - New for contributors: the end-to-end sweep's bytes step uploads a file's bytes to every entry that declares an upload
   and a download and downloads the same bytes back, checks that an upload answered 429 or 503 is never sent again, and
   that a download cut short is an error.
@@ -53,6 +71,17 @@ Nothing here is released yet.
 - Lexware Office, Constant Contact and Deel send their client credentials raw; Linear and Plain check their
   deliveries' age; Breezy HR verifies its webhook.
 - New: Checkr's deauthorize ends a connection's link to the app (`revokeGrant`).
+- Fix: a download whose app `fetch` resolves with no answer, or with a 2xx whose headers no `Response` can hold, fails
+  with `invalid_response`; before, the platform's own `TypeError` reached the caller. The HTTP dependency is still
+  given only a bodiless copy the engine made, never the app's own `Response`.
+- Fix: `guardedFetch` closes an answer's connection when its body is cancelled, a read pending or not, and stops the
+  request's upload when it is unfinished, as the platform's `fetch` does; an answer read to its end before its upload
+  finished stops that upload too. Before, a body that had stalled and was then cancelled (a download the caller stops
+  reading, a JSON error body the HTTP dependency stops reading at its timeout) kept its socket open, and an upload
+  refused before its end (a 413, a 401) whose whole answer had arrived kept its socket and its upload pending.
+- Fix: an answer's text skips one leading byte order mark, on a 2xx, an error and the body a retry rule reads alike,
+  so a rule reading a marked body holds as on the answer; a body that opens with two marks is refused on each (a 2xx
+  one was read).
 - Fix: a webhook declared with only digits between an unchecked timestamp and the body, the URL or the method is
   refused (`{body}{timestamp}`, `{body}0{timestamp}`, `{timestamp}0{body}`, `{url}{timestamp}`), and so is one with the
   URL or the method after the body with only digits between (`{timestamp}{body}{url}`); the body alone directly after

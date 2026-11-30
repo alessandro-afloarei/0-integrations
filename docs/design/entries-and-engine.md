@@ -179,7 +179,7 @@ Only `id`, `name`, `auth` and `http.baseUrl` are required. Everything else has a
 | `identify` | How to learn the account, and so also the credential check (below). | no check |
 | `save` | Values kept on the connection after sign-in: `{ hubId: 'tokenAnswer.hub_id' }`. | none |
 | `revoke` | `{ url, token: ['refresh', 'access'] }` (RFC 7009), `{ request }`, or `{ client: { url, method?, token, body, json?, basic? } }` (a request the app's client signs), each with `goneErrors?`. | none |
-| `http` | `baseUrl`, `host?` (the hosts a templated URL of the entry may have: the base's, an OAuth 2 URL's, a token request's; a name, a list of hosts, or `*`: any, address-guarded), `bases?` (named extra base URLs), `headers?` (templates over the plain fields and the `save` keys), `timeoutMs?`, `minIntervalMs?`, `retry?`, `rateLimit?`. | 30 s, no pacing |
+| `http` | `baseUrl`, `host?` (the hosts a templated URL of the entry may have: the base's, an OAuth 2 URL's, a token request's; a name, a list of hosts, or `*`: any, address-guarded), `bases?` (named extra base URLs), `headers?` (templates over the plain fields and the `save` keys), `timeoutMs?`, `minIntervalMs?`, `retry?`, `rateLimit?`, `xml?` (every answer is XML, below). | 30 s, no pacing |
 | `errors` | Where the provider's error code is, and how answers map to error codes (below). | status only |
 | `paging` | Named paging shapes (below). | none |
 | `webhook` | The signature scheme (below). | none |
@@ -357,7 +357,10 @@ whatever became of the upload: the server refused the body (a 401 before the end
 so the token is renewed and the same bytes sent again). That needs the answer to be readable: a server that closes at
 once with the body unread resets the connection, and a write that meets the reset can end the call before the answer
 is read (Node's own HTTP client destroys the socket then), as a network failure. Servers close in stages instead, as
-RFC 9112 §9.6 describes.
+RFC 9112 §9.6 describes. An answer's body streams as it arrives. Cancelling it lets go of the exchange at once, a read
+pending or not, as the platform's `fetch` does: the answer is destroyed, and so is the request while its upload is
+unfinished, which closes the connection and cancels the upload's source. A body read to its end lets go the same way:
+Node writes no more of an upload once a whole answer has arrived.
 
 - The blocked ranges, in `node:net`'s `BlockList`. IPv4: `0.0.0.0/8`, `10.0.0.0/8`, `100.64.0.0/10`, `127.0.0.0/8`,
   `169.254.0.0/16` (the cloud metadata address), `172.16.0.0/12`, `192.0.0.0/24`, `192.0.2.0/24`, `192.88.99.0/24`,
@@ -399,12 +402,12 @@ type Auth =
   | { kind: 'key'; send?: Send }
   | { kind: 'oauth2'; authorizeUrl: string; tokenUrl: string; refreshUrl?: string; json?: true; pkce?: false;
       clientAuth?: 'basic' | 'basicRaw' | 'none'; scopeSeparator?: ','; authorizeParams?: Record<string, string>;
-      tokenTypes?: readonly string[]; failed?: When; reusesGrant?: true; send?: Exclude<Send, { query: unknown }>;
-      repeat?: readonly ('scope' | 'redirect_uri')[] }
-  | { kind: 'token'; request: TokenRequest; send?: Send };
+      tokenTypes?: readonly string[]; failed?: When; reusesGrant?: true;
+      send?: Exclude<Send, { query: unknown } | { sigv4: unknown }>; repeat?: readonly ('scope' | 'redirect_uri')[] }
+  | { kind: 'token'; request: TokenRequest; send?: Exclude<Send, { sigv4: unknown }> };
 
 type Send = { header: string; value?: Template } | { basic: readonly [Template, Template] }
-  | { query: Record<string, Template> };
+  | { query: Record<string, Template> } | { sigv4: { accessKey: Template; region: Template; service: 's3' } };
 type TokenRequest = { url: Template; body: Record<string, Template>; json?: true;
   basic?: readonly [Template, Template]; token?: Path };
 ```
@@ -429,6 +432,33 @@ type TokenRequest = { url: Template; body: Record<string, Template>; json?: true
 - `query` sets each parameter, filled, on the URL of every request and every redirect hop, after the caller's query, so
   it replaces a value of the same name. It adds no header, and `beforeRequest` sees the URL without it. A query send
   names at least one parameter.
+- `sigv4` signs every request with AWS Signature Version 4 in the `authorization` header (`AWS4-HMAC-SHA256`), on a key
+  sign-in alone: the secret field is the secret access key, `accessKey` names the plain field that holds the access key
+  id, `region` is a literal or one plain field, `service` is `s3`. A signed request sends `x-amz-date` (the attempt's
+  UTC time, `YYYYMMDDTHHMMSSZ`) and `x-amz-content-sha256` (the lowercase hex SHA-256 of the body bytes sent, the empty
+  string's for none), and signs `host`, `content-type` when it is sent, and every `x-amz-*` header sent; nothing else
+  is signed. They are set last, as the credential is: no entry, app or operation header replaces them, and an app's or
+  a call's own `host` header is dropped, since `host` is signed from the URL.
+  - The path and the query are sent as signed: each path segment percent-decoded and encoded again with `UriEncode`
+    (every byte but `A–Z a–z 0–9 - . _ ~`, uppercase hex), the query's names and values encoded the same way and sorted
+    by name, then value; a path with no segment is `/`. A path value (an operation's path parameter, a base's path
+    placeholder) is one segment and holds no `/`, which would go as `%2F` where S3 reads an object key's `/` unencoded:
+    `param_invalid` or `base_value_invalid` before the secret is read. An object key with `/` is a path parameter
+    declared `segments`: each part is encoded as above, the `/` between them kept, as S3 signs a key, so the path sent
+    is the canonical URI; an empty part, `.` or `..` is `param_invalid` before the secret is read. A path holding an
+    encoded slash (`%2F`, a raw call's own), a part that does not decode, and a query parameter named `x-amz-*` in any
+    case (a pre-signed URL), are `request_failed` before the secret is read; a same-origin redirect to a path holding an
+    encoded slash is `redirect_refused` before it is sent, and one to any other such URL is answered as it is. The signature is computed for each attempt, after `beforeRequest` and the one
+    secret read, from the call's checked copy: a retry and a same-origin redirect hop are signed again with their own
+    time and URL, an operation's named base for its own host (an app's `baseUrl` never moves it); the body and every other header are the same bytes. A request is never signed for another origin: a
+    download's hop away is bare, as every entry's is.
+  - The access key id is 1 to 128 printable ASCII characters without a space, `,`, `/`, `;` or `=`, and the region 1 to
+    64 of `a–z`, `0–9` and `-`: else `header_value_invalid` before the secret is read. A host placeholder no field
+    chooses (a bucket) takes one DNS label: a value holding `.` is `base_value_invalid` before the secret is read. The
+    access key id, each signature and a session token the app sends (`x-amz-security-token`) are never an error detail. A signed request carries no file: a raw or a multipart
+    file body is `request_failed` before it is hashed and before the secret is read, and the table refuses a
+    `'bytes'` parameter, `multipart` and `result: 'bytes'` on a `sigv4` entry (a signed download or upload waits).
+    Temporary credentials, the query (pre-signed) form, `UNSIGNED-PAYLOAD` and other services are not declared.
 - `oauth2` states only what differs: PKCE on, the client secret in the body, scopes joined by a space. An entry turns
   PKCE off (`pkce: false`) only where the provider's page states that the server refuses it (Slack's
   `pkce_not_allowed`), or where a real sign-in fails with it on (the entry's comment then says what was seen). A page
@@ -928,13 +958,14 @@ is null when the list is missing or is no list. `deliveryId` is null for such a 
    digits, or holds the separator, could trade bytes with the timestamp. A timestamp thus has them on one side at most,
    and an unchecked one stands apart from them by a literal that is not only digits or, signed directly before the body,
    by a body that begins with no digit and is not followed by the URL or the method with only digits between. Beside a
-   checked timestamp `{body}{timestamp}` stands: epoch digits never begin with `0`, so a digit moved across the boundary
-   multiplies or divides the epoch by ten or more, far outside any window, and an ISO 8601 value that gains or loses a
-   byte at its start has a year of three or five digits, which is no instant. An app's own declaration with another
-   value, or on `ed25519` (the table refuses both), is read as a time. It is declared only where the provider's page
-   signs a timestamp, asks no check of it and states no window. A missing or empty timestamp is still `false`. Nothing
-   then refuses a replay of the same bytes, as for a signature over the body alone: an app dedupes on `deliveryId` where
-   the entry has one, and the entry's leading comment says it has none where it has none.
+   checked timestamp `{body}{timestamp}` stands (Box's, the body then an ISO 8601 time): epoch digits never begin with
+   `0`, so a digit moved across the boundary multiplies or divides the epoch by ten or more, far outside any window, and
+   an ISO 8601 value that gains or loses a byte at its start has a year of three or five digits, which is no instant. An
+   app's own declaration with another value, or on `ed25519` (the table refuses both), is read as a time. It is declared
+   only where the provider's page signs a timestamp, asks no check of it and states no window. A missing or empty
+   timestamp is still `false`. Nothing then refuses a replay of the same bytes, as for a signature over the body alone:
+   an app dedupes on `deliveryId` where the entry has one, and the entry's leading comment says it has none where it has
+   none.
 4. `ed25519` (Discord): the secret is the provider's public key as 64 hex characters; the header holds a
    128-hex-character signature over the filled `signed`. A bad key, a bad signature or a wrong length is `false`.
 5. `token` (Google Calendar push): the header must equal the secret, compared over the SHA-256 digests of both, so its
@@ -1016,6 +1047,30 @@ type Shape = 'string' | 'integer' | 'number' | 'boolean' | 'unknown' | 'bytes' |
   with an empty body (a 202, a 201, a 204) answers `null`, which `unknown` already covers. Any other answer without
   JSON, and an empty 2xx to an operation with a `result`, is `invalid_response`. `notFound: 'null'` answers a 404
   `null`.
+- With `http.xml: true` every answer of the entry, an error body included, is read by a strict reader of element-only
+  XML into the plain value every path reads: the document element is the one top key, an element with child elements
+  an object, a name met more than once in one parent a list in order, a leaf its text exactly (whitespace kept), an
+  empty element `''`. Attributes are skipped, a default `xmlns` among them; text is decoded for the five predefined
+  entities and character references only. The reader refuses a DOCTYPE, an entity declaration, a processing
+  instruction other than the leading XML declaration (UTF-8 only), CDATA, a comment, an undefined entity, a prefixed
+  name or an `xmlns:` declaration, text beside child elements, a second root, a name outside `[A-Za-z_][A-Za-z0-9._-]*`
+  or `__proto__`, `constructor`, `prototype`, a character XML does not allow (raw or as a reference), depth past 32
+  and a text past 10 MiB: such an answer is `invalid_response` on a 2xx, and classified by its status on an error.
+  An answer's body is read once, by the retry or the final answer, whichever asks first, and both use that one read:
+  up to 10 MiB as received (a byte order mark's bytes counted) and no further, within one `timeoutMs`. Past the bound
+  the read stops and the body is cancelled, which then states nothing (a 2xx is `invalid_response`, an error is
+  classified by its status alone, and the retry decides as the final answer does); one that does not arrive in time is
+  cancelled too and states nothing the same way, a 2xx `unavailable`; cancelling it closes its connection. The text is
+  decoded as UTF-8 whatever its `content-type` says, one leading byte order mark skipped (a second is refused).
+  The bound is an XML entry's alone: a JSON entry's answer is read by the HTTP dependency. Read against a declared shape, a list reads an
+  absent element as `[]` and a single one as `[it]`, and an object reads `''` as `{}`, for a `result` and a `records`
+  path alike. A download (`result: 'bytes'`) is handed over before any of this, never read. Every leaf is text, so an
+  `xml` entry's results declare strings only (a size is `'string'`), each other `result` is an object of one key (the
+  document element), and its paging is `cursor`, `nextUrl` or `linkHeader` with
+  no `more` (a `false` read as text is truthy, and a page of one record is no list); a `When` compares with a string
+  alone, and no path an answer is read by (identify's, `save`'s, `errors`', a `When`'s, a wait's, `paging`'s,
+  `records`) goes through a list index, since a list of one is one element. A raw `json()` returns the reader's value
+  as it is.
 - `noContent: 'null'` says the operation's page answers 204 with no body when there is nothing to return (an empty
   list, a record that is not there). A 204 whose body is empty (whitespace only) then answers `null` to an unpaged call
   whatever its `result`, and is, in a walk, a page with no records that names no next value: the walk ends there,
@@ -1026,7 +1081,10 @@ type Shape = 'string' | 'integer' | 'number' | 'boolean' | 'unknown' | 'bytes' |
   refuses it elsewhere, and `client()` refuses an app's own with `no_content_unplaced: <id>`.
 - `result: 'bytes'` says the answer is a file's bytes: a 2xx answers the platform `Response`, its body unread and
   streamed, never teed (the engine keeps a download's 2xx from its HTTP dependency, which hands every answer it gets to
-  its retry hook as a clone, and gives it a bodiless copy of the status and headers instead; a 2xx it keeps is handed
+  its retry hook as a clone, and gives it instead a bodiless copy of the status and headers the engine made, never the
+  app's own object, whose `clone()` or `body` could hand it a stream to tee (a `Response.error()`, whose status 0 no copy
+  can carry, is given a fresh one); an answer no copy can be made of (a status or headers no `Response` holds), or no
+  answer at all, is `invalid_response`; a 2xx it keeps is handed
   to the caller or its body cancelled, on every path: one that arrives after the timeout or the caller's abort, or that
   an error or another attempt leaves, is never left open; it stays kept until the `Response` handed over exists. A 2xx
   of the provider's own that no `Response` can be built over, its body already read or locked, is cancelled and
@@ -1051,7 +1109,9 @@ type Shape = 'string' | 'integer' | 'number' | 'boolean' | 'unknown' | 'bytes' |
   provider's `Location` repeats is dropped from the hop's URL, the rest of its query sent as written, and a `Location`
   to another origin that holds the credential in any form the request sent it (the token itself; the credential
   header's whole value and its part after the scheme word, a Basic pair's base64; each query credential's value as the
-  URL holds it and as a host decodes it), in its query, its path, after its `#` or in its host, is `redirect_refused`,
+  URL holds it and as a host decodes it; on a signed request, the access key id, each `authorization` its attempts were
+  sent with, whole, after its scheme word and each of its parts with its value alone, and an `x-amz-security-token` it
+  carries), in its query, its path, after its `#` or in its host, is `redirect_refused`,
   nothing sent there. The forms are read back as sent, after `Headers` and the URL serializer took them (a header value
   trimmed, a query value encoded), never from the kind of sign-in, so a new way of sending a credential is covered as it
   is added. The `Location` is compared raw against the raw forms, and, in one normalisation applied to both sides,
@@ -1409,8 +1469,11 @@ payslips, compensation, benefits, documents and files, reports and analytics, su
 settings.
 
 `storage` has three halves: a file storage or sync service declares the file half; an object store the object half; a
-media, video or asset manager the media half; one half unless its pages hold two. A record holds names, ids, paths,
-sizes, times, hashes and content types. A search is declared only where it filters named fields and answers no content.
+media, video or asset manager the media half; one half unless its pages hold two. An object store's entry has one of two
+shapes, chosen by the narrowest key its provider's pages offer: account-wide, its base the service's or the region's
+host and a bucket a parameter, or one bucket per connection, the bucket a field in the host (DigitalOcean Spaces, whose
+narrowest key reaches only the buckets it names). A record holds names, ids, paths, sizes, times, hashes and content
+types. A search is declared only where it filters named fields and answers no content.
 
 No result declares a file's content, or a link or token that grants access to content: a download, preview, thumbnail,
 public, delivery or playback URL, a playback id, a signed or temporary link (`@microsoft.graph.downloadUrl`). The
@@ -1419,22 +1482,27 @@ only answer is such a link is not declared. The table holds it for every storage
 `result` (a write whose page shows a JSON answer declares it, an empty object being a shape; one whose answer has no
 body is not declared); no result holds `'unknown'` (an id whose type no page states is typed from a read's sample, and
 with no sample the key is left out); no result key is or ends in `url`, `uri`, `href` or `link`, or holds `download`,
-`preview`, `thumbnail`, `playback`, `signed`, `share` or `embed`, except the one key of an upload ticket's answer on a
-write, which the table test lists with its entry and reason. A content type, a hash and a size are no links.
+`preview`, `thumbnail`, `playback`, `signed`, `share` or `embed`, except `_embedded` holding a record or a list of
+records (a container of an item's children, whose keys are read as any record's) and the one key of an upload ticket's
+answer on a write, which the table test lists with its entry and reason. A content type, a hash and a size are no links.
 
 A storage write only adds: a folder or container create, unless a page says it replaces an existing one (a renamed copy
-on a name clash only adds); an upload ticket (a write whose answer is an upload URL or token for an empty slot that can
-only become a new asset), only where the entry fixes its lifetime or the page states one, its comment saying the answer
-is a write credential; an upload from a URL (the provider fetches an address the caller gives), only where the entry
-fixes never-overwrite and private, with no caller-chosen request header declared, and never where the asset is public
-by default with no private setting; an upload of a file's bytes, only where a fixed value or the page forces it never to
-overwrite (Supabase's `400 Asset Already Exists` on a path in use, ImageKit's `overwriteFile: false`) and private where
-the provider publishes by default. A provider that can only overwrite keeps its upload undeclared. In a storage entry a
-fixed value is a guard: its parameter is required and no key above it is optional. An entry's rules bind what the entry
-sends: a header an app adds through its own client options (`headers`) is the app's own request, as a raw call is.
-Supabase Storage's upload as declared sends no `x-upsert`, so a path in use is refused (`400 Asset Already Exists`, the
-page's default), and it declares none, not even `false`: its pages give that header only the value `true`, and say that
-providing it lets the last upload win.
+on a name clash only adds, as Seafile's does); an upload ticket (a write whose answer is an upload URL or token for an
+empty slot that can only become a new asset), only where the entry fixes its lifetime or the page states one, its
+comment saying the answer is a write credential (Mux's direct upload); an upload from a URL (the provider fetches an
+address the caller gives), only where the entry fixes never-overwrite and private, with no caller-chosen request header
+declared, and never where the asset is public by default with no private setting (Mux's asset with `playback_policies:
+['signed']`, api.video's video with `public: false`); an upload of a file's bytes, only where a fixed value or the page
+forces it never to overwrite (Supabase's `400 Asset Already Exists` on a path in use) and private where the provider
+publishes by default. A provider that can only overwrite keeps its upload undeclared. A storage write is not declared
+where the write itself, or the provider's default for the container it writes into, puts the file in public reach; a
+container its owner has deliberately made public is the owner's own setting, and an upload into it is as public as that
+container (Supabase's buckets are private by default, so its upload stands; imgix's Sources are not secured by default,
+so its upload is left out). In a storage entry a fixed value is a guard: its parameter is required and no key above it
+is optional. An entry's rules bind what the entry sends: a header an app adds through its own client options (`headers`)
+is the app's own request, as a raw call is. Supabase Storage's upload as declared sends no `x-upsert`, so a path in use
+is refused (`400 Asset Already Exists`, the page's default), and it declares none, not even `false`: its pages give that
+header only the value `true`, and say that providing it lets the last upload win.
 
 Never declared: a delete (to trash or for good), an overwrite, a move, a rename, a copy onto a name, a share link or
 public URL created, a permission, collaborator, ACL or policy change, a pre-signed URL, SAS or pre-authenticated request
@@ -1446,15 +1514,23 @@ A download is `<items>.download` or `<objects>.download`, a read whose `result` 
 `Response`, and the engine follows a redirect the provider's page states to the bytes itself, never handing a link to
 the caller.
 
-The scope asked is the narrowest the provider offers, metadata only where one exists (where the only read scope also
-reads content, the comment says so), and never one that can also change sharing, permissions or collaborations; a
-write scope is asked only where it cannot. An account-wide key is an entry's credential where the provider documents
-it for server-side use and its terms do not keep it to the account's own use; its field's help asks for the narrowest
-key the provider offers, and the comment says what the key reaches (Supabase's secret key bypasses row-level security).
+Where a scope reads metadata alone, it is the one asked (where the only read scope also reads content, the comment says
+so). The scope asked is the one of narrowest reach: a write scope that reaches files the person did not hand to the app
+and can also change who may see them (share links, permissions, collaborators, publishing) is not asked, and the write
+waits (Box's `root_readwrite`, OneDrive's `Files.ReadWrite`); a write scope that cannot change sharing may be asked for
+a declared operation that needs it, though it can also delete or move, its comment saying all it can do (Dropbox's
+`files.content.write`); a scope that reaches only what the app created or the person opened or picked with it may be
+asked though it can share those, its comment saying all it can do (Google Drive's `drive.file`); a provider's one
+documented scope set, with no narrower one, is read as an all-powerful key is, the entry declaring only what the
+category allows (Pydio Cells). An account-wide key is an entry's credential where the provider documents it for
+server-side use and its terms do not keep it to the account's own use; its field's help asks for the narrowest key the
+provider offers (Files.com's a Files Only key), and the comment says what the key reaches (Supabase's secret key
+bypasses row-level security).
 
-A self-hosted server is a host the person types, under the address guard, with no default host. A product with its own
-identify gets its own id on its company's sign-in server (`onedrive` beside `microsoft`), and two principals of one
-company are two ids. Every write is `kind: 'write'`, the sentence on what it does directly above it. Outside the row:
+A self-hosted server is a host the person types, under the address guard, with no default host (Seafile, Pydio Cells). A
+product with its own identify gets its own id on its company's sign-in server (`onedrive` beside `microsoft`,
+`googledrive` and `googlecloudstorage` beside `google`), and two principals of one company are two ids (`bunnystream`
+and `bunnystorage`). Every write is `kind: 'write'`, the sentence on what it does directly above it. Outside the row:
 deletes, sharing, permissions, trash, change feeds, webhook management, and admin and team settings.
 
 **Result shapes.** A record declares, when the docs name them, its id, its title or name, its state, its parent's id,
