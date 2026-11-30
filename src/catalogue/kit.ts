@@ -21,7 +21,8 @@ export const kit = defineProvider({
     help: 'For your own Kit account, from the Developer tab of your account settings: Kit supports no app that relies on API keys, and an app for other creators connects with the OAuth 2 sign-in. The account\'s plan must be eligible for the API.' }],
   // The token requests are JSON: https://developers.kit.com/api-reference/oauth-refresh-token-flow
   auth: [{ kind: 'oauth2', authorizeUrl: 'https://api.kit.com/v4/oauth/authorize', tokenUrl: 'https://api.kit.com/v4/oauth/token',
-    json: true, authorizeParams: { response_type: 'code' } }, { kind: 'key', send: { header: 'x-kit-api-key' } }],
+    json: true, authorizeParams: { response_type: 'code' }, help: 'Your Kit plan must be one that can install apps.' },
+    { kind: 'key', send: { header: 'x-kit-api-key' } }],
   scopes: { default: [] },
   // A form, the client in its body: revokes the access token and its refresh token, and the app's authorization:
   // https://developers.kit.com/api-reference/oauth-token-revocation

@@ -36,7 +36,7 @@ export const zohobooks = defineProvider({
   auth: [{ kind: 'oauth2', authorizeUrl: 'https://accounts.zoho.com/oauth/v2/auth', tokenUrl: 'https://{accountsHost}/oauth/v2/token',
     scopeSeparator: ',', authorizeParams: { response_type: 'code', access_type: 'offline' },
     send: { header: 'authorization', value: 'Zoho-oauthtoken {token}' },
-    help: 'Its contact permission also lets it email and text your contacts, invite them to your client portal, add bank accounts and cards to them, turn their automated payment reminders on or off, mark them inactive and merge them; its settings permission also reads your users, expense categories and currencies.' }],
+    help: 'Its contact permission also lets it email and text your contacts, invite them to your client portal, add bank accounts and cards to them to collect their payments automatically, turn their automated payment reminders on or off, mark them inactive and merge them; its settings permission also reads your users, expense categories and currencies.' }],
   // settings.READ covers the organizations, items and taxes; the entry declares none of what the OAuth 2 help names.
   scopes: { default: ['ZohoBooks.contacts.READ', 'ZohoBooks.settings.READ', 'ZohoBooks.contacts.CREATE', 'ZohoBooks.invoices.READ',
     'ZohoBooks.accountants.READ', 'ZohoBooks.bills.READ'] },

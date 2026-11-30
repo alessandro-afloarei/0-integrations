@@ -28,7 +28,7 @@ export const fortnox = defineProvider({
   // access_type and S256: https://www.fortnox.se/developer/authorization/get-authorization-code
   auth: [{ kind: 'oauth2', authorizeUrl: 'https://apps.fortnox.se/oauth-v1/auth', tokenUrl: 'https://apps.fortnox.se/oauth-v1/token',
     clientAuth: 'basic', authorizeParams: { response_type: 'code', access_type: 'offline' },
-    help: 'Your Fortnox company needs an integration licence, which you order in Fortnox, and the licence of each area it reaches. Every Fortnox permission reads and writes, so it can also write to your company information, customers, invoices, bookkeeping, supplier invoices and articles.' }],
+    help: 'Your Fortnox company needs an integration licence, which you order in Fortnox, and the licence of each area it reaches. Every Fortnox permission reads and writes, and the ones it asks cover your company information, customers, invoices, bookkeeping, supplier invoices and articles.' }],
   scopes: { default: ['companyinformation', 'customer', 'invoice', 'bookkeeping', 'supplierinvoice', 'article'] },
   // The refresh token's revoke: https://www.fortnox.se/developer/authorization/revoke-access-token
   revoke: { url: 'https://apps.fortnox.se/oauth-v1/revoke', token: ['refresh'] },
