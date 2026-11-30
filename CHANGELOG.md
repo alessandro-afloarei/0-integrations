@@ -33,6 +33,22 @@ Nothing here is released yet.
   the fresh grant. Google's revocation ends every grant the person gave the app's project, so that cleanup ended the
   person's other live Google connections; an app that means to end the whole grant calls Google's revoke itself.
   The test fake (`./google/fake`) serves no revoke route.
+- New: the `ecommerce` category, reads only: a shop's or seller's products, orders and customers, and its locations,
+  inventory, shipments, carriers, subscriptions, reviews and returns where its pages have them; buyer contact data only
+  in its customers reads.
+- New entries: 30 ecommerce providers (aftership, allegro, bigcommerce, cafe24, clover, commercetools, easypost,
+  easyship, loopreturns, loyverse, medusa, mercadolibre, prestashopadmin, printify, recharge, sendcloud, shipbob,
+  shipengine, shippo, shipstation, skio, squarespace, sumup, swell, tiendanube, vendure, wix, woocommerce, yotpo,
+  zettle). Every entry is `declared`.
+- Shopify declares the rest of its reads (orders and customers, beside products) and its webhook (`hmac`), asks
+  `read_orders` and `read_customers` beside `read_products`, and takes an existing admin-created app's token as a second
+  sign-in.
+- Square holds `ecommerce` second, with its orders (`orders.search`, `orders.get`), locations and inventory counts read.
+  It now asks `ORDERS_READ` and `INVENTORY_READ` of every connection: a connection made before reads them only once the
+  person connects again and consents to the two scopes; its other reads keep working.
+- Testing: `kitValues` fills a value the token answer names that the base places in its path (`kit-<name>`, as a
+  plain field), and the derived fake's token answer carries it at each path a `save` reads, a list's paths included,
+  so the connection's values hold it and the calls go under it. Before, such an entry failed `template_missing`.
 - New: `exchangeParams`, fixed values an OAuth 2 code exchange sends. Shopify connects (expiring offline tokens).
 - New: an OAuth 2 sign-in may carry a `help` line for the person consenting.
 - New: `{appKey}`, the app's own key a provider requires on every call, passed as `appKey` and never kept with a

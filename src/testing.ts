@@ -184,14 +184,17 @@ const answerPaths = (value: Value | undefined) => {
 
 /** An entry's plain fields as the kit fills them: the default, else the first choice, else a field that is the base's
  * whole host the first name its `http.host` takes (`*.wrike.com`: `kit.wrike.com`; with `*`, as any field), else
- * `kit-<name>`; each host the token answer names, that same first name; and each value the callback carries, `kit-<name>`. */
+ * `kit-<name>`; each host the token answer names, that same first name; each other value it names that the base places,
+ * `kit-<name>`; and each value the callback carries, `kit-<name>`. */
 export function kitValues(entry: Entry): Record<string, string> {
   const first = String([entry.http.host].flat()[0]).replace(/^\*/u, 'kit');
   const wholeHost = /^https:\/\/\{([^}]+)\}(?:\/|$)/u.exec(entry.http.baseUrl)?.[1];
   const host = (name: string) => (name === wholeHost && entry.http.host !== '*' ? first : undefined);
   const named = Object.keys(namedHosts(entry)).map((name): [string, string] => [name, first]);
+  const placed = Object.entries(entry.save ?? {}).filter(([name, read]) => placeholders(entry.http.baseUrl).includes(name)
+    && [read].flat()[0]?.startsWith('tokenAnswer.')).map(([name]): [string, string] => [name, `kit-${name}`]);
   return Object.fromEntries([...(entry.fields ?? []).filter(field => field.secret !== true)
-    .map(({ name, default: given, choices }): [string, string] => [name, given ?? choices?.[0] ?? host(name) ?? `kit-${name}`]), ...named,
+    .map(({ name, default: given, choices }): [string, string] => [name, given ?? choices?.[0] ?? host(name) ?? `kit-${name}`]), ...placed, ...named,
     ...callbackNames(entry).map((name): [string, string] => [name, `kit-${name}`])]);
 }
 
@@ -367,7 +370,7 @@ export function fakeProvider<const E extends Entry>(entry: E, data: { key: strin
     || Array.isArray(call.body))
     ? Response.json({ error: 'invalid_request' }, { status: 400 }) : answer(call));
   // At each `tokenAnswer.<path>` the entry reads: the value given for the `save` key reading it, else `kit-<path>`.
-  const saved = new Map(Object.entries(entry.save ?? {}).map(([name, read]) => [read, values[name]]));
+  const saved = new Map(Object.entries(entry.save ?? {}).flatMap(([name, read]) => [read].flat().map(path => [path, values[name]] as const)));
   const tokenAnswer = (answer: Record<string, unknown>) => lookupNames(entry).filter(read => read.startsWith('tokenAnswer.'))
     .reduce((into, read) => put(into, read.slice('tokenAnswer.'.length), saved.get(read) ?? `kit-${read.slice('tokenAnswer.'.length)}`), answer);
   const routes: [number[], Route][] = [];
