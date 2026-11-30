@@ -1,7 +1,7 @@
 # Providers
 
 Generated from `src/catalogue/` by `pnpm providers`: do not edit. 291 providers: 291 declared, 0 recorded;
-1593 typed operations; webhooks: basic 6, ed25519 1, hmac 92, standard 13, token 13. What waits is in the [waiting list](waiting-list.md).
+1597 typed operations; webhooks: basic 6, ed25519 1, hmac 92, standard 13, token 13. What waits is in the [waiting list](waiting-list.md).
 
 | Provider | Categories | Sign-in | Operations | Webhook | Tier |
 |---|---|---|---|---|---|
@@ -252,7 +252,7 @@ Generated from `src/catalogue/` by `pnpm providers`: do not edit. 291 providers:
 | [Smartsheet](https://developers.smartsheet.com/api/smartsheet/guides/basics/authentication.md) | tasks | key | rows.list, rows.get, rows.create, rows.update, sheets.list | — | declared |
 | [Spendesk](https://developer.spendesk.com/reference/how-to-authenticate) | finance | OAuth 2, token | users.list, suppliers.list, suppliers.get | — | declared |
 | [Sprout Social](https://api.sproutsocial.com/docs/#accessing-the-apis) | marketing | key, token | profiles.list, publishingPosts.get, publishingPosts.create | — | declared |
-| [Square](https://developer.squareup.com/docs/oauth-api/overview) | finance | OAuth 2, key | customers.list, customers.get, customers.create, customers.update, invoices.list, invoices.get, payments.list, payments.get, subscriptions.search, subscriptions.get, items.list | hmac | declared |
+| [Square](https://developer.squareup.com/docs/oauth-api/overview) | finance, ecommerce | OAuth 2, key | customers.list, customers.get, customers.create, customers.update, invoices.list, invoices.get, payments.list, payments.get, subscriptions.search, subscriptions.get, items.list, orders.search, orders.get, locations.list, inventoryCounts.list | hmac | declared |
 | [Stripe](https://docs.stripe.com/api/authentication) | finance | key | customers.list, customers.get, customers.create, customers.update, invoices.list, invoices.get, invoices.create, charges.list, charges.get, subscriptions.list, subscriptions.get, products.list | hmac | declared |
 | [Supabase Storage](https://supabase.com/docs/guides/api/api-keys) | storage | key | buckets.list, buckets.create, objects.list, objects.create, objects.download | — | declared |
 | [SurveyMonkey](https://api.surveymonkey.com/v3/docs) | marketing | OAuth 2 | surveys.list, surveys.get, responses.list, responses.get | hmac | declared |
