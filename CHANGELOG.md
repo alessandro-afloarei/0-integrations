@@ -6,6 +6,9 @@ Nothing here is released yet.
 
 - New: `client(entry, { timeoutMs })` sets each attempt's timeout for that client.
 - New: a signed entry may declare a download (`result: 'bytes'`); DigitalOcean Spaces downloads an object.
+- Changed: the derived fake names an uploaded object by its path values and the query values its operation does not
+  fix, and an upload that names none is what a download of an unnamed object reads. Google Drive uploads a file
+  (`files.create`).
 - Breaking: `google` declares no revoke: `revokeGrant(google, …)` sends nothing, and a failed connect no longer revokes
   the fresh grant. Google's revocation ends every grant the person gave the app's project, so that cleanup ended the
   person's other live Google connections; an app that means to end the whole grant calls Google's revoke itself.

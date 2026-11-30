@@ -97,8 +97,11 @@ const DOWNLOADS = 'https://download.kit.test';
 /** The bytes a download answers when no upload put any there. */
 const KIT_BYTES = new TextEncoder().encode('kit-bytes');
 const served = (bytes: Uint8Array) => new Response(bytes, { headers: { 'content-type': 'application/octet-stream', 'content-length': String(bytes.length) } });
-/** An object as the fake keeps it: its path values, in order (an upload's and a download's of one object agree). */
-const objectOf = (call: FakeCall) => JSON.stringify(Object.values(call.path));
+/** An object as the fake keeps it: its path values, then the values of the query parameters its operation declares and
+ * does not fix, in declared order (an upload's and a download's of one object agree); `[]` when the request names none
+ * (its answer names it). */
+const objectOf = (op: Operation, call: FakeCall) => JSON.stringify([...Object.values(call.path), ...Object.entries(op.params ?? {})
+  .filter(([name, param]) => param.in === 'query' && !isLiteral(param.type) && Object.hasOwn(call.query, name)).map(([name]) => call.query[name])]);
 /** A multipart body's parts by name, in the order sent, as a server's own parser reads them: a part with a filename a
  * File of its bytes, any other its text; a malformed body none. */
 function partsOf(body: Uint8Array, boundary: string): Record<string, string | File> {
@@ -289,10 +292,10 @@ export function fakeProvider<const E extends Entry>(entry: E, data: { key: strin
    * on a `cursor`, `nextUrl` or `linkHeader` walk, page two names a third that leaves the list out and names none. */
   const derived = (op: Operation): Answer => call => {
     const shape = op.paging === undefined ? undefined : entry.paging?.[op.paging];
-    // A download moves to the second origin, as a signed host's does: the bytes its object holds (`kit-bytes` before an
-    // upload) are served there, to a bare request.
+    // A download moves to the second origin, as a signed host's does: the bytes its object holds, else those of the last
+    // upload that named no object (`kit-bytes` before an upload), are served there, to a bare request.
     if (op.result === 'bytes') {
-      downloads.push(files.get(objectOf(call)) ?? KIT_BYTES);
+      downloads.push(files.get(objectOf(op, call)) ?? files.get('[]') ?? KIT_BYTES);
       return new Response(null, { status: 302, headers: { location: `${DOWNLOADS}${new URL(call.url).pathname}?kit-download=${String(downloads.length - 1)}` } });
     }
     // A HEAD answers its result's sample as headers, each as its text.
@@ -344,7 +347,7 @@ export function fakeProvider<const E extends Entry>(entry: E, data: { key: strin
       && declared.every(([name, param]) => !param.required || Object.hasOwn(sent, name))
       && Object.keys(sent).join('\n') === declared.map(([name]) => name).filter(name => Object.hasOwn(sent, name)).join('\n');
     if (!whole) return Response.json({ error: 'invalid_request' }, { status: 400 });
-    for (const file of kept) files.set(objectOf(call), new Uint8Array(await file.arrayBuffer()));
+    for (const file of kept) files.set(objectOf(op, call), new Uint8Array(await file.arrayBuffer()));
     return answer(call);
   };
   /** A raw upload (a body parameter of type `'bytes'`) is answered from its `result` when it carries its file (of any
@@ -354,7 +357,7 @@ export function fakeProvider<const E extends Entry>(entry: E, data: { key: strin
     if (param === undefined) return answer(call);
     const file = rawFile(call);
     if (file === undefined && param.required) return Response.json({ error: 'invalid_request' }, { status: 400 });
-    if (file !== undefined) files.set(objectOf(call), file);
+    if (file !== undefined) files.set(objectOf(op, call), file);
     return answer(call);
   };
   /** With `json`, a request is answered only when its body is a JSON object, as a provider that requires one answers. */

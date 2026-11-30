@@ -379,6 +379,46 @@ describe('fakeProvider', () => {
     expect(seen).toEqual([[0, 255]]);
   });
 
+  const queried = defineProvider({ id: 'queried', name: 'Queried', fields: [{ name: 'apiKey', title: 'API key', secret: true }], auth: [{ kind: 'key' }],
+    http: { baseUrl: 'https://api.queried.test' },
+    operations: { 'objects.create': { method: 'POST', kind: 'write', path: '/upload/b/{bucket}/o', result: { name: 'string' },
+      params: { bucket: { in: 'path', type: 'string', required: true }, uploadType: { in: 'query', type: 'media', required: true }, ifGenerationMatch: { in: 'query', type: '0', required: true },
+        name: { in: 'query', type: 'string', required: true }, file: { in: 'body', type: 'bytes', required: true } } },
+    'objects.download': { path: '/b/{bucket}/o/{object}', result: 'bytes',
+      params: { bucket: { in: 'path', type: 'string', required: true }, object: { in: 'path', type: 'string', required: true }, alt: { in: 'query', type: 'media', required: true } } } } });
+
+  test("an upload named by a query value is what a download naming that object by its path reads, a `/` in the name decoded on both sides; a fixed query value names nothing", async () => {
+    const { fetch } = fakeFetch(fakeProvider(queried, { key: 'kit-key' }));
+    const api = client(queried, { token: 'kit-key', fetch });
+    await api.objects.create({ bucket: 'b1', uploadType: 'media', ifGenerationMatch: '0', name: 'reports/q3.bin', file: new Blob([new Uint8Array([0, 255])]) });
+    expect([...new Uint8Array(await (await api.objects.download({ bucket: 'b1', object: 'reports/q3.bin', alt: 'media' })).arrayBuffer())]).toEqual([0, 255]);
+    await expect((await api.objects.download({ bucket: 'b2', object: 'reports/q3.bin', alt: 'media' })).text()).resolves.toBe('kit-bytes');
+  });
+
+  const answered = defineProvider({ id: 'answered', name: 'Answered', fields: [{ name: 'apiKey', title: 'API key', secret: true }], auth: [{ kind: 'key' }],
+    http: { baseUrl: 'https://api.answered.test' },
+    operations: { 'files.create': { method: 'POST', kind: 'write', path: '/files', result: { id: 'string' },
+      params: { uploadType: { in: 'query', type: 'media', required: true }, file: { in: 'body', type: 'bytes', required: true } } },
+    'files.download': { path: '/files/{fileId}', result: 'bytes', params: { fileId: { in: 'path', type: 'string', required: true }, alt: { in: 'query', type: 'media', required: true } } } } });
+
+  test('an upload its answer names is what a download of the id the fake answered reads', async () => {
+    const { fetch } = fakeFetch(fakeProvider(answered, { key: 'kit-key' }));
+    const api = client(answered, { token: 'kit-key', fetch });
+    const { id } = await api.files.create({ uploadType: 'media', file: new Blob(['first']) });
+    await expect((await api.files.download({ fileId: id, alt: 'media' })).text()).resolves.toBe('first');
+  });
+
+  test('a second upload that names no object replaces the first, and an object an upload named keeps its own bytes', async () => {
+    const both = defineProvider({ ...answered, operations: { ...answered.operations, ...queried.operations } });
+    const { fetch } = fakeFetch(fakeProvider(both, { key: 'kit-key' }));
+    const api = client(both, { token: 'kit-key', fetch });
+    await api.objects.create({ bucket: 'b1', uploadType: 'media', ifGenerationMatch: '0', name: 'named', file: new Blob(['named']) });
+    await api.files.create({ uploadType: 'media', file: new Blob(['first']) });
+    const { id } = await api.files.create({ uploadType: 'media', file: new Blob(['second']) });
+    expect(await Promise.all([api.files.download({ fileId: id, alt: 'media' }), api.objects.download({ bucket: 'b1', object: 'named', alt: 'media' })]
+      .map(async download => (await download).text()))).toEqual(['second', 'named']);
+  });
+
   test("identify on a download's route, carrying none of the download's required query arguments, is answered identify's account; the download still answers its bytes", async () => {
     const shared = defineProvider({ id: 'shared', name: 'Shared', fields: [{ name: 'apiKey', title: 'API key', secret: true }], auth: [{ kind: 'key' }],
       http: { baseUrl: 'https://api.shared.test' }, identify: { request: { path: '/files' }, id: 'id' },

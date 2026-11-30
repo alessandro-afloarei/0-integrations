@@ -22,7 +22,7 @@ export const googledrive = defineProvider({
   scopes: { default: ['https://www.googleapis.com/auth/drive.file'], requireGranted: true },
   // A 429, and a 403 `rateLimitExceeded` or `userRateLimitExceeded`, asks exponential backoff; quotas count per minute:
   // https://developers.google.com/workspace/drive/api/guides/limits
-  http: { baseUrl: 'https://www.googleapis.com/drive/v3', retry: {},
+  http: { baseUrl: 'https://www.googleapis.com/drive/v3', bases: { upload: 'https://www.googleapis.com/upload/drive/v3' }, retry: {},
     rateLimit: { defaultWaitMs: 60_000, when: [{ status: 429 }, { status: 403, detail: 'rateLimitExceeded' },
       { status: 403, detail: 'userRateLimitExceeded' }] } },
   // https://developers.google.com/workspace/drive/api/guides/handle-errors
@@ -49,6 +49,14 @@ export const googledrive = defineProvider({
       params: { ignoreDefaultVisibility: { in: 'query', type: 'true', required: true }, fields: { in: 'query', type: 'id,name,mimeType', required: true },
         name: { in: 'body', type: 'string', required: true }, mimeType: { in: 'body', type: 'application/vnd.google-apps.folder', required: true } },
       result: { id: 'string', 'name?': 'string', 'mimeType?': 'string' } },
+    // The simple upload, of a small file (5 MB or less): a create, so a new file each time ("To update an existing file,
+    // use PATCH"), in My Drive, named by the answer's `id`. A domain's rule that shows every new file to the domain is
+    // not applied.
+    'files.create': { docs: 'https://developers.google.com/workspace/drive/api/guides/manage-uploads', base: 'upload', method: 'POST', kind: 'write',
+      path: '/files', params: { uploadType: { in: 'query', type: 'media', required: true }, ignoreDefaultVisibility: { in: 'query', type: 'true', required: true },
+        fields: { in: 'query', type: 'id,name,mimeType,size,createdTime,modifiedTime,md5Checksum,parents', required: true },
+        file: { in: 'body', type: 'bytes', required: true } },
+      result: file },
     // A file stored in Drive; a Google Docs, Sheets or Slides file is exported instead, and is not declared. A file
     // marked abusive stays undownloaded: `acknowledgeAbuse` is never sent.
     'files.download': { docs: 'https://developers.google.com/workspace/drive/api/guides/manage-downloads', path: '/files/{fileId}',

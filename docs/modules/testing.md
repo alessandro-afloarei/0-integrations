@@ -93,9 +93,11 @@ the last page, an error `<Error><Code>…</Code></Error>`.
   a list one element (enough elements for a `records` path through a later one, `boards.1.items`), an operation with
   no `result` `{}`. A download (`result: 'bytes'`) answers a 302 to its path on a second origin,
   `https://download.kit.test`, as a provider's signed storage host does; there a GET with no credential and none of the
-  entry's headers (on a `sigv4` entry, no `authorization` and no `x-amz-*` header either) is answered the bytes the last upload of its object put there (an object is its path values, so an
-  upload's and a download's of one key agree), else `kit-bytes` (`application/octet-stream`, its length), and one with
-  any of them 400 `{ "error": "credential_sent" }`. A `segments` value's `/` is matched as itself, never encoded. A multipart operation is answered only when every required part is there, each in
+  entry's headers (on a `sigv4` entry, no `authorization` and no `x-amz-*` header either) is answered the bytes the last upload of its object put there, else those of the last upload that named no
+  object, else `kit-bytes` (`application/octet-stream`, its length), and one with any of them 400
+  `{ "error": "credential_sent" }`. An upload's bytes are kept for the object its request names: its path values, then
+  the query values its operation does not fix. An upload that names no object (its answer names it) is what a download
+  reads when no upload named the download's object. A `segments` value's `/` is matched as itself, never encoded. A multipart operation is answered only when every required part is there, each in
   the order the entry declares, a file part a `File` of any size and any other part a string (a fixed text compared as
   the engine sends it, each line break CRLF), else 400
   `{ "error": "invalid_request" }`, and a raw upload (a body parameter of type `'bytes'`) when it carries its file, of
@@ -225,11 +227,11 @@ else in the request (a Basic header is read only decoded, so a pair sent unencod
 The bytes step uploads a file's bytes and downloads the same bytes back: the digests match; the upload reached the
 world once, its file whole (by its digest), with its content type and every fixed value; an upload answered 429 or 5xx
 is reported, never sent again, played on the entry given a retry policy so that the engine's rule is what holds; no
-request to a host other than the base's origin (or one of `http.bases`) carries a credential; the
-app's answer holds no link; a body the world cuts short is an error, never a short file. It plays for every sign-in
+request to a host other than the base's origin (or one of `http.bases`) carries a credential; a body the world cuts short is an error, never a short file. It plays for every sign-in
 whose entry declares an upload (an operation with a `'bytes'` argument) and a download. The file is 96 KiB that are no
 UTF-8; the reference app takes it as its base64 text and sends it on as a `Blob`, and streams a download's bytes back. A
-`segments` path value is sent as two segments, and the fake refuses its `/` encoded.
+`segments` path value is sent as two segments, and the fake refuses its `/` encoded. The bytes step plants one key the
+entry does not declare in the upload's answer and expects the caller never to see it.
 
 The signature step changes one signed part after signing (a path byte or a body byte, through a fetch wrapper the app is
 given for one call) and expects `rejected` with no retry; the 429 step's retried call is signed again with a fresh date;
