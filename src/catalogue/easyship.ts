@@ -19,9 +19,9 @@ export const easyship = defineProvider({
     json: true, pkce: false, authorizeParams: { response_type: 'code' },
     help: 'Easyship gives an app its OAuth client only through its representative, as a partner app with its own scopes. You may be asked to create an Easyship account. The app reads your shipments, with their sender, return and destination addresses and contacts, label documents and tracking page links, and your couriers; read scopes reach only GET endpoints, which Easyship says do not create or modify data.' }],
   scopes: { default: ['public.shipment:read', 'public.courier:read'] },
-  // 60 requests a minute; past it "you will be unable to make further API requests … until the next time window
-  // begins", no wait stated: https://developers.easyship.com/reference/rate-limit.md
-  http: { baseUrl: 'https://public-api.easyship.com/2024-09' },
+  // 60 requests a minute and 10 a second; past them a 429 "until the next time window begins", no wait stated:
+  // https://developers.easyship.com/reference/rate-limit.md
+  http: { baseUrl: 'https://public-api.easyship.com/2024-09', retry: { defaultWaitMs: 60000 } },
   errors: { detail: 'error.code' },
   identify: { request: { path: '/account' }, id: 'account.easyship_company_id', name: 'account.name' },
   // `meta.pagination.next` is the next page's number, null on the last.
