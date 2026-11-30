@@ -237,6 +237,14 @@ describe.each(transports)('over %s', name => {
       expect({ outcome, closed, stopped: (connection?.written ?? 0) < 32 * 1024 * 1024 }).toEqual({ outcome: expected, closed: true, stopped: true });
     });
 
+  test('R4: an XML 2xx past the cap through request() is invalid_response with its status, its read stopped and its connection closed, the rest never sent', async () => {
+    answer = flooded(200);
+    const { outcome, closed } = await run(() => api(LIMIT).request('/x', { method: 'POST' }));
+    const [connection] = connections;
+    expect({ outcome, closed, stopped: (connection?.written ?? 0) < 32 * 1024 * 1024 })
+      .toEqual({ outcome: new ProviderHttpError('invalid_response', 200, null), closed: true, stopped: true });
+  });
+
   test('R6: a stalled JSON 2xx ends as unavailable, its connection closed by the client', async () => {
     answer = (_request, response) => { response.writeHead(200, { 'content-type': 'application/json' }); response.write('{"a":'); };
     const { outcome, closed } = await run(() => client(jsonEntry(), { token: 'k', fetch, baseUrl: base() }).json('/x'));
@@ -354,6 +362,18 @@ test.each([['1 byte', 1, false], ['16 MiB', 16 * MIB, true]] as const)('R10: a J
   expect({ outcome, stopped: state.pulled <= JSON_BOUND + 2 * MIB, cancelled: state.cancelled })
     .toEqual({ outcome: new ProviderHttpError('invalid_response', 200, null), stopped: true, cancelled });
 }, 3 * LIMIT);
+
+// The raw call, which no operation's or walk's reading of its data stands behind: an answer past its bound is no success.
+test.each([['a JSON', jsonEntry(LIMIT), JSON_BOUND], ['an XML', xmlEntry(LIMIT), 10 * MIB]] as const)('R10: %s 2xx 1 byte past its bound through request() is invalid_response with its status, its read stopped within a chunk of the bound', async (_label, entry, bound) => {
+  const { state, fetch } = streamed('{', bound + 1);
+  const outcome = await client(entry, { token: 'k', fetch }).request('/x').catch((error: unknown) => error);
+  expect({ outcome, stopped: state.pulled <= bound + MIB }).toEqual({ outcome: new ProviderHttpError('invalid_response', 200, null), stopped: true });
+}, 3 * LIMIT);
+
+test.each([['a 204 with no body', 204, null], ['a 200 with an empty body', 200, ''], ['a 200 of whitespace', 200, ' \n']] as const)('R10: %s through request() is a success with no data', async (_label, status, body) => {
+  const fetch = (() => Promise.resolve(new Response(body, { status, headers: JSON_TYPE }))) as typeof globalThis.fetch;
+  await expect(client(jsonEntry(LIMIT), { token: 'k', fetch }).request('/x')).resolves.toMatchObject({ status, data: undefined });
+});
 
 test("R10: a walk whose second page passes 256 MiB yields the first page's records, then is invalid_response with that page's status", async () => {
   const paged = defineProvider({ id: 'jsoned', name: 'Jsoned', auth: [{ kind: 'key' }], http: { baseUrl: BASE, timeoutMs: LIMIT },

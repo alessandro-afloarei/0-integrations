@@ -95,6 +95,15 @@ test('a JSON 2xx of 512 MiB is invalid_response with its status, read no further
     .toEqual({ stopped: true, peak: true, held: true, requests: 1 });
 }, 60_000);
 
+test('a JSON 2xx one byte past 256 MiB through request() is invalid_response with its status, never a success with no data, its connection closed having sent no more than the bound and one chunk: one request', async () => {
+  const { sent, respond } = streaming(200, {}, '', JSON_BOUND + 1);
+  world.script(any, respond);
+  const outcome = await api().request('/huge').catch((error: unknown) => error);
+  await sent.closed;
+  expect(outcome).toMatchObject({ code: 'invalid_response', status: 200 });
+  expect({ stopped: sent.written <= JSON_BOUND + MIB, requests: world.seen.length }).toEqual({ stopped: true, requests: 1 });
+}, 60_000);
+
 test('a JSON 2xx of 100 MiB, a large file as base64 inside JSON, is read whole: one request', async () => {
   world.script(any, streaming(200, {}, '{"data":"', 100 * MIB, '"}').respond);
   const answer = await api().json('/large') as { data: string };

@@ -682,11 +682,12 @@ export function createClient(entry: Entry, input: HttpOptions, beforeSave = fals
         if (signal?.aborted) throw new ProviderHttpError('unavailable', null);
         return { status: response.status, headers: response.headers, data: text === null ? undefined : parse(text) };
       }
-      // A 2xx past its bound states nothing; one that fails or does not arrive in time is unavailable, as any is.
+      // A 2xx past its bound is no answer; one that fails or does not arrive in time is unavailable, as any is.
       const text = await answered(xml ? MAX_ANSWER_BYTES : MAX_JSON_BYTES).catch(() => null);
       if (text === null || signal?.aborted) throw new ProviderHttpError('unavailable', null);
-      const answer = { status: response.status, headers: response.headers, data: text === undefined ? undefined : parse(text) };
-      if (text?.trim() === '') emptyAnswers.add(answer);
+      if (text === undefined) throw new ProviderHttpError('invalid_response', response.status);
+      const answer = { status: response.status, headers: response.headers, data: parse(text) };
+      if (text.trim() === '') emptyAnswers.add(answer);
       return answer;
     } catch (error) {
       if (error instanceof HTTPError) {
