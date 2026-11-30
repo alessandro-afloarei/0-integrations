@@ -814,6 +814,26 @@ describe('what a step sends is what it read once, and checked, before a secret',
     expect({ secret, requests: http.calls.length }).toEqual({ secret: 1, requests: 1 });
   });
 
+  it("tokenSource given a class instance whose secret, fetch and app key are private fields behind getters requests and renews with them, each read once a request: two requests", async () => {
+    const http = answering();
+    class Options {
+      readonly #secret = 's';
+      readonly #key = 'app';
+      readonly #fetch = http.fetch;
+      readonly reads = { secret: 0, fetch: 0, appKey: 0 };
+      readonly values = { region: 'eu' };
+      get secret() { this.reads.secret += 1; return { clientSecret: this.#secret }; }
+      get fetch() { this.reads.fetch += 1; return this.#fetch; }
+      get appKey() { this.reads.appKey += 1; return this.#key; }
+    }
+    const options = new Options();
+    const source = tokenSource(appMinted, options);
+    const built = { ...options.reads };
+    expect([await source(), await source('a')]).toEqual(['a', 'a']);
+    expect({ built, reads: options.reads, sent: http.calls.map(call => [call.headers['x-app'], call.body]) }).toEqual({ built: { secret: 0, fetch: 0, appKey: 0 },
+      reads: { secret: 2, fetch: 2, appKey: 2 }, sent: [['app', 'secret=s&region=eu&devKey=app'], ['app', 'secret=s&region=eu&devKey=app']] });
+  });
+
   it('hostile: a call its values refuse is refused again whatever the app then changes: the client keeps the values it was built with, zero token reads and zero requests; a client built with corrected values sends, one and one', async () => {
     const http = answering();
     const { reads, token } = counting();
