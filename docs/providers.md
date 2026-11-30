@@ -247,7 +247,7 @@ Generated from `src/catalogue/` by `pnpm providers`: do not edit. 296 providers:
 | [SerpApi](https://serpapi.com/account-api) | search | key | — | — | declared |
 | [sevdesk](https://api.sevdesk.de/#section/Authentication-and-Authorization) | finance | key | contacts.list, contacts.get, contacts.create, invoices.list, invoices.get, accounts.list, vouchers.list, vouchers.get, parts.list | — | declared |
 | [7shifts](https://developers.7shifts.com/reference/authentication) | hr | key | companies.list, users.list, timePunches.list, timePunches.get, shifts.list, timeOff.list, timeOff.get | — | declared |
-| [ShipBob](https://developer.shipbob.com/auth.md) | ecommerce | OAuth 2, key | orders.list, orders.get, products.list, products.get, inventory.list, locations.list, returns.list, returns.get | standard | declared |
+| [ShipBob](https://developer.shipbob.com/auth.md) | ecommerce | key | orders.list, orders.get, products.list, products.get, inventory.list, locations.list, returns.list, returns.get | standard | declared |
 | [Shopify](https://shopify.dev/docs/api/admin-graphql) | ecommerce | OAuth 2 | products.list | — | declared |
 | [Shortcut](https://developer.shortcut.com/api/rest/v3#Authentication) | tasks | key | stories.search, stories.get, stories.create, stories.update, workflows.list | hmac | declared |
 | [Slack](https://docs.slack.dev/authentication/installing-with-oauth) | chat | OAuth 2 | — | hmac | declared |

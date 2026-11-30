@@ -1,9 +1,9 @@
 import { defineProvider } from '../catalogue.js';
 
-/** ShipBob: OAuth 2 for apps other accounts install, then a personal access token for the account's own use; both act
- * as the account's root user (https://developer.shipbob.com/auth.md). A connection has no account id: a channel is one
- * app's. Orders also carry `recipient` (name, email, phone, address) and shipments with tracking links: none declared.
- * No customers read exists. A 429 says the wait: https://developer.shipbob.com/rate-limit.md */
+/** ShipBob: the account's own personal access token, acting as its root user; OAuth 2 sends its code only in a fragment
+ * or a form post and is not declared (https://developer.shipbob.com/auth.md). A connection has no account id: a channel
+ * is one app's. Orders also carry `recipient` (name, email, phone, address) and shipments with tracking links: none
+ * declared. No customers read exists. A 429 says the wait: https://developer.shipbob.com/rate-limit.md */
 const ref = 'https://developer.shipbob.com/2026-07/api';
 const order = { id: 'integer', 'order_number?': 'string', 'reference_id?': 'string', 'status?': 'string', 'created_date?': 'string',
   'purchase_date?': 'string', 'financials?': { 'total_price?': 'number' },
@@ -18,16 +18,9 @@ export const shipbob = defineProvider({
   id: 'shipbob', name: 'ShipBob', docs: 'https://developer.shipbob.com/auth.md',
   categories: ['ecommerce'],
   fields: [{ name: 'apiToken', title: 'Personal access token', secret: true,
-    help: 'For your own ShipBob account: ShipBob requires OAuth 2 for an app many accounts use. Generate it as the account\'s root user under Integrations > API Tokens. It never expires and has full access to the account: it can also create and cancel orders that ShipBob then fulfils and ships, change products and inventory, create warehouse receiving orders and returns, read billing, and manage webhooks. A sandbox account cannot connect: this connects to production.' }],
-  // PKCE (S256) is required; the client secret is sent too. Without `response_mode=form_post`, the page says the code
-  // comes back in the redirect's fragment. A refresh returns a new refresh token, valid 30 days; an access token lasts
-  // an hour.
-  auth: [{ kind: 'oauth2', authorizeUrl: 'https://auth.shipbob.com/connect/authorize', tokenUrl: 'https://auth.shipbob.com/connect/token',
-    authorizeParams: { response_type: 'code' },
-    help: 'Install it as the account\'s root user: ShipBob connects every app as the root user. Approving lets the app read your orders (with each recipient\'s name, email, phone and address), products, inventory, fulfilment locations, returns and channels, and stay connected while you are away.' },
-  { kind: 'key' }],
-  scopes: { default: ['offline_access', 'channels_read', 'orders_read', 'products_read', 'inventory_read', 'locations_read', 'returns_read'] },
-  // Production only: the sandbox moves both the sign-in host and the API host. Its version is in the path:
+    help: 'For your own ShipBob account: ShipBob requires OAuth 2 for an app many accounts use, which this connection does not offer. Generate it as the account\'s root user under Integrations > API Tokens. It never expires and has full access to the account: it can also create and cancel orders that ShipBob then fulfils and ships, change where a shipment goes, change products and inventory, create warehouse receiving orders and returns, read billing, and manage webhooks. A sandbox account cannot connect: this connects to production.' }],
+  auth: [{ kind: 'key' }],
+  // Production only: a sandbox account is on another API host. Its version is in the path:
   // https://developer.shipbob.com/2026-07/versioning.md
   http: { baseUrl: 'https://api.shipbob.com/2026-07', retry: { wait: { header: 'x-retry-after', unit: 's' } } },
   identify: { request: { path: '/channel' } },
