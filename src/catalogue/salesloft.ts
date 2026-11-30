@@ -19,9 +19,9 @@ export const salesloft = defineProvider({
   fields: [{ name: 'apiKey', title: 'API key', secret: true,
     help: 'For your own Salesloft account: Salesloft makes API keys for customers, and an app for other people connects with the OAuth 2 sign-in. Give the key the people:read, people:write, cadences:read and cadences:write scopes.' }],
   auth: [{ kind: 'oauth2', authorizeUrl: 'https://accounts.salesloft.com/oauth/authorize', tokenUrl: 'https://accounts.salesloft.com/oauth/token',
-    json: true, authorizeParams: { response_type: 'code' } }, { kind: 'key' }],
-  // cadences:write also lets a token import, activate and archive cadences, add people in bulk and create ongoing
-  // actions; the entry declares none of those.
+    json: true, authorizeParams: { response_type: 'code' },
+    help: 'Its cadence permission also lets it create and import cadences, activate draft ones, archive cadences in bulk, add many people to a cadence at once (its steps may email them) and record ongoing actions; its people permission also creates and changes person stages.' }, { kind: 'key' }],
+  // The key with these scopes reaches what the OAuth 2 help names; the entry declares none of it.
   scopes: { default: ['people:read', 'people:write', 'cadences:read', 'cadences:write'] },
   http: { baseUrl: 'https://api.salesloft.com', retry: { defaultWaitMs: 60_000 } },
   identify: { request: { path: '/v2/me' }, id: 'data.id', name: ['data.name', 'data.email'] },

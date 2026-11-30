@@ -2,8 +2,7 @@ import { defineProvider } from '../catalogue.js';
 
 /** Azure DevOps Services on a Microsoft Entra grant, or a personal access token (it cannot call the Profiles API):
  * https://learn.microsoft.com/en-us/azure/devops/organizations/accounts/use-personal-access-tokens-to-authenticate
- * Register the app for "Multiple Entra ID tenants" with Azure DevOps' delegated permissions; work or school accounts
- * only, as Entra serves no Microsoft account users for Azure DevOps. */
+ * Register the app for "Multiple Entra ID tenants" with Azure DevOps' delegated permissions. */
 const v = '?api-version=7.1';
 const id = { in: 'path', type: 'string', required: true } as const;
 const repository = { id: 'string', 'name?': 'string', 'project?': { 'id?': 'string' }, 'defaultBranch?': 'string',
@@ -20,11 +19,12 @@ export const azuredevops = defineProvider({
   docs: 'https://learn.microsoft.com/en-us/azure/devops/integrate/get-started/authentication/entra-oauth?view=azure-devops',
   categories: ['code'],
   fields: [organization],
-  // The tenant is fixed to `organizations`; a guest from another tenant needs that tenant's identifier in its place:
+  // The tenant is fixed to `organizations`, which leaves out those the OAuth 2 help names:
   // https://learn.microsoft.com/en-us/entra/identity-platform/v2-oauth2-auth-code-flow
   auth: [{ kind: 'oauth2', authorizeUrl: 'https://login.microsoftonline.com/organizations/oauth2/v2.0/authorize',
     tokenUrl: 'https://login.microsoftonline.com/organizations/oauth2/v2.0/token',
-    authorizeParams: { response_type: 'code', response_mode: 'query' } },
+    authorizeParams: { response_type: 'code', response_mode: 'query' },
+    help: "Only a work or school account can connect: not a personal Microsoft account, nor a guest signing in to another organization's tenant." },
   // The token as Basic with an empty user; it lists the organization's projects as its credential check:
   // https://learn.microsoft.com/en-us/rest/api/azure/devops/?view=azure-devops-rest-7.1
   { kind: 'key', send: { basic: ['', '{personalAccessToken}'] }, fields: [organization, { name: 'personalAccessToken',
