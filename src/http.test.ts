@@ -1293,6 +1293,20 @@ describe('a typed host may carry a port and a path prefix: `name[:port][/segment
     expect(fake.calls.map(call => call.url)).toEqual(['https://h.example.test/api/a']);
   });
 
+  test("a typed host whose default is a bare name: a blank field takes the default, a port and a prefix the person types are sent, and an app's own default is sent as written, as its own URLs are", async () => {
+    const sentTo = async (fallback: string, host: string) => {
+      const entry = defineProvider({ id: 'own', name: 'Own', fields: [{ name: 'host', title: 'Host', default: fallback }, { name: 'apiKey', title: 'Key', secret: true }],
+        auth: [{ kind: 'key' }], http: { baseUrl: 'https://{host}/api', host: '*' } });
+      const fake = fakeFetch([{ url: /./u, respond: ok }]);
+      const { values } = await finishConnect(entry, { secret: { apiKey: 'k' }, values: { host }, fetch: fake.fetch });
+      await client(entry, { token: () => Promise.resolve('t'), values, fetch: fake.fetch }).request('/a');
+      return fake.calls.map(call => call.url);
+    };
+    expect(await sentTo('gitlab.example.test', '')).toEqual(['https://gitlab.example.test/api/a']);
+    expect(await sentTo('gitlab.example.test', 'h.example.test:8443/kit')).toEqual(['https://h.example.test:8443/kit/api/a']);
+    expect(await sentTo('gitlab.example.test:8443/kit', '')).toEqual(['https://gitlab.example.test:8443/kit/api/a']);
+  });
+
   test("an app's own base on another port of the typed host's name is base_host_refused, refused with zero secret reads and zero requests", async () => {
     const fake = fakeFetch([{ url: /https:/, respond: ok }]);
     const token = vi.fn<() => Promise<string>>().mockResolvedValue('t');

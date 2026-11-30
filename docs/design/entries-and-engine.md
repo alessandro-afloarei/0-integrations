@@ -235,7 +235,8 @@ placeholder in its host needs no `http.host`. Jira's is the first: `baseUrl:
   - A host the entry wrote, a chosen host, a named host, a value `save` fills (an answer never chooses a port or a
     path) and a placeholder composed into a host take no port and no prefix (`base_value_invalid`): a provider's own
     cloud is reached on 443. The address guard reads the name alone; a port never lets a blocked address through. A
-    catalogue entry's URL holds no literal port.
+    catalogue entry's URL holds no literal port, and a whole host's `default` is a bare name (`gitlab.com`); an app's own
+    entry is sent as it is written, its URLs and its defaults alike.
 - `host: '*'` is a host the person types (GitLab's own server). It is allowed only on a base whose whole host is one
   placeholder, never in a list (the table refuses it there, and the engine matches no host with it), and the entry is
   reached through the address guard below. A filled host that is a blocked address (`127.0.0.1`, `2130706433`) is

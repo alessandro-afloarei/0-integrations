@@ -336,7 +336,7 @@ const OAUTH_READS = 'every plain field read by an `oauth2` sign-in (in its URLs,
 const OAUTH_PLAIN_URLS = 'an `oauth2` URL that names only plain fields (no secret, and no saved value: none exists before the exchange); a refresh URL may name the host the token answer names, and an authorize URL `{clientId}`';
 const HOST_SPLIT = 'the base, `http.bases`, the OAuth 2 URLs and a token request\'s URL on one host when any of them is typed (`hostSplit`): on a typed host a credential goes only to that host';
 const WELL_FORMED_URLS = 'every URL a well-formed template (`hostPart`): `https://`, then letters, digits, `.`, `-` and `{name}`s with an optional literal port, then `/` or the end, and a path no dot segment changes (`keepsPath`: a `..` would climb out of a typed host\'s prefix)';
-const LITERAL_PORT = "no literal port in a declared URL (`https://api.k.test:8443`): a provider's own cloud is reached on 443, and a server's own port is the person's to type in its host";
+const LITERAL_PORT = "no literal port in a declared URL (`https://api.k.test:8443`), and a whole host's `default` a bare name (`gitlab.com`, no port and no path prefix): a provider's own cloud is reached on 443, and a server's own port and prefix are the person's to type in its host";
 const HEADER_NAMES = "`http.headers` placeholders that name a plain field, a `save` key or `{clientId}` (never a secret field or `{token}`: a header's value is no credential, and an error may echo it)";
 const CLIENT_ID = "`{clientId}` on an `oauth2` sign-in only as whole path segments of its authorize URL, on a fixed host, or of a `client` revoke's URL (never a host, a query or part of a segment, and no `.` or `..` segment, raw or encoded, removes one), and no field or `save` key named `clientId` there: the app's client id fills it, never a value";
 const HEADER_PLACE = 'no templated `http.headers` value named, in any letter case, `authorization`, `proxy-authorization`, `cookie`, `host`, `content-type`, a header that frames or routes the request (`content-length`, `transfer-encoding`, `connection`, `upgrade`, `expect`, `keep-alive`, `te`, `trailer`, `proxy-connection`) or a sign-in\'s credential header';
@@ -371,7 +371,8 @@ const STORAGE_ACT_AS = "no `dropbox-api-select-user`, `dropbox-api-select-admin`
 const runnable = {
   // The host the URL parser reads is then the host part every other rule reads.
   [WELL_FORMED_URLS]: (entry: Entry) => declaredUrls(entry).every(url => hostPart(url) !== undefined && keepsPath(url)),
-  [LITERAL_PORT]: (entry: Entry) => declaredUrls(entry).every(url => !/:\d+$/u.test(hostPart(url) ?? '')),
+  [LITERAL_PORT]: (entry: Entry) => declaredUrls(entry).every(url => !/:\d+$/u.test(hostPart(url) ?? '') && (entry.fields ?? [])
+    .every(field => field.default === undefined || hostPart(url) !== `https://{${field.name}}` || /^[A-Za-z0-9.-]+$/u.test(field.default))),
   [TODO_RULE]: (entry: Entry) => !stringsIn(entry).some(text => text.includes('TODO')),
   // A Basic or query send that names no secret would send a credential anyone could make.
   '`auth.send` basic, query or header `value`: name the secret ({token}, or a key entry\'s secret field)': (entry: Entry) => sentTemplates(entry).length === 0
@@ -1321,6 +1322,8 @@ test.each<[Rule, Entry]>([
   ...(['https://api.k.test:8443/v1', 'https://api.k.test:443'] as const).map((baseUrl): [Rule, Entry] => [LITERAL_PORT,
     defineProvider({ ...key, auth: [{ kind: 'key' }], fields: [secret], http: { baseUrl } })]),
   [LITERAL_PORT, defineProvider({ ...oauth2, scopes: { default: [] }, auth: [{ ...oauth2.auth[0], tokenUrl: 'https://k.test:8443/token' }] })],
+  ...(['h.k.test:8443', 'h.k.test/kit', 'h.k.test:8443/kit'] as const).map((fallback): [Rule, Entry] => [LITERAL_PORT, defineProvider({ ...key,
+    auth: [{ kind: 'key' }], fields: [{ name: 'host', title: 'Host', default: fallback }, secret], http: { baseUrl: 'https://{host}/api', host: '*' } })]),
   // A fixed token URL beside a typed base: the token it gives would go to any host typed.
   [HOST_SPLIT, defineProvider({ ...tokened, fields: [...tokened.fields, { name: 'host', title: 'Host' }], http: { baseUrl: 'https://{host}/api', host: '*' } })],
   // A key on a typed host beside a fixed second base: the key would go to that other host.
@@ -1794,6 +1797,9 @@ test.each<[string, Entry]>([
   // Outline's shape: OAuth 2 on the cloud host, a key with its own fields on a host the person types.
   ['OAuth 2 on a fixed host beside a key with its own typed base', defineProvider({ ...key, scopes: { default: [] }, identify: { request: { path: '/me' }, id: 'id' },
     auth: [oauth2.auth[0], { kind: 'key', fields: [{ name: 'host', title: 'Host' }, secret], http: { baseUrl: 'https://{host}/api', host: '*' } }] })],
+  // GitLab's shape: a typed host whose default is the cloud's bare name.
+  ['a typed host whose default is a bare host name', defineProvider({ ...key, auth: [{ kind: 'key' }], identify: { request: { path: '/me' }, id: 'id' },
+    fields: [{ name: 'host', title: 'Host', default: 'gitlab.k.test' }, secret], http: { baseUrl: 'https://{host}/api', host: '*' } })],
   // Azure DevOps' shape: fixed OAuth 2 URLs, a value only in the base's path.
   ['fixed OAuth 2 URLs and a plain field in the base\'s path', defineProvider({ ...oauth2, scopes: { default: [] }, fields: [{ name: 'org', title: 'Organization' }],
     http: { baseUrl: 'https://api.k.test/{org}' } })],
