@@ -343,8 +343,8 @@ const neverKey = (id: string, path: ResultPath) => {
   const productPage = PRODUCT_NOUNS.some(noun => id.startsWith(`${noun}.`)) && holds(LINK_WORDS, own.slice(-1)) && own.slice(0, -1).every(word => PAGE_WORDS.includes(word))
     && above.every(words => words.every(word => holds(CONTAINER_WORDS, [word]))) && (/\.get$/u.test(id) || path.includes(LIST) || above.at(-1)?.join(' ') === 'shop');
   const joined = own.join('');
-  return (!pageToken && (holds(NEVER_WORDS, own) || /cardnumber|ccnumber|token/u.test(joined))) || lastKey(path) === 'hash'
-    || ((holds(LINK_WORDS, own.slice(-1)) || /(?:url|uri|link)$/u.test(joined)) && !productPage);
+  return (!pageToken && (holds(NEVER_WORDS, own) || /cardnumber|ccnumber|(?:access|refresh|auth|api|session)token/u.test(joined))) || lastKey(path) === 'hash'
+    || ((holds(LINK_WORDS, own.slice(-1)) || /(?:url|uri)$/u.test(joined)) && !productPage);
 };
 /** An entry's result keys `refused` names, as `<operation> <key>`. */
 const resultKeys = (entry: Entry, refused: (id: string, path: ResultPath) => boolean) => Object.entries(entry.operations ?? {}).flatMap(([id, op]) =>
@@ -438,7 +438,7 @@ const STORAGE_ACT_AS = "no `dropbox-api-select-user`, `dropbox-api-select-admin`
 const ECOMMERCE_READS = "an `ecommerce` entry declares reads only: each operation's verb, its id after the last dot, a read's (`list`, `get` or `search`), no `kind: 'write'` or `'delete'`, a path operation's method `GET`, `HEAD`, or `POST` declared `kind: 'read'`, and a GraphQL operation declared `kind: 'read'` whose text begins with a query (`query` or `{`: never a mutation, a subscription or a fragment first)";
 const ECOMMERCE_RESULT = "a `result` on every `ecommerce` operation, an object or a list with no `'unknown'` in it: without one, or with a part left unread, a buyer's data could reach the caller whole, and a file (a label, an invoice) carries an address";
 const ECOMMERCE_CONTACT = "no `ecommerce` result key outside `customers.list` and `customers.get`, at any depth, whose words (`keyWords`: split on `_`, `-`, any other mark and a change of case or between letters and digits, lowercased, `?` dropped, a plural read as its singular) name a buyer's contact (`CONTACT_WORDS`, or `email` or `phonenumber` in the words joined: `buyeremail`), or a name or a place (`PERSON_PARTS`) in or below a key naming a person (`PERSON_WORDS`): a buyer's contact is declared on the customers reads alone";
-const ECOMMERCE_NEVER = "no `ecommerce` result key, at any depth, whose words name a card, a PIN, a place or an access link or token (`NEVER_WORDS`, or in the words joined `cardnumber`, `ccnumber` or `token`, but a page's token: a key of `PAGING_WORDS` and `token` alone, a paging word in it or in the key above), that is exactly `hash`, or whose last word is a link (`LINK_WORDS`, or the words joined end `url`, `uri` or `link`), but a product's own page: in a products read, a link whose other words are `PAGE_WORDS`, below keys of `CONTAINER_WORDS` alone, in a list's records, a get's record or directly under `shop`";
+const ECOMMERCE_NEVER = "no `ecommerce` result key, at any depth, whose words name a card, a PIN, a place or an access link or token (`NEVER_WORDS`, or in the words joined `cardnumber`, `ccnumber`, `accesstoken`, `refreshtoken`, `authtoken`, `apitoken` or `sessiontoken`, but a page's token: a key of `PAGING_WORDS` and `token` alone, a paging word in it or in the key above), that is exactly `hash`, or whose last word is a link (`LINK_WORDS`, or the words joined end `url` or `uri`), but a product's own page: in a products read, a link whose other words are `PAGE_WORDS`, below keys of `CONTAINER_WORDS` alone, in a list's records, a get's record or directly under `shop`";
 const runnable = {
   // The host the URL parser reads is then the host part every other rule reads.
   [WELL_FORMED_URLS]: (entry: Entry) => declaredUrls(entry).every(url => hostPart(url) !== undefined && keepsPath(url)),
@@ -1648,7 +1648,7 @@ test.each<[Rule, Entry]>([
     'secret', 'password', 'passwd', 'reset_password_token', 'session_id', 'magicLink', 'portal', 'customer_portal', 'checkout', 'checkout_id', 'qr_code',
     'secure_key', 'secureKey', 'order_key', 'status_page', 'hash', 'Hash?', 'url', 'URL', 'statusPageUrl', 'label_url', 'invoiceUrl', 'tracking_url', 'href',
     'uri', 'link', 'links', 'permalink', 'checkout_url', 'public_url', 'web_url', 'onlineStoreUrl', 'ccNumber', 'ccnumber', 'cardnumber', 'accesstoken',
-    'trackingurl', 'labeluri', 'invoicelink'] as const)
+    'trackingurl', 'labeluri', 'refreshtoken', 'authtoken', 'apitoken', 'sessiontoken', 'apiToken', 'tracking_link', 'invoiceLink'] as const)
     .flatMap(name => soldAtDepths(name).map((operations): [Rule, Entry] => [ECOMMERCE_NEVER, defineProvider({ ...sold, operations })])),
   // A page's token is paging words and `token` alone; a customers read is held to the same words.
   ...([{ pagination: { access_token: 'string' } }, { customer: { token: 'string' } }, { page: { session_token: 'string' } }, { cursor: { secret: 'string' } }] as const)
@@ -1666,7 +1666,7 @@ test.each<[Rule, Entry]>([
   // A product's own page passes in a products read alone, below containers alone, and never as an access link.
   ...([{ 'onlineStorePreviewUrl?': 'string' }, { status_page_url: 'string' }, { downloads: [{ url: 'string' }] }, { label: { url: 'string' } },
     { images: [{ url: 'string' }] }, { product: { download: { web_url: 'string' } } }, { product: { tracking_url: 'string' } }, { variants: [{ checkout_url: 'string' }] },
-    { public_url: 'string' }, { secure_url: 'string' }, { trackingurl: 'string' }, { product: { downloadlink: 'string' } }] as const)
+    { public_url: 'string' }, { secure_url: 'string' }, { trackingurl: 'string' }] as const)
     .map((part): [Rule, Entry] => [ECOMMERCE_NEVER, defineProvider({ ...sold, operations: { 'products.get': { docs: 'https://k.test/docs/p', path: '/p/{id}',
       params: idParam, result: { id: 'string', ...part } } } })]),
   // In a list, a product's own page is inside its records or a shop: a link beside the records is no product's.
@@ -1741,8 +1741,8 @@ test.each([['nextPageToken', 'next page token'], ['next_page_token', 'next page 
   'the key %j reads as the words %j', (name, words) => { expect(keyWords(name).join(' ')).toBe(words); });
 
 // A contact, credential or link word inside a longer word is no such word: a product's microphone is no phone.
-test.each([['microphone', 'products'], ['headphones', 'products'], ['smartphone', 'products']] as const)(
-  'an ecommerce read answering %j on %s passes every rule', (name, noun) => {
+test.each([['microphone', 'products'], ['headphones', 'products'], ['smartphone', 'products'], ['tokenizationEnabled', 'orders'], ['uplink', 'orders'],
+  ['nextpagetoken', 'orders']] as const)('an ecommerce read answering %j on %s passes every rule', (name, noun) => {
   for (const operations of soldAtDepths(name, noun)) expect(broken(defineProvider({ ...sold, operations }))).toEqual([]);
 });
 
