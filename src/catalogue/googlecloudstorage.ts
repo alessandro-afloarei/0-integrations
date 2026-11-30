@@ -18,8 +18,7 @@ export const googlecloudstorage = defineProvider({
     help: 'It can read every object, its data included, in every Cloud Storage bucket you can reach, and list buckets; it can also add objects there, replace them and delete them. It cannot change who may see an object or a bucket.' }],
   // `devstorage.read_write`, as the help says it: "Allows access to read and change data, but not metadata like IAM
   // policies"; "The uploaded object replaces any existing object with the same name."; reading or modifying access
-  // control lists: "only an application with full-control scope can do so". No narrower scope uploads, and this
-  // entry's one write never overwrites.
+  // control lists: "only an application with full-control scope can do so". No narrower scope uploads.
   scopes: { default: ['openid', 'email', 'https://www.googleapis.com/auth/devstorage.read_write'] },
   http: { baseUrl: 'https://storage.googleapis.com/storage/v1', bases: { userinfo: 'https://openidconnect.googleapis.com/v1',
     upload: 'https://storage.googleapis.com/upload/storage/v1' }, retry: {} },
