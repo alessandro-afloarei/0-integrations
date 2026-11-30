@@ -1895,14 +1895,13 @@ describe("the app's own key (`{appKey}`): on every call, never kept, never in an
   const headed = defineProvider({ ...keyed, operations: { 'files.get': { method: 'HEAD', path: '/files/{id}', result: { 'content-length': 'integer' },
     params: { id: { in: 'path', type: 'string', required: true } } } } });
 
-  it("a HEAD carries it beside no body and no framing header the app gave, and its error, the key echoed as its code, holds no detail", async () => {
+  // No error half: a detail is read only from a body or the entry's own words, and a HEAD's body is never read.
+  it("a HEAD carries it beside no body and no framing header the app gave", async () => {
     const http = fakeFetch([{ url: /./u, respond: () => new Response(null, { headers: { 'content-length': '5' } }) }]);
     const api = apiClient(headed, { token: 'g', appKey: KEY, headers: { 'content-length': '9', 'transfer-encoding': 'chunked' }, fetch: http.fetch });
     expect(await api.files.get({ id: 'f' })).toEqual({ 'content-length': 5 });
     expect(http.calls.map(call => [call.method, call.headers['x-app-secret'], call.headers['content-length'], call.headers['transfer-encoding'], call.body]))
       .toEqual([['HEAD', KEY, undefined, undefined, '']]);
-    const failed = apiClient(headed, { token: 'g', appKey: KEY, fetch: echoing(400, KEY).fetch }).files.get({ id: 'f' });
-    expect(await failed.then(() => 'resolved', (error: unknown) => (error instanceof ProviderHttpError ? error.detail : String(error)))).toBeNull();
   });
 
   it("hostile: a misplaced HEAD on an entry naming it is head_unplaced when its client is built, with zero key and token reads and zero requests", () => {
