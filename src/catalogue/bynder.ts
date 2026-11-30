@@ -4,6 +4,7 @@ import { defineProvider } from '../catalogue.js';
  * so an app holds one client per portal it connects. Left out: an asset's `thumbnails`, `original`, `mediaItems`,
  * `videoPreviewURLs` and `transformBaseUrl`, and a collection's `cover`, all links to content. */
 const media = 'https://developers.bynder.com/apis/asset-management-api-1/versions/64e724cb-c252-4fd4-a0fa-ba559b3e4044';
+const download = 'https://developers.bynder.com/apis/download-api-1/versions/db8ee3be-70cd-48de-aa00-e2e94ab0239a';
 const asset = { id: 'string', 'name?': 'string', 'type?': 'string', 'extension?': ['string'], 'fileSize?': 'integer',
   'dateCreated?': 'string', 'dateModified?': 'string', 'brandId?': 'string' } as const;
 const oauth = 'https://{portal}.bynder.com/v6/authentication/oauth2';
@@ -39,5 +40,9 @@ export const bynder = defineProvider({
         limit: { in: 'query', type: 'integer', description: 'Assets per page, 50 by default, at most 1000.' } },
       result: [asset] },
     'assets.get': { docs: media, path: '/media/{id}', params: { id: { in: 'path', type: 'string', required: true } }, result: asset },
+    // The answer's `s3_file` is a temporary link to the file, which the engine fetches bare and never hands over; its
+    // `disclaimer` is not read, and no `type` is sent. Bynder asks the MEDIAHIGHRES role of the person.
+    'assets.download': { docs: download, path: '/media/{id}/download', result: 'bytes', link: 's3_file',
+      params: { id: { in: 'path', type: 'string', required: true } } },
   },
 });
