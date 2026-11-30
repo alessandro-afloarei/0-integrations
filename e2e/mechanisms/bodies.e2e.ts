@@ -107,14 +107,16 @@ test('a gzip JSON 2xx whose decoded body passes 256 MiB is invalid_response with
   await expect(api().json('/packed')).rejects.toMatchObject({ code: 'invalid_response', status: 200 });
 }, 60_000);
 
-test('a 429 of 64 MiB to an entry that waits what a body states is reported with its header wait, its connection closed with the rest never sent: one request', async () => {
+// With no Retry-After the retry reads the body for its wait. Its 7 s, past the cap, would end the retries; read no further
+// than its bound, the body states nothing, so the 429 waits the default and is retried once.
+test('a 429 of 64 MiB with no Retry-After, to an entry that waits what a body states, has its body read no further than its bound, its connection closed with the rest never sent, and is retried once', async () => {
   const waits = defineProvider({ ...mech, http: { baseUrl: base, retry: { maxWaitMs: 50, wait: { path: 'wait', unit: 's' } } } });
-  const { sent, respond } = streaming(429, { 'retry-after': '7' }, '{"wait":0,"pad":"', 64 * MIB, '"}');
-  world.script(any, respond);
+  const { sent, respond } = streaming(429, {}, '{"wait":7,"pad":"', 64 * MIB, '"}');
+  world.script(any, respond, (_request, response) => { response.writeHead(200, { 'content-type': 'application/json' }).end('{"ok":true}'); });
   const outcome = await client(waits, { token: 'k', fetch: world.fetch }).json('/limited').catch((error: unknown) => error);
   await sent.closed;
-  expect(outcome).toMatchObject({ code: 'rate_limited', status: 429, retryAfterMs: 7000 });
-  expect({ stopped: sent.written < 32 * MIB, requests: world.seen.length }).toEqual({ stopped: true, requests: 1 });
+  expect({ outcome, stopped: sent.written < 32 * MIB, requests: world.seen.map(call => `${call.method} ${call.url}`) })
+    .toEqual({ outcome: { ok: true }, stopped: true, requests: [`GET ${base}/limited`, `GET ${base}/limited`] });
 });
 
 test('a connection reset before the answer is retried on a read, never on a write', async () => {
