@@ -2,7 +2,7 @@ import { defineProvider } from '../catalogue.js';
 
 /** OnceHub (Booking Calendars API v2): an API key in `API-Key`; no OAuth 2. Its API terms say "You may not sell, share,
  * or sublicense your credentials": https://www.oncehub.com/trustcenter/legal/api-terms-of-use. A connection has no
- * account id: its sign-in is the key check. A booking emails the guest its confirmation, which no parameter stops:
+ * account id: its sign-in is the key check. A booking emails the guest a confirmation and, by default, a reminder:
  * https://help.oncehub.com/product/booking-calendars/notifications/booking-calendar-guest-notifications/ */
 const booking = { id: 'string', 'subject?': 'string', 'status?': 'string', 'starting_time?': 'string', 'duration_minutes?': 'integer',
   'booking_calendar?': 'string', 'creation_time?': 'string', 'last_updated_time?': 'string' } as const;
@@ -40,7 +40,8 @@ export const oncehub = defineProvider({
       result: { data: [booking] } },
     'bookings.get': { docs: `${ref}/bookings/GET/bookings/{id}`, path: '/bookings/{id}', notFound: 'null',
       params: { id: { in: 'path', type: 'string', required: true } }, result: booking },
-    // Books the time slot on the booking calendar: OnceHub emails the guest a confirmation.
+    // Books the time slot on the booking calendar: OnceHub emails the guest a confirmation and, by default, a reminder
+    // an hour before; no parameter stops them.
     'bookings.create': { docs: `${ref}/booking-calendars/POST/booking-calendars/{id}/schedule`, method: 'POST',
       path: '/booking-calendars/{id}/schedule', kind: 'write',
       params: { id: { in: 'path', type: 'string', required: true, description: 'The booking calendar.' },
