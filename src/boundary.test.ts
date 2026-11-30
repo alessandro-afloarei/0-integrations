@@ -435,7 +435,8 @@ const cases: Case[] = [
     run: w => client({ ...appKeyed, http: { ...appKeyed.http, baseUrl: 'https://api.keyed.test/{appKey}' } }, w.wrap({ token: w.token, fetch: w.fetch, values: { region: 'eu' }, appKey: 'app' }, 'options') as never) },
   ...([['`http.bases`', { http: { ...appKeyed.http, bases: { up: 'https://up.keyed.test/{appKey}' } } }],
     ['a query send', { auth: [{ kind: 'key', send: { query: { key: '{apiKey}', app: '{appKey}' } } }] }],
-    ['an operation\'s path', { operations: { 'items.get': { path: '/items/{appKey}' } } }]] as const).map(([where, part]): Case => ({
+    ['an operation\'s path', { operations: { 'items.get': { path: '/items/{appKey}' } } }],
+    ['a `save` value', { save: { kept: 'company.{appKey}' } }]] as const).map(([where, part]): Case => ({
     name: `a client built on an app's own entry naming the app's key in ${where}`, refused: /app_key_unplaced: keyed/u,
     run: w => client({ ...appKeyed, ...part }, w.wrap({ token: w.token, fetch: w.fetch, values: { region: 'eu' }, appKey: 'app' }, 'options') as never) })),
   { name: "a client and a call on an entry that names no app key, given one whose read throws: never read",

@@ -1880,6 +1880,8 @@ describe("the app's own key (`{appKey}`): on every call, never kept, never in an
     ['identify', { identify: { request: { path: '/self/{appKey}' }, id: 'id' } }],
     ['a field so named', { fields: [...keyed.fields, { name: 'appKey', title: 'App key' }] }],
     ['a saved value so named', { save: { appKey: 'id' } }],
+    ["a saved value's path", { save: { kept: 'company.{appKey}' } }],
+    ["a saved value's whole path", { save: { kept: '{appKey}' } }],
     ['`authorization` beside OAuth 2', { ...oauthed, http: { baseUrl: 'https://api.appoauth.test', headers: { authorization: 'Bearer {appKey}' } } }],
     ['`authorization` beside a credential sent there', { auth: [{ kind: 'key', send: { header: 'authorization', value: 'Token {grantToken}' } }],
       http: { baseUrl: 'https://api.appkeyed.test', headers: { authorization: 'Bearer {appKey}' } } }],
