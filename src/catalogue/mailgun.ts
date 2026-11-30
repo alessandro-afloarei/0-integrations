@@ -35,6 +35,7 @@ export const mailgun = defineProvider({
         ascending: { in: 'query', type: 'string', enum: ['yes', 'no'], description: 'The time order; needed when `end` is left out.' },
         limit: { in: 'query', type: 'integer', description: 'At most 300.' }, event: { in: 'query', type: 'string' },
         'message-id': { in: 'query', type: 'string', description: 'The id a send answered.' } },
+      anyOf: [['end'], ['ascending']],
       result: { items: [{ id: 'string', 'event?': 'string', 'timestamp?': 'number', 'severity?': 'string',
         'message?': { 'headers?': { 'message-id?': 'string', 'from?': 'string', 'to?': 'string', 'subject?': 'string' } },
         'storage?': { 'key?': 'string' }, 'envelope?': { 'targets?': 'string' } }], 'paging?': { 'next?': 'string' } } },
