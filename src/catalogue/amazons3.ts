@@ -54,8 +54,7 @@ export const amazons3 = defineProvider({
       params: { key: { in: 'path', type: 'string', required: true, segments: true, description: "The object's key, each `/` in it kept." } },
       result: { 'content-length': 'integer', 'content-type?': 'string', 'etag?': 'string', 'last-modified?': 'string' } },
     // GetObject, on s3:GetObject as objects.get; a key that can list the bucket gets 404 for a missing object, which a
-    // download answers as `not_found`. An object encrypted with a customer managed KMS key also needs kms:Decrypt.
-    // No range, condition, version or `response-*` value is sent.
+    // download answers as `not_found`. No range, condition, version or `response-*` value is sent.
     'objects.download': { docs: 'https://docs.aws.amazon.com/AmazonS3/latest/API/API_GetObject.html', path: '/{key}', result: 'bytes',
       params: { key: { in: 'path', type: 'string', required: true, segments: true, description: "The object's key, each `/` in it kept." } } },
   },
