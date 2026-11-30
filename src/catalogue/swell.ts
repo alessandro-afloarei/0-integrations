@@ -25,7 +25,7 @@ export const swell = defineProvider({
   categories: ['ecommerce'],
   fields: [{ name: 'storeId', title: 'Store ID', help: 'At the top of the API keys page (Developer > API keys in the Swell dashboard).' },
     { name: 'secretKey', title: 'Secret key', secret: true,
-      help: 'A secret key from Developer > API keys: sk_live_ for the live store, sk_test_ for its test environment. A secret key has no permissions to narrow: it reads and changes everything in the store, including orders, payments, refunds, customers and their saved cards, and it can email customers and delete records. Add a key for this app alone, so you can revoke it.' }],
+      help: 'A secret key from Developer > API keys: sk_live_ for the live store, sk_test_ for its test environment. A secret key has no permissions to narrow: it reads and changes everything in the store. It can create payments, including on customers\' saved cards, issue refunds, change and delete orders, customers, products and subscriptions, and send customers email notifications. Add a key for this app alone, so you can revoke it.' }],
   auth: [{ kind: 'key', send: { basic: ['{storeId}', '{secretKey}'] } }],
   http: { baseUrl: 'https://api.swell.store', retry: {} },
   // No read names the store: a one-product page checks the key.
