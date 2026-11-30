@@ -106,7 +106,7 @@ the last page, an error `<Error><Code>…</Code></Error>`.
   a `total`: that walk ends at the two pages the fake states, before a third request. With a `key?` records list on a
   cursor, a `Link` header or a next link, page two names a third that leaves the list out and names none. An unpaged
   one answers its sample; a `HEAD` one its sample as headers (an integer as its digits, a boolean as `true`) with no
-  body, and every answer to a HEAD has no body. Without `noContent`, a next link's page two with `more` keeps its link and sets the flag false, so only
+  body, and every answer to a HEAD has no body, its status and headers as answered (an `xml` entry's never written as XML). Without `noContent`, a next link's page two with `more` keeps its link and sets the flag false, so only
   the flag ends the walk. A request declared `json` (an operation, identify, a request revoke) is answered only when its
   body is a JSON object, whatever its content type names, else 400 `{ "error": "invalid_request" }`. An answer on
   identify's method and path, the app's or the derived one, also holds identify's answer,

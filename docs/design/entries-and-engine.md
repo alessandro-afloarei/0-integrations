@@ -1046,11 +1046,11 @@ type Shape = 'string' | 'integer' | 'number' | 'boolean' | 'unknown' | 'bytes' |
   flat object of header names (`content-length`, `etag`), each `'string'`, `'integer'` or `'boolean'`. A HEAD's error
   is classified by its status and headers, never its body; `notFound: 'null'` answers a 404 with `null`. It is no GraphQL
   operation, never pages, and has no `records`, `json`, `multipart`, `noContent` (a HEAD's answer never has content),
-  `body` or `form` parameter, and no key that is a
-  credential or a link (`set-cookie`, `set-cookie2`, `authorization`, `proxy-authorization`, `www-authenticate`,
-  `proxy-authenticate`, `location`) (the table test refuses each, and `client()` refuses an app's own with
-  `head_unplaced: <id>`). Like a GET it holds no body, and it sends no `content-length` or `transfer-encoding`, an app's or
-  a call's dropped; a same-origin 301, 302 or 303 is followed as a HEAD.
+  `body` or `form` parameter, and no key that is a credential or a link (`set-cookie`, `set-cookie2`, `authorization`,
+  `proxy-authorization`, `www-authenticate`, `proxy-authenticate`, `location`) (the table test refuses each, and
+  `client()` refuses an app's own with `head_unplaced: <id>`). Like a GET it holds no body, and it sends no
+  `content-length` or `transfer-encoding`, an app's or a call's dropped; a same-origin 301, 302 or 303 is followed as a
+  HEAD.
 - A shape key ending in `?` may be missing or null, and is read as absent.
 - A shape that is neither a type name nor a list nor an object is a literal: `true`, `false`, or a string other than
   `string`, `integer`, `number`, `boolean`, `unknown` and `bytes`. An argument fits it only when it is that value. A value the
