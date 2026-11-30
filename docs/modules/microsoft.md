@@ -11,10 +11,10 @@ makes the event unreadable (skipped) rather than misread. An all-day event comes
 UTC+12, a day early east of UTC+12 (New Zealand's summer, Tonga, Kiribati). Graph names the member's own answer apart from the attendees;
 the reader puts it on their attendee entry. A next page is Graph's `@odata.nextLink`, followed only on Graph.
 
-Signing a member in, each account's id and revoking a grant: [connect › Google and Microsoft](connect.md#google-and-microsoft).
+Signing a member in, each account's id, and why the entry declares no revoke: [connect › Google and Microsoft](connect.md#google-and-microsoft).
 
 `fakeMicrosoft` and `fakeGoogle` (`microsoft/fake`, `google/fake`) answer the sign-in (consent with PKCE, code exchange,
-refresh, Google's revoke) and the reads from synthetic mailboxes: `signIn(state)` names who consents (null declines),
+refresh) and the reads from synthetic mailboxes: `signIn(state)` names who consents (null declines),
 `mailboxes(address)` what they hold, and `tokens` maps fixed access tokens to an address, as the kit's `GOOD_KEY`. Each
 answers as its provider does where a reader could go wrong: Graph refuses a sort its filter does not lead
 (`InefficientFilter`), lists bodies as HTML, and answers an all-day event's midnight in the mailbox's own zone
