@@ -15,7 +15,7 @@ export const userlike = defineProvider({
   id: 'userlike', name: 'Userlike', docs: ref,
   categories: ['support'],
   fields: [{ name: 'apiToken', title: 'Organization API token', secret: true,
-    help: "For your own Lime Connect account, on the Enterprise plan: the organization authentication token under API in your Dashboard. It acts as the account's owner and can also delete conversations and contacts in bulk and change operators." },
+    help: "For your own Lime Connect account, on the Enterprise plan: the organization authentication token under API in your Dashboard. It acts as the account's owner and can also change and delete conversations and contacts (a whole list at once included), add and delete notes, and change and delete operators." },
   { name: 'operatorId', title: 'API operator id', optional: true,
     help: 'Optional: the id of an operator whose role limits what the token may do (a dedicated API operator); left blank, calls run as the account owner.' }],
   auth: [{ kind: 'key', send: { header: 'authorization' } }],
