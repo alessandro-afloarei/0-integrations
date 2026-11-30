@@ -30,6 +30,7 @@ export const userlike = defineProvider({
     'messages.list': { docs: ref, path: '/conversations/{id}/messages/', paging: 'next', records: 'results', params: { ...id, ...limit },
       result: { results: [{ id: 'string', 'conversation_id?': 'integer', 'type?': 'string', 'body?': 'unknown',
         'sender?': { 'id?': 'integer', 'type?': 'string' }, 'sent_at?': 'string' }] } },
+    // Returns personal data: each contact's name, email and phone numbers.
     'contacts.list': { docs: ref, path: '/contact_identities/', paging: 'next', records: 'results', params: limit,
       result: { results: [{ id: 'integer', 'name?': 'string', 'email?': 'string', 'phone_number?': 'string',
         'mobile_number?': 'string', 'external_customer_id?': 'string', 'created_at?': 'string' }] } },
