@@ -17,8 +17,9 @@ export const googlecloudstorage = defineProvider({
   auth: [{ kind: 'oauth2', authorizeUrl: 'https://accounts.google.com/o/oauth2/v2/auth', tokenUrl: 'https://oauth2.googleapis.com/token',
     authorizeParams: { response_type: 'code', access_type: 'offline', prompt: 'consent' } }],
   // `devstorage.read_write` "Allows access to read and change data, but not metadata like IAM policies": it reads,
-  // adds, overwrites and deletes any object the person may, and cannot read or change an ACL ("only an application
-  // with full-control scope can do so"). This entry's one write, objects.create, never overwrites.
+  // adds, replaces ("The uploaded object replaces any existing object with the same name.") and deletes any object the
+  // person may, in every bucket they reach, and no narrower scope uploads. It cannot read or modify access control
+  // lists ("only an application with full-control scope can do so"). This entry's one write never overwrites.
   scopes: { default: ['openid', 'email', 'https://www.googleapis.com/auth/devstorage.read_write'] },
   http: { baseUrl: 'https://storage.googleapis.com/storage/v1', bases: { userinfo: 'https://openidconnect.googleapis.com/v1',
     upload: 'https://storage.googleapis.com/upload/storage/v1' }, retry: {} },
@@ -45,10 +46,13 @@ export const googlecloudstorage = defineProvider({
       params: { ...named, alt: { in: 'query', type: 'media', required: true, description: "The object's data, not its metadata." } },
       result: 'bytes' },
     // Uploads a new object (a simple upload) named by `name`: `ifGenerationMatch=0` makes it succeed only if no live
-    // object holds that name, so it never overwrites. No `predefinedAcl` is sent: the object takes its bucket's default
-    // object ACL, and none under uniform bucket-level access: https://cloud.google.com/storage/docs/access-control/lists
+    // object holds that name, so it never overwrites. No `predefinedAcl` is sent. The object is as public as its
+    // bucket: "The initial value for the default object ACL of every bucket is projectPrivate.", and in a bucket whose
+    // owner granted allUsers access, by its IAM policy or its default object ACL, anyone can read it at once:
+    // https://cloud.google.com/storage/docs/access-control/lists
     'objects.create': { docs: `${ref}/objects/insert`, base: 'upload', method: 'POST', kind: 'write', path: '/b/{bucket}/o',
-      params: { ...bucket, name: { in: 'query', type: 'string', required: true, description: "The new object's name." },
+      params: { bucket: { ...bucket.bucket, description: 'The bucket the object goes in. The object is as public as this bucket: a new bucket is private, and in a bucket its owner has made public anyone can read it at once.' },
+        name: { in: 'query', type: 'string', required: true, description: "The new object's name." },
         uploadType: { in: 'query', type: 'media', required: true }, ifGenerationMatch: { in: 'query', type: '0', required: true },
         file: { in: 'body', type: 'bytes', required: true } },
       result: object },
