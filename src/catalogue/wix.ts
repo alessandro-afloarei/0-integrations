@@ -6,7 +6,7 @@ import { defineProvider } from '../catalogue.js';
  * https://dev.wix.com/docs/api-reference/articles/work-with-wix-apis/troubleshooting/about-errors */
 const product = { id: 'string', 'name?': 'string', 'slug?': 'string', 'visible?': 'boolean', 'visibleInPos?': 'boolean',
   'createdDate?': 'string', 'updatedDate?': 'string' } as const;
-const order = { id: 'string', 'number?': 'number', 'status?': 'string', 'paymentStatus?': 'string', 'currency?': 'string',
+const order = { id: 'string', 'status?': 'string', 'paymentStatus?': 'string', 'currency?': 'string',
   'priceSummary?': { 'total?': { 'amount?': 'string' } }, 'createdDate?': 'string', 'updatedDate?': 'string' } as const;
 const limit = { type: { 'cursorPaging?': { 'limit?': 'integer' } }, description: 'cursorPaging.limit: how many records a page holds, at most 100.' } as const;
 const ref = 'https://dev.wix.com/docs/api-reference/business-solutions';
@@ -29,7 +29,8 @@ export const wix = defineProvider({
       paging: 'products', records: 'products', params: { query: { in: 'body', ...limit } }, result: { products: [product] } },
     'products.get': { docs: `${ref}/stores/catalog-v3/products-v3/get-product`, path: '/stores/v3/products/{productId}',
       params: { productId: { in: 'path', type: 'string', required: true } }, result: { product } },
-    // A POST that retrieves, newest first; pending and rejected orders only when a filter asks for them.
+    // A POST that retrieves, newest first; pending and rejected orders only when a filter asks for them. Order numbers
+    // are a number in the schema and a string in its samples: left out.
     'orders.search': { docs: `${ref}/e-commerce/orders/orders/search-orders`, method: 'POST', path: '/ecom/v1/orders/search', kind: 'read',
       paging: 'orders', records: 'orders', params: { search: { in: 'body', ...limit } }, result: { orders: [order] } },
     'orders.get': { docs: `${ref}/e-commerce/orders/orders/get-order`, path: '/ecom/v1/orders/{id}',
