@@ -62,6 +62,16 @@ test('`Retry-After: 0.2` waits 200 ms or more before the one retry', async () =>
   expect(waited).toBeGreaterThanOrEqual(200);
 });
 
+test("an HTTP-date reset header a few seconds ahead: the retry is sent at or after that instant by the world's own clock", async () => {
+  const reset = Math.ceil(Date.now() / 1000) * 1000 + 2000;
+  const at: number[] = [];
+  world.serve([{ url: `${base}/limited`, respond: () => { at.push(Date.now()); return Response.json({ ok: true }); } }]);
+  world.script(any, (_request, response) => { response.writeHead(429, { 'ratelimit-reset': new Date(reset).toUTCString() }).end(); });
+  await expect(client(mech({ retry: { wait: { header: 'ratelimit-reset', unit: 'httpDate' } } }), { token: 'k', fetch: world.fetch }).json('/limited'))
+    .resolves.toEqual({ ok: true });
+  expect([world.seen.length, (at[0] ?? 0) >= reset]).toEqual([2, true]);
+});
+
 test('a `Retry-After` past `maxWaitMs` is reported with its wait, never retried', async () => {
   world.script(any, (_request, response) => { response.writeHead(429, { 'retry-after': '5' }).end(); });
   await expect(client(mech({ retry: { maxWaitMs: 100 } }), { token: 'k', fetch: world.fetch }).json('/limited'))

@@ -143,6 +143,14 @@ test('codeOf, waitOf and retryPolicy', () => {
   expect(waitOf({ path: 'w', unit: 'ms' }, { headers: new Headers(), body: { w: '1' } }, NOW)).toBeUndefined();
   expect(waitOf({ header: ['a', 'b'], unit: 's' }, { headers: new Headers({ a: '2', b: '1.5' }), body: {} }, NOW)).toBe(2000);
   expect(waitOf({ header: 'a', unit: 'epochMs' }, { headers: new Headers({ a: String(NOW + 40) }), body: {} }, NOW)).toBe(40);
+  // An HTTP-date, read as `Retry-After` reads one: the wait until it, 0 once past, none when it is no HTTP-date.
+  const dated = (value: string) => waitOf({ header: 'ratelimit-reset', unit: 'httpDate' }, { headers: new Headers({ 'ratelimit-reset': value }), body: {} }, NOW);
+  expect([dated(new Date(NOW + 5000).toUTCString()), dated('Sunday, 01-Nov-26 12:00:05 GMT'), dated('Sun Nov  1 12:00:05 2026'),
+    dated(new Date(NOW - 5000).toUTCString())]).toEqual([5000, 5000, 5000, 0]);
+  // (A header's trailing space never reaches it: `Headers` trims a value.)
+  for (const value of ['Mon, 01 Nov 2026 12:00:05 GMT', 'Sun, 31 Nov 2026 12:00:05 GMT', 'Sun, 01 nov 2026 12:00:05 GMT', '5']) {
+    expect(dated(value), value).toBeUndefined();
+  }
   expect(waitOf({ path: 'w', unit: 'epochSeconds' }, { headers: new Headers(), body: { w: NOW / 1000 + 2 } }, NOW)).toBe(2000);
   for (const value of ['-1', '1e3', '0x10', '', '0']) expect(waitOf({ header: 'a', unit: 's' }, { headers: new Headers({ a: value }), body: {} }, NOW)).toBeUndefined();
   expect(retryPolicy(undefined)).toEqual({ limit: 0, maxWaitMs: 0, defaultWaitMs: 0 });

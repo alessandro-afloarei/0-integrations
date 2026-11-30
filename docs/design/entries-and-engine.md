@@ -738,8 +738,8 @@ the same lookup, where `{id}` is the id already found: `'Portal {id}'`.
 ### `http.retry`, `http.rateLimit` and `errors`
 
 ```ts
-type Wait = ({ header: string | readonly string[] } | { path: Path })
-  & { unit: 's' | 'ms' | 'epochSeconds' | 'epochMs' | 'iso8601' };
+type WaitUnit = 's' | 'ms' | 'epochSeconds' | 'epochMs' | 'iso8601';
+type Wait = { header: string | readonly string[]; unit: WaitUnit | 'httpDate' } | { path: Path; unit: WaitUnit };
 type Retry = { limit?: number; maxWaitMs?: number; defaultWaitMs?: number; onlyStated?: true; wait?: Wait;
   unless?: readonly When[] };
 type RateLimit = { when: readonly (When & { wait?: Wait })[]; defaultWaitMs?: number };
@@ -782,6 +782,9 @@ So a failed 2xx can be a revoked grant, match a rule or be a rate limit before i
   minutes 00 to 59; Teamleader's `2021-06-15T10:51:23.035+0100`), a fraction rounded up to a whole millisecond, by its
   own pattern, never `Date.parse`'s wider grammar; a time the calendar lacks (30 February) is none. Anything else states
   no wait. One reader serves the retry and the error.
+- `unit: 'httpDate'` reads an HTTP-date (RFC 9110: IMF-fixdate or either obsolete form, its weekday checked) as an
+  instant, as `Retry-After` is read: the wait is until that instant, none if it is past. It stands on a header wait only
+  (the types and the table refuse it on a body path): GoCardless's `ratelimit-reset`.
 - An answer's **stated wait** is a positive `Retry-After`, else `retry.wait`: a wait declared as a header counts only on
   a 429 (or an answer step 3 decides), since a reset header rides on every answer; one declared as a body path counts on
   any answer that holds it, for the retry on every retried status. A declared wait that is not positive (an instant
@@ -952,7 +955,7 @@ repeated-cursor guard.
 ### `webhook`
 
 ```ts
-type Checked = { unit?: 'epochMs' | 'iso8601'; toleranceSeconds?: number; unchecked?: never };
+type Checked = { unit?: 'epochMs' | 'iso8601' | 'httpDate'; toleranceSeconds?: number; unchecked?: never };
 /** Signed as received and read as epoch digits, its age never compared. */
 type Unchecked = { unchecked: true; unit?: never; toleranceSeconds?: never };
 /** Read from the signed body after the signature matches; never `unchecked`. */
@@ -1006,7 +1009,9 @@ is null when the list is missing or is no list. `deliveryId` is null for such a 
 3. A timestamp is plain epoch seconds by default; `unit: 'epochMs'` reads whole epoch milliseconds (either written as
    `0` or at most 15 digits with no leading zero: any other text is `false`), and
    `unit: 'iso8601'` an ISO 8601 instant with its zone, read as a `Wait` reads one (a fraction, `Z` or an offset; a date
-   alone, no zone or a time the calendar lacks is none). Each is checked within `toleranceSeconds` (300 by default) of
+   alone, no zone or a time the calendar lacks is none). A webhook timestamp of unit `'httpDate'` is checked against the
+   tolerance as an `iso8601` one is; it is a header's, never a body's (the table refuses it on a `part` or a `path`).
+   Each is checked within `toleranceSeconds` (300 by default) of
    now, unless it is `unchecked`. The header's text, as received, is what is signed. Seconds are compared in whole
    seconds. `timestamp: { part }` reads the timestamp from the first piece of that name in the same header;
    `{timestamp}` in `signed` is that value. `timestamp.part` needs `part`, and `{timestamp}` is in `signed` exactly when

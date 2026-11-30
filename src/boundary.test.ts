@@ -1343,6 +1343,18 @@ describe('verifyWebhook reads its declaration once, before the secret keys the s
       .toEqual({ outcome: { verified: false, answer: null, id: null }, secrets: [], requests: 0 });
   });
 
+  it('hostile: an HTTP-date timestamp with a wrong weekday, an impossible date or six minutes old is false before the HMAC is compared: zero secret reads and zero requests', () => {
+    const dated = { kind: 'hmac', header: 'x-signature', signed: '{body}{timestamp}', timestamp: { header: 'x-ts', unit: 'httpDate' } } as const;
+    const fresh = new Date().toUTCString();
+    for (const timestamp of [fresh.replace(/^\w{3}/u, fresh.startsWith('Mon') ? 'Tue' : 'Mon'), fresh.replace(/^\w{3}, \d{2} \w{3}/u, 'Sat, 31 Nov'),
+      new Date(Date.now() - 360_000).toUTCString()]) {
+      const w = watcher([]);
+      const request = { method: 'POST', url: 'https://app.test/hook', headers: new Headers({ 'x-ts': timestamp, 'x-signature': 'a'.repeat(64) }), rawBody: new Uint8Array([123, 125]) };
+      expect({ verified: verifyWebhook(dated, request, keyOf(w, 'secret')), ...w.verdict() }, timestamp)
+        .toEqual({ verified: false, twice: [], late: [], secrets: [], requests: 0 });
+    }
+  });
+
   it('hostile: a declaration whose getters answer `path` and `unit` differently on a second read is decided by the first: true, one read of each, one secret read and zero requests', async () => {
     const { secret, request } = await delivered(bodyTime);
     const reads = { path: 0, unit: 0, secret: 0 };

@@ -1670,6 +1670,7 @@ describe('fakeDelivery', () => {
     ['hmac, an ISO 8601 time in the body', { kind: 'hmac', header: 'x-sig', timestamp: { path: 'meta.sent', unit: 'iso8601', toleranceSeconds: 60 } }],
     ['hmac, a time in milliseconds in the body', { kind: 'hmac', header: 'x-sig', timestamp: { path: 'webhookTimestamp', unit: 'epochMs' } }],
     ['ed25519, a time in seconds in the body', { kind: 'ed25519', header: 'x-sig', timestamp: { path: 'sent' } }],
+    ['hmac, an HTTP-date header after the body', { kind: 'hmac', header: 'x-sig', signed: '{body}{timestamp}', timestamp: { header: 'x-ts', unit: 'httpDate' } }],
   ];
 
   test('a body timestamp is written at its path in its unit, over what the body holds there, before the body is signed', async () => {

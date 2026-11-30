@@ -701,7 +701,8 @@ export function fakeDelivery(webhook: Webhook, input: { url: string; body?: unkn
     headers.set(`${set}-timestamp`, seconds);
     headers.set(`${set}-signature`, `v1,${createHmac('sha256', KIT_SECRET).update(`kit-delivery.${seconds}.${raw}`).digest('base64')}`);
   } else {
-    const timestamp = stamp === undefined ? '' : stamp.unit === 'epochMs' ? String(at) : stamp.unit === 'iso8601' ? new Date(at).toISOString() : seconds;
+    const timestamp = stamp === undefined ? '' : stamp.unit === 'epochMs' ? String(at) : stamp.unit === 'iso8601' ? new Date(at).toISOString()
+      : stamp.unit === 'httpDate' ? new Date(at).toUTCString() : seconds;
     if (stamp !== undefined && 'header' in stamp) headers.set(stamp.header, timestamp);
     const parts = new Map([['{body}', raw], ['{timestamp}', timestamp], ['{method}', method], ['{url}', url.href]]);
     const content = (webhook.signed ?? '{body}').split(/(\{body\}|\{timestamp\}|\{method\}|\{url\})/u).map(piece => parts.get(piece) ?? piece).join('');

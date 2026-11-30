@@ -4,6 +4,8 @@
 
 Nothing here is released yet.
 
+- New: `unit: 'httpDate'` for a reset header and a webhook timestamp, read as `Retry-After` is. GoCardless waits for
+  its stated reset.
 - New: a base whose path ends in `/` keeps it for a GraphQL call (Saleor's `/graphql/`). Saleor connects.
 - Breaking: a cursor walk whose answer names its next page with an object, a list or `true` fails
   (`invalid_response`); it ended quietly after that page. A next value of `0` ends the walk; it was sent as `0`.

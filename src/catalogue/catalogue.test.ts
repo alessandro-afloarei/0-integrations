@@ -42,9 +42,11 @@ const condition = <T extends Selects>(schema: z.ZodType<T>) =>
   schema.refine(selectsOne, 'a condition compares one header or one path, and a header only to a string');
 const when = condition(whenObject);
 /** A wait an answer states: one header, or several (the longest present counts), or one body path. */
+const WAIT_UNIT = "a wait's `unit` is 's', 'ms', 'epochSeconds', 'epochMs' or 'iso8601', or on a header 'httpDate'";
 const wait = z.strictObject({ header: z.union([headerName, z.array(headerName).min(1)]).optional(), path: z.string().optional(),
-  unit: z.enum(['s', 'ms', 'epochSeconds', 'epochMs', 'iso8601'], { error: "a wait's `unit` is 's', 'ms', 'epochSeconds', 'epochMs' or 'iso8601'" }) })
-  .refine(item => (item.header === undefined) !== (item.path === undefined), 'a `wait` reads one `header` (or a list of headers) or one `path`');
+  unit: z.enum(['s', 'ms', 'epochSeconds', 'epochMs', 'iso8601', 'httpDate'], { error: WAIT_UNIT }) })
+  .refine(item => (item.header === undefined) !== (item.path === undefined), 'a `wait` reads one `header` (or a list of headers) or one `path`')
+  .refine(item => item.unit !== 'httpDate' || item.path === undefined, WAIT_UNIT);
 /** A credential header's own text: what the transport carries in a header (no code unit past U+00FF), no control character. */
 const SEND_VALUE = 'a header `value` holds no control character and nothing past U+00FF: the transport carries neither';
 const send = z.union([z.strictObject({ header: headerName, value: template.regex(/^[^\p{Cc}\u{100}-\u{10FFFF}]*$/u, SEND_VALUE).optional() }), z.strictObject({ basic: z.tuple([template, template]) }),
@@ -85,9 +87,11 @@ const operationParts = { docs: https.optional(), kind: z.enum(['read', 'write', 
   anyOf: z.array(z.array(z.string())).optional(), json: z.literal(true).optional(), base: z.string().optional(), multipart: z.literal(true).optional() };
 const toleranceSeconds = z.number().int().positive().optional();
 /** A refinement, not an enum, so a union of the two timestamp forms names this message rather than its own. */
-const unit = z.string().refine(value => ['epochMs', 'iso8601'].includes(value),
-  "a webhook timestamp's `unit` is 'epochMs' or 'iso8601', or left out (epoch seconds)").optional();
-const timestamp = z.strictObject({ header: headerName, unit, toleranceSeconds });
+const STAMP_UNIT = "a webhook timestamp's `unit` is 'epochMs' or 'iso8601', or on a header 'httpDate', or left out (epoch seconds)";
+const unit = z.string().refine(value => ['epochMs', 'iso8601'].includes(value), STAMP_UNIT).optional();
+/** A header's timestamp may also be an HTTP-date; a piece's (split on `,`) and a body's never. */
+const timestamp = z.strictObject({ header: headerName, unit: z.string().refine(value => ['epochMs', 'iso8601', 'httpDate'].includes(value), STAMP_UNIT).optional(),
+  toleranceSeconds });
 /** A piece's name in a `name=value,…` header: what splits the pieces never sits in it. */
 const partName = z.string().regex(/^[^\s,=]+$/u, 'a `part` names one `name=value` piece: give it a name with no `,`, `=` or space');
 /** A refinement, as `unit` is, so the union of the two timestamp forms names this message. */
@@ -2225,10 +2229,12 @@ test.each<[string, Record<string, unknown>]>([
   ['hmac', { header: 'x-signature', signed: '{timestamp}{body}', timestamp: { header: 'x-t', unit: 'ms' } }],
   ['hmac', { header: 'stripe-signature', signed: '{timestamp}.{body}', part: 'v1', timestamp: { part: 't', unit: 'epochSeconds' } }],
   ['ed25519', { header: 'x-signature-ed25519', signed: '{timestamp}{body}', timestamp: { header: 'x-t', unit: 'iso' } }],
+  ['hmac', { header: 'x-signature', signed: '{timestamp}.{body}', part: 'v1', timestamp: { part: 't', unit: 'httpDate' } }],
+  ['hmac', { header: 'x-signature', timestamp: { path: 'sent_at', unit: 'httpDate' } }],
 ])('a `%s` webhook timestamp in a unit the engine does not read (%j) fails the schema, with what to fix', (kind, parts) => {
   const bad = { ...key, auth: [{ kind: 'key' }], fields: [secret], webhook: { kind, ...parts } };
   expect(entrySchema.safeParse(bad).error?.issues.map(issue => issue.message))
-    .toEqual(["a webhook timestamp's `unit` is 'epochMs' or 'iso8601', or left out (epoch seconds)"]);
+    .toEqual([STAMP_UNIT]);
 });
 
 test.each<[string, Record<string, unknown>, string]>([
@@ -2333,7 +2339,8 @@ test.each<[string, Record<string, unknown>, string]>([
     'Unrecognized key: "resetAt"'],
   ['a wait with both a header and a path', { retry: { wait: { header: 'x-reset', path: 'wait', unit: 's' } } },
     'a `wait` reads one `header` (or a list of headers) or one `path`'],
-  ['a wait in minutes', { retry: { wait: { header: 'x-reset', unit: 'min' } } }, "a wait's `unit` is 's', 'ms', 'epochSeconds', 'epochMs' or 'iso8601'"],
+  ['a wait in minutes', { retry: { wait: { header: 'x-reset', unit: 'min' } } }, WAIT_UNIT],
+  ['an HTTP-date wait read from the body', { retry: { wait: { path: 'reset', unit: 'httpDate' } } }, WAIT_UNIT],
   ['an empty `retry.unless`', { retry: { unless: [] } }, RETRY_UNLESS],
   ['an empty `retry.unless` condition', { retry: { unless: [{ status: 429, path: 'policyName', equals: 'DAILY' }, {}] } }, RETRY_UNLESS],
   ['a `retry.unless` condition on two values', { retry: { unless: [{ header: 'x-retry', path: 'retry', equals: 'false' }] } },

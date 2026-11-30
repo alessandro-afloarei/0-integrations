@@ -59,8 +59,10 @@ export type Revoke = ({ url: string; token: readonly ('refresh' | 'access')[] } 
   | { client: { url: Template; method?: 'DELETE'; token: 'access' | 'refresh'; body: Readonly<Record<string, Template>>; json?: true;
     basic?: readonly [Template, Template] } }) & { goneErrors?: readonly string[] };
 /** A wait an answer states: a header's positive decimal number (of several, the longest present) or a body's number, a
- * duration (`s`, `ms`) or an instant (`epochSeconds`, `epochMs`); or an ISO 8601 instant with its zone (`iso8601`). */
-export type Wait = ({ header: string | readonly string[] } | { path: Path }) & { unit: 's' | 'ms' | 'epochSeconds' | 'epochMs' | 'iso8601' };
+ * duration (`s`, `ms`) or an instant (`epochSeconds`, `epochMs`); or an ISO 8601 instant with its zone (`iso8601`); or a
+ * header's HTTP-date (`httpDate`), read as `Retry-After` is. */
+type WaitUnit = 's' | 'ms' | 'epochSeconds' | 'epochMs' | 'iso8601';
+export type Wait = { header: string | readonly string[]; unit: WaitUnit | 'httpDate' } | { path: Path; unit: WaitUnit };
 /** `onlyStated`: an answer that states no wait, and a network failure, are not retried. `unless`: answers never retried,
  * whatever their status; one holds and the answer is classified at once. */
 export type Retry = { limit?: number; maxWaitMs?: number; defaultWaitMs?: number; onlyStated?: true; wait?: Wait;
@@ -78,7 +80,7 @@ export type Http = { baseUrl: Template;
   xml?: true };
 export type Errors = { detail?: Path | readonly Path[]; allow?: readonly string[]; failed?: When;
   revoked?: readonly string[]; rules?: readonly { when: When; code: ProviderErrorCode; detail?: string }[] };
-type Checked = { unit?: 'epochMs' | 'iso8601'; toleranceSeconds?: number; unchecked?: never };
+type Checked = { unit?: 'epochMs' | 'iso8601' | 'httpDate'; toleranceSeconds?: number; unchecked?: never };
 /** Signed as received and read as epoch digits, its age never compared. */
 type Unchecked = { unchecked: true; unit?: never; toleranceSeconds?: never };
 /** Read from the signed body after the signature matches: a JSON number for an epoch unit, a string for `iso8601`. */
