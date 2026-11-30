@@ -4,6 +4,8 @@
 
 Nothing here is released yet.
 
+- New: `firstPage` on a paged operation's query or body parameter: the walk sends it on its first request only (a
+  filter a provider refuses beside its cursor). BILL's lists take their filters and sort.
 - New entries: 18 providers, each with the operations of its category's template the engine can say (what waits is
   in the waiting list): sales (smartlead, snovio, woodpecker), crm (streak), mail (mailgun, sparkpost), calendar
   (cronofy, oncehub), meetings (gong, grain, jiminny, tldv), support (drift, gladly, kustomer, userlike), docs

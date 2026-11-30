@@ -921,6 +921,20 @@ a shape's `send` writes: the walk sends it.
   `cursor_repeated`, through the one `paginate` guard.
 - An operation's `noContent` ends its walk on an empty 204, on any page and on every shape (`operations`). A raw
   `paginate` never reads `noContent`: only an operation's walk does.
+- `firstPage: true` on a paged operation's `query` or `body` parameter: the walk sends it on its first request only;
+  every later request leaves it out and carries the walk's next value (BILL's 'do not set any `filters` and `sort`
+  parameters', Anrok's 'cursor and filter cannot both be provided'). Declare it only where the page refuses the
+  parameter beside the next value, or tells the caller not to send it there, and cite that sentence. Every other
+  parameter is sent on every page (`limit`, `max`).
+- The later request is the first request with those names taken out of its query and its JSON body's top level, never
+  built again from the arguments: an `anyOf` set is checked once, on the call. A first request that is the last (a 204,
+  a page with no next value) is the whole walk.
+- `firstPage` stands only on a `query` or `body` parameter of an operation paged on a shape that writes its next value:
+  never on an unpaged operation, in `path`, `header`, `form` or `variables`, or on a `linkHeader` or `nextUrl` walk, whose
+  link carries its own query (the table test refuses one, and `client()` refuses an app's own with
+  `param_first_unplaced: <entry id> <name>` when it is built, before the client id, the app's key and the token are
+  read). A body parameter named a body cursor's first segment is `param_paged` when it is `firstPage`: dropping it
+  would drop the cursor's holder.
 
 A module keeps its own public cursor and builds its own requests, and reads its next cursor through its entry's shape,
 so its stop rules are the engine's. A module whose cursor is not a provider's cursor (a page number, a restart point,
@@ -1085,7 +1099,7 @@ type Operation = ({ method?: Method; path: Template } | { graphql: string }) & {
   paging?: string; notFound?: 'null'; anyOf?: readonly (readonly Path[])[]; json?: true; base?: string; multipart?: true;
   noContent?: 'null' };
 type Param = { in: 'path' | 'query' | 'body' | 'form' | 'variables' | 'header'; type: Shape; required?: true;
-  nullable?: true; enum?: readonly string[]; description?: string; segments?: true };
+  nullable?: true; enum?: readonly string[]; description?: string; segments?: true; firstPage?: true };
 type Shape = 'string' | 'integer' | 'number' | 'boolean' | 'unknown' | 'bytes' | (string & {}) | boolean
   | readonly [Shape] | { readonly [key: string]: Shape };
 ```
@@ -1252,6 +1266,7 @@ type Shape = 'string' | 'integer' | 'number' | 'boolean' | 'unknown' | 'bytes' |
 - `segments: true` on a `path` parameter fills its placeholder with the value split on `/`, each part encoded, joined by
   `/`; an empty part, `.` or `..` is `param_invalid: <name>` before anything is sent. Only a path value is split and
   encoded: every other argument (a body, a form, a query or a header value) is placed as given.
+- `firstPage: true` on a paged `query` or `body` parameter sends it on a walk's first request only (`paging`).
 - A path's `{name}` must be a declared `path` parameter, and a shape constant is written `as const` (widened, its
   `string` or `boolean` is no type name or literal); the compiler refuses the entry otherwise.
 - An operation id's first dot-separated segment is never `json`, `request` or `paginate` (compared for equality, so

@@ -134,9 +134,10 @@ export type Shape = 'string' | 'integer' | 'number' | 'boolean' | 'unknown' | 'b
   | readonly [Shape] | { readonly [key: string]: Shape };
 /** An operation's argument and where it is sent: `body` in a JSON object, `form` in a form-encoded body (never beside a
  * `body` one), `header` as the request header of its name; `nullable` lets it be sent as JSON `null`; `segments`: a
- * `path` value of several `/`-joined segments, each encoded. */
+ * `path` value of several `/`-joined segments, each encoded; `firstPage`: a paged `query` or `body` one sent on a walk's
+ * first request only. */
 export type Param = { in: 'path' | 'query' | 'body' | 'form' | 'variables' | 'header'; type: Shape; required?: true; nullable?: true;
-  enum?: readonly string[]; description?: string; segments?: true };
+  enum?: readonly string[]; description?: string; segments?: true; firstPage?: true };
 /** A named read or write. `kind` defaults from the method; `paging` names an entry's shape, `records` the list in a page;
  * `json` sends a JSON body with no body parameter: `{}`; `base` names one of `http.bases`, a fixed URL, to send it to
  * instead of the entry's own base; `multipart` sends its `form` parameters as `multipart/form-data` parts, in order.

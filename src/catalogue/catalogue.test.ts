@@ -12,7 +12,7 @@ import { callBase, credentialOf, filledBase } from '../http.js';
 import { refreshGrant, revokeGrant } from '../oauth.js';
 import { retryPolicy } from '../http-response.js';
 import { BAD_KEY, catalogueEntries, catalogueRecordings, GOOD_KEY, recordedSignIn, replayProblem, signIn } from '../kit.test-support.js';
-import { appKeyPlaced, argumentShape, bytesPlaced, callbackDerived, multipartPlaced, callbackNames, callbackRefused, clashing, declaredUrls, ENGINE_PARAMS, EXCHANGE_PARAMS, exchangeName, headPlaced, hostPart, hostSplit, isLiteral, isRead, jsonPlaced, optionalIn, optionalRecords, keepsPath, namedHosts, oauthUrls, pagedParam, pagedRecords, pagingPlaced, placed, placeholders, shapeAt } from '../rules.js';
+import { appKeyPlaced, argumentShape, bytesPlaced, callbackDerived, multipartPlaced, callbackNames, callbackRefused, clashing, declaredUrls, ENGINE_PARAMS, EXCHANGE_PARAMS, exchangeName, headPlaced, hostPart, hostSplit, isLiteral, isRead, jsonPlaced, firstPagePlaced, optionalIn, optionalRecords, keepsPath, namedHosts, oauthUrls, pagedParam, pagedRecords, pagingPlaced, placed, placeholders, shapeAt } from '../rules.js';
 import { fakeDelivery, fakeFetch, fakeProvider, kitValues } from '../testing.js';
 import { tierOf } from '../tier.js';
 import { challengeAnswer, verifyWebhook } from '../webhooks.js';
@@ -78,7 +78,7 @@ const CATEGORIES: Record<Category, true> = { tasks: true, docs: true, chat: true
 const operationParts = { docs: https.optional(), kind: z.enum(['read', 'write', 'delete']).optional(),
   params: z.record(z.string(), z.strictObject({ in: z.enum(['path', 'query', 'body', 'form', 'variables', 'header']), type: shape,
     required: z.literal(true).optional(), nullable: z.literal(true).optional(), enum: z.array(z.string()).min(2, ONE_VALUE_ENUM).optional(),
-    description: z.string().optional(), segments: z.literal(true).optional() }))
+    description: z.string().optional(), segments: z.literal(true).optional(), firstPage: z.literal(true).optional() }))
     .refine(params => Object.entries(params).every(([name, param]) => param.in !== 'header' || headerName.safeParse(name).success), headerMessage)
     .optional(),
   result: shape.optional(), records: z.string().optional(), paging: z.string().optional(), notFound: z.literal('null').optional(), noContent: z.literal('null').optional(),
@@ -126,7 +126,12 @@ const total = z.strictObject({ pages: countPath.optional(), entries: countPath.o
   .refine(item => (item.pages === undefined) !== (item.entries === undefined), 'a `total` counts `pages` or `entries`: give one of them');
 /** A next link's directory: a whole one (`/me/`), so `/meetings` is not under `/me`. */
 const pathPrefix = z.string().regex(/^\/(?:.*\/)?$/u, '`pathPrefix` is a whole directory: start and end it with `/` (`/me/`)').optional();
+/** Whether an operation declares a `firstPage` parameter. */
+const firstPaged = (op: { params?: Readonly<Record<string, { firstPage?: true }>> }) => Object.values(op.params ?? {}).some(param => param.firstPage);
 const PAGING_PLACED = 'a GraphQL operation paged only on a shape whose `send` is `variables`, and a path operation never on one';
+const FIRST_PAGE_PAGED = 'a `firstPage` parameter only on a paged operation: an unpaged call has no later page to leave it out of';
+const FIRST_PAGE_PLACE = 'a `firstPage` parameter in `query` or `body` only: a later page leaves it out of those';
+const FIRST_PAGE_SEND = 'no `firstPage` parameter on a `linkHeader` or `nextUrl` walk: the next link carries the query itself';
 const ONE_OF_EACH = 'at most one sign-in of each kind in `auth`: an app picks one by its kind';
 const DELIVERY_SIGNED = 'no header `deliveryId` on a signed webhook (`hmac`, `ed25519`): its signature does not cover a header, so a replay renames it; read the id from the body';
 const TIMEOUT_MAX = '`http.timeoutMs` is at most 2,147,483,647: the longest wait a timer holds';
@@ -789,6 +794,11 @@ const runnable = {
     const shape = op.paging === undefined ? undefined : entry.paging?.[op.paging];
     return shape === undefined || pagingPlaced(op, shape);
   }),
+  // A later page leaves a first-page parameter out: it needs a later page, a place it can be left out of, and a next value
+  // the walk writes (a next link carries its own query).
+  [FIRST_PAGE_PAGED]: (entry: Entry) => operations(entry).every(op => op.paging !== undefined || !firstPaged(op)),
+  [FIRST_PAGE_PLACE]: (entry: Entry) => operations(entry).every(op => Object.values(op.params ?? {}).every(param => !param.firstPage || ['query', 'body'].includes(param.in))),
+  [FIRST_PAGE_SEND]: (entry: Entry) => operations(entry).every(op => !firstPaged(op) || op.paging === undefined || firstPagePlaced(entry, op, { in: 'query', type: 'string', firstPage: true })),
   // The walk sets that parameter itself on every page after the first.
   "no `operations[].params` entry in the place its paging shape's `send` writes (the walk sends it), and no `form` one beside a `send.body`": (entry: Entry) => operations(entry).every(op => {
     const shape = op.paging === undefined ? undefined : entry.paging?.[op.paging];
@@ -1440,6 +1450,20 @@ test.each<[Rule, Entry]>([
     defineProvider({ ...key, auth: [{ kind: 'key' }], fields: [secret], paging: { list: { kind: 'cursor', next: 'next', send: { body: 'pagination.cursor' } } },
       operations: { 'items.list': { docs: 'https://k.test/docs/items', method: 'POST', kind: 'read', path: '/items', paging: 'list',
         params: { pagination: { in: 'body', type: { 'cursor?': 'string', 'page_size?': 'integer' } } } } } })],
+  [FIRST_PAGE_PAGED, defineProvider({ ...key, auth: [{ kind: 'key' }], fields: [secret],
+    operations: { 'items.list': { docs: 'https://k.test/docs/items', path: '/items', params: { q: { in: 'query', type: 'string', firstPage: true } } } } })],
+  ...(['header', 'form'] as const).map((place): [Rule, Entry] => [FIRST_PAGE_PLACE, defineProvider({ ...key,
+    auth: [{ kind: 'key' }], fields: [secret], paging: { list: { kind: 'cursor', next: 'next', send: { query: 'after' } } },
+    operations: { 'items.list': { docs: 'https://k.test/docs/items', method: 'POST', kind: 'read', path: '/items', paging: 'list',
+      params: { q: { in: place, type: 'string', firstPage: true } } } } })]),
+  [FIRST_PAGE_PLACE, defineProvider({ ...key, auth: [{ kind: 'key' }], fields: [secret], paging: { list: { kind: 'cursor', next: 'next', send: { query: 'after' } } },
+    operations: { 'items.get': { docs: 'https://k.test/docs/items', path: '/items/{q}', paging: 'list', params: { q: { in: 'path', type: 'string', required: true, firstPage: true } } } } })],
+  [FIRST_PAGE_PLACE, defineProvider({ ...key, auth: [{ kind: 'key' }], fields: [secret], paging: { list: { kind: 'cursor', next: 'next', send: { variables: 'after' } } },
+    operations: { 'items.list': { docs: 'https://k.test/docs/items', graphql: 'query T($q: String) { t(q: $q) { id } }', paging: 'list',
+      params: { q: { in: 'variables', type: 'string', firstPage: true } } } } })],
+  ...([{ kind: 'linkHeader' }, { kind: 'nextUrl', next: 'next' }] as const).map((shape): [Rule, Entry] => [FIRST_PAGE_SEND, defineProvider({ ...key,
+    auth: [{ kind: 'key' }], fields: [secret], paging: { list: shape },
+    operations: { 'items.list': { docs: 'https://k.test/docs/items', path: '/items', paging: 'list', params: { q: { in: 'query', type: 'string', firstPage: true } } } } })]),
   ...([[{ kind: 'cursor', next: 'next', send: { query: 'after' } }, { graphql: 'query T($after: String) { t(after: $after) { id } }' }],
     [{ kind: 'nextUrl', next: 'next' }, { graphql: 'query T { t { id } }' }],
     [{ kind: 'cursor', next: 'next', send: { variables: 'after' } }, { method: 'POST', path: '/items' }]] as const)

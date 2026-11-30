@@ -110,11 +110,11 @@ export function sentFor(op: Operation): (call: RecordedCall) => boolean {
   const path = new RegExp(`${parts.reduce((joined, part, at) => `${joined}${op.params?.[names[at - 1] ?? '']?.segments ? '.+' : '[^/]+'}${part}`)}$`, 'u');
   return call => call.method === (op.method ?? 'GET') && path.test(new URL(call.url).pathname);
 }
-/** An operation's arguments as its parameters require: each required one (an `enum` its first value, a `segments` path
- * value two segments), and each path of its first `anyOf` set. */
+/** An operation's arguments as its parameters require: each required or first-page one (an `enum` its first value, a
+ * `segments` path value two segments), and each path of its first `anyOf` set. */
 export function sampleArgs(op: Operation): Record<string, unknown> {
   const params = Object.entries(op.params ?? {});
-  const args: Record<string, unknown> = Object.fromEntries(params.filter(([, param]) => param.required)
+  const args: Record<string, unknown> = Object.fromEntries(params.filter(([, param]) => param.required || param.firstPage)
     .map(([name, param]) => [name, param.enum?.[0] ?? (param.segments ? 'kit-1/kit-2' : sampled(param.type))]));
   for (const path of op.anyOf?.[0] ?? []) {
     const [name = '', ...keys] = path.split('.');

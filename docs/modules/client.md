@@ -245,9 +245,10 @@ to no list in the `result` (`records_unshaped: <id>`), an operation on a `page`,
 not the shape's `list`, or on `last` a `key?` records list (`records_unpaged: <id>`), a GraphQL operation on a shape whose `send` is not `variables`, or
 an operation with a path on one whose `send` is (`paging_unplaced: <id>`), and a parameter (or a literal query in its path) in the place its
 paging shape's `send` writes, which the walk sends itself (for a body path, a body parameter named its first segment
-whose type declares the rest or is no object), or a body cursor beside a form parameter, whose JSON would
-replace the form from the second page (`param_paged: <id> <name>`). A wrong value throws when the call is made,
-before anything is sent.
+whose type declares the rest, is no object or is `firstPage`), or a body cursor beside a form parameter, whose JSON would
+replace the form from the second page (`param_paged: <id> <name>`), and a `firstPage` parameter anywhere but a `query` or
+`body` one of an operation paged on a shape that writes its next value (`param_first_unplaced: <entry id> <name>`). A
+wrong value throws when the call is made, before anything is sent.
 
 An app's own entry declares operations the same way:
 
