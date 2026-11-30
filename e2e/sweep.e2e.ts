@@ -161,6 +161,8 @@ describe.each(signIns)('$label', ({ entry, kind, first, one, label }) => {
           const { connection: id } = await done.json() as { connection: string };
           if (firstOperation) expect((await other.send('POST', `/connections/${id}/calls/${firstOperation[0]}`, sampleArgs(firstOperation[1]))).status).toBe(200);
           expect(own.seen.length > 0 && own.seen.every(asked => asked.url.startsWith(site))).toBe(true);
+          // One URL written out whole, apart from the fake, which derives its routes as the engine does.
+          if (entry.id === 'gitlab' && kind === 'oauth2') expect(own.seen.map(asked => asked.url)).toContain('https://kit-host:8443/kit/oauth/token');
         } finally { await other.close(); }
         for (const port of ['443', '25']) {
           const before = own.seen.length;
