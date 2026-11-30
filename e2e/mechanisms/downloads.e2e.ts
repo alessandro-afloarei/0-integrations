@@ -1,6 +1,8 @@
 // Downloads: on real sockets a file's bytes reach the caller whole however slowly they arrive, and a body cut short is
 // an error, never a short file.
 import type { ServerResponse } from 'node:http';
+import { setFlagsFromString } from 'node:v8';
+import { runInNewContext } from 'node:vm';
 import { afterEach, beforeEach, expect, test } from 'vitest';
 import { defineProvider } from '0-integrations/catalogue';
 import { client } from '0-integrations/client';
@@ -74,8 +76,12 @@ test("the caller's signal stops a download's body after it was handed over: the 
 
 const MIB = 1024 * 1024;
 
-// Chunks read and not yet collected stay counted until a collection, about half of 64 MiB here; a body the engine
-// buffered, or teed and left unread (kept until its Response is collected), holds all of it.
+// Only what is still held counts: a collection before each measure leaves out the chunks read and dropped, which stay
+// counted until the collector runs, as late as load pushes it. A body the engine buffered, or teed and left unread
+// (kept until its Response is collected), holds all it has read.
+setFlagsFromString('--expose-gc');
+const collect = runInNewContext('gc') as () => void;
+const heldBytes = () => { collect(); return process.memoryUsage().arrayBuffers; };
 test('a 64 MiB chunked download is read through by the caller without the memory growing by its size: one request', async () => {
   const chunk = Buffer.alloc(MIB, 7);
   world.script(() => true, (_, response) => {
@@ -90,15 +96,15 @@ test('a 64 MiB chunked download is read through by the caller without the memory
     };
     next();
   });
-  const start = process.memoryUsage().arrayBuffers;
+  const start = heldBytes();
   const answer = await download();
   let peak = 0;
   let read = 0;
   const reader = answer.body?.getReader() as ReadableStreamDefaultReader<Uint8Array> | undefined;
-  for (let next = await reader?.read(); next !== undefined && !next.done; next = await reader?.read()) {
+  for (let next = await reader?.read(), measure = 16 * MIB; next !== undefined && !next.done; next = await reader?.read()) {
     read += next.value.byteLength;
-    peak = Math.max(peak, process.memoryUsage().arrayBuffers - start);
+    if (read >= measure) { measure += 16 * MIB; peak = Math.max(peak, heldBytes() - start); }
   }
-  expect({ read: read / MIB, length: answer.headers.get('content-length'), held: peak < 48 * MIB, requests: world.seen.length })
+  expect({ read: read / MIB, length: answer.headers.get('content-length'), held: peak < 16 * MIB, requests: world.seen.length })
     .toEqual({ read: 64, length: null, held: true, requests: 1 });
 }, 30_000);
