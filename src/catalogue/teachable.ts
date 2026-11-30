@@ -1,16 +1,12 @@
 import { defineProvider } from '../catalogue.js';
 
-/** Teachable: the school's API key in `apiKey`, on the Growth plan or higher; Teachable's terms license the API
- * "solely for your internal business purposes" and bar sharing the key with a third party (9.2):
- * https://www.teachable.com/legal/terms-of-use
- * Its OAuth API signs in a school's user on `/v1/current_user`, another principal. No endpoint names the school: a
- * connection has no account id. The key also reads users' last sign-in IPs, the school's sales and quiz
- * responses; the entry declares none. No rate limit or error code stated. Pages count from 1 to
- * `meta.number_of_pages`; users past the 10,000th need `search_after`:
- * https://docs.teachable.com/docs/pagination.md */
+/** Teachable: the school's API key in `apiKey`, Growth plan or higher; its terms license the API "solely for your
+ * internal business purposes" and bar sharing the key (9.2): https://www.teachable.com/legal/terms-of-use
+ * Its OAuth API signs in a school's user on `/v1/current_user`, another principal: https://docs.teachable.com/llms.txt
+ * No endpoint names the school: no account id. It also reads sign-in IPs, sales and quiz responses, none declared. */
 const user = { id: 'integer', email: 'string', 'name?': 'string' } as const;
 const course = { id: 'integer', name: 'string', 'heading?': 'string', is_published: 'boolean', 'image_url?': 'string' } as const;
-const per = { per: { in: 'query', type: 'integer', description: '20 at most, and by default.' } } as const;
+const per = { per: { in: 'query', type: 'integer', description: '20 at most.' } } as const;
 const ref = 'https://docs.teachable.com/reference';
 
 export const teachable = defineProvider({
@@ -24,6 +20,8 @@ export const teachable = defineProvider({
   auth: [{ kind: 'key', send: { header: 'apikey' } }],
   http: { baseUrl: 'https://developers.teachable.com' },
   identify: { request: { path: '/v1/courses', query: { per: '1' } } },
+  // No rate limit or error code stated. Pages count from 1 to `meta.number_of_pages`; users past the 10,000th need
+  // `search_after`: https://docs.teachable.com/docs/pagination.md
   paging: {
     users: { kind: 'page', send: { query: 'page' }, list: 'users', total: { pages: 'meta.number_of_pages' } },
     courses: { kind: 'page', send: { query: 'page' }, list: 'courses', total: { pages: 'meta.number_of_pages' } },
