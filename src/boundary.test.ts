@@ -5,6 +5,7 @@ import { client } from './client.js';
 import { finishConnect, startConnect } from './connect.js';
 import { ProviderHttpError } from './errors.js';
 import { authorizeUrl, exchangeCode, refreshGrant, requestToken, revokeGrant, tokenSource } from './oauth.js';
+import { sha256 } from './sigv4.js';
 import { fakeDelivery, fakeFetch, fakeProvider, respondFrom } from './testing.js';
 import { challengeAnswer, deliveryId, verifyWebhook } from './webhooks.js';
 
@@ -131,6 +132,12 @@ const signedFiles = defineProvider({ ...signed, operations: {
 /** A signed entry with a path-style bucket and an object read: path values a provider reads as the key's. */
 const pathStyled = defineProvider({ ...bucketed, http: { ...signed.http, baseUrl: 'https://s3.signed.test/{bucket}' },
   operations: { 'objects.get': { path: '/{prefix}', params: { prefix: { in: 'path', type: 'string', required: true } } } } });
+
+/** A HEAD read of an object's headers, on a signed entry, and an app's own HEAD the engine refuses. */
+const signedHead = defineProvider({ ...signed, operations: { 'objects.get': { method: 'HEAD', path: '/{key}', params: { key: { in: 'path', type: 'string', required: true } },
+  result: { 'content-type?': 'string' } } } });
+const ownHead = (op: object) => ({ ...keyed, paging: { c: { kind: 'cursor', next: 'n', send: { query: 'c' } } },
+  operations: { 'o.get': { method: 'HEAD', path: '/o', result: { 'content-length': 'integer' }, ...op } } }) as Entry;
 
 /** OAuth 2 entries whose URLs and headers name no `{clientId}`: no template sees a blank id, one of each kind of revoke. */
 const bareBase = { ...oauthBase, http: { baseUrl: oauthBase.http.baseUrl, host: oauthBase.http.host } } as const;
@@ -401,6 +408,12 @@ const cases: Case[] = [
     run: async w => finishConnect(defineProvider({ ...signed, identify: { request: { path } } }), w.wrap({ secret: { secretAccessKey: 's' }, fetch: w.fetch, values: signedValues }, 'input')),
     refused: /url_outside_origin/u })),
   { name: 'a signed key finish', run: async w => finishConnect(signed, w.wrap({ secret: { secretAccessKey: 's' }, fetch: w.fetch, get values() { return signedValues; } }, 'input')) },
+  ...[{ paging: 'c' }, { params: { a: { in: 'body', type: 'string' } } }, { json: true }, { result: { 'set-cookie': 'string' } }, { result: { 'Content-Length': 'integer' } },
+    { graphql: 'query { a }' }, { noContent: 'null' }]
+    .map((op): Case => ({ name: `a client built with an own HEAD operation holding ${JSON.stringify(op)}`, run: w => client(ownHead(op), w.wrap({ token: w.token, fetch: w.fetch, values: { region: 'eu' } }, 'options') as never),
+      refused: /head_unplaced: o\.get/u })),
+  { name: "a signed HEAD read, with the app's content-length", run: async w => (built(w, signedHead, { values: signedValues, headers: { 'content-length': '5' } }) as unknown as ReturnType<typeof client<typeof signedHead>>)
+    .objects.get(w.wrap({ key: 'a' }, 'args')) },
   { name: 'startConnect of a signed entry whose values are read through a getter', run: async w => (startConnect as (entry: Entry, options: unknown) => Promise<unknown>)(signed, w.wrap({ get values() { return signedValues; } }, 'input')), quiet: true },
 ];
 
@@ -440,6 +453,15 @@ describe('what a step sends is what it read once, and checked, before a secret',
     await api.request('/b');
     expect({ ...reads, requests: http.calls.length, sent: http.calls.map(sent => [sent.headers['x-auth'], sent.headers['x-app'], sent.headers['x-region']]) })
       .toEqual({ token: 1, requests: 2, sent: [['K eu tok', 'one', 'eu'], ['K us tok', 'two', 'us']] });
+  });
+
+  it("a signed HEAD given the app's content-length 5 sends no body and no content-length, signed over the empty payload's hash: one secret read and one request", async () => {
+    const http = fakeFetch([{ url: /./u, respond: () => new Response(null, { headers: { 'content-type': 'text/plain' } }) }]);
+    const { reads, token } = counting();
+    const api = client(signedHead, { token, values: signedValues, headers: { 'content-length': '5' }, fetch: http.fetch });
+    await expect(api.objects.get({ key: 'a' })).resolves.toEqual({ 'content-type': 'text/plain' });
+    expect({ ...reads, sent: http.calls.map(sent => [sent.method, sent.bytes.length, sent.headers['x-amz-content-sha256'], sent.headers['content-length']]) })
+      .toEqual({ token: 1, sent: [['HEAD', 0, sha256(''), undefined]] });
   });
 
   it("a call's headers read through a getter are read once and sent as read: one token read and one request", async () => {

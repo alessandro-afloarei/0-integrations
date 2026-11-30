@@ -4,7 +4,7 @@ import type { ProviderErrorCode } from './errors.js';
 export type Template = string;
 /** A dotted path into an answer (`data.user.id`, `errors.0.code`); at each level the whole rest is tried as one key first. */
 export type Path = string;
-export type Method = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
+export type Method = 'GET' | 'HEAD' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
 /** A connection's plain values: JSON only. */
 export type Values = Readonly<Record<string, unknown>>;
 /** Every stated part must hold. `status: 'error'` is any answer outside 2xx. One of `header` or `path`, never both,

@@ -13,7 +13,7 @@ export const backblazeb2 = defineProvider({
     { name: 'bucket', title: 'Bucket', help: "The bucket's name. A name holding a dot (.) cannot connect." },
     { name: 'accessKeyId', title: 'Key ID', help: 'The keyID of an application key. The master application key does not work here.' },
     { name: 'secretAccessKey', title: 'Application key', secret: true,
-      help: "Its applicationKey. The app only lists file names and their details. In the web console, allow the key this bucket alone, with no file name prefix (a key held to a prefix cannot connect), and choose Read Only (the console offers only Read and Write, Read Only or Write Only). Backblaze does not list what Read Only allows, so expect it to download every file in the bucket too. A key that can only list file names (listFiles) can be made only with Backblaze's b2_create_key call. readFiles lets a key download every file in the bucket, and writeFiles and deleteFiles upload and delete them." }],
+      help: "Its applicationKey. The app lists file names and their details, and reads a file's metadata. In the web console, allow the key this bucket alone, with no file name prefix (a key held to a prefix cannot connect), and choose Read Only (the console offers only Read and Write, Read Only or Write Only). Backblaze does not list what Read Only allows, so expect it to download every file in the bucket too. A key that can only list file names (listFiles) can be made only with Backblaze's b2_create_key call, and is refused (403 Forbidden) when it reads a file's metadata (objects.get), which needs readFiles. readFiles lets a key download every file in the bucket and read each file's access control list (ACL), and writeFiles and deleteFiles upload and delete them." }],
   auth: [{ kind: 'key', send: { sigv4: { accessKey: '{accessKeyId}', region: '{region}', service: 's3' } } }],
   http: { baseUrl: 'https://{bucket}.s3.{region}.backblazeb2.com', host: '*.backblazeb2.com', xml: true, retry: {} },
   identify: { request: { path: '/', query: { 'list-type': '2', 'max-keys': '1' } } },
@@ -26,5 +26,12 @@ export const backblazeb2 = defineProvider({
         'max-keys': { in: 'query', type: 'integer', description: 'At most 1,000 objects a page.' } },
       result: { ListBucketResult: { Contents: [{ Key: 'string', 'LastModified?': 'string', 'ETag?': 'string', 'Size?': 'string',
         'StorageClass?': 'string' }], 'NextContinuationToken?': 'string' } } },
+    // HeadObject, no body; its own example names the headers. A missing object is 404 ("404 Not Found No results were
+    // found for your request.", its status table), its calls answering "in the same way that the AWS S3 API does":
+    // https://www.backblaze.com/docs/cloud-storage-call-the-s3-compatible-api A HEAD's error carries no code, so a
+    // bucket that no longer exists also answers null. `x-amz-meta-*` and Live Read left out.
+    'objects.get': { docs: 'https://www.backblaze.com/apidocs/s3-head-object', method: 'HEAD', path: '/{key}', notFound: 'null',
+      params: { key: { in: 'path', type: 'string', required: true, segments: true, description: "The object's key, each `/` in it kept." } },
+      result: { 'content-length': 'integer', 'content-type?': 'string', 'etag?': 'string', 'last-modified?': 'string' } },
   },
 });

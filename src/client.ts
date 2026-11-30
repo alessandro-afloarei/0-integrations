@@ -4,7 +4,7 @@ import { callBase, callRequest, createClient, defaultFetch, type CallOptions, ty
 import { classify, emptyAnswers, responseJson } from './http-response.js';
 import { walk } from './paging.js';
 import { parseAnswer, parseEntries } from './parse.js';
-import { argumentShape, bytesPlaced, checkHosts, clashing, fill, isLiteral, isRead, jsonPlaced, listOf, multipartPlaced, pagedParam, pagedRecords, pagingPlaced, placed, readPath, shapeAt } from './rules.js';
+import { argumentShape, bytesPlaced, checkHosts, clashing, fill, headPlaced, isLiteral, isRead, jsonPlaced, listOf, multipartPlaced, optionalRecords, pagedParam, pagedRecords, pagingPlaced, placed, readPath, shapeAt, textOf } from './rules.js';
 
 export type { ProviderResponse, RequestOptions };
 export { guardedFetch } from './guard.js';
@@ -78,14 +78,17 @@ function platformBlob(value: unknown): Blob | typeof INVALID {
   }
 }
 /** A value read by its shape: declared keys only, a `key?` missing or null left out, a literal only itself; INVALID when it
- * does not fit. Read from XML, which cannot say a list of none or of one, a list key absent is `[]` and one element
- * `[it]`, and an object an empty element (`''`) is `{}`. */
+ * does not fit. Read from text (XML, or a HEAD's headers), an `integer` is canonical digits (`0`, or no leading zero) and
+ * a `boolean` exactly `true` or `false`; from XML, which cannot say a list of none or of one, a list key absent is `[]`
+ * and one element `[it]`, and an object an empty element (`''`) is `{}`. */
 function shaped(shape: Shape, value: unknown, xml = false): unknown {
   if (shape === 'bytes') return platformBlob(value);
   if (typeof shape !== 'object') {
-    const fits = shape === 'integer' ? Number.isSafeInteger(value) : shape === 'number' ? Number.isFinite(value)
-      : isLiteral(shape) ? value === shape : typeof value === shape;
-    return shape === 'unknown' || fits ? value : INVALID;
+    const read = !xml || typeof value !== 'string' ? value : shape === 'integer' && /^(?:0|[1-9]\d*)$/u.test(value) ? Number(value)
+      : shape === 'boolean' && (value === 'true' || value === 'false') ? value === 'true' : value;
+    const fits = shape === 'integer' ? Number.isSafeInteger(read) : shape === 'number' ? Number.isFinite(read)
+      : isLiteral(shape) ? read === shape : typeof read === shape;
+    return shape === 'unknown' || fits ? read : INVALID;
   }
   if (Array.isArray(shape)) {
     const items = Array.isArray(value) ? listOf(value as unknown[]).map(item => shaped((shape as readonly [Shape])[0], item, xml)) : [INVALID];
@@ -172,6 +175,7 @@ export function client<const E extends Entry>(entry: E, options: ClientOptions &
   const bases = new Map<string, string | undefined>();
   for (const [id, op] of operations) {
     bases.set(id, callBase(entry, op).baseUrl);
+    if (!headPlaced(op)) refuse(`head_unplaced: ${id}`);
     for (const [name, param] of Object.entries(op.params ?? {})) if (!placed(entry, op, name, param)) refuse(`param_unplaced: ${id} ${name}`);
     if (!jsonPlaced(op)) refuse(`json_unplaced: ${id}`);
     if (!bytesPlaced(op)) refuse(`bytes_unplaced: ${id}`);
@@ -189,6 +193,7 @@ export function client<const E extends Entry>(entry: E, options: ClientOptions &
 
   function operation(id: string, op: Operation) {
     const { paging, records, result } = op;
+    const head = 'method' in op && op.method === 'HEAD';
     const baseUrl = bases.get(id);
     const on = baseUrl === undefined ? http : http.at(baseUrl);
     for (const path of op.anyOf?.flat() ?? []) if (argumentShape(op, path) === undefined) refuse(`param_group_unknown: ${id} ${path}`);
@@ -200,6 +205,8 @@ export function client<const E extends Entry>(entry: E, options: ClientOptions &
           const request = operationRequest(id, op, args, signal, signed);
           // A download's 2xx is the platform Response, handed over unread: never read as empty, as JSON or as XML.
           const response = await (result === 'bytes' ? on.download(...request) : on.request(...request));
+          // A HEAD's 2xx is its headers, lowercase names to text (repeats joined by `, `), its body never read.
+          if (head && classify(entry, response) === null) return parseAnswer(schemaOf(result ?? {}, true), Object.fromEntries(response.headers));
           // An empty 2xx answers null when no result is declared, and an empty 204 with `noContent`; any other answer
           // without JSON is `invalid_response`.
           if ((result === undefined || (op.noContent !== undefined && response.status === 204)) && emptyAnswers.has(response)
@@ -213,7 +220,9 @@ export function client<const E extends Entry>(entry: E, options: ClientOptions &
       };
     }
     const shape = op.notFound === undefined ? pagingOf(paging) : refuse(`not_found_paged: ${id}`);
-    if (!pagedRecords(op, shape)) refuse(`records_unpaged: ${id}`);
+    // Where a `key?` records list sits; refused on `last`, whose walk an empty list ends and which has no `total`.
+    const holder = optionalRecords(op);
+    if (!pagedRecords(op, shape) || (shape.kind === 'last' && holder !== undefined)) refuse(`records_unpaged: ${id}`);
     if (!pagingPlaced(op, shape)) refuse(`paging_unplaced: ${id}`);
     const sent = pagedParam(op, shape);
     if (sent !== undefined) refuse(`param_paged: ${id} ${sent}`);
@@ -226,8 +235,12 @@ export function client<const E extends Entry>(entry: E, options: ClientOptions &
       for await (const answer of walk(on, shape, ...operationRequest(id, op, args, signal, signed), op.noContent && entry)) {
         if (item === undefined) { yield result === undefined ? answer : parseAnswer(schemaOf(result, xml), answer); continue; }
         const read = records === undefined ? answer : readPath(answer, records);
-        const found = xml ? [read ?? []].flat() : read; // XML's records: none, one or several
-        if ((found === undefined || found === null) && counted) continue; // an empty page the walk ended on
+        const found = xml && (read !== undefined || holder === undefined) ? [read ?? []].flat() : read; // XML's records: none, one or several
+        // An empty page the walk ended on, or, on a walk an empty list never ends, a `key?` list left out beside its holder
+        // and, on a cursor walk, a next value that is none, blank or text (a link walk's link is its reader's to refuse).
+        const next = shape.kind === 'cursor' ? readPath(answer, shape.next) : undefined;
+        if ((found === undefined || found === null) && (counted || (holder !== undefined && shaped({}, holder.reduce<unknown>((value, key) => readPath(value, key), answer), xml) !== INVALID
+          && (textOf(next) !== null || [undefined, null, ''].includes(next as string))))) continue;
         if (!Array.isArray(found)) throw new ProviderHttpError('invalid_response', null);
         const page = parseEntries(schemaOf(item, xml), found);
         if (page.skipped.length > 0) onSkipped?.(page.skipped);

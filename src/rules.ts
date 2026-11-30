@@ -27,17 +27,20 @@ export const textOf = (value: unknown) => typeof value === 'string' && value !==
 export const echoable = (value: string) => /^[!-;=?-~]{1,512}$/u.test(value);
 
 /** The shape at a dotted path as `readPath` reads an answer: an object's key (a `key?` named without its `?`), the whole
- * rest tried as one key first, or a list's element by a canonical index (`0`, `12`; never `01`, `-1`, `1e0`). */
-export function shapeAt(shape: Shape | undefined, path: Path): Shape | undefined {
+ * rest tried as one key first, or a list's element by a canonical index (`0`, `12`; never `01`, `-1`, `1e0`). `last`
+ * is handed the object and the key (named without its `?`) where the path ends on one, and the segments read before it. */
+export function shapeAt(shape: Shape | undefined, path: Path, last?: (keys: object, key: string, at: string[]) => void, at: string[] = []): Shape | undefined {
   if (typeof shape !== 'object') return undefined;
   const dot = path.indexOf('.');
   if (Array.isArray(shape)) {
     const element = /^(?:0|[1-9]\d*)$/u.test(dot === -1 ? path : path.slice(0, dot)) ? (shape as readonly [Shape])[0] : undefined;
-    return dot === -1 ? element : shapeAt(element, path.slice(dot + 1));
+    return dot === -1 ? element : shapeAt(element, path.slice(dot + 1), last, [...at, path.slice(0, dot)]);
   }
   const keys = shape as { readonly [key: string]: Shape }; // `isArray` does not narrow a readonly tuple away
   const own = (key: string) => key.endsWith('?') ? undefined : Object.hasOwn(keys, key) ? keys[key] : Object.hasOwn(keys, `${key}?`) ? keys[`${key}?`] : undefined;
-  return own(path) ?? (dot === -1 ? undefined : shapeAt(own(path.slice(0, dot)), path.slice(dot + 1)));
+  const whole = own(path);
+  if (whole !== undefined) last?.(keys, path, at);
+  return whole ?? (dot === -1 ? undefined : shapeAt(own(path.slice(0, dot)), path.slice(dot + 1), last, [...at, path.slice(0, dot)]));
 }
 
 /** Whether a shape is a literal: `true`, `false`, or a string that is no type name. */
@@ -86,9 +89,19 @@ export function placed(entry: Entry, op: Operation, name: string, param: Param):
 export const multipartPlaced = (op: Operation) => op.multipart === undefined || (!('graphql' in op) && (op.method ?? 'GET') !== 'GET'
   && op.kind !== 'read' && op.paging === undefined && op.json === undefined && !Object.values(op.params ?? {}).some(param => param.in === 'body'));
 
-/** Whether the engine reads an operation as a read, which it retries: its `kind`, else a GET (GraphQL is a POST, so a
- * write by default). */
-export const isRead = (op: Operation) => (op.kind === undefined ? !('graphql' in op) && (op.method ?? 'GET') === 'GET' : op.kind === 'read');
+/** Whether the engine reads an operation as a read, which it retries: its `kind`, else a GET or a HEAD (GraphQL is a
+ * POST, so a write by default). */
+export const isRead = (op: Operation) => (op.kind === undefined ? !('graphql' in op) && ['GET', 'HEAD'].includes(op.method ?? 'GET') : op.kind === 'read');
+
+/** Whether a `HEAD` operation stands where it may: its `result` is its answer's headers, a flat object of lowercase header
+ * names (never a credential or a link: `set-cookie`, `authorization`, `location` and their kin), each `'string'`,
+ * `'integer'` or `'boolean'`; it is no GraphQL, never pages, and has no
+ * `records`, `json`, `multipart`, `noContent` (it never has content), or `body` or `form` parameter. */
+export const headPlaced = (op: Operation) => !('method' in op && op.method === 'HEAD') || (!('graphql' in op) && op.paging === undefined && op.records === undefined
+  && op.json === undefined && op.multipart === undefined && op.noContent === undefined && !Object.values(op.params ?? {}).some(param => param.in === 'body' || param.in === 'form')
+  && typeof op.result === 'object' && (op.result as unknown) !== null && !Array.isArray(op.result) && Object.entries(op.result)
+  .every(([key, leaf]) => /^[a-z0-9-]+\??$/u.test(key) && ['string', 'integer', 'boolean'].includes(leaf as string)
+    && !['set-cookie', 'set-cookie2', 'authorization', 'proxy-authorization', 'www-authenticate', 'proxy-authenticate', 'location'].includes(key.replace(/\?$/u, ''))));
 
 /** Whether a request's `json` has a place: a path request that is no GET, with no body or form parameter. */
 export const jsonPlaced = (call: Call | Operation) => call.json === undefined || (!('graphql' in call) && (call.method ?? 'GET') !== 'GET'
@@ -98,6 +111,14 @@ export const jsonPlaced = (call: Call | Operation) => call.json === undefined ||
  * shape's `list` (both left out for a list at the answer's top level), else the walk and the records read two lists. */
 export function pagedRecords(op: Operation, shape: Paging): boolean {
   return !(shape.kind === 'page' || shape.kind === 'offset' || shape.kind === 'last') || op.records === shape.list;
+}
+
+/** The keys `shapeAt` reads to the object holding a paged operation's `records` list (none: the answer itself) when its
+ * `result` declares the key it reads the list at as `key?`; undefined for a required list. */
+export function optionalRecords({ records, result }: Operation): string[] | undefined {
+  let holder: string[] | undefined;
+  if (records !== undefined) shapeAt(result, records, (keys, key, at) => { holder = Object.hasOwn(keys, key) ? undefined : at; });
+  return holder;
 }
 
 /** Whether a paged operation's request has room where its shape writes: a GraphQL one only in its variables, a path one

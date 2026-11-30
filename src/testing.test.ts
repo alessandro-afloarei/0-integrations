@@ -1257,6 +1257,55 @@ describe('the answers a fake derives', () => {
       expect(statuses).toEqual([...Array<number>(requests - 1).fill(200), requests === 3 ? 204 : 200]);
     });
 
+  test.each(['cursor', 'link', 'next', 'flagged'] as const)(
+    'a %s operation whose records list is `key?` answers two pages, then a third with neither the list nor a next value', async kind => {
+      const records = kind === 'cursor' || kind === 'link' ? 'items' : 'data';
+      const sparse = { ...pages, operations: { [`a.${kind}`]: { path: `/${kind}`, paging: kind, records, result: { [`${records}?`]: item } } } } as Entry;
+      const { fetch } = fakeFetch(fakeProvider(sparse, { key: 'k' }));
+      const bodies: unknown[] = [];
+      const links: (string | null)[] = [];
+      const kept: typeof fetch = async (input, init) => {
+        const response = await fetch(input, init);
+        bodies.push(await response.clone().json());
+        links.push(response.headers.get('link'));
+        return response;
+      };
+      const walked = [];
+      for await (const record of untypedWalk(client(sparse, { token: 'k', fetch: kept }), kind)) walked.push(record);
+      expect([walked.length, new Set(walked.map(record => JSON.stringify(record))).size, bodies.length]).toEqual([2, 2, 3]);
+      expect(Object.hasOwn(bodies[2] as object, records)).toBe(false);
+      // The last page's own paging keys: no next value, the flag false where the shape has one, no link.
+      const last = bodies[2] as { meta?: { next?: string; more?: boolean }; links?: { next?: string | null }; next?: string | null; has_more?: boolean };
+      expect({ next: last.meta?.next ?? last.links?.next ?? last.next ?? null, more: last.meta?.more ?? last.has_more ?? null, link: links[2] })
+        .toEqual({ next: kind === 'cursor' ? '' : null, more: kind === 'cursor' || kind === 'flagged' ? false : null, link: null });
+    });
+
+  test('a HEAD operation answers each result key\'s sample as a header and no body, and 404 with no body for a missing object', async () => {
+    const heads = defineProvider({ ...pages, operations: { 'a.head': { method: 'HEAD', path: '/o/{key}', notFound: 'null', params: { key: { in: 'path', type: 'string', required: true } },
+      result: { 'content-length': 'integer', 'content-type?': 'string', 'x-flag?': 'boolean' } } } });
+    const { fetch, calls } = fakeFetch(fakeProvider(heads, { key: 'k' }));
+    const answered = await fetch('https://api.pages.test/v1/o/a', { method: 'HEAD', headers: { authorization: 'Bearer k' } });
+    expect([answered.status, Object.fromEntries(answered.headers), await answered.text()])
+      .toEqual([200, { 'content-length': '1', 'content-type': 'kit-1', 'x-flag': 'true' }, '']);
+    await expect(client(heads, { token: 'k', fetch }).a.head({ key: 'a' })).resolves.toEqual({ 'content-length': 1, 'content-type': 'kit-1', 'x-flag': true });
+    const missing = fakeFetch(fakeProvider(heads, { key: 'k', operations: { 'a.head': () => undefined } }));
+    const gone = await missing.fetch('https://api.pages.test/v1/o/a', { method: 'HEAD', headers: { authorization: 'Bearer k' } });
+    expect([gone.status, await gone.text()]).toEqual([404, '']);
+    await expect(client(heads, { token: 'k', fetch: missing.fetch }).a.head({ key: 'a' })).resolves.toBeNull();
+    const refused = await fetch('https://api.pages.test/v1/o/a', { method: 'HEAD' });
+    expect([refused.status, await refused.text(), calls.map(call => call.method)]).toEqual([401, '', ['HEAD', 'HEAD', 'HEAD']]);
+  });
+
+  test("an XML entry's HEAD answered by an app's own Response keeps its headers and converts no body, an empty one included", async () => {
+    const heads = defineProvider({ id: 'xheads', name: 'XHeads', auth: [{ kind: 'key' }], http: { baseUrl: 'https://api.xheads.test', xml: true },
+      operations: { 'objects.get': { method: 'HEAD', path: '/o', result: { 'content-type?': 'string', 'x-meta?': 'string' } } } });
+    const own = () => new Response(null, { headers: { 'content-type': 'application/json', 'x-meta': 'm' } });
+    const { fetch } = fakeFetch(fakeProvider(heads, { key: 'k', operations: { 'objects.get': own } }));
+    const answered = await fetch('https://api.xheads.test/o', { method: 'HEAD', headers: { authorization: 'Bearer k' } });
+    expect([answered.status, answered.headers.get('content-type'), answered.headers.get('x-meta'), await answered.text()]).toEqual([200, 'application/json', 'm', '']);
+    await expect(client(heads, { token: 'k', fetch }).objects.get()).resolves.toEqual({ 'content-type': 'application/json', 'x-meta': 'm' });
+  });
+
   test('a `nextUrl` shape with `more` answers page two with the flag false and its link still there', async () => {
     const { fetch } = fakeFetch(fakeProvider(pages, { key: 'k' }));
     const read = async (url: string) => (await fetch(url, { headers: { authorization: 'Bearer k' } })).json() as Promise<{ has_more: boolean; next: string }>;

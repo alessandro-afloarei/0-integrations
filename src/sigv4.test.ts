@@ -145,6 +145,20 @@ describe('a key sign-in that signs every request', () => {
       .toEqual([['{"a":1}', hex('{"a":1}'), true, true], ['', EMPTY, true, true]]);
   });
 
+  test("a HEAD read is signed as a HEAD over the empty payload's hash, its canonical request computed by hand: one token read and one request", async () => {
+    const heads = defineProvider({ ...signed, operations: { 'objects.get': { method: 'HEAD', path: '/{key}', params: { key: { in: 'path', type: 'string', required: true } },
+      result: { 'content-length': 'integer' } } } });
+    const { http, reads, token } = stub(() => new Response(null, { headers: { 'content-length': '13' } }));
+    await expect(client(heads, { token, values, fetch: http.fetch }).objects.get({ key: 'a.txt' })).resolves.toEqual({ 'content-length': 13 });
+    const canonical = ['HEAD', '/a.txt', '', 'host:kit.s3.kit.test', `x-amz-content-sha256:${EMPTY}`, 'x-amz-date:20261129T120000Z', '',
+      'host;x-amz-content-sha256;x-amz-date', EMPTY].join('\n');
+    const key = mac(mac(mac(mac('AWS4kit-secret', '20261129'), 'fr-par'), 's3'), 'aws4_request');
+    const signature = createHmac('sha256', key).update(['AWS4-HMAC-SHA256', '20261129T120000Z', '20261129/fr-par/s3/aws4_request', hex(canonical)].join('\n')).digest('hex');
+    const [call] = http.calls;
+    expect({ ...reads, requests: http.calls.length, method: call?.method, body: call?.body, signature: call?.headers.authorization?.slice(-64), valid: call && valid(call) })
+      .toEqual({ token: 1, requests: 1, method: 'HEAD', body: '', signature, valid: true });
+  });
+
   test('a non-default port is signed in host', async () => {
     const ported = defineProvider({ ...signed, http: { ...signed.http, baseUrl: 'https://{bucket}.s3.kit.test:8443' } });
     const { http, token } = stub(() => Response.json({}));

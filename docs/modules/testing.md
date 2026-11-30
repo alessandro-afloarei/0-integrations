@@ -103,8 +103,10 @@ the last page, an error `<Error><Code>…</Code></Error>`.
   name as `call.body`, and every body's raw bytes as `call.bytes`. A paged operation answers two pages by its shape and then
   ends: a cursor, a page number, an offset, the last record's value, a `Link` header or a next link, each where its
   shape reads it. With `noContent`, page two names a third and the third answers an empty 204, unless the shape reads
-  a `total`: that walk ends at the two pages the fake states, before a third request. An unpaged one answers its
-  sample. Without `noContent`, a next link's page two with `more` keeps its link and sets the flag false, so only
+  a `total`: that walk ends at the two pages the fake states, before a third request. With a `key?` records list on a
+  cursor, a `Link` header or a next link, page two names a third that leaves the list out and names none. An unpaged
+  one answers its sample; a `HEAD` one its sample as headers (an integer as its digits, a boolean as `true`) with no
+  body, and every answer to a HEAD has no body, its status and headers as answered (an `xml` entry's never written as XML). Without `noContent`, a next link's page two with `more` keeps its link and sets the flag false, so only
   the flag ends the walk. A request declared `json` (an operation, identify, a request revoke) is answered only when its
   body is a JSON object, whatever its content type names, else 400 `{ "error": "invalid_request" }`. An answer on
   identify's method and path, the app's or the derived one, also holds identify's answer,
@@ -203,14 +205,17 @@ Beside the sweep, `e2e/mechanisms/` holds one file per engine concern that only 
 - `signature`: a signed request recomputed from the request line, headers and body a loopback server received, its
   path and query in the encoded form signed, a non-default port in its host, a retry signed again with its own date,
   another origin never sent;
-- `xml`: S3's own pages read as lists of one, three and none to the absent token, a DOCTYPE refused, `SlowDown` retried.
+- `xml`: S3's own pages read as lists of one, three and none to the absent token, a DOCTYPE refused, `SlowDown` retried;
+  a HEAD read from its headers alone, whether answered a length and no body or a stray answer after its headers (the
+  next request then reading its own answer), or handed by an app's fetch a body held open (its socket closed, on a JSON
+  entry and a signed one); a size `01` skipped and reported.
 
 For every operation, every literal at any path of a parameter's type (through list elements and optional keys alike),
 the sweep calls through the app with the parameter filled whole and that literal changed, and expects 400
 `param_invalid: <name>` with no request at the world.
 
-The 429 step plays the first operation the engine reads as a read: its `kind`, else a GET; a POST or a GraphQL read
-included. A sign-in with no operation is not refreshed through the app, and one with no read (every operation a write,
+The 429 step plays the first operation the engine reads as a read: its `kind`, else a GET or a HEAD; a POST or a
+GraphQL read included. A sign-in with no operation is not refreshed through the app, and one with no read (every operation a write,
 such as a call that spends credits) is not sent a 429: the sweep names each such step as skipped, with its reason.
 The write step answers the first write the engine reads as a write with a 429 that states a short wait, and expects it
 reported with one request: only a call marked idempotent is retried.

@@ -194,7 +194,8 @@ entry:
   query parameter (a paging shape's `send.query` included), in any case: the engine signs and sets those, and a signed
   query is a pre-signed URL; it carries no file's bytes (no `'bytes'` parameter, no `multipart`, no `result: 'bytes'`:
   a signed download or upload waits); such an entry reads its answers as XML (`http.xml`), whose every `result` but a
-  download's is an object of one key holding no `integer`, `number` or `boolean` (XML is text), whose paging is `cursor`, `nextUrl` or
+  download's and a `HEAD`'s is an object of one key holding no `number` (XML is text: an `integer` or a `boolean` is read
+  only in its canonical form), whose paging is `cursor`, `nextUrl` or
   `linkHeader` with no `more`, whose every `equals` is a string, and none of whose paths goes through a list index
   (`Contents.0.Key`: a list of one is one element);
 - names in each template only what that place allows;
