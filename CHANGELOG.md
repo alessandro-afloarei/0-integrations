@@ -63,9 +63,11 @@ Nothing here is released yet.
 - Lexware Office, Constant Contact and Deel send their client credentials raw; Linear and Plain check their
   deliveries' age; Breezy HR verifies its webhook.
 - New: Checkr's deauthorize ends a connection's link to the app (`revokeGrant`).
-- Fix: `guardedFetch` closes an answer's connection when its body is cancelled while a read waits on it, as the
-  platform's `fetch` does. Before, a body that had stalled and was then cancelled (a download the caller stops reading,
-  a JSON error body the HTTP dependency stops reading at its timeout) kept its socket open.
+- Fix: `guardedFetch` closes an answer's connection when its body is cancelled, a read pending or not, and stops the
+  request's upload when it is unfinished, as the platform's `fetch` does; an answer read to its end before its upload
+  finished stops that upload too. Before, a body that had stalled and was then cancelled (a download the caller stops
+  reading, a JSON error body the HTTP dependency stops reading at its timeout) kept its socket open, and an upload
+  refused before its end (a 413, a 401) whose whole answer had arrived kept its socket and its upload pending.
 - Fix: an answer's text skips one leading byte order mark, on a 2xx, an error and the body a retry rule reads alike,
   so a rule reading a marked body holds as on the answer; a body that opens with two marks is refused on each (a 2xx
   one was read).

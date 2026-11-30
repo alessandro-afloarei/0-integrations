@@ -267,6 +267,48 @@ describe('guardedFetch is fetch for what the engine sends', () => {
       expect([response.status, hits]).toEqual([status, 1]);
     });
 
+  // The server answers 413 whole on the request's first bytes and reads no more of it, so the upload stays unwritten:
+  // Node writes no more of an upload once a whole answer has arrived. After the caller let go, the server reads again,
+  // and a connection the client closed ends at once; one still open would take the rest of the upload instead.
+  test.each([
+    ['of a stated length', 'read whole, its end not yet seen, then cancelled'],
+    ['of a stated length', 'read to its end'],
+    ['read before it is sent', 'read whole, its end not yet seen, then cancelled'],
+    ['read before it is sent', 'read to its end'],
+  ] as const)('an upload %s answered 413 whole before its end, the answer %s, closes its connection and cancels its source', async (upload, read) => {
+    let refused: Socket | undefined;
+    const refusing = createServer(socket => {
+      socket.once('data', () => { socket.write('HTTP/1.1 413 Too Large\r\ncontent-length: 7\r\n\r\nrefused'); socket.pause(); refused = socket; });
+    });
+    refusing.listen(0, '127.0.0.1');
+    await once(refusing, 'listening');
+    const sized = upload === 'of a stated length';
+    let pulled = 0;
+    let cancelled = false;
+    const body = sized ? new ReadableStream<Uint8Array>({
+      pull(controller) { if (pulled++ === 1024) controller.close(); else controller.enqueue(new Uint8Array(64 * 1024)); },
+      cancel() { cancelled = true; },
+    }) : new Uint8Array(16 * MIB);
+    try {
+      const response = await guardedFetch(new Request(`https://stand-in.test:${String((refusing.address() as AddressInfo).port)}/upload`,
+        { method: 'POST', body, duplex: 'half', ...(sized ? { headers: { 'content-length': String(64 * MIB) } } : {}) }));
+      await settled(); // the whole answer has arrived
+      const reader = response.body?.getReader();
+      let text = '';
+      while (text.length < 7) text += Buffer.from((await reader?.read())?.value ?? []).toString();
+      if (read === 'read to its end') expect((await reader?.read())?.done).toBe(true);
+      else { await settled(); await reader?.cancel(); }
+      await settled();
+      const closing = new Promise(resolve => { refused?.once('close', () => { resolve('closed'); }); });
+      refused?.resume();
+      const outcome = await Promise.race([closing, new Promise(resolve => { setTimeout(() => { resolve('open'); }, 500); })]);
+      expect({ status: response.status, text, outcome, sourceCancelled: cancelled }).toEqual({ status: 413, text: 'refused', outcome: 'closed', sourceCancelled: sized });
+    } finally {
+      refused?.destroy();
+      refusing.close();
+    }
+  });
+
   test('a Request, as ky sends one, with a JSON body', async () => {
     answer = (request, response, body) => { response.end(`${request.method ?? ''} ${request.url ?? ''} ${body}`); };
     const response = await guardedFetch(new Request(`${at}/items`, { method: 'PUT', body: JSON.stringify({ a: 1 }) }));
