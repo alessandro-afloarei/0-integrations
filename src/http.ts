@@ -546,13 +546,13 @@ export function createClient(entry: Entry, input: HttpOptions, beforeSave = fals
     const signs = sign === undefined ? [] : [({ request }: { request: Request }) => {
       for (const [name, value] of sign(request.method, new URL(request.url), request.headers)) request.headers.set(name, value);
     }];
-    // A download's 2xx, and any answer of an XML entry, is kept here as the transport answered it, and ky is handed a
-    // bodiless copy of its status and headers: ky passes every response it gets to its hook as a clone, a tee of its
-    // body. A JSON entry's other answers go to ky as they are, so the hook below decides its retry. An XML answer's body
-    // is read once (`answered`), by whichever of the retry and the answer asks first, within one timeout and the bound,
-    // and both read that one result. A kept answer is handed to the caller, read or cancelled, on every path: one that
-    // arrives once this hop has ended (after its timeout or the caller's abort), and one this hop leaves for an error or
-    // another attempt, has its body cancelled, never left open.
+    // A download's 2xx, and any answer of an XML entry or to a HEAD, is kept here as the transport answered it, and ky is
+    // handed a bodiless copy of its status and headers: ky passes every response it gets to its hook as a clone, a tee of
+    // its body. A JSON entry's other answers but a HEAD's go to ky as they are, so the hook below decides its retry. An
+    // XML answer's body is read once (`answered`), by whichever of the retry and the answer asks first, within one timeout
+    // and the bound, and both read that one result. A kept answer is handed to the caller, read or cancelled, on every
+    // path: one that arrives once this hop has ended (after its timeout or the caller's abort), and one this hop leaves
+    // for an error or another attempt, has its body cancelled, never left open.
     let kept: Response | undefined;
     let reading: Promise<string | null | undefined> | undefined;
     let sent: Parameters<typeof globalThis.fetch> | undefined;
@@ -566,11 +566,12 @@ export function createClient(entry: Entry, input: HttpOptions, beforeSave = fals
     const keeping: typeof globalThis.fetch = async (...args) => {
       const answer = await fetch(...args) as Response | null | undefined;
       if (typeof answer !== 'object' || answer === null) throw new ProviderHttpError('invalid_response', null);
-      if (!xml && (answer.status < 200 || answer.status > 299)) return answer;
+      if (!xml && method !== 'HEAD' && (answer.status < 200 || answer.status > 299)) return answer;
       release();
       kept = answer;
       sent = args;
-      if (ended) release();
+      // An answer to a HEAD is never read, whatever the app's fetch answered: its body is cancelled at once.
+      if (ended || method === 'HEAD') release();
       // ky is always handed a Response the engine made, never the app's object, whose `clone()` or `body` could hand it a
       // stream to tee. A `Response.error()`, whose status 0 no copy can carry, is handed a fresh one; any other answer no
       // copy can be made of (a status or headers no Response holds) is no answer. An app's getter that throws, throws as
@@ -586,7 +587,7 @@ export function createClient(entry: Entry, input: HttpOptions, beforeSave = fals
     try {
       const pending = ky(url, {
         // Redirects are followed by `follow`, which never sends the credential to another host.
-        method, headers, timeout: timeoutMs, fetch: download || xml ? keeping : fetch, redirect: 'manual', throwHttpErrors: !xml,
+        method, headers, timeout: timeoutMs, fetch: download || xml || method === 'HEAD' ? keeping : fetch, redirect: 'manual', throwHttpErrors: !xml,
         ...(signal ? { signal } : {}),
         ...(body !== undefined ? { body } : {}),
         // A status is retried by the hook below; ky retries only a network failure, after the backoff, on the request's

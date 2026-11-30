@@ -1483,6 +1483,23 @@ test('a HEAD whose header is no canonical integer or boolean, or lacks a require
   await expect(headOf({}, 404).get.objects.get({ key: 'a' })).resolves.toBeNull();
 });
 
+test("a HEAD answered a body by an app's fetch never reads it: a 2xx reads its headers, an error is classified by its status, a rule on the body never holds", async () => {
+  const errors = { failed: { path: 'E.ok', equals: 'no' }, rules: [{ when: { path: 'E.code', equals: 'from_body' }, code: 'unavailable' }] } as const;
+  for (const xmlEntry of [false, true]) {
+    const entry = { id: 'bodied', name: 'Bodied', auth: [{ kind: 'key' }], http: { baseUrl: BASE, xml: xmlEntry }, errors,
+      operations: { 'objects.get': { method: 'HEAD', path: '/o', result: { 'content-length': 'integer' } } } } as Entry;
+    for (const [status, outcome] of [[200, { 'content-length': 7 }], [400, 'request_failed']] as const) {
+      let pulls = 0;
+      const text = xmlEntry ? '<E><ok>no</ok><code>from_body</code></E>' : '{"E":{"ok":"no","code":"from_body"}}';
+      const body = new ReadableStream({ pull(controller) { pulls += 1; controller.enqueue(new TextEncoder().encode(text)); controller.close(); } }, { highWaterMark: 0 });
+      const { fetch } = fakeFetch([{ url: /https:/, respond: () => new Response(body, { status, headers: { 'content-length': '7' } }) }]);
+      const call = (client(entry, { token: 'k', fetch }) as unknown as { objects: { get: () => Promise<unknown> } }).objects.get();
+      await (typeof outcome === 'string' ? expect(call).rejects.toMatchObject({ code: outcome }) : expect(call).resolves.toEqual(outcome));
+      expect(pulls, `${String(xmlEntry)} ${String(status)}`).toBe(0);
+    }
+  }
+});
+
 test("a JSON entry's text declared an integer or a boolean is still refused: only XML text and a HEAD's headers are read as one", async () => {
   const counted = defineProvider({ id: 'counted', name: 'Counted', auth: [{ kind: 'key' }], http: { baseUrl: BASE },
     operations: { 'a.get': { path: '/a', result: { n: 'integer', ok: 'boolean' } } } });
