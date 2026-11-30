@@ -95,7 +95,7 @@ export const isRead = (op: Operation) => (op.kind === undefined ? !('graphql' in
  * `records`, `json`, `multipart`, or `body` or `form` parameter. */
 export const headPlaced = (op: Operation) => !('method' in op && op.method === 'HEAD') || (!('graphql' in op) && op.paging === undefined && op.records === undefined
   && op.json === undefined && op.multipart === undefined && !Object.values(op.params ?? {}).some(param => param.in === 'body' || param.in === 'form')
-  && typeof op.result === 'object' && op.result !== null && !Array.isArray(op.result) && Object.entries(op.result)
+  && typeof op.result === 'object' && (op.result as unknown) !== null && !Array.isArray(op.result) && Object.entries(op.result)
   .every(([key, leaf]) => /^[a-z0-9-]+\??$/u.test(key) && key.replace(/\?$/u, '') !== 'set-cookie' && ['string', 'integer', 'boolean'].includes(leaf as string)));
 
 /** Whether a request's `json` has a place: a path request that is no GET, with no body or form parameter. */
