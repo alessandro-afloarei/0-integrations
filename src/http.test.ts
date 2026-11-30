@@ -1271,20 +1271,24 @@ describe('a typed host may carry a port and a path prefix: `name[:port][/segment
 
   test('a redirect to the same name on another port is another origin: never followed with the credential', async () => {
     const fake = fakeFetch([{ url: /https:/, respond: () => new Response(null, { status: 302, headers: { location: 'https://gitlab.example.test/api/v4/user' } }) }]);
-    const client = createClient(gitlab, { token: () => Promise.resolve('t'), values: { host: 'gitlab.example.test:2443' }, fetch: fake.fetch });
+    const token = vi.fn<() => Promise<string>>().mockResolvedValue('t');
+    const client = createClient(gitlab, { token, values: { host: 'gitlab.example.test:2443' }, fetch: fake.fetch });
     await expect(client.json('/user')).rejects.toMatchObject({ code: 'request_failed', status: 302 });
-    expect(fake.calls.map(call => call.url)).toEqual(['https://gitlab.example.test:2443/api/v4/user']);
+    expect({ tokenReads: token.mock.calls.length, requests: fake.calls.map(call => call.url) })
+      .toEqual({ tokenReads: 1, requests: ['https://gitlab.example.test:2443/api/v4/user'] });
   });
 
   test.each(['https://h.example.test:8443/api/items?page=2', 'https://h.example.test/kit/api/items?page=2', 'https://h.example.test:2443/api/items?page=2',
     'https://h.example.test:2443/other/api/items?page=2', '/api/items?page=2'])(
     'a next link %j on another port or outside the prefix is next_link_foreign, never a request', async link => {
       const fake = fakeFetch([{ url: /https:/, respond: () => Response.json({ items: ['a'], next: link }) }]);
-      const api = client(site, { token: 't', values: { host: 'h.example.test:2443/kit' }, fetch: fake.fetch });
+      const token = vi.fn<() => Promise<string>>().mockResolvedValue('t');
+      const api = client(site, { token, values: { host: 'h.example.test:2443/kit' }, fetch: fake.fetch });
       const read: string[] = [];
       await expect((async () => { for await (const item of api.items.list()) read.push(item); })())
         .rejects.toMatchObject({ code: 'invalid_response', detail: 'next_link_foreign' });
-      expect([read, fake.calls.map(call => call.url)]).toEqual([[], ['https://h.example.test:2443/kit/api/items']]);
+      expect({ read, tokenReads: token.mock.calls.length, requests: fake.calls.map(call => call.url) })
+        .toEqual({ read: [], tokenReads: 1, requests: ['https://h.example.test:2443/kit/api/items'] });
     });
 
   test('a next link on the ported origin, under the prefix, is followed', async () => {
