@@ -1,5 +1,6 @@
-import { expect, test } from 'vitest';
-import { fill, holds, placeholders, readPath } from './rules.js';
+import { describe, expect, test } from 'vitest';
+import { defineProvider, type Entry } from './catalogue.js';
+import { fill, holds, hostSplit, hostValue, placeholders, readPath } from './rules.js';
 
 test('readPath tries the whole rest as one key first, then descends', () => {
   expect(readPath({ '@odata.nextLink': 'x' }, '@odata.nextLink')).toBe('x');
@@ -46,4 +47,34 @@ test('holds reads every stated part', () => {
   expect(holds({ status: 403 }, answer(401, {}))).toBe(false);
   expect(holds({ path: 'error.errors.0.reason', in: ['quotaExceeded'] }, answer(403, { error: { errors: [{ reason: 'quotaExceeded' }] } }))).toBe(true);
   expect(holds({ path: 'message', startsWith: 'V3 API access' }, answer(403, { message: 'V3 API access is not enabled' }))).toBe(true);
+});
+
+describe('a paired host: a chosen field names another whole host its choice fills', () => {
+  /** Clover's shape: the authorize URL on the sign-in host, the token and the base on the API host, one choice for both. */
+  const regions = { 'api.k.test': 'www.k.test', 'api.eu.k.test': 'www.eu.k.test' };
+  const paired = defineProvider({ id: 'paired', name: 'Paired', scopes: { default: [] },
+    fields: [{ name: 'apiHost', title: 'Region', choices: ['api.k.test', 'api.eu.k.test'], default: 'api.k.test', hosts: { webHost: regions } }],
+    auth: [{ kind: 'oauth2', authorizeUrl: 'https://{webHost}/authorize', tokenUrl: 'https://{apiHost}/token' }],
+    http: { baseUrl: 'https://{apiHost}/v3', host: ['api.k.test', 'api.eu.k.test', 'www.k.test', 'www.eu.k.test'] } });
+
+  test("hostValue reads a paired host from the record under the field's value, once that value is exactly one of the choices, never from its own name", () => {
+    expect(hostValue(paired, 'webHost', { apiHost: 'api.eu.k.test' })).toBe('www.eu.k.test');
+    expect(hostValue(paired, 'apiHost', { apiHost: 'api.eu.k.test' })).toBe('api.eu.k.test');
+    expect(hostValue(paired, 'webHost', { webHost: 'evil.test' })).toBeUndefined();
+    for (const apiHost of ['API.EU.K.TEST', 'www.eu.k.test', 'evil.test', 'api.k.test.evil.test', 7]) {
+      expect(() => hostValue(paired, 'webHost', { apiHost })).toThrow(new TypeError('base_host_refused: paired'));
+    }
+    const holed = { ...paired, fields: [{ ...paired.fields[0], hosts: { webHost: { 'api.k.test': 'www.k.test' } } }] } as Entry;
+    expect(() => hostValue(holed, 'webHost', { apiHost: 'api.eu.k.test' })).toThrow(new TypeError('base_host_refused: paired'));
+  });
+
+  test('a paired host is a chosen host: beside the field it pairs with, no split; composed, or two fields choosing hosts, a split', () => {
+    expect(hostSplit(paired)).toBe(false);
+    expect(hostSplit({ ...paired, http: { ...paired.http, baseUrl: 'https://x.{webHost}/v3' } })).toBe(true);
+    const twoFields = { ...paired, fields: [{ ...paired.fields[0], hosts: undefined }, { name: 'webHost', title: 'Sign-in', choices: ['www.k.test', 'www.eu.k.test'] }] } as Entry;
+    expect(hostSplit(twoFields)).toBe(true);
+    const otherField = { ...paired, fields: [...paired.fields, { name: 'loginHost', title: 'Login', choices: ['login.k.test'] }],
+      auth: [{ ...paired.auth[0], tokenUrl: 'https://{loginHost}/token' }] } as Entry;
+    expect(hostSplit(otherField)).toBe(true);
+  });
 });

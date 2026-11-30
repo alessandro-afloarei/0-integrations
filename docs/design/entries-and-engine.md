@@ -191,7 +191,7 @@ Only `id`, `name`, `auth` and `http.baseUrl` are required. Everything else has a
 | `id`, `name` | Identity. | — |
 | `categories` | What the provider is for: one or two of a closed list, the first the main one. Every library entry has them. The list: `tasks`, `docs`, `chat`, `code`, `monitoring`, `crm`, `sales`, `mail`, `calendar`, `meetings`, `support`, `marketing`, `finance`, `hr`, `storage`, `ecommerce`, `phone`, `design`, `analytics`, `search`: a closed list of 20; a new value arrives with the first entry that needs it. | — |
 | `docs` | The provider's own page that states what the entry declares, https. Every library entry has one. | — |
-| `fields` | What the user enters to connect: `{ name, title, secret?, default?, help?, choices?, optional? }`. A connect screen is drawn from these. A plain field left out or blank takes its `default` in `startConnect` (an OAuth 2 start) and `finishConnect`, the only places a default is applied; `choices` lists every value it accepts, the `default` among them. A secret field has neither. An `optional` plain field (never beside a `default` or `choices`) left out or blank is kept as `''`, and its whole-value header is not sent. | none |
+| `fields` | What the user enters to connect: `{ name, title, secret?, default?, help?, choices?, optional?, hosts? }` (`hosts`: the other hosts a choice fills, below). A connect screen is drawn from these. A plain field left out or blank takes its `default` in `startConnect` (an OAuth 2 start) and `finishConnect`, the only places a default is applied; `choices` lists every value it accepts, the `default` among them. A secret field has neither. An `optional` plain field (never beside a `default` or `choices`) left out or blank is kept as `''`, and its whole-value header is not sent. | none |
 | `auth` | A list of sign-in alternatives (below). | — |
 | `scopes` | `{ default, requireGranted? }`. `requireGranted` refuses a grant that lacks a requested scope. | none |
 | `identify` | How to learn the account, and so also the credential check (below). | no check |
@@ -326,9 +326,9 @@ placeholder in its host needs no `http.host`. Jira's is the first: `baseUrl:
 - **A host chosen from a field's own list.** A placeholder that is a URL's whole host (`https://{name}`) and names a
   plain field with a list of `choices` is a *chosen* host: the entry wrote every host it may take. It is no typed host:
   beside fixed OAuth 2 URLs and a fixed token request URL, and beside the other URLs the same field fills, it is no
-  split (`hostSplit`); two different chosen fields are no split either. On each sign-in, at most one plain field with
-  `choices` fills a host, which the table checks: two would let a live sign-in pair with a sandbox base. An environment
-  that moves two hosts (a sign-in host and an API host) waits; the entry declares its live hosts. Beside an
+  split (`hostSplit`). On each sign-in, at most one plain field with `choices` fills a host: two would let a live
+  sign-in pair with a sandbox base, or one connection hold two regions' hosts, so two are `host_split`, on an app's own
+  entry too, and the table checks it. Beside an
   `http.bases` value, or composed into another host (`https://api.{region}.example.com`), it splits. Beside a host the
   token answer names it is no split: the token endpoint on the chosen host names the API host, and each is checked
   where it is used (Zoho's data centre: `tokenUrl: 'https://{accountsHost}/oauth/v2/token'`, `baseUrl:
@@ -347,6 +347,21 @@ placeholder in its host needs no `http.host`. Jira's is the first: `baseUrl:
     connection was issued on: an app stores the choice with the connection and passes its kept `values` back unchanged.
   - Its `http.host` holds a domain (a name, `*.` and a domain, or a list of those), never `'*'`, and each choice matches
     it; the table checks both.
+  - A chosen field may name, under `hosts`, other placeholders its choice fills: a paired host. Each is a record whose
+    keys are exactly the field's `choices`, each value a host name the entry wrote (lowercase, no port, no path, a
+    letter in its last label) that matches `http.host`.
+  - A paired name is no field and no `save` key; it fills only a URL's whole host (`https://{name}`), never a path, a
+    header, identify or a composed host. Its value is the record's entry for the field's value, read after that value
+    is checked to be exactly one of the choices; a `values` key of its name is `value_undeclared`.
+  - A paired host is a chosen host for the host-split rule, and its field still counts once: a connection's every host
+    (authorize, token, refresh, revoke, API) comes from ONE value, so the hosts it can reach are exactly the triples the
+    entry wrote, never their cross product. A named host equal to any choice or any paired value is
+    `base_host_refused`.
+  - A kept value switched to another choice is checked again on every send: the token a grant gave is never sent to
+    another region's host (refused before the token is read). Another region's host, or a choice in another case, is
+    no choice; another choice itself moves every host of the connection to that region together, since the engine
+    keeps no state and an app passes its kept `values` back unchanged. Clover's three regions are the first: `apiHost`
+    chooses `api.eu.clover.com`, and `hosts: { webHost: { … } }` names `www.eu.clover.com` for its authorize URL.
 - **A host the token answer names.** On an OAuth 2 sign-in alone (on a key or token sign-in it is a typed host), a
   placeholder that is the base's whole host (`https://{host}/…`) and names a `save` key whose value is one
   `tokenAnswer.*` path, and no field, is a *named* host: the token endpoint that issued the grant chose it (Wrike's

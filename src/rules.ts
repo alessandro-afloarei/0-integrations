@@ -206,10 +206,26 @@ export function hostSplit(entry: Entry): boolean {
   // One not well formed is kept whole: never equal to a host part, so it counts as another host.
   const hosts = declaredUrls(entry).map(url => hostPart(url) ?? url);
   const named = namedHosts(entry);
-  const chosen = (name: string) => Array.isArray(entry.fields?.find(field => field.name === name)?.choices); // the field filledBase reads
-  const typed = hosts.some(host => placeholders(host).some(name => !(Object.hasOwn(named, name) || chosen(name)) || host !== `https://{${name}}`));
+  // The field whose choice fills a host placeholder: the one pairing it, else the first of its name, with `choices`.
+  const chooser = (name: string) => pairing(entry, name) ?? [entry.fields?.find(field => field.name === name)].find(field => Array.isArray(field?.choices));
+  const typed = hosts.some(host => placeholders(host).some(name => !(Object.hasOwn(named, name) || chooser(name)) || host !== `https://{${name}}`));
   return (typed && (new Set(hosts).size > 1 || Object.keys(named).length > 0))
-    || (Object.keys(entry.http.bases ?? {}).length > 0 && hosts.some(host => placeholders(host).some(chosen)));
+    || (Object.keys(entry.http.bases ?? {}).length > 0 && hosts.some(host => placeholders(host).some(chooser)))
+    // Two fields choosing hosts would let one connection hold two regions' hosts.
+    || new Set(hosts.flatMap(host => placeholders(host).flatMap(name => chooser(name) ?? []))).size > 1;
+}
+
+/** The field with `choices` whose `hosts` pairs a placeholder with its choice. */
+const pairing = (entry: Entry, name: string) => entry.fields?.find(field => Array.isArray(field.choices) && Object.hasOwn(field.hosts ?? {}, name));
+/** A host placeholder's value: a paired host's, the record's entry for its field's value once that value is exactly one of
+ * the choices (else `base_host_refused`), never a value of its own name; any other's, the plain value. */
+export function hostValue(entry: Entry, name: string, values: Values): string | number | undefined {
+  const field = pairing(entry, name);
+  const value = plainValue(values, field?.name ?? name);
+  if (field === undefined || value === undefined) return value;
+  const record = field.hosts?.[name] ?? {};
+  if (typeof value !== 'string' || !field.choices?.includes(value) || !Object.hasOwn(record, value)) throw new TypeError(`base_host_refused: ${entry.id}`);
+  return record[value];
 }
 
 /** Every URL an entry declares: the base, `http.bases`, the OAuth 2 URLs (a revoke's too, RFC 7009's or the client's)

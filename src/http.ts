@@ -7,7 +7,7 @@ import { blockedHost, guardedFetch, refusal, refused } from './guard.js';
 import { backoffMs, classify, codeOf, declaredLimit, declaredWait, emptyAnswers, foreignAnswers, responseJson, retryPolicy, sentWith } from './http-response.js';
 import { decodings, normal } from './normal.js';
 import { retryAfterMs } from './retry-after.js';
-import { declaredUrls, fill, holds, hostPart, namedHosts, namesAppKey, optionalIn, parseJson, placeholders, plainFields, plainValue, readValues } from './rules.js';
+import { declaredUrls, fill, holds, hostPart, hostValue, namedHosts, namesAppKey, optionalIn, parseJson, placeholders, plainFields, plainValue, readValues } from './rules.js';
 import { canonicalize, sha256, signedHeaders } from './sigv4.js';
 import { readXml } from './xml.js';
 
@@ -328,7 +328,7 @@ export function filledBase(entry: Entry, values: Values, baseUrl = entry.http.ba
   const tail = baseUrl.slice(head.length);
   const invalid = (name: string) => new TypeError(`base_value_invalid: ${entry.id} {${name}}`);
   const filled = fill(head, name => {
-    const given = plainValue(values, name);
+    const given = hostValue(entry, name, values);
     const named = Object.hasOwn(namedHosts(entry), name);
     // A named host may be an https origin (Pipedrive's `api_domain`): its host, checked as a typed one, is the rest.
     const value = named && typeof given === 'string' ? /^https:\/\/([^/]*)\/?$/u.exec(given)?.[1] ?? given : given;
@@ -342,7 +342,8 @@ export function filledBase(entry: Entry, values: Values, baseUrl = entry.http.ba
     const port = Number(site?.[1] ?? 0);
     if (value !== undefined && (site === null ? !BASE_VALUE.test(String(value)) : port > 65535 || REFUSED_PORTS.has(port))) throw invalid(name);
     // A named host is never a host a field chooses (Zoho's accounts hosts): the access token never goes to a sign-in host.
-    if (value !== undefined && named && entry.fields?.some(field => field.choices?.some(choice => choice.toLowerCase() === String(value).toLowerCase()))) throw new TypeError(`base_host_refused: ${entry.id}`);
+    if (value !== undefined && named && entry.fields?.some(field => [...field.choices ?? [], ...Object.values(field.hosts ?? {}).flatMap(record => Object.values(record))]
+      .some(host => host.toLowerCase() === String(value).toLowerCase()))) throw new TypeError(`base_host_refused: ${entry.id}`);
     // On a signed entry a host value no field chooses is one lowercase DNS label (a bucket): a dot would reach another
     // host, and a capital another bucket, since the URL parser lowercases a host. Refused, never lowercased.
     if (value !== undefined && !Array.isArray(choices) && signsEach(entry) && !/^[a-z0-9-]+$/u.test(String(value))) throw invalid(name);

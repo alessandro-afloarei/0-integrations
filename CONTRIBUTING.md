@@ -233,7 +233,9 @@ entry:
   takes, and a secret field has neither; an `optional` field is plain, has neither, and is named only as a whole
   `http.headers` value (`'{orgId}'`), declared where the page says some accounts need the header and others do not; a
   host chosen from `choices` needs a domain in `http.host`, never `'*'`, and
-  at most one such field fills a host on each sign-in (an environment that moves two hosts declares its live ones), and
+  at most one such field fills a host on each sign-in (an environment that moves two hosts declares its live ones; a
+  region's sign-in host beside its API host is the field's `hosts`, a record keyed by exactly its choices, each a bare
+  host name, named only as a declared URL's whole host), and
   may stand beside the API host the token answer names (Zoho's data centre), never beside an `http.bases` value; an
   OAuth 2 sign-in's `send` is a header or Basic, never `query`, and names no secret field, and its `repeat` names
   `scope` (beside a non-empty `scopes.default` and `scopes.requireGranted`) and `redirect_uri`, each once, where the

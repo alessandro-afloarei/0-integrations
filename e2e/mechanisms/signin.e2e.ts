@@ -191,6 +191,42 @@ test("a chosen accounts host beside the API host the token answer names: each re
     ['POST', 'https://accounts.mech.eu.test/oauth/v2/token', undefined]]);
 });
 
+test("a region's sign-in host and API host chosen by one value: every request on that region's own pair, and a kept value moved to another region's host reaches no one, its token unread", async () => {
+  const cronofy = defineProvider({ id: 'mech', name: 'Mechanism', scopes: { default: ['read'] },
+    fields: [{ name: 'apiHost', title: 'Data centre', choices: ['api.mech.test', 'api-de.mech.test'], default: 'api.mech.test',
+      hosts: { appHost: { 'api.mech.test': 'app.mech.test', 'api-de.mech.test': 'app-de.mech.test' } } }],
+    auth: [{ kind: 'oauth2', authorizeUrl: 'https://{appHost}/oauth/authorize', tokenUrl: 'https://{apiHost}/oauth/token' }],
+    identify: { request: { path: '/me' }, id: 'id' },
+    http: { baseUrl: 'https://{apiHost}/v1', host: ['api.mech.test', 'api-de.mech.test', 'app.mech.test', 'app-de.mech.test'] } });
+  world.serve([
+    { url: 'https://app-de.mech.test/oauth/authorize', respond: () => new Response(null, { status: 302, headers: { location: 'https://app.mech.test/cb?code=c' } }) },
+    { url: 'https://api-de.mech.test/oauth/token', respond: () => Response.json({ access_token: 'de', refresh_token: 'de-r', expires_in: 3600 }) },
+    { url: url => url.hostname === 'api-de.mech.test', respond: request => (request.headers.get('authorization') === 'Bearer de'
+      ? Response.json({ id: 'acct' }) : Response.json({}, { status: 401 })) }]);
+  const begun = await startConnect(cronofy, { clientId: 'cid', redirectUri: 'https://app.mech.test/cb', state: 's', values: { apiHost: 'api-de.mech.test' } });
+  expect(new URL(begun.url).host).toBe('app-de.mech.test');
+  const consent = await world.fetch(begun.url, { redirect: 'manual' });
+  const code = new URL(consent.headers.get('location') ?? '').searchParams.get('code') ?? '';
+  const { values } = await finishConnect(cronofy, { client, code, codeVerifier: begun.codeVerifier, redirectUri: 'https://app.mech.test/cb', values: begun.values,
+    fetch: world.fetch, onRevokeFailed: () => undefined });
+  expect(values).toEqual({ apiHost: 'api-de.mech.test' });
+  await refreshGrant(cronofy, client, 'de-r', { values, fetch: world.fetch });
+  await apiClient(cronofy, { token: 'de', values, fetch: world.fetch }).request('/items');
+  expect(world.seen.map(call => [call.method, call.url])).toEqual([['GET', begun.url], ['POST', 'https://api-de.mech.test/oauth/token'],
+    ['GET', 'https://api-de.mech.test/v1/me'], ['POST', 'https://api-de.mech.test/oauth/token'], ['GET', 'https://api-de.mech.test/v1/items']]);
+  // The same grant's kept value moved to another region's host (its sign-in host), or the API host in capitals: refused
+  // before the token or the refresh token is read, and no socket opens.
+  const sent = world.seen.length;
+  let reads = 0;
+  for (const apiHost of ['app.mech.test', 'app-de.mech.test', 'API-DE.MECH.TEST']) {
+    await expect(apiClient(cronofy, { token: () => { reads += 1; return Promise.resolve('de'); }, values: { apiHost }, fetch: world.fetch }).request('/items'))
+      .rejects.toThrow(new TypeError('base_host_refused: mech'));
+    await expect(refreshGrant(cronofy, { clientId: 'cid', get clientSecret() { reads += 1; return 'shh'; } }, 'de-r', { values: { apiHost }, fetch: world.fetch }))
+      .rejects.toThrow(new TypeError('base_host_refused: mech'));
+  }
+  expect({ reads, requests: world.seen.length - sent }).toEqual({ reads: 0, requests: 0 });
+});
+
 test("the app's client id: one encoded segment of the authorize path, and a header on every call and hop, never on a token request", async () => {
   const pathed = defineProvider({ id: 'mech', name: 'Mechanism', scopes: { default: [] },
     auth: [{ kind: 'oauth2', authorizeUrl: 'https://auth.mech.test/authorize/{clientId}', tokenUrl, pkce: false },

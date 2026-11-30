@@ -154,6 +154,29 @@ const signedHead = defineProvider({ ...signed, operations: { 'objects.get': { me
 const ownHead = (op: object) => ({ ...keyed, paging: { c: { kind: 'cursor', next: 'n', send: { query: 'c' } } },
   operations: { 'o.get': { method: 'HEAD', path: '/o', result: { 'content-length': 'integer' }, ...op } } }) as Entry;
 
+/** One chosen field filling a region's two hosts: its own, the API's, and a paired one, the sign-in's (Clover's shape on
+ * OAuth 2, commercetools' on a token request). */
+const REGIONS = { 'api.paired.test': 'www.paired.test', 'api.eu.paired.test': 'www.eu.paired.test' } as const;
+const PAIRED_HOSTS = ['api.paired.test', 'api.eu.paired.test', 'www.paired.test', 'www.eu.paired.test'];
+const regionField = (pair: string, record: Readonly<Record<string, string>> = REGIONS) =>
+  ({ name: 'apiHost', title: 'Region', choices: ['api.paired.test', 'api.eu.paired.test'], default: 'api.paired.test', hosts: { [pair]: record } }) as const;
+const pairedOauth = defineProvider({ id: 'paired', name: 'Paired', scopes: { default: ['a'] }, fields: [regionField('webHost')],
+  auth: [{ kind: 'oauth2', authorizeUrl: 'https://{webHost}/authorize', tokenUrl: 'https://{apiHost}/token' }],
+  revoke: { url: 'https://{apiHost}/revoke', token: ['refresh', 'access'] }, http: { baseUrl: 'https://{apiHost}/v3', host: PAIRED_HOSTS },
+  identify: { request: { path: '/me' }, id: 'id' } });
+const pairedToken = defineProvider({ id: 'paired', name: 'Paired', fields: [regionField('authHost'), { name: 'clientSecret', title: 'Secret', secret: true }],
+  auth: [{ kind: 'token', request: { url: 'https://{authHost}/oauth/token', body: { secret: '{clientSecret}' } } }],
+  http: { baseUrl: 'https://{apiHost}', host: PAIRED_HOSTS }, identify: { request: { path: '/me' }, id: 'id' } });
+/** Beside a host the token answer names, which is never one of the region's hosts. */
+const pairedNamed = defineProvider({ ...pairedOauth, revoke: { request: { method: 'POST', path: '/revoke' } }, save: { apiDomain: 'tokenAnswer.api_domain' },
+  http: { ...pairedOauth.http, baseUrl: 'https://{apiDomain}/v3' } });
+/** An app's own entries: a record that lacks a choice, one whose host holds a port, and two fields that each choose a host. */
+const pairedHoled = { ...pairedOauth, fields: [regionField('webHost', { 'api.paired.test': 'www.paired.test' })] } as Entry;
+const pairedPorted = { ...pairedOauth, fields: [regionField('webHost', { ...REGIONS, 'api.paired.test': 'www.paired.test:8443' })] } as Entry;
+const twoChosen = { ...pairedOauth, fields: [{ ...regionField('webHost'), hosts: undefined },
+  { name: 'webHost', title: 'Sign-in region', choices: ['www.paired.test', 'www.eu.paired.test'] }] } as Entry;
+const PAIRED_REFUSED = /base_host_refused: paired/u;
+
 /** OAuth 2 entries whose URLs and headers name no `{clientId}`: no template sees a blank id, one of each kind of revoke. */
 const bareBase = { ...oauthBase, http: { baseUrl: oauthBase.http.baseUrl, host: oauthBase.http.host } } as const;
 const bare = defineProvider({ ...bareBase, auth: [oauthAuth], revoke: { url: 'https://{sub}.hosted.test/revoke', token: ['refresh', 'access'] } });
@@ -544,6 +567,37 @@ const cases: Case[] = [
     refused: PORT_REFUSED },
   { name: 'a token finish on a typed host given h:443', run: async w => finishConnect(typedToken, w.wrap({ secret: { password: 's' }, fetch: w.fetch, values: { server: 'h:443' } }, 'input')),
     refused: PORT_REFUSED },
+  { name: 'authorizeUrl with the chosen field set to another region\'s paired host', run: w => authorizeUrl(pairedOauth, w.wrap({ clientId: 'c', redirectUri: CB,
+    scopes: ['a'], state: 's', codeChallenge: 'c', values: { apiHost: 'www.eu.paired.test' } }, 'input')), refused: PAIRED_REFUSED },
+  { name: 'startConnect with the chosen field set to another region\'s paired host', run: async w => startConnect(pairedOauth, w.wrap({ clientId: 'c', redirectUri: CB,
+    state: 's', values: { apiHost: 'www.eu.paired.test' } }, 'input')), refused: /connect_field_invalid: apiHost/u },
+  { name: 'an OAuth finish given a paired host as a value', run: async w => finishConnect(pairedOauth, w.wrap({ client: { clientId: 'c', clientSecret: 's' }, code: 'k',
+    redirectUri: CB, codeVerifier: 'v', fetch: w.fetch, onRevokeFailed: () => undefined, values: { apiHost: 'api.paired.test', webHost: 'evil.test' } }, 'input')),
+  refused: /value_undeclared: paired webHost/u },
+  { name: 'exchangeCode given a paired host as a value', run: async w => exchangeCode(pairedOauth, w.wrap({ clientId: 'c', clientSecret: 's' }, 'client'),
+    w.wrap({ code: 'k', redirectUri: CB, codeVerifier: 'v', fetch: w.fetch, values: { apiHost: 'api.paired.test', webHost: 'evil.test' } }, 'input')),
+  refused: /value_undeclared: paired webHost/u },
+  { name: 'refreshGrant with the chosen field in another case', run: async w => refreshGrant(pairedOauth, w.wrap({ clientId: 'c', clientSecret: 's' }, 'client'), 'r',
+    w.wrap({ fetch: w.fetch, values: { apiHost: 'API.EU.PAIRED.TEST' } }, 'input')), refused: PAIRED_REFUSED },
+  { name: 'an RFC 7009 revoke with the chosen field in another case', run: async w => revokeGrant(pairedOauth, w.wrap({ accessToken: 'a', refreshToken: 'r',
+    client: { clientId: 'c', clientSecret: 's' }, fetch: w.fetch, values: { apiHost: 'API.EU.PAIRED.TEST' } }, 'input')), refused: PAIRED_REFUSED },
+  { name: 'a token request with the chosen field outside its choices', run: async w => requestToken(pairedToken, w.wrap({ secret: { clientSecret: 's' }, fetch: w.fetch,
+    values: { apiHost: 'api.other.test' } }, 'input')), refused: PAIRED_REFUSED },
+  { name: 'tokenSource with the chosen field outside its choices', run: async w => tokenSource(pairedToken, w.wrap({ secret: { clientSecret: 's' }, fetch: w.fetch,
+    values: { apiHost: 'www.paired.test' } }, 'input'))(), refused: PAIRED_REFUSED },
+  { name: 'a call with a kept choice beside a named host equal to a paired host', run: call(pairedNamed, { values: { apiHost: 'api.paired.test', apiDomain: 'www.eu.paired.test' } }),
+    refused: PAIRED_REFUSED },
+  { name: "authorizeUrl on an app's entry whose paired record lacks the choice", run: w => authorizeUrl(pairedHoled, w.wrap({ clientId: 'c', redirectUri: CB,
+    scopes: ['a'], state: 's', codeChallenge: 'c', values: { apiHost: 'api.eu.paired.test' } }, 'input')), refused: PAIRED_REFUSED },
+  { name: "an OAuth finish on an app's entry whose paired host holds a port", run: async w => finishConnect(pairedPorted, w.wrap({ client: { clientId: 'c', clientSecret: 's' },
+    code: 'k', redirectUri: CB, codeVerifier: 'v', fetch: w.fetch, onRevokeFailed: () => undefined, values: { apiHost: 'api.paired.test' } }, 'input')),
+  refused: /base_value_invalid: paired \{webHost\}/u },
+  { name: "refreshGrant on an app's entry with two fields that each choose a host", run: async w => refreshGrant(twoChosen, w.wrap({ clientId: 'c', clientSecret: 's' }, 'client'), 'r',
+    w.wrap({ fetch: w.fetch, values: { apiHost: 'api.paired.test', webHost: 'www.paired.test' } }, 'input')), refused: /host_split: paired/u },
+  { name: 'a call, a refresh and a connect on a paired region', run: async w => {
+    await finishConnect(pairedOauth, w.wrap({ client: { clientId: 'c', clientSecret: 's' }, code: 'k', redirectUri: CB, codeVerifier: 'v', fetch: w.fetch,
+      onRevokeFailed: () => undefined, values: { apiHost: 'api.eu.paired.test' } }, 'input'));
+  } },
 ];
 
 describe('every public entry point takes its caller\'s options apart once, at its top', () => {
