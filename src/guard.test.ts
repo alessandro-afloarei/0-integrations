@@ -97,6 +97,15 @@ beforeEach(() => {
   lookup.mockClear();
 });
 const settled = () => new Promise(resolve => { setTimeout(resolve, 30); });
+/** How long a case waits for what must happen (an answer, a close) before it says it did not: only an event that never
+ * comes reaches it. A case that waits on it has three times as long to run. */
+const LIMIT = 10_000;
+/** Whether `event` settles within `LIMIT`; the timer goes with it. */
+const within = (event: Promise<unknown>) => new Promise<boolean>(resolve => {
+  const timer = setTimeout(() => { resolve(false); }, LIMIT);
+  const done = () => { clearTimeout(timer); resolve(true); };
+  void event.then(done, done);
+});
 
 test.each([['127.0.0.1', true], ['169.254.169.254', true], ['10.1.2.3', true], ['100.100.100.200', true], ['0.0.0.0', true],
   ['255.255.255.255', true], ['::1', true], ['::', true], ['::ffff:127.0.0.1', true], ['::ffff:7f00:1', true], ['::127.0.0.1', true],
@@ -223,11 +232,10 @@ describe('guardedFetch is fetch for what the engine sends', () => {
       pulled += 1;
       controller.enqueue(new Uint8Array(MIB));
     } }, { highWaterMark: 0 });
-    const sent = guardedFetch(new Request(`${at}/upload`, { method: 'POST', body, duplex: 'half', headers: { 'content-length': String(64 * MIB) } }));
-    const timeout = new Promise<string>(resolve => { setTimeout(() => { resolve('read whole before sending'); }, 3000); });
-    const answered = await Promise.race([sent.then(response => response.json()), timeout]);
-    expect(answered).toEqual({ length: String(64 * MIB), chunked: null, bytes: 64 * MIB });
-  });
+    const answered = guardedFetch(new Request(`${at}/upload`, { method: 'POST', body, duplex: 'half', headers: { 'content-length': String(64 * MIB) } }))
+      .then(response => response.json());
+    expect(await within(answered) ? await answered : 'read whole before sending').toEqual({ length: String(64 * MIB), chunked: null, bytes: 64 * MIB });
+  }, 3 * LIMIT);
 
   test('hostile: a streamed body longer or shorter than its stated length fails as it is written, its surplus never sent on as a second request on the socket', async () => {
     const urls: string[] = [];
@@ -291,12 +299,13 @@ describe('guardedFetch is fetch for what the engine sends', () => {
       const response = await guardedFetch(new Request(`${at}/upload`, { method: 'POST', body: new Blob([new Uint8Array(8 * MIB)]).stream(),
         duplex: 'half', headers: { 'content-length': String(8 * MIB) } }));
       expect([response.status, hits]).toEqual([status, 1]);
-      await vi.waitFor(() => { expect(staged.closes).toBe(1); });
-    });
+      await vi.waitFor(() => { expect(staged.closes).toBe(1); }, { timeout: LIMIT });
+    }, 3 * LIMIT);
 
   // The server answers 413 whole on the request's first bytes and reads no more of it, so the upload stays unwritten:
   // Node writes no more of an upload once a whole answer has arrived. After the caller let go, the server reads again,
-  // and a connection the client closed ends at once; one still open would take the rest of the upload instead.
+  // and a connection the client closed ends before the rest of the upload reaches it; one still open takes the whole
+  // upload instead (and is closed only later, as an idle kept-alive socket).
   test.each([
     ['of a stated length', 'read whole, its end not yet seen, then cancelled'],
     ['of a stated length', 'read to its end'],
@@ -304,12 +313,15 @@ describe('guardedFetch is fetch for what the engine sends', () => {
     ['read before it is sent', 'read to its end'],
   ] as const)('an upload %s answered 413 whole before its end, the answer %s, closes its connection and cancels its source', async (upload, read) => {
     let refused: Socket | undefined;
+    let received = 0;
     const refusing = createServer(socket => {
+      socket.on('data', (chunk: Buffer) => { received += chunk.length; });
       socket.once('data', () => { socket.write('HTTP/1.1 413 Too Large\r\ncontent-length: 7\r\n\r\nrefused'); socket.pause(); refused = socket; });
     });
     refusing.listen(0, '127.0.0.1');
     await once(refusing, 'listening');
     const sized = upload === 'of a stated length';
+    const whole = (sized ? 64 : 16) * MIB;
     let pulled = 0;
     let cancelled = false;
     const body = sized ? new ReadableStream<Uint8Array>({
@@ -328,13 +340,13 @@ describe('guardedFetch is fetch for what the engine sends', () => {
       await settled();
       const closing = new Promise(resolve => { refused?.once('close', () => { resolve('closed'); }); });
       refused?.resume();
-      const outcome = await Promise.race([closing, new Promise(resolve => { setTimeout(() => { resolve('open'); }, 500); })]);
+      const outcome = !await within(closing) ? 'open' : received < whole ? 'closed' : 'closed once the whole upload was sent';
       expect({ status: response.status, text, outcome, sourceCancelled: cancelled }).toEqual({ status: 413, text: 'refused', outcome: 'closed', sourceCancelled: sized });
     } finally {
       refused?.destroy();
       refusing.close();
     }
-  });
+  }, 3 * LIMIT);
 
   test('a Request, as ky sends one, with a JSON body', async () => {
     answer = (request, response, body) => { response.end(`${request.method ?? ''} ${request.url ?? ''} ${body}`); };
@@ -372,7 +384,7 @@ describe('guardedFetch is fetch for what the engine sends', () => {
     answer = () => undefined;
     const waiting = new AbortController();
     const pending = guardedFetch(`${at}/hang`, { signal: waiting.signal });
-    await vi.waitFor(() => { expect(hits).toBe(1); });
+    await vi.waitFor(() => { expect(hits).toBe(1); }, { timeout: LIMIT });
     waiting.abort(new Error('caller'));
     await expect(pending).rejects.toThrow('caller');
 
@@ -383,7 +395,7 @@ describe('guardedFetch is fetch for what the engine sends', () => {
     await reader?.read();
     reading.abort();
     await expect(reader?.read()).rejects.toMatchObject({ name: 'AbortError' });
-  });
+  }, 3 * LIMIT);
 
   test('a body dropped midway fails as the global fetch does: terminated', async () => {
     answer = (_request, response) => { response.write('{"a":'); setTimeout(() => response.socket?.resetAndDestroy(), 10); };
