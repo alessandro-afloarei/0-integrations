@@ -13,7 +13,7 @@ export const backblazeb2 = defineProvider({
     { name: 'bucket', title: 'Bucket', help: "The bucket's name. A name holding a dot (.) cannot connect." },
     { name: 'accessKeyId', title: 'Key ID', help: 'The keyID of an application key. The master application key does not work here.' },
     { name: 'secretAccessKey', title: 'Application key', secret: true,
-      help: "Its applicationKey. The app lists file names and their details, and reads a file's metadata. In the web console, allow the key this bucket alone, with no file name prefix (a key held to a prefix cannot connect), and choose Read Only (the console offers only Read and Write, Read Only or Write Only). Backblaze does not list what Read Only allows, so expect it to download every file in the bucket too. A key that can only list file names (listFiles) can be made only with Backblaze's b2_create_key call, and is refused (403 Forbidden) when it reads a file's metadata (objects.get), which needs readFiles. readFiles lets a key download every file in the bucket and read each file's access control list (ACL), and writeFiles and deleteFiles upload and delete them." }],
+      help: "Its applicationKey. The app lists file names and their details, reads a file's metadata and downloads a file. Allow the key this bucket alone, with no file name prefix (a key held to a prefix cannot connect). The narrowest key can only list file names (listFiles), and can be made only with Backblaze's b2_create_key call. Reading a file's metadata (objects.get) or downloading a file (objects.download) also needs readFiles, and is refused (403 Forbidden) without it. readFiles lets a key do both for every file in the bucket and read each file's access control list (ACL), and writeFiles and deleteFiles upload and delete files. In the web console, choose Read Only (it offers only Read and Write, Read Only or Write Only); Backblaze does not list what Read Only allows, so expect it to download every file in the bucket too." }],
   auth: [{ kind: 'key', send: { sigv4: { accessKey: '{accessKeyId}', region: '{region}', service: 's3' } } }],
   http: { baseUrl: 'https://{bucket}.s3.{region}.backblazeb2.com', host: '*.backblazeb2.com', xml: true, retry: {} },
   identify: { request: { path: '/', query: { 'list-type': '2', 'max-keys': '1' } } },
@@ -33,5 +33,10 @@ export const backblazeb2 = defineProvider({
     'objects.get': { docs: 'https://www.backblaze.com/apidocs/s3-head-object', method: 'HEAD', path: '/{key}', notFound: 'null',
       params: { key: { in: 'path', type: 'string', required: true, segments: true, description: "The object's key, each `/` in it kept." } },
       result: { 'content-length': 'integer', 'content-type?': 'string', 'etag?': 'string', 'last-modified?': 'string' } },
+    // Get Object, on readFiles. Its page's URL is path style; the bucket in the host is the same call (the call page
+    // above). A missing object is 404 (the status table), a download's `not_found`. No range, condition, version,
+    // `response-*` or Live Read value is sent.
+    'objects.download': { docs: 'https://www.backblaze.com/apidocs/s3-get-object', path: '/{key}', result: 'bytes',
+      params: { key: { in: 'path', type: 'string', required: true, segments: true, description: "The object's key, each `/` in it kept." } } },
   },
 });
