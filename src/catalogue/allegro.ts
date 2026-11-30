@@ -24,10 +24,17 @@ export const allegro = defineProvider({
   http: { baseUrl: 'https://api.allegro.pl', headers: { accept: 'application/vnd.allegro.public.v1+json' }, retry: { defaultWaitMs: 60_000 } },
   identify: { request: { path: '/me' }, id: 'id', name: 'login' },
   errors: { detail: 'errors.0.code' },
-  paging: { offers: { kind: 'offset', send: { query: 'offset' }, list: 'offers', total: { entries: 'totalCount' } } },
+  paging: {
+    offers: { kind: 'offset', send: { query: 'offset' }, list: 'offers', total: { entries: 'totalCount' } },
+    checkoutForms: { kind: 'offset', send: { query: 'offset' }, list: 'checkoutForms', total: { entries: 'totalCount' } },
+  },
   operations: {
-    // The orders list is not declared: its records are under `checkoutForms`, and a result key naming a checkout is
-    // refused here. One order is read by its id.
+    // The seller's orders of the last 12 months, newest bought first; offset and limit together stop at 10,000:
+    // https://developer.allegro.pl/tutorials/jak-obslugiwac-zamowienia-GRaj0qyvwtR
+    'checkoutForms.list': { docs: `${ref}#operation/getListOfOrdersUsingGET`, path: '/order/checkout-forms', paging: 'checkoutForms',
+      records: 'checkoutForms',
+      params: { limit: { in: 'query', type: 'integer', description: 'How many orders a page holds, 1 to 100 (100 by default).' } },
+      result: { checkoutForms: [checkoutForm] } },
     'checkoutForms.get': { docs: `${ref}#operation/getOrdersDetailsUsingGET`, path: '/order/checkout-forms/{id}',
       params: { id: { in: 'path', type: 'string', required: true } }, result: checkoutForm },
     'offers.list': { docs: `${ref}#operation/searchOffersUsingGET`, path: '/sale/offers', paging: 'offers', records: 'offers',
