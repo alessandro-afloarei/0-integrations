@@ -13,6 +13,9 @@ Nothing here is released yet.
 - New: `hosts` on a chosen field: a region's sign-in host and API host chosen together by one value, never mixed.
   Clover connects in Europe and Latin America. An app's own entry with two fields that each choose a host is refused,
   `host_split`.
+- New: a typed host under the provider's own domain may stand beside a fixed sign-in host or API host, when the one
+  typed value fills every typed host and no fixed host's token reaches a typed one. Kustomer's OAuth 2 connects as its
+  own entry.
 - Breaking: every answer but a download is read once and bounded: 256 MiB for a JSON 2xx, 10 MiB for an XML 2xx and
   every error body; past it a 2xx is `invalid_response` and an error is classified by its status and headers alone. An
   error body a retry reads is the one the answer reads, within one timeout.
