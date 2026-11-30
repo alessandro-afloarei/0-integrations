@@ -661,9 +661,9 @@ export function createClient(entry: Entry, input: HttpOptions, beforeSave = fals
     } catch (error) {
       if (error instanceof HTTPError) {
         // An XML entry's errors are never thrown (`throwHttpErrors`): one here is an app's fetch's, whose data, parsed or
-        // text, is no body the engine read. Classified by its status alone.
+        // text, is no body the engine read. Classified by its status and headers alone, as a HEAD's error always is.
         return { status: error.response.status, headers: error.response.headers,
-          data: xml ? undefined : typeof error.data === 'string' ? parse(error.data) : error.data };
+          data: xml || method === 'HEAD' ? undefined : typeof error.data === 'string' ? parse(error.data) : error.data };
       }
       if (isNetworkError(error) || isTimeoutError(error) || signal?.aborted) throw new ProviderHttpError('unavailable', null);
       throw error;

@@ -1556,3 +1556,18 @@ test('a records list is optional or required as its declared key reads it, a key
   expect(await sparseWalk('a.items', { 'a.items': [{ id: 'string' }], 'a?': { 'items?': [{ id: 'string' }] }, 'nextPageToken?': 'string' }, 'cursor',
     [['t', { 'a.items': [{ id: 'a' }] }], [undefined, { a: {} }]])).toEqual([[{ id: 'a' }], expect.objectContaining({ code: 'invalid_response' }), 2]);
 });
+
+test("a HEAD's error is classified by its status and headers, never a body: a header rule holds, a body rule never does, the error thrown or answered", async () => {
+  const entry = { id: 'ruled', name: 'Ruled', auth: [{ kind: 'key' }], http: { baseUrl: BASE },
+    errors: { rules: [{ when: { header: 'x-why', equals: 'slow' }, code: 'rate_limited' }, { when: { path: 'E.code', equals: 'from_body' }, code: 'unavailable' }] },
+    operations: { 'objects.get': { method: 'HEAD', path: '/o', result: { 'content-length': 'integer' } } } } as Entry;
+  const thrown = (headers: Record<string, string>): typeof fetch => (input, init) => {
+    const error = new HTTPError(new Response(null, { status: 400, headers }), new Request(input, init), {} as never);
+    return Promise.reject(Object.assign(error, { data: { E: { code: 'from_body' } } }));
+  };
+  const answered = (headers: Record<string, string>) => fakeFetch([{ url: /https:/, respond: () => Response.json({ E: { code: 'from_body' } }, { status: 400, headers }) }]).fetch;
+  for (const [fetch, code] of [[thrown({}), 'request_failed'], [thrown({ 'x-why': 'slow' }), 'rate_limited'],
+    [answered({}), 'request_failed'], [answered({ 'x-why': 'slow' }), 'rate_limited']] as const) {
+    await expect((client(entry, { token: 'k', fetch }) as unknown as { objects: { get: () => Promise<unknown> } }).objects.get()).rejects.toMatchObject({ code, status: 400 });
+  }
+});

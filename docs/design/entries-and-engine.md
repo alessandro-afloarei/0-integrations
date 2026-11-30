@@ -1043,8 +1043,8 @@ type Shape = 'string' | 'integer' | 'number' | 'boolean' | 'unknown' | 'bytes' |
   operation of `kind: 'read'`.
 - A `HEAD` operation is a read whose answer is its headers: on a 2xx its `result` reads the answer's headers as one
   record of lowercase names to text, the body never read, whatever the fetch answered (it is cancelled); its result is a
-  flat object of header names (`content-length`, `etag`), each `'string'`, `'integer'` or `'boolean'`. An error is
-  classified by its status, as a bodiless answer is; `notFound: 'null'` answers a 404 with `null`. It is no GraphQL
+  flat object of header names (`content-length`, `etag`), each `'string'`, `'integer'` or `'boolean'`. A HEAD's error
+  is classified by its status and headers, never its body; `notFound: 'null'` answers a 404 with `null`. It is no GraphQL
   operation, never pages, and has no `records`, `json`, `multipart`, `body` or `form` parameter, and no key that is a
   credential or a link (`set-cookie`, `set-cookie2`, `authorization`, `proxy-authorization`, `www-authenticate`,
   `proxy-authenticate`, `location`) (the table test refuses each, and `client()` refuses an app's own with
