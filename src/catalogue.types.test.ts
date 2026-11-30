@@ -43,6 +43,16 @@ test('defineProvider keeps the literal', () => {
   defineProvider({ id: 'bad', name: 'Bad', auth: [{ kind: 'token', request: { url: 'https://x.test/token', body: {} }, help: 'A token.' }], http: { baseUrl: 'https://x.test' } });
 });
 
+test("a webhook timestamp is an HTTP-date on a header alone", () => {
+  const base = { id: 'signed', name: 'Signed', auth: [{ kind: 'key' }], http: { baseUrl: 'https://x.test' } } as const;
+  defineProvider({ ...base, webhook: { kind: 'hmac', header: 'x-sig', signed: '{body}{timestamp}', timestamp: { header: 'x-ts', unit: 'httpDate' } } });
+  defineProvider({ ...base, webhook: { kind: 'ed25519', header: 'x-sig', signed: '{timestamp}{body}', timestamp: { header: 'x-ts', unit: 'httpDate' } } });
+  // @ts-expect-error a body time is a JSON number or an ISO 8601 string, never an HTTP-date
+  defineProvider({ ...base, webhook: { kind: 'hmac', header: 'x-sig', timestamp: { path: 'sent_at', unit: 'httpDate' } } });
+  // @ts-expect-error nor a piece of a list split on `,`
+  defineProvider({ ...base, webhook: { kind: 'hmac', header: 'x-sig', signed: '{timestamp}.{body}', part: 'v1', timestamp: { part: 't', unit: 'httpDate' } } });
+});
+
 test('a paging key stands only on the kinds that read it', () => {
   const base = { id: 'paged', name: 'Paged', auth: [{ kind: 'key' }], http: { baseUrl: 'https://x.test' } } as const;
   defineProvider({ ...base, paging: { p: { kind: 'page', send: { query: 'page' }, first: 1, total: { pages: 'n' } }, z: { kind: 'page', send: { query: 'page' }, zeroBased: true },
