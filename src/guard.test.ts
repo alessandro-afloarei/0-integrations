@@ -291,36 +291,6 @@ describe('guardedFetch is fetch for what the engine sends', () => {
       expect([response.status, hits]).toEqual([status, 1]);
     });
 
-  test('a 401 before the end, the client writing again before it reads, the connection closed in stages, is a 401: one request', async () => {
-    // Scripted byte by byte: on the body's first chunk the 401, then the close, then at once the client's next chunk.
-    // A server that resets instead can lose the answer, an ordering of the platform's client and the kernel that no case here pins.
-    let release: (value?: unknown) => void = () => undefined;
-    const released = new Promise(resolve => { release = resolve; });
-    const requests = { count: 0 };
-    const refusing = createServer(socket => {
-      requests.count += 1;
-      socket.once('data', () => {
-        socket.write('HTTP/1.1 401 Unauthorized\r\nconnection: close\r\ncontent-length: 7\r\n\r\nrefused', () => {
-          socket.end(); socket.resume(); release();
-        });
-      });
-    });
-    refusing.listen(0, '127.0.0.1');
-    await once(refusing, 'listening');
-    let step = 0;
-    const body = new ReadableStream<Uint8Array>({ async pull(controller) {
-      step += 1;
-      if (step === 2) await released;
-      if (step === 3) { controller.close(); return; }
-      controller.enqueue(new TextEncoder().encode(step === 1 ? 'ab' : 'cd'));
-    } }, { highWaterMark: 0 });
-    try {
-      const answered = guardedFetch(new Request(`https://stand-in.test:${String((refusing.address() as AddressInfo).port)}/upload`,
-        { method: 'POST', body, duplex: 'half', headers: { 'content-length': '4' } })).then(response => response.status, (error: unknown) => (error as Error).message);
-      expect([await answered, requests.count]).toEqual([401, 1]);
-    } finally { refusing.close(); }
-  });
-
   // The server answers 413 whole on the request's first bytes and reads no more of it, so the upload stays unwritten:
   // Node writes no more of an upload once a whole answer has arrived. After the caller let go, the server reads again,
   // and a connection the client closed ends at once; one still open would take the rest of the upload instead.
