@@ -91,12 +91,14 @@ export const multipartPlaced = (op: Operation) => op.multipart === undefined || 
 export const isRead = (op: Operation) => (op.kind === undefined ? !('graphql' in op) && ['GET', 'HEAD'].includes(op.method ?? 'GET') : op.kind === 'read');
 
 /** Whether a `HEAD` operation stands where it may: its `result` is its answer's headers, a flat object of lowercase header
- * names (never `set-cookie`), each `'string'`, `'integer'` or `'boolean'`; it is no GraphQL, never pages, and has no
+ * names (never a credential or a link: `set-cookie`, `authorization`, `location` and their kin), each `'string'`,
+ * `'integer'` or `'boolean'`; it is no GraphQL, never pages, and has no
  * `records`, `json`, `multipart`, or `body` or `form` parameter. */
 export const headPlaced = (op: Operation) => !('method' in op && op.method === 'HEAD') || (!('graphql' in op) && op.paging === undefined && op.records === undefined
   && op.json === undefined && op.multipart === undefined && !Object.values(op.params ?? {}).some(param => param.in === 'body' || param.in === 'form')
   && typeof op.result === 'object' && (op.result as unknown) !== null && !Array.isArray(op.result) && Object.entries(op.result)
-  .every(([key, leaf]) => /^[a-z0-9-]+\??$/u.test(key) && key.replace(/\?$/u, '') !== 'set-cookie' && ['string', 'integer', 'boolean'].includes(leaf as string)));
+  .every(([key, leaf]) => /^[a-z0-9-]+\??$/u.test(key) && ['string', 'integer', 'boolean'].includes(leaf as string)
+    && !['set-cookie', 'set-cookie2', 'authorization', 'proxy-authorization', 'www-authenticate', 'proxy-authenticate', 'location'].includes(key.replace(/\?$/u, ''))));
 
 /** Whether a request's `json` has a place: a path request that is no GET, with no body or form parameter. */
 export const jsonPlaced = (call: Call | Operation) => call.json === undefined || (!('graphql' in call) && (call.method ?? 'GET') !== 'GET'

@@ -315,7 +315,7 @@ const SIGV4_BYTES = "no file's bytes on a `sigv4` entry: no parameter of type `'
 /** Every type name a shape holds. */
 const typeNames = (item: Shape): string[] => (typeof item === 'object' ? Object.values(item as Record<string, Shape>).flatMap(typeNames) : typeof item === 'string' ? [item] : []);
 const XML_TEXT = "no `number` in an `xml` entry's `result`, which is an object of one key (the document element) unless it is a `HEAD`'s: XML is read as text, an `integer` or a `boolean` only in its canonical form";
-const HEAD_PLACED = "a `HEAD` operation's `result` is its answer's headers, a flat object of lowercase header names (never `set-cookie`), each `'string'`, `'integer'` or `'boolean'`, and it has no `paging`, `records`, `json`, `multipart`, or `body` or `form` parameter";
+const HEAD_PLACED = "a `HEAD` operation's `result` is its answer's headers, a flat object of lowercase header names (never a credential or a link: `set-cookie`, `set-cookie2`, `authorization`, `proxy-authorization`, `www-authenticate`, `proxy-authenticate`, `location`), each `'string'`, `'integer'` or `'boolean'`, and it has no `paging`, `records`, `json`, `multipart`, or `body` or `form` parameter";
 const XML_PAGING = 'an `xml` entry pages by `cursor`, `nextUrl` or `linkHeader`, with no `more`: text is never falsy, and a page of one record is no list';
 const OPTIONAL_RECORDS = "a `page` or `offset` operation whose `records` list is a `key?` in its `result` declares a `total`, and a `last` one, which has none, never has a `key?` records list";
 const XML_LEAVES = "on an `xml` entry, every `equals` a string, and no path through a list index (`Contents.0.Key`) in identify, `save`, `errors`, a `When`, a wait, `paging` or `records`: every leaf is text, and a list of one is one element";
@@ -1408,7 +1408,8 @@ test.each<[Rule, Entry]>([
   // A HEAD reads its headers; anything a body or a walk carries has no place there.
   ...([{ paging: 'list' }, { records: 'r' }, { json: true }, { multipart: true }, { params: { a: { in: 'body', type: 'string' } } }, { params: { a: { in: 'form', type: 'string' } } },
     { result: undefined }, { result: 'bytes' }, { result: ['string'] }, { result: { 'Content-Length': 'integer' } }, { result: { 'set-cookie?': 'string' } },
-    { result: { 'x-a': 'unknown' } }, { result: { 'x-a': 'number' } }, { result: { 'x-a': { b: 'string' } } }, { result: { 'x-a': 'fixed' } }] as const)
+    { result: { 'x-a': 'unknown' } }, { result: { 'x-a': 'number' } }, { result: { 'x-a': { b: 'string' } } }, { result: { 'x-a': 'fixed' } },
+    ...['set-cookie2', 'authorization', 'proxy-authorization', 'www-authenticate', 'proxy-authenticate', 'location'].map(name => ({ result: { [`${name}?`]: 'string' } }))] as const)
     .map((part): [Rule, Entry] => [HEAD_PLACED, { ...key, auth: [{ kind: 'key' }], fields: [secret], paging: { list: { kind: 'cursor', next: 'n', send: { query: 'c' } } },
       operations: { 'objects.get': { docs: 'https://k.test/docs/o', method: 'HEAD', path: '/o', result: { 'content-length': 'integer' }, ...part } } } as Entry]),
   ...(['number'] as const).map((type): [Rule, Entry] => [XML_TEXT, defineProvider({ ...s3, operations: { 'objects.list': { path: '/',
