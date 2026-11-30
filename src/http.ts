@@ -105,6 +105,16 @@ const rejecting = (fetch: typeof globalThis.fetch): typeof globalThis.fetch => a
  * its transport (`send`). */
 const keeps = new WeakMap<ReadableStream, unknown>();
 
+/** Whether an app's answer is a platform Response holding no body, read by the platform's own getter: no property of
+ * the object's own can say so of one that holds a body. */
+const holdsNoBody = (answer: Response) => {
+  try {
+    return Reflect.get(Response.prototype, 'body', answer) === null;
+  } catch {
+    return false; // no platform Response
+  }
+};
+
 const MAX_REDIRECTS = 5;
 /** The statuses a read is retried after: a 429, a 408 (the server's request timeout) and the passing server failures
  * (never 501). */
@@ -552,13 +562,23 @@ export function createClient(entry: Entry, input: HttpOptions, beforeSave = fals
     };
     const answered = () => (reading ??= kept ? bodyText(kept, timeoutMs, MAX_XML_BYTES) : Promise.resolve(''));
     const keeping: typeof globalThis.fetch = async (...args) => {
-      const answer = await fetch(...args);
+      const answer = await fetch(...args) as Response | null | undefined;
+      if (typeof answer !== 'object' || answer === null) throw new ProviderHttpError('invalid_response', null);
       if (!xml && (answer.status < 200 || answer.status > 299)) return answer;
       release();
       kept = answer;
       sent = args;
       if (ended) release();
-      return new Response(null, { status: answer.status, headers: answer.headers });
+      // One that holds no body goes over as it is: there is nothing to read twice, and its status may be one no copy can
+      // carry (a `Response.error()`'s 0). A copy that cannot be made (a status or headers no Response holds) is no answer;
+      // an app's getter that throws, throws as it is.
+      if (holdsNoBody(answer)) return answer;
+      const { status, headers } = answer;
+      try {
+        return new Response(null, { status, headers });
+      } catch {
+        throw new ProviderHttpError('invalid_response', null);
+      }
     };
     try {
       const pending = ky(url, {

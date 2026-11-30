@@ -955,6 +955,33 @@ test("an app's fetch rejecting with the HTTP dependency's own error on a JSON en
   await expect(client(jsonErrors, { token: 'k', fetch: rejectingWith({ code: 'gone' }) }).json('/x')).rejects.toEqual(new ProviderHttpError('rejected', 403, 'gone'));
 });
 
+/** A Response with a body whose own property `name` reads `value`. */
+const forging = (name: string, value: unknown) => {
+  const response = new Response('<a/>', { status: 200 });
+  Object.defineProperty(response, name, { get: () => value });
+  return response;
+};
+// An XML entry's answer reaches the HTTP dependency as a copy without its body, but one holding no body as it is.
+const jsoned: Entry = defineProvider({ id: 'jsoned', name: 'Jsoned', auth: [{ kind: 'key' }], http: { baseUrl: BASE } });
+test.each<[string, () => unknown, ProviderHttpError, Entry[]]>([
+  ['a Response.error(), whose status 0 no copy can carry, is classified by it as on a JSON entry', () => Response.error(), new ProviderHttpError('request_failed', 0), [listed, jsoned]],
+  ['a status no Response holds (600, by a getter) is invalid_response', () => forging('status', 600), new ProviderHttpError('invalid_response', null), [listed]],
+  ['headers no Headers holds (by a getter) are invalid_response', () => forging('headers', { 'bad name': 'x' }), new ProviderHttpError('invalid_response', null), [listed]],
+  ['no answer (undefined) is invalid_response', () => undefined, new ProviderHttpError('invalid_response', null), [listed]],
+])("an app's fetch's answer on an XML entry: %s, never a platform error", async (_label, answer, expected, entries) => {
+  const fetch = (() => Promise.resolve(answer())) as typeof globalThis.fetch;
+  const outcomes = await Promise.all(entries.map(entry => client(entry, { token: 'k', fetch }).json('/x').catch((error: unknown) => error)));
+  expect(outcomes).toEqual(entries.map(() => expected));
+});
+
+test("an XML answer whose own body property says it holds none, over a body it holds, is copied: the HTTP dependency never tees that body", async () => {
+  const answer = forging('body', null);
+  const held = Reflect.get(Response.prototype, 'body', answer) as ReadableStream;
+  await expect(client(listed, { token: 'k', fetch: () => Promise.resolve(answer) }).json('/x'))
+    .rejects.toEqual(new ProviderHttpError('invalid_response', 200));
+  expect(held.locked).toBe(false);
+});
+
 test('the derived fake answers an xml entry in XML: a page of records, the next one with no token, and a refusal as <Error><Code>', async () => {
   const { fetch, calls } = fakeFetch(fakeProvider(listed, { key: 'k' }));
   const items: unknown[] = [];
