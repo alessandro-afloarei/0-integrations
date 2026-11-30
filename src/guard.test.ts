@@ -61,12 +61,21 @@ let hits = 0;
 /** When set, answers on a body's first chunk, before the rest is read; the rest then gets no second answer. */
 let early: ((response: ServerResponse, request: IncomingMessage) => void) | undefined;
 const server = createHttpServer((request, response) => {
-  if (wire.ports.get(request.socket.remotePort) !== wire.test) { request.socket.destroy(); return; }
+  // A request is the test's that admitted it, with that test's handlers: one whose body ends after its test did is
+  // dropped, never answered by the next test's handlers or counted in its hits.
+  const generation = wire.test;
+  const ours = () => {
+    if (wire.test === generation) return true;
+    request.socket.destroy();
+    return false;
+  };
+  if (wire.ports.get(request.socket.remotePort) !== generation) { request.socket.destroy(); return; }
   hits++;
+  const [first, last] = [early, answer];
   const chunks: Buffer[] = [];
-  request.once('data', () => early?.(response, request));
+  request.once('data', () => { if (ours()) first?.(response, request); });
   request.on('data', (chunk: Buffer) => chunks.push(chunk));
-  request.on('end', () => { if (!response.writableEnded) answer(request, response, Buffer.concat(chunks).toString('utf8')); });
+  request.on('end', () => { if (ours() && !response.writableEnded) last(request, response, Buffer.concat(chunks).toString('utf8')); });
 });
 let silentPort = 0;
 let at = '';
