@@ -11,6 +11,9 @@ const order = { yotpo_id: 'integer', 'external_id?': 'string', 'order_date?': 's
   'line_items?': [{ 'product_id?': 'integer', 'external_product_id?': 'string', 'quantity?': 'integer' }] } as const;
 const product = { yotpo_id: 'integer', 'external_id?': 'string', 'name?': 'string', 'status?': 'string', 'url?': 'string',
   'price?': 'number', 'currency?': 'string', 'updated_at?': 'string' } as const;
+/** "Can't come with page_info or limit.": sent on the first page only, and never with `limit`. */
+const externalIds = (noun: string) => ({ in: 'query', type: 'string', firstPage: true,
+  description: `Up to 100 of your store's ${noun} ids, comma-separated without spaces; not with \`limit\`.` }) as const;
 const orderDate = (edge: string) => ({ in: 'query', type: 'string',
   description: `Orders created ${edge} this time, a full ISO 8601 date and time (2024-01-01T00:00:00Z); a date alone is refused.` }) as const;
 
@@ -36,15 +39,14 @@ export const yotpo = defineProvider({
       result: { products: [product] } },
     'products.get': { docs: `${ref}/retrieve-product-by-id`, path: '/products/{yotpo_product_id}', notFound: 'null',
       params: { yotpo_product_id: { in: 'path', type: 'integer', required: true } }, result: { product } },
-    // No `external_ids`: the page says it "Can't come with page_info or limit.", and a walk sends `page_info`.
     'orders.list': { docs: `${ref}/retrieve-orders`, path: '/orders', paging: 'cursor', records: 'orders',
-      params: { ...limit, order_date_min: orderDate('on or after'), order_date_max: orderDate('on or before') },
+      params: { ...limit, external_ids: externalIds('order'), order_date_min: orderDate('on or after'), order_date_max: orderDate('on or before') },
       result: { orders: [order] } },
     'orders.get': { docs: `${ref}/retrieve-order-by-id`, path: '/orders/{yotpo_order_id}', notFound: 'null',
       params: { yotpo_order_id: { in: 'path', type: 'string', required: true } }, result: { order } },
     // Returns personal data: each customer's email, phone and name. Yotpo puts no permission of its own on them.
     'customers.list': { docs: `${ref}/retrieve-customers`, path: '/customers', paging: 'cursor', records: 'customers',
-      params: { ...limit, email: { in: 'query', type: 'string', description: 'The customer\'s email address.' },
+      params: { ...limit, external_ids: externalIds('customer'), email: { in: 'query', type: 'string', description: 'The customer\'s email address.' },
         phone_number: { in: 'query', type: 'string', description: 'In E.164 form (+11231234567); customers may share one.' },
         updated_at_min: { in: 'query', type: 'string', description: 'Customers updated from this day, YYYY-MM-DD.' } },
       result: { customers: [{ 'external_id?': 'string', 'email?': 'string', 'phone_number?': 'string', 'first_name?': 'string',
