@@ -95,7 +95,7 @@ Generated from `src/catalogue/` by `pnpm providers`: do not edit. 349 providers:
 | [Drift](https://devdocs.drift.com/docs/authentication-and-scopes) | support | OAuth 2, key | conversations.list, conversations.get, conversations.create, messages.list, messages.create | token | declared |
 | [Dropbox](https://docs.dropboxapi.com/dropbox-api/docs/get-started/authorization) | storage | OAuth 2 | files.get, revisions.list, usage.get, folders.create, files.download | hmac | declared |
 | [EasyPost](https://docs.easypost.com/docs/authentication) | ecommerce | key | shipments.list, shipments.get, carrierAccounts.list | basic | declared |
-| [Easyship](https://developers.easyship.com/docs/how-to-authorize-easyship-user) | ecommerce | OAuth 2 | shipments.list, shipments.get, couriers.list | — | declared |
+| [Easyship](https://developers.easyship.com/docs/how-to-authorize-easyship-user) | ecommerce | OAuth 2, key | shipments.list, shipments.get, couriers.list | — | declared |
 | [Visma e-conomic](https://restdocs.e-conomic.com/) | finance | key | accounts.get, customers.get, invoices.get | — | declared |
 | [eDesk](https://developers.edesk.com/reference/whoami) | support | key | tickets.list, tickets.get, tickets.create, tickets.update, messages.list, messages.create, contacts.list, channels.list | — | declared |
 | [EmailOctopus](https://emailoctopus.com/api-documentation/v2) | marketing | key | lists.list, contacts.list, contacts.get, contacts.create, contacts.update, campaigns.list, campaigns.get | hmac | declared |
