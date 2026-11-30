@@ -14,7 +14,7 @@ export const mattermost = defineProvider({
   id: 'mattermost', name: 'Mattermost', docs: `${ref}/mattermost-api`,
   categories: ['chat'],
   fields: [{ name: 'host', title: 'Mattermost host',
-    help: 'The host name of your Mattermost server, with no port. For OAuth 2, a System Admin enables the OAuth 2.0 service provider there, and the app is registered on that server.' },
+    help: 'Your server\'s Site URL without https://: its host name, with the port when it is not a standard one (chat.example.com:8065), and its subpath if it has one (example.com/company/mattermost). A server on plain HTTP, or with a certificate that is not publicly trusted, cannot connect. For OAuth 2, a System Admin enables the OAuth 2.0 service provider there, and the app is registered on that server.' },
     { name: 'accessToken', title: 'Personal access token', secret: true,
       help: 'A System Admin enables them under System Console, then Integrations, then Integration Management; by default only System Admins can create one. It does not expire.' }],
   // https://docs.mattermost.com/developers/integrate/apps/authentication/oauth2
