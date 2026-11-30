@@ -380,7 +380,8 @@ describe('guardedFetch is fetch for what the engine sends', () => {
     });
 
     test("an upload answered 401 before its end, the connection then closed, renews the token and sends the same bytes again: two token reads, two requests", async () => {
-      const entry = defineProvider({ ...standIn(), operations: { 'objects.create': { method: 'POST', kind: 'write', path: '/up/{name}', result: { id: 'string' },
+      // The stand-in's 200 ms is a hanging call's budget: a loaded machine takes longer than that to send 8 MiB twice.
+      const entry = defineProvider({ ...standIn(), http: { baseUrl: at, timeoutMs: 10_000, retry: {} }, operations: { 'objects.create': { method: 'POST', kind: 'write', path: '/up/{name}', result: { id: 'string' },
         params: { name: { in: 'path', type: 'string', required: true }, file: { in: 'body', type: 'bytes', required: true } } } } });
       const reads: (string | undefined)[] = [];
       const token = (rejected?: string) => { reads.push(rejected); return Promise.resolve(rejected === undefined ? 'stale' : 'fresh'); };
@@ -391,7 +392,7 @@ describe('guardedFetch is fetch for what the engine sends', () => {
       const bytes = new Uint8Array(8 * MIB).fill(7);
       const created = await client(entry, { token, fetch: guardedFetch }).objects.create({ name: 'a.bin', file: new Blob([bytes]) });
       expect({ created, reads, hits }).toEqual({ created: { id: 'Bearer fresh true' }, reads: [undefined, 'stale'], hits: 2 });
-    });
+    }, 30_000);
 
     test('an address_blocked refusal passes through unchanged and is never retried, on a read with retry', async () => {
       const fetch = vi.fn(guardedFetch);
