@@ -235,9 +235,9 @@ export function client<const E extends Entry>(entry: E, options: ClientOptions &
       for await (const answer of walk(on, shape, ...operationRequest(id, op, args, signal, signed), op.noContent && entry)) {
         if (item === undefined) { yield result === undefined ? answer : parseAnswer(schemaOf(result, xml), answer); continue; }
         const read = records === undefined ? answer : readPath(answer, records);
-        const found = xml ? [read ?? []].flat() : read; // XML's records: none, one or several
+        const found = xml && (read !== undefined || holder === undefined) ? [read ?? []].flat() : read; // XML's records: none, one or several
         // An empty page the walk ended on, or, on a walk an empty list never ends, a `key?` list left out beside its holder.
-        if ((found === undefined || found === null) && (counted || (holder !== undefined && shaped({}, holder ? readPath(answer, holder) : answer) !== INVALID))) continue;
+        if ((found === undefined || found === null) && (counted || (holder !== undefined && shaped({}, holder ? readPath(answer, holder) : answer, xml) !== INVALID))) continue;
         if (!Array.isArray(found)) throw new ProviderHttpError('invalid_response', null);
         const page = parseEntries(schemaOf(item, xml), found);
         if (page.skipped.length > 0) onSkipped?.(page.skipped);

@@ -1571,3 +1571,14 @@ test("a HEAD's error is classified by its status and headers, never a body: a he
     await expect((client(entry, { token: 'k', fetch }) as unknown as { objects: { get: () => Promise<unknown> } }).objects.get()).rejects.toMatchObject({ code, status: 400 });
   }
 });
+
+test("an XML walk's `key?` records list left out reads as no records only beside its holder: a page without the holder is invalid_response", async () => {
+  const listed = defineProvider({ id: 'listed', name: 'Listed', auth: [{ kind: 'key' }], http: { baseUrl: BASE, xml: true },
+    paging: { token: { kind: 'cursor', next: 'R.Next', send: { query: 't' } } },
+    operations: { 'objects.list': { path: '/b', paging: 'token', records: 'R.Items', result: { R: { 'Items?': [{ Key: 'string' }], 'Next?': 'string' } } } } });
+  for (const [last, error] of [['<R/>', undefined], ['<B/>', expect.objectContaining({ code: 'invalid_response' })]] as const) {
+    const fake = fakeFetch([{ url: /./u, respond: sequence(xml('<R><Items><Key>a</Key></Items><Next>t</Next></R>'), xml(last)) }]);
+    const walk = await walked(client(listed, { token: 'k', fetch: fake.fetch }).objects.list());
+    expect([walk.seen, walk.error, fake.calls.length], last).toEqual([[{ Key: 'a' }], error, 2]);
+  }
+});
