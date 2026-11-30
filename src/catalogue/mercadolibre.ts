@@ -37,14 +37,15 @@ export const mercadolibre = defineProvider({
       result: { results: [order] } },
     'orders.get': { docs: 'https://developers.mercadolibre.com.ar/en_us/manage-sales', path: '/orders/{id}',
       params: { id: { in: 'path', type: 'integer', required: true } }, result: order },
-    // The seller's item ids; `items.get` reads the items.
+    // The seller's item ids; `items.get` reads one item.
     'items.search': { docs: 'https://developers.mercadolibre.com.ar/en_us/items-and-searches', path: '/users/{user_id}/items/search',
       paging: 'offset', records: 'results',
       params: { user_id: { in: 'path', type: 'integer', required: true, description: 'The seller\'s user id: the connection\'s account id.' },
         limit: { in: 'query', type: 'integer', description: 'How many ids a page holds, at most 100 (50 by default).' } },
       result: { results: ['string'] } },
-    'items.get': { docs: 'https://developers.mercadolibre.com.ar/en_us/items-and-searches', path: '/items',
-      params: { ids: { in: 'query', type: 'string', required: true, description: 'One item id, or several separated by commas.' } },
-      result: [{ code: 'integer', 'body?': item }] },
+    // One item: the multiget `/items?ids=` is being deprecated for `/items/bulk?ids=`, whose answer no page shows:
+    // https://developers.mercadolibre.com.ar/es_ar/items-y-busquedas
+    'items.get': { docs: 'https://developers.mercadolibre.com.ar/en_us/list-products', path: '/items/{id}',
+      params: { id: { in: 'path', type: 'string', required: true } }, result: item },
   },
 });
