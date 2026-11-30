@@ -1621,7 +1621,8 @@ deletes, sharing, permissions, trash, change feeds, webhook management, and admi
 locations, inventory levels, shipments, carriers, subscriptions, reviews and returns. No write is declared: nearly every
 write in this category moves money or goods, tells a buyer something, or needs a scope that can also publish, reprice or
 delete. A read that costs money or creates something is not a read: a rate quote that creates a shipment, a billed
-tracker, a billed lookup. Every operation is a GET, a GraphQL query, or a POST its page names a read.
+tracker, a billed lookup. Every operation is a GET, a HEAD, a GraphQL query, or a POST its page names a read; a GraphQL
+read's text begins `query` (or `{`, the short form): the table refuses a document that declares a fragment first.
 
 An order, a shipment, a subscription, a return or a review holds ids, statuses, totals, currencies, line items, times
 and the customer's id; it holds no buyer's name, email, phone or address. Those keys are declared only on
