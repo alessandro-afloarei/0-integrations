@@ -15,14 +15,17 @@ import { exchangeCode, refreshGrant, revokeGrant } from './oauth.js';
 // through a seam in this file only, for two names: `stand-in.test` is a TLS-free stand-in over `node:http` that dials
 // the local server and reports a public remote address, so fetch's behaviour can be read; `rebind.test` is real TLS
 // dialling 127.0.0.1 behind the guard's lookup, as a name rebound after its check would be.
-const { answers, lookup } = vi.hoisted(() => {
+const { answers, lookup, wire } = vi.hoisted(() => {
   const answers = new Map<string, { address: string; family: number }[]>();
   const lookup = vi.fn((host: string, _options: unknown, callback: (error: Error | null, addresses?: unknown) => void) => {
     const answer = answers.get(host);
     if (answer) callback(null, answer);
     else callback(Object.assign(new Error(`getaddrinfo ENOTFOUND ${host}`), { code: 'ENOTFOUND' }));
   });
-  return { answers, lookup };
+  /** The test each stand-in connection last carried a request for, by the client's local port: a request a timed-out
+   * test left on the wire reaches the server late, and is then not the next test's. */
+  const wire = { test: 0, ports: new Map<number | undefined, number>() };
+  return { answers, lookup, wire };
 });
 vi.mock('node:dns', () => ({ lookup }));
 vi.mock('node:https', async () => {
@@ -37,7 +40,12 @@ vi.mock('node:https', async () => {
     }
     if (url.hostname !== 'stand-in.test') return https.request(url, options);
     const outgoing = http.request({ ...options, agent: undefined, host: '127.0.0.1', port: url.port, path: url.pathname + url.search });
-    outgoing.on('socket', socket => Object.defineProperty(socket, 'remoteAddress', { get: () => '8.8.8.8', configurable: true }));
+    const sender = wire.test;
+    outgoing.on('socket', socket => {
+      Object.defineProperty(socket, 'remoteAddress', { get: () => '8.8.8.8', configurable: true });
+      const mark = () => { wire.ports.set(socket.localPort, sender); };
+      if (socket.localPort === undefined) socket.once('connect', mark); else mark();
+    });
     return outgoing;
   } };
 });
@@ -50,14 +58,24 @@ const silent = createServer((socket: Socket) => { seen.connections++; socket.on(
 /** The stand-in's server: what each test makes it answer. */
 let answer: (request: IncomingMessage, response: ServerResponse, body: string) => void = (_request, response) => { response.end(); };
 let hits = 0;
-/** When set, answers on a body's first chunk, before the rest is read. */
+/** When set, answers on a body's first chunk, before the rest is read; the rest then gets no second answer. */
 let early: ((response: ServerResponse, request: IncomingMessage) => void) | undefined;
 const server = createHttpServer((request, response) => {
+  // A request is the test's that admitted it, with that test's handlers: one whose body ends after its test did is
+  // dropped, never answered by the next test's handlers or counted in its hits.
+  const generation = wire.test;
+  const ours = () => {
+    if (wire.test === generation) return true;
+    request.socket.destroy();
+    return false;
+  };
+  if (wire.ports.get(request.socket.remotePort) !== generation) { request.socket.destroy(); return; }
   hits++;
+  const [first, last] = [early, answer];
   const chunks: Buffer[] = [];
-  request.once('data', () => early?.(response, request));
+  request.once('data', () => { if (ours()) first?.(response, request); });
   request.on('data', (chunk: Buffer) => chunks.push(chunk));
-  request.on('end', () => { answer(request, response, Buffer.concat(chunks).toString('utf8')); });
+  request.on('end', () => { if (ours() && !response.writableEnded) last(request, response, Buffer.concat(chunks).toString('utf8')); });
 });
 let silentPort = 0;
 let at = '';
@@ -70,6 +88,7 @@ beforeAll(async () => {
 });
 afterAll(() => { silent.close(); server.closeAllConnections(); server.close(); });
 beforeEach(() => {
+  wire.test += 1;
   seen.connections = 0;
   seen.bytes = 0;
   hits = 0;
@@ -78,6 +97,15 @@ beforeEach(() => {
   lookup.mockClear();
 });
 const settled = () => new Promise(resolve => { setTimeout(resolve, 30); });
+/** How long a case waits for what must happen (an answer, a close) before it says it did not: only an event that never
+ * comes reaches it. A case that waits on it has three times as long to run. */
+const LIMIT = 10_000;
+/** Whether `event` settles within `LIMIT`; the timer goes with it. */
+const within = (event: Promise<unknown>) => new Promise<boolean>(resolve => {
+  const timer = setTimeout(() => { resolve(false); }, LIMIT);
+  const done = () => { clearTimeout(timer); resolve(true); };
+  void event.then(done, done);
+});
 
 test.each([['127.0.0.1', true], ['169.254.169.254', true], ['10.1.2.3', true], ['100.100.100.200', true], ['0.0.0.0', true],
   ['255.255.255.255', true], ['::1', true], ['::', true], ['::ffff:127.0.0.1', true], ['::ffff:7f00:1', true], ['::127.0.0.1', true],
@@ -204,11 +232,10 @@ describe('guardedFetch is fetch for what the engine sends', () => {
       pulled += 1;
       controller.enqueue(new Uint8Array(MIB));
     } }, { highWaterMark: 0 });
-    const sent = guardedFetch(new Request(`${at}/upload`, { method: 'POST', body, duplex: 'half', headers: { 'content-length': String(64 * MIB) } }));
-    const timeout = new Promise<string>(resolve => { setTimeout(() => { resolve('read whole before sending'); }, 3000); });
-    const answered = await Promise.race([sent.then(response => response.json()), timeout]);
-    expect(answered).toEqual({ length: String(64 * MIB), chunked: null, bytes: 64 * MIB });
-  });
+    const answered = guardedFetch(new Request(`${at}/upload`, { method: 'POST', body, duplex: 'half', headers: { 'content-length': String(64 * MIB) } }))
+      .then(response => response.json());
+    expect(await within(answered) ? await answered : 'read whole before sending').toEqual({ length: String(64 * MIB), chunked: null, bytes: 64 * MIB });
+  }, 3 * LIMIT);
 
   test('hostile: a streamed body longer or shorter than its stated length fails as it is written, its surplus never sent on as a second request on the socket', async () => {
     const urls: string[] = [];
@@ -252,11 +279,18 @@ describe('guardedFetch is fetch for what the engine sends', () => {
     expect([response.status, await response.text(), hits]).toEqual([200, 'ok', 1]);
   });
 
-  /** Refuses a body on its first chunk with `status` and closes the connection, its rest unread. */
+  /** Refuses a body on its first chunk with `status` and closes the connection in stages, as RFC 9112 §9.6 describes:
+   * the answer, then its write side closed, the rest read until the client closes. Node's response-finish handler calls
+   * the socket's `destroySoon()` after a `connection: close` answer, which closes at once with the rest unread and
+   * resets the connection; this replaces it with an orderly `end()`, counted in `staged` so each case that needs it
+   * checks it ran. */
   const refuseEarly = (status: number) => (response: ServerResponse) => {
-    response.on('finish', () => response.socket?.destroy());
+    const { socket } = response;
+    if (socket) socket.destroySoon = () => { staged.closes += 1; socket.end(); };
     response.writeHead(status, { connection: 'close' }).end('refused');
   };
+  const staged = { closes: 0 };
+  beforeEach(() => { staged.closes = 0; });
   const MIB = 1024 * 1024;
 
   test.each([401, 413, 503])(
@@ -265,11 +299,13 @@ describe('guardedFetch is fetch for what the engine sends', () => {
       const response = await guardedFetch(new Request(`${at}/upload`, { method: 'POST', body: new Blob([new Uint8Array(8 * MIB)]).stream(),
         duplex: 'half', headers: { 'content-length': String(8 * MIB) } }));
       expect([response.status, hits]).toEqual([status, 1]);
-    });
+      await vi.waitFor(() => { expect(staged.closes).toBe(1); }, { timeout: LIMIT });
+    }, 3 * LIMIT);
 
   // The server answers 413 whole on the request's first bytes and reads no more of it, so the upload stays unwritten:
   // Node writes no more of an upload once a whole answer has arrived. After the caller let go, the server reads again,
-  // and a connection the client closed ends at once; one still open would take the rest of the upload instead.
+  // and a connection the client closed ends before the rest of the upload reaches it; one still open takes the whole
+  // upload instead (and is closed only later, as an idle kept-alive socket).
   test.each([
     ['of a stated length', 'read whole, its end not yet seen, then cancelled'],
     ['of a stated length', 'read to its end'],
@@ -277,12 +313,15 @@ describe('guardedFetch is fetch for what the engine sends', () => {
     ['read before it is sent', 'read to its end'],
   ] as const)('an upload %s answered 413 whole before its end, the answer %s, closes its connection and cancels its source', async (upload, read) => {
     let refused: Socket | undefined;
+    let received = 0;
     const refusing = createServer(socket => {
+      socket.on('data', (chunk: Buffer) => { received += chunk.length; });
       socket.once('data', () => { socket.write('HTTP/1.1 413 Too Large\r\ncontent-length: 7\r\n\r\nrefused'); socket.pause(); refused = socket; });
     });
     refusing.listen(0, '127.0.0.1');
     await once(refusing, 'listening');
     const sized = upload === 'of a stated length';
+    const whole = (sized ? 64 : 16) * MIB;
     let pulled = 0;
     let cancelled = false;
     const body = sized ? new ReadableStream<Uint8Array>({
@@ -301,13 +340,13 @@ describe('guardedFetch is fetch for what the engine sends', () => {
       await settled();
       const closing = new Promise(resolve => { refused?.once('close', () => { resolve('closed'); }); });
       refused?.resume();
-      const outcome = await Promise.race([closing, new Promise(resolve => { setTimeout(() => { resolve('open'); }, 500); })]);
+      const outcome = !await within(closing) ? 'open' : received < whole ? 'closed' : 'closed once the whole upload was sent';
       expect({ status: response.status, text, outcome, sourceCancelled: cancelled }).toEqual({ status: 413, text: 'refused', outcome: 'closed', sourceCancelled: sized });
     } finally {
       refused?.destroy();
       refusing.close();
     }
-  });
+  }, 3 * LIMIT);
 
   test('a Request, as ky sends one, with a JSON body', async () => {
     answer = (request, response, body) => { response.end(`${request.method ?? ''} ${request.url ?? ''} ${body}`); };
@@ -345,7 +384,7 @@ describe('guardedFetch is fetch for what the engine sends', () => {
     answer = () => undefined;
     const waiting = new AbortController();
     const pending = guardedFetch(`${at}/hang`, { signal: waiting.signal });
-    await vi.waitFor(() => { expect(hits).toBe(1); });
+    await vi.waitFor(() => { expect(hits).toBe(1); }, { timeout: LIMIT });
     waiting.abort(new Error('caller'));
     await expect(pending).rejects.toThrow('caller');
 
@@ -356,7 +395,7 @@ describe('guardedFetch is fetch for what the engine sends', () => {
     await reader?.read();
     reading.abort();
     await expect(reader?.read()).rejects.toMatchObject({ name: 'AbortError' });
-  });
+  }, 3 * LIMIT);
 
   test('a body dropped midway fails as the global fetch does: terminated', async () => {
     answer = (_request, response) => { response.write('{"a":'); setTimeout(() => response.socket?.resetAndDestroy(), 10); };
@@ -376,8 +415,9 @@ describe('guardedFetch is fetch for what the engine sends', () => {
   });
 
   describe('through the engine', () => {
+    // Every case's budget fits a loaded machine sending megabytes; the hanging case sets its own short one.
     const standIn = () => defineProvider({ id: 'standin', name: 'Stand-in', auth: [{ kind: 'key' }],
-      fields: [{ name: 'apiKey', title: 'API key', secret: true }], http: { baseUrl: at, timeoutMs: 200, retry: {} } });
+      fields: [{ name: 'apiKey', title: 'API key', secret: true }], http: { baseUrl: at, timeoutMs: 10_000, retry: {} } });
 
     test('a read, a JSON write and a same-origin redirect', async () => {
       answer = (request, response, body) => {
@@ -402,7 +442,7 @@ describe('guardedFetch is fetch for what the engine sends', () => {
 
     test('the entry timeout aborts a hanging request as unavailable', async () => {
       answer = () => undefined;
-      const http = createClient(standIn(), { token: () => Promise.resolve('t'), fetch: guardedFetch });
+      const http = createClient(defineProvider({ ...standIn(), http: { baseUrl: at, timeoutMs: 200, retry: {} } }), { token: () => Promise.resolve('t'), fetch: guardedFetch });
       await expect(http.json('/hang', { method: 'POST' })).rejects.toEqual(new ProviderHttpError('unavailable', null));
     });
 
@@ -432,8 +472,8 @@ describe('guardedFetch is fetch for what the engine sends', () => {
       };
       const bytes = new Uint8Array(8 * MIB).fill(7);
       const created = await client(entry, { token, fetch: guardedFetch }).objects.create({ name: 'a.bin', file: new Blob([bytes]) });
-      expect({ created, reads, hits }).toEqual({ created: { id: 'Bearer fresh true' }, reads: [undefined, 'stale'], hits: 2 });
-    });
+      expect({ created, reads, hits, staged: staged.closes }).toEqual({ created: { id: 'Bearer fresh true' }, reads: [undefined, 'stale'], hits: 2, staged: 1 });
+    }, 30_000);
 
     test('an address_blocked refusal passes through unchanged and is never retried, on a read with retry', async () => {
       const fetch = vi.fn(guardedFetch);

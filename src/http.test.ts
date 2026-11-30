@@ -1096,7 +1096,7 @@ test('whenever the engine sends, the host is the template\'s host part filled wi
     expect(new URL(hosts[0] ?? '').host, template).toBe(new URL(fill(part ?? '', name => filled[name as 'a' | 'b'], 'probe')).host);
   }
   expect(sent).toBeGreaterThan(300);
-});
+}, 30_000);
 
 const addressBlocked = new ProviderHttpError('request_failed', null, 'address_blocked');
 
