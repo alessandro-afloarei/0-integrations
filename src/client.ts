@@ -1,6 +1,6 @@
 import type { Entry, Operation, Shape, TypeOf } from './catalogue.js';
 import { ProviderHttpError } from './errors.js';
-import { callBase, callRequest, createClient, defaultFetch, type CallOptions, type HttpOptions, type ProviderResponse, type RequestOptions } from './http.js';
+import { callBase, callRequest, createClient, defaultFetch, type CallOptions, type HttpOptions, type ProviderResponse, type RequestOptions, signsEach } from './http.js';
 import { classify, emptyAnswers, responseJson } from './http-response.js';
 import { walk } from './paging.js';
 import { parseAnswer, parseEntries } from './parse.js';
@@ -78,8 +78,9 @@ function platformBlob(value: unknown): Blob | typeof INVALID {
   }
 }
 /** A value read by its shape: declared keys only, a `key?` missing or null left out, a literal only itself; INVALID when it
- * does not fit. */
-function shaped(shape: Shape, value: unknown): unknown {
+ * does not fit. Read from XML, which cannot say a list of none or of one, a list key absent is `[]` and one element
+ * `[it]`, and an object an empty element (`''`) is `{}`. */
+function shaped(shape: Shape, value: unknown, xml = false): unknown {
   if (shape === 'bytes') return platformBlob(value);
   if (typeof shape !== 'object') {
     const fits = shape === 'integer' ? Number.isSafeInteger(value) : shape === 'number' ? Number.isFinite(value)
@@ -87,23 +88,26 @@ function shaped(shape: Shape, value: unknown): unknown {
     return shape === 'unknown' || fits ? value : INVALID;
   }
   if (Array.isArray(shape)) {
-    const items = Array.isArray(value) ? listOf(value as unknown[]).map(item => shaped((shape as readonly [Shape])[0], item)) : [INVALID];
+    const items = Array.isArray(value) ? listOf(value as unknown[]).map(item => shaped((shape as readonly [Shape])[0], item, xml)) : [INVALID];
     return items.includes(INVALID) ? INVALID : items;
   }
-  if (typeof value !== 'object' || value === null || Array.isArray(value)) return INVALID;
+  const object = xml && value === '' ? {} : value;
+  if (typeof object !== 'object' || object === null || Array.isArray(object)) return INVALID;
   const kept: [string, unknown][] = [];
   for (const [key, inner] of Object.entries(shape)) {
     const name = key.endsWith('?') ? key.slice(0, -1) : key;
-    const found = Object.hasOwn(value, name) ? (value as Given)[name] : undefined;
+    const listed = xml && Array.isArray(inner);
+    const own = Object.hasOwn(object, name) ? (object as Given)[name] : undefined;
+    const found = listed ? [own ?? []].flat() : own;
     if (name !== key && (found === undefined || found === null)) continue;
-    const read = Object.hasOwn(value, name) ? shaped(inner, found) : INVALID;
+    const read = Object.hasOwn(object, name) || listed ? shaped(inner, found, xml) : INVALID;
     if (read === INVALID) return INVALID;
     kept.push([name, read]);
   }
   return Object.fromEntries(kept);
 }
-const schemaOf = (shape: Shape) => ({ safeParse(data: unknown) {
-  const value = shaped(shape, data);
+const schemaOf = (shape: Shape, xml = false) => ({ safeParse(data: unknown) {
+  const value = shaped(shape, data, xml);
   return value === INVALID ? { success: false as const } : { success: true as const, data: value };
 } });
 
@@ -112,7 +116,7 @@ function refuse(cause: string): never { throw new TypeError(cause); }
 const bare = () => Object.create(null) as Record<string, unknown>;
 
 /** The request an operation's arguments make: each declared one checked by its shape and sent in its place. */
-function operationRequest(id: string, op: Operation, args: Given, signal?: AbortSignal): [string, CallOptions] {
+function operationRequest(id: string, op: Operation, args: Given, signal: AbortSignal | undefined, signed: boolean): [string, CallOptions] {
   const at = { path: bare(), query: bare(), body: bare(), form: bare(), variables: bare(), header: bare() };
   const parts: [string, string | Blob][] = []; // a multipart operation's form arguments, in declared order
   let file: Blob | undefined; // a body parameter of type 'bytes': the whole body
@@ -126,13 +130,14 @@ function operationRequest(id: string, op: Operation, args: Given, signal?: Abort
     const checked = value === null ? null : shaped(param.type, value);
     const scalar = typeof checked === 'string' || typeof checked === 'number' || typeof checked === 'boolean';
     // A path value is one segment, or with `segments` several split on `/`: never empty or a dot segment, which the URL
-    // would resolve away. Only a path value is split and encoded; every other is left as given. A header value is
+    // would resolve away, and on a signed entry one segment never holds `/`, signed as `%2F` where a provider reading the
+    // key decoded signs `/`. Only a path value is split and encoded; every other is left as given. A header value is
     // printable ASCII, space and tab: a CR or an LF would end the header.
     const segments = param.in !== 'path' || !scalar ? [] : param.segments ? String(checked).split('/') : [String(checked)];
     if (checked === INVALID || (checked !== null && param.enum !== undefined && !(typeof checked === 'string' && param.enum.includes(checked)))
       || (param.in === 'path' || param.in === 'query' || (param.in === 'form' && !op.multipart) || param.in === 'header') && !scalar
       || (param.in === 'header' && !/^[\t\x20-\x7e]*$/u.test(String(checked)))
-      || (param.in === 'path' && segments.some(segment => ['', '.', '..'].includes(segment)))) refuse(`param_invalid: ${name}`);
+      || (param.in === 'path' && (segments.some(segment => ['', '.', '..'].includes(segment)) || (signed && param.segments !== true && String(checked).includes('/'))))) refuse(`param_invalid: ${name}`);
     given[name] = checked;
     // A part is a file (a `'bytes'` one's Blob), a scalar's text or an object's or a list's JSON text; a `'bytes'` body
     // parameter is the whole body. Chosen by the declared type, never by what the value is.
@@ -177,6 +182,8 @@ export function client<const E extends Entry>(entry: E, options: ClientOptions &
   const { clientId, token } = options;
   const http = createClient(entry, { values, clientId, baseUrl, headers, minIntervalMs, beforeRequest,
     token: typeof token === 'function' ? token : () => Promise.resolve(token ?? ''), fetch: fetch ?? defaultFetch(entry), foreignFetch: fetch });
+  const xml = entry.http.xml === true;
+  const signed = signsEach(entry);
   const pagingOf = (name: string) => (entry.paging !== undefined && Object.hasOwn(entry.paging, name) ? entry.paging[name] : undefined)
     ?? refuse(`paging_unknown: ${name}`);
 
@@ -190,15 +197,15 @@ export function client<const E extends Entry>(entry: E, options: ClientOptions &
     if (paging === undefined) {
       return async (args: Given = {}, { signal }: Pick<RequestOptions, 'signal'> = {}) => {
         try {
-          const request = operationRequest(id, op, args, signal);
-          // A download's 2xx is the platform Response, handed over unread: never read as empty or as JSON.
+          const request = operationRequest(id, op, args, signal, signed);
+          // A download's 2xx is the platform Response, handed over unread: never read as empty, as JSON or as XML.
           const response = await (result === 'bytes' ? on.download(...request) : on.request(...request));
           // An empty 2xx answers null when no result is declared, and an empty 204 with `noContent`; any other answer
           // without JSON is `invalid_response`.
           if ((result === undefined || (op.noContent !== undefined && response.status === 204)) && emptyAnswers.has(response)
             && classify(entry, response) === null) return null;
           const answer = responseJson(entry, response);
-          return result === undefined || result === 'bytes' ? answer : parseAnswer(schemaOf(result), answer);
+          return result === undefined || result === 'bytes' ? answer : parseAnswer(schemaOf(result, xml), answer);
         } catch (error) {
           if (op.notFound === 'null' && error instanceof ProviderHttpError && error.code === 'not_found') return null;
           throw error;
@@ -216,12 +223,13 @@ export function client<const E extends Entry>(entry: E, options: ClientOptions &
     const counted = (shape.kind === 'page' || shape.kind === 'offset') && shape.total !== undefined;
     // Each page's records, a bad one skipped and reported; with none, each page's whole answer.
     return async function* (args: Given = {}, { signal, onSkipped }: Pick<RequestOptions, 'signal'> & Paged = {}) {
-      for await (const answer of walk(on, shape, ...operationRequest(id, op, args, signal), op.noContent && entry)) {
-        if (item === undefined) { yield result === undefined ? answer : parseAnswer(schemaOf(result), answer); continue; }
-        const found = records === undefined ? answer : readPath(answer, records);
+      for await (const answer of walk(on, shape, ...operationRequest(id, op, args, signal, signed), op.noContent && entry)) {
+        if (item === undefined) { yield result === undefined ? answer : parseAnswer(schemaOf(result, xml), answer); continue; }
+        const read = records === undefined ? answer : readPath(answer, records);
+        const found = xml ? [read ?? []].flat() : read; // XML's records: none, one or several
         if ((found === undefined || found === null) && counted) continue; // an empty page the walk ended on
         if (!Array.isArray(found)) throw new ProviderHttpError('invalid_response', null);
-        const page = parseEntries(schemaOf(item), found);
+        const page = parseEntries(schemaOf(item, xml), found);
         if (page.skipped.length > 0) onSkipped?.(page.skipped);
         yield* page.items;
       }

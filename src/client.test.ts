@@ -1,12 +1,13 @@
 import { closeSync, mkdtempSync, openAsBlob, openSync, rmSync, writeSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { HTTPError } from 'ky';
 import { afterEach, expect, test, vi } from 'vitest';
 import { defineProvider, type Entry, type Paging } from './catalogue.js';
 import { helpscout } from './catalogue/helpscout.js';
 import { client, type ClientOptions } from './client.js';
 import { ProviderHttpError } from './errors.js';
-import { fakeFetch, sequence } from './testing.js';
+import { fakeFetch, fakeProvider, sequence } from './testing.js';
 
 const BASE = 'https://api.acme.test/v1';
 const acme = defineProvider({
@@ -797,6 +798,194 @@ test("an app's `json` operation with no place for it is refused when its client 
   expect(() => client(entry({ method: 'DELETE', path: '/a', json: true }), { token: 'k' })).not.toThrow();
 });
 
+/** An entry whose answers are XML: a list of objects, one read whole, and errors at `Error.Code`. */
+const listed = defineProvider({ id: 'listed', name: 'Listed', auth: [{ kind: 'key' }], http: { baseUrl: BASE, xml: true }, errors: { detail: 'Error.Code' },
+  paging: { token: { kind: 'cursor', next: 'ListBucketResult.NextContinuationToken', send: { query: 'continuation-token' } } },
+  operations: {
+    'objects.list': { path: '/b', paging: 'token', records: 'ListBucketResult.Contents',
+      result: { ListBucketResult: { Contents: [{ Key: 'string', Size: 'string' }], 'NextContinuationToken?': 'string' } } },
+    'objects.page': { path: '/b', result: { ListBucketResult: { Prefix: { 'Name?': 'string' }, Name: 'string', Contents: [{ Key: 'string' }] } } } } });
+const xml = (text: string, status = 200) => () => new Response(text, { status, headers: { 'content-type': 'application/xml' } });
+
+test('an XML list reads one element as a list of one and none as an empty list, and an empty element as an empty object under an object shape', async () => {
+  const { fetch } = fakeFetch([{ url: /./u, respond: sequence(xml('<ListBucketResult><Name></Name><Prefix/><Contents><Key>a</Key></Contents></ListBucketResult>'),
+    xml('<ListBucketResult><Name>  </Name><Prefix/></ListBucketResult>')) }]);
+  const api = client(listed, { token: 'k', fetch });
+  await expect(api.objects.page()).resolves.toEqual({ ListBucketResult: { Prefix: {}, Name: '', Contents: [{ Key: 'a' }] } });
+  await expect(api.objects.page()).resolves.toEqual({ ListBucketResult: { Prefix: {}, Name: '  ', Contents: [] } });
+});
+
+test('an XML walk reads each page\'s records as a list, one or several or none, and ends on the absent token', async () => {
+  const { fetch, calls } = fakeFetch([{ url: /./u, respond: sequence(
+    xml('<ListBucketResult><Contents><Key>a</Key><Size>1</Size></Contents><NextContinuationToken>t/1=</NextContinuationToken></ListBucketResult>'),
+    xml('<ListBucketResult><Contents><Key>b</Key><Size>2</Size></Contents><Contents><Key>c</Key><Size>3</Size></Contents><NextContinuationToken>t2</NextContinuationToken></ListBucketResult>'),
+    xml('<ListBucketResult><Prefix/></ListBucketResult>')) }]);
+  const keys: string[] = [];
+  for await (const item of client(listed, { token: 'k', fetch }).objects.list()) keys.push(item.Key);
+  expect([keys, calls.map(call => new URL(call.url).searchParams.get('continuation-token'))]).toEqual([['a', 'b', 'c'], [null, 't/1=', 't2']]);
+});
+
+test("an XML error's code is its detail; a refused document is invalid_response on a 2xx and classified by its status on an error; raw json() is the reader's value", async () => {
+  const { fetch } = fakeFetch([{ url: /./u, respond: sequence(xml('<Error><Code>SlowDown</Code></Error>', 503), xml('<!DOCTYPE a><a/>'),
+    xml('<!DOCTYPE a><Error><Code>SlowDown</Code></Error>', 404), () => Response.json({ Error: { Code: 'SlowDown' } }, { status: 400 }), xml('<a><b>1</b><b>2</b></a>')) }]);
+  const api = client(listed, { token: 'k', fetch });
+  await expect(api.json('/x')).rejects.toEqual(new ProviderHttpError('unavailable', 503, 'SlowDown'));
+  await expect(api.json('/x')).rejects.toEqual(new ProviderHttpError('invalid_response', 200, null));
+  await expect(api.json('/x')).rejects.toEqual(new ProviderHttpError('not_found', 404, null));
+  await expect(api.json('/x')).rejects.toEqual(new ProviderHttpError('request_failed', 400, null));
+  await expect(api.json('/x')).resolves.toEqual({ a: { b: ['1', '2'] } });
+});
+
+test('an XML error opening with a byte order mark is read the same by the retry and by the answer: never retried past its `unless`, its code the detail', async () => {
+  const unless = defineProvider({ ...listed, http: { ...listed.http, retry: { limit: 2, maxWaitMs: 10, unless: [{ path: 'Error.Code', equals: 'NoRetry' }] } } });
+  const { fetch, calls } = fakeFetch([{ url: /./u, respond: xml('\uFEFF<Error><Code>NoRetry</Code></Error>', 503) }]);
+  await expect(client(unless, { token: 'k', fetch }).json('/x')).rejects.toEqual(new ProviderHttpError('unavailable', 503, 'NoRetry'));
+  expect(calls).toHaveLength(1);
+});
+
+/** One leading byte order mark is skipped by the decoding the retry hook and the final answer share, and no more. */
+const MARK = '﻿';
+const marked = defineProvider({ ...listed, http: { ...listed.http, retry: { limit: 1, maxWaitMs: 10, unless: [{ path: 'Error.Code', equals: 'NoRetry' }] },
+  rateLimit: { when: [{ status: 403, path: 'Error.Code', equals: 'SlowDown' }], defaultWaitMs: 1 } } });
+const markedRun = async (body: string, status: number) => {
+  const { fetch, calls } = fakeFetch([{ url: /./u, respond: xml(body, status) }]);
+  const outcome = await client(marked, { token: 'k', fetch }).json('/x').catch((error: unknown) => error);
+  return { outcome, calls: calls.length };
+};
+
+test('a body with one byte order mark reads as without it, a 2xx and an error the retry reads', async () => {
+  const read = { '<a><b>1</b></a>': 200, '<Error><Code>NoRetry</Code></Error>': 503 };
+  const runs = await Promise.all(Object.entries(read).map(async ([body, status]) => [await markedRun(MARK + body, status), await markedRun(body, status)]));
+  expect(runs).toEqual([[{ outcome: { a: { b: '1' } }, calls: 1 }, { outcome: { a: { b: '1' } }, calls: 1 }],
+    [{ outcome: new ProviderHttpError('unavailable', 503, 'NoRetry'), calls: 1 }, { outcome: new ProviderHttpError('unavailable', 503, 'NoRetry'), calls: 1 }]]);
+});
+
+test('a body with two byte order marks is refused on both paths, as a body that is no XML', async () => {
+  const runs = await Promise.all(([[`${MARK}${MARK}<a/>`, 200], [`${MARK}${MARK}<Error><Code>NoRetry</Code></Error>`, 503], ['no xml', 503]] as const)
+    .map(([body, status]) => markedRun(body, status)));
+  expect(runs).toEqual([{ outcome: new ProviderHttpError('invalid_response', 200, null), calls: 1 },
+    { outcome: new ProviderHttpError('unavailable', 503, null), calls: 2 }, { outcome: new ProviderHttpError('unavailable', 503, null), calls: 2 }]);
+});
+
+test("an XML error with one byte order mark is classified as without it: the retry hook's rate limit and the final answer's", async () => {
+  const body = '<Error><Code>SlowDown</Code></Error>';
+  const [withMark, without] = [await markedRun(MARK + body, 403), await markedRun(body, 403)];
+  expect(withMark).toEqual(without);
+  expect(without.calls).toBe(2);
+});
+
+/** The most an XML entry's answer or error is read to, in bytes as received: a byte order mark's three count. */
+const XML_CAP = 10 * 1024 * 1024;
+/** An XML error naming `code`, grown with spaces to `bytes` bytes as sent, after `lead`. */
+const sized = (bytes: number, code: string, lead = '') => {
+  const shell = `${lead}<Error><Code>${code}</Code></Error>`;
+  return shell.replace('</Error>', `${' '.repeat(bytes - Buffer.byteLength(shell))}</Error>`);
+};
+
+test("an XML 2xx past 10 MiB is invalid_response, its read stopped near the bound: a 16 MiB answer is never pulled whole", async () => {
+  const chunk = 64 * 1024;
+  const pulled = { bytes: 0 };
+  const stream = new ReadableStream<Uint8Array>({ pull(controller) {
+    if (pulled.bytes >= 16 * 1024 * 1024) { controller.close(); return; }
+    pulled.bytes += chunk;
+    controller.enqueue(new Uint8Array(chunk).fill(0x20));
+  } }, { highWaterMark: 0 });
+  const { fetch } = fakeFetch([{ url: /./u, respond: () => new Response(stream, { headers: { 'content-type': 'application/xml' } }) }]);
+  await expect(client(listed, { token: 'k', fetch }).json('/x')).rejects.toEqual(new ProviderHttpError('invalid_response', 200, null));
+  expect({ pastCap: pulled.bytes > XML_CAP, withinTwoChunks: pulled.bytes <= XML_CAP + 2 * chunk }).toEqual({ pastCap: true, withinTwoChunks: true });
+});
+
+test('an XML 2xx of 10 MiB as received is read; one byte order mark past it is not', async () => {
+  const leaf = `<a>${'x'.repeat(XML_CAP - '<a></a>'.length)}</a>`;
+  const exact = await markedRun(leaf, 200);
+  expect([(exact.outcome as { a?: string }).a?.length, exact.calls]).toEqual([XML_CAP - '<a></a>'.length, 1]);
+  const { fetch } = fakeFetch([{ url: /./u, respond: xml(MARK + leaf) }]);
+  await expect(client(marked, { token: 'k', fetch }).json('/x')).rejects.toEqual(new ProviderHttpError('invalid_response', 200, null));
+});
+
+test("an XML 503 at 10 MiB, at 10 MiB and a byte order mark, and a byte past: the retry and the final answer read each alike", async () => {
+  const runs = [await markedRun(sized(XML_CAP, 'NoRetry'), 503), await markedRun(MARK + sized(XML_CAP, 'NoRetry'), 503), await markedRun(sized(XML_CAP + 1, 'NoRetry'), 503)];
+  expect(runs).toEqual([{ outcome: new ProviderHttpError('unavailable', 503, 'NoRetry'), calls: 1 },
+    { outcome: new ProviderHttpError('unavailable', 503, null), calls: 2 }, { outcome: new ProviderHttpError('unavailable', 503, null), calls: 2 }]);
+});
+
+/** An XML error under any label, read as the retry reads it and the answer does: its bytes, UTF-8. */
+const labelled = (bytes: Uint8Array | string, status: number, type: string | undefined) => () =>
+  new Response(bytes, { status, headers: type === undefined ? {} : { 'content-type': type } });
+const labelledRun = async (bytes: Uint8Array | string, status: number, type: string | undefined) => {
+  const { fetch, calls } = fakeFetch([{ url: /./u, respond: labelled(bytes, status, type) }]);
+  const outcome = await client(marked, { token: 'k', fetch }).json('/x').catch((error: unknown) => error);
+  return { outcome, calls: calls.length };
+};
+
+test.each(['application/json', 'text/plain', undefined])("an XML error labelled %s is read as XML on the final answer and by the retry: its code the detail", async type => {
+  const runs = [await labelledRun('<Error><Code>NoSuchKey</Code></Error>', 404, type), await labelledRun('<Error><Code>NoRetry</Code></Error>', 503, type)];
+  expect(runs).toEqual([{ outcome: new ProviderHttpError('not_found', 404, 'NoSuchKey'), calls: 1 }, { outcome: new ProviderHttpError('unavailable', 503, 'NoRetry'), calls: 1 }]);
+});
+
+test('an XML error in UTF-16, whatever its charset says, is no XML on the final answer and to the retry: classified by its status', async () => {
+  const utf16 = (text: string) => new Uint8Array(Buffer.from(`﻿${text}`, 'utf16le'));
+  const type = 'application/xml; charset=utf-16';
+  const runs = [await labelledRun(utf16('<Error><Code>NoSuchKey</Code></Error>'), 404, type), await labelledRun(utf16('<Error><Code>NoRetry</Code></Error>'), 503, type),
+    await labelledRun(utf16('<Error><Code>SlowDown</Code></Error>'), 403, type), await labelledRun(utf16('<Error><Code>SlowDown</Code></Error>'), 429, type)];
+  expect(runs).toEqual([{ outcome: new ProviderHttpError('not_found', 404, null), calls: 1 }, { outcome: new ProviderHttpError('unavailable', 503, null), calls: 2 },
+    { outcome: new ProviderHttpError('rejected', 403, null), calls: 1 }, { outcome: expect.objectContaining({ code: 'rate_limited', status: 429, detail: null }) as unknown, calls: 2 }]);
+});
+
+test("a JSON entry's error is read by its JSON label, as before", async () => {
+  const jsonErrors = defineProvider({ id: 'jsoned', name: 'Jsoned', auth: [{ kind: 'key' }], http: { baseUrl: BASE }, errors: { detail: 'code' } });
+  const { fetch } = fakeFetch([{ url: /./u, respond: sequence(() => Response.json({ code: 'gone' }, { status: 404 }), labelled('{"code":"gone"}', 404, 'text/plain')) }]);
+  const api = client(jsonErrors, { token: 'k', fetch });
+  await expect(api.json('/x')).rejects.toEqual(new ProviderHttpError('not_found', 404, 'gone'));
+  await expect(api.json('/x')).rejects.toEqual(new ProviderHttpError('not_found', 404, 'gone'));
+});
+
+/** An app's fetch that rejects with the HTTP dependency's own error around a 403 holding `data`. */
+const rejectingWith = (data: unknown) => (() => Promise.reject(Object.assign(new HTTPError(new Response(null, { status: 403 }), new Request(BASE),
+  {} as ConstructorParameters<typeof HTTPError>[2]), { data }))) as typeof globalThis.fetch;
+
+test("an app's fetch rejecting with the HTTP dependency's own error is classified by its status on an XML entry: its data, parsed or text, is no error body", async () => {
+  const runs = await Promise.all([{ Error: { Code: 'SlowDown' } }, '<Error><Code>SlowDown</Code></Error>']
+    .map(data => client(listed, { token: 'k', fetch: rejectingWith(data) }).json('/x').catch((error: unknown) => error)));
+  expect(runs).toEqual([new ProviderHttpError('rejected', 403, null), new ProviderHttpError('rejected', 403, null)]);
+});
+
+test("an app's fetch rejecting with the HTTP dependency's own error on a JSON entry reads its data as before", async () => {
+  const jsonErrors = defineProvider({ id: 'jsoned', name: 'Jsoned', auth: [{ kind: 'key' }], http: { baseUrl: BASE }, errors: { detail: 'code' } });
+  await expect(client(jsonErrors, { token: 'k', fetch: rejectingWith({ code: 'gone' }) }).json('/x')).rejects.toEqual(new ProviderHttpError('rejected', 403, 'gone'));
+});
+
+/** A Response with a body whose own property `name` reads `value`. */
+const forging = (name: string, value: unknown) => {
+  const response = new Response('<a/>', { status: 200 });
+  Object.defineProperty(response, name, { get: () => value });
+  return response;
+};
+// An XML entry's answer reaches the HTTP dependency as a bodiless copy the engine made; a Response.error() as a fresh one.
+const jsoned: Entry = defineProvider({ id: 'jsoned', name: 'Jsoned', auth: [{ kind: 'key' }], http: { baseUrl: BASE } });
+test.each<[string, () => unknown, ProviderHttpError, Entry[]]>([
+  ['a Response.error(), whose status 0 no copy can carry, is classified by it as on a JSON entry', () => Response.error(), new ProviderHttpError('request_failed', 0), [listed, jsoned]],
+  ['a status no Response holds (600, by a getter) is invalid_response', () => forging('status', 600), new ProviderHttpError('invalid_response', null), [listed]],
+  ['one whose own getters claim an error response (type error, status 0) is invalid_response', () => Object.defineProperty(forging('status', 0), 'type', { get: () => 'error' }), new ProviderHttpError('invalid_response', null), [listed]],
+  ['headers no Headers holds (by a getter) are invalid_response', () => forging('headers', { 'bad name': 'x' }), new ProviderHttpError('invalid_response', null), [listed]],
+  ['no answer (undefined) is invalid_response', () => undefined, new ProviderHttpError('invalid_response', null), [listed]],
+])("an app's fetch's answer on an XML entry: %s, never a platform error", async (_label, answer, expected, entries) => {
+  const fetch = (() => Promise.resolve(answer())) as typeof globalThis.fetch;
+  const outcomes = await Promise.all(entries.map(entry => client(entry, { token: 'k', fetch }).json('/x').catch((error: unknown) => error)));
+  expect(outcomes).toEqual(entries.map(() => expected));
+});
+
+test('the derived fake answers an xml entry in XML: a page of records, the next one with no token, and a refusal as <Error><Code>', async () => {
+  const { fetch, calls } = fakeFetch(fakeProvider(listed, { key: 'k' }));
+  const items: unknown[] = [];
+  for await (const item of client(listed, { token: 'k', fetch }).objects.list()) items.push(item);
+  const texts = await Promise.all(calls.map(async call => (await fetch(call.url, { headers: call.headers })).text()));
+  expect({ items, texts }).toEqual({ items: [{ Key: 'kit-1', Size: 'kit-1' }, { Key: 'kit-2', Size: 'kit-2' }],
+    texts: ['<ListBucketResult><Contents><Key>kit-1</Key><Size>kit-1</Size></Contents><NextContinuationToken>kit-cursor</NextContinuationToken></ListBucketResult>',
+      '<ListBucketResult><Contents><Key>kit-2</Key><Size>kit-2</Size></Contents></ListBucketResult>'] });
+  await expect(client(listed, { token: 'bad', fetch }).objects.page()).rejects.toEqual(new ProviderHttpError('rejected', 401, 'unauthorized'));
+});
+
 const NAMED = 'https://upload.acme.test/u1';
 const named = defineProvider({ id: 'named', name: 'Named', auth: [{ kind: 'key', send: { header: 'x-key' } }],
   http: { baseUrl: BASE, bases: { upload: NAMED, templated: 'https://api.acme.test/{region}' }, headers: { 'x-entry': 'e' } },
@@ -880,6 +1069,36 @@ const body = (chunks: number, size: number, { gapMs = 0, failAfter = Infinity } 
 };
 const download = (fetch: typeof globalThis.fetch, path = 'a/b.txt', token: () => Promise<string> = () => Promise.resolve('k')) =>
   client(files, { token, fetch }).objects.download({ bucket: 'b1', path });
+
+/** A Response subclass holding no native body that exposes its own stream, its clone() teeing that stream as a coherent
+ * subclass's would, or throwing when it `refuses`. */
+class OwnStream extends Response {
+  stream: ReadableStream<Uint8Array>;
+  readonly refuses: boolean;
+  constructor(stream: ReadableStream<Uint8Array>, refuses = false) {
+    super(null, { status: 200 });
+    this.stream = stream;
+    this.refuses = refuses;
+  }
+}
+Object.defineProperties(OwnStream.prototype, {
+  body: { get(this: OwnStream) { return this.stream; } },
+  clone: { value(this: OwnStream) {
+    if (this.refuses) throw new TypeError('clone refused');
+    const [mine, theirs] = this.stream.tee();
+    this.stream = mine;
+    return new OwnStream(theirs);
+  } },
+});
+test("an app's Response is never handed to the HTTP dependency: a subclass's own stream is neither cloned nor pulled before the caller reads it", async () => {
+  const { pulled, stream } = body(2, 4);
+  const answer = new OwnStream(stream);
+  const response = await download(() => Promise.resolve(answer));
+  expect([pulled.chunks, answer.stream]).toEqual([0, stream]);
+  expect((await response?.arrayBuffer())?.byteLength).toBe(8);
+  const refusing = new OwnStream(new Response('<r><a>1</a></r>').body as ReadableStream<Uint8Array>, true);
+  await expect(client(listed, { token: 'k', fetch: () => Promise.resolve(refusing) }).json('/x')).resolves.toEqual({ r: { a: '1' } });
+});
 
 test('a download answers the platform Response, its body unread: one whose chunks arrive past timeoutMs is read whole by the caller, one request', async () => {
   const { stream } = body(5, 4, { gapMs: 40 });

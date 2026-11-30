@@ -136,8 +136,10 @@ one takes five steps:
      reaches only what the app created or the person opened or picked with it may be asked though it can share those,
      its comment saying all it can do (Google Drive's `drive.file`); a provider's one documented scope set, with no
      narrower one, is read as an all-powerful key is, the entry declaring only what the category allows (Pydio Cells);
-     an account-wide key's `help` asks for the narrowest key and its comment says what the key reaches, and every write
-     is `kind: 'write'`;
+     an account-wide key's `help` asks for the narrowest key and its comment says what the key reaches, an object
+     store's entry is account-wide (its base the service's or the region's host, a bucket a parameter) or one bucket per
+     connection (the bucket a field in the host, as DigitalOcean Spaces), chosen by the narrowest key its pages offer,
+     and every write is `kind: 'write'`;
    - a `page` or `offset` list is paged once its page states where its numbering starts, even when no page says what a
      request past the end answers: the walk ends on an empty list, and fails on a page whose list has the same JSON text
      as the one before's or the first's (`page_repeated`) or on the provider's own error. It declares `first` only where
@@ -186,6 +188,15 @@ entry:
 - fills `auth.send`'s templates, when it has any, with the secret (`{token}`, or a key entry's secret field) and only
   the entry's fields; a send's `value` holds no control character and never spells out a default (`'{token}'`, or
   `authorization: Bearer {token}`), and no field is named `token`;
+- signs each request (`send: { sigv4 }`) only on a key sign-in, for `s3`, its `accessKey` exactly one plain field's
+  placeholder and its `region` a literal of `a–z`, `0–9` and `-` or one plain field (never a secret field or a `save`
+  key), and then sets no `http.headers` named `authorization`, `host` or `x-amz-*` and declares no `x-amz-*` header or
+  query parameter (a paging shape's `send.query` included), in any case: the engine signs and sets those, and a signed
+  query is a pre-signed URL; it carries no file's bytes (no `'bytes'` parameter, no `multipart`, no `result: 'bytes'`:
+  a signed download or upload waits); such an entry reads its answers as XML (`http.xml`), whose every `result` but a
+  download's is an object of one key holding no `integer`, `number` or `boolean` (XML is text), whose paging is `cursor`, `nextUrl` or
+  `linkHeader` with no `more`, whose every `equals` is a string, and none of whose paths goes through a list index
+  (`Contents.0.Key`: a list of one is one element);
 - names in each template only what that place allows;
 - lists one or more sign-ins, at most one of each kind, OAuth 2 first when there is one and a token after a key,
   and an own part (`fields`, `http` of only `baseUrl` and `host`, `identify`, `save`) only on a later key or token

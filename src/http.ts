@@ -8,6 +8,8 @@ import { backoffMs, classify, codeOf, declaredLimit, declaredWait, emptyAnswers,
 import { normal } from './normal.js';
 import { retryAfterMs } from './retry-after.js';
 import { declaredUrls, fill, holds, hostPart, namedHosts, optionalIn, parseJson, placeholders, plainFields, plainValue, readValues } from './rules.js';
+import { canonicalize, sha256, signedHeaders } from './sigv4.js';
+import { readXml } from './xml.js';
 
 /** A call holds one body at most: a JSON one or a form. */
 export type RequestOptions = {
@@ -47,8 +49,16 @@ export type HttpClient = {
   at(url: string): HttpClient;
 };
 
-/** The body of an answer the retry reads, or null when it does not arrive within `timeoutMs`. */
-async function retryBody(response: Response, timeoutMs: number): Promise<string | null> {
+/** An answer's text, the retry's and the final answer's alike, as the HTTP dependency decodes an error body: UTF-8, a bad
+ * byte replaced, one leading byte order mark skipped (the platform's `Response.text()` may skip two). */
+const TEXT = new TextDecoder();
+/** The most an XML entry's answer, its error and its retry's read are read to (the HTTP dependency's own bound on an
+ * error body), counted in bytes as received, a byte order mark's included: past it, the read stops and the body states
+ * nothing. */
+const MAX_XML_BYTES = 10 * 1024 * 1024;
+/** An answer's body as received, or null when it does not arrive within `timeoutMs`, or undefined once past `maxBytes`:
+ * read no further, the body cancelled. One that fails as it is read rejects. */
+async function bodyText(response: Response, timeoutMs: number, maxBytes: number): Promise<string | null | undefined> {
   const reader = response.body?.getReader() as ReadableStreamDefaultReader<Uint8Array> | undefined;
   if (!reader) return '';
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -57,12 +67,15 @@ async function retryBody(response: Response, timeoutMs: number): Promise<string 
   });
   const body = (async () => {
     const chunks: Uint8Array[] = [];
+    let bytes = 0;
     for (;;) {
       const { done, value } = await reader.read();
-      if (done) return Buffer.concat(chunks).toString('utf8');
+      if (done) return TEXT.decode(Buffer.concat(chunks));
+      bytes += value.byteLength;
+      if (bytes > maxBytes) return undefined;
       chunks.push(value);
     }
-  })().catch(() => ''); // a body that fails as it is read states no wait, and its error is the provider's, never ours
+  })();
   try {
     return await Promise.race([body, timeout]);
   } finally {
@@ -71,6 +84,9 @@ async function retryBody(response: Response, timeoutMs: number): Promise<string 
     void reader.cancel().catch(() => undefined);
   }
 }
+/** A body as the retry reads it, and an XML entry's error: its text, or null when it does not arrive in time; one past
+ * the bound is ''. A body that fails as it is read states no wait, and its error is the provider's, never ours. */
+const retryText = (read: Promise<string | null | undefined>) => read.then(text => (text === undefined ? '' : text), () => '');
 
 /** What a foreign hop's fetch rejected with, whatever it was, kept unread under a marker the engine made: no value of the
  * app's reaches the HTTP dependency, which could read it as an answer, or any code that would read it. */
@@ -88,6 +104,16 @@ const rejecting = (fetch: typeof globalThis.fetch): typeof globalThis.fetch => a
 /** What a body handed over keeps alive for as long as it lives, out of sight of all other code: what carries an abort to
  * its transport (`send`). */
 const keeps = new WeakMap<ReadableStream, unknown>();
+
+/** Whether an app's answer is the platform's error response (a `Response.error()`), read by the platform's own getters:
+ * no property of the object's own can claim it. */
+const isErrorResponse = (answer: Response) => {
+  try {
+    return Reflect.get(Response.prototype, 'type', answer) === 'error' && Reflect.get(Response.prototype, 'status', answer) === 0;
+  } catch {
+    return false; // no platform Response
+  }
+};
 
 const MAX_REDIRECTS = 5;
 /** The statuses a read is retried after: a 429, a 408 (the server's request timeout) and the passing server failures
@@ -118,14 +144,23 @@ function redirectTarget(url: URL, method: string, response: ProviderResponse, do
   return next;
 }
 
-/** What a request's credential adds: a header, or query parameters set on every hop; `taken`, each value its templates
- * took, which a provider code may echo. */
-type Credential = { header?: [name: string, value: string]; query?: [name: string, value: string][]; taken?: string[] };
+/** What a request's credential adds: a header, query parameters set on every hop, or the headers that sign one attempt;
+ * `taken`, each value its templates took (and each signature made), which a provider code may echo; `signed`, the access
+ * key id and each `authorization` a signature was sent with. */
+type Credential = { header?: [name: string, value: string]; query?: [name: string, value: string][]; taken?: string[];
+  sign?: (method: string, url: URL, headers: Headers) => [string, string][]; signed?: string[] };
+/** A signature header's forms: its whole value, its part after the scheme word, and each of its parts with its value
+ * alone (the credential scope with the access key id, the signature). */
+const signatureForms = (value: string) => {
+  const rest = value.slice(value.indexOf(' ') + 1);
+  return [value, rest, ...rest.split(', ').flatMap(part => [part, part.slice(part.indexOf('=') + 1)])];
+};
 /** Every form in which a request's credential travels, read from what it sends: the token, the credential header's whole
- * value and its part after the scheme word (a Basic pair's base64), each query value; each without a base64 padding, which
- * a reader adds back. A form that changes how the credential is sent is in here by construction. */
-const sentForms = (token: string, { header, query = [] }: Credential) =>
-  [token, ...header ? [header[1], header[1].slice(header[1].indexOf(' ') + 1)] : [], ...query.map(([, value]) => value)]
+ * value and its part after the scheme word (a Basic pair's base64), each query value, and a signed request's forms
+ * (`signed`); each without a base64 padding, which a reader adds back. A form that changes how the credential is sent is
+ * in here by construction. */
+const sentForms = (token: string, { header, query = [] }: Credential, signed: readonly string[]) =>
+  [token, ...header ? [header[1], header[1].slice(header[1].indexOf(' ') + 1)] : [], ...query.map(([, value]) => value), ...signed]
     .map(form => form.replace(/=+$/u, '')).filter(form => form.trim() !== '');
 /** A call as every hop, retry and renewal sends it: its body's bytes and every header but the credential; `download`
  * hands a 2xx over unread. */
@@ -172,13 +207,38 @@ function headerSet(...lists: Iterable<[string, string]>[]): Headers {
   }
 }
 
-/** Bearer by default, a header's bare token or its `value` filled, Basic from a template, or the query's parameters from
- * templates. A plain value its header cannot carry is `header_value_invalid`. */
+/** An access key id: 1 to 128 printable ASCII characters, none of space, `,`, `/`, `;` or `=`. A region: 1 to 64 of
+ * `a–z`, `0–9` and `-`. Either way, nothing that could end or reshape the `authorization` it is written in. */
+const ACCESS_KEY = /^[!-+\-.0-:<>-~]{1,128}$/u;
+const REGION = /^[a-z0-9-]{1,64}$/u;
+
+/** Whether the entry's sign-in signs each request (`send: { sigv4 }`). */
+export const signsEach = (entry: Entry) => { const { send } = entry.auth[0]; return send !== undefined && 'sigv4' in send; };
+
+/** Bearer by default, a header's bare token or its `value` filled, Basic from a template, the query's parameters from
+ * templates, or a signer of each attempt. A plain value its header cannot carry is `header_value_invalid`. */
 export function credentialOf(entry: Entry, token: string, values: Values): Credential {
   const [auth] = entry.auth;
   const send = 'send' in auth ? auth.send : undefined;
   if (send === undefined) return { header: ['authorization', `Bearer ${token}`] };
   const secret = entry.fields?.find(field => field.secret === true)?.name;
+  if ('sigv4' in send) {
+    // Plain values alone: the access key id and the region travel in clear, so a secret field never fills them.
+    const plain = (template: string, valid: RegExp) => {
+      const value = fill(template, name => (name === secret ? undefined : plainValue(values, name)), entry.id);
+      if (!valid.test(value)) throw new TypeError(`header_value_invalid: ${entry.id} ${template}`);
+      return value;
+    };
+    const signing = { accessKey: plain(send.sigv4.accessKey, ACCESS_KEY), region: plain(send.sigv4.region, REGION), service: send.sigv4.service, secret: token };
+    const taken = [signing.accessKey];
+    const signed = [signing.accessKey];
+    return { taken, signed, sign: (method, url, headers) => {
+      const [date, authorization] = signedHeaders(signing, method, url, headers, new Date());
+      taken.push(authorization[1].slice(-64)); // the signature, which ends the header
+      signed.push(authorization[1]);
+      return [date, authorization];
+    } };
+  }
   // Only a key entry's secret field is its credential: any other kind's never goes with a call, whatever `values` holds.
   const taken: string[] = [];
   const lookup = (name: string) => {
@@ -197,8 +257,25 @@ export function credentialOf(entry: Entry, token: string, values: Values): Crede
 /** The credential with a stand-in token, its header under its own name with its whole value (the template's own text too),
  * as the transport carries it: checked before the token or a secret is read. */
 function checkCredential(entry: Entry, values: Values): void {
-  const { header } = credentialOf(entry, 'token', values);
-  if (header !== undefined && !carried(header[1], header[0])) throw new TypeError(`header_value_invalid: ${entry.id} ${header[0]}`);
+  const { header, sign } = credentialOf(entry, 'token', values);
+  // A signature's header is built whole too, for a stand-in request at the time now.
+  const sent = header ?? sign?.('GET', new URL('https://kit.invalid'), new Headers()).at(-1);
+  if (sent !== undefined && !carried(sent[1], sent[0])) throw new TypeError(`header_value_invalid: ${entry.id} ${sent[0]}`);
+}
+
+/** A path holding an encoded slash, in any case: a provider reading an object key decoded signs it as `/`. */
+const slashed = (url: URL) => /%2f/iu.test(url.pathname);
+
+/** A signed request's URL rewritten into the form signed and sent (`canonicalize`), or false: a path holding an encoded
+ * slash, a part that does not decode, or an `x-amz-*` query parameter in any case, which would make it a pre-signed URL. */
+function signable(url: URL): boolean {
+  if (slashed(url)) return false;
+  try {
+    canonicalize(url);
+  } catch {
+    return false;
+  }
+  return ![...url.searchParams.keys()].some(name => name.toLowerCase().startsWith('x-amz-'));
 }
 
 /** A value a base's placeholder takes: a host name's ASCII labels. Never a port (`http.host` checks the name alone), a
@@ -236,13 +313,16 @@ export function filledBase(entry: Entry, values: Values, baseUrl = entry.http.ba
     if (value !== undefined && Object.hasOwn(namedHosts(entry), name) && entry.fields?.some(field => field.choices?.some(choice => choice.toLowerCase() === String(value).toLowerCase()))) throw new TypeError(`base_host_refused: ${entry.id}`);
     // The URL parser lowercases a name before `http.host` reads it: only the choices refuse `API.EU.INTERCOM.IO`.
     const choices = entry.fields?.find(field => field.name === name)?.choices;
+    // On a signed entry a host value no field chooses is one DNS label (a bucket): a dot would reach another host.
+    if (value !== undefined && !Array.isArray(choices) && signsEach(entry) && String(value).includes('.')) throw invalid(name);
     if (value !== undefined && Array.isArray(choices) && (typeof value !== 'string' || !choices.includes(value))) throw new TypeError(`base_host_refused: ${entry.id}`);
     return value;
   }, entry.id) + fill(tail, name => {
     const value = plainValue(values, name);
     if (value === undefined) return value;
-    // A lone surrogate is no well-formed Unicode: `encodeURIComponent` would throw a raw URIError.
-    if (value === '.' || value === '..' || !String(value).isWellFormed()) throw invalid(name);
+    // A lone surrogate is no well-formed Unicode: `encodeURIComponent` would throw a raw URIError. A signed entry's value
+    // never holds `/`, as an operation's path value never does.
+    if (value === '.' || value === '..' || !String(value).isWellFormed() || (signsEach(entry) && String(value).includes('/'))) throw invalid(name);
     return encodeURIComponent(value);
   }, entry.id);
   const url = sendable(entry, filled);
@@ -323,14 +403,54 @@ export function checkSigned(entry: Entry, values: Values): void {
   if (entry.revoke !== undefined && 'client' in entry.revoke) filled(entry.revoke.client, ['token', 'clientId', 'clientSecret']);
 }
 
+/** The base a call's path is read after, and its origin: the app's own (identify's named base among them), else the
+ * entry's filled. Read without a trailing slash, so a path after it never makes `//` (`https://x/v1/` + `/a`). An app's
+ * own base passes the same check as the entry's; on a typed host it may move the path, never the origin. */
+function baseOf(entry: Entry, values: Values, appBase?: string): { url: string; origin: string } {
+  const url = (appBase ?? filledBase(entry, values)).replace(/\/+$/u, '');
+  const origin = sendable(entry, url).origin;
+  const authority = hostPart(entry.http.baseUrl) ?? ''; // well formed: `checkHosts` ran
+  if (appBase !== undefined && placeholders(authority).length > 0
+    && origin !== new URL(filledBase(entry, values, authority)).origin) throw new TypeError(`base_host_refused: ${entry.id}`);
+  return { url, origin };
+}
+
+/** A call's URL as it is sent: its path after the base, on the base's origin and never run into its last segment, the
+ * call's query set, a query credential's names left out, and on a signed entry one that can be signed (`signable`). The
+ * one assembly of a dispatched call and of identify's URL at a connect's preflight: each refusal before anything is read. */
+function callUrl(entry: Entry, { url: baseUrl, origin }: { url: string; origin: string }, path: string, query: Readonly<Record<string, string>>): URL {
+  const url = new URL(baseUrl + path);
+  // The credential never leaves the base's origin, the first request included (`https://api.x.test` + `@evil.test`).
+  if (url.origin !== origin) throw new TypeError('url_outside_origin');
+  // A path is read after the base, so one without its `/` would run into the base's last segment (`/v1users`).
+  if (path !== '' && !path.startsWith('/') && !path.startsWith('?')) throw new TypeError('url_path_relative');
+  for (const [key, value] of Object.entries(query)) url.searchParams.set(key, value);
+  // A next link may echo a query credential: `beforeRequest` never sees one.
+  const [auth] = entry.auth;
+  if ('send' in auth && 'query' in auth.send) for (const name of Object.keys(auth.send.query)) url.searchParams.delete(name);
+  if (signsEach(entry) && !signable(url)) throw new ProviderHttpError('request_failed', null);
+  return url;
+}
+
+/** A signed entry's identify request as its URL is sent, assembled and checked as dispatch does (`callUrl`): refused
+ * before a secret is read. */
+function checkIdentify(entry: Entry, values: Values): void {
+  const call = entry.identify?.request;
+  if (!signsEach(entry) || call === undefined) return;
+  const [path, { query = {} }] = callRequest(call);
+  callUrl(entry, baseOf(entry, values, callBase(entry, call).baseUrl), path, query);
+}
+
 /** The check a sign-in step (a connect's start and finish, a token request) runs over its values before it reads the client
  * id (a stand-in where none is given), a secret or the token: every URL the entry declares (`checkUrls`), the requests it
- * signs, its `http.headers` (the saved ones left out) and its credential, each as it will be sent. The headers, as sent. */
+ * signs, its `http.headers` (the saved ones left out), its credential and a signed entry's identify URL, each as it will
+ * be sent. The headers, as sent. */
 export function preflight(entry: Entry, values: Values, clientId?: string): Headers {
   checkUrls(entry, values, clientId);
   checkSigned(entry, values);
   const headers = filledHeaders(entry, values, true, clientId ?? 'client');
   checkCredential(entry, values);
+  checkIdentify(entry, values);
   return headers;
 }
 
@@ -367,21 +487,13 @@ export type HttpOptions = {
 /** `beforeSave`: identify's client, which leaves out a header naming a `save` key, since identify makes the value. */
 export function createClient(entry: Entry, input: HttpOptions, beforeSave = false): HttpClient {
   // Kept from the first call whose checks pass, filled from that call's values: a wrong value throws before it is sent,
-  // never when the client is built, and a refused call keeps nothing. An app's own base is used as given. Read without a
-  // trailing slash, so a path after it never makes `//` (`https://x/v1/` + `/a`).
+  // never when the client is built, and a refused call keeps nothing. An app's own base is used as given.
   let base: { url: string; origin: string } | undefined;
-  const based = (values: Values) => {
-    if (base) return base;
-    const url = (input.baseUrl ?? filledBase(entry, values)).replace(/\/+$/u, '');
-    // An app's own base passes the same check as the entry's; on a typed host it may move the path, never the origin.
-    const origin = sendable(entry, url).origin;
-    const authority = hostPart(entry.http.baseUrl) ?? ''; // well formed: `checkHosts` ran
-    if (input.baseUrl !== undefined && placeholders(authority).length > 0
-      && origin !== new URL(filledBase(entry, values, authority)).origin) throw new TypeError(`base_host_refused: ${entry.id}`);
-    return { url, origin };
-  };
-  const [auth] = entry.auth;
-  const queried = 'send' in auth && 'query' in auth.send ? Object.keys(auth.send.query) : [];
+  const based = (values: Values) => base ?? baseOf(entry, values, input.baseUrl);
+  const sigv4 = signsEach(entry);
+  // An entry's answers are read one way: XML, error bodies included, or JSON.
+  const xml = entry.http.xml === true;
+  const parse = xml ? readXml : parseJson;
   const retry = retryPolicy(entry.http.retry);
   const onlyStated = entry.http.retry?.onlyStated === true;
   const wait = entry.http.retry?.wait;
@@ -424,35 +536,55 @@ export function createClient(entry: Entry, input: HttpOptions, beforeSave = fals
     if (wait > 0) await new Promise<void>(resolve => { setTimeout(resolve, wait); });
   }
 
-  /** One hop: the prepared request, the credential put in last (only the token can fail there). */
-  async function send(url: URL, credential: [string, string] | undefined, { method, headers: prepared, body, limit, signal, download }: Prepared,
+  /** One hop: the prepared request, the credential put in last (only the token can fail there), or each attempt signed
+   * after its pace, as it is sent: a retry carries its own time. */
+  async function send(url: URL, { header: credential, sign }: Credential, { method, headers: prepared, body, limit, signal, download }: Prepared,
     fetch = input.fetch): Promise<ProviderResponse> {
     const headers = headerSet(prepared, credential ? [credential] : []);
-    // A download's 2xx is kept here as the transport answered it, and ky is handed a bodiless copy of its status and
-    // headers: ky passes every response it gets to its hook as a clone, a tee of its body. Any other answer goes to ky
-    // as it is, so the hook below decides its retry. A 2xx kept is handed to the caller or cancelled, on every path: one
-    // that arrives once this hop has ended (after its timeout or the caller's abort), and one this hop leaves for an
-    // error or another attempt, has its body cancelled, never left open.
+    const signs = sign === undefined ? [] : [({ request }: { request: Request }) => {
+      for (const [name, value] of sign(request.method, new URL(request.url), request.headers)) request.headers.set(name, value);
+    }];
+    // A download's 2xx, and any answer of an XML entry, is kept here as the transport answered it, and ky is handed a
+    // bodiless copy of its status and headers: ky passes every response it gets to its hook as a clone, a tee of its
+    // body. A JSON entry's other answers go to ky as they are, so the hook below decides its retry. An XML answer's body
+    // is read once (`answered`), by whichever of the retry and the answer asks first, within one timeout and the bound,
+    // and both read that one result. A kept answer is handed to the caller, read or cancelled, on every path: one that
+    // arrives once this hop has ended (after its timeout or the caller's abort), and one this hop leaves for an error or
+    // another attempt, has its body cancelled, never left open.
     let kept: Response | undefined;
+    let reading: Promise<string | null | undefined> | undefined;
     let sent: Parameters<typeof globalThis.fetch> | undefined;
     let ended = false;
     const release = () => {
       void kept?.body?.cancel().catch(() => undefined);
       kept = undefined;
+      reading = undefined;
     };
+    const answered = () => (reading ??= kept ? bodyText(kept, timeoutMs, MAX_XML_BYTES) : Promise.resolve(''));
     const keeping: typeof globalThis.fetch = async (...args) => {
-      const answer = await fetch(...args);
-      if (answer.status < 200 || answer.status > 299) return answer;
+      const answer = await fetch(...args) as Response | null | undefined;
+      if (typeof answer !== 'object' || answer === null) throw new ProviderHttpError('invalid_response', null);
+      if (!xml && (answer.status < 200 || answer.status > 299)) return answer;
       release();
       kept = answer;
       sent = args;
       if (ended) release();
-      return new Response(null, { status: answer.status, headers: answer.headers });
+      // ky is always handed a Response the engine made, never the app's object, whose `clone()` or `body` could hand it a
+      // stream to tee. A `Response.error()`, whose status 0 no copy can carry, is handed a fresh one; any other answer no
+      // copy can be made of (a status or headers no Response holds) is no answer. An app's getter that throws, throws as
+      // it is.
+      const { status, headers } = answer;
+      try {
+        return new Response(null, { status, headers });
+      } catch {
+        if (isErrorResponse(answer)) return Response.error();
+        throw new ProviderHttpError('invalid_response', null);
+      }
     };
     try {
       const pending = ky(url, {
         // Redirects are followed by `follow`, which never sends the credential to another host.
-        method, headers, timeout: timeoutMs, fetch: download ? keeping : fetch, redirect: 'manual',
+        method, headers, timeout: timeoutMs, fetch: download || xml ? keeping : fetch, redirect: 'manual', throwHttpErrors: !xml,
         ...(signal ? { signal } : {}),
         ...(body !== undefined ? { body } : {}),
         // A status is retried by the hook below; ky retries only a network failure, after the backoff, on the request's
@@ -460,7 +592,7 @@ export function createClient(entry: Entry, input: HttpOptions, beforeSave = fals
         retry: { limit, methods: [method], statusCodes: [], delay: attempt => backoffMs(retry.maxWaitMs, attempt - 1),
           shouldRetry: ({ error }) => isNetworkError(error) && !onlyStated },
         hooks: {
-          beforeRequest: [pace], beforeRetry: [pace],
+          beforeRequest: [pace, ...signs], beforeRetry: [pace, ...signs],
           afterResponse: [async ({ response, retryCount }) => {
             const { status, headers } = response;
             // A rate limit the entry declares on another status (a 403, a 529) is retried as a 429 is. The body is read
@@ -471,10 +603,10 @@ export function createClient(entry: Entry, input: HttpOptions, beforeSave = fals
             // An `unless` condition reads the body only for a path or a provider code, on the statuses it names.
             const mayStop = unless.some(rule => (rule.path !== undefined || rule.detail !== undefined) && [undefined, 'error', status].includes(rule.status));
             const read = mayLimit || mayStop || (wait !== undefined && 'path' in wait && !retryAfterMs(headers, now));
-            const text = read ? await retryBody(response, timeoutMs) : '';
+            const text = read ? await retryText(xml ? answered() : bodyText(response, timeoutMs, Infinity)) : '';
             // A body that never arrives is not retried: the answer is classified by its status and headers.
             if (text === null) return;
-            const body = parseJson(text);
+            const body = parse(text);
             if (stops({ status, headers, body })) return;
             const declared = mayLimit ? declaredLimit(classify(entry, { status, headers, data: body }, now)) : undefined;
             const limited = status === 429 || declared !== undefined;
@@ -486,15 +618,17 @@ export function createClient(entry: Entry, input: HttpOptions, beforeSave = fals
             if ((stated === undefined ? onlyStated : stated > retry.maxWaitMs) || own > retry.maxWaitMs) return;
             // Without a stated wait, a rate limit waits the provider's default, no jitter; another status the backoff.
             const fallback = limited ? retry.defaultWaitMs : backoffMs(retry.maxWaitMs, retryCount);
+            release();
             return ky.retry({ delay: Math.min(Math.max(stated ?? fallback, own), retry.maxWaitMs) });
           }],
         },
       });
       const response = await pending;
-      // Only a 2xx gets here. A download's goes over as a fresh Response over the body the transport answered, never read
-      // or teed here: ky's own body reads race its timeout, which bounds the wait for the headers alone. It stays kept
-      // until that Response exists: one that cannot be built (a body already read or locked) is cancelled by `finally`.
-      if (download && kept !== undefined) {
+      // Only a 2xx gets here, or an XML entry's error. A download's 2xx goes over as a fresh Response over the body the
+      // transport answered, never read or teed here: ky's own body reads race its timeout, which bounds the wait for the
+      // headers alone. It stays kept until that Response exists: one that cannot be built (a body already read or
+      // locked) is cancelled by `finally`.
+      if (download && kept !== undefined && response.status >= 200 && response.status <= 299) {
         let handed: ProviderResponse;
         try {
           handed = { status: kept.status, headers: kept.headers, data: new Response(kept.body, kept) };
@@ -508,14 +642,25 @@ export function createClient(entry: Entry, input: HttpOptions, beforeSave = fals
         kept = undefined;
         return handed;
       }
-      const text = await pending.text();
-      const answer = { status: response.status, headers: response.headers, data: parseJson(text) };
-      if (text.trim() === '') emptyAnswers.add(answer);
+      // An XML entry's error is read as its 2xx is, never by its label (the HTTP dependency picks a decoder by
+      // `content-type`): the same bytes, UTF-8, within the same bound and time, and the retry's read is this one.
+      if (xml && (response.status < 200 || response.status > 299)) {
+        const text = await retryText(answered());
+        if (signal?.aborted) throw new ProviderHttpError('unavailable', null);
+        return { status: response.status, headers: response.headers, data: text === null ? undefined : parse(text) };
+      }
+      // An XML 2xx past the bound states nothing; one that fails or does not arrive in time is unavailable, as any is.
+      const text = xml ? await answered().catch(() => null) : TEXT.decode(await pending.arrayBuffer());
+      if (text === null || (xml && signal?.aborted)) throw new ProviderHttpError('unavailable', null);
+      const answer = { status: response.status, headers: response.headers, data: text === undefined ? undefined : parse(text) };
+      if (text?.trim() === '') emptyAnswers.add(answer);
       return answer;
     } catch (error) {
       if (error instanceof HTTPError) {
+        // An XML entry's errors are never thrown (`throwHttpErrors`): one here is an app's fetch's, whose data, parsed or
+        // text, is no body the engine read. Classified by its status alone.
         return { status: error.response.status, headers: error.response.headers,
-          data: typeof error.data === 'string' ? parseJson(error.data) : error.data };
+          data: xml ? undefined : typeof error.data === 'string' ? parse(error.data) : error.data };
       }
       if (isNetworkError(error) || isTimeoutError(error) || signal?.aborted) throw new ProviderHttpError('unavailable', null);
       throw error;
@@ -526,9 +671,13 @@ export function createClient(entry: Entry, input: HttpOptions, beforeSave = fals
   }
 
   async function follow(start: URL, bearer: string, credential: Credential, prepared: Prepared): Promise<ProviderResponse> {
-    // A code echoing a value the credential rendered (each form `sentForms` reads, each value a template took) is no detail.
-    const rendered = [...sentForms(bearer, credential), ...credential.taken ?? []];
-    const { header, query = [] } = credential;
+    const { header, query = [], sign, signed = [] } = credential;
+    // A signed request's forms, known once it has left with every attempt home signed: each signature header's forms, the
+    // access key id, and a session token it carries.
+    const signedForms = () => (sign === undefined ? [] : [...signed.flatMap(signatureForms), prepared.headers.get('x-amz-security-token') ?? '']);
+    // A code echoing a value the credential rendered (each form `sentForms` reads, the signed ones among them, each value a
+    // template took or signature made) is no detail. Read once answered, as each attempt adds its signature.
+    const rendered = () => [...sentForms(bearer, credential, signedForms()), ...credential.taken ?? []];
     // The forms as sent, read back after `Headers` and the URL serializer took them (a header value trimmed, a query
     // value encoded): the token, the header's whole value and its part after the scheme word, each query value as the
     // URL holds it and as a host decodes it. They are normalised only at the call's first hop away, once: a call that
@@ -555,7 +704,7 @@ export function createClient(entry: Entry, input: HttpOptions, beforeSave = fals
     const foreign = async (sent: URL): Promise<ProviderResponse> => {
       const transport = input.foreignFetch ?? guardedFetch;
       let answered: Response | undefined;
-      const hop = await send(sent, undefined, away, rejecting(async (...args) => (answered = await transport(...args)))).then(answer => ({ answer }), (error: unknown) => ({ error }));
+      const hop = await send(sent, {}, away, rejecting(async (...args) => (answered = await transport(...args)))).then(answer => ({ answer }), (error: unknown) => ({ error }));
       if (prepared.signal?.aborted === true) {
         const body = answered?.body;
         if (body && keeps.has(body)) void body.cancel().catch(() => undefined);
@@ -574,19 +723,23 @@ export function createClient(entry: Entry, input: HttpOptions, beforeSave = fals
       const sent = new URL(url);
       if (!left) for (const [name, value] of query) sent.searchParams.set(name, value);
       else if (query.length > 0) sent.search = sent.search.slice(1).split('&').filter(pair => !query.some(([name]) => new URLSearchParams(pair).has(name))).join('&');
-      const response: ProviderResponse = await (left ? foreign(sent) : send(sent, header, prepared));
+      const response: ProviderResponse = await (left ? foreign(sent) : send(sent, credential, prepared));
       const next: URL | null = hop < MAX_REDIRECTS ? redirectTarget(url, left ? 'GET' : prepared.method, response, prepared.download) : null;
       if (next === null) {
         // No refused credential, missing file or rate limit of the other host's is the provider's.
         if (left && (response.status < 200 || response.status > 299)) throw new ProviderHttpError('request_failed', response.status, 'redirect_host_answered');
         if (left) foreignAnswers.add(response);
-        return sentWith(response, rendered);
+        return sentWith(response, rendered());
       }
       left ||= next.origin !== start.origin;
+      // A signed hop home goes in the form it is signed in, never to a pre-signed URL or a path holding an encoded slash
+      // (refused); a hop away is never signed.
+      if (sign !== undefined && !left && slashed(next)) throw new ProviderHttpError('request_failed', null, 'redirect_refused');
+      if (sign !== undefined && !left && !signable(next)) return sentWith(response, rendered());
       // A Location away that holds the credential in any form it was sent, anywhere: raw against raw, and normalised
       // against normalised, byte for byte (encoded again, decoded, in any case, in any byte form): no hop can strip it.
       if (left) {
-        forms ??= asSent.map(form => [form, normal(form).filter(bytes => bytes.length > 0)] as const).filter(([, folded]) => folded.length > 0);
+        forms ??= [...asSent, ...signedForms()].map(form => [form, normal(form).filter(bytes => bytes.length > 0)] as const).filter(([, folded]) => folded.length > 0);
         const texts = [next.href, response.headers.get('location') ?? ''];
         const folded = texts.flatMap(normal);
         if (forms.some(([raw, readings]) => texts.some(text => text.includes(raw)) || folded.some(bytes => readings.some(form => bytes.includes(form))))) {
@@ -605,23 +758,17 @@ export function createClient(entry: Entry, input: HttpOptions, beforeSave = fals
     // what every hop, retry and renewal sends, and nothing of the caller's is read once the token is.
     const { method = 'GET', query = {}, headers: own = {}, idempotent, signal, json, form, parts, file } = call;
     // A named base is a fixed URL of the entry: its origin is the call's, and no app's own base moves it.
-    const { url: baseUrl, origin } = named === undefined ? based(values) : { url: named, origin: sendable(entry, named).origin };
-    const url = new URL(baseUrl + path);
-    // The credential never leaves the base's origin, the first request included (`https://api.x.test` + `@evil.test`).
-    if (url.origin !== origin) throw new TypeError('url_outside_origin');
-    // A path is read after the base, so one without its `/` would run into the base's last segment (`/v1users`).
-    if (path !== '' && !path.startsWith('/') && !path.startsWith('?')) throw new TypeError('url_path_relative');
+    const home = named === undefined ? based(values) : { url: named, origin: sendable(entry, named).origin };
+    const url = callUrl(entry, home, path, query);
     // A call holds one body: an untyped caller's second would go out under the other's type.
     if ([json, form, parts, file].filter(body => body !== undefined).length > 1) throw new ProviderHttpError('request_failed', null);
-    for (const [key, value] of Object.entries(query)) url.searchParams.set(key, value);
-    // A next link may echo a query credential: `beforeRequest` never sees one.
-    for (const name of queried) url.searchParams.delete(name);
     // The body as the bytes sent; the entry's headers, the app's, the call's, then the body's type (JSON's unless one is set).
     const boundary = parts === undefined ? undefined : `0-integrations-${randomUUID()}`;
     const body = form !== undefined ? new URLSearchParams(form).toString() : boundary !== undefined ? multipartBody(parts ?? [], boundary)
       : file ?? (json === undefined ? undefined : JSON.stringify(json));
-    // A GET holds none: the transport would refuse it only once the token is read.
-    if (body !== undefined && method === 'GET') throw new ProviderHttpError('request_failed', null);
+    // A GET holds none: the transport would refuse it only once the token is read. A signed request never carries a file
+    // (a raw or a multipart body): its payload hash would read the file before it is sent.
+    if ((body !== undefined && method === 'GET') || (sigv4 && body instanceof Blob)) throw new ProviderHttpError('request_failed', null);
     checkCredential(entry, values); // its templates and its header
     filledHeaders(entry, values, beforeSave, 'client'); // every other value first, before the client id is read
     const headers = headerSet(filledHeaders(entry, values, beforeSave, input.clientId), appHeaders, Object.entries(own));
@@ -635,7 +782,11 @@ export function createClient(entry: Entry, input: HttpOptions, beforeSave = fals
       headers.set('content-length', String(body.size));
       headers.delete('transfer-encoding');
     }
-    if (named === undefined) base ??= { url: baseUrl, origin }; // every check passed
+    if (sigv4) {
+      headers.delete('host'); // the signature covers the URL's host: an app's own fetch could send another
+      headers.set('x-amz-content-sha256', sha256(typeof body === 'string' ? body : '')); // the text sent, hashed once for every attempt
+    }
+    if (named === undefined) base ??= home; // every check passed
     // A GET is a read unless the caller says otherwise (an operation declared a write). A file's bytes (a raw or a
     // multipart body) are a write whatever the caller says: never retried, and never held in memory (a renewal or a
     // same-origin 307 or 308 sends the same bytes again).

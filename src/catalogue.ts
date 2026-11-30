@@ -18,9 +18,10 @@ export type Field = { name: string; title: string; secret?: true; default?: stri
   optional?: true };
 /** How the credential travels. None: `authorization: Bearer {token}`. A header: its `value` filled (Discord's
  * `Bot {token}`), else the bare `{token}`. `query`: each parameter's template, set on the URL of every request and
- * redirect hop. */
+ * redirect hop. `sigv4`, on a key sign-in alone: every request signed with AWS Signature Version 4, the secret field
+ * the secret access key, `accessKey` the plain field of its id, `region` a literal or one plain field. */
 export type Send = { header: string; value?: Template } | { basic: readonly [Template, Template] }
-  | { query: Readonly<Record<string, Template>> };
+  | { query: Readonly<Record<string, Template>> } | { sigv4: { accessKey: Template; region: Template; service: 's3' } };
 /** One request that turns what the person entered into a short-lived token: client credentials, or a session sign-in.
  * Its body is a flat record of templates, sent as a form or, with `json`, as JSON; `token` is the token's path in the
  * answer (`access_token` by default), and a root `expires_in` (seconds) is its life. */
@@ -37,10 +38,10 @@ export type Auth =
     tokenTypes?: readonly string[]; failed?: When; reusesGrant?: true;
     /** How the access token goes on a call: a header (its `value` filled) or HTTP Basic; Bearer when left out. Never in
      * the query, beside either or alone. */
-    send?: Exclude<Send, { query: unknown }> & { query?: never };
+    send?: Exclude<Send, { query: unknown } | { sigv4: unknown }> & { query?: never; sigv4?: never };
     /** Authorize parameters its token requests send again: `scope` on the exchange and the refresh, `redirect_uri` on the refresh. */
     repeat?: readonly ('scope' | 'redirect_uri')[] }
-  | { kind: 'token'; request: TokenRequest; send?: Send };
+  | { kind: 'token'; request: TokenRequest; send?: Exclude<Send, { sigv4: unknown }> };
 /** A declared request. `base` names one of `http.bases` to send it to instead of the entry's own base; `json` sends `{}`
  * as its JSON body. */
 export type Call = { method?: Method; path?: Template; query?: Readonly<Record<string, string>>; graphql?: string; base?: string; json?: true };
@@ -70,7 +71,9 @@ export type Http = { baseUrl: Template;
   /** Sent on every call. Each value is a template over the plain fields, the `save` keys and, on OAuth 2, the app's
    * `{clientId}`; a header naming a saved value is left out of identify's request and of a token request. */
   headers?: Readonly<Record<string, Template>>;
-  timeoutMs?: number; minIntervalMs?: number; retry?: Retry; rateLimit?: RateLimit };
+  timeoutMs?: number; minIntervalMs?: number; retry?: Retry; rateLimit?: RateLimit;
+  /** Every answer of this entry, an error body included, is XML, each leaf read as text. */
+  xml?: true };
 export type Errors = { detail?: Path | readonly Path[]; allow?: readonly string[]; failed?: When;
   revoked?: readonly string[]; rules?: readonly { when: When; code: ProviderErrorCode; detail?: string }[] };
 type Checked = { unit?: 'epochMs' | 'iso8601'; toleranceSeconds?: number; unchecked?: never };

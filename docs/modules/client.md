@@ -68,7 +68,9 @@ const gmail = client(google, {
 The credential travels as the entry says and never leaves the base URL's origin: a path that would leave it is
 `TypeError('url_outside_origin')`, and a redirect is followed only on the same origin, at most five hops. A credential
 sent in the query (SerpApi's `api_key`) is set on every hop, replacing a value of the same name from the caller or the
-redirect, and no error the library builds holds the URL. A call times out after the entry's `timeoutMs` (30 seconds by
+redirect, and no error the library builds holds the URL. A request an entry signs (`send: { sigv4 }`) goes out in
+the encoded form it was signed in, and each attempt is signed as it is sent: a retry and a same-origin redirect hop
+again, with their own time and URL, never a hop to another origin. A call times out after the entry's `timeoutMs` (30 seconds by
 default) and is paced `minIntervalMs` apart. A read is sent again only when the entry declares `http.retry`, never
 with a caller's `signal`, and at most `retry.limit` times: after a 429, or an answer a `rateLimit.when` rule marks
 (Google's 403 `rateLimitExceeded`, Notion's 529), waiting what it names, a `Retry-After` or the entry's declared
