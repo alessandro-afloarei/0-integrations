@@ -17,7 +17,7 @@ its wait, whatever the body says, which is never read; neither is retried.
 An exchange answer whose body breaks while it is read, refused or a 200, is `unavailable`. A refusal is read from its
 body even beside a `WWW-Authenticate` challenge, as Doorkeeper sends on every error. An entry's `authorizeParams` never
 replace a parameter the engine sends (`client_id`, `scope`, `redirect_uri`, `state`, `code_challenge`,
-`code_challenge_method`), and its `exchangeParams` (Shopify's `expiring: '1'`) go on the code exchange alone, after the
+`code_challenge_method`), and its `exchangeParams` (Shopify's `expiring: '1'`) go on the code exchange alone, beside the
 engine's own: one naming a value the engine sends, in any letter case, or holding anything but letters, digits, `_`,
 `.` and `-` in its name, is `exchange_param_refused: <entry id>` before the code or a secret is read and before
 anything is sent. The client's secret, the code and the verifier are each read once, so the value checked is the value

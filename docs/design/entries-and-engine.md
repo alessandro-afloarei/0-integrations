@@ -150,14 +150,16 @@ and raw calls.
     GraphQL body, identify's path, a revoke's URL or body, an OAuth 2 URL or a sign-in's `send`. The code exchange, the
     refresh and an RFC 7009 revoke never carry `http.headers`, so they never carry it. In `authorization` it stands
     alone or after `Bearer`, and only on an entry whose every sign-in sends its credential in another header; never on
-    OAuth 2. It is a credential: read once, at each step's top with the other options, checked as a header value is (a
-    character outside printable ASCII, space and tab, a CR, an LF, a NUL or `é`, is `header_value_invalid: <entry id>
-    {appKey}`), and blank or missing is `template_missing: <entry id> {appKey}`, before the person's secret, a code or
-    the token is read and before anything is sent. No error detail holds it as sent, lower-cased or upper-cased (an echo
-    in another mix of cases is not recognised), and a download's hop to another host whose `Location` holds it in any
-    form it was sent is refused with nothing sent. The table refuses it anywhere else in an entry. At run time the
-    engine refuses it in every template it fills, and a field or a `save` key named `appKey`, as `app_key_unplaced:
-    <entry id>` before the token is read (an operation's path when its client is built).
+    OAuth 2. It is a credential: read after the entry's own checks, once per step, and again on each renewal a token
+    source makes (a token source's request reads it just before its URL and header checks, which fill it), checked as a
+    header value is (a character outside printable ASCII, space and tab, a CR, an LF, a NUL or `é`, is
+    `header_value_invalid: <entry id> {appKey}`), and blank or missing is `template_missing: <entry id> {appKey}`,
+    before the person's secret, a code or the token is read and before anything is sent. No error detail holds it as
+    sent, lower-cased or upper-cased (an echo in another mix of cases is not recognised), and a download's hop to
+    another host whose `Location` holds it in any form it was sent is refused with nothing sent. The table refuses it
+    anywhere else in an entry. At run time the engine refuses it in every template it fills, and a field or a `save` key
+    named `appKey`, as `app_key_unplaced: <entry id>` before the token is read (an operation's path when its client is
+    built).
   - `identify` and `save` values: the lookup described under `identify`.
   - `webhook.signed`: `{body}`, `{timestamp}`, `{method}`, `{url}`.
   - an operation's `path`: its declared `path` parameters.
