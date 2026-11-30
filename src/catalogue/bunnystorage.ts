@@ -30,7 +30,8 @@ export const bunnystorage = defineProvider({
       params: { path: { in: 'path', type: 'string', required: true, segments: true,
         description: 'A folder in the zone, its parts split by `/` (the root is `files.listRoot`).' } },
       result: [file] },
-    // The same listing of the zone's root, `/{storageZoneName}/`: its own read, since `files.list`'s path is never empty.
+    // The same listing of the zone's root, `/{storageZoneName}/`: its own read, since `files.list`'s path is
+    // never empty.
     'files.listRoot': { docs: `${ref}/browse-files/list-files`, path: '/', result: [file] },
     'files.download': { docs: `${ref}/manage-files/download-file`, path: '/{path}',
       params: { path: { in: 'path', type: 'string', required: true, segments: true,
