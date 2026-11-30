@@ -9,7 +9,7 @@ import { paypal } from './catalogue/paypal.js';
 import { zoom } from './catalogue/zoom.js';
 import { client, type Client, type ProviderResponse, type RequestOptions } from './client.js';
 import { finishConnect } from './connect.js';
-import { refreshGrant } from './oauth.js';
+import { refreshGrant, revokeGrant, tokenSource } from './oauth.js';
 
 // A fake provider, pure data: its client's types are inferred from this literal.
 const acme = defineProvider({
@@ -223,7 +223,34 @@ const clientIds = () => {
   client(deel as Entry, { token: 't', clientId: 'app' });
 };
 
+// The app's own key goes with an entry whose templates name `{appKey}`, on every step that sends them, and with no other.
+const appKeys = async () => {
+  const keyed = defineProvider({ id: 'keyed', name: 'Keyed', fields: [{ name: 'grantToken', title: 'Grant token', secret: true }],
+    auth: [{ kind: 'key', send: { header: 'x-grant' } }], http: { baseUrl: 'https://api.keyed.test', headers: { 'x-app-secret': '{appKey}' } } });
+  const minted = defineProvider({ id: 'minted', name: 'Minted', fields: [{ name: 'syncToken', title: 'Sync token', secret: true }],
+    auth: [{ kind: 'token', request: { url: 'https://api.minted.test/login', body: { password: '{syncToken}', devKey: '{appKey}' } } }],
+    http: { baseUrl: 'https://api.minted.test' } });
+  // @ts-expect-error e-conomic's calls carry the app's own key: the client needs it
+  client(keyed, { token: 't' });
+  client(keyed, { token: 't', appKey: 'app' });
+  // @ts-expect-error an app's key is a string
+  client(keyed, { token: 't', appKey: 7 });
+  // @ts-expect-error a token request whose body names it needs it too
+  await finishConnect(minted, { secret: { syncToken: 's' } });
+  await finishConnect(minted, { secret: { syncToken: 's' }, appKey: 'app' });
+  // @ts-expect-error so does its token source
+  tokenSource(minted, { secret: { syncToken: 's' } });
+  tokenSource(minted, { secret: { syncToken: 's' }, appKey: 'app' });
+  // @ts-expect-error an entry that names none takes none
+  client(deel, { token: 't', clientId: 'app', appKey: 'app' });
+  // @ts-expect-error nor does its revoke
+  await revokeGrant(deel, { client: { clientId: 'c', clientSecret: 's' }, appKey: 'app' });
+  // An entry typed `Entry` may take one.
+  client(keyed as Entry, { token: 't', appKey: 'app' });
+};
+
 test('defineProvider keeps an entry with operations', () => {
+  expect(appKeys).toBeTypeOf('function');
   expect(clientIds).toBeTypeOf('function');
   expect(repeated).toBeTypeOf('function');
   expect(defaults).toBeTypeOf('function');

@@ -39,6 +39,11 @@ const me = await api.json('/users/me');
   OAuth 2 sign-in whose headers do not name it, and a client without it, or with a blank one, is `template_missing`
   before the token is read. It is never read from `values`, where it is
   `value_undeclared`.
+- `appKey`: the app's own key a provider issued it, the same for every connection, for an entry whose `http.headers`
+  or token request name `{appKey}` (e-conomic's `x-appsecrettoken`): the types require it there and refuse it on any
+  other entry, where it is never read. Read once when the client is built, before the token: blank or missing is
+  `template_missing`, one a header cannot carry `header_value_invalid`. No error detail holds it, and a download's hop
+  to another host carries none of it.
 - `minIntervalMs` replaces the entry's.
 - `headers` are merged with the entry's, a header of the same name winning; an operation's header parameters go over
   both, and the credential is set last. An entry's header may be a template over the plain fields and the `save` keys

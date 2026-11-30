@@ -4,6 +4,9 @@
 typed by the entry's sign-in, its first ([an entry with two sign-ins](#an-entry-with-two-sign-ins) picks another): an OAuth 2 entry needs the start options and starts with a redirect, a key entry takes
 none and starts with a form, and an entry whose kind is not known in the types (a union an app picks by id) takes either.
 
+- An entry whose templates name `{appKey}`, the app's own key (e-conomic's App Secret Token), takes it as `appKey` on
+  `finishConnect` (identify and a token request carry it) and never asks the person for it; `startConnect` takes none.
+  It is read once, before the person's secret or the code, and checked as a header value is.
 - A key entry starts as a form of its `fields`. `finishConnect(entry, { secret, values?, fetch? })` reads only the
   declared fields, secret ones from `secret` and plain ones from `values`, and refuses one that is missing, blank or
   whitespace with `TypeError('connect_field_required: <name>')` before anything is sent; nothing else passes through.

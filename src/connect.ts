@@ -1,7 +1,7 @@
 import { identifyAccount, type Account } from './account.js';
-import type { Entered, Entry, Field, Kept, Plain, Secrets, Value, Values, ValuesOption } from './catalogue.js';
+import type { AppKeyOption, Entered, Entry, Field, Kept, Plain, Secrets, Value, Values, ValuesOption } from './catalogue.js';
 import { ProviderHttpError } from './errors.js';
-import { defaultFetch, filledBase, preflight } from './http.js';
+import { appKeyOf, defaultFetch, filledBase, preflight } from './http.js';
 import { authorizeUrl, clientIdOf, exchangeCode, pkcePair, requestToken, revokeGrant, type Grant, type OAuthClient } from './oauth.js';
 import { callbackNames, checkHosts, hostPart, namedHosts, plainFields, plainValue, readPath } from './rules.js';
 
@@ -68,8 +68,8 @@ export async function startConnect(entry: Entry, options?: OAuthStart): Promise<
   return { kind: 'redirect', url: url.toString(), ...(pkce ? { codeVerifier: pkce.verifier } : {}), values };
 }
 
-export function finishConnect<const E extends Entry>(entry: E, input: ByKind<E, OAuthFinish<E>, FormFinish<E>>): Promise<Connected<E>>;
-export async function finishConnect(entry: Entry, input: Omit<OAuthFinish, 'client'> & { client: { clientId: string } } | FormFinish): Promise<Connected> {
+export function finishConnect<const E extends Entry>(entry: E, input: ByKind<E, OAuthFinish<E>, FormFinish<E>> & AppKeyOption<E>): Promise<Connected<E>>;
+export async function finishConnect(entry: Entry, input: (Omit<OAuthFinish, 'client'> & { client: { clientId: string } } | FormFinish) & { appKey?: string }): Promise<Connected> {
   // Each input read once, here; the secrets, the client's own and the code once the checks pass.
   const { values: given = {}, fetch: own } = input;
   checkHosts(entry, given); // before a credential is read, for every kind: identify may send nothing to check it later
@@ -84,14 +84,15 @@ export async function finishConnect(entry: Entry, input: Omit<OAuthFinish, 'clie
     const values = plainOf(entry, given);
     // Every URL, the base and a token request's, a header identify sends and the credential, before the secrets are read.
     preflight(entry, values);
+    const appKey = appKeyOf(entry, input); // a credential, before the person's
     const secrets: Values = 'secret' in input ? input.secret : {}; // read only now: a refused value never reads it
     const credential = read(first, secrets);
     const secret = Object.fromEntries([credential, ...rest.map(field => read(field, secrets))]);
-    if (auth.kind === 'key') return { secret, ...await identifyAccount(entry, { fetch, token: credential[1], values }) };
+    if (auth.kind === 'key') return { secret, ...await identifyAccount(entry, { fetch, token: credential[1], values, appKey }) };
     // The token request is the credential check, sent the very secret fields returned; only the answer's keys the entry
     // names reach identify, and no token is returned.
-    const { token, extras } = await requestToken(entry, { secret, values, fetch });
-    return { secret, ...await identifyAccount(entry, { fetch, token, values, tokenAnswer: extras }) };
+    const { token, extras } = await requestToken(entry, { secret, values, fetch, appKey });
+    return { secret, ...await identifyAccount(entry, { fetch, token, values, tokenAnswer: extras, appKey }) };
   }
   if (!('code' in input)) throw new TypeError('oauth_options_required');
   const { client: app, redirectUri, onRevokeFailed } = input;
@@ -112,6 +113,7 @@ export async function finishConnect(entry: Entry, input: Omit<OAuthFinish, 'clie
   // Then with the id, before the code, the verifier or the client secret is read: a hostile value never costs a grant
   // cleanup cannot revoke.
   preflight(entry, values, clientId);
+  const appKey = appKeyOf(entry, input); // a credential, before the code, the verifier and the client secret
   const { codeVerifier } = input; // read once, before the client secret and the code: a missing one is refused unread
   if (auth.pkce !== false && !codeVerifier?.trim()) throw new TypeError('code_verifier_required');
   const { code } = input; // then the code, the client secret last, as the exchange reads them
@@ -128,13 +130,13 @@ export async function finishConnect(entry: Entry, input: Omit<OAuthFinish, 'clie
     if (entry.scopes?.requireGranted && granted && !entry.scopes.default.every(scope => granted.has(scope))) {
       throw new ProviderHttpError('rejected', null, 'scope_missing');
     }
-    return { secret: grant, ...await identifyAccount(entry, { fetch, token: grant.accessToken, values: { ...values, ...named, ...carried }, tokenAnswer: extras, clientId }) };
+    return { secret: grant, ...await identifyAccount(entry, { fetch, token: grant.accessToken, values: { ...values, ...named, ...carried }, tokenAnswer: extras, clientId, appKey }) };
   } catch (error) {
     // A reused grant may belong to a live connection; only the app can decide ownership.
     if (auth.reusesGrant) throw error;
     // Cleanup must not hide the original refusal.
     try {
-      await revokeGrant(entry, { ...grant, client, values: { ...values, ...named, ...carried }, fetch });
+      await revokeGrant(entry, { ...grant, client, values: { ...values, ...named, ...carried }, fetch, appKey });
     } catch (revokeError) { onRevokeFailed(revokeError); }
     throw error;
   }

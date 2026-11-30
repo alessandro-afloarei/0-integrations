@@ -98,7 +98,8 @@ counts `invalid_grant` (its `error` or the entry's own code) as done only on a 4
 ## A `token` entry: `tokenSource`
 
 A `token` entry (Zoom's Server-to-Server OAuth) turns what the person entered into a short-lived token with one declared
-request. `tokenSource(entry, { secret, values, fetch? })` is the token function `client()` takes for it:
+request. `tokenSource(entry, { secret, values, appKey?, fetch? })` is the token function `client()` takes for it (`appKey`
+where the entry names `{appKey}`, as `client` and `revokeGrant` take it too):
 
 ```ts
 import { zoom } from '0-integrations/catalogue/zoom';

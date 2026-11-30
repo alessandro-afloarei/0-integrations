@@ -112,8 +112,8 @@ and raw calls.
     secret field, and a key or token entry exactly one. A plain value that is blank fills no template: it is missing,
     and nothing is sent.
   - `http.baseUrl`: every plain field and every `save` key by its name. See "A base filled from a value" below.
-  - `http.headers` values: every plain field and every `save` key by its name and, on an OAuth 2 sign-in,
-    `{clientId}` by its name. On a key or token sign-in `{clientId}` is a plain field of that name; a header naming it
+  - `http.headers` values: every plain field and every `save` key by its name, `{appKey}` (below) and, on an OAuth 2
+    sign-in, `{clientId}` by its name. On a key or token sign-in `{clientId}` is a plain field of that name; a header naming it
     on a sign-in that has neither is left out whole (Deel's organization token), as a header naming a `save` key is left
     out of identify: the place decides, never the value. A plain field marked `optional: true` may be left blank. An
     `http.headers` value that is exactly that field's placeholder (`'{orgId}'`) is then left out whole on every
@@ -143,6 +143,20 @@ and raw calls.
     `content-type`, or one that frames or routes the request (`content-length`, `transfer-encoding`, `connection`,
     `upgrade`, `expect`, `keep-alive`, `te`, `trailer`, `proxy-connection`), in any letter case (an app's own entry is
     not checked).
+  - `{appKey}` is the app's own secret that the provider issues to the developer, the same on every connection
+    (e-conomic's App Secret Token, BILL's developer key, Postscript's partner key). The app passes it as `appKey`; it
+    is never a field or a `save` key, never in `values`, never on the connect form, never returned. It fills an
+    `http.headers` value and a `token` request's body value. Never a URL, a host, a base, `http.bases`, a query, a
+    GraphQL body, identify's path, a revoke's URL or body, an OAuth 2 URL or a sign-in's `send`. The code exchange, the
+    refresh and an RFC 7009 revoke never carry `http.headers`, so they never carry it. In `authorization` it stands
+    alone or after `Bearer`, and only on an entry whose every sign-in sends its credential in another header; never on
+    OAuth 2. It is a credential: read once, at each step's top with the other options, checked as a header value is (a
+    CR, an LF, a NUL or a character past U+00FF is `header_value_invalid: <entry id> {appKey}`), and blank or missing
+    is `template_missing: <entry id> {appKey}`, before the person's secret, a code or the token is read and before
+    anything is sent. No error detail holds it, and a download's hop to another host whose `Location` holds it in any
+    form it was sent is refused with nothing sent. An app's own entry that names it anywhere else, or names a field or
+    a `save` key `appKey`, is `app_key_unplaced: <entry id>` before the token is read (an operation's path when its
+    client is built), as the table refuses it.
   - `identify` and `save` values: the lookup described under `identify`.
   - `webhook.signed`: `{body}`, `{timestamp}`, `{method}`, `{url}`.
   - an operation's `path`: its declared `path` parameters.
@@ -429,6 +443,9 @@ type TokenRequest = { url: Template; body: Record<string, Template>; json?: true
 - The client id is public (every authorize URL hands it to the person's browser); a header carries it to the
   provider's own origin only, with the credential. The code exchange, the refresh and an RFC 7009 revoke never carry
   the entry's `http.headers`.
+- The app's own key (`{appKey}`, under "Two small languages") is taken as `appKey` by `client`, `finishConnect`,
+  `tokenSource` and `revokeGrant`, required exactly where the entry's templates name it, as `clientId` is; never read
+  on an entry that names none. `startConnect` takes none: its checks fill a stand-in.
 - `query` sets each parameter, filled, on the URL of every request and every redirect hop, after the caller's query, so
   it replaces a value of the same name. It adds no header, and `beforeRequest` sees the URL without it. A query send
   names at least one parameter.
@@ -1568,10 +1585,10 @@ The core functions keep their names and take an entry. `ProviderDefinition`, `./
 | `catalogue` (new) | `defineProvider`, the entry types, the template and path helpers. |
 | `http` (internal) | `createClient(entry, options)` reads `auth.send`, `http`, `errors`, `rateLimit` from the entry, and `classify` interprets the declared rules. `./http` is no longer a subpath: `client` is the public client. |
 | `connect` | `startConnect(entry, …)` and `finishConnect(entry, …)` run any entry: a form or OAuth 2; an OAuth 2 start takes and returns the plain `values`, and its finish takes them back. The scopes are the entry's; `requireGranted` compares the grant with them and refuses a short one as `rejected` (`scope_missing`). Identify is generic. A failed identify revokes the fresh grant unless `reusesGrant`. `finishConnect` returns `{ secret, values, account }`, typed from the entry. Its `fetch` is optional, defaulting as `client`'s. |
-| `oauth`, `credentials` | Driven by the entry. `refreshGrant(entry, client, refreshToken, { values, redirectUri?, fetch? })`. `revokeGrant(entry, { accessToken?, refreshToken?, client?, values, fetch? })` is the one revoke (`client` only for an RFC 7009 or a `client` revoke, or a request revoke whose headers name `{clientId}`); both take the connection's `values`, required for an entry with a plain field that is not optional, optional with only optional fields or saved keys, empty with neither: by RFC 7009, by request or signed by the client, as the entry declares; a 2xx, `invalid_grant`, a revoked grant and the entry's `goneErrors` are done, and an RFC 7009 revoke's 404 (a request or `client` revoke's 404 is a missing route, `not_found`); a `client` revoke counts `invalid_grant` only on a 400 or a 401 and a 2xx naming an RFC 6749 error as `request_failed`, and it and a request revoke read a 3xx, a 429 and a 5xx by their status and headers alone, before the body. |
+| `oauth`, `credentials` | Driven by the entry. `refreshGrant(entry, client, refreshToken, { values, redirectUri?, fetch? })`. `revokeGrant(entry, { accessToken?, refreshToken?, client?, values, appKey?, fetch? })` is the one revoke (`client` only for an RFC 7009 or a `client` revoke, or a request revoke whose headers name `{clientId}`); both take the connection's `values`, required for an entry with a plain field that is not optional, optional with only optional fields or saved keys, empty with neither: by RFC 7009, by request or signed by the client, as the entry declares; a 2xx, `invalid_grant`, a revoked grant and the entry's `goneErrors` are done, and an RFC 7009 revoke's 404 (a request or `client` revoke's 404 is a missing route, `not_found`); a `client` revoke counts `invalid_grant` only on a 400 or a 401 and a 2xx naming an RFC 6749 error as `request_failed`, and it and a request revoke read a 3xx, a 429 and a 5xx by their status and headers alone, before the body. |
 | `paginate` | Unchanged. The walker for the declared shapes is built on it. |
 | `webhooks` | `challengeAnswer(entry.webhook, request, secret)`, then `verifyWebhook(entry.webhook, request, secret)` and `deliveryId(entry.webhook, request)`, or `eventIds` for a delivery of many events. |
-| `client` (new) | `client(entry, options)` takes the HTTP client's options (`token`, `values?`, `clientId?`, `baseUrl?`, `headers?`, `minIntervalMs?`, `beforeRequest?`, `fetch?`; `clientId` required where the entry's sign-in is OAuth 2 and its headers name `{clientId}`) and returns the typed operations, plus `json`, `request` and `paginate` for raw calls. `token` is a string or a function that renews it; a missing or blank one is refused when a request needs it (`token_missing`). `fetch` is the global one by default, or `guardedFetch` for an entry whose host is typed. |
+| `client` (new) | `client(entry, options)` takes the HTTP client's options (`token`, `values?`, `clientId?`, `appKey?`, `baseUrl?`, `headers?`, `minIntervalMs?`, `beforeRequest?`, `fetch?`; `clientId` required where the entry's sign-in is OAuth 2 and its headers name `{clientId}`, `appKey` where its templates name `{appKey}`) and returns the typed operations, plus `json`, `request` and `paginate` for raw calls. `token` is a string or a function that renews it; a missing or blank one is refused when a request needs it (`token_missing`). `fetch` is the global one by default, or `guardedFetch` for an entry whose host is typed. |
 | `vault` | Unchanged. A connection's plain values are the app's to keep. |
 
 ```ts

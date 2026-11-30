@@ -12,7 +12,8 @@ browser and a provider would.
   http on loopback, where the suite runs. The client and its host's values
   come from the app's own `oauth` configuration, per entry: a client's secret goes only to the host the app registered
   it on, so the route reads nothing from the browser's query. `POST /connect/:id` connects a key
-  or token entry from `{ secret, values }`.
+  or token entry from `{ secret, values }`. An entry that names `{appKey}` is given the app's own key from its
+  `appKeys` configuration on every step, never from a request.
 - `GET /callback/:id` finishes it: the state must match the cookie, and is used once; the answer clears the cookie. The
   query goes to `finishConnect` as `callback`, for an entry that keeps a value it carries. The secret is sealed and
   stored.

@@ -150,11 +150,21 @@ const SURROGATE_ID = /header_value_invalid: hosted \{clientId\}/u;
 const SURROGATE_SECRET = /header_value_invalid: hosted \{clientSecret\}/u;
 const EMPTY_SECRET = /template_missing: hosted \{clientSecret\}/u;
 
+/** The app's own key on every call: a key, a token (its request's body too) and an OAuth 2 entry, one of each revoke. */
+const appKeyed = defineProvider({ ...keyed, http: { ...keyed.http, headers: { 'x-region': '{region}', 'x-app': '{appKey}' } } });
+const appMinted = defineProvider({ ...minted, http: { ...minted.http, headers: { 'x-app': '{appKey}' } },
+  auth: [{ kind: 'token', request: { ...minted.auth[0].request, body: { ...minted.auth[0].request.body, devKey: '{appKey}' } } }] });
+const appRequesting = defineProvider({ ...bareRequesting, http: { ...bareRequesting.http, headers: { 'x-app': '{appKey}' } } });
+const appSigning = defineProvider({ ...bareSigning, http: { ...bareSigning.http, headers: { 'x-app': '{appKey}' } } });
+const APP_KEYS = [['blank', ''], ['a CR', 'k\r'], ['U+0100', 'k\u0100']] as const;
+
 const CB = 'https://app.test/cb';
 type Api = ReturnType<typeof client<typeof keyed>>;
 /** The client id is public: it is sent in every consent URL. */
 const OAUTH_SECRETS = ['options.token', 'client.clientSecret', 'input.client.clientSecret', 'input.code', 'input.codeVerifier', 'input.accessToken', 'input.refreshToken'];
 const FORM_SECRETS = ['input.secret', 'input.secret.*'];
+/** The app's own key is a credential: its read is a secret read. */
+const APP_SECRETS = ['options.appKey', 'input.appKey'];
 /** One entry point driven through the watcher: `refused` is the error a refusal throws, `allowed` the secrets a refusal
  * of a secret's own value reads first, by the step's order. */
 type Case = { name: string; run: (w: Watcher) => unknown; refused?: RegExp; allowed?: string[]; quiet?: true; check?: (result: unknown) => void };
@@ -401,12 +411,42 @@ const cases: Case[] = [
     run: async w => finishConnect(defineProvider({ ...signed, identify: { request: { path } } }), w.wrap({ secret: { secretAccessKey: 's' }, fetch: w.fetch, values: signedValues }, 'input')),
     refused: /url_outside_origin/u })),
   { name: 'a signed key finish', run: async w => finishConnect(signed, w.wrap({ secret: { secretAccessKey: 's' }, fetch: w.fetch, get values() { return signedValues; } }, 'input')) },
+  { name: "a client and a call carrying the app's own key", run: call(appKeyed, { values: { region: 'eu' }, appKey: 'app' }) },
+  { name: "a client built with no app's own key on an entry that names it", run: w => client(appKeyed, w.wrap({ token: w.token, fetch: w.fetch, values: { region: 'eu' } }, 'options') as never),
+    refused: /template_missing: keyed \{appKey\}/u, allowed: ['options.appKey'] },
+  ...APP_KEYS.map(([what, appKey]): Case => ({ name: `a client built with an app's own key that is ${what}`, allowed: ['options.appKey'], refused: /(template_missing|header_value_invalid): keyed \{appKey\}/u,
+    run: w => client(appKeyed, w.wrap({ token: w.token, fetch: w.fetch, values: { region: 'eu' }, appKey }, 'options')) })),
+  { name: "a client built on an app's own entry naming the app's key in its base", refused: /app_key_unplaced: keyed/u,
+    run: w => client({ ...appKeyed, http: { ...appKeyed.http, baseUrl: 'https://api.keyed.test/{appKey}' } }, w.wrap({ token: w.token, fetch: w.fetch, values: { region: 'eu' }, appKey: 'app' }, 'options') as never) },
+  { name: "a key finish carrying the app's own key", run: async w => finishConnect(appKeyed, w.wrap({ secret: { apiKey: 'k' }, fetch: w.fetch, values: { region: 'eu' }, appKey: 'app' }, 'input')) },
+  { name: "a token finish carrying the app's own key", run: async w => finishConnect(appMinted, w.wrap({ secret: { clientSecret: 's' }, fetch: w.fetch, values: { region: 'eu' }, appKey: 'app' }, 'input')) },
+  { name: "tokenSource carrying the app's own key", run: async w => tokenSource(appMinted, w.wrap({ secret: { clientSecret: 's' }, fetch: w.fetch, values: { region: 'eu' }, appKey: 'app' }, 'input'))() },
+  { name: "startConnect of an OAuth 2 entry whose calls carry the app's own key: none is asked", run: async w => startConnect(appRequesting, w.wrap({ clientId: 'c', redirectUri: CB, state: 's', values: { sub: 'acme' } }, 'input')), quiet: true },
+  { name: "an OAuth finish carrying the app's own key", run: async w => finishConnect(appRequesting, w.wrap({ client: { clientId: 'c', clientSecret: 's' }, code: 'k', redirectUri: CB, codeVerifier: 'v',
+    fetch: w.fetch, onRevokeFailed: () => undefined, values: { sub: 'acme' }, appKey: 'app' }, 'input')) },
+  { name: "a revoke sent as a request carrying the app's own key", run: async w => revokeGrant(appRequesting, w.wrap({ accessToken: 'a', client: { clientId: 'c', clientSecret: 's' }, fetch: w.fetch, values: { sub: 'acme' }, appKey: 'app' }, 'input')) },
+  { name: "a client revoke carrying the app's own key", run: async w => revokeGrant(appSigning, w.wrap({ accessToken: 'a', client: { clientId: 'c', clientSecret: 's' }, fetch: w.fetch, values: { sub: 'acme' }, appKey: 'app' }, 'input')) },
+  ...APP_KEYS.flatMap(([what, appKey]): Case[] => [
+    { name: `a key finish given an app's own key that is ${what}`, allowed: ['input.appKey'], refused: /(template_missing|header_value_invalid): keyed \{appKey\}/u,
+      run: async w => finishConnect(appKeyed, w.wrap({ secret: { apiKey: 'k' }, fetch: w.fetch, values: { region: 'eu' }, appKey }, 'input')) },
+    { name: `a token finish given an app's own key that is ${what}`, allowed: ['input.appKey'], refused: /(template_missing|header_value_invalid): minted \{appKey\}/u,
+      run: async w => finishConnect(appMinted, w.wrap({ secret: { clientSecret: 's' }, fetch: w.fetch, values: { region: 'eu' }, appKey }, 'input')) },
+    { name: `tokenSource given an app's own key that is ${what}`, allowed: ['input.appKey'], refused: /(template_missing|header_value_invalid): minted \{appKey\}/u,
+      run: async w => tokenSource(appMinted, w.wrap({ secret: { clientSecret: 's' }, fetch: w.fetch, values: { region: 'eu' }, appKey }, 'input'))() },
+    { name: `an OAuth finish given an app's own key that is ${what}`, allowed: ['input.appKey'], refused: /(template_missing|header_value_invalid): hosted \{appKey\}/u,
+      run: async w => finishConnect(appRequesting, w.wrap({ client: { clientId: 'c', clientSecret: 's' }, code: 'k', redirectUri: CB, codeVerifier: 'v', fetch: w.fetch,
+        onRevokeFailed: () => undefined, values: { sub: 'acme' }, appKey }, 'input')) },
+    { name: `a revoke sent as a request given an app's own key that is ${what}`, allowed: ['input.appKey'], refused: /(template_missing|header_value_invalid): hosted \{appKey\}/u,
+      run: async w => revokeGrant(appRequesting, w.wrap({ accessToken: 'a', client: { clientId: 'c', clientSecret: 's' }, fetch: w.fetch, values: { sub: 'acme' }, appKey }, 'input')) },
+    { name: `a client revoke given an app's own key that is ${what}`, allowed: ['input.appKey'], refused: /(template_missing|header_value_invalid): hosted \{appKey\}/u,
+      run: async w => revokeGrant(appSigning, w.wrap({ accessToken: 'a', client: { clientId: 'c', clientSecret: 's' }, fetch: w.fetch, values: { sub: 'acme' }, appKey }, 'input')) },
+  ]),
   { name: 'startConnect of a signed entry whose values are read through a getter', run: async w => (startConnect as (entry: Entry, options: unknown) => Promise<unknown>)(signed, w.wrap({ get values() { return signedValues; } }, 'input')), quiet: true },
 ];
 
 describe('every public entry point takes its caller\'s options apart once, at its top', () => {
   it.each(cases)('$name: each property read once, nothing read after the first secret read, a refusal reading no secret and sending nothing', async ({ run, refused, allowed = [], quiet, check }) => {
-    const w = watcher([...OAUTH_SECRETS, ...FORM_SECRETS]);
+    const w = watcher([...OAUTH_SECRETS, ...FORM_SECRETS, ...APP_SECRETS]);
     const outcome = await Promise.resolve().then(() => run(w)).then(result => ({ result }), (error: unknown) => ({ error: (error as Error).message }));
     const { twice, late, secrets, requests } = w.verdict();
     expect({ twice, late }).toEqual({ twice: [], late: [] });

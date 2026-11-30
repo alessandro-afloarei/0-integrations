@@ -1718,3 +1718,174 @@ describe("a later sign-in's own `save`", () => {
     expect({ reads, requests: http.calls.length }).toEqual({ reads: 0, requests: 0 });
   });
 });
+
+describe("the app's own key (`{appKey}`): on every call, never kept, never in an error", () => {
+  const KEY = 'App.Key-1_x';
+  /** e-conomic's shape: the person's grant token in its own header, the app's key in another on every call. */
+  const keyed = defineProvider({ id: 'appkeyed', name: 'App keyed', fields: [{ name: 'grantToken', title: 'Grant token', secret: true }],
+    auth: [{ kind: 'key', send: { header: 'x-grant' } }], errors: { detail: 'code' },
+    http: { baseUrl: 'https://api.appkeyed.test', headers: { 'x-app-secret': '{appKey}' } }, identify: { request: { path: '/self' }, id: 'id' },
+    operations: { 'files.download': { path: '/files/{id}', result: 'bytes', params: { id: { in: 'path', type: 'string', required: true } } } } });
+  /** BILL's shape: a token sign-in whose request's body holds the app's key, which every call carries in a header. */
+  const minted = defineProvider({ id: 'appminted', name: 'App minted', fields: [{ name: 'user', title: 'User' }, { name: 'syncToken', title: 'Sync token', secret: true }],
+    auth: [{ kind: 'token', request: { url: 'https://api.appminted.test/login', json: true, body: { username: '{user}', password: '{syncToken}', devKey: '{appKey}' },
+      token: 'sessionId' }, send: { header: 'sessionid' } }], errors: { detail: 'code' },
+    http: { baseUrl: 'https://api.appminted.test', headers: { devkey: '{appKey}' } }, identify: { request: { path: '/me' }, id: 'id' } });
+  /** Postscript's shape: the app's key in `authorization` after Bearer, the person's in its own header. */
+  const bearer = defineProvider({ id: 'appbearer', name: 'App bearer', fields: [{ name: 'shopKey', title: 'Shop key', secret: true }],
+    auth: [{ kind: 'key', send: { header: 'x-shop-token' } }], http: { baseUrl: 'https://api.appbearer.test', headers: { authorization: 'Bearer {appKey}' } },
+    identify: { request: { path: '/me' }, id: 'id' } });
+  /** An OAuth 2 entry naming it in a header: its calls carry it, its exchange and refresh never. */
+  const oauthed = defineProvider({ id: 'appoauth', name: 'App OAuth', scopes: { default: [] },
+    auth: [{ kind: 'oauth2', authorizeUrl: 'https://auth.appoauth.test/authorize', tokenUrl: 'https://auth.appoauth.test/token' }],
+    revoke: { request: { method: 'POST', path: '/revoke' } }, errors: { detail: 'code' },
+    http: { baseUrl: 'https://api.appoauth.test', headers: { 'x-app-key': '{appKey}' } }, identify: { request: { path: '/me' }, id: 'id' } });
+  /** The same key entry naming no `{appKey}`. */
+  const plain = defineProvider({ ...keyed, http: { baseUrl: keyed.http.baseUrl } });
+  const answering = () => fakeFetch([
+    { url: /\/token$/u, respond: () => Response.json({ access_token: 'a', refresh_token: 'r', token_type: 'bearer' }) },
+    { url: /\/login$/u, respond: () => Response.json({ sessionId: 'sess' }) },
+    { url: /\/moved$/u, respond: () => new Response(null, { status: 307, headers: { location: '/next' } }) },
+    { url: /./u, respond: () => Response.json({ id: 'acct' }) }]);
+  const verifier = 'v'.repeat(43);
+  const oauthFinish = (fetch: typeof globalThis.fetch, appKey: unknown, reads = { code: 0, secret: 0 }) => finishConnect(oauthed, { fetch, redirectUri: callback,
+    codeVerifier: verifier, onRevokeFailed: vi.fn(), appKey: appKey as string,
+    client: { clientId: 'client', get clientSecret() { reads.secret += 1; return 'secret'; } }, get code() { reads.code += 1; return 'c'; } });
+
+  it('goes on identify at a connect, on every call and its same-origin 307 hop, in a token request and its body; never in `values`', async () => {
+    const http = answering();
+    const key = await finishConnect(keyed, { secret: { grantToken: 'g' }, appKey: KEY, fetch: http.fetch });
+    await apiClient(keyed, { token: 'g', appKey: KEY, fetch: http.fetch }).request('/moved');
+    const token = await finishConnect(minted, { secret: { syncToken: 's' }, values: { user: 'u' }, appKey: KEY, fetch: http.fetch });
+    await apiClient(minted, { token: tokenSource(minted, { secret: { syncToken: 's' }, values: { user: 'u' }, appKey: KEY, fetch: http.fetch }), values: { user: 'u' },
+      appKey: KEY, fetch: http.fetch }).request('/items');
+    await apiClient(bearer, { token: 'shop', appKey: KEY, fetch: http.fetch }).request('/me');
+    expect([key.values, token.values]).toEqual([{}, { user: 'u' }]);
+    expect(http.calls.map(call => [new URL(call.url).pathname, call.headers['x-app-secret'] ?? call.headers.devkey ?? call.headers.authorization,
+      (JSON.parse(call.body === '' ? '{}' : call.body) as { devKey?: string }).devKey])).toEqual([
+      ['/self', KEY, undefined], ['/moved', KEY, undefined], ['/next', KEY, undefined],
+      ['/login', KEY, KEY], ['/me', KEY, undefined], ['/login', KEY, KEY], ['/items', KEY, undefined], ['/me', `Bearer ${KEY}`, undefined]]);
+  });
+
+  it('on OAuth 2 it goes on identify, every call and a request revoke, never on the exchange or the refresh; the start needs none', async () => {
+    const http = answering();
+    await startConnect(oauthed, start);
+    const { values } = await oauthFinish(http.fetch, KEY);
+    await apiClient(oauthed, { token: 'a', appKey: KEY, values, fetch: http.fetch }).request('/items');
+    await refreshGrant(oauthed, client, 'r', { fetch: http.fetch });
+    await revokeGrant(oauthed, { accessToken: 'a', client, appKey: KEY, values, fetch: http.fetch });
+    expect(http.calls.map(call => [new URL(call.url).pathname, call.headers['x-app-key']])).toEqual([['/token', undefined], ['/me', KEY], ['/items', KEY],
+      ['/token', undefined], ['/revoke', KEY]]);
+  });
+
+  it.each([['', 'template_missing'], ['  ', 'template_missing'], [undefined, 'template_missing'], [7, 'template_missing'], ['a\r\nx-evil: 1', 'header_value_invalid'],
+    ['a\nb', 'header_value_invalid'], ['a\u0000b', 'header_value_invalid'], ['aĀb', 'header_value_invalid']])(
+    'hostile: an app key %j is %s on a client, a key, token and OAuth 2 finish, tokenSource and a revoke, with zero secret, code and token reads and zero requests', async (appKey, code) => {
+      const refused = (id: string) => new TypeError(`${code}: ${id} {appKey}`);
+      const http = answering();
+      const reads = { token: 0, secret: 0, code: 0, clientSecret: 0, accessToken: 0 };
+      const token = () => { reads.token += 1; return Promise.resolve('t'); };
+      const secret = { get grantToken() { reads.secret += 1; return 'g'; }, get syncToken() { reads.secret += 1; return 's'; } };
+      const given = appKey as string;
+      expect(() => apiClient(keyed, { token, appKey: given, fetch: http.fetch })).toThrow(refused('appkeyed'));
+      await expect(finishConnect(keyed, { secret, appKey: given, fetch: http.fetch })).rejects.toThrow(refused('appkeyed'));
+      await expect(finishConnect(minted, { secret, values: { user: 'u' }, appKey: given, fetch: http.fetch })).rejects.toThrow(refused('appminted'));
+      await expect(tokenSource(minted, { secret, values: { user: 'u' }, appKey: given, fetch: http.fetch })()).rejects.toThrow(refused('appminted'));
+      const oauth = { code: 0, secret: 0 };
+      await expect(oauthFinish(http.fetch, appKey, oauth)).rejects.toThrow(refused('appoauth'));
+      await expect(revokeGrant(oauthed, { get accessToken() { reads.accessToken += 1; return 'a'; }, appKey: given, fetch: http.fetch,
+        client: { clientId: 'client', get clientSecret() { reads.clientSecret += 1; return 's'; } } })).rejects.toThrow(refused('appoauth'));
+      expect({ ...reads, code: oauth.code, clientSecret: reads.clientSecret + oauth.secret, requests: http.calls.length })
+        .toEqual({ token: 0, secret: 0, code: 0, clientSecret: 0, accessToken: 0, requests: 0 });
+    });
+
+  it('an app key read once, a getter answering two values: the first is the one checked and sent', async () => {
+    const http = answering();
+    let reads = 0;
+    const counted = <T extends object>(options: T) => Object.defineProperty(options, 'appKey', { get() { reads += 1; return reads === 1 ? KEY : 'other\r\n'; }, enumerable: true });
+    await apiClient(keyed, counted({ token: 'g', fetch: http.fetch }) as never).request('/a');
+    expect([reads, http.calls[0]?.headers['x-app-secret']]).toEqual([1, KEY]);
+  });
+
+  it('an app key given to an entry that names none is never read', async () => {
+    const http = answering();
+    let reads = 0;
+    const counted = <T extends object>(options: T) => Object.defineProperty(options, 'appKey', { get() { reads += 1; return KEY; }, enumerable: true });
+    await apiClient(plain, counted({ token: 'g', fetch: http.fetch }) as never).request('/a');
+    await finishConnect(plain, counted({ secret: { grantToken: 'g' }, fetch: http.fetch }) as never);
+    expect([reads, http.calls.map(call => Object.values(call.headers).includes(KEY))]).toEqual([0, [false, false]]);
+  });
+
+  /** An answer whose error code is the key: a provider echoing what it was sent. */
+  const echoing = (status: number, code: string) => fakeFetch([{ url: /\/login$/u, respond: () => Response.json({ sessionId: 'sess' }) },
+    { url: /\/token$/u, respond: () => Response.json({ access_token: 'a', refresh_token: 'r', token_type: 'bearer' }) },
+    { url: /./u, respond: () => Response.json({ code }, { status }) }]);
+  const detailOf = async (pending: Promise<unknown>) => pending.then(() => 'resolved', (error: unknown) => (error instanceof ProviderHttpError ? error.detail : String(error)));
+  const forms = (key: string) => [key, key.toUpperCase(), key.toLowerCase(), encodeURIComponent(key), new URLSearchParams({ k: key }).toString().slice(2),
+    Buffer.from(key).toString('hex').replace(/../gu, '%$&'), Buffer.from(key).toString('hex').toUpperCase().replace(/../gu, '%$&')];
+
+  it("enumerated: each form of the key (raw, URL-encoded, case-folded) × each place a value leaves the engine (an error detail of identify, a call, a token request and a request revoke; a download's foreign Location and the request it would make) × each sign-in kind: zero cells carry the key", async () => {
+    const carrying: string[] = [];
+    const holds = (text: string | null) => text !== null && text.toLowerCase().includes(KEY.toLowerCase());
+    for (const form of forms(KEY)) {
+      // Error details, the provider echoing the form as its code.
+      for (const [where, pending] of [
+        ['key identify', finishConnect(keyed, { secret: { grantToken: 'g' }, appKey: KEY, fetch: echoing(400, form).fetch })],
+        ['key call', apiClient(keyed, { token: 'g', appKey: KEY, fetch: echoing(400, form).fetch }).request('/a').then(response => apiClient(keyed, { token: 'g', appKey: KEY, fetch: echoing(400, form).fetch }).json('/a').then(() => response))],
+        ['token request', finishConnect(minted, { secret: { syncToken: 's' }, values: { user: 'u' }, appKey: KEY, fetch: fakeFetch([{ url: /./u, respond: () => Response.json({ code: form }, { status: 500 }) }]).fetch })],
+        ['token identify', finishConnect(minted, { secret: { syncToken: 's' }, values: { user: 'u' }, appKey: KEY, fetch: echoing(400, form).fetch })],
+        ['token call', apiClient(minted, { token: 'sess', values: { user: 'u' }, appKey: KEY, fetch: echoing(400, form).fetch }).json('/a')],
+        ['OAuth 2 identify', oauthFinish(echoing(400, form).fetch, KEY)],
+        ['OAuth 2 call', apiClient(oauthed, { token: 'a', appKey: KEY, fetch: echoing(400, form).fetch }).json('/a')],
+        ['OAuth 2 request revoke', revokeGrant(oauthed, { accessToken: 'a', client, appKey: KEY, fetch: echoing(400, form).fetch })],
+      ] as const) if (holds(await detailOf(pending))) carrying.push(`${form} in the detail of ${where}`);
+      // A download moved to another host whose Location holds the form: refused, the other host never asked.
+      const http = fakeFetch([{ url: /^https:\/\/api\./u, respond: () => new Response(null, { status: 302, headers: { location: `https://files.other.test/f?k=${form}` } }) },
+        { url: /./u, respond: () => new Response('bytes') }]);
+      const refused = await detailOf(apiClient(keyed, { token: 'g', appKey: KEY, fetch: http.fetch }).files.download({ id: 'f' }));
+      if (refused !== 'redirect_refused') carrying.push(`${form} in a foreign Location (${String(refused)})`);
+      if (http.calls.some(call => !call.url.startsWith('https://api.'))) carrying.push(`${form}: the foreign host was asked`);
+    }
+    expect(carrying).toEqual([]);
+  });
+
+  it("a download's hop to another host carries none of it: two requests, the second bare", async () => {
+    const http = fakeFetch([{ url: /^https:\/\/api\./u, respond: () => new Response(null, { status: 302, headers: { location: 'https://files.other.test/f' } }) },
+      { url: /./u, respond: () => new Response('bytes') }]);
+    await apiClient(keyed, { token: 'g', appKey: KEY, fetch: http.fetch }).files.download({ id: 'f' });
+    expect(http.calls.map(call => [call.url, Object.values(call.headers).some(value => value.includes(KEY))])).toEqual([
+      ['https://api.appkeyed.test/files/f', true], ['https://files.other.test/f', false]]);
+  });
+
+  it.each([['the base', { http: { baseUrl: 'https://api.appkeyed.test/{appKey}' } }],
+    ['a named base', { http: { baseUrl: 'https://api.appkeyed.test', bases: { up: 'https://up.appkeyed.test/{appKey}' } } }],
+    ['a query send', { auth: [{ kind: 'key', send: { query: { key: '{grantToken}', app: '{appKey}' } } }] }],
+    ['a header send', { auth: [{ kind: 'key', send: { header: 'authorization', value: 'K {appKey} {grantToken}' } }] }],
+    ['identify', { identify: { request: { path: '/self/{appKey}' }, id: 'id' } }],
+    ['a field so named', { fields: [...keyed.fields, { name: 'appKey', title: 'App key' }] }],
+    ['a saved value so named', { save: { appKey: 'id' } }],
+    ['`authorization` beside OAuth 2', { ...oauthed, http: { baseUrl: 'https://api.appoauth.test', headers: { authorization: 'Bearer {appKey}' } } }],
+    ['`authorization` beside a credential sent there', { auth: [{ kind: 'key', send: { header: 'authorization', value: 'Token {grantToken}' } }],
+      http: { baseUrl: 'https://api.appkeyed.test', headers: { authorization: 'Bearer {appKey}' } } }],
+    ['`authorization` beside Basic', { auth: [{ kind: 'key', send: { basic: ['{grantToken}', ''] } }], http: { baseUrl: 'https://api.appkeyed.test', headers: { authorization: '{appKey}' } } }],
+    ['`authorization` with another word', { http: { baseUrl: 'https://api.appkeyed.test', headers: { authorization: 'Token {appKey}' } } }],
+  ] as const)("hostile: an app's own entry naming it in %s is app_key_unplaced on a client and a finish, with zero key, secret and token reads and zero requests", async (_where, change) => {
+    const entry = { ...keyed, ...change } as unknown as Entry;
+    const http = answering();
+    const reads = { token: 0, secret: 0, appKey: 0 };
+    const id = entry.id;
+    expect(() => apiClient(entry, { token: () => { reads.token += 1; return Promise.resolve('t'); }, get appKey() { reads.appKey += 1; return KEY; }, fetch: http.fetch }))
+      .toThrow(new TypeError(`app_key_unplaced: ${id}`));
+    await expect(finishConnect(entry, { secret: { get grantToken() { reads.secret += 1; return 'g'; } }, get appKey() { reads.appKey += 1; return KEY; }, fetch: http.fetch }))
+      .rejects.toThrow(new TypeError(`app_key_unplaced: ${id}`));
+    expect({ ...reads, requests: http.calls.length }).toEqual({ token: 0, secret: 0, appKey: 0, requests: 0 });
+  });
+
+  it("hostile: an app's own operation naming it in its path is app_key_unplaced when its client is built, with zero key and token reads and zero requests", () => {
+    const http = answering();
+    const reads = { token: 0, appKey: 0 };
+    expect(() => apiClient({ ...keyed, operations: { op: { path: '/a/{appKey}' } } }, { token: () => { reads.token += 1; return Promise.resolve('t'); },
+      get appKey() { reads.appKey += 1; return KEY; }, fetch: http.fetch })).toThrow(new TypeError('app_key_unplaced: appkeyed'));
+    expect({ ...reads, requests: http.calls.length }).toEqual({ token: 0, appKey: 0, requests: 0 });
+  });
+});

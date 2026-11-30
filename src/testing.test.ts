@@ -1707,3 +1707,23 @@ test('a value the callback carries comes back on the authorize redirect, and ide
   const asked = (realmId: string) => fetch(`https://api.realm.test/v3/company/${realmId}/query`, { headers: { authorization: 'Bearer k' } });
   expect([(await asked('kit-realmId')).status, (await asked('other')).status]).toEqual([200, 403]);
 });
+
+describe("the fake and the app's own key (`{appKey}`)", () => {
+  const keyed = defineProvider({ id: 'appkeyed', name: 'App keyed', fields: [{ name: 'grantToken', title: 'Grant token', secret: true }],
+    auth: [{ kind: 'key', send: { header: 'x-grant' } }], http: { baseUrl: 'https://api.appkeyed.test', headers: { 'x-app-secret': '{appKey}' } },
+    identify: { request: { path: '/self' }, id: 'id' }, operations: { 'items.list': { path: '/items', result: { id: 'string' } } } });
+  const minted = defineProvider({ id: 'appminted', name: 'App minted', fields: [{ name: 'syncToken', title: 'Sync token', secret: true }],
+    auth: [{ kind: 'token', request: { url: 'https://api.appminted.test/login', json: true, body: { password: '{syncToken}', devKey: '{appKey}' }, token: 'sessionId' },
+      send: { header: 'sessionid' } }], http: { baseUrl: 'https://api.appminted.test' }, identify: { request: { path: '/me' }, id: 'id' } });
+
+  test('it fills `{appKey}` with kit-app-key: identify, a call and a token request with it are answered, each without it refused', async () => {
+    const { fetch } = fakeFetch(fakeProvider(keyed, { key: 'k' }));
+    await expect(finishConnect(keyed, { secret: { grantToken: 'k' }, appKey: 'kit-app-key', fetch })).resolves.toMatchObject({ account: { id: 'kit-account' } });
+    await expect(client(keyed, { token: 'k', appKey: 'kit-app-key', fetch }).items.list()).resolves.toEqual({ id: 'kit-1' });
+    await expect(finishConnect(keyed, { secret: { grantToken: 'k' }, appKey: 'other', fetch })).rejects.toMatchObject({ code: 'rejected', status: 401 });
+    await expect(client(keyed, { token: 'k', appKey: 'other', fetch }).items.list()).rejects.toMatchObject({ code: 'rejected', status: 401 });
+    const token = fakeFetch(fakeProvider(minted, { key: 'k' }));
+    await expect(finishConnect(minted, { secret: { syncToken: 'k' }, appKey: 'kit-app-key', fetch: token.fetch })).resolves.toMatchObject({ account: { id: 'kit-account' } });
+    await expect(finishConnect(minted, { secret: { syncToken: 'k' }, appKey: 'other', fetch: token.fetch })).rejects.toMatchObject({ code: 'rejected' });
+  });
+});

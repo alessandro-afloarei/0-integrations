@@ -245,12 +245,29 @@ export function callbackRefused(entry: Entry): string | undefined {
     || headed);
 }
 
+/** Whether an `http.headers` value or a `token` request's body value names `{appKey}`, the app's own key: then each step
+ * takes it, and reads it. */
+export const namesAppKey = (entry: Entry) => [...Object.values(entry.http.headers ?? {}), ...entry.auth.flatMap(auth => (auth.kind === 'token'
+  ? Object.values(auth.request.body) : []))].some(template => placeholders(template).includes('appKey'));
+/** Whether `{appKey}` stands only where it may: an `http.headers` value or a `token` request's body value, no field or
+ * `save` key so named, and in `authorization` only alone or after `Bearer`, where every sign-in sends its credential in
+ * another header (never OAuth 2, Basic or a signature). Operations are left to the client, which reads them once. */
+export function appKeyPlaced(entry: Entry): boolean {
+  const rest = { ...entry, operations: undefined, http: { ...entry.http, headers: {} },
+    auth: entry.auth.map(auth => (auth.kind === 'token' ? { ...auth, request: { ...auth.request, body: {} } } : auth)) };
+  const named = [entry, ...entry.auth].flatMap(part => [...('fields' in part ? part.fields ?? [] : []).map(field => field.name), ...Object.keys(('save' in part ? part.save : undefined) ?? {})]);
+  const onAuthorization = (auth: Entry['auth'][number]) => auth.kind === 'oauth2' || auth.send === undefined || !('header' in auth.send) || auth.send.header.toLowerCase() === 'authorization';
+  const authorization = Object.entries(entry.http.headers ?? {}).filter(([name, value]) => name.toLowerCase() === 'authorization' && placeholders(value).includes('appKey'));
+  return !JSON.stringify(rest).includes('{appKey}') && !named.includes('appKey')
+    && authorization.every(([, value]) => ['{appKey}', 'Bearer {appKey}'].includes(value) && !entry.auth.some(onAuthorization));
+}
+
 /** The one refusal every send runs first: a first sign-in that declares its own part (`sign_in_own_first`: an app's entry
  * built without the types), a public client without PKCE (`pkce_required`), an OAuth 2 token sent in the query
  * (`oauth_send_query`: it would be in every call's URL), a declared URL that is not a well-formed
- * template or a named host with no domain to match (`base_host_refused`), hosts that split (`host_split`), then a value
- * that is neither a field nor a `save` key (`value_undeclared`: a connection kept from another sign-in), each before a
- * credential is read or anything is sent. */
+ * template or a named host with no domain to match (`base_host_refused`), hosts that split (`host_split`), `{appKey}`
+ * where it may not stand (`app_key_unplaced`), then a value that is neither a field nor a `save` key (`value_undeclared`:
+ * a connection kept from another sign-in), each before a credential is read or anything is sent. */
 export function checkHosts(entry: Entry, values: Values = {}): void {
   if (['fields', 'http', 'identify', 'save'].some(name => name in entry.auth[0])) throw new TypeError(`sign_in_own_first: ${entry.id}`);
   if (entry.auth[0].kind === 'oauth2' && entry.auth[0].clientAuth === 'none' && entry.auth[0].pkce === false) throw new TypeError(`pkce_required: ${entry.id}`);
@@ -261,6 +278,7 @@ export function checkHosts(entry: Entry, values: Values = {}): void {
   if (hostSplit(entry)) throw new TypeError(`host_split: ${entry.id}`);
   const misplaced = callbackRefused(entry);
   if (misplaced !== undefined) throw new TypeError(`callback_refused: ${entry.id} ${misplaced}`);
+  if (!appKeyPlaced(entry)) throw new TypeError(`app_key_unplaced: ${entry.id}`);
   const undeclared = Object.keys(values).find(name => !entry.fields?.some(field => field.name === name) && !Object.hasOwn(entry.save ?? {}, name));
   if (undeclared !== undefined) throw new TypeError(`value_undeclared: ${entry.id} ${undeclared}`);
 }

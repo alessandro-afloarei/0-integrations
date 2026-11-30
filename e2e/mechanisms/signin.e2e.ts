@@ -214,6 +214,42 @@ test("the app's client id: one encoded segment of the authorize path, and a head
     ['GET', '/v1/moved', app.clientId], ['GET', '/v1/me', app.clientId], ['POST', '/oauth/token', undefined], ['GET', '/v1/me', undefined]]);
 });
 
+test("the app's own key: on identify, every call and a same-origin hop, and in a token request's body; never on an OAuth 2 exchange or refresh, nor a download's hop away; blank, no socket opens", async () => {
+  const KEY = 'App.Key-1';
+  const keyed = defineProvider({ id: 'mech', name: 'Mechanism', fields: [{ name: 'grant', title: 'Grant token', secret: true }],
+    auth: [{ kind: 'key', send: { header: 'x-grant' } }], http: { baseUrl: base, headers: { 'x-app-secret': '{appKey}' } },
+    identify: { request: { path: '/me' }, id: 'id' },
+    operations: { 'files.download': { path: '/files/{id}', result: 'bytes', params: { id: { in: 'path', type: 'string', required: true } } } } });
+  const minted = defineProvider({ id: 'mech', name: 'Mechanism', fields: [{ name: 'syncToken', title: 'Sync token', secret: true }],
+    auth: [{ kind: 'token', request: { url: `${base}/login`, json: true, body: { password: '{syncToken}', devKey: '{appKey}' }, token: 'sessionId' },
+      send: { header: 'sessionid' } }], http: { baseUrl: base, headers: { devkey: '{appKey}' } }, identify: { request: { path: '/me' }, id: 'id' } });
+  const oauthed = defineProvider({ ...oauth, http: { baseUrl: base, headers: { 'x-app-key': '{appKey}' } } });
+  const away = 'https://files.mech.test/f';
+  world.serve([
+    { url: tokenUrl, respond: () => Response.json({ access_token: 'a', refresh_token: 'r', scope: 'read' }) },
+    { url: `${base}/login`, respond: () => Response.json({ sessionId: 'sess' }) },
+    { url: `${base}/me`, respond: () => Response.json({ id: 'acct' }) },
+    { url: `${base}/moved`, respond: () => new Response(null, { status: 307, headers: { location: '/v1/me' } }) },
+    { url: `${base}/files/near`, respond: () => new Response(null, { status: 302, headers: { location: away } }) },
+    { url: `${base}/files/leaky`, respond: () => new Response(null, { status: 302, headers: { location: `${away}?k=${KEY.toLowerCase()}` } }) },
+    { url: url => url.origin === 'https://files.mech.test', respond: () => new Response('bytes') }]);
+  await finishConnect(keyed, { secret: { grant: 'g' }, appKey: KEY, fetch: world.fetch });
+  const api = apiClient(keyed, { token: 'g', appKey: KEY, fetch: world.fetch });
+  await api.request('/moved');
+  await finishConnect(minted, { secret: { syncToken: 's' }, appKey: KEY, fetch: world.fetch });
+  await finishConnect(oauthed, { client, code: 'c', redirectUri: 'https://app.mech.test/cb', appKey: KEY, fetch: world.fetch, onRevokeFailed: () => undefined });
+  await refreshGrant(oauthed, client, 'r', { fetch: world.fetch });
+  expect(await (await api.files.download({ id: 'near' })).text()).toBe('bytes');
+  await expect(api.files.download({ id: 'leaky' })).rejects.toMatchObject({ code: 'request_failed', detail: 'redirect_refused' });
+  const sent = world.seen.length;
+  await expect(finishConnect(keyed, { secret: { grant: 'g' }, appKey: ' ', fetch: world.fetch })).rejects.toThrow('template_missing: mech {appKey}');
+  expect(() => apiClient(keyed, { token: 'g', appKey: '', fetch: world.fetch })).toThrow('template_missing: mech {appKey}');
+  const carried = (call: (typeof world.seen)[number]) => Object.values(call.headers).filter(value => value.includes(KEY)).length + (call.body.includes(KEY) ? 1 : 0);
+  expect([world.seen.length - sent, world.seen.map(call => [call.method, call.url.replace(/^https:\/\/[^/]+/u, ''), carried(call)])]).toEqual([0, [
+    ['GET', '/v1/me', 1], ['GET', '/v1/moved', 1], ['GET', '/v1/me', 1], ['POST', '/v1/login', 2], ['GET', '/v1/me', 1],
+    ['POST', '/oauth/token', 0], ['GET', '/v1/me', 1], ['POST', '/oauth/token', 0], ['GET', '/v1/files/near', 1], ['GET', '/f', 0], ['GET', '/v1/files/leaky', 1]]]);
+});
+
 test("Pipedrive's two sign-ins: each keeps only its own values and sends only to its own base", async () => {
   world.serve([
     { url: 'https://oauth.pipedrive.com/oauth/token', respond: () => Response.json({ access_token: 'o', refresh_token: 'or', api_domain: 'https://oauthco.pipedrive.com' }) },
