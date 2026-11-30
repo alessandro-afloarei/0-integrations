@@ -1778,6 +1778,13 @@ describe("the app's own key (`{appKey}`): on every call, never kept, never in an
       ['/token', undefined], ['/revoke', KEY]]);
   });
 
+  // A header value's own grammar: printable ASCII, space and tab.
+  it('an app key holding a tab is a header value: sent as given', async () => {
+    const http = answering();
+    await apiClient(keyed, { token: 'g', appKey: 'App\tKey', fetch: http.fetch }).request('/a');
+    expect(http.calls.map(call => call.headers['x-app-secret'])).toEqual(['App\tKey']);
+  });
+
   it.each([['', 'template_missing'], ['  ', 'template_missing'], [undefined, 'template_missing'], [7, 'template_missing'], ['a\r\nx-evil: 1', 'header_value_invalid'],
     ['a\nb', 'header_value_invalid'], ['a\u0000b', 'header_value_invalid'], ['aĀb', 'header_value_invalid']])(
     'hostile: an app key %j is %s on a client, a key, token and OAuth 2 finish, tokenSource and a revoke, with zero secret, code and token reads and zero requests', async (appKey, code) => {
