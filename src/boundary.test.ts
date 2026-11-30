@@ -641,8 +641,13 @@ const cases: Case[] = [
     throw new Error(leaks.join('; '));
   } },
   { name: 'a call, a refresh and a connect on a paired region', run: async w => {
+    const values = { apiHost: 'api.eu.paired.test' };
     await finishConnect(pairedOauth, w.wrap({ client: { clientId: 'c', clientSecret: 's' }, code: 'k', redirectUri: CB, codeVerifier: 'v', fetch: w.fetch,
-      onRevokeFailed: () => undefined, values: { apiHost: 'api.eu.paired.test' } }, 'input'));
+      onRevokeFailed: () => undefined, values }, 'input'));
+    w.phase();
+    await refreshGrant(pairedOauth, w.wrap({ clientId: 'c', clientSecret: 's' }, 'client'), 'r', w.wrap({ fetch: w.fetch, values }, 'input'));
+    w.phase();
+    await call(pairedOauth, { values })(w);
   } },
 ];
 
