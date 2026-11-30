@@ -13,10 +13,12 @@ const file = { fileId: 'string', 'type?': 'string', ...details } as const;
 export const imagekit = defineProvider({
   id: 'imagekit', name: 'ImageKit', docs: 'https://imagekit.io/docs/api-overview',
   categories: ['storage'],
-  // Identify checks the key on the file list. A restricted key's media Read and write is the narrowest that creates
-  // folders; a standard key reaches every API but account management: https://imagekit.io/docs/api-keys
+  // Identify checks the key on the file list. Media Read and write is the narrowest that creates folders. The page's
+  // table lists usage under media Read, its text under account management (which reads origins, URL endpoints and
+  // webhooks), so the help asks for both. A standard key reaches every API but account management:
+  // https://imagekit.io/docs/api-keys
   fields: [{ name: 'privateKey', title: 'Private API key', secret: true,
-    help: 'A restricted key (it starts with private_) with media access Read and write, made in the dashboard\'s Developer options: the narrowest that creates folders. It can also upload, delete, move and copy files.' }],
+    help: 'A restricted key (it starts with private_) made in the dashboard\'s Developer options, with media access Read and write, the narrowest that creates folders (it can also upload, delete, move and copy files), and account management Read only, for the usage figures (it also lets the key see your origins, URL endpoints and webhooks, not change them).' }],
   auth: [{ kind: 'key', send: { basic: ['{privateKey}', ''] } }],
   // A 429 asks for a pause of `X-RateLimit-Reset` milliseconds before the next request.
   http: { baseUrl: 'https://api.imagekit.io/v1',
