@@ -24,7 +24,7 @@ test('an answer held past `timeoutMs` is `unavailable`, sent once, its socket cl
   const started = performance.now();
   await expect(client(mech({ timeoutMs: 100 }), { token: 'k', fetch: world.fetch }).json('/slow')).rejects.toMatchObject({ code: 'unavailable' });
   await socketClosed();
-  expect([performance.now() - started < 1000, world.seen.length]).toEqual([true, 1]);
+  expect([performance.now() - started >= 90, world.seen.length]).toEqual([true, 1]);
 });
 
 test("a caller's abort closes the socket", async () => {
@@ -34,13 +34,14 @@ test("a caller's abort closes the socket", async () => {
   await socketClosed();
 });
 
-test('`Retry-After: 0.2` waits 200 ms or more before the one retry, not the 1 s default', async () => {
+test('`Retry-After: 0.2` waits 200 ms or more before the one retry', async () => {
   const at: number[] = [];
-  world.serve([{ url: `${base}/limited`, respond: () => { at.push(Date.now()); return Response.json({ ok: true }); } }]);
-  world.script(any, (_request, response) => { at.push(Date.now()); response.writeHead(429, { 'retry-after': '0.2' }).end(); });
-  await expect(client(mech({ retry: {} }), { token: 'k', fetch: world.fetch }).json('/limited')).resolves.toEqual({ ok: true });
+  world.serve([{ url: `${base}/limited`, respond: () => { at.push(performance.now()); return Response.json({ ok: true }); } }]);
+  world.script(any, (_request, response) => { at.push(performance.now()); response.writeHead(429, { 'retry-after': '0.2' }).end(); });
+  await expect(client(mech({ retry: { defaultWaitMs: 60_000 } }), { token: 'k', fetch: world.fetch }).json('/limited'))
+    .resolves.toEqual({ ok: true });
   const waited = (at[1] ?? 0) - (at[0] ?? 0);
-  expect([waited >= 200, waited < 1000]).toEqual([true, true]);
+  expect(waited).toBeGreaterThanOrEqual(200);
 });
 
 test('a `Retry-After` past `maxWaitMs` is reported with its wait, never retried', async () => {

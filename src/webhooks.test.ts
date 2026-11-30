@@ -461,9 +461,7 @@ test("Stripe's pieces read as before: a space or a tab beside its `,` is part of
   expect(verifyWebhook(stripe.webhook, request({ 'stripe-signature': `t=${t};v1=${stripeDigest(t)}` }), secret)).toBe(false);
 });
 
-// Read before the fake timers replace it.
-const clock = performance.now.bind(performance);
-test('a run of 8,000 spaces or tabs inside one piece is passed once: 50 headers of each kind in well under a second', () => {
+test('a run of 8,000 spaces or tabs inside one piece is passed once: 1,000 headers of each kind', () => {
   const run = (white: string) => `a${white.repeat(8_000)}b`;
   const cases: [Webhook, Record<string, string>][] = [' ', '\t'].flatMap(white => [
     [bare, { 'x-sig': run(white) }], [orbShaped, { 'x-orb-signature': run(white), 'x-orb-timestamp': orbTime }],
@@ -471,11 +469,10 @@ test('a run of 8,000 spaces or tabs inside one piece is passed once: 50 headers 
     [gitlab.webhook, { 'webhook-id': 'msg_1', 'webhook-timestamp': t, 'webhook-signature': `v1,${run(white)}` }],
     [slack.webhook, { 'x-slack-signature': run(white), 'x-slack-request-timestamp': t }],
     [discord.webhook, { 'x-signature-ed25519': run(white), 'x-signature-timestamp': t }]] as [Webhook, Record<string, string>][]);
+  // Read as before, a run costs microseconds; a trim that backtracks over it takes tens of milliseconds a header, so
+  // 1,000 of them run past the test's timeout.
   for (const [webhook, headers] of cases) {
-    const started = clock();
-    for (let i = 0; i < 50; i++) expect(verifyWebhook(webhook, request(headers), secret)).toBe(false);
-    // Read as before, a run costs microseconds; a trim that backtracks over it took about a second here.
-    expect(clock() - started).toBeLessThan(250);
+    for (let i = 0; i < 1_000; i++) expect(verifyWebhook(webhook, request(headers), secret)).toBe(false);
   }
 });
 

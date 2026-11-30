@@ -3,9 +3,7 @@ import { defineProvider } from '../catalogue.js';
 /** DigitalOcean Spaces: one bucket per connection, SigV4. A Limited access key's Read reaches every object of its
  * buckets, a Full one all buckets and their settings:
  * https://docs.digitalocean.com/products/spaces/how-to/manage-access/
- * Owner and checksums left out. Regions: https://docs.digitalocean.com/products/spaces/details/availability/ A list is
- * one page: "The Spaces API does not currently support `list-objects-v2` pagination."
- * https://docs.digitalocean.com/products/spaces/details/limits/ */
+ * Regions: https://docs.digitalocean.com/products/spaces/details/availability/ */
 const ref = 'https://docs.digitalocean.com/reference/api/spaces/';
 
 export const digitaloceanspaces = defineProvider({
@@ -23,6 +21,8 @@ export const digitaloceanspaces = defineProvider({
     '*.atl1.digitaloceanspaces.com', '*.ric1.digitaloceanspaces.com', '*.mkc1.digitaloceanspaces.com'], xml: true, retry: {} },
   identify: { request: { path: '/', query: { 'list-type': '2', 'max-keys': '1' } } },
   operations: {
+    // Owner and checksums left out. A list is one page: "The Spaces API does not currently support `list-objects-v2`
+    // pagination." https://docs.digitalocean.com/products/spaces/details/limits/
     'objects.list': { docs: ref, path: '/',
       params: { 'list-type': { in: 'query', type: '2', required: true, description: 'ListObjectsV2.' },
         prefix: { in: 'query', type: 'string', description: 'Only objects whose key begins with this prefix.' },

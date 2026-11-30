@@ -2,8 +2,6 @@ import { defineProvider } from '../catalogue.js';
 
 /** Pipedrive OAuth 2 (scopes on the app): an app for commercial distribution, listed or not, is subject to Pipedrive's
  * approval process; a private app is for non-commercial use: https://www.pipedrive.com/en/developer-agreement
- * Revoking uninstalls the app for the user: https://pipedrive.readme.io/docs/app-uninstallation; a rate-limited read
- * waits the 2-second burst window: https://pipedrive.readme.io/docs/core-api-concepts-rate-limiting
  * The API token, "tied to a specific user and company", is the second sign-in, for private apps alone
  * (https://pipedrive.readme.io/docs/about-the-marketplace): on the company's own domain, keeping no `apiDomain`. */
 const person = { id: 'integer', 'name?': 'string', 'emails?': [{ 'value?': 'string', 'primary?': 'boolean' }], 'org_id?': 'integer',
@@ -24,8 +22,11 @@ export const pipedrive = defineProvider({
       help: 'For your own company: Personal preferences, API. It acts as you, with access to all your data.' }],
   http: { baseUrl: 'https://{companyDomain}.pipedrive.com/api', host: '*.pipedrive.com' }, send: { header: 'x-api-token' }, save: {} }],
   scopes: { default: [] },
+  // Revoking uninstalls the app for the user: https://pipedrive.readme.io/docs/app-uninstallation
   revoke: { url: 'https://oauth.pipedrive.com/oauth/revoke', token: ['refresh'] },
   save: { apiDomain: 'tokenAnswer.api_domain' },
+  // A rate-limited read waits the 2-second burst window:
+  // https://pipedrive.readme.io/docs/core-api-concepts-rate-limiting
   http: { baseUrl: 'https://{apiDomain}/api', host: '*.pipedrive.com', headers: { 'content-type': 'application/json' }, retry: { defaultWaitMs: 2_000 } },
   identify: { request: { path: '/v1/users/me' }, id: '{data.company_id}:{data.id}', name: ['data.name', 'data.email'] },
   errors: { detail: 'code' },
