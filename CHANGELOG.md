@@ -38,8 +38,8 @@ Nothing here is released yet.
 - Square's `customers.list`, `invoices.list`, `payments.list`, `items.list` and `subscriptions.search` walk their pages
   (their `cursor` parameters leave); a list with nothing in it answers no records.
 - New: a key sign-in may sign every request with AWS Signature Version 4 (`send: { sigv4 }`). A signed request carries
-  no file's bytes: a raw or a multipart file body is refused before the secret is read, and a signed download or upload
-  is not declared. A signed object key may hold several segments (`segments`), each encoded as S3 signs a key, and a
+  no file's bytes: a raw or a multipart file body is refused before the secret is read; a signed download is declared,
+  and a signed upload is not. A signed object key may hold several segments (`segments`), each encoded as S3 signs a key, and a
   raw path holding an encoded slash (`%2F`) is refused before the secret is read.
 - New: an entry's answers may be XML (`http.xml`), read strictly, every leaf as text but one declared `'integer'` or
   `'boolean'`; an answer and an error body are read up to 10 MiB as received and no further, once for the retry and the
