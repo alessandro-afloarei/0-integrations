@@ -13,11 +13,12 @@ export const GOOD_KEY = 'kit-good-key';
 export const NOT_RUN: Readonly<Record<string, string>> = {};
 const OAUTH_CLIENT = { clientId: 'kit-client', clientSecret: 'kit-secret' };
 
-/** The reference app on its own loopback port, calling the providers through the world. */
-export async function openApp(world: World, entries: readonly Entry[], webhookSecrets: Readonly<Record<string, string>> = {}) {
+/** The reference app on its own loopback port, calling the providers through the world; `values`, the host each OAuth 2
+ * client is registered for, when not the kit's. */
+export async function openApp(world: World, entries: readonly Entry[], webhookSecrets: Readonly<Record<string, string>> = {}, values?: Readonly<Record<string, string>>) {
   const key = randomBytes(32);
   // Each OAuth 2 entry's client registered on the kit's host for it.
-  const oauth = Object.fromEntries(entries.filter(entry => entry.auth[0].kind === 'oauth2').map(entry => [entry.id, { client: OAUTH_CLIENT, values: kitValues(entry) }]));
+  const oauth = Object.fromEntries(entries.filter(entry => entry.auth[0].kind === 'oauth2').map(entry => [entry.id, { client: OAUTH_CLIENT, values: values ?? kitValues(entry) }]));
   const config: AppConfig = { entries, baseUrl: '', oauth, ...memoryStores(), withLock: memoryLock(), webhookSecrets,
     keys: { current: 1, writeFormat: 2, get: () => Promise.resolve(key) }, fetch: world.fetch };
   const server = referenceApp(config);

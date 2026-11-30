@@ -10,7 +10,7 @@ export const backblazeb2 = defineProvider({
   id: 'backblazeb2', name: 'Backblaze B2', docs: 'https://www.backblaze.com/apidocs/introduction-to-the-s3-compatible-api',
   categories: ['storage'],
   fields: [{ name: 'region', title: 'Region', help: "Your account's region, as in the bucket's Endpoint s3.<region>.backblazeb2.com, such as us-west-004." },
-    { name: 'bucket', title: 'Bucket', help: "The bucket's name. A name holding a dot (.) cannot connect." },
+    { name: 'bucket', title: 'Bucket', help: "The bucket's name. A name holding a dot (.) or a capital letter cannot connect; the S3-Compatible API takes no capital letter in a bucket's name." },
     { name: 'accessKeyId', title: 'Key ID', help: 'The keyID of an application key. The master application key does not work here.' },
     { name: 'secretAccessKey', title: 'Application key', secret: true,
       help: "Its applicationKey. The app lists file names and their details, and reads a file's metadata. In the web console, allow the key this bucket alone, with no file name prefix (a key held to a prefix cannot connect), and choose Read Only (the console offers only Read and Write, Read Only or Write Only). Backblaze does not list what Read Only allows, so expect it to download every file in the bucket too. A key that can only list file names (listFiles) can be made only with Backblaze's b2_create_key call, and is refused (403 Forbidden) when it reads a file's metadata (objects.get), which needs readFiles. readFiles lets a key download every file in the bucket and read each file's access control list (ACL), and writeFiles and deleteFiles upload and delete them." }],

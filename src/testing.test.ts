@@ -140,7 +140,7 @@ describe('fakeProvider', () => {
   test('a bad value fails in the fake as it fails in the engine', () => {
     expect(() => fakeProvider(gitlab, { key: 'k', values: { host: '127.0.0.1' } }))
       .toThrow(expect.objectContaining({ code: 'request_failed', detail: 'address_blocked' }));
-    expect(() => fakeProvider(gitlab, { key: 'k', values: { host: 'a/b' } })).toThrow('base_value_invalid: gitlab {host}');
+    expect(() => fakeProvider(gitlab, { key: 'k', values: { host: 'a/..' } })).toThrow('base_value_invalid: gitlab {host}');
     expect(() => fakeProvider(gitlab, { key: 'k' })).toThrow('template_missing: gitlab {host}');
   });
 

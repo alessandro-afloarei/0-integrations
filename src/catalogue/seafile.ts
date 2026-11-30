@@ -14,7 +14,7 @@ export const seafile = defineProvider({
   // whose terms say "Don’t share your account credentials" (https://www.seafile.com/en/terms_of_service/): this sign-in
   // keeps the password with the app, to ask for a new token. An account with two-factor authentication cannot connect:
   // the one-time code, "only needed if 2FA is activated for your account", cannot be asked for each new token.
-  fields: [{ name: 'server', title: 'Seafile server', help: 'The host name of your own Seafile server, version 11.0 or later, such as seafile.example.com, with no port or path. The server must answer on HTTPS with a publicly trusted certificate: one reached on another port (such as 8000 or 8082 with no proxy in front), under a path, on plain HTTP or with a self-signed certificate cannot connect. Not for a SeafilePlus Cloud account, or an account with two-factor authentication.' },
+  fields: [{ name: 'server', title: 'Seafile server', help: 'The host name of your own Seafile server, version 11.0 or later, such as seafile.example.com, without https://. If it is available on a non-standard port, add the port it answers HTTPS on (seafile.example.com:8443). The server must answer on HTTPS with a publicly trusted certificate: Seahub on 8000 or the file server on 8082 reached directly (plain HTTP, with no proxy in front), any other server on plain HTTP, or one with a self-signed certificate cannot connect. Not for a SeafilePlus Cloud account, or an account with two-factor authentication.' },
     { name: 'username', title: 'Email' }, { name: 'password', title: 'Password', secret: true }],
   // https://seafile-api.readme.io/reference/post_api2-auth-token
   auth: [{ kind: 'token', request: { url: 'https://{server}/api2/auth-token/', json: true, token: 'token',

@@ -20,7 +20,7 @@ export const invoiceninja = defineProvider({
   id: 'invoiceninja', name: 'Invoice Ninja', docs: 'https://api-docs.invoicing.co/',
   categories: ['finance'],
   fields: [{ name: 'host', title: 'Invoice Ninja host', default: 'invoicing.co',
-    help: 'invoicing.co, or the host name of your own Invoice Ninja server, with no port.' },
+    help: 'invoicing.co, or the host name of your own Invoice Ninja server, without https://, with its port if it is not 443 (ninja.example.com:8443). Invoice Ninja runs at a domain\'s root, never under a path. A server without HTTPS, or with a certificate that is not publicly trusted, cannot connect.' },
   { name: 'apiToken', title: 'API token', secret: true, help: 'Under Settings, Account Management, Integrations, then API tokens.' }],
   auth: [{ kind: 'key', send: { header: 'x-api-token' } }],
   http: { baseUrl: 'https://{host}/api/v1', host: '*',

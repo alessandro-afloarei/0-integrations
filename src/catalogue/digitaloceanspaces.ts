@@ -10,7 +10,7 @@ export const digitaloceanspaces = defineProvider({
   id: 'digitaloceanspaces', name: 'DigitalOcean Spaces', docs: ref,
   categories: ['storage'],
   fields: [{ name: 'region', title: 'Region', choices: ['nyc3', 'ams3', 'sfo2', 'sfo3', 'sgp1', 'lon1', 'fra1', 'tor1', 'blr1', 'syd1', 'atl1', 'ric1', 'mkc1'], help: "The bucket's region, as in <bucket>.<region>.digitaloceanspaces.com." },
-    { name: 'bucket', title: 'Bucket', help: "The bucket's name. A name holding a dot (.) cannot connect: its host's certificate does not match it." },
+    { name: 'bucket', title: 'Bucket', help: "The bucket's name. A name holding a dot (.) or a capital letter cannot connect: its host's certificate does not match a dot, and a host is sent in lowercase." },
     { name: 'accessKeyId', title: 'Access key', help: 'The access key of a Spaces key pair.' },
     { name: 'secretAccessKey', title: 'Secret key', secret: true,
       help: "Its secret. Create a Limited access key with Read on this bucket alone: the app lists it and reads an object's metadata. Read also lets the key download every object in it, and read its object versions, the tags applied to an object, an object's access control list (ACL), in-progress multipart uploads and the parts already uploaded, and the bucket's region and versioning state. A bucket with a bucket policy takes no Limited access key. A Full access key reaches every bucket of the account and its settings." }],

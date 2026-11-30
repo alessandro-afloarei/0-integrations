@@ -208,8 +208,8 @@ placeholder in its host needs no `http.host`. Jira's is the first: `baseUrl:
 - The value is the connection's plain value or saved value, read from the `values` the app passes; none (or a blank
   one) is `template_missing`. Only `startConnect` and `finishConnect` apply a field's `default` (and return it in
   `values`): a client, a refresh and a revoke never do, so they need the connection's `values`. A value in the host
-  that is not a host part (ASCII letters, digits and `-` in dot-separated labels; no port, since `http.host` checks only
-  the name) is `TypeError('base_value_invalid: <entry id> {<name>}')`. A value the entry's sign-in does not declare
+  that is not a host part (ASCII letters, digits and `-` in dot-separated labels; no port or path but on a typed host,
+  below) is `TypeError('base_value_invalid: <entry id> {<name>}')`. A value the entry's sign-in does not declare
   (neither a field nor a `save` key) is refused, `TypeError('value_undeclared: <entry id> <name>')`, before a
   credential is read or anything is sent, so a connection kept from another sign-in never reaches the wrong host.
 - Every URL the library sends to (an entry's base, filled or fixed, an app's own, a token URL, an OAuth 2 authorize,
@@ -223,6 +223,20 @@ placeholder in its host needs no `http.host`. Jira's is the first: `baseUrl:
   stand in the authority, so the host the parser reads is that host part, filled. An entry with any other declared URL
   is `base_host_refused` before anything is sent, on every path (`checkHosts`, which then runs `hostSplit`), and the
   table refuses it.
+- A typed host (a declared URL's whole host, one placeholder of a plain field the person types and no `save` key,
+  `http.host: '*'`) may carry a port and a path prefix: `name[:port][/segment…]`. The port is `1` to `65535`, written without a leading zero, never `443` (the URL parser
+  drops it, so `name:443` and `name` would be two spellings of one origin), and never one of the Fetch standard's bad
+  ports. The prefix is one or more segments of ASCII letters, digits, `-`, `.`, `_` and `~`, none `.` or `..`, with no
+  `%`, `?`, `#`, `@`, `\`, empty segment or trailing `/`; it goes before the path of every URL the host fills, the
+  OAuth 2 URLs included.
+  - The port is part of the origin: the credential goes to that origin alone, a redirect to the same name on another
+    port is another origin, and a next link must be on it. The prefix is no boundary: the credential goes to the
+    origin, as the web treats one, so two apps under two prefixes of one origin are one trust domain.
+  - A host the entry wrote, a chosen host, a named host, a value `save` fills (an answer never chooses a port or a
+    path) and a placeholder composed into a host take no port and no prefix (`base_value_invalid`): a provider's own
+    cloud is reached on 443. The address guard reads the name alone; a port never lets a blocked address through. A
+    catalogue entry's URL holds no literal port, and a whole host's `default` is a bare name (`gitlab.com`); an app's own
+    entry may write a literal port and path in its URLs, and its whole host's `default` is checked as a typed value is.
 - `host: '*'` is a host the person types (GitLab's own server). It is allowed only on a base whose whole host is one
   placeholder, never in a list (the table refuses it there, and the engine matches no host with it), and the entry is
   reached through the address guard below. A filled host that is a blocked address (`127.0.0.1`, `2130706433`) is
@@ -369,6 +383,8 @@ Node writes no more of an upload once a whole answer has arrived.
   `fd00:ec2::254`), `fe80::/10`, `fec0::/10`, `ff00::/8`. A string that is not an IP is blocked. `::ffff:0:0/96` is
   never listed: `BlockList` applies the IPv4 rules to IPv4-mapped addresses itself, and that rule would match every
   IPv4 address. The URL parser already reads `https://2130706433` and `https://0x7f.1` as `127.0.0.1`.
+- A typed host's port is dialled as written; the lookup and every address check read the name alone, so
+  `localhost:8443` is refused as `localhost` is.
 - DNS rebinding is closed: the guard dials with its own lookup, which resolves every address and refuses the whole
   answer if one is blocked, so the address dialled is one it checked. The socket's remote address is checked again
   as it connects, and on a reused socket, before TLS or the request writes a byte. A blocked literal and a blocked name
@@ -453,8 +469,10 @@ type TokenRequest = { url: Template; body: Record<string, Template>; json?: true
     time and URL, an operation's named base for its own host (an app's `baseUrl` never moves it); the body and every other header are the same bytes. A request is never signed for another origin: a
     download's hop away is bare, as every entry's is.
   - The access key id is 1 to 128 printable ASCII characters without a space, `,`, `/`, `;` or `=`, and the region 1 to
-    64 of `a–z`, `0–9` and `-`: else `header_value_invalid` before the secret is read. A host placeholder no field
-    chooses (a bucket) takes one DNS label: a value holding `.` is `base_value_invalid` before the secret is read. The
+    64 of `a–z`, `0–9` and `-`: else `header_value_invalid` before the secret is read. On a signed entry
+    (`send: { sigv4 }`), a host value that no field chooses is one DNS label of lowercase letters, digits and `-` (a
+    bucket, Backblaze's typed region): a `.` would reach another host, and a capital would reach another bucket, since
+    a host carries no case. Anything else is `base_value_invalid` before the secret is read; it is never lowercased. The
     access key id, each signature and a session token the app sends (`x-amz-security-token`) are never an error detail. A signed request carries no file: a raw or a multipart
     file body is `request_failed` before it is hashed and before the secret is read, and the table refuses a
     `'bytes'` parameter, `multipart` and `result: 'bytes'` on a `sigv4` entry (a signed download or upload waits).
