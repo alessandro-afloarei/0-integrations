@@ -17,7 +17,7 @@ export const flodesk = defineProvider({
     help: 'Flodesk issues this app\'s client once it accepts the app as a partner integration. Approving gives the app full access to all API resources of your Flodesk account (its one scope, all).' },
   { kind: 'key', send: { basic: ['{apiKey}', ''] },
     fields: [{ name: 'apiKey', title: 'API key', secret: true,
-      help: 'For your own Flodesk account: Flodesk asks a partner integration that other members authorize to use OAuth 2. Create it under My Account, Integrations, API keys, on a paid plan; it is shown once and grants full access to your Flodesk account.' }],
+      help: 'For your own Flodesk account: Flodesk requires OAuth 2 of a partner integration that other members authorize. Create it under My Account, Integrations, API keys, on a paid plan; it is shown once and grants full access to your Flodesk account.' }],
     identify: { request: { path: '/segments', query: { per_page: '1' } } } }],
   // No scope is sent, as in the page's authorize request. A refresh token is single use: a refresh returns a new one.
   scopes: { default: [] },
@@ -37,8 +37,9 @@ export const flodesk = defineProvider({
       params: { id_or_email: { in: 'path', type: 'string', required: true, description: 'The subscriber\'s id or email address.' } },
       result: subscriber },
     // Creates a subscriber, or updates the one with that id or email. It sends nothing: `double_optin` stays false
-    // (true emails a request to confirm), and no segment is added. No page says whether it subscribes again a person
-    // who unsubscribed.
+    // (true emails a request to confirm), and no segment is added. It never subscribes again a person who
+    // unsubscribed: Flodesk does so only for an opt-in timestamp newer than the one on file, and this write sends none
+    // (https://help.flodesk.com/en/articles/11348673).
     'subscribers.create': { docs: `${ref}/subscriber/operation/createOrUpdateSubscriber`, method: 'POST', path: '/subscribers',
       kind: 'write', anyOf: [['email'], ['id']],
       params: { email: { in: 'body', type: 'string' }, id: { in: 'body', type: 'string' },
