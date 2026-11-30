@@ -184,11 +184,13 @@ An operation's dotted id is a path on the client: `'pages.markdown'` is `api.pag
   `application/octet-stream`) over any other and its size as the length (an app's or a call's own `transfer-encoding`
   is dropped); a renewal or a same-origin 307 or 308 sends it again
   whole. A file's bytes, raw or multipart, are never sent again after a 429, a 5xx or a network failure, whatever the
-  operation's `kind`. `timeoutMs` bounds each attempt (a renewal or a redirect is another) and runs until the
-  answer's head arrives. A server can send that head before it has read the last byte; with the library's own fetch
-  (`guardedFetch`) a 2xx is answered only after the last byte was sent, so there the timeout covers the whole upload.
-  A large file on a slow link needs an entry whose `timeoutMs` allows for it; an upload that times out is not sent
-  again.
+  operation's `kind`. `timeoutMs` bounds two waits of each attempt (a renewal or a redirect is another): the wait for
+  the transport's `Response`, and then, for an answer the engine reads (JSON, XML, an error body), a second wait of
+  the same length for that body. The library's own fetch (`guardedFetch`) hands back a 2xx only once its head has
+  arrived and the last byte was sent, so there the first wait covers the whole upload, and any other status (a 401
+  before the end) as soon as its head arrives; another `fetch` may answer as soon as the head arrives, which a server
+  can send before it has read the last byte. A large file on a slow link needs an entry whose `timeoutMs` allows for
+  it; an upload that times out is not sent again.
 - A download (`result: 'bytes'`) answers the platform `Response`, its body unread: buffer it
   (`await response.arrayBuffer()`) or stream it (`response.body`); a body that breaks rejects that read with
   `TypeError('terminated')` and is never sent again. `timeoutMs` bounds the wait for the headers, and the call's
