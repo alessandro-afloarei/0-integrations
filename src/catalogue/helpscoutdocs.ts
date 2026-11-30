@@ -17,7 +17,7 @@ export const helpscoutdocs = defineProvider({
   id: 'helpscoutdocs', name: 'Help Scout Docs', docs: `${ref}/`,
   categories: ['docs'],
   fields: [{ name: 'apiKey', title: 'Docs API key', secret: true,
-    help: "For your own Help Scout account: Help Scout's terms limit API use to your own internal business. Your Docs API key is under Your Profile > Security and Access; it shows only with the \"Docs: Create new, edit settings & Collections\" permission. It acts as you, within your role, and also deletes articles, collections, categories, redirects and sites and changes site settings." }],
+    help: "For your own Help Scout account: Help Scout's terms limit API use to your own internal business, and the Free plan does not include API access. Your Docs API key is under Your Profile > Security and Access; it shows only with the \"Docs: Create new, edit settings & Collections\" permission. It acts as you, within your role, and can also create, change and delete sites, collections, categories, redirects and articles, upload files and change site restrictions." }],
   auth: [{ kind: 'key', send: { basic: ['{token}', 'X'] } }],
   http: { baseUrl: 'https://docsapi.helpscout.net/v1', retry: { wait: { header: 'x-ratelimit-reset', unit: 's' } } },
   identify: { request: { path: '/collections' } },
@@ -39,7 +39,8 @@ export const helpscoutdocs = defineProvider({
         name: { in: 'body', type: 'string', required: true, description: 'Unique in its collection.' },
         text: { in: 'body', type: 'string', required: true, description: 'Plain text or HTML.' },
         status: { in: 'body', type: 'string', enum: ['published', 'notpublished'], description: status } } },
-    // Changes only the fields it is sent; publishing, or new text on a published article, deletes its saved draft.
+    // Every field is optional (a category, related or keyword list left out is kept); publishing, or new text on a
+    // published article, deletes its saved draft.
     'articles.update': { docs: `${ref}/articles/update/`, method: 'PUT', path: '/articles/{id}',
       params: { ...id, ...written,
         text: { in: 'body', type: 'string', description: 'Plain text or HTML; on a published article it deletes its saved draft.' },
