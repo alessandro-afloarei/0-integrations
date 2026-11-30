@@ -1081,8 +1081,8 @@ type Shape = 'string' | 'integer' | 'number' | 'boolean' | 'unknown' | 'bytes' |
   read stops and the body is cancelled, closing its connection; a 2xx past it is `invalid_response` with its status, an
   error is classified by its status and headers alone, and the retry decides as the final answer does. One that does
   not arrive in time is cancelled too and states nothing the same way, a 2xx `unavailable`. A byte order mark's bytes
-  count toward the bound. An XML text is decoded as UTF-8 whatever its `content-type` says, one leading byte order mark
-  skipped (a second is refused). Read against a declared shape, a list reads an
+  count toward the bound. Every answer's text, JSON or XML, a 2xx or an error, is decoded as UTF-8 whatever its `content-type`
+  says, one leading byte order mark skipped (a second is refused). Read against a declared shape, a list reads an
   absent element as `[]` and a single one as `[it]`, and an object reads `''` as `{}`, for a `result` and a `records`
   path alike. A download (`result: 'bytes'`) is handed over before any of this, never read. An XML leaf, or a HEAD
   result's header, declared `'integer'` reads canonical digits only (`0`, or no leading zero, a safe integer), and
