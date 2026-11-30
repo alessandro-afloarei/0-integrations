@@ -274,13 +274,15 @@ describe('guardedFetch is fetch for what the engine sends', () => {
   /** Refuses a body on its first chunk with `status` and closes the connection in stages, as RFC 9112 §9.6 describes:
    * the answer, then its write side closed, the rest read until the client closes. Node's response-finish handler calls
    * the socket's `destroySoon()` after a `connection: close` answer, which closes at once with the rest unread and
-   * resets the connection; this replaces it with an orderly `end()`. Should a later Node stop calling it, the close
-   * falls back to an at-once one, and these tests still pass. */
+   * resets the connection; this replaces it with an orderly `end()`, counted in `staged` so each case that needs it
+   * checks it ran. */
   const refuseEarly = (status: number) => (response: ServerResponse) => {
     const { socket } = response;
-    if (socket) socket.destroySoon = () => { socket.end(); };
+    if (socket) socket.destroySoon = () => { staged.closes += 1; socket.end(); };
     response.writeHead(status, { connection: 'close' }).end('refused');
   };
+  const staged = { closes: 0 };
+  beforeEach(() => { staged.closes = 0; });
   const MIB = 1024 * 1024;
 
   test.each([401, 413, 503])(
@@ -289,6 +291,7 @@ describe('guardedFetch is fetch for what the engine sends', () => {
       const response = await guardedFetch(new Request(`${at}/upload`, { method: 'POST', body: new Blob([new Uint8Array(8 * MIB)]).stream(),
         duplex: 'half', headers: { 'content-length': String(8 * MIB) } }));
       expect([response.status, hits]).toEqual([status, 1]);
+      await vi.waitFor(() => { expect(staged.closes).toBe(1); });
     });
 
   // The server answers 413 whole on the request's first bytes and reads no more of it, so the upload stays unwritten:
@@ -457,7 +460,7 @@ describe('guardedFetch is fetch for what the engine sends', () => {
       };
       const bytes = new Uint8Array(8 * MIB).fill(7);
       const created = await client(entry, { token, fetch: guardedFetch }).objects.create({ name: 'a.bin', file: new Blob([bytes]) });
-      expect({ created, reads, hits }).toEqual({ created: { id: 'Bearer fresh true' }, reads: [undefined, 'stale'], hits: 2 });
+      expect({ created, reads, hits, staged: staged.closes }).toEqual({ created: { id: 'Bearer fresh true' }, reads: [undefined, 'stale'], hits: 2, staged: 1 });
     }, 30_000);
 
     test('an address_blocked refusal passes through unchanged and is never retried, on a read with retry', async () => {
