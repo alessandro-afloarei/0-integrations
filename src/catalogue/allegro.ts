@@ -1,0 +1,37 @@
+import { defineProvider } from '../catalogue.js';
+
+/** Allegro: a seller's OAuth 2 grant to the app's own client (registered on an account with two-step login; Allegro may
+ * ask a partner programme or 100 users for some functions). Each call needs the app's own User-Agent, set by the app:
+ * https://developer.allegro.pl/tutorials/informacje-podstawowe-b21569boAI1. Checkout forms also carry `buyer` contact
+ * keys, `delivery`, `invoice` and `payment`; the entry declares none of them. */
+const price = { amount: 'string', currency: 'string' } as const;
+const checkoutForm = { id: 'string', status: 'string', buyer: { id: 'string' }, 'fulfillment?': { 'status?': 'string' },
+  summary: { totalToPay: price }, 'marketplace?': { 'id?': 'string' }, 'updatedAt?': 'string' } as const;
+const offer = { id: 'string', 'name?': 'string', 'category?': { 'id?': 'string' }, 'sellingMode?': { 'format?': 'string', 'price?': price },
+  'stock?': { 'available?': 'integer', 'sold?': 'integer' }, 'publication?': { 'status?': 'string' } } as const;
+const ref = 'https://developer.allegro.pl/documentation';
+
+export const allegro = defineProvider({
+  id: 'allegro', name: 'Allegro', docs: 'https://developer.allegro.pl/tutorials/uwierzytelnianie-i-autoryzacja-zlq9e75GdIR',
+  categories: ['ecommerce'],
+  // The token request's Basic is base64(client_id:client_secret) as given. With PKCE the page sends `client_id` in the
+  // body instead of the header; the engine sends both. A refresh token is single-use and lasts up to 3 months.
+  auth: [{ kind: 'oauth2', authorizeUrl: 'https://allegro.pl/auth/oauth/authorize', tokenUrl: 'https://allegro.pl/auth/oauth/token',
+    clientAuth: 'basicRaw', authorizeParams: { response_type: 'code' },
+    help: 'Sign in with the Allegro account that sells. The grant reads the account\'s profile (login, name, company, extra email addresses and ratings), its offers with their listing statistics, and its orders with buyers\' names, emails, phone numbers, addresses and PESEL numbers, and their shipments\' details and labels. It changes nothing.' }],
+  scopes: { default: ['allegro:api:profile:read', 'allegro:api:orders:read', 'allegro:api:sale:offers:read'] },
+  // Over 9,000 requests a minute an app's Client ID is blocked for a minute, with a 429; the 429 states no wait.
+  http: { baseUrl: 'https://api.allegro.pl', headers: { accept: 'application/vnd.allegro.public.v1+json' }, retry: { defaultWaitMs: 60_000 } },
+  identify: { request: { path: '/me' }, id: 'id', name: 'login' },
+  errors: { detail: 'errors.0.code' },
+  paging: { offers: { kind: 'offset', send: { query: 'offset' }, list: 'offers', total: { entries: 'totalCount' } } },
+  operations: {
+    // The orders list is not declared: its records are under `checkoutForms`, and a result key naming a checkout is
+    // refused here. One order is read by its id.
+    'checkoutForms.get': { docs: `${ref}#operation/getOrdersDetailsUsingGET`, path: '/order/checkout-forms/{id}',
+      params: { id: { in: 'path', type: 'string', required: true } }, result: checkoutForm },
+    'offers.list': { docs: `${ref}#operation/searchOffersUsingGET`, path: '/sale/offers', paging: 'offers', records: 'offers',
+      params: { limit: { in: 'query', type: 'integer', description: 'How many offers a page holds, 1 to 1000 (20 by default).' } },
+      result: { offers: [offer] } },
+  },
+});
