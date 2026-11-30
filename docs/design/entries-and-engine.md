@@ -1077,9 +1077,10 @@ type Shape = 'string' | 'integer' | 'number' | 'boolean' | 'unknown' | 'bytes' |
   refuses it elsewhere, and `client()` refuses an app's own with `no_content_unplaced: <id>`.
 - `result: 'bytes'` says the answer is a file's bytes: a 2xx answers the platform `Response`, its body unread and
   streamed, never teed (the engine keeps a download's 2xx from its HTTP dependency, which hands every answer it gets to
-  its retry hook as a clone, and gives it a bodiless copy of the status and headers instead, or the answer itself when
-  the platform says it holds no body (a `Response.error()`, whose status 0 no copy can carry); an answer no copy can be
-  made of (a status or headers no `Response` holds), or no answer at all, is `invalid_response`; a 2xx it keeps is handed
+  its retry hook as a clone, and gives it instead a bodiless copy of the status and headers the engine made, never the
+  app's own object, whose `clone()` or `body` could hand it a stream to tee (a `Response.error()`, whose status 0 no copy
+  can carry, is given a fresh one); an answer no copy can be made of (a status or headers no `Response` holds), or no
+  answer at all, is `invalid_response`; a 2xx it keeps is handed
   to the caller or its body cancelled, on every path: one that arrives after the timeout or the caller's abort, or that
   an error or another attempt leaves, is never left open; it stays kept until the `Response` handed over exists. A 2xx
   of the provider's own that no `Response` can be built over, its body already read or locked, is cancelled and

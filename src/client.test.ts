@@ -961,25 +961,18 @@ const forging = (name: string, value: unknown) => {
   Object.defineProperty(response, name, { get: () => value });
   return response;
 };
-// An XML entry's answer reaches the HTTP dependency as a copy without its body, but one holding no body as it is.
+// An XML entry's answer reaches the HTTP dependency as a bodiless copy the engine made; a Response.error() as a fresh one.
 const jsoned: Entry = defineProvider({ id: 'jsoned', name: 'Jsoned', auth: [{ kind: 'key' }], http: { baseUrl: BASE } });
 test.each<[string, () => unknown, ProviderHttpError, Entry[]]>([
   ['a Response.error(), whose status 0 no copy can carry, is classified by it as on a JSON entry', () => Response.error(), new ProviderHttpError('request_failed', 0), [listed, jsoned]],
   ['a status no Response holds (600, by a getter) is invalid_response', () => forging('status', 600), new ProviderHttpError('invalid_response', null), [listed]],
+  ['one whose own getters claim an error response (type error, status 0) is invalid_response', () => Object.defineProperty(forging('status', 0), 'type', { get: () => 'error' }), new ProviderHttpError('invalid_response', null), [listed]],
   ['headers no Headers holds (by a getter) are invalid_response', () => forging('headers', { 'bad name': 'x' }), new ProviderHttpError('invalid_response', null), [listed]],
   ['no answer (undefined) is invalid_response', () => undefined, new ProviderHttpError('invalid_response', null), [listed]],
 ])("an app's fetch's answer on an XML entry: %s, never a platform error", async (_label, answer, expected, entries) => {
   const fetch = (() => Promise.resolve(answer())) as typeof globalThis.fetch;
   const outcomes = await Promise.all(entries.map(entry => client(entry, { token: 'k', fetch }).json('/x').catch((error: unknown) => error)));
   expect(outcomes).toEqual(entries.map(() => expected));
-});
-
-test("an XML answer whose own body property says it holds none, over a body it holds, is copied: the HTTP dependency never tees that body", async () => {
-  const answer = forging('body', null);
-  const held = Reflect.get(Response.prototype, 'body', answer) as ReadableStream;
-  await expect(client(listed, { token: 'k', fetch: () => Promise.resolve(answer) }).json('/x'))
-    .rejects.toEqual(new ProviderHttpError('invalid_response', 200));
-  expect(held.locked).toBe(false);
 });
 
 test('the derived fake answers an xml entry in XML: a page of records, the next one with no token, and a refusal as <Error><Code>', async () => {
@@ -1076,6 +1069,36 @@ const body = (chunks: number, size: number, { gapMs = 0, failAfter = Infinity } 
 };
 const download = (fetch: typeof globalThis.fetch, path = 'a/b.txt', token: () => Promise<string> = () => Promise.resolve('k')) =>
   client(files, { token, fetch }).objects.download({ bucket: 'b1', path });
+
+/** A Response subclass holding no native body that exposes its own stream, its clone() teeing that stream as a coherent
+ * subclass's would, or throwing when it `refuses`. */
+class OwnStream extends Response {
+  stream: ReadableStream<Uint8Array>;
+  readonly refuses: boolean;
+  constructor(stream: ReadableStream<Uint8Array>, refuses = false) {
+    super(null, { status: 200 });
+    this.stream = stream;
+    this.refuses = refuses;
+  }
+}
+Object.defineProperties(OwnStream.prototype, {
+  body: { get(this: OwnStream) { return this.stream; } },
+  clone: { value(this: OwnStream) {
+    if (this.refuses) throw new TypeError('clone refused');
+    const [mine, theirs] = this.stream.tee();
+    this.stream = mine;
+    return new OwnStream(theirs);
+  } },
+});
+test("an app's Response is never handed to the HTTP dependency: a subclass's own stream is neither cloned nor pulled before the caller reads it", async () => {
+  const { pulled, stream } = body(2, 4);
+  const answer = new OwnStream(stream);
+  const response = await download(() => Promise.resolve(answer));
+  expect([pulled.chunks, answer.stream]).toEqual([0, stream]);
+  expect((await response?.arrayBuffer())?.byteLength).toBe(8);
+  const refusing = new OwnStream(new Response('<r><a>1</a></r>').body as ReadableStream<Uint8Array>, true);
+  await expect(client(listed, { token: 'k', fetch: () => Promise.resolve(refusing) }).json('/x')).resolves.toEqual({ r: { a: '1' } });
+});
 
 test('a download answers the platform Response, its body unread: one whose chunks arrive past timeoutMs is read whole by the caller, one request', async () => {
   const { stream } = body(5, 4, { gapMs: 40 });

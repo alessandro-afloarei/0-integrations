@@ -64,7 +64,8 @@ Nothing here is released yet.
   deliveries' age; Breezy HR verifies its webhook.
 - New: Checkr's deauthorize ends a connection's link to the app (`revokeGrant`).
 - Fix: a download whose app `fetch` resolves with no answer, or with a 2xx whose headers no `Response` can hold, fails
-  with `invalid_response`; before, the platform's own `TypeError` reached the caller.
+  with `invalid_response`; before, the platform's own `TypeError` reached the caller. The HTTP dependency is still
+  given only a bodiless copy the engine made, never the app's own `Response`.
 - Fix: `guardedFetch` closes an answer's connection when its body is cancelled, a read pending or not, and stops the
   request's upload when it is unfinished, as the platform's `fetch` does; an answer read to its end before its upload
   finished stops that upload too. Before, a body that had stalled and was then cancelled (a download the caller stops

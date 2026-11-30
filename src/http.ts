@@ -105,11 +105,11 @@ const rejecting = (fetch: typeof globalThis.fetch): typeof globalThis.fetch => a
  * its transport (`send`). */
 const keeps = new WeakMap<ReadableStream, unknown>();
 
-/** Whether an app's answer is a platform Response holding no body, read by the platform's own getter: no property of
- * the object's own can say so of one that holds a body. */
-const holdsNoBody = (answer: Response) => {
+/** Whether an app's answer is the platform's error response (a `Response.error()`), read by the platform's own getters:
+ * no property of the object's own can claim it. */
+const isErrorResponse = (answer: Response) => {
   try {
-    return Reflect.get(Response.prototype, 'body', answer) === null;
+    return Reflect.get(Response.prototype, 'type', answer) === 'error' && Reflect.get(Response.prototype, 'status', answer) === 0;
   } catch {
     return false; // no platform Response
   }
@@ -569,14 +569,15 @@ export function createClient(entry: Entry, input: HttpOptions, beforeSave = fals
       kept = answer;
       sent = args;
       if (ended) release();
-      // One that holds no body goes over as it is: there is nothing to read twice, and its status may be one no copy can
-      // carry (a `Response.error()`'s 0). A copy that cannot be made (a status or headers no Response holds) is no answer;
-      // an app's getter that throws, throws as it is.
-      if (holdsNoBody(answer)) return answer;
+      // ky is always handed a Response the engine made, never the app's object, whose `clone()` or `body` could hand it a
+      // stream to tee. A `Response.error()`, whose status 0 no copy can carry, is handed a fresh one; any other answer no
+      // copy can be made of (a status or headers no Response holds) is no answer. An app's getter that throws, throws as
+      // it is.
       const { status, headers } = answer;
       try {
         return new Response(null, { status, headers });
       } catch {
+        if (isErrorResponse(answer)) return Response.error();
         throw new ProviderHttpError('invalid_response', null);
       }
     };
