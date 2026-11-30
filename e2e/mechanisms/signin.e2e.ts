@@ -250,7 +250,7 @@ test("the app's own key: on identify, every call and a same-origin hop, and in a
     ['POST', '/oauth/token', 0], ['GET', '/v1/me', 1], ['POST', '/oauth/token', 0], ['GET', '/v1/files/near', 1], ['GET', '/f', 0], ['GET', '/v1/files/leaky', 1]]]);
 });
 
-test("fixed values on the code exchange: `expiring=1` beside the code, the redirect URI, the grant and the verifier; none on the refresh; an app's own `code` never replaces the real one", async () => {
+test("fixed values on the code exchange: `expiring=1` beside the code, the redirect URI, the grant and the verifier; none on the refresh; an app's own `Code` is refused before anything is sent", async () => {
   const expiring = defineProvider({ id: 'mech', name: 'Mechanism', auth: [{ kind: 'oauth2', authorizeUrl: 'https://auth.mech.test/authorize', tokenUrl,
     clientAuth: 'basic', exchangeParams: { expiring: '1' } }], http: { baseUrl: base }, identify: { request: { path: '/me' }, id: 'id' } });
   world.serve([{ url: tokenUrl, respond: () => Response.json({ access_token: 'a', refresh_token: 'r', scope: 'read' }) },
@@ -258,12 +258,13 @@ test("fixed values on the code exchange: `expiring=1` beside the code, the redir
   const verifier = 'v'.repeat(43);
   await finishConnect(expiring, { client, code: 'the-code', codeVerifier: verifier, redirectUri: 'https://app.mech.test/cb', fetch: world.fetch, onRevokeFailed: () => undefined });
   await refreshGrant(expiring, client, 'r', { fetch: world.fetch });
-  const own: Entry = { ...expiring, auth: [{ ...expiring.auth[0], exchangeParams: { expiring: '1', code: 'evil' } }] };
-  await finishConnect(own, { client, code: 'the-code', codeVerifier: verifier, redirectUri: 'https://app.mech.test/cb', fetch: world.fetch, onRevokeFailed: () => undefined });
-  expect(world.seen.filter(isToken).map(call => Object.fromEntries(new URLSearchParams(call.body)))).toEqual([
+  const own: Entry = { ...expiring, auth: [{ ...expiring.auth[0], exchangeParams: { expiring: '1', Code: 'evil' } }] };
+  const sent = world.seen.length;
+  await expect(finishConnect(own, { client, code: 'the-code', codeVerifier: verifier, redirectUri: 'https://app.mech.test/cb', fetch: world.fetch, onRevokeFailed: () => undefined }))
+    .rejects.toThrow('exchange_param_refused: mech');
+  expect([world.seen.length - sent, world.seen.filter(isToken).map(call => Object.fromEntries(new URLSearchParams(call.body)))]).toEqual([0, [
     { code: 'the-code', redirect_uri: 'https://app.mech.test/cb', code_verifier: verifier, expiring: '1', grant_type: 'authorization_code' },
-    { refresh_token: 'r', grant_type: 'refresh_token' },
-    { code: 'the-code', redirect_uri: 'https://app.mech.test/cb', code_verifier: verifier, expiring: '1', grant_type: 'authorization_code' }]);
+    { refresh_token: 'r', grant_type: 'refresh_token' }]]);
 });
 
 test("Pipedrive's two sign-ins: each keeps only its own values and sends only to its own base", async () => {
