@@ -1,0 +1,49 @@
+import { defineProvider } from '../catalogue.js';
+
+/** Amazon S3, one bucket per connection, SigV4; a key reaches what its IAM policy allows; owner, checksums left out.
+ * IAM says "Do not give Example Corp access to an IAM user and its long-term credentials" (a role waits):
+ * https://docs.aws.amazon.com/IAM/latest/UserGuide/id_roles_common-scenarios_third-party.html
+ * agents clause: https://aws.amazon.com/agreement/ Regions: https://docs.aws.amazon.com/general/latest/gr/s3.html */
+const ref = 'https://docs.aws.amazon.com/AmazonS3/latest/API/API_ListObjectsV2.html';
+
+export const amazons3 = defineProvider({
+  id: 'amazons3', name: 'Amazon S3', docs: 'https://docs.aws.amazon.com/AmazonS3/latest/userguide/VirtualHosting.html',
+  categories: ['storage'],
+  fields: [{ name: 'region', title: 'Region', choices: [
+    'us-east-2', 'us-east-1', 'us-west-1', 'us-west-2', 'af-south-1', 'ap-east-1', 'ap-south-2', 'ap-southeast-3',
+    'ap-southeast-5', 'ap-southeast-4', 'ap-south-1', 'ap-southeast-6', 'ap-northeast-3', 'ap-northeast-2',
+    'ap-southeast-1', 'ap-southeast-2', 'ap-east-2', 'ap-southeast-7', 'ap-northeast-1', 'ca-central-1', 'ca-west-1',
+    'eu-central-1', 'eu-west-1', 'eu-west-2', 'eu-south-1', 'eu-west-3', 'eu-south-2', 'eu-north-1', 'eu-central-2',
+    'il-central-1', 'mx-central-1', 'me-south-1', 'me-central-1', 'sa-east-1', 'us-gov-east-1', 'us-gov-west-1'],
+  help: "The bucket's region, as in <bucket>.s3.<region>.amazonaws.com." },
+  { name: 'bucket', title: 'Bucket', help: "The bucket's name. A name holding a dot (.) cannot connect: its host's certificate does not match it. Nor can a directory bucket (S3 Express One Zone)." },
+  { name: 'accessKeyId', title: 'Access key ID', help: 'The access key ID of an IAM user made for this app alone.' },
+  { name: 'secretAccessKey', title: 'Secret access key', secret: true,
+    help: "Its secret access key. Give that IAM user a policy that allows s3:ListBucket on this bucket and nothing else: the app only lists the bucket's objects, and that permission does not open them. A key with s3:GetObject can download them, and your account's root user has complete access to every bucket and setting, so never use its key. AWS advises a role, not an IAM user's key, for another company's service; replace this key when needed." }],
+  auth: [{ kind: 'key', send: { sigv4: { accessKey: '{accessKeyId}', region: '{region}', service: 's3' } } }],
+  http: { baseUrl: 'https://{bucket}.s3.{region}.amazonaws.com', host: [
+    '*.s3.us-east-2.amazonaws.com', '*.s3.us-east-1.amazonaws.com', '*.s3.us-west-1.amazonaws.com',
+    '*.s3.us-west-2.amazonaws.com', '*.s3.af-south-1.amazonaws.com', '*.s3.ap-east-1.amazonaws.com',
+    '*.s3.ap-south-2.amazonaws.com', '*.s3.ap-southeast-3.amazonaws.com', '*.s3.ap-southeast-5.amazonaws.com',
+    '*.s3.ap-southeast-4.amazonaws.com', '*.s3.ap-south-1.amazonaws.com', '*.s3.ap-southeast-6.amazonaws.com',
+    '*.s3.ap-northeast-3.amazonaws.com', '*.s3.ap-northeast-2.amazonaws.com', '*.s3.ap-southeast-1.amazonaws.com',
+    '*.s3.ap-southeast-2.amazonaws.com', '*.s3.ap-east-2.amazonaws.com', '*.s3.ap-southeast-7.amazonaws.com',
+    '*.s3.ap-northeast-1.amazonaws.com', '*.s3.ca-central-1.amazonaws.com', '*.s3.ca-west-1.amazonaws.com',
+    '*.s3.eu-central-1.amazonaws.com', '*.s3.eu-west-1.amazonaws.com', '*.s3.eu-west-2.amazonaws.com',
+    '*.s3.eu-south-1.amazonaws.com', '*.s3.eu-west-3.amazonaws.com', '*.s3.eu-south-2.amazonaws.com',
+    '*.s3.eu-north-1.amazonaws.com', '*.s3.eu-central-2.amazonaws.com', '*.s3.il-central-1.amazonaws.com',
+    '*.s3.mx-central-1.amazonaws.com', '*.s3.me-south-1.amazonaws.com', '*.s3.me-central-1.amazonaws.com',
+    '*.s3.sa-east-1.amazonaws.com', '*.s3.us-gov-east-1.amazonaws.com', '*.s3.us-gov-west-1.amazonaws.com'],
+  xml: true, retry: {} },
+  identify: { request: { path: '/', query: { 'list-type': '2', 'max-keys': '1' } } },
+  errors: { detail: 'Error.Code' },
+  paging: { token: { kind: 'cursor', next: 'ListBucketResult.NextContinuationToken', send: { query: 'continuation-token' } } },
+  operations: {
+    'objects.list': { docs: ref, path: '/', paging: 'token', records: 'ListBucketResult.Contents',
+      params: { 'list-type': { in: 'query', type: '2', required: true, description: 'ListObjectsV2.' },
+        prefix: { in: 'query', type: 'string', description: 'Only objects whose key begins with this prefix.' },
+        'max-keys': { in: 'query', type: 'integer', description: 'At most 1,000 objects a page.' } },
+      result: { ListBucketResult: { Contents: [{ Key: 'string', 'LastModified?': 'string', 'ETag?': 'string', 'Size?': 'string',
+        'StorageClass?': 'string' }], 'NextContinuationToken?': 'string' } } },
+  },
+});
