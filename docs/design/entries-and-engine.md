@@ -1037,10 +1037,17 @@ type Shape = 'string' | 'integer' | 'number' | 'boolean' | 'unknown' | 'bytes' |
 
 - `docs` is the provider's page that states the operation's method, path, parameters and answer, https. Every operation
   of a library entry has one.
-- An operation's key is its id (`'issues.create'`). `kind` defaults from the method: GET is a read, DELETE a delete,
-  anything else a write. A GraphQL operation is a POST, so a write unless it says `kind: 'read'`. A search sent as POST
-  says `kind: 'read'`: the engine retries only a call marked idempotent, a GET by default and an operation of
-  `kind: 'read'`.
+- An operation's key is its id (`'issues.create'`). `kind` defaults from the method: GET and HEAD are reads, DELETE a
+  delete, anything else a write. A GraphQL operation is a POST, so a write unless it says `kind: 'read'`. A search sent
+  as POST says `kind: 'read'`: the engine retries only a call marked idempotent, a GET or a HEAD by default and an
+  operation of `kind: 'read'`.
+- A `HEAD` operation is a read whose answer is its headers: on a 2xx its `result` reads the answer's headers as one
+  record of lowercase names to text, the body never read; its result is a flat object of header names
+  (`content-length`, `etag`), each `'string'`, `'integer'` or `'boolean'`. An error is classified by its status, as a
+  bodiless answer is; `notFound: 'null'` answers a 404 with `null`. It never pages, and has no `records`, `json`,
+  `multipart`, `body` or `form` parameter, and no `set-cookie` key (the table test refuses each, and `client()` refuses
+  an app's own with `head_unplaced: <id>`). Like a GET it holds no body, and a same-origin 301, 302 or 303 is followed
+  as a HEAD.
 - A shape key ending in `?` may be missing or null, and is read as absent.
 - A shape that is neither a type name nor a list nor an object is a literal: `true`, `false`, or a string other than
   `string`, `integer`, `number`, `boolean`, `unknown` and `bytes`. An argument fits it only when it is that value. A value the
@@ -1070,9 +1077,12 @@ type Shape = 'string' | 'integer' | 'number' | 'boolean' | 'unknown' | 'bytes' |
   decoded as UTF-8 whatever its `content-type` says, one leading byte order mark skipped (a second is refused).
   The bound is an XML entry's alone: a JSON entry's answer is read by the HTTP dependency. Read against a declared shape, a list reads an
   absent element as `[]` and a single one as `[it]`, and an object reads `''` as `{}`, for a `result` and a `records`
-  path alike. A download (`result: 'bytes'`) is handed over before any of this, never read. Every leaf is text, so an
-  `xml` entry's results declare strings only (a size is `'string'`), each other `result` is an object of one key (the
-  document element), and its paging is `cursor`, `nextUrl` or `linkHeader` with
+  path alike. A download (`result: 'bytes'`) is handed over before any of this, never read. An XML leaf, or a HEAD
+  result's header, declared `'integer'` reads canonical digits only (`0`, or no leading zero, a safe integer), and
+  declared `'boolean'` exactly `true` or `false`. Any other text skips that record and reports it in a list, and is
+  `invalid_response` elsewhere. `'number'` and `more` stay refused on an `xml` entry. Every leaf is text, so each other
+  type an `xml` entry's results declare is a string (a date is `'string'`), each `result` but a HEAD's is an object of
+  one key (the document element), and its paging is `cursor`, `nextUrl` or `linkHeader` with
   no `more` (a `false` read as text is truthy, and a page of one record is no list); a `When` compares with a string
   alone, and no path an answer is read by (identify's, `save`'s, `errors`', a `When`'s, a wait's, `paging`'s,
   `records`) goes through a list index, since a list of one is one element. A raw `json()` returns the reader's value

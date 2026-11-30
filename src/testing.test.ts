@@ -1270,6 +1270,22 @@ describe('the answers a fake derives', () => {
       expect(Object.hasOwn(bodies[2] as object, records)).toBe(false);
     });
 
+  test('a HEAD operation answers each result key\'s sample as a header and no body, and 404 with no body for a missing object', async () => {
+    const heads = defineProvider({ ...pages, operations: { 'a.head': { method: 'HEAD', path: '/o/{key}', notFound: 'null', params: { key: { in: 'path', type: 'string', required: true } },
+      result: { 'content-length': 'integer', 'content-type?': 'string', 'x-flag?': 'boolean' } } } });
+    const { fetch, calls } = fakeFetch(fakeProvider(heads, { key: 'k' }));
+    const answered = await fetch('https://api.pages.test/v1/o/a', { method: 'HEAD', headers: { authorization: 'Bearer k' } });
+    expect([answered.status, Object.fromEntries(answered.headers), await answered.text()])
+      .toEqual([200, { 'content-length': '1', 'content-type': 'kit-1', 'x-flag': 'true' }, '']);
+    await expect(client(heads, { token: 'k', fetch }).a.head({ key: 'a' })).resolves.toEqual({ 'content-length': 1, 'content-type': 'kit-1', 'x-flag': true });
+    const missing = fakeFetch(fakeProvider(heads, { key: 'k', operations: { 'a.head': () => undefined } }));
+    const gone = await missing.fetch('https://api.pages.test/v1/o/a', { method: 'HEAD', headers: { authorization: 'Bearer k' } });
+    expect([gone.status, await gone.text()]).toEqual([404, '']);
+    await expect(client(heads, { token: 'k', fetch: missing.fetch }).a.head({ key: 'a' })).resolves.toBeNull();
+    const refused = await fetch('https://api.pages.test/v1/o/a', { method: 'HEAD' });
+    expect([refused.status, await refused.text(), calls.map(call => call.method)]).toEqual([401, '', ['HEAD', 'HEAD', 'HEAD']]);
+  });
+
   test('a `nextUrl` shape with `more` answers page two with the flag false and its link still there', async () => {
     const { fetch } = fakeFetch(fakeProvider(pages, { key: 'k' }));
     const read = async (url: string) => (await fetch(url, { headers: { authorization: 'Bearer k' } })).json() as Promise<{ has_more: boolean; next: string }>;

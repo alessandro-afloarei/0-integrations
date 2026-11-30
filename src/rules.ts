@@ -86,9 +86,17 @@ export function placed(entry: Entry, op: Operation, name: string, param: Param):
 export const multipartPlaced = (op: Operation) => op.multipart === undefined || (!('graphql' in op) && (op.method ?? 'GET') !== 'GET'
   && op.kind !== 'read' && op.paging === undefined && op.json === undefined && !Object.values(op.params ?? {}).some(param => param.in === 'body'));
 
-/** Whether the engine reads an operation as a read, which it retries: its `kind`, else a GET (GraphQL is a POST, so a
- * write by default). */
-export const isRead = (op: Operation) => (op.kind === undefined ? !('graphql' in op) && (op.method ?? 'GET') === 'GET' : op.kind === 'read');
+/** Whether the engine reads an operation as a read, which it retries: its `kind`, else a GET or a HEAD (GraphQL is a
+ * POST, so a write by default). */
+export const isRead = (op: Operation) => (op.kind === undefined ? !('graphql' in op) && ['GET', 'HEAD'].includes(op.method ?? 'GET') : op.kind === 'read');
+
+/** Whether a `HEAD` operation stands where it may: its `result` is its answer's headers, a flat object of lowercase header
+ * names (never `set-cookie`), each `'string'`, `'integer'` or `'boolean'`; it never pages, and has no `records`, `json`,
+ * `multipart`, or `body` or `form` parameter. */
+export const headPlaced = (op: Operation) => !('method' in op && op.method === 'HEAD') || (op.paging === undefined && op.records === undefined
+  && op.json === undefined && op.multipart === undefined && !Object.values(op.params ?? {}).some(param => param.in === 'body' || param.in === 'form')
+  && typeof op.result === 'object' && !Array.isArray(op.result) && Object.entries(op.result)
+  .every(([key, leaf]) => /^[a-z0-9-]+\??$/u.test(key) && key.replace(/\?$/u, '') !== 'set-cookie' && ['string', 'integer', 'boolean'].includes(leaf as string)));
 
 /** Whether a request's `json` has a place: a path request that is no GET, with no body or form parameter. */
 export const jsonPlaced = (call: Call | Operation) => call.json === undefined || (!('graphql' in call) && (call.method ?? 'GET') !== 'GET'

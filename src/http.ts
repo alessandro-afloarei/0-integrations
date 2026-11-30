@@ -116,6 +116,8 @@ const isErrorResponse = (answer: Response) => {
 };
 
 const MAX_REDIRECTS = 5;
+/** A GET or a HEAD: safe, and holding no body (RFC 9110). */
+const bodiless = (method: string) => method === 'GET' || method === 'HEAD';
 /** The statuses a read is retried after: a 429, a 408 (the server's request timeout) and the passing server failures
  * (never 501). */
 const RETRIED = [408, 429, 500, 502, 503, 504];
@@ -132,7 +134,7 @@ function redirectTarget(url: URL, method: string, response: ProviderResponse, do
   const { status } = response;
   // A Location is read only for a redirect: no other answer's header is read here, a 2xx handed over included.
   if (![301, 302, 303, 307, 308].includes(status)) return null;
-  const keepsRequest = status === 307 || status === 308 || (method === 'GET' && (status === 301 || status === 302 || status === 303));
+  const keepsRequest = status === 307 || status === 308 || (bodiless(method) && (status === 301 || status === 302 || status === 303));
   const location = response.headers.get('location');
   const next = location !== null && URL.canParse(location, url.href) ? new URL(location, url) : null;
   if (next === null) return null;
@@ -766,9 +768,9 @@ export function createClient(entry: Entry, input: HttpOptions, beforeSave = fals
     const boundary = parts === undefined ? undefined : `0-integrations-${randomUUID()}`;
     const body = form !== undefined ? new URLSearchParams(form).toString() : boundary !== undefined ? multipartBody(parts ?? [], boundary)
       : file ?? (json === undefined ? undefined : JSON.stringify(json));
-    // A GET holds none: the transport would refuse it only once the token is read. A signed request never carries a file
-    // (a raw or a multipart body): its payload hash would read the file before it is sent.
-    if ((body !== undefined && method === 'GET') || (sigv4 && body instanceof Blob)) throw new ProviderHttpError('request_failed', null);
+    // A GET or a HEAD holds none: the transport would refuse it only once the token is read. A signed request never
+    // carries a file (a raw or a multipart body): its payload hash would read the file before it is sent.
+    if ((body !== undefined && bodiless(method)) || (sigv4 && body instanceof Blob)) throw new ProviderHttpError('request_failed', null);
     checkCredential(entry, values); // its templates and its header
     filledHeaders(entry, values, beforeSave, 'client'); // every other value first, before the client id is read
     const headers = headerSet(filledHeaders(entry, values, beforeSave, input.clientId), appHeaders, Object.entries(own));
@@ -787,10 +789,10 @@ export function createClient(entry: Entry, input: HttpOptions, beforeSave = fals
       headers.set('x-amz-content-sha256', sha256(typeof body === 'string' ? body : '')); // the text sent, hashed once for every attempt
     }
     if (named === undefined) base ??= home; // every check passed
-    // A GET is a read unless the caller says otherwise (an operation declared a write). A file's bytes (a raw or a
-    // multipart body) are a write whatever the caller says: never retried, and never held in memory (a renewal or a
+    // A GET or a HEAD is a read unless the caller says otherwise (an operation declared a write). A file's bytes (a raw
+    // or a multipart body) are a write whatever the caller says: never retried, and never held in memory (a renewal or a
     // same-origin 307 or 308 sends the same bytes again).
-    const read = (idempotent ?? method === 'GET') && !signal && !(body instanceof Blob);
+    const read = (idempotent ?? bodiless(method)) && !signal && !(body instanceof Blob);
     const prepared = { method, headers, body, limit: read ? retry.limit : 0, signal, download };
     await input.beforeRequest?.(new URL(url));
     const sendAs = (bearer: string) => follow(url, bearer, credentialOf(entry, bearer, values), prepared);

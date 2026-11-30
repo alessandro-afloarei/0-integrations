@@ -254,7 +254,8 @@ export function fakeProvider<const E extends Entry>(entry: E, data: { key: strin
     const segment = '(?:(?!%2[fF])[^/])+';
     const pattern = new RegExp(`^${escaped(at)}${template.split(/\{[^{}]+\}/u).map(literal)
       .reduce((joined, part, index) => `${joined}(${wide.includes(names[index - 1] ?? '') ? `${segment}(?:/${segment})*` : '[^/]+'})${part}`)}$`, 'u');
-    return [specificity(template), { method, url: url => pattern.test(target(url)), respond: async request => written(await (async () => {
+    // An answer to a HEAD carries no body, whatever it is.
+    return [specificity(template), { method, url: url => pattern.test(target(url)), respond: async request => headless(request, await written(await (async () => {
       const url = new URL(request.url);
       if (!open && await unsigned(request)) return SIGNATURE_REFUSED();
       if (!open && !((header === undefined || request.headers.get(header[0]) === header[1])
@@ -281,7 +282,7 @@ export function fakeProvider<const E extends Entry>(entry: E, data: { key: strin
       if (carried) carrying.add(call);
       const value = await answer(call, request);
       return value instanceof Response ? value : value === undefined ? Response.json({ error: 'not_found' }, { status: 404 }) : Response.json(value);
-    })()) }];
+    })())) }];
   };
   /** An operation's answer from its `result` (none is `{}`); a paged one's page by its shape: two pages, then the end.
    * With `noContent`, page two names a third, and every page past the second is an empty 204; with a `key?` records list
@@ -294,6 +295,8 @@ export function fakeProvider<const E extends Entry>(entry: E, data: { key: strin
       downloads.push(files.get(objectOf(call)) ?? KIT_BYTES);
       return new Response(null, { status: 302, headers: { location: `${DOWNLOADS}${new URL(call.url).pathname}?kit-download=${String(downloads.length - 1)}` } });
     }
+    // A HEAD answers its result's sample as headers, each as its text.
+    if ('method' in op && op.method === 'HEAD') return new Response(null, { headers: Object.entries(sample(op.result ?? {}, 1) as object).map(([name, value]) => [name, String(value)]) });
     if (shape === undefined) return sample(op.result ?? {}, 1);
     const send = 'send' in shape ? shape.send : undefined;
     const sent = send === undefined ? undefined : 'query' in send ? call.query[send.query] : readPath(call.body, 'body' in send ? send.body : `variables.${send.variables}`);
@@ -565,6 +568,9 @@ export function fakeProvider<const E extends Entry>(entry: E, data: { key: strin
     respond: async request => (await unsigned(request) ? SIGNATURE_REFUSED() : written(Response.json({ error: 'not_found' }, { status: 404 }))) }];
   return [...routes.sort(([a], [b]) => moreSpecific(a, b)).map(([, route]) => route), ...foreign, ...unrouted];
 }
+
+/** The answer as sent to a HEAD: its status and headers, no body. */
+const headless = (request: Request, answer: Response) => (request.method === 'HEAD' ? new Response(null, answer) : answer);
 
 /** A value as XML, each key an element, a list's items its element repeated, a leaf its text escaped; nothing for an
  * absent value. */

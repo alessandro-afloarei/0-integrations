@@ -1454,3 +1454,65 @@ test("an operation's named base is read once, when its client is built: a base t
   await (client(entry, { token: 'k', fetch }) as unknown as { op: () => Promise<unknown> }).op();
   expect([reads, sent.map(one => one.url)]).toEqual([1, ['https://upload.test/v1/a']]);
 });
+
+// An object's metadata answered as its headers, with no body: S3's HeadObject.
+const metadata = { id: 'headed', name: 'Headed', auth: [{ kind: 'key' }], http: { baseUrl: BASE }, operations: {
+  'objects.get': { method: 'HEAD', path: '/o/{key}', notFound: 'null', params: { key: { in: 'path', type: 'string', required: true } },
+    result: { 'content-length': 'integer', 'content-type?': 'string', 'x-flag?': 'boolean' } } } } as const satisfies Entry;
+const headOf = (headers: Record<string, string>, status = 200) => {
+  const fake = fakeFetch([{ url: /https:/, respond: () => new Response(null, { status, headers }) }]);
+  return { fake, get: client(metadata as Entry, { token: 'k', fetch: fake.fetch }) as unknown as { objects: { get: (args: object) => Promise<unknown> } } };
+};
+
+test('a HEAD read answers its headers: lowercase names, an integer and a boolean read from their canonical text, a `key?` header left out', async () => {
+  const { fake, get } = headOf({ 'Content-Length': '13', 'content-type': 'text/plain', 'x-flag': 'false', 'x-other': 'dropped' });
+  await expect(get.objects.get({ key: 'a.txt' })).resolves.toEqual({ 'content-length': 13, 'content-type': 'text/plain', 'x-flag': false });
+  expect(fake.calls.map(call => [call.method, call.url, call.body])).toEqual([['HEAD', `${BASE}/o/a.txt`, '']]);
+  await expect(headOf({ 'content-length': '0' }).get.objects.get({ key: 'a' })).resolves.toEqual({ 'content-length': 0 });
+});
+
+test('a HEAD whose header is no canonical integer or boolean, or lacks a required header, is invalid_response; a 404 is null', async () => {
+  // `Headers` trims a value's outer spaces, as HTTP does: ` 13` arrives as `13`.
+  for (const length of ['abc', '-1', '01', '1e3', '0x10', '9007199254740993', '']) {
+    await expect(headOf({ 'content-length': length }).get.objects.get({ key: 'a' }), length).rejects.toMatchObject({ code: 'invalid_response' });
+  }
+  for (const flag of ['TRUE', '1', 'yes']) {
+    await expect(headOf({ 'content-length': '1', 'x-flag': flag }).get.objects.get({ key: 'a' }), flag).rejects.toMatchObject({ code: 'invalid_response' });
+  }
+  await expect(headOf({ 'content-type': 'text/plain' }).get.objects.get({ key: 'a' })).rejects.toMatchObject({ code: 'invalid_response' });
+  await expect(headOf({}, 404).get.objects.get({ key: 'a' })).resolves.toBeNull();
+});
+
+test("a JSON entry's text declared an integer or a boolean is still refused: only XML text and a HEAD's headers are read as one", async () => {
+  const counted = defineProvider({ id: 'counted', name: 'Counted', auth: [{ kind: 'key' }], http: { baseUrl: BASE },
+    operations: { 'a.get': { path: '/a', result: { n: 'integer', ok: 'boolean' } } } });
+  for (const body of [{ n: '13', ok: true }, { n: 13, ok: 'true' }]) {
+    const { fetch } = fakeFetch([{ url: /https:/, respond: json(body) }]);
+    await expect(client(counted, { token: 'k', fetch }).a.get()).rejects.toMatchObject({ code: 'invalid_response' });
+  }
+});
+
+test("an XML list's record whose integer or boolean leaf is not canonical is skipped and reported; the rest are read as numbers and booleans", async () => {
+  const sized = defineProvider({ id: 'sized', name: 'Sized', auth: [{ kind: 'key' }], http: { baseUrl: BASE, xml: true },
+    paging: { token: { kind: 'cursor', next: 'R.Next', send: { query: 't' } } },
+    operations: { 'objects.list': { path: '/b', paging: 'token', records: 'R.Contents', result: { R: { Contents: [{ Key: 'string', 'Size?': 'integer', 'Kept?': 'boolean' }], 'Next?': 'string' } } } } });
+  const object = (key: string, size: string, kept = 'true') => `<Contents><Key>${key}</Key><Size>${size}</Size><Kept>${kept}</Kept></Contents>`;
+  const { fetch } = fakeFetch([{ url: /./u, respond: xml(`<R>${object('a', '13')}${object('b', '01')}${object('c', '0', 'false')}${object('d', '-1')}${object('e', '7', 'TRUE')}${object('f', '2', '1')}${object('g', ' 13')}</R>`) }]);
+  const skipped: unknown[] = [];
+  const read: unknown[] = [];
+  for await (const item of client(sized, { token: 'k', fetch }).objects.list({}, { onSkipped: ids => skipped.push(...ids) })) read.push(item);
+  expect({ read, skipped }).toEqual({ read: [{ Key: 'a', Size: 13, Kept: true }, { Key: 'c', Size: 0, Kept: false }], skipped: [null, null, null, null, null] });
+});
+
+test("an app's HEAD operation that pages, holds a body, a form or `json`, or whose result is no flat object of lowercase header names, is refused when built, before the token", () => {
+  const token = vi.fn(() => Promise.resolve('k'));
+  const head = { method: 'HEAD', path: '/o', result: { 'content-length': 'integer' } } as const;
+  for (const op of [{ ...head, paging: 'c' }, { ...head, json: true }, { ...head, params: { a: { in: 'body', type: 'string' } } }, { ...head, params: { a: { in: 'form', type: 'string' } } },
+    { ...head, result: { 'set-cookie': 'string' } }, { ...head, result: { 'Content-Length': 'integer' } }, { ...head, result: { 'x-a': 'unknown' } }, { ...head, result: { 'x-a': 'number' } },
+    { ...head, result: { 'x-a': { b: 'string' } } }, { ...head, result: ['string'] }, { ...head, result: 'bytes' }, { method: 'HEAD', path: '/o' }]) {
+    const entry = { id: 'w', name: 'W', auth: [{ kind: 'key' }], http: { baseUrl: BASE }, paging: { c: { kind: 'cursor', next: 'n', send: { query: 'c' } } },
+      operations: { 'o.get': op } } as Entry;
+    expect(() => client(entry, { token, fetch: fakeFetch([]).fetch }), JSON.stringify(op)).toThrow(new TypeError('head_unplaced: o.get'));
+  }
+  expect(token).not.toHaveBeenCalled();
+});

@@ -4,7 +4,7 @@ import { callBase, callRequest, createClient, defaultFetch, type CallOptions, ty
 import { classify, emptyAnswers, responseJson } from './http-response.js';
 import { walk } from './paging.js';
 import { parseAnswer, parseEntries } from './parse.js';
-import { argumentShape, bytesPlaced, checkHosts, clashing, fill, isLiteral, isRead, jsonPlaced, listOf, multipartPlaced, optionalRecords, pagedParam, pagedRecords, pagingPlaced, placed, readPath, shapeAt } from './rules.js';
+import { argumentShape, bytesPlaced, checkHosts, clashing, fill, headPlaced, isLiteral, isRead, jsonPlaced, listOf, multipartPlaced, optionalRecords, pagedParam, pagedRecords, pagingPlaced, placed, readPath, shapeAt } from './rules.js';
 
 export type { ProviderResponse, RequestOptions };
 export { guardedFetch } from './guard.js';
@@ -78,14 +78,17 @@ function platformBlob(value: unknown): Blob | typeof INVALID {
   }
 }
 /** A value read by its shape: declared keys only, a `key?` missing or null left out, a literal only itself; INVALID when it
- * does not fit. Read from XML, which cannot say a list of none or of one, a list key absent is `[]` and one element
- * `[it]`, and an object an empty element (`''`) is `{}`. */
+ * does not fit. Read from text (XML, or a HEAD's headers), an `integer` is canonical digits (`0`, or no leading zero) and
+ * a `boolean` exactly `true` or `false`; from XML, which cannot say a list of none or of one, a list key absent is `[]`
+ * and one element `[it]`, and an object an empty element (`''`) is `{}`. */
 function shaped(shape: Shape, value: unknown, xml = false): unknown {
   if (shape === 'bytes') return platformBlob(value);
   if (typeof shape !== 'object') {
-    const fits = shape === 'integer' ? Number.isSafeInteger(value) : shape === 'number' ? Number.isFinite(value)
-      : isLiteral(shape) ? value === shape : typeof value === shape;
-    return shape === 'unknown' || fits ? value : INVALID;
+    const read = !xml || typeof value !== 'string' ? value : shape === 'integer' && /^(?:0|[1-9]\d*)$/u.test(value) ? Number(value)
+      : shape === 'boolean' && (value === 'true' || value === 'false') ? value === 'true' : value;
+    const fits = shape === 'integer' ? Number.isSafeInteger(read) : shape === 'number' ? Number.isFinite(read)
+      : isLiteral(shape) ? read === shape : typeof read === shape;
+    return shape === 'unknown' || fits ? read : INVALID;
   }
   if (Array.isArray(shape)) {
     const items = Array.isArray(value) ? listOf(value as unknown[]).map(item => shaped((shape as readonly [Shape])[0], item, xml)) : [INVALID];
@@ -176,6 +179,7 @@ export function client<const E extends Entry>(entry: E, options: ClientOptions &
     if (!jsonPlaced(op)) refuse(`json_unplaced: ${id}`);
     if (!bytesPlaced(op)) refuse(`bytes_unplaced: ${id}`);
     if (!multipartPlaced(op)) refuse(`multipart_unplaced: ${id}`);
+    if (!headPlaced(op)) refuse(`head_unplaced: ${id}`);
     // A download hands its 2xx over unread, so it has no empty 204 to read.
     if (op.noContent !== undefined && (!isRead(op) || op.result === undefined || op.result === 'bytes')) refuse(`no_content_unplaced: ${id}`);
   }
@@ -189,6 +193,7 @@ export function client<const E extends Entry>(entry: E, options: ClientOptions &
 
   function operation(id: string, op: Operation) {
     const { paging, records, result } = op;
+    const head = 'method' in op && op.method === 'HEAD';
     const baseUrl = bases.get(id);
     const on = baseUrl === undefined ? http : http.at(baseUrl);
     for (const path of op.anyOf?.flat() ?? []) if (argumentShape(op, path) === undefined) refuse(`param_group_unknown: ${id} ${path}`);
@@ -200,6 +205,8 @@ export function client<const E extends Entry>(entry: E, options: ClientOptions &
           const request = operationRequest(id, op, args, signal, signed);
           // A download's 2xx is the platform Response, handed over unread: never read as empty, as JSON or as XML.
           const response = await (result === 'bytes' ? on.download(...request) : on.request(...request));
+          // A HEAD's 2xx is its headers, lowercase names to text (repeats joined by `, `), its body never read.
+          if (head && classify(entry, response) === null) return parseAnswer(schemaOf(result ?? {}, true), Object.fromEntries(response.headers));
           // An empty 2xx answers null when no result is declared, and an empty 204 with `noContent`; any other answer
           // without JSON is `invalid_response`.
           if ((result === undefined || (op.noContent !== undefined && response.status === 204)) && emptyAnswers.has(response)

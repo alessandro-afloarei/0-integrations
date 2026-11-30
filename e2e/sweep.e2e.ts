@@ -191,9 +191,9 @@ describe.each(signIns)('$label', ({ entry, kind, first, one, label }) => {
     }
   }
 
-  // The first read by the engine's own rule: its `kind`, else a GET that is no GraphQL query (a POST or a GraphQL read
-  // included; a call that spends credits is a write, never retried).
-  const reads = ([, op]: [string, Operation]) => (op.kind === undefined ? !('graphql' in op) && (op.method ?? 'GET') === 'GET' : op.kind === 'read');
+  // The first read by the engine's own rule: its `kind`, else a GET or a HEAD that is no GraphQL query (a POST or a
+  // GraphQL read included; a call that spends credits is a write, never retried).
+  const reads = ([, op]: [string, Operation]) => (op.kind === undefined ? !('graphql' in op) && ['GET', 'HEAD'].includes(op.method ?? 'GET') : op.kind === 'read');
   const read = operations.find(reads);
   const retries = one.http.retry !== undefined && one.http.retry.limit !== 0;
   if (read) {
