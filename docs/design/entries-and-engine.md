@@ -1173,9 +1173,13 @@ type Shape = 'string' | 'integer' | 'number' | 'boolean' | 'unknown' | 'bytes' |
   encoding its bytes may be in (the UTF-8 reading: each well-formed UTF-8 sequence its text's lower case, `É` as `é`,
   any other byte kept, so none turns the folding off elsewhere; the one-byte reading so too, since a header's bytes may
   be a provider's UTF-8, and by Latin-1 case, 0xC9 as 0xE9, `ß` and `ÿ` kept); each `+` a space;
-  surrounding ASCII whitespace and a base64 padding dropped. A form whose bytes
-  are found inside the `Location`'s is refused; a form is compared in each of these readings that is not empty (`+` and `=` raw alone, a lone no-break space as given and normalised). The hop is `https` with no username or password,
-  goes through the address guard unless the app passes its own `fetch` (a blocked address literal is refused whatever
+  surrounding ASCII whitespace and a base64 padding dropped. A form whose bytes are found inside the `Location`'s is
+  refused; a form is compared in each of these readings that is not empty (`+` and `=` raw alone, a lone no-break space
+  as given and normalised). A form made only of a URL's delimiters (RFC 3986's reserved characters: `=`, `&`, `/`,
+  `+`…), as given or once normalised, is compared instead with each path segment, query name and query value and the
+  fragment, each with its percent-decodings, as a whole: the address's own delimiters never hold it, and an echo of it
+  as a segment, a name, a value or the fragment does. The hop is `https` with no username or password, goes through the
+  address guard unless the app passes its own `fetch` (a blocked address literal is refused whatever
   fetch sends it), and counts toward the five hops; once a hop has
   left the origin, no later hop carries the credential, even one that comes back. Such a hop is sent once, never
   retried, and everything that host answers or fails with is the hop's own, never the provider's: a non-2xx is

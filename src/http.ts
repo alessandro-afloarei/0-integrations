@@ -707,7 +707,7 @@ export function createClient(entry: Entry, input: HttpOptions, beforeSave = fals
     const asSent = [bearer, ...headed === undefined ? [] : [headed, headed.slice(headed.indexOf(' ') + 1)],
       ...query.flatMap(([name]) => [home.searchParams.get(name) ?? '', ...pairs.filter(pair => new URLSearchParams(pair).has(name)).map(pair => pair.slice(pair.indexOf('=') + 1))]),
       ...app];
-    let forms: (readonly [raws: string[], readings: Buffer[]])[] | undefined;
+    let forms: (readonly [raws: string[], readings: string[]])[] | undefined;
     // A download's hop that has left the origin, and every hop after it, even one that comes back: a bodiless GET with
     // no header at all, sent once by the app's own fetch, else through the address guard.
     const away = { ...prepared, method: 'GET' as const, headers: new Headers(), body: undefined, limit: 0 };
@@ -755,14 +755,16 @@ export function createClient(entry: Entry, input: HttpOptions, beforeSave = fals
       // (refused); a hop away is never signed.
       if (sign !== undefined && !left && slashed(next)) throw new ProviderHttpError('request_failed', null, 'redirect_refused');
       if (sign !== undefined && !left && !signable(next)) return sentWith(response, rendered());
-      // A Location away that holds the credential in any form it was sent, anywhere: raw against raw and its decodings, and
-      // normalised against normalised, byte for byte (encoded again, decoded, in any case, in any byte form): no hop strips it.
+      // A Location away holding the credential in any form it was sent: raw against raw and its decodings, normalised
+      // against normalised, byte for byte, in any case; a form only of a URL's delimiters against each part, whole.
       if (left) {
-        forms ??= [...asSent, ...signedForms()].map(form => [[form, form.trim()].filter(raw => raw !== ''), normal(form).filter(bytes => bytes.length > 0)] as const);
+        forms ??= [...asSent, ...signedForms()].map(form => [[form, form.trim()], normal(form).map(bytes => bytes.toString('latin1'))] as const);
         const texts = [next.href, response.headers.get('location') ?? ''];
-        const decoded = texts.flatMap(text => decodings(Buffer.from(text, 'latin1')).map(bytes => bytes.toString('latin1')));
-        const folded = texts.flatMap(normal);
-        if (forms.some(([raws, readings]) => decoded.some(text => raws.some(raw => text.includes(raw))) || folded.some(bytes => readings.some(form => bytes.includes(form))))) {
+        const latin = (text: string) => decodings(Buffer.from(text, 'latin1')).map(bytes => bytes.toString('latin1'));
+        const [decoded, folded] = [texts.flatMap(latin), texts.flatMap(normal).map(bytes => bytes.toString('latin1'))];
+        const whole = [...next.pathname.split('/'), ...next.search.slice(1).split('&').flatMap(pair => pair.split(/=(.*)/su)), next.hash.slice(1)].flatMap(latin); // segments, query names and values, fragment
+        const held = (form: string, within: string[]) => form !== '' && (/^[!#$&'()*+,/:;=?@[\]]+$/u.test(form) ? whole.includes(form) : within.some(text => text.includes(form)));
+        if (forms.some(([raws, readings]) => raws.some(raw => held(raw, decoded)) || readings.some(reading => held(reading, folded)))) {
           throw new ProviderHttpError('request_failed', null, 'redirect_refused');
         }
       }

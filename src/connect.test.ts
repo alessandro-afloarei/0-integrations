@@ -1880,6 +1880,28 @@ describe("the app's own key (`{appKey}`): on every call, never kept, never in an
       expect({ reads, requests: http.calls.length }).toEqual({ reads: 1, requests: 1 });
     });
 
+  // A form made only of a URL's delimiters is held by an address part that is that form whole, never by the address's own
+  // delimiters: a Location assigning a query value is followed, an echo as a segment, a name, a value or the fragment is refused.
+  const delimited = (what: string, value: string, location: string) => {
+    const [appKey, bearer] = what === 'token' ? [KEY, value] : [value, 'kit-grant-token'];
+    const http = fakeFetch([{ url: /^https:\/\/api\./u, respond: () => new Response(null, { status: 302, headers: { location } }) },
+      { url: /./u, respond: () => new Response('bytes') }]);
+    const reads = { token: 0 };
+    const token = () => { reads.token += 1; return Promise.resolve(bearer); };
+    return { http, reads, download: apiClient(keyed, { token, appKey, fetch: http.fetch }).files.download({ id: 'f' }) };
+  };
+  it.each([['app key', '='], ['app key', '&'], ['app key', '/'], ['app key', '=&'], ['token', '='], ['token', '&']] as const)(
+    'the %s %j, only delimiters, is no reason to refuse a Location away assigning query values: followed, one token read and two requests', async (what, value) => {
+      const { http, reads, download } = delimited(what, value, 'https://files.other.test/a/f?sig=abc&x-id=1');
+      expect([await detailOf(download), reads.token, http.calls.length]).toEqual(['resolved', 1, 2]);
+    });
+  it.each([['app key', '=', '/a/%3D/f'], ['app key', '=', '/f?%3D=1'], ['app key', '=', '/f?k=%3D'], ['app key', '=', '/f?k=%253D'], ['app key', '=', '/f?k=='],
+    ['app key', '&', '/f?k=%26'], ['app key', '/', '/f?k=%2F'], ['app key', '=&', '/f?k=%3D%26'], ['app key', '=', '/f#%3D'], ['token', '=', '/f?k=%3D'], ['token', '&', '/%26']] as const)(
+    'hostile: the %s %j echoed in a Location away as %j, a segment, a name or a value, is redirect_refused after one token read and one request', async (what, value, path) => {
+      const { http, reads, download } = delimited(what, value, `https://files.other.test${path}`);
+      expect([await detailOf(download), reads.token, http.calls.length]).toEqual(['redirect_refused', 1, 1]);
+    });
+
   it.each([['the base', { http: { baseUrl: 'https://api.appkeyed.test/{appKey}' } }],
     ['a named base', { http: { baseUrl: 'https://api.appkeyed.test', bases: { up: 'https://up.appkeyed.test/{appKey}' } } }],
     ['a query send', { auth: [{ kind: 'key', send: { query: { key: '{grantToken}', app: '{appKey}' } } }] }],
