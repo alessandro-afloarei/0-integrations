@@ -4,6 +4,10 @@
 
 Nothing here is released yet.
 
+- Breaking: `google` declares no revoke: `revokeGrant(google, …)` sends nothing, and a failed connect no longer revokes
+  the fresh grant. Google's revocation ends every grant the person gave the app's project, so that cleanup ended the
+  person's other live Google connections; an app that means to end the whole grant calls Google's revoke itself.
+  The test fake (`./google/fake`) serves no revoke route.
 - New: a typed host (`http.host: '*'`) may carry a port and a path prefix (`gitlab.example.com:2443`,
   `example.com/gitlab`); the port is part of the origin, the prefix goes before every path the host fills. GitLab
   connects on another port or under a relative URL.
@@ -149,9 +153,11 @@ Nothing here is released yet.
   Zendesk, the same scopes reordered included, throws `scopes_fixed: zendesk`: an app asks `scopes.default` (as
   `startConnect` does), and reconnects a connection made with other scopes, whose refresh now names scopes its grant
   may lack.
-- New: Zoho Books is a new entry: OAuth 2 on the chosen Zoho Accounts host, calls on the token answer's `api_domain`;
-  its accounting half: contacts get and create (names and addresses), invoices list and get, the chart of accounts,
-  bills list and get, items and taxes, each with a required `organization_id`.
+- New: Zoho Books is a new entry: OAuth 2 per data centre (the consent on accounts.zoho.com, the token requests on the
+  chosen Zoho Accounts host, calls on the token answer's `api_domain`; an app registers its client in Zoho's US centre
+  and enables Multi DC for the other centres); its accounting half: contacts list, get and create (names and
+  addresses), invoices list and get, the chart of accounts, bills list and get, items and taxes, each with a required
+  `organization_id`.
 - New: Zoho CRM is a new entry: OAuth 2 for its US and EU data centres (the consent on accounts.zoho.com, the token
   requests on the chosen Zoho Accounts host, calls on the token answer's `api_domain`), contacts list and get, accounts
   and deals read.

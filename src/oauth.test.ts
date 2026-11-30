@@ -6,7 +6,6 @@ import { defineProvider, type Entry } from './catalogue.js';
 import { figma } from './catalogue/figma.js';
 import { getresponse } from './catalogue/getresponse.js';
 import { github } from './catalogue/github.js';
-import { google } from './catalogue/google.js';
 import { hubspot } from './catalogue/hubspot.js';
 import { microsoft } from './catalogue/microsoft.js';
 import { slack } from './catalogue/slack.js';
@@ -575,9 +574,12 @@ test('Slack token_revoked has the same library error shape for refresh and posti
   }
 });
 
-test('revokeGrant: Google falls back to the access token and treats invalid_token as gone; HubSpot skips with no refresh token', async () => {
-  const gone = fakeFetch([{ url: 'https://oauth2.googleapis.com/revoke', respond: () => Response.json({ error: 'invalid_token' }, { status: 400 }) }]);
-  await expect(revokeGrant(google, { accessToken: 'access-token', refreshToken: null, client, fetch: gone.fetch })).resolves.toBeUndefined();
+test('revokeGrant: an RFC 7009 revoke falls back to the access token and treats a `goneErrors` code as gone; HubSpot skips with no refresh token', async () => {
+  const either = defineProvider({ id: 'either', name: 'Either', auth: [{ kind: 'oauth2', authorizeUrl: 'https://either.test/authorize',
+    tokenUrl: 'https://either.test/token' }], scopes: { default: [] }, http: { baseUrl: 'https://api.either.test' },
+    revoke: { url: 'https://either.test/revoke', token: ['refresh', 'access'], goneErrors: ['invalid_token'] } });
+  const gone = fakeFetch([{ url: 'https://either.test/revoke', respond: () => Response.json({ error: 'invalid_token' }, { status: 400 }) }]);
+  await expect(revokeGrant(either, { accessToken: 'access-token', refreshToken: null, client, fetch: gone.fetch })).resolves.toBeUndefined();
   expect(new URLSearchParams(gone.calls[0]?.body).get('token')).toBe('access-token');
   const none = fakeFetch([]);
   await revokeGrant(hubspot, { refreshToken: null, client, fetch: none.fetch });

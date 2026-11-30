@@ -3,8 +3,7 @@ import { defineProvider } from '../catalogue.js';
 /** Help Scout: OAuth 2 on a paid plan (app under My apps): https://docs.helpscout.com/article/1140-mailbox-api
  * A 429 waits `X-RateLimit-Retry-After` seconds: https://developer.helpscout.com/mailbox-api/overview/rate-limiting/
  * A reply thread emails the customer unless it is a draft (`imported` sends none).
- * Webhooks: https://developer.helpscout.com/webhooks/
- * Lists follow `_links.next`: https://developer.helpscout.com/mailbox-api/overview/pagination/ */
+ * Webhooks: https://developer.helpscout.com/webhooks/ */
 const conversation = { id: 'integer', 'number?': 'integer', 'type?': 'string', 'status?': 'string', 'state?': 'string',
   'subject?': 'string', 'mailboxId?': 'integer', 'createdAt?': 'string' } as const;
 const customer = { 'id?': 'integer', 'email?': 'string', 'firstName?': 'string', 'lastName?': 'string' } as const;
@@ -24,6 +23,7 @@ export const helpscout = defineProvider({
   http: { baseUrl: 'https://api.helpscout.net', retry: { wait: { header: 'x-ratelimit-retry-after', unit: 's' } } },
   identify: { request: { path: '/v2/users/me' }, id: 'id', name: 'email' },
   webhook: { kind: 'hmac', header: 'x-helpscout-signature', hash: 'sha1', encoding: 'base64' },
+  // Lists follow `_links.next`: https://developer.helpscout.com/mailbox-api/overview/pagination/
   paging: { next: { kind: 'nextUrl', next: '_links.next.href' } },
   operations: {
     'conversations.list': { docs: `${ref}/conversations/list/`, path: '/v2/conversations', paging: 'next', records: '_embedded.conversations',
