@@ -47,8 +47,9 @@ export const seafile = defineProvider({
       params: { ...repo, path: { in: 'query', type: 'string', required: true, description: "The file's path." } },
       result: { data: [{ commit_id: 'string', 'rev_file_id?': 'string', 'path?': 'string', 'size?': 'integer', 'ctime?': 'string',
         'creator_email?': 'string', 'rev_renamed_old_path?': 'string' }] } },
+    // `usage` and `total` are left out: the page shows each as a string (`"22020651,"`), and no page settles their type.
     'usage.get': { docs: `${ref}get_api2-account-info`, path: '/api2/account/info/',
-      result: { 'usage?': 'string', 'total?': 'string', 'space_usage?': 'string' } },
+      result: { 'space_usage?': 'string' } },
     // Adds a folder, never replacing one: "Newly created directory will be renamed if the name is duplicated."
     'folders.create': { docs: `${ref}post_api2-repos-repo-id-dir`, method: 'POST', kind: 'write', path: '/api2/repos/{repo_id}/dir/',
       multipart: true, params: { ...repo, p: { in: 'query', type: 'string', required: true, description: "The new folder's path, never `/`." },
