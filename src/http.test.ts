@@ -128,6 +128,22 @@ test('a second 429 past the limit is rate_limited', async () => {
   expect(fake.calls).toHaveLength(2);
 });
 
+test('a raw HEAD is a GET without a body: one holding a body is refused before the token, a same-origin 301 to 303 is followed as a HEAD, and a 503 is retried', async () => {
+  const bodied = script(retriesOnce, ok);
+  await expect(bodied.client.request('/o', { method: 'HEAD', json: {} })).rejects.toMatchObject({ code: 'request_failed', status: null });
+  expect([bodied.token.mock.calls.length, bodied.calls.length]).toEqual([0, 0]);
+  for (const status of [301, 302, 303]) {
+    const moved = script(retriesOnce, () => new Response(null, { status, headers: { location: '/v1/p' } }), () => new Response(null, { headers: { 'content-length': '4' } }));
+    await expect(moved.client.request('/o', { method: 'HEAD' })).resolves.toMatchObject({ status: 200 });
+    expect(moved.calls.map(call => [call.method, call.url, call.headers.authorization])).toEqual([['HEAD', 'https://api.retries-once.test/v1/o', 'Bearer t'],
+      ['HEAD', 'https://api.retries-once.test/v1/p', 'Bearer t']]);
+  }
+  const retried = script(retriesOnce, () => new Response(null, { status: 503, headers: { 'retry-after': '1' } }), () => new Response(null));
+  const result = retried.client.request('/o', { method: 'HEAD' });
+  await vi.advanceTimersByTimeAsync(1000);
+  expect([(await result).status, retried.calls.map(call => call.method)]).toEqual([200, ['HEAD', 'HEAD']]);
+});
+
 test('a POST is retried only when idempotent', async () => {
   const once = script(retriesOnce, limited, ok);
   await expect(once.client.json('/search', { method: 'POST', json: { query: 'x' } }))

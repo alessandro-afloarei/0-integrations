@@ -13,7 +13,7 @@ export const scaleway = defineProvider({
     { name: 'bucket', title: 'Bucket', help: "The bucket's name. A name holding a dot (.) or a capital letter cannot connect: its host's certificate does not match a dot, and a host is sent in lowercase." },
     { name: 'accessKeyId', title: 'Access key', help: "The access key of a Scaleway API key whose preferred Project is the bucket's." },
     { name: 'secretAccessKey', title: 'Secret key', secret: true,
-      help: "Its secret key. Make the key for an IAM application given ObjectStorageObjectsRead in the bucket's Project: the app only lists this bucket, though that permission also lets the key read every object of every bucket in the Project. If the bucket has a bucket policy, the policy must allow this application s3:ListBucket, since such a bucket allows only what its policy names. A key with ObjectStorageFullAccess can also write and delete." }],
+      help: "Its secret key. Make the key for an IAM application given ObjectStorageObjectsRead in the bucket's Project: the app lists this bucket and reads an object's metadata. That permission also lets the key read every object of every bucket in the Project, with its versions, tags, access control list (ACL), attributes, legal hold and retention, each bucket's object lock settings, and the multipart uploads in progress and their parts. If the bucket has a bucket policy, the policy must allow this application s3:ListBucket, and s3:GetObject to read an object's metadata (s3:GetObject also downloads every object), since such a bucket allows only what its policy names. A key with ObjectStorageFullAccess can also write and delete." }],
   auth: [{ kind: 'key', send: { sigv4: { accessKey: '{accessKeyId}', region: '{region}', service: 's3' } } }],
   http: { baseUrl: 'https://{bucket}.s3.{region}.scw.cloud', host: ['*.s3.fr-par.scw.cloud', '*.s3.nl-ams.scw.cloud', '*.s3.pl-waw.scw.cloud',
     '*.s3.it-mil.scw.cloud'], xml: true },
@@ -22,5 +22,12 @@ export const scaleway = defineProvider({
     'objects.list': { docs: 'https://www.scaleway.com/en/docs/object-storage/api-clients/bucket-operations/#listobjects', path: '/',
       result: { ListBucketResult: { Contents: [{ Key: 'string', 'LastModified?': 'string', 'ETag?': 'string', 'Size?': 'string',
         'StorageClass?': 'string' }], 'IsTruncated?': 'string' } } },
+    // HeadObject: its sample answer's headers. No page says what a missing object answers; a HEAD's error carries no
+    // code, so a bucket that no longer exists answers as a missing object does. `x-amz-meta-*` left out.
+    // ObjectStorageObjectsRead's actions, for the help:
+    // https://www.scaleway.com/en/docs/object-storage/access-control/s3-iam-permissions-equivalence/
+    'objects.get': { docs: 'https://www.scaleway.com/en/docs/object-storage/api-clients/object-operations/#headobject', method: 'HEAD', path: '/{key}',
+      params: { key: { in: 'path', type: 'string', required: true, segments: true, description: "The object's key, each `/` in it kept." } },
+      result: { 'content-length': 'integer', 'content-type?': 'string', 'etag?': 'string', 'last-modified?': 'string' } },
   },
 });

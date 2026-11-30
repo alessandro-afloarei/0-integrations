@@ -84,7 +84,7 @@ answer names: one longer than the cap is not retried, and its error carries it a
 `retry.onlyStated` (Jira), an answer that names no wait and a network failure are not retried. An answer
 `retry.unless` names (HubSpot's daily 429) is never retried, a 401 never renewed: its error is reported at once, with
 the wait it states. A call not marked idempotent, a timeout (it is `unavailable` at once), a 501, any other 4xx no such
-rule marks and an `address_blocked` refusal are never retried; an idempotent DELETE is. A GET is idempotent unless
+rule marks and an `address_blocked` refusal are never retried; an idempotent DELETE is. A GET or a HEAD is idempotent unless
 `idempotent` says otherwise. The limit counts per request sent: a redirect hop and the resend after a 401 each get
 their own. An error answer is a `ProviderHttpError` or a `GrantRevoked` ([errors](errors.md)), classified by the
 entry's rules. An error the app's own `fetch` throws reaches the caller as it is, unless it is a network failure
@@ -225,10 +225,12 @@ header parameter on GraphQL, `nullable`, not a scalar or named `content-type`, `
 (`param_unplaced: <id> <name>`), `json: true` on a GET, a GraphQL operation or one with a body or form parameter
 (`json_unplaced: <id>`), `'bytes'` other than a read's whole `result` (a download is a GET, or a POST declared `kind: 'read'`), or an upload on a paged operation (`bytes_unplaced: <id>`), `multipart` on a GET, a GraphQL or a paged
 operation, a read, or beside `json` or a body parameter (`multipart_unplaced: <id>`), `noContent` on an operation that is
-no read, has no `result` or is a download (`no_content_unplaced: <id>`), a paging
+no read, has no `result` or is a download (`no_content_unplaced: <id>`), a `HEAD` operation that is GraphQL, pages, has `records`,
+`json`, `multipart`, `noContent`, a body or form parameter, or a `result` that is no flat object of lowercase header names, each a
+`'string'`, `'integer'` or `'boolean'`, or names a credential or a link (`set-cookie`, `set-cookie2`, `authorization`, `proxy-authorization`, `www-authenticate`, `proxy-authenticate`, `location`: `head_unplaced: <id>`), a paging
 shape the entry does not declare (`paging_unknown: <name>`), `notFound` on a paged operation (`not_found_paged: <id>`), a `records` path that leads
 to no list in the `result` (`records_unshaped: <id>`), an operation on a `page`, `offset` or `last` shape whose `records` is
-not the shape's `list` (`records_unpaged: <id>`), a GraphQL operation on a shape whose `send` is not `variables`, or
+not the shape's `list`, or on `last` a `key?` records list (`records_unpaged: <id>`), a GraphQL operation on a shape whose `send` is not `variables`, or
 an operation with a path on one whose `send` is (`paging_unplaced: <id>`), and a parameter (or a literal query in its path) in the place its
 paging shape's `send` writes, which the walk sends itself (for a body path, a body parameter named its first segment
 whose type declares the rest or is no object), or a body cursor beside a form parameter, whose JSON would

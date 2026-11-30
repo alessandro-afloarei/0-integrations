@@ -12,7 +12,7 @@ import { callBase, credentialOf, filledBase } from '../http.js';
 import { refreshGrant, revokeGrant } from '../oauth.js';
 import { retryPolicy } from '../http-response.js';
 import { BAD_KEY, catalogueEntries, catalogueRecordings, GOOD_KEY, recordedSignIn, replayProblem, signIn } from '../kit.test-support.js';
-import { argumentShape, bytesPlaced, callbackDerived, multipartPlaced, callbackNames, callbackRefused, clashing, declaredUrls, ENGINE_PARAMS, hostPart, hostSplit, isLiteral, isRead, jsonPlaced, optionalIn, keepsPath, namedHosts, oauthUrls, pagedParam, pagedRecords, pagingPlaced, placed, placeholders, shapeAt } from '../rules.js';
+import { argumentShape, bytesPlaced, callbackDerived, multipartPlaced, callbackNames, callbackRefused, clashing, declaredUrls, ENGINE_PARAMS, headPlaced, hostPart, hostSplit, isLiteral, isRead, jsonPlaced, optionalIn, optionalRecords, keepsPath, namedHosts, oauthUrls, pagedParam, pagedRecords, pagingPlaced, placed, placeholders, shapeAt } from '../rules.js';
 import { fakeDelivery, fakeFetch, fakeProvider, kitValues } from '../testing.js';
 import { tierOf } from '../tier.js';
 import { challengeAnswer, verifyWebhook } from '../webhooks.js';
@@ -54,6 +54,8 @@ const send = z.union([z.strictObject({ header: headerName, value: template.regex
 const keySend = z.union([send, z.strictObject({ sigv4: z.strictObject({ accessKey: template, region: template, service: z.literal('s3') }) })]);
 const value = z.union([z.string(), z.array(z.string())]);
 const method = z.enum(['GET', 'POST', 'PUT', 'PATCH', 'DELETE']);
+/** A HEAD reads an operation's headers; identify and a revoke read or send a body. */
+const operationMethod = z.enum(['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE']);
 const request = z.strictObject({ method: method.optional(), path: template.optional(),
   query: z.record(z.string(), z.string()).optional(), graphql: z.string().optional(), base: z.string().optional(), json: z.literal(true).optional() });
 const ONE_VALUE_ENUM = 'an enum lists two or more values: write the one value as the type';
@@ -225,7 +227,7 @@ const entrySchema = z.strictObject({
     z.strictObject({ kind: z.literal('linkHeader'), pathPrefix }),
     z.strictObject({ kind: z.literal('nextUrl'), next: z.string(), more: z.string().optional(), pathPrefix }),
   ])).optional(),
-  operations: z.record(z.string(), z.union([z.strictObject({ method: method.optional(), path: template, ...operationParts }),
+  operations: z.record(z.string(), z.union([z.strictObject({ method: operationMethod.optional(), path: template, ...operationParts }),
     z.strictObject({ graphql: z.string(), ...operationParts })])).optional(),
 });
 
@@ -312,8 +314,10 @@ const SIGV4_XML = 'a `sigv4` entry reads its answers as XML: `http.xml: true`';
 const SIGV4_BYTES = "no file's bytes on a `sigv4` entry: no parameter of type `'bytes'`, no `multipart` and no `result: 'bytes'`: a signed download or upload waits";
 /** Every type name a shape holds. */
 const typeNames = (item: Shape): string[] => (typeof item === 'object' ? Object.values(item as Record<string, Shape>).flatMap(typeNames) : typeof item === 'string' ? [item] : []);
-const XML_TEXT = "no `integer`, `number` or `boolean` in an `xml` entry's `result`, which is an object of one key (the document element): XML is read as text";
+const XML_TEXT = "no `number` in an `xml` entry's `result`, which is an object of one key (the document element) unless it is a `HEAD`'s: XML is read as text, an `integer` or a `boolean` only in its canonical form";
+const HEAD_PLACED = "a `HEAD` operation's `result` is its answer's headers, a flat object of lowercase header names (never a credential or a link: `set-cookie`, `set-cookie2`, `authorization`, `proxy-authorization`, `www-authenticate`, `proxy-authenticate`, `location`), each `'string'`, `'integer'` or `'boolean'`, and it has no `paging`, `records`, `json`, `multipart`, `noContent`, or `body` or `form` parameter";
 const XML_PAGING = 'an `xml` entry pages by `cursor`, `nextUrl` or `linkHeader`, with no `more`: text is never falsy, and a page of one record is no list';
+const OPTIONAL_RECORDS = "a `page` or `offset` operation whose `records` list is a `key?` in its `result` declares a `total`, and a `last` one, which has none, never has a `key?` records list";
 const XML_LEAVES = "on an `xml` entry, every `equals` a string, and no path through a list index (`Contents.0.Key`) in identify, `save`, `errors`, a `When`, a wait, `paging` or `records`: every leaf is text, and a list of one is one element";
 const SIGV4_SIGNED = "on a `sigv4` entry, no `http.headers` named `authorization`, `host` or `x-amz-*`, and no operation `header` or `query` parameter, call `query` or literal query named `x-amz-*` in any case: the engine signs and sets those, and a signed query is a pre-signed URL";
 /** An `hmac` webhook, the one kind with a digest's `prefix` and `part`. */
@@ -670,8 +674,9 @@ const runnable = {
   [SIGV4_XML]: (entry: Entry) => sigv4Of(entry) === undefined || entry.http.xml === true,
   [SIGV4_BYTES]: (entry: Entry) => sigv4Of(entry) === undefined || operations(entry).every(op => op.result !== 'bytes' && op.multipart !== true
     && Object.values(op.params ?? {}).every(param => !typeNames(param.type).includes('bytes'))),
-  [XML_TEXT]: (entry: Entry) => entry.http.xml !== true || operations(entry).every(({ result }) => result === undefined || result === 'bytes' || (typeof result === 'object' && !Array.isArray(result)
-    && Object.keys(result).length === 1 && !typeNames(result).some(name => ['integer', 'number', 'boolean'].includes(name)))),
+  [XML_TEXT]: (entry: Entry) => entry.http.xml !== true || operations(entry).every(op => op.result === undefined || op.result === 'bytes' || ('method' in op && op.method === 'HEAD')
+    || (typeof op.result === 'object' && !Array.isArray(op.result) && Object.keys(op.result).length === 1 && !typeNames(op.result).includes('number'))),
+  [HEAD_PLACED]: (entry: Entry) => operations(entry).every(headPlaced),
   [XML_LEAVES]: (entry: Entry) => {
     if (entry.http.xml !== true) return true;
     // An OAuth 2 sign-in's `failed` reads its token answer, which is JSON; a webhook's delivery is no answer.
@@ -700,13 +705,12 @@ const runnable = {
   "an operation on a `page`, `offset` or `last` shape whose `records` is the shape's `list` (both left out for a list at the answer's top level)": (entry: Entry) =>
     operations(entry).every(op => { const shape = op.paging === undefined ? undefined : entry.paging?.[op.paging];
       return shape === undefined || pagedRecords(op, shape); }),
-  // Without a count, a page that leaves the optional list out is malformed: the walk would fail at its last page.
-  "a `page` or `offset` operation whose `records` list is a `key?` in its `result` declares a `total`": (entry: Entry) =>
+  // Where an empty list ends the walk, a page that leaves the optional list out is malformed without a count: the walk
+  // would fail at its last page.
+  [OPTIONAL_RECORDS]: (entry: Entry) =>
     operations(entry).every(op => { const shape = op.paging === undefined ? undefined : entry.paging?.[op.paging];
-      if (!(shape?.kind === 'page' || shape?.kind === 'offset') || shape.total !== undefined || op.records === undefined) return true;
-      const dot = op.records.lastIndexOf('.');
-      const parent = dot === -1 ? op.result : shapeAt(op.result, op.records.slice(0, dot));
-      return typeof parent !== 'object' || !Object.hasOwn(parent, `${op.records.slice(dot + 1)}?`); }),
+      return !(shape?.kind === 'page' || shape?.kind === 'offset' || shape?.kind === 'last') || (shape.kind !== 'last' && shape.total !== undefined)
+        || optionalRecords(op) === undefined; }),
   // A GraphQL request has room only in its variables, and a path request has none there.
   [PAGING_PLACED]: (entry: Entry) => operations(entry).every(op => {
     const shape = op.paging === undefined ? undefined : entry.paging?.[op.paging];
@@ -943,6 +947,20 @@ test('an S3 entry passes the schema and every rule, its region a field or a lite
     expect([entrySchema.safeParse(good).error, Object.keys(runnable).filter(rule => !runnable[rule as Rule](good))]).toEqual([undefined, []]);
   }
 });
+test('an S3 entry reading a HEAD and integer and boolean leaves passes the schema and every rule', () => {
+  const good = defineProvider({ ...s3, operations: {
+    'objects.list': { docs: 'https://k.test/docs/o', path: '/', result: { R: { Contents: [{ Key: 'string', 'Size?': 'integer' }], 'IsTruncated?': 'boolean' } } },
+    'objects.get': { docs: 'https://k.test/docs/o', method: 'HEAD', path: '/{key}', notFound: 'null', params: { key: { in: 'path', type: 'string', required: true, segments: true } },
+      result: { 'content-length': 'integer', 'content-type?': 'string', 'x-amz-delete-marker?': 'boolean' } } } });
+  expect([entrySchema.safeParse(good).error, Object.keys(runnable).filter(rule => !runnable[rule as Rule](good))]).toEqual([undefined, []]);
+});
+
+test("identify's or a revoke's request as a HEAD fails the schema: only an operation reads its headers", () => {
+  const parsed = (method: string) => [{ identify: { request: { method, path: '/me' } } }, { scopes: { default: [] }, revoke: { request: { method, path: '/revoke' } } }]
+    .map(part => entrySchema.safeParse({ ...oauth2, ...part }).error === undefined);
+  expect([parsed('GET'), parsed('HEAD')]).toEqual([[true, true], [false, false]]);
+});
+
 test('an S3 entry comparing text and reading paths without an index passes every rule', () => {
   const good = defineProvider({ ...s3, errors: { detail: 'Error.Code', rules: [{ when: { path: 'Error.Code', equals: 'SlowDown' }, code: 'unavailable' }] },
     paging: { list: { kind: 'cursor', next: 'ListBucketResult.NextContinuationToken', send: { query: 'continuation-token' } } },
@@ -1272,9 +1290,9 @@ test.each<[Rule, Entry]>([
     { echo: { query: 'challenge' }, when: { path: 'type', detail: 'ping' }, text: true, unsigned: true }] as const)
     .map((challenge): [Rule, Entry] => ["a `webhook.challenge.when` with no `status` or `detail`, reading a body `path` when `echo` is one (a query or a header may leave `when` out)",
       defineProvider({ ...key, auth: [{ kind: 'key' }], fields: [secret], webhook: { kind: 'standard', challenge } })]),
-  ...(['page', 'offset'] as const).map((kind): [Rule, Entry] => ["a `page` or `offset` operation whose `records` list is a `key?` in its `result` declares a `total`",
-    defineProvider({ ...key, auth: [{ kind: 'key' }], fields: [secret], paging: { list: { kind, send: { query: kind }, list: 'data.items' } },
-      operations: { 'items.list': { docs: 'https://k.test/docs/items', path: '/items', paging: 'list', records: 'data.items', result: { data: { 'items?': ['string'] } } } } })]),
+  ...([{ kind: 'page', send: { query: 'page' } }, { kind: 'offset', send: { query: 'offset' } }, { kind: 'last', next: 'id', send: { query: 'after' } }] as const)
+    .map((shape): [Rule, Entry] => [OPTIONAL_RECORDS, defineProvider({ ...key, auth: [{ kind: 'key' }], fields: [secret], paging: { list: { ...shape, list: 'data.items' } },
+      operations: { 'items.list': { docs: 'https://k.test/docs/items', path: '/items', paging: 'list', records: 'data.items', result: { data: { 'items?': [{ id: 'string' }] } } } } })]),
   ["an operation on a `page`, `offset` or `last` shape whose `records` is the shape's `list` (both left out for a list at the answer's top level)", defineProvider({ ...key,
     auth: [{ kind: 'key' }], fields: [secret], paging: { page: { kind: 'page', send: { query: 'page' }, list: 'items' } },
     operations: { 'items.list': { docs: 'https://k.test/docs/items', path: '/items', paging: 'page', records: 'result.items',
@@ -1395,7 +1413,14 @@ test.each<[Rule, Entry]>([
     { errors: { detail: ['Error.Code', 'Errors.0.Code'] } }, { errors: { rules: [{ when: { path: 'Error.0.Code', equals: 'SlowDown' }, code: 'unavailable' }] } },
     { paging: { list: { kind: 'cursor', next: 'R.Tokens.0', send: { query: 'token' } } } }, { operations: { 'objects.list': { path: '/', records: 'R.Contents.0' } } }] as const)
     .map((part): [Rule, Entry] => [XML_LEAVES, defineProvider({ ...s3, ...part })]),
-  ...(['integer', 'number', 'boolean'] as const).map((type): [Rule, Entry] => [XML_TEXT, defineProvider({ ...s3, operations: { 'objects.list': { path: '/',
+  // A HEAD reads its headers; anything a body or a walk carries has no place there.
+  ...([{ paging: 'list' }, { records: 'r' }, { json: true }, { multipart: true }, { params: { a: { in: 'body', type: 'string' } } }, { params: { a: { in: 'form', type: 'string' } } },
+    { result: undefined }, { result: 'bytes' }, { result: ['string'] }, { result: { 'Content-Length': 'integer' } }, { result: { 'set-cookie?': 'string' } }, { noContent: 'null' },
+    { result: { 'x-a': 'unknown' } }, { result: { 'x-a': 'number' } }, { result: { 'x-a': { b: 'string' } } }, { result: { 'x-a': 'fixed' } },
+    ...['set-cookie2', 'authorization', 'proxy-authorization', 'www-authenticate', 'proxy-authenticate', 'location'].map(name => ({ result: { [`${name}?`]: 'string' } }))] as const)
+    .map((part): [Rule, Entry] => [HEAD_PLACED, { ...key, auth: [{ kind: 'key' }], fields: [secret], paging: { list: { kind: 'cursor', next: 'n', send: { query: 'c' } } },
+      operations: { 'objects.get': { docs: 'https://k.test/docs/o', method: 'HEAD', path: '/o', result: { 'content-length': 'integer' }, ...part } } } as Entry]),
+  ...(['number'] as const).map((type): [Rule, Entry] => [XML_TEXT, defineProvider({ ...s3, operations: { 'objects.list': { path: '/',
     result: { ListBucketResult: { Contents: [{ Size: type }] } } } } })]),
   ...([['string'], { a: 'string', b: 'string' }] as const).map((result): [Rule, Entry] => [XML_TEXT, defineProvider({ ...s3, operations: { 'objects.list': { path: '/', result } } })]),
   ...([{ kind: 'cursor', next: 'a.next', more: 'a.more', send: { query: 'c' } }, { kind: 'nextUrl', next: 'a.next', more: 'a.more' }, { kind: 'page', send: { query: 'page' } },
