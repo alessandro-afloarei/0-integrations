@@ -1,4 +1,4 @@
-import { createHash, createHmac, createPublicKey, timingSafeEqual, verify } from 'node:crypto';
+import { createHash, createHmac, createPublicKey, timingSafeEqual, verify, type JsonWebKey } from 'node:crypto';
 import { types } from 'node:util';
 import type { Webhook } from './catalogue.js';
 import { instantMs } from './http-response.js';
@@ -17,7 +17,8 @@ const TRADES_BYTES = /\{(?:body|url|method)\}\d*\{timestamp\}|\{timestamp\}(?:\d
 const BOTH_SIDES = /\{(?:body|url|method)\}.*\{timestamp\}.*\{(?:body|url|method)\}/su;
 
 /** The keys `verifyWebhook` reads of a declaration, and of its timestamp. */
-const WEBHOOK_KEYS = ['kind', 'header', 'signed', 'prefix', 'encoding', 'hash', 'secret', 'part', 'between', 'timestamp', 'deliveryId'];
+const WEBHOOK_KEYS = ['kind', 'header', 'signed', 'prefix', 'encoding', 'hash', 'secret', 'part', 'between', 'timestamp', 'deliveryId',
+  'algorithm', 'keyId'];
 const TIMESTAMP_KEYS = ['header', 'part', 'path', 'unit', 'toleranceSeconds', 'unchecked'];
 /** The `keys` that `from` has, own or inherited, each read once into a plain object. */
 const readOnce = (from: object, keys: readonly string[]) => {
@@ -134,6 +135,25 @@ export function verifyWebhook(given: Webhook, request: WebhookRequest, secret: s
     try {
       const key = createPublicKey({ key: { kty: 'OKP', crv: 'Ed25519', x: Buffer.from(secret, 'hex').toString('base64url') }, format: 'jwk' });
       return verify(null, content, key, Buffer.from(received, 'hex')) && bodyTime();
+    } catch {
+      return false;
+    }
+  }
+  if (scheme.kind === 'publicKey') {
+    // The hash is the entry's, never the delivery's. The key is the secret, never fetched: the provider's public key, or
+    // with `keyId` the one key of the app's key set whose `kid` that header names.
+    const hash = /^rsa-(sha256|sha512)$/u.exec(scheme.algorithm)?.[1];
+    const kid = scheme.keyId === undefined ? undefined : headers.get(scheme.keyId);
+    if (hash === undefined || kid === null || kid === '' || (kid?.length ?? 0) > MAX_HEADER_BYTES) return false;
+    try {
+      const [jwk, ...more] = kid === undefined ? [] : (JSON.parse(secret) as { keys: JsonWebKey[] }).keys.filter(one => one.kid === kid);
+      // Only SPKI is read as a key: Node would take a private key's or a certificate's public half too.
+      const key = kid === undefined ? createPublicKey({ key: Buffer.from(/^\s*-----BEGIN PUBLIC KEY-----([\w+/=\s]+)-----END PUBLIC KEY-----\s*$/u
+        .exec(secret)?.[1] ?? '', 'base64'), format: 'der', type: 'spki' }) : jwk && more.length === 0 && !('d' in jwk) ? createPublicKey({ key: jwk, format: 'jwk' }) : undefined;
+      if (key?.asymmetricKeyType !== 'rsa' || (key.asymmetricKeyDetails?.modulusLength ?? 0) < 2048) return false;
+      // Strict base64, its padding included: any other form decodes to other bytes or is no encoding of them.
+      const signature = Buffer.from(received, 'base64');
+      return signature.toString('base64') === received && verify(hash, content, key, signature) && bodyTime();
     } catch {
       return false;
     }

@@ -1,4 +1,4 @@
-import { createHash, createHmac, createPrivateKey, createPublicKey, sign, timingSafeEqual } from 'node:crypto';
+import { createHash, createHmac, createPrivateKey, createPublicKey, generateKeyPairSync, sign, timingSafeEqual, type KeyPairKeyObjectResult } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import * as oauth from 'oauth4webapi';
 import { lookupNames } from './account.js';
@@ -639,8 +639,13 @@ const KIT_SECRET = Buffer.from('kit-webhook-secret');
 const kitPair = () => createPrivateKey({ key: Buffer.concat([Buffer.from('302e020100300506032b657004220420', 'hex'),
   createHash('sha256').update('kit').digest()]), format: 'der', type: 'pkcs8' });
 
+/** The kit's RSA pair, made once and the same on every later call. */
+let rsaPair: KeyPairKeyObjectResult | undefined;
+const kitRsa = () => (rsaPair ??= generateKeyPairSync('rsa', { modulusLength: 2048 }));
+
 /** A delivery signed as the webhook declares, for an app's webhook route: the secret to configure, and the request. The
- * kit chooses the secret (an Ed25519 pair's public key, a `user:password`, base64 or hex where the scheme decodes one).
+ * kit chooses the secret (an Ed25519 pair's public key, an RSA public key as SPKI PEM or, with `keyId`, in a key set
+ * under `kit-key` beside an Ed25519 decoy, a `user:password`, base64 or hex where the scheme decodes one).
  * The body holds `kit-delivery` at each body `deliveryId` path, or, with `each`, a list of two events at that path (or
  * as the body), each holding `kit-delivery-<n>` at those paths; `challenge` makes the handshake instead. */
 export function fakeDelivery(webhook: Webhook, input: { url: string; body?: unknown; at?: number; challenge?: true }): { secret: string; request: Request } {
@@ -676,13 +681,15 @@ export function fakeDelivery(webhook: Webhook, input: { url: string; body?: unkn
     else write(body, each, events);
   }
   // A body time is written into the body it signs, in its unit.
-  const stamp = webhook.kind === 'hmac' || webhook.kind === 'ed25519' ? webhook.timestamp : undefined;
+  const stamp = webhook.kind === 'token' || webhook.kind === 'basic' || webhook.kind === 'standard' ? undefined : webhook.timestamp;
   if (stamp !== undefined && 'path' in stamp) write(body, stamp.path, stamp.unit === 'iso8601' ? new Date(at).toISOString() : stamp.unit === 'epochMs' ? at : Math.floor(at / 1000));
   // A query handshake is a GET with no body.
   const method = typeof asked?.echo === 'object' && 'query' in asked.echo ? 'GET' : 'POST';
   const raw = method === 'GET' ? '' : JSON.stringify(body);
   const secret = webhook.kind === 'basic' ? 'kit-user:kit-password' : webhook.kind === 'standard' ? `whsec_${KIT_SECRET.toString('base64')}`
     : webhook.kind === 'ed25519' ? Buffer.from(createPublicKey(kitPair()).export({ format: 'jwk' }).x ?? '', 'base64url').toString('hex')
+      : webhook.kind === 'publicKey' ? (webhook.keyId === undefined ? kitRsa().publicKey.export({ type: 'spki', format: 'pem' }).toString()
+        : JSON.stringify({ keys: [{ ...createPublicKey(kitPair()).export({ format: 'jwk' }), kid: 'kit-decoy' }, { ...kitRsa().publicKey.export({ format: 'jwk' }), kid: 'kit-key' }] }))
       : KIT_SECRET.toString(webhook.kind === 'hmac' ? webhook.secret ?? 'utf8' : 'utf8');
   // A Request copies its headers when it is made: made last.
   const delivery = () => ({ secret, request: new Request(url, { method, headers, ...(method === 'GET' ? {} : { body: raw }) }) });
@@ -699,13 +706,15 @@ export function fakeDelivery(webhook: Webhook, input: { url: string; body?: unkn
   } else {
     const timestamp = stamp === undefined ? '' : stamp.unit === 'epochMs' ? String(at) : stamp.unit === 'iso8601' ? new Date(at).toISOString() : seconds;
     if (stamp !== undefined && 'header' in stamp) headers.set(stamp.header, timestamp);
+    if (webhook.kind === 'publicKey' && webhook.keyId !== undefined) headers.set(webhook.keyId, 'kit-key');
     const parts = new Map([['{body}', raw], ['{timestamp}', timestamp], ['{method}', method], ['{url}', url.href]]);
     const content = (webhook.signed ?? '{body}').split(/(\{body\}|\{timestamp\}|\{method\}|\{url\})/u).map(piece => parts.get(piece) ?? piece).join('');
     const signature = (key: Buffer) => (webhook.kind === 'ed25519' ? sign(null, Buffer.from(content), kitPair()).toString('hex')
+      : webhook.kind === 'publicKey' ? sign(webhook.algorithm === 'rsa-sha512' ? 'sha512' : 'sha256', Buffer.from(content), kitRsa().privateKey).toString('base64')
       : (webhook.prefix ?? '') + createHmac(webhook.hash ?? 'sha256', key).update(content).digest(webhook.encoding ?? 'hex'));
     // With `between`, a wrong signature comes first: any one of the pieces may match.
     const wrong = webhook.kind === 'hmac' && webhook.between !== undefined ? [signature(Buffer.from('kit-wrong'))] : [];
-    headers.set(webhook.header, webhook.kind === 'ed25519' || (webhook.part === undefined && webhook.between === undefined) ? signature(KIT_SECRET)
+    headers.set(webhook.header, webhook.kind !== 'hmac' || (webhook.part === undefined && webhook.between === undefined) ? signature(KIT_SECRET)
       : [...stamp !== undefined && 'part' in stamp ? [`${stamp.part}=${timestamp}`] : [],
         ...[...wrong, signature(KIT_SECRET)].map(one => (webhook.part === undefined ? one : `${webhook.part}=${one}`))].join(webhook.between ?? ','));
   }

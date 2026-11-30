@@ -46,6 +46,11 @@ export const lexware = defineProvider({
   errors: { detail: ['IssueList.0.i18nKey', 'details.0.violation'] },
   // Pages count from 0; `totalPages` is the number of pages for the search.
   paging: { page: { kind: 'page', send: { query: 'page' }, list: 'content', zeroBased: true, total: { pages: 'totalPages' } } },
+  // "an RSA-SHA512 encrypted signature of the JSON request body … in a base64 encoded header called X-Lxo-Signature"
+  // (https://developers.lexware.io/docs/, "Verify Authenticity"), checked with the production public key the page links,
+  // one static file for every account: https://developers.lexware.io/webhookSignature/public/public_key.pub. A delivery
+  // carries no timestamp and no id, so an identical delivery verifies again, as a signature of the body alone does.
+  webhook: { kind: 'publicKey', header: 'x-lxo-signature', algorithm: 'rsa-sha512' },
   operations: {
     'contacts.list': { docs: `${docs}#contacts-endpoint-filtering-contacts`, path: '/v1/contacts', paging: 'page', records: 'content',
       params: { ...size, email: { in: 'query', type: 'string' }, name: { in: 'query', type: 'string' },
