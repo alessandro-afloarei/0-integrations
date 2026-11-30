@@ -1,7 +1,7 @@
 # Providers
 
-Generated from `src/catalogue/` by `pnpm providers`: do not edit. 291 providers: 291 declared, 0 recorded;
-1593 typed operations; webhooks: basic 6, ed25519 1, hmac 92, standard 13, token 13. What waits is in the [waiting list](waiting-list.md).
+Generated from `src/catalogue/` by `pnpm providers`: do not edit. 295 providers: 295 declared, 0 recorded;
+1612 typed operations; webhooks: basic 7, ed25519 1, hmac 93, standard 13, token 13. What waits is in the [waiting list](waiting-list.md).
 
 | Provider | Categories | Sign-in | Operations | Webhook | Tier |
 |---|---|---|---|---|---|
@@ -86,6 +86,7 @@ Generated from `src/catalogue/` by `pnpm providers`: do not edit. 291 providers:
 | [Dixa](https://docs.dixa.io/openapi/dixa-api/v1/organization/getorganization) | support | key | conversations.search, conversations.get, conversations.create, messages.list, messages.create, notes.create, endUsers.list | hmac | declared |
 | [Donorbox](https://github.com/donorbox/donorbox-api#make-api-calls-to-donorbox) | finance | key | donors.list, donations.list, plans.list | — | declared |
 | [Dropbox](https://docs.dropboxapi.com/dropbox-api/docs/get-started/authorization) | storage | OAuth 2 | files.get, revisions.list, usage.get, folders.create, files.download | hmac | declared |
+| [EasyPost](https://docs.easypost.com/docs/authentication) | ecommerce | key | shipments.list, shipments.get, carrierAccounts.list | basic | declared |
 | [Visma e-conomic](https://restdocs.e-conomic.com/) | finance | key | accounts.get, customers.get, invoices.get | — | declared |
 | [eDesk](https://developers.edesk.com/reference/whoami) | support | key | tickets.list, tickets.get, tickets.create, tickets.update, messages.list, messages.create, contacts.list, channels.list | — | declared |
 | [EmailOctopus](https://emailoctopus.com/api-documentation/v2) | marketing | key | lists.list, contacts.list, contacts.get, contacts.create, contacts.update, campaigns.list, campaigns.get | hmac | declared |
@@ -244,6 +245,9 @@ Generated from `src/catalogue/` by `pnpm providers`: do not edit. 291 providers:
 | [SerpApi](https://serpapi.com/account-api) | search | key | — | — | declared |
 | [sevdesk](https://api.sevdesk.de/#section/Authentication-and-Authorization) | finance | key | contacts.list, contacts.get, contacts.create, invoices.list, invoices.get, accounts.list, vouchers.list, vouchers.get, parts.list | — | declared |
 | [7shifts](https://developers.7shifts.com/reference/authentication) | hr | key | companies.list, users.list, timePunches.list, timePunches.get, shifts.list, timeOff.list, timeOff.get | — | declared |
+| [ShipStation API (ShipEngine)](https://docs.shipstation.com/apis/shipengine/docs/guides/auth) | ecommerce | key | shipments.list, shipments.get, carriers.list, warehouses.list | — | declared |
+| [Shippo](https://docs.goshippo.com/o-auth-integrations/o-auth) | ecommerce | OAuth 2 | orders.list, orders.get, shipments.list, shipments.get, carrierAccounts.list | hmac | declared |
+| [ShipStation](https://docs.shipstation.com/authentication) | ecommerce | key | shipments.list, shipments.get, carriers.list, warehouses.list, inventory.list, products.list, products.get | — | declared |
 | [Shopify](https://shopify.dev/docs/api/admin-graphql) | ecommerce | OAuth 2 | products.list | — | declared |
 | [Shortcut](https://developer.shortcut.com/api/rest/v3#Authentication) | tasks | key | stories.search, stories.get, stories.create, stories.update, workflows.list | hmac | declared |
 | [Slack](https://docs.slack.dev/authentication/installing-with-oauth) | chat | OAuth 2 | — | hmac | declared |
