@@ -50,7 +50,11 @@ one takes five steps:
    (authorize and token URLs, scopes, refresh), its leading comment naming the review (its `help`, a line the person
    reads before consenting, says what the grant reaches beyond the entry or who may authorize, never the developer's
    notes); a URL or scope given only after onboarding is left out, and the provider waits or declares its key alone.
-   The key is then the second sign-in, its field's `help` saying "for your own account" where the page says so.
+   The key is then the second sign-in. A key the page reserves for the account's own use is declared, alone where the
+   other sign-in cannot be, its `help` opening "For your own <provider> account" (or the provider's own noun: a store,
+   a Project) and, where the page names one, naming the sign-in it asks of an app many accounts use; a terms clause
+   that bars the account's owner from using it in their own app keeps the
+   entry out.
    Start from the entry of the same sign-ins: a key, `src/catalogue/serpapi.ts`; OAuth 2 and a key,
    `src/catalogue/linear.ts`; an OAuth 2 grant alone, `src/catalogue/microsoft.ts` (drop the skeleton's secret field:
    the grant is the secret); a token request, `src/catalogue/zoom.ts`. Write every header name
@@ -141,6 +145,12 @@ one takes five steps:
      store's entry is account-wide (its base the service's or the region's host, a bucket a parameter) or one bucket per
      connection (the bucket a field in the host, as DigitalOcean Spaces), chosen by the narrowest key its pages offer,
      and every write is `kind: 'write'`;
+   - an `ecommerce` entry declares reads only (a GET, a HEAD, a GraphQL query, or a POST its page names a read, each
+     named `list`, `get` or `search`), its scopes the narrowest reads, every operation with a `result` holding no
+     `'unknown'`; a buyer's name, email, phone or address
+     only on `customers.list` and `customers.get`, the comment above each saying it returns personal data and naming
+     the provider's gate, and never a card or its parts, a PIN, the place of a sale, an IP address, or an access link
+     or token (a product's own public page in a products read is no access link);
    - a `page` or `offset` list is paged once its page states where its numbering starts, even when no page says what a
      request past the end answers: the walk ends on an empty list, and fails on a page whose list has the same JSON text
      as the one before's or the first's (`page_repeated`) or on the provider's own error. It declares `first` only where
@@ -149,8 +159,9 @@ one takes five steps:
      the last answers the last page again or no page states what it answers; a records list the page marks optional or
      nullable needs that `total`;
    - every header the docs say each request needs is in `http.headers`, `content-type` included;
-   - when the provider says an app for other people must use OAuth, the key's `help` says the key is for the person's
-     own account, and a provider whose OAuth 2 cannot be declared yet waits instead of being declared with a key alone;
+   - when the provider says an app for other people must use OAuth, the key's `help` opens "For your own <provider>
+     account" (or the provider's own noun) and names that sign-in, and the key is declared alone while the OAuth 2
+     cannot be declared yet;
    - `revoke` holds only what the docs state; when either token is accepted and the docs do not say which ends the
      authorization, the refresh token goes first;
    - an OAuth 2 sign-in sends PKCE: an entry turns PKCE off (`pkce: false`) only where the provider's page states that

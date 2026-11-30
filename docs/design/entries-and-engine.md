@@ -1339,12 +1339,13 @@ after the key, where the provider documents both. An OAuth 2 sign-in whose clien
 partner review is declared when the provider's public pages document the whole flow (the authorize and token URLs,
 the scopes, how a token is refreshed): the entry's leading comment says the provider issues the client after its
 partner review, as a paid-only API names its plan. A URL or a scope given only after
-onboarding is not declared: the provider then waits, or declares its key alone where its pages do not bar the key for
-apps that serve other people. The key is the second sign-in, its field's help saying it is for your own account where
-the page says so.
-[Sign-in alternatives](#sign-in-alternatives) gives the rules. When the provider's
-own rules say an app for other people must use OAuth, the key's `help` says the key is for the person's own account, and
-a provider whose OAuth 2 cannot be declared yet is not declared with a key alone: it goes on the waiting list.
+onboarding is not declared: the provider then waits, or declares its key alone. The key is the second sign-in. A key or
+token the provider's page reserves for the account's own use is declared too, alone where the provider's other sign-in
+cannot be declared: its field's help opens "For your own <provider> account" (or the provider's own noun: a store, a
+Project) and, where the page names one, names the sign-in it asks of an app many accounts use (AfterShip, ShipBob,
+SumUp, Yotpo). An owner who connects their own account in their own app is the use such a page allows; a terms
+clause that bars that owner from using the key in their own app keeps the entry out.
+[Sign-in alternatives](#sign-in-alternatives) gives the rules.
 
 - `fields`: the secret named as the docs name it (`apiKey`, `accessToken`, `apiToken`); a plain field only for what the
   credential, the base or a header every request needs. The key's `help` names the credential the declared operations need (a token type,
@@ -1398,6 +1399,7 @@ place when that is the only way to list it). No `delete`.
 | `finance` | billing: `<customers>.list` (or `.search`), `<customers>.get`, `<customers>.create`, `<customers>.update`, `<invoices>.list`, `<invoices>.get`, `<invoices>.create`, `<payments>.list` (or `.search`), `<payments>.get`, `<subscriptions>.list` (or `.search`), `<subscriptions>.get`, `<products>.list` (or `.search`); accounting: `<contacts>.list` (or `.search`), `<contacts>.get`, `<contacts>.create`, `<contacts>.update`, `<invoices>.list`, `<invoices>.get`, `<invoices>.create`, `<accounts>.list`, `<bills>.list`, `<bills>.get`, `<items>.list`, `<taxRates>.list` (a tax tool: `<taxCodes>.list`); banking and spend: `<accounts>.list`, `<accounts>.get`, `<transactions>.list`, `<transactions>.get`, `<cards>.list`, `<users>.list`, `<vendors>.list`, `<vendors>.get`, `<vendors>.create`, `<vendors>.update` (billing's customers: customers, accounts, clients, contacts, donors, members; invoices: invoices, sales invoices, client invoices; payments: payments, transactions, charges, orders, donations; subscriptions: subscriptions, plans, memberships, preapprovals; products: products, plans, prices, items; accounting's contacts: contacts, customers, clients; accounts: accounts, ledger accounts, chart of accounts, categories; bills: bills, purchase invoices, supplier invoices, expenses, vouchers, purchases; items: items, products, articles, price list items, parts; tax rates: tax rates, taxes, VAT types; tax codes: tax codes, tax categories, product tax categories; banking's accounts: accounts, bank accounts, cash accounts, fund accounts, balances; transactions: transactions, card transactions, expenses, accounting entries; users: users, members, memberships, employees; vendors: vendors, suppliers, recipients, beneficiaries; beside the row, payouts: payouts, settlements) |
 | `hr` | people: `<employees>.list`, `<employees>.get`, `<orgUnits>.list`, `<locations>.list`, `<timeOff>.list`, `<timeOff>.get`, `<timeOff>.create`, `<timeOffTypes>.list`; recruiting: `<jobs>.list`, `<jobs>.get`, `<candidates>.list`, `<candidates>.get`, `<candidates>.create`, `<applications>.list`, `<stages>.list`, `<notes>.create`, `<users>.list`; time: `<users>.list`, `<projects>.list`, `<clients>.list`, `<timeEntries>.list`, `<timeEntries>.get`, `<timeEntries>.create`, `<shifts>.list`, and time off as in people; performance and learning: `<users>.list`, `<users>.get`, `<groups>.list`, `<reviewCycles>.list`, `<reviews>.list`, `<goals>.list`, `<goals>.get`, `<goals>.create`, `<feedback>.list`, `<courses>.list`, `<courses>.get`, `<enrolments>.list` (people's employees: employees, people, persons, workers, members, employments, engagements, users, system users; org units: departments, teams, groups, divisions, org units, employee groups, operational units, organizations, organization structures, user groups; locations: locations, offices, workplaces, work locations; time off: time off requests, absence periods, absences, leaves, leave requests, time away, vacation requests, calendar requests; time off types: time off types, absence types, leave types, leave categories, policies, leave rules, time away types, vacation types, event types, policy types; recruiting's jobs: jobs, postings, positions, offers, job openings; candidates: candidates, opportunities, applicants, a background check's cases; applications: applications, job applications, placements; stages: stages, interview stages, job interview stages, pipelines, workflows, hiring workflows, hiring processes; notes: notes, comments, a candidate's stream; users: users, members; time's users: users, members, employees; projects: projects, job codes; clients: clients, customers; time entries: time entries, hours, time records, timecards, time punches, timesheets, time activities; shifts: shifts, rosters, attendance shifts, scheduling assignments, assignments; performance's users: users, employees, people; groups: groups, departments, teams, branches; review cycles: review cycles, performance cycles; reviews: reviews, manager reviews; goals: goals, objectives; feedback: feedback, recognitions, bonuses, GoodVibes; courses: courses; enrolments: enrolments, enrollments, course enrollments, path enrollments) |
 | `storage` | file storage and sync: `<drives>.list`, `<items>.list` (or `.search`), `<items>.get`, `<versions>.list`, `<usage>.get`, `<folders>.create`, `<items>.create` (an upload that never overwrites), `<items>.download`; object storage: `<buckets>.list`, `<buckets>.create`, `<objects>.list`, `<objects>.get`, `<objects>.create` (an upload that never overwrites), `<objects>.download`; media and asset storage: `<folders>.list`, `<folders>.create`, `<assets>.list` (or `.search`), `<assets>.get`, `<assets>.create` (an upload, or an upload from a URL, that never overwrites and stays private), `<uploads>.create` (an upload ticket), `<usage>.get` (drives: drives, libraries, team folders, spaces, workspaces; items: files, items, entries, resources, children; versions: versions, revisions; usage: usage, quota, space; folders: folders, directories, collections, boards, sections, projects; buckets: buckets, containers; objects: objects, files; assets: assets, files, media, resources, videos; uploads: uploads, upload sessions, upload requests, direct uploads, upload tokens) |
+| `ecommerce` | `<products>.list` (or `.search`), `<products>.get`, `<orders>.list` (or `.search`), `<orders>.get`, `customers.list`, `customers.get`; where the pages have them: `<locations>.list`, `<inventory>.list`, `<shipments>.list`, `<shipments>.get`, `<carriers>.list`, `<subscriptions>.list`, `<subscriptions>.get`, `<reviews>.list`, `<reviews>.get`, `<returns>.list`, `<returns>.get` (products: products, items, listings, offers, catalog items; orders: orders, receipts, checkout forms, purchase orders, sales, purchases, transactions; customers: always `customers`, the provider's noun (buyers, accounts, storefront users) in the comment; locations: locations, outlets, stores, warehouses; inventory: inventory, inventory levels, inventory items, item stocks, inventory counts; shipments: shipments, trackings, trackers, fulfillments; carriers: carriers, carrier accounts, couriers, contracts; subscriptions: subscriptions; reviews: reviews; returns: returns; beside the row, the account's own: shops, memberships) |
 
 A category gains its template with the batch that first writes it; its entries written before then (Google, Microsoft,
 Unipile, Fathom, Fireflies, Granola and Zoom for `mail`, `calendar` and `meetings`) are not reshaped to it.
@@ -1604,7 +1606,8 @@ a declared operation that needs it, though it can also delete or move, its comme
 asked though it can share those, its comment saying all it can do (Google Drive's `drive.file`); a provider's one
 documented scope set, with no narrower one, is read as an all-powerful key is, the entry declaring only what the
 category allows (Pydio Cells). An account-wide key is an entry's credential where the provider documents it for
-server-side use and its terms do not keep it to the account's own use; its field's help asks for the narrowest key the
+server-side use (one its terms keep to the account's own use is declared as any such key is, "For your own <provider>
+account"); its field's help asks for the narrowest key the
 provider offers (Files.com's a Files Only key), and the comment says what the key reaches (Supabase's secret key
 bypasses row-level security).
 
@@ -1613,6 +1616,41 @@ product with its own identify gets its own id on its company's sign-in server (`
 `googledrive` and `googlecloudstorage` beside `google`), and two principals of one company are two ids (`bunnystream`
 and `bunnystorage`). Every write is `kind: 'write'`, the sentence on what it does directly above it. Outside the row:
 deletes, sharing, permissions, trash, change feeds, webhook management, and admin and team settings.
+
+`ecommerce` declares reads only: a shop's or seller's products, orders and customers, and where its pages have them
+locations, inventory levels, shipments, carriers, subscriptions, reviews and returns. No write is declared: nearly every
+write in this category moves money or goods, tells a buyer something, or needs a scope that can also publish, reprice or
+delete. A read that costs money or creates something is not a read: a rate quote that creates a shipment, a billed
+tracker, a billed lookup. Every operation is a GET, a HEAD, a GraphQL query, or a POST its page names a read, and its
+verb is `list`, `get` or `search`; a GraphQL read's text begins `query` (or `{`, the short form): the table refuses a
+document that declares a fragment first.
+
+An order, a shipment, a subscription, a return or a review holds ids, statuses, totals, currencies, line items, times
+and the customer's id; it holds no buyer's name, email, phone or address. Those keys are declared only on
+`customers.list` and `customers.get`, the comment above each saying it returns personal data and naming the provider's
+gate where there is one (Shopify's protected customer data, Cafe24's privacy scope, Clover's per-field permissions). No
+result key, anywhere, is a payment card or its parts, a PIN, the place of a sale, an IP address, or an access link or
+token (a customer hash, a magic link, a session, a label, invoice, checkout, status-page, portal or QR URL, an order
+key, a password or its hash). The table holds this for every entry whose first category is `ecommerce`: every
+operation declares a `result`, an object or a list with no `'unknown'` in it, and each result key is read by its words
+(split on `_`, `-` and a change of case, a plural read as its singular). A name, a nickname, a username, a city, a
+region, a province, a state or a country is a contact only in or below a key naming a person (an order's `state` and a
+product's `name` stay), a page's token (`nextPageToken`) is no access token, and the one link declared is a product's
+own public page, on the product's record in a products read (Yotpo's `url`, WooCommerce's `permalink`), or the shop's
+under `shop`. One key naming a checkout passes, and only where it holds a list's records: `checkoutForms`, Allegro's
+own noun for its orders.
+
+The narrowest read scopes are asked; a key that cannot be narrowed is declared for reads, its help saying all it can
+do. Both sign-ins where both are documented, OAuth 2 first; a gated OAuth 2 is declared with its gate named; OAuth 2
+begun by the provider's install is not declared; a password sign-in never is. A store's host is a typed field
+(`{shop}.myshopify.com`) or, self-hosted, `https://{host}[:port][/prefix]` and the fixed path, its help naming who
+cannot connect.
+
+A webhook is declared only where a kind the engine has fits its page. A GraphQL answer's `errors` beside `data` is a
+failure (`errors.failed`), and Shopify's 200 `THROTTLED` an error rule (`rate_limited`).
+
+`ecommerce` is the first category of its entries; `square` holds it second, for its orders, locations and inventory
+reads, which follow these rules.
 
 **Result shapes.** A record declares, when the docs name them, its id, its title or name, its state, its parent's id,
 its web URL and its created and updated times: at most eight keys, nested at most two objects deep below the record
