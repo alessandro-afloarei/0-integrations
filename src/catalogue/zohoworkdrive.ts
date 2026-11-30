@@ -33,8 +33,8 @@ export const zohoworkdrive = defineProvider({
   auth: [{ kind: 'oauth2', authorizeUrl: 'https://accounts.zoho.com/oauth/v2/auth', tokenUrl: 'https://{accountsHost}/oauth/v2/token',
     scopeSeparator: ',', authorizeParams: { response_type: 'code', access_type: 'offline' },
     send: { header: 'authorization', value: 'Zoho-oauthtoken {token}' },
-    help: "It reaches every team folder and file you can see in Zoho WorkDrive, each file's content included. It could also upload files and new versions of them, copy files and folders, and create or convert Zoho documents." }],
-  // Sharing, members and external links have scopes of their own; the entry never sends what else files.CREATE does.
+    help: "It reaches every team folder and file you can see in Zoho WorkDrive: each file's content, versions and comments, who it is shared with, its external share links and who viewed or downloaded it, and it can ask Zia about a file's content. It could also upload files and new versions of them, copy files and folders, zip and unzip them into new files, create link files and Zoho documents, convert files to Zoho formats, and generate AI summaries of files." }],
+  // External links and team-folder members have scopes of their own; the entry sends nothing else its scopes allow.
   scopes: { default: ['WorkDrive.users.READ', 'WorkDrive.teamfolders.READ', 'WorkDrive.files.READ', 'WorkDrive.files.CREATE'] },
   save: { apiDomain: 'tokenAnswer.api_domain' },
   // The API hosts first, so the kit's named host is one. Every request names the JSON:API media type (415 without it):

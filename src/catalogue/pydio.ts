@@ -21,7 +21,7 @@ export const pydio = defineProvider({
   // https://docs.pydio.com/latest/developer-guide/introduction/consumers-examples/using-postman/
   auth: [{ kind: 'oauth2', authorizeUrl: 'https://{host}/oidc/oauth2/auth', tokenUrl: 'https://{host}/oidc/oauth2/token',
     clientAuth: 'basic', authorizeParams: { response_type: 'code' },
-    help: "It reaches all you may do on your Pydio Cells server, deleting and sharing included, and through the server's S3 API it can read, write and overwrite your files' contents." }],
+    help: "It reaches all you may do on your Pydio Cells server, deleting and sharing included, and through the server's S3 API it can read and write your files' contents." }],
   // A refresh token "can be used only once":
   // https://docs.pydio.com/latest/knowledge-base/access-control/changing-token-lifespan/
   scopes: { default: ['openid', 'email', 'profile', 'pydio', 'offline'] },

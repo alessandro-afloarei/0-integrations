@@ -16,7 +16,7 @@ export const bynder = defineProvider({
   // The API terms license use "for Customer's internal business purposes" and bind the third parties and end users a
   // customer gives access: https://www.bynder.com/en/legal/api-terms-of-use/
   auth: [{ kind: 'oauth2', authorizeUrl: `${oauth}/auth`, tokenUrl: `${oauth}/token`, authorizeParams: { response_type: 'code' },
-    help: 'It can read your Bynder user, your assets with their download locations and versions, recently removed assets, and your collections with the assets in them. It never reaches more than your Bynder user can already do.' }],
+    help: 'It can read your Bynder user, the assets you can see in Bynder with their download locations and versions, recently removed assets, and collections with the assets in them. It never reaches more than your Bynder user can already do.' }],
   // `offline` as the OAuth 2.0 specification's examples ask it (`offline asset:read`); no page says what it grants:
   // https://developers.bynder.com/apis/o-auth-20-1/versions/09a25bc1-038b-40be-a677-10c314a6ec04
   // The others are the read scopes of https://developers.bynder.com/integrate

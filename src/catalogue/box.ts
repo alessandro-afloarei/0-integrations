@@ -11,7 +11,7 @@ export const box = defineProvider({
   categories: ['storage'],
   auth: [{ kind: 'oauth2', authorizeUrl: 'https://account.box.com/api/oauth2/authorize', tokenUrl: 'https://api.box.com/oauth2/token',
     authorizeParams: { response_type: 'code' },
-    help: 'It can read all the files and folders you can reach in Box. If the app is unpublished, a Box Admin or Co-Admin may have to enable it first.' }],
+    help: 'It can see all the files and folders you can reach in Box, but not download their content. If the app is unpublished, a Box Admin or Co-Admin may have to enable it first.' }],
   scopes: { default: ['root_readonly'] },
   // "Revoking either token also invalidates the other token in the same pair":
   // https://developer.box.com/guides/authentication/tokens/revoke

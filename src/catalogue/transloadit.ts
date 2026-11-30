@@ -19,7 +19,7 @@ export const transloadit = defineProvider({
   // the client holds a secret; a revoke follows RFC 7009.
   auth: [{ kind: 'oauth2', authorizeUrl: 'https://transloadit.com/c/oauth/authorize', tokenUrl: 'https://api2.transloadit.com/token',
     authorizeParams: { response_type: 'code', resource: 'https://api2.transloadit.com' },
-    help: "Transloadit's Storage reads need write access too, so the app could also move, rename and delete the assets, files and folders of the Workspace you approve." },
+    help: "Transloadit's Storage reads need write access too, so the app could also move and rename the files and folders of the Workspace you approve, and delete its assets." },
   // An Auth Key can be limited to some API endpoints: https://transloadit.com/docs/api/security
   { kind: 'token', fields: [{ name: 'authKey', title: 'Auth Key', help: 'An Auth Key you create in the Workspace\'s Console, allowed only the dam:read and dam:write scopes. A canceled Workspace cannot sign in with it.' },
     { name: 'authSecret', title: 'Auth Secret', secret: true, help: 'That Auth Key\'s secret. Keep it on your server.' }],
