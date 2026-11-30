@@ -17,15 +17,15 @@ export const shipstation = defineProvider({
   // The terms' "Developer credentials may not be embedded in open source projects" binds an app's own credentials: the
   // library holds none (https://www.shipstation.com/terms-of-service/, 6. API TERMS). V2 reads: Standard and Premium.
   fields: [{ name: 'apiKey', title: 'API key', secret: true,
-    help: 'The ShipStation V2 API key from Settings, API Settings (shown once; one V2 key at a time), on the Standard or Premium plan: other plans have no V2 API. It has full access to the account: it can also buy labels and void them (a void asks the carrier for a refund), add funds to carriers, schedule pickups, create fulfillments that notify customers and marketplaces, change products and stock, cancel shipments and delete warehouses.' }],
+    help: 'The ShipStation V2 API key from Settings, API Settings (shown once; one V2 key at a time), on the Standard or Premium plan: Free and Starter include no API access. It has full access to the account: it can also buy labels, postage and freight shipments, void labels (a void asks the carrier for a refund), schedule pickups, create, change, hold and cancel shipments, create fulfillments that notify customers and marketplaces, change products, stock, purchase orders and suppliers, and add webhooks that send the account\'s data to any address.' }],
   auth: [{ kind: 'key', send: { header: 'api-key' } }],
   // 200 requests a minute by default; a 429 carries `Retry-After` in seconds: https://docs.shipstation.com/rate-limits
   http: { baseUrl: 'https://api.shipstation.com/v2', retry: {} },
   errors: { detail: 'errors.0.error_code' },
   // No read names the account (account settings is closed to ShipStation plans): a credential check on the warehouses.
   identify: { request: { path: '/warehouses' } },
-  // Pages count from 1; "If set to a number that's greater than the number of pages of results, an empty page is
-  // returned". Inventory takes no page number: it follows `links.next.href`.
+  // Pages count from 1. Shipments and carriers: "If set to a number that's greater than the number of pages of results,
+  // an empty page is returned"; products state no end. Inventory takes no page number: it follows `links.next.href`.
   paging: { shipments: { kind: 'page', send: { query: 'page' }, list: 'shipments' },
     carriers: { kind: 'page', send: { query: 'page' }, list: 'carriers' },
     products: { kind: 'page', send: { query: 'page' }, list: 'products' },
