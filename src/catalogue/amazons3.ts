@@ -1,9 +1,9 @@
 import { defineProvider } from '../catalogue.js';
 
-/** Amazon S3, one bucket per connection, SigV4; owner and checksums left out. "Do not give Example Corp access to an
- * IAM user and its long-term credentials" (assuming a role waits), says IAM, though "your agents" may hold a key:
+/** Amazon S3, one bucket per connection, SigV4; a key reaches what its IAM policy allows; owner, checksums left out.
+ * IAM says "Do not give Example Corp access to an IAM user and its long-term credentials" (a role waits):
  * https://docs.aws.amazon.com/IAM/latest/UserGuide/id_roles_common-scenarios_third-party.html
- * https://aws.amazon.com/agreement/ Regions: https://docs.aws.amazon.com/general/latest/gr/s3.html */
+ * agents clause: https://aws.amazon.com/agreement/ Regions: https://docs.aws.amazon.com/general/latest/gr/s3.html */
 const ref = 'https://docs.aws.amazon.com/AmazonS3/latest/API/API_ListObjectsV2.html';
 
 export const amazons3 = defineProvider({
@@ -16,10 +16,10 @@ export const amazons3 = defineProvider({
     'eu-central-1', 'eu-west-1', 'eu-west-2', 'eu-south-1', 'eu-west-3', 'eu-south-2', 'eu-north-1', 'eu-central-2',
     'il-central-1', 'mx-central-1', 'me-south-1', 'me-central-1', 'sa-east-1', 'us-gov-east-1', 'us-gov-west-1'],
   help: "The bucket's region, as in <bucket>.s3.<region>.amazonaws.com." },
-  { name: 'bucket', title: 'Bucket', help: "The bucket's name. A name holding a dot (.) cannot connect: its host's certificate does not match it." },
+  { name: 'bucket', title: 'Bucket', help: "The bucket's name. A name holding a dot (.) cannot connect: its host's certificate does not match it. Nor can a directory bucket (S3 Express One Zone)." },
   { name: 'accessKeyId', title: 'Access key ID', help: 'The access key ID of an IAM user made for this app alone.' },
   { name: 'secretAccessKey', title: 'Secret access key', secret: true,
-    help: "Its secret access key. Give that IAM user a policy that allows s3:ListBucket on this bucket and nothing else: the app only lists the bucket's objects, and that permission does not open them. A key with s3:GetObject can download them, and your account's root user has complete access to every bucket and setting, so never use its key." }],
+    help: "Its secret access key. Give that IAM user a policy that allows s3:ListBucket on this bucket and nothing else: the app only lists the bucket's objects, and that permission does not open them. A key with s3:GetObject can download them, and your account's root user has complete access to every bucket and setting, so never use its key. AWS advises a role, not an IAM user's key, for another company's service; replace this key when needed." }],
   auth: [{ kind: 'key', send: { sigv4: { accessKey: '{accessKeyId}', region: '{region}', service: 's3' } } }],
   http: { baseUrl: 'https://{bucket}.s3.{region}.amazonaws.com', host: [
     '*.s3.us-east-2.amazonaws.com', '*.s3.us-east-1.amazonaws.com', '*.s3.us-west-1.amazonaws.com',
@@ -36,6 +36,7 @@ export const amazons3 = defineProvider({
     '*.s3.sa-east-1.amazonaws.com', '*.s3.us-gov-east-1.amazonaws.com', '*.s3.us-gov-west-1.amazonaws.com'],
   xml: true, retry: {} },
   identify: { request: { path: '/', query: { 'list-type': '2', 'max-keys': '1' } } },
+  errors: { detail: 'Error.Code' },
   paging: { token: { kind: 'cursor', next: 'ListBucketResult.NextContinuationToken', send: { query: 'continuation-token' } } },
   operations: {
     'objects.list': { docs: ref, path: '/', paging: 'token', records: 'ListBucketResult.Contents',
