@@ -22,21 +22,20 @@ export const googlecloudstorage = defineProvider({
   errors: { detail: 'error.errors.0.reason' },
   // `sub` is "unique among all Google Accounts and never reused"; the address may change.
   identify: { request: { base: 'userinfo', path: '/userinfo' }, id: 'sub', name: 'email' },
-  // Each list answers one page, its token an ordinary parameter: "Note that the next page may be empty.", and no page
-  // says an empty page carries `items`.
+  // "If this is the last page of results, then no continuation token is returned."
+  paging: { pageToken: { kind: 'cursor', next: 'nextPageToken', send: { query: 'pageToken' } } },
+  // Each list walks its pages: "Note that the next page may be empty.", and no page says an empty page carries `items`.
   operations: {
-    'buckets.list': { docs: `${ref}/buckets/list`, path: '/b',
+    'buckets.list': { docs: `${ref}/buckets/list`, path: '/b', paging: 'pageToken', records: 'items',
       params: { project: { in: 'query', type: 'string', required: true, description: 'The id of the project whose buckets are listed.' },
         prefix: { in: 'query', type: 'string', description: 'Only buckets whose names begin with this prefix.' },
-        maxResults: { in: 'query', type: 'integer', description: 'At most this many buckets a page.' },
-        pageToken: { in: 'query', type: 'string', description: 'The last answer\'s `nextPageToken`, for the next page.' } },
+        maxResults: { in: 'query', type: 'integer', description: 'At most this many buckets a page.' } },
       result: { 'items?': [{ id: 'string', 'name?': 'string', 'location?': 'string', 'storageClass?': 'string', 'timeCreated?': 'string',
         'updated?': 'string' }], 'nextPageToken?': 'string' } },
-    'objects.list': { docs: `${ref}/objects/list`, path: '/b/{bucket}/o',
+    'objects.list': { docs: `${ref}/objects/list`, path: '/b/{bucket}/o', paging: 'pageToken', records: 'items',
       params: { ...bucket, prefix: { in: 'query', type: 'string', description: 'Only objects whose names begin with this prefix.' },
         delimiter: { in: 'query', type: 'string', description: 'With `/`, a directory-like listing: deeper names are left out, their prefixes in `prefixes`.' },
-        maxResults: { in: 'query', type: 'integer', description: 'At most this many entries a page.' },
-        pageToken: { in: 'query', type: 'string', description: 'The last answer\'s `nextPageToken`, for the next page.' } },
+        maxResults: { in: 'query', type: 'integer', description: 'At most this many entries a page.' } },
       result: { 'items?': [object], 'prefixes?': ['string'], 'nextPageToken?': 'string' } },
     'objects.get': { docs: `${ref}/objects/get`, path: '/b/{bucket}/o/{object}', params: named, result: object },
     'objects.download': { docs: `${ref}/objects/get`, path: '/b/{bucket}/o/{object}',
