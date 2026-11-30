@@ -19,7 +19,7 @@ export const amazons3 = defineProvider({
   { name: 'bucket', title: 'Bucket', help: "The bucket's name. A name holding a dot (.) cannot connect: its host's certificate does not match it. Nor can a directory bucket (S3 Express One Zone). Nor can an older bucket whose name holds a capital letter or an underscore." },
   { name: 'accessKeyId', title: 'Access key ID', help: 'The access key ID of an IAM user made for this app alone.' },
   { name: 'secretAccessKey', title: 'Secret access key', secret: true,
-    help: "Its secret access key. Give that IAM user a policy that allows s3:ListBucket on this bucket and nothing else: the app only lists the bucket's objects, and that permission does not open them. A key with s3:GetObject can download them, and your account's root user has complete access to every bucket and setting, so never use its key. AWS advises a role, not an IAM user's key, for another company's service; replace this key when needed." }],
+    help: "Its secret access key. Give that IAM user a policy that allows s3:ListBucket on this bucket and nothing else: the app lists the bucket's objects, and that permission does not open them. Reading an object's metadata (objects.get) also needs s3:GetObject on the bucket's objects, and is refused without it. s3:GetObject also lets the key download every object in the bucket, read an object's attributes, the parts of a multipart upload and its torrent file, query an object's contents with SQL, and sign links that let anyone download an object for a while. Your account's root user has complete access to every bucket and setting, so never use its key. AWS advises a role, not an IAM user's key, for another company's service; replace this key when needed." }],
   auth: [{ kind: 'key', send: { sigv4: { accessKey: '{accessKeyId}', region: '{region}', service: 's3' } } }],
   http: { baseUrl: 'https://{bucket}.s3.{region}.amazonaws.com', host: [
     '*.s3.us-east-2.amazonaws.com', '*.s3.us-east-1.amazonaws.com', '*.s3.us-west-1.amazonaws.com',
@@ -43,7 +43,14 @@ export const amazons3 = defineProvider({
       params: { 'list-type': { in: 'query', type: '2', required: true, description: 'ListObjectsV2.' },
         prefix: { in: 'query', type: 'string', description: 'Only objects whose key begins with this prefix.' },
         'max-keys': { in: 'query', type: 'integer', description: 'At most 1,000 objects a page.' } },
-      result: { ListBucketResult: { Contents: [{ Key: 'string', 'LastModified?': 'string', 'ETag?': 'string', 'Size?': 'string',
+      result: { ListBucketResult: { Contents: [{ Key: 'string', 'LastModified?': 'string', 'ETag?': 'string', 'Size?': 'integer',
         'StorageClass?': 'string' }], 'NextContinuationToken?': 'string' } } },
+    // HeadObject: "identical to the GET response except that there is no response body"; a key that can list the bucket
+    // gets 404 for a missing object. `x-amz-meta-*` and checksums left out. What s3:GetObject allows, and its links:
+    // https://docs.aws.amazon.com/AmazonS3/latest/userguide/using-with-s3-policy-actions.html
+    // https://docs.aws.amazon.com/AmazonS3/latest/userguide/ShareObjectPreSignedURL.html
+    'objects.get': { docs: 'https://docs.aws.amazon.com/AmazonS3/latest/API/API_HeadObject.html', method: 'HEAD', path: '/{key}', notFound: 'null',
+      params: { key: { in: 'path', type: 'string', required: true, segments: true, description: "The object's key, each `/` in it kept." } },
+      result: { 'content-length': 'integer', 'content-type?': 'string', 'etag?': 'string', 'last-modified?': 'string' } },
   },
 });
