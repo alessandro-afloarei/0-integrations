@@ -1,7 +1,7 @@
 # Providers
 
-Generated from `src/catalogue/` by `pnpm providers`: do not edit. 291 providers: 291 declared, 0 recorded;
-1600 typed operations; webhooks: basic 6, ed25519 1, hmac 92, standard 13, token 13. What waits is in the [waiting list](waiting-list.md).
+Generated from `src/catalogue/` by `pnpm providers`: do not edit. 295 providers: 295 declared, 0 recorded;
+1617 typed operations; webhooks: basic 6, ed25519 1, hmac 92, standard 14, token 14. What waits is in the [waiting list](waiting-list.md).
 
 | Provider | Categories | Sign-in | Operations | Webhook | Tier |
 |---|---|---|---|---|---|
@@ -248,11 +248,14 @@ Generated from `src/catalogue/` by `pnpm providers`: do not edit. 291 providers:
 | [Shortcut](https://developer.shortcut.com/api/rest/v3#Authentication) | tasks | key | stories.search, stories.get, stories.create, stories.update, workflows.list | hmac | declared |
 | [Slack](https://docs.slack.dev/authentication/installing-with-oauth) | chat | OAuth 2 | — | hmac | declared |
 | [Slite](https://developers.slite.com/docs/getting-started) | docs | key | notes.list, notes.get, notes.create, notes.update | — | declared |
+| [Smartlead](https://helpcenter.smartlead.ai/en/articles/68-how-to-get-started-with-the-smartlead-api) | sales | key | — | standard | declared |
 | [SmartRecruiters](https://developers.smartrecruiters.com/docs/authentication) | hr | key, token | candidates.list, candidates.get, jobs.list, jobs.get, hiringProcesses.list, users.list | token | declared |
 | [Smartsheet](https://developers.smartsheet.com/api/smartsheet/guides/basics/authentication.md) | tasks | key | rows.list, rows.get, rows.create, rows.update, sheets.list | — | declared |
+| [Snov.io](https://snov.io/api#Authentification) | sales | token | campaigns.list, lists.list, prospects.list, prospects.get, prospects.create, people.get | — | declared |
 | [Spendesk](https://developer.spendesk.com/reference/how-to-authenticate) | finance | OAuth 2, token | users.list, suppliers.list, suppliers.get | — | declared |
 | [Sprout Social](https://api.sproutsocial.com/docs/#accessing-the-apis) | marketing | key, token | profiles.list, publishingPosts.get, publishingPosts.create | — | declared |
 | [Square](https://developer.squareup.com/docs/oauth-api/overview) | finance | OAuth 2, key | customers.list, customers.get, customers.create, customers.update, invoices.list, invoices.get, payments.list, payments.get, subscriptions.search, subscriptions.get, items.list | hmac | declared |
+| [Streak](https://streak.readme.io/docs/authentication) | crm | key | contacts.search, contacts.get, contacts.create, contacts.update, boxes.list, pipelines.list, teams.list | token | declared |
 | [Stripe](https://docs.stripe.com/api/authentication) | finance | key | customers.list, customers.get, customers.create, customers.update, invoices.list, invoices.get, invoices.create, charges.list, charges.get, subscriptions.list, subscriptions.get, products.list | hmac | declared |
 | [Supabase Storage](https://supabase.com/docs/guides/api/api-keys) | storage | key | buckets.list, buckets.create, objects.list, objects.create, objects.download | — | declared |
 | [SurveyMonkey](https://api.surveymonkey.com/v3/docs) | marketing | OAuth 2 | surveys.list, surveys.get, responses.list, responses.get | hmac | declared |
@@ -279,6 +282,7 @@ Generated from `src/catalogue/` by `pnpm providers`: do not edit. 291 providers:
 | [Webex](https://developer.webex.com/docs/authentication) | meetings | OAuth 2 | meetings.list, meetings.get, recordings.list, meetings.create | hmac | declared |
 | [Whereby](https://docs.whereby.com/getting-started/overview-of-whereby-embedded/initial-setup) | meetings | key | meetings.list, meetings.get, recordings.list, meetings.create | hmac | declared |
 | [Wistia](https://docs.wistia.com/docs/authenticating-with-oauth2) | storage | OAuth 2, key | medias.list, medias.get, folders.list | hmac | declared |
+| [Woodpecker](https://developers.woodpecker.co/docs/getting-started/authentication) | sales | key | campaigns.list, prospects.create, prospects.update, campaignProspects.create | — | declared |
 | [Workable](https://workable.readme.io/reference/generate-an-access-token) | hr | key | jobs.list, jobs.get, candidates.list, candidates.get, candidates.create, stages.list, members.list | — | declared |
 | [Workleap](https://docs.api.workleap.com/docs/getting-started.md) | hr | key | users.list, users.get, groups.list, goodVibes.list | — | declared |
 | [Wrike](https://developers.wrike.com/docs/oauth-20-authorization) | tasks | OAuth 2 | tasks.list, tasks.get, tasks.create, tasks.update, folders.list | — | declared |
