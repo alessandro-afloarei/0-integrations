@@ -137,9 +137,10 @@ const REPEAT_NAME = "`repeat` names `scope` and `redirect_uri`, each at most onc
 const REPEAT_SCOPE = "`repeat: ['scope']` beside a non-empty `scopes.default` and `scopes.requireGranted`: a refresh never names a scope the grant lacks";
 const OAUTH_SEND = "an OAuth 2 sign-in's `send` is a header or Basic: never `query`, which would put the token in a URL";
 const OWN_PARAM = `\`authorizeParams\` never names a parameter the engine sends (${ENGINE_PARAMS.join(', ')}): leave it out`;
+/** A line a person reads, a field's or an OAuth 2 sign-in's: words, of any length. */
+const help = z.string().regex(/\p{L}/u, "a field's help is a line a person reads: give it words, or leave it out").optional();
 const fields = z.array(z.strictObject({ name: z.string(), title: z.string().min(1, "a field's title says what to enter: give it words"),
-  secret: z.literal(true).optional(), default: z.string().optional(),
-  help: z.string().min(1, "a field's help is a line a person reads: give it words, or leave it out").optional(),
+  secret: z.literal(true).optional(), default: z.string().optional(), help,
   choices: z.array(z.string()).optional(), optional: z.literal(true).optional() })).optional();
 const identify = z.strictObject({ request: request.optional(), id: value.optional(), name: value.optional(),
   lowercase: z.literal(true).optional(),
@@ -159,7 +160,7 @@ const entrySchema = z.strictObject({
       json: z.literal(true, '`json` is `true` or left out').optional(), pkce: z.literal(false).optional(),
       clientAuth: z.enum(['basic', 'basicRaw', 'none'], CLIENT_AUTH).optional(), scopeSeparator: z.literal(',').optional(),
       authorizeParams: z.record(z.string(), z.string()).refine(params => !ENGINE_PARAMS.some(name => name in params), OWN_PARAM).optional(), tokenTypes: z.array(z.string()).optional(),
-      failed: when.optional(), reusesGrant: z.literal(true).optional(), send: z.custom(item => typeof item !== 'object' || item === null || !('query' in item), OAUTH_SEND).pipe(send).optional(),
+      failed: when.optional(), reusesGrant: z.literal(true).optional(), help, send: z.custom(item => typeof item !== 'object' || item === null || !('query' in item), OAUTH_SEND).pipe(send).optional(),
       repeat: z.array(z.enum(['scope', 'redirect_uri'], REPEAT_NAME)).refine(names => new Set(names).size === names.length, REPEAT_NAME).optional() })
       .refine(item => !(item.clientAuth === 'none' && item.pkce === false), PUBLIC_PKCE),
     z.strictObject({ kind: z.literal('token'), send: send.optional(), ...own, request: z.strictObject({ url: https,
@@ -1573,8 +1574,9 @@ test.each([[{ title: '' }, "a field's title says what to enter: give it words"],
     expect(entrySchema.safeParse(bad).error?.issues.map(issue => issue.message)).toEqual([message]);
   });
 
-test.each([[{ refreshUrl: 'http://k.test/refresh' }, 'refreshUrl', 'Invalid string: must start with "https://"'],
-  [{ json: false }, 'json', '`json` is `true` or left out']])(
+test.each<[Record<string, unknown>, string, string]>([[{ refreshUrl: 'http://k.test/refresh' }, 'refreshUrl', 'Invalid string: must start with "https://"'],
+  [{ json: false }, 'json', '`json` is `true` or left out'],
+  ...['', '  ', '…'].map((line): [Record<string, unknown>, string, string] => [{ help: line }, 'help', "a field's help is a line a person reads: give it words, or leave it out"])])(
   'an oauth2 sign-in with %j fails the schema, with what to fix', (part, key, message) => {
     const bad = { ...oauth2, scopes: { default: [] }, auth: [{ ...oauth2.auth[0], ...part }] };
     expect(entrySchema.safeParse(bad).error?.issues.map(issue => [issue.path.at(-1), issue.message])).toEqual([[key, message]]);
@@ -1599,6 +1601,11 @@ test.each([{ query: { access_token: '{token}' } }, { basic: ['{token}', ''], que
   { header: 'x-token', value: 'T {token}', query: { access_token: '{token}' } }])("an OAuth 2 `send` %j fails the schema, with what to fix", send => {
   const bad = { ...oauth2, scopes: { default: [] }, auth: [{ ...oauth2.auth[0], send }] };
   expect(entrySchema.safeParse(bad).error?.issues.map(issue => issue.message)).toEqual([OAUTH_SEND]);
+});
+
+test('an oauth2 sign-in with a help line passes the schema and every rule', () => {
+  const helped = { ...oauth2, scopes: { default: [] }, auth: [{ ...oauth2.auth[0], help: 'Only an admin can approve it.' }] } as const;
+  expect([entrySchema.safeParse(helped).error, broken(defineProvider(helped))]).toEqual([undefined, []]);
 });
 
 test.each(['basic', 'basicRaw', 'none'])('clientAuth %o passes the schema', value => {

@@ -1727,3 +1727,22 @@ describe("the fake and the app's own key (`{appKey}`)", () => {
     await expect(finishConnect(minted, { secret: { syncToken: 'k' }, appKey: 'other', fetch: token.fetch })).rejects.toMatchObject({ code: 'rejected' });
   });
 });
+
+describe("an OAuth 2 sign-in's `help`", () => {
+  test('reaches the entry as declared, and no request: a connect, a refresh and a call on the fake send none of it', async () => {
+    const help = 'Only an account\'s Managers and Owners can authorize it.';
+    const helped = defineProvider({ id: 'helped', name: 'Helped', scopes: { default: [] },
+      auth: [{ kind: 'oauth2', authorizeUrl: 'https://auth.helped.test/authorize', tokenUrl: 'https://auth.helped.test/token', help }],
+      http: { baseUrl: 'https://api.helped.test' }, identify: { request: { path: '/me' }, id: 'id' }, operations: { 'items.get': { path: '/items', result: { id: 'string' } } } });
+    expect((JSON.parse(JSON.stringify(helped)) as Entry).auth[0]).toMatchObject({ help });
+    const { fetch, calls } = fakeFetch(fakeProvider(helped, { key: 'k' }));
+    const start = await startConnect(helped, { clientId: 'kit-client', redirectUri: 'https://app.test/cb', state: 's' });
+    const back = new URL((await fetch(start.url, { redirect: 'manual' })).headers.get('location') ?? '');
+    const app = { clientId: 'kit-client', clientSecret: 'kit-secret' };
+    await finishConnect(helped, { client: app, code: back.searchParams.get('code') ?? '', redirectUri: 'https://app.test/cb', codeVerifier: start.codeVerifier, fetch,
+      onRevokeFailed: () => undefined });
+    await refreshGrant(helped, app, 'kit-refresh', { fetch });
+    await client(helped, { token: 'k', fetch }).items.get();
+    expect([calls.length, JSON.stringify(calls).includes('Managers'), start.url.includes('Managers')]).toEqual([5, false, false]);
+  });
+});

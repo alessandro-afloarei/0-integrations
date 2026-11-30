@@ -47,8 +47,9 @@ one takes five steps:
    `fields`, `http.baseUrl` and `host`, `identify` and `save` when they differ from OAuth 2's (Outline's key on a host the
    person types; [sign-in alternatives](docs/design/entries-and-engine.md#sign-in-alternatives)). An OAuth 2 whose
    client the provider issues only after a partner review is declared when its public pages document the whole flow
-   (authorize and token URLs, scopes, refresh), its leading comment naming the review (an OAuth 2 sign-in has no
-   `help`); a URL or scope given only after onboarding is left out, and the provider waits or declares its key alone.
+   (authorize and token URLs, scopes, refresh), its leading comment naming the review (its `help`, a line the person
+   reads before consenting, says what the grant reaches beyond the entry or who may authorize, never the developer's
+   notes); a URL or scope given only after onboarding is left out, and the provider waits or declares its key alone.
    The key is then the second sign-in, its field's `help` saying "for your own account" where the page says so.
    Start from the entry of the same sign-ins: a key, `src/catalogue/serpapi.ts`; OAuth 2 and a key,
    `src/catalogue/linear.ts`; an OAuth 2 grant alone, `src/catalogue/microsoft.ts` (drop the skeleton's secret field:

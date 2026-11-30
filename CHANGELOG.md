@@ -4,6 +4,7 @@
 
 Nothing here is released yet.
 
+- New: an OAuth 2 sign-in may carry a `help` line for the person consenting.
 - New: `{appKey}`, the app's own key a provider requires on every call, passed as `appKey` and never kept with a
   connection. Visma e-conomic connects.
 - New: a key sign-in may sign every request with AWS Signature Version 4 (`send: { sigv4 }`). A signed request carries

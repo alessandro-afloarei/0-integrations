@@ -416,7 +416,7 @@ type Auth =
   | { kind: 'key'; send?: Send }
   | { kind: 'oauth2'; authorizeUrl: string; tokenUrl: string; refreshUrl?: string; json?: true; pkce?: false;
       clientAuth?: 'basic' | 'basicRaw' | 'none'; scopeSeparator?: ','; authorizeParams?: Record<string, string>;
-      tokenTypes?: readonly string[]; failed?: When; reusesGrant?: true;
+      tokenTypes?: readonly string[]; failed?: When; reusesGrant?: true; help?: string;
       send?: Exclude<Send, { query: unknown } | { sigv4: unknown }>; repeat?: readonly ('scope' | 'redirect_uri')[] }
   | { kind: 'token'; request: TokenRequest; send?: Exclude<Send, { sigv4: unknown }> };
 
@@ -443,6 +443,9 @@ type TokenRequest = { url: Template; body: Record<string, Template>; json?: true
 - The client id is public (every authorize URL hands it to the person's browser); a header carries it to the
   provider's own origin only, with the credential. The code exchange, the refresh and an RFC 7009 revoke never carry
   the entry's `http.headers`.
+- `help` on an OAuth 2 sign-in is a line a person reads before consenting: what the grant reaches beyond what the entry
+  declares, or who may authorize. It is plain text, never a template, never sent; it reaches the catalogue JSON as
+  declared. The developer's notes stay in the leading comment. A key or token sign-in's line is its field's `help`.
 - The app's own key (`{appKey}`, under "Two small languages") is taken as `appKey` by `client`, `finishConnect`,
   `tokenSource` and `revokeGrant`, required exactly where the entry's templates name it, as `clientId` is; never read
   on an entry that names none. `startConnect` takes none: its checks fill a stand-in.
@@ -1274,7 +1277,7 @@ it; its own fields, base and `identify` when they differ from OAuth 2's), then a
 after the key, where the provider documents both. An OAuth 2 sign-in whose client the provider issues only after a
 partner review is declared when the provider's public pages document the whole flow (the authorize and token URLs,
 the scopes, how a token is refreshed): the entry's leading comment says the provider issues the client after its
-partner review, as a paid-only API names its plan (an OAuth 2 sign-in has no `help`). A URL or a scope given only after
+partner review, as a paid-only API names its plan. A URL or a scope given only after
 onboarding is not declared: the provider then waits, or declares its key alone where its pages do not bar the key for
 apps that serve other people. The key is the second sign-in, its field's help saying it is for your own account where
 the page says so.
