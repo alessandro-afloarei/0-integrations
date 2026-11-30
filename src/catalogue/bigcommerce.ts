@@ -1,9 +1,9 @@
 import { defineProvider } from '../catalogue.js';
 
 /** BigCommerce: a store-level API account's token, which its pages name for a manual connection between a third-party
- * app and a store (an app's OAuth 2 starts from the store's install). Orders also carry `billing_address`, `ip_address`,
- * `geoip_country` and `customer_message`; the entry declares none. A webhook sends headers the subscriber names: none.
- * 429 and its wait: https://docs.bigcommerce.com/developer/docs/overview/api-fundamentals/rate-limits */
+ * app and a store (an app's OAuth 2 starts from the store's install). Orders also carry `billing_address`,
+ * `ip_address`, `geoip_country` and `customer_message`; the entry declares none. A webhook sends headers the subscriber
+ * names: none. 429 and its wait: https://docs.bigcommerce.com/developer/docs/overview/api-fundamentals/rate-limits */
 const product = { id: 'integer', 'name?': 'string', 'sku?': 'string', 'price?': 'number', 'is_visible?': 'boolean',
   'date_created?': 'string', 'date_modified?': 'string' } as const;
 const order = { id: 'integer', 'status?': 'string', 'status_id?': 'integer', 'payment_status?': 'string', 'currency_code?': 'string',
@@ -18,13 +18,14 @@ export const bigcommerce = defineProvider({
   categories: ['ecommerce'],
   fields: [{ name: 'storeHash', title: 'Store hash', help: 'The part after /stores/ in your API account\'s API path: abc123 for https://api.bigcommerce.com/stores/abc123/.' },
     { name: 'accessToken', title: 'Access token', secret: true,
-      help: 'Create a store-level API account under Settings, Store-level API accounts, with the read-only Products, Orders, Customers and Information & Settings scopes; its scopes cannot be changed later. Every account also has the default scope, which creates and deletes webhooks. The token does not expire: delete the API account to end it.' }],
+      help: 'Create a store-level API account under Settings, Store-level API accounts, with the read-only Products, Orders, Customers and Information & Settings scopes; its scopes cannot be changed later. Every account also has the default scope, which reaches the store\'s webhooks and has no read-only form, and Metafields Access, standard by default, which creates and manages the account\'s own metafields. The token does not expire: delete the API account to end it.' }],
   auth: [{ kind: 'key', send: { header: 'x-auth-token' } }],
   http: { baseUrl: 'https://api.bigcommerce.com/stores/{storeHash}', headers: { accept: 'application/json' },
     retry: { wait: { header: 'x-rate-limit-time-reset-ms', unit: 'ms' } } },
   // `id` is the store hash, the store's own.
   identify: { request: { path: '/v2/store' }, id: 'id', name: 'name' },
-  // V3 lists count their pages; V2 orders start at page 1, a bare list: https://docs.bigcommerce.com/developer/api-reference/rest/overview
+  // V3 lists count their pages; V2 orders start at page 1, a bare list:
+  // https://docs.bigcommerce.com/developer/api-reference/rest/overview
   paging: { v3: { kind: 'page', send: { query: 'page' }, list: 'data', total: { pages: 'meta.pagination.total_pages' } },
     v2: { kind: 'page', send: { query: 'page' } } },
   operations: {
