@@ -165,7 +165,9 @@ function operationRequest(id: string, op: Operation, args: Given, signal: AbortS
 /** The client of an entry: its operations, nested by id, and `json`, `request` and `paginate` for raw calls. A wrong
  * entry throws here, as the table test refuses one of this library's; a wrong argument throws when it is called. */
 export function client<const E extends Entry>(entry: E, options: ClientOptions & ClientIdOption<E>): Client<E> {
-  const { values, baseUrl, headers, minIntervalMs, beforeRequest, fetch } = options; // each option read once
+  const { values, baseUrl, headers, minIntervalMs, beforeRequest, fetch, timeoutMs } = options; // each option read once
+  // A whole number of milliseconds a timer can wait.
+  if (timeoutMs !== undefined && !(Number.isSafeInteger(timeoutMs) && timeoutMs >= 1 && timeoutMs <= 2_147_483_647)) refuse('timeout_invalid');
   checkHosts(entry, values); // before the client id and the token are read
   const operations = Object.entries(entry.operations ?? {});
   const clash = clashing(operations.map(([id]) => id));
@@ -184,7 +186,7 @@ export function client<const E extends Entry>(entry: E, options: ClientOptions &
     if (op.noContent !== undefined && (!isRead(op) || op.result === undefined || op.result === 'bytes')) refuse(`no_content_unplaced: ${id}`);
   }
   const { clientId, token } = options;
-  const http = createClient(entry, { values, clientId, baseUrl, headers, minIntervalMs, beforeRequest,
+  const http = createClient(entry, { values, clientId, baseUrl, headers, minIntervalMs, timeoutMs, beforeRequest,
     token: typeof token === 'function' ? token : () => Promise.resolve(token ?? ''), fetch: fetch ?? defaultFetch(entry), foreignFetch: fetch });
   const xml = entry.http.xml === true;
   const signed = signsEach(entry);

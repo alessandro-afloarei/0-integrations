@@ -480,6 +480,8 @@ export type HttpOptions = {
   /** The app's OAuth client id, for an `http.headers` value naming `{clientId}` (Deel's `x-client-id`). */
   clientId?: string | undefined;
   baseUrl?: string | undefined; headers?: Readonly<Record<string, string>> | undefined; minIntervalMs?: number | undefined;
+  /** Each attempt's timeout, over the entry's (`client()` checks it: a whole number from 1 to 2,147,483,647). */
+  timeoutMs?: number | undefined;
   /** The fetch a download's redirect to another origin is sent with: the app's own, else the address guard. */
   foreignFetch?: typeof fetch | undefined;
   /** Runs once per call, before anything is sent (an app's metering); what it throws reaches the caller unchanged. */
@@ -504,7 +506,7 @@ export function createClient(entry: Entry, input: HttpOptions, beforeSave = fals
   /** An answer `retry.unless` names: reported as it is, never sent again. */
   const stops = (answer: { status: number; headers: Headers; body: unknown }) =>
     unless.some(rule => holds(rule, { ...answer, code: codeOf(entry.errors, answer.body) }));
-  const timeoutMs = entry.http.timeoutMs ?? 30_000;
+  const timeoutMs = input.timeoutMs ?? entry.http.timeoutMs ?? 30_000;
   const minIntervalMs = input.minIntervalMs ?? entry.http.minIntervalMs ?? 0;
   let nextSend = 0;
   let cachedToken: Promise<string> | undefined;

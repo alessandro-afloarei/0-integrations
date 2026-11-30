@@ -129,6 +129,7 @@ const pathPrefix = z.string().regex(/^\/(?:.*\/)?$/u, '`pathPrefix` is a whole d
 const PAGING_PLACED = 'a GraphQL operation paged only on a shape whose `send` is `variables`, and a path operation never on one';
 const ONE_OF_EACH = 'at most one sign-in of each kind in `auth`: an app picks one by its kind';
 const DELIVERY_SIGNED = 'no header `deliveryId` on a signed webhook (`hmac`, `ed25519`): its signature does not cover a header, so a replay renames it; read the id from the body';
+const TIMEOUT_MAX = '`http.timeoutMs` is at most 2,147,483,647: the longest wait a timer holds';
 const RETRY_UNLESS = '`retry.unless` lists one or more conditions, each stating a part: an empty one would hold for every answer and stop every retry';
 const KEY_THEN_TOKEN = 'the `key` sign-in before the `token` one: the recorder records the first that is not OAuth 2, the key a person pastes';
 const OAUTH_FIRST = 'OAuth 2 first, then the key or token: an entry used whole is its first sign-in, the one providers ask apps for other people to use';
@@ -181,7 +182,7 @@ const entrySchema = z.strictObject({
       token: z.enum(['access', 'refresh']), body: z.record(z.string(), z.string()), json: z.literal(true).optional(),
       basic: z.tuple([template, template]).optional() }), goneErrors: z.array(z.string()).optional() })]).optional(),
   http: z.strictObject({ baseUrl: https, host: hostPatterns, bases: z.record(z.string(), https).optional(), headers: z.record(headerName, template.regex(/^\P{Cc}*$/u, 'an `http.headers` value holds no control character'), { error: issue => (issue.code === 'invalid_key' ? headerMessage : undefined) }).optional(),
-    timeoutMs: z.number().int().positive().optional(), minIntervalMs: z.number().int().nonnegative().optional(), xml: z.literal(true).optional(),
+    timeoutMs: z.number().int().positive().max(2_147_483_647, TIMEOUT_MAX).optional(), minIntervalMs: z.number().int().nonnegative().optional(), xml: z.literal(true).optional(),
     retry: z.strictObject({ limit: z.number().int().nonnegative().optional(), maxWaitMs: z.number().int().nonnegative().optional(),
       defaultWaitMs: z.number().int().nonnegative().optional(), onlyStated: z.literal(true).optional(), wait: wait.optional(),
       unless: z.array(when.refine(item => Object.keys(item).length > 0, RETRY_UNLESS)).min(1, RETRY_UNLESS).optional() }).optional(),
@@ -1585,6 +1586,10 @@ test.each([[{ refreshUrl: 'http://k.test/refresh' }, 'refreshUrl', 'Invalid stri
     const bad = { ...oauth2, scopes: { default: [] }, auth: [{ ...oauth2.auth[0], ...part }] };
     expect(entrySchema.safeParse(bad).error?.issues.map(issue => [issue.path.at(-1), issue.message])).toEqual([[key, message]]);
   });
+
+test.each([2 ** 31, 2 ** 40])('an `http.timeoutMs` of %i fails the schema, with what to fix: past the longest wait a timer holds', timeoutMs => {
+  expect(entrySchema.safeParse({ ...key, auth: [{ kind: 'key' }], fields: [secret], http: { ...key.http, timeoutMs } }).error?.issues.map(issue => issue.message)).toEqual([TIMEOUT_MAX]);
+});
 
 test.each(['post', {}, true])('clientAuth %o fails the schema, with what to fix', value => {
   const bad = { ...oauth2, scopes: { default: [] }, auth: [{ ...oauth2.auth[0], clientAuth: value }] };

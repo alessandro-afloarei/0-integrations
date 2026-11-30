@@ -1,5 +1,5 @@
 // Real waits, measured at the world: a timeout, an abort, a stated wait, one past the cap; and pacing, on the engine's clock.
-import type { IncomingMessage } from 'node:http';
+import type { IncomingMessage, ServerResponse } from 'node:http';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { defineProvider, type Http } from '0-integrations/catalogue';
 import { client } from '0-integrations/client';
@@ -25,6 +25,24 @@ test('an answer held past `timeoutMs` is `unavailable`, sent once, its socket cl
   await expect(client(mech({ timeoutMs: 100 }), { token: 'k', fetch: world.fetch }).json('/slow')).rejects.toMatchObject({ code: 'unavailable' });
   await socketClosed();
   expect([performance.now() - started >= 90, world.seen.length]).toEqual([true, 1]);
+});
+
+test("a client's own `timeoutMs` outlasts its entry's: an upload whose answer is held until a client on the entry's timeout gave up is answered", async () => {
+  const uploading = defineProvider({ ...mech({ timeoutMs: 100 }), operations: { 'objects.create': { method: 'POST', kind: 'write', path: '/object/{path}',
+    result: { Key: 'string' }, params: { path: { in: 'path', type: 'string', required: true }, file: { in: 'body', type: 'bytes', required: true } } } } });
+  let patient: ServerResponse | undefined;
+  let arrived: () => void = () => undefined;
+  const patientArrived = new Promise<void>(resolve => { arrived = resolve; });
+  const hold = (request: IncomingMessage, response: ServerResponse) => { if (request.url?.endsWith('/patient.bin') === true) { patient = response; arrived(); } };
+  world.script(any, hold, hold);
+  const file = new Blob(['kit-bytes']);
+  const call = client(uploading, { token: 'k', fetch: world.fetch, timeoutMs: 60_000 }).objects.create({ path: 'patient.bin', file });
+  // The same upload on the entry's own timeout ends first; only then, and once it has arrived, is the other answered.
+  await expect(client(uploading, { token: 'k', fetch: world.fetch }).objects.create({ path: 'bounded.bin', file })).rejects.toMatchObject({ code: 'unavailable' });
+  await patientArrived;
+  patient?.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ Key: 'patient.bin' }));
+  await expect(call).resolves.toEqual({ Key: 'patient.bin' });
+  expect(world.seen.find(seen => seen.url.endsWith('/patient.bin'))?.bytes).toEqual(new TextEncoder().encode('kit-bytes'));
 });
 
 test("a caller's abort closes the socket", async () => {

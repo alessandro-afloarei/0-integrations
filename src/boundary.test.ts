@@ -415,6 +415,8 @@ const cases: Case[] = [
   { name: "a signed HEAD read, with the app's content-length", run: async w => (built(w, signedHead, { values: signedValues, headers: { 'content-length': '5' } }) as unknown as ReturnType<typeof client<typeof signedHead>>)
     .objects.get(w.wrap({ key: 'a' }, 'args')) },
   { name: 'startConnect of a signed entry whose values are read through a getter', run: async w => (startConnect as (entry: Entry, options: unknown) => Promise<unknown>)(signed, w.wrap({ get values() { return signedValues; } }, 'input')), quiet: true },
+  ...[0, -1, 1.5, Number.NaN, Number.POSITIVE_INFINITY, 2 ** 31, '30000'].map((timeoutMs): Case => ({ name: `a client built with timeoutMs ${typeof timeoutMs === 'string' ? `'${timeoutMs}'` : String(timeoutMs)}`,
+    run: w => client(keyed, w.wrap({ token: w.token, fetch: w.fetch, clientId: 'c', values: { region: 'eu' }, timeoutMs }, 'options') as never), refused: /^timeout_invalid$/u })),
 ];
 
 describe('every public entry point takes its caller\'s options apart once, at its top', () => {
@@ -431,6 +433,26 @@ describe('every public entry point takes its caller\'s options apart once, at it
       expect('error' in outcome ? outcome.error : 'resolved').toMatch(refused);
       expect({ secrets, requests }).toEqual({ secrets: allowed, requests: 0 });
     }
+  });
+});
+
+describe("a client's own `timeoutMs`", () => {
+  it.each([0, -1, 1.5, Number.NaN, Number.POSITIVE_INFINITY, 2 ** 31, '30000'])('hostile: %o is timeout_invalid when the client is built, refused with zero client id and token reads and zero requests', timeoutMs => {
+    const reads = { clientId: 0, token: 0, requests: 0 };
+    const options = { get clientId() { reads.clientId += 1; return 'c'; }, get token() { reads.token += 1; return 'k'; }, values: { region: 'eu' }, timeoutMs,
+      fetch: () => { reads.requests += 1; return Promise.resolve(Response.json({})); } };
+    expect(() => client(keyed, options as never)).toThrow(new TypeError('timeout_invalid'));
+    expect(reads).toEqual({ clientId: 0, token: 0, requests: 0 });
+  });
+
+  it('a getter answering 1 then 10⁹ is read once, and the 1 ms it checked is what each attempt waits: one read, one request, unavailable', async () => {
+    let reads = 0;
+    let requests = 0;
+    // An answer that never comes: only the timeout the client uses ends the call.
+    const fetch = (input: Request) => { requests += 1; return new Promise<Response>((_resolve, reject) => { input.signal.addEventListener('abort', () => { reject(new Error('aborted')); }); }); };
+    const api = client(keyed, { token: 'k', fetch: fetch as typeof globalThis.fetch, values: { region: 'eu' }, get timeoutMs() { reads += 1; return reads === 1 ? 1 : 1e9; } });
+    await expect(api.request('/a')).rejects.toMatchObject({ code: 'unavailable' });
+    expect({ reads, requests }).toEqual({ reads: 1, requests: 1 });
   });
 });
 
