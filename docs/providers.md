@@ -1,13 +1,14 @@
 # Providers
 
-Generated from `src/catalogue/` by `pnpm providers`: do not edit. 312 providers: 312 declared, 0 recorded;
-1717 typed operations; webhooks: basic 7, ed25519 1, hmac 98, standard 13, token 13. What waits is in the [waiting list](waiting-list.md).
+Generated from `src/catalogue/` by `pnpm providers`: do not edit. 317 providers: 317 declared, 0 recorded;
+1740 typed operations; webhooks: basic 7, ed25519 1, hmac 101, standard 14, token 13. What waits is in the [waiting list](waiting-list.md).
 
 | Provider | Categories | Sign-in | Operations | Webhook | Tier |
 |---|---|---|---|---|---|
 | [ActiveCampaign](https://developers.activecampaign.com/reference/authentication) | marketing | key | lists.list, contacts.list, contacts.get, contacts.create, contacts.update, subscriptions.create, campaigns.list, campaigns.get | — | declared |
 | [Acuity Scheduling](https://developers.acuityscheduling.com/docs/oauth2) | calendar | OAuth 2, key | appointmentTypes.list, appointments.list, appointments.get, appointments.create | hmac | declared |
 | [Affinity](https://developer.affinity.co/pages/external-api-v2/authentication) | crm | key | persons.list, persons.get, persons.create, persons.update, companies.list, opportunities.list | — | declared |
+| [AfterShip](https://www.aftership.com/docs/tracking/quickstart/authentication) | ecommerce | OAuth 2, key | trackings.list, trackings.get, couriers.list | hmac | declared |
 | [AgentMail](https://agentmail.to/docs/api-reference/auth/me) | mail | key | messages.list, messages.get, inboxes.list, drafts.create, messages.create | standard | declared |
 | [Agile CRM](https://github.com/agilecrm/rest-api#authentication-) | crm | key | contacts.list, contacts.search, contacts.get, contacts.create, contacts.update, companies.list, deals.list | — | declared |
 | [Aircall](https://developers.aircall.io/api-references) | phone | key | calls.transcript | — | declared |
@@ -176,6 +177,7 @@ Generated from `src/catalogue/` by `pnpm providers`: do not edit. 312 providers:
 | [Linear](https://linear.app/developers/graphql#authentication) | tasks | OAuth 2, key | issues.list, issues.get, issues.create, issues.update, teams.list | hmac | declared |
 | [Akamai Object Storage](https://techdocs.akamai.com/linode-api/reference/get-started) | storage | OAuth 2, key | buckets.list, objects.list | — | declared |
 | [LiveAgent](https://support.liveagent.com/741982-API-key) | support | key | tickets.list, tickets.get, tickets.create, messages.list, contacts.list | — | declared |
+| [Loop Returns](https://docs.loopreturns.com/api-reference/authentication.md) | ecommerce | key | returns.list, returns.get | hmac | declared |
 | [Loops](https://loops.so/docs/api-reference/intro) | marketing | key | lists.list, contacts.get, contacts.create, contacts.update, campaigns.list, campaigns.get, campaigns.create, events.create | standard | declared |
 | [Lusha](https://docs.lusha.com/authentication) | sales | key | — | — | declared |
 | [Mailchimp](https://mailchimp.com/developer/marketing/api-concepts/authentication/) | marketing | OAuth 2, key | lists.list, members.list, members.get, members.create, members.update, campaigns.list, campaigns.get, campaigns.create | hmac | declared |
@@ -224,6 +226,7 @@ Generated from `src/catalogue/` by `pnpm providers`: do not edit. 312 providers:
 | [Postmark](https://postmarkapp.com/developer/api/overview) | mail | key | messages.list, messages.get, messages.create | basic | declared |
 | [Postscript](https://developers.postscript.io/docs/api-authentication) | marketing | key | subscribers.list, subscribers.get | — | declared |
 | [PrestaShop Admin API](https://devdocs.prestashop-project.org/9/admin-api/authorization_server/internal_authorization/) | ecommerce | token | products.list, products.get, products.search | — | declared |
+| [Printify](https://developers.printify.com/) | ecommerce | key | shops.list, products.list, products.get, orders.list, orders.get | hmac | declared |
 | [Pydio Cells](https://docs.pydio.com/latest/developer-guide/introduction/authentication/) | storage | OAuth 2 | files.get, files.list | — | declared |
 | [Pylon](https://docs.usepylon.com/pylon-docs/developer/api/authentication) | support | key | issues.list, issues.search, issues.get, issues.create, issues.update, messages.list, messages.create, notes.create, contacts.list, contacts.search | hmac | declared |
 | [Qonto](https://docs.qonto.com/guides/authentication/oauth-flow.md) | finance | OAuth 2, key | accounts.list, accounts.get, transactions.list, transactions.get, cards.list, users.list, vendors.list, vendors.get | hmac | declared |
@@ -255,6 +258,7 @@ Generated from `src/catalogue/` by `pnpm providers`: do not edit. 312 providers:
 | [SerpApi](https://serpapi.com/account-api) | search | key | — | — | declared |
 | [sevdesk](https://api.sevdesk.de/#section/Authentication-and-Authorization) | finance | key | contacts.list, contacts.get, contacts.create, invoices.list, invoices.get, accounts.list, vouchers.list, vouchers.get, parts.list | — | declared |
 | [7shifts](https://developers.7shifts.com/reference/authentication) | hr | key | companies.list, users.list, timePunches.list, timePunches.get, shifts.list, timeOff.list, timeOff.get | — | declared |
+| [ShipBob](https://developer.shipbob.com/auth.md) | ecommerce | key | orders.list, orders.get, products.list, products.get, inventory.list, locations.list, returns.list, returns.get | standard | declared |
 | [ShipStation API (ShipEngine)](https://docs.shipstation.com/apis/shipengine/docs/guides/auth) | ecommerce | key | shipments.list, shipments.get, carriers.list, warehouses.list | — | declared |
 | [Shippo](https://docs.goshippo.com/o-auth-integrations/o-auth) | ecommerce | OAuth 2 | orders.list, orders.get, shipments.list, shipments.get, carrierAccounts.list | hmac | declared |
 | [ShipStation](https://docs.shipstation.com/authentication) | ecommerce | key | shipments.list, shipments.get, carriers.list, warehouses.list, inventory.list, products.list, products.get | — | declared |
@@ -306,6 +310,7 @@ Generated from `src/catalogue/` by `pnpm providers`: do not edit. 312 providers:
 | [Xendit](https://docs.xendit.co/apidocs/quick-setup) | finance | key | customers.search, customers.get, customers.create, customers.update, transactions.list, transactions.get | token | declared |
 | [Xero](https://developer.xero.com/documentation/guides/oauth2/auth-flow) | finance | OAuth 2 | contacts.list, contacts.get, contacts.create, contacts.update, invoices.list, invoices.get, invoices.create, accounts.list, items.list, taxRates.list | hmac | declared |
 | [Yandex Disk](https://yandex.ru/dev/id/doc/en/codes/code-url) | storage | OAuth 2 | resources.list, resources.get, space.get | — | declared |
+| [Yotpo](https://docs.yotpo.com/reference/yotpo-authentication) | ecommerce | token | products.list, products.get, orders.list, orders.get, customers.list | — | declared |
 | [Zammad](https://docs.zammad.org/en/latest/api/intro.html) | support | key | tickets.list, tickets.search, tickets.get, tickets.create, tickets.update, articles.list, articles.create, users.list | hmac | declared |
 | [Zendesk](https://developer.zendesk.com/api-reference/introduction/security-and-auth/) | support | OAuth 2, key | tickets.list, tickets.get, tickets.create, tickets.update, comments.list, users.list, users.search | hmac | declared |
 | [Zernio](https://docs.zernio.com/quickstart) | marketing | OAuth 2, key | accounts.list, posts.list, posts.get, posts.create | hmac | declared |
