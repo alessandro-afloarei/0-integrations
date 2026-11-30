@@ -11,7 +11,7 @@ makes the event unreadable (skipped) rather than misread. An all-day event comes
 UTC+12, a day early east of UTC+12 (New Zealand's summer, Tonga, Kiribati). Graph names the member's own answer apart from the attendees;
 the reader puts it on their attendee entry. A next page is Graph's `@odata.nextLink`, followed only on Graph.
 
-Signing a member in, each account's id and revoking a grant: [connect › Google and Microsoft](connect.md#google-and-microsoft).
+Signing a member in, each account's id, and why the entry declares no revoke: [connect › Google and Microsoft](connect.md#google-and-microsoft).
 
 `fakeMicrosoft` and `fakeGoogle` (`microsoft/fake`, `google/fake`) answer the sign-in (consent with PKCE, code exchange,
 refresh) and the reads from synthetic mailboxes: `signIn(state)` names who consents (null declines),

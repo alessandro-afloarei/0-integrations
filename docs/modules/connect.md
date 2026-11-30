@@ -44,7 +44,7 @@ none and starts with a form, and an entry whose kind is not known in the types (
   the detail the answer's `error` only when that is one of RFC 6749's codes (`invalid_grant`, `invalid_client`), else
   null; any other answer is classified as a call's is (a 404 `not_found`, a 429 `rate_limited` with its wait, a 408
   or 5xx `unavailable`, the rest `request_failed`). If the scope check or
-  identify fails it revokes the new grant best-effort and throws the original error;
+  identify fails it revokes the new grant best-effort where the entry declares a revoke, and throws the original error;
   `onRevokeFailed(error)` reports a failed
   cleanup (an entry whose revoke is a request on the base cannot revoke a grant whose host was refused, so that is
   reported too). An entry whose `reusesGrant` says re-consent can return a live connection's grant skips the cleanup: only
@@ -236,6 +236,6 @@ declares no revoke: the grant lapses once the app deletes its tokens. Google's c
 scope: its entry's `requireGranted` refuses a grant short of either (`rejected`, `scope_missing`). `google` declares no
 revoke: Google's revocation "removes all OAuth 2.0 scopes previously granted to a project", so one call would end every
 Google connection the person made to the app's project. An app that means to end the person's whole grant calls Google's
-revoke URL itself. A Google project in "Testing" gets
+revoke URL, `https://oauth2.googleapis.com/revoke`, itself. A Google project in "Testing" gets
 refresh tokens that expire after 7 days, and a password change ends a grant with Gmail scopes: both refresh as
 `GrantRevoked`.
