@@ -249,12 +249,13 @@ export function callbackRefused(entry: Entry): string | undefined {
  * takes it, and reads it. */
 export const namesAppKey = (entry: Entry) => [...Object.values(entry.http.headers ?? {}), ...entry.auth.flatMap(auth => (auth.kind === 'token'
   ? Object.values(auth.request.body) : []))].some(template => placeholders(template).includes('appKey'));
-/** Whether `{appKey}` stands only where it may: an `http.headers` value or a `token` request's body value, no field or
- * `save` key so named, and in `authorization` only alone or after `Bearer`, where every sign-in sends its credential in
- * another header (never OAuth 2, Basic or a signature). Operations are left to the client, which reads them once. */
+/** Whether `{appKey}` stands only where it may: an `http.headers` value or a `token` request's body value, never in
+ * another template the engine fills (a URL, a `send`, a token request's Basic, identify's or a revoke's request), no
+ * field or `save` key so named, and in `authorization` only alone or after `Bearer`, where every sign-in sends its
+ * credential in another header (never OAuth 2, Basic or a signature). Operations are left to the client, which reads
+ * them once. */
 export function appKeyPlaced(entry: Entry): boolean {
-  const rest = { ...entry, operations: undefined, http: { ...entry.http, headers: {} },
-    auth: entry.auth.map(auth => (auth.kind === 'token' ? { ...auth, request: { ...auth.request, body: {} } } : auth)) };
+  const rest = [declaredUrls(entry), entry.auth.map(auth => [auth.send, auth.kind === 'token' && auth.request.basic]), entry.identify, entry.revoke];
   const named = [entry, ...entry.auth].flatMap(part => [...('fields' in part ? part.fields ?? [] : []).map(field => field.name), ...Object.keys(('save' in part ? part.save : undefined) ?? {})]);
   const onAuthorization = (auth: Entry['auth'][number]) => auth.kind === 'oauth2' || auth.send === undefined || !('header' in auth.send) || auth.send.header.toLowerCase() === 'authorization';
   const authorization = Object.entries(entry.http.headers ?? {}).filter(([name, value]) => name.toLowerCase() === 'authorization' && placeholders(value).includes('appKey'));

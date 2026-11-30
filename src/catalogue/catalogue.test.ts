@@ -1148,7 +1148,7 @@ test.each<[Rule, Entry]>([
     [{ ...oauth2, scopes: { default: [] }, fields: [], http: { ...key.http, headers: { authorization: 'Bearer {appKey}' } } }],
     [{ auth: [{ kind: 'key', send: { header: 'x-api-key' } }, { kind: 'oauth2', authorizeUrl: 'https://k.test/authorize', tokenUrl: 'https://k.test/token' }],
       scopes: { default: [] }, http: { ...key.http, headers: { authorization: 'Bearer {appKey}' } } }],
-    [{ ...tokened, auth: [{ ...tokened.auth[0], basic: ['{clientId}', '{appKey}'] }], fields: [...tokened.fields] }],
+    [{ ...tokened, auth: [{ ...tokened.auth[0], request: { ...tokened.auth[0].request, basic: ['{clientId}', '{appKey}'] } }], fields: [...tokened.fields] }],
   ] as const).map(([part]): [Rule, Entry] => [APP_KEY, { ...key, auth: [{ kind: 'key', send: { header: 'x-api-key' } }], fields: [secret], ...part }]),
   ...(['authorization', 'proxy-authorization', 'cookie', 'host', 'content-type', 'x-api-key', 'content-length', 'transfer-encoding', 'connection',
     'upgrade', 'expect', 'keep-alive', 'te', 'trailer', 'proxy-connection', 'Content-Length', 'TE', 'X-Api-Key'] as const).map((name): [Rule, Entry] => [HEADER_PLACE,
