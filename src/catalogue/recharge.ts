@@ -83,6 +83,7 @@ export const recharge = defineProvider({
         ...created, ...updated, sort_by: sortBy(['id-asc', 'id-desc', 'created_at-asc', 'created_at-desc', 'updated_at-asc', 'updated_at-desc']) },
       result: { subscriptions: [subscription] } },
     'subscriptions.get': { docs: `${ref}/subscriptions`, path: '/subscriptions/{id}', params: id, result: { subscription } },
+    // Only custom (headless) stores can read products; stores on other platforms receive a 422 error.
     'products.list': { docs: `${ref}/products`, path: '/products', paging: 'cursor', records: 'products',
       params: { ...limit, external_product_ids: first('Products with these external product ids, comma-separated (`123,223`).') },
       result: { products: [product] } },
