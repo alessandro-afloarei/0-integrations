@@ -35,7 +35,8 @@ export const digitaloceanspaces = defineProvider({
     'objects.get': { docs: ref, method: 'HEAD', path: '/{key}', notFound: 'null',
       params: { key: { in: 'path', type: 'string', required: true, segments: true, description: "The object's key, each `/` in it kept." } },
       result: { 'content-length': 'integer', 'content-type?': 'string', 'etag?': 'string', 'last-modified?': 'string' } },
-    // GetObject: "Retrieves an object. Based on AWS GetObject. Requires Read (Objects) permissions."
+    // GetObject: "Retrieves an object. Based on AWS GetObject. Requires Read (Objects) permissions." A missing object
+    // is `not_found`, its error code kept.
     'objects.download': { docs: ref, path: '/{key}', result: 'bytes',
       params: { key: { in: 'path', type: 'string', required: true, segments: true, description: "The object's key, each `/` in it kept." } } },
   },
