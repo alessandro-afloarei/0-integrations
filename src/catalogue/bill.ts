@@ -1,9 +1,9 @@
 import { defineProvider } from '../catalogue.js';
 
-/** BILL's v3 API on a customer's AP & AR sync token, which cannot pay: BILL's path for app partners. The app's
- * developer key is `appKey`, the production key requested by email; BILL reviews the app and approves it in writing
- * before it reaches customers. A session ends after 48 idle hours. 20,000 requests an hour, 3 at once (`BDC_1144`,
- * `BDC_1322`): https://developer.bill.com/docs/api-rate-limits */
+/** BILL's v3 API on a customer's AP & AR sync token, which cannot pay. The app's developer key is `appKey`, the
+ * production key requested by email; BILL approves the app in writing before it reaches customers, and may review it at
+ * any time. A session ends after 48 idle hours. 20,000 requests an hour, 3 at once (`BDC_1144`, `BDC_1322`), and 200
+ * logins an hour per developer key, shared by all its connections: https://developer.bill.com/docs/api-rate-limits */
 const ref = 'https://developer.bill.com/reference';
 const max = { max: { in: 'query', type: 'integer', description: 'Results a page: 20 by default, at most 100.' } } as const;
 const customer = { id: 'string', name: 'string', email: 'string', 'companyName?': 'string', 'archived?': 'boolean',
@@ -18,7 +18,7 @@ export const bill = defineProvider({
   categories: ['finance'],
   fields: [{ name: 'syncTokenName', title: 'Sync token name', help: 'The name you gave the sync token in BILL, under Settings > Sync & Integrations > Tokens.' },
     { name: 'syncToken', title: 'Sync token', secret: true,
-      help: 'The AP & AR sync token from the same page. It creates, changes and archives customers, vendors, invoices, recurring invoices, credit memos, bills, recurring bills, vendor credits and classifications, records payments made outside BILL, reads payments and users, uploads documents, manages webhooks and invites customers and vendors already in the BILL network. It cannot pay a bill, charge a customer, send or mail an invoice, or approve a bill.' },
+      help: 'The AP & AR sync token from the same page. It creates, changes and archives customers, vendors, invoices, recurring invoices, credit memos, bills, recurring bills, vendor credits and classifications, adds customer contacts (who can then sign in to BILL), gets an invoice\'s payment link for a customer to pay, records payments made outside BILL, reads payments and users, uploads documents, manages webhooks and invites customers and vendors already in the BILL network. It cannot pay a bill, charge a customer, send or mail an invoice, or approve a bill.' },
     { name: 'organizationId', title: 'Organization ID', help: 'Shown at the bottom of Settings > Sync & Integrations > Manage Developer Keys in BILL.' }],
   auth: [{ kind: 'token', send: { header: 'sessionid' }, request: { url: 'https://gateway.prod.bill.com/connect/v3/login', json: true, token: 'sessionId',
     body: { username: '{syncTokenName}', password: '{syncToken}', organizationId: '{organizationId}', devKey: '{appKey}' } } }],
