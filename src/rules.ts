@@ -100,6 +100,15 @@ export function pagedRecords(op: Operation, shape: Paging): boolean {
   return !(shape.kind === 'page' || shape.kind === 'offset' || shape.kind === 'last') || op.records === shape.list;
 }
 
+/** The object holding a paged operation's `records` list (`''`: the answer itself) when its `result` declares the list's
+ * last key `key?`; none for a required list. */
+export function optionalRecords({ records, result }: Operation): string | undefined {
+  const dot = records?.lastIndexOf('.') ?? -1;
+  const holder = records?.slice(0, Math.max(dot, 0));
+  const parent = holder ? shapeAt(result, holder) : result;
+  return records !== undefined && typeof parent === 'object' && Object.hasOwn(parent, `${records.slice(dot + 1)}?`) ? holder : undefined;
+}
+
 /** Whether a paged operation's request has room where its shape writes: a GraphQL one only in its variables, a path one
  * never there, nor in a body when it is a GET. */
 export function pagingPlaced(op: Operation, shape: Paging): boolean {

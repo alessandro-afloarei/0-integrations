@@ -835,6 +835,12 @@ a shape's `send` writes: the walk sends it.
   a blank value ends it. The value follows the cursor's rule, and one that comes back is `cursor_repeated`, through the
   one `paginate` guard. The last element is read from the answer itself, so a record the parser skips still gives the
   value. An operation on a `last` shape names the shape's `list` as its `records`.
+- On a `cursor`, `nextUrl` or `linkHeader` walk, a `records` list whose last key the `result` declares `key?` reads
+  missing or null as a page with no records; the next value alone ends the walk. On `page` and `offset`, where an empty
+  list ends a walk, a `key?` records list still needs `total`, and `last`, which has none, refuses it (the table test
+  refuses one, and `client()` refuses an app's own on `last` with `records_unpaged: <id>`). A required records key that
+  is missing, or a records value that is no list, is `invalid_response`; a missing optional parent of the records key
+  (`thread?`) still is.
 - A `body` place is a path. The walk writes its value at that path, copying each object along it and creating the
   ones missing, so the caller's arguments are never changed. An operation is also `param_paged` when a body parameter is named the path's first segment and its
   object type declares the rest (with or without `?`), or its type is not an object: the walk would overwrite it. The
@@ -1221,7 +1227,8 @@ type Shape = 'string' | 'integer' | 'number' | 'boolean' | 'unknown' | 'bytes' |
   is read as every path is: at a list, a segment that is an index reads that element (`data.boards.0.items_page.items`);
   a `key?` is named without its `?` (`data.thread.timelineEntries.edges` through `thread?`). A missing optional parent on
   a page reads as no records list, as the `paging` rules read one: `invalid_response`, and with a `total` an empty page
-  on the page that reaches the count.
+  on the page that reaches the count. A `key?` records list left out beside its parent is a page with no records on a
+  `cursor`, `nextUrl` or `linkHeader` walk (`paging`).
 - An operation's `base` names a fixed value of `http.bases`: its request goes there with the sign-in's credential and
   the entry's headers, as identify's on a base does, and a same-origin redirect is read from that base's origin.
   `client()` refuses a name the entry does not declare (`base_unknown: <name>`), a value with a placeholder

@@ -4,7 +4,7 @@ import { callBase, callRequest, createClient, defaultFetch, type CallOptions, ty
 import { classify, emptyAnswers, responseJson } from './http-response.js';
 import { walk } from './paging.js';
 import { parseAnswer, parseEntries } from './parse.js';
-import { argumentShape, bytesPlaced, checkHosts, clashing, fill, isLiteral, isRead, jsonPlaced, listOf, multipartPlaced, pagedParam, pagedRecords, pagingPlaced, placed, readPath, shapeAt } from './rules.js';
+import { argumentShape, bytesPlaced, checkHosts, clashing, fill, isLiteral, isRead, jsonPlaced, listOf, multipartPlaced, optionalRecords, pagedParam, pagedRecords, pagingPlaced, placed, readPath, shapeAt } from './rules.js';
 
 export type { ProviderResponse, RequestOptions };
 export { guardedFetch } from './guard.js';
@@ -213,7 +213,9 @@ export function client<const E extends Entry>(entry: E, options: ClientOptions &
       };
     }
     const shape = op.notFound === undefined ? pagingOf(paging) : refuse(`not_found_paged: ${id}`);
-    if (!pagedRecords(op, shape)) refuse(`records_unpaged: ${id}`);
+    // Where a `key?` records list sits; refused on `last`, whose walk an empty list ends and which has no `total`.
+    const holder = optionalRecords(op);
+    if (!pagedRecords(op, shape) || (shape.kind === 'last' && holder !== undefined)) refuse(`records_unpaged: ${id}`);
     if (!pagingPlaced(op, shape)) refuse(`paging_unplaced: ${id}`);
     const sent = pagedParam(op, shape);
     if (sent !== undefined) refuse(`param_paged: ${id} ${sent}`);
@@ -227,7 +229,8 @@ export function client<const E extends Entry>(entry: E, options: ClientOptions &
         if (item === undefined) { yield result === undefined ? answer : parseAnswer(schemaOf(result, xml), answer); continue; }
         const read = records === undefined ? answer : readPath(answer, records);
         const found = xml ? [read ?? []].flat() : read; // XML's records: none, one or several
-        if ((found === undefined || found === null) && counted) continue; // an empty page the walk ended on
+        // An empty page the walk ended on, or, on a walk an empty list never ends, a `key?` list left out beside its holder.
+        if ((found === undefined || found === null) && (counted || (holder !== undefined && shaped({}, holder ? readPath(answer, holder) : answer) !== INVALID))) continue;
         if (!Array.isArray(found)) throw new ProviderHttpError('invalid_response', null);
         const page = parseEntries(schemaOf(item, xml), found);
         if (page.skipped.length > 0) onSkipped?.(page.skipped);

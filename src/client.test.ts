@@ -735,13 +735,63 @@ test("a records path that holds a `?`, a non-canonical index, or an index on an 
 });
 
 // What a spread config, or JavaScript, may hand the engine: a `total` on a shape that reads none.
-test('a cursor shape holding a total key reads a page with no records list as invalid_response', async () => {
+test('a cursor shape holding a total key reads a page with no required records list as invalid_response', async () => {
   const stray = defineProvider({ id: 'stray', name: 'Stray', auth: [{ kind: 'key' }], http: { baseUrl: 'https://api.stray.test' },
     paging: { c: { kind: 'cursor', next: 'next', send: { query: 'c' }, total: undefined } as unknown as Paging },
-    operations: { 'items.list': { path: '/items', paging: 'c', records: 'items', result: { 'items?': [{ id: 'string' }], 'next?': 'string' } } } });
+    operations: { 'items.list': { path: '/items', paging: 'c', records: 'items', result: { items: [{ id: 'string' }], 'next?': 'string' } } } });
   const fake = fakeFetch([{ url: /https:/, respond: sequence(() => Response.json({ items: [{ id: 'a' }], next: 'c2' }), () => Response.json({})) }]);
   const walk = await walked(client(stray, { token: 'k', fetch: fake.fetch }).items.list());
   expect([walk.seen, walk.error, fake.calls.length]).toEqual([[{ id: 'a' }], expect.objectContaining({ code: 'invalid_response' }), 2]);
+});
+
+// A records list the result declares `key?`, on the three walks an empty list never ends: Google Cloud Storage's "the next
+// page may be empty".
+const sparse = (records: string, result: object) => ({ id: 'sparse', name: 'Sparse', auth: [{ kind: 'key' }], http: { baseUrl: 'https://api.sparse.test' },
+  paging: { cursor: { kind: 'cursor', next: 'nextPageToken', send: { query: 'pageToken' } }, url: { kind: 'nextUrl', next: 'nextPageToken' }, header: { kind: 'linkHeader' } },
+  operations: { 'a.cursor': { path: '/a', paging: 'cursor', records, result }, 'a.url': { path: '/a', paging: 'url', records, result },
+    'a.header': { path: '/a', paging: 'header', records, result } } }) as Entry;
+const optional = { 'items?': [{ id: 'string' }], 'nextPageToken?': 'string' };
+/** Each walk's pages: the next value a page names, as each kind writes it, beside the rest of the page. */
+const pagesOf = (kind: 'cursor' | 'url' | 'header', pages: readonly (readonly [next: string | undefined, rest: object])[]) => sequence(...pages.map(([next, rest]) => () => {
+  const link = next === undefined ? undefined : kind === 'cursor' ? next : `https://api.sparse.test/a?p=${next}`;
+  return Response.json({ ...rest, ...(link !== undefined && kind !== 'header' ? { nextPageToken: link } : {}) },
+    link !== undefined && kind === 'header' ? { headers: { link: `<${link}>; rel="next"` } } : {});
+}));
+const sparseWalk = async (records: string, result: object, kind: 'cursor' | 'url' | 'header', pages: Parameters<typeof pagesOf>[1]) => {
+  const fake = fakeFetch([{ url: /https:/, respond: pagesOf(kind, pages) }]);
+  const api = client(sparse(records, result), { token: 'k', fetch: fake.fetch }) as unknown as { a: Record<typeof kind, () => AsyncIterable<unknown>> };
+  const walk = await walked(api.a[kind]());
+  return [walk.seen, walk.error, fake.calls.length];
+};
+
+test.each(['cursor', 'url', 'header'] as const)('a `key?` records list on a %s walk reads absent or null as no records, the next value alone ending the walk', async kind => {
+  for (const empty of [{}, { items: null }]) {
+    expect(await sparseWalk('items', optional, kind, [['t', { items: [{ id: 'a' }] }], ['u', empty], [undefined, {}]])).toEqual([[{ id: 'a' }], undefined, 3]);
+  }
+});
+
+test.each(['cursor', 'url', 'header'] as const)('on a %s walk, a records value that is no list, or a required records key missing, is invalid_response', async kind => {
+  for (const wrong of [{ items: 'x' }, { items: {} }]) {
+    expect(await sparseWalk('items', optional, kind, [['t', { items: [{ id: 'a' }] }], ['u', wrong]]))
+      .toEqual([[{ id: 'a' }], expect.objectContaining({ code: 'invalid_response' }), 2]);
+  }
+  expect(await sparseWalk('items', { items: [{ id: 'string' }], 'nextPageToken?': 'string' }, kind, [['t', { items: [{ id: 'a' }] }], ['u', {}]]))
+    .toEqual([[{ id: 'a' }], expect.objectContaining({ code: 'invalid_response' }), 2]);
+});
+
+test('a `key?` records list whose optional parent is missing or null is invalid_response; its parent present, the page has no records', async () => {
+  const nested = { 'data?': { 'items?': [{ id: 'string' }] }, 'nextPageToken?': 'string' };
+  for (const gone of [{}, { data: null }]) {
+    expect(await sparseWalk('data.items', nested, 'cursor', [['t', { data: { items: [{ id: 'a' }] } }], ['u', gone]]))
+      .toEqual([[{ id: 'a' }], expect.objectContaining({ code: 'invalid_response' }), 2]);
+  }
+  expect(await sparseWalk('data.items', nested, 'cursor', [['t', { data: { items: [{ id: 'a' }] } }], [undefined, { data: {} }]])).toEqual([[{ id: 'a' }], undefined, 2]);
+});
+
+test("an app's `key?` records list on a `last` shape, which an empty list ends and which has no `total`, is refused when built", () => {
+  const entry = { id: 'w', name: 'W', auth: [{ kind: 'key' }], http: { baseUrl: BASE }, paging: { last: { kind: 'last', next: 'id', send: { query: 'after' }, list: 'items' } },
+    operations: { 'things.list': { path: '/things', paging: 'last', records: 'items', result: { 'items?': [{ id: 'string' }] } } } } as Entry;
+  expect(() => client(entry, { token: 'k' })).toThrow(new TypeError('records_unpaged: things.list'));
 });
 
 test("an app's client sends every header naming a saved value, whatever options it is given", async () => {

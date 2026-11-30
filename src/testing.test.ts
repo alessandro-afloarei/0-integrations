@@ -1257,6 +1257,19 @@ describe('the answers a fake derives', () => {
       expect(statuses).toEqual([...Array<number>(requests - 1).fill(200), requests === 3 ? 204 : 200]);
     });
 
+  test.each(['cursor', 'link', 'next', 'flagged'] as const)(
+    'a %s operation whose records list is `key?` answers two pages, then a third with neither the list nor a next value', async kind => {
+      const records = kind === 'cursor' || kind === 'link' ? 'items' : 'data';
+      const sparse = { ...pages, operations: { [`a.${kind}`]: { path: `/${kind}`, paging: kind, records, result: { [`${records}?`]: item } } } } as Entry;
+      const { fetch } = fakeFetch(fakeProvider(sparse, { key: 'k' }));
+      const bodies: unknown[] = [];
+      const kept: typeof fetch = async (input, init) => { const response = await fetch(input, init); bodies.push(await response.clone().json()); return response; };
+      const walked = [];
+      for await (const record of untypedWalk(client(sparse, { token: 'k', fetch: kept }), kind)) walked.push(record);
+      expect([walked.length, new Set(walked.map(record => JSON.stringify(record))).size, bodies.length]).toEqual([2, 2, 3]);
+      expect(Object.hasOwn(bodies[2] as object, records)).toBe(false);
+    });
+
   test('a `nextUrl` shape with `more` answers page two with the flag false and its link still there', async () => {
     const { fetch } = fakeFetch(fakeProvider(pages, { key: 'k' }));
     const read = async (url: string) => (await fetch(url, { headers: { authorization: 'Bearer k' } })).json() as Promise<{ has_more: boolean; next: string }>;
