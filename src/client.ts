@@ -239,7 +239,7 @@ export function client<const E extends Entry>(entry: E, options: ClientOptions &
         // An empty page the walk ended on, or, on a walk an empty list never ends, a `key?` list left out beside its holder
         // and, on a cursor walk, a next value that is none, blank or text (a link walk's link is its reader's to refuse).
         const next = shape.kind === 'cursor' ? readPath(answer, shape.next) : undefined;
-        if ((found === undefined || found === null) && (counted || (holder !== undefined && shaped({}, holder ? readPath(answer, holder) : answer, xml) !== INVALID
+        if ((found === undefined || found === null) && (counted || (holder !== undefined && shaped({}, holder.reduce<unknown>((value, key) => readPath(value, key), answer), xml) !== INVALID
           && (textOf(next) !== null || [undefined, null, ''].includes(next as string))))) continue;
         if (!Array.isArray(found)) throw new ProviderHttpError('invalid_response', null);
         const page = parseEntries(schemaOf(item, xml), found);

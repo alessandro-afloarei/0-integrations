@@ -1610,3 +1610,10 @@ test('on a link walk a false `more` ends the walk whatever its link holds, its `
     }
   }
 });
+
+test("a `key?` records list behind nested keys has its holder read by the keys its path resolved to, never by a key holding the holder's dotted path", async () => {
+  const nested = { a: { b: { 'c.items?': [{ id: 'string' }] } }, 'nextPageToken?': 'string' };
+  const first = ['t', { a: { b: { 'c.items': [{ id: 'a' }] } } }] as const;
+  expect(await sparseWalk('a.b.c.items', nested, 'cursor', [first, [undefined, { 'a.b': null, a: { b: {} } }]])).toEqual([[{ id: 'a' }], undefined, 2]);
+  expect(await sparseWalk('a.b.c.items', nested, 'cursor', [first, [undefined, { 'a.b': {} }]])).toEqual([[{ id: 'a' }], expect.objectContaining({ code: 'invalid_response' }), 2]);
+});
