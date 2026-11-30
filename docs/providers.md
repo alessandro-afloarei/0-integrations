@@ -1,7 +1,7 @@
 # Providers
 
-Generated from `src/catalogue/` by `pnpm providers`: do not edit. 339 providers: 339 declared, 0 recorded;
-1847 typed operations; webhooks: basic 9, ed25519 1, hmac 106, standard 15, token 16. What waits is in the [waiting list](waiting-list.md).
+Generated from `src/catalogue/` by `pnpm providers`: do not edit. 340 providers: 340 declared, 0 recorded;
+1855 typed operations; webhooks: basic 9, ed25519 1, hmac 107, standard 15, token 16. What waits is in the [waiting list](waiting-list.md).
 
 | Provider | Categories | Sign-in | Operations | Webhook | Tier |
 |---|---|---|---|---|---|
@@ -200,6 +200,7 @@ Generated from `src/catalogue/` by `pnpm providers`: do not edit. 339 providers:
 | [MeetGeek](https://docs.meetgeek.ai/api/getting-started/authorization) | meetings | key | meetings.list, meetings.get, transcripts.get | hmac | declared |
 | [Mercado Libre](https://developers.mercadolibre.com.ar/en_us/authentication-and-authorization) | ecommerce | OAuth 2 | orders.search, orders.get, items.search, items.get | — | declared |
 | [Mercado Pago](https://www.mercadopago.com.ar/developers/en/docs/checkout-api-payments/additional-content/security/oauth/creation) | finance | OAuth 2, key | customers.search, customers.get, customers.create, payments.search, payments.get, preapprovals.search, plans.search, preapprovals.get | — | declared |
+| [Mercury](https://docs.mercury.com/docs/getting-started) | finance | key | accounts.list, accounts.get, transactions.list, transactions.get, cards.list, users.list, vendors.list, vendors.get | hmac | declared |
 | [Metabase](https://www.metabase.com/articles/set-up-metabase-from-code-with-the-api) | analytics | token | — | — | declared |
 | [Microsoft](https://learn.microsoft.com/en-us/graph/auth-v2-user) | mail, calendar | OAuth 2 | — | — | declared |
 | [Missive](https://missiveapp.com/docs/developers/rest-api) | mail, support | key | conversations.list, conversations.get, sharedLabels.list, drafts.create, messages.create, conversations.update, messages.list, contacts.list | hmac | declared |
