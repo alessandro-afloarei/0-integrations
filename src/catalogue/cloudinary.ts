@@ -19,7 +19,11 @@ export const cloudinary = defineProvider({
     help: 'A key of the product environment, not its root key (which has full administrative permissions). Custom roles are Enterprise only: there, give it one with only View all folders and assets and Create folders in all locations. On other plans the narrowest system role that creates folders is the legacy Editor ("All legacy Contributor permissions, plus moderate, delete, and download all assets, and create folders"), which also moves, renames and overwrites assets and changes their access control.' },
   { name: 'apiSecret', title: 'API secret', secret: true, help: 'The secret paired with that key.' }],
   auth: [{ kind: 'key', send: { basic: ['{apiKey}', '{apiSecret}'] } }],
-  http: { baseUrl: 'https://{apiHost}/v1_1/{cloudName}', host: hosts },
+  // "420: Rate limited."; the reset header is "the time the hourly count will be reset", an HTTP-date. A reset more
+  // than a minute away is reported with its wait, never slept on:
+  // https://cloudinary.com/documentation/admin_api_overview#usage_limits
+  http: { baseUrl: 'https://{apiHost}/v1_1/{cloudName}', host: hosts, retry: {},
+    rateLimit: { when: [{ status: 420, wait: { header: 'x-featureratelimit-reset', unit: 'httpDate' } }] } },
   identify: { request: { path: '/config' } },
   paging: { cursor: { kind: 'cursor', next: 'next_cursor', send: { query: 'next_cursor' } } },
   operations: {
