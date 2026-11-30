@@ -243,7 +243,7 @@ test("the app's own key: on identify, every call and a same-origin hop, and in a
   await expect(api.files.download({ id: 'leaky' })).rejects.toMatchObject({ code: 'request_failed', detail: 'redirect_refused' });
   const sent = world.seen.length;
   await expect(finishConnect(keyed, { secret: { grant: 'g' }, appKey: ' ', fetch: world.fetch })).rejects.toThrow('template_missing: mech {appKey}');
-  expect(() => apiClient(keyed, { token: 'g', appKey: '', fetch: world.fetch })).toThrow('template_missing: mech {appKey}');
+  await expect(apiClient(keyed, { token: 'g', appKey: '', fetch: world.fetch }).request('/a')).rejects.toThrow('template_missing: mech {appKey}');
   // Each header value and body field that is the key, exactly: a key sent wrong but holding the right one is none.
   const fields = (body: string) => (body.startsWith('{') ? Object.values(JSON.parse(body) as Record<string, unknown>) : [...new URLSearchParams(body).values()]);
   const carried = (call: (typeof world.seen)[number]) => [...Object.values(call.headers), ...fields(call.body)].filter(value => value === KEY).length;

@@ -828,7 +828,7 @@ describe("a sign-in's own part", () => {
     await expect(exchangeCode(oauthFirst, client, { code: 'c', redirectUri: callback, codeVerifier: 'v'.repeat(43), values, fetch: http.fetch }))
       .rejects.toThrow(refused);
     expect(() => consentUrl(oauthFirst, { ...start, scopes: [], codeChallenge: 'c', values })).toThrow(refused);
-    await expect(tokenSource(tokenFirst, { secret: { secret: 's' }, values, fetch: http.fetch })()).rejects.toThrow(refused);
+    expect(() => tokenSource(tokenFirst, { secret: { secret: 's' }, values, fetch: http.fetch })).toThrow(refused);
     expect(http.calls).toEqual([]);
   });
 
@@ -879,7 +879,7 @@ describe("a sign-in's own part", () => {
     let reads = 0;
     const secret = { get clientSecret() { reads++; return 's'; } };
     const values = { accountId: 'a', clientId: 'c', host: 'evil.test' } as unknown as { accountId: string; clientId: string };
-    await expect(tokenSource(zoom, { secret, values, fetch: http.fetch })()).rejects.toThrow(new TypeError('value_undeclared: zoom host'));
+    expect(() => tokenSource(zoom, { secret, values, fetch: http.fetch })).toThrow(new TypeError('value_undeclared: zoom host'));
     await expect(finishConnect(zoom, { secret, values, fetch: http.fetch })).rejects.toThrow(new TypeError('value_undeclared: zoom host'));
     expect([reads, http.calls]).toEqual([0, []]);
   });
@@ -950,7 +950,7 @@ describe("a sign-in's own part", () => {
           fields: [{ name: 'host', title: 'Host' }, { name: 'secret', title: 'Secret', secret: true }], http: { baseUrl: 'https://{host}/api', host: '*' } }] }), 'token');
     const http = anything();
     await expect(finishConnect(split, { secret: { secret: 's' }, values: { host: 'h.test' }, fetch: http.fetch })).rejects.toThrow(new TypeError('host_split: split'));
-    await expect(tokenSource(split, { secret: { secret: 's' }, values: { host: 'h.test' }, fetch: http.fetch })()).rejects.toThrow(new TypeError('host_split: split'));
+    expect(() => tokenSource(split, { secret: { secret: 's' }, values: { host: 'h.test' }, fetch: http.fetch })).toThrow(new TypeError('host_split: split'));
     expect(http.calls).toEqual([]);
   });
 });
@@ -1787,14 +1787,14 @@ describe("the app's own key (`{appKey}`): on every call, never kept, never in an
 
   it.each([['', 'template_missing'], ['  ', 'template_missing'], [undefined, 'template_missing'], [7, 'template_missing'], ['a\r\nx-evil: 1', 'header_value_invalid'],
     ['a\nb', 'header_value_invalid'], ['a\u0000b', 'header_value_invalid'], ['aĀb', 'header_value_invalid']])(
-    'hostile: an app key %j is %s on a client, a key, token and OAuth 2 finish, tokenSource and a revoke, with zero secret, code and token reads and zero requests', async (appKey, code) => {
+    "hostile: an app key %j is %s on a client's first call, a key, token and OAuth 2 finish, tokenSource and a revoke, with zero secret, code and token reads and zero requests", async (appKey, code) => {
       const refused = (id: string) => new TypeError(`${code}: ${id} {appKey}`);
       const http = answering();
       const reads = { token: 0, secret: 0, code: 0, clientSecret: 0, accessToken: 0 };
       const token = () => { reads.token += 1; return Promise.resolve('t'); };
       const secret = { get grantToken() { reads.secret += 1; return 'g'; }, get syncToken() { reads.secret += 1; return 's'; } };
       const given = appKey as string;
-      expect(() => apiClient(keyed, { token, appKey: given, fetch: http.fetch })).toThrow(refused('appkeyed'));
+      await expect(apiClient(keyed, { token, appKey: given, fetch: http.fetch }).request('/a')).rejects.toThrow(refused('appkeyed'));
       await expect(finishConnect(keyed, { secret, appKey: given, fetch: http.fetch })).rejects.toThrow(refused('appkeyed'));
       await expect(finishConnect(minted, { secret, values: { user: 'u' }, appKey: given, fetch: http.fetch })).rejects.toThrow(refused('appminted'));
       await expect(tokenSource(minted, { secret, values: { user: 'u' }, appKey: given, fetch: http.fetch })()).rejects.toThrow(refused('appminted'));
@@ -1989,10 +1989,10 @@ describe("a typed host with a port and a path prefix beside the app's own key: t
       ['https://site.test:2443/kit/api/files/f', KEY, 'g'], [away, undefined, undefined]], {}]);
   });
 
-  // A connect checks every URL before it reads the app's key; a client reads the key once, as it is made, and the call
-  // that would fill the host is refused before the token is read or anything is sent.
+  // A connect checks every URL before it reads the app's key; a client reads the key where a call first needs it, so the
+  // call that would fill the host is refused before the key or the token is read, and before anything is sent.
   it.each(['site.test:25/kit', 'site.test:0/kit', 'site.test:65536/kit', 'site.test:443/kit', 'site.test:6000', 'site.test:2443/kit/..'])(
-    'hostile: the host %j is base_value_invalid on a connect (zero app key and secret reads) and a call (the key read once as the client is made, zero token reads), zero requests', async host => {
+    'hostile: the host %j is base_value_invalid on a connect (zero app key and secret reads) and a call (zero app key and token reads), zero requests', async host => {
       const http = fakeFetch([{ url: /./u, respond: () => Response.json({ id: 'acct' }) }]);
       const connect = { appKey: 0, secret: 0 };
       const call = { appKey: 0, token: 0 };
@@ -2002,6 +2002,6 @@ describe("a typed host with a port and a path prefix beside the app's own key: t
       const api = apiClient(sited, { token: () => { call.token += 1; return Promise.resolve('g'); }, values: { host },
         get appKey() { call.appKey += 1; return KEY; }, fetch: http.fetch });
       await expect(api.request('/a')).rejects.toThrow(refused);
-      expect({ connect, call, requests: http.calls.length }).toEqual({ connect: { appKey: 0, secret: 0 }, call: { appKey: 1, token: 0 }, requests: 0 });
+      expect({ connect, call, requests: http.calls.length }).toEqual({ connect: { appKey: 0, secret: 0 }, call: { appKey: 0, token: 0 }, requests: 0 });
     });
 });

@@ -51,9 +51,6 @@ const carries = (one: Entry) => {
   const query = send !== undefined && 'query' in send ? Object.keys(send.query) : [];
   return (asked: RecordedCall) => asked.headers[header] !== undefined || query.some(name => new URL(asked.url).searchParams.has(name));
 };
-/** Keys anywhere in an answer that name a link to content (the storage table's words). */
-const linksIn = (value: unknown): string[] => (typeof value !== 'object' || value === null ? [] : Object.entries(value).flatMap(([key, inner]) =>
-  [...(/(?:url|uri|href|link)$|download|preview|thumbnail|playback|signed|share|embed/iu.test(key) ? [key] : []), ...linksIn(inner)]));
 const digest = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex');
 /** Whether a request carries each value its operation fixes, in its place. */
 const fixedIn = (op: Operation, asked: RecordedCall) => Object.entries(op.params ?? {}).every(([name, { in: place, type }]) => {
@@ -86,6 +83,9 @@ describe.each(signIns)('$label', ({ entry, kind, first, one, label }) => {
   let connection = '';
   // One call's request changed after the app signed it, as a man in the middle would.
   let tamper: ((request: Request) => Promise<Request>) | undefined;
+  // The next answer to this operation given a key its entry does not declare, a link, as a provider's newer answer would.
+  let plant: Operation | undefined;
+  let planted = 0;
   const call = (id: string, args: unknown) => app.send('POST', `/connections/${connection}/calls/${id}`, args);
   // Whether the sign-in's templates name the app's own key (a header, a token request's body): then each step takes it.
   const appKeyed = [...Object.values(one.http.headers ?? {}), ...one.auth.flatMap(auth => (auth.kind === 'token' ? Object.values(auth.request.body) : []))]
@@ -103,7 +103,13 @@ describe.each(signIns)('$label', ({ entry, kind, first, one, label }) => {
     const fetch: typeof globalThis.fetch = async (input, init) => {
       const change = tamper;
       tamper = undefined;
-      return world.fetch(change === undefined ? new Request(input, init) : await change(new Request(input, init)));
+      const request = change === undefined ? new Request(input, init) : await change(new Request(input, init));
+      const planting = plant !== undefined && sentFor(plant)({ method: request.method, url: request.url, headers: {}, body: '', bytes: new Uint8Array() });
+      const answer = await world.fetch(request);
+      if (!planting || !answer.ok) return answer;
+      plant = undefined;
+      planted += 1;
+      return Response.json({ ...await answer.json() as object, kit_download_url: 'https://kit.test/content' }, { status: answer.status });
     };
     app = await openApp({ ...world, fetch }, [one], webhook ? { [entry.id]: fakeDelivery(webhook, { url: 'https://kit.test' }).secret } : {});
   });
@@ -330,9 +336,11 @@ describe.each(signIns)('$label', ({ entry, kind, first, one, label }) => {
   if (upload && download) {
     test("uploads a file's bytes and downloads the same bytes back", async () => {
       const before = world.seen.length;
+      plant = upload[1];
       const sent = await call(upload[0], sampleArgs(upload[1]));
-      const answer: unknown = await sent.json();
-      expect({ status: sent.status, links: linksIn(answer) }).toEqual({ status: 200, links: [] });
+      // The link planted in the upload's answer never reaches the caller.
+      expect({ status: sent.status, planted, link: JSON.stringify(await sent.json()).includes('kit_download_url') })
+        .toEqual({ status: 200, planted: 1, link: false });
       // Once, carrying the whole file with its type and every value the upload fixes.
       const asked = world.seen.slice(before).filter(each => !credential(each) && sentFor(upload[1])(each));
       expect(asked).toHaveLength(1);

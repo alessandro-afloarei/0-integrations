@@ -129,6 +129,7 @@ const pathPrefix = z.string().regex(/^\/(?:.*\/)?$/u, '`pathPrefix` is a whole d
 const PAGING_PLACED = 'a GraphQL operation paged only on a shape whose `send` is `variables`, and a path operation never on one';
 const ONE_OF_EACH = 'at most one sign-in of each kind in `auth`: an app picks one by its kind';
 const DELIVERY_SIGNED = 'no header `deliveryId` on a signed webhook (`hmac`, `ed25519`): its signature does not cover a header, so a replay renames it; read the id from the body';
+const TIMEOUT_MAX = '`http.timeoutMs` is at most 2,147,483,647: the longest wait a timer holds';
 const RETRY_UNLESS = '`retry.unless` lists one or more conditions, each stating a part: an empty one would hold for every answer and stop every retry';
 const KEY_THEN_TOKEN = 'the `key` sign-in before the `token` one: the recorder records the first that is not OAuth 2, the key a person pastes';
 const OAUTH_FIRST = 'OAuth 2 first, then the key or token: an entry used whole is its first sign-in, the one providers ask apps for other people to use';
@@ -186,7 +187,7 @@ const entrySchema = z.strictObject({
       token: z.enum(['access', 'refresh']), body: z.record(z.string(), z.string()), json: z.literal(true).optional(),
       basic: z.tuple([template, template]).optional() }), goneErrors: z.array(z.string()).optional() })]).optional(),
   http: z.strictObject({ baseUrl: https, host: hostPatterns, bases: z.record(z.string(), https).optional(), headers: z.record(headerName, template.regex(/^\P{Cc}*$/u, 'an `http.headers` value holds no control character'), { error: issue => (issue.code === 'invalid_key' ? headerMessage : undefined) }).optional(),
-    timeoutMs: z.number().int().positive().optional(), minIntervalMs: z.number().int().nonnegative().optional(), xml: z.literal(true).optional(),
+    timeoutMs: z.number().int().positive().max(2_147_483_647, TIMEOUT_MAX).optional(), minIntervalMs: z.number().int().nonnegative().optional(), xml: z.literal(true).optional(),
     retry: z.strictObject({ limit: z.number().int().nonnegative().optional(), maxWaitMs: z.number().int().nonnegative().optional(),
       defaultWaitMs: z.number().int().nonnegative().optional(), onlyStated: z.literal(true).optional(), wait: wait.optional(),
       unless: z.array(when.refine(item => Object.keys(item).length > 0, RETRY_UNLESS)).min(1, RETRY_UNLESS).optional() }).optional(),
@@ -370,7 +371,7 @@ const onePlain = (entry: Entry, template: string) => /^\{[^{}]+\}$/u.test(templa
 const SIGV4_ACCESS_KEY = "a `sigv4` `accessKey` that is exactly one plain field's placeholder (`{accessKeyId}`): the access key id travels in clear";
 const SIGV4_REGION = "a `sigv4` `region` that is a literal of 1 to 64 of `a–z`, `0–9` and `-`, or exactly one plain field's placeholder (never a secret field or a `save` key)";
 const SIGV4_XML = 'a `sigv4` entry reads its answers as XML: `http.xml: true`';
-const SIGV4_BYTES = "no file's bytes on a `sigv4` entry: no parameter of type `'bytes'`, no `multipart` and no `result: 'bytes'`: a signed download or upload waits";
+const SIGV4_BYTES = "no file's bytes sent on a `sigv4` entry: no parameter of type `'bytes'` and no `multipart`: a signed upload waits";
 /** Every type name a shape holds. */
 const typeNames = (item: Shape): string[] => (typeof item === 'object' ? Object.values(item as Record<string, Shape>).flatMap(typeNames) : typeof item === 'string' ? [item] : []);
 const XML_TEXT = "no `number` in an `xml` entry's `result`, which is an object of one key (the document element) unless it is a `HEAD`'s: XML is read as text, an `integer` or a `boolean` only in its canonical form";
@@ -741,7 +742,7 @@ const runnable = {
       && operations(entry).every(op => Object.entries(op.params ?? {}).every(([name, param]) => !['header', 'query'].includes(param.in) || !amz(name)));
   },
   [SIGV4_XML]: (entry: Entry) => sigv4Of(entry) === undefined || entry.http.xml === true,
-  [SIGV4_BYTES]: (entry: Entry) => sigv4Of(entry) === undefined || operations(entry).every(op => op.result !== 'bytes' && op.multipart !== true
+  [SIGV4_BYTES]: (entry: Entry) => sigv4Of(entry) === undefined || operations(entry).every(op => op.multipart !== true
     && Object.values(op.params ?? {}).every(param => !typeNames(param.type).includes('bytes'))),
   [XML_TEXT]: (entry: Entry) => entry.http.xml !== true || operations(entry).every(op => op.result === undefined || op.result === 'bytes' || ('method' in op && op.method === 'HEAD')
     || (typeof op.result === 'object' && !Array.isArray(op.result) && Object.keys(op.result).length === 1 && !typeNames(op.result).includes('number'))),
@@ -1050,6 +1051,11 @@ test('an S3 entry comparing text and reading paths without an index passes every
   const good = defineProvider({ ...s3, errors: { detail: 'Error.Code', rules: [{ when: { path: 'Error.Code', equals: 'SlowDown' }, code: 'unavailable' }] },
     paging: { list: { kind: 'cursor', next: 'ListBucketResult.NextContinuationToken', send: { query: 'continuation-token' } } },
     operations: { 'objects.list': { docs: 'https://k.test/docs/list', path: '/?list-type=2', paging: 'list', records: 'ListBucketResult.Contents', result: { ListBucketResult: { Contents: [{ Key: 'string' }] } } } } });
+  expect([entrySchema.safeParse(good).error, Object.keys(runnable).filter(rule => !runnable[rule as Rule](good))]).toEqual([undefined, []]);
+});
+test('a signed download passes every rule: its payload is empty, so no file is hashed', () => {
+  const good = defineProvider({ ...s3, operations: { 'objects.download': { docs: 'https://k.test/docs/get', path: '/{key}', result: 'bytes',
+    params: { key: { in: 'path', type: 'string', required: true, segments: true } } } } });
   expect([entrySchema.safeParse(good).error, Object.keys(runnable).filter(rule => !runnable[rule as Rule](good))]).toEqual([undefined, []]);
 });
 test('a `sigv4` send fails the schema on an OAuth 2 or a token sign-in, and with a service other than s3', () => {
@@ -1511,7 +1517,7 @@ test.each<[Rule, Entry]>([
   [SIGV4_SIGNED, defineProvider({ ...s3, paging: { list: { kind: 'cursor', next: 'R.Next', send: { query: 'X-Amz-Date' } } } })],
   [SIGV4_XML, defineProvider({ ...s3, http: key.http })],
   // Its payload hash would read the file before it is sent.
-  ...([{ 'objects.get': { path: '/a', result: 'bytes' } }, { 'objects.create': { method: 'POST', kind: 'write', path: '/a', result: { R: 'string' },
+  ...([{ 'objects.create': { method: 'POST', kind: 'write', path: '/a', result: { R: 'string' },
     params: { file: { in: 'body', type: 'bytes', required: true } } } },
   { 'objects.create': { method: 'POST', kind: 'write', path: '/a', multipart: true, result: { R: 'string' }, params: { name: { in: 'form', type: 'string', required: true } } } }] as const)
     .map((operations): [Rule, Entry] => [SIGV4_BYTES, defineProvider({ ...s3, operations })]),
@@ -1823,6 +1829,10 @@ test.each<[Record<string, unknown>, string, string]>([[{ refreshUrl: 'http://k.t
     const bad = { ...oauth2, scopes: { default: [] }, auth: [{ ...oauth2.auth[0], ...part }] };
     expect(entrySchema.safeParse(bad).error?.issues.map(issue => [issue.path.at(-1), issue.message])).toEqual([[key, message]]);
   });
+
+test.each([2 ** 31, 2 ** 40])('an `http.timeoutMs` of %i fails the schema, with what to fix: past the longest wait a timer holds', timeoutMs => {
+  expect(entrySchema.safeParse({ ...key, auth: [{ kind: 'key' }], fields: [secret], http: { ...key.http, timeoutMs } }).error?.issues.map(issue => issue.message)).toEqual([TIMEOUT_MAX]);
+});
 
 test.each(['post', {}, true])('clientAuth %o fails the schema, with what to fix', value => {
   const bad = { ...oauth2, scopes: { default: [] }, auth: [{ ...oauth2.auth[0], clientAuth: value }] };
