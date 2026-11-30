@@ -176,6 +176,16 @@ const pairedPorted = { ...pairedOauth, fields: [regionField('webHost', { ...REGI
 const twoChosen = { ...pairedOauth, fields: [{ ...regionField('webHost'), hosts: undefined },
   { name: 'webHost', title: 'Sign-in region', choices: ['www.paired.test', 'www.eu.paired.test'] }] } as Entry;
 const PAIRED_REFUSED = /base_host_refused: paired/u;
+/** A site the person types under the provider's domain, beside its fixed API host (Thinkific's shape), and the two shapes
+ * beside it that stay refused: a fixed token URL beside a typed base (Keka's), and two typed fields. */
+const siteOauth = defineProvider({ id: 'site', name: 'Site', scopes: { default: ['a'] }, fields: [{ name: 'v', title: 'Site' }],
+  auth: [{ kind: 'oauth2', authorizeUrl: 'https://{v}.site.test/authorize', tokenUrl: 'https://{v}.site.test/token' }],
+  http: { baseUrl: 'https://api.site.test/v1', host: '*.site.test' }, identify: { request: { path: '/me' }, id: 'id' } });
+const kekaShaped = { ...siteOauth, auth: [{ kind: 'oauth2', authorizeUrl: 'https://login.site.test/authorize', tokenUrl: 'https://login.site.test/token' }],
+  http: { baseUrl: 'https://{v}.site.test/api', host: '*.site.test' } } as Entry;
+const twoTyped = { ...siteOauth, fields: [{ name: 'v', title: 'Site' }, { name: 'w', title: 'Org' }],
+  auth: [{ kind: 'oauth2', authorizeUrl: 'https://{w}.site.test/authorize', tokenUrl: 'https://{w}.site.test/token' }],
+  http: { baseUrl: 'https://{v}.site.test', host: '*.site.test' } } as Entry;
 
 /** OAuth 2 entries whose URLs and headers name no `{clientId}`: no template sees a blank id, one of each kind of revoke. */
 const bareBase = { ...oauthBase, http: { baseUrl: oauthBase.http.baseUrl, host: oauthBase.http.host } } as const;
@@ -594,6 +604,19 @@ const cases: Case[] = [
   refused: /base_value_invalid: paired \{webHost\}/u },
   { name: "refreshGrant on an app's entry with two fields that each choose a host", run: async w => refreshGrant(twoChosen, w.wrap({ clientId: 'c', clientSecret: 's' }, 'client'), 'r',
     w.wrap({ fetch: w.fetch, values: { apiHost: 'api.paired.test', webHost: 'www.paired.test' } }, 'input')), refused: /host_split: paired/u },
+  { name: 'an OAuth finish on a typed site beside a fixed API host', run: async w => finishConnect(siteOauth, w.wrap({ client: { clientId: 'c', clientSecret: 's' }, code: 'k',
+    redirectUri: CB, codeVerifier: 'v', fetch: w.fetch, onRevokeFailed: () => undefined, values: { v: 'acme' } }, 'input')) },
+  { name: 'exchangeCode on a typed site given a port', run: async w => exchangeCode(siteOauth, w.wrap({ clientId: 'c', clientSecret: 's' }, 'client'),
+    w.wrap({ code: 'k', redirectUri: CB, codeVerifier: 'v', fetch: w.fetch, values: { v: 'acme:8443' } }, 'input')), refused: /base_value_invalid: site \{v\}/u },
+  ...([['a fixed token URL beside a typed base', kekaShaped], ['two typed fields', twoTyped]] as const).flatMap(([what, entry]): Case[] => [
+    { name: `startConnect with ${what}`, run: async w => startConnect(entry, w.wrap({ clientId: 'c', redirectUri: CB, state: 's', values: { v: 'acme', w: 'org' } }, 'input')),
+      refused: /host_split: site/u },
+    { name: `an OAuth finish with ${what}`, run: async w => finishConnect(entry, w.wrap({ client: { clientId: 'c', clientSecret: 's' }, code: 'k', redirectUri: CB,
+      codeVerifier: 'v', fetch: w.fetch, onRevokeFailed: () => undefined, values: { v: 'acme', w: 'org' } }, 'input')), refused: /host_split: site/u },
+    { name: `refreshGrant with ${what}`, run: async w => refreshGrant(entry, w.wrap({ clientId: 'c', clientSecret: 's' }, 'client'), 'r',
+      w.wrap({ fetch: w.fetch, values: { v: 'acme', w: 'org' } }, 'input')), refused: /host_split: site/u },
+    { name: `a client built with ${what}`, run: w => client(entry, w.wrap({ token: w.token, fetch: w.fetch, values: { v: 'acme', w: 'org' } }, 'options')),
+      refused: /host_split: site/u }]),
   { name: 'a call, a refresh and a connect on a paired region', run: async w => {
     await finishConnect(pairedOauth, w.wrap({ client: { clientId: 'c', clientSecret: 's' }, code: 'k', redirectUri: CB, codeVerifier: 'v', fetch: w.fetch,
       onRevokeFailed: () => undefined, values: { apiHost: 'api.eu.paired.test' } }, 'input'));

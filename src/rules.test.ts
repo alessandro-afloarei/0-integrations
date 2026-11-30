@@ -78,3 +78,43 @@ describe('a paired host: a chosen field names another whole host its choice fill
     expect(hostSplit(otherField)).toBe(true);
   });
 });
+
+describe('a typed host under the provider\'s own domain beside fixed hosts', () => {
+  const oauth = (urls: { authorizeUrl: string; tokenUrl: string; refreshUrl?: string }, baseUrl: string, more: object = {}) => ({ id: 'typed', name: 'Typed',
+    scopes: { default: [] }, fields: [{ name: 'v', title: 'Site' }], auth: [{ kind: 'oauth2', ...urls }], http: { baseUrl, host: '*.k.test' }, ...more }) as Entry;
+  /** Thinkific's shape: the sign-in on the site the person types, the calls on the provider's fixed API host. */
+  const thinkific = oauth({ authorizeUrl: 'https://{v}.k.test/oauth2/authorize', tokenUrl: 'https://{v}.k.test/oauth2/token' }, 'https://api.k.test/v1');
+  /** Lightspeed X's: the authorize URL fixed, the token, the refresh and the calls on the store's host. */
+  const lightspeed = oauth({ authorizeUrl: 'https://secure.k.test/connect', tokenUrl: 'https://{v}.k.test/api/1.0/token' }, 'https://{v}.k.test/api/2.0');
+  /** Kustomer's: one typed value, the authorize URL on one host, the token and the calls on another. */
+  const kustomer = oauth({ authorizeUrl: 'https://{v}.k.test/oauth/authorize', tokenUrl: 'https://{v}.api.k.test/oauth/token' }, 'https://{v}.api.k.test/v1');
+
+  test('beside fixed hosts, one typed field under the domain whose token never reaches a host that is not typed is no split', () => {
+    expect([thinkific, lightspeed, kustomer].map(hostSplit)).toEqual([false, false, false]);
+    expect(hostSplit({ ...thinkific, revoke: { url: 'https://{v}.k.test/oauth2/revoke', token: ['refresh'] } })).toBe(false);
+    const minted = { id: 'typed', name: 'Typed', fields: [{ name: 'v', title: 'Site' }, { name: 's', title: 'Secret', secret: true }],
+      auth: [{ kind: 'token', request: { url: 'https://{v}.k.test/token', body: { s: '{s}' } } }], http: { baseUrl: 'https://api.k.test', host: '*.k.test' } } as Entry;
+    expect(hostSplit(minted)).toBe(false);
+  });
+
+  test('a token issued by a host that is not typed reaching a typed host, two typed fields, a typed host beside a named one, or `*`, is a split', () => {
+    const keka = oauth({ authorizeUrl: 'https://login.k.test/authorize', tokenUrl: 'https://login.k.test/token' }, 'https://{v}.k.test/api');
+    const fixedRefresh = oauth({ authorizeUrl: 'https://login.k.test/authorize', tokenUrl: 'https://login.k.test/token', refreshUrl: 'https://{v}.k.test/token' }, 'https://api.k.test');
+    const fixedRevoke = { ...oauth({ authorizeUrl: 'https://{v}.k.test/authorize', tokenUrl: 'https://login.k.test/token' }, 'https://api.k.test'),
+      revoke: { url: 'https://{v}.k.test/revoke', token: ['refresh'] } } as Entry;
+    const chosenIssuer = { ...oauth({ authorizeUrl: 'https://login.k.test/authorize', tokenUrl: 'https://{region}/token' }, 'https://{v}.k.test/api'),
+      fields: [{ name: 'v', title: 'Site' }, { name: 'region', title: 'Region', choices: ['login.k.test'] }] } as Entry;
+    const freshservice = { ...thinkific, fields: [{ name: 'v', title: 'Site' }, { name: 'w', title: 'Org' }],
+      auth: [{ kind: 'oauth2', authorizeUrl: 'https://{w}.k.test/authorize', tokenUrl: 'https://{w}.k.test/token' }], http: { baseUrl: 'https://{v}.k.test', host: '*.k.test' } } as Entry;
+    const named = { ...thinkific, save: { api: 'tokenAnswer.api' }, http: { baseUrl: 'https://{api}/v1', host: '*.k.test' } } as Entry;
+    const minted = { id: 'typed', name: 'Typed', fields: [{ name: 'v', title: 'Site' }, { name: 's', title: 'Secret', secret: true }],
+      auth: [{ kind: 'token', request: { url: 'https://login.k.test/token', body: { s: '{s}' } } }], http: { baseUrl: 'https://{v}.k.test', host: '*.k.test' } } as Entry;
+    const keyed = { id: 'typed', name: 'Typed', fields: [{ name: 'v', title: 'Site' }, { name: 's', title: 'Key', secret: true }], auth: [{ kind: 'key' }],
+      http: { baseUrl: 'https://{v}.k.test', host: '*.k.test', bases: { other: 'https://other.k.test' } } } as Entry;
+    const any = { ...thinkific, http: { ...thinkific.http, host: '*' } } as Entry;
+    const anyInList = { ...thinkific, http: { ...thinkific.http, host: ['*.k.test', '*'] } } as Entry;
+    const composed = oauth({ authorizeUrl: 'https://x-{v}.k.test/authorize', tokenUrl: 'https://x-{v}.k.test/token' }, 'https://api.k.test');
+    expect([keka, fixedRefresh, fixedRevoke, chosenIssuer, freshservice, named, minted, keyed, any, anyInList, composed].map(hostSplit))
+      .toEqual(Array.from({ length: 11 }, () => true));
+  });
+});

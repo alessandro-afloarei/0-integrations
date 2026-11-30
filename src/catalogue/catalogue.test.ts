@@ -406,7 +406,7 @@ const HOST_PATTERN = "an `http.host` pattern (a domain name, never an address; `
 const ANY_HOST = "`http.host: '*'` only on a base whose whole host is one placeholder a person types: a host the token answer names, or one chosen from `choices`, needs a domain";
 const OAUTH_READS = 'every plain field read by an `oauth2` sign-in (in its URLs, the base, a header, or `connection.*`): its connect asks the person for each';
 const OAUTH_PLAIN_URLS = 'an `oauth2` URL that names only plain fields (no secret, and no saved value: none exists before the exchange); a refresh URL may name the host the token answer names, and an authorize URL `{clientId}`';
-const HOST_SPLIT = 'the base, `http.bases`, the OAuth 2 URLs and a token request\'s URL on one host when any of them is typed (`hostSplit`): on a typed host a credential goes only to that host';
+const HOST_SPLIT = 'the base, `http.bases`, the OAuth 2 URLs and a token request\'s URL on one host when any of them is typed (`hostSplit`), unless one plain field fills every typed host under the domain `http.host` names (never `*`) and no token a host that is not typed issues reaches a typed one: on a typed host a credential goes only to that host';
 const WELL_FORMED_URLS = 'every URL a well-formed template (`hostPart`): `https://`, then letters, digits, `.`, `-` and `{name}`s with an optional literal port, then `/` or the end, and a path no dot segment changes (`keepsPath`: a `..` would climb out of a typed host\'s prefix)';
 const LITERAL_PORT = "no literal port in a declared URL (`https://api.k.test:8443`), and a whole host's `default` a bare name (`gitlab.com`, no port and no path prefix): a provider's own cloud is reached on 443, and a server's own port and prefix are the person's to type in its host";
 const HEADER_NAMES = "`http.headers` placeholders that name a plain field, a `save` key, `{clientId}` or `{appKey}` (never a secret field or `{token}`: a header's value is no credential, and an error may echo it; the app's own key is kept from every error)";
@@ -1040,6 +1040,16 @@ test("a field's choice filling a region's sign-in host beside its API host passe
   }
 });
 
+/** Thinkific's shape: the sign-in on the site the person types under the provider's domain, the calls on its fixed API host. */
+const site = { ...oauth2, scopes: { default: [] }, fields: [{ name: 'v', title: 'Site' }],
+  auth: [{ kind: 'oauth2', authorizeUrl: 'https://{v}.k.test/authorize', tokenUrl: 'https://{v}.k.test/token' }],
+  http: { baseUrl: 'https://api.k.test/v1', host: '*.k.test' } } as const;
+test("a typed site under the provider's domain beside its fixed API host passes the schema and every rule", () => {
+  const good = defineProvider(site);
+  expect(Object.keys(runnable).filter(rule => !runnable[rule as Rule](good))).toEqual([]);
+  expect(entrySchema.safeParse(good).error).toBeUndefined();
+});
+
 test('a challenge from a query or the body, answered as text and unsigned beside any kind, passes the schema and every rule', () => {
   for (const webhook of [{ kind: 'standard', challenge: { echo: { query: 'challenge' }, text: true } },
     { kind: 'basic', challenge: { echo: { query: 'challenge' }, text: true, unsigned: true } },
@@ -1554,6 +1564,12 @@ test.each<[Rule, Entry]>([
   // A paired host counts as its field's: a second field choosing another host is a second chosen host.
   [ONE_CHOSEN_HOST, { ...paired, fields: [region, { name: 'loginHost', title: 'Login', choices: ['login.k.test'] }],
     auth: [{ ...paired.auth[0], tokenUrl: 'https://{loginHost}/token' }], http: { ...paired.http, host: [...paired.http.host, 'login.k.test'] } }],
+  // A typed site beside fixed hosts: never on `*`, never a fixed token URL beside a typed base, never two typed fields.
+  [HOST_SPLIT, defineProvider({ ...site, http: { ...site.http, host: '*' } })],
+  [HOST_SPLIT, defineProvider({ ...site, auth: [{ kind: 'oauth2', authorizeUrl: 'https://login.k.test/authorize', tokenUrl: 'https://login.k.test/token' }],
+    http: { baseUrl: 'https://{v}.k.test/api', host: '*.k.test' } })],
+  [HOST_SPLIT, defineProvider({ ...site, fields: [{ name: 'v', title: 'Site' }, { name: 'w', title: 'Org' }],
+    auth: [{ kind: 'oauth2', authorizeUrl: 'https://{w}.k.test/authorize', tokenUrl: 'https://{w}.k.test/token' }], http: { baseUrl: 'https://{v}.k.test', host: '*.k.test' } })],
   // A closed list names its hosts: the address guard's `*` is for a host a person types.
   [ANY_HOST, defineProvider({ ...key, auth: [{ kind: 'key' }], fields: [secret, { name: 'region', title: 'Region', choices: ['api.k.test'] }],
     http: { baseUrl: 'https://{region}', host: '*' } })],

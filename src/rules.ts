@@ -208,8 +208,17 @@ export function hostSplit(entry: Entry): boolean {
   const named = namedHosts(entry);
   // The field whose choice fills a host placeholder: the one pairing it, else the first of its name, with `choices`.
   const chooser = (name: string) => pairing(entry, name) ?? [entry.fields?.find(field => field.name === name)].find(field => Array.isArray(field?.choices));
-  const typed = hosts.some(host => placeholders(host).some(name => !(Object.hasOwn(named, name) || chooser(name)) || host !== `https://{${name}}`));
-  return (typed && (new Set(hosts).size > 1 || Object.keys(named).length > 0))
+  const isTyped = (host = '') => placeholders(host).some(name => !(Object.hasOwn(named, name) || chooser(name)) || host !== `https://{${name}}`);
+  // Beside fixed hosts, every typed one is one plain field, whole or a name's first label, under the domain `http.host`
+  // names, and the token's issuer is typed, or no token reaches a typed host; never beside a host the token answer names.
+  const [auth] = entry.auth;
+  const issuer = auth.kind === 'oauth2' ? auth.tokenUrl : auth.kind === 'token' ? auth.request.url : undefined;
+  const sites = new Set(hosts.filter(host => isTyped(host)).map(host => /^https:\/\/\{(\w+)\}(?:\.[a-z0-9-]+)*$/u.exec(host)?.[1]));
+  const receivers = [entry.http.baseUrl, ...Object.values(entry.http.bases ?? {}), oauthUrls(entry)?.refresh, oauthUrls(entry)?.revoke,
+    entry.revoke && 'client' in entry.revoke ? entry.revoke.client.url : undefined].map(url => hostPart(url ?? '') ?? url);
+  const besideFixed = issuer !== undefined && sites.size === 1 && plainFields(entry).some(field => sites.has(field.name) && !Object.hasOwn(entry.save ?? {}, field.name))
+    && ![entry.http.host ?? '*'].flat().includes('*') && (isTyped(hostPart(issuer) ?? issuer) || !receivers.some(isTyped));
+  return (hosts.some(host => isTyped(host)) && (Object.keys(named).length > 0 || (new Set(hosts).size > 1 && !besideFixed)))
     || (Object.keys(entry.http.bases ?? {}).length > 0 && hosts.some(host => placeholders(host).some(chooser)))
     // Two fields choosing hosts would let one connection hold two regions' hosts.
     || new Set(hosts.flatMap(host => placeholders(host).flatMap(name => chooser(name) ?? []))).size > 1;

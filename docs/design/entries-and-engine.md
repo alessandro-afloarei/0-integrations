@@ -277,10 +277,18 @@ placeholder in its host needs no `http.host`. Jira's is the first: `baseUrl:
   checked with the plain values alone, as it is sent, since no value its answer saves exists before it.
 - **On a typed host, a credential goes only to that host.** When the base, an `http.bases` value, an OAuth 2 URL or a
   token request's URL takes its host from a value the person types, every one of them has exactly the same host part
-  (`https://{host}`): on a person's own server the registration, the sign-in and the calls all belong to that server. So
-  a cloud's fixed token URL never pairs with a typed base (a cloud token would go to any host), nor a typed token URL
-  with a fixed base, nor a key on a typed host with a fixed second base, nor a fixed token request with a typed base.
-  `hostSplit(entry)` is the check: the engine refuses such an entry with `TypeError('host_split: <entry id>')` in
+  (`https://{host}`): on a person's own server the registration, the sign-in and the calls all belong to that server.
+  The hosts of an entry's declared URLs may differ where a host the person types stands among them only when ONE plain
+  field fills every typed host, composed as `{field}.<the provider's own domain>` or the whole host, `http.host` names
+  that domain (never `*`), and no token issued by a host that is not typed goes to a typed host: where the token URL
+  (or a `token` request's URL) is fixed, chosen or named, the base, an `http.bases` value, the refresh URL and a revoke
+  URL are not typed. So a typed host may issue a token that goes to the provider's fixed API host (Thinkific), and a
+  fixed authorize host may send the person to a typed token host (Lightspeed X); a cloud's token never goes to a host
+  the person types (Keka's shape stays refused). A typed label reaches every name under the provider's domain, as on
+  every typed host. A cloud's fixed token URL never pairs with a typed base, nor a key on a typed host with a fixed
+  second base, nor a fixed token request with a typed base, nor two typed fields, nor a typed host beside a named one.
+  Kustomer's OAuth 2 is the first: its authorize URL on `{org}.kustomerapp.com`, its token and its calls on
+  `{org}.api.kustomerapp.com`. `hostSplit(entry)` is the check: the engine refuses such an entry with `TypeError('host_split: <entry id>')` in
   `authorizeUrl`, before every exchange, refresh, revoke and token request, and where a call chooses a named base,
   before anything is built or sent, and the table runs it as a rule on every sign-in. An entry whose hosts are all fixed
   (a value only in the base's path) is unaffected. No host is ever read from the callback's query: the callback is the
