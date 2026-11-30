@@ -19,7 +19,8 @@ export const azuredevops = defineProvider({
   docs: 'https://learn.microsoft.com/en-us/azure/devops/integrate/get-started/authentication/entra-oauth?view=azure-devops',
   categories: ['code'],
   fields: [organization],
-  // The tenant is fixed to `organizations`, which leaves out those the OAuth 2 help names:
+  // Entra serves no personal Microsoft account for Azure DevOps, whatever the tenant; the tenant is fixed to
+  // `organizations`, which also leaves out a guest of another tenant:
   // https://learn.microsoft.com/en-us/entra/identity-platform/v2-oauth2-auth-code-flow
   auth: [{ kind: 'oauth2', authorizeUrl: 'https://login.microsoftonline.com/organizations/oauth2/v2.0/authorize',
     tokenUrl: 'https://login.microsoftonline.com/organizations/oauth2/v2.0/token',
