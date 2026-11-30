@@ -97,17 +97,20 @@ function page<T>(items: readonly T[], params: URLSearchParams, max: number): { i
   return { items: items.slice(offset, offset + size), next: offset + size < items.length ? String(offset + size) : undefined };
 }
 
-/** Google's consent, Gmail and Google Calendar answered from synthetic mailboxes. A refresh token lasts until revoked. */
+/**
+ * Google's consent, Gmail and Google Calendar answered from synthetic mailboxes. A refresh token lasts as long as the
+ * fake: it serves no revoke, as the entry declares none.
+ */
 export function fakeGoogle(data: GoogleFakeData): Route[] {
   if (!URL.canParse(data.redirectUri)) throw new TypeError('fake_redirect_uri_invalid');
   const codes = new Map<string, { address: string; challenge: string }>();
   const scopesOf = (address: string) => data.granted?.(address) ?? SCOPES;
-  const accessTokens = new Map<string, { address: string; refresh: string | null; scopes: readonly string[] }>(
-    Object.entries(data.tokens ?? {}).map(([token, address]) => [token, { address, refresh: null, scopes: SCOPES }]));
+  const accessTokens = new Map<string, { address: string; scopes: readonly string[] }>(
+    Object.entries(data.tokens ?? {}).map(([token, address]) => [token, { address, scopes: SCOPES }]));
   const refreshTokens = new Map<string, string>();
   const tokenAnswer = (address: string, refresh: string, withRefresh: boolean) => {
     const access = `fake-google-access-${randomUUID()}`;
-    accessTokens.set(access, { address, refresh, scopes: scopesOf(address) });
+    accessTokens.set(access, { address, scopes: scopesOf(address) });
     return Response.json({ access_token: access, expires_in: 3599, scope: scopesOf(address).join(' '), token_type: 'Bearer',
       ...(withRefresh ? { refresh_token: refresh } : {}) });
   };
