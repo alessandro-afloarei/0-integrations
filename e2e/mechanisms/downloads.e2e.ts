@@ -1,35 +1,48 @@
 // Downloads: on real sockets a file's bytes reach the caller whole however slowly they arrive, and a body cut short is
 // an error, never a short file.
 import type { ServerResponse } from 'node:http';
+import { setFlagsFromString } from 'node:v8';
+import { runInNewContext } from 'node:vm';
 import { afterEach, beforeEach, expect, test } from 'vitest';
 import { defineProvider } from '0-integrations/catalogue';
 import { client } from '0-integrations/client';
 import { openWorld, type World } from '../support/world.js';
 
 const base = 'https://api.mech.test/v1';
-const stored = defineProvider({ id: 'stored', name: 'Stored', fields: [{ name: 'apiKey', title: 'API key', secret: true }], auth: [{ kind: 'key' }],
-  http: { baseUrl: base, timeoutMs: 100 },
+// Every case's budget fits a loaded machine; the slow case sets its own.
+const stored = (timeoutMs = 10_000) => defineProvider({ id: 'stored', name: 'Stored', fields: [{ name: 'apiKey', title: 'API key', secret: true }], auth: [{ kind: 'key' }],
+  http: { baseUrl: base, timeoutMs },
   operations: { 'objects.download': { path: '/object/{path}', result: 'bytes', params: { path: { in: 'path', type: 'string', required: true, segments: true } } } } });
 let world: World;
 beforeEach(async () => { world = await openWorld(); });
 afterEach(() => world.close());
-const download = () => client(stored, { token: 'k', fetch: world.fetch }).objects.download({ path: 'reports/2026/q3.bin' });
+const download = (entry = stored()) => client(entry, { token: 'k', fetch: world.fetch }).objects.download({ path: 'reports/2026/q3.bin' });
 
-/** Five chunks of 1 KiB, 60 ms apart: the last arrives well past the 100 ms timeout. */
-const slowly = (_: unknown, response: ServerResponse) => {
-  response.writeHead(200, { 'content-type': 'application/octet-stream', 'content-length': String(5 * 1024) });
-  let sent = 0;
-  const next = () => { response.write(Buffer.alloc(1024, sent)); sent += 1; if (sent === 5) response.end(); else setTimeout(next, 60); };
-  next();
+/** Five chunks of 1 KiB with their head: four at once, the last only once the test releases it. */
+const held = () => {
+  let release: () => void = () => undefined;
+  const released = new Promise<void>(resolve => { release = resolve; });
+  const answer = (_: unknown, response: ServerResponse) => {
+    response.writeHead(200, { 'content-type': 'application/octet-stream', 'content-length': String(5 * 1024) });
+    for (let chunk = 0; chunk < 4; chunk++) response.write(Buffer.alloc(1024, chunk));
+    void released.then(() => { response.end(Buffer.alloc(1024, 4)); });
+  };
+  return { answer, release };
 };
 
-test('a download whose chunks arrive past timeoutMs is read whole by the caller, with its headers: one request', async () => {
-  world.script(() => true, slowly);
-  const answer = await download();
-  const started = Date.now();
-  const bytes = new Uint8Array(await answer.arrayBuffer());
-  expect({ length: bytes.length, last: bytes.at(-1), slow: Date.now() - started >= 200, type: answer.headers.get('content-type') })
-    .toEqual({ length: 5 * 1024, last: 4, slow: true, type: 'application/octet-stream' });
+test('a download whose last chunk arrives past timeoutMs is read whole by the caller, with its headers: one request', async () => {
+  // The head has the whole budget; the last chunk is sent only once timeoutMs has passed since the caller had the
+  // answer, so a timer the engine left on the body, from the request or from the answer, has fired before it.
+  const timeoutMs = 2000;
+  const slowly = held();
+  world.script(() => true, slowly.answer);
+  const answer = await download(stored(timeoutMs));
+  // The read and the hold are awaited together: a body that fails during the hold rejects this at once.
+  const [body] = await Promise.all([answer.arrayBuffer(),
+    new Promise(resolve => { setTimeout(resolve, timeoutMs + 100); }).then(() => { slowly.release(); })]);
+  const bytes = new Uint8Array(body);
+  expect({ length: bytes.length, last: bytes.at(-1), type: answer.headers.get('content-type') })
+    .toEqual({ length: 5 * 1024, last: 4, type: 'application/octet-stream' });
   expect(world.seen.map(call => [call.url, call.headers.authorization])).toEqual([[`${base}/object/reports/2026/q3.bin`, 'Bearer k']]);
 });
 
@@ -53,7 +66,7 @@ test("the caller's signal stops a download's body after it was handed over: the 
     response.write(Buffer.alloc(1024));
   });
   const controller = new AbortController();
-  const answer = await client(stored, { token: 'k', fetch: world.fetch }).objects.download({ path: 'a.bin' }, { signal: controller.signal });
+  const answer = await client(stored(), { token: 'k', fetch: world.fetch }).objects.download({ path: 'a.bin' }, { signal: controller.signal });
   const reading = answer.arrayBuffer();
   controller.abort(new Error('stopped by the app'));
   await expect(reading).rejects.toThrow('stopped by the app');
@@ -63,8 +76,14 @@ test("the caller's signal stops a download's body after it was handed over: the 
 
 const MIB = 1024 * 1024;
 
-// Chunks read and not yet collected stay counted until a collection, about half of 64 MiB here; a body the engine
-// buffered, or teed and left unread (kept until its Response is collected), holds all of it.
+// Only what is still held counts: a collection before each measure leaves out the chunks read and dropped, which stay
+// counted until the collector runs, as late as load pushes it. What the platform's fetch has received ahead of the
+// reader is held, up to about 25 MiB on a loaded machine, whatever has been read; a body the engine buffered holds all
+// 64 MiB from the first measure, and one it teed and left unread (kept until its Response is collected) all it has
+// read, 48 MiB by the third.
+setFlagsFromString('--expose-gc');
+const collect = runInNewContext('gc') as () => void;
+const heldBytes = () => { collect(); return process.memoryUsage().arrayBuffers; };
 test('a 64 MiB chunked download is read through by the caller without the memory growing by its size: one request', async () => {
   const chunk = Buffer.alloc(MIB, 7);
   world.script(() => true, (_, response) => {
@@ -79,14 +98,14 @@ test('a 64 MiB chunked download is read through by the caller without the memory
     };
     next();
   });
-  const start = process.memoryUsage().arrayBuffers;
+  const start = heldBytes();
   const answer = await download();
   let peak = 0;
   let read = 0;
   const reader = answer.body?.getReader() as ReadableStreamDefaultReader<Uint8Array> | undefined;
-  for (let next = await reader?.read(); next !== undefined && !next.done; next = await reader?.read()) {
+  for (let next = await reader?.read(), measure = 16 * MIB; next !== undefined && !next.done; next = await reader?.read()) {
     read += next.value.byteLength;
-    peak = Math.max(peak, process.memoryUsage().arrayBuffers - start);
+    if (read >= measure) { measure += 16 * MIB; peak = Math.max(peak, heldBytes() - start); }
   }
   expect({ read: read / MIB, length: answer.headers.get('content-length'), held: peak < 48 * MIB, requests: world.seen.length })
     .toEqual({ read: 64, length: null, held: true, requests: 1 });
