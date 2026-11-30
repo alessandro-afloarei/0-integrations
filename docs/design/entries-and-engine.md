@@ -1621,8 +1621,9 @@ deletes, sharing, permissions, trash, change feeds, webhook management, and admi
 locations, inventory levels, shipments, carriers, subscriptions, reviews and returns. No write is declared: nearly every
 write in this category moves money or goods, tells a buyer something, or needs a scope that can also publish, reprice or
 delete. A read that costs money or creates something is not a read: a rate quote that creates a shipment, a billed
-tracker, a billed lookup. Every operation is a GET, a HEAD, a GraphQL query, or a POST its page names a read; a GraphQL
-read's text begins `query` (or `{`, the short form): the table refuses a document that declares a fragment first.
+tracker, a billed lookup. Every operation is a GET, a HEAD, a GraphQL query, or a POST its page names a read, and its
+verb is `list`, `get` or `search`; a GraphQL read's text begins `query` (or `{`, the short form): the table refuses a
+document that declares a fragment first.
 
 An order, a shipment, a subscription, a return or a review holds ids, statuses, totals, currencies, line items, times
 and the customer's id; it holds no buyer's name, email, phone or address. Those keys are declared only on
@@ -1635,8 +1636,9 @@ operation declares a `result`, an object or a list with no `'unknown'` in it, an
 (split on `_`, `-` and a change of case, a plural read as its singular). A name, a nickname, a username, a city, a
 region, a province, a state or a country is a contact only in or below a key naming a person (an order's `state` and a
 product's `name` stay), a page's token (`nextPageToken`) is no access token, and the one link declared is a product's
-own public page, in a products read (Yotpo's `url`, WooCommerce's `permalink`). One key naming a checkout passes, and
-only where it holds a list's records: `checkoutForms`, Allegro's own noun for its orders.
+own public page, on the product's record in a products read (Yotpo's `url`, WooCommerce's `permalink`), or the shop's
+under `shop`. One key naming a checkout passes, and only where it holds a list's records: `checkoutForms`, Allegro's
+own noun for its orders.
 
 The narrowest read scopes are asked; a key that cannot be narrowed is declared for reads, its help saying all it can
 do. Both sign-ins where both are documented, OAuth 2 first; a gated OAuth 2 is declared with its gate named; OAuth 2

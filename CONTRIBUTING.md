@@ -145,8 +145,9 @@ one takes five steps:
      store's entry is account-wide (its base the service's or the region's host, a bucket a parameter) or one bucket per
      connection (the bucket a field in the host, as DigitalOcean Spaces), chosen by the narrowest key its pages offer,
      and every write is `kind: 'write'`;
-   - an `ecommerce` entry declares reads only (a GET, a GraphQL query, or a POST its page names a read), its scopes the
-     narrowest reads, every operation with a `result` holding no `'unknown'`; a buyer's name, email, phone or address
+   - an `ecommerce` entry declares reads only (a GET, a HEAD, a GraphQL query, or a POST its page names a read, each
+     named `list`, `get` or `search`), its scopes the narrowest reads, every operation with a `result` holding no
+     `'unknown'`; a buyer's name, email, phone or address
      only on `customers.list` and `customers.get`, the comment above each saying it returns personal data and naming
      the provider's gate, and never a card or its parts, a PIN, the place of a sale, an IP address, or an access link
      or token (a product's own public page in a products read is no access link);
