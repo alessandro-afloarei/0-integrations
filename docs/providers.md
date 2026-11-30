@@ -1,7 +1,7 @@
 # Providers
 
-Generated from `src/catalogue/` by `pnpm providers`: do not edit. 291 providers: 291 declared, 0 recorded;
-1593 typed operations; webhooks: basic 6, ed25519 1, hmac 92, standard 13, token 13. What waits is in the [waiting list](waiting-list.md).
+Generated from `src/catalogue/` by `pnpm providers`: do not edit. 292 providers: 292 declared, 0 recorded;
+1597 typed operations; webhooks: basic 6, ed25519 1, hmac 92, standard 13, token 13. What waits is in the [waiting list](waiting-list.md).
 
 | Provider | Categories | Sign-in | Operations | Webhook | Tier |
 |---|---|---|---|---|---|
@@ -279,6 +279,7 @@ Generated from `src/catalogue/` by `pnpm providers`: do not edit. 291 providers:
 | [Webex](https://developer.webex.com/docs/authentication) | meetings | OAuth 2 | meetings.list, meetings.get, recordings.list, meetings.create | hmac | declared |
 | [Whereby](https://docs.whereby.com/getting-started/overview-of-whereby-embedded/initial-setup) | meetings | key | meetings.list, meetings.get, recordings.list, meetings.create | hmac | declared |
 | [Wistia](https://docs.wistia.com/docs/authenticating-with-oauth2) | storage | OAuth 2, key | medias.list, medias.get, folders.list | hmac | declared |
+| [Woodpecker](https://developers.woodpecker.co/docs/getting-started/authentication) | sales | key | campaigns.list, prospects.create, prospects.update, campaignProspects.create | — | declared |
 | [Workable](https://workable.readme.io/reference/generate-an-access-token) | hr | key | jobs.list, jobs.get, candidates.list, candidates.get, candidates.create, stages.list, members.list | — | declared |
 | [Workleap](https://docs.api.workleap.com/docs/getting-started.md) | hr | key | users.list, users.get, groups.list, goodVibes.list | — | declared |
 | [Wrike](https://developers.wrike.com/docs/oauth-20-authorization) | tasks | OAuth 2 | tasks.list, tasks.get, tasks.create, tasks.update, folders.list | — | declared |
