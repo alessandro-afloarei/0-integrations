@@ -326,7 +326,7 @@ export function fakeProvider<const E extends Entry>(entry: E, data: { key: strin
     const total = shape.kind === 'page' || shape.kind === 'offset' ? shape.total : undefined;
     if (total !== undefined) write(body, 'pages' in total ? total.pages : total.entries, 2);
     // With `more`, page two keeps its link, so only the flag can end the walk.
-    if (shape.kind === 'nextUrl') write(body, shape.next, goesOn || shape.more !== undefined ? next.href : null);
+    if (shape.kind === 'nextUrl') write(body, shape.next, goesOn || (shape.more !== undefined && n === 2) ? next.href : null);
     if (listed && n > 2) return op.records === undefined ? [] : (write(body, op.records, []), body);
     if (sparse && n > 2) write(body, op.records ?? '', undefined);
     return shape.kind === 'linkHeader' && goesOn ? Response.json(body, { headers: { link: `<${next.href}>; rel="next"` } }) : body;

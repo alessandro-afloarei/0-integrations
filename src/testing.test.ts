@@ -1263,11 +1263,21 @@ describe('the answers a fake derives', () => {
       const sparse = { ...pages, operations: { [`a.${kind}`]: { path: `/${kind}`, paging: kind, records, result: { [`${records}?`]: item } } } } as Entry;
       const { fetch } = fakeFetch(fakeProvider(sparse, { key: 'k' }));
       const bodies: unknown[] = [];
-      const kept: typeof fetch = async (input, init) => { const response = await fetch(input, init); bodies.push(await response.clone().json()); return response; };
+      const links: (string | null)[] = [];
+      const kept: typeof fetch = async (input, init) => {
+        const response = await fetch(input, init);
+        bodies.push(await response.clone().json());
+        links.push(response.headers.get('link'));
+        return response;
+      };
       const walked = [];
       for await (const record of untypedWalk(client(sparse, { token: 'k', fetch: kept }), kind)) walked.push(record);
       expect([walked.length, new Set(walked.map(record => JSON.stringify(record))).size, bodies.length]).toEqual([2, 2, 3]);
       expect(Object.hasOwn(bodies[2] as object, records)).toBe(false);
+      // The last page's own paging keys: no next value, the flag false where the shape has one, no link.
+      const last = bodies[2] as { meta?: { next?: string; more?: boolean }; links?: { next?: string | null }; next?: string | null; has_more?: boolean };
+      expect({ next: last.meta?.next ?? last.links?.next ?? last.next ?? null, more: last.meta?.more ?? last.has_more ?? null, link: links[2] })
+        .toEqual({ next: kind === 'cursor' ? '' : null, more: kind === 'cursor' || kind === 'flagged' ? false : null, link: null });
     });
 
   test('a HEAD operation answers each result key\'s sample as a header and no body, and 404 with no body for a missing object', async () => {
