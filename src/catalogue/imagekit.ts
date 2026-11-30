@@ -14,11 +14,11 @@ export const imagekit = defineProvider({
   id: 'imagekit', name: 'ImageKit', docs: 'https://imagekit.io/docs/api-overview',
   categories: ['storage'],
   // Identify checks the key on the file list. Media Read and write is the narrowest that creates folders. The page's
-  // table lists usage under media Read, its text under account management (which reads origins, URL endpoints and
-  // webhooks), so the help asks for both. A standard key reaches every API but account management:
+  // table lists usage under media Read and its text under account management, so the second permission is asked
+  // only for the usage read. A standard key reaches every API but account management:
   // https://imagekit.io/docs/api-keys
   fields: [{ name: 'privateKey', title: 'Private API key', secret: true,
-    help: 'A restricted key (it starts with private_) made in the dashboard\'s Developer options, with media access Read and write, the narrowest that creates folders (it can also upload, delete, move and copy files), and account management Read only, for the usage figures (it also lets the key see your origins, URL endpoints and webhooks, not change them).' }],
+    help: 'A restricted key (it starts with private_) made in the dashboard\'s Developer options, with media access Read and write: the narrowest that creates folders (it can also upload, delete, move and copy files). Only if the app reads the usage figures, also give it account management Read only, which also lets the key see your origins, URL endpoints and webhooks.' }],
   auth: [{ kind: 'key', send: { basic: ['{privateKey}', ''] } }],
   // A 429 asks for a pause of `X-RateLimit-Reset` milliseconds before the next request.
   http: { baseUrl: 'https://api.imagekit.io/v1',
@@ -40,6 +40,7 @@ export const imagekit = defineProvider({
     // A version's `type` is left out.
     'versions.list': { docs: `${dam}/managing-assets/list-file-versions`, path: '/files/{fileId}/versions', params: fileId,
       result: [{ fileId: 'string', ...details, 'versionInfo?': { 'id?': 'string', 'name?': 'string' } }] },
+    // On a restricted key it may need account management Read only: the key page lists usage under both areas.
     'usage.get': { docs: 'https://imagekit.io/docs/api-reference/account-management-api/get-usage', path: '/accounts/usage',
       params: { startDate: { in: 'query', type: 'string', required: true, description: '`YYYY-MM-DD`, before `endDate`, less than 90 days apart.' },
         endDate: { in: 'query', type: 'string', required: true, description: '`YYYY-MM-DD`, excluded.' } },
