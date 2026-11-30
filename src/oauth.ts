@@ -241,7 +241,6 @@ function grant(answer: oauth.TokenEndpointResponse, fallback: string | null): Gr
     expiresAt: answer.expires_in === undefined ? null : new Date(Date.now() + answer.expires_in * 1000).toISOString() };
 }
 
-/** `fixed`: the entry's `exchangeParams` read once and checked, before any credential (`finishConnect` passes its own). */
 export async function exchangeCode<const E extends Entry>(entry: E, client: OAuthClient<E>, input: { code: string; redirectUri: string;
   codeVerifier?: string | undefined; fetch?: typeof globalThis.fetch } & ValuesOption<Plain<E>>, fixed = exchangeParamsOf(entry)): Promise<{ grant: Grant; extras: Record<string, unknown> }> {
   const { values, redirectUri, fetch } = input; // each input read once: the verifier, the client and the code after the checks

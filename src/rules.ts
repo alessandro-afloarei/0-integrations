@@ -226,7 +226,7 @@ export const ENGINE_PARAMS: readonly string[] = ['client_id', 'scope', 'redirect
 export const EXCHANGE_PARAMS: readonly string[] = ['grant_type', 'code', 'redirect_uri', 'code_verifier', 'client_id', 'client_secret', 'scope', 'refresh_token'];
 /** A name `exchangeParams` may give: none of those in any letter case, and only letters, digits, `_`, `.` and `-`. */
 export const exchangeName = (name: string) => /^[\w.-]+$/u.test(name) && !EXCHANGE_PARAMS.includes(name.toLowerCase());
-/** An OAuth 2 sign-in's `exchangeParams` read once, each a string under such a name, else `exchange_param_refused`. */
+/** An OAuth 2 sign-in's `exchangeParams` read once, each a string under such a name, else `exchange_param_refused`: what `exchangeCode` sends. */
 export function exchangeParamsOf(entry: Entry): [string, string][] {
   const fixed: [string, unknown][] = Object.entries((entry.auth[0].kind === 'oauth2' ? entry.auth[0].exchangeParams : undefined) ?? {});
   if (fixed.every((param): param is [string, string] => exchangeName(param[0]) && typeof param[1] === 'string')) return fixed;
