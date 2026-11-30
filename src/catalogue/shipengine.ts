@@ -27,7 +27,8 @@ export const shipengine = defineProvider({
   errors: { detail: 'errors.0.error_code' },
   // No read names the account: a credential check on its settings.
   identify: { request: { path: '/account/settings' } },
-  // Pages count from 1; "If set to a number that's greater than the number of pages of results, an empty page is returned".
+  // Pages count from 1; "If set to a number that's greater than the number of pages of results, an empty page is
+  // returned".
   paging: { shipments: { kind: 'page', send: { query: 'page' }, list: 'shipments' },
     carriers: { kind: 'page', send: { query: 'page' }, list: 'carriers' } },
   operations: {

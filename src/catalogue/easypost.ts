@@ -24,7 +24,8 @@ export const easypost = defineProvider({
   identify: { request: { path: '/users' }, id: 'id', name: ['name', 'email'] },
   // https://docs.easypost.com/docs/webhooks.md: "Each webhook delivery includes an `Authorization` header".
   webhook: { kind: 'basic' },
-  // Newest first; while `has_more`, the next page is `before_id` the last record's id: https://docs.easypost.com/docs/pagination
+  // Newest first; while `has_more`, the next page is `before_id` the last record's id:
+  // https://docs.easypost.com/docs/pagination
   paging: { before: { kind: 'last', list: 'shipments', next: 'id', send: { query: 'before_id' }, more: 'has_more' } },
   operations: {
     'shipments.list': { docs: `${ref}/shipments#retrieve-all-shipments`, path: '/shipments', paging: 'before', records: 'shipments',

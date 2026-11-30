@@ -3,7 +3,8 @@ import { defineProvider } from '../catalogue.js';
 /** Easyship (Public API 2024-09): OAuth 2 for partner apps, whose client Easyship's representative issues; the account
  * key is left out, since the terms bar sharing "account access information to any third party" (5.2,
  * https://www.easyship.com/legal/terms-global). Shipments also carry `origin_address`, `sender_address`,
- * `return_address`, `destination_address`, `shipping_documents`, `tracking_page_url` and `rates`: the entry declares none. */
+ * `return_address`, `destination_address`, `shipping_documents`, `tracking_page_url` and `rates`: the entry declares
+ * none. */
 const shipment = { easyship_shipment_id: 'string', 'shipment_state?': 'string', 'label_state?': 'string',
   'delivery_state?': 'string', 'pickup_state?': 'string', 'courier_service?': { 'id?': 'string', 'name?': 'string' },
   'created_at?': 'string', 'updated_at?': 'string' } as const;

@@ -2,8 +2,9 @@ import { defineProvider } from '../catalogue.js';
 
 /** Clover: OAuth 2 (v2, a high-trust app with its secret), North America only; Clover approves the developer account
  * and an app before it is published in its App Market. The merchant read also holds its owner's `pin` and
- * `unhashedPin`, orders their `customers`, `payments` and `note`; none is declared. Its developer agreement does not
- * render to a reader. A 429 past 16 calls a second per token: https://docs.clover.com/dev/docs/api-usage-rate-limits */
+ * `unhashedPin`, orders their `customers`, `payments` and `note`; none is declared. Its developer agreement's text is
+ * drawn by a script and shows nothing to a plain fetch. A 429 past 16 calls a second per token:
+ * https://docs.clover.com/dev/docs/api-usage-rate-limits */
 const ref = 'https://docs.clover.com/dev/reference';
 const item = { id: 'string', 'name?': 'string', 'sku?': 'string', 'price?': 'integer', 'priceType?': 'string',
   'hidden?': 'boolean', 'available?': 'boolean', 'modifiedTime?': 'integer' } as const;
@@ -31,7 +32,9 @@ export const clover = defineProvider({
   http: { baseUrl: 'https://api.clover.com/v3/merchants/{merchant_id}',
     headers: { 'user-agent': '0-integrations (https://www.npmjs.com/package/0-integrations)' }, retry: {} },
   identify: { request: {}, id: 'id', name: 'name' },
-  // The `X-Clover-Auth` header holds the app's Clover Auth Code key; a message names no delivery id:
+  // The `X-Clover-Auth` header holds the app's Clover Auth Code key; a message names no delivery id. The first POST to
+  // a callback URL verifies it: it carries a `verificationCode` and no `X-Clover-Auth`, since the key "displays in
+  // every message header" only after that, so this check refuses it and the app reads the code itself:
   // https://docs.clover.com/dev/docs/webhooks
   webhook: { kind: 'token', header: 'x-clover-auth' },
   // `offset` is "the number of line items that are excluded from the search results"; a list is `elements`:

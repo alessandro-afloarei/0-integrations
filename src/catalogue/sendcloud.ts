@@ -16,8 +16,8 @@ const ref = 'https://sendcloud.dev/api/v3';
 export const sendcloud = defineProvider({
   id: 'sendcloud', name: 'Sendcloud', docs: 'https://sendcloud.dev/docs/getting-started/authentication',
   categories: ['ecommerce'],
-  // The terms keep "the login codes provided by Sendcloud" confidential, disclosed to third parties "only insofar as this
-  // is necessary for performing their work" (https://www.sendcloud.com/terms-conditions/, 8.1 and 8.3).
+  // The terms keep "the login codes provided by Sendcloud" confidential, disclosed to third parties "only insofar as
+  // this is necessary for performing their work" (https://www.sendcloud.com/terms-conditions/, 8.1 and 8.3).
   fields: [{ name: 'publicKey', title: 'Public key' }, { name: 'secretKey', title: 'Secret key', secret: true,
     help: 'The Public and Secret keys of a Sendcloud API integration: Settings, Integrations, Sendcloud API, Connect. Over Basic they reach everything the integration may do: they can also create, announce and cancel shipments (announcing creates the label you pay for), import and process orders, manage the product catalog, create returns, schedule pickups, manage tracking notifications and the tracking page, configure carriers and contracts, manage shipping rules, warehouses and brands, connect and manage integrations, create event subscriptions, read invoices, and change organization settings. An integration set to Use OAuth2 authentication refuses them: use the token sign-in.' }],
   auth: [{ kind: 'key', send: { basic: ['{publicKey}', '{secretKey}'] } },
@@ -27,7 +27,8 @@ export const sendcloud = defineProvider({
     body: { grant_type: 'client_credentials', scope: 'api' } },
   fields: [{ name: 'publicKey', title: 'Public key' }, { name: 'secretKey', title: 'Secret key', secret: true,
     help: 'The same integration\'s Public and Secret keys, exchanged for a one-hour token whose scope, api, grants access to the Sendcloud API: everything the keys reach over Basic. The sign-in for an integration set to Use OAuth2 authentication.' }] }],
-  // 1,000 GET requests a minute, then a 429 that states no wait: https://sendcloud.dev/docs/getting-started/rate-limits.md
+  // 1,000 GET requests a minute, then a 429 that states no wait:
+  // https://sendcloud.dev/docs/getting-started/rate-limits.md
   http: { baseUrl: 'https://panel.sendcloud.sc', retry: { defaultWaitMs: 60000 } },
   errors: { detail: 'errors.0.code' },
   identify: { request: { path: '/api/v3/organization' }, id: 'data.id', name: 'data.name' },

@@ -25,9 +25,9 @@ export const shippo = defineProvider({
   http: { baseUrl: 'https://api.goshippo.com', headers: { 'shippo-api-version': '2018-02-08' }, retry: { defaultWaitMs: 60000 } },
   // No read names the account: a credential check on one carrier account.
   identify: { request: { path: '/carrier_accounts', query: { results: '1' } } },
-  // HMAC is set up by Shippo's solutions team on request, its secret theirs; the signed `t` is checked against no window,
-  // and no delivery id is documented: https://docs.goshippo.com/tracking/webhook-security.md (the header's name:
-  // https://docs.goshippo.com/automations/automations.md)
+  // HMAC is set up by Shippo's solutions team on request, its secret theirs; the signed `t` is checked against no
+  // window, and no delivery id is documented: https://docs.goshippo.com/tracking/webhook-security.md (the header's
+  // name: https://docs.goshippo.com/automations/automations.md)
   webhook: { kind: 'hmac', header: 'shippo-auth-signature', signed: '{timestamp}.{body}', part: 'v1',
     timestamp: { part: 't', unchecked: true } },
   // `next` is the next page's full URL, null on the last: https://docs.goshippo.com/api-concepts/filtering

@@ -45,7 +45,8 @@ export const skio = defineProvider({
       result: { data: { Orders: [orderShape] } } },
     'orders.get': { docs: ref, kind: 'read', params: id, graphql: `query Order($id: uuid!) { OrderByPk(id: $id) { ${order} } }`,
       result: { data: { 'OrderByPk?': orderShape } } },
-    // StorefrontUsers (Skio's customers): returns personal data (emails, names, phone numbers); the token reads them all.
+    // StorefrontUsers (Skio's customers): returns personal data (emails, names, phone numbers); the token reads them
+    // all.
     'customers.list': { docs: ref, kind: 'read', paging: 'customers', records: 'data.StorefrontUsers', params: limit,
       graphql: `query Customers($limit: Int, $offset: Int) { StorefrontUsers(limit: $limit, offset: $offset, order_by: {id: asc}) { ${user} } }`,
       result: { data: { StorefrontUsers: [userShape] } } },

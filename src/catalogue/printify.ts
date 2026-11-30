@@ -1,9 +1,11 @@
 import { defineProvider } from '../catalogue.js';
 
-/** Printify: a personal access token, which its API terms let a merchant share with an app; OAuth 2 needs Printify's
- * approval and is not declared (https://printify.com/api-terms/). A connection has no account id: it reaches every
- * shop of the account. Orders also carry `address_to` (the recipient's name, email, phone, address), shipment tracking
- * links and `printify_connect`: none declared. 600 requests a minute, then 429s: https://developers.printify.com/ */
+/** Printify: a personal access token, which its API terms let a merchant share with an app
+ * (https://printify.com/api-terms/). Its OAuth 2, after Printify's approval, is not declared: its authorize request
+ * names `app_id`, `accept_url` and `decline_url`, and its token answer an absolute `expire_at`. A connection has no
+ * account id: it reaches every shop of the account. Orders also carry `address_to` (the recipient's name, email,
+ * phone, address), shipment tracking links and `printify_connect`: none declared. 600 requests a minute, then 429s:
+ * https://developers.printify.com/ */
 const ref = 'https://developers.printify.com/';
 const shopId = { shop_id: { in: 'path', type: 'integer', required: true, description: 'A shop of the account, from `shops.list`.' } } as const;
 const page = { limit: { in: 'query', type: 'integer', description: 'Results a page, at most 50.' } } as const;
@@ -33,7 +35,7 @@ export const printify = defineProvider({
       result: { data: [product] } },
     'products.get': { docs: ref, path: '/shops/{shop_id}/products/{product_id}.json', notFound: 'null',
       params: { ...shopId, product_id: { in: 'path', type: 'string', required: true } }, result: product },
-    // Orders' samples carry no `last_page`, so an empty page ends the walk:
+    // Orders' samples carry no `last_page`, so an empty page ends the walk.
     'orders.list': { docs: ref, path: '/shops/{shop_id}/orders.json', paging: 'orders', records: 'data',
       params: { ...shopId, ...page, status: { in: 'query', type: 'string', description: 'An order status (pending, on-hold, in-production, fulfilled, canceled…).' },
         sku: { in: 'query', type: 'string', description: 'Orders holding a product of this SKU.' } },

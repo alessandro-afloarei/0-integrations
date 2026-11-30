@@ -3,7 +3,7 @@ import { defineProvider } from '../catalogue.js';
 /** Wix: an API key, which Wix names for external integrations with third-party tools, sent with the site's id. A
  * connection has no account id: identify reads the site's catalog version. Orders also carry `buyerInfo`,
  * `billingInfo`, `shippingInfo`, `recipientInfo` and `checkoutId`, products their images; none is declared. Webhooks
- * are JWTs. https://dev.wix.com/docs/api-reference/articles/work-with-wix-apis/troubleshooting/about-errors */
+ * are JWTs. */
 const product = { id: 'string', 'name?': 'string', 'slug?': 'string', 'visible?': 'boolean', 'visibleInPos?': 'boolean',
   'createdDate?': 'string', 'updatedDate?': 'string' } as const;
 const order = { id: 'string', 'status?': 'string', 'paymentStatus?': 'string', 'currency?': 'string',
@@ -20,6 +20,7 @@ export const wix = defineProvider({
   auth: [{ kind: 'key', send: { header: 'authorization' } }],
   http: { baseUrl: 'https://www.wixapis.com', headers: { 'wix-site-id': '{siteId}' }, retry: {} },
   identify: { request: { path: '/stores/v3/provision/version' } },
+  // https://dev.wix.com/docs/api-reference/articles/work-with-wix-apis/troubleshooting/about-errors
   errors: { detail: 'details.applicationError.code' },
   paging: { products: { kind: 'cursor', next: 'pagingMetadata.cursors.next', more: 'pagingMetadata.hasNext', send: { body: 'query.cursorPaging.cursor' } },
     orders: { kind: 'cursor', next: 'pagingMetadata.cursors.next', more: 'pagingMetadata.hasNext', send: { body: 'search.cursorPaging.cursor' } } },
