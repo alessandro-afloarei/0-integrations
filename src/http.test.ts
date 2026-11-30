@@ -302,7 +302,7 @@ test('invalid token headers fail without carrying the token', async () => {
   expect(fake.calls).toHaveLength(0);
 });
 
-test("a hanging 429 body times out twice (the retry's read, then the error's), is cancelled and is rate_limited, sent once", async () => {
+test("a hanging 429 body times out once (one read, for the retry and the error), is cancelled and is rate_limited, sent once", async () => {
   const cancel = vi.fn();
   const body = new ReadableStream<Uint8Array>({ cancel });
   const fake = fakeFetch([{ url: /https:/, respond: () => new Response(body, { status: 429 }) }]);
@@ -310,7 +310,7 @@ test("a hanging 429 body times out twice (the retry's read, then the error's), i
   const client = createClient(slow, { token: () => Promise.resolve('t'), fetch: fake.fetch });
   let settled = false;
   const result = client.json('/items').catch((error: unknown) => { settled = true; return error; });
-  await vi.advanceTimersByTimeAsync(39);
+  await vi.advanceTimersByTimeAsync(19);
   expect(settled).toBe(false);
   await vi.advanceTimersByTimeAsync(1);
   expect(settled).toBe(true);
@@ -2393,14 +2393,16 @@ describe("a download's redirect to another origin", () => {
     const { reads, token } = counted();
     const controller = new AbortController();
     const reason = new HTTPError(new Response('tok', { status: 404 }), new Request(SIGNED), {} as ConstructorParameters<typeof HTTPError>[2]);
-    // Aborted as the engine reads the redirect's Location, once the provider's hop has answered and before the next starts.
-    const fake = routes(() => {
-      const redirect = moved(SIGNED)();
-      const get = redirect.headers.get.bind(redirect.headers);
-      Object.defineProperty(redirect.headers, 'get', { value: (name: string) => { if (name === 'location') controller.abort(reason); return get(name); } });
-      return redirect;
+    // Aborted as the engine reads the redirect's Location, once the provider's hop has answered and before the next starts:
+    // the engine reads the copy it made of the answer's headers, so it is watched on every Headers.
+    const fake = routes(moved(SIGNED));
+    const get = Object.getOwnPropertyDescriptor(Headers.prototype, 'get')?.value as Headers['get'];
+    const watched = vi.spyOn(Headers.prototype, 'get').mockImplementation(function (this: Headers, name: string) {
+      if (name === 'location') controller.abort(reason);
+      return get.call(this, name);
     });
-    await expect(client(drive, { token, fetch: fake.fetch }).items.download({ id: 'i1' }, { signal: controller.signal })).rejects.toMatchObject({ code: 'unavailable', status: null });
+    await expect(client(drive, { token, fetch: fake.fetch }).items.download({ id: 'i1' }, { signal: controller.signal }).finally(() => { watched.mockRestore(); }))
+      .rejects.toMatchObject({ code: 'unavailable', status: null });
     expect({ ...reads, requests: fake.calls.map(call => call.url) }).toEqual({ token: 1, requests: [`${BASE}/items/i1/content`] });
   });
 

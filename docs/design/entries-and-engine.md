@@ -551,7 +551,7 @@ type TokenRequest = { url: Template; body: Record<string, Template>; json?: true
     `not_found`, a 429 `rate_limited` with its wait, a 408 or 5xx `unavailable`, the rest `request_failed`), no code
     reading as a revoked grant: the entry's `errors.revoked` list is not read, since no grant existed. An answer whose
     body breaks while it is read, refused or not, is `unavailable`. A refused answer is read up to 10 MiB, the bound
-    the HTTP library puts on a call's error body; a larger one is classified from its status and headers alone, with
+    a call's error body is read to; a larger one is classified from its status and headers alone, with
     no detail. A 2xx is read whole (an exchange's by oauth4webapi), with no bound. No detail holds a secret field, a body value filled from one, or the
     Basic value sent.
     The request is sent once, never retried: it is no read of the provider's API.
@@ -1076,13 +1076,13 @@ type Shape = 'string' | 'integer' | 'number' | 'boolean' | 'unknown' | 'bytes' |
   name or an `xmlns:` declaration, text beside child elements, a second root, a name outside `[A-Za-z_][A-Za-z0-9._-]*`
   or `__proto__`, `constructor`, `prototype`, a character XML does not allow (raw or as a reference), depth past 32
   and a text past 10 MiB: such an answer is `invalid_response` on a 2xx, and classified by its status on an error.
-  An answer's body is read once, by the retry or the final answer, whichever asks first, and both use that one read:
-  up to 10 MiB as received (a byte order mark's bytes counted) and no further, within one `timeoutMs`. Past the bound
-  the read stops and the body is cancelled, which then states nothing (a 2xx is `invalid_response`, an error is
-  classified by its status alone, and the retry decides as the final answer does); one that does not arrive in time is
-  cancelled too and states nothing the same way, a 2xx `unavailable`; cancelling it closes its connection. The text is
-  decoded as UTF-8 whatever its `content-type` says, one leading byte order mark skipped (a second is refused).
-  The bound is an XML entry's alone: a JSON entry's answer is read by the HTTP dependency. Read against a declared shape, a list reads an
+  Every answer but a download's 2xx is read once, by the retry or the final answer, up to its bound as received and
+  within one `timeoutMs`: 256 MiB for a JSON 2xx, 10 MiB for an XML 2xx and for every error body. Past the bound the
+  read stops and the body is cancelled, closing its connection; a 2xx past it is `invalid_response` with its status, an
+  error is classified by its status and headers alone, and the retry decides as the final answer does. One that does
+  not arrive in time is cancelled too and states nothing the same way, a 2xx `unavailable`. A byte order mark's bytes
+  count toward the bound. An XML text is decoded as UTF-8 whatever its `content-type` says, one leading byte order mark
+  skipped (a second is refused). Read against a declared shape, a list reads an
   absent element as `[]` and a single one as `[it]`, and an object reads `''` as `{}`, for a `result` and a `records`
   path alike. A download (`result: 'bytes'`) is handed over before any of this, never read. An XML leaf, or a HEAD
   result's header, declared `'integer'` reads canonical digits only (`0`, or no leading zero, a safe integer), and

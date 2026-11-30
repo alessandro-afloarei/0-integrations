@@ -3,6 +3,8 @@ import { createHash } from 'node:crypto';
 import { closeSync, mkdtempSync, openAsBlob, openSync, rmSync, writeSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { setFlagsFromString } from 'node:v8';
+import { runInNewContext } from 'node:vm';
 import { brotliCompressSync, deflateSync, gzipSync } from 'node:zlib';
 import { afterEach, beforeEach, expect, test } from 'vitest';
 import { defineProvider } from '0-integrations/catalogue';
@@ -49,6 +51,70 @@ test('an error body past 10 MiB is classified by its status, with no detail', as
   world.script(any, error(10), error(11 * MIB));
   await expect(api().json('/small')).rejects.toMatchObject({ code: 'request_failed', detail: 'bad_thing' });
   await expect(api().json('/large')).rejects.toMatchObject({ code: 'request_failed', status: 400, detail: null });
+});
+
+// The bound, at its full size, on a real socket. Each answer is written in fresh 1 MiB chunks, each once the socket took
+// the last, so `written` is what the client let in; `closed` settles when the client closes the connection.
+const JSON_BOUND = 256 * MIB;
+setFlagsFromString('--expose-gc');
+const collect = runInNewContext('gc') as () => void;
+const heldBytes = () => { collect(); return process.memoryUsage().arrayBuffers; };
+const streaming = (status: number, headers: Record<string, string>, prefix: string, total: number, suffix = '') => {
+  const sent = { written: 0, closed: new Promise<void>(() => undefined) };
+  const respond = (request: import('node:http').IncomingMessage, response: import('node:http').ServerResponse) => {
+    sent.closed = new Promise(resolve => { request.socket.once('close', () => { resolve(); }); });
+    response.writeHead(status, { 'content-type': 'application/json', ...headers });
+    response.write(prefix);
+    const next = () => {
+      if (response.destroyed) return;
+      if (sent.written >= total) { response.end(suffix); return; }
+      const chunk = Buffer.alloc(Math.min(MIB, total - sent.written), 0x41);
+      response.write(chunk, error => { if (!error) { sent.written += chunk.length; next(); } });
+    };
+    next();
+  };
+  return { sent, respond };
+};
+
+// What is held is sampled after a collection while the call runs: a 512 MiB answer read whole holds all of it, one read
+// to its bound about 256 MiB. Once its connection has closed, nothing of it is held: collected, then collected again one
+// turn of the event loop later, since a collected buffer leaves the count only then, whoever held it.
+test('a JSON 2xx of 512 MiB is invalid_response with its status, read no further than 256 MiB, its connection closed with the rest never sent and nothing of it held once closed: one request', async () => {
+  const { sent, respond } = streaming(200, {}, '{"data":"', 2 * JSON_BOUND, '"}');
+  world.script(any, respond);
+  const start = heldBytes();
+  let peak = 0;
+  const sampler = setInterval(() => { peak = Math.max(peak, heldBytes() - start); }, 20);
+  const outcome = await api().json('/huge').catch((error: unknown) => error).finally(() => { clearInterval(sampler); });
+  await sent.closed;
+  collect();
+  await new Promise(resolve => { setImmediate(resolve); });
+  const held = heldBytes() - start;
+  expect(outcome).toMatchObject({ code: 'invalid_response', status: 200 });
+  expect({ stopped: sent.written < JSON_BOUND + 64 * MIB, peak: peak < JSON_BOUND + 64 * MIB, held: held < 16 * MIB, requests: world.seen.length })
+    .toEqual({ stopped: true, peak: true, held: true, requests: 1 });
+}, 60_000);
+
+test('a JSON 2xx of 100 MiB, a large file as base64 inside JSON, is read whole: one request', async () => {
+  world.script(any, streaming(200, {}, '{"data":"', 100 * MIB, '"}').respond);
+  const answer = await api().json('/large') as { data: string };
+  expect({ length: answer.data.length, requests: world.seen.length }).toEqual({ length: 100 * MIB, requests: 1 });
+}, 60_000);
+
+test('a gzip JSON 2xx whose decoded body passes 256 MiB is invalid_response with its status, however small it is on the wire', async () => {
+  const packed = gzipSync(Buffer.concat([Buffer.from('{"a":1}'), Buffer.alloc(JSON_BOUND, 0x20)]));
+  world.script(any, (_request, response) => { response.writeHead(200, { 'content-type': 'application/json', 'content-encoding': 'gzip' }).end(packed); });
+  await expect(api().json('/packed')).rejects.toMatchObject({ code: 'invalid_response', status: 200 });
+}, 60_000);
+
+test('a 429 of 64 MiB to an entry that waits what a body states is reported with its header wait, its connection closed with the rest never sent: one request', async () => {
+  const waits = defineProvider({ ...mech, http: { baseUrl: base, retry: { maxWaitMs: 50, wait: { path: 'wait', unit: 's' } } } });
+  const { sent, respond } = streaming(429, { 'retry-after': '7' }, '{"wait":0,"pad":"', 64 * MIB, '"}');
+  world.script(any, respond);
+  const outcome = await client(waits, { token: 'k', fetch: world.fetch }).json('/limited').catch((error: unknown) => error);
+  await sent.closed;
+  expect(outcome).toMatchObject({ code: 'rate_limited', status: 429, retryAfterMs: 7000 });
+  expect({ stopped: sent.written < 32 * MIB, requests: world.seen.length }).toEqual({ stopped: true, requests: 1 });
 });
 
 test('a connection reset before the answer is retried on a read, never on a write', async () => {

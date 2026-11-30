@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { getEventListeners } from 'node:events';
 import { createServer, type IncomingMessage, type RequestOptions, type ServerResponse } from 'node:http';
 import type { AddressInfo, Socket } from 'node:net';
+import { gzipSync } from 'node:zlib';
 import { afterAll, beforeAll, beforeEach, describe, expect, test, vi } from 'vitest';
 import { defineProvider } from './catalogue.js';
 import { client } from './client.js';
@@ -102,6 +103,30 @@ const flooded = (status: number) => (_request: IncomingMessage, response: Server
   next();
 };
 
+const MIB = 1024 * 1024;
+const JSON_TYPE = { 'content-type': 'application/json' };
+/** `prefix`, then 64 MiB in 64 KiB chunks as `flooded` writes them. */
+const floodedJson = (status: number, prefix: string) => (_request: IncomingMessage, response: ServerResponse, connection: Connection) => {
+  const chunk = Buffer.alloc(64 * 1024, 0x61);
+  response.writeHead(status, JSON_TYPE);
+  const next = () => {
+    if (response.destroyed || connection.written >= 64 * MIB) { response.end(); return; }
+    response.write(chunk, error => { if (!error) { connection.written += chunk.length; next(); } });
+  };
+  response.write(prefix);
+  next();
+};
+/** A read's deadline in R8, a length no other timer of a case has. */
+const DEADLINE = 300;
+/** Counts the timers of `ms` that ran out, whoever set them: each is a deadline of a body's read. */
+const deadlines = (ms: number) => {
+  const set = globalThis.setTimeout;
+  let fired = 0;
+  const spy = vi.spyOn(globalThis, 'setTimeout').mockImplementation(((handler: (...args: unknown[]) => void, delay?: number, ...rest: unknown[]) =>
+    Reflect.apply(set, globalThis, [delay === ms ? (...args: unknown[]) => { fired++; handler(...args); } : handler, delay, ...rest]) as unknown) as typeof setTimeout);
+  return { fired: () => fired, restore: () => { spy.mockRestore(); } };
+};
+
 const TRANSPORTS = {
   guardedFetch,
   // The engine sends to https alone: this app's fetch hands the platform's the same request on loopback's plain http.
@@ -125,6 +150,9 @@ const xmlEntry = (timeoutMs = TIMEOUT) => defineProvider({ id: 'listed', name: '
   http: { baseUrl: BASE, xml: true, timeoutMs, retry: { limit: 1, maxWaitMs: 10, unless: [{ path: 'Error.Code', equals: 'NoRetry' }] } }, errors: { detail: 'Error.Code' } });
 const jsonEntry = (timeoutMs = TIMEOUT) => defineProvider({ id: 'jsoned', name: 'Jsoned', auth: [{ kind: 'key' }], http: { baseUrl: BASE, timeoutMs },
   operations: { 'files.download': { path: '/f', result: 'bytes' } } });
+/** A JSON entry whose errors' code is the detail, retried once, after the wait its body states, unless the code is `NoRetry`. */
+const retried = (timeoutMs: number) => defineProvider({ id: 'jsoned', name: 'Jsoned', auth: [{ kind: 'key' }], http: { baseUrl: BASE, timeoutMs,
+  retry: { limit: 1, maxWaitMs: 10, wait: { path: 'wait', unit: 's' }, unless: [{ path: 'code', equals: 'NoRetry' }] } }, errors: { detail: 'code' } });
 
 /** Whether `event` settles within `ms`; the timer goes with it, so no case leaves one to the next. */
 const within = (event: Promise<unknown>, ms = LIMIT) => new Promise<boolean>(resolve => {
@@ -215,9 +243,52 @@ describe.each(transports)('over %s', name => {
     expect({ outcome, closed }).toEqual({ outcome: unavailable(null), closed: true });
   });
 
-  test('R7: a JSON error whose body stalls ends classified by its status once the HTTP dependency stops its read, its connection closed', async () => {
+  test('R7: a JSON error whose body stalls ends classified by its status once its read times out, its connection closed', async () => {
     answer = (_request, response) => { response.writeHead(500, { 'content-type': 'application/json' }); response.write('{"a":'); };
     const { outcome, closed } = await run(() => client(jsonEntry(), { token: 'k', fetch, baseUrl: base() }).json('/x', { method: 'POST' }));
+    expect({ outcome, closed }).toEqual({ outcome: unavailable(500), closed: true });
+  });
+
+  test('R8: a JSON 503 whose body stalls, on an entry that waits what a body states, is read once under one deadline for the retry and the answer: one request, one read, one deadline run out', async () => {
+    answer = (_request, response) => { response.writeHead(503, JSON_TYPE); response.write('{"code":'); };
+    const counted = deadlines(DEADLINE);
+    const reads = vi.spyOn(ReadableStream.prototype, 'getReader');
+    const path = fresh();
+    const { outcome, closed } = await run(() => client(retried(DEADLINE), { token: 'k', fetch, baseUrl: base() }).json(path));
+    const count = reads.mock.calls.length;
+    reads.mockRestore();
+    counted.restore();
+    expect({ outcome, closed, requests: sentTo(path), reads: count, deadlines: counted.fired() })
+      .toEqual({ outcome: unavailable(503), closed: true, requests: 1, reads: 1, deadlines: 1 });
+  });
+
+  test('R8: a JSON 503 whose body arrives in time is read once, for the retry and the answer: its `unless` holds, its code the detail, one request, one read', async () => {
+    answer = (_request, response) => {
+      const pieces = ['{"code"', ':"NoRetry"', ',"wait":0}'];
+      response.writeHead(503, JSON_TYPE);
+      const next = () => { const piece = pieces.shift(); if (piece === undefined) response.end(); else response.write(piece, next); };
+      next();
+    };
+    const reads = vi.spyOn(ReadableStream.prototype, 'getReader');
+    const path = fresh();
+    const { outcome } = await run(() => client(retried(6 * LIMIT), { token: 'k', fetch, baseUrl: base() }).json(path));
+    const count = reads.mock.calls.length;
+    reads.mockRestore();
+    expect({ outcome, requests: sentTo(path), reads: count }).toEqual({ outcome: unavailable(503, 'NoRetry'), requests: 1, reads: 1 });
+  });
+
+  test('R9: a JSON 503 past the error bound is read by the retry no further than the answer reads it: its code unread, retried once, each connection closed with the rest never sent', async () => {
+    answer = floodedJson(503, '{"code":"NoRetry","pad":"');
+    const path = fresh();
+    const { outcome, closed } = await run(() => client(retried(LIMIT), { token: 'k', fetch, baseUrl: base() }).json(path));
+    expect({ outcome, closed, requests: sentTo(path), stopped: connections.every(({ written }) => written < 32 * MIB) })
+      .toEqual({ outcome: unavailable(503), closed: true, requests: 2, stopped: true });
+  });
+
+  test('R9: a gzip JSON error whose decoded body passes the error bound is classified by its status alone, its code unread, its connection closed', async () => {
+    const packed = gzipSync(Buffer.concat([Buffer.from('{"code":"NoRetry","pad":"'), Buffer.alloc(11 * MIB, 0x61), Buffer.from('"}')]));
+    answer = (_request, response) => { response.writeHead(500, { ...JSON_TYPE, 'content-encoding': 'gzip' }).end(packed); };
+    const { outcome, closed } = await run(() => client(retried(LIMIT), { token: 'k', fetch, baseUrl: base() }).json('/x', { method: 'POST' }));
     expect({ outcome, closed }).toEqual({ outcome: unavailable(500), closed: true });
   });
 
@@ -247,4 +318,52 @@ describe.each(transports)('over %s', name => {
     await wait(50);
     expect({ listeners: getEventListeners(controller.signal, 'abort').length, timers: timers() }).toEqual(before);
   });
+}, 3 * LIMIT);
+
+// A JSON 2xx's bound, at its full size, on an app's fetch whose body repeats one chunk: holding a chunk costs the test
+// nothing, so only what the engine builds from them is new memory. `pulled` counts the bytes the body gave, each pull
+// one chunk.
+const JSON_BOUND = 256 * MIB;
+const streamed = (prefix: string, size: number) => {
+  const chunk = new Uint8Array(MIB).fill(0x20);
+  const state = { pulled: 0, cancelled: false };
+  let left = size;
+  const body = new ReadableStream<Uint8Array>({
+    start(controller) { controller.enqueue(new TextEncoder().encode(prefix)); left -= prefix.length; },
+    pull(controller) {
+      if (left <= 0) { controller.close(); return; }
+      const piece = left >= MIB ? chunk : chunk.subarray(0, left);
+      left -= piece.byteLength;
+      state.pulled += piece.byteLength;
+      controller.enqueue(piece);
+    },
+    cancel() { state.cancelled = true; },
+  });
+  return { state, fetch: (() => Promise.resolve(new Response(body, { headers: JSON_TYPE }))) as typeof globalThis.fetch };
+};
+
+test('R10: a JSON 2xx of exactly 256 MiB as received is read whole', async () => {
+  const { fetch } = streamed('{"a":1}', JSON_BOUND);
+  await expect(client(jsonEntry(LIMIT), { token: 'k', fetch }).json('/x')).resolves.toEqual({ a: 1 });
+}, 3 * LIMIT);
+
+// A body whose last byte has already been given has ended: there is nothing left to cancel.
+test.each([['1 byte', 1, false], ['16 MiB', 16 * MIB, true]] as const)('R10: a JSON 2xx %s past 256 MiB is invalid_response with its status, its read stopped within a chunk of the bound and a body not yet ended cancelled', async (_label, over, cancelled) => {
+  const { state, fetch } = streamed('{"a":1}', JSON_BOUND + over);
+  const outcome = await client(jsonEntry(LIMIT), { token: 'k', fetch }).json('/x').catch((error: unknown) => error);
+  expect({ outcome, stopped: state.pulled <= JSON_BOUND + 2 * MIB, cancelled: state.cancelled })
+    .toEqual({ outcome: new ProviderHttpError('invalid_response', 200, null), stopped: true, cancelled });
+}, 3 * LIMIT);
+
+test("R10: a walk whose second page passes 256 MiB yields the first page's records, then is invalid_response with that page's status", async () => {
+  const paged = defineProvider({ id: 'jsoned', name: 'Jsoned', auth: [{ kind: 'key' }], http: { baseUrl: BASE, timeoutMs: LIMIT },
+    paging: { cursor: { kind: 'cursor', next: 'next', send: { query: 'cursor' } } },
+    operations: { 'items.list': { path: '/items', paging: 'cursor', records: 'items', result: { 'next?': 'string', items: [{ id: 'string' }] } } } });
+  const second = streamed('{"items":[],"pad":"', JSON_BOUND + 16 * MIB);
+  const fetch = ((input: Request | string | URL) => (new URL(input instanceof Request ? input.url : input).searchParams.has('cursor')
+    ? second.fetch(input) : Promise.resolve(Response.json({ items: [{ id: 'a' }, { id: 'b' }], next: 'c2' })))) as typeof globalThis.fetch;
+  const seen: unknown[] = [];
+  const outcome = await (async () => { for await (const item of client(paged, { token: 'k', fetch }).items.list()) seen.push(item); })().catch((error: unknown) => error);
+  expect({ seen, outcome, stopped: second.state.pulled <= JSON_BOUND + 2 * MIB })
+    .toEqual({ seen: [{ id: 'a' }, { id: 'b' }], outcome: new ProviderHttpError('invalid_response', 200, null), stopped: true });
 }, 3 * LIMIT);
