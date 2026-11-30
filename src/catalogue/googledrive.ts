@@ -1,9 +1,9 @@
 import { defineProvider } from '../catalogue.js';
 
-/** Google Drive on `drive.file` alone: the app sees only the files it created or you opened or picked with it, and
- * could also share, publish, move, rename, overwrite or delete those, which this entry never does. `drive.readonly`
- * and `drive.metadata.readonly` reach the whole Drive and are restricted. Links (`webContentLink`, `webViewLink`,
- * `thumbnailLink`, `iconLink`, `exportLinks`, `publishedLink`), `permissions`, `resourceKey`, people: left out. */
+/** Google Drive on `drive.file` alone; this entry never shares, publishes, moves, renames, overwrites or deletes.
+ * `drive.readonly` and `drive.metadata.readonly` reach the whole Drive and are restricted. Links (`webContentLink`,
+ * `webViewLink`, `thumbnailLink`, `iconLink`, `exportLinks`, `publishedLink`), `permissions`, `resourceKey`, people:
+ * left out. */
 const ref = 'https://developers.google.com/workspace/drive/api/reference/rest/v3';
 const fileId = { fileId: { in: 'path', type: 'string', required: true, description: "The file's id, as a file's `id` answers it." } } as const;
 /** Each call names the keys it reads: without `fields` Drive picks its own. No call sends `supportsAllDrives`, so a
@@ -18,7 +18,8 @@ export const googledrive = defineProvider({
   // Google's sign-in, as the `google` entry declares it. No revoke: "Revocation removes all OAuth 2.0 scopes previously
   // granted to a project", other connections' too: https://developers.google.com/identity/protocols/oauth2/web-server
   auth: [{ kind: 'oauth2', authorizeUrl: 'https://accounts.google.com/o/oauth2/v2/auth', tokenUrl: 'https://oauth2.googleapis.com/token',
-    authorizeParams: { response_type: 'code', access_type: 'offline', prompt: 'consent' } }],
+    authorizeParams: { response_type: 'code', access_type: 'offline', prompt: 'consent' },
+    help: 'It reaches only the Drive files this app creates and the ones you open or pick with it, and on those it could also share, publish, move, rename, overwrite or delete.' }],
   scopes: { default: ['https://www.googleapis.com/auth/drive.file'], requireGranted: true },
   // A 429, and a 403 `rateLimitExceeded` or `userRateLimitExceeded`, asks exponential backoff; quotas count per minute:
   // https://developers.google.com/workspace/drive/api/guides/limits

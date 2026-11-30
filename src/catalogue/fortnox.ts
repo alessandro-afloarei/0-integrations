@@ -1,9 +1,9 @@
 import { defineProvider } from '../catalogue.js';
 
 /** Fortnox: OAuth 2 alone, its app made in the Developer portal and published on the Fortnox platform only after
- * Fortnox reviews it, if at all (https://www.fortnox.se/developer/checklist); the customer orders an integration
- * licence (https://www.fortnox.se/developer/faq). Each scope reads and writes, and needs the licence it names:
- * https://www.fortnox.se/developer/guides-and-good-to-know/scopes. No invoice is created, booked or sent here. */
+ * Fortnox reviews it, if at all (https://www.fortnox.se/developer/checklist). The OAuth 2 help's licences and scopes:
+ * https://www.fortnox.se/developer/faq, https://www.fortnox.se/developer/guides-and-good-to-know/scopes. No invoice is
+ * created, booked or sent here. */
 const ref = 'https://apps.fortnox.se/apidocs#tag';
 const customer = { CustomerNumber: 'string', Name: 'string', 'Email?': 'string', 'OrganisationNumber?': 'string',
   'City?': 'string', 'ZipCode?': 'string', 'Active?': 'boolean', '@url?': 'string' } as const;
@@ -27,7 +27,8 @@ export const fortnox = defineProvider({
   categories: ['finance'],
   // access_type and S256: https://www.fortnox.se/developer/authorization/get-authorization-code
   auth: [{ kind: 'oauth2', authorizeUrl: 'https://apps.fortnox.se/oauth-v1/auth', tokenUrl: 'https://apps.fortnox.se/oauth-v1/token',
-    clientAuth: 'basic', authorizeParams: { response_type: 'code', access_type: 'offline' } }],
+    clientAuth: 'basic', authorizeParams: { response_type: 'code', access_type: 'offline' },
+    help: 'Your Fortnox company needs an integration licence, which you order in Fortnox, and the licence of each area it reaches. Every Fortnox permission reads and writes, so it can also write to your company information, customers, invoices, bookkeeping, supplier invoices and articles.' }],
   scopes: { default: ['companyinformation', 'customer', 'invoice', 'bookkeeping', 'supplierinvoice', 'article'] },
   // The refresh token's revoke: https://www.fortnox.se/developer/authorization/revoke-access-token
   revoke: { url: 'https://apps.fortnox.se/oauth-v1/revoke', token: ['refresh'] },

@@ -1,8 +1,8 @@
 import { defineProvider } from '../catalogue.js';
 
 /** Google Cloud Storage's JSON API on a person's grant, on Google's sign-in server as `google` signs in, with no
- * revoke: Google's "removes all OAuth 2.0 scopes previously granted to a project". `devstorage.read_only`, the
- * narrowest, reads every object's data in every bucket the person reaches; identify reads OpenID's userinfo.
+ * revoke: Google's "removes all OAuth 2.0 scopes previously granted to a project". `devstorage.read_only` is the
+ * narrowest; identify reads OpenID's userinfo.
  * `mediaLink` and `selfLink` are left out: https://developers.google.com/identity/openid-connect/openid-connect */
 const ref = 'https://cloud.google.com/storage/docs/json_api/v1';
 const object = { id: 'string', 'name?': 'string', 'bucket?': 'string', 'generation?': 'string', 'size?': 'string',
@@ -15,7 +15,8 @@ export const googlecloudstorage = defineProvider({
   id: 'googlecloudstorage', name: 'Google Cloud Storage', docs: 'https://cloud.google.com/storage/docs/oauth-scopes',
   categories: ['storage'],
   auth: [{ kind: 'oauth2', authorizeUrl: 'https://accounts.google.com/o/oauth2/v2/auth', tokenUrl: 'https://oauth2.googleapis.com/token',
-    authorizeParams: { response_type: 'code', access_type: 'offline', prompt: 'consent' } }],
+    authorizeParams: { response_type: 'code', access_type: 'offline', prompt: 'consent' },
+    help: 'It can read every object, its data included, in every Cloud Storage bucket you can reach, and list buckets.' }],
   scopes: { default: ['openid', 'email', 'https://www.googleapis.com/auth/devstorage.read_only'] },
   http: { baseUrl: 'https://storage.googleapis.com/storage/v1', bases: { userinfo: 'https://openidconnect.googleapis.com/v1' },
     retry: {} },

@@ -3,7 +3,7 @@ import { defineProvider } from '../catalogue.js';
 /** Gusto App Integrations API: OAuth 2 alone. Gusto vets every integration and issues production credentials after its
  * approval and security review: https://docs.gusto.com/app-integrations/docs/authentication
  * Ask its review for employees:read, departments:read, companies:read, time_off_requests:read, time_off_policies:read;
- * never compensations:read (pay). The token can read dates of birth and home addresses; the entry declares none. */
+ * never compensations:read (pay). The entry declares none of what the OAuth 2 help names. */
 const employee = { uuid: 'string', first_name: 'string', last_name: 'string', 'work_email?': 'string', 'title?': 'string',
   'department_uuid?': 'string', 'manager_uuid?': 'string', 'terminated?': 'boolean' } as const;
 const per = { per: { in: 'query', type: 'integer', description: '25 by default.' } } as const;
@@ -15,7 +15,8 @@ export const gusto = defineProvider({
   id: 'gusto', name: 'Gusto', docs: 'https://docs.gusto.com/app-integrations/docs/oauth2',
   categories: ['hr'],
   auth: [{ kind: 'oauth2', authorizeUrl: 'https://api.gusto.com/oauth/authorize', tokenUrl: 'https://api.gusto.com/oauth/token',
-    json: true, authorizeParams: { response_type: 'code' } }],
+    json: true, authorizeParams: { response_type: 'code' },
+    help: "It can read employees' dates of birth and home addresses." }],
   // Assigned at Gusto's review, so none is sent: https://docs.gusto.com/app-integrations/docs/scopes
   scopes: { default: [] },
   // The access token "can no longer be used to make requests nor can it be refreshed":

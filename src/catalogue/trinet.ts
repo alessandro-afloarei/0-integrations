@@ -1,6 +1,6 @@
 import { defineProvider } from '../catalogue.js';
 
-/** TriNet HR Platform (formerly Zenefits), read-only: OAuth 2 alone, for admins. TriNet registers the app, reviews its
+/** TriNet HR Platform (formerly Zenefits), read-only: OAuth 2 alone. TriNet registers the app, reviews its
  * scopes and whitelists its redirect URI before it goes live: https://developers.zenefits.com/reference/auth
  * Other scopes read SSNs, birth dates, home addresses, pay and bank accounts; never asked. No rate-limit answer stated;
  * 100 calls a minute per subscription: https://developers.zenefits.com/reference/developer-policy */
@@ -16,7 +16,8 @@ export const trinet = defineProvider({
   id: 'trinet', name: 'TriNet', docs: `${ref}/auth`,
   categories: ['hr'],
   auth: [{ kind: 'oauth2', authorizeUrl: 'https://secure.trinet.com/oauth2/platform-authorize/',
-    tokenUrl: 'https://secure.trinet.com/oauth2/token/', authorizeParams: { response_type: 'code' } }],
+    tokenUrl: 'https://secure.trinet.com/oauth2/token/', authorizeParams: { response_type: 'code' },
+    help: 'Only a TriNet admin can connect.' }],
   // `platform` is required on every request: https://developers.zenefits.com/reference/permissions
   scopes: { default: ['platform', 'companies', 'people', 'people.status', 'people.work_email', 'departments', 'locations',
     'time_off.vacation_requests', 'time_off.vacation_types'] },

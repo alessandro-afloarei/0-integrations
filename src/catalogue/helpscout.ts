@@ -1,6 +1,6 @@
 import { defineProvider } from '../catalogue.js';
 
-/** Help Scout: OAuth 2 on a paid plan (app under My apps): https://docs.helpscout.com/article/1140-mailbox-api
+/** Help Scout: OAuth 2 (app under My apps; plans: https://docs.helpscout.com/article/1140-mailbox-api)
  * A 429 waits `X-RateLimit-Retry-After` seconds: https://developer.helpscout.com/mailbox-api/overview/rate-limiting/
  * A reply thread emails the customer unless it is a draft (`imported` sends none).
  * Webhooks: https://developer.helpscout.com/webhooks/ */
@@ -18,7 +18,8 @@ export const helpscout = defineProvider({
   id: 'helpscout', name: 'Help Scout', docs: 'https://developer.helpscout.com/mailbox-api/overview/authentication/',
   categories: ['support', 'mail'],
   auth: [{ kind: 'oauth2', authorizeUrl: 'https://secure.helpscout.net/authentication/authorizeClientApplication',
-    tokenUrl: 'https://api.helpscout.net/v2/oauth2/token', authorizeParams: { response_type: 'code' } }],
+    tokenUrl: 'https://api.helpscout.net/v2/oauth2/token', authorizeParams: { response_type: 'code' },
+    help: "An account on Help Scout's Free plan cannot connect: that plan does not include API access." }],
   scopes: { default: [] },
   http: { baseUrl: 'https://api.helpscout.net', retry: { wait: { header: 'x-ratelimit-retry-after', unit: 's' } } },
   identify: { request: { path: '/v2/users/me' }, id: 'id', name: 'email' },

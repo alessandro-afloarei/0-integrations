@@ -1,14 +1,14 @@
 import { defineProvider } from '../catalogue.js';
 
 /** Gmail and Google Calendar (on its own base) on a member's grant. Google answers a quota limit as 403 as well as 429;
- * `prompt=consent` returns a refresh token on every sign-in, and `access_type=offline` one at all. The consent screen lets
- * a member untick a scope, so every requested one must be granted. */
+ * `prompt=consent` returns a refresh token on every sign-in, and `access_type=offline` one at all. */
 export const google = defineProvider({
   id: 'google', name: 'Google',
   docs: 'https://developers.google.com/identity/protocols/oauth2/web-server',
   categories: ['mail', 'calendar'],
   auth: [{ kind: 'oauth2', authorizeUrl: 'https://accounts.google.com/o/oauth2/v2/auth', tokenUrl: 'https://oauth2.googleapis.com/token',
-    authorizeParams: { response_type: 'code', access_type: 'offline', prompt: 'consent' } }],
+    authorizeParams: { response_type: 'code', access_type: 'offline', prompt: 'consent' },
+    help: "Google's consent screen lets you untick a permission: keep both Gmail and Calendar ticked, or the connection is refused." }],
   scopes: { default: ['https://www.googleapis.com/auth/gmail.readonly', 'https://www.googleapis.com/auth/calendar.readonly'], requireGranted: true },
   // No revoke, under "Token revocation": "Revocation removes all OAuth 2.0 scopes previously granted to a project".
   // Gmail asks a 5xx to be retried with exponential backoff

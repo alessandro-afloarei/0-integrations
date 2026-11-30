@@ -1,8 +1,7 @@
 import { defineProvider } from '../catalogue.js';
 
-/** Box on a person's own grant: `root_readonly` reads every file and folder the person can reach; downloading their
- * content needs `root_readwrite`, which also changes collaborations, so it is not asked. A Box admin may have to
- * enable an unpublished app first. No `as-user` header is sent. `shared_link`, `download_url`,
+/** Box on a person's own grant, `root_readonly`; downloading content needs `root_readwrite`, which also changes
+ * collaborations, so it is not asked. No `as-user` header is sent. `shared_link`, `download_url`,
  * `authenticated_download_url`, `expiring_embed_link` and a web link's `url` are left out. */
 const ref = 'https://developer.box.com/reference';
 const file = { file_id: { in: 'path', type: 'string', required: true, description: "The file's id, as its web address shows it." } } as const;
@@ -11,7 +10,8 @@ export const box = defineProvider({
   id: 'box', name: 'Box', docs: 'https://developer.box.com/guides/authentication/oauth2/without-sdk',
   categories: ['storage'],
   auth: [{ kind: 'oauth2', authorizeUrl: 'https://account.box.com/api/oauth2/authorize', tokenUrl: 'https://api.box.com/oauth2/token',
-    authorizeParams: { response_type: 'code' } }],
+    authorizeParams: { response_type: 'code' },
+    help: 'It can see all the files and folders you can reach in Box, but not download their content. If the app is unpublished, a Box Admin or Co-Admin may have to enable it first.' }],
   scopes: { default: ['root_readonly'] },
   // "Revoking either token also invalidates the other token in the same pair":
   // https://developer.box.com/guides/authentication/tokens/revoke
