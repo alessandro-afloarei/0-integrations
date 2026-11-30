@@ -9,7 +9,7 @@ const order = { object_id: 'string', 'order_number?': 'string', 'order_status?':
   'line_items?': [{ 'object_id?': 'string', 'title?': 'string', 'sku?': 'string', 'quantity?': 'integer', 'total_price?': 'string' }] } as const;
 const shipment = { object_id: 'string', status: 'string', object_created: 'string', 'object_updated?': 'string',
   'shipment_date?': 'string', 'carrier_accounts?': ['string'], 'test?': 'boolean' } as const;
-const results = { results: { in: 'query', type: 'integer', description: 'Records per page: 25 by default, under 200.' } } as const;
+const results = { results: { in: 'query', type: 'integer', description: 'Records per page: 25 by default, at most 100.' } } as const;
 const ref = 'https://docs.goshippo.com/api-reference';
 
 export const shippo = defineProvider({
