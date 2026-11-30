@@ -1,9 +1,9 @@
 import { defineProvider } from '../catalogue.js';
 
 /** Shopify: OAuth 2 on the shop's own host, for an app outside the Shopify admin, then an existing admin-created app's
- * token. Orders also carry `email`, `phone`, `billingAddress`, `shippingAddress`, `clientIp` and `statusPageUrl`; the
- * entry declares none of them. A webhook's `X-Shopify-Webhook-Id` is a header its signature does not cover: no delivery
- * id. HMAC: https://shopify.dev/docs/apps/build/webhooks/verify-deliveries */
+ * token. Shopify approves a public app before merchants can install it. Orders also carry `email`, `phone`,
+ * `billingAddress`, `shippingAddress`, `clientIp` and `statusPageUrl`; the entry declares none of them:
+ * https://shopify.dev/docs/apps/launch/distribution */
 const product = { id: 'string', 'title?': 'string', 'status?': 'string', 'updatedAt?': 'string' } as const;
 const order = { id: 'string', 'name?': 'string', 'createdAt?': 'string', 'updatedAt?': 'string', 'displayFinancialStatus?': 'string',
   'displayFulfillmentStatus?': 'string', 'totalPriceSet?': { 'shopMoney?': { 'amount?': 'string', 'currencyCode?': 'string' } },
@@ -38,7 +38,7 @@ export const shopify = defineProvider({
   // https://shopify.dev/docs/apps/build/compliance/privacy-law-compliance
   auth: [{ kind: 'oauth2', authorizeUrl: 'https://{shop}.myshopify.com/admin/oauth/authorize', tokenUrl: 'https://{shop}.myshopify.com/admin/oauth/access_token',
     scopeSeparator: ',', exchangeParams: { expiring: '1' }, send: { header: 'x-shopify-access-token' },
-    help: 'Shopify approves a public app before merchants can install it, and reviews its use of protected customer data: orders and customers need that approval, and customers\' names, emails, phones and addresses need it for those fields too. The grant reads the shop\'s products, its orders of the last 60 days, and its customers with their names, emails, phones and addresses.' },
+    help: 'Shopify approves a public app before merchants can install it, and reviews its use of protected customer data: orders and customers need that approval, and customers\' names, emails, phones and addresses need it for those fields too. The grant reads the shop\'s products, variants, collections and product feedback; its orders of the last 60 days with their transactions and fulfillments, its abandoned checkouts and its carrier services; and its customers with their names, emails, phones and addresses, its customer segments and, on B2B, its companies.' },
   // The privately made token of an app created in the store's admin: new ones can no longer be made. Shopify's terms
   // let a developer use it with the store owner's express authorization, for that store's service alone:
   // https://www.shopify.com/legal/api-terms
@@ -54,9 +54,11 @@ export const shopify = defineProvider({
   // answers `null` beside an `errors` entry, a failure too: https://shopify.dev/docs/api/usage/response-codes
   errors: { detail: 'errors.0.extensions.code', failed: { path: 'errors.0' }, rules: [{ when: { detail: 'THROTTLED' }, code: 'rate_limited' }] },
   paging: { products: cursor('products'), orders: cursor('orders'), customers: cursor('customers') },
+  // HMAC-SHA256 of the raw body, base64, keyed by the app's client secret; `X-Shopify-Webhook-Id` is a header the
+  // signature does not cover, so no delivery id: https://shopify.dev/docs/apps/build/webhooks/verify-deliveries
   webhook: { kind: 'hmac', header: 'x-shopify-hmac-sha256', encoding: 'base64' },
   operations: {
-    // `read_products` also reads variants and collections. A walk stops at 25,000 objects:
+    // `read_products` also reads variants, collections and product feedback. A walk stops at 25,000 objects:
     // https://shopify.dev/docs/api/usage/limits
     'products.list': { docs: `${ref}/products`, kind: 'read', paging: 'products', records: 'data.products.nodes',
       graphql: `query Products($first: Int!, $after: String) { products(first: $first, after: $after) { nodes { ${productFields} } pageInfo { hasNextPage endCursor } } }`,
