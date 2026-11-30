@@ -415,6 +415,15 @@ const cases: Case[] = [
   { name: "a signed HEAD read, with the app's content-length", run: async w => (built(w, signedHead, { values: signedValues, headers: { 'content-length': '5' } }) as unknown as ReturnType<typeof client<typeof signedHead>>)
     .objects.get(w.wrap({ key: 'a' }, 'args')) },
   { name: 'startConnect of a signed entry whose values are read through a getter', run: async w => (startConnect as (entry: Entry, options: unknown) => Promise<unknown>)(signed, w.wrap({ get values() { return signedValues; } }, 'input')), quiet: true },
+  // Refused as the operations are built, before the token option is read.
+  ...([['a list its page walk does not read', { pages: { kind: 'page', send: { query: 'page' }, list: 'items' } }, { path: '/a', paging: 'pages', records: 'other' }, /records_unpaged: op/u],
+    ['a paging shape the entry does not declare', {}, { path: '/a', paging: 'nope' }, /paging_unknown: nope/u],
+    ['notFound on a paged read', {}, { path: '/a', paging: 'cursor', notFound: 'null' }, /not_found_paged: op/u]] as const).map(([what, paging, op, refused]): Case => ({
+    name: `a client built with ${what}`, refused,
+    run: w => client({ ...keyed, paging: { ...keyed.paging, ...paging }, operations: { op } }, w.wrap({ token: w.token, fetch: w.fetch, values: { region: 'eu' } }, 'options') as never) })),
+  // Built and called as one step: nothing of the token option is read before the call's refusal.
+  { name: 'a client built, then its first call refused for its values', run: async w => (client(regional, w.wrap({ token: w.token, fetch: w.fetch,
+    values: { sub: 'a', region: 'e\r\nu' } }, 'options')) as { request: (path: string) => Promise<unknown> }).request('/a'), refused: /header_value_invalid: regional \{region\}/u },
   ...[0, -1, 1.5, Number.NaN, Number.POSITIVE_INFINITY, 2 ** 31, '30000'].map((timeoutMs): Case => ({ name: `a client built with timeoutMs ${typeof timeoutMs === 'string' ? `'${timeoutMs}'` : String(timeoutMs)}`,
     run: w => client(keyed, w.wrap({ token: w.token, fetch: w.fetch, clientId: 'c', values: { region: 'eu' }, timeoutMs }, 'options') as never), refused: /^timeout_invalid$/u })),
 ];
@@ -531,6 +540,16 @@ describe('what a step sends is what it read once, and checked, before a secret',
     await api.request('/b');
     expect({ ...reads, requests: http.calls.length, sent: http.calls.map(sent => [sent.headers['x-auth'], sent.headers['x-app'], sent.headers['x-region']]) })
       .toEqual({ token: 1, requests: 2, sent: [['K eu tok', 'one', 'eu'], ['K eu tok', 'two', 'eu']] });
+  });
+
+  it('a token option read through a getter is read once, at the first call, never when the client is built: two calls send the token read, one read and two requests', async () => {
+    const http = answering();
+    let reads = 0;
+    const api = client(keyed, { get token() { reads += 1; return reads === 1 ? 'first' : 'second'; }, values: { region: 'eu' }, fetch: http.fetch });
+    const built = reads;
+    await api.request('/a');
+    await api.request('/b');
+    expect({ built, reads, sent: http.calls.map(sent => sent.headers['x-auth']) }).toEqual({ built: 0, reads: 1, sent: ['K eu first', 'K eu first'] });
   });
 
   it("a signed HEAD given the app's content-length 5 sends no body and no content-length, signed over the empty payload's hash: one secret read and one request", async () => {

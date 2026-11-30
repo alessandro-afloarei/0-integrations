@@ -187,9 +187,11 @@ export function client<const E extends Entry>(entry: E, options: ClientOptions &
     // A download hands its 2xx over unread, so it has no empty 204 to read.
     if (op.noContent !== undefined && (!isRead(op) || op.result === undefined || op.result === 'bytes')) refuse(`no_content_unplaced: ${id}`);
   }
-  const { clientId, token } = options;
-  const http = createClient(entry, { values, clientId, baseUrl, headers, minIntervalMs, timeoutMs, beforeRequest,
-    token: typeof token === 'function' ? token : () => Promise.resolve(token ?? ''), fetch: fetch ?? defaultFetch(entry), foreignFetch: fetch });
+  const { clientId } = options;
+  // The token option is read once, where a call first needs it, after every check: a refusal reads none.
+  let read: [ClientOptions['token']] | undefined;
+  const http = createClient(entry, { values, clientId, baseUrl, headers, minIntervalMs, timeoutMs, beforeRequest, fetch: fetch ?? defaultFetch(entry), foreignFetch: fetch,
+    token: (...rejected) => { const [token] = read ??= [options.token]; return typeof token === 'function' ? token(...rejected) : Promise.resolve(token ?? ''); } });
   const xml = entry.http.xml === true;
   const signed = signsEach(entry);
   const pagingOf = (name: string) => (entry.paging !== undefined && Object.hasOwn(entry.paging, name) ? entry.paging[name] : undefined)
