@@ -11,7 +11,7 @@ const order = { yotpo_id: 'integer', 'external_id?': 'string', 'order_date?': 's
   'line_items?': [{ 'product_id?': 'integer', 'external_product_id?': 'string', 'quantity?': 'integer' }] } as const;
 const product = { yotpo_id: 'integer', 'external_id?': 'string', 'name?': 'string', 'status?': 'string', 'url?': 'string',
   'price?': 'number', 'currency?': 'string', 'updated_at?': 'string' } as const;
-/** "Can't come with page_info or limit.": sent on the first page only, and never with `limit`. */
+/** "Can't come with page_info or limit.": sent on the first page only; Yotpo refuses it beside `limit`. */
 const externalIds = (noun: string) => ({ in: 'query', type: 'string', firstPage: true,
   description: `Up to 100 of your store's ${noun} ids, comma-separated without spaces; not with \`limit\`.` }) as const;
 const orderDate = (edge: string) => ({ in: 'query', type: 'string',
@@ -34,7 +34,7 @@ export const yotpo = defineProvider({
   paging: { cursor: { kind: 'cursor', next: 'pagination.next_page_info', send: { query: 'page_info' } } },
   operations: {
     'products.list': { docs: `${ref}/retrieve-products`, path: '/products', paging: 'cursor', records: 'products',
-      params: { ...limit, external_ids: { in: 'query', type: 'string',
+      params: { ...limit, external_ids: { in: 'query', type: 'string', firstPage: true,
         description: 'Up to 100 of your store\'s product ids, comma-separated; not with `limit`, and the answer is one page.' } },
       result: { products: [product] } },
     'products.get': { docs: `${ref}/retrieve-product-by-id`, path: '/products/{yotpo_product_id}', notFound: 'null',
