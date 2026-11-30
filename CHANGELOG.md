@@ -4,6 +4,8 @@
 
 Nothing here is released yet.
 
+- New: `{appKey}`, the app's own key a provider requires on every call, passed as `appKey` and never kept with a
+  connection. Visma e-conomic connects.
 - New: a key sign-in may sign every request with AWS Signature Version 4 (`send: { sigv4 }`). A signed request carries
   no file's bytes: a raw or a multipart file body is refused before the secret is read, and a signed download or upload
   is not declared. A signed object key may hold several segments (`segments`), each encoded as S3 signs a key, and a
