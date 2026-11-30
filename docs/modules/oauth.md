@@ -21,8 +21,8 @@ replace a parameter the engine sends (`client_id`, `scope`, `redirect_uri`, `sta
 engine's own: one naming a value the engine sends, in any letter case, holding anything but letters, digits, `_`,
 `.` and `-` in its name, or whose value is not a string, and `exchangeParams` that are no plain object (an array, a
 `Map`), are `exchange_param_refused: <entry id>` before the code or a secret is read and before anything is sent.
-They are read once, and the exchange sends that read. The client's secret, the code and the verifier are each read
-once, so the value checked is the value sent and redacted.
+Each read of the declaration is validated before it is used, and the exchange sends its own read. The client's
+secret, the code and the verifier are each read once, so the value checked is the value sent and redacted.
 
 Every OAuth 2 URL (authorize, token, refresh, an RFC 7009 revoke) is filled from the plain fields in `values` (the
 refresh URL also from a host the token answer named, below) and checked as a base is, and a URL that names a value not

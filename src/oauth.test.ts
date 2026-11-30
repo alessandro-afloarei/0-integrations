@@ -1352,16 +1352,30 @@ describe('fixed values on the code exchange (`exchangeParams`)', () => {
       .toEqual([1, ['1'], [exchange.code], ['authorization_code'], false]);
   });
 
-  test('hostile: on a finish too, read once before the app key, the verifier, the code and the client secret, in that order: a getter answering two values sends the first, each read once', async () => {
+  /** A finish on Shopify's shape naming the app's key, every read logged; `params` answers each read of the declaration. */
+  const finishLogged = (params: (reads: number) => Record<string, string>) => {
     const fake = endpoint(token);
     const log: string[] = [];
     const read = <T>(name: string, value: T) => { log.push(name); return value; };
-    const auth = { ...expiring.auth[0], get exchangeParams() { return read('params', log.includes('params') ? { expiring: '0', code: 'evil' } : { expiring: '1' }); } };
-    await finishConnect({ ...expiring, http: { ...expiring.http, headers: { 'x-app': '{appKey}' } }, auth: [auth] }, { redirectUri: exchange.redirectUri,
+    const auth = { ...expiring.auth[0], get exchangeParams() { return read('params', params(log.filter(name => name === 'params').length)); } };
+    const finished = finishConnect({ ...expiring, http: { ...expiring.http, headers: { 'x-app': '{appKey}' } }, auth: [auth] }, { redirectUri: exchange.redirectUri,
       get appKey() { return read('appKey', 'app'); }, get codeVerifier() { return read('verifier', 'v'.repeat(43)); }, get code() { return read('code', 'k'); },
       client: { clientId: 'id', get clientSecret() { return read('secret', 's'); } }, onRevokeFailed: () => undefined, fetch: fake.fetch });
+    return { fake, log, finished };
+  };
+
+  test('a finish checks the declaration before the app key, the verifier, the code and the client secret, and the exchange reads and checks it again before it sends', async () => {
+    const { fake, log, finished } = finishLogged(() => ({ expiring: '1' }));
+    await finished;
     const exchanged = new URLSearchParams(fake.calls[0]?.body);
-    expect({ log, sent: [exchanged.get('expiring'), exchanged.get('code')] }).toEqual({ log: ['params', 'appKey', 'verifier', 'code', 'secret'], sent: ['1', 'k'] });
+    expect({ log, sent: [exchanged.get('expiring'), exchanged.get('code')] })
+      .toEqual({ log: ['params', 'appKey', 'verifier', 'code', 'secret', 'params'], sent: ['1', 'k'] });
+  });
+
+  test("hostile: a finish whose declaration answers a valid first read and a second naming `code` is refused at the second read, after the app key, the verifier, the code and the client secret were read once each, with zero requests", async () => {
+    const { fake, log, finished } = finishLogged(reads => reads === 0 ? { expiring: '1' } : { expiring: '0', code: 'evil' });
+    await expect(finished).rejects.toThrow(new TypeError('exchange_param_refused: expiring'));
+    expect({ log, requests: fake.calls.length }).toEqual({ log: ['params', 'appKey', 'verifier', 'code', 'secret', 'params'], requests: 0 });
   });
 
   test.each<[string, unknown]>([['an array', ['1']], ['a string', 'ab'], ['a Map', new Map([['expiring', '1']])], ['a number', 5],

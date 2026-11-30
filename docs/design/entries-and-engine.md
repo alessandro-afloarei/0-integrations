@@ -500,7 +500,8 @@ type TokenRequest = { url: Template; body: Record<string, Template>; json?: true
   holding anything but letters, digits, `_`, `.` and `-`, and a value holding `{`; an app's own entry with such a key,
   a value that is not a string, or `exchangeParams` that are no plain object (an array, a string, a `Map`), is
   `TypeError('exchange_param_refused: <entry id>')` before the code, the verifier, the app's own key or the client
-  secret is read and before anything is sent. They are read once, at that check, and the exchange sends that read.
+  secret is read and before anything is sent. A finish checks them before it reads any credential and the exchange
+  checks them again before it sends: each read of the declaration is validated before it is used.
 - `oauth2.clientAuth` says how the client authenticates on every request: its id and secret in the body by default,
   or by HTTP Basic with `'basic'`. No error detail echoes the secret or its Basic value, whichever the request sends.
   `'basicRaw'` is HTTP Basic of the client id and secret as given, not form-encoded first: declared where the
