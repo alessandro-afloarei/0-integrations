@@ -14,12 +14,12 @@ export const easypost = defineProvider({
   // The agreement: a customer will not "otherwise permit third parties to access or use the EasyPost Products and
   // Services"; platforms buy for others through its sales team (https://legal.easypost.com/, Use Restrictions).
   fields: [{ name: 'apiKey', title: 'Production API key', secret: true,
-    help: 'For your own EasyPost account: EasyPost\'s agreement does not let a customer permit third parties to use its services. A Production API key from the Dashboard\'s API Keys page (a Test key cannot sign in: the Users API takes Production keys only). It allows full account access: it can also buy labels and insurance, request refunds, schedule pickups, create trackers, change the wallet\'s recharge settings, and create child users and their keys.' }],
+    help: 'For your own EasyPost account: EasyPost\'s agreement does not let a customer permit third parties to use its services. A Production API key from the Dashboard\'s API Keys page, which opens once the account has a Wallet and a ship-from address (a Test key cannot sign in: the Users API takes Production keys only). It allows full account access: it can also buy labels and insurance, request refunds, schedule pickups, create trackers (billed past one per label purchased), add funds to the wallet from its payment method, add and delete payment methods, change the wallet\'s recharge settings, add, change and delete carrier accounts and webhooks, and create child users and their keys.' }],
   auth: [{ kind: 'key', send: { basic: ['{apiKey}', ''] } }],
   // Five requests a second across index endpoints, then a 429 that states no wait:
   // https://docs.easypost.com/guides/rate-limiting-guide.md
   http: { baseUrl: 'https://api.easypost.com/v2', retry: {} },
-  errors: { detail: 'code' },
+  errors: { detail: 'error.code' },
   // `GET /users` retrieves the authenticated user: https://docs.easypost.com/docs/users
   identify: { request: { path: '/users' }, id: 'id', name: ['name', 'email'] },
   // https://docs.easypost.com/docs/webhooks.md: "Each webhook delivery includes an `Authorization` header".
