@@ -279,7 +279,7 @@ Generated from `src/catalogue/` by `pnpm providers`: do not edit. 349 providers:
 | [7shifts](https://developers.7shifts.com/reference/authentication) | hr | key | companies.list, users.list, timePunches.list, timePunches.get, shifts.list, timeOff.list, timeOff.get | — | declared |
 | [ShipBob](https://developer.shipbob.com/auth.md) | ecommerce | OAuth 2, key | orders.list, orders.get, products.list, products.get, inventory.list, locations.list, returns.list, returns.get | standard | declared |
 | [ShipStation API (ShipEngine)](https://docs.shipstation.com/apis/shipengine/docs/guides/auth) | ecommerce | key | shipments.list, shipments.get, carriers.list, warehouses.list | — | declared |
-| [Shippo](https://docs.goshippo.com/o-auth-integrations/o-auth) | ecommerce | OAuth 2 | orders.list, orders.get, shipments.list, shipments.get, carrierAccounts.list | hmac | declared |
+| [Shippo](https://docs.goshippo.com/o-auth-integrations/o-auth) | ecommerce | OAuth 2, key | orders.list, orders.get, shipments.list, shipments.get, carrierAccounts.list | hmac | declared |
 | [ShipStation](https://docs.shipstation.com/authentication) | ecommerce | key | shipments.list, shipments.get, carriers.list, warehouses.list, inventory.list, products.list, products.get | — | declared |
 | [Shopify](https://shopify.dev/docs/api/admin-graphql) | ecommerce | OAuth 2, key | products.list, products.get, orders.list, orders.get, customers.list, customers.get | hmac | declared |
 | [Shortcut](https://developer.shortcut.com/api/rest/v3#Authentication) | tasks | key | stories.search, stories.get, stories.create, stories.update, workflows.list | hmac | declared |
