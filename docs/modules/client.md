@@ -17,8 +17,9 @@ const me = await api.json('/users/me');
 
 - `token`: a string, or a function `(rejected?: string) => Promise<string>`. The client calls the function once, and
   again with the refused token after a 401 (not one a `rateLimit` rule marks), so it can renew the token and the
-  request is sent once more. A missing or blank token is `TypeError('token_missing')`, thrown when a request needs it,
-  before anything is sent. For a `token` entry (Zoom, PayPal, Metabase) pass `tokenSource(entry, { secret, values })`
+  request is sent once more. The option is read once, when a call first needs a token, after every check: a client
+  or a call that is refused reads none and calls no function. A missing or blank token is
+  `TypeError('token_missing')`, thrown when a request needs it, before anything is sent. For a `token` entry (Zoom, PayPal, Metabase) pass `tokenSource(entry, { secret, values })`
   from `0-integrations/oauth` ([oauth](oauth.md#a-token-entry-tokensource)).
 - `fetch`: the global one by default, or `guardedFetch` for an entry whose host the person types (`http.host: '*'`,
   GitLab). See [The address guard](#the-address-guard).
@@ -27,8 +28,9 @@ const me = await api.json('/users/me');
   client never does, so it needs the connection's `values` (a GitLab client given none would otherwise send a self-managed token to
   gitlab.com). A value the entry names that is missing, blank or neither a string nor a finite number is
   `TypeError('template_missing: <entry id> {<name>}')` before anything is sent (a base's value also before the token is
-  read). A base is filled and checked on the first request (see [catalogue](catalogue.md)), not when the client is
-  built.
+  read). The values are read once, when the client is built: an object the app changes later changes nothing the client
+  sends (`tokenSource` keeps its own copy the same way). A base is filled and checked on the first request (see
+  [catalogue](catalogue.md)), not when the client is built.
 - `baseUrl` replaces the entry's base, for a test server or another path or version on the provider's host: used as
   given, neither filled nor checked against `http.host`, but like every URL the library sends to it must parse and be
   https with no username or password, and for an entry whose host is templated it must keep the filled base's origin
@@ -41,11 +43,15 @@ const me = await api.json('/users/me');
   `value_undeclared`.
 - `appKey`: the app's own key a provider issued it, the same for every connection, for an entry whose `http.headers`
   or token request name `{appKey}` (e-conomic's `x-appsecrettoken`): the types require it there and refuse it on any
-  other entry, where it is never read (on a union of entries that differ, it is optional). Read once when the client
-  is built, before the token: blank or missing is `template_missing`, one a header cannot carry
-  `header_value_invalid`. No error detail holds it as sent, lower-cased or upper-cased (an echo in another mix of cases
+  other entry, where it is never read (on a union of entries that differ, it is optional). Read once, as the token
+  option is: when a call first needs it, after that call's checks and before the token, so a client or a call refused
+  before then reads neither. Blank or missing is `template_missing` and one a header cannot carry
+  `header_value_invalid`, thrown by each call that would send it, before anything is sent. No error detail holds it as sent, lower-cased or upper-cased (an echo in another mix of cases
   is not recognised), and a download's hop to another host carries none of it.
 - `minIntervalMs` replaces the entry's.
+- `timeoutMs` on `client()` bounds each attempt of every call of that client in place of the entry's own (30 s when the
+  entry names none): a whole number of milliseconds from 1 to 2,147,483,647, refused with `timeout_invalid` when the
+  client is built. An app that uploads large files makes a client for them, as it passes `minIntervalMs`.
 - `headers` are merged with the entry's, a header of the same name winning; an operation's header parameters go over
   both, and the credential is set last. An entry's header may be a template over the plain fields and the `save` keys
   (Demio's `api-key: '{apiKey}'`), filled from `values` before the token is read: a missing or blank value is
@@ -76,7 +82,7 @@ The credential travels as the entry says and never leaves the base URL's origin:
 sent in the query (SerpApi's `api_key`) is set on every hop, replacing a value of the same name from the caller or the
 redirect, and no error the library builds holds the URL. A request an entry signs (`send: { sigv4 }`) goes out in
 the encoded form it was signed in, and each attempt is signed as it is sent: a retry and a same-origin redirect hop
-again, with their own time and URL, never a hop to another origin. A call times out after the entry's `timeoutMs` (30 seconds by
+again, with their own time and URL, never a hop to another origin. A call times out after the client's `timeoutMs`, else the entry's (30 seconds by
 default) and is paced `minIntervalMs` apart. A read is sent again only when the entry declares `http.retry`, never
 with a caller's `signal`, and at most `retry.limit` times: after a 429, or an answer a `rateLimit.when` rule marks
 (Google's 403 `rateLimitExceeded`, Notion's 529), waiting what it names, a `Retry-After` or the entry's declared
@@ -197,7 +203,7 @@ An operation's dotted id is a path on the client: `'pages.markdown'` is `api.pag
   the same length for that body. The library's own fetch (`guardedFetch`) hands back a 2xx only once its head has
   arrived and the last byte was sent, so there the first wait covers the whole upload, and any other status (a 401
   before the end) as soon as its head arrives; another `fetch` may answer as soon as the head arrives, which a server
-  can send before it has read the last byte. A large file on a slow link needs an entry whose `timeoutMs` allows for
+  can send before it has read the last byte. A large file on a slow link needs a client whose `timeoutMs` allows for
   it: the first wait running out ends the call, and the upload is not sent again.
 - A download (`result: 'bytes'`) answers the platform `Response`, its body unread: buffer it
   (`await response.arrayBuffer()`) or stream it (`response.body`); a body that breaks rejects that read with

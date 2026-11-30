@@ -4,7 +4,7 @@ import { appKeyOf, callBase, callRequest, createClient, defaultFetch, type CallO
 import { classify, emptyAnswers, responseJson } from './http-response.js';
 import { walk } from './paging.js';
 import { parseAnswer, parseEntries } from './parse.js';
-import { argumentShape, bytesPlaced, checkHosts, clashing, fill, headPlaced, isLiteral, isRead, jsonPlaced, listOf, multipartPlaced, optionalRecords, pagedParam, pagedRecords, pagingPlaced, placed, placeholders, readPath, shapeAt, textOf } from './rules.js';
+import { argumentShape, bytesPlaced, clashing, fill, headPlaced, isLiteral, isRead, jsonPlaced, listOf, multipartPlaced, optionalRecords, pagedParam, pagedRecords, pagingPlaced, placed, placeholders, readPath, readValues, shapeAt, textOf } from './rules.js';
 
 export type { ProviderResponse, RequestOptions };
 export { guardedFetch } from './guard.js';
@@ -165,8 +165,12 @@ function operationRequest(id: string, op: Operation, args: Given, signal: AbortS
 /** The client of an entry: its operations, nested by id, and `json`, `request` and `paginate` for raw calls. A wrong
  * entry throws here, as the table test refuses one of this library's; a wrong argument throws when it is called. */
 export function client<const E extends Entry>(entry: E, options: ClientOptions & ClientIdOption<E> & AppKeyOption<E>): Client<E> {
-  const { values, baseUrl, headers, minIntervalMs, beforeRequest, fetch } = options; // each option read once
-  checkHosts(entry, values); // before the client id and the token are read
+  const { values: given, baseUrl, headers, minIntervalMs, beforeRequest, fetch, timeoutMs } = options; // each option read once
+  // A whole number of milliseconds a timer can wait.
+  if (timeoutMs !== undefined && !(Number.isSafeInteger(timeoutMs) && timeoutMs >= 1 && timeoutMs <= 2_147_483_647)) refuse('timeout_invalid');
+  // The values as built, each read once, the entry checked, before the client id, the app's key and the token are read:
+  // an app that changes its object later moves no call, as `tokenSource` keeps its own copy.
+  const values = readValues(entry, given);
   const operations = Object.entries(entry.operations ?? {});
   const clash = clashing(operations.map(([id]) => id));
   if (clash !== undefined) refuse(`operation_clash: ${clash}`);
@@ -185,10 +189,14 @@ export function client<const E extends Entry>(entry: E, options: ClientOptions &
     if (op.noContent !== undefined && (!isRead(op) || op.result === undefined || op.result === 'bytes')) refuse(`no_content_unplaced: ${id}`);
   }
   const { clientId } = options;
-  const appKey = appKeyOf(entry, options); // a credential: read where named, checked, before the token
-  const { token } = options;
-  const http = createClient(entry, { values, clientId, appKey, baseUrl, headers, minIntervalMs, beforeRequest,
-    token: typeof token === 'function' ? token : () => Promise.resolve(token ?? ''), fetch: fetch ?? defaultFetch(entry), foreignFetch: fetch });
+  // The app's key and the token option are each read once, where a call first needs them, after every check: a refusal
+  // reads neither. The key, a credential, is checked where named on each call, before the token is read.
+  let key: [unknown] | undefined;
+  const app = { get appKey() { return (key ??= [options.appKey])[0]; } };
+  let read: [ClientOptions['token']] | undefined;
+  const http = createClient(entry, { values, clientId, get appKey() { return appKeyOf(entry, app); }, baseUrl, headers, minIntervalMs, timeoutMs, beforeRequest,
+    fetch: fetch ?? defaultFetch(entry), foreignFetch: fetch,
+    token: (...rejected) => { const [token] = read ??= [options.token]; return typeof token === 'function' ? token(...rejected) : Promise.resolve(token ?? ''); } });
   const xml = entry.http.xml === true;
   const signed = signsEach(entry);
   const pagingOf = (name: string) => (entry.paging !== undefined && Object.hasOwn(entry.paging, name) ? entry.paging[name] : undefined)

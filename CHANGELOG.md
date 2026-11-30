@@ -4,6 +4,31 @@
 
 Nothing here is released yet.
 
+- New: `client(entry, { timeoutMs })` sets each attempt's timeout for that client.
+- Breaking: every answer but a download is read once and bounded: 256 MiB for a JSON 2xx, 10 MiB for an XML 2xx and
+  every error body; past it a 2xx is `invalid_response` and an error is classified by its status and headers alone. An
+  error body a retry reads is the one the answer reads, within one timeout.
+- Fixed: an app's or a call's own `content-length` and `transfer-encoding` are dropped from every request, as a HEAD's
+  already were: the engine frames each body it sends (a file's length is its size), and a request with no body sends neither.
+- Breaking: `client()` reads the connection's `values` once, when built: an object the app changes later changes
+  nothing it sends.
+- Breaking: `client()` reads its `token` option once, where a call first needs it, no longer when it is built: an app
+  that changes the option after building the client now sends the token it changed it to.
+- New: `tokenSource()` reads the connection's `values` once, when built, so a renewal's secret never goes to a host the
+  calls do not use. When built, it checks the entry and the names of the values, and throws what those checks refuse (a
+  value it does not declare, hosts that split, an entry it refuses) synchronously, as `client()` does: build the source
+  where the app catches a throw. What a value holds (a typed host's port, a blank value) is checked at the first request,
+  which rejects (`base_value_invalid` for a host), as a call on the base does.
+- New: a signed entry may declare a download (`result: 'bytes'`); DigitalOcean Spaces, Amazon S3, Backblaze B2,
+  Scaleway Object Storage and Tigris download an object (`objects.download`, GetObject). A missing object is
+  `not_found`.
+- Changed: the derived fake names an uploaded object by its path values and the query values its operation does not
+  fix, and an upload that names none is what a download of an unnamed object reads. Google Drive uploads a file
+  (`files.create`), and Google Cloud Storage an object (`objects.create`, never over a live object, with no
+  `predefinedAcl`); Google Cloud Storage now asks `devstorage.read_write` in place of `devstorage.read_only`.
+- Changed: Google Cloud Storage's `devstorage.read_write` reads, adds, replaces and deletes any object the person may,
+  in every bucket they reach; it cannot read or change an access control list or an IAM policy. An object it adds is as
+  public as the bucket it goes in.
 - Breaking: `google` declares no revoke: `revokeGrant(google, …)` sends nothing, and a failed connect no longer revokes
   the fresh grant. Google's revocation ends every grant the person gave the app's project, so that cleanup ended the
   person's other live Google connections; an app that means to end the whole grant calls Google's revoke itself.
@@ -35,7 +60,8 @@ Nothing here is released yet.
 - Amazon S3, Backblaze B2, Scaleway Object Storage and Tigris read an object's metadata (`objects.get`, a HEAD read). A
   missing object answers `null`, and so does a bucket that no longer exists, since a HEAD's error carries no code; on
   Scaleway, whose pages state no answer for a missing object, both are `not_found`. Amazon S3 and Tigris need
-  `s3:GetObject` for it alone, Backblaze B2 a key with `readFiles`, as each key's help says. Amazon S3's and Tigris's
+  `s3:GetObject` for it and for a download, Backblaze B2 a key with `readFiles`, as each key's help says; Backblaze
+  B2's help now asks first for a key that can only list files and their details. Amazon S3's and Tigris's
   listed `Size` is an integer.
 - Square's `customers.list`, `invoices.list`, `payments.list`, `items.list` and `subscriptions.search` walk their pages
   (their `cursor` parameters leave); a list with nothing in it answers no records.
@@ -46,10 +72,11 @@ Nothing here is released yet.
   443, and GitLab's, Mattermost's and Metabase's the path their pages state a server may be installed under
   (Metabase does not officially support one). Metabase's help says it is not for a Metabase Cloud account.
 - New: a key sign-in may sign every request with AWS Signature Version 4 (`send: { sigv4 }`). A signed request carries
-  no file's bytes: a raw or a multipart file body is refused before the secret is read, and a signed download or upload
-  is not declared. A signed object key may hold several segments (`segments`), each encoded as S3 signs a key, and a
-  raw path holding an encoded slash (`%2F`) is refused before the secret is read. A host value no field chooses (a
-  bucket) is one lowercase label: a dot or a capital letter is refused before the secret is read, never lowercased.
+  no file's bytes: a raw or a multipart file body is refused before the secret is read; a signed download is declared,
+  and a signed upload is not. A signed object key may hold several segments (`segments`), each encoded as S3 signs a
+  key, and a raw path holding an encoded slash (`%2F`) is refused before the secret is read. A host value no field
+  chooses (a bucket) is one lowercase label: a dot or a capital letter is refused before the secret is read, never
+  lowercased.
 - New: an entry's answers may be XML (`http.xml`), read strictly, every leaf as text but one declared `'integer'` or
   `'boolean'`; an answer and an error body are read up to 10 MiB as received and no further, once for the retry and the
   answer alike, within one `timeoutMs`, and decoded as UTF-8 whatever its `content-type` says; an XML entry's download
@@ -118,9 +145,11 @@ Nothing here is released yet.
 - Lexware Office, Constant Contact and Deel send their client credentials raw; Linear and Plain check their
   deliveries' age; Breezy HR verifies its webhook.
 - New: Checkr's deauthorize ends a connection's link to the app (`revokeGrant`).
-- Fix: a download whose app `fetch` resolves with no answer, or with a 2xx whose headers no `Response` can hold, fails
-  with `invalid_response`; before, the platform's own `TypeError` reached the caller. The HTTP dependency is still
-  given only a bodiless copy the engine made, never the app's own `Response`.
+- Breaking: an app's `fetch` that resolves with anything but a `Response` (a plain object, an `Error` a wrapper
+  returned, a `Map`, a `Request`, no answer at all) fails with `invalid_response` on every call, never read as an
+  answer; a JSON call threw the HTTP dependency's own `TypeError` before. A `Response` whose own getters claim a status
+  or headers no `Response` holds is `invalid_response` too, where its claim was read. The HTTP dependency is given only
+  a bodiless copy the engine made, never the app's own `Response`, whose `clone()` is no longer called.
 - Fix: `guardedFetch` closes an answer's connection when its body is cancelled, a read pending or not, and stops the
   request's upload when it is unfinished, as the platform's `fetch` does; an answer read to its end before its upload
   finished stops that upload too. Before, a body that had stalled and was then cancelled (a download the caller stops

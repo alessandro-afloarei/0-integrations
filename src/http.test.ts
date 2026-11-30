@@ -302,7 +302,7 @@ test('invalid token headers fail without carrying the token', async () => {
   expect(fake.calls).toHaveLength(0);
 });
 
-test("a hanging 429 body times out twice (the retry's read, then the error's), is cancelled and is rate_limited, sent once", async () => {
+test("a hanging 429 body times out once (one read, for the retry and the error), is cancelled and is rate_limited, sent once", async () => {
   const cancel = vi.fn();
   const body = new ReadableStream<Uint8Array>({ cancel });
   const fake = fakeFetch([{ url: /https:/, respond: () => new Response(body, { status: 429 }) }]);
@@ -310,7 +310,7 @@ test("a hanging 429 body times out twice (the retry's read, then the error's), i
   const client = createClient(slow, { token: () => Promise.resolve('t'), fetch: fake.fetch });
   let settled = false;
   const result = client.json('/items').catch((error: unknown) => { settled = true; return error; });
-  await vi.advanceTimersByTimeAsync(39);
+  await vi.advanceTimersByTimeAsync(19);
   expect(settled).toBe(false);
   await vi.advanceTimersByTimeAsync(1);
   expect(settled).toBe(true);
@@ -1864,7 +1864,7 @@ test.each<[string, Entry]>([
   const refused = new TypeError('host_split: named');
   const values = { host: 'a.named.test' };
   await expect(finishConnect(tokened, { secret: { secret: 's' }, fetch: fake.fetch })).rejects.toThrow(refused);
-  await expect(tokenSource(tokened, { secret: { secret: 's' }, values, fetch: fake.fetch })()).rejects.toThrow(refused);
+  expect(() => tokenSource(tokened, { secret: { secret: 's' }, values, fetch: fake.fetch })).toThrow(refused);
   expect(() => client(tokened, { token: 't', values, fetch: fake.fetch })).toThrow(refused);
   expect(fake.calls).toEqual([]);
 });
@@ -2573,6 +2573,15 @@ describe("a download's redirect to another origin", () => {
     expect({ ...reads, requests: fake.calls.length }).toEqual({ token: 1, requests: 2 });
   });
 
+  test.each([['a plain object', () => ({ status: 200 })], ['a returned Error', () => new Error('x')], ['a Map', () => new Map()]] as [string, () => unknown][])(
+    "hostile: an app's fetch answering the other host's hop with %s is invalid_response with no status, as on every call, never the hop's failure: one token read, two requests", async (_, answer) => {
+      const { reads, token } = counted();
+      const fake = routes(moved(SIGNED), ['https://signed.files.test', () => answer() as Response]);
+      const error: unknown = await client(drive, { token, fetch: fake.fetch }).items.download({ id: 'i1' }).then(() => 'answered', (caught: unknown) => caught);
+      expect(error).toEqual(new ProviderHttpError('invalid_response', null));
+      expect({ ...reads, requests: fake.calls.map(call => call.url) }).toEqual({ token: 1, requests: [`${BASE}/items/i1/content`, SIGNED] });
+    });
+
   test("hostile: the other host's address refused by the guard stays address_blocked, one the app's fetch makes up is the hop's failure, and a caller's abort on that hop stays unavailable whatever the fetch rejects with, as any call's abort: one token read, two requests each", async () => {
     const { reads, token } = counted();
     const blocked = routes(moved(SIGNED), ['https://signed.files.test', () => { throw guard.refusal(); }]);
@@ -2648,14 +2657,16 @@ describe("a download's redirect to another origin", () => {
     const { reads, token } = counted();
     const controller = new AbortController();
     const reason = new HTTPError(new Response('tok', { status: 404 }), new Request(SIGNED), {} as ConstructorParameters<typeof HTTPError>[2]);
-    // Aborted as the engine reads the redirect's Location, once the provider's hop has answered and before the next starts.
-    const fake = routes(() => {
-      const redirect = moved(SIGNED)();
-      const get = redirect.headers.get.bind(redirect.headers);
-      Object.defineProperty(redirect.headers, 'get', { value: (name: string) => { if (name === 'location') controller.abort(reason); return get(name); } });
-      return redirect;
+    // Aborted as the engine reads the redirect's Location, once the provider's hop has answered and before the next starts:
+    // the engine reads the copy it made of the answer's headers, so it is watched on every Headers.
+    const fake = routes(moved(SIGNED));
+    const get = Object.getOwnPropertyDescriptor(Headers.prototype, 'get')?.value as Headers['get'];
+    const watched = vi.spyOn(Headers.prototype, 'get').mockImplementation(function (this: Headers, name: string) {
+      if (name === 'location') controller.abort(reason);
+      return get.call(this, name);
     });
-    await expect(client(drive, { token, fetch: fake.fetch }).items.download({ id: 'i1' }, { signal: controller.signal })).rejects.toMatchObject({ code: 'unavailable', status: null });
+    await expect(client(drive, { token, fetch: fake.fetch }).items.download({ id: 'i1' }, { signal: controller.signal }).finally(() => { watched.mockRestore(); }))
+      .rejects.toMatchObject({ code: 'unavailable', status: null });
     expect({ ...reads, requests: fake.calls.map(call => call.url) }).toEqual({ token: 1, requests: [`${BASE}/items/i1/content`] });
   });
 

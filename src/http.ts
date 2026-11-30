@@ -52,10 +52,11 @@ export type HttpClient = {
 /** An answer's text, the retry's and the final answer's alike, as the HTTP dependency decodes an error body: UTF-8, a bad
  * byte replaced, one leading byte order mark skipped (the platform's `Response.text()` may skip two). */
 const TEXT = new TextDecoder();
-/** The most an XML entry's answer, its error and its retry's read are read to (the HTTP dependency's own bound on an
- * error body), counted in bytes as received, a byte order mark's included: past it, the read stops and the body states
- * nothing. */
-const MAX_XML_BYTES = 10 * 1024 * 1024;
+/** The most an error body and an XML entry's answer are read to (the HTTP dependency's own bound on an error body),
+ * counted in bytes as received, a byte order mark's included: past it, the read stops and the body states nothing. */
+const MAX_ANSWER_BYTES = 10 * 1024 * 1024;
+/** A JSON 2xx's, sized to a message as base64 inside JSON: Gmail's 70 MB is about 93 MB, Exchange Online's 150 MB about 200 MB. */
+const MAX_JSON_BYTES = 256 * 1024 * 1024;
 /** An answer's body as received, or null when it does not arrive within `timeoutMs`, or undefined once past `maxBytes`:
  * read no further, the body cancelled. One that fails as it is read rejects. */
 async function bodyText(response: Response, timeoutMs: number, maxBytes: number): Promise<string | null | undefined> {
@@ -84,7 +85,7 @@ async function bodyText(response: Response, timeoutMs: number, maxBytes: number)
     void reader.cancel().catch(() => undefined);
   }
 }
-/** A body as the retry reads it, and an XML entry's error: its text, or null when it does not arrive in time; one past
+/** A body as the retry reads it, and an error's: its text, or null when it does not arrive in time; one past
  * the bound is ''. A body that fails as it is read states no wait, and its error is the provider's, never ours. */
 const retryText = (read: Promise<string | null | undefined>) => read.then(text => (text === undefined ? '' : text), () => '');
 
@@ -510,6 +511,8 @@ export type HttpOptions = {
   /** The app's own key, for an `http.headers` value naming `{appKey}` (e-conomic's `x-appsecrettoken`). */
   appKey?: string | undefined;
   baseUrl?: string | undefined; headers?: Readonly<Record<string, string>> | undefined; minIntervalMs?: number | undefined;
+  /** Each attempt's timeout, over the entry's (`client()` checks it: a whole number from 1 to 2,147,483,647). */
+  timeoutMs?: number | undefined;
   /** The fetch a download's redirect to another origin is sent with: the app's own, else the address guard. */
   foreignFetch?: typeof fetch | undefined;
   /** Runs once per call, before anything is sent (an app's metering); what it throws reaches the caller unchanged. */
@@ -534,7 +537,7 @@ export function createClient(entry: Entry, input: HttpOptions, beforeSave = fals
   /** An answer `retry.unless` names: reported as it is, never sent again. */
   const stops = (answer: { status: number; headers: Headers; body: unknown }) =>
     unless.some(rule => holds(rule, { ...answer, code: codeOf(entry.errors, answer.body) }));
-  const timeoutMs = entry.http.timeoutMs ?? 30_000;
+  const timeoutMs = input.timeoutMs ?? entry.http.timeoutMs ?? 30_000;
   const minIntervalMs = input.minIntervalMs ?? entry.http.minIntervalMs ?? 0;
   let nextSend = 0;
   let cachedToken: Promise<string> | undefined;
@@ -576,13 +579,12 @@ export function createClient(entry: Entry, input: HttpOptions, beforeSave = fals
     const signs = sign === undefined ? [] : [({ request }: { request: Request }) => {
       for (const [name, value] of sign(request.method, new URL(request.url), request.headers)) request.headers.set(name, value);
     }];
-    // A download's 2xx, and any answer of an XML entry or to a HEAD, is kept here as the transport answered it, and ky is
-    // handed a bodiless copy of its status and headers: ky passes every response it gets to its hook as a clone, a tee of
-    // its body. A JSON entry's other answers but a HEAD's go to ky as they are, so the hook below decides its retry. An
-    // XML answer's body is read once (`answered`), by whichever of the retry and the answer asks first, within one timeout
-    // and the bound, and both read that one result. A kept answer is handed to the caller, read or cancelled, on every
-    // path: one that arrives once this hop has ended (after its timeout or the caller's abort), and one this hop leaves
-    // for an error or another attempt, has its body cancelled, never left open.
+    // Every answer is kept here as the transport answered it, and ky is handed a bodiless copy of its status and headers:
+    // ky passes every response it gets to its hook as a clone, a tee of its body. An answer's body but a download's 2xx's
+    // is read once (`answered`), by whichever of the retry and the answer asks first, within one timeout and its bound,
+    // and both read that one result; a download's 2xx is handed over unread. A kept answer is handed to the caller, read
+    // or cancelled, on every path: one that arrives once this hop has ended (after its timeout or the caller's abort),
+    // and one this hop leaves for an error or another attempt, has its body cancelled, never left open.
     let kept: Response | undefined;
     let reading: Promise<string | null | undefined> | undefined;
     let sent: Parameters<typeof globalThis.fetch> | undefined;
@@ -592,11 +594,11 @@ export function createClient(entry: Entry, input: HttpOptions, beforeSave = fals
       kept = undefined;
       reading = undefined;
     };
-    const answered = () => (reading ??= kept ? bodyText(kept, timeoutMs, MAX_XML_BYTES) : Promise.resolve(''));
+    const answered = (maxBytes = MAX_ANSWER_BYTES) => (reading ??= kept ? bodyText(kept, timeoutMs, maxBytes) : Promise.resolve(''));
     const keeping: typeof globalThis.fetch = async (...args) => {
-      const answer = await fetch(...args) as Response | null | undefined;
-      if (typeof answer !== 'object' || answer === null) throw new ProviderHttpError('invalid_response', null);
-      if (!xml && method !== 'HEAD' && (answer.status < 200 || answer.status > 299)) return answer;
+      // Anything but a Response (an object, an Error an app's wrapper returned) is no answer, as the HTTP dependency reads it.
+      const answer = await fetch(...args);
+      if (Object.prototype.toString.call(answer) !== '[object Response]') throw new ProviderHttpError('invalid_response', null);
       release();
       kept = answer;
       sent = args;
@@ -615,9 +617,9 @@ export function createClient(entry: Entry, input: HttpOptions, beforeSave = fals
       }
     };
     try {
-      const pending = ky(url, {
+      const response = await ky(url, {
         // Redirects are followed by `follow`, which never sends the credential to another host.
-        method, headers, timeout: timeoutMs, fetch: download || xml || method === 'HEAD' ? keeping : fetch, redirect: 'manual', throwHttpErrors: !xml,
+        method, headers, timeout: timeoutMs, fetch: keeping, redirect: 'manual', throwHttpErrors: false,
         ...(signal ? { signal } : {}),
         ...(body !== undefined ? { body } : {}),
         // A status is retried by the hook below; ky retries only a network failure, after the backoff, on the request's
@@ -636,7 +638,7 @@ export function createClient(entry: Entry, input: HttpOptions, beforeSave = fals
             // An `unless` condition reads the body only for a path or a provider code, on the statuses it names.
             const mayStop = unless.some(rule => (rule.path !== undefined || rule.detail !== undefined) && [undefined, 'error', status].includes(rule.status));
             const read = mayLimit || mayStop || (wait !== undefined && 'path' in wait && !retryAfterMs(headers, now));
-            const text = read ? await retryText(xml ? answered() : bodyText(response, timeoutMs, Infinity)) : '';
+            const text = read ? await retryText(answered()) : '';
             // A body that never arrives is not retried: the answer is classified by its status and headers.
             if (text === null) return;
             const body = parse(text);
@@ -656,11 +658,9 @@ export function createClient(entry: Entry, input: HttpOptions, beforeSave = fals
           }],
         },
       });
-      const response = await pending;
-      // Only a 2xx gets here, or an XML entry's error. A download's 2xx goes over as a fresh Response over the body the
-      // transport answered, never read or teed here: ky's own body reads race its timeout, which bounds the wait for the
-      // headers alone. It stays kept until that Response exists: one that cannot be built (a body already read or
-      // locked) is cancelled by `finally`.
+      // A download's 2xx goes over as a fresh Response over the body the transport answered, never read or teed here:
+      // ky's own body reads race its timeout, which bounds the wait for the headers alone. It stays kept until that
+      // Response exists: one that cannot be built (a body already read or locked) is cancelled by `finally`.
       if (download && kept !== undefined && response.status >= 200 && response.status <= 299) {
         let handed: ProviderResponse;
         try {
@@ -675,23 +675,24 @@ export function createClient(entry: Entry, input: HttpOptions, beforeSave = fals
         kept = undefined;
         return handed;
       }
-      // An XML entry's error is read as its 2xx is, never by its label (the HTTP dependency picks a decoder by
-      // `content-type`): the same bytes, UTF-8, within the same bound and time, and the retry's read is this one.
-      if (xml && (response.status < 200 || response.status > 299)) {
+      // An error is read as a 2xx is, never by its label (the HTTP dependency picks a decoder by `content-type`): UTF-8,
+      // within the error's bound and the same time, and the retry's read is this one.
+      if (response.status < 200 || response.status > 299) {
         const text = await retryText(answered());
         if (signal?.aborted) throw new ProviderHttpError('unavailable', null);
         return { status: response.status, headers: response.headers, data: text === null ? undefined : parse(text) };
       }
-      // An XML 2xx past the bound states nothing; one that fails or does not arrive in time is unavailable, as any is.
-      const text = xml ? await answered().catch(() => null) : TEXT.decode(await pending.arrayBuffer());
-      if (text === null || (xml && signal?.aborted)) throw new ProviderHttpError('unavailable', null);
-      const answer = { status: response.status, headers: response.headers, data: text === undefined ? undefined : parse(text) };
-      if (text?.trim() === '') emptyAnswers.add(answer);
+      // A 2xx past its bound is no answer; one that fails or does not arrive in time is unavailable, as any is.
+      const text = await answered(xml ? MAX_ANSWER_BYTES : MAX_JSON_BYTES).catch(() => null);
+      if (text === null || signal?.aborted) throw new ProviderHttpError('unavailable', null);
+      if (text === undefined) throw new ProviderHttpError('invalid_response', response.status);
+      const answer = { status: response.status, headers: response.headers, data: parse(text) };
+      if (text.trim() === '') emptyAnswers.add(answer);
       return answer;
     } catch (error) {
       if (error instanceof HTTPError) {
-        // An XML entry's errors are never thrown (`throwHttpErrors`): one here is an app's fetch's, whose data, parsed or
-        // text, is no body the engine read. Classified by its status and headers alone, as a HEAD's error always is.
+        // An error is never thrown (`throwHttpErrors`): one here is an app's fetch's. On an XML entry its data, parsed or
+        // text, is no body the engine read: classified by its status and headers alone, as a HEAD's error always is.
         return { status: error.response.status, headers: error.response.headers,
           data: xml || method === 'HEAD' ? undefined : typeof error.data === 'string' ? parse(error.data) : error.data };
       }
@@ -746,6 +747,8 @@ export function createClient(entry: Entry, input: HttpOptions, beforeSave = fals
         throw new ProviderHttpError('unavailable', null);
       }
       if ('answer' in hop) return hop.answer;
+      // What its fetch resolved with that is no answer is the engine's own error, as on every call (no rejection is one).
+      if (hop.error instanceof ProviderHttpError && hop.error.code === 'invalid_response' && hop.error.status === null) throw hop.error;
       const reason = rejections.get(hop.error as object);
       if (refused(reason)) throw reason;
       throw new ProviderHttpError('request_failed', null, 'redirect_host_answered');
@@ -813,13 +816,11 @@ export function createClient(entry: Entry, input: HttpOptions, beforeSave = fals
     else if (boundary !== undefined) headers.set('content-type', `multipart/form-data; boundary=${boundary}`);
     else if (file !== undefined) headers.set('content-type', file.type || 'application/octet-stream');
     else if (json !== undefined && !headers.has('content-type')) headers.set('content-type', 'application/json');
-    // A file's body says its length, which a fetch that sees only a Request's stream cannot read (`guardedFetch`), and
-    // that alone: an app's or a call's `transfer-encoding` beside it would frame one request two ways. A HEAD, which
-    // sends no body, says neither.
-    if (body instanceof Blob || method === 'HEAD') {
-      if (body instanceof Blob) headers.set('content-length', String(body.size)); else headers.delete('content-length');
-      headers.delete('transfer-encoding');
-    }
+    // An app's or a call's framing never goes out: beside the transport's own it would frame one request two ways. A
+    // file's body says its length, which a fetch that sees only a Request's stream cannot read (`guardedFetch`).
+    headers.delete('content-length');
+    headers.delete('transfer-encoding');
+    if (body instanceof Blob) headers.set('content-length', String(body.size));
     if (sigv4) {
       headers.delete('host'); // the signature covers the URL's host: an app's own fetch could send another
       headers.set('x-amz-content-sha256', sha256(typeof body === 'string' ? body : '')); // the text sent, hashed once for every attempt

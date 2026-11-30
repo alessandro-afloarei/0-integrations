@@ -150,7 +150,8 @@ and raw calls.
     GraphQL body, identify's path, a revoke's URL or body, an OAuth 2 URL or a sign-in's `send`. The code exchange, the
     refresh and an RFC 7009 revoke never carry `http.headers`, so they never carry it. In `authorization` it stands
     alone or after `Bearer`, and only on an entry whose every sign-in sends its credential in another header; never on
-    OAuth 2. It is a credential: read after the entry's own checks, once per step, and again on each renewal a token
+    OAuth 2. It is a credential: read after the entry's own checks, once per step (a client reads it once, where its
+    first call needs it, as it reads the token option), and again on each renewal a token
     source makes (a token source's request reads it just before its URL and header checks, which fill it), checked as a
     header value is (a character outside printable ASCII, space and tab, a CR, an LF, a NUL or `é`, is
     `header_value_invalid: <entry id> {appKey}`), and blank or missing is `template_missing: <entry id> {appKey}`,
@@ -294,8 +295,10 @@ placeholder in its host needs no `http.host`. Jira's is the first: `baseUrl:
   checked as a `{clientId}` template checks it wherever it is sent: a blank one is `template_missing`. An exchange's
   redirect URI that is no string, or blank, is `redirect_uri_required` at its top, and its form is built before the
   client secret is read. A paged walk is one call, every page sent from its one copy: its JSON body the bytes a call
-  sends, a body cursor written beside the text of every other value. A client keeps only the base of its first call
-  whose checks pass, so a value or a header an app changes between two calls goes with the second.
+  sends, a body cursor written beside the text of every other value. A client keeps the values it was built with, each
+  read once then, as a token source keeps its own: a value an app changes later goes with no call and no renewal, so a
+  renewal's secret never goes to another host than the calls; a header an app changes between two calls goes with the
+  second. A client keeps the base of its first call whose checks pass.
 - **A value the callback carries.** On an entry whose one sign-in is OAuth 2, `save: { realmId: 'callback.realmId' }`
   keeps the redirect's `realmId` (QuickBooks') and fills the base's `{realmId}`, a path segment. `save` keeps it under
   the parameter's own name. Its placeholder occurs once in the base, as one whole segment of its path: never in a
@@ -498,7 +501,8 @@ type TokenRequest = { url: Template; body: Record<string, Template>; json?: true
     a host carries no case. Anything else is `base_value_invalid` before the secret is read; it is never lowercased. The
     access key id, each signature and a session token the app sends (`x-amz-security-token`) are never an error detail. A signed request carries no file: a raw or a multipart
     file body is `request_failed` before it is hashed and before the secret is read, and the table refuses a
-    `'bytes'` parameter, `multipart` and `result: 'bytes'` on a `sigv4` entry (a signed download or upload waits).
+    `'bytes'` parameter and `multipart` on a `sigv4` entry (a signed upload waits); a signed download is a GET whose
+    payload is empty, signed for each attempt, its hop away bare.
     Temporary credentials, the query (pre-signed) form, `UNSIGNED-PAYLOAD` and other services are not declared.
 - `oauth2` states only what differs: PKCE on, the client secret in the body, scopes joined by a space. An entry turns
   PKCE off (`pkce: false`) only where the provider's page states that the server refuses it (Slack's
@@ -598,7 +602,7 @@ type TokenRequest = { url: Template; body: Record<string, Template>; json?: true
     `not_found`, a 429 `rate_limited` with its wait, a 408 or 5xx `unavailable`, the rest `request_failed`), no code
     reading as a revoked grant: the entry's `errors.revoked` list is not read, since no grant existed. An answer whose
     body breaks while it is read, refused or not, is `unavailable`. A refused answer is read up to 10 MiB, the bound
-    the HTTP library puts on a call's error body; a larger one is classified from its status and headers alone, with
+    a call's error body is read to; a larger one is classified from its status and headers alone, with
     no detail. A 2xx is read whole (an exchange's by oauth4webapi), with no bound. No detail holds a secret field, a body value filled from one, or the
     Basic value sent.
     The request is sent once, never retried: it is no read of the provider's API.
@@ -609,9 +613,10 @@ type TokenRequest = { url: Template; body: Record<string, Template>; json?: true
     call requests a new one; nothing renews by itself), concurrent calls share one
     request, and a failed request is not kept. It applies no field's `default`, so an app passes it, and `client`, the
     connection's `values` as `finishConnect` returned them: required for an entry with a plain field that is not
-    optional, optional with only optional fields or saved keys, empty with neither. Each token request reads only the
-    declared plain and saved values, each once,
-    and checks every URL of the entry, its headers and its credential template with them before a secret is read (a
+    optional, optional with only optional fields or saved keys, empty with neither. It reads only the declared plain
+    and saved values, each once, when it is built (a value it does not declare refused then, as `client()` refuses it),
+    and each token request checks every URL of the entry, its headers and its credential template with them before a
+    secret is read (a
     kept segment `..`, or a kept value of another type, is refused there, the token never requested: a stand-in takes
     the place only of a saved value not given); a secret field's name in `values` is never read.
   - `startConnect` returns the form. `finishConnect(entry, { secret, values?, fetch? })` reads the fields as a key
@@ -1098,9 +1103,9 @@ type Shape = 'string' | 'integer' | 'number' | 'boolean' | 'unknown' | 'bytes' |
   operation, never pages, and has no `records`, `json`, `multipart`, `noContent` (a HEAD's answer never has content),
   `body` or `form` parameter, and no key that is a credential or a link (`set-cookie`, `set-cookie2`, `authorization`,
   `proxy-authorization`, `www-authenticate`, `proxy-authenticate`, `location`) (the table test refuses each, and
-  `client()` refuses an app's own with `head_unplaced: <id>`). Like a GET it holds no body, and it sends no
-  `content-length` or `transfer-encoding`, an app's or a call's dropped; a same-origin 301, 302 or 303 is followed as a
-  HEAD.
+  `client()` refuses an app's own with `head_unplaced: <id>`). Like a GET it holds no body, and it sends no `content-length` or
+  `transfer-encoding`: an app's or a call's is dropped from every request, the engine framing each body it sends (a
+  signed request never signs either); a same-origin 301, 302 or 303 is followed as a HEAD.
 - A shape key ending in `?` may be missing or null, and is read as absent.
 - A shape that is neither a type name nor a list nor an object is a literal: `true`, `false`, or a string other than
   `string`, `integer`, `number`, `boolean`, `unknown` and `bytes`. An argument fits it only when it is that value. A value the
@@ -1122,13 +1127,19 @@ type Shape = 'string' | 'integer' | 'number' | 'boolean' | 'unknown' | 'bytes' |
   name or an `xmlns:` declaration, text beside child elements, a second root, a name outside `[A-Za-z_][A-Za-z0-9._-]*`
   or `__proto__`, `constructor`, `prototype`, a character XML does not allow (raw or as a reference), depth past 32
   and a text past 10 MiB: such an answer is `invalid_response` on a 2xx, and classified by its status on an error.
-  An answer's body is read once, by the retry or the final answer, whichever asks first, and both use that one read:
-  up to 10 MiB as received (a byte order mark's bytes counted) and no further, within one `timeoutMs`. Past the bound
-  the read stops and the body is cancelled, which then states nothing (a 2xx is `invalid_response`, an error is
-  classified by its status alone, and the retry decides as the final answer does); one that does not arrive in time is
-  cancelled too and states nothing the same way, a 2xx `unavailable`; cancelling it closes its connection. The text is
-  decoded as UTF-8 whatever its `content-type` says, one leading byte order mark skipped (a second is refused).
-  The bound is an XML entry's alone: a JSON entry's answer is read by the HTTP dependency. Read against a declared shape, a list reads an
+  An app's `fetch` that resolves with anything but a `Response` (a plain object, an `Error` a wrapper returned, a `Map`,
+  a `Request`, no answer at all) is `invalid_response` on every call, never read as an answer. The HTTP dependency,
+  which hands every answer it gets to its retry hook as a clone, is given only a bodiless copy of the status and headers
+  the engine made, never the app's own object, whose `clone()` or `body` could hand it a stream to tee: a
+  `Response.error()`, whose status 0 no copy can carry, is given a fresh one, and an answer no copy can be made of (a
+  status or headers no `Response` holds) is `invalid_response`. Every answer but a download's 2xx is read once, by the
+  retry or the final answer, up to its bound as received and
+  within one `timeoutMs`: 256 MiB for a JSON 2xx, 10 MiB for an XML 2xx and for every error body. Past the bound the
+  read stops and the body is cancelled, closing its connection; a 2xx past it is `invalid_response` with its status, an
+  error is classified by its status and headers alone, and the retry decides as the final answer does. One that does
+  not arrive in time is cancelled too and states nothing the same way, a 2xx `unavailable`. A byte order mark's bytes
+  count toward the bound. Every answer's text, JSON or XML, a 2xx or an error, is decoded as UTF-8 whatever its `content-type`
+  says, one leading byte order mark skipped (a second is refused). Read against a declared shape, a list reads an
   absent element as `[]` and a single one as `[it]`, and an object reads `''` as `{}`, for a `result` and a `records`
   path alike. A download (`result: 'bytes'`) is handed over before any of this, never read. An XML leaf, or a HEAD
   result's header, declared `'integer'` reads canonical digits only (`0`, or no leading zero, a safe integer), and
@@ -1149,12 +1160,9 @@ type Shape = 'string' | 'integer' | 'number' | 'boolean' | 'unknown' | 'bytes' |
   hands any 2xx over unread, a 204 included), where the page states the 204 for that operation. The table test
   refuses it elsewhere, and `client()` refuses an app's own with `no_content_unplaced: <id>`.
 - `result: 'bytes'` says the answer is a file's bytes: a 2xx answers the platform `Response`, its body unread and
-  streamed, never teed (the engine keeps a download's 2xx from its HTTP dependency, which hands every answer it gets to
-  its retry hook as a clone, and gives it instead a bodiless copy of the status and headers the engine made, never the
-  app's own object, whose `clone()` or `body` could hand it a stream to tee (a `Response.error()`, whose status 0 no copy
-  can carry, is given a fresh one); an answer no copy can be made of (a status or headers no `Response` holds), or no
-  answer at all, is `invalid_response`; a 2xx it keeps is handed
-  to the caller or its body cancelled, on every path: one that arrives after the timeout or the caller's abort, or that
+  streamed, never teed (the engine keeps a download's 2xx from its HTTP dependency, which, as for every answer, is given
+  only the engine's bodiless copy; a 2xx it keeps is handed to the caller or its body cancelled, on every path: one
+  that arrives after the timeout or the caller's abort, or that
   an error or another attempt leaves, is never left open; it stays kept until the `Response` handed over exists. A 2xx
   of the provider's own that no `Response` can be built over, its body already read or locked, is cancelled and
   answered `invalid_response`, its status kept. One from another origin, on a hop away, is cancelled and is that hop's
@@ -1644,7 +1652,7 @@ The core functions keep their names and take an entry. `ProviderDefinition`, `./
 | `oauth`, `credentials` | Driven by the entry. `refreshGrant(entry, client, refreshToken, { values, redirectUri?, fetch? })`. `revokeGrant(entry, { accessToken?, refreshToken?, client?, values, appKey?, fetch? })` is the one revoke (`client` only for an RFC 7009 or a `client` revoke, or a request revoke whose headers name `{clientId}`); both take the connection's `values`, required for an entry with a plain field that is not optional, optional with only optional fields or saved keys, empty with neither: by RFC 7009, by request or signed by the client, as the entry declares; a 2xx, `invalid_grant`, a revoked grant and the entry's `goneErrors` are done, and an RFC 7009 revoke's 404 (a request or `client` revoke's 404 is a missing route, `not_found`); a `client` revoke counts `invalid_grant` only on a 400 or a 401 and a 2xx naming an RFC 6749 error as `request_failed`, and it and a request revoke read a 3xx, a 429 and a 5xx by their status and headers alone, before the body. |
 | `paginate` | Unchanged. The walker for the declared shapes is built on it. |
 | `webhooks` | `challengeAnswer(entry.webhook, request, secret)`, then `verifyWebhook(entry.webhook, request, secret)` and `deliveryId(entry.webhook, request)`, or `eventIds` for a delivery of many events. |
-| `client` (new) | `client(entry, options)` takes the HTTP client's options (`token`, `values?`, `clientId?`, `appKey?`, `baseUrl?`, `headers?`, `minIntervalMs?`, `beforeRequest?`, `fetch?`; `clientId` required where the entry's sign-in is OAuth 2 and its headers name `{clientId}`, `appKey` where its templates name `{appKey}`) and returns the typed operations, plus `json`, `request` and `paginate` for raw calls. `token` is a string or a function that renews it; a missing or blank one is refused when a request needs it (`token_missing`). `fetch` is the global one by default, or `guardedFetch` for an entry whose host is typed. |
+| `client` (new) | `client(entry, options)` takes the HTTP client's options (`token`, `values?`, `clientId?`, `appKey?`, `baseUrl?`, `headers?`, `minIntervalMs?`, `timeoutMs?`, `beforeRequest?`, `fetch?`; `clientId` required where the entry's sign-in is OAuth 2 and its headers name `{clientId}`, `appKey` where its templates name `{appKey}`) and returns the typed operations, plus `json`, `request` and `paginate` for raw calls. `token` is a string or a function that renews it; a missing or blank one is refused when a request needs it (`token_missing`). `fetch` is the global one by default, or `guardedFetch` for an entry whose host is typed. |
 | `vault` | Unchanged. A connection's plain values are the app's to keep. |
 
 ```ts

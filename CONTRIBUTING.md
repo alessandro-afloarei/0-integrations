@@ -193,8 +193,8 @@ entry:
   placeholder and its `region` a literal of `a–z`, `0–9` and `-` or one plain field (never a secret field or a `save`
   key), and then sets no `http.headers` named `authorization`, `host` or `x-amz-*` and declares no `x-amz-*` header or
   query parameter (a paging shape's `send.query` included), in any case: the engine signs and sets those, and a signed
-  query is a pre-signed URL; it carries no file's bytes (no `'bytes'` parameter, no `multipart`, no `result: 'bytes'`:
-  a signed download or upload waits); such an entry reads its answers as XML (`http.xml`), whose every `result` but a
+  query is a pre-signed URL; it sends no file's bytes (no `'bytes'` parameter, no `multipart`: a signed upload waits;
+  a download, `result: 'bytes'`, is a GET whose payload is empty); such an entry reads its answers as XML (`http.xml`), whose every `result` but a
   download's and a `HEAD`'s is an object of one key holding no `number` (XML is text: an `integer` or a `boolean` is read
   only in its canonical form), whose paging is `cursor`, `nextUrl` or
   `linkHeader` with no `more`, whose every `equals` is a string, and none of whose paths goes through a list index

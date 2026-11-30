@@ -1,8 +1,7 @@
 import { defineProvider } from '../catalogue.js';
 
 /** Google Cloud Storage's JSON API on a person's grant, on Google's sign-in server as `google` signs in, with no
- * revoke: Google's "removes all OAuth 2.0 scopes previously granted to a project". `devstorage.read_only` is the
- * narrowest; identify reads OpenID's userinfo.
+ * revoke: Google's "removes all OAuth 2.0 scopes previously granted to a project"; identify reads OpenID's userinfo.
  * `mediaLink` and `selfLink` are left out: https://developers.google.com/identity/openid-connect/openid-connect */
 const ref = 'https://cloud.google.com/storage/docs/json_api/v1';
 const object = { id: 'string', 'name?': 'string', 'bucket?': 'string', 'generation?': 'string', 'size?': 'string',
@@ -16,10 +15,13 @@ export const googlecloudstorage = defineProvider({
   categories: ['storage'],
   auth: [{ kind: 'oauth2', authorizeUrl: 'https://accounts.google.com/o/oauth2/v2/auth', tokenUrl: 'https://oauth2.googleapis.com/token',
     authorizeParams: { response_type: 'code', access_type: 'offline', prompt: 'consent' },
-    help: 'It can read every object, its data included, in every Cloud Storage bucket you can reach, and list buckets.' }],
-  scopes: { default: ['openid', 'email', 'https://www.googleapis.com/auth/devstorage.read_only'] },
-  http: { baseUrl: 'https://storage.googleapis.com/storage/v1', bases: { userinfo: 'https://openidconnect.googleapis.com/v1' },
-    retry: {} },
+    help: 'It can read every object, its data included, in every Cloud Storage bucket you can reach, and list buckets; it can also add objects there, replace them and delete them. It cannot change who may see an object or a bucket.' }],
+  // `devstorage.read_write`, as the help says it: "Allows access to read and change data, but not metadata like IAM
+  // policies"; "The uploaded object replaces any existing object with the same name."; reading or modifying access
+  // control lists: "only an application with full-control scope can do so". No narrower scope uploads.
+  scopes: { default: ['openid', 'email', 'https://www.googleapis.com/auth/devstorage.read_write'] },
+  http: { baseUrl: 'https://storage.googleapis.com/storage/v1', bases: { userinfo: 'https://openidconnect.googleapis.com/v1',
+    upload: 'https://storage.googleapis.com/upload/storage/v1' }, retry: {} },
   errors: { detail: 'error.errors.0.reason' },
   // `sub` is "unique among all Google Accounts and never reused"; the address may change.
   identify: { request: { base: 'userinfo', path: '/userinfo' }, id: 'sub', name: 'email' },
@@ -42,5 +44,16 @@ export const googlecloudstorage = defineProvider({
     'objects.download': { docs: `${ref}/objects/get`, path: '/b/{bucket}/o/{object}',
       params: { ...named, alt: { in: 'query', type: 'media', required: true, description: "The object's data, not its metadata." } },
       result: 'bytes' },
+    // Uploads a new object (a simple upload) named by `name`: `ifGenerationMatch=0` makes it succeed only if no live
+    // object holds that name, so it never overwrites. No `predefinedAcl` is sent. The object is as public as its
+    // bucket: "The initial value for the default object ACL of every bucket is projectPrivate.", and in a bucket whose
+    // owner granted allUsers access, by its IAM policy or its default object ACL, anyone can read it at once:
+    // https://cloud.google.com/storage/docs/access-control/lists
+    'objects.create': { docs: `${ref}/objects/insert`, base: 'upload', method: 'POST', kind: 'write', path: '/b/{bucket}/o',
+      params: { bucket: { ...bucket.bucket, description: 'The bucket the object goes in. The object is as public as this bucket: a new bucket is private, and in a bucket its owner has made public anyone can read it at once.' },
+        name: { in: 'query', type: 'string', required: true, description: "The new object's name." },
+        uploadType: { in: 'query', type: 'media', required: true }, ifGenerationMatch: { in: 'query', type: '0', required: true },
+        file: { in: 'body', type: 'bytes', required: true } },
+      result: object },
   },
 });
