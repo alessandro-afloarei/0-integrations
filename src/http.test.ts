@@ -1383,7 +1383,7 @@ describe('on a signed entry, a host value no field chooses is one lowercase DNS 
       expect({ reads, requests: fake.calls.length }).toEqual({ reads: 0, requests: 0 });
     });
 
-  test('a label of 64 characters goes as typed: the provider decides its own length', async () => {
+  test("a label of 64 characters reaches fetch unchanged: the engine passes a long label through, and DNS's own limit of 63 octets is not the engine's to enforce", async () => {
     const bucket = 'a'.repeat(64);
     const fake = fakeFetch([{ url: /./u, respond: () => Response.json({}) }]);
     await client(bucketed, { token: 'kit-secret', values: { ...signedValues, bucket }, fetch: fake.fetch }).request('/');
