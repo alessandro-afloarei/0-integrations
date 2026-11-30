@@ -318,7 +318,7 @@ const CONTACT_WORDS = ['email', 'e mail', 'phone', 'mobile', 'telephone', 'fax',
  * shop's `country` stay. */
 const PERSON_PARTS = ['name', 'nickname', 'username', 'city', 'region', 'province', 'state', 'country'];
 const PERSON_WORDS = ['customer', 'buyer', 'billing', 'shipping', 'recipient', 'receiver', 'destination', 'contact', 'consumer', 'guest', 'reviewer',
-  'author', 'user', 'ship to'];
+  'author', 'user', 'ship to', 'payer'];
 /** A card or its parts, a PIN, the place of a sale, an access link or token: never in an `ecommerce` result. */
 const NEVER_WORDS = ['card', 'pan', 'first 6', 'first six', 'last 4', 'last four', 'cvv', 'cvc', 'iban', 'account number', 'routing number', 'pin',
   'latitude', 'longitude', 'lat', 'lng', 'gps', 'coordinate', 'geolocation', 'ip', 'user agent', 'useragent', 'token', 'secret', 'password', 'passwd',
@@ -336,7 +336,7 @@ const CUSTOMERS_READS = ['customers.list', 'customers.get'];
 /** A result path's keys, list steps skipped, each as its words. */
 const keysOf = (path: ResultPath) => path.filter(step => step !== LIST).map(step => keyWords(step));
 const namesContact = (path: ResultPath) => { const keys = keysOf(path); const own = keys.at(-1) ?? [];
-  return holds(CONTACT_WORDS, own) || (holds(PERSON_PARTS, own) && keys.some(words => holds(PERSON_WORDS, words))); };
+  return holds(CONTACT_WORDS, own) || /email|phone/u.test(own.join('')) || (holds(PERSON_PARTS, own) && keys.some(words => holds(PERSON_WORDS, words))); };
 const neverKey = (id: string, path: ResultPath) => {
   const keys = keysOf(path); const own = keys.at(-1) ?? []; const above = keys.slice(0, -1);
   const pageToken = own.every(word => word === 'token' || PAGING_WORDS.includes(word)) && [...own, ...(above.at(-1) ?? [])].some(word => PAGING_WORDS.includes(word));
@@ -435,7 +435,7 @@ const STORAGE_DELETE = "no `storage` operation that deletes (`kind: 'delete'` or
 const STORAGE_ACT_AS = "no `dropbox-api-select-user`, `dropbox-api-select-admin` or `as-user` header in a `storage` entry, in `http.headers` or as a `header` parameter: no request acts as another user or as an admin";
 const ECOMMERCE_READS = "an `ecommerce` entry declares reads only: each operation's verb, its id after the last dot, a read's (`list`, `get` or `search`), no `kind: 'write'` or `'delete'`, a path operation's method `GET`, `HEAD`, or `POST` declared `kind: 'read'`, and a GraphQL operation declared `kind: 'read'` whose text begins with a query (`query` or `{`: never a mutation, a subscription or a fragment first)";
 const ECOMMERCE_RESULT = "a `result` on every `ecommerce` operation, an object or a list with no `'unknown'` in it: without one, or with a part left unread, a buyer's data could reach the caller whole, and a file (a label, an invoice) carries an address";
-const ECOMMERCE_CONTACT = "no `ecommerce` result key outside `customers.list` and `customers.get`, at any depth, whose words (`keyWords`: split on `_`, `-`, any other mark and a change of case or between letters and digits, lowercased, `?` dropped, a plural read as its singular) name a buyer's contact (`CONTACT_WORDS`), or a name or a place (`PERSON_PARTS`) in or below a key naming a person (`PERSON_WORDS`): a buyer's contact is declared on the customers reads alone";
+const ECOMMERCE_CONTACT = "no `ecommerce` result key outside `customers.list` and `customers.get`, at any depth, whose words (`keyWords`: split on `_`, `-`, any other mark and a change of case or between letters and digits, lowercased, `?` dropped, a plural read as its singular) name a buyer's contact (`CONTACT_WORDS`, or `email` or `phone` in the words joined: `buyeremail`), or a name or a place (`PERSON_PARTS`) in or below a key naming a person (`PERSON_WORDS`): a buyer's contact is declared on the customers reads alone";
 const ECOMMERCE_NEVER = "no `ecommerce` result key, at any depth, whose words name a card, a PIN, a place or an access link or token (`NEVER_WORDS`, but a page's token: a key of `PAGING_WORDS` and `token` alone, a paging word in it or in the key above), that is exactly `hash`, or whose last word is a link (`LINK_WORDS`), but a product's own page: in a products read, a link whose other words are `PAGE_WORDS`, below keys of `CONTAINER_WORDS` alone";
 const runnable = {
   // The host the URL parser reads is then the host part every other rule reads.
@@ -1628,12 +1628,13 @@ test.each<[Rule, Entry]>([
     'tax_number', 'VATNumber', 'first_name', 'lastName', 'full-name', 'givenName?', 'family_name', 'middle_name', 'firstname', 'lastname', 'fullname',
     'givenname', 'familyname', 'middlename', 'surname', 'customer_name', 'buyerNickname', 'billing_city', 'shipping-country', 'recipientName',
     'receiver_state', 'destination_region', 'contactName', 'consumer_province', 'guest_name', 'reviewer_name', 'AuthorName', 'user_name', 'shipToCity',
-    'customer_username', 'Customers_Name'] as const)
+    'customer_username', 'Customers_Name', 'emailaddress', 'buyeremail', 'phonenumber'] as const)
     .flatMap(name => soldAtDepths(name).map((operations): [Rule, Entry] => [ECOMMERCE_CONTACT, defineProvider({ ...sold, operations })])),
   // A name or a place below a key naming a person, however far down, in a list or not.
   ...([{ customer: { name: 'string' } }, { 'buyer?': { profile: { nickname: 'string' } } }, { billing: { City: 'string' } }, { shipping: { 'country?': 'string' } },
     { shipTo: { state: 'string' } }, { recipients: [{ region: 'string' }] }, { reviewer: { username: 'string' } }, { user: { name: 'string' } },
-    { Customers: [{ details: { province: 'string' } }] }, { address_to: { country: 'string' } }] as const)
+    { Customers: [{ details: { province: 'string' } }] }, { address_to: { country: 'string' } }, { payer: { name: 'string' } },
+    { payment: { detail: { payer: { name: 'string' } } } }] as const)
     .map((part): [Rule, Entry] => [ECOMMERCE_CONTACT, defineProvider({ ...sold, operations: { 'orders.list': { docs: 'https://k.test/docs/o', path: '/o',
       result: { orders: [{ id: 'string', ...part }] } } } })]),
   // The customers reads are `customers.list` and `customers.get` alone: no other id carries a contact.
