@@ -1,7 +1,7 @@
 # Providers
 
-Generated from `src/catalogue/` by `pnpm providers`: do not edit. 291 providers: 291 declared, 0 recorded;
-1593 typed operations; webhooks: basic 6, ed25519 1, hmac 92, standard 13, token 13. What waits is in the [waiting list](waiting-list.md).
+Generated from `src/catalogue/` by `pnpm providers`: do not edit. 292 providers: 292 declared, 0 recorded;
+1597 typed operations; webhooks: basic 6, ed25519 1, hmac 92, standard 13, token 13. What waits is in the [waiting list](waiting-list.md).
 
 | Provider | Categories | Sign-in | Operations | Webhook | Tier |
 |---|---|---|---|---|---|
@@ -174,6 +174,7 @@ Generated from `src/catalogue/` by `pnpm providers`: do not edit. 291 providers:
 | [Lusha](https://docs.lusha.com/authentication) | sales | key | — | — | declared |
 | [Mailchimp](https://mailchimp.com/developer/marketing/api-concepts/authentication/) | marketing | OAuth 2, key | lists.list, members.list, members.get, members.create, members.update, campaigns.list, campaigns.get, campaigns.create | hmac | declared |
 | [MailerLite](https://developers.mailerlite.com/getting-started) | marketing | key | groups.list, subscribers.list, subscribers.get, subscribers.create, subscribers.update, campaigns.list, campaigns.get, campaigns.create | hmac | declared |
+| [Mailgun](https://documentation.mailgun.com/docs/mailgun/api-reference/mg-auth) | mail | key | domains.list, events.list, messages.get, messages.create | — | declared |
 | [Mailjet](https://dev.mailjet.com/openapi/openapi-mailjet/settings/get_v3_user) | marketing, mail | key | messages.list, messages.get, dns.list, messages.create, contactLists.list, contacts.list, contacts.get, contacts.create, contacts.update, campaigns.list, campaigns.get | basic | declared |
 | [Mattermost](https://docs.mattermost.com/api/reference/mattermost-api) | chat | OAuth 2, key | channels.list, posts.list, posts.create, users.list | — | declared |
 | [Maxio Advanced Billing](https://developers.maxio.com/http/getting-started/authentication) | finance | key | customers.list, customers.get, customers.create, invoices.list, invoices.get, invoices.create, subscriptions.list, subscriptions.get, products.list | hmac | declared |
