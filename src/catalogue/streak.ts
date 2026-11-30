@@ -1,9 +1,9 @@
 import { defineProvider } from '../catalogue.js';
 
 /** Streak, pages under https://streak.readme.io/reference/: deals are boxes in pipelines, contacts belong to a team,
- * organizations have no list (search-for-boxes-contacts-and-organizations), and the boxes list states no answer to page
- * by. A webhook sends the token given when it was made in `X-Streak-Webhook-Token` (create-a-webhook) and names no
- * delivery id. Errors hold `error` and, on some, a numeric `errorCode` (create-a-contact). */
+ * organizations are searched, never listed (searching-for-boxes-contacts-and-organizations), and the boxes list
+ * states no answer to page by. A webhook sends the token given when it was made in `X-Streak-Webhook-Token`
+ * (create-a-webhook) and names no delivery id. Errors hold `error`, some a numeric `errorCode` (create-a-contact). */
 const contact = { key: 'string', 'teamKey?': 'string', 'givenName?': 'string', 'familyName?': 'string',
   'emailAddresses?': ['string'], 'title?': 'string', 'creationDate?': 'integer',
   'lastSavedTimestamp?': 'integer' } as const;
@@ -16,7 +16,7 @@ export const streak = defineProvider({
   id: 'streak', name: 'Streak', docs: 'https://streak.readme.io/docs/authentication',
   categories: ['crm'],
   fields: [{ name: 'apiKey', title: 'API key', secret: true,
-    help: 'For your own Streak account. In Gmail, open the Streak sidebar\'s Integrations, then under Streak API: Create New Key. A key has all of the same privileges you have in Streak: every pipeline you can open, and it can also change and delete boxes, pipelines, contacts and organizations.' }],
+    help: 'For your own Streak account. In Gmail, open the Streak sidebar\'s Integrations, then under Streak API: Create New Key. A key has all of the same privileges you have in Streak: every pipeline you can open, with the email threads and files in its boxes, and it can also change and delete boxes, pipelines, contacts and organizations, and share a pipeline with other people, who are emailed.' }],
   auth: [{ kind: 'key', send: { basic: ['{apiKey}', ''] } }],
   http: { baseUrl: 'https://api.streak.com/api' },
   identify: { request: { path: '/v1/users/me' }, id: 'userKey', name: ['displayName', 'email'] },
@@ -41,10 +41,10 @@ export const streak = defineProvider({
       params: { contactKey: { in: 'path', type: 'string', required: true }, ...written,
         emailAddresses: { in: 'body', type: ['string'], description: emails } },
       result: contact },
+    // The page names `hasNextPage`, but the only answer it shows is a bare array, so the list is read as the page
+    // shows it.
     'boxes.list': { docs: `${ref}/list-all-boxes-in-pipeline`, path: '/v1/pipelines/{pipelineKey}/boxes',
-      params: { pipelineKey: { in: 'path', type: 'string', required: true },
-        page: { in: 'query', type: 'integer', description: 'The page, counted from 0.' },
-        limit: { in: 'query', type: 'integer', description: 'Boxes on each page.' } },
+      params: { pipelineKey: { in: 'path', type: 'string', required: true } },
       result: [{ boxKey: 'string', 'name?': 'string', 'pipelineKey?': 'string', 'stageKey?': 'string',
         'creationTimestamp?': 'integer', 'lastUpdatedTimestamp?': 'integer' }] },
     'pipelines.list': { docs: `${ref}/list-all-pipelines`, path: '/v1/pipelines',
