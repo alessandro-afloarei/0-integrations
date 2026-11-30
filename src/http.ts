@@ -192,8 +192,8 @@ export function appKeyOf(entry: Entry, input: { appKey?: unknown }): string | un
   if (!PRINTABLE.test(key)) throw new TypeError(`header_value_invalid: ${entry.id} {appKey}`);
   return key;
 }
-/** The forms of the app's key no error detail may hold: as given, as a header sends it (trimmed), and case-folded. */
-export const keyForms = (key: string | undefined) => (key === undefined ? [] : [key, key.trim(), key.toLowerCase(), key.toUpperCase()]);
+/** The forms of the app's key no error detail may hold: as given and case-folded, each matched trimmed, as sent. */
+export const keyForms = (key: string | undefined) => (key === undefined ? [] : [key, key.toLowerCase(), key.toUpperCase()]);
 
 /** Whether the transport carries a header, asked of `Headers` itself under its own name: Node's fetch (undici) takes a
  * value as a ByteString (no code unit past U+00FF: `Québec` passes, `€` does not) holding no NUL, CR or LF (its
