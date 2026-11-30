@@ -316,7 +316,6 @@ export function filledBase(entry: Entry, values: Values, baseUrl = entry.http.ba
   if (head === undefined) throw new TypeError(`base_host_refused: ${entry.id}`);
   const tail = baseUrl.slice(head.length);
   const invalid = (name: string) => new TypeError(`base_value_invalid: ${entry.id} {${name}}`);
-  const labels = [...head.matchAll(/\{([^{}]+)\}\./gu)].map(([, name]) => name);
   const filled = fill(head, name => {
     const given = plainValue(values, name);
     // A named host may be an https origin (Pipedrive's `api_domain`): its host, checked as a typed one, is the rest.
@@ -329,8 +328,6 @@ export function filledBase(entry: Entry, values: Values, baseUrl = entry.http.ba
     // On a signed entry a host value no field chooses is one DNS label (a bucket): a dot would reach another host.
     if (value !== undefined && !Array.isArray(choices) && signsEach(entry) && String(value).includes('.')) throw invalid(name);
     if (value !== undefined && Array.isArray(choices) && (typeof value !== 'string' || !choices.includes(value))) throw new TypeError(`base_host_refused: ${entry.id}`);
-    // A value a dot follows is one DNS label, a letter or digit first, as a wildcard certificate covers (Shopify's shop).
-    if (value !== undefined && labels.includes(name) && !/^[a-zA-Z0-9][a-zA-Z0-9-]*$/u.test(String(value))) throw invalid(name);
     return value;
   }, entry.id) + fill(tail, name => {
     const value = plainValue(values, name);

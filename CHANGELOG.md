@@ -5,8 +5,6 @@
 Nothing here is released yet.
 
 - New: `exchangeParams`, fixed values an OAuth 2 code exchange sends. Shopify connects (expiring offline tokens).
-- Breaking: a value that a dot follows in a base's host (Shopify's shop, Zendesk's subdomain) is one label, a letter or
-  digit then letters, digits and `-`: `a.b` or `-acme` is `base_value_invalid` before anything is read or sent.
 - New: an OAuth 2 sign-in may carry a `help` line for the person consenting.
 - New: `{appKey}`, the app's own key a provider requires on every call, passed as `appKey` and never kept with a
   connection. Visma e-conomic connects.
