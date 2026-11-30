@@ -1,7 +1,7 @@
 import { defineProvider } from '../catalogue.js';
 
 /** Kustomer: an API key as Bearer, on the org's own API host, which routes to its region; it acts as the key's machine
- * user. A 429 waits until the reset the page names (epoch seconds), the record's own when there is one:
+ * user. A 429 waits until the later of the two resets it can carry (epoch seconds), the record's and the org's:
  * https://developer.kustomer.com/docs/concepts/rate-limits. A conversation or note the API makes sends nothing to the
  * customer, and a message the API makes is a record only: no message create. */
 const ref = 'https://developer.kustomer.com/api/core-resources';
