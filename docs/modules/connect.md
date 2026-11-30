@@ -170,8 +170,8 @@ fields that are not `secret`: Mattermost's `host`, never the key sign-in's `acce
 `startConnect` as `values`, keep the `values` it returns on the server with `state` and `codeVerifier`, and pass them
 to `finishConnect`, `refreshGrant`, `revokeGrant` and `client`. Never read a value from the callback's query: the
 callback is the person's browser, which can carry anything. Every OAuth 2 URL is filled and checked as a base is (a
-host name with no port, never a blocked address), and the exchange, refresh, revoke and calls all go to the host the
-`values` name.
+host name, with the port and path prefix a typed host may carry, never a blocked address), and the exchange, refresh,
+revoke and calls all go to the host the `values` name.
 The values and the grant are one record. At connect the engine reads the host from the person's entry (or, for a
 named host, from the issuer's token answer); afterwards the app gives it the connection's kept `values`, and a kept
 host is checked against the entry's declared pattern again whenever a request's destination uses it (every call on

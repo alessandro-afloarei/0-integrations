@@ -39,10 +39,17 @@ Nothing here is released yet.
   listed `Size` is an integer.
 - Square's `customers.list`, `invoices.list`, `payments.list`, `items.list` and `subscriptions.search` walk their pages
   (their `cursor` parameters leave); a list with nothing in it answers no records.
+- New: a typed host (`http.host: '*'`) may carry a port and a path prefix (`gitlab.example.com:2443`,
+  `example.com/gitlab`); the port is part of the origin, the prefix goes before every path the host fills. GitLab
+  connects on another port or under a relative URL. Every typed host's help (Chatwoot, GitLab, Invoice Ninja,
+  Mattermost, Metabase, Outline, Pydio Cells, Seafile, Sentry, Zammad, Zulip) says to add its port when it is not
+  443, and GitLab's, Mattermost's and Metabase's the path their pages state a server may be installed under
+  (Metabase does not officially support one). Metabase's help says it is not for a Metabase Cloud account.
 - New: a key sign-in may sign every request with AWS Signature Version 4 (`send: { sigv4 }`). A signed request carries
   no file's bytes: a raw or a multipart file body is refused before the secret is read, and a signed download or upload
   is not declared. A signed object key may hold several segments (`segments`), each encoded as S3 signs a key, and a
-  raw path holding an encoded slash (`%2F`) is refused before the secret is read.
+  raw path holding an encoded slash (`%2F`) is refused before the secret is read. A host value no field chooses (a
+  bucket) is one lowercase label: a dot or a capital letter is refused before the secret is read, never lowercased.
 - New: an entry's answers may be XML (`http.xml`), read strictly, every leaf as text but one declared `'integer'` or
   `'boolean'`; an answer and an error body are read up to 10 MiB as received and no further, once for the retry and the
   answer alike, within one `timeoutMs`, and decoded as UTF-8 whatever its `content-type` says; an XML entry's download

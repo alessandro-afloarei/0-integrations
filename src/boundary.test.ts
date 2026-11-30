@@ -117,6 +117,21 @@ const movedTo = (location: string, status = 302) => () => new Response(null, { s
 /** `onBase` with one operation on `base`, as an app's own entry built without the types. */
 const basedOn = (base: string) => ({ ...onBase, operations: { op: { base, path: '/a' } } }) as Entry;
 
+/** A typed host, as a self-hosted server's: a key, an OAuth 2 sign-in on that host, and a token request there (Seafile's). */
+const typedKey = defineProvider({ id: 'typed', name: 'Typed', fields: [{ name: 'host', title: 'Host' }, { name: 'apiKey', title: 'Key', secret: true }],
+  auth: [{ kind: 'key' }], http: { baseUrl: 'https://{host}/api', host: '*' }, identify: { request: { path: '/me' }, id: 'id' } });
+const typedOauth = defineProvider({ id: 'typed', name: 'Typed', scopes: { default: ['a'] }, fields: [{ name: 'host', title: 'Host' }],
+  auth: [{ kind: 'oauth2', authorizeUrl: 'https://{host}/oauth/authorize', tokenUrl: 'https://{host}/oauth/token' }],
+  revoke: { url: 'https://{host}/oauth/revoke', token: ['refresh', 'access'] }, http: { baseUrl: 'https://{host}/api', host: '*' },
+  identify: { request: { path: '/me' }, id: 'id' } });
+const typedToken = defineProvider({ id: 'typed', name: 'Typed', fields: [{ name: 'server', title: 'Server' }, { name: 'password', title: 'Password', secret: true }],
+  auth: [{ kind: 'token', request: { url: 'https://{server}/api2/auth-token/', body: { password: '{password}' } } }],
+  http: { baseUrl: 'https://{server}/api2', host: '*' }, identify: { request: { path: '/me' }, id: 'id' } });
+/** A whole host on `*` that `save` alone fills (a value the connect kept), never a field the person types. */
+const typedSaved = defineProvider({ id: 'typed', name: 'Typed', fields: [{ name: 'domain', title: 'Domain' }, { name: 'apiKey', title: 'Key', secret: true }],
+  auth: [{ kind: 'key' }], http: { baseUrl: 'https://{site}/api', host: '*' }, identify: { id: 'connection.domain' }, save: { site: 'connection.domain' } });
+const PORT_REFUSED = /base_value_invalid: typed \{(host|server|site)\}/u;
+
 const signedFields = [{ name: 'region', title: 'Region' }, { name: 'accessKeyId', title: 'Access key' }, { name: 'secretAccessKey', title: 'Secret key', secret: true }] as const;
 const signed = defineProvider({ id: 'signed', name: 'Signed', fields: signedFields,
   auth: [{ kind: 'key', send: { sigv4: { accessKey: '{accessKeyId}', region: '{region}', service: 's3' } } }],
@@ -412,6 +427,9 @@ const cases: Case[] = [
     run: async w => (built(w, signedFiles, { values: signedValues }) as unknown as { objects: Record<'raw' | 'multipart', (args: unknown) => Promise<unknown>> })
       .objects[body](w.wrap({ file: new Blob(['kit']) }, 'args')), refused: /request_failed/u })),
   { name: 'a signed call given a bucket holding a dot', run: call(bucketed, { values: { ...signedValues, bucket: 'a.b' } }), refused: /base_value_invalid: signed \{bucket\}/u },
+  { name: 'a signed call given a bucket holding a capital', run: call(bucketed, { values: { ...signedValues, bucket: 'MyBucket' } }), refused: /base_value_invalid: signed \{bucket\}/u },
+  { name: 'a signed key finish given a bucket holding a capital', run: async w => finishConnect(bucketed, w.wrap({ secret: { secretAccessKey: 's' }, fetch: w.fetch, values: { ...signedValues, bucket: 'MyBucket' } }, 'input')),
+    refused: /base_value_invalid: signed \{bucket\}/u },
   { name: 'a signed operation given a path value holding a slash', run: async w => (built(w, pathStyled, { values: { ...signedValues, bucket: 'b' } }) as unknown as ReturnType<typeof client<typeof pathStyled>>)
     .objects.get(w.wrap({ prefix: 'a/b' }, 'args')), refused: /param_invalid: prefix/u },
   { name: 'a signed call given a base path value holding a slash', run: call(pathStyled, { values: { ...signedValues, bucket: 'a/b' } }), refused: /base_value_invalid: signed \{bucket\}/u },
@@ -477,6 +495,28 @@ const cases: Case[] = [
   { name: "a signed HEAD read, with the app's content-length", run: async w => (built(w, signedHead, { values: signedValues, headers: { 'content-length': '5' } }) as unknown as ReturnType<typeof client<typeof signedHead>>)
     .objects.get(w.wrap({ key: 'a' }, 'args')) },
   { name: 'startConnect of a signed entry whose values are read through a getter', run: async w => (startConnect as (entry: Entry, options: unknown) => Promise<unknown>)(signed, w.wrap({ get values() { return signedValues; } }, 'input')), quiet: true },
+  ...['h:443', 'h:0', 'h:65536', 'h:08443', 'h:1:2', ':8443', 'h:25', 'h/..', 'h/%2e%2e', 'h/a?b', 'h/a#b', 'h/a\\b', 'h//a', 'h/a/', 'h/\u00E9'].map((host): Case => ({
+    name: `a call on a typed host given ${JSON.stringify(host)}`, run: call(typedKey, { values: { host } }), refused: PORT_REFUSED })),
+  { name: 'a call on a typed host with a port and a prefix', run: call(typedKey, { values: { host: 'h.typed.test:8443/kit' } }) },
+  ...['h.typed.test:8443', 'h.typed.test/kit'].map((site): Case => ({ name: `a call on a whole host only \`save\` fills given ${JSON.stringify(site)}`,
+    run: call(typedSaved, { values: { site } }), refused: PORT_REFUSED })),
+  { name: 'a call on a typed host given a blocked address with a port', refused: /request_failed address_blocked/u,
+    run: w => built(w, typedKey, { values: { host: '127.0.0.1:8443' } }).request('/a', {})
+      .catch((error: unknown) => { throw new Error(`${(error as Error).message} ${String((error as ProviderHttpError).detail)}`); }) },
+  { name: 'a call on a hosted name given a port', run: call(regional, { values: { sub: 'a:8443', region: 'eu' } }), refused: /base_value_invalid: regional \{sub\}/u },
+  ...['h:0443', 'h/..', 'h/%2e%2e', 'h/a?b', 'h/a#b', 'h/a\\b', 'h//a', 'h/a/', 'h/\u00E9'].map((host): Case => ({ name: `startConnect on a typed host given ${JSON.stringify(host)}`,
+    run: async w => startConnect(typedOauth, w.wrap({ clientId: 'c', redirectUri: CB, state: 's', values: { host } }, 'input')), refused: PORT_REFUSED })),
+  { name: 'startConnect on a typed host with a port and a prefix', run: async w => startConnect(typedOauth, w.wrap({ clientId: 'c', redirectUri: CB, state: 's', values: { host: 'h.typed.test:8443/kit' } }, 'input')), quiet: true },
+  { name: 'an OAuth finish on a typed host given h:65536', run: async w => finishConnect(typedOauth, w.wrap({ client: { clientId: 'c', clientSecret: 's' }, code: 'k', redirectUri: CB,
+    codeVerifier: 'v', fetch: w.fetch, onRevokeFailed: () => undefined, values: { host: 'h:65536' } }, 'input')), refused: PORT_REFUSED },
+  { name: 'refreshGrant on a typed host given h:+1', run: async w => refreshGrant(typedOauth, w.wrap({ clientId: 'c', clientSecret: 's' }, 'client'), 'r',
+    w.wrap({ fetch: w.fetch, values: { host: 'h:+1' } }, 'input')), refused: PORT_REFUSED },
+  { name: 'an RFC 7009 revoke on a typed host given h:1e3', run: async w => revokeGrant(typedOauth, w.wrap({ accessToken: 'a', refreshToken: 'r',
+    client: { clientId: 'c', clientSecret: 's' }, fetch: w.fetch, values: { host: 'h:1e3' } }, 'input')), refused: PORT_REFUSED },
+  { name: 'a token request on a typed host given h:443', run: async w => requestToken(typedToken, w.wrap({ secret: { password: 's' }, fetch: w.fetch, values: { server: 'h:443' } }, 'input')),
+    refused: PORT_REFUSED },
+  { name: 'a token finish on a typed host given h:443', run: async w => finishConnect(typedToken, w.wrap({ secret: { password: 's' }, fetch: w.fetch, values: { server: 'h:443' } }, 'input')),
+    refused: PORT_REFUSED },
 ];
 
 describe('every public entry point takes its caller\'s options apart once, at its top', () => {

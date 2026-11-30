@@ -18,7 +18,7 @@ export const outline = defineProvider({
   auth: [{ kind: 'oauth2', authorizeUrl: 'https://app.getoutline.com/oauth/authorize', tokenUrl: 'https://app.getoutline.com/oauth/token',
     authorizeParams: { response_type: 'code' } },
   { kind: 'key', fields: [{ name: 'host', title: 'Outline host', default: 'app.getoutline.com',
-    help: 'app.getoutline.com, or the host name of your own Outline, with no port.' },
+    help: 'app.getoutline.com, or the host name of your own Outline, without https://, with its port if it is not 443 (wiki.example.com:8443). A server on plain HTTP, or with a certificate that is not publicly trusted, cannot connect.' },
   { name: 'apiKey', title: 'API key', secret: true,
     help: 'Create it under Settings, then API & Apps. If you limit its scopes, give it this space-separated list of endpoints: auth.info documents.list documents.info documents.create documents.update collections.list.' }],
   http: { baseUrl: 'https://{host}/api', host: '*' } }],
