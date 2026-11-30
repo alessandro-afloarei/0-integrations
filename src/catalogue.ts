@@ -218,10 +218,12 @@ export type ValuesOption<V> = V extends unknown ? [keyof V] extends [never] ? { 
 /** The templates that may name `{appKey}`: the `http.headers` values and a `token` request's body values. */
 type AppKeyed<E extends Entry> = (E['http'] extends { headers: infer H } ? H[keyof H] : never)
   | (E['auth'][number] extends infer A ? A extends { request: { body: infer B } } ? B[keyof B] : never : never);
-/** `appKey`, the app's own key: required where the entry's templates name `{appKey}`, refused where they do not, and
- * optional where the types cannot tell (an entry typed `Entry`). */
-export type AppKeyOption<E extends Entry> = string extends AppKeyed<E> ? { appKey?: string | undefined }
-  : [Extract<AppKeyed<E>, `${string}{appKey}${string}`>] extends [never] ? { appKey?: never } : { appKey: string };
+/** `appKey`, the app's own key: required where each entry's templates name `{appKey}`, refused where none does, and
+ * optional where the types cannot tell (an entry typed `Entry`, a union whose members differ: `KeyUse`, member by member). */
+export type AppKeyOption<E extends Entry> = [KeyUse<E>] extends ['named'] ? { appKey: string } : [KeyUse<E>] extends ['none'] ? { appKey?: never }
+  : { appKey?: string | undefined };
+type KeyUse<E extends Entry> = E extends Entry ? string extends AppKeyed<E> ? 'any'
+  : [Extract<AppKeyed<E>, `${string}{appKey}${string}`>] extends [never] ? 'none' : 'named' : never;
 
 type Kinds<E extends Entry> = E['auth'][number]['kind'];
 /** An entry narrowed to one sign-in: `scopes` and `revoke` belong to OAuth 2 alone, so a key or token sign-in drops them,

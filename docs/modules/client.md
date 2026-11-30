@@ -41,7 +41,7 @@ const me = await api.json('/users/me');
   `value_undeclared`.
 - `appKey`: the app's own key a provider issued it, the same for every connection, for an entry whose `http.headers`
   or token request name `{appKey}` (e-conomic's `x-appsecrettoken`): the types require it there and refuse it on any
-  other entry, where it is never read. Read once when the client is built, before the token: blank or missing is
+  other entry, where it is never read (on a union of entries that differ, it is optional). Read once when the client is built, before the token: blank or missing is
   `template_missing`, one a header cannot carry `header_value_invalid`. No error detail holds it as sent, lower-cased or
   upper-cased (an echo in another mix of cases is not recognised), and a download's hop to another host carries none of
   it.

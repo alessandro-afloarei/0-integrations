@@ -247,6 +247,15 @@ const appKeys = async () => {
   await revokeGrant(deel, { client: { clientId: 'c', clientSecret: 's' }, appKey: 'app' });
   // An entry typed `Entry` may take one.
   client(keyed as Entry, { token: 't', appKey: 'app' });
+  // A union whose members differ may take one, as the member chosen at run time may name it, or leave it out.
+  const bare = defineProvider({ ...keyed, id: 'bare', http: { baseUrl: 'https://api.bare.test' } });
+  const either = Date.now() % 2 === 0 ? keyed : bare;
+  client(either, { token: 't', appKey: 'app' });
+  client(either, { token: 't' });
+  // A union whose every member names it needs it.
+  const both = Date.now() % 2 === 0 ? keyed : defineProvider({ ...keyed, id: 'keyed2' });
+  // @ts-expect-error each member's calls carry the app's own key
+  client(both, { token: 't' });
 };
 
 test('defineProvider keeps an entry with operations', () => {
