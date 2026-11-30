@@ -77,8 +77,10 @@ test("the caller's signal stops a download's body after it was handed over: the 
 const MIB = 1024 * 1024;
 
 // Only what is still held counts: a collection before each measure leaves out the chunks read and dropped, which stay
-// counted until the collector runs, as late as load pushes it. A body the engine buffered, or teed and left unread
-// (kept until its Response is collected), holds all it has read.
+// counted until the collector runs, as late as load pushes it. What the platform's fetch has received ahead of the
+// reader is held, up to about 25 MiB on a loaded machine, whatever has been read; a body the engine buffered holds all
+// 64 MiB from the first measure, and one it teed and left unread (kept until its Response is collected) all it has
+// read, 48 MiB by the third.
 setFlagsFromString('--expose-gc');
 const collect = runInNewContext('gc') as () => void;
 const heldBytes = () => { collect(); return process.memoryUsage().arrayBuffers; };
@@ -105,6 +107,6 @@ test('a 64 MiB chunked download is read through by the caller without the memory
     read += next.value.byteLength;
     if (read >= measure) { measure += 16 * MIB; peak = Math.max(peak, heldBytes() - start); }
   }
-  expect({ read: read / MIB, length: answer.headers.get('content-length'), held: peak < 16 * MIB, requests: world.seen.length })
+  expect({ read: read / MIB, length: answer.headers.get('content-length'), held: peak < 48 * MIB, requests: world.seen.length })
     .toEqual({ read: 64, length: null, held: true, requests: 1 });
 }, 30_000);
