@@ -23,8 +23,9 @@ export const mercadolibre = defineProvider({
   // old one used once; a token unused for 4 months becomes invalid.
   auth: [{ kind: 'oauth2', authorizeUrl: 'https://{authHost}/authorization', tokenUrl: 'https://api.mercadolibre.com/oauth/token',
     authorizeParams: { response_type: 'code' },
-    help: 'Sign in with the seller\'s main Mercado Libre account: an operator or collaborator account is refused. The grant has the scopes the app was registered with (read, write and offline_access): with write, the app can also make the changes the API allows a seller, such as leaving feedback on orders and blocking buyers, besides reading the seller\'s orders, with buyers\' names, emails and phone numbers, and listings.' }],
-  // The authorize request names no scope: an application's scopes are set when it is created.
+    help: 'Sign in with the seller\'s main Mercado Libre account: an operator or collaborator account is refused. The grant has the scopes the app was registered with. Read lets the app use every GET the API offers for the seller\'s account, such as its orders with buyers\' names, emails and phone numbers, and its listings; offline access keeps it connected. An app also registered with write can use every PUT, POST and DELETE the API offers a seller, such as listing, changing and closing items, leaving feedback on orders and blocking buyers.' }],
+  // The authorize request names no scope: an application's scopes are set when it is created, and these reads need
+  // only read and offline_access: https://developers.mercadolibre.com.ar/en_us/register-your-application
   scopes: { default: [] },
   http: { baseUrl: 'https://api.mercadolibre.com', host: authHosts, retry: {} },
   identify: { id: 'tokenAnswer.user_id' },
