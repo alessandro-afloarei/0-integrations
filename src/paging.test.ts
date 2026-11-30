@@ -180,6 +180,18 @@ test("a next link that leaves the base's origin or path is next_link_foreign, ne
   }
 });
 
+test('a next link the URL parser refuses, read once URL.canParse runs hot, is next_link_foreign and no error names it', async () => {
+  // Hot, Node 22's `URL.canParse` may accept a one-byte string the parser then refuses with an error whose `input` is it.
+  for (let n = 0; n < 200_000; n++) { URL.canParse(`https://warm.test/${String(n)}`); URL.canParse(`/${String(n)}`, 'https://warm.test/'); }
+  const link = Buffer.from('https://秘密MARKER.api.k.test/v2/builds?page=2', 'utf8').toString('latin1');
+  for (const [shape, answer] of [[linkHeader, [[1], `<${link}>; rel="next"`]], [{ kind: 'nextUrl', next: 'next' }, [{ next: link }, null]]] as const) {
+    const walked = await linkWalk(shape, [answer, answer]);
+    expect(walked.error).toMatchObject({ code: 'invalid_response', detail: 'next_link_foreign' });
+    const { message, input, cause } = walked.error as { message: string; input?: unknown; cause?: unknown };
+    expect([walked.urls.length, JSON.stringify([message, input, cause, String(cause)]).includes('MARKER')]).toEqual([1, false]);
+  }
+});
+
 test("a next link that is a path resolves on the base's origin and must sit under the base's path and pathPrefix", async () => {
   // Shortcut's search: `next` is "the URL path and query string for the next page", on a base that is the origin.
   const origin = 'https://api.k.test';

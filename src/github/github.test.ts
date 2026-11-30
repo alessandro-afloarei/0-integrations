@@ -70,6 +70,16 @@ test("follows GitHub's next link by its page, whatever its path, and refuses a c
   await expect(client(pageless.fetch).repos()).rejects.toMatchObject({ code: 'invalid_response', detail: 'cursor_missing' });
 });
 
+test('a next link the URL parser refuses, read once URL.canParse runs hot, is cursor_missing and no error names it', async () => {
+  // Hot, Node 22's `URL.canParse` may accept a one-byte string the parser then refuses with an error whose `input` is it.
+  for (let n = 0; n < 200_000; n++) { URL.canParse(`https://warm.test/${String(n)}`); URL.canParse(`/${String(n)}`, 'https://warm.test/'); }
+  const link = Buffer.from(`${BASE.replace('api.', '秘密MARKER.')}/user/repos?page=2`, 'utf8').toString('latin1');
+  const fake = fakeFetch([{ url: `${BASE}/user/repos`, respond: () => Response.json([], { headers: { link: `<${link}>; rel="next"` } }) }]);
+  const error: unknown = await client(fake.fetch).repos().catch((caught: unknown) => caught);
+  expect(error).toMatchObject({ code: 'invalid_response', detail: 'cursor_missing' });
+  expect(JSON.stringify([String(error), (error as { input?: unknown }).input]).includes('MARKER')).toBe(false);
+});
+
 test("reports GitHub's rate limits as rate_limited with the wait GitHub asks for, never as a bad key, and does not call again", async () => {
   const now = vi.spyOn(Date, 'now').mockReturnValue(1_793_444_280_000);
   // The hourly limit lasts until its reset, two minutes from now.

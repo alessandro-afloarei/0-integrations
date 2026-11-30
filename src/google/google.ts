@@ -102,7 +102,8 @@ function conference(event: z.infer<typeof eventSchema>): MailboxEvent['conferenc
   const solution = event.conferenceData?.conferenceSolution;
   const url = event.hangoutLink ?? event.conferenceData?.entryPoints?.find(point => point.entryPointType === 'video')?.uri ?? null;
   if (url === null) return null;
-  const host = URL.canParse(url) ? new URL(url).hostname : '';
+  let host = ''; // one parse: hot, `URL.canParse` can pass what `new URL` then throws
+  try { host = new URL(url).hostname; } catch { /* no URL, no host */ }
   const provider = event.hangoutLink || solution?.key?.type === 'hangoutsMeet' || host === 'meet.google.com' ? 'google_meet'
     : host.endsWith('zoom.us') ? 'zoom' : host.endsWith('teams.microsoft.com') ? 'teams' : solution?.name?.toLowerCase() ?? 'unknown';
   return { provider, url };

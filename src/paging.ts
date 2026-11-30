@@ -35,9 +35,10 @@ export function nextCursor(shape: Cursor, answer: unknown, record: unknown = ans
 export function ownPath(shape: Linked, baseUrl: string, address: string): string | null {
   const base = new URL(baseUrl);
   const absolute = /^\/(?![/\\])/u.test(address) ? base.origin + address : address;
-  if (!URL.canParse(absolute)) return null;
+  // One parse (no `URL.parse`: Node 22.1+): hot, `URL.canParse` can pass what `new URL` throws with the link in `input`.
+  let url: URL;
+  try { url = new URL(absolute); } catch { return null; }
   const root = base.pathname.replace(/\/$/u, ''); // an origin-only base's path is `/`
-  const url = new URL(absolute);
   const rest = url.pathname.slice(root.length);
   const under = rest.startsWith('/') ? rest.startsWith(shape.pathPrefix ?? '/') : rest === '' && shape.pathPrefix === undefined;
   return url.origin === base.origin && url.pathname.startsWith(root) && under ? rest + url.search : null;
