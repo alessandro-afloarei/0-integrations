@@ -1127,7 +1127,13 @@ type Shape = 'string' | 'integer' | 'number' | 'boolean' | 'unknown' | 'bytes' |
   name or an `xmlns:` declaration, text beside child elements, a second root, a name outside `[A-Za-z_][A-Za-z0-9._-]*`
   or `__proto__`, `constructor`, `prototype`, a character XML does not allow (raw or as a reference), depth past 32
   and a text past 10 MiB: such an answer is `invalid_response` on a 2xx, and classified by its status on an error.
-  Every answer but a download's 2xx is read once, by the retry or the final answer, up to its bound as received and
+  An app's `fetch` that resolves with anything but a `Response` (a plain object, an `Error` a wrapper returned, a `Map`,
+  a `Request`, no answer at all) is `invalid_response` on every call, never read as an answer. The HTTP dependency,
+  which hands every answer it gets to its retry hook as a clone, is given only a bodiless copy of the status and headers
+  the engine made, never the app's own object, whose `clone()` or `body` could hand it a stream to tee: a
+  `Response.error()`, whose status 0 no copy can carry, is given a fresh one, and an answer no copy can be made of (a
+  status or headers no `Response` holds) is `invalid_response`. Every answer but a download's 2xx is read once, by the
+  retry or the final answer, up to its bound as received and
   within one `timeoutMs`: 256 MiB for a JSON 2xx, 10 MiB for an XML 2xx and for every error body. Past the bound the
   read stops and the body is cancelled, closing its connection; a 2xx past it is `invalid_response` with its status, an
   error is classified by its status and headers alone, and the retry decides as the final answer does. One that does
@@ -1154,12 +1160,9 @@ type Shape = 'string' | 'integer' | 'number' | 'boolean' | 'unknown' | 'bytes' |
   hands any 2xx over unread, a 204 included), where the page states the 204 for that operation. The table test
   refuses it elsewhere, and `client()` refuses an app's own with `no_content_unplaced: <id>`.
 - `result: 'bytes'` says the answer is a file's bytes: a 2xx answers the platform `Response`, its body unread and
-  streamed, never teed (the engine keeps a download's 2xx from its HTTP dependency, which hands every answer it gets to
-  its retry hook as a clone, and gives it instead a bodiless copy of the status and headers the engine made, never the
-  app's own object, whose `clone()` or `body` could hand it a stream to tee (a `Response.error()`, whose status 0 no copy
-  can carry, is given a fresh one); an answer no copy can be made of (a status or headers no `Response` holds), or no
-  answer at all, is `invalid_response`; a 2xx it keeps is handed
-  to the caller or its body cancelled, on every path: one that arrives after the timeout or the caller's abort, or that
+  streamed, never teed (the engine keeps a download's 2xx from its HTTP dependency, which, as for every answer, is given
+  only the engine's bodiless copy; a 2xx it keeps is handed to the caller or its body cancelled, on every path: one
+  that arrives after the timeout or the caller's abort, or that
   an error or another attempt leaves, is never left open; it stays kept until the `Response` handed over exists. A 2xx
   of the provider's own that no `Response` can be built over, its body already read or locked, is cancelled and
   answered `invalid_response`, its status kept. One from another origin, on a hop away, is cancelled and is that hop's
@@ -1649,7 +1652,7 @@ The core functions keep their names and take an entry. `ProviderDefinition`, `./
 | `oauth`, `credentials` | Driven by the entry. `refreshGrant(entry, client, refreshToken, { values, redirectUri?, fetch? })`. `revokeGrant(entry, { accessToken?, refreshToken?, client?, values, appKey?, fetch? })` is the one revoke (`client` only for an RFC 7009 or a `client` revoke, or a request revoke whose headers name `{clientId}`); both take the connection's `values`, required for an entry with a plain field that is not optional, optional with only optional fields or saved keys, empty with neither: by RFC 7009, by request or signed by the client, as the entry declares; a 2xx, `invalid_grant`, a revoked grant and the entry's `goneErrors` are done, and an RFC 7009 revoke's 404 (a request or `client` revoke's 404 is a missing route, `not_found`); a `client` revoke counts `invalid_grant` only on a 400 or a 401 and a 2xx naming an RFC 6749 error as `request_failed`, and it and a request revoke read a 3xx, a 429 and a 5xx by their status and headers alone, before the body. |
 | `paginate` | Unchanged. The walker for the declared shapes is built on it. |
 | `webhooks` | `challengeAnswer(entry.webhook, request, secret)`, then `verifyWebhook(entry.webhook, request, secret)` and `deliveryId(entry.webhook, request)`, or `eventIds` for a delivery of many events. |
-| `client` (new) | `client(entry, options)` takes the HTTP client's options (`token`, `values?`, `clientId?`, `appKey?`, `baseUrl?`, `headers?`, `minIntervalMs?`, `beforeRequest?`, `fetch?`; `clientId` required where the entry's sign-in is OAuth 2 and its headers name `{clientId}`, `appKey` where its templates name `{appKey}`) and returns the typed operations, plus `json`, `request` and `paginate` for raw calls. `token` is a string or a function that renews it; a missing or blank one is refused when a request needs it (`token_missing`). `fetch` is the global one by default, or `guardedFetch` for an entry whose host is typed. |
+| `client` (new) | `client(entry, options)` takes the HTTP client's options (`token`, `values?`, `clientId?`, `appKey?`, `baseUrl?`, `headers?`, `minIntervalMs?`, `timeoutMs?`, `beforeRequest?`, `fetch?`; `clientId` required where the entry's sign-in is OAuth 2 and its headers name `{clientId}`, `appKey` where its templates name `{appKey}`) and returns the typed operations, plus `json`, `request` and `paginate` for raw calls. `token` is a string or a function that renews it; a missing or blank one is refused when a request needs it (`token_missing`). `fetch` is the global one by default, or `guardedFetch` for an entry whose host is typed. |
 | `vault` | Unchanged. A connection's plain values are the app's to keep. |
 
 ```ts
