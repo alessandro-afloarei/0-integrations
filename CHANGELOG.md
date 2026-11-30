@@ -15,8 +15,10 @@ Nothing here is released yet.
 - Breaking: `client()` reads its `token` option once, where a call first needs it, no longer when it is built: an app
   that changes the option after building the client now sends the token it changed it to.
 - New: `tokenSource()` reads the connection's `values` once, when built, so a renewal's secret never goes to a host the
-  calls do not use, and throws every refusal of the entry or its values (a value it does not declare, hosts that split,
-  an entry it refuses) synchronously, as `client()` does: build the source where the app catches a throw.
+  calls do not use. When built, it checks the entry and the names of the values, and throws what those checks refuse (a
+  value it does not declare, hosts that split, an entry it refuses) synchronously, as `client()` does: build the source
+  where the app catches a throw. What a value holds (a typed host's port, a blank value) is checked at the first request,
+  which rejects (`base_value_invalid` for a host), as a call on the base does.
 - New: a signed entry may declare a download (`result: 'bytes'`); DigitalOcean Spaces, Amazon S3, Backblaze B2,
   Scaleway Object Storage and Tigris download an object (`objects.download`, GetObject). A missing object is
   `not_found`.
