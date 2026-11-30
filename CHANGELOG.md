@@ -4,6 +4,7 @@
 
 Nothing here is released yet.
 
+- New: `exchangeParams`, fixed values an OAuth 2 code exchange sends. Shopify connects (expiring offline tokens).
 - New: an OAuth 2 sign-in may carry a `help` line for the person consenting.
 - New: `{appKey}`, the app's own key a provider requires on every call, passed as `appKey` and never kept with a
   connection. Visma e-conomic connects.

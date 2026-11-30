@@ -1,0 +1,26 @@
+import { defineProvider } from '../catalogue.js';
+
+/** Shopify: OAuth 2 on the shop's own host (https://shopify.dev/docs/apps/build/authentication-authorization/authenticate-standalone-apps),
+ * for an app outside the Shopify admin. Shopify issues a public app's client after its App Store review. The code
+ * exchange asks an expiring offline token (`expiring=1`), which every app created from December 2026 must use: it
+ * lasts an hour, and each refresh returns a new refresh token. No token revoke exists: an uninstall ends the app's
+ * access. Its terms ask an app to delete a shop's data within 30 days of an uninstall. `read_products` also reads
+ * variants and collections. A walk stops at 25,000 objects. */
+export const shopify = defineProvider({
+  id: 'shopify', name: 'Shopify', docs: 'https://shopify.dev/docs/api/admin-graphql',
+  categories: ['ecommerce'],
+  fields: [{ name: 'shop', title: 'Shop', help: 'The name before .myshopify.com in your store\'s admin address: acme for acme.myshopify.com.' }],
+  auth: [{ kind: 'oauth2', authorizeUrl: 'https://{shop}.myshopify.com/admin/oauth/authorize', tokenUrl: 'https://{shop}.myshopify.com/admin/oauth/access_token',
+    scopeSeparator: ',', exchangeParams: { expiring: '1' }, send: { header: 'x-shopify-access-token' } }],
+  scopes: { default: ['read_products'] },
+  http: { baseUrl: 'https://{shop}.myshopify.com/admin/api/2026-10/graphql.json', host: '*.myshopify.com' },
+  identify: { request: { graphql: 'query Shop { shop { id name } }' }, id: 'data.shop.id', name: 'data.shop.name' },
+  paging: { products: { kind: 'cursor', next: 'data.products.pageInfo.endCursor', more: 'data.products.pageInfo.hasNextPage', send: { variables: 'after' } } },
+  operations: {
+    'products.list': { docs: 'https://shopify.dev/docs/api/admin-graphql/latest/queries/products', kind: 'read', paging: 'products', records: 'data.products.nodes',
+      graphql: 'query Products($first: Int!, $after: String) { products(first: $first, after: $after) { nodes { id title status updatedAt } pageInfo { hasNextPage endCursor } } }',
+      params: { first: { in: 'variables', type: 'integer', required: true, description: 'How many products a page holds.' } },
+      result: { data: { products: { nodes: [{ id: 'string', 'title?': 'string', 'status?': 'string', 'updatedAt?': 'string' }],
+        pageInfo: { 'hasNextPage?': 'boolean', 'endCursor?': 'string' } } } } },
+  },
+});
