@@ -6,6 +6,8 @@ import { defineProvider } from '../catalogue.js';
  * logins an hour per developer key, shared by all its connections: https://developer.bill.com/docs/api-rate-limits */
 const ref = 'https://developer.bill.com/reference';
 const max = { max: { in: 'query', type: 'integer', description: 'Results a page: 20 by default, at most 100.' } } as const;
+/** A later page sets no `filters` or `sort`: its `nextPage` value stands for the search. */
+const searched = { ...max, filters: { in: 'query', type: 'string', firstPage: true }, sort: { in: 'query', type: 'string', firstPage: true } } as const;
 const customer = { id: 'string', name: 'string', email: 'string', 'companyName?': 'string', 'archived?': 'boolean',
   'invoiceCurrency?': 'string', 'createdTime?': 'string', 'updatedTime?': 'string' } as const;
 const invoice = { id: 'string', 'invoiceNumber?': 'string', 'invoiceDate?': 'string', 'dueDate?': 'string', 'customerId?': 'string',
@@ -25,10 +27,10 @@ export const bill = defineProvider({
   http: { baseUrl: 'https://gateway.prod.bill.com/connect', headers: { devkey: '{appKey}' } },
   identify: { request: { path: '/v3/login/session' }, id: 'organizationId' },
   errors: { detail: '0.code', rules: [{ when: { detail: 'BDC_1144' }, code: 'rate_limited' }, { when: { detail: 'BDC_1322' }, code: 'rate_limited' }] },
-  // A later page sends no filter or sort: https://developer.bill.com/docs/search-op-with-lists
+  // A later page sends no filter or sort (`firstPage`): https://developer.bill.com/docs/search-op-with-lists
   paging: { page: { kind: 'cursor', next: 'nextPage', send: { query: 'page' } } },
   operations: {
-    'customers.list': { docs: `${ref}/listcustomers`, path: '/v3/customers', paging: 'page', records: 'results', params: max,
+    'customers.list': { docs: `${ref}/listcustomers`, path: '/v3/customers', paging: 'page', records: 'results', params: searched,
       result: { results: [customer] } },
     'customers.get': { docs: `${ref}/getcustomer`, path: '/v3/customers/{customerId}',
       params: { customerId: { in: 'path', type: 'string', required: true, description: 'The customer\'s id, beginning with `0cu`.' } }, result: customer },
