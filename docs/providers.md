@@ -1,7 +1,7 @@
 # Providers
 
-Generated from `src/catalogue/` by `pnpm providers`: do not edit. 341 providers: 341 declared, 0 recorded;
-1858 typed operations; webhooks: basic 9, ed25519 1, hmac 107, standard 15, token 16. What waits is in the [waiting list](waiting-list.md).
+Generated from `src/catalogue/` by `pnpm providers`: do not edit. 342 providers: 342 declared, 0 recorded;
+1862 typed operations; webhooks: basic 9, ed25519 1, hmac 107, standard 15, token 16. What waits is in the [waiting list](waiting-list.md).
 
 | Provider | Categories | Sign-in | Operations | Webhook | Tier |
 |---|---|---|---|---|---|
@@ -149,6 +149,7 @@ Generated from `src/catalogue/` by `pnpm providers`: do not edit. 341 providers:
 | [Help Scout](https://developer.helpscout.com/mailbox-api/overview/authentication/) | support, mail | OAuth 2 | conversations.list, conversations.get, inboxes.list, conversations.create, drafts.create, conversations.update, threads.list, threads.create, notes.create, customers.list | hmac | declared |
 | [Help Scout Docs](https://developer.helpscout.com/docs-api/) | docs | key | articles.list, articles.search, articles.get, articles.create, articles.update, collections.list | — | declared |
 | [Helpwise](https://helpwise.io/developers/) | support | key | conversations.list, conversations.get, contacts.list, contacts.search | — | declared |
+| [HiBob](https://apidocs.hibob.com/reference/authorization.md) | hr | key | people.search, timeOffRequests.list, timeOffRequests.get, policyTypes.list | — | declared |
 | [Hiver](https://developer.hiverhq.com/hiver-api) | support | key | inboxes.list, conversations.list, conversations.get, conversations.update, notes.create | — | declared |
 | [Holded](https://www.holded.com/en-us/developers/authentication) | finance | key | contacts.list, contacts.get, contacts.create, contacts.update, invoices.list, invoices.get, accounts.list, purchases.list, purchases.get, products.list, taxes.list | hmac | declared |
 | [Homebase](https://docs.joinhomebase.com/reference/authentication-1) | hr | key | locations.list, employees.list, shifts.list, timecards.list, timecards.get | — | declared |
