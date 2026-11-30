@@ -1,10 +1,10 @@
-import type { Entry, Operation, Shape, TypeOf } from './catalogue.js';
+import type { AppKeyOption, Entry, Operation, Shape, TypeOf } from './catalogue.js';
 import { ProviderHttpError } from './errors.js';
-import { callBase, callRequest, createClient, defaultFetch, type CallOptions, type HttpOptions, type ProviderResponse, type RequestOptions, signsEach } from './http.js';
+import { appKeyOf, callBase, callRequest, createClient, defaultFetch, type CallOptions, type HttpOptions, type ProviderResponse, type RequestOptions, signsEach } from './http.js';
 import { classify, emptyAnswers, responseJson } from './http-response.js';
 import { walk } from './paging.js';
 import { parseAnswer, parseEntries } from './parse.js';
-import { argumentShape, bytesPlaced, clashing, fill, headPlaced, isLiteral, isRead, jsonPlaced, listOf, multipartPlaced, optionalRecords, pagedParam, pagedRecords, pagingPlaced, placed, readPath, readValues, shapeAt, textOf } from './rules.js';
+import { argumentShape, bytesPlaced, clashing, fill, headPlaced, isLiteral, isRead, jsonPlaced, listOf, multipartPlaced, optionalRecords, pagedParam, pagedRecords, pagingPlaced, placed, placeholders, readPath, readValues, shapeAt, textOf } from './rules.js';
 
 export type { ProviderResponse, RequestOptions };
 export { guardedFetch } from './guard.js';
@@ -50,7 +50,7 @@ export type Client<E extends Entry> = Nest<{ [K in keyof E['operations']]: Metho
 
 /** `createClient`'s options, with `token` also a plain string (a missing or blank one is refused when a request needs it)
  * and `fetch` by default the global one, or `guardedFetch` for an entry whose host is typed (`http.host: '*'`). */
-export type ClientOptions = Omit<HttpOptions, 'token' | 'fetch'> & { token: string | undefined | HttpOptions['token']; fetch?: typeof fetch };
+export type ClientOptions = Omit<HttpOptions, 'token' | 'fetch' | 'appKey'> & { token: string | undefined | HttpOptions['token']; fetch?: typeof fetch };
 /** `clientId` is required where the entry's sign-in is OAuth 2 and its headers name `{clientId}`, refused on a key or
  * token sign-in and on an OAuth 2 sign-in whose headers do not name it, and optional where the types cannot tell (an
  * entry typed `Entry`). */
@@ -164,12 +164,12 @@ function operationRequest(id: string, op: Operation, args: Given, signal: AbortS
 
 /** The client of an entry: its operations, nested by id, and `json`, `request` and `paginate` for raw calls. A wrong
  * entry throws here, as the table test refuses one of this library's; a wrong argument throws when it is called. */
-export function client<const E extends Entry>(entry: E, options: ClientOptions & ClientIdOption<E>): Client<E> {
+export function client<const E extends Entry>(entry: E, options: ClientOptions & ClientIdOption<E> & AppKeyOption<E>): Client<E> {
   const { values: given, baseUrl, headers, minIntervalMs, beforeRequest, fetch, timeoutMs } = options; // each option read once
   // A whole number of milliseconds a timer can wait.
   if (timeoutMs !== undefined && !(Number.isSafeInteger(timeoutMs) && timeoutMs >= 1 && timeoutMs <= 2_147_483_647)) refuse('timeout_invalid');
-  // The values as built, each read once, the entry checked, before the client id and the token are read: an app that
-  // changes its object later moves no call, as `tokenSource` keeps its own copy.
+  // The values as built, each read once, the entry checked, before the client id, the app's key and the token are read:
+  // an app that changes its object later moves no call, as `tokenSource` keeps its own copy.
   const values = readValues(entry, given);
   const operations = Object.entries(entry.operations ?? {});
   const clash = clashing(operations.map(([id]) => id));
@@ -184,13 +184,18 @@ export function client<const E extends Entry>(entry: E, options: ClientOptions &
     if (!jsonPlaced(op)) refuse(`json_unplaced: ${id}`);
     if (!bytesPlaced(op)) refuse(`bytes_unplaced: ${id}`);
     if (!multipartPlaced(op)) refuse(`multipart_unplaced: ${id}`);
+    if ('path' in op && placeholders(op.path).includes('appKey')) refuse(`app_key_unplaced: ${entry.id}`); // a path value is the caller's, never the app's key
     // A download hands its 2xx over unread, so it has no empty 204 to read.
     if (op.noContent !== undefined && (!isRead(op) || op.result === undefined || op.result === 'bytes')) refuse(`no_content_unplaced: ${id}`);
   }
   const { clientId } = options;
-  // The token option is read once, where a call first needs it, after every check: a refusal reads none.
+  // The app's key and the token option are each read once, where a call first needs them, after every check: a refusal
+  // reads neither. The key, a credential, is checked where named on each call, before the token is read.
+  let key: [unknown] | undefined;
+  const app = { get appKey() { return (key ??= [options.appKey])[0]; } };
   let read: [ClientOptions['token']] | undefined;
-  const http = createClient(entry, { values, clientId, baseUrl, headers, minIntervalMs, timeoutMs, beforeRequest, fetch: fetch ?? defaultFetch(entry), foreignFetch: fetch,
+  const http = createClient(entry, { values, clientId, get appKey() { return appKeyOf(entry, app); }, baseUrl, headers, minIntervalMs, timeoutMs, beforeRequest,
+    fetch: fetch ?? defaultFetch(entry), foreignFetch: fetch,
     token: (...rejected) => { const [token] = read ??= [options.token]; return typeof token === 'function' ? token(...rejected) : Promise.resolve(token ?? ''); } });
   const xml = entry.http.xml === true;
   const signed = signsEach(entry);

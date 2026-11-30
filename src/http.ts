@@ -5,9 +5,9 @@ import type { Call, Entry, Method, Values } from './catalogue.js';
 import { ProviderHttpError } from './errors.js';
 import { blockedHost, guardedFetch, refusal, refused } from './guard.js';
 import { backoffMs, classify, codeOf, declaredLimit, declaredWait, emptyAnswers, foreignAnswers, responseJson, retryPolicy, sentWith } from './http-response.js';
-import { normal } from './normal.js';
+import { decodings, normal } from './normal.js';
 import { retryAfterMs } from './retry-after.js';
-import { declaredUrls, fill, holds, hostPart, namedHosts, optionalIn, parseJson, placeholders, plainFields, plainValue, readValues } from './rules.js';
+import { declaredUrls, fill, holds, hostPart, namedHosts, namesAppKey, optionalIn, parseJson, placeholders, plainFields, plainValue, readValues } from './rules.js';
 import { canonicalize, sha256, signedHeaders } from './sigv4.js';
 import { readXml } from './xml.js';
 
@@ -166,8 +166,8 @@ const sentForms = (token: string, { header, query = [] }: Credential, signed: re
   [token, ...header ? [header[1], header[1].slice(header[1].indexOf(' ') + 1)] : [], ...query.map(([, value]) => value), ...signed]
     .map(form => form.replace(/=+$/u, '')).filter(form => form.trim() !== '');
 /** A call as every hop, retry and renewal sends it: its body's bytes and every header but the credential; `download`
- * hands a 2xx over unread. */
-type Prepared = { method: Method; headers: Headers; body: string | Blob | undefined; limit: number; signal: AbortSignal | undefined; download: boolean };
+ * hands a 2xx over unread; `appKey`, the app's own key its headers carry, kept from every detail and foreign Location. */
+type Prepared = { method: Method; headers: Headers; body: string | Blob | undefined; limit: number; signal: AbortSignal | undefined; download: boolean; appKey: string | undefined };
 
 /** A multipart text part as the platform writes it: every line break CRLF. */
 export const crlf = (text: string) => text.replace(/\r\n|\r|\n/gu, '\r\n');
@@ -185,6 +185,18 @@ function multipartBody(parts: readonly (readonly [string, string | Blob])[], bou
 
 /** What an `http.headers` value may hold: printable ASCII, space and tab. Anything else would end or split the header. */
 const PRINTABLE = /^[\t\x20-\x7e]*$/u;
+
+/** The app's own key, read once where the entry's templates name `{appKey}` and never elsewhere, checked as a header value
+ * is before any secret is read: blank or no string is `template_missing`, one a header cannot carry `header_value_invalid`. */
+export function appKeyOf(entry: Entry, input: { appKey?: unknown }): string | undefined {
+  if (!namesAppKey(entry)) return undefined;
+  const given = input.appKey;
+  const key = fill('{appKey}', () => (typeof given === 'string' && given.trim() !== '' ? given : undefined), entry.id);
+  if (!PRINTABLE.test(key)) throw new TypeError(`header_value_invalid: ${entry.id} {appKey}`);
+  return key;
+}
+/** The forms of the app's key no error detail may hold: as given and case-folded, each matched trimmed, as sent. */
+export const keyForms = (key: string | undefined) => (key === undefined ? [] : [key, key.toLowerCase(), key.toUpperCase()]);
 
 /** Whether the transport carries a header, asked of `Headers` itself under its own name: Node's fetch (undici) takes a
  * value as a ByteString (no code unit past U+00FF: `Québec` passes, `€` does not) holding no NUL, CR or LF (its
@@ -281,9 +293,17 @@ function signable(url: URL): boolean {
   return ![...url.searchParams.keys()].some(name => name.toLowerCase().startsWith('x-amz-'));
 }
 
-/** A value a base's placeholder takes: a host name's ASCII labels. Never a port (`http.host` checks the name alone), a
- * `/`, `@`, `#`, space or empty label; no `i` flag, which would let the Kelvin sign and the long s pass as `k` and `s`. */
+/** A value a base's placeholder takes: a host name's ASCII labels. Never a `/`, `@`, `#`, space or empty label, nor a
+ * port but on a typed host (`SITE`); no `i` flag, which would let the Kelvin sign and the long s pass as `k` and `s`. */
 const BASE_VALUE = /^[a-zA-Z0-9-]+(\.[a-zA-Z0-9-]+)*$/u;
+/** A typed host's value: a name, a port written canonically and a path prefix of plain segments, none `.` or `..`. */
+const SITE = /^[a-zA-Z0-9-]+(?:\.[a-zA-Z0-9-]+)*(?::([1-9]\d{0,4}))?(?:\/(?!\.\.?(?:\/|$))[\w.~-]+)*$/u;
+/** The ports a typed host never names: 443, which the URL parser drops (`name:443` and `name` are one origin), and the
+ * Fetch standard's bad ports, which the platform's fetch refuses and `guardedFetch` would dial.
+ * The standard's list also holds 0, left out: `SITE` refuses it, and `port` reads 0 when no port is typed. */
+const REFUSED_PORTS = new Set(('443 1 7 9 11 13 15 17 19 20 21 22 23 25 37 42 43 53 69 77 79 87 95 101 102 103 104 109 110 111 113 115 117 119 123 135 '
+  + '137 139 143 161 179 389 427 465 512 513 514 515 526 530 531 532 540 548 554 556 563 587 601 636 989 990 993 995 1719 1720 1723 2049 3659 '
+  + '4045 4190 5060 5061 6000 6566 6665 6666 6667 6668 6669 6679 6697 10080').split(' ').map(Number));
 
 /** The one check of every URL the library sends to (an entry's base, an app's own, a token URL): it parses, is https and
  * holds no username or password. Refused by entry id alone: Node's own errors name the URL (`ERR_INVALID_URL` keeps it
@@ -309,15 +329,23 @@ export function filledBase(entry: Entry, values: Values, baseUrl = entry.http.ba
   const invalid = (name: string) => new TypeError(`base_value_invalid: ${entry.id} {${name}}`);
   const filled = fill(head, name => {
     const given = plainValue(values, name);
+    const named = Object.hasOwn(namedHosts(entry), name);
     // A named host may be an https origin (Pipedrive's `api_domain`): its host, checked as a typed one, is the rest.
-    const value = Object.hasOwn(namedHosts(entry), name) && typeof given === 'string' ? /^https:\/\/([^/]*)\/?$/u.exec(given)?.[1] ?? given : given;
-    if (value !== undefined && !BASE_VALUE.test(String(value))) throw invalid(name);
-    // A named host is never a host a field chooses (Zoho's accounts hosts): the access token never goes to a sign-in host.
-    if (value !== undefined && Object.hasOwn(namedHosts(entry), name) && entry.fields?.some(field => field.choices?.some(choice => choice.toLowerCase() === String(value).toLowerCase()))) throw new TypeError(`base_host_refused: ${entry.id}`);
+    const value = named && typeof given === 'string' ? /^https:\/\/([^/]*)\/?$/u.exec(given)?.[1] ?? given : given;
     // The URL parser lowercases a name before `http.host` reads it: only the choices refuse `API.EU.INTERCOM.IO`.
-    const choices = entry.fields?.find(field => field.name === name)?.choices;
-    // On a signed entry a host value no field chooses is one DNS label (a bucket): a dot would reach another host.
-    if (value !== undefined && !Array.isArray(choices) && signsEach(entry) && String(value).includes('.')) throw invalid(name);
+    const field = entry.fields?.find(each => each.name === name);
+    const choices = field?.choices;
+    // A typed host (the whole host, `http.host: '*'`, a plain field the person types that no `save` key shares, so never
+    // a value an answer gave) alone may add a port and a path prefix: `name[:port][/segment…]`.
+    const site = host === '*' && head === `https://{${name}}` && field !== undefined && field.secret !== true
+      && !Object.hasOwn(entry.save ?? {}, name) && !Array.isArray(choices) ? SITE.exec(String(value)) : null;
+    const port = Number(site?.[1] ?? 0);
+    if (value !== undefined && (site === null ? !BASE_VALUE.test(String(value)) : port > 65535 || REFUSED_PORTS.has(port))) throw invalid(name);
+    // A named host is never a host a field chooses (Zoho's accounts hosts): the access token never goes to a sign-in host.
+    if (value !== undefined && named && entry.fields?.some(field => field.choices?.some(choice => choice.toLowerCase() === String(value).toLowerCase()))) throw new TypeError(`base_host_refused: ${entry.id}`);
+    // On a signed entry a host value no field chooses is one lowercase DNS label (a bucket): a dot would reach another
+    // host, and a capital another bucket, since the URL parser lowercases a host. Refused, never lowercased.
+    if (value !== undefined && !Array.isArray(choices) && signsEach(entry) && !/^[a-z0-9-]+$/u.test(String(value))) throw invalid(name);
     if (value !== undefined && Array.isArray(choices) && (typeof value !== 'string' || !choices.includes(value))) throw new TypeError(`base_host_refused: ${entry.id}`);
     return value;
   }, entry.id) + fill(tail, name => {
@@ -338,13 +366,13 @@ export function filledBase(entry: Entry, values: Values, baseUrl = entry.http.ba
   return filled;
 }
 
-/** The entry's `http.headers` as the set sent, each filled from the plain fields and the `save` keys, never a secret or the token, and
- * on an OAuth 2 sign-in `{clientId}` from the app's client id (a blank one is missing); one naming a `save` key left out `beforeSave` (identify's
+/** The entry's `http.headers` as the set sent, each filled from the plain fields and the `save` keys, never a secret or the token,
+ * `{appKey}` from the app's own key, and on an OAuth 2 sign-in `{clientId}` from the app's client id (a blank one is missing); one naming a `save` key left out `beforeSave` (identify's
  * request and a token request, which come before the value), its plain values still checked, one naming
  * `{clientId}` on a sign-in with neither left out whole, and one that is exactly an optional field's placeholder left out
  * whole while the field is blank. A value holding anything but printable ASCII, space and tab
  * would end or split the header: refused before it is sent, a character the template itself holds included. */
-export function filledHeaders(entry: Entry, values: Values, beforeSave = false, clientId?: string): Headers {
+export function filledHeaders(entry: Entry, values: Values, beforeSave = false, clientId?: string, appKey?: string): Headers {
   const saved = Object.keys(entry.save ?? {});
   const named = [...plainFields(entry).map(field => field.name), ...saved];
   const oauth = entry.auth[0].kind === 'oauth2';
@@ -357,7 +385,7 @@ export function filledHeaders(entry: Entry, values: Values, beforeSave = false, 
     const later = beforeSave && placeholders(template).some(name => saved.includes(name));
     const value = fill(template, name => {
       if (later && saved.includes(name)) return '';
-      const given = oauth && name === 'clientId' ? plainValue({ clientId }, name) : named.includes(name) ? plainValue(values, name) : undefined;
+      const given = name === 'appKey' ? plainValue({ appKey }, name) : oauth && name === 'clientId' ? plainValue({ clientId }, name) : named.includes(name) ? plainValue(values, name) : undefined;
       if (given !== undefined && !PRINTABLE.test(String(given))) throw new TypeError(`header_value_invalid: ${entry.id} {${name}}`);
       return given;
     }, entry.id);
@@ -402,7 +430,7 @@ export function checkSigned(entry: Entry, values: Values): void {
   const filled = ({ body, basic = ['', ''] }: { body: Readonly<Record<string, string>>; basic?: readonly [string, string] }, secrets: string[]) => {
     for (const template of [...Object.values(body), ...basic]) fill(template, name => (secrets.includes(name) ? 'secret' : plainValue(values, name)), entry.id);
   };
-  if (auth.kind === 'token') filled(auth.request, (entry.fields ?? []).filter(field => field.secret).map(field => field.name));
+  if (auth.kind === 'token') filled(auth.request, [...(entry.fields ?? []).filter(field => field.secret).map(field => field.name), 'appKey']);
   if (entry.revoke !== undefined && 'client' in entry.revoke) filled(entry.revoke.client, ['token', 'clientId', 'clientSecret']);
 }
 
@@ -445,13 +473,13 @@ function checkIdentify(entry: Entry, values: Values): void {
 }
 
 /** The check a sign-in step (a connect's start and finish, a token request) runs over its values before it reads the client
- * id (a stand-in where none is given), a secret or the token: every URL the entry declares (`checkUrls`), the requests it
- * signs, its `http.headers` (the saved ones left out), its credential and a signed entry's identify URL, each as it will
- * be sent. The headers, as sent. */
-export function preflight(entry: Entry, values: Values, clientId?: string): Headers {
+ * id or the app's key (a stand-in for each where none is given), a secret or the token: every URL the entry declares
+ * (`checkUrls`), the requests it signs, its `http.headers` (the saved ones left out), its credential and a signed entry's
+ * identify URL, each as it will be sent. The headers, as sent. */
+export function preflight(entry: Entry, values: Values, clientId?: string, appKey?: string): Headers {
   checkUrls(entry, values, clientId);
   checkSigned(entry, values);
-  const headers = filledHeaders(entry, values, true, clientId ?? 'client');
+  const headers = filledHeaders(entry, values, true, clientId ?? 'client', appKey ?? 'app-key');
   checkCredential(entry, values);
   checkIdentify(entry, values);
   return headers;
@@ -480,6 +508,8 @@ export type HttpOptions = {
   values?: Values | undefined;
   /** The app's OAuth client id, for an `http.headers` value naming `{clientId}` (Deel's `x-client-id`). */
   clientId?: string | undefined;
+  /** The app's own key, for an `http.headers` value naming `{appKey}` (e-conomic's `x-appsecrettoken`). */
+  appKey?: string | undefined;
   baseUrl?: string | undefined; headers?: Readonly<Record<string, string>> | undefined; minIntervalMs?: number | undefined;
   /** Each attempt's timeout, over the entry's (`client()` checks it: a whole number from 1 to 2,147,483,647). */
   timeoutMs?: number | undefined;
@@ -680,18 +710,20 @@ export function createClient(entry: Entry, input: HttpOptions, beforeSave = fals
     const signedForms = () => (sign === undefined ? [] : [...signed.flatMap(signatureForms), prepared.headers.get('x-amz-security-token') ?? '']);
     // A code echoing a value the credential rendered (each form `sentForms` reads, the signed ones among them, each value a
     // template took or signature made) is no detail. Read once answered, as each attempt adds its signature.
-    const rendered = () => [...sentForms(bearer, credential, signedForms()), ...credential.taken ?? []];
+    const app = keyForms(prepared.appKey);
+    const rendered = () => [...sentForms(bearer, credential, signedForms()), ...credential.taken ?? [], ...app];
     // The forms as sent, read back after `Headers` and the URL serializer took them (a header value trimmed, a query
     // value encoded): the token, the header's whole value and its part after the scheme word, each query value as the
     // URL holds it and as a host decodes it. They are normalised only at the call's first hop away, once: a call that
-    // stays home never pays for it. A form that is empty once normalised is no form.
+    // stays home never pays for it. Each form is matched as given, trimmed and normalised, whichever of them is not empty.
     const home = new URL(start);
     for (const [name, value] of query) home.searchParams.set(name, value);
     const headed = header === undefined ? undefined : headerSet([header]).get(header[0]) ?? '';
     const pairs = home.search.slice(1).split('&');
     const asSent = [bearer, ...headed === undefined ? [] : [headed, headed.slice(headed.indexOf(' ') + 1)],
-      ...query.flatMap(([name]) => [home.searchParams.get(name) ?? '', ...pairs.filter(pair => new URLSearchParams(pair).has(name)).map(pair => pair.slice(pair.indexOf('=') + 1))])];
-    let forms: (readonly [raw: string, readings: Buffer[]])[] | undefined;
+      ...query.flatMap(([name]) => [home.searchParams.get(name) ?? '', ...pairs.filter(pair => new URLSearchParams(pair).has(name)).map(pair => pair.slice(pair.indexOf('=') + 1))]),
+      ...app];
+    let forms: (readonly [raws: string[], readings: Buffer[]])[] | undefined;
     // A download's hop that has left the origin, and every hop after it, even one that comes back: a bodiless GET with
     // no header at all, sent once by the app's own fetch, else through the address guard.
     const away = { ...prepared, method: 'GET' as const, headers: new Headers(), body: undefined, limit: 0 };
@@ -739,13 +771,14 @@ export function createClient(entry: Entry, input: HttpOptions, beforeSave = fals
       // (refused); a hop away is never signed.
       if (sign !== undefined && !left && slashed(next)) throw new ProviderHttpError('request_failed', null, 'redirect_refused');
       if (sign !== undefined && !left && !signable(next)) return sentWith(response, rendered());
-      // A Location away that holds the credential in any form it was sent, anywhere: raw against raw, and normalised
-      // against normalised, byte for byte (encoded again, decoded, in any case, in any byte form): no hop can strip it.
+      // A Location away that holds the credential in any form it was sent, anywhere: raw against raw and its decodings, and
+      // normalised against normalised, byte for byte (encoded again, decoded, in any case, in any byte form): no hop strips it.
       if (left) {
-        forms ??= [...asSent, ...signedForms()].map(form => [form, normal(form).filter(bytes => bytes.length > 0)] as const).filter(([, folded]) => folded.length > 0);
+        forms ??= [...asSent, ...signedForms()].map(form => [[form, form.trim()].filter(raw => raw !== ''), normal(form).filter(bytes => bytes.length > 0)] as const);
         const texts = [next.href, response.headers.get('location') ?? ''];
+        const decoded = texts.flatMap(text => decodings(Buffer.from(text, 'latin1')).map(bytes => bytes.toString('latin1')));
         const folded = texts.flatMap(normal);
-        if (forms.some(([raw, readings]) => texts.some(text => text.includes(raw)) || folded.some(bytes => readings.some(form => bytes.includes(form))))) {
+        if (forms.some(([raws, readings]) => decoded.some(text => raws.some(raw => text.includes(raw))) || folded.some(bytes => readings.some(form => bytes.includes(form))))) {
           throw new ProviderHttpError('request_failed', null, 'redirect_refused');
         }
       }
@@ -773,8 +806,9 @@ export function createClient(entry: Entry, input: HttpOptions, beforeSave = fals
     // carries a file (a raw or a multipart body): its payload hash would read the file before it is sent.
     if ((body !== undefined && bodiless(method)) || (sigv4 && body instanceof Blob)) throw new ProviderHttpError('request_failed', null);
     checkCredential(entry, values); // its templates and its header
-    filledHeaders(entry, values, beforeSave, 'client'); // every other value first, before the client id is read
-    const headers = headerSet(filledHeaders(entry, values, beforeSave, input.clientId), appHeaders, Object.entries(own));
+    filledHeaders(entry, values, beforeSave, 'client', 'app-key'); // every other value first, before the client id and the app's key are read
+    const { clientId, appKey } = input;
+    const headers = headerSet(filledHeaders(entry, values, beforeSave, clientId, appKey), appHeaders, Object.entries(own));
     if (form !== undefined) headers.set('content-type', 'application/x-www-form-urlencoded;charset=UTF-8');
     else if (boundary !== undefined) headers.set('content-type', `multipart/form-data; boundary=${boundary}`);
     else if (file !== undefined) headers.set('content-type', file.type || 'application/octet-stream');
@@ -793,7 +827,7 @@ export function createClient(entry: Entry, input: HttpOptions, beforeSave = fals
     // or a multipart body) are a write whatever the caller says: never retried, and never held in memory (a renewal or a
     // same-origin 307 or 308 sends the same bytes again).
     const read = (idempotent ?? bodiless(method)) && !signal && !(body instanceof Blob);
-    const prepared = { method, headers, body, limit: read ? retry.limit : 0, signal, download };
+    const prepared = { method, headers, body, limit: read ? retry.limit : 0, signal, download, appKey };
     await input.beforeRequest?.(new URL(url));
     const sendAs = (bearer: string) => follow(url, bearer, credentialOf(entry, bearer, values), prepared);
     const bearer = await token();

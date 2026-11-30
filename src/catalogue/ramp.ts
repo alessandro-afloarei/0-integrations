@@ -22,15 +22,16 @@ export const ramp = defineProvider({
   categories: ['finance'],
   // The authorize URL is the guide's; the reference's security scheme writes `https://api.ramp.com/v1/authorize`.
   auth: [{ kind: 'oauth2', authorizeUrl: 'https://app.ramp.com/v1/authorize', tokenUrl: 'https://api.ramp.com/developer/v1/token',
-    clientAuth: 'basic', authorizeParams: { response_type: 'code' } },
+    clientAuth: 'basic', authorizeParams: { response_type: 'code' },
+    help: 'Its vendor permission also lets it change and delete vendors, add contacts to them, propose bank accounts for them and choose the default one they are paid by, archive their bank accounts, block or release payments to them, ask them for payment and tax details, and create, change and delete vendor agreements and their documents.' },
   { kind: 'token', fields: [{ name: 'clientId', title: 'Client ID',
     help: 'For your own Ramp business: an app for other Ramp businesses connects with the OAuth 2 sign-in. Make an app under Company, Developer as an admin, add the Client Credentials grant type and allow the scopes business:read, bank_accounts:read, transactions:read, cards:read, users:read, vendors:read and vendors:write.' },
   { name: 'clientSecret', title: 'Client secret', secret: true }],
   request: { url: 'https://api.ramp.com/developer/v1/token', basic: ['{clientId}', '{clientSecret}'],
     body: { grant_type: 'client_credentials',
       scope: 'business:read bank_accounts:read transactions:read cards:read users:read vendors:read vendors:write' } } }],
-  // vendors:write also lets a token "Add to a vendor's bank account details" and choose the one used as its default
-  // payment method (https://docs.ramp.com/openapi/developer-api.json); the entry declares neither.
+  // The token sign-in, with vendors:write, reaches what the OAuth 2 help names; the entry declares none of it:
+  // https://docs.ramp.com/openapi/developer-api.json
   scopes: { default: ['business:read', 'bank_accounts:read', 'transactions:read', 'cards:read', 'users:read', 'vendors:read',
     'vendors:write'] },
   revoke: { url: 'https://api.ramp.com/developer/v1/token/revoke', token: ['refresh', 'access'] },

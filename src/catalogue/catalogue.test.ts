@@ -12,7 +12,7 @@ import { callBase, credentialOf, filledBase } from '../http.js';
 import { refreshGrant, revokeGrant } from '../oauth.js';
 import { retryPolicy } from '../http-response.js';
 import { BAD_KEY, catalogueEntries, catalogueRecordings, GOOD_KEY, recordedSignIn, replayProblem, signIn } from '../kit.test-support.js';
-import { argumentShape, bytesPlaced, callbackDerived, multipartPlaced, callbackNames, callbackRefused, clashing, declaredUrls, ENGINE_PARAMS, headPlaced, hostPart, hostSplit, isLiteral, isRead, jsonPlaced, optionalIn, optionalRecords, keepsPath, namedHosts, oauthUrls, pagedParam, pagedRecords, pagingPlaced, placed, placeholders, shapeAt } from '../rules.js';
+import { appKeyPlaced, argumentShape, bytesPlaced, callbackDerived, multipartPlaced, callbackNames, callbackRefused, clashing, declaredUrls, ENGINE_PARAMS, EXCHANGE_PARAMS, exchangeName, headPlaced, hostPart, hostSplit, isLiteral, isRead, jsonPlaced, optionalIn, optionalRecords, keepsPath, namedHosts, oauthUrls, pagedParam, pagedRecords, pagingPlaced, placed, placeholders, shapeAt } from '../rules.js';
 import { fakeDelivery, fakeFetch, fakeProvider, kitValues } from '../testing.js';
 import { tierOf } from '../tier.js';
 import { challengeAnswer, verifyWebhook } from '../webhooks.js';
@@ -140,9 +140,12 @@ const REPEAT_NAME = "`repeat` names `scope` and `redirect_uri`, each at most onc
 const REPEAT_SCOPE = "`repeat: ['scope']` beside a non-empty `scopes.default` and `scopes.requireGranted`: a refresh never names a scope the grant lacks";
 const OAUTH_SEND = "an OAuth 2 sign-in's `send` is a header or Basic: never `query`, which would put the token in a URL";
 const OWN_PARAM = `\`authorizeParams\` never names a parameter the engine sends (${ENGINE_PARAMS.join(', ')}): leave it out`;
+const EXCHANGE_OWN = `\`exchangeParams\` never names a value the engine sends on an exchange or a refresh (${EXCHANGE_PARAMS.join(', ')}), in any letter case, and a name holds only letters, digits, \`_\`, \`.\` and \`-\`: leave it out or rename it`;
+const EXCHANGE_FIXED = '`exchangeParams` values are fixed text, never a template: no `{`';
+/** A line a person reads, a field's or an OAuth 2 sign-in's: words, of any length. */
+const help = z.string().regex(/\p{L}/u, "a field's help is a line a person reads: give it words, or leave it out").optional();
 const fields = z.array(z.strictObject({ name: z.string(), title: z.string().min(1, "a field's title says what to enter: give it words"),
-  secret: z.literal(true).optional(), default: z.string().optional(),
-  help: z.string().min(1, "a field's help is a line a person reads: give it words, or leave it out").optional(),
+  secret: z.literal(true).optional(), default: z.string().optional(), help,
   choices: z.array(z.string()).optional(), optional: z.literal(true).optional() })).optional();
 const identify = z.strictObject({ request: request.optional(), id: value.optional(), name: value.optional(),
   lowercase: z.literal(true).optional(),
@@ -162,7 +165,9 @@ const entrySchema = z.strictObject({
       json: z.literal(true, '`json` is `true` or left out').optional(), pkce: z.literal(false).optional(),
       clientAuth: z.enum(['basic', 'basicRaw', 'none'], CLIENT_AUTH).optional(), scopeSeparator: z.literal(',').optional(),
       authorizeParams: z.record(z.string(), z.string()).refine(params => !ENGINE_PARAMS.some(name => name in params), OWN_PARAM).optional(), tokenTypes: z.array(z.string()).optional(),
-      failed: when.optional(), reusesGrant: z.literal(true).optional(), send: z.custom(item => typeof item !== 'object' || item === null || !('query' in item), OAUTH_SEND).pipe(send).optional(),
+      failed: when.optional(), reusesGrant: z.literal(true).optional(), help,
+      exchangeParams: z.record(z.string(), z.string().refine(value => !value.includes('{'), EXCHANGE_FIXED))
+        .refine(params => Object.keys(params).every(name => exchangeName(name)), EXCHANGE_OWN).optional(), send: z.custom(item => typeof item !== 'object' || item === null || !('query' in item), OAUTH_SEND).pipe(send).optional(),
       repeat: z.array(z.enum(['scope', 'redirect_uri'], REPEAT_NAME)).refine(names => new Set(names).size === names.length, REPEAT_NAME).optional() })
       .refine(item => !(item.clientAuth === 'none' && item.pkce === false), PUBLIC_PKCE),
     z.strictObject({ kind: z.literal('token'), send: send.optional(), ...own, request: z.strictObject({ url: https,
@@ -340,10 +345,12 @@ const ANY_HOST = "`http.host: '*'` only on a base whose whole host is one placeh
 const OAUTH_READS = 'every plain field read by an `oauth2` sign-in (in its URLs, the base, a header, or `connection.*`): its connect asks the person for each';
 const OAUTH_PLAIN_URLS = 'an `oauth2` URL that names only plain fields (no secret, and no saved value: none exists before the exchange); a refresh URL may name the host the token answer names, and an authorize URL `{clientId}`';
 const HOST_SPLIT = 'the base, `http.bases`, the OAuth 2 URLs and a token request\'s URL on one host when any of them is typed (`hostSplit`): on a typed host a credential goes only to that host';
-const WELL_FORMED_URLS = 'every URL a well-formed template (`hostPart`): `https://`, then letters, digits, `.`, `-` and `{name}`s with an optional literal port, then `/` or the end';
-const HEADER_NAMES = "`http.headers` placeholders that name a plain field, a `save` key or `{clientId}` (never a secret field or `{token}`: a header's value is no credential, and an error may echo it)";
+const WELL_FORMED_URLS = 'every URL a well-formed template (`hostPart`): `https://`, then letters, digits, `.`, `-` and `{name}`s with an optional literal port, then `/` or the end, and a path no dot segment changes (`keepsPath`: a `..` would climb out of a typed host\'s prefix)';
+const LITERAL_PORT = "no literal port in a declared URL (`https://api.k.test:8443`), and a whole host's `default` a bare name (`gitlab.com`, no port and no path prefix): a provider's own cloud is reached on 443, and a server's own port and prefix are the person's to type in its host";
+const HEADER_NAMES = "`http.headers` placeholders that name a plain field, a `save` key, `{clientId}` or `{appKey}` (never a secret field or `{token}`: a header's value is no credential, and an error may echo it; the app's own key is kept from every error)";
 const CLIENT_ID = "`{clientId}` on an `oauth2` sign-in only as whole path segments of its authorize URL, on a fixed host, or of a `client` revoke's URL (never a host, a query or part of a segment, and no `.` or `..` segment, raw or encoded, removes one), and no field or `save` key named `clientId` there: the app's client id fills it, never a value";
-const HEADER_PLACE = 'no templated `http.headers` value named, in any letter case, `authorization`, `proxy-authorization`, `cookie`, `host`, `content-type`, a header that frames or routes the request (`content-length`, `transfer-encoding`, `connection`, `upgrade`, `expect`, `keep-alive`, `te`, `trailer`, `proxy-connection`) or a sign-in\'s credential header';
+const HEADER_PLACE = 'no templated `http.headers` value named, in any letter case, `authorization` (but `{appKey}` alone or after `Bearer`, as its own rule says), `proxy-authorization`, `cookie`, `host`, `content-type`, a header that frames or routes the request (`content-length`, `transfer-encoding`, `connection`, `upgrade`, `expect`, `keep-alive`, `te`, `trailer`, `proxy-connection`) or a sign-in\'s credential header';
+const APP_KEY = "`{appKey}`, the app's own key, only in an `http.headers` value or a `token` request's body value (nowhere else in the entry: a URL, a base, a query, a path, a `send` or Basic, a GraphQL text, a field's default or choices, a `save` value, a fixed OAuth 2 value, a scope, an error rule's detail, a webhook's signed text), no field or `save` key named `appKey`, and in `authorization` only as `{appKey}` or `Bearer {appKey}` on an entry whose every sign-in sends its credential in another header (never OAuth 2, Basic or a signature)";
 const HEADER_SAVED_REVOKE = 'no `http.headers` value naming a `save` key beside a request revoke (the revoke after a failed identify has no saved value yet)';
 const NEAR_TYPE_NAME = 'no string literal that differs from a type name by its case or one edit (`strng`, `Integer`): write the type name, or another literal';
 const NULLABLE_LITERAL = 'no `nullable` on a parameter whose type is a literal (it would send `null` beside the one value): leave `nullable` out';
@@ -374,7 +381,9 @@ const STORAGE_DELETE = "no `storage` operation that deletes (`kind: 'delete'` or
 const STORAGE_ACT_AS = "no `dropbox-api-select-user`, `dropbox-api-select-admin` or `as-user` header in a `storage` entry, in `http.headers` or as a `header` parameter: no request acts as another user or as an admin";
 const runnable = {
   // The host the URL parser reads is then the host part every other rule reads.
-  [WELL_FORMED_URLS]: (entry: Entry) => declaredUrls(entry).every(url => hostPart(url) !== undefined),
+  [WELL_FORMED_URLS]: (entry: Entry) => declaredUrls(entry).every(url => hostPart(url) !== undefined && keepsPath(url)),
+  [LITERAL_PORT]: (entry: Entry) => declaredUrls(entry).every(url => !/:\d+$/u.test(hostPart(url) ?? '') && (entry.fields ?? [])
+    .every(field => field.default === undefined || hostPart(url) !== `https://{${field.name}}` || /^[A-Za-z0-9.-]+$/u.test(field.default))),
   [TODO_RULE]: (entry: Entry) => !stringsIn(entry).some(text => text.includes('TODO')),
   // A Basic or query send that names no secret would send a credential anyone could make.
   '`auth.send` basic, query or header `value`: name the secret ({token}, or a key entry\'s secret field)': (entry: Entry) => sentTemplates(entry).length === 0
@@ -410,10 +419,11 @@ const runnable = {
       && !(entry.fields ?? []).some(field => field.choices !== undefined && placeholders(hostPart(entry.http.baseUrl) ?? '').includes(field.name))),
   // A URL is filled from plain values, never a secret; the body and Basic from either.
   // What the engine cannot fill is `template_missing` at the first sign-in.
-  "a token request names only the entry's fields, a plain one in its `url`": (entry: Entry) => {
+  "a token request names only the entry's fields (and `{appKey}` in its body), a plain one in its `url`": (entry: Entry) => {
     const request = tokenRequest(entry);
     return request === undefined || (placeholders(request.url).every(name => plainFields(entry).includes(name))
-      && tokenSent(request).every(name => (entry.fields ?? []).some(field => field.name === name)));
+      && tokenSent(request).every(name => (entry.fields ?? []).some(field => field.name === name)
+        || (name === 'appKey' && Object.values(request.body).some(template => placeholders(template).includes(name)))));
   },
   // A request that sends no secret proves nothing.
   "a token request sends the secret field in its body or Basic": (entry: Entry) => {
@@ -426,7 +436,10 @@ const runnable = {
   '`http.bases` written out in full, with no placeholder (none is ever filled)': (entry: Entry) =>
     Object.values(entry.http.bases ?? {}).every(base => placeholders(base).length === 0),
   // A header is filled from what the connection keeps in plain view; a secret travels only through `send`.
-  [HEADER_NAMES]: (entry: Entry) => headerReads(entry).every(name => name === 'clientId' || plainFields(entry).includes(name) || Object.hasOwn(entry.save ?? {}, name)),
+  [HEADER_NAMES]: (entry: Entry) => headerReads(entry).every(name => ['clientId', 'appKey'].includes(name) || plainFields(entry).includes(name) || Object.hasOwn(entry.save ?? {}, name)),
+  // The whole entry but its two places, as written: the table reads no getter.
+  [APP_KEY]: (entry: Entry) => appKeyPlaced(entry) && !JSON.stringify({ ...entry, http: { ...entry.http, headers: {} },
+    auth: entry.auth.map(auth => (auth.kind === 'token' ? { ...auth, request: { ...auth.request, body: {} } } : auth)) }).includes('{appKey}'),
   [CLIENT_ID]: (entry: Entry) => {
     if (entry.auth[0].kind !== 'oauth2') return true;
     const authorize = oauthUrls(entry)?.authorize;
@@ -440,6 +453,7 @@ const runnable = {
   },
   // The credential's place stays the credential's, and the request's own headers stay the engine's.
   [HEADER_PLACE]: (entry: Entry, whole: Entry = entry) => Object.entries(entry.http.headers ?? {}).every(([name, value]) => placeholders(value).length === 0
+    || (name.toLowerCase() === 'authorization' && ['{appKey}', 'Bearer {appKey}'].includes(value))
     || !['authorization', 'proxy-authorization', 'cookie', 'host', 'content-type', 'content-length', 'transfer-encoding', 'connection', 'upgrade', 'expect',
       'keep-alive', 'te', 'trailer', 'proxy-connection', ...whole.auth.flatMap(auth => ('send' in auth && 'header' in auth.send ? [auth.send.header] : []))]
       .includes(name.toLowerCase())),
@@ -1083,9 +1097,9 @@ test.each<[Rule, Entry]>([
   [HOST_PATTERN, defineProvider({ ...tokened,
     fields: [...tokened.fields, { name: 'apiHost', title: 'Host' }], auth: [{ ...tokened.auth[0], request: { ...tokened.auth[0].request,
       url: 'https://{apiHost}/token' } }] })],
-  ...([[{ url: 'https://k.test/{tenant}/token' }, "a token request names only the entry's fields, a plain one in its `url`"], [{ url: 'https://k.test/{clientSecret}/token' }, "a token request names only the entry's fields, a plain one in its `url`"],
-    [{ body: { scope: '{scop}' } }, "a token request names only the entry's fields, a plain one in its `url`"], [{ body: { a: '{nope}' } }, "a token request names only the entry's fields, a plain one in its `url`"],
-    [{ basic: ['{clientld}', '{clientSecret}'] }, "a token request names only the entry's fields, a plain one in its `url`"], [{ basic: ['{clientId}', '{secret}'] }, "a token request names only the entry's fields, a plain one in its `url`"],
+  ...([[{ url: 'https://k.test/{tenant}/token' }, "a token request names only the entry's fields (and `{appKey}` in its body), a plain one in its `url`"], [{ url: 'https://k.test/{clientSecret}/token' }, "a token request names only the entry's fields (and `{appKey}` in its body), a plain one in its `url`"],
+    [{ body: { scope: '{scop}' } }, "a token request names only the entry's fields (and `{appKey}` in its body), a plain one in its `url`"], [{ body: { a: '{nope}' } }, "a token request names only the entry's fields (and `{appKey}` in its body), a plain one in its `url`"],
+    [{ basic: ['{clientld}', '{clientSecret}'] }, "a token request names only the entry's fields (and `{appKey}` in its body), a plain one in its `url`"], [{ basic: ['{clientId}', '{secret}'] }, "a token request names only the entry's fields (and `{appKey}` in its body), a plain one in its `url`"],
     [{ basic: ['{clientId}', 'fixed'] }, "a token request sends the secret field in its body or Basic"]] as const).map(([part, rule]): [Rule, Entry] => [rule,
     defineProvider({ ...tokened, auth: [{ ...tokened.auth[0], request: { ...tokened.auth[0].request, ...part } }] })]),
   ...[defineProvider({ ...tokened, save: { t: 'tokenAnswer.access_token' } }),
@@ -1154,6 +1168,31 @@ test.each<[Rule, Entry]>([
     fields: [secret, { name: 'region', title: 'Region' }], http: { ...key.http, bases: { api: 'https://{region}.k.test' } } })],
   ...(['Key {apiKey}', '{token}', '{regoin}'] as const).map((value): [Rule, Entry] => [HEADER_NAMES, defineProvider({ ...key, auth: [{ kind: 'key' }],
     fields: [secret, { name: 'region', title: 'Region' }], http: { ...key.http, headers: { 'x-region': value } } })]),
+  // The app's own key: in a header or a token request's body alone, and in `authorization` only alone or after Bearer,
+  // beside a credential sent in another header.
+  ...([[{ http: { ...key.http, baseUrl: 'https://api.k.test/{appKey}' } }], [{ http: { ...key.http, bases: { up: 'https://up.k.test/{appKey}' } } }],
+    [{ auth: [{ kind: 'key', send: { query: { key: '{apiKey}', app: '{appKey}' } } }] }], [{ auth: [{ kind: 'key', send: { header: 'x-api-key', value: '{apiKey} {appKey}' } }] }],
+    [{ identify: { request: { path: '/me/{appKey}' } } }], [{ operations: { 'items.list': { docs: 'https://k.test/docs/items', path: '/items/{appKey}' } } }],
+    [{ fields: [secret, { name: 'appKey', title: 'App key' }] }], [{ save: { appKey: 'id' }, identify: { request: { path: '/me' }, id: 'id' } }],
+    [{ http: { ...key.http, headers: { authorization: 'Token {appKey}' } } }], [{ http: { ...key.http, headers: { authorization: 'Bearer {appKey} {apiKey}' } } }],
+    [{ auth: [{ kind: 'key', send: { header: 'authorization', value: 'Token {apiKey}' } }], http: { ...key.http, headers: { authorization: '{appKey}' } } }],
+    [{ auth: [{ kind: 'key', send: { basic: ['{apiKey}', ''] } }], http: { ...key.http, headers: { authorization: '{appKey}' } } }],
+    [{ auth: [{ kind: 'key' }], http: { ...key.http, headers: { authorization: 'Bearer {appKey}' } } }],
+    [{ ...oauth2, scopes: { default: [] }, fields: [], http: { ...key.http, headers: { authorization: 'Bearer {appKey}' } } }],
+    [{ auth: [{ kind: 'key', send: { header: 'x-api-key' } }, { kind: 'oauth2', authorizeUrl: 'https://k.test/authorize', tokenUrl: 'https://k.test/token' }],
+      scopes: { default: [] }, http: { ...key.http, headers: { authorization: 'Bearer {appKey}' } } }],
+    [{ ...tokened, auth: [{ ...tokened.auth[0], request: { ...tokened.auth[0].request, basic: ['{clientId}', '{appKey}'] } }], fields: [...tokened.fields] }],
+    // Anywhere else in the entry, filled or not: a GraphQL text, a field's default or choices, a `save` value, a fixed
+    // OAuth 2 value, a scope, an error rule's detail, a webhook's signed text.
+    [{ operations: { 'items.list': { docs: 'https://k.test/docs/items', graphql: 'query { items(app: "{appKey}") { id } }' } } }],
+    [{ fields: [secret, { name: 'region', title: 'Region', default: '{appKey}' }] }], [{ fields: [secret, { name: 'region', title: 'Region', choices: ['{appKey}'] }] }],
+    [{ save: { app: '{appKey}' }, identify: { request: { path: '/me' }, id: 'id' } }],
+    [{ ...oauth2, auth: [{ ...oauth2.auth[0], authorizeParams: { app: '{appKey}' } }], scopes: { default: [] } }],
+    [{ ...oauth2, auth: [{ ...oauth2.auth[0], exchangeParams: { app: '{appKey}' } }], scopes: { default: [] } }],
+    [{ ...oauth2, scopes: { default: ['{appKey}'] } }],
+    [{ errors: { rules: [{ when: { status: 400 }, code: 'request_failed', detail: '{appKey}' }] } }],
+    [{ webhook: { kind: 'hmac', header: 'x-signature', signed: '{appKey}.{body}' } }],
+  ] as const).map(([part]): [Rule, Entry] => [APP_KEY, { ...key, auth: [{ kind: 'key', send: { header: 'x-api-key' } }], fields: [secret], ...part }]),
   ...(['authorization', 'proxy-authorization', 'cookie', 'host', 'content-type', 'x-api-key', 'content-length', 'transfer-encoding', 'connection',
     'upgrade', 'expect', 'keep-alive', 'te', 'trailer', 'proxy-connection', 'Content-Length', 'TE', 'X-Api-Key'] as const).map((name): [Rule, Entry] => [HEADER_PLACE,
     defineProvider({ ...key, auth: [{ kind: 'key', send: { header: 'x-api-key' } }], fields: [secret, { name: 'region', title: 'Region' }],
@@ -1337,9 +1376,14 @@ test.each<[Rule, Entry]>([
   // A typed host in the OAuth 2 URLs alone needs the pattern too: they are filled by the base's rule.
   [HOST_PATTERN, defineProvider({ ...oauth2, scopes: { default: [] }, fields: [{ name: 'host', title: 'Host' }],
     auth: [{ kind: 'oauth2', authorizeUrl: 'https://{host}/authorize', tokenUrl: 'https://{host}/token' }] })],
-  ...(['https:///{region}/api', 'https://{region}@k.test', 'HTTPS://api.k.test'] as const).map((baseUrl): [Rule, Entry] => [WELL_FORMED_URLS,
+  ...(['https:///{region}/api', 'https://{region}@k.test', 'HTTPS://api.k.test', 'https://{region}/../api', 'https://{region}/a/./api', 'https://{region}/%2e%2e/api'] as const).map((baseUrl): [Rule, Entry] => [WELL_FORMED_URLS,
     defineProvider({ ...key, auth: [{ kind: 'key' }], fields: [secret, { name: 'region', title: 'Region' }], http: { baseUrl, host: '*' } })]),
   [WELL_FORMED_URLS, defineProvider({ ...oauth2, scopes: { default: [] }, auth: [{ ...oauth2.auth[0], tokenUrl: 'https:///k.test/token' }] })],
+  ...(['https://api.k.test:8443/v1', 'https://api.k.test:443'] as const).map((baseUrl): [Rule, Entry] => [LITERAL_PORT,
+    defineProvider({ ...key, auth: [{ kind: 'key' }], fields: [secret], http: { baseUrl } })]),
+  [LITERAL_PORT, defineProvider({ ...oauth2, scopes: { default: [] }, auth: [{ ...oauth2.auth[0], tokenUrl: 'https://k.test:8443/token' }] })],
+  ...(['h.k.test:8443', 'h.k.test/kit', 'h.k.test:8443/kit'] as const).map((fallback): [Rule, Entry] => [LITERAL_PORT, defineProvider({ ...key,
+    auth: [{ kind: 'key' }], fields: [{ name: 'host', title: 'Host', default: fallback }, secret], http: { baseUrl: 'https://{host}/api', host: '*' } })]),
   // A fixed token URL beside a typed base: the token it gives would go to any host typed.
   [HOST_SPLIT, defineProvider({ ...tokened, fields: [...tokened.fields, { name: 'host', title: 'Host' }], http: { baseUrl: 'https://{host}/api', host: '*' } })],
   // A key on a typed host beside a fixed second base: the key would go to that other host.
@@ -1585,8 +1629,14 @@ test.each([[{ title: '' }, "a field's title says what to enter: give it words"],
     expect(entrySchema.safeParse(bad).error?.issues.map(issue => issue.message)).toEqual([message]);
   });
 
-test.each([[{ refreshUrl: 'http://k.test/refresh' }, 'refreshUrl', 'Invalid string: must start with "https://"'],
-  [{ json: false }, 'json', '`json` is `true` or left out']])(
+test.each<[Record<string, unknown>, string, string]>([[{ refreshUrl: 'http://k.test/refresh' }, 'refreshUrl', 'Invalid string: must start with "https://"'],
+  [{ json: false }, 'json', '`json` is `true` or left out'],
+  ...['', '  ', '…'].map((line): [Record<string, unknown>, string, string] => [{ help: line }, 'help', "a field's help is a line a person reads: give it words, or leave it out"]),
+  ...['grant_type', 'code', 'redirect_uri', 'code_verifier', 'client_id', 'client_secret', 'scope', 'refresh_token', 'Code', 'CLIENT_SECRET', 'Grant_Type',
+    'code ', 'client_secret\u0000', 'a b', 'a=b', 'a&b', 'é', ''].map((name): [Record<string, unknown>, string, string] => [{ exchangeParams: { [name]: 'x' } }, 'exchangeParams', EXCHANGE_OWN]),
+  [{ exchangeParams: { expiring: '{expiring}' } }, 'expiring', EXCHANGE_FIXED],
+  ...[['1'], 'ab', new Map([['expiring', '1']]), null].map((value): [Record<string, unknown>, string, string] => [{ exchangeParams: value }, 'exchangeParams',
+    `Invalid input: expected record, received ${value instanceof Map ? 'Map' : Array.isArray(value) ? 'array' : value === null ? 'null' : 'string'}`])])(
   'an oauth2 sign-in with %j fails the schema, with what to fix', (part, key, message) => {
     const bad = { ...oauth2, scopes: { default: [] }, auth: [{ ...oauth2.auth[0], ...part }] };
     expect(entrySchema.safeParse(bad).error?.issues.map(issue => [issue.path.at(-1), issue.message])).toEqual([[key, message]]);
@@ -1615,6 +1665,20 @@ test.each([{ query: { access_token: '{token}' } }, { basic: ['{token}', ''], que
   { header: 'x-token', value: 'T {token}', query: { access_token: '{token}' } }])("an OAuth 2 `send` %j fails the schema, with what to fix", send => {
   const bad = { ...oauth2, scopes: { default: [] }, auth: [{ ...oauth2.auth[0], send }] };
   expect(entrySchema.safeParse(bad).error?.issues.map(issue => issue.message)).toEqual([OAUTH_SEND]);
+});
+
+test("`exchangeParams` on a key or token sign-in fails the schema, and Shopify's shape on OAuth 2 passes it and every rule", () => {
+  for (const bad of [{ ...key, fields: [secret], auth: [{ kind: 'key', exchangeParams: { expiring: '1' } }] },
+    { ...tokened, auth: [{ ...tokened.auth[0], exchangeParams: { expiring: '1' } }] }]) {
+    expect(entrySchema.safeParse(bad).error?.issues.map(issue => issue.message)).toEqual(['Unrecognized key: "exchangeParams"']);
+  }
+  const expiring = { ...oauth2, scopes: { default: [] }, auth: [{ ...oauth2.auth[0], exchangeParams: { expiring: '1' } }] } as const;
+  expect([entrySchema.safeParse(expiring).error, broken(defineProvider(expiring))]).toEqual([undefined, []]);
+});
+
+test('an oauth2 sign-in with a help line passes the schema and every rule', () => {
+  const helped = { ...oauth2, scopes: { default: [] }, auth: [{ ...oauth2.auth[0], help: 'Only an admin can approve it.' }] } as const;
+  expect([entrySchema.safeParse(helped).error, broken(defineProvider(helped))]).toEqual([undefined, []]);
 });
 
 test.each(['basic', 'basicRaw', 'none'])('clientAuth %o passes the schema', value => {
@@ -1777,6 +1841,7 @@ test.each<[string, Entry, string[]]>([
       : what === 'a host' ? [`${HOST_SPLIT} (oauth2)`, `${CALLBACK_VALUE} (oauth2)`]
       : what === 'an `http.bases` value' ? ['`http.bases` written out in full, with no placeholder (none is ever filled) (oauth2)', `${CALLBACK_VALUE} (oauth2)`]
       : what.startsWith('a header') ? [`${CALLBACK_VALUE} (oauth2)`, `${CALLBACK_HEADER} (oauth2)`]
+      : what.endsWith('after it') ? [`${WELL_FORMED_URLS} (oauth2)`, `${CALLBACK_VALUE} (oauth2)`]
         : [`${CALLBACK_VALUE} (oauth2)`]]),
   ...([
     ['the token in its URL', { url: 'https://k.test/revoke/{token}' }],
@@ -1823,6 +1888,9 @@ test.each<[string, Entry]>([
   // Outline's shape: OAuth 2 on the cloud host, a key with its own fields on a host the person types.
   ['OAuth 2 on a fixed host beside a key with its own typed base', defineProvider({ ...key, scopes: { default: [] }, identify: { request: { path: '/me' }, id: 'id' },
     auth: [oauth2.auth[0], { kind: 'key', fields: [{ name: 'host', title: 'Host' }, secret], http: { baseUrl: 'https://{host}/api', host: '*' } }] })],
+  // GitLab's shape: a typed host whose default is the cloud's bare name.
+  ['a typed host whose default is a bare host name', defineProvider({ ...key, auth: [{ kind: 'key' }], identify: { request: { path: '/me' }, id: 'id' },
+    fields: [{ name: 'host', title: 'Host', default: 'gitlab.k.test' }, secret], http: { baseUrl: 'https://{host}/api', host: '*' } })],
   // Azure DevOps' shape: fixed OAuth 2 URLs, a value only in the base's path.
   ['fixed OAuth 2 URLs and a plain field in the base\'s path', defineProvider({ ...oauth2, scopes: { default: [] }, fields: [{ name: 'org', title: 'Organization' }],
     http: { baseUrl: 'https://api.k.test/{org}' } })],
@@ -1847,6 +1915,15 @@ test.each<[string, Entry]>([
   // HubSpot's shape: OAuth 2's id from the token answer, the key's from identify's answer, which the engine reads next.
   ['an id list from the token answer, then identify\'s answer, beside OAuth 2 and a key', defineProvider({ ...key, fields: [secret],
     scopes: { default: [] }, auth: [oauth2.auth[0], { kind: 'key' }], identify: { request: { path: '/me' }, id: ['tokenAnswer.hub_id', 'portalId'] } })],
+  // The app's own key: e-conomic's in a header, Postscript's in `authorization` after Bearer, BILL's in a token request's body.
+  ["e-conomic's shape: the app's own key in its own header beside the person's", defineProvider({ ...key, fields: [secret],
+    auth: [{ kind: 'key', send: { header: 'x-grant' } }], http: { ...key.http, headers: { 'x-app-secret': '{appKey}' } } })],
+  ["Postscript's shape: the app's own key in `authorization` after Bearer, the person's in another header", defineProvider({ ...key, fields: [secret],
+    auth: [{ kind: 'key', send: { header: 'x-shop-token' } }], http: { ...key.http, headers: { authorization: 'Bearer {appKey}' } } })],
+  ["BILL's shape: the app's own key in a token request's body and in a header", defineProvider({ ...key, fields: [{ name: 'user', title: 'User' }, secret],
+    auth: [{ kind: 'token', request: { url: 'https://k.test/login', json: true, body: { username: '{user}', password: '{apiKey}', devKey: '{appKey}' }, token: 'sessionId' },
+      send: { header: 'sessionid' } }], http: { ...key.http, headers: { devkey: '{appKey}' } } })],
+  ['an OAuth 2 entry whose calls carry the app\'s own key', defineProvider({ ...oauth2, scopes: { default: [] }, http: { ...key.http, headers: { 'x-app-key': '{appKey}' } } })],
 ])('%s breaks no rule', (_, entry) => { expect(broken(entry)).toEqual([]); });
 
 test("a later sign-in's own host may list several patterns, as `http.host` may", () => {

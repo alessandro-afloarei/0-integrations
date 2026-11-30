@@ -1,8 +1,7 @@
 import { defineProvider } from '../catalogue.js';
 
 /** Google Cloud Storage's JSON API on a person's grant, on Google's sign-in server as `google` signs in, with no
- * revoke: Google's "removes all OAuth 2.0 scopes previously granted to a project". Its scope (below) reaches every
- * object, data included, in every bucket the person reaches; identify reads OpenID's userinfo.
+ * revoke: Google's "removes all OAuth 2.0 scopes previously granted to a project"; identify reads OpenID's userinfo.
  * `mediaLink` and `selfLink` are left out: https://developers.google.com/identity/openid-connect/openid-connect */
 const ref = 'https://cloud.google.com/storage/docs/json_api/v1';
 const object = { id: 'string', 'name?': 'string', 'bucket?': 'string', 'generation?': 'string', 'size?': 'string',
@@ -15,11 +14,12 @@ export const googlecloudstorage = defineProvider({
   id: 'googlecloudstorage', name: 'Google Cloud Storage', docs: 'https://cloud.google.com/storage/docs/oauth-scopes',
   categories: ['storage'],
   auth: [{ kind: 'oauth2', authorizeUrl: 'https://accounts.google.com/o/oauth2/v2/auth', tokenUrl: 'https://oauth2.googleapis.com/token',
-    authorizeParams: { response_type: 'code', access_type: 'offline', prompt: 'consent' } }],
-  // `devstorage.read_write` "Allows access to read and change data, but not metadata like IAM policies": it reads,
-  // adds, replaces ("The uploaded object replaces any existing object with the same name.") and deletes any object the
-  // person may, in every bucket they reach, and no narrower scope uploads. It cannot read or modify access control
-  // lists ("only an application with full-control scope can do so"). This entry's one write never overwrites.
+    authorizeParams: { response_type: 'code', access_type: 'offline', prompt: 'consent' },
+    help: 'It can read every object, its data included, in every Cloud Storage bucket you can reach, and list buckets; it can also add objects there, replace them and delete them. It cannot change who may see an object or a bucket.' }],
+  // `devstorage.read_write`, as the help says it: "Allows access to read and change data, but not metadata like IAM
+  // policies"; "The uploaded object replaces any existing object with the same name."; reading or modifying access
+  // control lists: "only an application with full-control scope can do so". No narrower scope uploads, and this
+  // entry's one write never overwrites.
   scopes: { default: ['openid', 'email', 'https://www.googleapis.com/auth/devstorage.read_write'] },
   http: { baseUrl: 'https://storage.googleapis.com/storage/v1', bases: { userinfo: 'https://openidconnect.googleapis.com/v1',
     upload: 'https://storage.googleapis.com/upload/storage/v1' }, retry: {} },

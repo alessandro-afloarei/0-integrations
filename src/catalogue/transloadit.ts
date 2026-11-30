@@ -1,9 +1,8 @@
 import { defineProvider } from '../catalogue.js';
 
 /** Transloadit: OAuth 2 on one Workspace, its client registered once by the app's developer through Dynamic Client
- * Registration, or a Workspace's Auth Key and secret exchanged for a token. Storage reads need `dam:write` beside
- * `dam:read`, and `dam:write` also moves, renames and deletes assets. An asset's `thumbhash` is left out. Lists are one
- * page each: the cursor rides in `params`. */
+ * Registration, or a Workspace's Auth Key and secret exchanged for a token; both scopes are asked, as the help says.
+ * An asset's `thumbhash` is left out. Lists are one page each: the cursor rides in `params`. */
 const ref = 'https://transloadit.com/docs/api';
 const scope = 'dam:read dam:write';
 const asset = { asset_id: 'string', 'version_id?': 'string', 'path?': 'string', 'mime?': 'string', 'size?': 'integer',
@@ -19,7 +18,8 @@ export const transloadit = defineProvider({
   // Workspace's Auth Key. The code is redeemed with PKCE (S256 only). Each refresh retires the refresh token sent, unless
   // the client holds a secret; a revoke follows RFC 7009.
   auth: [{ kind: 'oauth2', authorizeUrl: 'https://transloadit.com/c/oauth/authorize', tokenUrl: 'https://api2.transloadit.com/token',
-    authorizeParams: { response_type: 'code', resource: 'https://api2.transloadit.com' } },
+    authorizeParams: { response_type: 'code', resource: 'https://api2.transloadit.com' },
+    help: "Transloadit's Storage reads need write access too, so the app could also move and rename the files and folders of the Workspace you approve, and delete its assets." },
   // An Auth Key can be limited to some API endpoints: https://transloadit.com/docs/api/security
   { kind: 'token', fields: [{ name: 'authKey', title: 'Auth Key', help: 'An Auth Key you create in the Workspace\'s Console, allowed only the dam:read and dam:write scopes. A canceled Workspace cannot sign in with it.' },
     { name: 'authSecret', title: 'Auth Secret', secret: true, help: 'That Auth Key\'s secret. Keep it on your server.' }],

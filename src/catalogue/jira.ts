@@ -2,7 +2,8 @@ import { defineProvider } from '../catalogue.js';
 
 /** Jira Cloud on a member's 3LO grant. The account is the first site the grant reaches: its cloud id is saved, and the
  * API base takes it as a path segment. A read is retried only when its answer names a `Retry-After`; a 429 without one
- * reports its `X-RateLimit-Reset` (https://developer.atlassian.com/cloud/jira/platform/rate-limiting/). */
+ * reports its `X-RateLimit-Reset` (https://developer.atlassian.com/cloud/jira/platform/rate-limiting/).
+ * An app connecting several Atlassian entries for a person registers an OAuth 2 app each, or later scopes override. */
 export const jira = defineProvider({
   id: 'jira', name: 'Jira', docs: 'https://developer.atlassian.com/cloud/jira/platform/oauth-2-3lo-apps/',
   categories: ['tasks'],

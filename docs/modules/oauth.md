@@ -17,8 +17,12 @@ its wait, whatever the body says, which is never read; neither is retried.
 An exchange answer whose body breaks while it is read, refused or a 200, is `unavailable`. A refusal is read from its
 body even beside a `WWW-Authenticate` challenge, as Doorkeeper sends on every error. An entry's `authorizeParams` never
 replace a parameter the engine sends (`client_id`, `scope`, `redirect_uri`, `state`, `code_challenge`,
-`code_challenge_method`). The client's secret, the code and the verifier are each read once, so the value checked is
-the value sent and redacted.
+`code_challenge_method`), and its `exchangeParams` (Shopify's `expiring: '1'`) go on the code exchange alone, beside the
+engine's own: one naming a value the engine sends, in any letter case, holding anything but letters, digits, `_`,
+`.` and `-` in its name, or whose value is not a string, and `exchangeParams` that are no plain object (an array, a
+`Map`), are `exchange_param_refused: <entry id>` before the code or a secret is read and before anything is sent.
+Each read of the declaration is validated before it is used, and the exchange sends its own read. The client's
+secret, the code and the verifier are each read once, so the value checked is the value sent and redacted.
 
 Every OAuth 2 URL (authorize, token, refresh, an RFC 7009 revoke) is filled from the plain fields in `values` (the
 refresh URL also from a host the token answer named, below) and checked as a base is, and a URL that names a value not
@@ -98,7 +102,8 @@ counts `invalid_grant` (its `error` or the entry's own code) as done only on a 4
 ## A `token` entry: `tokenSource`
 
 A `token` entry (Zoom's Server-to-Server OAuth) turns what the person entered into a short-lived token with one declared
-request. `tokenSource(entry, { secret, values, fetch? })` is the token function `client()` takes for it:
+request. `tokenSource(entry, { secret, values, appKey?, fetch? })` is the token function `client()` takes for it (`appKey`
+where the entry names `{appKey}`, as `client` and `revokeGrant` take it too):
 
 ```ts
 import { zoom } from '0-integrations/catalogue/zoom';

@@ -9,7 +9,7 @@ const ref = 'https://www.tigrisdata.com/docs/api/s3/';
 export const tigris = defineProvider({
   id: 'tigris', name: 'Tigris', docs: ref,
   categories: ['storage'],
-  fields: [{ name: 'bucket', title: 'Bucket', help: "The bucket's name, as in <bucket>.t3.storage.dev. A name holding a dot (.) cannot connect." },
+  fields: [{ name: 'bucket', title: 'Bucket', help: "The bucket's name, as in <bucket>.t3.storage.dev. A name holding a dot (.) or a capital letter cannot connect." },
     { name: 'accessKeyId', title: 'Access key ID', help: 'The Access Key ID of a Tigris access key (it starts with tid_).' },
     { name: 'secretAccessKey', title: 'Secret access key', secret: true,
       help: 'Its Secret Access Key. Make the key with no bucket role, turn its Default allowed operations off, and attach an IAM policy allowing only s3:ListBucket on this bucket (an organization admin makes the policy): the app lists the bucket, and that key reads no object. Reading an object\'s metadata (objects.get) or downloading an object (objects.download) also needs s3:GetObject in that policy, and is refused without it; s3:GetObject lets the key do both for every object in the bucket. A ReadOnly key on the bucket also reads every object in it, and can create presigned URLs, snapshots and forks and restore archived objects. A key whose default allowed operations are on can also create buckets, list every bucket, and create other keys and policies. An Editor or Admin key reaches far more, and an Editor reads stored credentials.' }],

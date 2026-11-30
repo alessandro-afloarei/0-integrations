@@ -1,7 +1,7 @@
 import { defineProvider } from '../catalogue.js';
 
-/** Webex: OAuth 2, an integration made alone; Meetings needs a Webex Meetings account on Common Identity, and a create
- * emails the host and invitees unless sendEmail is false: https://developer.webex.com/meeting/docs/meetings
+/** Webex: OAuth 2, an integration made alone; a meeting create emails the host and invitees unless sendEmail is false:
+ * https://developer.webex.com/meeting/docs/meetings
  * Link paging and a 429's Retry-After: https://developer.webex.com/docs/basics; the webhook checks X-Webex-Signature's
  * SHA-256 pair, not X-Spark-Signature: https://developer.webex.com/docs/receive-and-verify-webhooks */
 const meeting = { id: 'string', 'meetingSeriesId?': 'string', title: 'string', meetingType: 'string', state: 'string',
@@ -15,7 +15,8 @@ export const webex = defineProvider({
   id: 'webex', name: 'Webex', docs: 'https://developer.webex.com/docs/authentication',
   categories: ['meetings'],
   auth: [{ kind: 'oauth2', authorizeUrl: 'https://webexapis.com/v1/authorize', tokenUrl: 'https://webexapis.com/v1/access_token',
-    authorizeParams: { response_type: 'code' } }],
+    authorizeParams: { response_type: 'code' },
+    help: 'It needs a Webex Meetings subscription on an account backed by Cisco Webex Common Identity. Its scheduling permission also lets it change and delete your meetings, add, change and remove their invitees, which emails them unless the app says not to, and register people for them and change their registration status.' }],
   scopes: { default: ['spark:people_read', 'meeting:schedules_read', 'meeting:schedules_write', 'meeting:recordings_read'] },
   http: { baseUrl: 'https://webexapis.com/v1', retry: {} },
   identify: { request: { path: '/people/me' }, id: 'id', name: ['displayName', 'emails.0'] },

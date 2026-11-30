@@ -222,6 +222,17 @@ export function declaredUrls(entry: Entry): string[] {
 
 /** The authorize URL's parameters the engine writes itself: an entry's `authorizeParams` never replace one. */
 export const ENGINE_PARAMS: readonly string[] = ['client_id', 'scope', 'redirect_uri', 'state', 'code_challenge', 'code_challenge_method'];
+/** The values the engine sends on a code exchange or a refresh: an entry's `exchangeParams` never replace one. */
+export const EXCHANGE_PARAMS: readonly string[] = ['grant_type', 'code', 'redirect_uri', 'code_verifier', 'client_id', 'client_secret', 'scope', 'refresh_token'];
+/** A name `exchangeParams` may give: none of those in any letter case, and only letters, digits, `_`, `.` and `-`. */
+export const exchangeName = (name: string) => /^[\w.-]+$/u.test(name) && !EXCHANGE_PARAMS.includes(name.toLowerCase());
+/** An OAuth 2 sign-in's `exchangeParams` read once, a plain object of strings each under such a name, else `exchange_param_refused`: what `exchangeCode` sends. */
+export function exchangeParamsOf(entry: Entry): [string, string][] {
+  const declared: object = (entry.auth[0].kind === 'oauth2' ? entry.auth[0].exchangeParams : undefined) ?? {};
+  const fixed: false | [string, unknown][] = (Object.getPrototypeOf(declared) ?? Object.prototype) === Object.prototype && Object.entries(declared);
+  if (fixed && fixed.every((param): param is [string, string] => exchangeName(param[0]) && typeof param[1] === 'string')) return fixed;
+  throw new TypeError(`exchange_param_refused: ${entry.id}`);
+}
 
 /** The `save` keys a value the OAuth 2 callback carries fills: `realmId: 'callback.realmId'` (QuickBooks'). */
 export const callbackNames = (entry: Pick<Entry, 'save'>): string[] => Object.entries(entry.save ?? {})
@@ -266,12 +277,30 @@ export function callbackRefused(entry: Entry): string | undefined {
     || headed);
 }
 
+/** Whether an `http.headers` value or a `token` request's body value names `{appKey}`, the app's own key: then each step
+ * takes it, and reads it. */
+export const namesAppKey = (entry: Entry) => [...Object.values(entry.http.headers ?? {}), ...entry.auth.flatMap(auth => (auth.kind === 'token'
+  ? Object.values(auth.request.body) : []))].some(template => placeholders(template).includes('appKey'));
+/** Whether `{appKey}` stands only where it may: an `http.headers` value or a `token` request's body value, never in
+ * another template the engine fills (a URL, a `send`, a token request's Basic, identify's, a `save` value or a revoke), no
+ * field or `save` key so named, and in `authorization` only alone or after `Bearer`, where every sign-in sends its
+ * credential in another header (never OAuth 2, Basic or a signature). Operations are left to the client, which reads
+ * them once. */
+export function appKeyPlaced(entry: Entry): boolean {
+  const rest = [declaredUrls(entry), entry.auth.map(auth => [auth.send, auth.kind === 'token' && auth.request.basic]), entry.identify, entry.save, entry.revoke];
+  const named = [entry, ...entry.auth].flatMap(part => [...('fields' in part ? part.fields ?? [] : []).map(field => field.name), ...Object.keys(('save' in part ? part.save : undefined) ?? {})]);
+  const onAuthorization = (auth: Entry['auth'][number]) => auth.kind === 'oauth2' || auth.send === undefined || !('header' in auth.send) || auth.send.header.toLowerCase() === 'authorization';
+  const authorization = Object.entries(entry.http.headers ?? {}).filter(([name, value]) => name.toLowerCase() === 'authorization' && placeholders(value).includes('appKey'));
+  return !JSON.stringify(rest).includes('{appKey}') && !named.includes('appKey')
+    && authorization.every(([, value]) => ['{appKey}', 'Bearer {appKey}'].includes(value) && !entry.auth.some(onAuthorization));
+}
+
 /** The one refusal every send runs first: a first sign-in that declares its own part (`sign_in_own_first`: an app's entry
  * built without the types), a public client without PKCE (`pkce_required`), an OAuth 2 token sent in the query
  * (`oauth_send_query`: it would be in every call's URL), a declared URL that is not a well-formed
- * template or a named host with no domain to match (`base_host_refused`), hosts that split (`host_split`), then a value
- * that is neither a field nor a `save` key (`value_undeclared`: a connection kept from another sign-in), each before a
- * credential is read or anything is sent. */
+ * template or a named host with no domain to match (`base_host_refused`), hosts that split (`host_split`), `{appKey}`
+ * where it may not stand (`app_key_unplaced`), then a value that is neither a field nor a `save` key (`value_undeclared`:
+ * a connection kept from another sign-in), each before a credential is read or anything is sent. */
 export function checkHosts(entry: Entry, values: Values = {}): void {
   if (['fields', 'http', 'identify', 'save'].some(name => name in entry.auth[0])) throw new TypeError(`sign_in_own_first: ${entry.id}`);
   if (entry.auth[0].kind === 'oauth2' && entry.auth[0].clientAuth === 'none' && entry.auth[0].pkce === false) throw new TypeError(`pkce_required: ${entry.id}`);
@@ -282,6 +311,7 @@ export function checkHosts(entry: Entry, values: Values = {}): void {
   if (hostSplit(entry)) throw new TypeError(`host_split: ${entry.id}`);
   const misplaced = callbackRefused(entry);
   if (misplaced !== undefined) throw new TypeError(`callback_refused: ${entry.id} ${misplaced}`);
+  if (!appKeyPlaced(entry)) throw new TypeError(`app_key_unplaced: ${entry.id}`);
   const undeclared = Object.keys(values).find(name => !entry.fields?.some(field => field.name === name) && !Object.hasOwn(entry.save ?? {}, name));
   if (undeclared !== undefined) throw new TypeError(`value_undeclared: ${entry.id} ${undeclared}`);
 }

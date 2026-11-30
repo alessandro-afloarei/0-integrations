@@ -1,9 +1,8 @@
 import { defineProvider } from '../catalogue.js';
 
 /** Everhour on OAuth 2.1, a public client the app registers itself by Dynamic Client Registration (no scopes, no
- * per-token revoke), or a person's API key for their own account; both act as that person, with their role. Either can
- * also read members' hourly cost and bill rates, which the entry declares none of. Deliveries are unsigned:
- * https://developers.everhour.com/webhooks.md */
+ * per-token revoke), or a person's API key for their own account, which reaches what the OAuth 2 help names. The entry
+ * declares no cost or rate. Deliveries are unsigned: https://developers.everhour.com/webhooks.md */
 const ref = 'https://developers.everhour.com/api-reference';
 const record = { id: 'number', time: 'number', user: 'number', date: 'string', 'task?': { id: 'string', name: 'string' },
   'comment?': 'string', 'isLocked?': 'boolean', 'createdAt?': 'string' } as const;
@@ -15,7 +14,9 @@ export const everhour = defineProvider({
   fields: [{ name: 'apiKey', title: 'API key', secret: true,
     help: 'For your own Everhour account: the API key at the bottom of your profile page. An app that acts for other people connects with the OAuth sign-in. The key acts as you, with your role.' }],
   auth: [{ kind: 'oauth2', authorizeUrl: 'https://api.everhour.com/oauth/authorize', tokenUrl: 'https://api.everhour.com/oauth/token',
-    clientAuth: 'none', authorizeParams: { response_type: 'code' } }, { kind: 'key', send: { header: 'x-api-key' } }],
+    clientAuth: 'none', authorizeParams: { response_type: 'code' },
+    help: "It acts as you, bound by your Everhour role, and can read what you can there, members' hourly costs (with the costs permission) and projects' billing rates included." },
+  { kind: 'key', send: { header: 'x-api-key' } }],
   // Everhour has no OAuth scopes: access follows the person's role.
   scopes: { default: [] },
   // A 429 carries `Retry-After` in seconds: https://developers.everhour.com/rate-limits.md

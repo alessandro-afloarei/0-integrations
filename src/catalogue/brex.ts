@@ -19,10 +19,11 @@ export const brex = defineProvider({
     help: 'For your own Brex account: an app for other Brex accounts connects with the OAuth 2 sign-in. Create it in the Brex dashboard under Developer, Settings as an account admin (most Brex APIs accept only an account admin), with the scopes companies.readonly, accounts.cash.readonly, transactions.cash.readonly, cards.readonly, users.readonly, vendors.readonly and vendors. The cash accounts need Brex Cash on the account. A token unused for 90 days expires.' }],
   // `prompt=consent` lets a person who reaches several Brex accounts choose which one to connect, as the page advises.
   auth: [{ kind: 'oauth2', authorizeUrl: 'https://accounts-api.brex.com/oauth2/default/v1/authorize',
-    tokenUrl: 'https://accounts-api.brex.com/oauth2/default/v1/token', authorizeParams: { response_type: 'code', prompt: 'consent' } },
+    tokenUrl: 'https://accounts-api.brex.com/oauth2/default/v1/token', authorizeParams: { response_type: 'code', prompt: 'consent' },
+    help: "Its vendor permission also lets it change vendors' details and payment accounts, and delete vendors." },
   { kind: 'key' }],
-  // `offline_access` asks for a refresh token; each refresh returns a new one. `vendors` ("View and manage vendor
-  // data") also lets a token update a vendor's payment accounts and delete a vendor; the entry declares neither.
+  // `offline_access` asks for a refresh token; each refresh returns a new one. The user token with `vendors` reaches
+  // what the OAuth 2 help names; the entry declares none of it.
   scopes: { default: ['offline_access', 'companies.readonly', 'accounts.cash.readonly', 'transactions.cash.readonly',
     'cards.readonly', 'users.readonly', 'vendors.readonly', 'vendors'] },
   // No revoke: its endpoint revokes the refresh token, and no page says the access token ends with it:

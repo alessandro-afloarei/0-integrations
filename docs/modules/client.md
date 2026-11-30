@@ -41,6 +41,13 @@ const me = await api.json('/users/me');
   OAuth 2 sign-in whose headers do not name it, and a client without it, or with a blank one, is `template_missing`
   before the token is read. It is never read from `values`, where it is
   `value_undeclared`.
+- `appKey`: the app's own key a provider issued it, the same for every connection, for an entry whose `http.headers`
+  or token request name `{appKey}` (e-conomic's `x-appsecrettoken`): the types require it there and refuse it on any
+  other entry, where it is never read (on a union of entries that differ, it is optional). Read once, as the token
+  option is: when a call first needs it, after that call's checks and before the token, so a client or a call refused
+  before then reads neither. Blank or missing is `template_missing` and one a header cannot carry
+  `header_value_invalid`, thrown by each call that would send it, before anything is sent. No error detail holds it as sent, lower-cased or upper-cased (an echo in another mix of cases
+  is not recognised), and a download's hop to another host carries none of it.
 - `minIntervalMs` replaces the entry's.
 - `timeoutMs` on `client()` bounds each attempt of every call of that client in place of the entry's own (30 s when the
   entry names none): a whole number of milliseconds from 1 to 2,147,483,647, refused with `timeout_invalid` when the
@@ -120,6 +127,10 @@ const api = client(gitlab, { token: accessToken, values: { host } }); // `host` 
 const user = await api.json('/user');
 ```
 
+A typed host may carry a port and a path prefix (`gitlab.example.com:2443`, `example.com/gitlab`): the port is part of
+the origin the credential is held to, never `443` or one of the Fetch standard's bad ports, and the prefix goes before
+every path the host fills. The guard looks up the name alone and dials that port.
+
 What the guard does not cover:
 
 - An app's own `fetch` (a test fake, a wrapper, a proxy): the library cannot see what it resolves, so for a typed host
@@ -127,8 +138,6 @@ What the guard does not cover:
   `fetch`, in production for an entry whose host is typed.
 - An IPv6-only host behind NAT64: a typed host with only an IPv4 address resolves to a `64:ff9b::/96` address, which
   is blocked, so it is refused.
-- A port: a typed host is a name alone (`gitlab.example.com`, never `gitlab.example.com:8443`) until a provider needs
-  one.
 - A proxy: `guardedFetch` dials through its own agent and never through a proxy, even when Node is told to follow
   `HTTPS_PROXY` (`NODE_USE_ENV_PROXY=1`); a proxy an app's own `fetch` sends through resolves and dials for it,
   unchecked.

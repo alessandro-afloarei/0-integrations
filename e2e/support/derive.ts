@@ -8,17 +8,23 @@ import { referenceApp, type AppConfig } from '../../examples/reference-app/app.j
 import { loopbackFetch, type World } from './world.js';
 
 export const GOOD_KEY = 'kit-good-key';
+/** The app's own key the derived fake expects where an entry names `{appKey}`. */
+export const KIT_APP_KEY = 'kit-app-key';
 
 /** The entries, or sign-ins (`id (kind)`), the sweep cannot run, each with the reason: a finding, never a silent skip. */
 export const NOT_RUN: Readonly<Record<string, string>> = {};
 const OAUTH_CLIENT = { clientId: 'kit-client', clientSecret: 'kit-secret' };
 
-/** The reference app on its own loopback port, calling the providers through the world. */
-export async function openApp(world: World, entries: readonly Entry[], webhookSecrets: Readonly<Record<string, string>> = {}) {
+/** The reference app on its own loopback port, calling the providers through the world; `values`, the host each OAuth 2
+ * client is registered for, when not the kit's; `appKey`, the app's own key, when not the kit's. */
+export async function openApp(world: World, entries: readonly Entry[], webhookSecrets: Readonly<Record<string, string>> = {}, values?: Readonly<Record<string, string>>, appKey = KIT_APP_KEY) {
   const key = randomBytes(32);
   // Each OAuth 2 entry's client registered on the kit's host for it.
-  const oauth = Object.fromEntries(entries.filter(entry => entry.auth[0].kind === 'oauth2').map(entry => [entry.id, { client: OAUTH_CLIENT, values: kitValues(entry) }]));
-  const config: AppConfig = { entries, baseUrl: '', oauth, ...memoryStores(), withLock: memoryLock(), webhookSecrets,
+  const oauth = Object.fromEntries(entries.filter(entry => entry.auth[0].kind === 'oauth2').map(entry => [entry.id, { client: OAUTH_CLIENT, values: values ?? kitValues(entry) }]));
+  // Each entry whose templates name the app's own key (a header, a token request's body) is given the kit's.
+  const appKeys = Object.fromEntries(entries.filter(entry => [...Object.values(entry.http.headers ?? {}),
+    ...entry.auth.flatMap(auth => (auth.kind === 'token' ? Object.values(auth.request.body) : []))].some(template => template.includes('{appKey}'))).map(entry => [entry.id, appKey]));
+  const config: AppConfig = { entries, baseUrl: '', oauth, ...memoryStores(), withLock: memoryLock(), webhookSecrets, appKeys,
     keys: { current: 1, writeFormat: 2, get: () => Promise.resolve(key) }, fetch: world.fetch };
   const server = referenceApp(config);
   server.listen(0, '127.0.0.1');

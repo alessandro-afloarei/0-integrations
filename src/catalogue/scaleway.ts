@@ -10,7 +10,7 @@ export const scaleway = defineProvider({
   id: 'scaleway', name: 'Scaleway Object Storage', docs: ref,
   categories: ['storage'],
   fields: [{ name: 'region', title: 'Region', choices: ['fr-par', 'nl-ams', 'pl-waw', 'it-mil'], help: "The bucket's region, as in <bucket>.s3.<region>.scw.cloud." },
-    { name: 'bucket', title: 'Bucket', help: "The bucket's name. A name holding a dot (.) cannot connect: its host's certificate does not match it." },
+    { name: 'bucket', title: 'Bucket', help: "The bucket's name. A name holding a dot (.) or a capital letter cannot connect: its host's certificate does not match a dot, and a host is sent in lowercase." },
     { name: 'accessKeyId', title: 'Access key', help: "The access key of a Scaleway API key whose preferred Project is the bucket's." },
     { name: 'secretAccessKey', title: 'Secret key', secret: true,
       help: "Its secret key. Make the key for an IAM application given ObjectStorageObjectsRead in the bucket's Project: the app lists this bucket, reads an object's metadata and downloads an object, each refused without that permission. That permission also lets the key read every object of every bucket in the Project, with its versions, tags, access control list (ACL), attributes, legal hold and retention, each bucket's object lock settings, and the multipart uploads in progress and their parts. If the bucket has a bucket policy, the policy must allow this application s3:ListBucket, and s3:GetObject to read an object's metadata or download an object (each refused without it; s3:GetObject lets the key do both for every object in the bucket), since such a bucket allows only what its policy names. A key with ObjectStorageFullAccess can also write and delete." }],

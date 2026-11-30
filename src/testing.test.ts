@@ -140,7 +140,7 @@ describe('fakeProvider', () => {
   test('a bad value fails in the fake as it fails in the engine', () => {
     expect(() => fakeProvider(gitlab, { key: 'k', values: { host: '127.0.0.1' } }))
       .toThrow(expect.objectContaining({ code: 'request_failed', detail: 'address_blocked' }));
-    expect(() => fakeProvider(gitlab, { key: 'k', values: { host: 'a/b' } })).toThrow('base_value_invalid: gitlab {host}');
+    expect(() => fakeProvider(gitlab, { key: 'k', values: { host: 'a/..' } })).toThrow('base_value_invalid: gitlab {host}');
     expect(() => fakeProvider(gitlab, { key: 'k' })).toThrow('template_missing: gitlab {host}');
   });
 
@@ -1795,4 +1795,64 @@ test('a value the callback carries comes back on the authorize redirect, and ide
     .resolves.toMatchObject({ values: { realmId: 'kit-realmId' }, account: { id: 'kit-realmId', name: 'kit-name' } });
   const asked = (realmId: string) => fetch(`https://api.realm.test/v3/company/${realmId}/query`, { headers: { authorization: 'Bearer k' } });
   expect([(await asked('kit-realmId')).status, (await asked('other')).status]).toEqual([200, 403]);
+});
+
+describe("the fake and the app's own key (`{appKey}`)", () => {
+  const keyed = defineProvider({ id: 'appkeyed', name: 'App keyed', fields: [{ name: 'grantToken', title: 'Grant token', secret: true }],
+    auth: [{ kind: 'key', send: { header: 'x-grant' } }], http: { baseUrl: 'https://api.appkeyed.test', headers: { 'x-app-secret': '{appKey}' } },
+    identify: { request: { path: '/self' }, id: 'id' }, operations: { 'items.list': { path: '/items', result: { id: 'string' } } } });
+  const minted = defineProvider({ id: 'appminted', name: 'App minted', fields: [{ name: 'syncToken', title: 'Sync token', secret: true }],
+    auth: [{ kind: 'token', request: { url: 'https://api.appminted.test/login', json: true, body: { password: '{syncToken}', devKey: '{appKey}' }, token: 'sessionId' },
+      send: { header: 'sessionid' } }], http: { baseUrl: 'https://api.appminted.test' }, identify: { request: { path: '/me' }, id: 'id' } });
+
+  test('it fills `{appKey}` with kit-app-key: identify, a call and a token request with it are answered, each without it refused', async () => {
+    const { fetch } = fakeFetch(fakeProvider(keyed, { key: 'k' }));
+    await expect(finishConnect(keyed, { secret: { grantToken: 'k' }, appKey: 'kit-app-key', fetch })).resolves.toMatchObject({ account: { id: 'kit-account' } });
+    await expect(client(keyed, { token: 'k', appKey: 'kit-app-key', fetch }).items.list()).resolves.toEqual({ id: 'kit-1' });
+    await expect(finishConnect(keyed, { secret: { grantToken: 'k' }, appKey: 'other', fetch })).rejects.toMatchObject({ code: 'rejected', status: 401 });
+    await expect(client(keyed, { token: 'k', appKey: 'other', fetch }).items.list()).rejects.toMatchObject({ code: 'rejected', status: 401 });
+    const token = fakeFetch(fakeProvider(minted, { key: 'k' }));
+    await expect(finishConnect(minted, { secret: { syncToken: 'k' }, appKey: 'kit-app-key', fetch: token.fetch })).resolves.toMatchObject({ account: { id: 'kit-account' } });
+    await expect(finishConnect(minted, { secret: { syncToken: 'k' }, appKey: 'other', fetch: token.fetch })).rejects.toMatchObject({ code: 'rejected' });
+  });
+});
+
+describe("an OAuth 2 sign-in's `help`", () => {
+  test('reaches the entry as declared, and no request: a connect, a refresh and a call on the fake send none of it', async () => {
+    const help = 'Only an account\'s Managers and Owners can authorize it.';
+    const helped = defineProvider({ id: 'helped', name: 'Helped', scopes: { default: [] },
+      auth: [{ kind: 'oauth2', authorizeUrl: 'https://auth.helped.test/authorize', tokenUrl: 'https://auth.helped.test/token', help }],
+      http: { baseUrl: 'https://api.helped.test' }, identify: { request: { path: '/me' }, id: 'id' }, operations: { 'items.get': { path: '/items', result: { id: 'string' } } } });
+    expect((JSON.parse(JSON.stringify(helped)) as Entry).auth[0]).toMatchObject({ help });
+    const { fetch, calls } = fakeFetch(fakeProvider(helped, { key: 'k' }));
+    const start = await startConnect(helped, { clientId: 'kit-client', redirectUri: 'https://app.test/cb', state: 's' });
+    const back = new URL((await fetch(start.url, { redirect: 'manual' })).headers.get('location') ?? '');
+    const app = { clientId: 'kit-client', clientSecret: 'kit-secret' };
+    await finishConnect(helped, { client: app, code: back.searchParams.get('code') ?? '', redirectUri: 'https://app.test/cb', codeVerifier: start.codeVerifier, fetch,
+      onRevokeFailed: () => undefined });
+    await refreshGrant(helped, app, 'kit-refresh', { fetch });
+    await client(helped, { token: 'k', fetch }).items.get();
+    expect([calls.length, JSON.stringify(calls).includes('Managers'), start.url.includes('Managers')]).toEqual([5, false, false]);
+  });
+});
+
+describe("the fake's code route and an entry's `exchangeParams`", () => {
+  test('an exchange carrying each declared value is granted; one lacking or changing it is 400 invalid_request', async () => {
+    const expiring = defineProvider({ id: 'expiring', name: 'Expiring', scopes: { default: [] },
+      auth: [{ kind: 'oauth2', authorizeUrl: 'https://auth.expiring.test/authorize', tokenUrl: 'https://auth.expiring.test/token', exchangeParams: { expiring: '1' } }],
+      http: { baseUrl: 'https://api.expiring.test' } });
+    const app = { clientId: 'kit-client', clientSecret: 'kit-secret' };
+    const grant = async (entry: Entry) => {
+      const { fetch } = fakeFetch(fakeProvider(expiring, { key: 'k' }));
+      const start = await startConnect(entry, { clientId: 'kit-client', redirectUri: 'https://app.test/cb', state: 's' });
+      if (start.kind !== 'redirect') throw new Error('an OAuth 2 sign-in starts with a redirect');
+      const back = new URL((await fetch(start.url, { redirect: 'manual' })).headers.get('location') ?? '');
+      return exchangeCode(entry, app, { code: back.searchParams.get('code') ?? '', redirectUri: 'https://app.test/cb', codeVerifier: start.codeVerifier, fetch })
+        .then(() => 'granted', (error: unknown) => (error instanceof ProviderHttpError ? [error.status, error.detail] : String(error)));
+    };
+    expect(await grant(expiring)).toBe('granted');
+    for (const exchangeParams of [{}, { expiring: '0' }]) {
+      expect(await grant({ ...expiring, auth: [{ ...expiring.auth[0], exchangeParams }] })).toEqual([400, 'invalid_request']);
+    }
+  });
 });

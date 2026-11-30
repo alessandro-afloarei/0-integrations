@@ -1,9 +1,9 @@
 import { defineProvider } from '../catalogue.js';
 
 /** Lever (Data API v1): OAuth 2 for apps in Lever's partner integration program, whose client Lever's team creates and
- * whose production credentials follow its review (https://hire.lever.co/developer/partner); a Super Admin grants it.
- * Both credentials can also read offers, EEO answers, résumés and addresses, and the notes scope also updates and
- * deletes notes made through the API; the entry declares none of it. Webhooks sign a body field, not verified here. */
+ * whose production credentials follow its review (https://hire.lever.co/developer/partner). The key, as its help
+ * asks it, reaches what the OAuth 2 help names; offers, EEO answers and résumés need scopes and key permissions never
+ * asked. The entry declares none of it, nor a note change. Webhooks sign a body field, not verified here. */
 const ref = 'https://hire.lever.co/developer/documentation';
 const limit = { limit: { in: 'query', type: 'integer', description: '1 to 100, 100 by default.' } } as const;
 const id = { id: { in: 'path', type: 'string', required: true } } as const;
@@ -19,7 +19,8 @@ export const lever = defineProvider({
   fields: [{ name: 'apiKey', title: 'API key', secret: true,
     help: 'For your own Lever account, which needs Lever\'s Data API feature: a key from Settings, Integrations and API, API Credentials, allowed the opportunities, postings, stages, users and notes endpoints.' }],
   auth: [{ kind: 'oauth2', authorizeUrl: 'https://auth.lever.co/authorize', tokenUrl: 'https://auth.lever.co/oauth/token',
-    authorizeParams: { response_type: 'code', audience: 'https://api.lever.co/v1/' } },
+    authorizeParams: { response_type: 'code', audience: 'https://api.lever.co/v1/' },
+    help: "A Lever Super Admin authorizes it, for the whole organization. It can also read every candidate's residential address, phone numbers and links, and view and manage every opportunity's notes, changing or deleting those made through the API." },
   { kind: 'key', send: { basic: ['{apiKey}', ''] } }],
   scopes: { default: ['opportunities:read:admin', 'postings:read:admin', 'stages:read:admin', 'users:read:admin',
     'notes:write:admin', 'offline_access'] },

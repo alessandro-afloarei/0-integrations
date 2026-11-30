@@ -23,6 +23,23 @@ Nothing here is released yet.
   the fresh grant. Google's revocation ends every grant the person gave the app's project, so that cleanup ended the
   person's other live Google connections; an app that means to end the whole grant calls Google's revoke itself.
   The test fake (`./google/fake`) serves no revoke route.
+- New: `exchangeParams`, fixed values an OAuth 2 code exchange sends. Shopify connects (expiring offline tokens).
+- New: an OAuth 2 sign-in may carry a `help` line for the person consenting.
+- New: `{appKey}`, the app's own key a provider requires on every call, passed as `appKey` and never kept with a
+  connection. Visma e-conomic connects: its account, a customer and a booked invoice, read (`accounts.get`,
+  `customers.get`, `invoices.get`).
+- New entries: BILL (finance), on a customer's AP & AR sync token, which cannot pay, and the app's developer key as
+  `appKey`: customers, invoices, bills, the chart of accounts and items, read; Google Meet (meetings), its own entry on
+  Google's sign-in: conference records and their recordings, read, with no revoke; Jira Service Management (support),
+  its own entry beside Jira: customer requests and their comments, read; Postscript (marketing), on a shop's Private
+  API Key and the app's partner key as `appKey`: subscribers, read; Shopify (ecommerce) and Visma e-conomic (finance),
+  as above.
+- The OAuth 2 sign-ins of Azure DevOps, Box, Brex, Bynder, Checkr, Deel, Deputy, Dropbox, Employment Hero, Everhour,
+  Factorial, Fortnox, Frame.io, FreeAgent, FreshBooks, Front, Google (Gmail and Calendar), Google Cloud Storage, Google
+  Drive, Greenhouse, Gusto, Help Scout, Kit, Lever, Mollie, Moneybird, Okta, OneDrive, Pydio Cells, Ramp, Remote, Sage
+  Accounting, Salesloft, Timely, Transloadit, TriNet, Webex, Wistia, Xero, Yandex Disk, Zoho Books, Zoho Recruit and
+  Zoho WorkDrive carry a `help` line: what the consent reaches beyond the declared operations, or who may give it or
+  connect.
 - New: an operation may be a `HEAD` read, its result the answer's headers. New: an XML leaf or a header declared
   `'integer'` or `'boolean'` is read as one, canonical forms only. DigitalOcean Spaces reads an object's metadata
   (`objects.get`), and its sizes are integers and `IsTruncated` a boolean; a missing object answers `null`, and so does
@@ -37,10 +54,18 @@ Nothing here is released yet.
   listed `Size` is an integer.
 - Square's `customers.list`, `invoices.list`, `payments.list`, `items.list` and `subscriptions.search` walk their pages
   (their `cursor` parameters leave); a list with nothing in it answers no records.
+- New: a typed host (`http.host: '*'`) may carry a port and a path prefix (`gitlab.example.com:2443`,
+  `example.com/gitlab`); the port is part of the origin, the prefix goes before every path the host fills. GitLab
+  connects on another port or under a relative URL. Every typed host's help (Chatwoot, GitLab, Invoice Ninja,
+  Mattermost, Metabase, Outline, Pydio Cells, Seafile, Sentry, Zammad, Zulip) says to add its port when it is not
+  443, and GitLab's, Mattermost's and Metabase's the path their pages state a server may be installed under
+  (Metabase does not officially support one). Metabase's help says it is not for a Metabase Cloud account.
 - New: a key sign-in may sign every request with AWS Signature Version 4 (`send: { sigv4 }`). A signed request carries
   no file's bytes: a raw or a multipart file body is refused before the secret is read; a signed download is declared,
-  and a signed upload is not. A signed object key may hold several segments (`segments`), each encoded as S3 signs a key, and a
-  raw path holding an encoded slash (`%2F`) is refused before the secret is read.
+  and a signed upload is not. A signed object key may hold several segments (`segments`), each encoded as S3 signs a
+  key, and a raw path holding an encoded slash (`%2F`) is refused before the secret is read. A host value no field
+  chooses (a bucket) is one lowercase label: a dot or a capital letter is refused before the secret is read, never
+  lowercased.
 - New: an entry's answers may be XML (`http.xml`), read strictly, every leaf as text but one declared `'integer'` or
   `'boolean'`; an answer and an error body are read up to 10 MiB as received and no further, once for the retry and the
   answer alike, within one `timeoutMs`, and decoded as UTF-8 whatever its `content-type` says; an XML entry's download

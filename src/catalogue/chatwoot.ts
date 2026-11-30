@@ -17,7 +17,7 @@ export const chatwoot = defineProvider({
   id: 'chatwoot', name: 'Chatwoot', docs: `${ref}/profile/fetch-user-profile`,
   categories: ['support'],
   fields: [{ name: 'host', title: 'Chatwoot host', default: 'app.chatwoot.com',
-    help: 'app.chatwoot.com, or the host name of your own Chatwoot (4.19.0 or later), with no port.' },
+    help: 'app.chatwoot.com, or the host name of your own Chatwoot (4.19.0 or later), without https://, with its port if it is not 443 (chat.example.com:8443). A server on plain HTTP (such as an installation reached at http://<IP address>:3000, before a domain is set up), or one with a certificate that is not publicly trusted, cannot connect.' },
   { name: 'accessToken', title: 'Access token', secret: true, help: 'Your user access token, under Profile Settings.' }],
   auth: [{ kind: 'key' }],
   http: { baseUrl: 'https://{host}', host: '*' },

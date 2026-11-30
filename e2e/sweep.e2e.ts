@@ -8,7 +8,7 @@ import { defineProvider, signInWith, type Entry, type Operation } from '0-integr
 import { tokenSource } from '0-integrations/oauth';
 import { fakeDelivery, fakeProvider, kitValues, type RecordedCall } from '0-integrations/testing';
 import { createVault } from '0-integrations/vault';
-import { answerLike, GOOD_KEY, KIT_FILE, literalPaths, NOT_RUN, openApp, sampleArgs, sampled, sentFor } from './support/derive.js';
+import { answerLike, GOOD_KEY, KIT_APP_KEY, KIT_FILE, literalPaths, NOT_RUN, openApp, sampleArgs, sampled, sentFor } from './support/derive.js';
 import { loopbackFetch, openWorld, type World } from './support/world.js';
 
 /** A signed entry the sweep plays beside the catalogue's: S3's shape, every request signed and every answer XML, with a
@@ -87,6 +87,16 @@ describe.each(signIns)('$label', ({ entry, kind, first, one, label }) => {
   let plant: Operation | undefined;
   let planted = 0;
   const call = (id: string, args: unknown) => app.send('POST', `/connections/${connection}/calls/${id}`, args);
+  // Whether the sign-in's templates name the app's own key (a header, a token request's body): then each step takes it.
+  const appKeyed = [...Object.values(one.http.headers ?? {}), ...one.auth.flatMap(auth => (auth.kind === 'token' ? Object.values(auth.request.body) : []))]
+    .some(template => template.includes('{appKey}'));
+  /** A connect through another app, its OAuth 2 consent played by the world: the answer to its last step. */
+  const connectOn = async (other: Awaited<ReturnType<typeof openApp>>) => {
+    if (kind !== 'oauth2') return other.send('POST', `/connect/${entry.id}`, { secret: GOOD_KEY, values });
+    const start = await loopbackFetch(`${other.url}/connect/${entry.id}`);
+    const back = (await world.fetch(new URL(start.headers.get('location') ?? ''), { redirect: 'manual' })).headers.get('location') ?? '';
+    return loopbackFetch(back, { headers: { cookie: start.headers.get('set-cookie')?.split(';')[0] ?? '' } });
+  };
   beforeAll(async () => {
     world = await openWorld();
     world.serve(fakeProvider(one, { key: GOOD_KEY, values, expiresIn: 30 }));
@@ -143,6 +153,43 @@ describe.each(signIns)('$label', ({ entry, kind, first, one, label }) => {
   });
 
   const [firstOperation] = operations;
+  // A typed host given a port and a path prefix: the connect, identify and a call go to that origin under that prefix;
+  // given port 443 or a port the Fetch standard blocks (25), the connect is refused and nothing is sent.
+  const typed = one.http.host === '*' ? /^https:\/\/\{([^{}]+)\}(?:\/|$)/u.exec(one.http.baseUrl)?.[1] : undefined;
+  if (typed !== undefined) {
+    test('connects and calls on its typed host with a port and a path prefix, and refuses port 443 and a blocked port, sending nothing', async () => {
+      const own = await openWorld();
+      own.serve(fakeProvider(one, { key: GOOD_KEY, values: { ...values, [typed]: `kit-${typed}:8443/kit` } }));
+      const connect = async (host: string) => {
+        const given = { ...values, [typed]: host };
+        const other = await openApp(own, [one], {}, given);
+        if (kind !== 'oauth2') return { other, done: await other.send('POST', `/connect/${entry.id}`, { secret: GOOD_KEY, values: given }) };
+        const start = await loopbackFetch(`${other.url}/connect/${entry.id}`);
+        if (start.status !== 302) return { other, done: start };
+        const back = (await own.fetch(new URL(start.headers.get('location') ?? ''), { redirect: 'manual' })).headers.get('location') ?? '';
+        return { other, done: await loopbackFetch(back, { headers: { cookie: start.headers.get('set-cookie')?.split(';')[0] ?? '' } }) };
+      };
+      const site = `https://kit-${typed}:8443/kit/`;
+      try {
+        const { other, done } = await connect(`kit-${typed}:8443/kit`);
+        try {
+          expect(done.status).toBe(201);
+          const { connection: id } = await done.json() as { connection: string };
+          if (firstOperation) expect((await other.send('POST', `/connections/${id}/calls/${firstOperation[0]}`, sampleArgs(firstOperation[1]))).status).toBe(200);
+          expect(own.seen.length > 0 && own.seen.every(asked => asked.url.startsWith(site))).toBe(true);
+          // One URL written out whole, apart from the fake, which derives its routes as the engine does.
+          if (entry.id === 'gitlab' && kind === 'oauth2') expect(own.seen.map(asked => asked.url)).toContain('https://kit-host:8443/kit/oauth/token');
+        } finally { await other.close(); }
+        for (const port of ['443', '25']) {
+          const before = own.seen.length;
+          const refused = await connect(`kit-${typed}:${port}`);
+          try {
+            expect([refused.done.status, await refused.done.json(), own.seen.length - before]).toEqual([400, { error: `base_value_invalid: ${entry.id} {${typed}}` }, 0]);
+          } finally { await refused.other.close(); }
+        }
+      } finally { await own.close(); }
+    });
+  }
   if (kind === 'oauth2' && firstOperation) {
     test('refreshes the grant on expiry, before its first call', async () => {
       const before = world.seen.length;
@@ -154,7 +201,7 @@ describe.each(signIns)('$label', ({ entry, kind, first, one, label }) => {
   if (kind === 'token') {
     test('requests a new token once the one held is near its end', async () => {
       const secret = one.fields?.find(field => field.secret === true)?.name ?? '';
-      const token = tokenSource(one, { secret: { [secret]: GOOD_KEY }, values, fetch: world.fetch });
+      const token = tokenSource(one, { secret: { [secret]: GOOD_KEY }, values, fetch: world.fetch, ...appKeyed && { appKey: KIT_APP_KEY } });
       await token();
       const before = world.seen.length;
       await token();
@@ -195,6 +242,27 @@ describe.each(signIns)('$label', ({ entry, kind, first, one, label }) => {
         });
       }
     }
+  }
+
+  // The app's own key changed: the provider refuses the connect where it is checked (identify, a token request).
+  if (appKeyed && sendsToSignIn) {
+    test("refuses a connect whose app's own key is changed", async () => {
+      const other = await openApp(world, [one], {}, undefined, 'kit-changed');
+      try {
+        expect((await connectOn(other)).status).toBe(401);
+      } finally { await other.close(); }
+    });
+  }
+
+  // On a signed entry each host value no field chooses, given with a capital: the connect is refused, and nothing is sent.
+  const unchosen = [.../^https:\/\/([^/]*)/u.exec(one.http.baseUrl)?.[1]?.matchAll(/\{([^{}]+)\}/gu) ?? []].map(([, name = '']) => name)
+    .filter(name => !(one.fields ?? []).some(field => field.name === name && field.choices !== undefined));
+  for (const name of signs(one) ? unchosen : []) {
+    test(`refuses a connect with its host value ${name} given a capital, sending nothing`, async () => {
+      const before = world.seen.length;
+      const response = await app.send('POST', `/connect/${entry.id}`, { secret: GOOD_KEY, values: { ...values, [name]: `Kit-${name}` } });
+      expect([response.status, await response.json(), world.seen.length - before]).toEqual([400, { error: `base_value_invalid: ${entry.id} {${name}}` }, 0]);
+    });
   }
 
   // The first read by the engine's own rule: its `kind`, else a GET or a HEAD that is no GraphQL query (a POST or a
@@ -294,13 +362,7 @@ describe.each(signIns)('$label', ({ entry, kind, first, one, label }) => {
       const retrying = { ...one, http: { ...one.http, retry: { ...one.http.retry, limit: 2 } } } as typeof one;
       const other = await openApp(world, [retrying]);
       try {
-        let done: Response;
-        if (kind === 'oauth2') {
-          const start = await loopbackFetch(`${other.url}/connect/${entry.id}`);
-          const back = (await world.fetch(new URL(start.headers.get('location') ?? ''), { redirect: 'manual' })).headers.get('location') ?? '';
-          done = await loopbackFetch(back, { headers: { cookie: start.headers.get('set-cookie')?.split(';')[0] ?? '' } });
-        } else done = await other.send('POST', `/connect/${entry.id}`, { secret: GOOD_KEY, values });
-        const { connection: id } = await done.json() as { connection: string };
+        const { connection: id } = await (await connectOn(other)).json() as { connection: string };
         const before = world.seen.length;
         world.script(asked => !credential(asked) && sentFor(upload[1])(asked), (_request, response) => {
           response.writeHead(status, { 'retry-after': '0', 'content-type': 'application/json' }).end('{}');

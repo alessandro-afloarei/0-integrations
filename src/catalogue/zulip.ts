@@ -8,7 +8,7 @@ const ref = 'https://zulip.com/api';
 export const zulip = defineProvider({
   id: 'zulip', name: 'Zulip', docs: `${ref}/http-headers`,
   categories: ['chat'],
-  fields: [{ name: 'host', title: 'Zulip host', help: 'Your organization\'s host name, such as your-org.zulipchat.com, with no port.' },
+  fields: [{ name: 'host', title: 'Zulip host', help: 'Your organization\'s host name, such as your-org.zulipchat.com, without https://. A self-hosted server set up to use an HTTPS port other than 443 adds that port (zulip.example.com:12345). A server on plain HTTP, or with a self-signed or other certificate that is not publicly trusted, cannot connect.' },
     { name: 'email', title: 'API email', help: 'The email address of the account (or bot) the API key belongs to.' },
     { name: 'apiKey', title: 'API key', secret: true,
       help: 'Under Personal settings, then Account & privacy, with Manage your API key; a bot\'s is under Personal settings, then Bots.' }],

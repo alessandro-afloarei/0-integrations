@@ -47,8 +47,9 @@ one takes five steps:
    `fields`, `http.baseUrl` and `host`, `identify` and `save` when they differ from OAuth 2's (Outline's key on a host the
    person types; [sign-in alternatives](docs/design/entries-and-engine.md#sign-in-alternatives)). An OAuth 2 whose
    client the provider issues only after a partner review is declared when its public pages document the whole flow
-   (authorize and token URLs, scopes, refresh), its leading comment naming the review (an OAuth 2 sign-in has no
-   `help`); a URL or scope given only after onboarding is left out, and the provider waits or declares its key alone.
+   (authorize and token URLs, scopes, refresh), its leading comment naming the review (its `help`, a line the person
+   reads before consenting, says what the grant reaches beyond the entry or who may authorize, never the developer's
+   notes); a URL or scope given only after onboarding is left out, and the provider waits or declares its key alone.
    The key is then the second sign-in, its field's `help` saying "for your own account" where the page says so.
    Start from the entry of the same sign-ins: a key, `src/catalogue/serpapi.ts`; OAuth 2 and a key,
    `src/catalogue/linear.ts`; an OAuth 2 grant alone, `src/catalogue/microsoft.ts` (drop the skeleton's secret field:
@@ -207,7 +208,8 @@ entry:
   OAuth 2 or token sign-in), and neither declares scopes or an RFC 7009 revoke; an OAuth entry declares scopes; no `identify` or `save` value reads
   the token itself from `tokenAnswer.*`; a value read from identify's answer has a request to read it from; no `save`
   key is a field's name; each placeholder in the base names a plain field or a `save` key, either in its host, with
-  `http.host` declared (`'*'` only when the whole host is one placeholder a person types, never a host the token
+  `http.host` declared (`'*'` only when the whole host is one placeholder a person types, whose value may add a port
+  and a path prefix, so a declared URL holds no literal port and the field's `default` is a bare name; never a host the token
   answer names, which only the refresh URL among the OAuth 2 URLs may also name), or as one segment of its path; `http.bases`
   hold no placeholder, and a call's `base` names one of them; each placeholder in `http.headers` names a plain field or a
   `save` key (never a secret field or `{token}`), none in the credential's header, `authorization`, `proxy-authorization`,
@@ -227,6 +229,11 @@ entry:
   page says its token request includes them; `{clientId}`, the app's
   client id, stands only in an OAuth 2 authorize URL's path on a fixed host, a `client` revoke's path (a segment no
   dot segment removes) and `http.headers`, and no OAuth 2 sign-in has a field or a `save` key of that name;
+  `exchangeParams` name no value the engine sends on an exchange or a refresh, in any letter case, use only letters,
+  digits, `_`, `.` and `-` in a name, and hold no template;
+  `{appKey}`, the app's own key, stands only in an `http.headers` value or a `token` request's body value, no field or
+  `save` key is named `appKey`, and in `authorization` it is `{appKey}` or `Bearer {appKey}` alone, on an entry whose
+  every sign-in sends its credential in another header;
 - declares a webhook the engine can trust: `{body}` is signed (by default, or in `signed`), and `{timestamp}` exactly
   when a timestamp is declared, read apart from the signature (another `part` or header) and in the unit its page states
   (seconds unless `unit` is `epochMs` or `iso8601`), or `unchecked: true` with no unit or tolerance where the page asks

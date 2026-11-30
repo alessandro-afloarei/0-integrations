@@ -25,7 +25,7 @@ const written = { title: { in: 'body', type: 'string' }, group: { in: 'body', ty
 export const zammad = defineProvider({
   id: 'zammad', name: 'Zammad', docs: `${ref}/intro.html`,
   categories: ['support'],
-  fields: [{ name: 'host', title: 'Zammad host', help: 'The host name of your Zammad, with no port.' },
+  fields: [{ name: 'host', title: 'Zammad host', help: 'The host name of your Zammad, without https://, with its port if it is not 443 (zammad.example.com:8443). A Zammad on plain HTTP (the zammad.conf a package installs, for local testing only), or with a certificate that is not publicly trusted, cannot connect.' },
     { name: 'accessToken', title: 'Personal access token', secret: true,
       help: 'Create it in your profile (Avatar, Profile, Token Access) with the ticket.agent permission. An admin can switch token access off.' }],
   auth: [{ kind: 'key', send: { header: 'authorization', value: 'Token token={token}' } }],
