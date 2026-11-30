@@ -342,7 +342,7 @@ const neverKey = (id: string, path: ResultPath, records?: string) => {
   const pageToken = own.every(word => word === 'token' || PAGING_WORDS.includes(word)) && [...own, ...(above.at(-1) ?? [])].some(word => PAGING_WORDS.includes(word));
   const productPage = PRODUCT_NOUNS.includes(id.slice(0, id.lastIndexOf('.'))) && holds(LINK_WORDS, own.slice(-1)) && own.slice(0, -1).every(word => PAGE_WORDS.includes(word))
     && above.every(words => words.every(word => holds(CONTAINER_WORDS, [word]))) && (/\.get$/u.test(id) || above.at(-1)?.join(' ') === 'shop' || (path.includes(LIST)
-      && path.map(step => (step === LIST ? '0' : step)).join('.').startsWith(records === undefined ? '' : `${records.replace(/\?/gu, '')}.0.`)));
+      && path.map(step => (step === LIST ? '0' : step)).join('.').startsWith(records === undefined ? '' : `${records.replace(/\?/gu, '').replace(/(?<=^|\.)\d+(?=\.|$)/gu, '0')}.0.`)));
   const joined = own.join('');
   return (!pageToken && (holds(NEVER_WORDS, own) || /cardnumber|ccnumber|(?:access|refresh|auth|api|session)token/u.test(joined))) || lastKey(path) === 'hash'
     || ((holds(LINK_WORDS, own.slice(-1)) || /(?:url|uri)$/u.test(joined)) && !productPage);
@@ -1673,9 +1673,9 @@ test.each<[Rule, Entry]>([
   // In a list, a product's own page is inside its records or a shop: a link beside the records is no product's.
   ...([{ products: [{ id: 'string' }], url: 'string' }, { data: { products: [{ id: 'string' }], 'onlineStoreUrl?': 'string' } }] as const)
     .map((result): [Rule, Entry] => [ECOMMERCE_NEVER, defineProvider({ ...sold, operations: { 'products.list': { docs: 'https://k.test/docs/p', path: '/p', result } } })]),
-  // Declared records deeper down: a link under the same outer list but beside them is no product's.
-  [ECOMMERCE_NEVER, defineProvider({ ...sold, operations: { 'products.list': { docs: 'https://k.test/docs/p', path: '/p', records: 'data.0.products',
-    result: { data: [{ products: [{ id: 'string' }], url: 'string' }] } } } })],
+  // Declared records deeper down, through any element of the outer list: a link under that list but beside them is no product's.
+  ...(['data.0.products', 'data.1.products'] as const).map((records): [Rule, Entry] => [ECOMMERCE_NEVER, defineProvider({ ...sold, operations: {
+    'products.list': { docs: 'https://k.test/docs/p', path: '/p', records, result: { data: [{ products: [{ id: 'string' }], url: 'string' }] } } } })]),
   // A products read is the noun and its verb alone: a review of a product is no product.
   [ECOMMERCE_NEVER, defineProvider({ ...sold, operations: { 'products.reviews.get': { docs: 'https://k.test/docs/p', path: '/p/{id}/reviews', params: idParam,
     result: { id: 'string', url: 'string' } } } })],
@@ -1760,6 +1760,12 @@ test('the ecommerce rules name each key they refuse, and none of a record its ow
   expect(neverKeys(read({ data: [{ url: 'string', product: { url: 'string' }, preview: { url: 'string' } }] }, 'products.list')))
     .toEqual(['products.list url']);
   expect(neverKeys(read({ data: [{ url: 'string' }], next_page_token: 'string', access_token: 'string' }))).toEqual(['orders.list url', 'orders.list access_token']);
+});
+
+test("a product's own page passes in records declared through a later element of an outer list (`data.1.products`)", () => {
+  const good = defineProvider({ ...sold, operations: { 'products.list': { docs: 'https://k.test/docs/p', path: '/p', records: 'data.1.products',
+    result: { data: [{ products: [{ id: 'string', 'url?': 'string', 'permalink?': 'string' }] }] } } } });
+  expect(broken(good)).toEqual([]);
 });
 
 test("the ecommerce rules bind an entry whose first category is ecommerce: one that holds it second, or holds another, may write and answer contacts and links", () => {
