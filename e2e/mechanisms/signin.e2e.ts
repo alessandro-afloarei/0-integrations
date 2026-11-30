@@ -244,7 +244,9 @@ test("the app's own key: on identify, every call and a same-origin hop, and in a
   const sent = world.seen.length;
   await expect(finishConnect(keyed, { secret: { grant: 'g' }, appKey: ' ', fetch: world.fetch })).rejects.toThrow('template_missing: mech {appKey}');
   expect(() => apiClient(keyed, { token: 'g', appKey: '', fetch: world.fetch })).toThrow('template_missing: mech {appKey}');
-  const carried = (call: (typeof world.seen)[number]) => Object.values(call.headers).filter(value => value.includes(KEY)).length + (call.body.includes(KEY) ? 1 : 0);
+  // Each header value and body field that is the key, exactly: a key sent wrong but holding the right one is none.
+  const fields = (body: string) => (body.startsWith('{') ? Object.values(JSON.parse(body) as Record<string, unknown>) : [...new URLSearchParams(body).values()]);
+  const carried = (call: (typeof world.seen)[number]) => [...Object.values(call.headers), ...fields(call.body)].filter(value => value === KEY).length;
   expect([world.seen.length - sent, world.seen.map(call => [call.method, call.url.replace(/^https:\/\/[^/]+/u, ''), carried(call)])]).toEqual([0, [
     ['GET', '/v1/me', 1], ['GET', '/v1/moved', 1], ['GET', '/v1/me', 1], ['POST', '/v1/login', 2], ['GET', '/v1/me', 1],
     ['POST', '/oauth/token', 0], ['GET', '/v1/me', 1], ['POST', '/oauth/token', 0], ['GET', '/v1/files/near', 1], ['GET', '/f', 0], ['GET', '/v1/files/leaky', 1]]]);
