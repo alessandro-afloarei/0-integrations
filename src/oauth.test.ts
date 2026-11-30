@@ -1364,12 +1364,12 @@ describe('fixed values on the code exchange (`exchangeParams`)', () => {
     return { fake, log, finished };
   };
 
-  test('a finish checks the declaration before the app key, the verifier, the code and the client secret, and the exchange reads and checks it again before it sends', async () => {
-    const { fake, log, finished } = finishLogged(() => ({ expiring: '1' }));
+  test('a finish checks the declaration before the app key, the verifier, the code and the client secret, and the exchange reads and checks it again and sends that second read', async () => {
+    const { fake, log, finished } = finishLogged(reads => ({ expiring: reads === 0 ? '1' : '2' }));
     await finished;
     const exchanged = new URLSearchParams(fake.calls[0]?.body);
-    expect({ log, sent: [exchanged.get('expiring'), exchanged.get('code')] })
-      .toEqual({ log: ['params', 'appKey', 'verifier', 'code', 'secret', 'params'], sent: ['1', 'k'] });
+    expect({ log, sent: [exchanged.getAll('expiring'), exchanged.get('code')] })
+      .toEqual({ log: ['params', 'appKey', 'verifier', 'code', 'secret', 'params'], sent: [['2'], 'k'] });
   });
 
   test("hostile: a finish whose declaration answers a valid first read and a second naming `code` is refused at the second read, after the app key, the verifier, the code and the client secret were read once each, with zero requests", async () => {
