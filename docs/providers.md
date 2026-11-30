@@ -1,7 +1,7 @@
 # Providers
 
 Generated from `src/catalogue/` by `pnpm providers`: do not edit. 340 providers: 340 declared, 0 recorded;
-1848 typed operations; webhooks: basic 9, ed25519 1, hmac 106, standard 15, token 16. What waits is in the [waiting list](waiting-list.md).
+1854 typed operations; webhooks: basic 9, ed25519 1, hmac 107, standard 15, token 16. What waits is in the [waiting list](waiting-list.md).
 
 | Provider | Categories | Sign-in | Operations | Webhook | Tier |
 |---|---|---|---|---|---|
@@ -173,7 +173,7 @@ Generated from `src/catalogue/` by `pnpm providers`: do not edit. 340 providers:
 | [Justworks](https://developer.justworks.com/docs/authentication/oauth) | hr | OAuth 2 | members.list, members.get, departments.list, timeOffRequests.list, timeOffPolicies.list | hmac | declared |
 | [Kenjo](https://kenjo.readme.io/reference/post_auth-login) | hr | token | employees.list, employees.get, departments.list, offices.list, timeOffRequests.list, timeOffTypes.list | — | declared |
 | [Kit](https://developers.kit.com/api-reference/authentication) | marketing | OAuth 2, key | tags.list, subscribers.list, subscribers.get, subscribers.create, subscribers.update, broadcasts.list, broadcasts.get | hmac | declared |
-| [Klaviyo](https://developers.klaviyo.com/en/docs/set_up_oauth) | marketing | OAuth 2, key | profiles.list, profiles.get, profiles.create, profiles.update, lists.list, subscriptions.create, campaigns.list, campaigns.get, events.create | — | declared |
+| [Klaviyo](https://developers.klaviyo.com/en/docs/set_up_oauth) | marketing | OAuth 2, key | profiles.list, profiles.get, profiles.create, profiles.update, lists.list, subscriptions.create, campaigns.list, campaigns.get, events.create | hmac | declared |
 | [Krisp](https://meeting-api-docs.krisp.ai/reference/get_me) | meetings | key | meetings.list, meetings.get | token | declared |
 | [Kustomer](https://developer.kustomer.com/docs/get-started/api-keys-and-roles) | support | key | conversations.list, conversations.get, conversations.create, conversations.update, messages.list, notes.create, customers.list | hmac | declared |
 | [Lago](https://getlago.com/docs/auth) | finance | key | customers.list, customers.get, customers.create, invoices.list, invoices.get, payments.list, payments.get, subscriptions.list, subscriptions.get, plans.list | standard | declared |
@@ -258,7 +258,7 @@ Generated from `src/catalogue/` by `pnpm providers`: do not edit. 340 providers:
 | [RocketReach](https://docs.rocketreach.co/reference/rocketreach-api-account) | sales | key | people.search, people.get, companies.search, companies.get | hmac | declared |
 | [Rollbar](https://docs.rollbar.com/reference/getting-started-1) | monitoring | key | items.list, items.get, items.update | — | declared |
 | [Sage Accounting](https://developer.sage.com/accounting/docs/v1.0.0/guides/learning/authenticating/authentication.md) | finance | OAuth 2 | contacts.list, contacts.get, contacts.create, salesInvoices.list, salesInvoices.get, salesInvoices.create, ledgerAccounts.list, purchaseInvoices.list, purchaseInvoices.get, products.list, taxRates.list | — | declared |
-| [Saleor](https://docs.saleor.io/api-usage/authentication) | ecommerce | key | products.list | — | declared |
+| [Saleor](https://docs.saleor.io/api-usage/authentication) | ecommerce | key | products.list, products.get, orders.list, orders.get, customers.list, customers.get, warehouses.list | — | declared |
 | [Salesflare](https://api.salesflare.com/docs) | crm | key | contacts.list, contacts.get, contacts.create, contacts.update, accounts.list, opportunities.list | — | declared |
 | [Salesloft](https://developers.salesloft.com/docs/platform/api-basics/oauth-authentication/) | sales | OAuth 2, key | cadences.list, people.list, people.get, people.create, people.update, cadenceMemberships.create | hmac | declared |
 | [SavvyCal](https://docs.savvycal.com/developers/authentication) | calendar | OAuth 2, key | links.list, events.list, events.get, events.create | — | declared |
