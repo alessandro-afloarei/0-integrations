@@ -347,7 +347,11 @@ const neverKey = (id: string, path: ResultPath) => {
 const resultKeys = (entry: Entry, refused: (id: string, path: ResultPath) => boolean) => Object.entries(entry.operations ?? {}).flatMap(([id, op]) =>
   shapePaths(op.result ?? {}).filter(path => refused(id, path)).map(path => `${id} ${lastKey(path)}`));
 const contactKeys = (entry: Entry) => resultKeys(entry, (id, path) => !CUSTOMERS_READS.includes(id) && namesContact(path));
-const neverKeys = (entry: Entry) => resultKeys(entry, neverKey);
+/** Allegro's own noun for an order is a "checkout form", and its orders list holds its records under
+ * `checkoutForms`: that exact key passes where it holds an operation's records, and nowhere else. */
+const RECORDS_HOLDERS = ['checkoutForms'];
+const neverKeys = (entry: Entry) => resultKeys(entry, (id, path) => neverKey(id, path)
+  && !(RECORDS_HOLDERS.includes(String(path.at(-1))) && path.map(String).join('.') === entry.operations?.[id]?.records?.replace(/\?/gu, '')));
 /** A GraphQL text that begins with a query (`query` or `{`, after spaces, commas and `#` comments): never a mutation, a
  * subscription, or a fragment first. A second operation in the text is refused by the server: the engine names none. */
 const QUERY_FIRST = /^[\s,]*(?:#[^\n\r]*[\s,]*)*(?:query\b|\{)/u;
@@ -1637,6 +1641,13 @@ test.each<[Rule, Entry]>([
       result: { orders: [{ id: 'string' }], ...part } } } })]),
   [ECOMMERCE_NEVER, defineProvider({ ...sold, operations: { 'customers.list': { docs: 'https://k.test/docs/c', path: '/c',
     result: { customers: [{ id: 'string', email: 'string', 'card?': { last4: 'string' } }] } } } })],
+  // `checkoutForms` passes only as the key holding a list's records: a checkout's link, id or token, or that key
+  // anywhere else, is refused.
+  ...(['checkout_url', 'checkoutId', 'checkout_token', 'checkoutForms'] as const)
+    .flatMap(name => soldAtDepths(name, 'checkoutForms').map((operations): [Rule, Entry] => [ECOMMERCE_NEVER, defineProvider({ ...sold, operations })])),
+  ...([{ checkoutForms: [{ id: 'string', checkoutId: 'string' }] }, { checkoutForms: [{ id: 'string' }], data: { checkoutForms: ['string'] } }] as const)
+    .map((result): [Rule, Entry] => [ECOMMERCE_NEVER, defineProvider({ ...sold, operations: { 'checkoutForms.list': { docs: 'https://k.test/docs/o',
+      path: '/o', records: 'checkoutForms', result } } })]),
   // A product's own page passes in a products read alone, below containers alone, and never as an access link.
   ...([{ 'onlineStorePreviewUrl?': 'string' }, { status_page_url: 'string' }, { downloads: [{ url: 'string' }] }, { label: { url: 'string' } },
     { images: [{ url: 'string' }] }, { product: { download: { web_url: 'string' } } }, { product: { tracking_url: 'string' } }, { variants: [{ checkout_url: 'string' }] },
