@@ -1,10 +1,9 @@
 import { defineProvider } from '../catalogue.js';
 
 /** GitLab, gitlab.com or the person's own: the host is typed, so it is reached only through the address guard unless
- * the app passes its own `fetch`. A server may answer on another HTTPS port (https://docs.gitlab.com/omnibus/settings/ssl/)
- * or under a relative URL (https://docs.gitlab.com/install/relative_url/), both typed with the host. A personal access
- * token travels in `PRIVATE-TOKEN`; `GET /user` names the account, whose id is local to that host: an app keys the
- * connection by host and account id. */
+ * the app passes its own `fetch`; a server's HTTPS port (https://docs.gitlab.com/omnibus/settings/ssl/) and relative
+ * URL (https://docs.gitlab.com/install/relative_url/) are typed with the host. A personal access token travels in
+ * `PRIVATE-TOKEN`; `GET /user` names the account, its id local to that host: an app keys connections by host and id. */
 export const gitlab = defineProvider({
   id: 'gitlab', name: 'GitLab', docs: 'https://docs.gitlab.com/api/rest/authentication/',
   categories: ['code'],
