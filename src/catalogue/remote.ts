@@ -25,7 +25,7 @@ export const remote = defineProvider({
   // `+`), never in the body alone: https://developer.remote.com/docs/authorization-code-flow
   auth: [{ kind: 'oauth2', authorizeUrl: 'https://{host}/auth/oauth2/authorize', tokenUrl: 'https://{host}/auth/oauth2/token',
     clientAuth: 'basicRaw', authorizeParams: { response_type: 'code' },
-    help: "Only an Owner or Admin of your Remote company can approve it. It acts as you for that one company and can also read employees' home addresses, bank account details and personal details such as dates of birth." }, { kind: 'key' }],
+    help: "Only an Owner or Admin of your Remote company can approve it. It acts as you for that one company and can also read employees' home addresses, bank account details, personal details such as dates of birth, tax details and emergency contacts, and contractors' pay rates." }, { kind: 'key' }],
   scopes: { default: ['employment:read', 'company_department:read', 'timeoff:read'] },
   // Limits per company (per client id for partners): https://developer.remote.com/docs/rate-limit
   http: { baseUrl: 'https://{host}', host: hosts, retry: { wait: { header: 'x-ratelimit-reset', unit: 'ms' } } },

@@ -22,7 +22,7 @@ export const deputy = defineProvider({
   auth: [{ kind: 'oauth2', authorizeUrl: 'https://once.deputy.com/my/oauth/login',
     tokenUrl: 'https://once.deputy.com/my/oauth/access_token', refreshUrl: 'https://{endpoint}/oauth/access_token',
     authorizeParams: { response_type: 'code' }, repeat: ['scope', 'redirect_uri'],
-    help: "It reads your Deputy install with your user's access, which can include employees' dates of birth, genders, home addresses, pay rates and labor costs." },
+    help: "It acts in your Deputy install with your user's access, reading and posting data, which can include employees' dates of birth, genders, home addresses, pay rates and labor costs." },
   // The permanent token, made on the install itself: https://developer.deputy.com/docs/using-a-permanent-token
   { kind: 'key', fields: [{ name: 'host', title: 'Install address',
     help: 'Your Deputy install\'s address, such as acme.au.deputy.com: the name and the region in the address you sign in at.' },

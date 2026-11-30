@@ -19,7 +19,7 @@ export const timely = defineProvider({
     help: 'The number after app.timelyapp.com/ in your Timely workspace\'s web address.' }],
   auth: [{ kind: 'oauth2', authorizeUrl: 'https://api.timelyapp.com/1.1/oauth/authorize',
     tokenUrl: 'https://api.timelyapp.com/1.1/oauth/token', json: true, authorizeParams: { response_type: 'code' },
-    help: "Timely gives an app one permission, which every API call needs: with it the app could also create, change and delete time entries, projects, teams and users, and read users' hour rates and internal cost rates." }],
+    help: "Timely gives an app one permission, which every API call needs: with it the app can do whatever your Timely role allows, such as creating, changing and deleting time entries, projects, teams and users, and reading users' hourly and internal hourly rates." }],
   scopes: { default: ['manage'] },
   http: { baseUrl: 'https://api.timelyapp.com/1.1/{accountId}' },
   identify: { request: { path: '/users/current' }, id: 'id', name: ['name', 'email'] },

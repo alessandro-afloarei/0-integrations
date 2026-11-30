@@ -19,7 +19,7 @@ export const employmenthero = defineProvider({
   categories: ['hr'],
   auth: [{ kind: 'oauth2', authorizeUrl: 'https://oauth.employmenthero.com/oauth2/authorize',
     tokenUrl: 'https://oauth.employmenthero.com/oauth2/token', authorizeParams: { response_type: 'code' },
-    help: "It reaches what your Employment Hero roles allow, within the permissions the app was registered with, which can include employees' dates of birth, addresses, bank accounts, pay and payslips." }],
+    help: "It reaches what your Employment Hero roles allow, within the permissions the app was registered with, which can include employees' dates of birth, addresses, bank accounts, pay and payslips, and UK national insurance numbers and taxpayer references." }],
   // No scope is sent: the app's scopes are picked once, when it is made in the Developer Portal.
   scopes: { default: [] },
   http: { baseUrl: 'https://api.employmenthero.com/api', retry: { defaultWaitMs: 60_000 } },

@@ -1,8 +1,8 @@
 import { defineProvider } from '../catalogue.js';
 
 /** Factorial HR, API version 2026-10-01: OAuth 2 for the company (an admin makes the app under Settings; an app for
- * other companies registers with Factorial and agrees its scopes), then the key, which reaches what the OAuth 2 help
- * names; the entry declares none of that data. 429s: https://apidoc.factorialhr.com/docs/faqs */
+ * other companies registers with Factorial and agrees its scopes), then the key, which reaches every scope: all the
+ * OAuth 2 help names, and more. The entry declares none of that data. 429s: https://apidoc.factorialhr.com/docs/faqs */
 const employee = { id: 'string', 'first_name?': 'string', 'last_name?': 'string', 'email?': 'string', 'location_id?': 'string',
   'manager_id?': 'string', 'active?': 'boolean', 'updated_at?': 'string' } as const;
 const leave = { id: 'string', 'employee_id?': 'string', 'start_on?': 'string', 'finish_on?': 'string', 'leave_type_id?': 'string',
@@ -21,7 +21,7 @@ export const factorial = defineProvider({
   // https://apidoc.factorialhr.com/docs/getting-started
   auth: [{ kind: 'oauth2', authorizeUrl: 'https://id.factorialhr.com/oauth/authorize', tokenUrl: 'https://id.factorialhr.com/api/oauth/token',
     authorizeParams: { response_type: 'code', resource_owner_type: 'company' },
-    help: "A Factorial admin must be signed in to authorize it. It gets a company token with every permission enabled, like an API key: it reaches the whole company, employees' social security numbers, national ids, bank details, birthdays and home addresses included, and its permissions write as well as read." },
+    help: "A Factorial admin must be signed in to authorize it. It gets a company token, like an API key, limited to employees, locations and time off: across the whole company it can read and change them, employees' social security numbers, national ids, bank details, birthdays, home addresses and certified disability levels included." },
   { kind: 'key', send: { header: 'x-api-key' } }],
   scopes: { default: ['employees', 'company_locations', 'time_off'] },
   http: { baseUrl: 'https://api.factorialhr.com/api/2026-10-01/resources', retry: {} },

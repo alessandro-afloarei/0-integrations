@@ -16,7 +16,7 @@ export const greenhouse = defineProvider({
   categories: ['hr'],
   auth: [{ kind: 'oauth2', authorizeUrl: 'https://auth.greenhouse.io/authorize', tokenUrl: 'https://auth.greenhouse.io/token',
     clientAuth: 'basic', authorizeParams: { response_type: 'code' },
-    help: "Its list calls work only when a Site Admin authorizes it. It can also read candidates' postal addresses, home ones included, phone numbers and custom fields, and applications' answers and custom fields." },
+    help: "Its list calls work only when a Site Admin authorizes it. It can also read candidates' postal addresses, home ones included, phone numbers and custom fields, and applications' answers and custom fields; custom fields can hold salaries and other compensation." },
   { kind: 'token', request: { url: 'https://auth.greenhouse.io/token', body: { grant_type: 'client_credentials', sub: '{userId}' },
     basic: ['{clientId}', '{clientSecret}'] },
   fields: [{ name: 'clientId', title: 'Client ID' }, { name: 'clientSecret', title: 'Client secret', secret: true,

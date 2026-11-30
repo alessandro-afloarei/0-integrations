@@ -31,7 +31,7 @@ export const zohorecruit = defineProvider({
   auth: [{ kind: 'oauth2', authorizeUrl: 'https://accounts.zoho.com/oauth/v2/auth', tokenUrl: 'https://{accountsHost}/oauth/v2/token',
     scopeSeparator: ',', authorizeParams: { response_type: 'code', access_type: 'offline', prompt: 'consent' },
     send: { header: 'authorization', value: 'Zoho-oauthtoken {token}' },
-    help: "It can also read candidates' addresses and salaries and users' dates of birth." }],
+    help: "It can also read candidates' addresses and salaries and users' dates of birth, and download the files attached to candidates and job openings." }],
   scopes: { default: ['ZohoRecruit.users.READ', 'ZohoRecruit.modules.candidate.READ', 'ZohoRecruit.modules.jobopening.READ',
     'ZohoRecruit.settings.stage.READ'] },
   save: { apiDomain: 'tokenAnswer.api_domain' },
