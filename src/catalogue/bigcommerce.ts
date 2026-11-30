@@ -7,7 +7,7 @@ import { defineProvider } from '../catalogue.js';
 const product = { id: 'integer', 'name?': 'string', 'sku?': 'string', 'price?': 'number', 'is_visible?': 'boolean',
   'date_created?': 'string', 'date_modified?': 'string' } as const;
 const order = { id: 'integer', 'status?': 'string', 'status_id?': 'integer', 'payment_status?': 'string', 'currency_code?': 'string',
-  'customer_id?': 'number', 'date_created?': 'string', 'date_modified?': 'string' } as const;
+  'total_inc_tax?': 'string', 'customer_id?': 'number', 'date_created?': 'string', 'date_modified?': 'string' } as const;
 const customer = { id: 'integer', 'first_name?': 'string', 'last_name?': 'string', 'email?': 'string', 'phone?': 'string',
   'date_created?': 'string', 'date_modified?': 'string' } as const;
 const limit = { limit: { in: 'query', type: 'integer', description: 'How many records a page holds, 50 by default.' } } as const;
@@ -32,7 +32,7 @@ export const bigcommerce = defineProvider({
       params: limit, result: { data: [product] } },
     'products.get': { docs: `${ref}/catalog/products/get-product`, path: '/v3/catalog/products/{productId}',
       params: { productId: { in: 'path', type: 'integer', required: true } }, result: { data: product } },
-    // Order totals are typed as a float, a string or an integer: left out.
+    // The total with tax is a string, as the page types it and its sample answers it ("361.9500").
     'orders.list': { docs: `${ref}/management/orders/get-orders`, path: '/v2/orders', paging: 'v2', params: limit, result: [order] },
     'orders.get': { docs: `${ref}/management/orders/get-order`, path: '/v2/orders/{orderId}',
       params: { orderId: { in: 'path', type: 'integer', required: true } }, result: order },
@@ -40,5 +40,9 @@ export const bigcommerce = defineProvider({
     // ask an app to delete them on the person's request or when the store deauthorizes it.
     'customers.list': { docs: `${ref}/management/customers/v3/get-customers`, path: '/v3/customers', paging: 'v3', records: 'data',
       params: limit, result: { data: [customer] } },
+    // Returns personal data: a customer's name, email and phone, behind the Customers scope alone. BigCommerce's terms
+    // ask an app to delete them on the person's request or when the store deauthorizes it.
+    'customers.get': { docs: `${ref}/management/customers/v2/get-customer`, path: '/v2/customers/{customerId}',
+      params: { customerId: { in: 'path', type: 'integer', required: true } }, result: customer },
   },
 });
