@@ -29,8 +29,9 @@ export const digitaloceanspaces = defineProvider({
         'max-keys': { in: 'query', type: 'integer', description: 'At most 1,000 objects a page.' } },
       result: { ListBucketResult: { Contents: [{ Key: 'string', 'LastModified?': 'string', 'ETag?': 'string', 'Size?': 'integer',
         'StorageClass?': 'string' }], 'IsTruncated?': 'boolean' } } },
-    // HeadObject, "Based on AWS HeadObject": "identical to the GET response except that there is no response body". A key
-    // that can list the bucket gets 404 for a missing object.
+    // HeadObject, "Based on AWS HeadObject": "identical to the GET response except that there is no response body".
+    // A key that can list the bucket gets 404 for a missing object. A HEAD's error carries no code, so a bucket that no
+    // longer exists also answers null.
     'objects.get': { docs: ref, method: 'HEAD', path: '/{key}', notFound: 'null',
       params: { key: { in: 'path', type: 'string', required: true, segments: true, description: "The object's key, each `/` in it kept." } },
       result: { 'content-length': 'integer', 'content-type?': 'string', 'etag?': 'string', 'last-modified?': 'string' } },

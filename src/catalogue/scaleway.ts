@@ -22,7 +22,8 @@ export const scaleway = defineProvider({
     'objects.list': { docs: 'https://www.scaleway.com/en/docs/object-storage/api-clients/bucket-operations/#listobjects', path: '/',
       result: { ListBucketResult: { Contents: [{ Key: 'string', 'LastModified?': 'string', 'ETag?': 'string', 'Size?': 'string',
         'StorageClass?': 'string' }], 'IsTruncated?': 'string' } } },
-    // HeadObject: its sample answer's headers. No page says what a missing object answers. `x-amz-meta-*` left out.
+    // HeadObject: its sample answer's headers. No page says what a missing object answers; a HEAD's error carries no
+    // code, so a bucket that no longer exists answers as a missing object does. `x-amz-meta-*` left out.
     // ObjectStorageObjectsRead's actions, for the help:
     // https://www.scaleway.com/en/docs/object-storage/access-control/s3-iam-permissions-equivalence/
     'objects.get': { docs: 'https://www.scaleway.com/en/docs/object-storage/api-clients/object-operations/#headobject', method: 'HEAD', path: '/{key}',

@@ -26,9 +26,10 @@ export const backblazeb2 = defineProvider({
         'max-keys': { in: 'query', type: 'integer', description: 'At most 1,000 objects a page.' } },
       result: { ListBucketResult: { Contents: [{ Key: 'string', 'LastModified?': 'string', 'ETag?': 'string', 'Size?': 'string',
         'StorageClass?': 'string' }], 'NextContinuationToken?': 'string' } } },
-    // HeadObject, no body; its calls answer "in the same way that the AWS S3 API does", whose page names each header:
-    // https://www.backblaze.com/docs/cloud-storage-call-the-s3-compatible-api
-    // https://docs.aws.amazon.com/AmazonS3/latest/API/API_HeadObject.html `x-amz-meta-*` and Live Read left out.
+    // HeadObject, no body; its own example names the headers. A missing object is 404 ("404 Not Found No results were
+    // found for your request.", its status table), its calls answering "in the same way that the AWS S3 API does":
+    // https://www.backblaze.com/docs/cloud-storage-call-the-s3-compatible-api A HEAD's error carries no code, so a
+    // bucket that no longer exists also answers null. `x-amz-meta-*` and Live Read left out.
     'objects.get': { docs: 'https://www.backblaze.com/apidocs/s3-head-object', method: 'HEAD', path: '/{key}', notFound: 'null',
       params: { key: { in: 'path', type: 'string', required: true, segments: true, description: "The object's key, each `/` in it kept." } },
       result: { 'content-length': 'integer', 'content-type?': 'string', 'etag?': 'string', 'last-modified?': 'string' } },

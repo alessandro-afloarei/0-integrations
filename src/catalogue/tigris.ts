@@ -31,8 +31,10 @@ export const tigris = defineProvider({
       result: { ListBucketResult: { Contents: [{ Key: 'string', 'LastModified?': 'string', 'ETag?': 'string', 'Size?': 'integer',
         'StorageClass?': 'string' }], 'NextContinuationToken?': 'string' } } },
     // HeadObject (Tigris's table), on s3:GetObject: https://www.tigrisdata.com/docs/iam/policies/supported-actions/
-    // Its answer's size, type and time: https://www.tigrisdata.com/docs/ai-agents/python-s3-sdk/ The headers:
-    // https://docs.aws.amazon.com/AmazonS3/latest/API/API_HeadObject.html `x-amz-meta-*` and `X-Tigris-*` left out.
+    // Its answer's size, type and time: https://www.tigrisdata.com/docs/ai-agents/python-s3-sdk/ Its ETag:
+    // https://www.tigrisdata.com/docs/ai-agents/skills/tigris-python-sdk/ The header names are HTTP's own. A missing
+    // key is 404 (Tigris's table, for GetObject); a HEAD's error carries no code, so a bucket that no longer exists
+    // also answers null. `x-amz-meta-*` and `X-Tigris-*` left out.
     'objects.get': { docs: ref, method: 'HEAD', path: '/{key}', notFound: 'null',
       params: { key: { in: 'path', type: 'string', required: true, segments: true, description: "The object's key, each `/` in it kept." } },
       result: { 'content-length': 'integer', 'content-type?': 'string', 'etag?': 'string', 'last-modified?': 'string' } },
