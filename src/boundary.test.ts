@@ -426,6 +426,19 @@ const cases: Case[] = [
     run: w => client(appKeyed, w.wrap({ token: w.token, fetch: w.fetch, values: { region: 'eu' }, appKey }, 'options')) })),
   { name: "a client built on an app's own entry naming the app's key in its base", refused: /app_key_unplaced: keyed/u,
     run: w => client({ ...appKeyed, http: { ...appKeyed.http, baseUrl: 'https://api.keyed.test/{appKey}' } }, w.wrap({ token: w.token, fetch: w.fetch, values: { region: 'eu' }, appKey: 'app' }, 'options') as never) },
+  ...([['`http.bases`', { http: { ...appKeyed.http, bases: { up: 'https://up.keyed.test/{appKey}' } } }],
+    ['a query send', { auth: [{ kind: 'key', send: { query: { key: '{apiKey}', app: '{appKey}' } } }] }],
+    ['an operation\'s path', { operations: { 'items.get': { path: '/items/{appKey}' } } }]] as const).map(([where, part]): Case => ({
+    name: `a client built on an app's own entry naming the app's key in ${where}`, refused: /app_key_unplaced: keyed/u,
+    run: w => client({ ...appKeyed, ...part }, w.wrap({ token: w.token, fetch: w.fetch, values: { region: 'eu' }, appKey: 'app' }, 'options') as never) })),
+  { name: "a client and a call on an entry that names no app key, given one whose read throws: never read",
+    run: async w => {
+      const api = client<typeof keyed>(keyed, w.wrap({ token: w.token, fetch: w.fetch, values: { region: 'eu' }, get appKey(): string { throw new Error('appKey read'); } }, 'options') as never);
+      w.phase();
+      return api.request('/a', w.wrap({}, 'call'));
+    } },
+  { name: "a key finish on an entry that names no app key, given one whose read throws: never read",
+    run: async w => finishConnect(keyed, w.wrap({ secret: { apiKey: 'k' }, fetch: w.fetch, values: { region: 'eu' }, get appKey(): string { throw new Error('appKey read'); } }, 'input') as never) },
   { name: "a key finish carrying the app's own key", run: async w => finishConnect(appKeyed, w.wrap({ secret: { apiKey: 'k' }, fetch: w.fetch, values: { region: 'eu' }, appKey: 'app' }, 'input')) },
   { name: "a token finish carrying the app's own key", run: async w => finishConnect(appMinted, w.wrap({ secret: { clientSecret: 's' }, fetch: w.fetch, values: { region: 'eu' }, appKey: 'app' }, 'input')) },
   { name: "tokenSource carrying the app's own key", run: async w => tokenSource(appMinted, w.wrap({ secret: { clientSecret: 's' }, fetch: w.fetch, values: { region: 'eu' }, appKey: 'app' }, 'input'))() },
