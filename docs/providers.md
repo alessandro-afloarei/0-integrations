@@ -1,7 +1,7 @@
 # Providers
 
-Generated from `src/catalogue/` by `pnpm providers`: do not edit. 293 providers: 293 declared, 0 recorded;
-1599 typed operations; webhooks: basic 7, ed25519 1, hmac 92, standard 13, token 13. What waits is in the [waiting list](waiting-list.md).
+Generated from `src/catalogue/` by `pnpm providers`: do not edit. 294 providers: 294 declared, 0 recorded;
+1602 typed operations; webhooks: basic 7, ed25519 1, hmac 93, standard 13, token 13. What waits is in the [waiting list](waiting-list.md).
 
 | Provider | Categories | Sign-in | Operations | Webhook | Tier |
 |---|---|---|---|---|---|
@@ -73,6 +73,7 @@ Generated from `src/catalogue/` by `pnpm providers`: do not edit. 293 providers:
 | [Constant Contact](https://v3.developer.constantcontact.com/api_guide/oauth2-authorization/server-flow) | marketing | OAuth 2 | contactLists.list, contacts.list, contacts.get, contacts.create, emailCampaigns.list, emailCampaigns.get | — | declared |
 | [Couchdrop](https://developers.couchdrop.io/domains-and-accounts/master) | storage | key | items.list, items.get, items.download | — | declared |
 | [Crisp](https://docs.crisp.chat/guides/rest-api/authentication/website-token/) | support | key | conversations.list, conversations.get, conversations.create, conversations.update, messages.list, messages.create, people.list | — | declared |
+| [Cronofy](https://docs.cronofy.com/api-reference/authorization/individual-connect/request-authorization/) | calendar | OAuth 2 | calendars.list, events.list, events.create | hmac | declared |
 | [Culture Amp](https://docs.api.cultureamp.com/docs/customer-guide-authentication.md) | hr | token | employees.list, employees.get, performanceCycles.list, managerReviews.list | — | declared |
 | [Customer.io](https://docs.customer.io/accounts/settings/managing-credentials) | marketing | key | segments.list, customers.search, customers.get, newsletters.list, newsletters.get | hmac | declared |
 | [Customerly](https://customerly.readme.io/reference/get_officialcustomerly_apipublic_v2_me_me_getme) | support | key | conversations.list, conversations.get, conversations.create, conversations.update, messages.list, messages.create, contacts.list | — | declared |
