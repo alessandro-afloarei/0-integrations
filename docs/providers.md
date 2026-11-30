@@ -1,7 +1,7 @@
 # Providers
 
-Generated from `src/catalogue/` by `pnpm providers`: do not edit. 303 providers: 303 declared, 0 recorded;
-1642 typed operations; webhooks: basic 7, ed25519 1, hmac 94, standard 14, token 14. What waits is in the [waiting list](waiting-list.md).
+Generated from `src/catalogue/` by `pnpm providers`: do not edit. 304 providers: 304 declared, 0 recorded;
+1647 typed operations; webhooks: basic 7, ed25519 1, hmac 95, standard 14, token 14. What waits is in the [waiting list](waiting-list.md).
 
 | Provider | Categories | Sign-in | Operations | Webhook | Tier |
 |---|---|---|---|---|---|
@@ -252,6 +252,7 @@ Generated from `src/catalogue/` by `pnpm providers`: do not edit. 303 providers:
 | [7shifts](https://developers.7shifts.com/reference/authentication) | hr | key | companies.list, users.list, timePunches.list, timePunches.get, shifts.list, timeOff.list, timeOff.get | — | declared |
 | [Shopify](https://shopify.dev/docs/api/admin-graphql) | ecommerce | OAuth 2 | products.list | — | declared |
 | [Shortcut](https://developer.shortcut.com/api/rest/v3#Authentication) | tasks | key | stories.search, stories.get, stories.create, stories.update, workflows.list | hmac | declared |
+| [SimpleTexting](https://api-doc.simpletexting.com/#section/Authentication) | marketing | key | contactLists.list, contacts.list, contacts.get, campaigns.list, campaigns.get | hmac | declared |
 | [Slack](https://docs.slack.dev/authentication/installing-with-oauth) | chat | OAuth 2 | — | hmac | declared |
 | [Slite](https://developers.slite.com/docs/getting-started) | docs | key | notes.list, notes.get, notes.create, notes.update | — | declared |
 | [Smartlead](https://helpcenter.smartlead.ai/en/articles/68-how-to-get-started-with-the-smartlead-api) | sales | key | — | standard | declared |
