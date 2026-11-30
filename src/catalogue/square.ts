@@ -19,6 +19,10 @@ const subscription = { id: 'string', 'status?': 'string', 'customer_id?': 'strin
   'location_id?': 'string', 'start_date?': 'string', 'created_at?': 'string' } as const;
 const item = { type: 'string', id: 'string', 'updated_at?': 'string', 'is_deleted?': 'boolean',
   'item_data?': { 'name?': 'string' } } as const;
+const money = { 'amount?': 'integer', 'currency?': 'string' } as const;
+const order = { id: 'string', location_id: 'string', 'customer_id?': 'string', 'state?': 'string', 'total_money?': money,
+  'line_items?': [{ 'uid?': 'string', 'name?': 'string', quantity: 'string', 'catalog_object_id?': 'string' }],
+  'created_at?': 'string', 'updated_at?': 'string' } as const;
 const contact = { given_name: { in: 'body', type: 'string' }, family_name: { in: 'body', type: 'string' },
   company_name: { in: 'body', type: 'string' }, email_address: { in: 'body', type: 'string' },
   phone_number: { in: 'body', type: 'string' }, address: { in: 'body', type: address },
@@ -28,7 +32,7 @@ const ref = 'https://developer.squareup.com/reference/square';
 
 export const square = defineProvider({
   id: 'square', name: 'Square', docs: 'https://developer.squareup.com/docs/oauth-api/overview',
-  categories: ['finance'],
+  categories: ['finance', 'ecommerce'],
   fields: [host],
   // No PKCE: a `code_challenge` "indicates that you're using the PKCE flow", whose refresh tokens "are single-use
   // tokens and expire after 90 days", and "You cannot mix and match OAuth flows"; the code flow's "don't expire":
@@ -40,9 +44,9 @@ export const square = defineProvider({
   // Square forbids asking sellers for their personal access tokens:
   // https://developer.squareup.com/docs/oauth-api/movetoprod
   { kind: 'key', fields: [host, { name: 'accessToken', title: 'Personal access token', secret: true,
-    help: 'For your own Square account: the personal access token on your application\'s Credentials page in the Developer Console, for the environment chosen. It has every permission of the account. Square forbids asking sellers for theirs: an app for other sellers uses OAuth.' }] }],
+    help: 'For your own Square account: the personal access token on your application\'s Credentials page in the Developer Console, for the environment chosen. It has every permission of the account, orders and inventory counts included. Square forbids asking sellers for theirs: an app for other sellers uses OAuth.' }] }],
   scopes: { default: ['MERCHANT_PROFILE_READ', 'CUSTOMERS_READ', 'CUSTOMERS_WRITE', 'INVOICES_READ', 'PAYMENTS_READ',
-    'SUBSCRIPTIONS_READ', 'ITEMS_READ'] },
+    'SUBSCRIPTIONS_READ', 'ITEMS_READ', 'ORDERS_READ', 'INVENTORY_READ'] },
   // An application's own default version answers a request that names none:
   // https://developer.squareup.com/docs/build-basics/versioning-overview
   http: { baseUrl: 'https://{host}/v2', host: hosts, headers: { 'square-version': '2026-11-18' }, retry: {} },
@@ -62,9 +66,11 @@ export const square = defineProvider({
   // its list left out, a page with no records:
   // https://developer.squareup.com/docs/build-basics/general-considerations/using-rest-api
   operations: {
+    // It returns personal data: each customer's name, company, email and phone, read with CUSTOMERS_READ.
     'customers.list': { docs: `${ref}/customers-api/list-customers`, path: '/customers', paging: 'list', records: 'customers',
       params: { limit: { in: 'query', type: 'integer', description: '100 by default, from 1 to 100.' } },
       result: { 'customers?': [customer], 'cursor?': 'string' } },
+    // It returns personal data: the customer's name, company, email and phone, read with CUSTOMERS_READ.
     'customers.get': { docs: `${ref}/customers-api/retrieve-customer`, path: '/customers/{customer_id}', notFound: 'null',
       params: { customer_id: { in: 'path', type: 'string', required: true } }, result: { customer } },
     // Makes a customer profile from contact fields.
@@ -104,5 +110,29 @@ export const square = defineProvider({
     'items.list': { docs: `${ref}/catalog-api/list-catalog`, path: '/catalog/list', paging: 'list', records: 'objects',
       params: { types: { in: 'query', type: 'ITEM', required: true, description: 'ITEM: the catalog\'s items.' } },
       result: { 'objects?': [item], 'cursor?': 'string' } },
+    // Every sale, return and exchange of the chosen locations, whatever made it. A search is a read: it changes
+    // nothing. An order also carries `fulfillments` (a recipient's name, email, phone and address), `tenders` (card
+    // details), `ticket_name` (a customer's first name, say) and `metadata`; none is declared.
+    'orders.search': { docs: `${ref}/orders-api/search-orders`, method: 'POST', kind: 'read', path: '/orders/search',
+      paging: 'search', records: 'orders',
+      params: { location_ids: { in: 'body', type: ['string'], required: true, description: 'The locations to search, at most 10, of one seller.' },
+        limit: { in: 'body', type: 'integer', description: '500 by default, at most 1000.' } },
+      result: { 'orders?': [order] } },
+    'orders.get': { docs: `${ref}/orders-api/retrieve-order`, path: '/orders/{order_id}', notFound: 'null',
+      params: { order_id: { in: 'path', type: 'string', required: true } }, result: { order } },
+    // Every location, inactive ones too. A location also carries its address, phone, email, coordinates and links;
+    // none is declared.
+    'locations.list': { docs: `${ref}/locations-api/list-locations`, path: '/locations',
+      result: { 'locations?': [{ id: 'string', 'name?': 'string', 'status?': 'string', 'type?': 'string',
+        'currency?': 'string', 'created_at?': 'string' }] } },
+    // The current count of each catalog item variation at each location, newest first; with no filter, all of them.
+    // A retrieve is a read: it changes nothing.
+    'inventoryCounts.list': { docs: `${ref}/inventory-api/batch-retrieve-inventory-counts`, method: 'POST', kind: 'read',
+      path: '/inventory/counts/batch-retrieve', paging: 'search', records: 'counts',
+      params: { location_ids: { in: 'body', type: ['string'], description: 'Only these locations.' },
+        catalog_object_ids: { in: 'body', type: ['string'], description: 'Only these catalog objects.' },
+        limit: { in: 'body', type: 'integer', description: '1 to 1000.' } },
+      result: { 'counts?': [{ 'catalog_object_id?': 'string', 'catalog_object_type?': 'string', 'state?': 'string',
+        'location_id?': 'string', 'quantity?': 'string', 'calculated_at?': 'string' }] } },
   },
 });
