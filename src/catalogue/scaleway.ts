@@ -10,7 +10,7 @@ export const scaleway = defineProvider({
   id: 'scaleway', name: 'Scaleway Object Storage', docs: ref,
   categories: ['storage'],
   fields: [{ name: 'region', title: 'Region', choices: ['fr-par', 'nl-ams', 'pl-waw', 'it-mil'], help: "The bucket's region, as in <bucket>.s3.<region>.scw.cloud." },
-    { name: 'bucket', title: 'Bucket', help: "The bucket's name. A name holding a dot (.) cannot connect: its host's certificate does not match it." },
+    { name: 'bucket', title: 'Bucket', help: "The bucket's name. A name holding a dot (.) or a capital letter cannot connect: its host's certificate does not match a dot, and a host is sent in lowercase." },
     { name: 'accessKeyId', title: 'Access key', help: "The access key of a Scaleway API key whose preferred Project is the bucket's." },
     { name: 'secretAccessKey', title: 'Secret key', secret: true,
       help: "Its secret key. Make the key for an IAM application given ObjectStorageObjectsRead in the bucket's Project: the app only lists this bucket, though that permission also lets the key read every object of every bucket in the Project. If the bucket has a bucket policy, the policy must allow this application s3:ListBucket, since such a bucket allows only what its policy names. A key with ObjectStorageFullAccess can also write and delete." }],
