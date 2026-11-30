@@ -1,9 +1,9 @@
 import { defineProvider } from '../catalogue.js';
 
 /** Wix: an API key, which Wix names for external integrations with third-party tools, sent with the site's id. A
- * connection has no account id: identify reads the site's catalog version. Orders also carry `buyerInfo` (an email) and
- * `billingInfo`; the entry declares neither. Webhooks are JWTs: none. Errors and a 429:
- * https://dev.wix.com/docs/api-reference/articles/work-with-wix-apis/troubleshooting/about-errors */
+ * connection has no account id: identify reads the site's catalog version. Orders also carry `buyerInfo`,
+ * `billingInfo`, `shippingInfo`, `recipientInfo` and `checkoutId`, products their images; none is declared. Webhooks
+ * are JWTs. https://dev.wix.com/docs/api-reference/articles/work-with-wix-apis/troubleshooting/about-errors */
 const product = { id: 'string', 'name?': 'string', 'slug?': 'string', 'visible?': 'boolean', 'visibleInPos?': 'boolean',
   'createdDate?': 'string', 'updatedDate?': 'string' } as const;
 const order = { id: 'string', 'status?': 'string', 'paymentStatus?': 'string', 'currency?': 'string',
