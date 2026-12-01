@@ -72,7 +72,7 @@ not installed here, so the Next.js line is checked only as TypeScript. A plain N
 | Method and path | Needs | Answers |
 |---|---|---|
 | `GET P/providers` | a person | 401 `unauthenticated`; 200 `[{ id, name, categories, kind, fields }]` in config order, `kind` the sign-in's, `fields` `[]` for OAuth 2 |
-| `POST P/connect/:id`, OAuth 2 | the app's Origin, a person | 403 `origin_refused`; 401; 404 `provider_unknown`; 400 with the library's code when a configured value is refused (nothing kept); 303 to the provider's consent with the state cookie. The body is not read. |
+| `POST P/connect/:id`, OAuth 2 | the app's Origin, a person | 403 `origin_refused`; 401; 404 `provider_unknown`; 400 with the code when a configured value is one [below](#errors) refuses, any other refusal of the config thrown (nothing kept); 303 to the provider's consent with the state cookie. The body is not read. |
 | `POST P/connect/:id`, key or token | the app's Origin, `application/json`, a person | 403; 415 `json_required`; 401; 404 `provider_unknown`; 413 `body_too_large` past 1 MiB; 400 `invalid_json`; 400 with the library's code (`connect_field_required`); a provider's refusal as [below](#errors); 201 `{ connection, account }` |
 | `GET` or `POST P/callback/:id` | the state cookie | 404 `provider_unknown` when `:id` is no configured OAuth 2 entry, nothing read; otherwise always 303 to `returnTo` as an absolute URL on `baseUrl`'s origin, with `connected=<id>` or `error=<code>`, the cookie cleared |
 | `GET` or `POST P/webhooks/:id` | a signed delivery | 404 `webhook_unknown` (no such entry, no webhook, no secret, or no `webhooks`); 413 `body_too_large`; a challenge's own answer; 401 with no body; 503 `delivery_in_progress` while another request handles one of its ids; 200 with no body |
@@ -87,9 +87,26 @@ provider's own text.
 
 `errorResponse(error)`, also exported for the app's own routes, answers a `ProviderHttpError` by its code: `rejected`
 401, `rate_limited` 429 (with `retry-after` in seconds when the provider stated a wait), `not_found` 404, any other 502.
-A `TypeError` whose message begins with one of the library's codes is 400 with that code alone, never the detail after
-it (`base_value_invalid`, not `base_value_invalid: gitlab {host}`), and never another error's text. It throws anything
-else. It is meant for the catch around one library call. The handler answers only
+A `TypeError` whose message begins with one of the refusals below, the ones a person's own input causes, is 400 with
+that code alone, never the detail after it (`base_value_invalid`, not `base_value_invalid: gitlab {host}`):
+
+| Code | What the person did |
+|---|---|
+| `connect_field_required` | Left a required field of the connect form blank. |
+| `connect_field_invalid` | Sent a field that is no text, or not one of its choices. |
+| `value_undeclared` | Sent a value no field of the entry declares. |
+| `base_value_invalid` | Typed a host or path value that is not one (a host with a port the library never dials, a `/` in a bucket). |
+| `base_host_refused` | Chose or typed a host the entry does not allow. |
+| `header_value_invalid` | Typed a value, or a key, its header cannot carry (a line break). |
+| `param_missing` | Left out an operation's required argument. |
+| `param_invalid` | Sent an argument that does not fit its type, its values or its place. |
+| `param_group_missing` | Gave none of the sets of arguments an operation needs one of. |
+
+`base_value_invalid`, `base_host_refused` and `header_value_invalid` also refuse a value of the app's own config (its
+`oauth` values, a client secret), and are answered the same way. Any other error is thrown, whatever its message: a
+refusal of the app's config or code (`oauth_client_missing`, `provider_unknown`, `sign_in_unknown`, `template_missing`,
+…) is the app's bug, for its log as a 500, and another error's text is never answered. It is meant for the catch around
+one library call. The handler answers only
 the refusal of the one library call a route makes (the OAuth 2 start, the key connect's sign-in, the callback's
 exchange, the revoke); an error of the app's store, its keys, the vault, `user`, `onDelivery` or `onRevokeFailed`,
 whatever its message, and a bug, reach the app's error handling as the same object and are never answered as if they

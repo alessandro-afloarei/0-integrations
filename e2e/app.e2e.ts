@@ -329,6 +329,21 @@ test("the call route answers the operation's own refusals alone: the store faili
   expect((await app.send('POST', `/calls/linear/${connection}/issues.get`, sampleArgs(get))).status).toBe(200);
 });
 
+test("a store failing during an OAuth 2 refresh inside the call is the app's 500, whatever its error's word; a person's bad argument is a clean 400", async () => {
+  world.serve(fakeProvider(linear, { key: GOOD_KEY, expiresIn: 30 }));
+  const app = await open([linear]);
+  const { connection = '' } = await outcome((await connectOAuth(app, world, linear)).done);
+  const get = linear.operations['issues.get'];
+  const before = world.seen.length;
+  const bad = await app.send('POST', `/calls/linear/${connection}/issues.get`, { id: 7 });
+  expect([bad.status, await bad.json(), world.seen.length]).toEqual([400, { error: 'param_invalid' }, before]);
+  // A TypeError whose whole message is one lowercase word, as a credential may be: never answered.
+  const down = new TypeError('lowercasecredential123');
+  vi.spyOn(app.store.connections, 'replace').mockRejectedValue(down);
+  const failed = await app.send('POST', `/calls/linear/${connection}/issues.get`, sampleArgs(get));
+  expect([failed.status, await failed.text(), app.errors, asked('grant_type=refresh_token')]).toEqual([500, '', [down], 1]);
+});
+
 test("the call route acts with a person's connection only from the app's own page: any other origin is 403, before the session is read or anything sent", async () => {
   world.serve(fakeProvider(linearKey, { key: GOOD_KEY }));
   const app = await open([linearKey]);

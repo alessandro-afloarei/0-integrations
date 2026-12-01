@@ -1184,11 +1184,27 @@ describe('errorResponse', () => {
     expect([refused.status, await refused.json()]).toEqual([400, { error: 'base_value_invalid' }]);
     const bare = errorResponse(new TypeError('connect_field_required'));
     expect([bare.status, await bare.json()]).toEqual([400, { error: 'connect_field_required' }]);
-    // A store's own code-shaped TypeError, handed in by an app's route: its word at most, none of its text.
-    const store = await errorResponse(new TypeError('store: row 7 secret')).text();
-    expect([store, store.includes('row'), store.includes('secret')]).toEqual(['{"error":"store"}', false, false]);
     for (const error of [new Error('store down'), new TypeError("Cannot read properties of undefined (reading 'kit-secret')"), 'text']) {
       expect(() => errorResponse(error)).toThrow();
+    }
+  });
+
+  // What a person typed into a connect form or sent as an operation's arguments.
+  for (const code of ['connect_field_required', 'connect_field_invalid', 'value_undeclared', 'base_value_invalid', 'base_host_refused',
+    'header_value_invalid', 'param_missing', 'param_invalid', 'param_group_missing']) {
+    test(`a person's ${code} answers 400 with that code alone`, async () => {
+      const response = errorResponse(new TypeError(`${code}: kit-detail`));
+      expect([response.status, await response.json()]).toEqual([400, { error: code }]);
+    });
+  }
+
+  test('any other TypeError is thrown, however its message is shaped: a long word, a secret, a store\'s code, the app\'s own config', () => {
+    const appSide = ['oauth_client_missing: linear', 'provider_unknown: linear', 'sign_in_unknown: linear oauth2', 'template_missing: linear {clientSecret}',
+      'return_to_invalid', 'key_format_unsupported', 'client_id_invalid: linear', 'redirect_uri_required: linear', 'connect_secret_field_missing: own',
+      'oauth_options_required', 'code_verifier_required', 'token_missing', 'url_outside_origin', 'base_unknown: eu', 'terminated', 'body_length_mismatch'];
+    for (const message of ['a'.repeat(200), 'sk_live_abcdef0123456789', 'store: x', 'param_invalidx', 'param_invalid x', ...appSide]) {
+      const error = new TypeError(message);
+      expect(() => errorResponse(error), message).toThrow(error);
     }
   });
 

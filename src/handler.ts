@@ -63,17 +63,22 @@ const base64url = (bytes: Uint8Array) => btoa(String.fromCharCode(...bytes)).rep
 /** An entry whose provider posts its callback as a form, which a `SameSite=Lax` cookie does not reach. */
 const formPost = ({ auth: [auth] }: Entry) => auth.kind === 'oauth2' && auth.authorizeParams?.response_mode === 'form_post';
 
+/** The library's refusals of what a person typed into a connect form or sent as an operation's arguments: only these are a 400. */
+const REFUSALS = new Set(['connect_field_required', 'connect_field_invalid', 'value_undeclared', 'base_value_invalid', 'base_host_refused',
+  'header_value_invalid', 'param_missing', 'param_invalid', 'param_group_missing']);
+
 /** A library refusal as its status and its code alone, never its detail, a provider body or another error's text: a
- * provider error by its code, the library's `TypeError` by the code its message begins with; any other error is thrown,
- * for the app's own error handling. Meant for the catch around one library call. */
+ * provider error by its code, a `TypeError` whose message begins with one of the refusals a person's input causes by that
+ * code; any other error is thrown, for the app's own error handling (its config's refusals, a store's error, whatever it
+ * says). Meant for the catch around one library call. */
 export function errorResponse(error: unknown): Response {
   if (error instanceof ProviderHttpError) {
     const status = ({ rejected: 401, rate_limited: 429, not_found: 404 } as Record<string, number>)[error.code] ?? 502;
     return answer(status, { error: error.code }, error.code === 'rate_limited' && error.retryAfterMs !== null
       ? { 'retry-after': String(Math.ceil(error.retryAfterMs / 1000)) } : {});
   }
-  // The code alone, its detail never: a runtime's own TypeError (a store's bug) is the app's to see, not a 400.
-  if (error instanceof TypeError && /^[a-z][a-z0-9_]*(?::|$)/u.test(error.message)) return answer(400, { error: error.message.split(':')[0] });
+  const code = error instanceof TypeError ? error.message.split(':')[0] ?? '' : '';
+  if (REFUSALS.has(code)) return answer(400, { error: code });
   throw error;
 }
 
