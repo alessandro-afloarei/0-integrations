@@ -10,6 +10,9 @@ Nothing here is released yet.
   an HMAC-SHA256 keyed by the secret, so with a provider's public key as that secret anyone could sign it. The types
   admit no other kind; an app's own entry that names one (a wrong case, a cast) declares `kind: 'hmac'` where it means
   the HMAC. Every catalogue entry's kind is known.
+- Freshchat, ShipStation and ShipStation API verify their webhooks (`publicKey`, RSA-SHA256). ShipStation's two pick
+  the key from the key set the app fetches, check a timestamp within 5 minutes, and read a freight tracking event's
+  `data.event_id` as its delivery id.
 - New: `unit: 'httpDate'` for a reset header and a webhook timestamp, read as `Retry-After` is. GoCardless waits for
   its stated reset.
 - New: a base whose path ends in `/` keeps it for a GraphQL call (Saleor's `/graphql/`). Saleor connects.
