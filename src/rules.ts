@@ -55,8 +55,8 @@ export const bytesPlaced = (op: Operation) => (op.result === 'bytes' ? isRead(op
   : op.result === undefined || !bytesIn(op.result)) && (op.paging === undefined || !Object.values(op.params ?? {}).some(param => bytesIn(param.type)));
 
 /** Whether a `link` stands where it may: on a download (`bytesPlaced`, `headPlaced` and the `noContent` rule hold the
- * rest) beside no `notFound`, at a path through no list index. */
-export const linkPlaced = (op: Operation) => op.link === undefined || (op.result === 'bytes' && op.notFound === undefined
+ * rest) of an entry whose answers are JSON, beside no `notFound`, at a path through no list index. */
+export const linkPlaced = (op: Operation, xml?: true) => op.link === undefined || (!xml && op.result === 'bytes' && op.notFound === undefined
   && (op.link === true || op.link.split('.').every(key => !/^\d+$/u.test(key))));
 
 /** The declared shape an `anyOf` path names: a parameter's `type`, then at each dot a key of an object, a `key?` named without its `?`. */

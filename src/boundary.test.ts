@@ -277,6 +277,9 @@ const cases: Case[] = [
     ['a link through a list index', { path: '/a', result: 'bytes', link: 'files.0.url' }, /link_unplaced: op/u]] as const).map(([what, op, refused]): Case => ({
     name: `a client built with ${what}`, refused,
     run: w => client({ ...keyed, operations: { op } }, w.wrap({ token: w.token, fetch: w.fetch, values: { region: 'eu' } }, 'options') as never) })),
+  { name: 'a client built with a link on an entry whose answers are XML', refused: /link_unplaced: op/u,
+    run: w => client({ ...keyed, http: { ...keyed.http, xml: true }, operations: { op: { path: '/a', result: 'bytes', link: 'url' } } },
+      w.wrap({ token: w.token, fetch: w.fetch, values: { region: 'eu' } }, 'options') as never) },
   { name: "an operation on a named base, the app's own baseUrl on another origin: its request and credential go to the named base alone", run: async w => {
     const sent: string[][] = [];
     const fetch = (async (input: Request) => { sent.push([input.url, input.headers.get('x-auth') ?? '']); return w.fetch(input); }) as typeof globalThis.fetch;

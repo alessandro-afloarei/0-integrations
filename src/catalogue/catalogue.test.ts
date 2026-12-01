@@ -439,7 +439,7 @@ const ONE_CHOSEN_HOST = 'at most one plain field with `choices` fills a host on 
 const PLACED = "a `params[].in` the operation's request has (a path parameter in its `path`, no body or form on a GET, never a body beside a form, only variables on GraphQL, a header a scalar, never `nullable`, never named `content-type`, `host` or a sign-in's credential header, `segments` on a path parameter alone, no `'bytes'` in a parameter's type, nor on a `kind: 'read'` operation, nor `nullable`)";
 const MULTIPART_PLACED = '`multipart` only on a write with a path and a `method` other than GET, never paged, with no `json` or `body` parameter, its part names HTTP tokens (`form` parameters are its parts)';
 const BYTES_PLACED = "`'bytes'` only as a read's whole `result` (a download: a GET, or a POST declared `kind: 'read'`), never paged, beside `records` or on GraphQL, and inside no other shape; an upload (a parameter of type `'bytes'`) never paged";
-const LINK_PLACED = "`link` only beside `result: 'bytes'` (a download whose answer names its file's link), beside no `notFound`, at a path through no list index (`true`: the whole answer is the link)";
+const LINK_PLACED = "`link` only beside `result: 'bytes'` (a download whose answer names its file's link), on an entry with no `http.xml`, beside no `notFound`, at a path through no list index (`true`: the whole answer is the link)";
 const NO_CONTENT_READ = "`noContent` only on a read (a GET, or `kind: 'read'`)";
 const NO_CONTENT_RESULT = "`noContent` only beside a `result` that is no `'bytes'` (an operation without one already answers an empty 2xx with null, and a download hands its 2xx over unread)";
 const OPTIONAL_PLAIN = '`optional` only on a plain field: a secret is the credential, never left blank';
@@ -626,7 +626,7 @@ const runnable = {
   // The rule `client()` applies (`bytes_unplaced`): a download is a Response, never parsed, paged or nested.
   [BYTES_PLACED]: (entry: Entry) => operations(entry).every(bytesPlaced),
   // The rule `client()` applies (`link_unplaced`): a link is read only from a download's JSON answer, then fetched bare.
-  [LINK_PLACED]: (entry: Entry) => operations(entry).every(linkPlaced),
+  [LINK_PLACED]: (entry: Entry) => operations(entry).every(op => linkPlaced(op, entry.http.xml)),
   // The rule `client()` applies (`multipart_unplaced`); a part's name is written into its header as it is.
   [MULTIPART_PLACED]: (entry: Entry) => operations(entry).every(op => multipartPlaced(op) && (op.multipart === undefined
     || Object.entries(op.params ?? {}).every(([name, param]) => param.in !== 'form' || headerName.safeParse(name.toLowerCase()).success))),
@@ -1399,6 +1399,7 @@ test.each<[Rule, Entry]>([
     [JSON_PLACED, { add: { method: 'POST', path: '/items', json: true, params: { file: { in: 'body', type: 'bytes' } } } }],
     [PLACED, { add: { method: 'POST', path: '/items', multipart: true, params: { file: { in: 'form', type: { inner: 'bytes' } } } } }],
   ] as const).map(([rule, operations]): [Rule, Entry] => [rule, { ...key, auth: [{ kind: 'key' }], fields: [secret], operations }]),
+  [LINK_PLACED, { ...key, auth: [{ kind: 'key' }], fields: [secret], http: { ...key.http, xml: true }, operations: { get: { path: '/items', result: 'bytes', link: 'url' } } }],
   ...([
     ["no `webhook.prefix` beside `webhook.part`", { kind: 'hmac', header: 'stripe-signature', part: 'v1', prefix: 'v1=' }],
     ["no `webhook.between` character in a `webhook.part` or `webhook.timestamp.part` name", { kind: 'hmac', header: 'paddle-signature', part: 'h;1', between: ';' }],
