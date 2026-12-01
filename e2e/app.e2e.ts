@@ -3,7 +3,7 @@
 // three refreshes at once, and the bridge. No answer of any case, and no value it keeps, holds a secret.
 import { once } from 'node:events';
 import { createServer, request as send, type ServerResponse } from 'node:http';
-import type { AddressInfo } from 'node:net';
+import { connect, type AddressInfo } from 'node:net';
 import { gzipSync } from 'node:zlib';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { defineProvider, signInWith } from '0-integrations/catalogue';
@@ -328,6 +328,32 @@ test('a start body past 2 KiB is 413, answered before the rest of it is sent, no
   answer.resume();
   outgoing.destroy();
   expect([answer.statusCode, app.added.length, world.seen.length]).toEqual([413, 0, 0]);
+});
+
+/** A POST from the app's own page for the kit's person, written by hand: `fetch` cannot send a header twice. */
+async function rawPost(app: App, path: string, lines: string[], body: string) {
+  const socket = connect(Number(new URL(app.url).port), '127.0.0.1').setEncoding('utf8');
+  socket.write([`POST ${path} HTTP/1.1`, 'host: 127.0.0.1', `origin: ${app.url}`, `${KIT_USER}: ${KIT_OWNER.tenantId}:${KIT_OWNER.ownerId}`, ...lines,
+    `content-length: ${String(Buffer.byteLength(body))}`, 'connection: close', '', body].join('\r\n'));
+  let answer = '';
+  for await (const chunk of socket) answer += chunk as string;
+  return [Number(answer.split(' ')[1]), /^set-cookie:/imu.test(answer)] as const;
+}
+
+test('through the bridge, a start whose Content-Type comes twice is 415, no cookie or pending start; with the form type once it starts', async () => {
+  const app = await open([shopify]);
+  const form = 'content-type: application/x-www-form-urlencoded; charset=utf-8';
+  expect([await rawPost(app, '/integrations/connect/shopify', [form, 'content-type: application/json'], 'shop=kit-shop'), app.added.length]).toEqual([[415, false], 0]);
+  expect([await rawPost(app, '/integrations/connect/shopify', [form], 'shop=kit-shop'), app.added.length, world.seen.length]).toEqual([[303, true], 1, 0]);
+});
+
+test('through the bridge, a key connect whose Content-Type comes twice is 415, nothing sent or saved; with JSON once it connects', async () => {
+  world.serve(fakeProvider(stored, { key: GOOD_KEY }));
+  const app = await open([stored]);
+  const json = 'content-type: application/json; charset=utf-8';
+  const body = JSON.stringify({ secret: { apiKey: GOOD_KEY } });
+  expect([await rawPost(app, '/integrations/connect/stored', [json, 'content-type: text/plain'], body), world.seen.length, await rowsOf(app)]).toEqual([[415, false], 0, 0]);
+  expect([await rawPost(app, '/integrations/connect/stored', [json], body), await rowsOf(app)]).toEqual([[201, false], 1]);
 });
 
 test('a form from another origin is 403 before the session is read, and a start posting JSON 415 form_required after it, nothing kept', async () => {
