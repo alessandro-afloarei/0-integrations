@@ -31,7 +31,7 @@ export function lockFrom(keys: Keys): WithLock {
     try {
       return await work();
     } finally {
-      await keys.take(`lock:${key}`, token).catch(() => null);
+      try { await keys.take(`lock:${key}`, token); } catch { /* the lease ends at its time */ }
     }
   };
 }

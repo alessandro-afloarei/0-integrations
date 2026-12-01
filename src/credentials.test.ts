@@ -58,8 +58,8 @@ test('openLock lets both in', async () => {
   expect(await first).toBe('first');
 });
 
-/** Keys over a Map, every call recorded; `fail` makes that method throw. */
-function recordedKeys(fail?: 'add' | 'take') {
+/** Keys over a Map, every call recorded; `fail` makes `add` throw. */
+function recordedKeys(fail?: 'add') {
   const kept = new Map<string, string>();
   const calls: unknown[][] = [];
   const keys: Keys = {
@@ -72,7 +72,6 @@ function recordedKeys(fail?: 'add' | 'take') {
     },
     take(key, value) {
       calls.push(['take', key, value]);
-      if (fail === 'take') return Promise.reject(new Error('take failed'));
       const found = kept.get(key);
       if (found === undefined || (value !== undefined && found !== value)) return Promise.resolve(null);
       kept.delete(key);
@@ -110,11 +109,16 @@ test('lockFrom rethrows the work\'s error and releases the lease', async () => {
   expect(kept.size).toBe(0);
 });
 
-test('a release that throws keeps the work\'s result and the work\'s error', async () => {
-  const { keys, kept } = recordedKeys('take');
+const thenable = { then: (_: unknown, reject: (error: Error) => void) => { reject(new Error('take failed')); } };
+test.each<[string, Keys['take']]>([
+  ['throws at once', () => { throw new Error('take threw'); }],
+  ['rejects', () => Promise.reject(new Error('take rejected'))],
+  ['answers a thenable with no catch', () => thenable as unknown as Promise<null>],
+])('a release that %s keeps the work\'s result and the work\'s own error', async (_name, take) => {
+  const keys: Keys = { add: () => Promise.resolve(true), take };
   expect(await lockFrom(keys)('k', 30, () => Promise.resolve('done'))).toBe('done');
-  kept.clear();
-  await expect(lockFrom(keys)('k', 30, () => Promise.reject(new Error('work failed')))).rejects.toThrow('work failed');
+  const failure = new GrantRevoked();
+  expect(await lockFrom(keys)('k', 30, () => Promise.reject(failure)).catch((error: unknown) => error)).toBe(failure);
 });
 
 test('an add that throws rejects with its error, the work not run', async () => {
