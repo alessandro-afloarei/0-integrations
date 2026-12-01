@@ -282,6 +282,24 @@ describe('the providers and connections routes', () => {
     expect([await t.store.connections.get(connection), t.revokeFailures.length, t.revokeFailures[0] instanceof ProviderHttpError]).toEqual([null, 1, true]);
   });
 
+  test('a DELETE whose grant cannot be read is thrown, the same object: nothing revoked, reported or removed', async () => {
+    const t = setup([linear], fakeProvider(linear, { key: KEY, client: CLIENT }));
+    const connection = await t.keepGrant(ALICE, { accessToken: KEY, refreshToken: 'kit-refresh', expiresAt: null });
+    const down = new Error('store down');
+    vi.spyOn(t.store.connections, 'read').mockRejectedValue(down);
+    await expect(t.send('DELETE', `/connections/${connection}`)).rejects.toBe(down);
+    expect([t.calls.length, t.revokeFailures.length, (await t.store.connections.get(connection))?.id]).toEqual([0, 0, connection]);
+  });
+
+  test('a hook that throws as a revoke fails has its own error thrown, the row kept', async () => {
+    const hook = new TypeError('report_failed');
+    const t = setup([linear], [{ url: /\/oauth\/revoke$/u, respond: () => new Response(null, { status: 500 }) }, ...fakeProvider(linear, { key: KEY, client: CLIENT })],
+      { onRevokeFailed: () => { throw hook; } });
+    const connection = await t.keepGrant(ALICE, { accessToken: KEY, refreshToken: 'kit-refresh', expiresAt: null });
+    await expect(t.send('DELETE', `/connections/${connection}`)).rejects.toBe(hook);
+    expect((await t.store.connections.get(connection))?.id).toBe(connection);
+  });
+
   test('a disconnect whose remove failed is resumable: the second removes the row, its failed revoke reported and never blocking', async () => {
     let revokes = 0;
     // The grant revoked by the first; a provider refusing the second revoke of it.
@@ -418,7 +436,7 @@ describe('the OAuth 2 start and callback', () => {
     return { ...t, memory, added, exchanges, rows };
   }
   /** A start and the consent the provider plays: the callback's path under the base, its state and the state cookie. */
-  async function begin(t: ReturnType<typeof oauthApp>, id = 'linear') {
+  async function begin(t: Pick<ReturnType<typeof setup>, 'send' | 'fetch'>, id = 'linear') {
     const start = await t.send('POST', `/connect/${id}`);
     const back = (await t.fetch(start.headers.get('location') ?? '', { redirect: 'manual' })).headers.get('location') ?? '';
     return { back: back.slice(BASE.length), state: new URL(back).searchParams.get('state') ?? '', cookie: start.headers.get('set-cookie')?.split(';')[0] ?? '' };
@@ -465,15 +483,51 @@ describe('the OAuth 2 start and callback', () => {
     await expect(vault.open(tenantId, 'connect:kit-other-state', sealed)).rejects.toThrow(SecretUnavailable);
   });
 
-  test('a connect in flight moved under another state does not open: a mismatch, nothing sent', async () => {
+  test('a connect in flight moved under another state does not open: the vault refuses it, nothing sent', async () => {
     const t = oauthApp();
     const a = await begin(t);
     const b = await begin(t);
     const value = await t.memory.take(`connect:${a.state}`) ?? '';
     await t.memory.take(`connect:${b.state}`);
     await t.memory.add(`connect:${b.state}`, value, 600);
-    expect(landing(await t.send('GET', b.back, { origin: null, cookie: b.cookie }))).toEqual([303, `${ORIGIN}/settings?error=state_mismatch`, CLEAR]);
+    // Only the keys store's own contents moved can do this: the vault's refusal is the app's to see.
+    await expect(t.send('GET', b.back, { origin: null, cookie: b.cookie })).rejects.toThrow(SecretUnavailable);
     expect([t.exchanges(), await t.rows()]).toEqual([0, 0]);
+  });
+
+  test('a kept value that is no JSON is a mismatch, nothing sent', async () => {
+    const t = oauthApp();
+    const { back, cookie, state } = await begin(t);
+    await t.memory.take(`connect:${state}`);
+    await t.memory.add(`connect:${state}`, '{not json', 600);
+    expect(landing(await t.send('GET', back, { origin: null, cookie }))).toEqual([303, `${ORIGIN}/settings?error=state_mismatch`, CLEAR]);
+    expect([t.exchanges(), await t.rows()]).toEqual([0, 0]);
+  });
+
+  test('a tenant-key store failing as the callback opens the connect in flight is thrown, the same object, no landing answered', async () => {
+    const t = oauthApp();
+    const { back, cookie } = await begin(t);
+    // Another instance: its vault has no tenant key cached, so it reads the store.
+    const other = integrations({ entries: [linear, github], baseUrl: BASE, store: t.store, keys: t.memory, keySource: t.source, user: t.user,
+      returnTo: '/settings', onRevokeFailed: () => undefined, oauth: { linear: { client: CLIENT }, github: { client: CLIENT } }, fetch: t.fetch });
+    const error = new SyntaxError('store: decoder failed');
+    vi.spyOn(t.store.tenantKeys, 'read').mockRejectedValue(error);
+    await expect(other.handler(new Request(BASE + back, { headers: { cookie } }))).rejects.toBe(error);
+    expect(t.exchanges()).toBe(0);
+  });
+
+  test('a failed sign-in whose revoke fails reports it once and lands on the refusal; a hook that throws has its own error thrown', async () => {
+    const failing = [{ url: /\/graphql$/u, respond: () => new Response(null, { status: 401 }) }, { url: /\/oauth\/revoke$/u, respond: () => new Response(null, { status: 500 }) }];
+    const reported: unknown[] = [];
+    const t = setup([linear], [...failing, ...fakeProvider(linear, { key: KEY, client: CLIENT })], { onRevokeFailed: error => { reported.push(error); } });
+    const { back, cookie } = await begin(t);
+    expect(landing(await t.send('GET', back, { origin: null, cookie }))).toEqual([303, `${ORIGIN}/settings?error=rejected`, CLEAR]);
+    expect([reported.length, reported[0] instanceof ProviderHttpError]).toEqual([1, true]);
+    // The hook's own error, shaped as a provider's: the app's, never answered as the provider's.
+    const hook = new ProviderHttpError('rate_limited', 429);
+    const h = setup([linear], [...failing, ...fakeProvider(linear, { key: KEY, client: CLIENT })], { onRevokeFailed: () => { throw hook; } });
+    const again = await begin(h);
+    await expect(h.send('GET', again.back, { origin: null, cookie: again.cookie })).rejects.toBe(hook);
   });
 
   test('the callback connects for the starter, clears the cookie and lands on returnTo; replayed, it is a mismatch', async () => {

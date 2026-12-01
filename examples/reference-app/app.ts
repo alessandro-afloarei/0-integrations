@@ -7,6 +7,12 @@ import { errorResponse, integrations, type IntegrationsConfig } from '0-integrat
 import { readCappedBody } from '0-integrations/webhooks';
 
 type Listener = (req: IncomingMessage, res: ServerResponse) => void;
+/** Every record of a paged operation, as one list. */
+async function every(records: AsyncIterable<unknown>): Promise<unknown[]> {
+  const list: unknown[] = [];
+  for await (const record of records) list.push(record);
+  return list;
+}
 const refused = (status: number, error: string) => Response.json({ error }, { status, headers: { 'cache-control': 'no-store' } });
 
 /** A Web handler as a Node request listener. The URL is the app's own origin with the request's path, never its `Host`,
@@ -60,20 +66,18 @@ export function referenceApp(config: IntegrationsConfig, onError: (error: unknow
       if (type === 'bytes' && typeof given[name] === 'string') given[name] = new Blob([Buffer.from(given[name], 'base64')], { type: 'application/octet-stream' });
     }
     const method = op.split('.').reduce<unknown>((at, name) => (at as Record<string, unknown>)[name], api) as (args: unknown) => unknown;
+    let result: unknown;
     try {
-      if (declared.result === 'bytes') {
-        const download = await method(given) as Response | null;
-        if (download === null) return refused(404, 'not_found');
-        // A body the platform decoded keeps the provider's length, which counts the encoded bytes: sent chunked instead.
-        const length = (download.headers.get('content-encoding') ?? 'identity') === 'identity' ? download.headers.get('content-length') : null;
-        return new Response(download.body, { headers: { 'content-type': download.headers.get('content-type') ?? 'application/octet-stream',
-          ...length !== null && { 'content-length': length } } });
-      }
-      if (declared.paging === undefined) return Response.json(await method(given));
-      const records: unknown[] = []; // a paged operation answers every record as one list
-      for await (const record of method(given) as AsyncIterable<unknown>) records.push(record);
-      return Response.json(records);
+      // The operation's call alone: the store was read by `open`, above, so its errors are thrown, never answered.
+      result = declared.paging === undefined ? await method(given) : await every(method(given) as AsyncIterable<unknown>);
     } catch (error) { return errorResponse(error); }
+    if (declared.result !== 'bytes') return Response.json(result);
+    const download = result as Response | null;
+    if (download === null) return refused(404, 'not_found');
+    // A body the platform decoded keeps the provider's length, which counts the encoded bytes: sent chunked instead.
+    const length = (download.headers.get('content-encoding') ?? 'identity') === 'identity' ? download.headers.get('content-length') : null;
+    return new Response(download.body, { headers: { 'content-type': download.headers.get('content-type') ?? 'application/octet-stream',
+      ...length !== null && { 'content-length': length } } });
   }
 
   return bridge(origin, request => {

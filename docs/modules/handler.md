@@ -87,10 +87,11 @@ provider's own text.
 
 `errorResponse(error)`, also exported for the app's own routes, answers a `ProviderHttpError` by its code: `rejected`
 401, `rate_limited` 429 (with `retry-after` in seconds when the provider stated a wait), `not_found` 404, any other 502.
-A `TypeError` whose message is one of the library's codes is 400. It throws anything else. The handler answers this
-way only what the library call a route makes refuses (the OAuth 2 start, the key connect's sign-in); an error of the
-app's store, its keys, `user`, `onDelivery` or `onRevokeFailed`, whatever its message, and a bug, reach the app's
-error handling and are never answered as if they were fine.
+A `TypeError` whose message is one of the library's codes is 400. It throws anything else. The handler answers only
+the refusal of the one library call a route makes (the OAuth 2 start, the key connect's sign-in, the callback's
+exchange, the revoke); an error of the app's store, its keys, the vault, `user`, `onDelivery` or `onRevokeFailed`,
+whatever its message, and a bug, reach the app's error handling as the same object and are never answered as if they
+were fine.
 
 ## What keeps a connect safe
 
@@ -102,8 +103,8 @@ error handling and are never answered as if they were fine.
   `connect:<state>` for ten minutes. The verifier never reaches the browser.
 - **The callback's order.** It reads the state from the query, or from the posted form for an entry whose provider
   posts its callback. It takes `connect:<state>` before anything else, so every outcome spends the state; a state not
-  of the shape the start draws (43 base64url characters) is a mismatch with nothing looked up. Then the kept
-  entry must be the route's and the cookie must hold the state, else `state_mismatch`. A session, when there is one,
+  of the shape the start draws (43 base64url characters) is a mismatch with nothing looked up, and so is a kept value
+  that is no JSON; a kept connect the vault cannot open is thrown. Then the kept entry must be the route's and the cookie must hold the state, else `state_mismatch`. A session, when there is one,
   must be the starter's, else `user_mismatch`. A provider's refusal (no `code`) is `denied`. Only then is the code
   exchanged, and the connection saved for the person who started it.
 - **The state cookie.** Behind https it is `__Host-integrations-connect=<state>; Secure; HttpOnly; Path=/;
@@ -143,15 +144,19 @@ connection is never used with another sign-in's rules (`sign_in_unknown` when th
 under the lock built from `keys`, and saved by compare-and-swap.
 
 A client asks for its token once and keeps it for its life, asking again only when the provider refuses it. **Open per
-request or job, never once for the process**: each `open` reads the connection again. A `token` entry's token source
+request or job, never once for the process**: each `open` reads the connection again, and a key connection's key
+with it, so a call never reads the store for a key. A `token` entry's token source
 is kept for each connection while its secret's version holds, so opening per request asks the provider for one token
 (for Metabase, one session), not one per `open`; a reconnect moves the version and gets a new one. That source holds
 the opened secret in the process's memory while it lives, or until `disconnect` there.
 
 `disconnect(connectionId, owner)` answers false, reading and sending nothing, when the connection is missing or another
-person's. For an OAuth 2 connection whose entry declares a revoke it revokes the grant; a failure goes to
-`onRevokeFailed` and never stops the delete. It then deletes the connection and answers whether it did. A delete the
-store fails is thrown to the app; `disconnect` again finishes it, a second revoke's failure going to `onRevokeFailed`. A provider that returns
+person's. For an OAuth 2 connection whose entry declares a revoke it reads the grant, then revokes it: a failed read is
+thrown, revoking and deleting nothing; the revoke's own failure goes to `onRevokeFailed` and never stops the delete, and
+what `onRevokeFailed` throws is thrown. It then deletes the connection and answers whether it did. Like `open`, it
+throws `provider_unknown` or `sign_in_unknown` for an OAuth 2 connection whose entry is no longer configured for that
+sign-in. A delete the store fails is thrown to the app; `disconnect` again finishes it, a second revoke's failure going
+to `onRevokeFailed`. A provider that returns
 one grant for every connect to the same account (an entry marked `reusesGrant`, HubSpot among them) ends every
 connection to that account when one is disconnected: the person who disconnects expects the grant gone.
 

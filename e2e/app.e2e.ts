@@ -5,7 +5,7 @@ import { once } from 'node:events';
 import { createServer, request as send, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { gzipSync } from 'node:zlib';
-import { afterEach, beforeEach, expect, test } from 'vitest';
+import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { defineProvider, signInWith } from '0-integrations/catalogue';
 import { gitlab } from '0-integrations/catalogue/gitlab';
 import { linear } from '0-integrations/catalogue/linear';
@@ -312,6 +312,21 @@ test('the call route reaches declared operations only, for the connection\'s own
     await app.send('POST', '/integrations/connect/linear', '{not json'), await app.send('POST', `/calls/linear/${connection}/issues.get`, '{not json')];
   expect(await Promise.all(answers.map(async answer => [answer.status, await answer.json()]))).toEqual([[413, { error: 'body_too_large' }],
     [413, { error: 'body_too_large' }], [400, { error: 'invalid_json' }], [400, { error: 'invalid_json' }]]);
+});
+
+test("the call route answers the operation's own refusals alone: the store failing, whatever its error's text, is the app's 500", async () => {
+  world.serve(fakeProvider(linearKey, { key: GOOD_KEY }));
+  const app = await open([linearKey]);
+  const { connection = '' } = await outcome(await app.send('POST', '/integrations/connect/linear', { secret: { apiKey: GOOD_KEY } }));
+  const get = linear.operations['issues.get'];
+  const before = world.seen.length;
+  // A store's own error shaped like one of the library's codes: answered, its text would reach the browser.
+  const down = new TypeError('store_down: row 7');
+  vi.spyOn(app.store.connections, 'read').mockRejectedValueOnce(down);
+  const failed = await app.send('POST', `/calls/linear/${connection}/issues.get`, sampleArgs(get));
+  expect([failed.status, await failed.text(), app.errors.length, world.seen.length]).toEqual([500, '', 1, before]);
+  expect(app.errors[0]).toBe(down);
+  expect((await app.send('POST', `/calls/linear/${connection}/issues.get`, sampleArgs(get))).status).toBe(200);
 });
 
 test("the call route acts with a person's connection only from the app's own page: any other origin is 403, before the session is read or anything sent", async () => {

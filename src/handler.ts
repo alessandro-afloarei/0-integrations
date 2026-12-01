@@ -51,6 +51,8 @@ const WEEK_SECONDS = 7 * 24 * 60 * 60;
 const LEASE_SECONDS = 5 * 60;
 /** A connect in flight, sealed under its starter's tenant as `connect:<state>`. */
 type Pending = { provider: string; ownerId: string; codeVerifier: string | undefined; values: Record<string, string> };
+/** What `connect:<state>` holds: the tenant it is sealed under, and the sealed connect. */
+type Kept = Partial<{ tenantId: string; sealed: Sealed }>;
 
 const answer = (status: number, body?: unknown, headers: Record<string, string> = {}) => new Response(
   body === undefined ? null : JSON.stringify(body),
@@ -111,6 +113,11 @@ export function integrations(config: IntegrationsConfig): Integrations {
   /** A token connection's token source by connection id, kept while its secret's version holds, so an app that opens per
    * request asks for one token, not one per open; a reconnect moves the version and gets a new one. */
   const sources = new Map<string, { version: number; token: (rejected?: string) => Promise<string> }>();
+  const configuredEntry = (id: string) => {
+    const entry = byId.get(id);
+    if (!entry) throw new TypeError(`provider_unknown: ${id}`);
+    return entry;
+  };
   /** The connection, when it is that owner's. */
   const owned = async (id: string, owner: Owner) => {
     const row = await connections.get(id);
@@ -134,11 +141,11 @@ export function integrations(config: IntegrationsConfig): Integrations {
   /** An OAuth 2 start: the connect in flight sealed, kept ten minutes under a random state, the state bound to this browser. */
   async function start(owner: Owner, entry: Entry): Promise<Response> {
     const state = base64url(crypto.getRandomValues(new Uint8Array(32)));
+    const { clientId } = clientOf(entry.id);
     let begun: { url: string; codeVerifier?: string; values: Record<string, string> };
     try {
-      begun = await startConnect(entry, { clientId: clientOf(entry.id).clientId, redirectUri: redirectUri(entry.id), state,
-        values: oauth[entry.id]?.values ?? {} }) as typeof begun;
-    } catch (error) { return errorResponse(error); } // the library's refusal alone: the store's and the keys' are thrown
+      begun = await startConnect(entry, { clientId, redirectUri: redirectUri(entry.id), state, values: oauth[entry.id]?.values ?? {} }) as typeof begun;
+    } catch (error) { return errorResponse(error); }
     const sealed = await vault.seal(owner.tenantId, `connect:${state}`,
       { provider: entry.id, ownerId: owner.ownerId, codeVerifier: begun.codeVerifier, values: begun.values } satisfies Pending);
     await keys.add(`connect:${state}`, JSON.stringify({ tenantId: owner.tenantId, sealed }), 600);
@@ -155,11 +162,10 @@ export function integrations(config: IntegrationsConfig): Integrations {
     const state = params.get('state') ?? '';
     // Taken first, so every outcome spends it; only a state of the shape the start draws (32 bytes, base64url) is looked up.
     const kept = /^[\w-]{43}$/u.test(state) ? await keys.take(`connect:${state}`) : null;
-    let pending: (Pending & { tenantId: string }) | null = null;
-    try {
-      const { tenantId, sealed } = JSON.parse(kept ?? '{}') as Partial<{ tenantId: string; sealed: Sealed }>;
-      if (tenantId !== undefined && sealed !== undefined) pending = { ...await vault.open(tenantId, `connect:${state}`, sealed) as Pending, tenantId };
-    } catch (error) { if (!(error instanceof SyntaxError || error instanceof SecretUnavailable)) throw error; }
+    let record: Kept | null = null;
+    try { record = JSON.parse(kept ?? 'null') as Kept | null; } catch { /* not the start's record: a mismatch */ }
+    const pending = record?.tenantId === undefined || record.sealed === undefined ? null
+      : { ...await vault.open(record.tenantId, `connect:${state}`, record.sealed) as Pending, tenantId: record.tenantId };
     const land = (outcome: 'connected' | 'error', value: string) => {
       const to = new URL(returnTo, origin);
       to.searchParams.set(outcome, value);
@@ -171,15 +177,17 @@ export function integrations(config: IntegrationsConfig): Integrations {
     if (session && (session.tenantId !== owner.tenantId || session.ownerId !== owner.ownerId)) return land('error', 'user_mismatch');
     const code = params.get('code');
     if (!code) return land('error', 'denied'); // the provider's refusal: its text is never repeated
-    let done: Connected;
+    const client = clientOf(entry.id);
+    const failedRevokes: unknown[] = []; // the app's hook is called after the try: what it throws is its own
+    let done: Connected | { refused: unknown };
     try {
-      done = await finishConnect(entry, { client: clientOf(entry.id), code, redirectUri: redirectUri(entry.id), codeVerifier: pending.codeVerifier,
-        values: pending.values, callback: params, onRevokeFailed, ...options(entry.id) });
-    } catch (error) {
-      if (error instanceof ProviderHttpError) return land('error', error.code);
-      throw error;
-    }
-    return land('connected', await save(owner, entry, done));
+      done = await finishConnect(entry, { client, code, redirectUri: redirectUri(entry.id), codeVerifier: pending.codeVerifier,
+        values: pending.values, callback: params, onRevokeFailed: error => { failedRevokes.push(error); }, ...options(entry.id) });
+    } catch (error) { done = { refused: error }; }
+    for (const error of failedRevokes) onRevokeFailed(error);
+    if (!('refused' in done)) return land('connected', await save(owner, entry, done));
+    if (done.refused instanceof ProviderHttpError) return land('error', done.refused.code);
+    throw done.refused;
   }
 
   /** A provider's delivery, verified over the bytes received before any id is read. Each id (hashed: a key of one length,
@@ -237,13 +245,12 @@ export function integrations(config: IntegrationsConfig): Integrations {
     try {
       done = await finishConnect(entry, { secret: isRecord(body.secret) ? body.secret : {}, values: isRecord(body.values) ? body.values : {},
         ...options(entry.id) } as Parameters<typeof finishConnect<Entry>>[1]);
-    } catch (error) { return errorResponse(error); } // the library's refusal alone: the store's is thrown
+    } catch (error) { return errorResponse(error); }
     return answer(201, { connection: await save(owner, entry, done), account: done.account });
   }
 
   async function open<const E extends Entry>(entry: E, connectionId: string, owner: Owner): Promise<Client<E> | null> {
-    const configured = byId.get(entry.id);
-    if (!configured) throw new TypeError(`provider_unknown: ${entry.id}`);
+    const configured = configuredEntry(entry.id);
     const row = await owned(connectionId, owner);
     if (row?.provider !== entry.id) return null;
     const provider: Entry = signInWith(configured, row.kind);
@@ -262,30 +269,25 @@ export function integrations(config: IntegrationsConfig): Integrations {
       sources.set(connectionId, { version, token });
       return client(provider, { token, values, ...options(entry.id) }) as unknown as Client<E>;
     }
-    // A key's secret is opened on each call, its first secret field by name.
-    const field = provider.fields?.find(each => each.secret)?.name ?? '';
-    const token = async () => {
-      const key = ((await readSecret(stored)).value as Record<string, unknown>)[field];
-      if (typeof key !== 'string' || key === '') throw new SecretUnavailable();
-      return key;
-    };
-    return client(provider, { token, values, ...options(entry.id) }) as unknown as Client<E>;
+    // A key, its first secret field by name, read here: the store is read by `open`, not inside an operation's call.
+    const key = ((await readSecret(stored)).value as Record<string, unknown>)[provider.fields?.find(each => each.secret)?.name ?? ''];
+    if (typeof key !== 'string' || key === '') throw new SecretUnavailable();
+    return client(provider, { token: () => Promise.resolve(key), values, ...options(entry.id) }) as unknown as Client<E>;
   }
 
   async function disconnect(connectionId: string, owner: Owner): Promise<boolean> {
     const row = await owned(connectionId, owner);
     if (!row) return false;
     sources.delete(connectionId);
-    if (row.kind === 'oauth2') {
-      try {
-        const configured = byId.get(row.provider);
-        if (!configured) throw new TypeError(`provider_unknown: ${row.provider}`);
-        const provider: Entry = signInWith(configured, 'oauth2');
-        if (provider.revoke !== undefined) {
-          const grant = (await readSecret({ connectionId, secrets: connections, vault })).value as Grant;
-          await revokeGrant(provider, { ...grant, client: clientOf(row.provider), values: row.values, ...options(row.provider) });
-        }
-      } catch (error) { onRevokeFailed(error); }
+    const provider: Entry | null = row.kind === 'oauth2' ? signInWith(configuredEntry(row.provider), 'oauth2') : null;
+    if (provider?.revoke !== undefined) {
+      // Read before the revoke: a failed read throws, revoking and removing nothing. Only the revoke's own failure is
+      // reported, by the app's hook called outside the try, and never stops the delete.
+      const grant = (await readSecret({ connectionId, secrets: connections, vault })).value as Grant;
+      const client = clientOf(row.provider);
+      let failed: { error: unknown } | null = null;
+      try { await revokeGrant(provider, { ...grant, client, values: row.values, ...options(row.provider) }); } catch (error) { failed = { error }; }
+      if (failed) onRevokeFailed(failed.error);
     }
     return connections.remove(connectionId, owner.tenantId, owner.ownerId);
   }
