@@ -150,7 +150,8 @@ the opened secret in the process's memory while it lives, or until `disconnect` 
 
 `disconnect(connectionId, owner)` answers false, reading and sending nothing, when the connection is missing or another
 person's. For an OAuth 2 connection whose entry declares a revoke it revokes the grant; a failure goes to
-`onRevokeFailed` and never stops the delete. It then deletes the connection and answers whether it did. A provider that returns
+`onRevokeFailed` and never stops the delete. It then deletes the connection and answers whether it did. A delete the
+store fails is thrown to the app; `disconnect` again finishes it, a second revoke's failure going to `onRevokeFailed`. A provider that returns
 one grant for every connect to the same account (an entry marked `reusesGrant`, HubSpot among them) ends every
 connection to that account when one is disconnected: the person who disconnects expects the grant gone.
 

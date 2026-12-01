@@ -279,6 +279,20 @@ describe('the providers and connections routes', () => {
     expect([await t.store.connections.get(connection), t.revokeFailures.length, t.revokeFailures[0] instanceof ProviderHttpError]).toEqual([null, 1, true]);
   });
 
+  test('a disconnect whose remove failed is resumable: the second removes the row, its failed revoke reported and never blocking', async () => {
+    let revokes = 0;
+    // The grant revoked by the first; a provider refusing the second revoke of it.
+    const revoke = { url: /\/oauth\/revoke$/u, respond: () => { revokes += 1; return new Response(null, { status: revokes === 1 ? 200 : 400 }); } };
+    const t = setup([linear], [revoke, ...fakeProvider(linear, { key: KEY, client: CLIENT })]);
+    const connection = await t.keepGrant(ALICE, { accessToken: KEY, refreshToken: 'kit-refresh', expiresAt: null });
+    const down = new Error('store down');
+    vi.spyOn(t.store.connections, 'remove').mockRejectedValueOnce(down);
+    await expect(t.app.disconnect(connection, ALICE)).rejects.toBe(down);
+    expect([revokes, t.revokeFailures.length, (await t.store.connections.get(connection))?.id]).toEqual([1, 0, connection]);
+    expect(await t.app.disconnect(connection, ALICE)).toBe(true);
+    expect([revokes, t.revokeFailures.length, t.revokeFailures[0] instanceof ProviderHttpError, await t.store.connections.get(connection)]).toEqual([2, 1, true, null]);
+  });
+
   test('an unknown path, method or entry is 404 route_unknown', async () => {
     const t = setup([linearKey]);
     for (const [method, path] of [['GET', '/nothing'], ['POST', '/providers'], ['GET', '/connect/linear'], ['GET', '/providers/'],
