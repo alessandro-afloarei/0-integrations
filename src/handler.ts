@@ -113,19 +113,16 @@ export function integrations(config: IntegrationsConfig): Integrations {
   /** A token connection's token source by connection id, kept while its secret's version holds, so an app that opens per
    * request asks for one token, not one per open; a reconnect moves the version and gets a new one. */
   const sources = new Map<string, { version: number; token: (rejected?: string) => Promise<string> }>();
-  const configuredEntry = (id: string) => {
-    const entry = byId.get(id);
-    if (!entry) throw new TypeError(`provider_unknown: ${id}`);
-    return entry;
-  };
+  const configuredEntry = (id: string) => { const entry = byId.get(id); if (entry) return entry; throw new TypeError(`provider_unknown: ${id}`); };
+  /** The person signed in as their two ids, each read once: nothing else of the app's session, and no later read. */
+  const signedIn = (request: Request) => user(request).then(session => session && { tenantId: session.tenantId, ownerId: session.ownerId });
   /** The connection, when it is that owner's. */
   const owned = async (id: string, owner: Owner) => {
     const row = await connections.get(id);
     return row?.tenantId === owner.tenantId && row.ownerId === owner.ownerId ? row : null;
   };
 
-  /** Keeps a finished sign-in for its owner; a second connect of the same account, kind and values keeps the first id. The
-   * owner's two ids are read by name: nothing else of the app's session object reaches a row. */
+  /** Keeps a finished sign-in for its owner; a second connect of the same account, kind and values keeps the first id. */
   async function save(owner: Owner, entry: Entry, done: Connected, retry = true): Promise<string> {
     const { secret, values, account } = done;
     const id = crypto.randomUUID();
@@ -173,7 +170,7 @@ export function integrations(config: IntegrationsConfig): Integrations {
     };
     if (pending?.provider !== entry.id || !request.headers.get('cookie')?.split(/;\s*/u).includes(`${cookieName}=${state}`)) return land('error', 'state_mismatch');
     const owner = { tenantId: pending.tenantId, ownerId: pending.ownerId };
-    const session = await user(request); // none on a form post's cross-site request: the cookie and the state bind it
+    const session = await signedIn(request); // none on a form post's cross-site request: the cookie and the state bind it
     if (session && (session.tenantId !== owner.tenantId || session.ownerId !== owner.ownerId)) return land('error', 'user_mismatch');
     const code = params.get('code');
     if (!code) return land('error', 'denied'); // the provider's refusal: its text is never repeated
@@ -262,7 +259,7 @@ export function integrations(config: IntegrationsConfig): Integrations {
       const { value, version } = await readSecret(stored);
       const kept = sources.get(connectionId);
       const token = kept?.version === version ? kept.token : tokenSource(provider, { secret: value as Record<string, string>, values, ...options(entry.id) });
-      sources.set(connectionId, { version, token });
+      if (!kept || kept.version <= version) sources.set(connectionId, { version, token }); // a late older read keeps the newer
       return client(provider, { token, values, ...options(entry.id) }) as unknown as Client<E>;
     }
     // A key, its first secret field by name, read here: the store is read by `open`, not inside an operation's call.
@@ -308,7 +305,7 @@ export function integrations(config: IntegrationsConfig): Integrations {
     // A key connect takes JSON alone, which no other site's form can send.
     if (route === 'connect' && entry?.auth[0].kind !== 'oauth2'
       && request.headers.get('content-type')?.split(';')[0]?.trim().toLowerCase() !== 'application/json') return answer(415, { error: 'json_required' });
-    const owner = await user(request);
+    const owner = await signedIn(request);
     if (!owner) return answer(401, { error: 'unauthenticated' });
     if (route === 'providers') {
       return answer(200, [...byId.values()].map(({ id: provider, name, categories = [], fields = [], auth: [{ kind }] }) =>

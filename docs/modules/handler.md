@@ -55,7 +55,7 @@ not installed here, so the Next.js line is checked only as TypeScript. A plain N
 | `store` | `ConnectionStore` | yes | The connections and the vault's tenant keys ([your own store](#your-own-store)). | |
 | `keys` | `Keys` | yes | Keys that expire, each taken once: the connects in flight, the delivery ids seen and the refresh lock ([credentials](credentials.md)). | |
 | `keySource` | `KeySource` | yes | The key-encryption keys the vault seals with ([vault](vault.md)). Connections sealed in format 1 are still read. | `key_format_unsupported`, unless it writes format 2, which binds a connect in flight to its state |
-| `user` | `(request: Request) => Promise<Owner \| null>` | yes | The app's own session: `{ tenantId, ownerId }`, or null when nobody is signed in. Only those two fields are read, so a session object with more passes as it is. Asked on every request that needs a person, never cached. | |
+| `user` | `(request: Request) => Promise<Owner \| null>` | yes | The app's own session: `{ tenantId, ownerId }`, or null when nobody is signed in. Only those two fields are read, each once, so a session object with more passes as it is. Asked on every request that needs a person, never cached. | |
 | `returnTo` | `string` | yes | The app's page a connect lands on, a path on `baseUrl`'s origin. Its own query is kept. | `return_to_invalid`, unless it starts with `/` and stays on that origin (`//evil.test` and `/\evil.test` are refused) |
 | `onRevokeFailed` | `(error: unknown) => void` | yes | Hears a revoke that failed: the cleanup of a connect that failed after the grant, and `disconnect`'s. | |
 | `oauth` | by entry id: `{ client: OAuthClient; values?: Record<string, string> }` | for each OAuth 2 entry | The app's OAuth client, and the plain values it was registered for (a host). | `oauth_client_missing: <id>` |
@@ -150,7 +150,8 @@ A client asks for its token once and keeps it for its life, asking again only wh
 request or job, never once for the process**: each `open` reads the connection again, and a key connection's key
 with it, so a call never reads the store for a key. A `token` entry's token source
 is kept for each connection while its secret's version holds, so opening per request asks the provider for one token
-(for Metabase, one session), not one per `open`; a reconnect moves the version and gets a new one. That source holds
+(for Metabase, one session), not one per `open`; a reconnect moves the version and gets a new one, and an older read
+that ends late never replaces it. That source holds
 the opened secret in the process's memory while it lives, or until `disconnect` there.
 
 `disconnect(connectionId, owner)` answers false, reading and sending nothing, when the connection is missing or another

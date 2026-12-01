@@ -1405,6 +1405,17 @@ test('checkConnectionStore passes on a store that normalizes base64 through byte
   })).resolves.toBeUndefined();
 });
 
+test('checkConnectionStore passes a store whose versions grow by uneven steps', async () => {
+  // Each version shown as its square (1, 4, 9 …): it always grows, by a different amount each time.
+  const base = memoryStore();
+  const { connections } = base;
+  const root = (shown: number) => (Number.isInteger(Math.sqrt(shown)) ? Math.sqrt(shown) : -1);
+  await expect(checkConnectionStore({ tenantKeys: base.tenantKeys, connections: { ...bound(connections),
+    insert: async row => { const kept = await connections.insert(row); return { ...kept, version: kept.version ** 2 }; },
+    read: async id => { const row = await connections.read(id); return row && { ...row, version: row.version ** 2 }; },
+    replace: (id, sealed, expected) => connections.replace(id, sealed, root(expected)) } })).resolves.toBeUndefined();
+});
+
 /** An object's methods bound to it, to spread into a store with one flaw. */
 function bound<T extends object>(target: T): T {
   return Object.fromEntries(Object.entries(target).map(([name, method]) => [name, (method as (...args: unknown[]) => unknown).bind(target)])) as T;

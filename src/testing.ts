@@ -919,7 +919,7 @@ export async function checkConnectionStore(store: ConnectionStore): Promise<void
       'an insert of a kept account changed its secret or its row');
     const raced = await Promise.all(['left', 'right'].map(text => connections.replace(first.id, sealed(text), moved.version)));
     const won = await connections.read(first.id);
-    ok(raced.filter(Boolean).length === 1 && won?.version === 2 * moved.version - answer.version && isDeepStrictEqual(won.sealed, sealed(raced[0] ? 'left' : 'right')),
+    ok(raced.filter(Boolean).length === 1 && won !== null && won.version > moved.version && isDeepStrictEqual(won.sealed, sealed(raced[0] ? 'left' : 'right')),
       'two replaces at one version both won, or the version or the secret is not the winner\'s');
     const loose = [connection({ accountKey: null, kind: 'oauth2', account: null }), connection({ accountKey: null, kind: 'token', account: null })];
     for (const row of loose) {

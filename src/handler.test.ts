@@ -222,6 +222,22 @@ describe('the key connect', () => {
     }
   });
 
+  test('the session\'s two ids are read once: a session whose ids change on each read connects and disconnects for its first answer', async () => {
+    /** A session whose each id answers Alice's on its first read and another's on every later one. */
+    const shifting = () => {
+      const reads = { tenantId: 0, ownerId: 0 };
+      const read = (name: keyof Owner, other: string) => { reads[name] += 1; return reads[name] === 1 ? ALICE[name] : other; };
+      return { get tenantId() { return read('tenantId', 'tenant-x'); }, get ownerId() { return read('ownerId', 'mallory'); } };
+    };
+    const t = setup([linearKey], fakeProvider(linearKey, { key: KEY }), { user: () => Promise.resolve(shifting()) });
+    const { connection } = await (await connectKey(t.send)).json() as { connection: string };
+    expect(await t.store.connections.get(connection)).toMatchObject(ALICE);
+    await (await t.app.open(linearKey, connection, ALICE))?.issues.get({ id: 'kit-1' });
+    expect(t.calls.at(-1)?.headers.authorization).toBe(KEY);
+    expect([(await t.send('GET', '/connections')).status, (await t.send('DELETE', `/connections/${connection}`)).status]).toEqual([200, 204]);
+    expect(await t.store.connections.get(connection)).toBeNull();
+  });
+
   test('the same account id on two typed hosts is two connections, each key sent to its own host alone', async () => {
     const hostA = { ...kitValues(gitlabKey), host: 'a.gitlab.kit.test' };
     const hostB = { ...kitValues(gitlabKey), host: 'b.gitlab.kit.test' };
@@ -409,6 +425,37 @@ describe('open and disconnect', () => {
     await call();
     expect(tokens() - before).toBe(2);
     expect(await t.app.open(zoominfo, connection, BOB)).toBeNull();
+  });
+
+  test('an older read of a token connection that ends late never replaces the newer source kept', async () => {
+    const values = kitValues(zoominfo);
+    const t = setup([zoominfo], fakeProvider(zoominfo, { key: KEY, values }));
+    const { connection } = await (await t.send('POST', '/connect/zoominfo', { body: { secret: { clientSecret: KEY }, values } })).json() as { connection: string };
+    const tokens = () => t.calls.filter(call => call.url.endsWith('/oauth/v1/token')).length;
+    const search = { data: { type: 'CompanySearch', attributes: {} } };
+    const call = async () => { await (await t.app.open(zoominfo, connection, ALICE))?.companies.search(search)[Symbol.asyncIterator]().next(); };
+    // The first open's read held until the secret is replaced and the new version opened.
+    const read = t.store.connections.read.bind(t.store.connections);
+    let release = () => {};
+    let entered = () => {};
+    const inside = new Promise<void>(resolve => { entered = resolve; });
+    vi.spyOn(t.store.connections, 'read').mockImplementationOnce(async id => {
+      const row = await read(id);
+      entered();
+      await new Promise<void>(resolve => { release = resolve; });
+      return row;
+    });
+    const stale = t.app.open(zoominfo, connection, ALICE);
+    await inside;
+    const vault = createVault({ tenantKeys: t.store.tenantKeys, keys: t.source });
+    const { version = 0 } = await read(connection) ?? {};
+    expect(await t.store.connections.replace(connection, await vault.seal(ALICE.tenantId, connection, { clientSecret: KEY }), version)).toBe(true);
+    await call();
+    const before = tokens();
+    release();
+    await stale;
+    await call();
+    expect(tokens()).toBe(before);
   });
 
   test('disconnect answers false for another owner, reading and sending nothing', async () => {
