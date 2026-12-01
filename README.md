@@ -49,7 +49,7 @@ export const app = integrations({
 });
 
 // Next.js, in app/api/integrations/[...all]/route.ts:
-export const GET = (request: Request) => app.handler(request), POST = GET, DELETE = GET;
+export const GET = app.handler, POST = app.handler, DELETE = app.handler;
 
 // In your own code, for the person signed in:
 const api = await app.open(linear, connectionId, owner); // a typed client, or null when it is not theirs

@@ -13,7 +13,8 @@ Nothing here is released yet.
   it; a delivery is verified over its raw bytes before its ids are claimed for five minutes, kept a week once
   `onDelivery` returns, and freed when it throws, its error thrown on, so the provider sends it again (a copy arriving
   meanwhile is answered 503 `delivery_in_progress`). `errorResponse` answers a
-  library error as its status and code alone. A `keySource` that does not write format 2 is refused
+  library error as its status and code alone. `handler`, `open` and `disconnect` are function properties, so
+  `export const GET = app.handler` mounts it. A `keySource` that does not write format 2 is refused
   (`key_format_unsupported`). See [handler](docs/modules/handler.md).
 - New: the `ConnectionStore` seam in `vault`, `{ connections, tenantKeys }`, with `Connection`, `NewConnection` and
   `Connections`: a `SecretStore` that also inserts (a reconnect of the same account answers the kept row), gets, lists

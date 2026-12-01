@@ -26,7 +26,7 @@ export const app = integrations({
 });
 
 // Next.js, in app/api/integrations/[...all]/route.ts:
-export const GET = (request: Request) => app.handler(request), POST = GET, DELETE = GET;
+export const GET = app.handler, POST = app.handler, DELETE = app.handler;
 
 // In your own code, for the person signed in:
 const api = await app.open(linear, connectionId, owner); // a typed client, or null when it is not theirs
@@ -187,7 +187,7 @@ export function bridge(origin: string, handle: (request: Request) => Promise<Res
 }
 ```
 
-Mount it with `createServer(bridge('https://app.example.com', request => app.handler(request), report))` from
+Mount it with `createServer(bridge('https://app.example.com', app.handler, report))` from
 `node:http`. The [reference app](../../examples/reference-app) adds its own call route beside the handler.
 
 ## Your own store

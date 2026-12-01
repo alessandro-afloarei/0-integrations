@@ -36,10 +36,11 @@ export type IntegrationsConfig = {
   /** None in production: the engine's own fetch, the address guard included. */
   fetch?: typeof fetch;
 };
+/** Function properties, so each can be passed on alone: `export const GET = app.handler`. */
 export type Integrations = {
-  handler(request: Request): Promise<Response>;
-  open<const E extends Entry>(entry: E, connectionId: string, owner: Owner): Promise<Client<E> | null>;
-  disconnect(connectionId: string, owner: Owner): Promise<boolean>;
+  handler: (request: Request) => Promise<Response>;
+  open: <const E extends Entry>(entry: E, connectionId: string, owner: Owner) => Promise<Client<E> | null>;
+  disconnect: (connectionId: string, owner: Owner) => Promise<boolean>;
 };
 
 const MAX_BODY_BYTES = 1024 * 1024;
