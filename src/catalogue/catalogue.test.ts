@@ -302,6 +302,8 @@ const lastKey = (path: ResultPath) => String(path.at(-1)).toLowerCase();
 const samePath = (a: ResultPath, b: ResultPath) => a.length === b.length && a.every((step, i) => step === b[i]);
 const holdsUnknown = (item: Shape): boolean => item === 'unknown'
   || (typeof item === 'object' && Object.values(item as Record<string, Shape>).some(holdsUnknown));
+/** Every operation's `result` an object or a list with no `'unknown'` in it: no part of an answer passes unread. */
+const structured = (entry: Entry) => operations(entry).every(op => typeof op.result === 'object' && !holdsUnknown(op.result));
 /** Whether every literal in a shape is reached through keys a caller cannot leave out (a list's elements pass through). */
 const guarded = (item: Shape): boolean => typeof item !== 'object' || Object.entries(item as Record<string, Shape>)
   .every(([name, inner]) => (name.endsWith('?') ? !literalIn(inner) : guarded(inner)));
@@ -390,6 +392,8 @@ const QUERY_FIRST = /^[\s,]*(?:#[^\n\r]*[\s,]*)*(?:query\b|\{)/u;
  * a HEAD, a POST declared `kind: 'read'`, or a GraphQL text that begins with a query. */
 const readOnly = (id: string, op: NonNullable<Entry['operations']>[string]) => isRead(op) && ['list', 'get', 'search'].includes(id.slice(id.lastIndexOf('.') + 1))
   && ('graphql' in op ? QUERY_FIRST.test(op.graphql) : ['GET', 'HEAD', 'POST'].includes(op.method ?? 'GET'));
+/** A read sent by GET or HEAD: every operation of an entry in a `marketing` half, but the links half's one create. */
+const getRead = (id: string, op: NonNullable<Entry['operations']>[string]) => readOnly(id, op) && !('graphql' in op) && ['GET', 'HEAD'].includes(op.method ?? 'GET');
 /** The `marketing` row's links and referral halves, their nouns and the words their rules read, in one place. An entry
  * whose first category is `marketing` is in a half when an operation names one of its own nouns; only then are its shared
  * nouns (a link tool's domains; a program's campaigns, groups and customers) read as the half's, so an audience entry's
@@ -415,9 +419,11 @@ const MARKETING = {
   hiddenAddress: ['signed', 'presigned', 'private', 'internal', 'download', 'upload'],
 };
 const nounOf = (id: string) => id.slice(0, id.lastIndexOf('.'));
+/** Whether an entry is in a half: its first category `marketing` and an operation naming one of the half's own nouns. */
+const halfEntry = (entry: Entry, own: readonly string[]) => entry.categories?.[0] === 'marketing' && Object.keys(entry.operations ?? {}).some(id => own.includes(nounOf(id)));
 /** Whether an operation id is in a half of an entry: its own nouns and, beside them, its shared ones. */
 const inHalf = (entry: Entry, own: readonly string[], shared: readonly string[]) => {
-  const half = entry.categories?.[0] === 'marketing' && Object.keys(entry.operations ?? {}).some(id => own.includes(nounOf(id)));
+  const half = halfEntry(entry, own);
   return (id: string) => half && [...own, ...shared].includes(nounOf(id));
 };
 const inLinks = (entry: Entry) => inHalf(entry, MARKETING.links, MARKETING.linksShared);
@@ -517,10 +523,11 @@ const ECOMMERCE_READS = "an `ecommerce` entry declares reads only: each operatio
 const ECOMMERCE_RESULT = "a `result` on every `ecommerce` operation, an object or a list with no `'unknown'` in it: without one, or with a part left unread, a buyer's data could reach the caller whole, and a file (a label, an invoice) carries an address";
 const ECOMMERCE_CONTACT = "no `ecommerce` result key outside `customers.list` and `customers.get`, at any depth, whose words (`keyWords`: split on `_`, `-`, any other mark and a change of case or between letters and digits, lowercased, `?` dropped, a plural read as its singular) name a buyer's contact (`CONTACT_WORDS`, or `email` or `phonenumber` in the words joined: `buyeremail`), or a name or a place (`PERSON_PARTS`) in or below a key naming a person (`PERSON_WORDS`): a buyer's contact is declared on the customers reads alone";
 const ECOMMERCE_NEVER = "no `ecommerce` result key, at any depth, whose words name a card, a PIN, a place or an access link or token (`NEVER_WORDS`, or in the words joined `cardnumber`, `ccnumber`, `accesstoken`, `refreshtoken`, `authtoken`, `apitoken` or `sessiontoken`, but a page's token: a key of `PAGING_WORDS` and `token` alone, a paging word in it or in the key above), that is exactly `hash`, or whose last word is a link (`LINK_WORDS`, or the words joined end `url` or `uri`), but a product's own page: in a products read (its id a products noun and its verb alone), a link whose other words are `PAGE_WORDS`, below keys of `CONTAINER_WORDS` alone, in a list's declared records (any list without them), a get's record or directly under `shop`";
-const MARKETING_REFERRAL_READS = "on a `marketing` entry's referral nouns (`MARKETING.referral`, and `referralShared` beside them), every operation a read as `ecommerce` decides one (`readOnly`): a commission or a payout moves money, and a referral or conversion create can pay one";
+const MARKETING_REFERRAL_READS = "on a `marketing` entry in the referral half (an operation naming one of `MARKETING.referral`), every operation a read as `ecommerce` decides one (`readOnly`), sent by GET or HEAD: a commission or a payout moves money, and a referral or conversion create can pay one";
+const MARKETING_RESULT = "a `result` on every operation of a `marketing` entry in the links or referral half, as on every `ecommerce` operation: an object or a list with no `'unknown'` in it, so no partner's, customer's or link creator's data reaches the caller unread";
 const MARKETING_PARTNER_CONTACT = "no result key on a `marketing` entry's referral nouns, outside a partners noun's operations (each a `list`, `search` or `get` by `MARKETING_REFERRAL_READS`), whose words name a contact as `ECOMMERCE_CONTACT` reads them, a partner (`MARKETING.persons`) counting as a person, and on a referred person's read (`MARKETING.referred`) the record's own `name` or `username` (below keys of `CONTAINER_WORDS` alone): a partner's name and email sit on the partners reads alone, and a referred customer's nowhere";
 const MARKETING_NEVER = "no result key on a `marketing` entry's links or referral nouns whose words (`keyWords`) name a tax or VAT id or a W-8 or W-9 form, bank details, a payout's PayPal, Wise or payout email or its method, a token, a secret or a password, a link's creator, a click's IP or user agent, or a webhook address (`MARKETING.never`, or a credential's joined form), but a page's token; and none on a referral noun naming an address or a picture (`namesLink`, or a last word of `MARKETING.personAddress`) whose key or a key above it says `MARKETING.personAddress`: a signed address, an avatar or a photo, a partners read included";
-const MARKETING_LINKS = "on a `marketing` entry's links nouns (`MARKETING.links`, and `linksShared` beside them), every operation a read (`readOnly`) or a link create (a links noun's `create`, `kind: 'write'`, by POST): a link's update or delete acts on everyone who holds it; and no result key naming an address (`namesLink`) whose key or a key above it says `MARKETING.hiddenAddress`";
+const MARKETING_LINKS = "on a `marketing` entry in the links half (an operation naming one of `MARKETING.links`), every operation a read (`readOnly`) sent by GET or HEAD but at most one link create (a links noun's `create`, `kind: 'write'`, by POST, its path not ending in a path parameter): a link's update or delete acts on everyone who holds it; and on its links nouns (`MARKETING.links`, and `linksShared` beside them) no result key naming an address (`namesLink`) whose key or a key above it says `MARKETING.hiddenAddress`";
 const runnable = {
   // The host the URL parser reads is then the host part every other rule reads.
   [WELL_FORMED_URLS]: (entry: Entry) => declaredUrls(entry).every(url => hostPart(url) !== undefined && keepsPath(url)),
@@ -912,17 +919,17 @@ const runnable = {
   // A shop's reads alone: nearly every write here moves money or goods, tells a buyer something, or needs a scope that can
   // also publish, reprice or delete. Each answer is declared whole, a buyer's contact on the customers reads alone.
   [ECOMMERCE_READS]: (entry: Entry) => !sells(entry) || Object.entries(entry.operations ?? {}).every(([id, op]) => readOnly(id, op)),
-  [ECOMMERCE_RESULT]: (entry: Entry) => !sells(entry) || operations(entry).every(op => typeof op.result === 'object' && !holdsUnknown(op.result)),
+  [ECOMMERCE_RESULT]: (entry: Entry) => !sells(entry) || structured(entry),
   [ECOMMERCE_CONTACT]: (entry: Entry) => !sells(entry) || contactKeys(entry).length === 0,
   [ECOMMERCE_NEVER]: (entry: Entry) => !sells(entry) || neverKeys(entry).length === 0,
   // A link shortener reads and creates links; a referral program is read. Neither half answers a payout's details or a token.
-  [MARKETING_REFERRAL_READS]: (entry: Entry) => { const referral = inReferral(entry);
-    return Object.entries(entry.operations ?? {}).every(([id, op]) => !referral(id) || readOnly(id, op)); },
+  [MARKETING_REFERRAL_READS]: (entry: Entry) => !halfEntry(entry, MARKETING.referral) || Object.entries(entry.operations ?? {}).every(([id, op]) => getRead(id, op)),
+  [MARKETING_RESULT]: (entry: Entry) => !(halfEntry(entry, MARKETING.links) || halfEntry(entry, MARKETING.referral)) || structured(entry),
   [MARKETING_PARTNER_CONTACT]: (entry: Entry) => partnerContactKeys(entry).length === 0,
   [MARKETING_NEVER]: (entry: Entry) => marketingNeverKeys(entry).length === 0,
-  [MARKETING_LINKS]: (entry: Entry) => { const links = inLinks(entry);
-    return Object.entries(entry.operations ?? {}).every(([id, op]) => !links(id) || readOnly(id, op) || (MARKETING.links.includes(nounOf(id))
-      && id.endsWith('.create') && op.kind === 'write' && 'method' in op && op.method === 'POST')) && hiddenAddressKeys(entry).length === 0; },
+  [MARKETING_LINKS]: (entry: Entry) => { const writes = Object.entries(entry.operations ?? {}).filter(([id, op]) => !getRead(id, op));
+    return (!halfEntry(entry, MARKETING.links) || (writes.length <= 1 && writes.every(([id, op]) => MARKETING.links.includes(nounOf(id)) && id.endsWith('.create')
+      && op.kind === 'write' && 'method' in op && op.method === 'POST' && !op.path.endsWith('}')))) && hiddenAddressKeys(entry).length === 0; },
 };
 type Rule = keyof typeof runnable;
 
@@ -1998,8 +2005,7 @@ test("a referral program read whole, its partners' contacts on the partners read
     'customers.list': { docs: 'https://k.test/docs/u', path: '/customers', result: { items: [{ key: 'string', 'partnership_key?': 'string' }] } },
     'commissions.list': { docs: 'https://k.test/docs/m', path: '/commissions', result: { data: [{ id: 'string', 'amount?': 'integer', 'currency?': 'string',
       'campaign?': { id: 'string', 'name?': 'string' } }] } },
-    'payouts.list': { docs: 'https://k.test/docs/o', method: 'POST', path: '/payouts/search', kind: 'read', json: true,
-      result: { data: [{ id: 'string', 'amount?': 'integer', 'paid_at?': 'string', 'signed_up_at?': 'string' }] } },
+    'payouts.list': { docs: 'https://k.test/docs/o', path: '/payouts', result: { data: [{ id: 'string', 'amount?': 'integer', 'paid_at?': 'string', 'signed_up_at?': 'string' }] } },
   } });
   expect(broken(good)).toEqual([]);
   expect(entrySchema.safeParse(good).error).toBeUndefined();
@@ -2007,6 +2013,9 @@ test("a referral program read whole, its partners' contacts on the partners read
 
 const linkRead = (result: Shape, id = 'links.get') => ({ [id]: { docs: 'https://k.test/docs/l', path: '/links/{id}', params: idParam, result } });
 const referralRead = (result: Shape, id = 'commissions.list') => ({ [id]: { docs: 'https://k.test/docs/m', path: '/m', result } });
+/** An operation sent by `method` to `path` (a path parameter declared), `kind: 'write'` unless named. */
+const sent = (id: string, method: 'POST' | 'PUT' | 'DELETE', path: string, kind: 'read' | 'write' | 'delete' = 'write'): NonNullable<Entry['operations']> => ({ [id]: { docs: 'https://k.test/docs/w', method, path, kind, json: true,
+  ...(path.endsWith('}') ? { params: idParam } : {}), result: { id: 'string' } } });
 test.each([
   // A write on a referral noun, however named: a create, a write named a read, a payout paid, a shared noun's write.
   [MARKETING_REFERRAL_READS, { 'referrals.create': { docs: 'https://k.test/docs/r', method: 'POST', path: '/referrals', kind: 'read', json: true, result: { id: 'string' } } }],
@@ -2015,6 +2024,13 @@ test.each([
   [MARKETING_REFERRAL_READS, { 'commissions.get': { docs: 'https://k.test/docs/m', method: 'DELETE', path: '/m/{id}', kind: 'delete', params: idParam, result: { id: 'string' } } }],
   [MARKETING_REFERRAL_READS, { ...referralRead({ data: [{ id: 'string' }] }, 'affiliates.list'),
     'customers.create': { docs: 'https://k.test/docs/u', method: 'POST', path: '/customers', kind: 'write', json: true, result: { key: 'string' } } }],
+  // Any other operation of a referral entry that is not a GET or HEAD read, under any noun, and a read sent by POST.
+  ...([sent('affiliateLinks.create', 'POST', '/links'), sent('coupons.create', 'POST', '/coupons'), sent('leads.create', 'POST', '/leads'),
+    sent('sales.update', 'PUT', '/sales/{id}'), sent('referrals.search', 'POST', '/referrals/search', 'read')] as const)
+    .map((op): [Rule, NonNullable<Entry['operations']>] => [MARKETING_REFERRAL_READS, { ...referralRead({ data: [{ id: 'string' }] }), ...op }]),
+  // An answer left out or left unread, in either half.
+  [MARKETING_RESULT, { 'links.get': { docs: 'https://k.test/docs/l', path: '/links/{id}', params: idParam } }],
+  [MARKETING_RESULT, referralRead({ data: 'unknown' })],
   // A contact outside the partners reads: a partner's email on a commissions read, a partner's name, a referred customer's email.
   [MARKETING_PARTNER_CONTACT, referralRead({ data: [{ id: 'string', affiliate: { id: 'string', email: 'string' } }] })],
   [MARKETING_PARTNER_CONTACT, referralRead({ data: [{ id: 'string', partner: { name: 'string' } }] })],
@@ -2045,6 +2061,11 @@ test.each([
   [MARKETING_LINKS, { 'links.create': { docs: 'https://k.test/docs/l', method: 'PUT', path: '/links/{id}', kind: 'write', json: true, params: idParam, result: { id: 'string' } } }],
   [MARKETING_LINKS, { ...linkRead({ id: 'string' }), 'domains.create': { docs: 'https://k.test/docs/d', method: 'POST', path: '/domains', kind: 'write', json: true, result: { id: 'string' } } }],
   [MARKETING_LINKS, { ...linkRead({ id: 'string' }), 'groups.create': { docs: 'https://k.test/docs/g', method: 'POST', path: '/groups', kind: 'write', json: true, result: { guid: 'string' } } }],
+  // Any other write of a links entry, an update by POST, a create on a link's own path or not `kind: 'write'`, a read by POST, two creates.
+  ...([sent('qrCodes.create', 'POST', '/qr'), sent('tags.create', 'POST', '/tags'), sent('folders.delete', 'DELETE', '/folders/{id}', 'delete'),
+    sent('links.update', 'POST', '/links/{id}'), sent('links.create', 'POST', '/links/{id}'), sent('links.create', 'POST', '/links', 'read'),
+    sent('links.list', 'POST', '/links/search', 'read'), { ...sent('links.create', 'POST', '/links'), ...sent('shortLinks.create', 'POST', '/short') }] as const)
+    .map((op): [Rule, NonNullable<Entry['operations']>] => [MARKETING_LINKS, { ...linkRead({ id: 'string' }), ...op }]),
   ...([{ signed_url: 'string' }, { presignedUrl: 'string' }, { download_link: 'string' }, { uploadUri: 'string' }, { internalUrl: 'string' }, { private: { url: 'string' } }] as const)
     .map((part): [Rule, NonNullable<Entry['operations']>] => [MARKETING_LINKS, linkRead({ id: 'string', ...part })]),
 ] as [Rule, NonNullable<Entry['operations']>][])('a marketing entry breaking %s breaks it alone', (rule, operations) => {
@@ -2062,7 +2083,7 @@ test("the links and referral rules bind a marketing entry that names a half's ow
     'commissions.list': { docs: 'https://k.test/docs/m', path: '/m', result: { data: [{ id: 'string', 'affiliate?': { 'email?': 'string', 'tax_id?': 'string' } }] } },
   } });
   for (const other of [audience, second]) {
-    expect(([MARKETING_REFERRAL_READS, MARKETING_PARTNER_CONTACT, MARKETING_NEVER, MARKETING_LINKS] as Rule[]).filter(rule => !runnable[rule](other))).toEqual([]);
+    expect(([MARKETING_REFERRAL_READS, MARKETING_RESULT, MARKETING_PARTNER_CONTACT, MARKETING_NEVER, MARKETING_LINKS] as Rule[]).filter(rule => !runnable[rule](other))).toEqual([]);
   }
   expect(Object.keys(audience.operations).filter(id => inLinks(audience)(id) || inReferral(audience)(id))).toEqual([]);
 });
