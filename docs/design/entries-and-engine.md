@@ -1008,6 +1008,45 @@ records and the client's `walk` hands them out whole. A walk started from such a
 same call writes (`from_invalid` otherwise, before anything is sent), treats its first page as a later one, and
 refuses a next value equal to the one it started from, or a page equal to a stored one, before that page is handed out.
 
+#### `since`: a list bounded by modification time
+
+An operation may declare how its provider reads only what changed, as one line of data:
+`since: { param, field, unit?, ordered? }`. With it, a walk that reaches the end of the list hands back a value that is
+not null: it starts the next pass at the first page with `param` set to the newest `field` value the pass read, so a
+run after the end reads only what changed. A list with no `since` ends with null, as before.
+
+- `param` names one of the operation's own `query` or `body` parameters, a `string` or an `integer` with no `enum` (a
+  `body` one with no `.` in its name), the one the provider reads as "changed at or after". `field` is a path, as
+  `records` is one, to a key of the same type in each record the `result` declares, the one that holds the record's
+  modification time. `unit: 'date'` (on a `string` parameter) sends the first 10 characters of the value read, for a
+  provider that takes a day where its records hold a date and time; with no `unit` the value is sent as read.
+- `ordered: true` says, from the provider's page, that with `param` sent the list comes back in ascending `field` order
+  (where the page names a sort argument for it, the app passes it). A `page` or `offset` list needs it: there a record
+  changed during a pass moves, and a record behind it can be skipped for good. A `cursor`, `last`, `nextUrl` or
+  `linkHeader` list is positioned by the provider and needs no such statement. Where it is declared, a walk's records
+  whose `field` values run backwards, on a page or across pages, are `invalid_response` (`since_unordered`).
+- The table test refuses a `param` the operation does not declare in that place and of that type, a `field` that names
+  no key of that type, and a `page` or `offset` list without `ordered`; `client()` refuses an app's own with
+  `since_unplaced`, `since_unshaped` or `since_unordered: <id>`.
+- The stored value carries `since`, the bound the pass sends (on every page of it, a resumed one too, in the
+  parameter's place, over any value the app's arguments give it, which bound only a pass with no stored bound), and
+  `high`, the newest `field` value read so far in the pass. A pass's last page gives
+  `{ page: null, since, call }`: `since` is the pass's `high` in the declared unit, or the pass's own bound again when
+  it read no record (none when it had none). `high` is read from the provider's records, never the app's clock. Both
+  are a bound of the parameter's type, a safe integer or 1 to 64 printable ASCII characters, and any other stored value
+  is `from_invalid` before anything is sent. Neither is a secret, and the value still holds no credential. The call's
+  digest is taken before the bound is set, and binds the operation's declaration: a value stored before a `since` was
+  added or edited is `from_invalid`.
+- A walked record whose `field` holds no such bound (missing, of another type, empty, too long, with a control
+  character) is skipped and its id reported, as a record that does not fit its shape is. The operation's own method
+  reads none of this: it yields every record as before.
+- The bound is sent inclusive and records at it are read again: delivery is at least once. An author declares `since`
+  only where the provider's page states that the parameter filters by modification, not creation, time, and that it
+  includes the bound. A provider whose filter is strictly "after" at a coarse grain (a second, a day) gets no `since`:
+  a record changed in the same second or day as the bound would never be read.
+- What an incremental pass cannot see: a record the provider writes with a modification time older than a pass's
+  `high` (a back-dated or late write), and a deletion. A full pass from `from: null`, run now and then, reads them.
+
 ### `webhook`
 
 ```ts

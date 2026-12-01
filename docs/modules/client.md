@@ -285,9 +285,10 @@ for await (const issue of client(tasks, { token }).issues.list({ teamId }, { onS
 ## A walk that resumes
 
 `walk(id, args, { from })` reads a paged operation one page at a time, and can start after any page it read before, in
-this process or another. Each page is `{ records, skipped, next }`: the page's records, as the operation's own method
-yields them and typed the same; the ids of the records it skipped; and `next`, the value that reads on after the page
-(null after the last). `next` is plain JSON for the app to store as it is and never read: the next page's value (a
+this process or another. Each page is `{ records, skipped, next, done }`: the page's records, as the operation's own
+method yields them and typed the same; the ids of the records it skipped; `next`, the value that reads on after the
+page (null after the last, but see [below](#a-list-that-reads-only-what-changed)); and `done`, true on a pass's last
+page. `next` is plain JSON for the app to store as it is and never read: the next page's value (a
 next link whole, without a query credential), on a list that stops at a count its answers name (`total`) the pages or
 entries read so far, so a resumed walk still stops there, digests of the page just read and of the walk's first page,
 and a digest of the call. `from` null, or left out, starts at the first page.
@@ -323,3 +324,22 @@ A `from` that is not exactly what a walk of this operation with these arguments 
 before anything is sent or a token read: another call's value, another shape's, an edited one, or a next link the walk
 would no longer write (the base moved since, or the link leaves it). `from_invalid` means start again from null. An id
 that names no paged operation is `TypeError('operation_unpaged: <id>')` when `walk` is called.
+
+### A list that reads only what changed
+
+An operation whose entry declares [`since`](../design/entries-and-engine.md#since-a-list-bounded-by-modification-time)
+names the parameter its provider reads as "changed at or after" and the record field that holds each record's
+modification time. A walk of it ends its last page (`done`) with a `next` that is not null: `{ page: null, since, call }`,
+which starts the next pass at the first page with that parameter set to the newest modification time the pass read.
+Store it as any other `next`: the run after the end then reads only what changed since, the records at that very time
+again (delivery is at least once). A list with no `since` still ends with null and reads the whole list each pass.
+
+- A pass sends one bound on every page, a pass resumed from a stored `next` too, and carries the newest time read so
+  far (`high`) to its end. The app's own value for that parameter bounds only a pass with no stored bound.
+- A walked record without a modification time the walk can send back is skipped and its id reported. A list whose
+  entry states it comes back in order (`ordered`) and whose times run backwards is `invalid_response`
+  (`since_unordered`); where the entry's comment names a sort argument for that order, pass it.
+- `from: null` starts a full pass. Run one now and then: an incremental pass never sees a record the provider writes
+  with an older modification time than the one it stored, and no pass reports a deletion.
+- A `next` stored before an upgrade that added or changed an operation's `since` is `from_invalid`, as for any edit:
+  start again from null.
