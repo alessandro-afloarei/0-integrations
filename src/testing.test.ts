@@ -29,8 +29,8 @@ import { finishConnect, startConnect } from './connect.js';
 import type { Keys } from './credentials.js';
 import { GrantRevoked, ProviderHttpError } from './errors.js';
 import { authorizeUrl, exchangeCode, pkcePair, refreshGrant, requestToken, revokeGrant, tokenSource, type Grant } from './oauth.js';
-import { checkCredentialStore, checkKeys, fakeDelivery, fakeFetch, fakeProvider, kitValues, memoryKeys, memoryStores, respondFrom, sequence, type FakeCall } from './testing.js';
-import type { Sealed } from './vault.js';
+import { checkConnectionStore, checkKeys, fakeDelivery, fakeFetch, fakeProvider, kitValues, memoryKeys, memoryStore, respondFrom, sequence, type FakeCall } from './testing.js';
+import type { Connection, ConnectionStore, Connections, NewConnection, Sealed, TenantKeyStore } from './vault.js';
 import { challengeAnswer, deliveryId, eventIds, verifyWebhook } from './webhooks.js';
 
 /** GitLab's personal access token sign-in: these tests send `private-token`. */
@@ -1371,55 +1371,11 @@ describe('checkKeys catches a store that breaks the contract', () => {
   }
 });
 
-const original: Sealed = { ciphertext: 'b3JpZ2luYWw=', iv: 'AAAAAAAAAAAAAAAA', authTag: 'AAAAAAAAAAAAAAAAAAAAAA==', kekVersion: 1, dekVersion: 1, format: 1 };
-function storeFixture() {
-  const stores = memoryStores();
-  stores.secrets.put('connection', 'tenant', original);
-  return { ...stores, connectionId: 'connection', freshTenantId: 'fresh-tenant' };
-}
-
-test('passes on the memory stores', async () => {
-  const input = storeFixture();
-  await expect(checkCredentialStore(input)).resolves.toBeUndefined();
-  expect((await input.secrets.read('connection'))?.sealed).toEqual(original);
-});
-
-test('catches a store that ignores the expected version', async () => {
-  const input = storeFixture();
-  const secrets = { ...input.secrets, replace(id: string, sealed: Sealed) {
-    input.secrets.put(id, 'tenant', sealed);
-    return Promise.resolve(true);
-  } };
-  await expect(checkCredentialStore({ ...input, secrets }))
-    .rejects.toThrow('checkCredentialStore: a replace at an old version was accepted');
-  expect((await input.secrets.read('connection'))?.sealed).toEqual(original);
-});
-
-test('catches a store that drops the format', async () => {
-  const input = storeFixture();
-  const secrets = { ...input.secrets, async read(id: string) {
-    const row = await input.secrets.read(id);
-    return row ? { ...row, sealed: { ...row.sealed, format: 1 as const } } : null;
-  } };
-  await expect(checkCredentialStore({ ...input, secrets })).rejects.toThrow(/checkCredentialStore: .*round trip/);
-});
-
-test('catches two inserts that both win', async () => {
-  const input = storeFixture();
-  const tenantKeys = { ...input.tenantKeys, insert(_id: string, wrapped: Sealed) {
-    return Promise.resolve({ wrapped, version: 1 });
-  } };
-  await expect(checkCredentialStore({ ...input, tenantKeys })).rejects.toThrow('checkCredentialStore: two inserts returned different keys');
-});
-
-test('catches tenant keys that ignore the expected version', async () => {
-  const input = storeFixture();
-  const tenantKeys = { ...input.tenantKeys, async replace(id: string, wrapped: Sealed) {
-    const current = await input.tenantKeys.read(id);
-    return current ? input.tenantKeys.replace(id, wrapped, current.version) : false;
-  } };
-  await expect(checkCredentialStore({ ...input, tenantKeys }))
-    .rejects.toThrow('checkCredentialStore: a tenant-key replace at an old version was accepted');
+test('checkConnectionStore passes on memoryStore, twice at once, and leaves no connection behind', async () => {
+  const store = memoryStore();
+  const insert = vi.spyOn(store.connections, 'insert');
+  await expect(Promise.all([checkConnectionStore(store), checkConnectionStore(store)])).resolves.toEqual([undefined, undefined]);
+  for (const [row] of insert.mock.calls) expect(await store.connections.get(row.id)).toBeNull();
 });
 
 test('regular expression routes match repeated requests with stateful flags', async () => {
@@ -1430,8 +1386,8 @@ test('regular expression routes match repeated requests with stateful flags', as
   expect(route.lastIndex).toBe(0);
 });
 
-test('passes on stores that normalize base64 through bytes', async () => {
-  const input = storeFixture();
+test('checkConnectionStore passes on a store that normalizes base64 through bytes', async () => {
+  const base = memoryStore();
   function normalized(sealed: Sealed): Sealed {
     const iv = Buffer.from(sealed.iv, 'base64');
     const tag = Buffer.from(sealed.authTag, 'base64');
@@ -1439,30 +1395,109 @@ test('passes on stores that normalize base64 through bytes', async () => {
     return { ...sealed, ciphertext: Buffer.from(sealed.ciphertext, 'base64').toString('base64'),
       iv: iv.toString('base64'), authTag: tag.toString('base64') };
   }
-  const secrets = { ...input.secrets, replace(id: string, sealed: Sealed, expected: number) {
-    return input.secrets.replace(id, normalized(sealed), expected);
-  } };
-  const tenantKeys = { ...input.tenantKeys,
-    insert(id: string, wrapped: Sealed) { return input.tenantKeys.insert(id, normalized(wrapped)); },
-    replace(id: string, wrapped: Sealed, expected: number) { return input.tenantKeys.replace(id, normalized(wrapped), expected); },
+  await expect(checkConnectionStore({
+    connections: { ...bound(base.connections), insert: row => base.connections.insert({ ...row, sealed: normalized(row.sealed) }),
+      replace: (id, sealed, expected) => base.connections.replace(id, normalized(sealed), expected) },
+    tenantKeys: { ...bound(base.tenantKeys), insert: (id, wrapped) => base.tenantKeys.insert(id, normalized(wrapped)),
+      replace: (id, wrapped, expected) => base.tenantKeys.replace(id, normalized(wrapped), expected) },
+  })).resolves.toBeUndefined();
+});
+
+/** An object's methods bound to it, to spread into a store with one flaw. */
+function bound<T extends object>(target: T): T {
+  return Object.fromEntries(Object.entries(target).map(([name, method]) => [name, (method as (...args: unknown[]) => unknown).bind(target)])) as T;
+}
+
+describe('checkConnectionStore catches a store that breaks the contract', () => {
+  /** A memory store with one flaw; `ids` are the connections the store was asked to insert, in order. */
+  const flawed = (change: (base: ConnectionStore, ids: string[]) => Partial<Connections>, keys?: (base: TenantKeyStore) => Partial<TenantKeyStore>): ConnectionStore => {
+    const base = memoryStore();
+    const ids: string[] = [];
+    const insert = (row: NewConnection) => { ids.push(row.id); return base.connections.insert(row); };
+    return { connections: { ...bound(base.connections), insert, ...change({ ...base, connections: { ...bound(base.connections), insert } }, ids) },
+      tenantKeys: { ...bound(base.tenantKeys), ...keys?.(base.tenantKeys) } };
   };
-  await expect(checkCredentialStore({ ...input, secrets, tenantKeys })).resolves.toBeUndefined();
-});
-
-test('catches tenant-key inserts that corrupt the winning candidate', async () => {
-  const input = storeFixture();
-  const tenantKeys = { ...input.tenantKeys, insert(id: string, wrapped: Sealed) {
-    return input.tenantKeys.insert(id, { ...wrapped, format: 1 });
-  } };
-  await expect(checkCredentialStore({ ...input, tenantKeys }))
-    .rejects.toThrow('checkCredentialStore: the winning tenant key did not match an inserted candidate');
-});
-
-test('names the scenario that failed, not the restore that followed', async () => {
-  const input = storeFixture();
-  const secrets = { ...input.secrets, replace: () => Promise.resolve(false) };
-  await expect(checkCredentialStore({ ...input, secrets }))
-    .rejects.toThrow('checkCredentialStore: a replace at the current version was refused');
+  /** Every row the store was asked to insert, as `get` answers it. */
+  const all = async (base: ConnectionStore, ids: string[]) => (await Promise.all(ids.map(id => base.connections.get(id))))
+    .filter((row): row is Connection => row !== null);
+  const cases: [string, ConnectionStore, string][] = [
+    ['adds a row for a kept account', flawed(({ connections }) => ({ insert: row => connections.insert({ ...row, accountKey: null }) })),
+      'an insert of a kept account added a row'],
+    ['matches a row with no account key', flawed(({ connections }) => ({ insert: row => connections.insert({ ...row, accountKey: row.accountKey ?? 'none' }) })),
+      'an insert with no account key matched a kept connection'],
+    ['matches an account by its key alone', flawed(({ connections }) => {
+      const kept = new Map<string, string>();
+      return { async insert(row) {
+        const found = row.accountKey === null ? undefined : kept.get(row.accountKey);
+        if (found !== undefined) return { id: found, version: (await connections.read(found))?.version ?? 0 };
+        if (row.accountKey !== null) kept.set(row.accountKey, row.id);
+        return connections.insert({ ...row, accountKey: null });
+      } };
+    }), 'an insert matched another'],
+    ['replaces a kept account\'s secret on insert', flawed(({ connections }) => ({ async insert(row) {
+      const kept = await connections.insert(row);
+      if (kept.id !== row.id) await connections.replace(kept.id, row.sealed, kept.version);
+      return kept;
+    } })), 'an insert of a kept account changed its secret'],
+    ['answers the sealed secret on get', flawed(({ connections }) => ({ async get(id) {
+      const row = await connections.get(id);
+      return row && { ...row, sealed: (await connections.read(id))?.sealed } as Connection;
+    } })), 'get answered the sealed secret, the version or the account key'],
+    ['answers the version on list', flawed(({ connections }) => ({ async list(tenantId, ownerId) {
+      return Promise.all((await connections.list(tenantId, ownerId)).map(async row => ({ ...row, version: (await connections.read(row.id))?.version })));
+    } })), 'list answered the sealed secret, the version or the account key'],
+    ['lists another owner\'s connections', flawed((base, ids) => ({ list: async tenantId => (await all(base, ids)).filter(row => row.tenantId === tenantId) })),
+      'list answered another owner\'s or tenant\'s connection'],
+    ['lists another tenant\'s connections', flawed((base, ids) => ({ list: async (_, ownerId) => (await all(base, ids)).filter(row => row.ownerId === ownerId) })),
+      'list answered another owner\'s or tenant\'s connection'],
+    ['lists newest first', flawed(({ connections }) => ({ list: async (tenantId, ownerId) => [...await connections.list(tenantId, ownerId)].reverse() })),
+      'list did not answer oldest first'],
+    ['removes another owner\'s connection', flawed(({ connections }) => ({ async remove(id) {
+      const row = await connections.get(id);
+      return row !== null && connections.remove(id, row.tenantId, row.ownerId);
+    } })), 'a remove by another tenant or owner deleted connection '],
+    ['accepts a replace at an old version', flawed(({ connections }) => ({ async replace(id, sealed) {
+      const row = await connections.read(id);
+      return row !== null && connections.replace(id, sealed, row.version);
+    } })), 'a replace at an old version was accepted'],
+    ['keeps the version on a replace', flawed(({ connections }) => ({ async read(id) {
+      const row = await connections.read(id);
+      return row && { ...row, version: 1 };
+    } })), 'a replace did not move the version'],
+    ['drops the format', flawed(({ connections }) => ({ async read(id) {
+      const row = await connections.read(id);
+      return row && { ...row, sealed: { ...row.sealed, format: 1 as const } };
+    } })), 'the secret round trip changed a field'],
+    ['answers the stored row, not a copy', flawed(({ connections }) => {
+      const rows = new Map<string, Awaited<ReturnType<Connections['read']>>>();
+      return { read: async id => (rows.has(id) ? rows.get(id) ?? null : rows.set(id, await connections.read(id)).get(id) ?? null) };
+    }), 'a read answered the stored row, not a copy'],
+    ['inserts in two steps, a read then a write', flawed(({ connections }) => {
+      const kept = new Map<string, string>();
+      return { async insert(row) {
+        const key = JSON.stringify([row.tenantId, row.ownerId, row.provider, row.accountKey]);
+        const found = kept.get(key);
+        await new Promise(resolve => { setTimeout(resolve, 0); });
+        if (found !== undefined && row.accountKey !== null) return { id: found, version: 1 };
+        kept.set(key, row.id);
+        return connections.insert({ ...row, accountKey: null });
+      } };
+    }), 'inserts at once of one account answered more than one connection'],
+    ['answers a refused replace as a success', flawed(() => ({ replace: () => Promise.resolve(false) })), 'a replace at the current version was refused'],
+    ['lets two tenant-key inserts both win', flawed(() => ({}), () => ({ insert: (_id, wrapped) => Promise.resolve({ wrapped, version: 1 }) })),
+      'two inserts returned different keys'],
+    ['corrupts the winning tenant key', flawed(() => ({}), base => ({ insert: (id, wrapped) => base.insert(id, { ...wrapped, format: 1 }) })),
+      'the winning tenant key did not match an inserted candidate'],
+    ['accepts a tenant-key replace at an old version', flawed(() => ({}), base => ({ async replace(id, wrapped) {
+      const current = await base.read(id);
+      return current !== null && base.replace(id, wrapped, current.version);
+    } })), 'a tenant-key replace at an old version was accepted'],
+  ];
+  for (const [name, store, message] of cases) {
+    test(name, async () => {
+      await expect(checkConnectionStore(store)).rejects.toThrow(new RegExp(`^checkConnectionStore: ${message}`, 'u'));
+    });
+  }
 });
 
 describe('the answers a fake derives', () => {

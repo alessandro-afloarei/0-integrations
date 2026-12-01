@@ -3,7 +3,7 @@ import { once } from 'node:events';
 import type { AddressInfo } from 'node:net';
 import { expect } from 'vitest';
 import type { Entry, Operation, Shape } from '0-integrations/catalogue';
-import { kitValues, memoryLock, memoryStores, type RecordedCall } from '0-integrations/testing';
+import { kitValues, memoryLock, memoryStore, type RecordedCall } from '0-integrations/testing';
 import { keySource } from '0-integrations/vault';
 import { referenceApp, type AppConfig } from '../../examples/reference-app/app.js';
 import { loopbackFetch, type World } from './world.js';
@@ -24,7 +24,7 @@ export async function openApp(world: World, entries: readonly Entry[], webhookSe
   // Each entry whose templates name the app's own key (a header, a token request's body) is given the kit's.
   const appKeys = Object.fromEntries(entries.filter(entry => [...Object.values(entry.http.headers ?? {}),
     ...entry.auth.flatMap(auth => (auth.kind === 'token' ? Object.values(auth.request.body) : []))].some(template => template.includes('{appKey}'))).map(entry => [entry.id, appKey]));
-  const config: AppConfig = { entries, baseUrl: '', oauth, ...memoryStores(), withLock: memoryLock(), webhookSecrets, appKeys,
+  const config: AppConfig = { entries, baseUrl: '', oauth, store: memoryStore(), withLock: memoryLock(), webhookSecrets, appKeys,
     keys: keySource({ 1: randomBytes(32) }), fetch: world.fetch };
   const server = referenceApp(config);
   server.listen(0, '127.0.0.1');

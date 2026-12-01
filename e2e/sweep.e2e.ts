@@ -141,9 +141,9 @@ describe.each(signIns)('$label', ({ entry, kind, first, one, label }) => {
   });
 
   test('seals the secret in the store', async () => {
-    const row = await app.config.secrets.read(connection);
+    const row = await app.config.store.connections.read(connection);
     if (row === null) throw new Error('no secret row for the connection');
-    const open = (keys: typeof app.config.keys) => createVault({ tenantKeys: app.config.tenantKeys, keys }).open(row.tenantId, connection, row.sealed);
+    const open = (keys: typeof app.config.keys) => createVault({ tenantKeys: app.config.store.tenantKeys, keys }).open(row.tenantId, connection, row.sealed);
     await expect(open(app.config.keys)).resolves.toBeDefined();
     await expect(open({ ...app.config.keys, get: () => Promise.resolve(randomBytes(32)) })).rejects.toThrow();
     // Neither the secret nor a plain encoding of it: each stored value read as base64 and as hex too.
@@ -195,7 +195,7 @@ describe.each(signIns)('$label', ({ entry, kind, first, one, label }) => {
       const before = world.seen.length;
       await call(firstOperation[0], sampleArgs(firstOperation[1]));
       expect(world.seen.slice(before).filter(refreshes)).toHaveLength(1);
-      expect((await app.config.secrets.read(connection))?.version).toBe(2);
+      expect((await app.config.store.connections.read(connection))?.version).toBe(2);
     });
   } else if (kind === 'oauth2') test.skip('is not refreshed through the app: the sign-in has no operation to call');
   if (kind === 'token') {

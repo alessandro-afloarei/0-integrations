@@ -1,7 +1,8 @@
 # `testing`
 
-`testing` provides scripted `fakeFetch` routes, repeating `sequence` responses, `memoryStores`, `memoryKeys`,
-`memoryLock` and `openLock`. `memoryKeys()` is `Keys` in the process's memory, its time read from `Date.now()`, so fake
+`testing` provides scripted `fakeFetch` routes, repeating `sequence` responses, `memoryStore`, `memoryKeys`,
+`memoryLock` and `openLock`. `memoryStore()` is a `ConnectionStore` (`{ connections, tenantKeys }`) in the process's
+memory, every row read or written a copy. `memoryKeys()` is `Keys` in the process's memory, its time read from `Date.now()`, so fake
 timers move it. As a test double it keeps an expired key until that key is read again, and an add whose `ttlSeconds` is
 not a whole number of seconds, 1 or more, rejects with a `TypeError` (`ttl_invalid`). `memoryLock()` is
 `lockFrom(memoryKeys())`, the code path a shared store runs, its lease ending after its `ttlSeconds`. Each provider
@@ -172,8 +173,15 @@ const { account } = await finishConnect(linear, { client: { clientId: 'kit-clien
   code, redirectUri, codeVerifier: start.codeVerifier, fetch, onRevokeFailed: () => undefined });
 ```
 
-Run `checkCredentialStore` against each real store adapter in the app's database test tier, using an
-isolated existing connection fixture and a tenant with no key; it restores the connection's original sealed secret.
+Run `checkConnectionStore(store)` against each real store in the app's database test tier. It needs no seeded row:
+under random ids, tenants and owners, so a shared database will do, it checks that `insert` stores a new connection and
+answers its own id, and for a kept account (the same tenant, owner, provider and account key) answers that row's id and
+version, changing nothing, while a null account key never matches and eight inserts of one account at once answer one
+connection; that `get` and `list` never answer the sealed secret, the version or the account key; that `list` answers
+that owner's connections alone, oldest first; that `remove` deletes only the owner's row; that `replace` succeeds only
+at the current version and moves it; that every row read is a copy; and that two tenant-key inserts at once keep one key
+and a tenant-key `replace` is a compare-and-swap. It removes every connection it inserted (a tenant key it made stays,
+as the seam has no delete). A failure throws `checkConnectionStore: <what broke>`.
 
 Run `checkKeys(keys)` against an app's own `Keys` (a database's or Redis's) the same way. Under keys of a random prefix,
 so a shared database will do, it checks that `add` keeps a new key and refuses a live one, the first value staying; that

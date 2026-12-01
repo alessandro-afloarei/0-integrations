@@ -1,7 +1,7 @@
 import { createCipheriv } from 'node:crypto';
 import { afterEach, expect, test, vi } from 'vitest';
 import { SecretUnavailable } from './errors.js';
-import { memoryStores } from './testing.js';
+import { memoryStore } from './testing.js';
 import { createVault, keySource, type KeySource, type Sealed } from './vault.js';
 
 function keys(current: number, writeFormat: 1 | 2, versions: number[]): KeySource {
@@ -25,7 +25,7 @@ afterEach(() => vi.useRealTimers());
 
 test('seal then open gives the value back', async () => {
   for (const format of [1, 2] as const) {
-    const stores = memoryStores();
+    const stores = memoryStore();
     const vault = createVault({ tenantKeys: stores.tenantKeys, keys: keys(1, format, [1]) });
     const sealed = await vault.seal('t1', 'c1', { apiKey: 'k' });
     expect(sealed.format).toBe(format);
@@ -34,7 +34,7 @@ test('seal then open gives the value back', async () => {
 });
 
 test('a format-2 secret does not open under another connection or tenant', async () => {
-  const stores = memoryStores();
+  const stores = memoryStore();
   const vault = createVault({ tenantKeys: stores.tenantKeys, keys: keys(1, 2, [1]) });
   const sealed = await vault.seal('t1', 'c1', { apiKey: 'k' });
   const wrapped = await stores.tenantKeys.read('t1');
@@ -45,7 +45,7 @@ test('a format-2 secret does not open under another connection or tenant', async
 });
 
 test("opens what format 1 sealed", async () => {
-  const stores = memoryStores();
+  const stores = memoryStore();
   const dek = Buffer.alloc(32, 7);
   await stores.tenantKeys.insert('t1', legacy(Buffer.alloc(32, 1), dek.toString('base64')));
   const sealed = legacy(dek, JSON.stringify({ apiKey: 'legacy' }));
@@ -54,7 +54,7 @@ test("opens what format 1 sealed", async () => {
 });
 
 test('tampered bytes do not open', async () => {
-  const stores = memoryStores();
+  const stores = memoryStore();
   const vault = createVault({ tenantKeys: stores.tenantKeys, keys: keys(1, 2, [1]) });
   const sealed = await vault.seal('t1', 'c1', { apiKey: 'k' });
   for (const field of ['ciphertext', 'iv', 'authTag'] as const) {
@@ -70,14 +70,14 @@ test('tampered bytes do not open', async () => {
 });
 
 test('a DEK that is not 32 bytes does not open', async () => {
-  const stores = memoryStores();
+  const stores = memoryStore();
   await stores.tenantKeys.insert('t1', legacy(Buffer.alloc(32, 1), Buffer.alloc(31).toString('base64')));
   const vault = createVault({ tenantKeys: stores.tenantKeys, keys: keys(1, 1, [1]) });
   await expect(vault.open('t1', 'c1', legacy(Buffer.alloc(32), '{}'))).rejects.toBeInstanceOf(SecretUnavailable);
 });
 
 test('a sealed value naming another DEK version re-reads the key once', async () => {
-  const stores = memoryStores();
+  const stores = memoryStore();
   const read = vi.spyOn(stores.tenantKeys, 'read');
   const vault = createVault({ tenantKeys: stores.tenantKeys, keys: keys(1, 2, [1]) });
   const sealed = await vault.seal('t1', 'c1', {});
@@ -87,7 +87,7 @@ test('a sealed value naming another DEK version re-reads the key once', async ()
 });
 
 test('two vaults sealing for a new tenant agree on one key', async () => {
-  const stores = memoryStores();
+  const stores = memoryStore();
   const input = { tenantKeys: stores.tenantKeys, keys: keys(1, 2, [1]) };
   const a = createVault(input);
   const b = createVault(input);
@@ -97,7 +97,7 @@ test('two vaults sealing for a new tenant agree on one key', async () => {
 });
 
 test('rotation', async () => {
-  const stores = memoryStores();
+  const stores = memoryStore();
   const old = createVault({ tenantKeys: stores.tenantKeys, keys: keys(1, 2, [1]) });
   const sealed = await old.seal('t1', 'c1', { apiKey: 'k' });
   const next = createVault({ tenantKeys: stores.tenantKeys, keys: keys(2, 2, [1, 2]) });
@@ -110,7 +110,7 @@ test('rotation', async () => {
 });
 
 test('rewrap moves a format-1 key to format 2', async () => {
-  const stores = memoryStores();
+  const stores = memoryStore();
   const old = createVault({ tenantKeys: stores.tenantKeys, keys: keys(1, 1, [1]) });
   const sealed = await old.seal('t1', 'c1', {});
   const next = createVault({ tenantKeys: stores.tenantKeys, keys: keys(1, 2, [1]) });
@@ -121,7 +121,7 @@ test('rewrap moves a format-1 key to format 2', async () => {
 
 test('the DEK cache keeps a tenant for 5 minutes', async () => {
   vi.useFakeTimers();
-  const stores = memoryStores();
+  const stores = memoryStore();
   const write = createVault({ tenantKeys: stores.tenantKeys, keys: keys(1, 2, [1]) });
   const sealed = await write.seal('t1', 'c1', {});
   const read = vi.spyOn(stores.tenantKeys, 'read');
@@ -139,7 +139,7 @@ test('the DEK cache keeps a tenant for 5 minutes', async () => {
 });
 
 test('store and key-source failures pass through', async () => {
-  const stores = memoryStores();
+  const stores = memoryStore();
   const error = new Error('kms down');
   const vault = createVault({ tenantKeys: stores.tenantKeys, keys: { current: 1, writeFormat: 2, get: () => Promise.reject(error) } });
   await expect(vault.seal('t1', 'c1', {})).rejects.toBe(error);
@@ -148,7 +148,7 @@ test('store and key-source failures pass through', async () => {
 });
 
 test('opens base64 broken into 76-character lines, as Postgres encodes it', async () => {
-  const stores = memoryStores();
+  const stores = memoryStore();
   const vault = createVault({ tenantKeys: stores.tenantKeys, keys: keys(1, 2, [1]) });
   const sealed = await vault.seal('t1', 'c1', { accessToken: 'a'.repeat(120) });
   const lines = (text: string) => text.replace(/(.{76})/g, '$1\n');
@@ -167,7 +167,7 @@ test('keySource reads the app\'s keys by version: the highest is current, writte
 });
 
 test('a vault on keySource opens what it sealed under an older key after a new one is added', async () => {
-  const stores = memoryStores();
+  const stores = memoryStore();
   const one = Buffer.alloc(32, 7).toString('base64');
   const sealed = await createVault({ tenantKeys: stores.tenantKeys, keys: keySource({ 1: one }) }).seal('t1', 'c1', { apiKey: 'k' });
   const vault = createVault({ tenantKeys: stores.tenantKeys, keys: keySource({ 1: one, 2: Buffer.alloc(32, 8) }) });

@@ -5,11 +5,11 @@ import { pipeline, Readable } from 'node:stream';
 import type { ReadableStream as WebStream } from 'node:stream/web';
 import type { Entry } from '0-integrations/catalogue';
 import { client } from '0-integrations/client';
-import { finishConnect, startConnect } from '0-integrations/connect';
+import { finishConnect, startConnect, type Connected } from '0-integrations/connect';
 import { accessToken, readSecret, type WithLock } from '0-integrations/credentials';
 import { ProviderHttpError } from '0-integrations/errors';
 import { refreshGrant, revokeGrant, tokenSource, type Grant } from '0-integrations/oauth';
-import { createVault, type KeySource, type Sealed, type SecretStore, type TenantKeyStore } from '0-integrations/vault';
+import { createVault, type ConnectionStore, type KeySource } from '0-integrations/vault';
 import { challengeAnswer, deliveryId, eventIds, readCappedBody, verifyWebhook } from '0-integrations/webhooks';
 
 export type AppConfig = {
@@ -20,8 +20,7 @@ export type AppConfig = {
    * that host alone, so neither is ever taken from a request. */
   oauth: Readonly<Record<string, { client: Client; values?: Readonly<Record<string, string>> }>>;
   keys: KeySource;
-  secrets: SecretStore & { put(connectionId: string, tenantId: string, sealed: Sealed): void };
-  tenantKeys: TenantKeyStore;
+  store: ConnectionStore;
   withLock: WithLock;
   /** Each entry's webhook secret, by entry id. */
   webhookSecrets: Readonly<Record<string, string>>;
@@ -73,7 +72,7 @@ function fail(res: ServerResponse, error: unknown): void {
 }
 
 export function referenceApp(config: AppConfig): Server {
-  const { secrets, tenantKeys, withLock, fetch } = config;
+  const { store: { connections: secrets, tenantKeys }, withLock, fetch } = config;
   const vault = createVault({ tenantKeys, keys: config.keys });
   const options = fetch === undefined ? {} : { fetch };
   // The app's own records: a connect in flight by its state, a connection by its id, and the deliveries handled.
@@ -85,10 +84,11 @@ export function referenceApp(config: AppConfig): Server {
   const appKeyFor = (id: string) => (Object.hasOwn(config.appKeys, id) ? { appKey: config.appKeys[id] } : {});
 
   /** An OAuth 2 connection keeps the client it was made with, for its refresh and its revoke. */
-  async function keep(entry: Entry, secret: unknown, values: Readonly<Record<string, unknown>>, client?: Client) {
+  async function keep(entry: Entry, { secret, values, account }: Connected, client?: Client) {
     const connection = randomUUID();
-    secrets.put(connection, TENANT, await vault.seal(TENANT, connection, secret));
     const [auth] = entry.auth;
+    await secrets.insert({ id: connection, tenantId: TENANT, ownerId: TENANT, provider: entry.id, kind: auth.kind, account, values,
+      accountKey: null, sealed: await vault.seal(TENANT, connection, secret) });
     const token = auth.kind === 'oauth2' && client ? (rejected?: string) => accessToken({ connectionId: connection, secrets, vault, withLock, provider: entry, rejected,
       // The app's one redirect URI per entry, which it keeps for every connection, for an entry whose refresh repeats it.
       refresh: (refreshToken: string) => refreshGrant(entry, client, refreshToken, { ...options, values, redirectUri: `${config.baseUrl}/callback/${entry.id}` }) })
@@ -117,7 +117,7 @@ export function referenceApp(config: AppConfig): Server {
       const { secret, values = {} } = body as { secret: string; values?: Record<string, string> };
       const field = entry.fields?.find(each => each.secret === true)?.name ?? '';
       const done = await finishConnect(entry, { secret: { [field]: secret }, values, ...appKeyFor(id), ...options });
-      json(res, 201, { connection: await keep(entry, done.secret, done.values), account: done.account });
+      json(res, 201, { connection: await keep(entry, done), account: done.account });
     } else if (area === 'callback' && entry) {
       const state = url.searchParams.get('state') ?? '';
       const kept = pending.get(state);
@@ -126,7 +126,7 @@ export function referenceApp(config: AppConfig): Server {
       pending.delete(state);
       const done = await finishConnect(entry, { client: own.client, code: url.searchParams.get('code') ?? '', redirectUri: `${config.baseUrl}/callback/${id}`,
         codeVerifier: kept.codeVerifier, values: kept.values, callback: url.searchParams, onRevokeFailed: () => undefined, ...appKeyFor(id), ...options });
-      json(res, 201, { connection: await keep(entry, done.secret, done.values, own.client), account: done.account }, { 'set-cookie': cookie.clear });
+      json(res, 201, { connection: await keep(entry, done, own.client), account: done.account }, { 'set-cookie': cookie.clear });
     } else if (area === 'connections') {
       const connection = connections.get(id);
       if (connection === undefined) { json(res, 404, { error: 'connection_unknown' }); return; }
