@@ -1,7 +1,7 @@
 # Providers
 
 Generated from `src/catalogue/` by `pnpm providers`: do not edit. 362 providers: 362 declared, 0 recorded;
-1965 typed operations; webhooks: basic 9, ed25519 1, hmac 113, publicKey 4, standard 15, token 20. What waits is in the [waiting list](waiting-list.md).
+1966 typed operations; webhooks: basic 9, ed25519 1, hmac 113, publicKey 4, standard 15, token 20. What waits is in the [waiting list](waiting-list.md).
 
 | Provider | Categories | Sign-in | Operations | Webhook | Tier |
 |---|---|---|---|---|---|
@@ -281,7 +281,7 @@ Generated from `src/catalogue/` by `pnpm providers`: do not edit. 362 providers:
 | [Salesloft](https://developers.salesloft.com/docs/platform/api-basics/oauth-authentication/) | sales | OAuth 2, key | cadences.list, people.list, people.get, people.create, people.update, cadenceMemberships.create | hmac | declared |
 | [SavvyCal](https://docs.savvycal.com/developers/authentication) | calendar | OAuth 2, key | links.list, events.list, events.get, events.create | — | declared |
 | [Scaleway Object Storage](https://www.scaleway.com/en/docs/object-storage/api-clients/s3-api-support/) | storage | key | objects.list, objects.get, objects.download | — | declared |
-| [Seafile](https://seafile-api.readme.io/reference/authentication) | storage | token | libraries.list, items.list, items.search, files.get, versions.list, usage.get, files.download, folders.create | — | declared |
+| [Seafile](https://seafile-api.readme.io/reference/authentication) | storage | token | libraries.list, items.list, items.search, files.get, versions.list, usage.get, files.download, versions.download, folders.create | — | declared |
 | [Sendcloud](https://sendcloud.dev/docs/getting-started/authentication) | ecommerce | key, token | orders.list, orders.get, shipments.list, shipments.get | hmac | declared |
 | [Sender.net](https://api.sender.net/authentication/) | marketing | key | groups.list, subscribers.list, subscribers.get, subscribers.create, subscribers.update, campaigns.list, campaigns.get | hmac | declared |
 | [Twilio SendGrid](https://www.twilio.com/docs/sendgrid/api-reference/users-api/retrieve-your-username) | mail, marketing | key | messages.search, messages.get, domains.list, emails.create, lists.list, contacts.search, contacts.get, contacts.create, singleSends.list, singleSends.get | — | declared |

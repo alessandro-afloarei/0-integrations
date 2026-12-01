@@ -75,8 +75,9 @@ one takes five steps:
      declares the page's sets as `anyOf`; a header the page requires on one operation is a required `header` parameter
      (PagerDuty's `From`); a header whose value the page fixes for one operation is a required `header` parameter
      whose type is that value (Cal.com's `cal-api-version`); an `enum` lists two or more values;
-   - a read whose answer is a file's bytes is a download, `<items>.download` or `<objects>.download`, its `result`
-     `'bytes'`; a path value that holds an object key's `/` is a `path` parameter declared `segments`;
+   - a read whose answer is a file's bytes is a download, `<items>.download`, `<versions>.download`,
+     `<objects>.download` or `<assets>.download`, its `result` `'bytes'`; a path value that holds an object key's `/`
+     is a `path` parameter declared `segments`;
    - a request whose page requires a `multipart/form-data` body declares `multipart: true`, its `form` parameters its
      parts, in the page's order; a file part is a `form` parameter of type `'bytes'`;
    - an upload whose page takes the file's bytes as the whole body declares one `body` parameter of type `'bytes'`;

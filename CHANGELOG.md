@@ -23,6 +23,7 @@ Nothing here is released yet.
 - New: `link` on a download: the engine reads the file's link from the answer and fetches it bare; the link never
   reaches the app. Bynder downloads an asset.
 - Seafile and Frame.io download a file (`files.download`).
+- Seafile downloads a file as it was at a commit (`versions.download`, through the link its answer names).
 - Breaking: an error an app's own `fetch` throws is passed on only where the engine made it (the address guard's
   refusal, `invalid_response`), and on a call an error of the HTTP dependency's own type (ky's `HTTPError`) is still read
   as the provider's answer; anything else is `unavailable` with no message or cause, so no request header reaches an

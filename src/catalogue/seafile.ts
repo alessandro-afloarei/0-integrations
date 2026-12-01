@@ -57,6 +57,11 @@ export const seafile = defineProvider({
     // token. `reuse`, to open the link "more than once in one hour", is never sent.
     'files.download': { docs: `${ref}get_api2-repos-repo-id-file`, path: '/api2/repos/{repo_id}/file/', result: 'bytes', link: true,
       params: { ...repo, p: { in: 'query', type: 'string', required: true, description: "The file's path, such as /docs/a.pdf." } } },
+    // The file as it was at a commit. The answer is the link itself, as the download's ("Return to the link to download
+    // the file"), and is fetched bare and never handed over.
+    'versions.download': { docs: `${ref}get_api2-repos-repo-id-file-revision`, path: '/api2/repos/{repo_id}/file/revision/', result: 'bytes', link: true,
+      params: { ...repo, p: { in: 'query', type: 'string', required: true, description: "The file's path, such as /docs/a.pdf." },
+        commit_id: { in: 'query', type: 'string', required: true, description: "The commit's id, such as a `commit_id` of `versions.list`." } } },
     // Adds a folder, never replacing one: "Newly created directory will be renamed if the name is duplicated."
     'folders.create': { docs: `${ref}post_api2-repos-repo-id-dir`, method: 'POST', kind: 'write', path: '/api2/repos/{repo_id}/dir/',
       multipart: true, params: { ...repo, p: { in: 'query', type: 'string', required: true, description: "The new folder's path, never `/`." },
