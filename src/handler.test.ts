@@ -1,6 +1,7 @@
 import { createHash, createHmac, randomBytes, randomUUID } from 'node:crypto';
 import { describe, expect, test, vi } from 'vitest';
 import { signInWith, type Entry } from './catalogue.js';
+import { amazons3 } from './catalogue/amazons3.js';
 import { fastspring } from './catalogue/fastspring.js';
 import { github } from './catalogue/github.js';
 import { gitlab } from './catalogue/gitlab.js';
@@ -167,6 +168,17 @@ describe('the key connect', () => {
       if (status === 403) expect(t.user).not.toHaveBeenCalled();
     });
   }
+
+  test('a typed plain value its header cannot carry is 400 header_value_invalid; a key with a line break or a NUL is 502 request_failed as the request is built; nothing sent or kept', async () => {
+    const t = setup([linearKey, amazons3]);
+    const typed = await t.send('POST', '/connect/amazons3', { body: { secret: { secretAccessKey: KEY }, values: { ...kitValues(amazons3), accessKeyId: 'AKIA\r\nX' } } });
+    expect([typed.status, await typed.json()]).toEqual([400, { error: 'header_value_invalid' }]);
+    for (const key of [`${KEY}\r\nx-kit: 1`, `${KEY}\u0000`]) {
+      const pasted = await connectKey(t.send, key);
+      expect([pasted.status, await pasted.json()]).toEqual([502, { error: 'request_failed' }]);
+    }
+    expect([t.calls.length, await t.store.connections.list(ALICE.tenantId, ALICE.ownerId)]).toEqual([0, []]);
+  });
 
   test('the Origin is the base URL\'s, never the request\'s own host', async () => {
     const t = setup([linearKey], fakeProvider(linearKey, { key: KEY }));

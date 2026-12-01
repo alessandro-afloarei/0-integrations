@@ -98,7 +98,7 @@ that code alone, never the detail after it (`base_value_invalid`, not `base_valu
 | `value_undeclared` | Sent a value no field of the entry declares. |
 | `base_value_invalid` | Typed a host or path value that is not one (a host with a port the library never dials, a `/` in a bucket). |
 | `base_host_refused` | Chose or typed a host the entry does not allow. |
-| `header_value_invalid` | Typed a value, or a key, its header cannot carry (a line break). |
+| `header_value_invalid` | Typed a plain value that goes in a header and cannot be carried there (a line break in Amazon S3's access key ID). A secret key or token sent in a header and holding a line break or a NUL is refused later, as the request is built: `request_failed`, 502. |
 | `param_missing` | Left out an operation's required argument. |
 | `param_invalid` | Sent an argument that does not fit its type, its values or its place. |
 | `param_group_missing` | Gave none of the sets of arguments an operation needs one of. |
