@@ -13,7 +13,8 @@ pnpm consumer
 
 `pnpm check` is typecheck, ESLint with zero warnings, knip and Vitest. It must pass before you open a pull request.
 Library tests use fake providers, in-memory stores and PGlite (Postgres inside the test process), so they need no
-server, database or provider account. Run
+server, database or provider account. The React screen's interaction tests, `src/react.dom.test.tsx`, run in
+happy-dom through their first line, `// @vitest-environment happy-dom`; every other test runs in Node, with no DOM. Run
 `pnpm build` for ESM and declarations, or `pnpm pack` for a local install.
 
 `pnpm e2e` builds the package and runs the end-to-end suite in `e2e/` against the build, as an app would use it: it

@@ -4,8 +4,9 @@
 each, the person's connections with a way to disconnect each, and what a connect that came back to the page says. It is
 unstyled: plain HTML that your own classes, or selectors on its data attributes, style. Every request and every word goes
 through [`screen`](screen.md); this layer only holds state and draws. React 18.2 or 19 is its one peer, and an optional
-one: nothing else in the package needs React. Its tests run on React 19 only; React 18.2 is not tested, though its types
-accept the declarations, which name no type React 18.2's types lack.
+one: nothing else in the package needs React. Its tests run on React 19; the interaction tests also passed on React 18.2
+in a run by hand, which CI does not repeat, and its types accept the declarations, which name no type React 18.2's
+types lack.
 
 ## Mount it
 
@@ -125,3 +126,22 @@ secret field is `autocomplete="new-password"` and every other `off`, so a browse
 app into a provider's form. Disconnecting asks first, in the row, named by its account: a second button confirms, and
 Keep or Escape goes back; both are disabled while it runs, then focus moves to the connections, or back to the row's
 button with the refusal's words.
+
+## Tested
+
+The markup each part draws is read without a DOM (`src/react.test.tsx`); what a person does on it runs in
+[happy-dom](https://github.com/capricorn86/happy-dom), on React's own root and `act`, against a stub of the handler
+whose answers can be slow, refused, failed or out of order (`src/react.dom.test.tsx`). A console error, React's `act`
+warnings among them, fails a test. Those tests show that a key form sends once however often it is pressed, its
+fields frozen until it answers; that a success is said in the status line, which takes focus, clears the secret and
+lists the new connection; that a refusal marks and focuses its field, or the message when it names none; that a
+failed request leaves the form usable; that an OAuth 2 form's submit is left to the browser; that a list answering
+late, or after the screen is gone, changes nothing; that a landing is shown once, focused, and taken out of the URL,
+under `StrictMode` too; and that a disconnect confirms, cancels with Keep or Escape back to its button, sends one
+DELETE, and leaves focus on the list or the row's button, never on nothing.
+
+Only a real browser shows the rest: whether a password manager leaves the secret fields alone, what a screen reader
+announces, and where focus is while a request runs. By the HTML standard, a focused control that becomes disabled (a
+form's fields, a confirmation's buttons) loses focus to the page until the answer moves it back, which happy-dom does
+not do; nor does it apply a disabled `<fieldset>` to the controls inside it, so the tests check that every control is
+inside the disabled one.
