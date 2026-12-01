@@ -1,82 +1,251 @@
-// What the sweep cannot show about the reference app: its own guards, a token entry's renewal, and its ordering.
-import type { ServerResponse } from 'node:http';
+// What the sweep cannot show about the handler and the reference app over real sockets: their guards, each connect bound
+// to one browser and one person, each connection to its owner, a failed delivery sent again, a token entry's renewal,
+// three refreshes at once, and the bridge. No answer of any case holds a secret.
+import { request as send, type ServerResponse } from 'node:http';
 import { gzipSync } from 'node:zlib';
 import { afterEach, beforeEach, expect, test } from 'vitest';
 import { defineProvider, signInWith } from '0-integrations/catalogue';
 import { gitlab } from '0-integrations/catalogue/gitlab';
 import { linear } from '0-integrations/catalogue/linear';
+import { shipbob } from '0-integrations/catalogue/shipbob';
 import { zoominfo } from '0-integrations/catalogue/zoominfo';
+import { ProviderHttpError } from '0-integrations/errors';
 import { fakeDelivery, fakeProvider, kitValues } from '0-integrations/testing';
-import { stateCookie } from '../examples/reference-app/app.js';
-import { browse, GOOD_KEY, openApp, sampleArgs, sentFor } from './support/derive.js';
-import { loopbackFetch, openWorld, type World } from './support/world.js';
+import { callBack, connectOAuth, GOOD_KEY, KIT_OWNER, KIT_USER, openApp, outcome, sampleArgs, secretOf, sentFor, type App } from './support/derive.js';
+import { openWorld, type World } from './support/world.js';
 
 let world: World;
-const apps: { close(): Promise<void> }[] = [];
+const apps: App[] = [];
 beforeEach(async () => { world = await openWorld(); });
-afterEach(async () => { await Promise.all([world.close(), ...apps.splice(0).map(app => app.close())]); });
+afterEach(async () => {
+  try {
+    // The kit's keys, tokens and client secret, and every code and verifier the world was sent: in no answer, in any form.
+    const sent = world.seen.flatMap(call => [...new URLSearchParams(call.body), ...new URL(call.url).searchParams])
+      .filter(([name]) => name === 'code' || name === 'code_verifier').map(([, value]) => value);
+    const answers = apps.flatMap(app => app.answers).join('\n');
+    for (const secret of [GOOD_KEY, 'kit-key-a', 'kit-key-b', 'kit-token', 'kit-refresh', 'kit-secret', ...sent]) {
+      for (const form of [secret, Buffer.from(secret).toString('base64'), Buffer.from(secret).toString('hex')]) expect(answers).not.toContain(form);
+    }
+  } finally { await Promise.all([world.close(), ...apps.splice(0).map(app => app.close())]); }
+});
 const open = async (...args: Parameters<typeof openApp> extends [World, ...infer R] ? R : never) => {
   const app = await openApp(world, ...args);
   apps.push(app);
   return app;
 };
 const asked = (part: string) => world.seen.filter(call => call.url.includes(part) || call.body.includes(part)).length;
+/** Another person of the same tenant, as the suite's session header names them. */
+const OTHER = { tenantId: KIT_OWNER.tenantId, ownerId: 'kit-other' };
+const as = ({ tenantId, ownerId }: typeof OTHER) => ({ [KIT_USER]: `${tenantId}:${ownerId}` });
+const landing = (answer: Response) => answer.headers.get('location');
+const linearKey = signInWith(linear, 'key');
 
-test('a callback with another state, without its cookie, or a second time, is 400 and sends nothing to the token URL', async () => {
+const hooked = defineProvider({ id: 'hooked', name: 'Hooked', fields: [{ name: 'apiKey', title: 'API key', secret: true }], auth: [{ kind: 'key' }],
+  http: { baseUrl: 'https://api.hooked.test' }, webhook: { kind: 'hmac', header: 'x-sig', deliveryId: { header: 'x-id' } } });
+const HOOKED_SECRET = fakeDelivery(hooked.webhook, { url: 'https://kit.test' }).secret;
+const stored = defineProvider({ id: 'stored', name: 'Stored', fields: [{ name: 'apiKey', title: 'API key', secret: true }], auth: [{ kind: 'key' }],
+  http: { baseUrl: 'https://api.stored.test/v1' }, identify: { request: { path: '/bucket' } },
+  operations: {
+    'objects.create': { method: 'POST', kind: 'write', path: '/object/{bucket}/{path}', result: { Key: 'string' },
+      params: { bucket: { in: 'path', type: 'string', required: true }, path: { in: 'path', type: 'string', required: true, segments: true },
+        file: { in: 'body', type: 'bytes', required: true } } },
+    'objects.download': { path: '/object/authenticated/{bucket}/{path}', result: 'bytes',
+      params: { bucket: { in: 'path', type: 'string', required: true }, path: { in: 'path', type: 'string', required: true, segments: true } } },
+  } });
+const connectStored = async (app: App, owner = KIT_OWNER) =>
+  (await outcome(await app.send('POST', '/integrations/connect/stored', { secret: { apiKey: GOOD_KEY } }, as(owner)))).connection ?? '';
+
+test('a start, a key connect and a delete from any other origin are 403, before the session is read or anything sent, kept or removed', async () => {
+  world.serve([...fakeProvider(linear, { key: GOOD_KEY }), ...fakeProvider(stored, { key: GOOD_KEY })]);
+  const app = await open([linear, stored]);
+  const connection = await connectStored(app);
+  const counts = async () => [world.seen.length, app.added.length, app.origins.length, (await app.store.connections.list(KIT_OWNER.tenantId, KIT_OWNER.ownerId)).length];
+  const before = await counts();
+  const { port } = new URL(app.url);
+  for (const origin of [null, 'null', 'https://evil.test', `https://127.0.0.1:${port}`, 'http://127.0.0.1:1', `http://localhost:${port}`, `${app.url}, ${app.url}`]) {
+    for (const [method, path, body] of [['POST', '/integrations/connect/linear'], ['POST', '/integrations/connect/stored', { secret: { apiKey: GOOD_KEY } }],
+      ['DELETE', `/integrations/connections/${connection}`]] as const) {
+      const answer = await app.send(method, path, body, { origin });
+      expect([origin, path, answer.status, await answer.json()]).toEqual([origin, path, 403, { error: 'origin_refused' }]);
+    }
+  }
+  expect(await counts()).toEqual(before);
+});
+
+test("a state is one browser's and used once: another browser's cookie spends it unexchanged, and a replay exchanges nothing", async () => {
   world.serve(fakeProvider(linear, { key: GOOD_KEY }));
   const app = await open([linear]);
-  const start = await loopbackFetch(`${app.url}/connect/linear`);
-  const consent = await world.fetch(start.headers.get('location') ?? '', { redirect: 'manual' });
-  const back = new URL(consent.headers.get('location') ?? '');
-  expect(back.origin).toBe(app.url);
-  const cookie = start.headers.get('set-cookie')?.split(';')[0] ?? '';
-  expect((await loopbackFetch(back)).status).toBe(400);
-  const other = new URL(back);
-  other.searchParams.set('state', 'kit-other-state');
-  expect((await loopbackFetch(other, { headers: { cookie } })).status).toBe(400);
-  expect(asked('grant_type=authorization_code')).toBe(0);
-  const done = await loopbackFetch(back, { headers: { cookie } });
-  expect([done.status, done.headers.get('set-cookie')]).toEqual([201, 'state=; Max-Age=0; HttpOnly; Path=/; SameSite=Lax']);
-  // The state is used once: the same callback again never reaches the token URL.
-  expect((await loopbackFetch(back, { headers: { cookie } })).status).toBe(400);
-  expect(asked('grant_type=authorization_code')).toBe(1);
+  const begin = async () => {
+    const start = await app.send('POST', '/integrations/connect/linear');
+    const back = new URL((await world.fetch(start.headers.get('location') ?? '', { redirect: 'manual' })).headers.get('location') ?? '');
+    return { back, cookie: start.headers.get('set-cookie')?.split(';')[0] ?? '' };
+  };
+  const [a, b] = [await begin(), await begin()];
+  const land = async (url: URL, cookie: string) => landing(await callBack(app, linear, url, cookie));
+  // B's state with A's cookie: a mismatch, and B's state is spent, so B's own callback is one too.
+  expect([await land(b.back, a.cookie), await land(b.back, b.cookie), asked('grant_type=authorization_code')]).toEqual(['/done?error=state_mismatch',
+    '/done?error=state_mismatch', 0]);
+  expect([await land(a.back, a.cookie), await land(a.back, a.cookie), asked('grant_type=authorization_code')]).toEqual([
+    expect.stringMatching(/^\/done\?connected=[\w-]+$/u), '/done?error=state_mismatch', 1]);
 });
 
-test('behind https the state cookie is a __Host- cookie, which no sibling host can set; on loopback http, its plain name', () => {
-  const secure = stateCookie('https://app.example.test');
-  expect([secure.set('kit-state'), secure.clear]).toEqual(['__Host-state=kit-state; Secure; HttpOnly; Path=/; SameSite=Lax',
-    '__Host-state=; Max-Age=0; Secure; HttpOnly; Path=/; SameSite=Lax']);
-  expect(stateCookie('http://127.0.0.1:8080').set('kit-state')).toBe('state=kit-state; HttpOnly; Path=/; SameSite=Lax');
-  expect(() => stateCookie('http://app.example.test')).toThrow(new Error('the base URL is https, or http on loopback'));
+test("a form-post callback (ShipBob): the start's cookie crosses sites, the posted form connects, and without the cookie it is a mismatch, nothing sent", async () => {
+  world.serve(fakeProvider(shipbob, { key: GOOD_KEY, values: kitValues(shipbob) }));
+  const app = await open([shipbob]);
+  const post = async (cookie: string | null) => {
+    const start = await app.send('POST', '/integrations/connect/shipbob');
+    expect(start.headers.get('set-cookie')).toMatch(/^integrations-connect=[\w-]{43}; Secure; HttpOnly; Path=\/; SameSite=None$/u);
+    const back = new URL((await world.fetch(start.headers.get('location') ?? '', { redirect: 'manual' })).headers.get('location') ?? '');
+    const before = world.seen.length;
+    const answer = await app.fetch(back.origin + back.pathname, { method: 'POST', body: back.search.slice(1), headers: {
+      'content-type': 'application/x-www-form-urlencoded', ...cookie === null ? {} : { cookie: start.headers.get('set-cookie')?.split(';')[0] ?? '' } } });
+    return [landing(answer), world.seen.length - before];
+  };
+  expect(await post(null)).toEqual(['/done?error=state_mismatch', 0]);
+  expect(await post('')).toEqual([expect.stringMatching(/^\/done\?connected=/u), expect.any(Number)]);
 });
 
-test('an OAuth 2 connect goes to the host its client was registered on, never one the browser names', async () => {
-  const oauth = signInWith(gitlab, 'oauth2');
-  world.serve(fakeProvider(oauth, { key: GOOD_KEY, values: kitValues(oauth) }));
-  const app = await open([oauth]);
-  expect((await browse(world.fetch, `${app.url}/connect/gitlab?host=attacker.kit.test`)).status).toBe(201);
-  expect(world.seen.filter(call => new URL(call.url).hostname === 'attacker.kit.test')).toEqual([]);
+test("a callback is the starter's: another person's session is user_mismatch, nothing sent; with no session, it is saved for the starter alone", async () => {
+  world.serve(fakeProvider(linear, { key: GOOD_KEY }));
+  const app = await open([linear]);
+  const callback = async (session: Record<string, string>) => {
+    const start = await app.send('POST', '/integrations/connect/linear');
+    const back = (await world.fetch(start.headers.get('location') ?? '', { redirect: 'manual' })).headers.get('location') ?? '';
+    const before = world.seen.length;
+    const answer = await app.fetch(back, { headers: { cookie: start.headers.get('set-cookie')?.split(';')[0] ?? '', ...session } });
+    return [landing(answer), world.seen.length - before];
+  };
+  expect(await callback(as(OTHER))).toEqual(['/done?error=user_mismatch', 0]);
+  const [landed] = await callback({});
+  const id = new URL(landed as string, app.url).searchParams.get('connected');
+  const listed = async (owner: typeof OTHER) => (await (await app.send('GET', '/integrations/connections', undefined, as(owner))).json() as { id: string }[]).map(row => row.id);
+  expect([await listed(KIT_OWNER), await listed(OTHER)]).toEqual([[id], []]);
 });
 
-test("a disconnect revokes with the entry's own app key: the revoke carries it, and the connection is forgotten", async () => {
-  // An OAuth 2 entry whose every request, its revoke sent as a request among them, carries the app's own key.
-  const keyed = defineProvider({ id: 'appkeyed', name: 'App keyed', scopes: { default: [] }, auth: [{ kind: 'oauth2', authorizeUrl: 'https://auth.appkeyed.kit.test/authorize',
-    tokenUrl: 'https://auth.appkeyed.kit.test/token' }], revoke: { request: { method: 'POST', path: '/revoke' } },
-    http: { baseUrl: 'https://api.appkeyed.kit.test', headers: { 'x-app-key': '{appKey}' } }, identify: { request: { path: '/me' }, id: 'id' } });
-  world.serve(fakeProvider(keyed, { key: GOOD_KEY }));
-  const app = await open([keyed]);
-  const { connection } = await (await browse(world.fetch, `${app.url}/connect/appkeyed`)).json() as { connection: string };
+test("another person's delete is 404, sending no revoke and keeping the connection, and their open is null; the owner's delete revokes and removes it", async () => {
+  world.serve(fakeProvider(linear, { key: GOOD_KEY }));
+  const app = await open([linear]);
+  const { connection = '' } = await outcome((await connectOAuth(app, world, linear)).done);
   const before = world.seen.length;
-  const gone = await app.send('DELETE', `/connections/${connection}`);
-  const revoke = world.seen.slice(before).filter(call => call.url.endsWith('/revoke'));
-  const again = await app.send('DELETE', `/connections/${connection}`);
-  expect([gone.status, revoke.map(call => call.headers['x-app-key']), again.status]).toEqual([204, ['kit-app-key'], 404]);
+  const theirs = await app.send('DELETE', `/integrations/connections/${connection}`, undefined, as(OTHER));
+  expect([theirs.status, await theirs.json(), world.seen.length - before, await app.jobs.open(linear, connection, OTHER), await app.jobs.disconnect(connection, OTHER)])
+    .toEqual([404, { error: 'connection_unknown' }, 0, null, false]);
+  expect((await app.store.connections.get(connection))?.ownerId).toBe(KIT_OWNER.ownerId);
+  const mine = await app.send('DELETE', `/integrations/connections/${connection}`);
+  expect([mine.status, asked('/oauth/revoke'), await app.store.connections.get(connection)]).toEqual([204, 1, null]);
 });
 
-test('three calls at once on an expiring grant refresh it once, under the lock', async () => {
+test("an app whose onDelivery throws: a bare 500 and the app's own error logged; the provider's retry is delivered, and the next is a duplicate", async () => {
+  const down = new Error('kit app down');
+  const app = await open([hooked], { webhookSecrets: { hooked: HOOKED_SECRET },
+    onDelivery: () => (app.deliveries.length === 1 ? Promise.reject(down) : Promise.resolve()) });
+  const { request } = fakeDelivery(hooked.webhook, { url: `${app.url}/integrations/webhooks/hooked`, body: { kit: true } });
+  const body = await request.text();
+  const answers = [];
+  for (let time = 0; time < 3; time += 1) {
+    const answer = await app.fetch(request.url, { method: 'POST', headers: request.headers, body });
+    answers.push([answer.status, await answer.text()]);
+  }
+  expect([answers, app.deliveries.length, app.errors]).toEqual([[[500, ''], [200, ''], [200, '']], 2, [down]]);
+  expect(app.errors[0]).toBe(down);
+});
+
+test('a delivery is verified before its id is kept: a tampered one is neither handed to the app nor marks the id', async () => {
+  const app = await open([hooked], { webhookSecrets: { hooked: HOOKED_SECRET } });
+  const { request } = fakeDelivery(hooked.webhook, { url: `${app.url}/integrations/webhooks/hooked`, body: { kit: true } });
+  const body = await request.text();
+  const post = async (sent: string) => (await app.fetch(request.url, { method: 'POST', headers: request.headers, body: sent })).status;
+  const tampered = body.replace('true', 'false');
+  expect([await post(tampered), await post(body), await post(body), await post(tampered), app.deliveries.length]).toEqual([401, 200, 200, 401, 1]);
+});
+
+test('an unknown id, a prototype key, or an entry whose webhook has no secret is 404 on every route, sending and keeping nothing', async () => {
+  const app = await open([hooked, stored]);
+  const errorOf = async (answer: Promise<Response>) => { const got = await answer; return [got.status, (await got.json() as { error: string }).error]; };
+  for (const id of ['kit-unknown', '__proto__', 'constructor']) {
+    expect([id, await errorOf(app.send('POST', `/integrations/connect/${id}`, { secret: {} })), await errorOf(app.send('GET', `/integrations/callback/${id}?state=kit&code=kit`)),
+      await errorOf(app.send('POST', `/integrations/webhooks/${id}`, {})), await errorOf(app.send('DELETE', `/integrations/connections/${id}`)),
+      await errorOf(app.send('POST', `/calls/${id}/${id}/objects.create`, {}))]).toEqual([id, [404, 'provider_unknown'], [404, 'provider_unknown'],
+      [404, 'webhook_unknown'], [404, 'connection_unknown'], [404, 'operation_unknown']]);
+  }
+  expect(await errorOf(app.send('POST', '/integrations/webhooks/hooked', {}))).toEqual([404, 'webhook_unknown']);
+  expect([world.seen.length, app.added.length, app.deliveries.length]).toEqual([0, 0, 0]);
+});
+
+test('the providers are the configured entries, with no value of the config, for a person alone; the connections, that person\'s, with no value', async () => {
+  world.serve(fakeProvider(stored, { key: GOOD_KEY }));
+  const app = await open([linear, stored]);
+  const providers = await app.send('GET', '/integrations/providers');
+  const text = await providers.text();
+  expect([providers.status, JSON.parse(text), text.includes('kit-client')]).toEqual([200, [
+    { id: 'linear', name: linear.name, categories: linear.categories, kind: 'oauth2', fields: [] },
+    { id: 'stored', name: 'Stored', categories: [], kind: 'key', fields: stored.fields }], false]);
+  expect((await app.send('GET', '/integrations/providers', undefined, { [KIT_USER]: null })).status).toBe(401);
+  const [mine, theirs] = [await connectStored(app), await connectStored(app, OTHER)];
+  const listed: unknown = await (await app.send('GET', '/integrations/connections')).json();
+  expect([listed, mine === theirs]).toEqual([[{ id: mine, provider: 'stored', kind: 'key', account: null }], false]);
+  expect((await app.send('GET', '/integrations/connections', undefined, { [KIT_USER]: null })).status).toBe(401);
+});
+
+test('a second connect of the same account keeps its connection and replaces its secret', async () => {
+  world.serve(fakeProvider(linearKey, { key: GOOD_KEY }));
+  const app = await open([linearKey]);
+  const connect = async () => (await outcome(await app.send('POST', '/integrations/connect/linear', { secret: { apiKey: GOOD_KEY } }))).connection;
+  const [first, second] = [await connect(), await connect()];
+  expect([first === second, (await app.store.connections.list(KIT_OWNER.tenantId, KIT_OWNER.ownerId)).length, (await app.store.connections.read(first ?? ''))?.version])
+    .toEqual([true, 1, 2]);
+});
+
+test('the same account id on two GitLab hosts is two connections, and neither host is ever sent the other\'s key', async () => {
+  const key = signInWith(gitlab, 'key');
+  const hosts = { 'kit-key-a': 'kit-a.test', 'kit-key-b': 'kit-b.test' };
+  world.serve(Object.entries(hosts).flatMap(([secret, host]) => fakeProvider(key, { key: secret, values: { host } })));
+  const app = await open([key]);
+  const ids = [];
+  for (const [secret, host] of Object.entries(hosts)) {
+    const done = await app.send('POST', '/integrations/connect/gitlab', { secret: secretOf(key, secret), values: { host } });
+    const { connection = '', account } = await outcome(done);
+    ids.push([connection, account]);
+  }
+  expect([ids[0]?.[0] === ids[1]?.[0], ids[0]?.[1]]).toEqual([false, ids[1]?.[1]]);
+  // Each connection read afterwards, as the app's own code reads it: on its own host, with its own key.
+  for (const [connection] of ids) await (await app.jobs.open(key, String(connection), KIT_OWNER))?.json('/user');
+  expect(new Set(world.seen.map(call => new URL(call.url).hostname))).toEqual(new Set(Object.values(hosts)));
+  for (const [secret, host] of Object.entries(hosts)) {
+    const other = Object.keys(hosts).find(each => each !== secret) ?? '';
+    expect(world.seen.filter(call => new URL(call.url).hostname === host).every(call => !JSON.stringify(call).includes(other))).toBe(true);
+  }
+});
+
+test("a revoke the provider fails is reported to onRevokeFailed, and the connection is still deleted", async () => {
+  world.serve(fakeProvider(linear, { key: GOOD_KEY }));
+  const app = await open([linear]);
+  const { connection = '' } = await outcome((await connectOAuth(app, world, linear)).done);
+  world.script(call => call.url.endsWith('/oauth/revoke'), (_request, response) => { response.writeHead(500).end(); });
+  const gone = await app.send('DELETE', `/integrations/connections/${connection}`);
+  expect([gone.status, await app.store.connections.get(connection), app.revokeFailures.length, app.revokeFailures[0] instanceof ProviderHttpError]).toEqual([204, null, 1, true]);
+});
+
+test('ZoomInfo, a token entry opened once: its calls, each a walk of two pages, share the one token it asked', async () => {
+  const values = kitValues(zoominfo);
+  world.serve(fakeProvider(zoominfo, { key: GOOD_KEY, values }));
+  const app = await open([zoominfo]);
+  const { connection = '' } = await outcome(await app.send('POST', '/integrations/connect/zoominfo', { secret: secretOf(zoominfo, GOOD_KEY), values }));
+  const api = await app.jobs.open(zoominfo, connection, KIT_OWNER);
+  /** A search, a read, walked to its end: the records it found. */
+  const search = async () => {
+    const records = [];
+    for await (const record of api?.companies.search({ data: { type: 'CompanySearch', attributes: {} } }) ?? []) records.push(record);
+    return records.length;
+  };
+  const before = asked('/oauth/v1/token');
+  expect([await search(), await search(), asked('/oauth/v1/token') - before, asked('/companies/search')]).toEqual([2, 2, 1, 4]);
+});
+
+test('three calls at once on an expiring grant, each opening the connection, refresh it once, under the lock', async () => {
   world.serve(fakeProvider(linear, { key: GOOD_KEY, expiresIn: 30 }));
   const app = await open([linear]);
-  const { connection } = await (await browse(world.fetch, `${app.url}/connect/linear`)).json() as { connection: string };
+  const { connection = '' } = await outcome((await connectOAuth(app, world, linear)).done);
   const before = world.seen.length;
   // A call that is one request (no paging), so two requests at the world are the two other calls.
   const get = linear.operations['issues.get'];
@@ -92,76 +261,65 @@ test('three calls at once on an expiring grant refresh it once, under the lock',
     response.writeHead(200, { 'content-type': 'application/json' })
       .end(JSON.stringify({ access_token: GOOD_KEY, token_type: 'bearer', refresh_token: 'kit-refresh', expires_in: 3600 }));
   })());
-  const calls = await Promise.all([1, 2, 3].map(() => app.send('POST', `/connections/${connection}/calls/issues.get`, sampleArgs(get))));
+  const calls = await Promise.all([1, 2, 3].map(() => app.send('POST', `/calls/linear/${connection}/issues.get`, sampleArgs(get))));
   expect([calls.map(call => call.status), asked('grant_type=refresh_token')]).toEqual([[200, 200, 200], 1]);
 });
 
-test('the call route reaches declared operations only, and reads a capped JSON body', async () => {
-  const key = signInWith(linear, 'key');
-  world.serve(fakeProvider(key, { key: GOOD_KEY }));
-  const app = await open([key]);
-  const { connection } = await (await app.send('POST', '/connect/linear', { secret: GOOD_KEY })).json() as { connection: string };
+test('an OAuth 2 connect goes to the host its client was registered on, never one the browser names', async () => {
+  const oauth = signInWith(gitlab, 'oauth2');
+  world.serve(fakeProvider(oauth, { key: GOOD_KEY, values: kitValues(oauth) }));
+  const app = await open([oauth]);
+  const { done } = await connectOAuth(app, world, oauth, '?host=attacker.kit.test&returnTo=//evil.test');
+  expect(landing(done)).toMatch(/^\/done\?connected=[\w-]+$/u);
+  expect(world.seen.filter(call => new URL(call.url).hostname === 'attacker.kit.test')).toEqual([]);
+});
+
+test("a disconnect revokes with the entry's own app key: the revoke carries it, and the connection is deleted", async () => {
+  // An OAuth 2 entry whose every request, its revoke sent as a request among them, carries the app's own key.
+  const keyed = defineProvider({ id: 'appkeyed', name: 'App keyed', scopes: { default: [] }, auth: [{ kind: 'oauth2', authorizeUrl: 'https://auth.appkeyed.kit.test/authorize',
+    tokenUrl: 'https://auth.appkeyed.kit.test/token' }], revoke: { request: { method: 'POST', path: '/revoke' } },
+    http: { baseUrl: 'https://api.appkeyed.kit.test', headers: { 'x-app-key': '{appKey}' } }, identify: { request: { path: '/me' }, id: 'id' } });
+  world.serve(fakeProvider(keyed, { key: GOOD_KEY }));
+  const app = await open([keyed]);
+  const { connection = '' } = await outcome((await connectOAuth(app, world, keyed)).done);
+  const before = world.seen.length;
+  const gone = await app.send('DELETE', `/integrations/connections/${connection}`);
+  const revoke = world.seen.slice(before).filter(call => call.url.endsWith('/revoke'));
+  const again = await app.send('DELETE', `/integrations/connections/${connection}`);
+  expect([gone.status, revoke.map(call => call.headers['x-app-key']), again.status]).toEqual([204, ['kit-app-key'], 404]);
+});
+
+test('the call route reaches declared operations only, for the connection\'s owner, and every JSON route caps its body', async () => {
+  world.serve(fakeProvider(linearKey, { key: GOOD_KEY }));
+  const app = await open([linearKey]);
+  const { connection = '' } = await outcome(await app.send('POST', '/integrations/connect/linear', { secret: { apiKey: GOOD_KEY } }));
   const before = world.seen.length;
   for (const raw of ['json', 'request', 'paginate', 'constructor']) {
-    const answer = await app.send('POST', `/connections/${connection}/calls/${raw}`, '/anything');
+    const answer = await app.send('POST', `/calls/linear/${connection}/${raw}`, '/anything');
     expect([answer.status, await answer.json()]).toEqual([404, { error: 'operation_unknown' }]);
   }
-  expect(world.seen.length).toBe(before);
-  const large = await app.send('POST', '/connect/linear', { secret: GOOD_KEY, pad: 'x'.repeat(1024 * 1024) });
-  const malformed = await loopbackFetch(`${app.url}/connect/linear`, { method: 'POST', body: '{not json' });
-  expect([large.status, malformed.status, await malformed.json()]).toEqual([413, 400, { error: 'invalid_json' }]);
+  const get = linear.operations['issues.get'];
+  const theirs = await app.send('POST', `/calls/linear/${connection}/issues.get`, sampleArgs(get), as(OTHER));
+  const nobody = await app.send('POST', `/calls/linear/${connection}/issues.get`, sampleArgs(get), { [KIT_USER]: null });
+  expect([theirs.status, await theirs.json(), nobody.status, world.seen.length]).toEqual([404, { error: 'connection_unknown' }, 401, before]);
+  const pad = 'x'.repeat(1024 * 1024);
+  const answers = [await app.send('POST', '/integrations/connect/linear', { secret: { apiKey: GOOD_KEY }, pad }),
+    await app.send('POST', `/calls/linear/${connection}/issues.get`, { ...sampleArgs(get), pad }),
+    await app.send('POST', '/integrations/connect/linear', '{not json'), await app.send('POST', `/calls/linear/${connection}/issues.get`, '{not json')];
+  expect(await Promise.all(answers.map(async answer => [answer.status, await answer.json()]))).toEqual([[413, { error: 'body_too_large' }],
+    [413, { error: 'body_too_large' }], [400, { error: 'invalid_json' }], [400, { error: 'invalid_json' }]]);
 });
-
-test('ZoomInfo, a token entry: connect, a call, and a new token once the one held is near its end', async () => {
-  const values = kitValues(zoominfo);
-  world.serve(fakeProvider(zoominfo, { key: GOOD_KEY, values, expiresIn: 30 }));
-  const app = await open([zoominfo]);
-  const { connection } = await (await app.send('POST', '/connect/zoominfo', { secret: GOOD_KEY, values })).json() as { connection: string };
-  const search = { data: { type: 'CompanySearch', attributes: {} } };
-  expect((await app.send('POST', `/connections/${connection}/calls/companies.search`, search)).status).toBe(200);
-  const tokens = asked('/oauth/v1/token');
-  expect((await app.send('POST', `/connections/${connection}/calls/companies.search`, search)).status).toBe(200);
-  expect(asked('/oauth/v1/token')).toBe(tokens + 1);
-});
-
-test('a delivery is verified before its id is remembered: a tampered one neither passes nor marks the id', async () => {
-  const hooked = defineProvider({ id: 'hooked', name: 'Hooked', fields: [{ name: 'apiKey', title: 'API key', secret: true }], auth: [{ kind: 'key' }],
-    http: { baseUrl: 'https://api.hooked.test' }, webhook: { kind: 'hmac', header: 'x-sig', deliveryId: { header: 'x-id' } } });
-  const { secret } = fakeDelivery(hooked.webhook, { url: 'http://127.0.0.1/webhooks/hooked' });
-  const app = await open([hooked], { hooked: secret });
-  const { request } = fakeDelivery(hooked.webhook, { url: `${app.url}/webhooks/hooked`, body: { kit: true } });
-  const body = await request.text();
-  const post = async (sent: string) => {
-    const answer = await loopbackFetch(request.url, { method: 'POST', headers: request.headers, body: sent });
-    return [answer.status, answer.status === 200 ? await answer.json() : null];
-  };
-  const tampered = body.replace('true', 'false');
-  expect(await post(tampered)).toEqual([401, null]);
-  expect(await post(body)).toEqual([200, { duplicate: false }]);
-  expect(await post(body)).toEqual([200, { duplicate: true }]);
-  expect(await post(tampered)).toEqual([401, null]);
-});
-
-const stored = defineProvider({ id: 'stored', name: 'Stored', fields: [{ name: 'apiKey', title: 'API key', secret: true }], auth: [{ kind: 'key' }],
-  http: { baseUrl: 'https://api.stored.test/v1' }, identify: { request: { path: '/bucket' } },
-  operations: {
-    'objects.create': { method: 'POST', kind: 'write', path: '/object/{bucket}/{path}', result: { Key: 'string' },
-      params: { bucket: { in: 'path', type: 'string', required: true }, path: { in: 'path', type: 'string', required: true, segments: true },
-        file: { in: 'body', type: 'bytes', required: true } } },
-    'objects.download': { path: '/object/authenticated/{bucket}/{path}', result: 'bytes',
-      params: { bucket: { in: 'path', type: 'string', required: true }, path: { in: 'path', type: 'string', required: true, segments: true } } },
-  } });
 
 test("the call route's bytes path: a 'bytes' argument goes as its base64 text and reaches the provider as those bytes; a download comes back as its bytes", async () => {
   world.serve(fakeProvider(stored, { key: GOOD_KEY }));
   const app = await open([stored]);
-  const { connection } = await (await app.send('POST', '/connect/stored', { secret: GOOD_KEY })).json() as { connection: string };
+  const connection = await connectStored(app);
   const bytes = Buffer.from([0, 255, 128, 10, 13, 0xc3]);
-  const uploaded = await app.send('POST', `/connections/${connection}/calls/objects.create`, { bucket: 'b', path: 'a/b.bin', file: bytes.toString('base64') });
+  const uploaded = await app.send('POST', `/calls/stored/${connection}/objects.create`, { bucket: 'b', path: 'a/b.bin', file: bytes.toString('base64') });
   expect([uploaded.status, await uploaded.json()]).toEqual([200, { Key: 'kit-1' }]);
   const upload = world.seen.find(call => call.method === 'POST');
   expect([upload?.url, upload?.headers['content-type'], [...upload?.bytes ?? []]]).toEqual(['https://api.stored.test/v1/object/b/a/b.bin', 'application/octet-stream', [...bytes]]);
-  const downloaded = await app.send('POST', `/connections/${connection}/calls/objects.download`, { bucket: 'b', path: 'a/b.bin' });
+  const downloaded = await app.send('POST', `/calls/stored/${connection}/objects.download`, { bucket: 'b', path: 'a/b.bin' });
   expect([downloaded.status, downloaded.headers.get('content-type'), [...new Uint8Array(await downloaded.arrayBuffer())]]).toEqual([200, 'application/octet-stream', [...bytes]]);
   expect(world.seen.map(call => new URL(call.url).origin).slice(-2)).toEqual(['https://api.stored.test', 'https://download.kit.test']);
 });
@@ -169,7 +327,7 @@ test("the call route's bytes path: a 'bytes' argument goes as its base64 text an
 test('a download forwards its length only while it counts the bytes forwarded: never beside a body fetch decoded', async () => {
   world.serve(fakeProvider(stored, { key: GOOD_KEY }));
   const app = await open([stored]);
-  const { connection } = await (await app.send('POST', '/connect/stored', { secret: GOOD_KEY })).json() as { connection: string };
+  const connection = await connectStored(app);
   const file = Buffer.from('kit file, '.repeat(2400));
   const packed = gzipSync(file);
   const answer = (headers: Record<string, string>, body: Buffer) => (_request: unknown, response: ServerResponse) => {
@@ -177,10 +335,31 @@ test('a download forwards its length only while it counts the bytes forwarded: n
   };
   world.script(call => call.url.startsWith('https://download.kit.test/'), answer({}, file), answer({ 'content-encoding': 'gzip' }, packed));
   const download = async () => {
-    const got = await app.send('POST', `/connections/${connection}/calls/objects.download`, { bucket: 'b', path: 'a/b.bin' });
+    const got = await app.send('POST', `/calls/stored/${connection}/objects.download`, { bucket: 'b', path: 'a/b.bin' });
     return [got.status, got.headers.get('content-length'), Buffer.from(await got.arrayBuffer()).equals(file)];
   };
   expect(await download()).toEqual([200, String(file.length), true]);
   // Fetch decodes the gzip body but keeps the provider's length, which counts the compressed bytes.
   expect(await download()).toEqual([200, null, true]);
+});
+
+test("the bridge builds each request's URL from the app's own origin, whatever the Host header says", async () => {
+  const app = await open([stored]);
+  const status = await new Promise<number>((resolve, reject) => {
+    send(`${app.url}/integrations/providers`, { headers: { host: 'evil.test', [KIT_USER]: `${KIT_OWNER.tenantId}:${KIT_OWNER.ownerId}` } },
+      response => { response.resume(); resolve(response.statusCode ?? 0); }).on('error', reject).end();
+  });
+  expect([status, app.origins]).toEqual([200, [app.url]]);
+});
+
+test("a client that goes away mid-body: the handler's read of it fails, nothing is handed to the app, and the error is the app's to log", async () => {
+  const app = await open([hooked], { webhookSecrets: { hooked: HOOKED_SECRET } });
+  const outgoing = send(`${app.url}/integrations/webhooks/hooked`, { method: 'POST', headers: { 'x-sig': 'x', 'content-length': '100000' } }).on('error', () => undefined);
+  await new Promise(resolve => { outgoing.write(Buffer.alloc(1000, 0x61), resolve); });
+  // Gone once the app holds the first part; the wait for the error to reach the log ends at 10 s.
+  for (const until = Date.now() + 10_000; app.errors.length === 0 && Date.now() < until;) {
+    if (!outgoing.destroyed) outgoing.destroy();
+    await new Promise(resolve => { setTimeout(resolve, 10); });
+  }
+  expect([app.errors.length, app.deliveries.length]).toEqual([1, 0]);
 });

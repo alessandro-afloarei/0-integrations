@@ -1,5 +1,5 @@
-// Every sign-in of every entry plays its whole life through the reference app and the world, on the fake derived from
-// it: no per-entry code. An entry it cannot run is listed with its reason in NOT_RUN.
+// Every sign-in of every entry plays its whole life through the library's handler, mounted in the reference app, and the
+// world, on the fake derived from it: no per-entry code. An entry it cannot run is listed with its reason in NOT_RUN.
 import { createHash, randomBytes } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -8,7 +8,8 @@ import { defineProvider, signInWith, type Entry, type Operation } from '0-integr
 import { tokenSource } from '0-integrations/oauth';
 import { fakeDelivery, fakeProvider, kitValues, type RecordedCall } from '0-integrations/testing';
 import { createVault } from '0-integrations/vault';
-import { answerLike, GOOD_KEY, KIT_APP_KEY, KIT_FILE, literalPaths, NOT_RUN, openApp, sampleArgs, sampled, sentFor } from './support/derive.js';
+import { answerLike, callBack, connectOAuth, GOOD_KEY, KIT_APP_KEY, KIT_FILE, KIT_OWNER, literalPaths, NOT_RUN, openApp, outcome, sampleArgs, sampled, secretOf, sentFor,
+  type App } from './support/derive.js';
 import { loopbackFetch, openWorld, type World } from './support/world.js';
 
 /** A signed entry the sweep plays beside the catalogue's: S3's shape, every request signed and every answer XML, with a
@@ -79,24 +80,21 @@ describe.each(signIns)('$label', ({ entry, kind, first, one, label }) => {
   // A download answers the bytes an upload of its object put there, `kit-bytes` before one.
   let held: Uint8Array = new TextEncoder().encode('kit-bytes');
   let world: World;
-  let app: Awaited<ReturnType<typeof openApp>>;
+  let app: App;
   let connection = '';
   // One call's request changed after the app signed it, as a man in the middle would.
   let tamper: ((request: Request) => Promise<Request>) | undefined;
   // The next answer to this operation given a key its entry does not declare, a link, as a provider's newer answer would.
   let plant: Operation | undefined;
   let planted = 0;
-  const call = (id: string, args: unknown) => app.send('POST', `/connections/${connection}/calls/${id}`, args);
+  const call = (id: string, args: unknown) => app.send('POST', `/calls/${entry.id}/${connection}/${id}`, args);
+  const connectKey = (on: App, given: Readonly<Record<string, string>>, key = GOOD_KEY) =>
+    on.send('POST', `/integrations/connect/${entry.id}`, { secret: secretOf(one, key), values: given });
   // Whether the sign-in's templates name the app's own key (a header, a token request's body): then each step takes it.
   const appKeyed = [...Object.values(one.http.headers ?? {}), ...one.auth.flatMap(auth => (auth.kind === 'token' ? Object.values(auth.request.body) : []))]
     .some(template => template.includes('{appKey}'));
-  /** A connect through another app, its OAuth 2 consent played by the world: the answer to its last step. */
-  const connectOn = async (other: Awaited<ReturnType<typeof openApp>>) => {
-    if (kind !== 'oauth2') return other.send('POST', `/connect/${entry.id}`, { secret: GOOD_KEY, values });
-    const start = await loopbackFetch(`${other.url}/connect/${entry.id}`);
-    const back = (await world.fetch(new URL(start.headers.get('location') ?? ''), { redirect: 'manual' })).headers.get('location') ?? '';
-    return loopbackFetch(back, { headers: { cookie: start.headers.get('set-cookie')?.split(';')[0] ?? '' } });
-  };
+  /** A connect through another app, its OAuth 2 consent played by the world: its outcome. */
+  const connectOn = async (other: App) => outcome(kind === 'oauth2' ? (await connectOAuth(other, world, one)).done : await connectKey(other, values));
   beforeAll(async () => {
     world = await openWorld();
     world.serve(fakeProvider(one, { key: GOOD_KEY, values, expiresIn: 30 }));
@@ -111,7 +109,7 @@ describe.each(signIns)('$label', ({ entry, kind, first, one, label }) => {
       planted += 1;
       return Response.json({ ...await answer.json() as object, kit_download_url: 'https://kit.test/content' }, { status: answer.status });
     };
-    app = await openApp({ ...world, fetch }, [one], webhook ? { [entry.id]: fakeDelivery(webhook, { url: 'https://kit.test' }).secret } : {});
+    app = await openApp({ ...world, fetch }, [one], { webhookSecrets: webhook ? { [entry.id]: fakeDelivery(webhook, { url: 'https://kit.test' }).secret } : {} });
   });
   afterAll(async () => { await Promise.all([world.close(), app.close()]); });
 
@@ -119,33 +117,48 @@ describe.each(signIns)('$label', ({ entry, kind, first, one, label }) => {
     : sendsToSignIn ? 'connects with the key, and refuses a bad one' : 'connects, though its sign-in sends nothing to check the key', async () => {
     let done: Response;
     if (kind === 'oauth2') {
-      const start = await loopbackFetch(`${app.url}/connect/${entry.id}`);
+      const start = await app.send('POST', `/integrations/connect/${entry.id}`);
+      expect(start.status).toBe(303);
       const authorize = new URL(start.headers.get('location') ?? '');
       expect(authorize.searchParams.get('code_challenge_method')).toBe((one.auth[0] as { pkce?: false }).pkce === false ? null : 'S256');
       const back = new URL((await world.fetch(authorize, { redirect: 'manual' })).headers.get('location') ?? '');
       // The cookie goes back only to the app that set it.
       expect(back.origin).toBe(app.url);
       const cookie = start.headers.get('set-cookie')?.split(';')[0] ?? '';
-      const before = world.seen.length;
-      expect((await loopbackFetch(back.href.replace(/state=[^&]*/u, 'state=kit-other-state'), { headers: { cookie } })).status).toBe(400);
-      expect(world.seen.length).toBe(before);
-      done = await loopbackFetch(back, { headers: { cookie } });
+      // Another state, then the right callback replayed: each lands on the mismatch and sends nothing, so the code is
+      // exchanged once.
+      const mismatch = async (url: URL) => {
+        const before = world.seen.length;
+        const answer = await callBack(app, one, url, cookie);
+        expect([answer.status, answer.headers.get('location'), world.seen.length - before]).toEqual([303, '/done?error=state_mismatch', 0]);
+      };
+      const other = new URL(back);
+      other.searchParams.set('state', 'kit-other-state');
+      await mismatch(other);
+      done = await callBack(app, one, back, cookie);
+      expect(done.headers.get('set-cookie')).toMatch(/^integrations-connect=; Max-Age=0; /u);
+      await mismatch(back);
     } else {
-      if (sendsToSignIn) expect((await app.send('POST', `/connect/${entry.id}`, { secret: 'kit-bad-key', values })).status).toBe(401);
-      done = await app.send('POST', `/connect/${entry.id}`, { secret: GOOD_KEY, values });
+      if (sendsToSignIn) expect((await connectKey(app, values, 'kit-bad-key')).status).toBe(401);
+      done = await connectKey(app, values);
     }
-    const answer = await done.json() as { connection: string; account: unknown };
-    expect({ status: done.status, answer }).toMatchObject({ status: 201 });
-    connection = answer.connection;
-    expect(answer.account === null).toBe(one.identify?.id === undefined);
+    const answer = await outcome(done);
+    expect(answer).toMatchObject({ status: kind === 'oauth2' ? 303 : 201, connection: expect.any(String) as string });
+    connection = answer.connection ?? '';
+    // Kept for the person who connected, with its kind; its account read back from the store, the key connect's answer too.
+    const row = await app.store.connections.get(connection);
+    expect([row?.tenantId, row?.ownerId, row?.kind, row?.account === null]).toEqual([KIT_OWNER.tenantId, KIT_OWNER.ownerId, kind, one.identify?.id === undefined]);
+    if (kind !== 'oauth2') expect(answer.account).toEqual(row?.account);
   });
 
   test('seals the secret in the store', async () => {
-    const row = await app.config.store.connections.read(connection);
+    const row = await app.store.connections.read(connection);
     if (row === null) throw new Error('no secret row for the connection');
-    const open = (keys: typeof app.config.keys) => createVault({ tenantKeys: app.config.store.tenantKeys, keys }).open(row.tenantId, connection, row.sealed);
-    await expect(open(app.config.keys)).resolves.toBeDefined();
-    await expect(open({ ...app.config.keys, get: () => Promise.resolve(randomBytes(32)) })).rejects.toThrow();
+    const open = (keys: typeof app.keySource) => createVault({ tenantKeys: app.store.tenantKeys, keys }).open(row.tenantId, connection, row.sealed);
+    await expect(open(app.keySource)).resolves.toBeDefined();
+    await expect(open({ ...app.keySource, get: () => Promise.resolve(randomBytes(32)) })).rejects.toThrow();
+    // The connection as the store shows it holds neither the sealed secret, nor its version, nor the account's key.
+    expect(Object.keys(await app.store.connections.get(connection) ?? {})).toEqual(expect.not.arrayContaining(['sealed', 'version', 'accountKey']) as string[]);
     // Neither the secret nor a plain encoding of it: each stored value read as base64 and as hex too.
     const stored = Object.values(row.sealed).filter(value => typeof value === 'string');
     const texts = [JSON.stringify(row), ...stored.flatMap(value => ['base64', 'hex'].map(encoding => Buffer.from(value, encoding as BufferEncoding).toString('latin1')))];
@@ -162,20 +175,20 @@ describe.each(signIns)('$label', ({ entry, kind, first, one, label }) => {
       own.serve(fakeProvider(one, { key: GOOD_KEY, values: { ...values, [typed]: `kit-${typed}:8443/kit` } }));
       const connect = async (host: string) => {
         const given = { ...values, [typed]: host };
-        const other = await openApp(own, [one], {}, given);
-        if (kind !== 'oauth2') return { other, done: await other.send('POST', `/connect/${entry.id}`, { secret: GOOD_KEY, values: given }) };
-        const start = await loopbackFetch(`${other.url}/connect/${entry.id}`);
-        if (start.status !== 302) return { other, done: start };
-        const back = (await own.fetch(new URL(start.headers.get('location') ?? ''), { redirect: 'manual' })).headers.get('location') ?? '';
-        return { other, done: await loopbackFetch(back, { headers: { cookie: start.headers.get('set-cookie')?.split(';')[0] ?? '' } }) };
+        const other = await openApp(own, [one], { values: given });
+        if (kind !== 'oauth2') return { other, done: await connectKey(other, given) };
+        const start = await other.send('POST', `/integrations/connect/${entry.id}`);
+        if (start.status !== 303) return { other, done: start };
+        const back = new URL((await own.fetch(new URL(start.headers.get('location') ?? ''), { redirect: 'manual' })).headers.get('location') ?? '');
+        return { other, done: await callBack(other, one, back, start.headers.get('set-cookie')?.split(';')[0] ?? '') };
       };
       const site = `https://kit-${typed}:8443/kit/`;
       try {
         const { other, done } = await connect(`kit-${typed}:8443/kit`);
         try {
-          expect(done.status).toBe(201);
-          const { connection: id } = await done.json() as { connection: string };
-          if (firstOperation) expect((await other.send('POST', `/connections/${id}/calls/${firstOperation[0]}`, sampleArgs(firstOperation[1]))).status).toBe(200);
+          const { status, connection: id = '' } = await outcome(done);
+          expect([status, id === '']).toEqual([kind === 'oauth2' ? 303 : 201, false]);
+          if (firstOperation) expect((await other.send('POST', `/calls/${entry.id}/${id}/${firstOperation[0]}`, sampleArgs(firstOperation[1]))).status).toBe(200);
           expect(own.seen.length > 0 && own.seen.every(asked => asked.url.startsWith(site))).toBe(true);
           // One URL written out whole, apart from the fake, which derives its routes as the engine does.
           if (entry.id === 'gitlab' && kind === 'oauth2') expect(own.seen.map(asked => asked.url)).toContain('https://kit-host:8443/kit/oauth/token');
@@ -195,7 +208,7 @@ describe.each(signIns)('$label', ({ entry, kind, first, one, label }) => {
       const before = world.seen.length;
       await call(firstOperation[0], sampleArgs(firstOperation[1]));
       expect(world.seen.slice(before).filter(refreshes)).toHaveLength(1);
-      expect((await app.config.store.connections.read(connection))?.version).toBe(2);
+      expect((await app.store.connections.read(connection))?.version).toBe(2);
     });
   } else if (kind === 'oauth2') test.skip('is not refreshed through the app: the sign-in has no operation to call');
   if (kind === 'token') {
@@ -247,9 +260,10 @@ describe.each(signIns)('$label', ({ entry, kind, first, one, label }) => {
   // The app's own key changed: the provider refuses the connect where it is checked (identify, a token request).
   if (appKeyed && sendsToSignIn) {
     test("refuses a connect whose app's own key is changed", async () => {
-      const other = await openApp(world, [one], {}, undefined, 'kit-changed');
+      const other = await openApp(world, [one], { appKey: 'kit-changed' });
       try {
-        expect((await connectOn(other)).status).toBe(401);
+        // Refused by the provider: the key connect's 401, or the callback's landing, each naming it.
+        expect(await connectOn(other)).toMatchObject({ status: kind === 'oauth2' ? 303 : 401, error: 'rejected' });
       } finally { await other.close(); }
     });
   }
@@ -260,7 +274,7 @@ describe.each(signIns)('$label', ({ entry, kind, first, one, label }) => {
   for (const name of signs(one) ? unchosen : []) {
     test(`refuses a connect with its host value ${name} given a capital, sending nothing`, async () => {
       const before = world.seen.length;
-      const response = await app.send('POST', `/connect/${entry.id}`, { secret: GOOD_KEY, values: { ...values, [name]: `Kit-${name}` } });
+      const response = await connectKey(app, { ...values, [name]: `Kit-${name}` });
       expect([response.status, await response.json(), world.seen.length - before]).toEqual([400, { error: `base_value_invalid: ${entry.id} {${name}}` }, 0]);
     });
   }
@@ -362,12 +376,12 @@ describe.each(signIns)('$label', ({ entry, kind, first, one, label }) => {
       const retrying = { ...one, http: { ...one.http, retry: { ...one.http.retry, limit: 2 } } } as typeof one;
       const other = await openApp(world, [retrying]);
       try {
-        const { connection: id } = await (await connectOn(other)).json() as { connection: string };
+        const { connection: id = '' } = await connectOn(other);
         const before = world.seen.length;
         world.script(asked => !credential(asked) && sentFor(upload[1])(asked), (_request, response) => {
           response.writeHead(status, { 'retry-after': '0', 'content-type': 'application/json' }).end('{}');
         });
-        expect((await other.send('POST', `/connections/${id}/calls/${upload[0]}`, sampleArgs(upload[1]))).status).toBe(answered);
+        expect((await other.send('POST', `/calls/${entry.id}/${id}/${upload[0]}`, sampleArgs(upload[1]))).status).toBe(answered);
         expect(world.seen.slice(before).filter(asked => !credential(asked) && sentFor(upload[1])(asked))).toHaveLength(1);
       } finally { await other.close(); }
     });
@@ -384,24 +398,35 @@ describe.each(signIns)('$label', ({ entry, kind, first, one, label }) => {
   }
 
   if (webhook) {
-    test('takes a delivery signed as declared, refuses it tampered, and reads a replay by its delivery id', async () => {
-      const { request } = fakeDelivery(webhook, { url: `${app.url}/webhooks/${entry.id}`, body: { kit: true } });
+    test('hands a delivery signed as declared to the app with the bytes sent, refuses it tampered, and reads a replay by its delivery id', async () => {
+      const { request } = fakeDelivery(webhook, { url: `${app.url}/integrations/webhooks/${entry.id}`, body: { kit: true } });
       const body = new Uint8Array(await request.arrayBuffer());
-      const post = (bytes: Uint8Array, headers = request.headers) => loopbackFetch(request.url, { method: 'POST', headers, body: bytes });
-      // A delivery of many events (the kit writes two) is answered event by event.
+      /** The answer to a post of these bytes, and the deliveries the app was handed for it. */
+      const post = async (bytes: Uint8Array, headers = request.headers) => {
+        const before = app.deliveries.length;
+        const answer = await loopbackFetch(request.url, { method: 'POST', headers, body: bytes });
+        return { status: answer.status, text: await answer.text(), delivered: app.deliveries.slice(before) };
+      };
+      // A delivery of many events (the kit writes two) carries each event's id; each has one where the entry declares it.
+      const declared = webhook.deliveryId !== undefined;
       const each = webhook.deliveryId !== undefined && 'body' in webhook.deliveryId && webhook.deliveryId.each !== undefined;
-      const answer = (duplicate: boolean) => ({ duplicate: each ? [duplicate, duplicate] : duplicate });
-      expect(await (await post(body)).json()).toEqual(answer(false));
+      const first = await post(body);
+      expect([first.status, first.text, first.delivered.map(({ entry: { id }, request: { rawBody }, events }) =>
+        ({ id, bytes: Buffer.from(rawBody).equals(body), events: events.map(event => [event.id !== null, event.duplicate]) }))])
+        .toEqual([200, '', [{ id: entry.id, bytes: true, events: Array.from({ length: each ? 2 : 1 }, () => [declared, false]) }]]);
       // One body byte changed, or, where the body is not signed, the credential header.
       const headers = new Headers(request.headers);
       const credential = webhook.kind === 'token' ? webhook.header : webhook.kind === 'basic' ? 'authorization' : undefined;
       if (credential !== undefined) headers.set(credential, `${headers.get(credential) ?? ''}x`);
-      expect((await post(credential === undefined ? body.map((byte, at) => (at === 1 ? byte ^ 1 : byte)) : body, headers)).status).toBe(401);
-      expect(await (await post(body)).json()).toEqual(answer(webhook.deliveryId !== undefined));
+      const tampered = await post(credential === undefined ? body.map((byte, at) => (at === 1 ? byte ^ 1 : byte)) : body, headers);
+      expect([tampered.status, tampered.delivered.length]).toEqual([401, 0]);
+      // Replayed: a duplicate where the entry declares an id, so not handed again; else handed again, as new.
+      const again = await post(body);
+      expect([again.status, again.delivered.map(({ events }) => events.every(event => !event.duplicate))]).toEqual([200, declared ? [] : [true]]);
     });
     if (webhook.challenge) {
       test('answers its challenge', async () => {
-        const answer = await loopbackFetch(fakeDelivery(webhook, { url: `${app.url}/webhooks/${entry.id}`, challenge: true }).request);
+        const answer = await loopbackFetch(fakeDelivery(webhook, { url: `${app.url}/integrations/webhooks/${entry.id}`, challenge: true }).request);
         expect([answer.status, /kit-challenge|"type":1/u.test(await answer.text())]).toEqual([200, true]);
       });
     }
@@ -409,9 +434,9 @@ describe.each(signIns)('$label', ({ entry, kind, first, one, label }) => {
 
   const { revoke } = one;
   if (revoke) {
-    test('revokes the grant, and forgets the connection', async () => {
+    test('revokes the grant, and deletes the connection', async () => {
       const before = world.seen.length;
-      expect((await app.send('DELETE', `/connections/${connection}`)).status).toBe(204);
+      expect((await app.send('DELETE', `/integrations/connections/${connection}`)).status).toBe(204);
       const sent = world.seen.slice(before).filter(asked => !refreshes(asked));
       expect(sent).toHaveLength(1);
       const token = 'url' in revoke ? revoke.token[0] : 'client' in revoke ? revoke.client.token : 'access';
@@ -423,8 +448,8 @@ describe.each(signIns)('$label', ({ entry, kind, first, one, label }) => {
       const rest = JSON.stringify(sent[0], (name, value: unknown) => (basic !== undefined && name === 'authorization' ? undefined : value));
       expect(pair.includes(expected) ? expected : rest).toContain(expected);
       // An operation that answered before is now the forgotten connection's; with none, a second disconnect is.
-      const again = firstOperation ? await call(firstOperation[0], sampleArgs(firstOperation[1])) : await app.send('DELETE', `/connections/${connection}`);
-      expect([again.status, await again.json()]).toEqual([404, { error: 'connection_unknown' }]);
+      const again = firstOperation ? await call(firstOperation[0], sampleArgs(firstOperation[1])) : await app.send('DELETE', `/integrations/connections/${connection}`);
+      expect([again.status, await again.json(), await app.store.connections.get(connection)]).toEqual([404, { error: 'connection_unknown' }, null]);
     });
   }
 });
