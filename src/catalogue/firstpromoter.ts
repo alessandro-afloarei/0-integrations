@@ -1,11 +1,9 @@
 import { defineProvider } from '../catalogue.js';
 
-/** FirstPromoter (API v2, the company API), reads only: a Bearer key and the account id in `ACCOUNT-ID`; no read
- * names the account, so its sign-in checks the key on the campaigns list. Promoters also carry a `profile` (phone,
- * address, VAT ID, W-8 and W-9 form URLs), a `password_setup_url` and a payout method; referrals their customer's email
- * and names; payouts their payout method's details; none is declared. Pages count from 1; no page says how the last
- * looks. 400 requests a minute per account, a 429 naming no wait:
- * https://docs.firstpromoter.com/api-reference-v2/api-admin/introduction */
+/** FirstPromoter (API v2), reads only: a Bearer key and the account id in `ACCOUNT-ID`; no read names the account, so
+ * its sign-in checks the key on campaigns. Promoters also carry a profile (phone, address, VAT ID, tax forms), a
+ * password-setup URL and a payout method; referrals, commissions and payouts emails; none is declared. Pages from 1,
+ * the last unstated; 400 a minute: https://docs.firstpromoter.com/api-reference-v2/api-admin/introduction */
 const ref = 'https://docs.firstpromoter.com/api-reference-v2';
 const promoter = { id: 'integer', 'email?': 'string', 'name?': 'string', 'is_confirmed?': 'boolean', 'joined_at?': 'string',
   'archived_at?': 'string' } as const;
@@ -18,7 +16,7 @@ export const firstpromoter = defineProvider({
   fields: [{ name: 'accountId', title: 'Account ID',
     help: 'In your FirstPromoter dashboard, under Settings, Integrations, in the same API panel as your keys. It is sent with every request as the ACCOUNT-ID header.' },
   { name: 'apiKey', title: 'API key', secret: true,
-    help: "From Settings, Integrations, Manage API Keys in your FirstPromoter dashboard (Add new Key). Choose the Read-only access level: it reads every resource but impersonation, API keys, SSO settings and the AI assistant (each promoter's profile with their phone, address, VAT ID and tax forms, each referral's email and name, and payout details included), and FirstPromoter refuses any request that is not GET or HEAD. A Full access key, the default, can also create, update, accept, reject, block, archive and move promoters (moves can send campaign emails), create, update, move and delete referrals, create, update, approve and deny commissions, mark payouts paid or unpaid and delete them, create payments batches, create Stripe promo codes, create, update and delete campaigns, track leads, sales, refunds and cancellations, and sign promoters in to an embedded dashboard; a key with a team role does what that role allows." }],
+    help: "From Settings, Integrations, Manage API Keys in your FirstPromoter dashboard (Add new Key). Choose the Read-only access level: it reads every resource but impersonation, API keys, SSO settings and the AI assistant (each promoter's profile with their phone, address, VAT ID and tax forms, each referral's email and name, and payout details included), and FirstPromoter refuses any request that is not GET or HEAD. A Full access key, the default, can also create, update, accept, reject, block, archive, restore and move promoters and assign their parents (adds and moves can send campaign emails), create, update, move, approve, disable, enable and delete referrals and import their Stripe sales, create, update, approve, deny, fulfil and delete commissions and generate payouts from them, mark payouts paid or unpaid and delete them, create, pay and delete payments batches, create and send emails to promoters, sign contract documents on a promoter's behalf, manage payout methods, invoices, rewards, products, assets, contracts and webhooks, create, update and delete campaigns, update promoter campaigns, create, update and archive Stripe promo codes, track leads, sales, refunds and cancellations, and sign promoters in to an embedded dashboard; a key with a team role does what that role allows." }],
   auth: [{ kind: 'key' }],
   http: { baseUrl: 'https://api.firstpromoter.com/api/v2/company', headers: { 'account-id': '{accountId}' },
     retry: { defaultWaitMs: 60_000 } },
