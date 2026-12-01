@@ -172,7 +172,9 @@ isolated existing connection fixture and a tenant with no key; it restores the c
 
 `fakeDelivery(webhook, { url, body?, at?, challenge? })` returns a secret and a delivery signed as the webhook declares,
 for an app's own webhook route: the kit chooses the secret, an Ed25519 pair's public key where the scheme verifies with
-one. The body holds `kit-delivery` at each body path `deliveryId` names; with `deliveryId.each`, it holds a list of two
+one. For `publicKey` it is the public key of an RSA 2048 pair made once per process, as SPKI PEM, or with `keyId` a key
+set holding it under `kit-key` beside an Ed25519 decoy under `kit-decoy`, the key id header naming `kit-key`. The body
+holds `kit-delivery` at each body path `deliveryId` names; with `deliveryId.each`, it holds a list of two
 events instead, at the `each` path or as the whole body (which replaces the `body` given), with `kit-delivery-1` and
 `kit-delivery-2` at those paths. With `challenge`, it is the handshake the webhook declares instead, never a list of
 events, each condition of its `when` met at its body path or in its header, by one value that holds all of them, kept
