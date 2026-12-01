@@ -11,7 +11,7 @@ configured, and the fields a person fills.
 | `listConnections(base, fetch?)` | `GET connections`: `ListedConnection[]`, each `{ id, provider, kind, account }` |
 | `connectKey(base, provider, data, fetch?)` | A key or token connect. `data` is the form's values by field name; each listed field goes as a secret or a plain value by its own mark, any other name is left out. `{ connection, account }` |
 | `disconnect(base, id, fetch?)` | `DELETE connections/:id`, which revokes the grant where the entry declares a revoke: `{ gone: true }` |
-| `readLanding(url)` | The outcome on the page a connect lands on, `{ connected?, error?, provider?, field? }`, and `url`, that page's URL without those parameters, the app's own query kept as written; null when the URL is no landing |
+| `readLanding(url)` | From the absolute URL of the page a connect lands on (`location.href`), the outcome, `{ connected?, error?, provider?, field? }`, and `url`, that URL without those four parameters, the app's own query kept as written. A landing names its `provider` and exactly one of `connected` and `error`; any other URL, an app's own `?error=` among them, is null |
 | `controlOf(field)` | What an input needs from a listed field: `type` (`password` for a secret, `select` with its `options` for a choice, else `text`), `required`, and what a blank takes, a select's `selected` value or a text field's `placeholder` |
 | `connectPath(base, provider)` | Where a connect posts: the `action` of an OAuth 2 start's form |
 | `WORDS`, `wordsFor(code, options?)` | The line a person reads for each code |

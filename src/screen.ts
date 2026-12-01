@@ -47,12 +47,13 @@ export async function disconnect(base: string, id: string, fetch = globalThis.fe
   return done ?? { gone: true };
 }
 
-/** A landing's outcome, from the page's URL, and that URL without the handler's parameters, the app's own kept as they
- * were (for `history.replaceState`); null when the URL is no landing. */
+/** A landing's outcome, from the page's absolute URL (`location.href`), and that URL without the handler's parameters, the
+ * app's own kept as they were (for `history.replaceState`); null when the URL is no landing: a landing names its entry
+ * and one outcome, `connected` or `error`. */
 export function readLanding(href: string | URL): (Landing & { url: string }) | null {
   const url = new URL(href);
   const { searchParams } = url;
-  if (!searchParams.has('connected') && !searchParams.has('error')) return null;
+  if (!searchParams.has('provider') || searchParams.has('connected') === searchParams.has('error')) return null;
   const landing: Landing = Object.fromEntries(OWN.filter(name => searchParams.has(name)).map(name => [name, searchParams.get(name)]));
   url.search = url.search.slice(1).split('&').filter(pair => !OWN.some(name => new URLSearchParams(pair).has(name))).join('&');
   return { ...landing, url: url.href };

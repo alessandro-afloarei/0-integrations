@@ -165,10 +165,12 @@ export function integrations(config: IntegrationsConfig): Integrations {
   };
 
   /** A 303 to `returnTo`, as an absolute URL on the base's origin (never a `//` path), with the outcome, the entry and the
-   * field refused; a `field` of `returnTo`'s own is the handler's, so a landing naming none carries none. */
+   * field refused; `connected`, `error`, `provider` and `field` in `returnTo`'s own query are the handler's, so a landing
+   * carries one outcome, and no field unless it names one. */
   const landing = (entry: Entry, outcome: 'connected' | 'error', value: string, headers: Record<string, string> = {}, field?: string) => {
     const to = new URL(returnTo, origin);
     to.searchParams.set(outcome, value);
+    to.searchParams.delete(outcome === 'connected' ? 'error' : 'connected');
     to.searchParams.set('provider', entry.id);
     if (field === undefined) to.searchParams.delete('field'); else to.searchParams.set('field', field);
     return answer(303, undefined, { location: to.href, ...headers });

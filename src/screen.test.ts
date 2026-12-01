@@ -131,7 +131,9 @@ describe('readLanding', () => {
     expect(readLanding(href)).toEqual({ ...landing, url });
     expect(readLanding(new URL(href))).toEqual({ ...landing, url });
   });
-  test.each([page, `${page}?tab=a`, `${page}?provider=kit&field=region`, `${page}#connected=c1`])('%s is no landing', href => {
+  // A landing names its entry and one outcome: an app's own `?error=` on its page is the app's, and left as it is.
+  test.each([page, `${page}?tab=a`, `${page}?provider=kit&field=region`, `${page}#connected=c1`, `${page}?error=session_expired`,
+    `${page}?connected=c1`, `${page}?connected=c1&error=denied&provider=kit`])('%s is no landing', href => {
     expect(readLanding(href)).toBeNull();
   });
 });
