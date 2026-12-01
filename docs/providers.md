@@ -1,7 +1,7 @@
 # Providers
 
 Generated from `src/catalogue/` by `pnpm providers`: do not edit. 355 providers: 355 declared, 0 recorded;
-1928 typed operations; webhooks: basic 9, ed25519 1, hmac 111, publicKey 4, standard 15, token 19. What waits is in the [waiting list](waiting-list.md).
+1931 typed operations; webhooks: basic 9, ed25519 1, hmac 111, publicKey 4, standard 15, token 19. What waits is in the [waiting list](waiting-list.md).
 
 | Provider | Categories | Sign-in | Operations | Webhook | Tier |
 |---|---|---|---|---|---|
@@ -50,7 +50,7 @@ Generated from `src/catalogue/` by `pnpm providers`: do not edit. 355 providers:
 | [Bunny Storage](https://bunny.net/docs/storage/http) | storage | key | files.list, files.listRoot, files.download | — | declared |
 | [Bunny Stream](https://bunny.net/docs/stream/authentication) | storage | key | videos.list, videos.get, collections.list, collections.create | hmac | declared |
 | [Buttondown](https://docs.buttondown.com/api-authentication) | marketing | key | tags.list, subscribers.list, subscribers.get, subscribers.create, subscribers.update, emails.list, emails.get, emails.create | hmac | declared |
-| [Bynder](https://developers.bynder.com/getting-started) | storage | OAuth 2 | collections.list, assets.list, assets.get | — | declared |
+| [Bynder](https://developers.bynder.com/getting-started) | storage | OAuth 2 | collections.list, assets.list, assets.get, assets.download | — | declared |
 | [Cafe24](https://apidocs.cafe24.com/en/docs/guide/oauth2-authentication) | ecommerce | OAuth 2 | products.list, products.get, orders.list, orders.get, customers.list, customers.get | — | declared |
 | [Cal.com](https://cal.com/docs/api-reference/v2/introduction) | calendar | key | eventTypes.list, bookings.list, bookings.get, bookings.create | hmac | declared |
 | [Calendly](https://developer.calendly.com/docs/authentication/creating-an-oauth-app) | calendar | OAuth 2, key | eventTypes.list, scheduledEvents.list, scheduledEvents.get, invitees.create | hmac | declared |
@@ -118,7 +118,7 @@ Generated from `src/catalogue/` by `pnpm providers`: do not edit. 355 providers:
 | [folk](https://developer.folk.app/api-reference/authentication) | crm | key | people.list, people.search, people.get, people.create, people.update, companies.list, deals.list | standard | declared |
 | [Formstack](https://developers.formstack.com/reference/authentication) | marketing | key | forms.list, forms.get, submissions.list, submissions.get | — | declared |
 | [Fortnox](https://www.fortnox.se/developer/authorization) | finance | OAuth 2 | customers.list, customers.get, customers.create, customers.update, invoices.list, invoices.get, accounts.list, supplierInvoices.list, supplierInvoices.get, articles.list | — | declared |
-| [Frame.io](https://developer.frame.io/platform/v4/docs/guides/authentication/overview) | storage | OAuth 2 | accounts.list, projects.list, folders.list, folders.create, files.list, files.get | hmac | declared |
+| [Frame.io](https://developer.frame.io/platform/v4/docs/guides/authentication/overview) | storage | OAuth 2 | accounts.list, projects.list, folders.list, folders.create, files.list, files.get, files.download | hmac | declared |
 | [FreeAgent](https://dev.freeagent.com/docs/oauth) | finance | OAuth 2 | contacts.list, contacts.get, contacts.create, contacts.update, invoices.list, invoices.get, invoices.create, categories.list, bills.list, bills.get, priceListItems.list | — | declared |
 | [FreshBooks](https://www.freshbooks.com/api/authentication) | finance | OAuth 2 | clients.list, clients.get, clients.create, invoices.list, invoices.get, invoices.create, bills.list, bills.get, items.list, taxes.list | — | declared |
 | [Freshchat](https://developers.freshchat.com/api/#authentication) | support | key | conversations.list, conversations.get, conversations.create, conversations.update, messages.list, messages.create, users.list, channels.list | publicKey | declared |
@@ -275,7 +275,7 @@ Generated from `src/catalogue/` by `pnpm providers`: do not edit. 355 providers:
 | [Salesloft](https://developers.salesloft.com/docs/platform/api-basics/oauth-authentication/) | sales | OAuth 2, key | cadences.list, people.list, people.get, people.create, people.update, cadenceMemberships.create | hmac | declared |
 | [SavvyCal](https://docs.savvycal.com/developers/authentication) | calendar | OAuth 2, key | links.list, events.list, events.get, events.create | — | declared |
 | [Scaleway Object Storage](https://www.scaleway.com/en/docs/object-storage/api-clients/s3-api-support/) | storage | key | objects.list, objects.get, objects.download | — | declared |
-| [Seafile](https://seafile-api.readme.io/reference/authentication) | storage | token | libraries.list, items.list, items.search, files.get, versions.list, usage.get, folders.create | — | declared |
+| [Seafile](https://seafile-api.readme.io/reference/authentication) | storage | token | libraries.list, items.list, items.search, files.get, versions.list, usage.get, files.download, folders.create | — | declared |
 | [Sendcloud](https://sendcloud.dev/docs/getting-started/authentication) | ecommerce | key, token | orders.list, orders.get, shipments.list, shipments.get | hmac | declared |
 | [Sender.net](https://api.sender.net/authentication/) | marketing | key | groups.list, subscribers.list, subscribers.get, subscribers.create, subscribers.update, campaigns.list, campaigns.get | hmac | declared |
 | [Twilio SendGrid](https://www.twilio.com/docs/sendgrid/api-reference/users-api/retrieve-your-username) | mail, marketing | key | messages.search, messages.get, domains.list, emails.create, lists.list, contacts.search, contacts.get, contacts.create, singleSends.list, singleSends.get | — | declared |

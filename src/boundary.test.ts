@@ -1,7 +1,8 @@
 import { createHmac, generateKeyPairSync, sign, verify, type KeyObject } from 'node:crypto';
+import { inspect } from 'node:util';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { defineProvider, type Entry } from './catalogue.js';
-import { client } from './client.js';
+import { client, guardedFetch } from './client.js';
 import { finishConnect, startConnect } from './connect.js';
 import { ProviderHttpError } from './errors.js';
 import { authorizeUrl, exchangeCode, refreshGrant, requestToken, revokeGrant, tokenSource } from './oauth.js';
@@ -299,9 +300,22 @@ const cases: Case[] = [
     ["a nullable 'bytes' parameter", { method: 'POST', path: '/a', params: { file: { in: 'body', type: 'bytes', nullable: true } } }, /param_unplaced/u],
     ['a paged raw upload', { method: 'POST', path: '/a', paging: 'cursor', params: { file: { in: 'body', type: 'bytes', required: true } } }, /bytes_unplaced/u],
     ['a download beside noContent', { path: '/a', noContent: 'null', result: 'bytes' }, /no_content_unplaced/u],
-    ['noContent on a write', { method: 'POST', path: '/a', noContent: 'null', result: {} }, /no_content_unplaced/u]] as const).map(([what, op, refused]): Case => ({
+    ['noContent on a write', { method: 'POST', path: '/a', noContent: 'null', result: {} }, /no_content_unplaced/u],
+    ['a link on a JSON result', { path: '/a', link: 'url', result: { url: 'string' } }, /link_unplaced: op/u],
+    ['a link with no result', { path: '/a', link: true }, /link_unplaced: op/u],
+    ['a link on a write', { method: 'POST', kind: 'write', path: '/a', result: 'bytes', link: 'url' }, /bytes_unplaced: op/u],
+    ['a link on a HEAD', { method: 'HEAD', path: '/a', result: 'bytes', link: 'url' }, /head_unplaced: op/u],
+    ['a link on GraphQL', { graphql: '{ a }', result: 'bytes', link: 'url' }, /bytes_unplaced: op/u],
+    ['a paged link', { path: '/a', paging: 'cursor', result: 'bytes', link: 'url' }, /bytes_unplaced: op/u],
+    ['a link beside records', { path: '/a', records: 'files', result: 'bytes', link: 'url' }, /bytes_unplaced: op/u],
+    ['a link beside notFound', { path: '/a', notFound: 'null', result: 'bytes', link: 'url' }, /link_unplaced: op/u],
+    ['a link beside noContent', { path: '/a', noContent: 'null', result: 'bytes', link: 'url' }, /no_content_unplaced: op/u],
+    ['a link through a list index', { path: '/a', result: 'bytes', link: 'files.0.url' }, /link_unplaced: op/u]] as const).map(([what, op, refused]): Case => ({
     name: `a client built with ${what}`, refused,
     run: w => client({ ...keyed, operations: { op } }, w.wrap({ token: w.token, fetch: w.fetch, values: { region: 'eu' } }, 'options') as never) })),
+  { name: 'a client built with a link on an entry whose answers are XML', refused: /link_unplaced: op/u,
+    run: w => client({ ...keyed, http: { ...keyed.http, xml: true }, operations: { op: { path: '/a', result: 'bytes', link: 'url' } } },
+      w.wrap({ token: w.token, fetch: w.fetch, values: { region: 'eu' } }, 'options') as never) },
   { name: "an operation on a named base, the app's own baseUrl on another origin: its request and credential go to the named base alone", run: async w => {
     const sent: string[][] = [];
     const fetch = (async (input: Request) => { sent.push([input.url, input.headers.get('x-auth') ?? '']); return w.fetch(input); }) as typeof globalThis.fetch;
@@ -1540,6 +1554,327 @@ describe('verifyWebhook reads its declaration once, before the secret keys the s
     const w = watcher([]);
     const verified = verifyWebhook({ kind: 'hmac', header: 'x-signature', signed: '{body}{timestamp}', timestamp: { header: 'x-t' } }, request, keyOf(w, secret));
     expect({ verified, secrets: w.verdict().secrets, requests: w.verdict().requests }).toEqual({ verified: false, secrets: [], requests: 0 });
+  });
+});
+
+describe('a linked download reads its link from the answer and fetches it bare, the link reaching no result, error or detail', () => {
+  const TOKEN = 'S3cr3t-Tok';
+  const APP_KEY = 'App-K3y-Value';
+  const LINK = 'https://files.cdn.test/f.bin?sig=1';
+  /** A value percent-encoded twice, each character an escape of its escape. */
+  const twice = (text: string) => text.replace(/./gu, char => `%25${char.charCodeAt(0).toString(16)}`);
+  const download = { path: '/media/{id}/download', result: 'bytes', link: 's3_file', params: { id: { in: 'path', type: 'string', required: true } } } as const;
+  const linked = defineProvider({ ...keyed, operations: { 'assets.download': download } });
+  const keyedApp = defineProvider({ ...keyed, http: { ...keyed.http, headers: { 'x-region': '{region}', 'x-app': '{appKey}' } }, operations: { 'assets.download': download } });
+  const whole = defineProvider({ ...keyed, operations: { 'files.download': { ...download, link: true } } });
+  type Linked = { assets: { download: (args: unknown, options?: unknown) => Promise<Response> } };
+  /** The provider answers `answer` as JSON to the call, and the link's host (any other origin, or the base's own past the
+   * call's path) as `away` says: each request kept, and each token read counted. */
+  const world = (answer: unknown, away: (request: Request) => Response = () => new Response('the bytes')) => {
+    const reads = { token: 0 };
+    const http = fakeFetch([{ url: 'https://api.keyed.test/media/a1/download', respond: () => Response.json(answer) }, { url: /./u, respond: away }]);
+    return { reads, http, token: () => { reads.token += 1; return Promise.resolve(reads.token === 1 ? TOKEN : 'Renewed-Tok'); } };
+  };
+  const call = ({ token, http }: ReturnType<typeof world>, entry: Entry = linked, options: Record<string, unknown> = {}) =>
+    (client(entry, { token, values: { region: 'eu' }, fetch: http.fetch, headers: { cookie: 's=1' }, ...options }) as unknown as Linked).assets.download({ id: 'a1' }, options.call);
+  /** What an error carries anywhere: its message, its own values and its cause. */
+  const carried = (error: unknown) => JSON.stringify([String(error), Object.values(error as object), (error as Error).cause ?? null]);
+  afterEach(() => { vi.unstubAllGlobals(); });
+
+  it('the link answered is fetched as a bodiless GET carrying no header, the bytes handed over with an empty url: one token read and two requests', async () => {
+    const w = world({ s3_file: LINK, disclaimer: 'kit' });
+    const answer = await call(w);
+    expect({ bytes: await answer.text(), url: answer.url, reads: w.reads.token, sent: w.http.calls.map(sent => [sent.method, sent.url, Object.keys(sent.headers).filter(name => name !== 'accept').sort(), sent.body]) })
+      .toEqual({ bytes: 'the bytes', url: '', reads: 1, sent: [['GET', 'https://api.keyed.test/media/a1/download', ['cookie', 'x-auth', 'x-region'], ''], ['GET', LINK, [], '']] });
+  });
+
+  it("a link naming the base's own origin is fetched bare too: one token read and two requests, the second with no header", async () => {
+    const w = world({ s3_file: 'https://api.keyed.test/files/f.bin?sig=1' });
+    await expect((await call(w)).text()).resolves.toBe('the bytes');
+    expect([w.reads.token, w.http.calls.map(sent => [sent.url, Object.keys(sent.headers).filter(name => name !== 'accept')])])
+      .toEqual([1, [['https://api.keyed.test/media/a1/download', ['cookie', 'x-auth', 'x-region']], ['https://api.keyed.test/files/f.bin?sig=1', []]]]);
+  });
+
+  it("hostile: a link written `https:` with no slashes is fetched where it reads alone, never as a path on the base's origin: one token read and two requests, the second bare", async () => {
+    const w = world({ s3_file: 'https:files.cdn.test/f.bin?sig=1' });
+    await expect((await call(w)).text()).resolves.toBe('the bytes');
+    expect([w.reads.token, w.http.calls.map(sent => [sent.url, Object.keys(sent.headers).filter(name => name !== 'accept')])])
+      .toEqual([1, [['https://api.keyed.test/media/a1/download', ['cookie', 'x-auth', 'x-region']], [LINK, []]]]);
+  });
+
+  it('`link: true` reads the whole answer as the link: one token read and two requests', async () => {
+    const w = world(LINK);
+    const answer = await (client(whole, { token: w.token, values: { region: 'eu' }, fetch: w.http.fetch }) as unknown as { files: Linked['assets'] }).files.download({ id: 'a1' });
+    expect([await answer.text(), w.reads.token, w.http.calls.map(sent => sent.url)]).toEqual(['the bytes', 1, ['https://api.keyed.test/media/a1/download', LINK]]);
+  });
+
+  it.each([['absent', {}], ['null', { s3_file: null }], ['a number', { s3_file: 1 }], ['an object', { s3_file: { url: LINK } }], ['empty', { s3_file: '' }],
+    ['relative', { s3_file: '/x' }], ['scheme-relative', { s3_file: '//files.cdn.test/x' }], ['a backslash host', { s3_file: '\\\\files.cdn.test\\x' }],
+    ['data:', { s3_file: 'data:text/plain,the%20bytes' }], ['javascript:', { s3_file: 'javascript:alert(1)' }], ['file:', { s3_file: 'file:///etc/passwd' }],
+    ['ftp:', { s3_file: 'ftp://files.cdn.test/f' }], ['blob: on the base\'s origin', { s3_file: 'blob:https://api.keyed.test/x' }], ['a list holding it', { s3_file: [LINK] }]])(
+    'hostile: a link %s is invalid_response link_missing: one token read and one request, the link in no error', async (_what, answer) => {
+      const w = world(answer);
+      const error = await call(w).catch((caught: unknown) => caught);
+      expect(error).toMatchObject({ code: 'invalid_response', detail: 'link_missing' });
+      expect([w.reads.token, w.http.calls.length, carried(error).includes('files.cdn.test')]).toEqual([1, 1, false]);
+    });
+
+  it.each([['on http', 'http://files.cdn.test/f.bin'], ['with a username and a password', 'https://u:p@files.cdn.test/f.bin'], ['with a username', 'https://u@files.cdn.test/f.bin'],
+    ['holding the token in its query', `https://files.cdn.test/f.bin?t=${TOKEN}`], ['holding the token in its path', `https://files.cdn.test/${TOKEN}/f.bin`],
+    ['holding the token after its #', `https://files.cdn.test/f.bin#${TOKEN}`], ['holding the token in its host', `https://${TOKEN}.cdn.test/f.bin`],
+    ['holding the token lower-cased', `https://files.cdn.test/f.bin?t=${TOKEN.toLowerCase()}`], ['holding the token upper-cased', `https://files.cdn.test/f.bin?t=${TOKEN.toUpperCase()}`],
+    ['holding the token encoded twice', `https://files.cdn.test/f.bin?t=${twice(TOKEN)}`],
+    ['holding the whole credential header', `https://files.cdn.test/f.bin?t=${encodeURIComponent(`K eu ${TOKEN}`)}`]])(
+    'hostile: a link %s is request_failed redirect_refused: one token read and one request, the link in no error', async (_what, link) => {
+      const w = world({ s3_file: link });
+      const error = await call(w).catch((caught: unknown) => caught);
+      expect(error).toMatchObject({ code: 'request_failed', status: null, detail: 'redirect_refused' });
+      expect([w.reads.token, w.http.calls.length, carried(error).includes('cdn.test')]).toEqual([1, 1, false]);
+    });
+
+  it.each([['raw', APP_KEY], ['lower-cased', APP_KEY.toLowerCase()], ['upper-cased', APP_KEY.toUpperCase()], ['encoded twice', twice(APP_KEY)]])(
+    "hostile: a link holding the app's key %s is request_failed redirect_refused: one token read, one app key read and one request", async (_what, form) => {
+      const w = world({ s3_file: `https://files.cdn.test/f.bin?k=${form}` });
+      let appKeys = 0;
+      const error = await (client(keyedApp, { token: w.token, values: { region: 'eu' }, fetch: w.http.fetch, get appKey() { appKeys += 1; return APP_KEY; } }) as unknown as Linked)
+        .assets.download({ id: 'a1' }).catch((caught: unknown) => caught);
+      expect(error).toMatchObject({ code: 'request_failed', detail: 'redirect_refused' });
+      expect([w.reads.token, appKeys, w.http.calls.length]).toEqual([1, 1, 1]);
+    });
+
+  it.each(['https://169.254.169.254/latest/meta-data', 'https://[::1]/f.bin', 'https://127.0.0.1/f.bin', 'https://2130706433/f.bin', 'https://[fd00:ec2::254]/f.bin'])(
+    "hostile: a link to the blocked address %s is the guard's address_blocked, whatever fetch the app passed: one token read and one request", async link => {
+      const w = world({ s3_file: link });
+      await expect(call(w)).rejects.toMatchObject({ code: 'request_failed', detail: 'address_blocked' });
+      expect([w.reads.token, w.http.calls.length]).toEqual([1, 1]);
+    });
+
+  it("hostile: with the app's own fetch and its own base on a blocked address, a link on that same origin is the guard's address_blocked, never fetched: one token read and one request", async () => {
+    const w = world(null, request => (request.url.endsWith('/download') ? Response.json({ s3_file: 'https://10.0.0.5/files/f.bin' }) : new Response('the bytes')));
+    await expect(call(w, linked, { baseUrl: 'https://10.0.0.5' })).rejects.toMatchObject({ code: 'request_failed', detail: 'address_blocked' });
+    expect([w.reads.token, w.http.calls.map(sent => sent.url)]).toEqual([1, ['https://10.0.0.5/media/a1/download']]);
+  });
+
+  it("hostile: a link to a name resolving to a blocked address, with the default fetch, is the guard's address_blocked: one token read, one request and no connection to it", async () => {
+    const w = world({ s3_file: 'https://localhost/f.bin' });
+    vi.stubGlobal('fetch', w.http.fetch); // the call's own fetch, the global one: the hop away goes through the guard
+    await expect((client(linked, { token: w.token, values: { region: 'eu' } }) as unknown as Linked).assets.download({ id: 'a1' }))
+      .rejects.toMatchObject({ code: 'request_failed', detail: 'address_blocked' });
+    expect([w.reads.token, w.http.calls.length]).toEqual([1, 1]);
+  });
+
+  it("a link whose host moves it back to the base's origin is followed bare there: one token read, three requests, no credential past the first", async () => {
+    const w = world({ s3_file: LINK }, request => (new URL(request.url).origin === 'https://files.cdn.test' ? movedTo('https://api.keyed.test/back.bin')() : new Response('the bytes')));
+    await expect((await call(w)).text()).resolves.toBe('the bytes');
+    expect([w.reads.token, w.http.calls.map(sent => [sent.url, sent.headers['x-auth'], sent.headers['x-region'], sent.headers.cookie])])
+      .toEqual([1, [['https://api.keyed.test/media/a1/download', `K eu ${TOKEN}`, 'eu', 's=1'], [LINK, undefined, undefined, undefined], ['https://api.keyed.test/back.bin', undefined, undefined, undefined]]]);
+  });
+
+  it.each([401, 403, 404, 429, 503])('hostile: a %i from the link host is request_failed redirect_host_answered with its status, never renewed or retried: one token read and two requests', async status => {
+    const w = world({ s3_file: LINK }, () => Response.json({ error: `gone ${TOKEN}` }, { status, headers: { 'retry-after': '0' } }));
+    const error = await call(w).catch((caught: unknown) => caught);
+    expect(error).toMatchObject({ code: 'request_failed', status, detail: 'redirect_host_answered' });
+    expect([w.reads.token, w.http.calls.length, carried(error).includes('gone')]).toEqual([1, 2, false]);
+  });
+
+  it("hostile: the caller's abort as the provider answers is unavailable, the link never fetched: one token read and one request", async () => {
+    const controller = new AbortController();
+    const w = world({ s3_file: LINK });
+    const answered = w.http.fetch;
+    w.http.fetch = async (...args) => { const answer = await answered(...args); controller.abort(); return answer; };
+    await expect(call(w, linked, { call: { signal: controller.signal } })).rejects.toThrow(new ProviderHttpError('unavailable', null));
+    expect([w.reads.token, w.http.calls.length]).toEqual([1, 1]);
+  });
+
+  it('hostile: an answer one byte past the bound is invalid_response, the link never read or fetched: one token read and one request', async () => {
+    const MIB = 1024 * 1024;
+    let chunks = 0;
+    const big = () => new Response(new ReadableStream<Uint8Array>({ pull(controller) {
+      if (chunks === 256) { controller.enqueue(new Uint8Array(1)); controller.close(); return; }
+      chunks += 1;
+      controller.enqueue(new Uint8Array(MIB).fill(0x20));
+    } }, { highWaterMark: 0 }));
+    const w = world({});
+    const http = fakeFetch([{ url: 'https://api.keyed.test/media/a1/download', respond: big }, { url: /./u, respond: () => new Response('the bytes') }]);
+    await expect(call({ ...w, http })).rejects.toMatchObject({ code: 'invalid_response' });
+    expect([w.reads.token, http.calls.length]).toEqual([1, 1]);
+  });
+
+  /** A link whose host is the token's UTF-8 read one byte a character, which the URL parser refuses; `URL.canParse` run
+   * hot first, as a busy server runs it, when it may accept what the parser then refuses with an error naming it. */
+  const RAW = Buffer.from(`https://秘密${TOKEN}.cdn.test/f.bin`, 'utf8').toString('latin1');
+  const hot = () => {
+    for (let n = 0; n < 200_000; n++) { URL.canParse(`https://warm.test/${String(n)}`); URL.canParse(`/${String(n)}`, 'https://warm.test/'); }
+  };
+
+  it('hostile: a link the URL parser refuses, read once URL.canParse runs hot, is invalid_response link_missing and no error names it: one token read and one request', async () => {
+    hot();
+    const w = world({ s3_file: RAW });
+    const error = await call(w).catch((caught: unknown) => caught);
+    expect(error).toMatchObject({ code: 'invalid_response', detail: 'link_missing' });
+    expect([w.reads.token, w.http.calls.length, carried(error).includes(TOKEN), Object.hasOwn(error as object, 'input')]).toEqual([1, 1, false, false]);
+  });
+
+  it("hostile: a download's Location the URL parser refuses, once URL.canParse runs hot, is the 302 it is and no error names it: one token read and one request", async () => {
+    hot();
+    const w = world({});
+    const http = fakeFetch([{ url: /./u, respond: () => new Response(null, { status: 302, headers: { location: RAW } }) }]);
+    const plain = defineProvider({ ...keyed, operations: { 'assets.download': { path: download.path, result: 'bytes', params: download.params } } });
+    const error = await call({ ...w, http }, plain).catch((caught: unknown) => caught);
+    expect(error).toMatchObject({ code: 'request_failed', status: 302 });
+    expect([w.reads.token, http.calls.length, carried(error).includes(TOKEN), Object.hasOwn(error as object, 'input')]).toEqual([1, 1, false, false]);
+  });
+
+  it("hostile: a redirect to a blob: address on the base's own origin is not followed, a download's refused and a read's handed back: one token read and one request each", async () => {
+    const w = world({});
+    const http = fakeFetch([{ url: /./u, respond: () => new Response(null, { status: 302, headers: { location: 'blob:https://api.keyed.test/x' } }) }]);
+    const plain = defineProvider({ ...keyed, operations: { 'assets.download': { path: download.path, result: 'bytes', params: download.params } } });
+    await expect(call({ ...w, http }, plain)).rejects.toMatchObject({ code: 'request_failed', detail: 'redirect_refused' });
+    await expect(client(keyed, { token: w.token, values: { region: 'eu' }, fetch: http.fetch }).request('/media/a1/download')).resolves.toMatchObject({ status: 302 });
+    expect([w.reads.token, http.calls.length]).toEqual([2, 2]);
+  });
+
+  it('hostile: a link answered after five same-origin redirects is past the hops: request_failed redirect_refused, one token read, six requests, the link never fetched', async () => {
+    const w = world({});
+    let hops = 0;
+    const http = fakeFetch([{ url: /api\.keyed\.test/u, respond: () => (hops++ < 5 ? movedTo(`https://api.keyed.test/media/a1/download?hop=${String(hops)}`)() : Response.json({ s3_file: LINK })) },
+      { url: /./u, respond: () => new Response('the bytes') }]);
+    await expect(call({ ...w, http })).rejects.toMatchObject({ code: 'request_failed', detail: 'redirect_refused' });
+    expect([w.reads.token, http.calls.length, http.calls.every(sent => sent.url.startsWith('https://api.keyed.test/'))]).toEqual([1, 6, true]);
+  });
+
+  it.each([['`ok: false`', { path: 'ok', equals: false }, { ok: false, error: { code: 'quota' }, s3_file: LINK }],
+    ['an `errors` list', { path: 'errors.0' }, { errors: [{ code: 'quota' }], s3_file: LINK }]] as const)(
+    "hostile: a 2xx the entry's error rules read as failed (%s) is that failure, its link never read or fetched: one token read and one request", async (_what, failed, answer) => {
+      const failing = defineProvider({ ...keyed, errors: { detail: ['error.code', 'errors.0.code'], failed }, operations: { 'assets.download': download } });
+      const w = world(answer);
+      const error = await call(w, failing).catch((caught: unknown) => caught);
+      expect(error).toMatchObject({ status: 200, detail: 'quota' });
+      expect([w.reads.token, w.http.calls.length, carried(error).includes('files.cdn.test')]).toEqual([1, 1, false]);
+    });
+
+  it("a linked download declared on a POST that reads fetches its link as a bodiless GET, even on the base's own origin: one token read and two requests", async () => {
+    const posted = defineProvider({ ...keyed, operations: { 'assets.download': { ...download, method: 'POST', kind: 'read' } } });
+    const w = world({ s3_file: 'https://api.keyed.test/files/f.bin?sig=1' });
+    await expect((await call(w, posted)).text()).resolves.toBe('the bytes');
+    expect([w.reads.token, w.http.calls.map(sent => [sent.method, sent.url]), w.http.calls[1]?.body])
+      .toEqual([1, [['POST', 'https://api.keyed.test/media/a1/download'], ['GET', 'https://api.keyed.test/files/f.bin?sig=1']], '']);
+  });
+
+  it("an error the provider answers to the call is classified as any call's, its token renewed on a 401: two token reads, two requests, the link never fetched", async () => {
+    const w = world({});
+    const http = fakeFetch([{ url: /./u, respond: () => Response.json({ code: 'nope' }, { status: 401 }) }]);
+    await expect(call({ ...w, http })).rejects.toMatchObject({ code: 'rejected', status: 401 });
+    expect([w.reads.token, http.calls.length]).toEqual([2, 2]);
+  });
+});
+
+describe("what an app's own fetch throws reaches the caller only where the engine made it", () => {
+  const TOKEN = 'Tok-S3cr3t-Value';
+  const CLIENT_SECRET = 'Cl1ent-S3cr3t-Value';
+  const CODE = 'C0de-S3cr3t-Value';
+  const REFRESH = 'R3fresh-S3cr3t-Value';
+  const ACCESS = 'Acc3ss-S3cr3t-Value';
+  const SECRETS = [TOKEN, CLIENT_SECRET, CODE, REFRESH, ACCESS, 'AWS4-HMAC-SHA256'];
+  /** What an app's fetch adapter throws, each holding the request it was handed: its URL, its headers and its body. */
+  const THROWN: [string, (sent: string) => unknown][] = [
+    ['an Error whose message holds the request', sent => new Error(`failed: ${sent}`)],
+    ['an Error whose name holds it', sent => Object.assign(new Error('failed'), { name: sent })],
+    ['an Error whose cause holds it', sent => new Error('failed', { cause: sent })],
+    ['an Error whose own property holds it', sent => Object.assign(new Error('failed'), { request: sent })],
+    ['a string', sent => sent],
+    ['an object', sent => ({ request: sent })],
+    ['an AbortError with no caller abort', sent => new DOMException(sent, 'AbortError')],
+    ['a ProviderHttpError whose detail holds it', sent => new ProviderHttpError('request_failed', null, sent)],
+    ['a ProviderHttpError subclass', sent => new (class extends ProviderHttpError {})('rejected', 401, sent)],
+    ["a made-up address_blocked refusal", () => new ProviderHttpError('request_failed', null, 'address_blocked')],
+    ['an object whose code getter throws', sent => ({ get code(): never { throw new Error(sent); } })],
+  ];
+  /** Each request a path sends, and the app's fetch that throws `thrown` of what it was handed. */
+  const throwing = (thrown: (sent: string) => unknown) => {
+    const seen = { requests: 0, thrown: [] as unknown[] };
+    const fetch = (async (...args: Parameters<typeof globalThis.fetch>) => {
+      const request = new Request(...args);
+      seen.requests += 1;
+      const value = thrown(JSON.stringify([request.url, [...request.headers], await request.text()]));
+      seen.thrown.push(value);
+      throw value;
+    }) as typeof globalThis.fetch;
+    return { seen, fetch };
+  };
+  const client_ = { clientId: 'c', clientSecret: CLIENT_SECRET };
+  /** Each path, its credential read through `read`: the token on a call, the code, the client secret where the refresh
+   * token is a plain argument or the request mints one, and the token a revoke sends. */
+  const PATHS: [string, (fetch: typeof globalThis.fetch, read: (value: string) => string) => Promise<unknown>][] = [
+    ['a call on a key entry', (fetch, read) => client(keyed, { get token() { return read(TOKEN); }, values: { region: 'eu' }, fetch }).request('/a', { method: 'POST' })],
+    ['a call on a signed entry', (fetch, read) => client(signed, { get token() { return read(TOKEN); }, values: signedValues, fetch }).request('/a', { method: 'POST' })],
+    ['exchangeCode', (fetch, read) => exchangeCode(hosted, client_, { get code() { return read(CODE); }, redirectUri: CB, codeVerifier: 'v', fetch, values: { sub: 'acme' } })],
+    ['refreshGrant', (fetch, read) => refreshGrant(hosted, { clientId: 'c', get clientSecret() { return read(CLIENT_SECRET); } }, REFRESH, { fetch, values: { sub: 'acme' } })],
+    ['a token request', (fetch, read) => requestToken(minted, { secret: { get clientSecret() { return read(CLIENT_SECRET); } }, fetch, values: { region: 'eu' } })],
+    ['a client revoke', (fetch, read) => revokeGrant(signing, { get accessToken() { return read(ACCESS); }, client: client_, fetch, values: { sub: 'acme' } })],
+    ['an RFC 7009 revoke', (fetch, read) => revokeGrant(hosted, { get refreshToken() { return read(REFRESH); }, client: client_, fetch, values: { sub: 'acme' } })],
+  ];
+  /** A credential's reads, counted. */
+  const counting = () => {
+    const reads = { credential: 0 };
+    return { reads, read: (value: string) => { reads.credential += 1; return value; } };
+  };
+  /** Everything an error carries: its message, name, code, status, detail, own and hidden properties and cause, deep. */
+  const carried = (error: unknown) => inspect(error, { depth: 8, showHidden: true });
+
+  describe.each(PATHS)('%s', (_path, run) => {
+    it.each(THROWN)("hostile: an app's fetch throwing %s is unavailable, holding nothing of it: one credential read, one request", async (_what, thrown) => {
+      const { seen, fetch } = throwing(thrown);
+      const { reads, read } = counting();
+      const error = await run(fetch, read).then(() => 'resolved', (caught: unknown) => caught);
+      expect(error).toBeInstanceOf(ProviderHttpError);
+      expect({ code: (error as ProviderHttpError).code, status: (error as ProviderHttpError).status, detail: (error as ProviderHttpError).detail,
+        message: (error as Error).message, name: (error as Error).name, cause: (error as Error).cause, theirs: seen.thrown.includes(error) })
+        .toEqual({ code: 'unavailable', status: null, detail: null, message: 'unavailable', name: 'ProviderHttpError', cause: undefined, theirs: false });
+      expect([seen.requests, reads.credential, SECRETS.filter(secret => carried(error).includes(secret))]).toEqual([1, 1, []]);
+    });
+
+    it("the address guard's own refusal, which an app's fetch passes on, stays address_blocked: one credential read, one request", async () => {
+      let requests = 0;
+      const { reads, read } = counting();
+      const fetch = (async () => { requests += 1; return guardedFetch('https://127.0.0.1/x'); }) as typeof globalThis.fetch;
+      await expect(run(fetch, read)).rejects.toMatchObject({ code: 'request_failed', detail: 'address_blocked' });
+      expect([reads.credential, requests]).toEqual([1, 1]);
+    });
+  });
+
+  it("an app's fetch failing as the network does (`fetch failed`) is still retried once on a read, then unavailable with no cause: one token read, two requests", async () => {
+    const { seen, fetch } = throwing(sent => new TypeError('fetch failed', { cause: new Error(sent) }));
+    const { reads, read } = counting();
+    const retrying = defineProvider({ ...keyed, http: { ...keyed.http, retry: { limit: 1, maxWaitMs: 10 } } });
+    const error = await client(retrying, { get token() { return read(TOKEN); }, values: { region: 'eu' }, fetch }).request('/a').catch((caught: unknown) => caught);
+    expect({ code: (error as ProviderHttpError).code, cause: (error as Error).cause, reads: reads.credential, requests: seen.requests, holds: carried(error).includes(TOKEN) })
+      .toEqual({ code: 'unavailable', cause: undefined, reads: 1, requests: 2, holds: false });
+  });
+
+  it("the caller's own abort is unavailable, as before, whatever the app's fetch then throws: one token read, one request", async () => {
+    const controller = new AbortController();
+    const { seen, fetch } = throwing(sent => { controller.abort(new Error(sent)); return controller.signal.reason; });
+    const { reads, read } = counting();
+    const error = await client(keyed, { get token() { return read(TOKEN); }, values: { region: 'eu' }, fetch }).request('/a', { signal: controller.signal }).catch((caught: unknown) => caught);
+    expect({ code: (error as ProviderHttpError).code, cause: (error as Error).cause, reads: reads.credential, requests: seen.requests, holds: carried(error).includes(TOKEN) })
+      .toEqual({ code: 'unavailable', cause: undefined, reads: 1, requests: 1, holds: false });
+  });
+
+  it("an engine error an app caught takes what its handler writes onto it (a framework's default handler sets the status it answers), with no throw", async () => {
+    const fetch = (async () => Promise.resolve({ status: 200 })) as unknown as typeof globalThis.fetch;
+    const caught = await Promise.all([client(keyed, { token: TOKEN, values: { region: 'eu' }, fetch }).request('/a'), guardedFetch('https://127.0.0.1/x')]
+      .map(async sent => sent.catch((error: unknown) => error as { status: unknown }))) as { status: unknown }[];
+    for (const error of caught) error.status = 500;
+    expect(caught).toMatchObject([{ code: 'invalid_response', status: 500 }, { code: 'request_failed', detail: 'address_blocked', status: 500 }]);
+  });
+
+  it("the engine's own invalid_response, for an answer that is no Response, still passes: one token read, one request", async () => {
+    let requests = 0;
+    const { reads, read } = counting();
+    const fetch = (async () => { requests += 1; return Promise.resolve({ status: 200 }); }) as unknown as typeof globalThis.fetch;
+    await expect(client(keyed, { get token() { return read(TOKEN); }, values: { region: 'eu' }, fetch }).request('/a')).rejects.toMatchObject({ code: 'invalid_response', status: null });
+    expect([reads.credential, requests]).toEqual([1, 1]);
   });
 });
 

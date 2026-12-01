@@ -96,10 +96,12 @@ the last page, an error `<Error><Code>…</Code></Error>`.
 - Each operation the app does not answer is answered from its `result`: each type name a kit value, a literal itself,
   a list one element (enough elements for a `records` path through a later one, `boards.1.items`), an operation with
   no `result` `{}`. A download (`result: 'bytes'`) answers a 302 to its path on a second origin,
-  `https://download.kit.test`, as a provider's signed storage host does; there a GET with no credential and none of the
-  entry's headers (on a `sigv4` entry, no `authorization` and no `x-amz-*` header either) is answered the bytes the last upload of its object put there, else those of the last upload that named no
-  object, else `kit-bytes` (`application/octet-stream`, its length), and one with any of them 400
-  `{ "error": "credential_sent" }`. An upload's bytes are kept for the object its request names: its path values, then
+  `https://download.kit.test`, as a provider's signed storage host does (one with `link`, a JSON 200 naming that
+  address in the nested objects its `link` names, or as the whole answer); there a GET with no credential, none of the
+  entry's headers and no `authorization` or `cookie` header (on a `sigv4` entry, no `x-amz-*` header either) is answered
+  the bytes the last upload of its object put there, else those of the last upload that named no object, else
+  `kit-bytes` (`application/octet-stream`, its length), and one with any of them 400 `{ "error": "credential_sent" }`;
+  the bytes are served only at the exact address the fake issued for that download, any other 404. An upload's bytes are kept for the object its request names: its path values, then
   the query values its operation does not fix. An upload that names no object (its answer names it) is what a download
   reads when no upload named the download's object. A `segments` value's `/` is matched as itself, never encoded. A multipart operation is answered only when every required part is there, each in
   the order the entry declares, a file part a `File` of any size and any other part a string (a fixed text compared as
@@ -132,7 +134,8 @@ the last page, an error `<Error><Code>…</Code></Error>`.
   value its base or credential takes throws `template_missing` when it is made; a `token` entry's answers its token
   request with an error, so the sign-in fails as `unavailable`.
 - `operations` is typed from the entry's own: an entry read as a wide `Entry` (from `catalogue.json`) takes none.
-- A request no route matches is `fakeFetch`'s own "no route" error.
+- A request no route matches is `fakeFetch`'s own "no route" error; a client, as for anything an app's own `fetch`
+  throws, answers it `unavailable`.
 
 ```ts
 // An app's test, for an entry with no module:
@@ -205,7 +208,8 @@ Beside the sweep, `e2e/mechanisms/` holds one file per engine concern that only 
 - `bodies`: chunks, compression, a body cut midway, a reset retried on a read alone, error bodies past 10 MiB, a
   multipart body and a 64 MiB file sent with their lengths and sent again whole;
 - `downloads`: a file's bytes read whole by the caller however slowly they arrive, 64 MiB read through without the
-  memory growing by its size, and a body cut short an error;
+  memory growing by its size, and a body cut short an error; a linked download's link fetched on its own server as a
+  bare GET, its bytes streamed to the app, and a link holding the token refused before any second request;
 - `time`: a timeout and an abort that close the socket, a stated wait, a wait past the cap, pacing;
 - `webhook-bytes`: a delivery verified over the bytes sent, a body time a minute old refused (the sweep sends only
   fresh deliveries, so this case is what refuses a stale one), and a body past the app's cap left unread;
