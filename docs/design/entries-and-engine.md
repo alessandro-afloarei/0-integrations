@@ -1060,14 +1060,14 @@ is null when the list is missing or is no list. `deliveryId` is null for such a 
    none.
 4. `ed25519` (Discord): the secret is the provider's public key as 64 hex characters; the header holds a
    128-hex-character signature over the filled `signed`. A bad key, a bad signature or a wrong length is `false`.
-5. `publicKey` (Lexware Office, Freshchat, ShipStation): the header holds the base64 of an RSA PKCS #1 v1.5 signature
-   over the filled `signed`, with SHA-256 or SHA-512 as `algorithm` says. The secret is the provider's public key, SPKI
-   as PEM, as the app copies it from the provider's page or the account's settings. With `keyId`, the secret is the
-   provider's key set (a JSON Web Key Set) as the app last fetched it from the URL the entry's comment names, and the
-   key is the one RSA key whose `kid` equals that request header's value. The engine fetches no key: the app fetches
-   the set, keeps it, and fetches it again when a delivery names a key it does not hold. A key that is not RSA, is
-   shorter than 2048 bits or is no public key, a key id that matches no key or two, a signature that is not strict
-   base64: `false`. Timestamps and `deliveryId` follow `ed25519`'s rules; a header delivery id is refused (the
+5. `publicKey` (Lexware Office, Freshchat, ShipStation, ShipStation API): the header holds the base64 of an RSA PKCS #1
+   v1.5 signature over the filled `signed`, with SHA-256 or SHA-512 as `algorithm` says. The secret is the provider's
+   public key, SPKI as PEM, as the app copies it from the provider's page or the account's settings. With `keyId`, the
+   secret is the provider's key set (a JSON Web Key Set) as the app last fetched it from the URL the entry's comment
+   names, and the key is the one RSA key whose `kid` equals that request header's value. The engine fetches no key: the
+   app fetches the set, keeps it, and fetches it again when a delivery names a key it does not hold. A key that is not
+   RSA, is shorter than 2048 bits or is no public key, a key id that matches no key or two, a signature that is not
+   strict base64: `false`. Timestamps and `deliveryId` follow `ed25519`'s rules; a header delivery id is refused (the
    signature does not cover a header). The hash is the entry's, never the delivery's, and the key only ever checks an
    RSA signature, so a delivery signed with an HMAC keyed by the public key's text is `false`. A private key, a
    certificate and a JSON Web Key holding `d` are no public key, though each holds one: the app passes the key the
@@ -1104,12 +1104,12 @@ is null when the list is missing or is no list. `deliveryId` is null for such a 
 
 In the code today: `hmac` (Breakcold, Fireflies, Slack), with `hash` (Intercom), `part` (Stripe), `between` (Orb's
 space, Paddle's `;`) and `secret` (Airtable, Chatwork, Close), `ed25519` and `Send.value` (Discord, Trello), `publicKey`
-(Lexware Office), `token`
+(Lexware Office, Freshchat; with `keyId`: ShipStation, ShipStation API), `token`
 (Google; on `authorization`: Krisp),
 `standard` (GitLab; Svix's names: AgentMail, Resend, Fellow, Recall.ai's older accounts), `basic` (Mailjet, Pipedrive,
 Postmark) and `challenge` (Slack, Discord; as text: Front from a header, and `unsigned`, Fellow from the body and Nylas
-from a query). Timestamps are seconds but for Zendesk (`iso8601`) and Front (`epochMs`), and an unchecked timestamp
-(Qonto, Dixa, Close, Breakcold, Customer.io). A secret
+from a query). Timestamps are seconds but for Zendesk and ShipStation's two (`iso8601`), Front (`epochMs`) and
+Klaviyo (`httpDate`), and an unchecked timestamp (Qonto, Dixa, Close, Breakcold, Customer.io). A secret
 that keys nothing (one that does not decode exactly, a key of only zero bytes, or a Basic secret without a password) is
 `false`. The table test also refuses a `challenge.when` with a `status` or `detail`, a body `echo` whose `when` reads no
 body `path`, an `echo` path holding a `.`, an empty query name, a query or header `echo` without `text`, a header `echo`
