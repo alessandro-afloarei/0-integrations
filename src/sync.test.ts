@@ -110,25 +110,25 @@ test('on a `since` list the end is done with the next pass\'s start, even past t
   // The deadline passes while the last page is read: the pass has still ended, and the next starts at this one's start.
   const ended = await sync({ ...run, from: null, until: T0 + 10 * MINUTE });
   const call = expect.stringMatching(/^[\da-f]{16}$/u) as string;
-  expect(ended).toEqual({ next: { page: null, call, since: '2026-01-01T00:00:00Z' }, done: true });
+  expect(ended).toEqual({ next: { page: null, call, since: '2025-12-31T23:59:59Z' }, done: true });
   // The deadline passes on the next pass's first page: not done, its value carries its bound and its own start.
   slow = '';
   const stopped = await sync({ ...run, from: ended === 'busy' ? null : ended.next, until: Date.now() + 10 * MINUTE });
-  expect(stopped).toEqual({ next: { page: 'c2', call, since: '2026-01-01T00:00:00Z', started: '2026-01-01T00:11:00Z' }, done: false });
-  expect(asked).toEqual([null, null, '2026-01-01T00:00:00Z']);
+  expect(stopped).toEqual({ next: { page: 'c2', call, since: '2025-12-31T23:59:59Z', started: '2026-01-01T00:10:59Z' }, done: false });
+  expect(asked).toEqual([null, null, '2025-12-31T23:59:59Z']);
 });
 
-test('the derived fake reads a `since` list through `sync` to its end, and a second pass sends the first one\'s start on every page', async () => {
+test('the derived fake reads a `since` list through `sync` to its end, and a second pass sends the first one\'s bound on every page', async () => {
   const fake = fakeFetch(fakeProvider(changed, { key: 'k' }));
   const api = client(changed, { token: 'k', fetch: fake.fetch });
   const run = { client: api, operation: 'issues.list' as const, args: { teamId: 'T' }, lock: lockFrom(memoryKeys()), key: 'c1:issues', onPage: () => Promise.resolve() };
   vi.setSystemTime(T0 + 1234);
   const first = await sync({ ...run, from: null, until: T0 + 10 * MINUTE });
-  expect(first).toEqual({ next: { page: null, call: expect.stringMatching(/^[\da-f]{16}$/u) as string, since: '2026-01-01T00:00:01Z' }, done: true });
+  expect(first).toEqual({ next: { page: null, call: expect.stringMatching(/^[\da-f]{16}$/u) as string, since: '2026-01-01T00:00:00Z' }, done: true });
   const before = fake.calls.length;
   const second = await sync({ ...run, from: first === 'busy' ? null : first.next, until: T0 + 10 * MINUTE });
   const sent = fake.calls.slice(before).map(asked => new URL(asked.url).searchParams.get('since'));
-  expect([second, sent]).toEqual([first, ['2026-01-01T00:00:01Z', '2026-01-01T00:00:01Z']]);
+  expect([second, sent]).toEqual([first, ['2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z']]);
 });
 
 test('a deadline is read on a clock that never goes back: a wall clock set back mid-run does not stretch the run', async () => {

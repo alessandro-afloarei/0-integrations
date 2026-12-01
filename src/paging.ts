@@ -19,9 +19,9 @@ const END = { items: [], skipped: [], cursor: null };
 /** What a walk resumes from, JSON an app stores as it is: the next page's value (a next link whole, without a query
  * credential), on a list with `total` the pages or entries read so far, on a page-number, offset or last-record list
  * the digests of the page just read (`seen`) and of the walk's first page (`first`), and the digest of the call that
- * read it (`call`). A `page` of null alone starts at the first page. On an operation that declares `since`: when the
- * pass started (`started`) and the bound it sends (`since`), if any; a pass that reached the end gives a `page` of null
- * with its call and the next pass's bound, its own start. */
+ * read it (`call`). A `page` of null alone starts at the first page. On an operation that declares `since`: the pass's
+ * start, the next pass's bound (`started`), and the bound it sends (`since`), if any; a pass that reached the end gives a
+ * `page` of null with its call and the next pass's bound, its own start. */
 export type Checkpoint = { page: string | null; read?: number; seen?: string; first?: string; call?: string; since?: string; started?: string };
 /** A short digest of a text, as a stored value holds a page or a call. */
 const digest = (text: string) => sha256(text).slice(0, 16);
@@ -163,8 +163,8 @@ function restored(shape: Paging, from: Checkpoint | null | undefined, bound: boo
  * the one `from` holds. A next link stored is the very one a walk writes, else `from_invalid` (a base that moved
  * since, or a link no walk gave); a next value equal to `from`'s is `cursor_repeated` before its page is handed out,
  * so a run of one page never stores the same value again. The last page's value is null, but on an operation that
- * declares `since`, whose pass starts at the earlier of the app's clock before its first request and the `Date` its
- * provider answers with: there the pass's stored bound is sent in its parameter's place on every page the walk writes,
+ * declares `since`, whose pass starts a second before the earlier of the app's clock and the provider's (its `Date`
+ * less the time the request took) as its first request is sent: there the pass's stored bound is sent in its parameter's place on every page the walk writes,
  * after the call's digest is taken (an app's own value of that parameter beside one is `param_invalid`), and the last
  * page's value starts the next pass, bounded by this pass's start. */
 export async function* pages(client: HttpClient, shape: Paging, path: string, given: RequestOptions = {}, noContent?: Pick<Entry, 'http' | 'errors'>,
@@ -205,9 +205,11 @@ export async function* pages(client: HttpClient, shape: Paging, path: string, gi
   };
   let { started } = resume ?? {};
   const read: Reader = since === undefined ? answered : async (at, sent) => {
-    const before = Date.now();
+    const before = Date.now(), sending = performance.now();
     const page = await answered(at, sent);
-    started ??= instant(Math.max(0, Math.min(before, Date.parse(page?.headers.get('date') ?? '') || before))); // no Date, or one no clock reads: NaN
+    // The provider's Date is stamped after it read: less the time the request took, it is at or before its clock at the
+    // send (none, or one no clock reads, is NaN). A second earlier, an "after" or whole-second filter still has that second.
+    started ??= instant(Math.max(0, Math.min(before, Date.parse(page?.headers.get('date') ?? '') - (performance.now() - sending) || before) - 1000));
     return page;
   };
   const load = shape.kind === 'cursor'

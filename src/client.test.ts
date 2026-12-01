@@ -1989,11 +1989,14 @@ async function pass(provider: ReturnType<typeof live>, from: Stored = null, id: 
   const sent = provider.fake.calls.slice(before).map(call => new URL(call.url).searchParams.get('changed') ?? (call.body === '' ? null : (JSON.parse(call.body) as { changed?: string }).changed ?? null));
   return { read, sent, end: read.at(-1)?.next ?? null };
 }
-/** The app's clock reads `at` (and moves only as a test moves it) until the test ends. */
+/** The app's clocks until the test ends: the wall clock reads `at` and the monotonic one stands still, each moving only
+ * as the test moves it (the setter returned, and its `elapse`). */
 function clock(at: string) {
+  let monotonic = 1000;
   const now = vi.spyOn(Date, 'now').mockReturnValue(ms(at));
-  onTestFinished(() => { now.mockRestore(); });
-  return (later: string) => { now.mockReturnValue(ms(later)); };
+  const tick = vi.spyOn(performance, 'now').mockImplementation(() => monotonic);
+  onTestFinished(() => { now.mockRestore(); tick.mockRestore(); });
+  return Object.assign((later: string) => { now.mockReturnValue(ms(later)); }, { elapse: (by: number) => { monotonic += by; } });
 }
 const digested = expect.stringMatching(/^[\da-f]{16}$/u) as string;
 
@@ -2006,20 +2009,26 @@ test('a record changed during a pass, behind the reader, while one read later is
   });
   const first = await pass(provider);
   expect(first.read.map(page => page.records)).toEqual([[{ id: 'a', at: '2026-01-15T09:00:00Z' }], [{ id: 'b', at: '2026-01-15T10:10:00Z' }]]);
-  expect(first.end).toStrictEqual({ page: null, call: digested, since: '2026-01-15T10:00:00Z' });
+  expect(first.end).toStrictEqual({ page: null, call: digested, since: '2026-01-15T09:59:59Z' });
   const second = await pass(provider, first.end);
   expect(second.read.flatMap(page => page.records)).toEqual([{ id: 'a', at: '2026-01-15T10:05:00Z' }, { id: 'b', at: '2026-01-15T10:10:00Z' }]);
 });
 
+// Each row: the provider's `Date` on the first answer, the app's clock as the first request is sent, the milliseconds
+// until its answer is in hand, and the bound of the next pass.
 test.each([
-  ['the provider\'s Date, when earlier than the app\'s clock', 'Thu, 15 Jan 2026 10:00:02 GMT', '2026-01-15T10:00:05.700Z', '2026-01-15T10:00:02Z'],
-  ['the app\'s clock, when earlier than the provider\'s Date', 'Thu, 15 Jan 2026 10:00:05 GMT', '2026-01-15T10:00:01.900Z', '2026-01-15T10:00:01Z'],
-  ['the app\'s clock, with no Date', undefined, '2026-01-15T10:00:01.900Z', '2026-01-15T10:00:01Z'],
-  ['the app\'s clock, with a Date no clock reads', 'soon', '2026-01-15T10:00:01.900Z', '2026-01-15T10:00:01Z'],
-  ['the app\'s clock, with a Date far in the future', 'Fri, 01 Jan 2099 00:00:00 GMT', '2026-01-15T10:00:01.900Z', '2026-01-15T10:00:01Z'],
-])('a pass starts at %s, to the whole second, and the next pass sends that on every page', async (_, date, now, started) => {
-  clock(now);
-  const provider = live([{ id: 'a', at: '2026-01-15T11:00:00Z' }, { id: 'b', at: '2026-01-15T11:00:00Z' }], () => date);
+  ['the app\'s send time, when the provider\'s Date is later by exactly the time the request took', 'Thu, 15 Jan 2026 10:00:04 GMT', '2026-01-15T10:00:01Z', 3000, '2026-01-15T10:00:00Z'],
+  ['the provider\'s Date less the time a slow first answer took, never the Date itself', 'Thu, 15 Jan 2026 10:00:05 GMT', '2026-01-15T10:00:02.300Z', 5000, '2026-01-15T09:59:59Z'],
+  ['the provider\'s clock at the send, when the app\'s runs ahead', 'Thu, 15 Jan 2026 10:00:02 GMT', '2026-01-15T10:00:05.700Z', 500, '2026-01-15T10:00:00Z'],
+  ['the app\'s clock, when the provider\'s runs ahead', 'Thu, 15 Jan 2026 10:00:05 GMT', '2026-01-15T10:00:01.900Z', 500, '2026-01-15T10:00:00Z'],
+  ['the app\'s clock, with no Date', undefined, '2026-01-15T10:00:01.900Z', 500, '2026-01-15T10:00:00Z'],
+  ['the app\'s clock, with a Date no clock reads', 'soon', '2026-01-15T10:00:01.900Z', 500, '2026-01-15T10:00:00Z'],
+  ['the app\'s clock, with a Date far in the future', 'Fri, 01 Jan 2099 00:00:00 GMT', '2026-01-15T10:00:01.900Z', 500, '2026-01-15T10:00:00Z'],
+  ['the provider\'s clock, with a Date far in the past', 'Mon, 01 Jan 1990 00:00:00 GMT', '2026-01-15T10:00:01.900Z', 500, '1989-12-31T23:59:58Z'],
+  ['the epoch, with a Date at the epoch: never an instant before it', 'Thu, 01 Jan 1970 00:00:00 GMT', '2026-01-15T10:00:01.900Z', 500, '1970-01-01T00:00:00Z'],
+])('a pass\'s bound is %s, floored to the whole second and one second earlier, and the next pass sends it on every page', async (_, date, now, elapsed, started) => {
+  const { elapse } = clock(now);
+  const provider = live([{ id: 'a', at: '2026-01-15T11:00:00Z' }, { id: 'b', at: '2026-01-15T11:00:00Z' }], () => date, page => { if (page === 1) elapse(elapsed); });
   const first = await pass(provider);
   expect([first.sent, first.read.map(page => page.next)]).toStrictEqual([[null, null],
     [{ page: '1', call: digested, started }, { page: null, call: digested, since: started }]]);
@@ -2047,9 +2056,9 @@ test('a pass\'s bound and start are fixed when it starts, carried across a resum
     provider = `2026-01-15T1${String(page + 2)}:00:00Z`;
   }
   expect(sent).toEqual(['2026-01-14T00:00:00Z', '2026-01-14T00:00:00Z', '2026-01-14T00:00:00Z']);
-  expect(nexts).toStrictEqual([{ page: '1', call: digested, since: '2026-01-14T00:00:00Z', started: '2026-01-15T10:00:00Z' },
-    { page: '2', call: digested, since: '2026-01-14T00:00:00Z', started: '2026-01-15T10:00:00Z' },
-    { page: null, call: digested, since: '2026-01-15T10:00:00Z' }]);
+  expect(nexts).toStrictEqual([{ page: '1', call: digested, since: '2026-01-14T00:00:00Z', started: '2026-01-15T09:59:59Z' },
+    { page: '2', call: digested, since: '2026-01-14T00:00:00Z', started: '2026-01-15T09:59:59Z' },
+    { page: null, call: digested, since: '2026-01-15T09:59:59Z' }]);
 });
 
 test('the bound goes in the parameter\'s own place on every page: a JSON body\'s key, and a next link the provider gives', async () => {
@@ -2058,13 +2067,13 @@ test('the bound goes in the parameter\'s own place on every page: a JSON body\'s
   const posted = live(records);
   const first = await pass(posted, null, 'posted.list');
   const second = await pass(posted, first.end, 'posted.list');
-  expect(posted.fake.calls.slice(2).map(call => JSON.parse(call.body) as unknown)).toEqual([{ changed: '2026-01-15T10:00:00Z' }, { changed: '2026-01-15T10:00:00Z', cursor: '1' }]);
-  expect(second.end).toStrictEqual({ page: null, call: first.end?.call, since: '2026-01-15T10:00:00Z' });
+  expect(posted.fake.calls.slice(2).map(call => JSON.parse(call.body) as unknown)).toEqual([{ changed: '2026-01-15T09:59:59Z' }, { changed: '2026-01-15T09:59:59Z', cursor: '1' }]);
+  expect(second.end).toStrictEqual({ page: null, call: first.end?.call, since: '2026-01-15T09:59:59Z' });
   // A next-link list sends it on its first page; each later page is the link the provider gave, which carries it here.
   const linked = live(records);
   const again = await pass(linked, (await pass(linked, null, 'linked.list')).end, 'linked.list');
-  expect([again.sent, linked.fake.calls.at(-1)?.url]).toEqual([['2026-01-15T10:00:00Z', '2026-01-15T10:00:00Z'],
-    `${BASE}/linked?changed=2026-01-15T10%3A00%3A00Z&at=1`]);
+  expect([again.sent, linked.fake.calls.at(-1)?.url]).toEqual([['2026-01-15T09:59:59Z', '2026-01-15T09:59:59Z'],
+    `${BASE}/linked?changed=2026-01-15T09%3A59%3A59Z&at=1`]);
 });
 
 test('a pass that reads nothing still moves the bound to its own start; a list with no `since` ends with null', async () => {
@@ -2073,8 +2082,8 @@ test('a pass that reads nothing still moves the bound to its own start; a list w
   const first = await pass(provider);
   at('2026-01-16T08:30:00Z');
   const second = await pass(provider, first.end);
-  expect([first.read, second.sent, second.end]).toStrictEqual([[{ records: [], skipped: [], next: { page: null, call: digested, since: '2026-01-15T10:00:00Z' }, done: true }],
-    ['2026-01-15T10:00:00Z'], { page: null, call: first.end?.call, since: '2026-01-16T08:30:00Z' }]);
+  expect([first.read, second.sent, second.end]).toStrictEqual([[{ records: [], skipped: [], next: { page: null, call: digested, since: '2026-01-15T09:59:59Z' }, done: true }],
+    ['2026-01-15T09:59:59Z'], { page: null, call: first.end?.call, since: '2026-01-16T08:29:59Z' }]);
   const { api } = setup(json({ data: { items: [{ id: 'i1', title: 'One' }] } }));
   const pages = [];
   for await (const page of api.walk('issues.list', { teamId: 'T' })) pages.push(page);
@@ -2086,7 +2095,7 @@ test('the app\'s own value of the parameter is sent on a full pass, and refused 
   const provider = live([{ id: 'a', at: '2026-01-15T11:00:00Z' }]);
   const args = { changed: '2026-01-01T00:00:00Z' };
   const own = await pass(provider, null, 'items.list', args);
-  expect([own.sent, own.end]).toStrictEqual([['2026-01-01T00:00:00Z'], { page: null, call: digested, since: '2026-01-15T10:00:00Z' }]);
+  expect([own.sent, own.end]).toStrictEqual([['2026-01-01T00:00:00Z'], { page: null, call: digested, since: '2026-01-15T09:59:59Z' }]);
   const before = provider.fake.calls.length;
   await expect(pass(provider, own.end, 'items.list', args)).rejects.toThrow(new TypeError('param_invalid: changed'));
   const posted = live([]);
