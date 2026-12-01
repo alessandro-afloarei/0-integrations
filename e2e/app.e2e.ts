@@ -307,7 +307,7 @@ test('a start refuses what a person may not send: a shop with a path, a redirect
   expect([world.seen.length, app.added.length, await rowsOf(app)]).toEqual([0, 0, 0]);
 });
 
-test('Cronofy pinned to its German data centre: the list shows no field, a posted data centre is refused, and the consent is the German one', async () => {
+test('Cronofy pinned to its German data centre: a posted data centre is refused, and the consent is the German one', async () => {
   world.serve(fakeProvider(cronofy, { key: GOOD_KEY, values: { apiHost: 'api-de.cronofy.com' } }));
   const app = await open([cronofy], { values: { apiHost: 'api-de.cronofy.com' } });
   expect(landing(await postStart(app, cronofy, new URLSearchParams({ apiHost: 'api.cronofy.com' })))).toBe(`${app.url}/done?error=value_undeclared&provider=cronofy`);
