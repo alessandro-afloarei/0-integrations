@@ -22,6 +22,11 @@ Nothing here is released yet.
   `signInWith(squarespace, 'key')`. It reads customers from its Contacts API (`customers.list`, `customers.get`; the
   OAuth 2 sign-in asks `website.contacts.read` of every connection) and verifies its webhook (HMAC-SHA256 under the
   subscription's hex secret).
+- Thinkific connects with OAuth 2 first, on the site's own host (`https://{subdomain}.thinkific.com`, the subdomain
+  typed) beside the fixed API host: PKCE, the client by Basic, a JSON token request and a refresh token that works once;
+  the app sets its scopes in Thinkific's Partner Portal. The API Access Token stays second, for your own site. Its entry
+  now lists OAuth 2 first: an app that used `thinkific` for its token names that sign-in,
+  `signInWith(thinkific, 'key')`.
 - Wix reads customers from its Contacts API (`customers.list`, `customers.get`; the key needs Read Contacts).
   commercetools reads inventory entries and reviews (`inventory.list`, `reviews.list`, `reviews.get`) under the scope
   it already asks.

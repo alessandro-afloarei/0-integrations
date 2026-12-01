@@ -1,10 +1,11 @@
 import { defineProvider } from '../catalogue.js';
 
-/** Thinkific's Admin API: a site's API Access Token as Bearer, "for an individual Thinkific Site", Grow/Pro + Growth
- * plan or higher. It sees data "from the perspective of a Site Owner", custom profile fields, affiliate payouts, orders
- * and coupons included, none declared: https://developers.thinkific.com/api/api-documentation/
- * No endpoint names the site: a connection has no account id. */
+/** Thinkific's Admin API: OAuth 2 for an app an App Partner creates in Thinkific's Partner Portal, then a site's API
+ * Access Token as Bearer, "for an individual Thinkific Site". Each sees data "from the perspective of a Site Owner",
+ * custom profile fields, affiliate payouts, orders and coupons included, none declared, and no endpoint names the site
+ * (a connection has no account id): https://developers.thinkific.com/api/api-documentation/ */
 const spec = 'https://developers.thinkific.com/openapi/thinkific-admin-api-v1.yaml';
+const baseUrl = 'https://api.thinkific.com/api/public/v1';
 const limit = { limit: { in: 'query', type: 'integer', description: '25 by default, 250 at most.' } } as const;
 const user = { id: 'integer', 'first_name?': 'string', 'last_name?': 'string', 'email?': 'string', 'roles?': ['string'],
   'lifecycle_state?': 'string', 'created_at?': 'string' } as const;
@@ -15,21 +16,42 @@ export const thinkific = defineProvider({
   id: 'thinkific', name: 'Thinkific',
   docs: 'https://support.thinkific.dev/hc/en-us/articles/38357676036887-Authorization-using-API-Access-Token',
   categories: ['hr'],
-  fields: [{ name: 'accessToken', title: 'API Access Token', secret: true,
+  fields: [{ name: 'subdomain', title: 'Thinkific subdomain',
+    help: 'The name before .thinkific.com in your site\'s Thinkific address: acme for acme.thinkific.com.' }],
+  // The authorize, token and refresh requests go to the site's own host, which the subdomain typed decides; the token
+  // it issues goes to the fixed API host. The callback's `subdomain` and the token answer's `gid` are never read. The
+  // token request is JSON, the client by Basic of base64(client_id:client_secret); each refresh token works once. Its
+  // revoke ends the access token alone and is not declared. The app sets its scopes in the Partner Portal: these reads
+  // need the Courses, Enrollments, Groups and Users [General] read scopes, identify's the Courses one:
+  // https://support.thinkific.dev/hc/en-us/articles/4422658129175-OAuth-Authorization
+  // https://developers.thinkific.com/openapi/thinkific-oauth.yaml
+  // https://support.thinkific.dev/hc/en-us/articles/4422685833751-REST-Permissions-and-Scopes
+  auth: [{ kind: 'oauth2', authorizeUrl: 'https://{subdomain}.thinkific.com/oauth2/authorize',
+    tokenUrl: 'https://{subdomain}.thinkific.com/oauth2/token', clientAuth: 'basicRaw', json: true,
+    authorizeParams: { response_type: 'code', response_mode: 'query' },
+    help: 'Only the Site Owner can install the app on the site, after Thinkific shows the scopes the app set in its '
+      + 'Partner Portal. Once it is installed, whoever signs in through it gets a token for their own role: a student\'s '
+      + 'is refused by the reads this connection makes. These reads need the Courses, Enrollments, Groups and Users '
+      + '[General] read scopes, which also reach bundle enrollments, a group\'s analysts and the course and enrollment '
+      + 'webhooks. Users [General] gives each user\'s id and dates only; names and emails need Users [Profile], which also '
+      + 'shows custom profile field definitions and the user sign-in, sign-up and update webhooks. Any other scope the app '
+      + 'set reaches what Thinkific\'s scope list gives it, among them writes to users, enrollments, coupons, groups and '
+      + 'site scripts, and external orders and refunds. Access lasts 24 hours and is renewed with a refresh token that '
+      + 'never expires and works once.' },
+  { kind: 'key', fields: [{ name: 'accessToken', title: 'API Access Token', secret: true,
     help: 'For your own Thinkific site: Thinkific makes API Access Tokens for one site and its private or one-off app; an '
-      + 'app other sites use signs in with OAuth, which this connection does not offer. Create one under Settings, Code & '
+      + 'app other sites use signs in with OAuth 2, the first way to connect. Create one under Settings, Code & '
       + 'Analytics, API Access Tokens, on the Grow/Pro + Growth plan or higher; it stops working at the expiry date you '
       + 'pick. It acts as the Site Owner: it can also create, change and delete users, categories, coupons, promotions '
       + 'and instructors, create and change enrollments, create and delete groups, read orders, get a learner\'s express '
       + 'sign-in link, and record external orders and refunds.' }],
-  // Its OAuth 2 runs on the site's own host, beside the fixed API host:
-  // https://support.thinkific.dev/hc/en-us/articles/4422658129175-OAuth-Authorization
-  auth: [{ kind: 'key' }],
+  http: { baseUrl } }],
+  scopes: { default: [] },
   // 120 requests a minute per site, more on Plus, and at most 10 at once; a 429's `RateLimit-Reset` is not read (the
   // page calls it an epoch time and a number of milliseconds). Every request sends a JSON content type:
   // https://support.thinkific.dev/hc/en-us/articles/4422684774935-REST-API-Rate-Limits
   // https://support.thinkific.dev/hc/en-us/articles/38357676036887-Authorization-using-API-Access-Token
-  http: { baseUrl: 'https://api.thinkific.com/api/public/v1', headers: { 'content-type': 'application/json' },
+  http: { baseUrl, host: '*.thinkific.com', headers: { 'content-type': 'application/json' },
     retry: { defaultWaitMs: 60_000 } },
   // The token page's own test request: a list of the site's courses.
   identify: { request: { path: '/courses', query: { limit: '1' } } },
