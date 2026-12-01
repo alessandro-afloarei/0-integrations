@@ -49,7 +49,7 @@ export const cronofy = defineProvider({
         only_managed: { in: 'query', type: 'boolean', description: 'Only the events the app manages.' },
         last_modified: { in: 'query', type: 'string', description: 'Only events changed in the calendar since this time.' },
         include_deleted: { in: 'query', type: 'boolean' } },
-      result: { events: [event] } },
+      result: { events: [event] }, since: { param: 'last_modified', field: 'updated' } },
     // Creates the event in the calendar; a later call with the same calendar and `event_id` updates it. No attendee is
     // offered: an invite emails them, and no parameter stops it. Answers 202 with no body.
     'events.create': { docs: `${ref}/calendar-control/calendar-events/upsert-event/`, method: 'POST',

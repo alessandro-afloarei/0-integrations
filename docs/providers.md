@@ -1,7 +1,7 @@
 # Providers
 
 Generated from `src/catalogue/` by `pnpm providers`: do not edit. 362 providers: 362 declared, 0 recorded;
-1966 typed operations; webhooks: basic 9, ed25519 1, hmac 113, publicKey 4, standard 15, token 20. What waits is in the [waiting list](waiting-list.md).
+1966 typed operations, `(since)` on one that [reads only what changed](modules/client.md#a-list-that-reads-only-what-changed); webhooks: basic 9, ed25519 1, hmac 113, publicKey 4, standard 15, token 20. What waits is in the [waiting list](waiting-list.md).
 
 | Provider | Categories | Sign-in | Operations | Webhook | Tier |
 |---|---|---|---|---|---|
@@ -81,7 +81,7 @@ Generated from `src/catalogue/` by `pnpm providers`: do not edit. 362 providers:
 | [Constant Contact](https://v3.developer.constantcontact.com/api_guide/oauth2-authorization/server-flow) | marketing | OAuth 2 | contactLists.list, contacts.list, contacts.get, contacts.create, emailCampaigns.list, emailCampaigns.get | — | declared |
 | [Couchdrop](https://developers.couchdrop.io/domains-and-accounts/master) | storage | key | items.list, items.get, items.download | — | declared |
 | [Crisp](https://docs.crisp.chat/guides/rest-api/authentication/website-token/) | support | key | conversations.list, conversations.get, conversations.create, conversations.update, messages.list, messages.create, people.list | — | declared |
-| [Cronofy](https://docs.cronofy.com/api-reference/authorization/individual-connect/request-authorization/) | calendar | OAuth 2 | calendars.list, events.list, events.create | hmac | declared |
+| [Cronofy](https://docs.cronofy.com/api-reference/authorization/individual-connect/request-authorization/) | calendar | OAuth 2 | calendars.list, events.list (since), events.create | hmac | declared |
 | [Culture Amp](https://docs.api.cultureamp.com/docs/customer-guide-authentication.md) | hr | token | employees.list, employees.get, performanceCycles.list, managerReviews.list | — | declared |
 | [Customer.io](https://docs.customer.io/accounts/settings/managing-credentials) | marketing | key | segments.list, customers.search, customers.get, newsletters.list, newsletters.get | hmac | declared |
 | [Customerly](https://customerly.readme.io/reference/get_officialcustomerly_apipublic_v2_me_me_getme) | support | key | conversations.list, conversations.get, conversations.create, conversations.update, messages.list, messages.create, contacts.list | — | declared |
@@ -177,7 +177,7 @@ Generated from `src/catalogue/` by `pnpm providers`: do not edit. 362 providers:
 | [Jira Service Management](https://developer.atlassian.com/cloud/jira/service-desk/oauth-2-authorization-code-grants-3lo-for-apps/) | support | OAuth 2 | requests.list, requests.get, comments.list | — | declared |
 | [Jotform](https://api.jotform.com/docs/) | marketing | key | forms.list, forms.get, submissions.list, submissions.get | — | declared |
 | [JumpCloud](https://docs.jumpcloud.com/api/1.0/index.html) | hr | key | systemUsers.list, systemUsers.get, userGroups.list | — | declared |
-| [Justworks](https://developer.justworks.com/docs/authentication/oauth) | hr | OAuth 2 | members.list, members.get, departments.list, timeOffRequests.list, timeOffPolicies.list | hmac | declared |
+| [Justworks](https://developer.justworks.com/docs/authentication/oauth) | hr | OAuth 2 | members.list (since), members.get, departments.list, timeOffRequests.list, timeOffPolicies.list | hmac | declared |
 | [Keap](https://developer.keap.com/docs/resources/personal-access-tokens) | crm | key | contacts.list, contacts.get, contacts.create, companies.list, opportunities.list | — | declared |
 | [Kenjo](https://kenjo.readme.io/reference/post_auth-login) | hr | token | employees.list, employees.get, departments.list, offices.list, timeOffRequests.list, timeOffTypes.list | — | declared |
 | [Kit](https://developers.kit.com/api-reference/authentication) | marketing | OAuth 2, key | tags.list, subscribers.list, subscribers.get, subscribers.create, subscribers.update, broadcasts.list, broadcasts.get | hmac | declared |
@@ -252,7 +252,7 @@ Generated from `src/catalogue/` by `pnpm providers`: do not edit. 362 providers:
 | [Pleo](https://developers.pleo.io/docs/current/integration-design/auth/oauth/getting-set-up/oauth-client-configuration) | finance | OAuth 2 | accounts.list, transactions.list, transactions.get, users.list, vendors.list, vendors.get | — | declared |
 | [Polar](https://polar.sh/docs/integrate/oauth2/connect) | finance | OAuth 2, key | customers.list, customers.get, customers.create, orders.list, orders.get, subscriptions.list, subscriptions.get, products.list | standard | declared |
 | [Postmark](https://postmarkapp.com/developer/api/overview) | mail | key | messages.list, messages.get, messages.create | basic | declared |
-| [Postscript](https://developers.postscript.io/docs/api-authentication) | marketing | key | subscribers.list, subscribers.get | — | declared |
+| [Postscript](https://developers.postscript.io/docs/api-authentication) | marketing | key | subscribers.list (since), subscribers.get | — | declared |
 | [PrestaShop Admin API](https://devdocs.prestashop-project.org/9/admin-api/authorization_server/internal_authorization/) | ecommerce | token | products.list, products.get, products.search | — | declared |
 | [Printify](https://developers.printify.com/) | ecommerce | key | shops.list, products.list, products.get, orders.list, orders.get | hmac | declared |
 | [Pydio Cells](https://docs.pydio.com/latest/developer-guide/introduction/authentication/) | storage | OAuth 2 | files.get, files.list | — | declared |
