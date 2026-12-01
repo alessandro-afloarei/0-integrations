@@ -25,15 +25,16 @@ import { metabase } from './catalogue/metabase.js';
 import { trello } from './catalogue/trello.js';
 import { zendesk } from './catalogue/zendesk.js';
 import { zoom } from './catalogue/zoom.js';
-import { client } from './client.js';
+import { client, type Client } from './client.js';
 import { finishConnect, startConnect } from './connect.js';
-import { accessToken, type WithLock } from './credentials.js';
-import { integrations, type Owner } from './handler.js';
+import { accessToken, lockFrom, type Keys, type WithLock } from './credentials.js';
+import { integrations, type Integrations, type Owner } from './handler.js';
 import { fakeHubSpot, type HubSpotFakeData } from './hubspot/fake.js';
 import { refreshGrant, revokeGrant, tokenSource, type OAuthClient } from './oauth.js';
 import { postgresKeys, postgresStore, type Query } from './postgres.js';
 import { redisKeys, type Command } from './redis.js';
 import { connectKey, connectPath, controlOf, listProviders, readLanding, wordsFor, type ListedProvider } from './screen.js';
+import { sync, type Checkpoint } from './sync.js';
 import { fakeDelivery, fakeFetch, fakeProvider } from './testing.js';
 import { keySource, type SecretStore, type Vault } from './vault.js';
 import { challengeAnswer, deliveryId, readCappedBody, verifyWebhook } from './webhooks.js';
@@ -132,6 +133,74 @@ async function clientWalk(token: string, teamId: string, stored: () => Promise<{
     await save(records, next); // one write: the page's records and the value that reads on after it
     if (Date.now() > deadline) break;
   }
+}
+
+/** What the sync examples' app keeps: each connection's issues, and the value its sync resumes from, in one write. */
+type IssuesDb = { issuesNext(connectionId: string): Promise<Checkpoint | null>; saveIssues(connectionId: string, records: unknown[], next: Checkpoint | null): Promise<void>;
+  connections(entryId: string): Promise<{ id: string; owner: Owner; teamId: string; issuesNext: Checkpoint | null }[]> };
+type SyncJob = { connectionId: string; owner: Owner; teamId: string };
+
+// docs/modules/sync.md, its first example, on a connection's client.
+async function syncFirst(api: Client<typeof linear>, db: IssuesDb, keys: Keys, connectionId: string, teamId: string) {
+  const run = await sync({
+    client: api,                       // from the handler's open(entry, connectionId, owner), or client(entry, …)
+    operation: 'issues.list',          // a paged operation of the entry
+    args: { teamId },                  // its arguments, the same on every run
+    from: await db.issuesNext(connectionId), // what onPage saved last; null on the first run
+    lock: lockFrom(keys),              // the keys the handler already uses
+    key: `${connectionId}:issues.list`, // your name for this sync
+    until: Date.now() + 4 * 60_000,    // no page starts after it
+    onPage: ({ records, next }) => db.saveIssues(connectionId, records, next), // one write
+  });
+  return run;
+}
+
+// docs/modules/sync.md › Three runners: a cron script.
+async function syncCron(app: Integrations, db: IssuesDb, keys: Keys) {
+  const lock = lockFrom(keys);
+  for (const row of await db.connections('linear')) {
+    const api = await app.open(linear, row.id, row.owner);
+    if (!api) continue;
+    let from = row.issuesNext, done = false;
+    while (!done) {
+      const run = await sync({ client: api, operation: 'issues.list', args: { teamId: row.teamId }, from, lock,
+        key: `${row.id}:issues.list`, until: Date.now() + 10 * 60_000,
+        onPage: ({ records, next }) => db.saveIssues(row.id, records, next) });
+      if (run === 'busy') break; // another run has it
+      ({ next: from, done } = run);
+    }
+  }
+}
+
+// docs/modules/sync.md › Three runners: a queue worker.
+function syncWorker(app: Integrations, db: IssuesDb, lock: WithLock,
+  queue: { process(name: string, handle: (job: { data: SyncJob }) => Promise<void>): void; add(name: string, data: SyncJob): Promise<unknown> }) {
+  queue.process('sync', async job => {
+    const { connectionId, owner, teamId } = job.data;
+    const api = await app.open(linear, connectionId, owner);
+    if (!api) return;
+    const run = await sync({ client: api, operation: 'issues.list', args: { teamId }, from: await db.issuesNext(connectionId),
+      lock, key: `${connectionId}:issues.list`, until: Date.now() + 4 * 60_000,
+      onPage: ({ records, next }) => db.saveIssues(connectionId, records, next) });
+    if (run !== 'busy' && !run.done) await queue.add('sync', job.data); // a new job reads on
+    // A thrown rate_limited fails the job: run it again after error.retryAfterMs.
+  });
+}
+
+// docs/modules/sync.md › Three runners: a serverless function with a time limit.
+function syncServerless(app: Integrations, db: IssuesDb, lock: WithLock, ownerOf: (connectionId: string) => Promise<Owner>,
+  callSelf: (job: { connectionId: string; teamId: string }) => Promise<void>) {
+  async function POST(request: Request) {
+    const { connectionId, teamId } = await request.json() as { connectionId: string; teamId: string };
+    const api = await app.open(linear, connectionId, await ownerOf(connectionId));
+    if (!api) return new Response(null, { status: 404 });
+    const run = await sync({ client: api, operation: 'issues.list', args: { teamId }, from: await db.issuesNext(connectionId),
+      lock, key: `${connectionId}:issues.list`, until: Date.now() + 120_000, // a 300 s limit, less 3 minutes
+      onPage: ({ records, next }) => db.saveIssues(connectionId, records, next) });
+    if (run !== 'busy' && !run.done) await callSelf({ connectionId, teamId });
+    return new Response(null, { status: 204 });
+  }
+  return POST;
 }
 
 async function clientOwnEntry(token: string, teamId: string, skipped: (string | null)[], titles: string[]) {
@@ -415,7 +484,7 @@ function screenWords() {
 }
 
 test('every docs example compiles', () => {
-  expect([readmeConnectKey, handlerQuickstart, readmeCall, catalogueEntry, clientOAuthToken, clientOwnEntry, clientWalk, connectKeyForm,
+  expect([readmeConnectKey, handlerQuickstart, readmeCall, catalogueEntry, clientOAuthToken, clientOwnEntry, clientWalk, syncFirst, syncCron, syncWorker, syncServerless, connectKeyForm,
     connectTwoSignIns, connectOwnServer, connectOtherScopes, hubspotFakeConnect, designClient, clientGuarded, postgresClients, redisClients, oauthTokenSource, oauthWrapper, connectToken, webhooksReceive,
     webhooksReceiveCalls, webhooksDeclared, webhooksFakeDelivery, testingDerivedFake, testingDerivedOperation,
     testingDerivedToken, testingDerivedOAuth, screenNoFramework, screenWords].every(example => typeof example === 'function')).toBe(true);
