@@ -60,7 +60,7 @@ not installed here, so the Next.js line is checked only as TypeScript. A plain N
 | `user` | `(request: Request) => Promise<Owner \| null>` | yes | The app's own session: `{ tenantId, ownerId }`, or null when nobody is signed in. Only those two fields are read, each once, so a session object with more passes as it is. Asked on every request that needs a person, never cached. | |
 | `returnTo` | `string` | yes | The app's page a connect lands on, a path on `baseUrl`'s origin. Its own query is kept. | `return_to_invalid`, unless it starts with `/` and stays on that origin (`//evil.test` and `/\evil.test` are refused) |
 | `onRevokeFailed` | `(error: unknown) => void` | yes | Hears a revoke that failed: the cleanup of a connect that failed after the grant, and `disconnect`'s. | |
-| `oauth` | by entry id: `{ client: OAuthClient; values?: Record<string, string> }` | for each OAuth 2 entry | The app's OAuth client, and the plain values the app pins (the host or region it was registered for): a person cannot send these ([values a person gives](#values-a-person-gives)). | `oauth_client_missing: <id>`; `oauth_value_missing: <id> <field>` for a host typed whole left unset or empty with no default (Mattermost's, Pydio Cells') |
+| `oauth` | by entry id: `{ client: OAuthClient; values?: Record<string, string> }` | for each OAuth 2 entry | The app's OAuth client, and the plain values the app pins (the host or region it was registered for): a person cannot send these ([values a person gives](#values-a-person-gives)). | `oauth_client_missing: <id>`; `oauth_value_missing: <id> <field>` for a field with no default that is required and pinned empty, or a host typed whole (Mattermost's, Pydio Cells') left unset |
 | `appKeys` | by entry id: `string` | where an entry names `{appKey}` | The app's own key a provider issued it, sent on every step; never read from a request. | |
 | `webhooks` | `{ secrets: Record<string, string>; onDelivery: (delivery: Delivery) => Promise<void> }` | no | Each entry's webhook secret, and the app's handler of a verified delivery. An entry with no secret here has no webhook route. | |
 | `fetch` | `typeof fetch` | no | Tests only. Without one, the engine's own: the address guard for a host the person types. | |
@@ -164,7 +164,7 @@ gives it at the start, as a field of the form that posts there:
 ```
 
 The fields a person may send are the ones `GET P/providers` lists for the entry: its plain fields (never a secret one)
-that the app's `oauth` values do not set. Anything else is refused before anything is kept or sent: a name not listed
+that the app's `oauth` values do not set, even to an empty value. Anything else is refused before anything is kept or sent: a name not listed
 (a field the config sets, a secret field, a value the provider's answer gives, `redirect_uri`, `state`) is
 `value_undeclared`; a name given twice, or a value holding a control character or a byte no UTF-8 holds,
 `connect_field_invalid`. Then each value is held to the entry's own rules, as a configured one is: a typed host to its
