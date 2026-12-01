@@ -51,7 +51,8 @@ refused form; `[data-provider="linear"]` adds Linear's own icon. A form is a `<f
 provider, a `<label>` for each control, a `<select>` for a field with choices (an empty first option when it has no
 default, so a required one is chosen) and a password field for a secret; a key or token form ends with its message line.
 The connections hold a `<ul>` of rows, or one line while they load, fail or are empty: plain elements, reached through
-the part that holds them (`[data-slot="connections"] > ul`).
+the part that holds them (`[data-slot="connections"] > ul`). Lists that cannot be read again after a connect or a
+disconnect stay as shown, the forms with them, and an alert line says why.
 
 ## Words
 
@@ -69,10 +70,11 @@ gives a confirmation's two buttons, its row's name in them; each is overridable 
 
 ## Your own layout
 
-`useIntegrations(base, { words })` is the state `<Connect>` draws: `status`, `error` when it failed, `providers`,
-`connections`, `landed` (the landing read from the page's URL, which is then cleaned of the handler's parameters), and
-`connect` and `disconnect`, each reading the lists again once done; a disconnect that succeeds takes its connection
-off `connections` at once, before that read answers, and its row is done removing whatever list you then pass. The
+`useIntegrations(base, { words })` is the state `<Connect>` draws: `status` (`failed` only when the first read
+fails), `error` when the last read failed, `providers`, `connections`, `landed` (the landing read from the page's URL,
+which is then cleaned of the handler's parameters), and `connect` and `disconnect`, each reading the lists again once
+done; a disconnect that succeeds takes its connection off `connections` at once, before that read answers, and its row
+is done removing whatever list you then pass. The
 parts take it as `state`; `ConnectionList` says itself when the lists load or failed:
 
 ```tsx
