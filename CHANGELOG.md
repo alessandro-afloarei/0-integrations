@@ -10,6 +10,21 @@ Nothing here is released yet.
   `returning` rows; expiry is the database's clock; the refresh lock is `lockFrom(postgresKeys(query))`, a lease row,
   never an advisory lock. The tables ship as `0-integrations/postgres.sql`, in a schema of their own, `integrations`,
   for the app's own migration tool to apply (applying it again changes nothing). See [postgres](docs/modules/postgres.md).
+- New: `0-integrations/redis`. `redisKeys(command)` is the handler's `Keys` on Redis, through the app's own client passed
+  as one function, `Command` (one line for `ioredis` or `redis`): no client or dependency of the library's. An add is
+  one `SET … NX EX`, a take one script that reads and deletes in one step; expiry is the server's clock; every key is
+  under `integrations:`; a reply of another type is thrown as `redis_reply_unexpected`. Redis 2.6.12 or later.
+  Connections stay on Postgres. See [redis](docs/modules/redis.md).
+- New: `walk(id, args, { from })` on a client reads a paged operation page by page: `{ records, skipped, next }`, where
+  `next` is plain JSON to store and hand back as `from`, with the same operation and arguments, to read on after that
+  page in another run. It carries what a list that stops at a count has read, so a resumed walk stops there too, and a
+  next link in it never holds a query credential. A next value equal to the one the walk started from, or a page equal
+  to the one before it, is refused (`cursor_repeated`, `page_repeated`) before that page is handed out. A `from` that
+  is not what a walk of the same call wrote, or a next link the walk would no longer write, is `from_invalid` before
+  anything is sent: start again from null. `paginate(load, from)` starts at a cursor a page named.
+  See [client](docs/modules/client.md#a-walk-that-resumes).
+- Breaking: `walk` is the client's own call: an app's own entry with an operation id whose first segment is `walk` is
+  refused (by the types, and by `client()` as `operation_clash`). No catalogue entry has one.
 - New: `0-integrations/handler`. `integrations(config)` gives an app one Web handler, mounted once at its `baseUrl`, for
   the OAuth 2 start and callback, the key and token connect, webhooks, and a person's connections listed and deleted,
   with `open(entry, connectionId, owner)`, a typed client of a kept connection for its owner (a `token` entry's token

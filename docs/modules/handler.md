@@ -298,7 +298,8 @@ Mount it with `createServer(bridge('https://app.example.com', app.handler, repor
 ## Your own store
 
 The handler keeps connections in a `ConnectionStore` and short-lived keys in `Keys`. On Postgres, `postgresStore(query)`
-and `postgresKeys(query)` are both, through your own client ([postgres](postgres.md)). `testing`'s `memoryStore()` and
+and `postgresKeys(query)` are both, through your own client ([postgres](postgres.md)); `redisKeys(command)` keeps the
+keys on Redis instead ([redis](redis.md)). `testing`'s `memoryStore()` and
 `memoryKeys()` live in one process's memory, for tests and a first try. On another database, implement `ConnectionStore`
 ([vault](vault.md)) and `Keys` ([credentials](credentials.md)), and run `checkConnectionStore(store)` and
 `checkKeys(keys)` against them ([testing](testing.md)). The library contains no database driver.
@@ -319,4 +320,4 @@ and `postgresKeys(query)` are both, through your own client ([postgres](postgres
 - One OAuth client per entry id, so one server per entry whose host is typed whole: an app connects one self-hosted
   GitLab, not each person's own.
 - A reconnect keeps the account's first name.
-- The shipped stores are Postgres's and, for tests, memory's. A Redis `Keys` comes next.
+- The shipped stores are Postgres's and, for tests, memory's; the keys can also live on Redis ([redis](redis.md)).

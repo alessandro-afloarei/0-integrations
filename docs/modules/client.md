@@ -1,7 +1,8 @@
 # `client`
 
-`client(entry, options)` returns an entry's client: the operations the entry declares, typed from it, and `json`,
-`request` and `paginate` for raw calls. Any [entry](catalogue.md) has the raw calls, so an entry with only `auth` and
+`client(entry, options)` returns an entry's client: the operations the entry declares, typed from it, `walk` to read a
+paged one page by page and resume it ([A walk that resumes](#a-walk-that-resumes)), and `json`, `request` and
+`paginate` for raw calls. Any [entry](catalogue.md) has the raw calls, so an entry with only `auth` and
 `http` is already useful.
 
 ```ts
@@ -235,8 +236,8 @@ An operation's dotted id is a path on the client: `'pages.markdown'` is `api.pag
 - A paged operation is read with `for await`. It yields the records at `records`, or, with no `records`, the elements of
   a list `result` (an answer that is a list), page by page; a record that does not fit is skipped, and the `onSkipped(ids)` option hears once from each page that skipped any.
 
-The client's own calls take some names. An operation id whose first dot-separated segment equals `json`, `request` or
-`paginate` (`requests.list` is fine), an id `then`, an id with an empty segment, and an id that is a dotted prefix of
+The client's own calls take some names. An operation id whose first dot-separated segment equals `json`, `request`,
+`paginate` or `walk` (`requests.list` and `walks.list` are fine), an id `then`, an id with an empty segment, and an id that is a dotted prefix of
 another (`pages` beside `pages.markdown`) are refused: the reserved names by `defineProvider` at compile time, and all
 of them by `client` as `TypeError('operation_clash: <id>')` for an app's own entry.
 
@@ -280,3 +281,42 @@ for await (const issue of client(tasks, { token }).issues.list({ teamId }, { onS
   titles.push(issue.title);
 }
 ```
+
+## A walk that resumes
+
+`walk(id, args, { from })` reads a paged operation one page at a time, and can start after any page it read before, in
+this process or another. Each page is `{ records, skipped, next }`: the page's records, as the operation's own method
+yields them and typed the same; the ids of the records it skipped; and `next`, the value that reads on after the page
+(null after the last). `next` is plain JSON for the app to store as it is and never read: the next page's value (a
+next link whole, without a query credential), on a list that stops at a count its answers name (`total`) the pages or
+entries read so far, so a resumed walk still stops there, digests of the page just read and of the walk's first page,
+and a digest of the call. `from` null, or left out, starts at the first page.
+
+Store each page's records and its `next` together, after the page is handled, in one write: a walk that stops anywhere
+(a crash, a deadline, a deploy) then reads a page again and never skips one. Delivery is at least once.
+
+```ts
+const api = client(tasks, { token });
+for await (const { records, next } of api.walk('issues.list', { teamId }, { from: await stored() })) {
+  await save(records, next); // one write: the page's records and the value that reads on after it
+  if (Date.now() > deadline) break;
+}
+```
+
+A resumed page is a later page, sent as the walk would have sent it: a `firstPage` parameter stays off it. A `next`
+belongs to the entry, the operation as the entry declares it (its id, everything its object says, and the paging shape
+it names), the call's arguments in any key order, and where the request is sent without a credential: the base as sent
+(a host in any letter case is the same one) and the entry's headers as the connection's plain values fill them (another
+tenant named in one is another call). A `next` stored before an upgrade that edited the operation, even only its
+description or its answer's shape, is `from_invalid`, and that walk starts again from its first page. It cannot
+tell two accounts of one provider with the same plain values apart, so keep each `next` with the connection it was
+read from. A next value equal to the one the
+walk started from is `invalid_response` (`cursor_repeated`), and on a page-number, offset or last-record list a page
+with the same records as the page before, the one the stored value was written after included, or as the walk's first
+page, is `page_repeated`: each before the page is handed out, so a job that reads one page a run fails instead of
+storing the same value forever. A value named earlier in the same run is `cursor_repeated` when the next page is asked for.
+
+A `from` that is not exactly what a walk of this operation with these arguments wrote is `TypeError('from_invalid')`,
+before anything is sent or a token read: another call's value, another shape's, an edited one, or a next link the walk
+would no longer write (the base moved since, or the link leaves it). `from_invalid` means start again from null. An id
+that names no paged operation is `TypeError('operation_unpaged: <id>')` when `walk` is called.

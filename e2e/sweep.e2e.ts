@@ -28,8 +28,10 @@ const signedKit = defineProvider({ id: 'kitsigned', name: 'Kit signed', docs: 'h
       result: { ListBucketResult: { Contents: [{ Key: 'string', Size: 'string' }], 'NextContinuationToken?': 'string' } } },
     'buckets.create': { method: 'PUT', kind: 'write', path: '/{bucket}', params: { bucket: { in: 'path', type: 'string', required: true } } } } });
 const signs = (one: Entry) => one.auth[0].send !== undefined && 'sigv4' in one.auth[0].send;
-const listed = JSON.parse(readFileSync(fileURLToPath(import.meta.resolve('0-integrations/catalogue.json')), 'utf8')) as Entry[];
-const catalogue = [...listed, signedKit];
+const load = () => JSON.parse(readFileSync(fileURLToPath(import.meta.resolve('0-integrations/catalogue.json')), 'utf8')) as Entry[];
+const catalogue = [...load(), signedKit];
+/** Every entry loaded a second time, apart from the first load: a value stored on one resumes on the other. */
+const reloaded = new Map([...load(), JSON.parse(JSON.stringify(signedKit)) as Entry].map(each => [each.id, each]));
 type SignIn = { entry: Entry; kind: Entry['auth'][number]['kind']; first: boolean; one: Entry; label: string };
 const signIns = catalogue.flatMap(entry => entry.auth.map(({ kind }, at): SignIn => ({ entry, kind, first: at === 0,
   one: signInWith(entry, kind), label: entry.auth.length > 1 ? `${entry.id} (${kind})` : entry.id })));
@@ -253,6 +255,7 @@ describe.each(signIns)('$label', ({ entry, kind, first, one, label }) => {
     });
   }
 
+  const called = new Map<string, number>(); // each operation's own requests, as its call above sent them
   for (const [id, op] of operations) {
     test(`calls ${id}${op.paging === undefined ? '' : ', walking two pages to the end'}`, async () => {
       const before = world.seen.length;
@@ -263,10 +266,36 @@ describe.each(signIns)('$label', ({ entry, kind, first, one, label }) => {
       // download's hop to another origin is no request of its own).
       const own = world.seen.slice(before).filter(asked => !credential(asked) && sentFor(op)(asked) && origins.has(new URL(asked.url).origin)).length;
       expect(op.paging === undefined ? own === 1 : own >= 2).toBe(true);
+      called.set(id, own);
       if (Object.values(op.params ?? {}).some(param => param.type === 'bytes')) held = KIT_FILE;
       // What the fake derived from the entry answers at each path of the result; a paged call, page one's records then
       // page two's; a download, the bytes its object holds.
       expect(answer).toEqual(op.result === 'bytes' ? held : answerLike(op));
+    });
+  }
+
+  // Each paged operation read through `walk` as a run whose budget ends after one page, its `next` stored as JSON; then
+  // read on from the value stored, as the next run does, on the entry loaded again: every record once, the first page
+  // never asked for again.
+  for (const [id, op] of operations.filter(([, op]) => op.paging !== undefined)) {
+    test(`walks ${id} one page, then resumes it from the value stored, never from the start again`, async () => {
+      const again = reloaded.get(entry.id);
+      expect(again).not.toBe(entry);
+      const pages: { records: unknown[]; next: unknown }[] = [];
+      const read = async (on: Entry, from: unknown, budget: number) => {
+        const api = await app.jobs.open(on, connection, app.owner);
+        const before = world.seen.length;
+        for await (const page of api?.walk(id, sampleArgs(op) as Record<string, never>, { from: from as null }) ?? []) {
+          pages.push(JSON.parse(JSON.stringify(page)) as { records: unknown[]; next: unknown });
+          if (pages.length >= budget) break;
+        }
+        return world.seen.slice(before).filter(asked => !credential(asked) && sentFor(op)(asked) && origins.has(new URL(asked.url).origin)).length;
+      };
+      const first = await read(one, null, 1);
+      const rest = await read(signInWith(again ?? entry, kind), pages[0]?.next, Infinity);
+      expect(pages.map(page => page.next === null)).toEqual(pages.map((_page, at) => at === pages.length - 1));
+      expect(pages.flatMap(page => page.records)).toEqual(answerLike(op));
+      expect([first, rest, pages.length]).toEqual([1, (called.get(id) ?? Number.NaN) - 1, called.get(id)]);
     });
   }
 

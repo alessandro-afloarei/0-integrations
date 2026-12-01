@@ -32,6 +32,7 @@ import { integrations, type Owner } from './handler.js';
 import { fakeHubSpot, type HubSpotFakeData } from './hubspot/fake.js';
 import { refreshGrant, revokeGrant, tokenSource, type OAuthClient } from './oauth.js';
 import { postgresKeys, postgresStore, type Query } from './postgres.js';
+import { redisKeys, type Command } from './redis.js';
 import { connectKey, connectPath, controlOf, listProviders, readLanding, wordsFor, type ListedProvider } from './screen.js';
 import { fakeDelivery, fakeFetch, fakeProvider } from './testing.js';
 import { keySource, type SecretStore, type Vault } from './vault.js';
@@ -111,6 +112,26 @@ function clientOAuthToken(oauthClient: OAuthClient, connectionId: string, secret
     token: rejected => accessToken({ connectionId, secrets, vault, withLock, provider: google, refresh, rejected }),
   });
   return gmail;
+}
+
+// docs/modules/client.md › A walk that resumes, on the own entry's `tasks`.
+async function clientWalk(token: string, teamId: string, stored: () => Promise<{ page: string | null; read?: number } | null>,
+  save: (records: { id: string; title: string }[], next: { page: string | null; read?: number } | null) => Promise<void>, deadline: number) {
+  const tasks = defineProvider({
+    id: 'tasks', name: 'Tasks', auth: [{ kind: 'key' }], http: { baseUrl: 'https://api.tasks.example/v1' },
+    paging: { cursor: { kind: 'cursor', next: 'next', send: { query: 'cursor' } } },
+    operations: {
+      'issues.list': { path: '/teams/{teamId}/issues', paging: 'cursor', records: 'items',
+        params: { teamId: { in: 'path', type: 'string', required: true } },
+        result: { items: [{ id: 'string', title: 'string' }], 'next?': 'string' } },
+    },
+  });
+
+  const api = client(tasks, { token });
+  for await (const { records, next } of api.walk('issues.list', { teamId }, { from: await stored() })) {
+    await save(records, next); // one write: the page's records and the value that reads on after it
+    if (Date.now() > deadline) break;
+  }
 }
 
 async function clientOwnEntry(token: string, teamId: string, skipped: (string | null)[], titles: string[]) {
@@ -394,8 +415,8 @@ function screenWords() {
 }
 
 test('every docs example compiles', () => {
-  expect([readmeConnectKey, handlerQuickstart, readmeCall, catalogueEntry, clientOAuthToken, clientOwnEntry, connectKeyForm,
-    connectTwoSignIns, connectOwnServer, connectOtherScopes, hubspotFakeConnect, designClient, clientGuarded, postgresClients, oauthTokenSource, oauthWrapper, connectToken, webhooksReceive,
+  expect([readmeConnectKey, handlerQuickstart, readmeCall, catalogueEntry, clientOAuthToken, clientOwnEntry, clientWalk, connectKeyForm,
+    connectTwoSignIns, connectOwnServer, connectOtherScopes, hubspotFakeConnect, designClient, clientGuarded, postgresClients, redisClients, oauthTokenSource, oauthWrapper, connectToken, webhooksReceive,
     webhooksReceiveCalls, webhooksDeclared, webhooksFakeDelivery, testingDerivedFake, testingDerivedOperation,
     testingDerivedToken, testingDerivedOAuth, screenNoFramework, screenWords].every(example => typeof example === 'function')).toBe(true);
 });
@@ -416,6 +437,19 @@ function postgresClients(pool: { query(text: string, values: unknown[]): Promise
   const store = postgresStore(query);
   const keys = postgresKeys(query);
   return [viaPostgres, store, keys];
+}
+
+// docs/modules/redis.md › Your client, as one function. Neither client is installed here: `redis` is typed by hand after
+// ioredis's `call(...args: [command: string, ...args: (string | Buffer | number)[]])`, `client` after node-redis's
+// `sendCommand(args)`, whose args are an array of strings or buffers; each answers a promise of the reply.
+function redisClients(redis: { call(...args: [command: string, ...args: (string | Buffer | number)[]]): Promise<unknown> },
+  client: { sendCommand(args: readonly (string | Buffer)[]): Promise<unknown> }, query: Query) {
+  const viaIoredis: Command = args => redis.call(...args);
+  const viaRedis: Command = args => client.sendCommand(args);
+  const command = viaIoredis;
+  const store = postgresStore(query);
+  const keys = redisKeys(command);
+  return [viaRedis, store, keys];
 }
 
 // docs/modules/handler.md › The Node bridge: printed from the reference app, which `pnpm e2e` type-checks and runs.

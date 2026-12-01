@@ -997,7 +997,15 @@ a shape's `send` writes: the walk sends it.
 A module keeps its own public cursor and builds its own requests, and reads its next cursor through its entry's shape,
 so its stop rules are the engine's. A module whose cursor is not a provider's cursor (a page number, a restart point,
 a query) keeps its own loop. The walker is built on `paginate`: the library has one paging loop and one
-repeated-cursor guard.
+repeated-cursor guard. It yields pages, each with the value that reads on after it (`{ page, read?, seen?, first?, call? }`:
+the next value, a next link whole without a query credential, on a `total` list the count read so far, on a
+page-number, offset or last-record list digests of the page just read and of the walk's first page, and a digest of
+the entry, the operation as declared (its id, its whole object and the paging shape it names, so a value stored
+before an edit of any of them is `from_invalid`), and the first request without a credential: its base as sent, its
+path, options and arguments, and the entry's headers filled from plain values); an operation's method flattens them into
+records and the client's `walk` hands them out whole. A walk started from such a value takes only what a walk of the
+same call writes (`from_invalid` otherwise, before anything is sent), treats its first page as a later one, and
+refuses a next value equal to the one it started from, or a page equal to a stored one, before that page is handed out.
 
 ### `webhook`
 
@@ -1375,8 +1383,8 @@ type Shape = 'string' | 'integer' | 'number' | 'boolean' | 'unknown' | 'bytes' |
 - `firstPage: true` on a paged `query` or `body` parameter sends it on a walk's first request only (`paging`).
 - A path's `{name}` must be a declared `path` parameter, and a shape constant is written `as const` (widened, its
   `string` or `boolean` is no type name or literal); the compiler refuses the entry otherwise.
-- An operation id's first dot-separated segment is never `json`, `request` or `paginate` (compared for equality, so
-  `requests.list` is fine): those are the client's own calls. Nor is an id `then`, which would make the client a
+- An operation id's first dot-separated segment is never `json`, `request`, `paginate` or `walk` (compared for
+  equality, so `requests.list` and `walks.list` are fine): those are the client's own calls. Nor is an id `then`, which would make the client a
   thenable. No id has an empty segment or is a dotted prefix of another (`pages` beside `pages.markdown`). The
   compiler refuses a reserved first segment and `then`; the table test and `client()` refuse every one of these, and
   `client()` refuses an app's own with `operation_clash: <id>`.

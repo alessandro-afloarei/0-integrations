@@ -165,6 +165,7 @@ the [waiting list](docs/waiting-list.md). The providers below also have a module
 | [`paginate`](docs/modules/paginate.md) | Walks a module's pages and refuses a repeated cursor |
 | [`errors`](docs/modules/errors.md) | Coded errors such as `ProviderHttpError` and `GrantRevoked`, never carrying provider bodies or secrets |
 | [`postgres`](docs/modules/postgres.md) | The handler's store and keys on Postgres, through your own client, with the tables as a `.sql` file |
+| [`redis`](docs/modules/redis.md) | The handler's keys on Redis, through your own client, beside the store on Postgres |
 | [`testing`](docs/modules/testing.md) | Scripted fetch, fakes derived from entries, in-memory stores, keys and locks, and a contract test for your own stores |
 | [`mailbox`](docs/modules/mailbox.md) | One shape for a member's mail and calendar, whatever the transport |
 
@@ -176,7 +177,8 @@ Keys: keys that expire, each taken once: connects in flight, webhook ids seen, a
 KeySource: the key-encryption keys by version; keySource({ 1: kek }) builds one.
 ```
 
-`postgres` has `postgresStore(query)` and `postgresKeys(query)` on your own Postgres client. `testing` has
+`postgres` has `postgresStore(query)` and `postgresKeys(query)` on your own Postgres client; `redis` has
+`redisKeys(command)`, the keys on your own Redis client. `testing` has
 `memoryStore()` and `memoryKeys()`, in one process's memory, and a contract test for your own of each,
 `checkConnectionStore(store)` and `checkKeys(keys)`. Without the handler, `credentials` and `vault` take the same parts:
 `store.connections` is a `SecretStore`, `store.tenantKeys` a `TenantKeyStore`, and `lockFrom(keys)` the lock.

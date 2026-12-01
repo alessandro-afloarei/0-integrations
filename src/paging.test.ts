@@ -1,8 +1,8 @@
-import { expect, test } from 'vitest';
+import { expect, test, vi } from 'vitest';
 import { defineProvider, type Paging } from './catalogue.js';
 import { ProviderHttpError } from './errors.js';
 import { createClient, type RequestOptions } from './http.js';
-import { followed, nextCursor, ownPath, walk } from './paging.js';
+import { followed, nextCursor, ownPath, pages as walkPages, walk, type Checkpoint } from './paging.js';
 import { clickup } from './catalogue/clickup.js';
 import { fellow } from './catalogue/fellow.js';
 import { linear } from './catalogue/linear.js';
@@ -819,4 +819,217 @@ test('with `more`, the order stays: a falsy one ends the walk first, a truthy on
   expect(() => nextCursor(last, [{ c: 'a' }, { c: {} }], { c: {} })).toThrow(new ProviderHttpError('invalid_response', null));
   expect(nextCursor(last, [{ id: 'a' }], { id: 'a' })).toBeNull();
   expect(nextCursor({ kind: 'cursor', next: 'Result.Next', send: { query: 'n' } }, { Result: { Next: 'tok' } })).toBe('tok');
+});
+
+const resumeBase = 'https://api.acme.test/v1';
+const asked = (url: URL, name: string) => url.searchParams.get(name);
+/** Each shape's provider: three pages of one record, then the end, the page a request asks for read where the shape
+ * sends it; `past`, a stored next value whose page is empty and names none. */
+const RESUMED: readonly { name: string; shape: Paging; respond: (url: URL) => Response; past: Checkpoint }[] = [
+  { name: 'cursor', shape: { kind: 'cursor', next: 'next', send: { query: 'cursor' } }, past: { page: 'c4' }, respond: url => {
+    const n = Number(asked(url, 'cursor')?.slice(1) ?? 1);
+    return Response.json({ data: n <= 3 ? [n] : [], next: n < 3 ? `c${String(n + 1)}` : '' });
+  } },
+  { name: 'page with total entries', shape: { kind: 'page', send: { query: 'page' }, list: 'data', total: { entries: 'total' } },
+    past: { page: '4', read: 3 }, respond: url => {
+      const n = Number(asked(url, 'page') ?? 1);
+      return Response.json({ data: n <= 3 ? [n] : [], total: 3 });
+    } },
+  { name: 'page, zero-based, with total pages', shape: { kind: 'page', send: { query: 'page' }, list: 'data', zeroBased: true, total: { pages: 'pages' } },
+    past: { page: '3', read: 3 }, respond: url => {
+      const n = Number(asked(url, 'page') ?? 0) + 1;
+      return Response.json({ data: n <= 3 ? [n] : [], pages: 3 });
+    } },
+  { name: 'offset with total pages', shape: { kind: 'offset', send: { query: 'offset' }, list: 'data', total: { pages: 'pages' } },
+    past: { page: '3', read: 3 }, respond: url => {
+      const n = Number(asked(url, 'offset') ?? 0) + 1;
+      return Response.json({ data: n <= 3 ? [n] : [], pages: 3 });
+    } },
+  { name: 'offset', shape: { kind: 'offset', send: { query: 'offset' }, list: 'data' }, past: { page: '3' }, respond: url => {
+    const n = Number(asked(url, 'offset') ?? 0) + 1;
+    return Response.json({ data: n <= 3 ? [n] : [] });
+  } },
+  { name: 'last', shape: { kind: 'last', next: 'id', send: { query: 'after' }, list: 'data' }, past: { page: '3' }, respond: url => {
+    const n = Number(asked(url, 'after') ?? 0) + 1;
+    return Response.json({ data: n <= 3 ? [{ id: String(n) }] : [] });
+  } },
+  { name: 'linkHeader', shape: { kind: 'linkHeader' }, past: { page: `${resumeBase}/items?page=4` }, respond: url => {
+    const n = Number(asked(url, 'page') ?? 1);
+    return Response.json(n <= 3 ? [n] : [], n < 3 ? { headers: { link: `<${resumeBase}/items?page=${String(n + 1)}>; rel="next"` } } : {});
+  } },
+  { name: 'nextUrl', shape: { kind: 'nextUrl', next: 'next', pathPrefix: '/items' }, past: { page: `${resumeBase}/items?page=4` }, respond: url => {
+    const n = Number(asked(url, 'page') ?? 1);
+    return Response.json({ data: n <= 3 ? [n] : [], next: n < 3 ? `${resumeBase}/items?page=${String(n + 1)}` : null });
+  } },
+];
+
+/** A walk's pages (each its answers and the value that resumes after it) and the requests it sent, stopped after `stop`
+ * pages, or the error it ended on. A shape that writes its next value gets a first-page parameter, `since`. */
+async function resumed(shape: Paging, respond: (url: URL) => Response, from?: Checkpoint | null, stop = Infinity) {
+  const fake = fakeFetch([{ url: /https:/, respond: request => respond(new URL(request.url)) }]);
+  const tokens = vi.fn(token);
+  const read: { items: unknown[]; next: Checkpoint | null }[] = [];
+  let error: unknown;
+  try {
+    for await (const page of walkPages(createClient(acme, { baseUrl: resumeBase, token: tokens, fetch: fake.fetch }), shape, '/items',
+      { query: { q: 'x', since: '1' } }, undefined, 'send' in shape ? ['since'] : [], from)) {
+      read.push(page);
+      if (read.length >= stop) break;
+    }
+  } catch (caught) { error = caught; }
+  return { sent: fake.calls.map(({ method, url, body }) => ({ method, url, body })), read, error, tokens: tokens.mock.calls.length };
+}
+
+test.each(RESUMED)('$name: a walk stopped after any page resumes from its stored next value as the unbroken walk reads on', async ({ shape, respond }) => {
+  const whole = await resumed(shape, respond);
+  expect(whole.error).toBeUndefined();
+  expect(whole.read.at(-1)?.next).toBeNull();
+  // Its answers are today's walk's, page by page.
+  const today: unknown[] = [];
+  const fake = fakeFetch([{ url: /https:/, respond: request => respond(new URL(request.url)) }]);
+  for await (const answer of walk(createClient(acme, { baseUrl: resumeBase, token, fetch: fake.fetch }), shape, '/items',
+    { query: { q: 'x', since: '1' } }, undefined, 'send' in shape ? ['since'] : [])) today.push(answer);
+  expect(whole.read.flatMap(page => page.items)).toEqual(today);
+  expect(whole.sent).toEqual(fake.calls.map(({ method, url, body }) => ({ method, url, body })));
+  for (let k = 1; k < whole.read.length; k += 1) {
+    const stopped = await resumed(shape, respond, undefined, k);
+    // Stored as an app's database gives it back.
+    const stored = JSON.parse(JSON.stringify(stopped.read.at(-1)?.next)) as Checkpoint;
+    const rest = await resumed(shape, respond, stored);
+    expect(rest.error).toBeUndefined();
+    expect([...stopped.read, ...rest.read]).toEqual(whole.read);
+    // From page k + 1 on, the very requests the unbroken walk sent: a resumed page is a later page.
+    expect(rest.sent).toEqual(whole.sent.slice(k));
+  }
+});
+
+test.each(RESUMED)('$name: a resume at a value whose page is empty and names none reads that page and ends', async ({ shape, respond, past }) => {
+  const given = (await resumed(shape, respond, undefined, 1)).read[0]?.next;
+  const rest = await resumed(shape, respond, { ...given, ...past });
+  expect([rest.error, rest.sent.length, rest.read.at(-1)?.next]).toEqual([undefined, 1, null]);
+});
+
+test.each(RESUMED)('$name: a null or missing from starts at the first page', async ({ shape, respond }) => {
+  const whole = await resumed(shape, respond);
+  expect((await resumed(shape, respond, null)).sent).toEqual(whole.sent);
+  expect((await resumed(shape, respond, { page: null })).sent).toEqual(whole.sent);
+});
+
+test('a total list resumed mid-way stops at the total: the count read so far is carried in the stored value', async () => {
+  const { shape, respond } = RESUMED[1] as (typeof RESUMED)[number];
+  const first = await resumed(shape, respond, undefined, 1);
+  expect(first.read[0]?.next).toMatchObject({ page: '2', read: 1 });
+  // A count restarted at 0 reads past the end, and an empty page before the count is reached is malformed.
+  const lost = await resumed(shape, respond, { ...first.read[0]?.next, page: '2', read: 0 });
+  expect(lost.error).toMatchObject({ code: 'invalid_response', detail: 'missing_fields' });
+});
+
+/** A job that reads one page a run and stores the page's `next` as JSON, for up to five runs: the pages each run handed
+ * out, and the error a run ended on. */
+async function oneAPage(shape: Paging, respond: (url: URL) => Response) {
+  const handed: number[] = [];
+  let from: Checkpoint | null = null;
+  for (let run = 0; run < 5; run += 1) {
+    const { read, error } = await resumed(shape, respond, from, 1);
+    handed.push(read.length);
+    if (error !== undefined) return { handed, error };
+    from = JSON.parse(JSON.stringify(read[0]?.next ?? null)) as Checkpoint | null;
+    if (from === null) break;
+  }
+  return { handed, error: undefined };
+}
+
+test.each([
+  ['cursor', { kind: 'cursor', next: 'next', send: { query: 'cursor' } }, () => Response.json({ data: [1], next: 'c2' }), 'cursor_repeated'],
+  ['last', { kind: 'last', next: 'id', send: { query: 'after' }, list: 'data' }, () => Response.json({ data: [{ id: '2' }] }), 'page_repeated'],
+  ['linkHeader', { kind: 'linkHeader' }, () => Response.json([1], { headers: { link: `<${resumeBase}/items?page=2>; rel="next"` } }), 'cursor_repeated'],
+  ['nextUrl', { kind: 'nextUrl', next: 'next' }, () => Response.json({ next: `${resumeBase}/items?page=2` }), 'cursor_repeated'],
+] as const)('%s: a job reading one page a run from a provider whose next value never moves fails on its first resumed run, handing out nothing', async (_name, shape, respond, detail) => {
+  const job = await oneAPage(shape, respond);
+  expect(job.error).toMatchObject({ code: 'invalid_response', detail });
+  expect(job.handed).toEqual([1, 0]);
+});
+
+test.each([
+  ['page, ignoring the value', { kind: 'page', send: { query: 'page' }, list: 'data' }, () => Response.json({ data: [1] }), [1, 0]],
+  ['offset, ignoring the value', { kind: 'offset', send: { query: 'offset' }, list: 'data' }, () => Response.json({ data: [1] }), [1, 0]],
+  // Two pages, then every page past the end answered as the last.
+  ['page, clamping a page past the end to its last', { kind: 'page', send: { query: 'page' }, list: 'data' },
+    (url: URL) => Response.json({ data: [Math.min(Number(asked(url, 'page') ?? 1), 2)] }), [1, 1, 0]],
+] as const)('%s: a job reading one page a run fails page_repeated on the first run that reads the page before again', async (_name, shape, respond, handed) => {
+  const job = await oneAPage(shape, respond);
+  expect(job.error).toMatchObject({ code: 'invalid_response', detail: 'page_repeated' });
+  expect(job.handed).toEqual(handed);
+});
+
+/** A page-number list whose pages hold `records` in order, one a page, then an empty page. */
+const sequenced = (records: readonly string[]) => (url: URL) => Response.json({ data: records.slice(Number(asked(url, 'page') ?? 1) - 1).slice(0, 1) });
+
+test.each([
+  // The unbroken walk refuses a list that comes back to its first page, and reads on through a page met earlier.
+  ['A → B → A → B', ['A', 'B', 'A', 'B'], [2, 'page_repeated'], [1, 1, 0]],
+  ['A → B → C → B', ['A', 'B', 'C', 'B'], [5, undefined], [1, 1, 1, 1, 1]],
+] as const)('%s: a walk resumed after any page, or read one page a run, refuses what the unbroken walk refuses and nothing more', async (_name, records, unbroken, handed) => {
+  const shape: Paging = { kind: 'page', send: { query: 'page' }, list: 'data' };
+  const respond = sequenced(records);
+  const whole = await resumed(shape, respond);
+  expect([whole.read.length, (whole.error as { detail?: string } | undefined)?.detail]).toEqual(unbroken);
+  const items = (read: readonly { items: unknown[] }[]) => read.flatMap(page => page.items);
+  for (let k = 1; k < whole.read.length || (k === whole.read.length && whole.error !== undefined); k += 1) {
+    const stopped = await resumed(shape, respond, undefined, k);
+    const rest = await resumed(shape, respond, JSON.parse(JSON.stringify(stopped.read.at(-1)?.next)) as Checkpoint);
+    expect([items([...stopped.read, ...rest.read]), rest.error], `after ${String(k)}`).toEqual([items(whole.read), whole.error]);
+  }
+  const job = await oneAPage(shape, respond);
+  expect([job.handed, job.error]).toEqual([handed, whole.error]);
+});
+
+test.each(RESUMED)('$name: a from no walk gives is from_invalid, before anything is read or sent', async ({ shape, respond }) => {
+  const numbered = shape.kind === 'page' || shape.kind === 'offset';
+  const counted = numbered && shape.total !== undefined;
+  const listed = numbered || shape.kind === 'last';
+  const given = JSON.parse(JSON.stringify((await resumed(shape, respond, undefined, 1)).read[0]?.next)) as Checkpoint;
+  const { read, seen, ...bare } = given;
+  const malformed: unknown[] = ['c2', 'x'.repeat(1 << 20), 7, true, [], [given.page], [given], { page: 7 }, { ...given, page: undefined }, {},
+    { ...given, read: -1 }, { ...given, read: 1.5 }, { ...given, read: '1' }, { ...given, read: Number.NaN },
+    { ...given, headers: { authorization: 'Bearer x' } }, { ...given, call: 'x' }, { ...given, seen: 'x' }, { ...given, seen: 1234567890123456 }, { ...given, first: 'x' }, { ...given, first: 1234567890123456 },
+    // A start from the first page carries nothing else: a count with it would end a `total` list early.
+    { page: null, read: 3 }, { page: null, seen: '0123456789abcdef' }, JSON.parse(`{"page":${JSON.stringify(given.page)},"__proto__":{"read":1}}`)];
+  // Each key a walk writes on this shape is there, and no other.
+  if (counted) malformed.push({ ...bare, seen });
+  else malformed.push({ ...given, read: 1 });
+  if (listed) malformed.push({ ...bare, ...counted && { read } });
+  else malformed.push({ ...given, seen: '0123456789abcdef' });
+  // A page or offset list's value is the number its walk wrote, in canonical digits.
+  // Two keys joined into one name stand for neither.
+  const others = Object.keys(given).filter(key => key !== 'page').sort();
+  if (others.length > 1) malformed.push({ page: given.page, ...Object.fromEntries(others.slice(0, -2).map(key => [key, given[key as keyof Checkpoint]])), [others.slice(-2).join()]: 1 });
+  if (numbered) for (const page of ['c2', '-1', '1e3', '007', '2.0', ' 2', '9'.repeat(17), '9'.repeat(400), `${resumeBase}/items`]) malformed.push({ ...given, page });
+  for (const from of malformed) {
+    const rest = await resumed(shape, respond, from as Checkpoint);
+    expect(rest.error, JSON.stringify(from).slice(0, 80)).toEqual(new TypeError('from_invalid'));
+    expect([rest.sent.length, rest.tokens]).toEqual([0, 0]);
+  }
+});
+
+test.each(RESUMED.filter(({ shape }) => shape.kind === 'linkHeader' || shape.kind === 'nextUrl'))('$name: a stored link that is not the very one a walk writes is from_invalid, sending nothing', async ({ shape, respond }) => {
+  // Another origin, scheme or host, a path off the base (dot segments, encoded or not) or a base that moved since, no
+  // URL, or a link the walk would have written otherwise (a case, userinfo, a control character, a space).
+  for (const page of ['https://elsewhere.test/v1/items?page=2', 'http://api.acme.test/v1/items?page=2', '//elsewhere.test/v1/items',
+    `${resumeBase}/../items`, `${resumeBase}/items/%2e%2e/%2e%2e/admin`, 'https://api.acme.test/v1evil/items', 'https://api.acme.test/v2/items?page=2',
+    'https://api.acme.test@elsewhere.test/v1/items', 'javascript:alert(1)', '/items?page=2', '?page=2', '', `https://elsewhere.test/${'a'.repeat(1 << 20)}`,
+    'HTTPS://API.ACME.TEST/v1/items?page=2', 'https://u:p@api.acme.test/v1/items?page=2', `${resumeBase}/items?page=2\tx`,
+    `${resumeBase}/items?page=2\r\nx-evil: 1`, `${resumeBase}/items?page=2 x`, `${resumeBase}null`, shape.kind === 'nextUrl' ? `${resumeBase}/other` : 'not a url']) {
+    const rest = await resumed(shape, respond, { page });
+    expect(rest.error, page.slice(0, 80)).toEqual(new TypeError('from_invalid'));
+    expect([rest.sent.length, rest.tokens]).toEqual([0, 0]);
+  }
+});
+
+test.each(RESUMED.filter(({ shape }) => shape.kind === 'cursor' || shape.kind === 'last'))('$name: a stored cursor holding control characters, as a provider may name one, is read on from', async ({ shape, respond }) => {
+  const given = (await resumed(shape, respond, undefined, 1)).read[0]?.next;
+  const page = '2\t\r\nx\u0085 ';
+  const rest = await resumed(shape, respond, { ...given, page });
+  expect(rest.error).toBeUndefined();
+  expect(new URL(rest.sent[0]?.url ?? '').searchParams.get('send' in shape && 'query' in shape.send ? shape.send.query : '')).toBe(page);
 });
