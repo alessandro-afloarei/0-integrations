@@ -1,8 +1,9 @@
 import { defineProvider } from '../catalogue.js';
 
-/** GitBook: a personal access token as Bearer; a 429 past the rate limit (https://gitbook.com/docs/developers/gitbook-api/rate-limiting).
- * Lists page by `next.page` (https://gitbook.com/docs/developers/gitbook-api/pagination). Pages change only through change
- * requests, so no page write is declared. */
+/** GitBook: a personal access token as Bearer; a 429 past the rate limit
+ * (https://gitbook.com/docs/developers/gitbook-api/rate-limiting). Lists page by `next.page`
+ * (https://gitbook.com/docs/developers/gitbook-api/pagination). Pages change only through change requests, so no page
+ * write is declared. */
 const page = { id: 'string', title: 'string', 'type?': 'string', 'path?': 'string', 'urls?': { 'app?': 'string' },
   'createdAt?': 'string', 'updatedAt?': 'string' } as const;
 const spaceId = { in: 'path', type: 'string', required: true } as const;

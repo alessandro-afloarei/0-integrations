@@ -27,7 +27,8 @@ export const onesignal = defineProvider({
       help: 'An App API key of that app, from its Settings > Keys & IDs (it starts with os_v2_app_ and is shown once), not an Organization API key.' }],
   auth: [{ kind: 'key', send: { header: 'authorization', value: 'Key {apiKey}' } }],
   // View an app (identify) marks Content-Type required: https://documentation.onesignal.com/reference/view-an-app
-  // Messages are read on the API's own base, outside the app's path: https://documentation.onesignal.com/reference/view-messages
+  // Messages are read on the API's own base, outside the app's path:
+  // https://documentation.onesignal.com/reference/view-messages
   http: { baseUrl: 'https://api.onesignal.com/apps/{appId}', bases: { api: 'https://api.onesignal.com' }, headers: { 'content-type': 'application/json' },
     retry: { onlyStated: true } },
   identify: { request: { query: { view: 'config' } }, id: 'id', name: 'name' },

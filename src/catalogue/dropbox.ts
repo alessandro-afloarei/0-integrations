@@ -14,8 +14,10 @@ export const dropbox = defineProvider({
   scopes: { default: ['account_info.read', 'files.metadata.read', 'files.content.read', 'files.content.write'] },
   // Disables the access token and its refresh token, and every other access token of that refresh token.
   revoke: { request: { method: 'POST', path: '/auth/token/revoke' } },
-  // File contents are on their own host: https://docs.dropboxapi.com/dropbox-api/docs/technical-reference/request-response-formats
-  // "Rate limited responses always include a `Retry-After` header": https://docs.dropboxapi.com/dropbox-api/docs/performance
+  // File contents are on their own host:
+  // https://docs.dropboxapi.com/dropbox-api/docs/technical-reference/request-response-formats
+  // "Rate limited responses always include a `Retry-After` header":
+  // https://docs.dropboxapi.com/dropbox-api/docs/performance
   http: { baseUrl: 'https://api.dropboxapi.com/2', bases: { content: 'https://content.dropboxapi.com/2' }, retry: {} },
   // An error is a union whose member is `.tag`; `error_summary` ends in a random run of dots:
   // https://docs.dropboxapi.com/dropbox-api/docs/error-handling
@@ -40,8 +42,8 @@ export const dropbox = defineProvider({
         server_modified: 'string', 'path_display?': 'string', 'content_hash?': 'string' }], has_more: 'boolean', is_deleted: 'boolean' } },
     'usage.get': { docs: `${ref}/users/get-space-usage`, method: 'POST', kind: 'read', path: '/users/get_space_usage',
       result: { used: 'integer', allocation: { '.tag': 'string', 'allocated?': 'integer' } } },
-    // Adds a new folder: with `autorename` false a path in use is a conflict, "Couldn't write to the target path because
-    // there was something in the way."
+    // Adds a new folder: with `autorename` false a path in use is a conflict, "Couldn't write to the target path
+    // because there was something in the way."
     'folders.create': { docs: `${ref}/files/create-folder-v-2`, method: 'POST', kind: 'write', path: '/files/create_folder_v2',
       params: { path: { in: 'body', type: 'string', required: true, description: 'The new folder\'s path, starting with `/`.' },
         autorename: { in: 'body', type: false, required: true, description: 'A path in use is refused, never renamed.' } },

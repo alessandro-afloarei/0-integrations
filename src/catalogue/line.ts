@@ -1,8 +1,8 @@
 import { defineProvider } from '../catalogue.js';
 
-/** LINE Messaging API: a channel access token as a bearer token; a 429 past a per-channel limit. A bot lists no chats and
- * reads no messages (they arrive by webhook), and lists its followers only on a verified or premium account. Webhooks
- * sign the body, base64 HMAC-SHA256 with the channel secret, in `x-line-signature`
+/** LINE Messaging API: a channel access token as a bearer token; a 429 past a per-channel limit. A bot lists no chats
+ * and reads no messages (they arrive by webhook), and lists its followers only on a verified or premium account.
+ * Webhooks sign the body, base64 HMAC-SHA256 with the channel secret, in `x-line-signature`
  * (https://developers.line.biz/en/reference/messaging-api/#signature-validation). */
 const ref = 'https://developers.line.biz/en/reference/messaging-api/';
 

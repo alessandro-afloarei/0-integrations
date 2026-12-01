@@ -2,8 +2,8 @@ import { defineProvider } from '../catalogue.js';
 
 /** Metabase signed in as a person, on a self-hosted server. Each process signs in its own session, which lasts
  * 14 days by default (`MAX_SESSION_AGE`); Metabase documents no limit on a person's sessions, so processes do not end
- * each other's. The host is typed, so it is reached only through the address guard unless the app passes its own `fetch`.
- * The account is the email entered, local to that host: an app keys the connection by host and account id. */
+ * each other's. The host is typed, so it is reached only through the address guard unless the app passes its own
+ * `fetch`. The account is the email entered, local to that host: an app keys the connection by host and account id. */
 export const metabase = defineProvider({
   id: 'metabase', name: 'Metabase', docs: 'https://www.metabase.com/articles/set-up-metabase-from-code-with-the-api',
   categories: ['analytics'],

@@ -1,7 +1,8 @@
 import { defineProvider } from '../catalogue.js';
 
 /** Notion: 180 requests a minute per connection (600 on Business and Enterprise) in a fixed window, plus a budget every
- * connection of the workspace shares. A 429 names its wait in Retry-After, at most a minute for the connection's own limit. */
+ * connection of the workspace shares. A 429 names its wait in Retry-After, at most a minute for the connection's own
+ * limit. */
 export const notion = defineProvider({
   id: 'notion', name: 'Notion', fields: [{ name: 'apiKey', title: 'API key', secret: true,
     help: 'For your own workspace, from the Developer portal: a personal access token with the Notion API capability (it expires after a year unless you choose sooner), or an internal connection\'s token with read content, which reads only the pages shared with it. Notion asks a product many people use to have each person authorize it with OAuth.' }],

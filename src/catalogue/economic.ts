@@ -13,15 +13,15 @@ export const economic = defineProvider({
   http: { baseUrl: 'https://restapi.e-conomic.com', headers: { 'x-appsecrettoken': '{appKey}', 'content-type': 'application/json' } },
   identify: { request: { path: '/self' }, id: 'agreementNumber', name: 'company.name' },
   operations: {
-    'accounts.get': { docs: 'https://restdocs.e-conomic.com/#accounts', path: '/accounts/{accountNumber}',
+    'accounts.get': { docs: 'https://restdocs.e-conomic.com/#accounts', path: '/accounts/{accountNumber}', notFound: 'null',
       params: { accountNumber: { in: 'path', type: 'integer', required: true } },
       result: { 'accountNumber?': 'integer', 'name?': 'string', 'accountType?': 'string', 'balance?': 'number', 'barred?': 'boolean' } },
     'customers.get': { docs: 'https://restdocs.e-conomic.com/#get-customers-customernumber', path: '/customers/{customerNumber}',
-      params: { customerNumber: { in: 'path', type: 'integer', required: true } },
+      notFound: 'null', params: { customerNumber: { in: 'path', type: 'integer', required: true } },
       result: { customerNumber: 'integer', name: 'string', 'email?': 'string', currency: 'string', 'barred?': 'boolean', 'lastUpdated?': 'string' } },
     // A booked invoice; the drafts are their own collection, `/invoices/drafts`.
     'invoices.get': { docs: 'https://restdocs.e-conomic.com/#get-invoices-booked-bookedinvoicenumber', path: '/invoices/booked/{bookedInvoiceNumber}',
-      params: { bookedInvoiceNumber: { in: 'path', type: 'integer', required: true } },
+      notFound: 'null', params: { bookedInvoiceNumber: { in: 'path', type: 'integer', required: true } },
       result: { bookedInvoiceNumber: 'integer', 'date?': 'string', 'dueDate?': 'string', 'currency?': 'string', 'grossAmount?': 'number',
         'remainder?': 'number', 'customer?': { 'customerNumber?': 'integer' } } },
   },
