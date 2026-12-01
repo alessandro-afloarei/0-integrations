@@ -1,9 +1,11 @@
 import { defineProvider } from '../catalogue.js';
 
-/** Lightspeed Retail (X-Series): OAuth 2, an app Lightspeed has not approved connects at most 30 stores. Sales also
- * carry `payments` (a card's last four digits), `note`, `source` (register, outlet, cashier) and gift card numbers,
- * products image URLs, outlets an address, phone, email and coordinates, customers addresses; none is declared. A 429
- * holds an HTTP date in `Retry-After`, five-minute window: https://x-series-api.lightspeedhq.com/docs/rate_limiting */
+/** Lightspeed Retail (X-Series): OAuth 2; an unapproved app connects at most 30 stores. Not declared: a sale's
+ * `payments` (a card's last four digits), `note`, `source` (register, outlet, cashier) and gift card numbers, product
+ * image URLs, an outlet's address, phone, email and coordinates, a customer's addresses, birth date, gender, tax ID,
+ * notes and website. Inventory levels are not read: its page marks the whole answer nullable and orders by a count
+ * that changes under a walk. A 429's `Retry-After` is an HTTP date:
+ * https://x-series-api.lightspeedhq.com/docs/rate_limiting */
 const ref = 'https://x-series-api.lightspeedhq.com/reference';
 const product = { id: 'string', variant_name: 'string', sku: 'string', family_id: 'string',
   prices: { price_excluding_tax: 'string', 'price_including_tax?': 'string' }, created_at: 'string', updated_at: 'string',
@@ -27,21 +29,22 @@ export const lightspeedx = defineProvider({
   // approves on another store is sent to the typed store's token URL (what it answers is not stated).
   auth: [{ kind: 'oauth2', authorizeUrl: 'https://secure.retail.lightspeed.app/connect',
     tokenUrl: 'https://{domainPrefix}.retail.lightspeed.app/api/1.0/token', authorizeParams: { response_type: 'code' },
-    help: 'Sign in to the store whose domain prefix you typed, as a user with the admin role. The grant only reads: products (with their types, images, brands and tags, not their costs), every sale and payment, customers and customer groups (each customer\'s name, email, phones and addresses), current and historical inventory levels, outlets, the store\'s whole account configuration and its payment types.' }],
+    help: 'Sign in to the store whose domain prefix you typed, as a user with the admin role. The grant only reads: products (with their types, images, brands and tags, not their costs), every sale and payment, customers and customer groups (each customer\'s name, email, phones, addresses, date of birth, gender, tax ID and notes), outlets, the store\'s whole account configuration and its payment types (not the internal ones).' }],
   // The retailer read needs `retailer:read` and `payment_types:read`: https://x-series-api.lightspeedhq.com/docs/scopes
-  scopes: { default: ['products:read', 'sales:read', 'customers:read', 'inventory:read', 'outlets:read', 'retailer:read',
+  scopes: { default: ['products:read', 'sales:read', 'customers:read', 'outlets:read', 'retailer:read',
     'payment_types:read'] },
   // Version 2026-10, the current release (2027-01 is in Beta):
   // https://x-series-api.lightspeedhq.com/docs/versioning-strategy
   http: { baseUrl: 'https://{domainPrefix}.retail.lightspeed.app/api/2026-10', host: '*.retail.lightspeed.app',
     headers: { accept: 'application/json' }, retry: {} },
   identify: { request: { path: '/retailer' }, id: 'data.id', name: 'data.name' },
-  // "This should be repeated until an empty collection is returned", whose `version.max` is null:
+  // "This should be repeated until an empty collection is returned": a sales, customers or outlets page's `version.max`
+  // is then null; a products page's is never stated null, so products page on the last product's `version`:
   // https://x-series-api.lightspeedhq.com/docs/pagination
   paging: { version: { kind: 'cursor', next: 'version.max', send: { query: 'after' } },
-    offset: { kind: 'offset', send: { body: 'offset' } } },
+    lastVersion: { kind: 'last', next: 'version', send: { query: 'after' }, list: 'data' } },
   operations: {
-    'products.list': { docs: `${ref}/listproducts`, path: '/products', paging: 'version', records: 'data', params: pageSize,
+    'products.list': { docs: `${ref}/listproducts`, path: '/products', paging: 'lastVersion', records: 'data', params: pageSize,
       result: { data: [product] } },
     'products.get': { docs: `${ref}/getproductbyid`, path: '/products/{id}', params: id, result: { data: product } },
     'sales.list': { docs: `${ref}/listsales`, path: '/sales', paging: 'version', records: 'data', params: pageSize,
@@ -55,12 +58,5 @@ export const lightspeedx = defineProvider({
     'outlets.list': { docs: `${ref}/listoutlets`, path: '/outlets', paging: 'version', records: 'data', params: pageSize,
       result: { data: [{ id: 'string', name: 'string', currency: 'string', display_prices: 'string', 'time_zone?': 'string',
         'deleted_at?': 'string' }] } },
-    // A list sent by POST: it changes nothing. Offsets count from 0, 100 levels a page by default.
-    'inventoryLevels.list': { docs: `${ref}/listinventorylevels`, method: 'POST', kind: 'read', path: '/inventory_levels',
-      paging: 'offset',
-      params: { location_ids: { in: 'body', type: ['string'], description: 'Optional outlet IDs to filter response by.' },
-        size: { in: 'body', type: 'integer', description: 'Maximum levels to return. Zero uses the default.' } },
-      result: [{ product_id: 'string', root_product_id: 'string', 'location_id?': 'string', current_inventory_level: 'number',
-        quantity_to_procure: 'number', 'name?': 'string' }] },
   },
 });
