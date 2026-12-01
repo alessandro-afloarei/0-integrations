@@ -1,7 +1,9 @@
 # `testing`
 
-`testing` provides scripted `fakeFetch` routes, repeating `sequence` responses, `memoryStores`, `memoryLock` and
-`openLock`. Each provider module has a fake beside it at `<id>/fake` (`fakeHubSpot` from `hubspot/fake`, `fakeNotion`
+`testing` provides scripted `fakeFetch` routes, repeating `sequence` responses, `memoryStores`, `memoryKeys`,
+`memoryLock` and `openLock`. `memoryKeys()` is `Keys` in the process's memory, its time read from `Date.now()`, so fake
+timers move it; `memoryLock()` is `lockFrom(memoryKeys())`, the code path a shared store runs, its lease ending after its
+`ttlSeconds`. Each provider module has a fake beside it at `<id>/fake` (`fakeHubSpot` from `hubspot/fake`, `fakeNotion`
 from `notion/fake`), whose routes answer the calls its client makes, from data the app passes. Each client's own tests
 pin its exact requests. `respondFrom(routes)` answers a request from routes or returns null, for an app's fixture mode.
 `fakeFetch`'s `calls` are `RecordedCall`s: each request's method, URL, headers, its body as UTF-8 text (`body`) and as

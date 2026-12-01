@@ -35,6 +35,20 @@ test('memoryLock answers busy to a second holder and frees the key after', async
   expect(await lock('key', 30, () => Promise.resolve('freed'))).toBe('freed');
 });
 
+test('memoryLock\'s lease ends after its ttl, and the first holder\'s release leaves the next one\'s', async () => {
+  const lock = memoryLock();
+  let release = () => {};
+  const first = lock('key', 30, () => new Promise<string>(resolve => { release = () => { resolve('first'); }; }));
+  vi.advanceTimersByTime(29_999);
+  expect(await lock('key', 30, () => Promise.resolve('second'))).toBe('busy');
+  vi.advanceTimersByTime(1);
+  expect(await lock('key', 30, async () => {
+    release();
+    return [await first, await lock('key', 30, () => Promise.resolve('third'))];
+  })).toEqual(['first', 'busy']);
+  expect(await lock('key', 30, () => Promise.resolve('freed'))).toBe('freed');
+});
+
 test('openLock lets both in', async () => {
   const lock = openLock();
   let release = () => {};

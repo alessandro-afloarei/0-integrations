@@ -1,5 +1,5 @@
 import { createPublicKey } from 'node:crypto';
-import { describe, expect, test } from 'vitest';
+import { describe, expect, test, vi } from 'vitest';
 import { identifyAccount } from './account.js';
 import { defineProvider, signInWith, type Entry, type Paging, type Webhook } from './catalogue.js';
 import { aircall } from './catalogue/aircall.js';
@@ -28,7 +28,7 @@ import { client } from './client.js';
 import { finishConnect, startConnect } from './connect.js';
 import { GrantRevoked, ProviderHttpError } from './errors.js';
 import { authorizeUrl, exchangeCode, pkcePair, refreshGrant, requestToken, revokeGrant, tokenSource, type Grant } from './oauth.js';
-import { checkCredentialStore, fakeDelivery, fakeFetch, fakeProvider, kitValues, memoryStores, respondFrom, sequence, type FakeCall } from './testing.js';
+import { checkCredentialStore, fakeDelivery, fakeFetch, fakeProvider, kitValues, memoryKeys, memoryStores, respondFrom, sequence, type FakeCall } from './testing.js';
 import type { Sealed } from './vault.js';
 import { challengeAnswer, deliveryId, eventIds, verifyWebhook } from './webhooks.js';
 
@@ -1257,6 +1257,29 @@ test('sequence repeats its last response', async () => {
   expect(await next().text()).toBe('a');
   expect(await next().text()).toBe('b');
   expect(await next().text()).toBe('b');
+});
+
+test('memoryKeys keeps a key until its time, each taken once', async () => {
+  vi.useFakeTimers();
+  try {
+    const keys = memoryKeys();
+    expect(await keys.add('k', 'first', 10)).toBe(true);
+    expect(await keys.add('k', 'second', 10)).toBe(false);
+    expect(await keys.take('k', 'second')).toBeNull();
+    expect(await keys.take('k')).toBe('first');
+    expect(await keys.take('k')).toBeNull();
+    expect(await keys.add('k', '', 10)).toBe(true);
+    expect(await keys.take('k', '')).toBe('');
+    expect(await keys.add('k', 'old', 10)).toBe(true);
+    vi.advanceTimersByTime(9999);
+    expect(await keys.add('k', 'new', 10)).toBe(false);
+    vi.advanceTimersByTime(1);
+    expect(await keys.take('k')).toBeNull();
+    expect(await keys.add('k', 'new', 10)).toBe(true);
+    expect(await keys.take('k')).toBe('new');
+  } finally {
+    vi.useRealTimers();
+  }
 });
 
 const original: Sealed = { ciphertext: 'b3JpZ2luYWw=', iv: 'AAAAAAAAAAAAAAAA', authTag: 'AAAAAAAAAAAAAAAAAAAAAA==', kekVersion: 1, dekVersion: 1, format: 1 };

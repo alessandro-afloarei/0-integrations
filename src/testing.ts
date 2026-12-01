@@ -3,7 +3,7 @@ import { isDeepStrictEqual } from 'node:util';
 import * as oauth from 'oauth4webapi';
 import { lookupNames } from './account.js';
 import type { Entry, Operation, Shape, Value, Values, Webhook } from './catalogue.js';
-import type { WithLock } from './credentials.js';
+import { lockFrom, type Keys, type WithLock } from './credentials.js';
 import { callBase, credentialOf, crlf, filledBase, filledHeaders } from './http.js';
 import { requestToken, revokeGrant, type OAuthClient } from './oauth.js';
 import { callbackNames, echoable, fill, isLiteral, namedHosts, oauthUrls, optionalRecords, parseJson, placeholders, readPath, textOf } from './rules.js';
@@ -740,17 +740,32 @@ export function sequence(...responses: readonly (() => Response)[]): () => Respo
   };
 }
 
-export function memoryLock(): WithLock {
-  const held = new Set<string>();
-  return async (key, _ttlSeconds, work) => {
-    if (held.has(key)) return 'busy';
-    held.add(key);
-    try {
-      return await work();
-    } finally {
-      held.delete(key);
-    }
+/** Expiring keys in this process's memory, their time read from `Date.now()`, so fake timers move it. */
+export function memoryKeys(): Keys {
+  const kept = new Map<string, { value: string; until: number }>();
+  const live = (key: string) => {
+    const row = kept.get(key);
+    if (row && row.until <= Date.now()) kept.delete(key);
+    return kept.get(key);
   };
+  return {
+    add(key, value, ttlSeconds) {
+      if (live(key)) return Promise.resolve(false);
+      kept.set(key, { value, until: Date.now() + ttlSeconds * 1000 });
+      return Promise.resolve(true);
+    },
+    take(key, value) {
+      const row = live(key);
+      if (!row || (value !== undefined && row.value !== value)) return Promise.resolve(null);
+      kept.delete(key);
+      return Promise.resolve(row.value);
+    },
+  };
+}
+
+/** The lock on `memoryKeys()`, as `lockFrom` builds it on any store: a lease that ends after its `ttlSeconds`. */
+export function memoryLock(): WithLock {
+  return lockFrom(memoryKeys());
 }
 
 export function openLock(): WithLock {
