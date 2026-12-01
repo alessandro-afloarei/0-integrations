@@ -1,9 +1,9 @@
 import { defineProvider } from '../catalogue.js';
 
 /** Shippo: OAuth 2 for partners, whose client Shippo issues after a partner request to its sales team; its one scope,
- * `*`, reaches the whole account. No endpoint names the account, so a connection has no account id. Orders also carry
- * `to_address`, `from_address`, `notes` and `object_owner`, shipments `address_to`, `address_from`, `address_return`
- * and `rates`, carrier accounts `account_id` and `parameters`: the entry declares none. */
+ * `*`, reaches the whole account. Then the account's own key. No endpoint names the account: no account id. Orders
+ * also carry `to_address`, `from_address`, `notes`, `object_owner`, shipments `address_to`, `address_from`,
+ * `address_return`, `rates`, carrier accounts `account_id`, `parameters`: the entry declares none. */
 const order = { object_id: 'string', 'order_number?': 'string', 'order_status?': 'string', placed_at: 'string',
   'currency?': 'string', 'total_price?': 'string', 'shop_app?': 'string',
   'line_items?': [{ 'object_id?': 'string', 'title?': 'string', 'sku?': 'string', 'quantity?': 'integer', 'total_price?': 'string' }] } as const;
@@ -15,10 +15,15 @@ const ref = 'https://docs.goshippo.com/api-reference';
 export const shippo = defineProvider({
   id: 'shippo', name: 'Shippo', docs: 'https://docs.goshippo.com/o-auth-integrations/o-auth',
   categories: ['ecommerce'],
-  // The access token "never expires" and has no refresh; the terms (https://goshippo.com/terms) render no text to read.
+  fields: [{ name: 'apiKey', title: 'API key', secret: true,
+    help: 'For your own Shippo account: Shippo\'s terms keep an account to its own internal use, and a platform whose users connect their own Shippo accounts uses OAuth 2, the first way to connect. Create it under API Configuration, Developer keys, in the Shippo portal: a live key (shippo_live_) reads your live data, a test key (shippo_test_) only test data. No Shippo page says a key can be narrowed: it gives direct access to your Shippo account, so a live key can also buy labels and batches charged to your account (a label linked to an order can email its recipient tracking updates), request label refunds, schedule pickups, register tracking that costs per tracking number, and manage addresses, webhooks and carrier accounts; on a Platform account it also creates and acts for the Managed Shippo Accounts it owns. Shippo shows a key once; delete it in the portal to end it.' }],
+  // The access token "never expires" and has no refresh.
   auth: [{ kind: 'oauth2', authorizeUrl: 'https://goshippo.com/oauth/authorize', tokenUrl: 'https://goshippo.com/oauth/access_token',
     authorizeParams: { response_type: 'code' },
-    help: 'Shippo gives an app its client only after a partner request to its sales team, with every callback URL registered in advance. You may be asked to register or sign in to a Shippo account and to add billing details. Its only scope gives the app full access to your Shippo account: it can also buy labels and batches (a label linked to an order can email its recipient tracking updates), request label refunds, schedule pickups, register tracking that costs per tracking number, and manage webhooks and carrier accounts.' }],
+    help: 'Shippo gives an app its client only after a partner request to its sales team, with every callback URL registered in advance. You may be asked to register or sign in to a Shippo account and to add billing details. Its only scope gives the app full access to your Shippo account: it can also buy labels and batches (a label linked to an order can email its recipient tracking updates), request label refunds, schedule pickups, register tracking that costs per tracking number, and manage webhooks and carrier accounts; on a Platform account it also creates and acts for the Managed Shippo Accounts it owns.' },
+  // The terms keep the account to "your own internal, personal, use", and Shippo names OAuth for a platform's users:
+  // https://privacy.goshippo.com/policies?name=terms-of-use
+  { kind: 'key', send: { header: 'authorization', value: 'ShippoToken {apiKey}' } }],
   scopes: { default: ['*'] },
   // "All API requests made on behalf of another Shippo user require API version 2018-02-08 or higher". Limits are per
   // minute and a 429 says no wait: https://docs.goshippo.com/api-concepts/rate-limits

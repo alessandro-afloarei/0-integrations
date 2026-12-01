@@ -2,7 +2,7 @@ import { defineProvider } from '../catalogue.js';
 
 /** BambooHR: OAuth 2 on the company's own domain, its app made in the developer portal and reviewed by BambooHR before
  * production access, or a user's API key for your own company. The key reads and edits what its user can, SSNs, birth
- * dates, addresses, pay and demographics included; the OAuth 2 scopes reach none (`employee` is all non-sensitive
+ * dates, addresses, pay and demographics included, each under an OAuth 2 scope not asked (`employee`: all non-sensitive
  * employee information). None is declared. Terms: https://www.bamboohr.com/legal/developer-terms-of-service */
 const ref = 'https://documentation.bamboohr.com/reference';
 const domain = { name: 'companyDomain', title: 'Company domain',

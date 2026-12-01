@@ -3,7 +3,8 @@ import { defineProvider } from '../catalogue.js';
 /** CircleCI Cloud's API v3, the version the docs recommend (Server installations have no v3,
  * https://circleci.com/docs/AGENTS.md): a 429 names its wait in `Retry-After`. Webhooks sign only when given a secret:
  * the `v1` piece of `circleci-signature` is the hex HMAC-SHA256 of the body
- * (https://circleci.com/docs/guides/integration/outbound-webhooks/). Identify: https://circleci.com/docs/api/v3/users.md */
+ * (https://circleci.com/docs/guides/integration/outbound-webhooks/). Identify:
+ * https://circleci.com/docs/api/v3/users.md */
 const run = { id: 'string', 'attributes?': { 'number?': 'integer', 'phase?': 'string', 'current_outcome?': 'string', 'created_at?': 'string' },
   'references?': { 'project?': { 'id?': 'string' }, 'pipeline?': { 'id?': 'string' } } } as const;
 const runs = 'https://circleci.com/docs/api/v3/runs.md';

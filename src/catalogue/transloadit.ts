@@ -15,8 +15,8 @@ export const transloadit = defineProvider({
   id: 'transloadit', name: 'Transloadit', docs: `${ref}/authentication`,
   categories: ['storage'],
   // `resource` asks a token for the REST API, not the MCP server: the token holds the scopes asked, narrowed to the
-  // Workspace's Auth Key. The code is redeemed with PKCE (S256 only). Each refresh retires the refresh token sent, unless
-  // the client holds a secret; a revoke follows RFC 7009.
+  // Workspace's Auth Key. The code is redeemed with PKCE (S256 only). Each refresh retires the refresh token sent,
+  // unless the client holds a secret; a revoke follows RFC 7009.
   auth: [{ kind: 'oauth2', authorizeUrl: 'https://transloadit.com/c/oauth/authorize', tokenUrl: 'https://api2.transloadit.com/token',
     authorizeParams: { response_type: 'code', resource: 'https://api2.transloadit.com' },
     help: "Transloadit's Storage reads need write access too, so the app could also move and rename the files and folders of the Workspace you approve, and delete its assets." },
@@ -27,7 +27,8 @@ export const transloadit = defineProvider({
     body: { grant_type: 'client_credentials', aud: 'api2', scope } } }],
   scopes: { default: ['dam:read', 'dam:write'] },
   revoke: { url: 'https://api2.transloadit.com/oauth/revoke', token: ['refresh', 'access'] },
-  // Too many requests in 10 seconds from one client is a 429 with no wait stated: https://transloadit.com/docs/api/rate-limiting
+  // Too many requests in 10 seconds from one client is a 429 with no wait stated:
+  // https://transloadit.com/docs/api/rate-limiting
   http: { baseUrl: 'https://api2.transloadit.com', retry: { defaultWaitMs: 10_000 } },
   errors: { detail: 'error' },
   identify: { request: { path: '/dam/assets', query: { params: '{"limit":1}' } } },
