@@ -807,7 +807,7 @@ const runnable = {
   // A later page leaves a first-page parameter out: it needs a later page, a place it can be left out of, and a next value
   // the walk writes (a next link carries its own query).
   [FIRST_PAGE_PAGED]: (entry: Entry) => operations(entry).every(op => op.paging !== undefined || !firstPaged(op)),
-  [FIRST_PAGE_PLACE]: (entry: Entry) => operations(entry).every(op => Object.entries(op.params ?? {}).every(([name, param]) => !param.firstPage || (['query', 'body'].includes(param.in) && !new URLSearchParams('path' in op ? op.path.split('?')[1] : '').has(name)))),
+  [FIRST_PAGE_PLACE]: (entry: Entry) => operations(entry).every(op => Object.entries(op.params ?? {}).every(([name, param]) => !param.firstPage || (['query', 'body'].includes(param.in) && !('path' in op && new URL(`https://a.test${op.path}`).searchParams.has(name))))),
   [FIRST_PAGE_SEND]: (entry: Entry) => operations(entry).every(op => !firstPaged(op) || op.paging === undefined || firstPagePlaced(entry, op, { in: 'query', type: 'string', firstPage: true })),
   // The walk sets that parameter itself on every page after the first.
   "no `operations[].params` entry in the place its paging shape's `send` writes (the walk sends it), and no `form` one beside a `send.body`": (entry: Entry) => operations(entry).every(op => {
@@ -1466,8 +1466,9 @@ test.each<[Rule, Entry]>([
     auth: [{ kind: 'key' }], fields: [secret], paging: { list: { kind: 'cursor', next: 'next', send: { query: 'after' } } },
     operations: { 'items.list': { docs: 'https://k.test/docs/items', method: 'POST', kind: 'read', path: '/items', paging: 'list',
       params: { q: { in: place, type: 'string', firstPage: true } } } } })]),
-  [FIRST_PAGE_PLACE, defineProvider({ ...key, auth: [{ kind: 'key' }], fields: [secret], paging: { list: { kind: 'cursor', next: 'next', send: { query: 'after' } } },
-    operations: { 'items.list': { docs: 'https://k.test/docs/items', path: '/items?filter=default', paging: 'list', params: { filter: { in: 'query', type: 'string', firstPage: true } } } } })],
+  ...['/items?filter=default', '/items?sort=current?&filter=default'].map((path): [Rule, Entry] => [FIRST_PAGE_PLACE, defineProvider({ ...key, auth: [{ kind: 'key' }], fields: [secret],
+    paging: { list: { kind: 'cursor', next: 'next', send: { query: 'after' } } },
+    operations: { 'items.list': { docs: 'https://k.test/docs/items', path, paging: 'list', params: { filter: { in: 'query', type: 'string', firstPage: true } } } } })]),
   [FIRST_PAGE_PLACE, defineProvider({ ...key, auth: [{ kind: 'key' }], fields: [secret], paging: { list: { kind: 'cursor', next: 'next', send: { query: 'after' } } },
     operations: { 'items.get': { docs: 'https://k.test/docs/items', path: '/items/{q}', paging: 'list', params: { q: { in: 'path', type: 'string', required: true, firstPage: true } } } } })],
   [FIRST_PAGE_PLACE, defineProvider({ ...key, auth: [{ kind: 'key' }], fields: [secret], paging: { list: { kind: 'cursor', next: 'next', send: { variables: 'after' } } },
