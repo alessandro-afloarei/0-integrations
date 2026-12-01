@@ -33,9 +33,12 @@ export function bridge(origin: string, handle: (request: Request) => Promise<Res
  * secret. */
 export function referenceApp(config: IntegrationsConfig, onError: (error: unknown) => void = console.error): Listener {
   const app = integrations(config);
+  const { origin } = new URL(config.baseUrl);
   const entries = new Map(config.entries.map(entry => [entry.id, entry]));
 
   async function call(request: Request, provider: string, connection: string, op: string): Promise<Response> {
+    // It acts with a person's connection: only from the app's own page, as the handler's own changes are.
+    if (request.headers.get('origin') !== origin) return refused(403, 'origin_refused');
     const owner = await config.user(request);
     if (!owner) return refused(401, 'unauthenticated');
     const entry = entries.get(provider);
@@ -71,7 +74,7 @@ export function referenceApp(config: IntegrationsConfig, onError: (error: unknow
     } catch (error) { return errorResponse(error); }
   }
 
-  return bridge(new URL(config.baseUrl).origin, request => {
+  return bridge(origin, request => {
     const [, area, provider = '', connection = '', op = '', ...rest] = new URL(request.url).pathname.split('/');
     return area === 'calls' && request.method === 'POST' && rest.length === 0 ? call(request, provider, connection, op) : app.handler(request);
   }, onError);

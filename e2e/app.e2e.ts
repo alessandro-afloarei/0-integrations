@@ -314,6 +314,21 @@ test('the call route reaches declared operations only, for the connection\'s own
     [413, { error: 'body_too_large' }], [400, { error: 'invalid_json' }], [400, { error: 'invalid_json' }]]);
 });
 
+test("the call route acts with a person's connection only from the app's own page: any other origin is 403, before the session is read or anything sent", async () => {
+  world.serve(fakeProvider(linearKey, { key: GOOD_KEY }));
+  const app = await open([linearKey]);
+  const { connection = '' } = await outcome(await app.send('POST', '/integrations/connect/linear', { secret: { apiKey: GOOD_KEY } }));
+  const get = linear.operations['issues.get'];
+  const before = [world.seen.length, app.origins.length];
+  const { port } = new URL(app.url);
+  for (const origin of [null, 'null', 'https://evil.test', `https://127.0.0.1:${port}`, `http://localhost:${port}`, `${app.url}, ${app.url}`]) {
+    const answer = await app.send('POST', `/calls/linear/${connection}/issues.get`, sampleArgs(get), { origin });
+    expect([origin, answer.status, await answer.json()]).toEqual([origin, 403, { error: 'origin_refused' }]);
+  }
+  expect([world.seen.length, app.origins.length]).toEqual(before);
+  expect((await app.send('POST', `/calls/linear/${connection}/issues.get`, sampleArgs(get))).status).toBe(200);
+});
+
 test("the call route's bytes path: a 'bytes' argument goes as its base64 text and reaches the provider as those bytes; a download comes back as its bytes", async () => {
   world.serve(fakeProvider(stored, { key: GOOD_KEY }));
   const app = await open([stored]);

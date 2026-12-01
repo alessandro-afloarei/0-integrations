@@ -9,7 +9,8 @@ copies.
 - `referenceApp(config, onError)` answers a Node request listener: `integrations(config).handler` for every route under
   `config.baseUrl` (the providers, the connects, the callback, the webhooks, the connections), and
   `POST /calls/:provider/:connection/:operation` beside it.
-- The call route asks `config.user(request)` (401 without a person), takes a declared operation only, never one of the
+- The call route acts only on a request whose `Origin` is the app's own (403 `origin_refused`, as the handler's own
+  changes), then asks `config.user(request)` (401 without a person), takes a declared operation only, never one of the
   client's own methods (`json`, `request`, `paginate`; 404 `operation_unknown`), and opens the connection with
   `open(entry, connection, owner)` (404 `connection_unknown` when it is missing or another person's). Its JSON body holds
   the operation's arguments, at most 1 MiB; a `bytes` argument comes as its base64 text. A paged operation answers every
