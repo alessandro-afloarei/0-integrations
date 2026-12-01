@@ -10,6 +10,8 @@ const order = { id: 'string', 'orderNumber?': 'string', 'createdOn?': 'string', 
   'paymentState?': 'string', 'grandTotal?': { 'currency?': 'string', 'value?': 'number' }, 'customerId?': 'string' } as const;
 const cursor = { kind: 'cursor', next: 'pagination.nextPageCursor', more: 'pagination.hasNextPage', send: { query: 'cursor' } } as const;
 const ref = 'https://developers.squarespace.com/commerce-apis';
+const modified = (edge: string, other: string) => ({ in: 'query', type: 'string', firstPage: true,
+  description: `Orders modified ${edge} this ISO 8601 UTC date and time (YYYY-MM-DDThh:mm:ss.sZ); required with \`${other}\`.` }) as const;
 
 export const squarespace = defineProvider({
   id: 'squarespace', name: 'Squarespace', docs: `${ref}/authentication-and-permissions`,
@@ -22,7 +24,9 @@ export const squarespace = defineProvider({
   // The site that owns the key: https://developers.squarespace.com/commerce-apis/retrieve-basic-site-info
   identify: { request: { path: '/1.0/authorization/website' }, id: 'id', name: 'title' },
   errors: { detail: 'type' },
-  // A cursor cannot be sent beside a filter: each list is declared unfiltered. An empty list may come as null.
+  // The orders page says a cursor goes alone ("Cannot be used with other parameters."), so the orders filters go on the
+  // first page only; the products page states no such rule, and products are listed unfiltered. An empty list may come
+  // as null.
   paging: { cursor },
   operations: {
     'products.list': { docs: `${ref}/retrieve-all-products`, path: '/v2/commerce/products', paging: 'cursor', records: 'products',
@@ -31,6 +35,11 @@ export const squarespace = defineProvider({
       params: { productIds: { in: 'path', type: 'string', required: true, description: 'Up to 50 product ids, separated by commas.' } },
       result: { 'products?': [product] } },
     'orders.list': { docs: `${ref}/retrieve-all-orders`, path: '/1.0/commerce/orders', paging: 'cursor', records: 'result',
+      params: { customerId: { in: 'query', type: 'string', firstPage: true, description: 'Orders of this customer.' },
+        modifiedAfter: modified('after', 'modifiedBefore'), modifiedBefore: modified('before', 'modifiedAfter'),
+        fulfillmentStatus: { in: 'query', type: 'string', firstPage: true, enum: ['PENDING', 'FULFILLED', 'CANCELED'] },
+        paymentStates: { in: 'query', type: 'string', firstPage: true,
+          description: 'Comma-separated, of NOT_CHARGED, AUTHORIZED, PAID, REFUNDED, PENDING, FAILED, REFUND_PENDING, REFUND_FAILED and PARTIALLY_PAID; NOT_CHARGED, AUTHORIZED, PAID and REFUNDED by default.' } },
       result: { 'result?': [order] } },
     'orders.get': { docs: `${ref}/retrieve-all-orders`, path: '/1.0/commerce/orders/{id}',
       params: { id: { in: 'path', type: 'string', required: true } }, result: order },

@@ -1,5 +1,6 @@
 import { expect, test } from 'vitest';
 import { defineProvider, type Paging } from './catalogue.js';
+import { ProviderHttpError } from './errors.js';
 import { createClient, type RequestOptions } from './http.js';
 import { followed, nextCursor, ownPath, walk } from './paging.js';
 import { clickup } from './catalogue/clickup.js';
@@ -176,6 +177,18 @@ test("a next link that leaves the base's origin or path is next_link_foreign, ne
       expect(walked.error, link).toMatchObject({ code: 'invalid_response', detail: 'next_link_foreign' });
       expect(walked.urls).toEqual([`${linkBase}/builds?per_page=2`]);
     }
+  }
+});
+
+test('a next link the URL parser refuses, read once URL.canParse runs hot, is next_link_foreign and no error names it', async () => {
+  // Hot, Node 22's `URL.canParse` may accept a one-byte string the parser then refuses with an error whose `input` is it.
+  for (let n = 0; n < 200_000; n++) { URL.canParse(`https://warm.test/${String(n)}`); URL.canParse(`/${String(n)}`, 'https://warm.test/'); }
+  const link = Buffer.from('https://秘密MARKER.api.k.test/v2/builds?page=2', 'utf8').toString('latin1');
+  for (const [shape, answer] of [[linkHeader, [[1], `<${link}>; rel="next"`]], [{ kind: 'nextUrl', next: 'next' }, [{ next: link }, null]]] as const) {
+    const walked = await linkWalk(shape, [answer, answer]);
+    expect(walked.error).toMatchObject({ code: 'invalid_response', detail: 'next_link_foreign' });
+    const { message, input, cause } = walked.error as { message: string; input?: unknown; cause?: unknown };
+    expect([walked.urls.length, JSON.stringify([message, input, cause, String(cause)]).includes('MARKER')]).toEqual([1, false]);
   }
 });
 
@@ -571,12 +584,11 @@ test('last: a body value goes in the body; a record the parser skips still gives
   expect(fake.calls.map(call => call.url)).toEqual(['https://api.acme.test/things', 'https://api.acme.test/things?cursor=c2']);
 });
 
-test('a cursor that is a non-negative whole number is sent as its digits; any other number, or a boolean, ends the walk', async () => {
+test('a cursor that is a positive whole number is sent as its digits; 0, any other number, or false ends the walk', async () => {
   const numeric = { kind: 'cursor', next: 'pagination.next', send: { query: 'until' } } as const;
   expect(nextCursor(numeric, { pagination: { next: 42 } })).toBe('42');
-  expect(nextCursor(numeric, { pagination: { next: 0 } })).toBe('0');
   expect(nextCursor({ ...numeric, more: 'more' }, { more: true, pagination: { next: 42 } })).toBe('42');
-  for (const next of [-1, 1.5, true, Number.MAX_SAFE_INTEGER + 1]) expect(nextCursor(numeric, { pagination: { next } })).toBeNull();
+  for (const next of [0, -1, 1.5, false, Number.MAX_SAFE_INTEGER + 1]) expect(nextCursor(numeric, { pagination: { next } })).toBeNull();
   const walked = await pageWalk(numeric, [{ pagination: { next: 1700000000000 } }, { pagination: { next: null } }]);
   expect(walked.urls).toEqual(['https://api.acme.test/items', 'https://api.acme.test/items?until=1700000000000']);
   const last = await pageWalk({ kind: 'last', next: 'id', send: { query: 'after' } }, [[{ id: 42 }], [{ id: -1 }]]);
@@ -693,4 +705,118 @@ test('hostile: a body path never writes to a prototype, and a value on the way t
       '/x', { method: 'POST', json }).next()).rejects.toMatchObject({ code: 'request_failed' });
     expect(none.calls).toEqual([]);
   }
+});
+
+/** An operation on `shape` with a first-page `filters` and an every-page `max` in `place`, walked through `client()` with
+ * `args`: each request's URL and body, what was yielded, and the error it ends on. */
+async function firstPageWalk(shape: Paging, place: 'query' | 'body', args: Record<string, unknown>, answers: readonly unknown[]) {
+  const entry = defineProvider({ id: 'firsts', name: 'Firsts', auth: [{ kind: 'key' }], http: { baseUrl: 'https://api.acme.test' }, paging: { list: shape },
+    operations: { 'items.list': { method: place === 'body' ? 'POST' : 'GET', kind: 'read', path: '/items', paging: 'list',
+      ...('list' in shape ? { records: shape.list } : {}), params: { filters: { in: place, type: 'unknown', firstPage: true }, max: { in: place, type: 'integer' } } } } });
+  const fake = fakeFetch([{ url: /https:/, respond: sequence(...answers.map(answer => () => Response.json(answer))) }]);
+  const seen: unknown[] = [];
+  let error: unknown;
+  try { for await (const item of client(entry, { token, fetch: fake.fetch }).items.list(args)) seen.push(item); } catch (caught) { error = caught; }
+  return { urls: fake.calls.map(call => call.url), bodies: fake.calls.map(call => call.body), seen, error };
+}
+
+test('firstPage: a query parameter goes on the first request only; every later one carries the next value and the rest', async () => {
+  const cursorShape = { kind: 'cursor', next: 'next', send: { query: 'page' } } as const;
+  const walked = await firstPageWalk(cursorShape, 'query', { filters: 'x:eq:1', max: 5 }, [{ next: 'P2' }, { next: 'P3' }, { next: null }]);
+  expect(walked.urls).toEqual(['https://api.acme.test/items?filters=x%3Aeq%3A1&max=5', 'https://api.acme.test/items?max=5&page=P2',
+    'https://api.acme.test/items?max=5&page=P3']);
+  // Not given, nothing changes.
+  const plain = await firstPageWalk(cursorShape, 'query', { max: 5 }, [{ next: 'P2' }, { next: null }]);
+  expect(plain.urls).toEqual(['https://api.acme.test/items?max=5', 'https://api.acme.test/items?max=5&page=P2']);
+});
+
+test('firstPage: a body parameter goes on the first request only; a body whose only parameter is first-page is the next value alone after', async () => {
+  const bodyCursor = { kind: 'cursor', next: 'next', send: { body: 'cursor' } } as const;
+  const walked = await firstPageWalk(bodyCursor, 'body', { filters: { after: '2026-01-01' }, max: 5 }, [{ next: 'C2' }, { next: null }]);
+  expect(walked.bodies).toEqual(['{"filters":{"after":"2026-01-01"},"max":5}', '{"max":5,"cursor":"C2"}']);
+  const entry = defineProvider({ id: 'firsts', name: 'Firsts', auth: [{ kind: 'key' }], http: { baseUrl: 'https://api.acme.test' }, paging: { list: bodyCursor },
+    operations: { 'items.list': { method: 'POST', kind: 'read', path: '/items', paging: 'list',
+      params: { filter: { in: 'body', type: 'unknown', firstPage: true } } } } });
+  const fake = fakeFetch([{ url: /https:/, respond: sequence(() => Response.json({ next: 'C2' }), () => Response.json({})) }]);
+  for await (const page of client(entry, { token, fetch: fake.fetch }).items.list({ filter: { a: 1 } })) expect(page).toBeTypeOf('object');
+  expect(fake.calls.map(call => call.body)).toEqual(['{"filter":{"a":1}}', '{"cursor":"C2"}']);
+});
+
+test('firstPage: on page, offset and last as on cursor; with `first`, the first request carries both', async () => {
+  for (const [shape, answers, second] of [
+    [{ kind: 'page', send: { query: 'page' }, list: 'data' }, [{ data: [1] }, { data: [] }], 'https://api.acme.test/items?max=5&page=2'],
+    [{ kind: 'offset', send: { query: 'offset' }, list: 'data' }, [{ data: [1] }, { data: [] }], 'https://api.acme.test/items?max=5&offset=1'],
+    [{ kind: 'last', next: 'id', send: { query: 'after' } }, [[{ id: 'a' }], []], 'https://api.acme.test/items?max=5&after=a'],
+  ] as const) {
+    const walked = await firstPageWalk(shape, 'query', { filters: 'f', max: 5 }, answers);
+    expect(walked.urls, shape.kind).toEqual(['https://api.acme.test/items?filters=f&max=5', second]);
+  }
+  const first = await firstPageWalk({ kind: 'page', send: { query: 'page' }, list: 'data', first: 1 }, 'query', { filters: 'f', max: 5 }, [{ data: [1] }, { data: [] }]);
+  expect(first.urls).toEqual(['https://api.acme.test/items?filters=f&max=5&page=1', 'https://api.acme.test/items?max=5&page=2']);
+});
+
+test('firstPage: an empty 204 on the first page is the whole walk; a raw paginate sends what it is given on every page', async () => {
+  const entry = defineProvider({ id: 'firsts', name: 'Firsts', auth: [{ kind: 'key' }], http: { baseUrl: 'https://api.acme.test' },
+    paging: { list: { kind: 'cursor', next: 'next', send: { query: 'page' } } },
+    operations: { 'items.list': { path: '/items', paging: 'list', noContent: 'null', result: { 'items?': ['string'] }, records: 'items',
+      params: { filters: { in: 'query', type: 'string', firstPage: true } } } } });
+  const fake = fakeFetch([{ url: /https:/, respond: () => new Response(null, { status: 204 }) }]);
+  const seen: unknown[] = [];
+  for await (const item of client(entry, { token, fetch: fake.fetch }).items.list({ filters: 'f' })) seen.push(item);
+  expect([seen, fake.calls.map(call => call.url)]).toEqual([[], ['https://api.acme.test/items?filters=f']]);
+  const raw = fakeFetch([{ url: /https:/, respond: sequence(() => Response.json({ next: 'P2' }), () => Response.json({})) }]);
+  for await (const page of client(entry, { token, fetch: raw.fetch }).paginate('list', '/items', { query: { filters: 'f' } })) expect(page).toBeTypeOf('object');
+  expect(raw.calls.map(call => call.url)).toEqual(['https://api.acme.test/items?filters=f', 'https://api.acme.test/items?filters=f&page=P2']);
+});
+
+test('firstPage: refused when built where no later page can leave it out, and beside a body cursor written inside it', () => {
+  const entry = (op: object, shape: object = { kind: 'cursor', next: 'next', send: { query: 'page' } }) => ({ id: 'firsts', name: 'Firsts',
+    auth: [{ kind: 'key' }], http: { baseUrl: 'https://api.acme.test' }, paging: { list: shape },
+    operations: { 'items.list': { method: 'POST', kind: 'read', path: '/items/{id}', ...op } } }) as unknown as Parameters<typeof client>[0];
+  const first = (place: string) => ({ params: { id: { in: 'path', type: 'string' }, f: { in: place, type: 'string', firstPage: true } } });
+  for (const op of [first('query'), { paging: 'list', ...first('header') }, { paging: 'list', ...first('form') },
+    { paging: 'list', params: { id: { in: 'path', type: 'string', firstPage: true } } }]) {
+    expect(() => client(entry(op), { token })).toThrow(new TypeError(`param_first_unplaced: items.list ${'f' in op.params ? 'f' : 'id'}`));
+  }
+  for (const shape of [{ kind: 'linkHeader' }, { kind: 'nextUrl', next: 'next' }]) {
+    expect(() => client(entry({ paging: 'list', ...first('query') }, shape), { token })).toThrow(new TypeError('param_first_unplaced: items.list f'));
+  }
+  const graphql = { id: 'firsts', name: 'Firsts', auth: [{ kind: 'key' }], http: { baseUrl: 'https://api.acme.test' },
+    paging: { list: { kind: 'cursor', next: 'next', send: { variables: 'after' } } },
+    operations: { 'items.list': { graphql: 'query { items { id } }', paging: 'list', params: { f: { in: 'variables', type: 'string', firstPage: true } } } } };
+  expect(() => client(graphql as unknown as Parameters<typeof client>[0], { token })).toThrow(new TypeError('param_first_unplaced: items.list f'));
+  // The walk writes its cursor inside `filter`: dropping `filter` would drop the cursor's holder.
+  expect(() => client(entry({ path: '/items', paging: 'list', params: { filter: { in: 'body', type: { 'after?': 'string' }, firstPage: true } } },
+    { kind: 'cursor', next: 'next', send: { body: 'filter.cursor' } }), { token })).toThrow(new TypeError('param_paged: items.list filter'));
+  expect(() => client(entry({ path: '/items', paging: 'list', params: { f: { in: 'query', type: 'string', firstPage: true } } }), { token })).not.toThrow();
+});
+
+test('a next value that is an object, a list or `true` is invalid_response, the page refused whole and nothing more asked; every end marker still ends', async () => {
+  const shape = { kind: 'cursor', next: 'next', send: { query: 'cursor' } } as const;
+  const walked = async (next: unknown) => {
+    const fake = fakeFetch([{ url: /https:/, respond: sequence(() => Response.json({ items: ['a'], ...(next === undefined ? {} : { next }) }), () => Response.json({ items: ['b'] })) }]);
+    const seen: unknown[] = [];
+    let error: unknown;
+    try { for await (const page of walk(createClient(acme, { token, fetch: fake.fetch }), shape, '/items')) seen.push(page); } catch (caught) { error = caught; }
+    return { urls: fake.calls.map(call => call.url), seen, error };
+  };
+  for (const next of [{}, [], true, { id: 'c2' }, ['c2']]) {
+    expect(await walked(next), JSON.stringify(next)).toEqual({ urls: ['https://api.acme.test/items'], seen: [], error: new ProviderHttpError('invalid_response', null) });
+  }
+  for (const next of [false, 0, -1, 1.5, 2 ** 53 + 1, '', null, undefined]) {
+    expect(await walked(next), String(next)).toEqual({ urls: ['https://api.acme.test/items'], seen: [{ items: ['a'], ...(next === undefined ? {} : { next }) }], error: undefined });
+  }
+  for (const [next, sent] of [['0', '0'], ['x', 'x'], [7, '7']] as const) {
+    expect((await walked(next)).urls).toEqual(['https://api.acme.test/items', `https://api.acme.test/items?cursor=${sent}`]);
+  }
+});
+
+test('with `more`, the order stays: a falsy one ends the walk first, a truthy one with an object is cursor_missing; `last` refuses an object; XML text is unchanged', () => {
+  const flagged = { kind: 'cursor', next: 'next', more: 'more', send: { query: 'cursor' } } as const;
+  expect(() => nextCursor(flagged, { more: true, next: {} })).toThrow(expect.objectContaining({ code: 'invalid_response', detail: 'cursor_missing' }));
+  expect(nextCursor(flagged, { more: false, next: {} })).toBeNull();
+  const last = { kind: 'last', next: 'c', send: { query: 'after' } } as const;
+  expect(() => nextCursor(last, [{ c: 'a' }, { c: {} }], { c: {} })).toThrow(new ProviderHttpError('invalid_response', null));
+  expect(nextCursor(last, [{ id: 'a' }], { id: 'a' })).toBeNull();
+  expect(nextCursor({ kind: 'cursor', next: 'Result.Next', send: { query: 'n' } }, { Result: { Next: 'tok' } })).toBe('tok');
 });

@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'vitest';
+import { identifyAccount } from './account.js';
 import { defineProvider, signInWith, type Entry, type Paging, type Webhook } from './catalogue.js';
 import { aircall } from './catalogue/aircall.js';
 import { aweber } from './catalogue/aweber.js';
@@ -43,6 +44,60 @@ describe('fakeProvider', () => {
     expect(await answer(await fetch('https://serpapi.com/account?api_key=k')))
       .toEqual({ status: 200, body: { account_id: 'kit-account', account_email: 'kit-name' } });
     expect(await answer(await fetch('https://serpapi.com/account?api_key=x'))).toEqual(unauthorized);
+  });
+
+  test('a GraphQL entry whose base ends in `/` is answered at the base as written, a typed host with a port and a prefix included', async () => {
+    const entry = defineProvider({ id: 'slashed', name: 'Slashed', auth: [{ kind: 'key' }], fields: [{ name: 'host', title: 'Host' }],
+      http: { baseUrl: 'https://{host}/graphql/', host: '*' }, identify: { request: { graphql: 'query { app { id } }' }, id: 'data.app.id' },
+      operations: { 'products.list': { graphql: 'query { products { id } }', result: { data: { products: [{ id: 'string' }] } } } } });
+    for (const host of ['shop.example.com', 'shop.example.com:8443/x']) {
+      const { fetch } = fakeFetch(fakeProvider(entry, { key: 'k', values: { host } }));
+      expect((await client(entry, { token: 'k', values: { host }, fetch }).products.list()).data.products).toHaveLength(1);
+      await expect(fetch(`https://${host}/graphql`, { method: 'POST', headers: { authorization: 'Bearer k', 'content-type': 'application/json' },
+        body: JSON.stringify({ query: 'query { products { id } }', variables: {} }) })).rejects.toThrow(/no route/u);
+    }
+  });
+
+  test('a named base whose path ends in `/` is answered at the base as written for every call with no path: a GraphQL and a REST operation, identify, a revoke', async () => {
+    const entry = defineProvider({ id: 'slashed', name: 'Slashed', auth: [{ kind: 'key' }],
+      http: { baseUrl: 'https://api.slashed.test/v1', bases: { admin: 'https://admin.slashed.test/v1/' } },
+      identify: { request: { base: 'admin' }, id: 'id' }, revoke: { request: { method: 'DELETE', base: 'admin' } },
+      operations: { 'products.list': { graphql: 'query { products { id } }', base: 'admin' }, 'items.put': { method: 'PUT', path: '', base: 'admin' } } });
+    const { fetch, calls } = fakeFetch(fakeProvider(entry, { key: 'k' }));
+    const api = client(entry, { token: 'k', fetch });
+    const answered = [];
+    for (const call of [() => identifyAccount(entry, { fetch, token: 'k' }), api.products.list, api.items.put, () => revokeGrant(entry, { accessToken: 'k', fetch })]) {
+      answered.push(await call().then(() => 'answered', (error: unknown) => String(error)));
+    }
+    expect(answered).toEqual(['answered', 'answered', 'answered', 'answered']);
+    expect(calls.map(call => `${call.method} ${call.url}`)).toEqual(['GET', 'POST', 'PUT', 'DELETE'].map(method => `${method} https://admin.slashed.test/v1/`));
+  });
+
+  test('a first-page parameter beside the next value is 400, as its provider refuses it: a walk that sends it again fails, the operation\'s walks to its end', async () => {
+    const entry = defineProvider({ id: 'firsts', name: 'Firsts', auth: [{ kind: 'key' }], http: { baseUrl: 'https://api.firsts.test' },
+      paging: { list: { kind: 'cursor', next: 'next', send: { query: 'page' } }, posted: { kind: 'cursor', next: 'next', send: { body: 'cursor' } } },
+      operations: { 'items.list': { path: '/items', paging: 'list', params: { filters: { in: 'query', type: 'string', firstPage: true } } },
+        'items.search': { method: 'POST', kind: 'read', path: '/search', paging: 'posted', params: { filter: { in: 'body', type: 'string', firstPage: true } } } } });
+    const { fetch } = fakeFetch(fakeProvider(entry, { key: 'k' }));
+    const get = async (query: string) => (await fetch(`https://api.firsts.test/items?${query}`, { headers: { authorization: 'Bearer k' } })).status;
+    const post = async (body: object) => (await fetch('https://api.firsts.test/search', { method: 'POST',
+      headers: { authorization: 'Bearer k', 'content-type': 'application/json' }, body: JSON.stringify(body) })).status;
+    expect([await get('filters=x'), await get('page=kit-cursor'), await get('filters=x&page=kit-cursor'),
+      await post({ filter: 'x' }), await post({ cursor: 'kit-cursor' }), await post({ filter: 'x', cursor: 'kit-cursor' })]).toEqual([200, 200, 400, 200, 200, 400]);
+    const api = client(entry, { token: 'k', fetch });
+    const pages = async (walk: AsyncIterable<unknown>) => { let count = 0; for await (const page of walk) if (page !== undefined) count += 1; return count; };
+    expect([await pages(api.items.list({ filters: 'x' })), await pages(api.items.search({ filter: 'x' }))]).toEqual([2, 2]);
+    await expect(pages(api.paginate('list', '/items', { query: { filters: 'x' } }))).rejects.toMatchObject({ code: 'request_failed' });
+  });
+
+  test('a first-page name is read as the exact key it is: a dotted one is never found in a nested object a later page keeps', async () => {
+    const entry = defineProvider({ id: 'dotted', name: 'Dotted', auth: [{ kind: 'key' }], http: { baseUrl: 'https://api.dotted.test' },
+      paging: { posted: { kind: 'cursor', next: 'next', send: { body: 'cursor' } } },
+      operations: { 'items.search': { method: 'POST', kind: 'read', path: '/search', paging: 'posted', params: { 'filter.type': { in: 'body', type: 'string', firstPage: true } } } } });
+    const { fetch } = fakeFetch(fakeProvider(entry, { key: 'k' }));
+    const post = async (body: object) => (await fetch('https://api.dotted.test/search', { method: 'POST',
+      headers: { authorization: 'Bearer k', 'content-type': 'application/json' }, body: JSON.stringify(body) })).status;
+    expect([await post({ filter: { type: 'x' }, cursor: 'kit-cursor' }), await post({ 'filter.type': 'x', cursor: 'kit-cursor' })]).toEqual([200, 400]);
   });
 
   test('a request declared `json` is answered only with a JSON object body, whatever its type names, else 400 (a form, none, a list, `null`): identify, an operation, one sharing identify\'s path, a revoke', async () => {
@@ -1653,6 +1708,7 @@ describe('fakeDelivery', () => {
     ['hmac, an ISO 8601 time in the body', { kind: 'hmac', header: 'x-sig', timestamp: { path: 'meta.sent', unit: 'iso8601', toleranceSeconds: 60 } }],
     ['hmac, a time in milliseconds in the body', { kind: 'hmac', header: 'x-sig', timestamp: { path: 'webhookTimestamp', unit: 'epochMs' } }],
     ['ed25519, a time in seconds in the body', { kind: 'ed25519', header: 'x-sig', timestamp: { path: 'sent' } }],
+    ['hmac, an HTTP-date header after the body', { kind: 'hmac', header: 'x-sig', signed: '{body}{timestamp}', timestamp: { header: 'x-ts', unit: 'httpDate' } }],
   ];
 
   test('a body timestamp is written at its path in its unit, over what the body holds there, before the body is signed', async () => {

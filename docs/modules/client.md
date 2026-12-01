@@ -33,9 +33,10 @@ const me = await api.json('/users/me');
   [catalogue](catalogue.md)), not when the client is built.
 - `baseUrl` replaces the entry's base, for a test server or another path or version on the provider's host: used as
   given, neither filled nor checked against `http.host`, but like every URL the library sends to it must parse and be
-  https with no username or password, and for an entry whose host is templated it must keep the filled base's origin
-  (`TypeError('base_host_refused: <entry id>')`, before the token is read). An operation the entry sends to a named
-  base of `http.bases` stays there.
+  https with no username or password, its path must not end in `//`, and for an entry whose host is templated it must
+  keep the filled base's origin (`TypeError('base_host_refused: <entry id>')`, before the token is read). A call with no
+  path (a GraphQL call, `json('')`) is sent to it as written, a trailing `/` kept, as on every base, a named one too. An
+  operation the entry sends to a named base of `http.bases` stays there.
 - `clientId`: the app's OAuth client id, for an entry whose sign-in is OAuth 2 and whose `http.headers` name
   `{clientId}` (Deel's `x-client-id`): the types require it there and refuse it on a key or token sign-in and on an
   OAuth 2 sign-in whose headers do not name it, and a client without it, or with a blank one, is `template_missing`
@@ -160,7 +161,7 @@ host and `TypeError('url_path_relative')` otherwise.
 - `request(path, options?)` answers `{ status, headers, data }` as it came, whatever the status.
 - `paginate(paging, path, options?)` yields each page's parsed answer, following the entry's paging shape of that name.
   A cursor or next link that comes back is `invalid_response` (`cursor_repeated`), so is a numbered, offset or last-record page whose
-  list has the same JSON text as the one before's or the first's (`page_repeated`), and one whose list is missing or no list, or whose `total` is missing, no non-negative whole number, or not yet reached at an empty page (`missing_fields`): an empty list ends it, and so does a page at which the pages or entries read reach the `total`. A next link, from a `Link` header or the body, may be a full URL or a path on the
+  list has the same JSON text as the one before's or the first's (`page_repeated`), and one whose list is missing or no list, or whose `total` is missing, no non-negative whole number, or not yet reached at an empty page (`missing_fields`): an empty list ends it, and so does a page at which the pages or entries read reach the `total`. On a walk without `more`, a next value that is an object, a list or `true` is `invalid_response` too, the page holding it refused whole; beside a falsy `more` it ends the walk, and beside a truthy one it is `cursor_missing`. A next link, from a `Link` header or the body, may be a full URL or a path on the
   base's origin (Shortcut's search answers a path and query string); one outside the base's origin, path or
   `pathPrefix` is `invalid_response` (`next_link_foreign`), and nothing is sent to it.
 
@@ -253,9 +254,10 @@ to no list in the `result` (`records_unshaped: <id>`), an operation on a `page`,
 not the shape's `list`, or on `last` a `key?` records list (`records_unpaged: <id>`), a GraphQL operation on a shape whose `send` is not `variables`, or
 an operation with a path on one whose `send` is (`paging_unplaced: <id>`), and a parameter (or a literal query in its path) in the place its
 paging shape's `send` writes, which the walk sends itself (for a body path, a body parameter named its first segment
-whose type declares the rest or is no object), or a body cursor beside a form parameter, whose JSON would
-replace the form from the second page (`param_paged: <id> <name>`). A wrong value throws when the call is made,
-before anything is sent.
+whose type declares the rest, is no object or is `firstPage`), or a body cursor beside a form parameter, whose JSON would
+replace the form from the second page (`param_paged: <id> <name>`), and a `firstPage` parameter anywhere but a `query` or
+`body` one of an operation paged on a shape that writes its next value (`param_first_unplaced: <id> <name>`). A
+wrong value throws when the call is made, before anything is sent.
 
 An app's own entry declares operations the same way:
 

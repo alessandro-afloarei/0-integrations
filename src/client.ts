@@ -4,7 +4,7 @@ import { appKeyOf, callBase, callRequest, createClient, defaultFetch, type CallO
 import { classify, emptyAnswers, responseJson } from './http-response.js';
 import { walk } from './paging.js';
 import { parseAnswer, parseEntries } from './parse.js';
-import { argumentShape, bytesPlaced, clashing, fill, headPlaced, isLiteral, isRead, jsonPlaced, linkPlaced, listOf, multipartPlaced, optionalRecords, pagedParam, pagedRecords, pagingPlaced, placed, placeholders, readPath, readValues, shapeAt, textOf } from './rules.js';
+import { argumentShape, bytesPlaced, clashing, fill, firstPagePlaced, headPlaced, isLiteral, isRead, jsonPlaced, linkPlaced, listOf, multipartPlaced, optionalRecords, pagedParam, pagedRecords, pagingPlaced, placed, placeholders, readPath, readValues, shapeAt } from './rules.js';
 
 export type { ProviderResponse, RequestOptions };
 export { guardedFetch } from './guard.js';
@@ -180,7 +180,10 @@ export function client<const E extends Entry>(entry: E, options: ClientOptions &
   for (const [id, op] of operations) {
     bases.set(id, callBase(entry, op).baseUrl);
     if (!headPlaced(op)) refuse(`head_unplaced: ${id}`);
-    for (const [name, param] of Object.entries(op.params ?? {})) if (!placed(entry, op, name, param)) refuse(`param_unplaced: ${id} ${name}`);
+    for (const [name, param] of Object.entries(op.params ?? {})) {
+      if (!placed(entry, op, name, param)) refuse(`param_unplaced: ${id} ${name}`);
+      if (!firstPagePlaced(entry, op, param)) refuse(`param_first_unplaced: ${id} ${name}`);
+    }
     if (!jsonPlaced(op)) refuse(`json_unplaced: ${id}`);
     if (!bytesPlaced(op)) refuse(`bytes_unplaced: ${id}`);
     if (!linkPlaced(op)) refuse(`link_unplaced: ${id}`);
@@ -243,17 +246,16 @@ export function client<const E extends Entry>(entry: E, options: ClientOptions &
     const list = records === undefined ? result : result === undefined ? ['unknown'] as const : shapeAt(result, records);
     const item = Array.isArray(list) ? (list as readonly [Shape])[0] : records === undefined ? undefined : refuse(`records_unshaped: ${id}`);
     const counted = (shape.kind === 'page' || shape.kind === 'offset') && shape.total !== undefined;
+    const firstNames = Object.keys(op.params ?? {}).filter(name => op.params?.[name]?.firstPage);
     // Each page's records, a bad one skipped and reported; with none, each page's whole answer.
     return async function* (args: Given = {}, { signal, onSkipped }: Pick<RequestOptions, 'signal'> & Paged = {}) {
-      for await (const answer of walk(on, shape, ...operationRequest(id, op, args, signal, signed), op.noContent && entry)) {
+      for await (const answer of walk(on, shape, ...operationRequest(id, op, args, signal, signed), op.noContent && entry, firstNames)) {
         if (item === undefined) { yield result === undefined ? answer : parseAnswer(schemaOf(result, xml), answer); continue; }
         const read = records === undefined ? answer : readPath(answer, records);
         const found = xml && (read !== undefined || holder === undefined) ? [read ?? []].flat() : read; // XML's records: none, one or several
         // An empty page the walk ended on, or, on a walk an empty list never ends, a `key?` list left out beside its holder
-        // and, on a cursor walk, a next value that is none, blank or text (a link walk's link is its reader's to refuse).
-        const next = shape.kind === 'cursor' ? readPath(answer, shape.next) : undefined;
-        if ((found === undefined || found === null) && (counted || (holder !== undefined && shaped({}, holder.reduce<unknown>((value, key) => readPath(value, key), answer), xml) !== INVALID
-          && (textOf(next) !== null || [undefined, null, ''].includes(next as string))))) continue;
+        // (the walk has read the page's next value, or refused it).
+        if ((found === undefined || found === null) && (counted || (holder !== undefined && shaped({}, holder.reduce<unknown>((value, key) => readPath(value, key), answer), xml) !== INVALID))) continue;
         if (!Array.isArray(found)) throw new ProviderHttpError('invalid_response', null);
         const page = parseEntries(schemaOf(item, xml), found);
         if (page.skipped.length > 0) onSkipped?.(page.skipped);

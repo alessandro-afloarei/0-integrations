@@ -69,6 +69,17 @@ test('lists mail newest first after a time without drafts, and reads a conversat
   await expect(mail.messages({ after: '2026-11-06' })).rejects.toThrow('date_invalid');
 });
 
+test('a meeting link the URL parser refuses, read once URL.canParse runs hot, is kept with no provider read from it', async () => {
+  // Hot, Node 22's `URL.canParse` may accept a one-byte string the parser then refuses with an error whose `input` is it.
+  for (let n = 0; n < 200_000; n++) { URL.canParse(`https://warm.test/${String(n)}`); URL.canParse(`/${String(n)}`, 'https://warm.test/'); }
+  const joinUrl = Buffer.from('https://秘密.zoom.us/j/1', 'utf8').toString('latin1');
+  const event = { id: 'e1', createdDateTime: '2026-11-01T08:00:00Z', lastModifiedDateTime: '2026-11-02T08:00:00Z', isCancelled: false, isAllDay: false,
+    sensitivity: 'normal', start: { dateTime: '2026-11-09T14:00:00.0000000', timeZone: 'UTC' }, end: { dateTime: '2026-11-09T14:30:00.0000000', timeZone: 'UTC' }, organizer: { emailAddress: { address: 'rui@northstar.test' } }, onlineMeeting: { joinUrl } };
+  const page = await reader(graph({ '/me/calendars/cal-1/calendarView': [{ value: [event] }] }).fetch)
+    .events('cal-1', { start: '2026-11-01T00:00:00Z', end: '2026-12-01T00:00:00Z' });
+  expect(page.items[0]?.conference).toEqual({ provider: 'unknown', url: joinUrl });
+});
+
 test("reads events in UTC with their offset, refuses another zone, and adds the member's own answer", async () => {
   const time = (dateTime: string, timeZone = 'UTC') => ({ dateTime, timeZone });
   const base = { createdDateTime: '2026-11-01T08:00:00Z', lastModifiedDateTime: '2026-11-02T08:00:00.1234567Z', subject: 'Renewal',
