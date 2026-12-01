@@ -1632,6 +1632,24 @@ describe('a linked download reads its link from the answer and fetches it bare, 
     expect([w.reads.token, http.calls.length, http.calls.every(sent => sent.url.startsWith('https://api.keyed.test/'))]).toEqual([1, 6, true]);
   });
 
+  it.each([['`ok: false`', { path: 'ok', equals: false }, { ok: false, error: { code: 'quota' }, s3_file: LINK }],
+    ['an `errors` list', { path: 'errors.0' }, { errors: [{ code: 'quota' }], s3_file: LINK }]] as const)(
+    "hostile: a 2xx the entry's error rules read as failed (%s) is that failure, its link never read or fetched: one token read and one request", async (_what, failed, answer) => {
+      const failing = defineProvider({ ...keyed, errors: { detail: ['error.code', 'errors.0.code'], failed }, operations: { 'assets.download': download } });
+      const w = world(answer);
+      const error = await call(w, failing).catch((caught: unknown) => caught);
+      expect(error).toMatchObject({ status: 200, detail: 'quota' });
+      expect([w.reads.token, w.http.calls.length, carried(error).includes('files.cdn.test')]).toEqual([1, 1, false]);
+    });
+
+  it("a linked download declared on a POST that reads fetches its link as a bodiless GET, even on the base's own origin: one token read and two requests", async () => {
+    const posted = defineProvider({ ...keyed, operations: { 'assets.download': { ...download, method: 'POST', kind: 'read' } } });
+    const w = world({ s3_file: 'https://api.keyed.test/files/f.bin?sig=1' });
+    await expect((await call(w, posted)).text()).resolves.toBe('the bytes');
+    expect([w.reads.token, w.http.calls.map(sent => [sent.method, sent.url]), w.http.calls[1]?.body])
+      .toEqual([1, [['POST', 'https://api.keyed.test/media/a1/download'], ['GET', 'https://api.keyed.test/files/f.bin?sig=1']], '']);
+  });
+
   it("an error the provider answers to the call is classified as any call's, its token renewed on a 401: two token reads, two requests, the link never fetched", async () => {
     const w = world({});
     const http = fakeFetch([{ url: /./u, respond: () => Response.json({ code: 'nope' }, { status: 401 }) }]);
