@@ -1,7 +1,7 @@
 # Providers
 
-Generated from `src/catalogue/` by `pnpm providers`: do not edit. 343 providers: 343 declared, 0 recorded;
-1866 typed operations; webhooks: basic 9, ed25519 1, hmac 108, standard 15, token 16. What waits is in the [waiting list](waiting-list.md).
+Generated from `src/catalogue/` by `pnpm providers`: do not edit. 344 providers: 344 declared, 0 recorded;
+1871 typed operations; webhooks: basic 9, ed25519 1, hmac 108, standard 15, token 16. What waits is in the [waiting list](waiting-list.md).
 
 | Provider | Categories | Sign-in | Operations | Webhook | Tier |
 |---|---|---|---|---|---|
@@ -248,6 +248,7 @@ Generated from `src/catalogue/` by `pnpm providers`: do not edit. 343 providers:
 | [Ramp](https://docs.ramp.com/llms-guides/authorization.txt) | finance | OAuth 2, token | accounts.list, accounts.get, transactions.list, transactions.get, cards.list, users.list, vendors.list, vendors.get, vendors.create | hmac | declared |
 | [Razorpay](https://razorpay.com/docs/api/authentication) | finance | OAuth 2, key | customers.list, customers.get, invoices.list, invoices.get, payments.list, payments.get, subscriptions.list, subscriptions.get, plans.list | hmac | declared |
 | [Re:amaze](https://www.reamaze.com/api) | support | key | conversations.list, conversations.get, conversations.create, conversations.update, messages.list, messages.create, contacts.list | — | declared |
+| [Rebrandly](https://developers.rebrandly.com/docs/api-key-authentication.md) | marketing | key | workspaces.list, links.list, links.get, links.create, domains.list | — | declared |
 | [Recall.ai](https://docs.recall.ai/reference/authentication) | meetings | key | recordings.list, recordings.get, transcripts.get | standard | declared |
 | [Recharge](https://developer.rechargepayments.com/v2/authentication) | ecommerce | key | customers.list, customers.get, orders.list, orders.get, subscriptions.list, subscriptions.get, products.list, products.get | hmac | declared |
 | [Recruitee](https://docs.recruitee.com/reference/getting-started) | hr | key | offers.list, offers.get, candidates.list, candidates.get, candidates.create, placements.list, stages.list | hmac | declared |
