@@ -7,9 +7,11 @@ import { expect, inject } from 'vitest';
 import type { Entry, Operation, Shape } from '0-integrations/catalogue';
 import { integrations, type Delivery, type IntegrationsConfig, type Owner } from '0-integrations/handler';
 import { postgresKeys, postgresStore } from '0-integrations/postgres';
+import { redisKeys } from '0-integrations/redis';
 import { kitValues, memoryKeys, memoryStore, type RecordedCall } from '0-integrations/testing';
 import { keySource } from '0-integrations/vault';
 import { referenceApp } from '../../examples/reference-app/app.js';
+import { openRedis, REDIS_URL } from './redis.js';
 import { loopbackFetch, type World } from './world.js';
 
 export const GOOD_KEY = 'kit-good-key';
@@ -37,17 +39,21 @@ function storage() {
  * its person of a tenant of its own and its keys under a prefix of its own, so apps sharing a database never meet,
  * calling the providers through the world; `values`, the values each OAuth 2 client is registered for, when not only the
  * kit's host typed whole (every other value the person gives at the start); `appKey`, the app's own key, when not the
- * kit's; `onDelivery`, run after a delivery is recorded. */
+ * kit's; `onDelivery`, run after a delivery is recorded; `keysOnRedis`, its keys on the run's Redis when it has one. */
 export async function openApp(world: World, entries: readonly Entry[], options: { webhookSecrets?: Readonly<Record<string, string>>;
-  values?: Readonly<Record<string, string>>; appKey?: string; onDelivery?: (delivery: Delivery) => Promise<void> } = {}) {
-  const { webhookSecrets = {}, values, appKey = KIT_APP_KEY, onDelivery } = options;
+  values?: Readonly<Record<string, string>>; appKey?: string; onDelivery?: (delivery: Delivery) => Promise<void>; keysOnRedis?: boolean } = {}) {
+  const { webhookSecrets = {}, values, appKey = KIT_APP_KEY, onDelivery, keysOnRedis = false } = options;
   // Each OAuth 2 entry's client, registered on the kit's host where the host is typed whole: a person never gives that one.
   const oauth = Object.fromEntries(entries.filter(entry => entry.auth[0].kind === 'oauth2')
     .map(entry => [entry.id, { client: OAUTH_CLIENT, values: values ?? (entry.http.host === '*' ? kitValues(entry) : {}) }]));
   // Each entry whose templates name the app's own key (a header, a token request's body) is given the kit's.
   const appKeys = Object.fromEntries(entries.filter(entry => [...Object.values(entry.http.headers ?? {}),
     ...entry.auth.flatMap(auth => (auth.kind === 'token' ? Object.values(auth.request.body) : []))].some(template => template.includes('{appKey}'))).map(entry => [entry.id, appKey]));
-  const { store, keys, end } = storage();
+  const { store, keys: own, end: endOwn } = storage();
+  // With `keysOnRedis` and a run's Redis (e2e/support/redis.ts), the keys are there instead, on a connection of the app's own.
+  const redis = keysOnRedis && REDIS_URL !== '' ? openRedis(REDIS_URL) : undefined;
+  const keys = redis ? redisKeys(redis.command) : own;
+  const end = async () => { await Promise.all([endOwn(), redis?.close()]); };
   const owner: Owner = { tenantId: `kit-tenant-${randomUUID()}`, ownerId: 'kit-owner' };
   const prefix = `${randomUUID()}:`;
   // What the app did, as the suite reads it: each key added with its value, each delivery, each failed revoke, each error

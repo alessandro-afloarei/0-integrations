@@ -36,8 +36,10 @@ afterEach(async () => {
     }
   } finally { await Promise.all([world.close(), ...apps.splice(0).map(app => app.close())]); }
 });
-const open = async (...args: Parameters<typeof openApp> extends [World, ...infer R] ? R : never) => {
-  const app = await openApp(world, ...args);
+// Every app here keeps its keys on the run's Redis when it has one: the handler's own flow (a connect, a replayed callback,
+// a delivery seen once, refreshes under the lock) on the Redis adapter, its store on Postgres or memory as the sweep's.
+const open = async (...[entries, options]: Parameters<typeof openApp> extends [World, ...infer R] ? R : never) => {
+  const app = await openApp(world, entries, { ...options, keysOnRedis: true });
   apps.push(app);
   return app;
 };

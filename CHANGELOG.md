@@ -10,6 +10,11 @@ Nothing here is released yet.
   `returning` rows; expiry is the database's clock; the refresh lock is `lockFrom(postgresKeys(query))`, a lease row,
   never an advisory lock. The tables ship as `0-integrations/postgres.sql`, in a schema of their own, `integrations`,
   for the app's own migration tool to apply (applying it again changes nothing). See [postgres](docs/modules/postgres.md).
+- New: `0-integrations/redis`. `redisKeys(command)` is the handler's `Keys` on Redis, through the app's own client passed
+  as one function, `Command` (one line for `ioredis` or `redis`): no client or dependency of the library's. An add is
+  one `SET … NX EX`, a take one script that reads and deletes in one step; expiry is the server's clock; every key is
+  under `integrations:`; a reply of another type is thrown as `redis_reply_unexpected`. Redis 2.6.12 or later.
+  Connections stay on Postgres. See [redis](docs/modules/redis.md).
 - New: `0-integrations/handler`. `integrations(config)` gives an app one Web handler, mounted once at its `baseUrl`, for
   the OAuth 2 start and callback, the key and token connect, webhooks, and a person's connections listed and deleted,
   with `open(entry, connectionId, owner)`, a typed client of a kept connection for its owner (a `token` entry's token
