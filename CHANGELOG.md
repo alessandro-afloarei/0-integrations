@@ -4,6 +4,12 @@
 
 Nothing here is released yet.
 
+- New: `0-integrations/postgres`. `postgresStore(query)` and `postgresKeys(query)` are the handler's `ConnectionStore`
+  and `Keys` on Postgres, through the app's own client passed as one function, `Query` (one line for `pg` or
+  `postgres`): no driver, pool or dependency of the library's. Each method is one statement, every write answered by its
+  `returning` rows; expiry is the database's clock; the refresh lock is `lockFrom(postgresKeys(query))`, a lease row,
+  never an advisory lock. The tables ship as `0-integrations/postgres.sql`, in a schema of their own, `integrations`,
+  for the app's own migration tool to apply (applying it again changes nothing). See [postgres](docs/modules/postgres.md).
 - New: `0-integrations/handler`. `integrations(config)` gives an app one Web handler, mounted once at its `baseUrl`, for
   the OAuth 2 start and callback, the key and token connect, webhooks, and a person's connections listed and deleted,
   with `open(entry, connectionId, owner)`, a typed client of a kept connection for its owner (a `token` entry's token

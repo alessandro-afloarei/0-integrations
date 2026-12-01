@@ -9,16 +9,20 @@ webhook check beneath it use Node's `crypto`.
 ## Quickstart
 
 ```ts
+import postgres from 'postgres'; // or pg: one line either way
 import { linear } from '0-integrations/catalogue/linear';
 import { integrations } from '0-integrations/handler';
-import { memoryKeys, memoryStore } from '0-integrations/testing';
+import { postgresKeys, postgresStore, type Query } from '0-integrations/postgres';
 import { keySource } from '0-integrations/vault';
+
+const sql = postgres(env.DATABASE_URL);
+const query: Query = (text, params) => sql.unsafe(text, params);
 
 export const app = integrations({
   entries: [linear],
   baseUrl: 'https://app.example.com/api/integrations', // where the handler is mounted
-  store: memoryStore(), // in memory, for a first try: your own store in production
-  keys: memoryKeys(),
+  store: postgresStore(query), // the tables of 0-integrations/postgres.sql, applied by your migrations
+  keys: postgresKeys(query),
   keySource: keySource({ 1: process.env.INTEGRATIONS_KEK_1 }), // 32 bytes as base64: openssl rand -base64 32
   oauth: { linear: { client: { clientId: env.LINEAR_CLIENT_ID, clientSecret: env.LINEAR_CLIENT_SECRET } } },
   user: request => session(request), // your own sign-in: { tenantId, ownerId }, or null
@@ -282,10 +286,11 @@ Mount it with `createServer(bridge('https://app.example.com', app.handler, repor
 
 ## Your own store
 
-The handler keeps connections in a `ConnectionStore` and short-lived keys in `Keys`. `testing`'s `memoryStore()` and
-`memoryKeys()` live in one process's memory, for tests and a first try. For production, implement `ConnectionStore`
-([vault](vault.md)) and `Keys` ([credentials](credentials.md)) on your database, and run `checkConnectionStore(store)`
-and `checkKeys(keys)` against them ([testing](testing.md)). The library contains no database or Redis client.
+The handler keeps connections in a `ConnectionStore` and short-lived keys in `Keys`. On Postgres, `postgresStore(query)`
+and `postgresKeys(query)` are both, through your own client ([postgres](postgres.md)). `testing`'s `memoryStore()` and
+`memoryKeys()` live in one process's memory, for tests and a first try. On another database, implement `ConnectionStore`
+([vault](vault.md)) and `Keys` ([credentials](credentials.md)), and run `checkConnectionStore(store)` and
+`checkKeys(keys)` against them ([testing](testing.md)). The library contains no database driver.
 
 ## What the app still owns
 
@@ -303,4 +308,4 @@ and `checkKeys(keys)` against them ([testing](testing.md)). The library contains
 - One OAuth client per entry id, so one server per entry whose host is typed whole: an app connects one self-hosted
   GitLab, not each person's own.
 - A reconnect keeps the account's first name.
-- The stores in `testing` are in memory, for tests. Database adapters come next.
+- The shipped stores are Postgres's and, for tests, memory's. A Redis `Keys` comes next.
