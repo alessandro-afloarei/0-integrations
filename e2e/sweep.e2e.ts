@@ -247,6 +247,7 @@ describe.each(signIns)('$label', ({ entry, kind, first, one, label }) => {
     });
   }
 
+  const called = new Map<string, number>(); // each operation's own requests, as its call above sent them
   for (const [id, op] of operations) {
     test(`calls ${id}${op.paging === undefined ? '' : ', walking two pages to the end'}`, async () => {
       const before = world.seen.length;
@@ -257,6 +258,7 @@ describe.each(signIns)('$label', ({ entry, kind, first, one, label }) => {
       // download's hop to another origin is no request of its own).
       const own = world.seen.slice(before).filter(asked => !credential(asked) && sentFor(op)(asked) && origins.has(new URL(asked.url).origin)).length;
       expect(op.paging === undefined ? own === 1 : own >= 2).toBe(true);
+      called.set(id, own);
       if (Object.values(op.params ?? {}).some(param => param.type === 'bytes')) held = KIT_FILE;
       // What the fake derived from the entry answers at each path of the result; a paged call, page one's records then
       // page two's; a download, the bytes its object holds.
@@ -264,33 +266,25 @@ describe.each(signIns)('$label', ({ entry, kind, first, one, label }) => {
     });
   }
 
-  // Each paged operation read page by page through `walk` in a client a job opens, each page's `next` stored as a sync
-  // stores it; then, as after a crash once the first page was handled, read on in a new client from the value stored.
-  /** A walk's pages as stored (JSON) and the operation's own requests it sent. */
-  const walked = async (id: string, op: Operation, from: unknown = null) => {
-    const before = world.seen.length;
-    const pages: { records: unknown[]; next: unknown }[] = [];
-    const api = await app.jobs.open(one, connection, KIT_OWNER);
-    for await (const page of api?.walk(id, sampleArgs(op) as Record<string, never>, { from: from as null }) ?? []) {
-      pages.push(JSON.parse(JSON.stringify(page)) as { records: unknown[]; next: unknown });
-    }
-    return { pages, sent: world.seen.slice(before).filter(asked => !credential(asked) && sentFor(op)(asked) && origins.has(new URL(asked.url).origin)).length };
-  };
-  const wholeWalks = new Map<string, Awaited<ReturnType<typeof walked>>>();
+  // Each paged operation read through `walk` as a run whose budget ends after one page, its `next` stored as JSON; then
+  // read on from the value stored, as the next run does: every record once, the first page never asked for again.
   for (const [id, op] of operations.filter(([, op]) => op.paging !== undefined)) {
-    test(`walks ${id} page by page, each page naming the value that reads on after it`, async () => {
-      const whole = await walked(id, op);
-      wholeWalks.set(id, whole);
-      expect(whole.pages.map(page => page.next === null)).toEqual(whole.pages.map((_page, at) => at === whole.pages.length - 1));
-      expect(whole.pages.flatMap(page => page.records)).toEqual(answerLike(op));
-    });
-    test(`resumes ${id} in a new client from the value stored after its first page, never from the start again`, async () => {
-      const whole = wholeWalks.get(id) ?? await walked(id, op);
-      const [first] = whole.pages;
-      const rest = await walked(id, op, first?.next);
-      // Every record at least once, and the same records at the end; the first page is never asked for again.
-      expect([...first?.records ?? [], ...rest.pages.flatMap(page => page.records)]).toEqual(whole.pages.flatMap(page => page.records));
-      expect(rest.sent).toBe(whole.sent - 1);
+    test(`walks ${id} one page, then resumes it from the value stored, never from the start again`, async () => {
+      const api = await app.jobs.open(one, connection, KIT_OWNER);
+      const pages: { records: unknown[]; next: unknown }[] = [];
+      const read = async (from: unknown, budget: number) => {
+        const before = world.seen.length;
+        for await (const page of api?.walk(id, sampleArgs(op) as Record<string, never>, { from: from as null }) ?? []) {
+          pages.push(JSON.parse(JSON.stringify(page)) as { records: unknown[]; next: unknown });
+          if (pages.length >= budget) break;
+        }
+        return world.seen.slice(before).filter(asked => !credential(asked) && sentFor(op)(asked) && origins.has(new URL(asked.url).origin)).length;
+      };
+      const first = await read(null, 1);
+      const rest = await read(pages[0]?.next, Infinity);
+      expect(pages.map(page => page.next === null)).toEqual(pages.map((_page, at) => at === pages.length - 1));
+      expect(pages.flatMap(page => page.records)).toEqual(answerLike(op));
+      expect([first, rest, pages.length]).toEqual([1, (called.get(id) ?? Number.NaN) - 1, called.get(id)]);
     });
   }
 
