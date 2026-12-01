@@ -160,7 +160,7 @@ Generated from `src/catalogue/` by `pnpm providers`: do not edit. 340 providers:
 | [ImageKit](https://imagekit.io/docs/api-overview) | storage | key | files.list, files.get, versions.list, usage.get, folders.create | — | declared |
 | [imgix](https://docs.imgix.com/en-US/apis/management/overview) | storage | key | assets.list, assets.get | — | declared |
 | [incident.io](https://docs.incident.io/api-reference/introduction) | monitoring | key | incidents.list, incidents.get, incidents.create, incidents.update, severities.list | — | declared |
-| [Insightly](https://api.insightly.com/v3.1/Help) | crm | key | contacts.list, contacts.search, contacts.get, contacts.create, contacts.update, organisations.list, opportunities.list | — | declared |
+| [Insightly](https://support.insight.ly/hc/en-us/articles/204061444-Working-with-the-Insightly-Web-API) | crm | key | contacts.list, contacts.search, contacts.get, contacts.create, contacts.update, organisations.list, opportunities.list | — | declared |
 | [Instantly](https://developer.instantly.ai/getting-started/authorization) | sales | key | campaigns.list, leads.list, leads.get, leads.create, leads.update | — | declared |
 | [Intercom](https://developers.intercom.com/docs/references/rest-api/api.intercom.io/admins/identifyadmin) | support | OAuth 2, key | conversations.list, conversations.search, conversations.get, conversations.update, replies.create, contacts.list | hmac | declared |
 | [Invoice Ninja](https://api-docs.invoicing.co/) | finance | key | clients.list, clients.get, clients.create, invoices.list, invoices.get, products.list, taxRates.list, expenses.list, expenses.get | — | declared |

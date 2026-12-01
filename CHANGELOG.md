@@ -15,6 +15,17 @@ Nothing here is released yet.
   `more` fails it (`cursor_missing`); it was sent as `0`.
 - New: `firstPage` on a paged operation's query or body parameter: the walk sends it on its first request only (a
   filter a provider refuses beside its cursor). BILL's lists take their filters and sort.
+- BILL's invoices, chart of accounts, bills and items lists, Anrok's `transactions.list`, Recharge's customers, orders,
+  subscriptions and products lists, Squarespace's `orders.list` and Yotpo's orders, customers and products lists take
+  their filters on the first page only, as each page refuses them beside its cursor.
+- Saleor reads products, orders, customers and warehouses; `products.list` and `products.get` take an optional
+  `channel`. A 200 carrying GraphQL `errors` is a failure, and one coded `PermissionDenied` is `rejected`.
+- Cloudinary: a 420 is `rate_limited`, carrying its stated reset; a read waits for a reset within the minute and is
+  retried once. Its reads are now also retried once after a 408, 429, 500, 502, 503 or 504, or a network failure.
+- Klaviyo verifies its system webhook (`Klaviyo-Signature`, over the body then the HTTP-date `Klaviyo-Timestamp`);
+  each event's `external_id` is read with `eventIds()`.
+- Fixed: the Google and Microsoft calendar modules keep an event whose meeting link the URL parser refuses, with no
+  provider read from it (`provider: 'unknown'`); such a link failed the whole events page.
 - New entries: 18 providers, each with the operations of its category's template the engine can say (what waits is
   in the waiting list): sales (smartlead, snovio, woodpecker), crm (streak), mail (mailgun, sparkpost), calendar
   (cronofy, oncehub), meetings (gong, grain, jiminny, tldv), support (drift, gladly, kustomer, userlike), docs
@@ -272,8 +283,7 @@ Nothing here is released yet.
 - New: `json: true` sends `{}` on a declared request with no body parameter (identify, a request revoke, an
   operation).
 - New entries: Anrok (finance): customers (list, get, create), transactions (list, get), products and product tax
-  categories. Every request is a POST with a JSON body, `{}` where none is named. `transactions.list` takes no filter
-  (its page refuses a cursor beside one), so it walks every transaction.
+  categories. Every request is a POST with a JSON body, `{}` where none is named.
 - Unthread's and Ortto's identify send `{}` as their JSON body, as their pages give that request a JSON object body.
   Nothing an app calls or reads changes.
 - Constant Contact retries a read's 429 once, after its `Retry-After`, else a second (one past the engine's 60-second
