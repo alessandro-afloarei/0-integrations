@@ -1,7 +1,7 @@
 # Providers
 
-Generated from `src/catalogue/` by `pnpm providers`: do not edit. 351 providers: 351 declared, 0 recorded;
-1900 typed operations; webhooks: basic 9, ed25519 1, hmac 109, standard 15, token 19. What waits is in the [waiting list](waiting-list.md).
+Generated from `src/catalogue/` by `pnpm providers`: do not edit. 353 providers: 353 declared, 0 recorded;
+1910 typed operations; webhooks: basic 9, ed25519 1, hmac 110, standard 15, token 19. What waits is in the [waiting list](waiting-list.md).
 
 | Provider | Categories | Sign-in | Operations | Webhook | Tier |
 |---|---|---|---|---|---|
@@ -56,6 +56,7 @@ Generated from `src/catalogue/` by `pnpm providers`: do not edit. 351 providers:
 | [Calendly](https://developer.calendly.com/docs/authentication/creating-an-oauth-app) | calendar | OAuth 2, key | eventTypes.list, scheduledEvents.list, scheduledEvents.get, invitees.create | hmac | declared |
 | [Campaign Monitor](https://www.campaignmonitor.com/api/v3-3/getting-started/) | marketing | OAuth 2, key | lists.list, subscribers.list, subscribers.get, subscribers.create, subscribers.update, campaigns.list, campaigns.create | — | declared |
 | [Capsule](https://developer.capsulecrm.com/v2/overview/authentication) | crm | OAuth 2, key | parties.list, parties.get, parties.create, parties.update, parties.search, opportunities.list | — | declared |
+| [Certn](https://centric-api-docs.certn.co/reference/authentication.md) | hr | key | cases.list, cases.get | hmac | declared |
 | [Chargebee](https://apidocs.chargebee.com/docs/api/auth) | finance | key | customers.list, customers.get, customers.create, invoices.list, invoices.get, transactions.list, transactions.get, subscriptions.list, subscriptions.get, items.list | basic | declared |
 | [ChargeOver](https://developer.chargeover.com/docs/api-information/authentication/curl/) | finance | key | customers.list, customers.get, customers.create, invoices.list, invoices.get, transactions.list, transactions.get, subscriptions.list, subscriptions.get, items.list | token | declared |
 | [ChartMogul](https://dev.chartmogul.com/docs/authentication) | finance | key | customers.list, customers.get, customers.create, invoices.list, invoices.get, transactions.get, subscriptions.list, plans.list | — | declared |
@@ -181,6 +182,7 @@ Generated from `src/catalogue/` by `pnpm providers`: do not edit. 351 providers:
 | [Krisp](https://meeting-api-docs.krisp.ai/reference/get_me) | meetings | key | meetings.list, meetings.get | token | declared |
 | [Kustomer](https://developer.kustomer.com/docs/get-started/api-keys-and-roles) | support | key | conversations.list, conversations.get, conversations.create, conversations.update, messages.list, notes.create, customers.list | hmac | declared |
 | [Lago](https://getlago.com/docs/auth) | finance | key | customers.list, customers.get, customers.create, invoices.list, invoices.get, payments.list, payments.get, subscriptions.list, subscriptions.get, plans.list | standard | declared |
+| [Lattice](https://developers.lattice.com/docs/authentication-1.md) | hr | key | users.list, users.get, departments.list, reviewCycles.list, reviews.list, goals.list, goals.get, feedbacks.list | — | declared |
 | [Leadfeeder (formerly Dealfront)](https://docs.leadfeeder.com/api/public/authentication-354547m0) | sales | key | contacts.search, contacts.get, companies.search, companies.get | — | declared |
 | [LeadIQ](https://leadiqhelp.zendesk.com/hc/en-us/articles/29375289152795-LeadIQ-Public-API-Guide) | sales | key | people.search, people.get, companies.search, companies.get | — | declared |
 | [lemlist](https://developer.lemlist.com/api-reference/getting-started/authentication) | sales | key | campaigns.list, contacts.list, contacts.get, contacts.create, contacts.update, leads.create | — | declared |
