@@ -33,22 +33,24 @@ which clients report differently. No statement needs another on the same connect
 function can run each on whichever connection a pool hands it, a pooler in transaction mode included. A parameter is
 only ever a string, a number or null: a JSON value goes in as its text and the statement casts it, so `pg`, `postgres`
 and others send it alike, and a version comes back as a number whichever form the client reads a `bigint` in. A
-client's error, a constraint's included, is thrown as the client throws it: it can quote a value the statement was given,
-such as a key or a plain value, never a secret, since the secret is sealed before it reaches the store.
+client's error, a constraint's included, is thrown as the client throws it, and a client may attach the statement's
+parameters to it (sealed secrets, account names, the state of a sign-in in flight; never a secret in the clear): scrub
+them before you log a query's error.
 
 ## The tables
 
-Apply `0-integrations/postgres.sql` with your own migration tool: copy it into a migration, or read it from
-`import.meta.resolve('0-integrations/postgres.sql')`. Every statement is `if not exists`, so applying it again changes
-nothing. The library never creates or changes a table itself. The tables live in their own schema, `integrations`,
-kept apart from the tables an app serves:
+Apply `0-integrations/postgres.sql` with your own migration tool: copy the file's content into a migration (it is in
+the package, at `node_modules/0-integrations/dist/postgres.sql`). Every statement is `if not exists`, so applying it
+again changes nothing. The library never creates or changes a table itself. The tables live in their own schema,
+`integrations`, kept apart from the tables an app serves:
 
 ```sql
 -- The tables of 0-integrations/postgres. Apply this file with your own migration tool: every statement is
--- `if not exists`, so applying it again changes nothing. The library never creates or changes a table itself.
+-- `if not exists`, so applying it again changes nothing. The library never creates or changes a table itself. A later
+-- change to these tables ships as a second file, applied after this one and named in the changelog.
 --
 -- What the app adds itself, if it wants it:
---   a foreign key from connections.owner_id to its own users table, for example
+--   a foreign key from connections.owner_id to its own users table, whose key must be text as owner_id is, for example
 --     alter table integrations.connections add foreign key (owner_id) references public.users (id) on delete cascade;
 --   removing expired keys, from its own scheduler (an expired key already reads as absent; this only frees the space):
 --     delete from integrations.keys where expires_at <= now();

@@ -1,8 +1,9 @@
 -- The tables of 0-integrations/postgres. Apply this file with your own migration tool: every statement is
--- `if not exists`, so applying it again changes nothing. The library never creates or changes a table itself.
+-- `if not exists`, so applying it again changes nothing. The library never creates or changes a table itself. A later
+-- change to these tables ships as a second file, applied after this one and named in the changelog.
 --
 -- What the app adds itself, if it wants it:
---   a foreign key from connections.owner_id to its own users table, for example
+--   a foreign key from connections.owner_id to its own users table, whose key must be text as owner_id is, for example
 --     alter table integrations.connections add foreign key (owner_id) references public.users (id) on delete cascade;
 --   removing expired keys, from its own scheduler (an expired key already reads as absent; this only frees the space):
 --     delete from integrations.keys where expires_at <= now();
