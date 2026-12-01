@@ -42,7 +42,8 @@ Register `https://app.example.com/api/integrations/callback/linear` as the OAuth
 connect with a form that posts to `/api/integrations/connect/linear`, and the person comes back to
 `/settings/integrations?connected=<connection id>&provider=linear`, or `?error=<code>&provider=linear`. An entry whose
 sign-in needs a value the person types or chooses takes it as a field of that form ([values a person
-gives](#values-a-person-gives)). A connect screen calls these routes through [`screen`](screen.md).
+gives](#values-a-person-gives)). A connect screen calls these routes through [`screen`](screen.md); a React app draws one
+with [`react`](react.md).
 
 A framework running on Node 22 or later whose routes take a Web `Request` mounts the handler the same way: Next.js on
 its Node runtime (not its Edge runtime), Hono on Node with `c.req.raw`. These mounts are sketches: those frameworks are
