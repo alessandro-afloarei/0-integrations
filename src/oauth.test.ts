@@ -836,6 +836,18 @@ test('json: the exchange, the refresh and a revoke send their parameters as one 
   ]);
 });
 
+test('the exchange and the refresh each carry a user-agent the caller did not set, form and JSON alike', async () => {
+  // A token endpoint may refuse a request without one. oauth4webapi sets it in the headers it hands to `fetch`, so a
+  // stub sees it; Node's own fetch adds one below, which would hide its loss.
+  const fake = endpoint(token);
+  for (const entry of [bodied, jsonBodied]) {
+    await exchangeCode(entry, client, { ...exchange, fetch: fake.fetch });
+    await refreshGrant(entry, client, 'r', { fetch: fake.fetch });
+  }
+  expect(fake.calls).toHaveLength(4);
+  for (const call of fake.calls) expect(call.headers['user-agent']).toMatch(/\S/);
+});
+
 test('json with Basic client authentication: the credential is the header, and the JSON body holds no client secret', async () => {
   const basicJson = defineProvider({ ...jsonBodied, id: 'basicjson', auth: [{ ...jsonBodied.auth[0], clientAuth: 'basic' }] });
   const fake = endpoint(token);

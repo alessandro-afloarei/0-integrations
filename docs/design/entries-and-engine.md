@@ -515,8 +515,11 @@ type TokenRequest = { url: Template; body: Record<string, Template>; json?: true
   that does not mention PKCE is no reason: an authorization server "MUST ignore unrecognized request parameters" at
   its authorization and token endpoints (RFC 6749 sections 3.1 and 3.2), so a server that does not know the PKCE
   parameters ignores them, and one that does checks the verifier against the challenge, which protects the code;
-  RFC 9700 (section 2.1.1) recommends PKCE for confidential clients too. `failed` marks
-  a token answer that is an error inside a 200. `reusesGrant` means a failed identify must not revoke the grant. The
+  RFC 9700 (section 2.1.1) recommends PKCE for confidential clients too. The engine reads no code and no `state` from
+  the callback (only a value the entry keeps from it, `callback.<parameter>`): the app passes it the code, and checks
+  `state` itself before it calls `finishConnect`. Its own binding of a code to the browser that asked for it is PKCE; on
+  an entry that declares `pkce: false`, a code nobody started is exchanged unless the app's `state` check refuses it.
+  `failed` marks a token answer that is an error inside a 200. `reusesGrant` means a failed identify must not revoke the grant. The
   authorize URL carries only what the entry and the call state; `authorizeParams` holds `response_type` where a
   provider is sent it today, and never replaces a parameter the engine sends (`client_id`, `scope`, `redirect_uri`,
   `state`, `code_challenge`, `code_challenge_method`), which the table also refuses there. `exchangeParams` are fixed
@@ -978,12 +981,13 @@ type Webhook = (
 
 `verifyWebhook(entry.webhook, request, secret)` is a boolean over the raw body bytes: it never throws on a hostile
 request. Every comparison is constant time over buffers of equal length, a timestamp is inside its tolerance (item 3),
-and a signature header longer than 8 KiB is `false` before it is parsed.
+and a signature header longer than 8 KiB is `false` before it is parsed. Under `token` and `basic`, a true answer
+vouches for the sender only, not for the content: the secret travels beside the body and signs nothing.
 `deliveryId` is what an app dedupes on; several body paths are joined with `:`. A body id is a non-empty string, or a
 non-negative safe integer as its digits; any other value (a number past 2^53, a fraction, a negative) is none, so the
 delivery id is null and the app decides, as for a missing id. A catalogue entry's `deliveryId` is
 signed content where the scheme signs anything: a body path for `hmac` and `ed25519`, the signed id header for
-`standard`. `basic` and `token` sign nothing, so a header is no weaker than the body there. A catalogue entry
+`standard`. Under `basic` and `token` a header is no weaker than the body. A catalogue entry
 declares a delivery id only where the provider's page describes that value as the id of one delivery or one event;
 where a page says several deliveries share it, the entry declares none.
 With `each`, one delivery holds a list of events, at that path of the body or the body itself with `true`, and `body`
