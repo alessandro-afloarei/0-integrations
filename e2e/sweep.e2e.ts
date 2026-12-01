@@ -165,6 +165,12 @@ describe.each(signIns)('$label', ({ entry, kind, first, one, label }) => {
     expect(texts.join('\n')).not.toMatch(/kit-good-key|kit-token|kit-refresh/u);
   });
 
+  test('lists its sign-in\'s consent line as the entry declares it, and none where it declares none', async () => {
+    const listed = (await (await app.send('GET', '/integrations/providers')).json() as Record<string, unknown>[]).find(({ id }) => id === entry.id);
+    const help = one.auth[0].kind === 'oauth2' ? one.auth[0].help : undefined;
+    expect([Object.hasOwn(listed ?? {}, 'help'), listed?.help]).toEqual([help !== undefined, help]);
+  });
+
   // The fields a person gives at an OAuth 2 start, from the entry's data: its plain fields, none where its host is typed
   // whole (the suite's app pins those alone). The providers list must name exactly these; a name it does not list, and each
   // listed one set to `..`, land on their refusal, nothing sent, kept or saved.
@@ -181,8 +187,10 @@ describe.each(signIns)('$label', ({ entry, kind, first, one, label }) => {
       for (const field of given) {
         const changed = new URLSearchParams(form);
         changed.set(field.name, '..');
-        expect([field.name, await landed(changed)])
-          .toEqual([field.name, `${app.url}/done?error=${field.choices === undefined ? 'base_value_invalid' : 'connect_field_invalid'}&provider=${entry.id}`]);
+        // A choice refused is a refusal of the field, which the landing names after the entry.
+        const refused = field.choices === undefined ? 'base_value_invalid' : 'connect_field_invalid';
+        const named = field.choices === undefined ? '' : `&field=${field.name}`;
+        expect([field.name, await landed(changed)]).toEqual([field.name, `${app.url}/done?error=${refused}&provider=${entry.id}${named}`]);
       }
       expect(await counts()).toEqual(before);
     });

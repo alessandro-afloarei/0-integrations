@@ -22,6 +22,11 @@ Nothing here is released yet.
   entry's host pattern or choices; a body that is not empty and not a form is 415 `form_required`, and a refused value lands on `returnTo`
   with its code, keeping nothing and setting no cookie. Every landing names the entry as `provider`. A required value with
   no default that the config pins empty or to spaces alone, or a host typed whole it leaves unset, is refused (`oauth_value_missing`). See [handler](docs/modules/handler.md).
+- New: what a connect screen needs from the handler. `GET providers` lists an OAuth 2 sign-in's `help`, the line a
+  person reads before consenting, as the entry declares it, and leaves it out where there is none. A refusal of a
+  field the sign-in declares, `connect_field_required` or `connect_field_invalid`, names it: the key connect answers
+  `{ error, field }` and the OAuth 2 start lands with `&field=<name>`. The name is the entry's own, compared whole and
+  never read out of an error's message; every other code is still answered as the code alone.
 - New: the `ConnectionStore` seam in `vault`, `{ connections, tenantKeys }`, with `Connection`, `NewConnection` and
   `Connections`: a `SecretStore` that also inserts (a reconnect of the same account answers the kept row), gets, lists
   and removes connections, and never answers a secret; its ids are case-sensitive. `memoryStore()` and

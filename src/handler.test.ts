@@ -160,9 +160,9 @@ describe('the key connect', () => {
     const bad = await connectKey(t.send, 'kit-key-two');
     expect([bad.status, await bad.json()]).toEqual([401, { error: 'rejected' }]);
     const missing = await t.send('POST', '/connect/linear', { body: { secret: {} } });
-    expect([missing.status, await missing.json()]).toEqual([400, { error: 'connect_field_required' }]);
+    expect([missing.status, await missing.json()]).toEqual([400, { error: 'connect_field_required', field: 'apiKey' }]);
     const odd = await t.send('POST', '/connect/linear', { body: { secret: null, values: 'x' } });
-    expect([odd.status, await odd.json()]).toEqual([400, { error: 'connect_field_required' }]);
+    expect([odd.status, await odd.json()]).toEqual([400, { error: 'connect_field_required', field: 'apiKey' }]);
     expect(await t.store.connections.list(ALICE.tenantId, ALICE.ownerId)).toEqual([]);
   });
 
@@ -202,6 +202,22 @@ describe('the key connect', () => {
     for (const key of [`${KEY}\r\nx-kit: 1`, `${KEY}\u0000`]) {
       const pasted = await connectKey(t.send, key);
       expect([pasted.status, await pasted.json()]).toEqual([502, { error: 'request_failed' }]);
+    }
+    expect([t.calls.length, await t.store.connections.list(ALICE.tenantId, ALICE.ownerId)]).toEqual([0, []]);
+  });
+
+  test('a field the engine refuses is named, as the entry declares it: left blank, off its choices, or no text; nothing sent or kept', async () => {
+    const t = setup([amazons3]);
+    const values = kitValues(amazons3);
+    const cases: [unknown, string, string][] = [
+      [{ secret: {}, values }, 'connect_field_required', 'secretAccessKey'],
+      [{ secret: { secretAccessKey: 7 }, values }, 'connect_field_invalid', 'secretAccessKey'],
+      [{ secret: { secretAccessKey: KEY }, values: { ...values, bucket: ' ' } }, 'connect_field_required', 'bucket'],
+      [{ secret: { secretAccessKey: KEY }, values: { ...values, accessKeyId: 7 } }, 'connect_field_invalid', 'accessKeyId'],
+    ];
+    for (const [body, error, field] of cases) {
+      const answer = await t.send('POST', '/connect/amazons3', { body });
+      expect([answer.status, await answer.text()]).toEqual([400, JSON.stringify({ error, field })]);
     }
     expect([t.calls.length, await t.store.connections.list(ALICE.tenantId, ALICE.ownerId)]).toEqual([0, []]);
   });
@@ -311,6 +327,18 @@ describe('the providers and connections routes', () => {
     expect(await fieldsOf({ ...clients, cronofy: { client: CLIENT, values: { apiHost: 'api-de.cronofy.com' } }, gitlab: { client: CLIENT, values: { host: 'kit-own.gitlab.test' } } }))
       .toEqual([['linear', []], ['shopify', shopify.fields], ['cronofy', []], ['gitlab', []]]);
     expect(await fieldsOf({ ...clients, cronofy: { client: CLIENT } })).toEqual([['linear', []], ['shopify', shopify.fields], ['cronofy', cronofy.fields], ['gitlab', []]]);
+  });
+
+  test('the providers list: an OAuth 2 sign-in\'s consent line as the entry declares it; none where it declares none, nor on a key or token sign-in', async () => {
+    const listOf = async (entries: readonly Entry[]) => {
+      const t = setup(entries, [], { oauth: { linear: { client: CLIENT }, shopify: { client: CLIENT } } });
+      return (await (await t.send('GET', '/providers')).json() as Record<string, unknown>[]).map(listed => [listed.id, Object.hasOwn(listed, 'help'), listed.help]);
+    };
+    expect(shopify.auth[0].help.length).toBeGreaterThan(0);
+    expect(await listOf([shopify, linear, zoominfo, amazons3])).toEqual([['shopify', true, shopify.auth[0].help], ['linear', false, undefined],
+      ['zoominfo', false, undefined], ['amazons3', false, undefined]]);
+    // The key sign-in of an entry whose OAuth 2 sign-in has a consent line.
+    expect(await listOf([signInWith(shopify, 'key')])).toEqual([['shopify', false, undefined]]);
   });
 
   test('the connections list is the owner\'s alone, with no values and no secret', async () => {
@@ -927,11 +955,12 @@ describe('the OAuth 2 start and callback', () => {
 
   // Each refused before anything is kept or sent: a 303 to returnTo with the code and the entry alone, no cookie set.
   const pinnedCronofy = { oauth: { cronofy: { client: CLIENT, values: { apiHost: 'api-de.cronofy.com' } } } };
-  const refusedStarts: [string, Entry, string, string, Partial<IntegrationsConfig>?][] = [
+  // A refusal of a field the sign-in declares names it, after the entry: the entry's own name, never the request's text.
+  const refusedStarts: [string, Entry, string, string, (string | undefined)?, Partial<IntegrationsConfig>?][] = [
     ['a shop with a path', shopify, 'shop=kit-evil.test%2Fx', 'base_value_invalid'],
     ['a shop with userinfo', shopify, 'shop=kit-a%40evil.test', 'base_value_invalid'],
-    ['a shop left out', shopify, '', 'connect_field_required'],
-    ['a shop given twice', shopify, 'shop=kit-shop&shop=kit-other', 'connect_field_invalid'],
+    ['a shop left out', shopify, '', 'connect_field_required', 'shop'],
+    ['a shop given twice', shopify, 'shop=kit-shop&shop=kit-other', 'connect_field_invalid', 'shop'],
     ['a redirect_uri beside a shop', shopify, 'shop=kit-shop&redirect_uri=https%3A%2F%2Fkit-evil.test%2Fcb', 'value_undeclared'],
     ['a client_id', shopify, 'shop=kit-shop&client_id=kit-evil-client', 'value_undeclared'],
     ['a state', shopify, 'shop=kit-shop&state=kit-evil-state', 'value_undeclared'],
@@ -939,33 +968,53 @@ describe('the OAuth 2 start and callback', () => {
     ['__proto__', shopify, '__proto__=kit-evil-proto', 'value_undeclared'],
     ['constructor', shopify, 'constructor=kit-evil-ctor', 'value_undeclared'],
     ['an empty name', shopify, '=kit-evil-empty', 'value_undeclared'],
-    ['a choice not listed', typeform, 'apiHost=api.typeform.eu', 'connect_field_invalid'],
+    ['a choice not listed', typeform, 'apiHost=api.typeform.eu', 'connect_field_invalid', 'apiHost'],
     ['a secret field', typeform, 'accessToken=kit-evil-token', 'value_undeclared'],
-    ['a paired host as the choice', clover, 'apiHost=www.clover.com', 'connect_field_invalid'],
+    ['a paired host as the choice', clover, 'apiHost=www.clover.com', 'connect_field_invalid', 'apiHost'],
     ['a paired host by name', clover, 'webHost=www.eu.clover.com', 'value_undeclared'],
     ['a saved key', zohobooks, 'apiDomain=www.zohoapis.eu', 'value_undeclared'],
     ['a path value of ..', timely, 'accountId=..', 'base_value_invalid'],
     ['a host with no pattern', gitlab, 'host=attacker.kit.test', 'value_undeclared'],
-    ['a field the config pins', cronofy, 'apiHost=api.cronofy.com', 'value_undeclared', pinnedCronofy],
+    ['a field the config pins', cronofy, 'apiHost=api.cronofy.com', 'value_undeclared', undefined, pinnedCronofy],
     ['a value on an entry with no field', linear, 'kit=kit-evil-value', 'value_undeclared'],
     // No host, path segment or choice holds a control character: refused before the engine sees it.
-    ['a value with U+0001', timely, 'accountId=kit-acct%01id', 'connect_field_invalid'],
-    ['a value with a tab', timely, 'accountId=kit-acct%09id', 'connect_field_invalid'],
-    ['a value with CR/LF', timely, 'accountId=kit-acct%0D%0Aid', 'connect_field_invalid'],
-    ['a value with U+007F', timely, 'accountId=kit-acct%7Fid', 'connect_field_invalid'],
+    ['a value with U+0001', timely, 'accountId=kit-acct%01id', 'connect_field_invalid', 'accountId'],
+    ['a value with a tab', timely, 'accountId=kit-acct%09id', 'connect_field_invalid', 'accountId'],
+    ['a value with CR/LF', timely, 'accountId=kit-acct%0D%0Aid', 'connect_field_invalid', 'accountId'],
+    ['a value with U+007F', timely, 'accountId=kit-acct%7Fid', 'connect_field_invalid', 'accountId'],
   ];
-  for (const [name, entry, form, code, extra = {}] of refusedStarts) {
-    test(`${entry.id}, ${name}: error=${code}, nothing kept, sent or set`, async () => {
+  for (const [name, entry, form, code, field, extra = {}] of refusedStarts) {
+    test(`${entry.id}, ${name}: error=${code}${field === undefined ? '' : `, field=${field}`}, nothing kept, sent or set`, async () => {
       const t = oauthApp([entry], extra, kitValues(entry));
-      // The landing's entry and code are the route's and the handler's, never the request's query.
-      const answer = await t.send('POST', `/connect/${entry.id}?provider=kit-evil&error=kit-evil`, { body: form, type: FORM });
-      expect(landing(answer)).toEqual([303, `${ORIGIN}/settings?error=${code}&provider=${entry.id}`, null]);
+      // The landing's entry, code and field are the route's and the handler's, never the request's query.
+      const answer = await t.send('POST', `/connect/${entry.id}?provider=kit-evil&error=kit-evil&field=kit-evil`, { body: form, type: FORM });
+      expect(landing(answer)).toEqual([303, `${ORIGIN}/settings?error=${code}&provider=${entry.id}${field === undefined ? '' : `&field=${field}`}`, null]);
       expect([t.added.length, t.calls.length]).toEqual([0, 0]);
-      // Nothing the person sent comes back: every name and value of the form, the long ones, looked for in the answer.
+      // Nothing the person sent comes back: every name and value of the form, the long ones, looked for in the answer;
+      // the field named is the entry's own.
       const text = `${JSON.stringify([...answer.headers])}${await answer.text()}`;
-      for (const part of [...new URLSearchParams(form)].flat().filter(each => each.length > 6)) expect(text).not.toContain(part);
+      for (const part of [...new URLSearchParams(form)].flat().filter(each => each.length > 6 && each !== field)) expect(text).not.toContain(part);
     });
   }
+
+  test('the field a start\'s refusal names is added once, encoded, after the entry: the handler\'s own refusal and the engine\'s', async () => {
+    const odd = 'kit &#=\n+%';
+    const own = { ...linear, fields: [{ name: odd, title: 'Kit', choices: ['kit-a'] }] } as unknown as Entry;
+    const t = oauthApp([own]);
+    const key = encodeURIComponent(odd);
+    for (const form of [`${key}=kit-b`, `${key}=kit-a&${key}=kit-a`, `${key}=kit%01a`]) {
+      const location = new URL((await t.send('POST', '/connect/linear', { body: form, type: FORM })).headers.get('location') ?? '');
+      expect([form, [...location.searchParams]]).toEqual([form, [['error', 'connect_field_invalid'], ['provider', 'linear'], ['field', odd]]]);
+      expect(location.search).toBe(`?error=connect_field_invalid&provider=linear&field=${new URLSearchParams({ field: odd }).toString().slice('field='.length)}`);
+    }
+    expect([t.added.length, t.calls.length]).toEqual([0, 0]);
+  });
+
+  test('a landing keeps returnTo\'s own query, a field it names replaced by the refusal\'s, never two', async () => {
+    const t = oauthApp([shopify], { returnTo: '/settings?tab=apps&field=kit-own' }, kitValues(shopify));
+    const location = (await t.send('POST', '/connect/shopify', { body: '', type: FORM })).headers.get('location');
+    expect(location).toBe(`${ORIGIN}/settings?tab=apps&field=shop&error=connect_field_required&provider=shopify`);
+  });
 
   for (const pin of ['', ' ']) {
     test(`a pin of ${JSON.stringify(pin)} is still a pin: the field is not listed, a posted one is value_undeclared, and the start takes the default`, async () => {
@@ -1036,7 +1085,7 @@ describe('the OAuth 2 start and callback', () => {
       body: new Uint8Array([...new TextEncoder().encode('accountId='), ...new Array<number>(2048 - 'accountId='.length).fill(byte)]),
       headers: { origin: ORIGIN, 'content-type': FORM, 'x-kit-owner': 'tenant-a:alice' } }));
     for (const byte of [0x01, 0x1f, 0xff]) {
-      expect(landing(await post(byte))).toEqual([303, `${ORIGIN}/settings?error=connect_field_invalid&provider=timely`, null]);
+      expect(landing(await post(byte))).toEqual([303, `${ORIGIN}/settings?error=connect_field_invalid&provider=timely&field=accountId`, null]);
     }
     expect([t.added.length, t.calls.length]).toEqual([0, 0]);
     // A quote is the most a kept value grows by now: two bytes in JSON for one in the form.
@@ -1463,6 +1512,72 @@ describe('the webhook route', () => {
     const none = setup([shipbob], [], { oauth: { shipbob: { client: CLIENT } } });
     expect((await none.send('POST', '/webhooks/shipbob', { body: {} })).status).toBe(404);
     expect([t.added.length, t.deliveries.length]).toEqual([0, 0]);
+  });
+});
+
+describe('the field a connect\'s refusal names', () => {
+  const REFUSED = ['connect_field_required', 'connect_field_invalid', 'value_undeclared', 'base_value_invalid', 'base_host_refused',
+    'header_value_invalid', 'param_missing', 'param_invalid', 'param_group_missing'];
+  /** An entry whose fields throw `error` as the engine reads their choices, inside the one library call a route makes:
+   * what an app's own getter, or a store or hook below it, may throw, whatever its words. */
+  const throwing = (entry: Entry, error: unknown) => ({ ...entry,
+    fields: (entry.fields ?? []).map(field => Object.defineProperty({ ...field }, 'choices', { get() { throw error; } })) }) as Entry;
+  /** The key connect's answer as its status and its exact body. */
+  const keyAnswer = async (error: unknown) => {
+    const answer = await setup([throwing(linearKey, error)]).send('POST', '/connect/linear', { body: { secret: { apiKey: KEY } } });
+    return [answer.status, await answer.text()];
+  };
+  /** The OAuth 2 start's landing. */
+  const startLanding = async (error: unknown) => {
+    const answer = await setup([throwing({ ...timely, fields: [...timely.fields, { name: 'kitSecret', title: 'Kit', secret: true }] }, error)], [],
+      { oauth: { timely: { client: CLIENT } } })
+      .send('POST', '/connect/timely', { body: 'accountId=kit-acct', type: FORM });
+    return [answer.status, answer.headers.get('location'), answer.headers.get('set-cookie')];
+  };
+  const landed = (query: string) => [303, `${ORIGIN}/settings?${query}`, null];
+
+  test('a refusal of a field the sign-in declares names it: the key connect in its body, the start on its landing', async () => {
+    for (const code of ['connect_field_required', 'connect_field_invalid']) {
+      expect(await keyAnswer(new TypeError(`${code}: apiKey`))).toEqual([400, JSON.stringify({ error: code, field: 'apiKey' })]);
+      expect(await startLanding(new TypeError(`${code}: accountId`))).toEqual(landed(`error=${code}&provider=timely&field=accountId`));
+    }
+  });
+
+  // Words that only imitate a refusal of a declared field: a store's or a hook's, another entry's or sign-in's field, a
+  // name with a URL's or a line's delimiters, a long one. Each is answered as its code alone, its text nowhere.
+  const imitations = ['store: row 7 secret', 'shop', 'apiKey&field=kit', 'apiKey=kit', 'apiKey#kit', 'apiKey\nkit', 'apiKey ', ' apiKey',
+    'apiKey: kit', 'accountId&x', 'APIKEY', 'a'.repeat(300), ''];
+  test('a refusal whose words name no field the sign-in declares is answered as its code alone, the words nowhere', async () => {
+    for (const code of ['connect_field_required', 'connect_field_invalid']) {
+      // The key sign-in declares apiKey alone; the OAuth 2 one, accountId: each other's field is none of its own.
+      for (const words of [...imitations, 'accountId']) {
+        expect([words, ...await keyAnswer(new TypeError(`${code}: ${words}`))]).toEqual([words, 400, JSON.stringify({ error: code })]);
+      }
+      // An OAuth 2 sign-in reads its plain fields alone: a secret field beside them is none of its own.
+      for (const words of [...imitations.map(each => each.replace('apiKey', 'accountId')), 'apiKey', 'kitSecret']) {
+        expect([words, ...await startLanding(new TypeError(`${code}: ${words}`))]).toEqual([words, ...landed(`error=${code}&provider=timely`)]);
+      }
+      // The code with no detail, or with no space after its colon.
+      expect(await keyAnswer(new TypeError(code))).toEqual([400, JSON.stringify({ error: code })]);
+      expect(await keyAnswer(new TypeError(`${code}:apiKey`))).toEqual([400, JSON.stringify({ error: code })]);
+    }
+  });
+
+  test('every other refusal is answered as main answers it, its code alone, even when its detail is a declared field', async () => {
+    for (const code of REFUSED.filter(each => !each.startsWith('connect_field_'))) {
+      expect([code, ...await keyAnswer(new TypeError(`${code}: apiKey`))]).toEqual([code, 400, JSON.stringify({ error: code })]);
+      expect([code, ...await startLanding(new TypeError(`${code}: accountId`))]).toEqual([code, ...landed(`error=${code}&provider=timely`)]);
+    }
+  });
+
+  test('an error not the library\'s own is thrown, the same object, whatever its words', async () => {
+    const errors = [new Error('connect_field_invalid: apiKey'), new RangeError('connect_field_required: accountId'), new TypeError('kit: apiKey'),
+      Object.defineProperty(new TypeError('x'), 'message', { get: () => 'connect_field_invalid: apiKey' }),
+      Object.defineProperty(new TypeError('x'), 'message', { get: () => 'connect_field_invalid: accountId' })];
+    for (const error of errors) {
+      await expect(keyAnswer(error)).rejects.toBe(error);
+      await expect(startLanding(error)).rejects.toBe(error);
+    }
   });
 });
 

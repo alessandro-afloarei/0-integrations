@@ -299,10 +299,10 @@ test('Shopify through a form post: the shop the person typed is the authorize ho
 test('a start refuses what a person may not send: a shop with a path, a redirect_uri, a secret field, a choice not listed; each lands, nothing sent or kept', async () => {
   const app = await open([shopify, typeform]);
   const cases = [[shopify, 'shop=evil.test%2Fx', 'base_value_invalid'], [shopify, 'shop=kit-shop&redirect_uri=https%3A%2F%2Fevil.test%2Fcb', 'value_undeclared'],
-    [typeform, 'accessToken=kit-token', 'value_undeclared'], [typeform, 'apiHost=api.typeform.eu', 'connect_field_invalid']] as const;
-  for (const [entry, form, code] of cases) {
+    [typeform, 'accessToken=kit-token', 'value_undeclared'], [typeform, 'apiHost=api.typeform.eu', 'connect_field_invalid', '&field=apiHost']] as const;
+  for (const [entry, form, code, named = ''] of cases) {
     const answer = await postStart(app, entry, new URLSearchParams(form));
-    expect([landing(answer), answer.headers.get('set-cookie')]).toEqual([`${app.url}/done?error=${code}&provider=${entry.id}`, null]);
+    expect([landing(answer), answer.headers.get('set-cookie')]).toEqual([`${app.url}/done?error=${code}&provider=${entry.id}${named}`, null]);
   }
   expect([world.seen.length, app.added.length, await rowsOf(app)]).toEqual([0, 0, 0]);
 });
