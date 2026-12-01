@@ -1904,23 +1904,25 @@ test.each<[string, Entry, string]>([
 });
 
 describe("a chosen host: a stored value that is not exactly one of its field's choices reaches no host, nothing read first", () => {
-  /** Two chosen hosts, each a URL's whole host: the API's for the base and identify, the sign-in's for every OAuth 2 URL
-   * (an RFC 7009 revoke's too). `http.host` holds both kinds, so a value that is the other field's choice passes the
-   * pattern, and only the choices refuse it. */
+  /** One chosen field fills two hosts: its own, the API's, for the base and identify, and a paired one, the sign-in's,
+   * for every OAuth 2 URL (an RFC 7009 revoke's too). `http.host` holds both kinds, so a value that is a sign-in host
+   * passes the pattern, and only the choices refuse it. */
   const chosen = defineProvider({ id: 'chosen', name: 'Chosen', scopes: { default: [] },
-    fields: [{ name: 'apiHost', title: 'Region', choices: ['api.k.test', 'api.eu.k.test'], default: 'api.k.test' },
-      { name: 'loginHost', title: 'Sign-in region', choices: ['login.k.test', 'login.eu.k.test'], default: 'login.k.test' }],
+    fields: [{ name: 'apiHost', title: 'Region', choices: ['api.k.test', 'api.eu.k.test'], default: 'api.k.test',
+      hosts: { loginHost: { 'api.k.test': 'login.k.test', 'api.eu.k.test': 'login.eu.k.test' } } }],
     auth: [{ kind: 'oauth2', authorizeUrl: 'https://{loginHost}/authorize', tokenUrl: 'https://{loginHost}/token' }],
     revoke: { url: 'https://{loginHost}/revoke', token: ['refresh'] }, identify: { request: { path: '/me' }, id: 'id' },
     http: { baseUrl: 'https://{apiHost}/v1', host: ['api.k.test', 'api.eu.k.test', 'login.k.test', 'login.eu.k.test'] } });
-  const good = { apiHost: 'api.k.test', loginHost: 'login.k.test' };
-  /** Every way a stored value may leave the choices, as a value of the field whose choices start with `stem`. */
-  const hostile = (stem: string, other: string): [string, string][] => [
-    ['api.hubspot.com', 'base_host_refused'], [`${stem}.k.test.evil.test`, 'base_host_refused'], ['127.0.0.1', 'base_host_refused'],
-    ['2130706433', 'base_host_refused'], [`${stem.toUpperCase()}.EU.K.TEST`, 'base_host_refused'], [`${other}.k.test`, 'base_host_refused'],
-    [`${stem}.k.test:443`, 'base_value_invalid'], [`${stem}.k.test/x`, 'base_value_invalid'], [`x@${stem}.k.test`, 'base_value_invalid'],
-    [`${stem}.k.test.`, 'base_value_invalid'], [`${stem.replace(/[ao]/u, letter => letter === 'a' ? 'а' : 'о')}.k.test`, 'base_value_invalid'], ['[::1]', 'base_value_invalid'],
-    ['', 'template_missing']];
+  const good = { apiHost: 'api.k.test' };
+  /** Every way a stored value may leave the choices: another region's sign-in host among them. One that is no host part is
+   * `base_value_invalid` where it fills its own host first, `base_host_refused` where its paired host is filled first. */
+  const shapeless = /base_value_invalid|base_host_refused/u;
+  const hostile: [string, string | RegExp][] = [
+    ['api.hubspot.com', 'base_host_refused'], ['api.k.test.evil.test', 'base_host_refused'], ['127.0.0.1', 'base_host_refused'],
+    ['2130706433', 'base_host_refused'], ['API.EU.K.TEST', 'base_host_refused'], ['login.k.test', 'base_host_refused'], ['login.eu.k.test', 'base_host_refused'],
+    ['api.k.test:443', shapeless], ['api.k.test/x', shapeless], ['x@api.k.test', shapeless],
+    ['api.k.test.', shapeless], ['\u0430pi.k.test', shapeless], ['[::1]', shapeless],
+    ['', 'base_host_refused']];
   /** A fetch that answers every request as a provider would, and counts it. */
   const answering = () => fakeFetch([{ url: /./u, respond: () => Response.json({ access_token: 'a', refresh_token: 'r', token_type: 'bearer', id: '1' }) }]);
   /** The client secret, a code, its verifier and a token, each counted when read. */
@@ -1933,19 +1935,12 @@ describe("a chosen host: a stored value that is not exactly one of its field's c
         get refreshToken() { return read('refreshToken', 'r'); }, get accessToken() { return read('accessToken', 'a'); } } };
   }
 
-  test.each(hostile('api', 'login'))('a stored base value %j is %s on a call and on identify: no read, no request', async (apiHost, code) => {
-    const values = { ...good, apiHost };
+  test.each(hostile)('a stored value %j is %s on a call, identify, the authorize URL, an exchange, a refresh and a revoke: zero secret reads, zero requests', async (apiHost, code) => {
+    const values = { apiHost };
     const fake = answering();
-    const { reads, token, input } = counted();
-    await expect(client(chosen, { token, values, fetch: fake.fetch }).json('/me')).rejects.toThrow(code);
+    const { reads, token, client: app, input } = counted();
+    await expect(Promise.resolve().then(() => client(chosen, { token, values, fetch: fake.fetch }).json('/me'))).rejects.toThrow(code);
     await expect(identifyAccount(chosen, { fetch: fake.fetch, get token() { return input.accessToken; }, values })).rejects.toThrow(code);
-    expect({ reads, requests: fake.calls.length }).toEqual({ reads: [], requests: 0 });
-  });
-
-  test.each(hostile('login', 'api'))('a stored sign-in value %j is %s on the authorize URL, an exchange, a refresh and a revoke: no read, no request', async (loginHost, code) => {
-    const values = { ...good, loginHost };
-    const fake = answering();
-    const { reads, client: app, input } = counted();
     expect(() => authorizeUrl(chosen, { clientId: 'c', redirectUri: 'https://app.test/cb', scopes: [], state: 's', codeChallenge: 'c', values })).toThrow(code);
     await expect(exchangeCode(chosen, app, { redirectUri: input.redirectUri, get code() { return input.code; },
       get codeVerifier() { return input.codeVerifier; }, values, fetch: fake.fetch })).rejects.toThrow(code);
@@ -1954,8 +1949,25 @@ describe("a chosen host: a stored value that is not exactly one of its field's c
     expect({ reads, requests: fake.calls.length }).toEqual({ reads: [], requests: 0 });
   });
 
-  test.each([...hostile('api', 'login').map(([apiHost]) => ({ ...good, apiHost })), ...hostile('login', 'api').map(([loginHost]) => ({ ...good, loginHost }))]
-    .filter(values => values.apiHost !== '' && values.loginHost !== ''))('a connect with %j is connect_field_invalid before anything is sent or read', async values => {
+  test.each(['login.k.test', 'login.eu.k.test', 'evil.test'])('a paired host given as a value (%j) is value_undeclared on every step: zero secret reads, zero requests', async loginHost => {
+    const values = { ...good, loginHost };
+    const fake = answering();
+    const { reads, token, client: app, input } = counted();
+    const refused = new TypeError('value_undeclared: chosen loginHost');
+    expect(() => client(chosen, { token, values, fetch: fake.fetch })).toThrow(refused);
+    expect(() => authorizeUrl(chosen, { clientId: 'c', redirectUri: 'https://app.test/cb', scopes: [], state: 's', codeChallenge: 'c', values })).toThrow(refused);
+    await expect(exchangeCode(chosen, app, { redirectUri: input.redirectUri, get code() { return input.code; },
+      get codeVerifier() { return input.codeVerifier; }, values, fetch: fake.fetch })).rejects.toThrow(refused);
+    await expect(refreshGrant(chosen, app, 'r', { values, fetch: fake.fetch })).rejects.toThrow(refused);
+    await expect(revokeGrant(chosen, { client: app, get refreshToken() { return input.refreshToken; }, values, fetch: fake.fetch })).rejects.toThrow(refused);
+    await expect(startConnect(chosen, { clientId: 'c', redirectUri: 'https://app.test/cb', state: 's', values })).rejects.toThrow(refused);
+    await expect(finishConnect(chosen, { client: app, get code() { return input.code; }, redirectUri: input.redirectUri, codeVerifier: 'v'.repeat(43),
+      values, fetch: fake.fetch, onRevokeFailed: () => undefined })).rejects.toThrow(refused);
+    expect({ reads, requests: fake.calls.length }).toEqual({ reads: [], requests: 0 });
+  });
+
+  test.each(hostile.map(([apiHost]) => apiHost).filter(apiHost => apiHost !== ''))('a connect with apiHost %j is connect_field_invalid before anything is sent or read', async apiHost => {
+    const values = { apiHost };
     const fake = answering();
     const { reads, client: app, input } = counted();
     await expect(startConnect(chosen, { clientId: 'c', redirectUri: 'https://app.test/cb', state: 's', values })).rejects.toThrow('connect_field_invalid');
@@ -1964,22 +1976,117 @@ describe("a chosen host: a stored value that is not exactly one of its field's c
     expect({ reads, requests: fake.calls.length }).toEqual({ reads: [], requests: 0 });
   });
 
-  test('each choice sends where the entry wrote it: the base and identify on the API host, every OAuth 2 request on the sign-in host', async () => {
-    for (const apiHost of ['api.k.test', 'api.eu.k.test']) {
-      for (const loginHost of ['login.k.test', 'login.eu.k.test']) {
-        const values = { apiHost, loginHost };
-        const fake = answering();
-        expect(authorizeUrl(chosen, { clientId: 'c', redirectUri: 'https://app.test/cb', scopes: [], state: 's', codeChallenge: 'c', values }).origin)
-          .toBe(`https://${loginHost}`);
-        await finishConnect(chosen, { client: { clientId: 'c', clientSecret: 's' }, code: 'x', redirectUri: 'https://app.test/cb',
-          codeVerifier: 'v'.repeat(43), values, fetch: fake.fetch, onRevokeFailed: () => undefined });
-        await refreshGrant(chosen, { clientId: 'c', clientSecret: 's' }, 'r', { values, fetch: fake.fetch });
-        await revokeGrant(chosen, { client: { clientId: 'c', clientSecret: 's' }, refreshToken: 'r', values, fetch: fake.fetch });
-        await client(chosen, { token: 't', values, fetch: fake.fetch }).json('/items');
-        expect(fake.calls.map(call => call.url)).toEqual([`https://${loginHost}/token`, `https://${apiHost}/v1/me`, `https://${loginHost}/token`,
-          `https://${loginHost}/revoke`, `https://${apiHost}/v1/items`]);
-      }
+  test('each choice sends where the entry wrote it, its pair together: the base and identify on its API host, every OAuth 2 request on its sign-in host', async () => {
+    for (const [apiHost, loginHost] of [['api.k.test', 'login.k.test'], ['api.eu.k.test', 'login.eu.k.test']] as const) {
+      const values = { apiHost };
+      const fake = answering();
+      expect(authorizeUrl(chosen, { clientId: 'c', redirectUri: 'https://app.test/cb', scopes: [], state: 's', codeChallenge: 'c', values }).origin)
+        .toBe(`https://${loginHost}`);
+      await finishConnect(chosen, { client: { clientId: 'c', clientSecret: 's' }, code: 'x', redirectUri: 'https://app.test/cb',
+        codeVerifier: 'v'.repeat(43), values, fetch: fake.fetch, onRevokeFailed: () => undefined });
+      await refreshGrant(chosen, { clientId: 'c', clientSecret: 's' }, 'r', { values, fetch: fake.fetch });
+      await revokeGrant(chosen, { client: { clientId: 'c', clientSecret: 's' }, refreshToken: 'r', values, fetch: fake.fetch });
+      await client(chosen, { token: 't', values, fetch: fake.fetch }).json('/items');
+      expect(fake.calls.map(call => call.url)).toEqual([`https://${loginHost}/token`, `https://${apiHost}/v1/me`, `https://${loginHost}/token`,
+        `https://${loginHost}/revoke`, `https://${apiHost}/v1/items`]);
     }
+  });
+
+  test.each([
+    ['a choice its record lacks', { 'api.k.test': 'login.k.test' }, 'api.eu.k.test', 'base_host_refused'],
+    ['a value with a port', { 'api.k.test': 'login.k.test:8443', 'api.eu.k.test': 'login.eu.k.test' }, 'api.k.test', 'base_value_invalid'],
+    ['a value with a path', { 'api.k.test': 'login.k.test/x', 'api.eu.k.test': 'login.eu.k.test' }, 'api.k.test', 'base_value_invalid'],
+    ['a value outside `http.host`', { 'api.k.test': 'evil.test', 'api.eu.k.test': 'login.eu.k.test' }, 'api.k.test', 'base_host_refused'],
+  ] as const)("an app's own record holding %s is refused at the first step that fills it, nothing read or sent", async (_, record, apiHost, code) => {
+    const entry = { ...chosen, fields: [{ ...chosen.fields[0], hosts: { loginHost: record } }] } as Entry;
+    const values = { apiHost };
+    const fake = answering();
+    const { reads, client: app, input } = counted();
+    expect(() => authorizeUrl(entry, { clientId: 'c', redirectUri: 'https://app.test/cb', scopes: [], state: 's', codeChallenge: 'c', values })).toThrow(code);
+    await expect(exchangeCode(entry, app, { redirectUri: input.redirectUri, get code() { return input.code; },
+      get codeVerifier() { return input.codeVerifier; }, values, fetch: fake.fetch })).rejects.toThrow(code);
+    await expect(refreshGrant(entry, app, 'r', { values, fetch: fake.fetch })).rejects.toThrow(code);
+    await expect(finishConnect(entry, { client: app, get code() { return input.code; }, redirectUri: input.redirectUri, codeVerifier: 'v'.repeat(43),
+      values, fetch: fake.fetch, onRevokeFailed: () => undefined })).rejects.toThrow(code);
+    expect({ reads, requests: fake.calls.length }).toEqual({ reads: [], requests: 0 });
+  });
+
+  test('a named host equal to a paired host is base_host_refused before the token is read', async () => {
+    const entry = { ...chosen, save: { apiDomain: 'tokenAnswer.api_domain' }, revoke: undefined,
+      http: { ...chosen.http, baseUrl: 'https://{apiDomain}/v1' } } as unknown as Entry;
+    const fake = answering();
+    const { reads, token } = counted();
+    await expect(client(entry, { token, values: { ...good, apiDomain: 'login.eu.k.test' }, fetch: fake.fetch }).json('/me')).rejects.toThrow('base_host_refused');
+    expect({ reads, requests: fake.calls.length }).toEqual({ reads: [], requests: 0 });
+  });
+
+  /** The choice pairs the sign-in hosts alone: the base, and so a call, fills no host the choice gives. */
+  const signInOnly = defineProvider({ id: 'sign-in-only', name: 'Sign-in only', scopes: { default: [] },
+    fields: [{ name: 'region', title: 'Region', choices: ['us', 'eu'], default: 'us',
+      hosts: { loginHost: { us: 'login.k.test', eu: 'login.eu.k.test' } } }],
+    auth: [{ kind: 'oauth2', authorizeUrl: 'https://{loginHost}/authorize', tokenUrl: 'https://{loginHost}/token' }],
+    revoke: { url: 'https://api.k.test/revoke', token: ['refresh'] },
+    http: { baseUrl: 'https://api.k.test/v1', host: ['login.k.test', 'login.eu.k.test'] } });
+
+  /** Kept values that are not exactly a choice: another host, another case, and forms no template reads (blank, not a string). */
+  const notChoices: unknown[] = ['login.eu.k.test', 'EU', 'evil.test', '', '   ', null, {}, [], ['eu'], 0, Number.NaN, true];
+
+  test.each(notChoices.map(value => [value]))('a kept choice %o that is not one of the choices is base_host_refused on a call to a fixed base, a refresh and a revoke: zero secret reads, zero requests', async region => {
+    const values = { region } as { region: string };
+    const fake = answering();
+    const { reads, token, client: app, input } = counted();
+    const refused = new TypeError('base_host_refused: sign-in-only');
+    await expect(Promise.resolve().then(() => client(signInOnly, { token, values, fetch: fake.fetch }).json('/me'))).rejects.toThrow(refused);
+    await expect(refreshGrant(signInOnly, app, 'r', { values, fetch: fake.fetch })).rejects.toThrow(refused);
+    await expect(revokeGrant(signInOnly, { client: app, get refreshToken() { return input.refreshToken; }, values, fetch: fake.fetch })).rejects.toThrow(refused);
+    expect({ reads, requests: fake.calls.length }).toEqual({ reads: [], requests: 0 });
+  });
+
+  test("a paired host on an app's own entry that also declares a plain field of its name is the choice's, never the value given", async () => {
+    const entry = { id: 'shadowed', name: 'Shadowed', scopes: { default: [] },
+      fields: [{ name: 'apiHost', title: 'Region', choices: ['api.k.test', 'api.eu.k.test'], hosts: { webHost: { 'api.k.test': 'www.k.test', 'api.eu.k.test': 'www.eu.k.test' } } },
+        { name: 'webHost', title: 'Web host' }],
+      auth: [{ kind: 'oauth2', authorizeUrl: 'https://{webHost}/oauth/authorize', tokenUrl: 'https://{webHost}/oauth/token' }],
+      http: { baseUrl: 'https://{apiHost}/v1', host: '*.k.test' } } as Entry;
+    const values = { apiHost: 'api.eu.k.test', webHost: 'evil.k.test' };
+    const fake = answering();
+    expect(authorizeUrl(entry, { clientId: 'c', redirectUri: 'https://app.test/cb', scopes: [], state: 's', codeChallenge: 'c', values }).origin).toBe('https://www.eu.k.test');
+    await exchangeCode(entry, { clientId: 'c', clientSecret: 's' }, { code: 'x', codeVerifier: 'v'.repeat(43), redirectUri: 'https://app.test/cb', values, fetch: fake.fetch });
+    await refreshGrant(entry, { clientId: 'c', clientSecret: 's' }, 'r', { values, fetch: fake.fetch });
+    await client(entry, { token: 't', values, fetch: fake.fetch }).json('/items');
+    expect(fake.calls.map(call => call.url)).toEqual(['https://www.eu.k.test/oauth/token', 'https://www.eu.k.test/oauth/token', 'https://api.eu.k.test/v1/items']);
+  });
+
+  test.each(notChoices.map(value => [value]))('a token request with a kept choice %o that is not one of the choices is base_host_refused before the app key is read', async region => {
+    const entry = defineProvider({ id: 'paired-token', name: 'Paired token', scopes: { default: [] },
+      fields: [{ name: 'region', title: 'Region', choices: ['us', 'eu'], default: 'us', hosts: { authHost: { us: 'auth.k.test', eu: 'auth.eu.k.test' } } },
+        { name: 'clientSecret', title: 'Client secret', secret: true }],
+      auth: [{ kind: 'token', request: { url: 'https://{authHost}/token', body: { app: '{appKey}', secret: '{clientSecret}' } } }],
+      http: { baseUrl: 'https://api.k.test/v1', host: ['auth.k.test', 'auth.eu.k.test'] } });
+    const fake = answering();
+    const reads: string[] = [];
+    await expect(requestToken(entry, { values: { region }, secret: { get clientSecret() { reads.push('clientSecret'); return 's'; } },
+      get appKey() { reads.push('appKey'); return 'k'; }, fetch: fake.fetch })).rejects.toThrow(new TypeError('base_host_refused: paired-token'));
+    expect({ reads, requests: fake.calls.length }).toEqual({ reads: [], requests: 0 });
+  });
+
+  test.each([{}, { region: undefined }])('a choice truly omitted (%o) is no refusal: a call to the fixed base goes out; a refresh, a revoke and a token request are template_missing', async omitted => {
+    const values = omitted as { region: string };
+    const fake = answering();
+    const { reads, token, client: app, input } = counted();
+    const outcome = (sent: Promise<unknown>) => sent.then(() => 'sent', (error: unknown) => String(error));
+    const tokenEntry = defineProvider({ id: 'paired-token', name: 'Paired token', scopes: { default: [] },
+      fields: [{ name: 'region', title: 'Region', choices: ['us', 'eu'], default: 'us', hosts: { authHost: { us: 'auth.k.test', eu: 'auth.eu.k.test' } } }],
+      auth: [{ kind: 'token', request: { url: 'https://{authHost}/token', body: { app: '{appKey}' } } }],
+      http: { baseUrl: 'https://api.k.test/v1', host: ['auth.k.test', 'auth.eu.k.test'] } });
+    expect({
+      call: await outcome(Promise.resolve().then(() => client(signInOnly, { token, values, fetch: fake.fetch }).json('/me'))),
+      refresh: await outcome(refreshGrant(signInOnly, app, 'r', { values, fetch: fake.fetch })),
+      revoke: await outcome(revokeGrant(signInOnly, { client: app, get refreshToken() { return input.refreshToken; }, values, fetch: fake.fetch })),
+      token: await outcome(requestToken(tokenEntry, { values, secret: {}, get appKey() { reads.push('appKey'); return 'k'; }, fetch: fake.fetch })),
+      reads, sent: fake.calls.map(call => call.url),
+    }).toEqual({ call: 'sent', refresh: 'TypeError: template_missing: sign-in-only {loginHost}', revoke: 'TypeError: template_missing: sign-in-only {loginHost}',
+      token: 'TypeError: template_missing: paired-token {authHost}', reads: ['token', 'appKey'], sent: ['https://api.k.test/v1/me'] });
   });
 
   /** Typeform's shape: the base chosen, every OAuth 2 URL fixed on another host. */
@@ -2009,6 +2116,15 @@ describe("a chosen host: a stored value that is not exactly one of its field's c
       auth: [{ kind: 'oauth2', authorizeUrl: 'https://login.k.test/authorize', tokenUrl: 'https://login.k.test/token' }],
       revoke: { request: { base: 'auth', method: 'POST', path: '/revoke' } },
       http: { baseUrl: 'https://{region}/v1', host: ['api.k.test', 'api.eu.k.test'], bases: { auth: 'https://api.k.test/auth' } } }],
+    // Two fields each filling a host would let one connection mix two regions' hosts.
+    ['beside a second field with choices that fills a host', { fields: [{ name: 'region', title: 'Region', choices: ['api.k.test', 'api.eu.k.test'] },
+      { name: 'sub', title: 'Sign-in region', choices: ['login.k.test', 'login.eu.k.test'] }],
+      auth: [{ kind: 'oauth2', authorizeUrl: 'https://{sub}/authorize', tokenUrl: 'https://{sub}/token' }],
+      http: { baseUrl: 'https://{region}/v1', host: ['api.k.test', 'api.eu.k.test', 'login.k.test', 'login.eu.k.test'] } }],
+    ['with its paired host composed into another host', { fields: [{ name: 'region', title: 'Region', choices: ['api.k.test', 'api.eu.k.test'],
+      hosts: { sub: { 'api.k.test': 'k.test', 'api.eu.k.test': 'eu.k.test' } } }],
+      auth: [{ kind: 'oauth2', authorizeUrl: 'https://login.{sub}/authorize', tokenUrl: 'https://login.{sub}/token' }],
+      http: { baseUrl: 'https://{region}/v1', host: '*.k.test' } }],
     // An app's entry built without the types: a string is no list of hosts, so the host is typed.
     ['given as a string, not a list', { fields: [{ name: 'region', title: 'Region', choices: 'api.k.test api.eu.k.test' }],
       auth: [{ kind: 'oauth2', authorizeUrl: 'https://login.k.example/authorize', tokenUrl: 'https://login.k.example/token' }],
@@ -2050,7 +2166,7 @@ describe("a chosen host: a stored value that is not exactly one of its field's c
 
   test("an RFC 7009 revoke resolves its URLs once: a `values` getter that changes after the check sends nowhere else", async () => {
     let reads = 0;
-    const values = { apiHost: 'api.k.test', get loginHost() { reads++; return reads === 1 ? 'login.k.test' : 'evil.test'; } };
+    const values = { get apiHost() { reads++; return reads === 1 ? 'api.k.test' : 'api.eu.k.test'; } };
     const fake = answering();
     const { reads: credentials, input } = counted();
     await revokeGrant(chosen, { client: { clientId: 'c', clientSecret: 's' }, get refreshToken() { return input.refreshToken; }, values, fetch: fake.fetch });
@@ -3184,6 +3300,38 @@ test('a named base whose path ends in `/` keeps it on a call with no path, an op
   await api.admin.files();
   expect(fake.calls.map(call => call.url)).toEqual(['https://admin.example.com/graphql/', 'https://admin.example.com/graphql/',
     'https://admin.example.com/graphql/files']);
+});
+
+test('a base ending in `/` on a chosen host with a paired sign-in host, or on a typed host beside a fixed sign-in host, keeps its `/` on the host its value fills; a hostile value is refused: zero token reads and zero requests', async () => {
+  const graphql = { 'products.list': { graphql: 'query { products { id } }' }, 'files.get': { path: '/files' } } as const;
+  const paired = defineProvider({ id: 'paired-slash', name: 'Paired', scopes: { default: [] }, operations: graphql,
+    fields: [{ name: 'apiHost', title: 'Region', choices: ['api.example.com', 'api.eu.example.com'], default: 'api.example.com',
+      hosts: { webHost: { 'api.example.com': 'www.example.com', 'api.eu.example.com': 'www.eu.example.com' } } }],
+    auth: [{ kind: 'oauth2', authorizeUrl: 'https://{webHost}/oauth/authorize', tokenUrl: 'https://{apiHost}/oauth/token' }],
+    http: { baseUrl: 'https://{apiHost}/graphql/', host: '*.example.com' } });
+  const typed = defineProvider({ id: 'typed-slash', name: 'Typed', scopes: { default: [] }, operations: graphql,
+    fields: [{ name: 'prefix', title: 'Store' }],
+    auth: [{ kind: 'oauth2', authorizeUrl: 'https://secure.example.com/connect', tokenUrl: 'https://{prefix}.example.com/token' }],
+    http: { baseUrl: 'https://{prefix}.example.com/graphql/', host: '*.example.com' } });
+  const fake = fakeFetch([{ url: /./u, respond: () => Response.json({}) }]);
+  let reads = 0;
+  const token = () => { reads += 1; return Promise.resolve('k'); };
+  const eu = { apiHost: 'api.eu.example.com' };
+  await client(paired, { token, values: eu, fetch: fake.fetch }).products.list();
+  await client(paired, { token, values: eu, fetch: fake.fetch }).files.get();
+  await client(paired, { token, values: eu, baseUrl: 'https://api.eu.example.com/graphql/', fetch: fake.fetch }).products.list();
+  await client(typed, { token, values: { prefix: 'acme' }, fetch: fake.fetch }).products.list();
+  expect(fake.calls.map(call => call.url)).toEqual(['https://api.eu.example.com/graphql/', 'https://api.eu.example.com/graphql/files',
+    'https://api.eu.example.com/graphql/', 'https://acme.example.com/graphql/']);
+  const sent = { reads, requests: fake.calls.length };
+  for (const [entry, values, baseUrl, message] of [[paired, { apiHost: 'www.eu.example.com' }, undefined, 'base_host_refused: paired-slash'],
+    [paired, { apiHost: 'API.EU.EXAMPLE.COM' }, undefined, 'base_host_refused: paired-slash'],
+    [paired, { apiHost: 'api.example.com' }, 'https://api.eu.example.com/graphql/', 'base_host_refused: paired-slash'],
+    [typed, { prefix: 'acme:8443' }, undefined, 'base_value_invalid: typed-slash {prefix}'],
+    [typed, { prefix: 'acme/graphql/' }, undefined, 'base_value_invalid: typed-slash {prefix}']] as const) {
+    await expect(Promise.resolve().then(() => client(entry, { token, values, ...baseUrl && { baseUrl }, fetch: fake.fetch }).products.list())).rejects.toThrow(new TypeError(message));
+  }
+  expect({ reads, requests: fake.calls.length }).toEqual(sent);
 });
 
 test.each([['the primary', { baseUrl: 'https://api.example.com/graphql//' }, undefined],

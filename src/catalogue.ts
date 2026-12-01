@@ -15,7 +15,9 @@ export type When = { status?: number | 'error'; header?: string; path?: Path; de
 /** What a person enters. `choices` lists every value a plain field accepts; `default` fills it when left blank. */
 export type Field = { name: string; title: string; secret?: true; default?: string; help?: string; choices?: readonly string[];
   /** May be left blank: its whole-value header is then not sent. */
-  optional?: true };
+  optional?: true;
+  /** On a field whose choice fills a URL's whole host: other whole hosts that choice fills, each choice's under it. */
+  hosts?: Readonly<Record<string, Readonly<Record<string, string>>>> };
 /** How the credential travels. None: `authorization: Bearer {token}`. A header: its `value` filled (Discord's
  * `Bot {token}`), else the bare `{token}`. `query`: each parameter's template, set on the URL of every request and
  * redirect hop. `sigv4`, on a key sign-in alone: every request signed with AWS Signature Version 4, the secret field

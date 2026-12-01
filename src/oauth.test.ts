@@ -1202,6 +1202,74 @@ test.each([
   expect(fake.calls).toEqual([]);
 });
 
+describe("a typed site under the provider's domain beside its fixed API host (Thinkific's shape)", () => {
+  const site = defineProvider({ id: 'site', name: 'Site', scopes: { default: [] }, fields: [{ name: 'v', title: 'Site' }],
+    auth: [{ kind: 'oauth2', authorizeUrl: 'https://{v}.k.test/oauth2/authorize', tokenUrl: 'https://{v}.k.test/oauth2/token' }],
+    identify: { request: { path: '/me' }, id: 'id' }, http: { baseUrl: 'https://api.k.test/v1', host: '*.k.test' } });
+  /** Which secret each request carried, by its host. */
+  const recorded = () => {
+    const sent: [string, string[]][] = [];
+    const fetch = (async (input: string | URL | Request, init?: RequestInit) => {
+      const request = new Request(input, init);
+      const text = `${[...request.headers].flat().join(' ')} ${await request.text()}`;
+      sent.push([new URL(request.url).host, ['the-code', 'shh', 'the-refresh', 'the-access'].filter(secret => text.includes(secret))]);
+      return Response.json({ access_token: 'the-access', refresh_token: 'the-refresh', token_type: 'bearer', id: '1' });
+    }) as typeof globalThis.fetch;
+    return { sent, fetch };
+  };
+  const counted = () => {
+    const reads: string[] = [];
+    return { reads, client: { clientId: 'cid', get clientSecret() { reads.push('clientSecret'); return 'shh'; } },
+      get code() { reads.push('code'); return 'the-code'; }, token: () => { reads.push('token'); return Promise.resolve('the-access'); } };
+  };
+
+  test('the code and the client secret go to the typed site, the refresh token there, the access token to the fixed API host', async () => {
+    const { sent, fetch } = recorded();
+    const app = { clientId: 'cid', clientSecret: 'shh' };
+    expect(authorizeUrl(site, { clientId: 'cid', redirectUri: 'https://app.test/cb', scopes: [], state: 's', codeChallenge: 'c', values: { v: 'acme' } }).host).toBe('acme.k.test');
+    await finishConnect(site, { client: app, code: 'the-code', codeVerifier: 'v'.repeat(43), redirectUri: 'https://app.test/cb', values: { v: 'acme' }, fetch, onRevokeFailed: () => undefined });
+    await refreshGrant(site, app, 'the-refresh', { values: { v: 'acme' }, fetch });
+    await apiClient(site, { token: 'the-access', values: { v: 'acme' }, fetch }).request('/courses');
+    expect(sent).toEqual([['acme.k.test', ['the-code', 'shh']], ['api.k.test', ['the-access']], ['acme.k.test', ['shh', 'the-refresh']], ['api.k.test', ['the-access']]]);
+  });
+
+  test.each([['a.b', 'a.b.k.test'], ['ACME', 'acme.k.test'], ['127.0.0.1', '127.0.0.1.k.test']])('a typed %j is a name under the domain: %s', async (v, host) => {
+    const { sent, fetch } = recorded();
+    await exchangeCode(site, { clientId: 'cid', clientSecret: 'shh' }, { code: 'the-code', codeVerifier: 'v'.repeat(43), redirectUri: 'https://app.test/cb', values: { v }, fetch });
+    expect(sent.map(([at]) => at)).toEqual([host]);
+  });
+
+  // A call goes to the fixed API host, which reads no typed value.
+  test.each([['a..b', 'base_value_invalid'], ['acme:8443', 'base_value_invalid'], ['acme/x', 'base_value_invalid'], ['evil.test#', 'base_value_invalid'], ['', 'template_missing']])(
+    'a typed %j is %s at the authorize URL, an exchange and a refresh: zero client secret, code and token reads, zero requests', async (v, code) => {
+    const { sent, fetch } = recorded();
+    const c = counted();
+    expect(() => authorizeUrl(site, { clientId: 'cid', redirectUri: 'https://app.test/cb', scopes: [], state: 's', codeChallenge: 'c', values: { v } })).toThrow(code);
+    await expect(exchangeCode(site, c.client, { get code() { return c.code; }, codeVerifier: 'v'.repeat(43), redirectUri: 'https://app.test/cb', values: { v }, fetch })).rejects.toThrow(code);
+    await expect(refreshGrant(site, c.client, 'the-refresh', { values: { v }, fetch })).rejects.toThrow(code);
+    expect({ reads: c.reads, requests: sent.length }).toEqual({ reads: [], requests: 0 });
+  });
+
+  test.each([
+    ['Keka\'s shape: a fixed token URL beside a typed base', { auth: [{ kind: 'oauth2', authorizeUrl: 'https://login.k.test/authorize', tokenUrl: 'https://login.k.test/token' }],
+      http: { baseUrl: 'https://{v}.k.test/api', host: '*.k.test' } }],
+    ["Freshservice's: two typed fields", { fields: [{ name: 'v', title: 'Site' }, { name: 'w', title: 'Org' }],
+      auth: [{ kind: 'oauth2', authorizeUrl: 'https://{w}.k.test/authorize', tokenUrl: 'https://{w}.k.test/token' }], http: { baseUrl: 'https://{v}.k.test', host: '*.k.test' } }],
+    ["the site on `http.host: '*'`", { http: { baseUrl: 'https://api.k.test/v1', host: '*' } }],
+  ] as const)('%s is host_split at every step: zero client secret, code and token reads, zero requests', async (_, shape) => {
+    const entry = { ...site, ...shape } as Entry;
+    const { sent, fetch } = recorded();
+    const c = counted();
+    const values = { v: 'acme', ...'fields' in shape ? { w: 'org' } : {} };
+    const refused = new TypeError('host_split: site');
+    expect(() => authorizeUrl(entry, { clientId: 'cid', redirectUri: 'https://app.test/cb', scopes: [], state: 's', codeChallenge: 'c', values })).toThrow(refused);
+    await expect(exchangeCode(entry, c.client, { get code() { return c.code; }, codeVerifier: 'v'.repeat(43), redirectUri: 'https://app.test/cb', values, fetch })).rejects.toThrow(refused);
+    await expect(refreshGrant(entry, c.client, 'the-refresh', { values, fetch })).rejects.toThrow(refused);
+    expect(() => apiClient(entry, { token: c.token, values, fetch })).toThrow(refused);
+    expect({ reads: c.reads, requests: sent.length }).toEqual({ reads: [], requests: 0 });
+  });
+});
+
 const requested = defineProvider({ ...own, revoke: { request: { method: 'POST', path: '/oauth/revoke' } } });
 
 test('a request revoke on a typed host goes to the base its values fill', async () => {
@@ -1667,7 +1735,7 @@ describe('a revoke the app\'s client signs', () => {
       ['GET', 'https://api.auth.test/me', ''], ['DELETE', 'https://api.auth.test/applications/id/grant', '{"access_token":"fresh"}']]);
   });
 
-  test('on a typed host it goes to that host, and a fixed one beside typed sign-in URLs is a split, before anything is sent', async () => {
+  test("on a typed host it goes to that host, and a fixed one beside typed sign-in URLs on `http.host: '*'` is a split, before anything is sent", async () => {
     const typed = defineProvider({ id: 'typed', name: 'Typed', fields: [{ name: 'host', title: 'Host' }], scopes: { default: [] },
       auth: [{ kind: 'oauth2', authorizeUrl: 'https://{host}/authorize', tokenUrl: 'https://{host}/token' }],
       revoke: { client: { url: 'https://{host}/revoke', token: 'access', body: { token: '{token}' }, basic: ['{clientId}', '{clientSecret}'] } },
@@ -1675,7 +1743,7 @@ describe('a revoke the app\'s client signs', () => {
     const fake = answering(() => new Response(null, { status: 204 }));
     await revokeGrant(typed, { ...grant, client, values: { host: 'a.k.test' }, fetch: fake.fetch });
     expect(fake.calls.map(call => call.url)).toEqual(['https://a.k.test/revoke']);
-    const split = defineProvider({ ...typed, revoke: { client: { ...typed.revoke.client, url: 'https://fixed.k.test/revoke' } } });
+    const split = defineProvider({ ...typed, revoke: { client: { ...typed.revoke.client, url: 'https://fixed.k.test/revoke' } }, http: { ...typed.http, host: '*' } });
     await expect(revokeGrant(split, { ...grant, client, values: { host: 'a.k.test' }, fetch: fake.fetch })).rejects.toThrow(new TypeError('host_split: typed'));
     expect(fake.calls).toHaveLength(1);
   });

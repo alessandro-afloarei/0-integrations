@@ -156,7 +156,8 @@ const EXCHANGE_FIXED = '`exchangeParams` values are fixed text, never a template
 const help = z.string().regex(/\p{L}/u, "a field's help is a line a person reads: give it words, or leave it out").optional();
 const fields = z.array(z.strictObject({ name: z.string(), title: z.string().min(1, "a field's title says what to enter: give it words"),
   secret: z.literal(true).optional(), default: z.string().optional(), help,
-  choices: z.array(z.string()).optional(), optional: z.literal(true).optional() })).optional();
+  choices: z.array(z.string()).optional(), optional: z.literal(true).optional(),
+  hosts: z.record(z.string(), z.record(z.string(), z.string())).optional() })).optional();
 const identify = z.strictObject({ request: request.optional(), id: value.optional(), name: value.optional(),
   lowercase: z.literal(true).optional(),
   rejectWhen: z.array(condition(whenObject.extend({ detail: z.string().optional() }))).optional() }).optional();
@@ -278,6 +279,10 @@ const tokenRequest = (entry: Entry) => (entry.auth[0].kind === 'token' ? entry.a
 const tokenSent = (request: NonNullable<ReturnType<typeof tokenRequest>>) =>
   [...Object.values(request.body), ...request.basic ?? []].flatMap(placeholders);
 const plainFields = (entry: Entry) => (entry.fields ?? []).filter(field => field.secret !== true).map(field => field.name);
+/** The hosts a chosen field's `hosts` pairs with its choice, by name. */
+const pairedNames = (entry: Entry) => (entry.fields ?? []).flatMap(field => Object.keys(field.hosts ?? {}));
+/** Whether a template names a field, or a host its choice fills. */
+const fills = (field: Field, template: string) => placeholders(template).some(name => name === field.name || Object.hasOwn(field.hosts ?? {}, name));
 /** The declared calls that may name a base: identify's request and a request revoke. */
 const calls = (entry: Entry) => [entry.identify?.request, entry.revoke !== undefined && 'request' in entry.revoke ? entry.revoke.request : undefined];
 const params = (entry: Entry) => operations(entry).flatMap(op => Object.values(op.params ?? {}));
@@ -417,7 +422,7 @@ const HOST_PATTERN = "an `http.host` pattern (a domain name, never an address; `
 const ANY_HOST = "`http.host: '*'` only on a base whose whole host is one placeholder a person types: a host the token answer names, or one chosen from `choices`, needs a domain";
 const OAUTH_READS = 'every plain field read by an `oauth2` sign-in (in its URLs, the base, a header, or `connection.*`): its connect asks the person for each';
 const OAUTH_PLAIN_URLS = 'an `oauth2` URL that names only plain fields (no secret, and no saved value: none exists before the exchange); a refresh URL may name the host the token answer names, and an authorize URL `{clientId}`';
-const HOST_SPLIT = 'the base, `http.bases`, the OAuth 2 URLs and a token request\'s URL on one host when any of them is typed (`hostSplit`): on a typed host a credential goes only to that host';
+const HOST_SPLIT = 'the base, `http.bases`, the OAuth 2 URLs and a token request\'s URL on one host when any of them is typed (`hostSplit`), unless one plain field fills every typed host under the domain `http.host` names (never `*`) and no token a host that is not typed issues reaches a typed one: on a typed host a credential goes only to that host';
 const BASE_SLASHES = 'no base ends in `//`: a call with no path keeps one trailing `/` at most';
 const BASE_SLASH_GRAPHQL = 'a base ending in `/` only where every call with no path is GraphQL: a REST call there would move to the `/`';
 const WELL_FORMED_URLS = 'every URL a well-formed template (`hostPart`): `https://`, then letters, digits, `.`, `-` and `{name}`s with an optional literal port, then `/` or the end, and a path no dot segment changes (`keepsPath`: a `..` would climb out of a typed host\'s prefix)';
@@ -434,7 +439,8 @@ const RESULT_LITERAL = "no literal type in an operation's `result` (a record hol
 const CALLBACK_VALUE = "a `callback.*` value kept by `save` under its own parameter's name (never `code`, `state`, `error`, `error_description`, `error_uri` or `iss`), on an entry whose one sign-in is OAuth 2 with an identify request on its own base, its placeholder once in the base, one whole segment of its path (never a host, a query, a `#` part or part of a segment) that no `.` or `..` segment of the base or identify's path removes, and in no other URL or header, every other placeholder of the base a plain field";
 const CALLBACK_HEADER = 'no `http.headers` value names a callback value or a saved value derived from it: one fills exactly one path segment of the base and nothing else';
 const CLIENT_REVOKE = "a `client` revoke on an OAuth 2 entry, its body naming `{token}`, its templates only `{token}`, `{clientId}`, `{clientSecret}` and plain fields, its URL no `{token}` or `{clientSecret}` and no `{clientId}` in its host, and `{clientSecret}` once (in `basic` or the body), never beside `clientAuth: 'none'`";
-const ONE_CHOSEN_HOST = 'at most one plain field with `choices` fills a host on each sign-in (two would let a live sign-in pair with a sandbox base): an environment that moves two hosts declares its live hosts';
+const ONE_CHOSEN_HOST = 'at most one plain field with `choices` fills a host on each sign-in, its paired hosts counted as its own (two would let a live sign-in pair with a sandbox base): an environment that moves two hosts declares its live hosts';
+const PAIRED_HOSTS = "`fields[].hosts` only on a plain, required field with `choices`, beside an `http.host` that is no `*`: each record keyed by exactly the choices, each value a bare host name (lowercase, no port or path, a letter in its last label), under a name that is no field, `save` key, `clientId`, `clientSecret`, `appKey` or `token` and stands only as a declared URL's whole host: one choice fills a region's every host";
 const PLACED = "a `params[].in` the operation's request has (a path parameter in its `path`, no body or form on a GET, never a body beside a form, only variables on GraphQL, a header a scalar, never `nullable`, never named `content-type`, `host` or a sign-in's credential header, `segments` on a path parameter alone, no `'bytes'` in a parameter's type, nor on a `kind: 'read'` operation, nor `nullable`)";
 const MULTIPART_PLACED = '`multipart` only on a write with a path and a `method` other than GET, never paged, with no `json` or `body` parameter, its part names HTTP tokens (`form` parameters are its parts)';
 const BYTES_PLACED = "`'bytes'` only as a read's whole `result` (a download: a GET, or a POST declared `kind: 'read'`), never paged, beside `records` or on GraphQL, and inside no other shape; an upload (a parameter of type `'bytes'`) never paged";
@@ -504,7 +510,7 @@ const runnable = {
   // What the engine cannot fill is `template_missing` at the first sign-in.
   "a token request names only the entry's fields (and `{appKey}` in its body), a plain one in its `url`": (entry: Entry) => {
     const request = tokenRequest(entry);
-    return request === undefined || (placeholders(request.url).every(name => plainFields(entry).includes(name))
+    return request === undefined || (placeholders(request.url).every(name => [...plainFields(entry), ...pairedNames(entry)].includes(name))
       && tokenSent(request).every(name => (entry.fields ?? []).some(field => field.name === name)
         || (name === 'appKey' && Object.values(request.body).some(template => placeholders(template).includes(name)))));
   },
@@ -548,14 +554,14 @@ const runnable = {
   // A choice the engine would refuse fails here, not when a person picks it.
   "`fields[].choices` and `default` that fill every declared URL to a host `http.host` takes": (entry: Entry) => {
     const urls = declaredUrls(entry);
-    const named = (entry.fields ?? []).filter(field => urls.some(url => placeholders(url).includes(field.name)));
+    const named = (entry.fields ?? []).filter(field => urls.some(url => fills(field, url)));
     // A saved value has no choices: a stand-in fills it.
     const saved = Object.keys(entry.save ?? {}).map((name): [string, string] => [name, 'x']);
     const first = (field: Field) => field.default ?? field.choices?.[0] ?? 'x';
     return named.every(field => [...field.choices ?? [], ...field.default === undefined ? [] : [field.default]].every(value => {
       const values = { ...Object.fromEntries([...saved, ...named.map((other): [string, string] => [other.name, first(other)])]), [field.name]: value };
       try {
-        return urls.filter(url => placeholders(url).includes(field.name)).every(url => filledBase(entry, values, url) !== '');
+        return urls.filter(url => fills(field, url)).every(url => filledBase(entry, values, url) !== '');
       } catch { return false; }
     }));
   },
@@ -744,7 +750,7 @@ const runnable = {
     || plainFields(entry).every(name => [...oauthUrlList(entry).flatMap(placeholders), ...plainReads(entry)].includes(name)),
   // What the engine cannot fill is `template_missing` at the start.
   [OAUTH_PLAIN_URLS]: (entry: Entry) => Object.entries(oauthUrls(entry) ?? {}).every(([which, url]) => placeholders(url)
-    .every(name => plainFields(entry).includes(name) || (which === 'refresh' && Object.hasOwn(namedHosts(entry), name)) || (which === 'authorize' && name === 'clientId'))),
+    .every(name => [...plainFields(entry), ...pairedNames(entry)].includes(name) || (which === 'refresh' && Object.hasOwn(namedHosts(entry), name)) || (which === 'authorize' && name === 'clientId'))),
   // The rule the engine runs before every OAuth 2 request and every call on a named base.
   [HOST_SPLIT]: (entry: Entry) => !hostSplit(entry),
   [REPEAT_SCOPE]: (entry: Entry) => entry.auth[0].kind !== 'oauth2' || !entry.auth[0].repeat?.includes('scope')
@@ -793,8 +799,15 @@ const runnable = {
   },
   [XML_PAGING]: (entry: Entry) => entry.http.xml !== true || Object.values(entry.paging ?? {}).every(shape => ['cursor', 'nextUrl', 'linkHeader'].includes(shape.kind)
     && !Object.hasOwn(shape, 'more')),
-  [ONE_CHOSEN_HOST]: (entry: Entry) => new Set(declaredUrls(entry).flatMap(url => placeholders(hostPart(url) ?? ''))
-    .filter(name => (entry.fields ?? []).some(field => field.name === name && field.choices !== undefined))).size <= 1,
+  [ONE_CHOSEN_HOST]: (entry: Entry) => new Set(declaredUrls(entry).map(url => hostPart(url) ?? '')
+    .flatMap(host => (entry.fields ?? []).filter(field => field.choices !== undefined && fills(field, host)))).size <= 1,
+  [PAIRED_HOSTS]: (entry: Entry) => (entry.fields ?? []).every(field => field.hosts === undefined || (field.choices !== undefined && field.secret !== true
+    && field.optional !== true && entry.http.host !== '*' && Object.entries(field.hosts).every(([name, record]) =>
+      JSON.stringify(Object.keys(record).sort()) === JSON.stringify([...field.choices ?? []].sort())
+      && Object.values(record).every(host => /^([a-z0-9-]+\.)+[a-z0-9-]*[a-z][a-z0-9-]*$/u.test(host))
+      && ![...(entry.fields ?? []).map(other => other.name), ...Object.keys(entry.save ?? {}), 'clientId', 'clientSecret', 'appKey', 'token'].includes(name)
+      // Every `{name}` is a URL's whole host: right after a string's `https://`, and then its end or a `/`.
+      && /^\w+$/u.test(name) && !new RegExp(`(?<!"https://)\\{${name}\\}|\\{${name}\\}(?![/"])`, 'u').test(JSON.stringify(entry))))),
   // The callback is the person's browser: what it carries is plain data, proven by identify before it is kept.
   // The base is filled to check the value before the exchange, so it names nothing the token answer or identify gives.
   [CALLBACK_VALUE]: (entry: Entry, whole: Entry = entry) => callbackRefused(whole) === undefined && callbackRefused(entry) === undefined
@@ -1044,6 +1057,32 @@ const soldAtDepths = (name: string, noun = 'orders') => [
 const tokened = { ...key, fields: [{ name: 'clientId', title: 'Client ID' }, { name: 'clientSecret', title: 'Client secret', secret: true }],
   auth: [{ kind: 'token', request: { url: 'https://k.test/token', body: { grant_type: 'client_credentials' },
     basic: ['{clientId}', '{clientSecret}'] } }] } as const;
+/** A region's sign-in and API hosts chosen together: Clover's shape on OAuth 2, commercetools' on a token request. */
+const REGION_HOSTS = { 'api.k.test': 'www.k.test', 'api.eu.k.test': 'www.eu.k.test' } as const;
+const region = { name: 'apiHost', title: 'Region', choices: ['api.k.test', 'api.eu.k.test'], default: 'api.k.test', hosts: { webHost: REGION_HOSTS } } as const;
+const paired = { ...oauth2, scopes: { default: [] }, fields: [region],
+  auth: [{ kind: 'oauth2', authorizeUrl: 'https://{webHost}/authorize', tokenUrl: 'https://{apiHost}/token' }],
+  http: { baseUrl: 'https://{apiHost}/v3', host: ['api.k.test', 'api.eu.k.test', 'www.k.test', 'www.eu.k.test'] } } as const;
+const pairedToken = { ...tokened, fields: [{ ...region, hosts: { authHost: REGION_HOSTS } }, ...tokened.fields],
+  auth: [{ kind: 'token', request: { ...tokened.auth[0].request, url: 'https://{authHost}/oauth/token' } }],
+  http: { baseUrl: 'https://{apiHost}', host: ['api.k.test', 'api.eu.k.test', 'www.k.test', 'www.eu.k.test'] } } as const;
+test("a field's choice filling a region's sign-in host beside its API host passes the schema and every rule, on OAuth 2 and on a token request", () => {
+  for (const good of [defineProvider(paired), defineProvider(pairedToken)]) {
+    expect(Object.keys(runnable).filter(rule => !runnable[rule as Rule](good))).toEqual([]);
+    expect(entrySchema.safeParse(good).error).toBeUndefined();
+  }
+});
+
+/** Thinkific's shape: the sign-in on the site the person types under the provider's domain, the calls on its fixed API host. */
+const site = { ...oauth2, scopes: { default: [] }, fields: [{ name: 'v', title: 'Site' }],
+  auth: [{ kind: 'oauth2', authorizeUrl: 'https://{v}.k.test/authorize', tokenUrl: 'https://{v}.k.test/token' }],
+  http: { baseUrl: 'https://api.k.test/v1', host: '*.k.test' } } as const;
+test("a typed site under the provider's domain beside its fixed API host passes the schema and every rule", () => {
+  const good = defineProvider(site);
+  expect(Object.keys(runnable).filter(rule => !runnable[rule as Rule](good))).toEqual([]);
+  expect(entrySchema.safeParse(good).error).toBeUndefined();
+});
+
 test('a challenge from a query or the body, answered as text and unsigned beside any kind, passes the schema and every rule', () => {
   for (const webhook of [{ kind: 'standard', challenge: { echo: { query: 'challenge' }, text: true } },
     { kind: 'basic', challenge: { echo: { query: 'challenge' }, text: true, unsigned: true } },
@@ -1569,6 +1608,31 @@ test.each<[Rule, Entry]>([
   // Beside a fixed second base: a call there could not keep the chosen base's origin.
   [HOST_SPLIT, defineProvider({ ...oauth2, scopes: { default: [] }, fields: [{ name: 'apiHost', title: 'Region', choices: ['api.k.test', 'api.eu.k.test'] }],
     http: { baseUrl: 'https://{apiHost}', host: ['api.k.test', 'api.eu.k.test'], bases: { auth: 'https://api.k.test/auth' } } })],
+  // A paired host: on a field with choices that is plain and required, keyed by exactly its choices, each a bare host the
+  // entry wrote, under a name no field, save key or engine name holds, only as a declared URL's whole host, never on `*`.
+  ...([[{ choices: undefined, default: undefined }], [{ secret: true, default: undefined }], [{ optional: true, default: undefined }],
+    [{ hosts: { webHost: { 'api.k.test': 'www.k.test' } } }], [{ hosts: { webHost: { ...REGION_HOSTS, 'api.us.k.test': 'www.us.k.test' } } }],
+    [{ hosts: { webHost: { ...REGION_HOSTS, 'api.k.test': 'www.k.test:8443' } } }], [{ hosts: { webHost: { ...REGION_HOSTS, 'api.k.test': 'www.k.test/x' } } }],
+    [{ hosts: { webHost: { ...REGION_HOSTS, 'api.k.test': 'WWW.K.TEST' } } }], [{ hosts: { webHost: { ...REGION_HOSTS, 'api.k.test': '127.0.0.1' } } }],
+    ...['clientId', 'clientSecret', 'appKey', 'token', 'apiHost'].map(name => [{ hosts: { [name]: REGION_HOSTS } }]),
+  ] as const).map(([part]): [Rule, Entry] => [PAIRED_HOSTS, { ...paired, fields: [{ ...region, ...part }] } as Entry]),
+  [PAIRED_HOSTS, { ...paired, save: { webHost: 'tokenAnswer.web' } }],
+  [PAIRED_HOSTS, { ...paired, http: { ...paired.http, host: '*' } }],
+  ...(['https://x.{webHost}/authorize', 'https://k.test/{webHost}/authorize', 'https://{webHost}:8443/authorize'] as const).map((authorizeUrl): [Rule, Entry] =>
+    [PAIRED_HOSTS, { ...paired, auth: [{ ...paired.auth[0], authorizeUrl }] }]),
+  [PAIRED_HOSTS, { ...paired, http: { ...paired.http, headers: { 'x-web': '{webHost}' } } }],
+  // A paired host whose value `http.host` refuses.
+  ["`fields[].choices` and `default` that fill every declared URL to a host `http.host` takes", { ...paired, fields: [{ ...region,
+    hosts: { webHost: { ...REGION_HOSTS, 'api.eu.k.test': 'evil.test' } } }] }],
+  // A paired host counts as its field's: a second field choosing another host is a second chosen host.
+  [ONE_CHOSEN_HOST, { ...paired, fields: [region, { name: 'loginHost', title: 'Login', choices: ['login.k.test'] }],
+    auth: [{ ...paired.auth[0], tokenUrl: 'https://{loginHost}/token' }], http: { ...paired.http, host: [...paired.http.host, 'login.k.test'] } }],
+  // A typed site beside fixed hosts: never on `*`, never a fixed token URL beside a typed base, never two typed fields.
+  [HOST_SPLIT, defineProvider({ ...site, http: { ...site.http, host: '*' } })],
+  [HOST_SPLIT, defineProvider({ ...site, auth: [{ kind: 'oauth2', authorizeUrl: 'https://login.k.test/authorize', tokenUrl: 'https://login.k.test/token' }],
+    http: { baseUrl: 'https://{v}.k.test/api', host: '*.k.test' } })],
+  [HOST_SPLIT, defineProvider({ ...site, fields: [{ name: 'v', title: 'Site' }, { name: 'w', title: 'Org' }],
+    auth: [{ kind: 'oauth2', authorizeUrl: 'https://{w}.k.test/authorize', tokenUrl: 'https://{w}.k.test/token' }], http: { baseUrl: 'https://{v}.k.test', host: '*.k.test' } })],
   // A closed list names its hosts: the address guard's `*` is for a host a person types.
   [ANY_HOST, defineProvider({ ...key, auth: [{ kind: 'key' }], fields: [secret, { name: 'region', title: 'Region', choices: ['api.k.test'] }],
     http: { baseUrl: 'https://{region}', host: '*' } })],
@@ -2142,7 +2206,7 @@ test.each<[string, Entry, string[]]>([
   ['two chosen hosts on one sign-in', defineProvider({ ...oauth2, scopes: { default: [] },
     fields: [{ name: 'appHost', title: 'Sign-in', choices: ['app.k.test', 'app.sandbox.k.test'] }, { name: 'apiHost', title: 'API', choices: ['api.k.test', 'api.sandbox.k.test'] }],
     auth: [{ ...oauth2.auth[0], authorizeUrl: 'https://{appHost}/authorize' }], http: { baseUrl: 'https://{apiHost}', host: '*.k.test' } }),
-    [`${ONE_CHOSEN_HOST} (oauth2)`]],
+    [`${HOST_SPLIT} (oauth2)`, `${ONE_CHOSEN_HOST} (oauth2)`]],
   ['a callback value beside a key sign-in', defineProvider({ ...realmed, fields: [secret], auth: [oauth2.auth[0], { kind: 'key' }] }),
     [`${CALLBACK_VALUE} (oauth2)`, `${CALLBACK_VALUE} (key)`]],
   // A later sign-in's own save is checked as the entry's is, on its narrowing: no callback value, no token answer on a key.
