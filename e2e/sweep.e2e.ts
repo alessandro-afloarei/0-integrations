@@ -283,7 +283,7 @@ describe.each(signIns)('$label', ({ entry, kind, first, one, label }) => {
       expect(again).not.toBe(entry);
       const pages: { records: unknown[]; next: unknown }[] = [];
       const read = async (on: Entry, from: unknown, budget: number) => {
-        const api = await app.jobs.open(on, connection, KIT_OWNER);
+        const api = await app.jobs.open(on, connection, app.owner);
         const before = world.seen.length;
         for await (const page of api?.walk(id, sampleArgs(op) as Record<string, never>, { from: from as null }) ?? []) {
           pages.push(JSON.parse(JSON.stringify(page)) as { records: unknown[]; next: unknown });
