@@ -1243,7 +1243,9 @@ type Shape = 'string' | 'integer' | 'number' | 'boolean' | 'unknown' | 'bytes' |
   password, is not `https`; one naming a blocked address is the guard's `address_blocked`. The link counts toward the
   five hops: one reached past them is `redirect_refused`. `link` stands only beside `result: 'bytes'` (so on a read
   that never pages and has no `records`), on no HEAD, beside no `notFound` or `noContent`, at a path through no list
-  index; the table test refuses it elsewhere, and `client()` refuses an app's own with `link_unplaced: <id>`.
+  index; the table test refuses it elsewhere, and `client()` refuses an app's own on a HEAD with `head_unplaced: <id>`,
+  on a `'bytes'` that may not stand there (a write, paged, with `records`, GraphQL) with `bytes_unplaced: <id>`, beside
+  `noContent` with `no_content_unplaced: <id>`, and otherwise with `link_unplaced: <id>`.
 - `multipart: true` sends an operation's `form` parameters as `multipart/form-data` instead of a URL-encoded form, in
   the order the entry declares them; with no `form` parameter it sends an empty multipart body, as `json: true` sends
   `{}`. A `form` parameter of type `'bytes'` is a file part (a `Blob`; a `File`'s `name` is its filename, else the

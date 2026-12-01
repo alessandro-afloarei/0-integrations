@@ -421,7 +421,7 @@ const ONE_CHOSEN_HOST = 'at most one plain field with `choices` fills a host on 
 const PLACED = "a `params[].in` the operation's request has (a path parameter in its `path`, no body or form on a GET, never a body beside a form, only variables on GraphQL, a header a scalar, never `nullable`, never named `content-type`, `host` or a sign-in's credential header, `segments` on a path parameter alone, no `'bytes'` in a parameter's type, nor on a `kind: 'read'` operation, nor `nullable`)";
 const MULTIPART_PLACED = '`multipart` only on a write with a path and a `method` other than GET, never paged, with no `json` or `body` parameter, its part names HTTP tokens (`form` parameters are its parts)';
 const BYTES_PLACED = "`'bytes'` only as a read's whole `result` (a download: a GET, or a POST declared `kind: 'read'`), never paged, beside `records` or on GraphQL, and inside no other shape; an upload (a parameter of type `'bytes'`) never paged";
-const LINK_PLACED = "`link` only beside `result: 'bytes'` (a download whose answer names its file's link), on no HEAD and beside no `notFound` or `noContent`, at a path through no list index (`true`: the whole answer is the link)";
+const LINK_PLACED = "`link` only beside `result: 'bytes'` (a download whose answer names its file's link), beside no `notFound`, at a path through no list index (`true`: the whole answer is the link)";
 const NO_CONTENT_READ = "`noContent` only on a read (a GET, or `kind: 'read'`)";
 const NO_CONTENT_RESULT = "`noContent` only beside a `result` that is no `'bytes'` (an operation without one already answers an empty 2xx with null, and a download hands its 2xx over unread)";
 const OPTIONAL_PLAIN = '`optional` only on a plain field: a secret is the credential, never left blank';
@@ -1345,8 +1345,8 @@ test.each<[Rule, Entry]>([
     [LINK_PLACED, { get: { path: '/items', link: true } }],
     [LINK_PLACED, { get: { path: '/items', result: 'bytes', link: 'files.0.url' } }],
     [LINK_PLACED, { get: { path: '/items', result: 'bytes', link: 'url', notFound: 'null' } }],
-    [LINK_PLACED, { get: { path: '/items', result: 'bytes', link: 'url', noContent: 'null' } }],
-    [LINK_PLACED, { head: { method: 'HEAD', path: '/items', result: 'bytes', link: 'url' } }],
+    [NO_CONTENT_RESULT, { get: { path: '/items', result: 'bytes', link: 'url', noContent: 'null' } }],
+    [HEAD_PLACED, { head: { method: 'HEAD', path: '/items', result: 'bytes', link: 'url' } }],
     [BYTES_PLACED, { add: { method: 'POST', kind: 'write', path: '/items', result: 'bytes' } }],
     [BYTES_PLACED, { remove: { method: 'DELETE', path: '/items', result: 'bytes' } }],
     [BYTES_PLACED, { add: { method: 'POST', path: '/items', paging: 'cursor', params: { file: { in: 'body', type: 'bytes', required: true } } } }],

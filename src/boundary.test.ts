@@ -267,7 +267,7 @@ const cases: Case[] = [
     ['a paged link', { path: '/a', paging: 'cursor', result: 'bytes', link: 'url' }, /bytes_unplaced: op/u],
     ['a link beside records', { path: '/a', records: 'files', result: 'bytes', link: 'url' }, /bytes_unplaced: op/u],
     ['a link beside notFound', { path: '/a', notFound: 'null', result: 'bytes', link: 'url' }, /link_unplaced: op/u],
-    ['a link beside noContent', { path: '/a', noContent: 'null', result: 'bytes', link: 'url' }, /link_unplaced: op/u],
+    ['a link beside noContent', { path: '/a', noContent: 'null', result: 'bytes', link: 'url' }, /no_content_unplaced: op/u],
     ['a link through a list index', { path: '/a', result: 'bytes', link: 'files.0.url' }, /link_unplaced: op/u]] as const).map(([what, op, refused]): Case => ({
     name: `a client built with ${what}`, refused,
     run: w => client({ ...keyed, operations: { op } }, w.wrap({ token: w.token, fetch: w.fetch, values: { region: 'eu' } }, 'options') as never) })),

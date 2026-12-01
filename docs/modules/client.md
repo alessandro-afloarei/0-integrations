@@ -240,7 +240,7 @@ A wrong entry throws when its client is built: a URL that is not a well-formed t
 parameter with no place in the request, such as a body or form parameter on a GET, the two in one operation, or a
 header parameter on GraphQL, `nullable`, not a scalar or named `content-type`, `host` or a sign-in's credential header
 (`param_unplaced: <id> <name>`), `json: true` on a GET, a GraphQL operation or one with a body or form parameter
-(`json_unplaced: <id>`), `'bytes'` other than a read's whole `result` (a download is a GET, or a POST declared `kind: 'read'`), or an upload on a paged operation (`bytes_unplaced: <id>`), `link` beside no `result: 'bytes'`, on a HEAD, beside `notFound` or `noContent`, or at a path through a list index (`link_unplaced: <id>`), `multipart` on a GET, a GraphQL or a paged
+(`json_unplaced: <id>`), `'bytes'` other than a read's whole `result` (a download is a GET, or a POST declared `kind: 'read'`), or an upload on a paged operation (`bytes_unplaced: <id>`), `link` beside no `result: 'bytes'`, beside `notFound`, or at a path through a list index (`link_unplaced: <id>`; on a HEAD it is `head_unplaced`, on a `'bytes'` that may not stand there `bytes_unplaced`, beside `noContent` `no_content_unplaced`), `multipart` on a GET, a GraphQL or a paged
 operation, a read, or beside `json` or a body parameter (`multipart_unplaced: <id>`), `noContent` on an operation that is
 no read, has no `result` or is a download (`no_content_unplaced: <id>`), a `HEAD` operation that is GraphQL, pages, has `records`,
 `json`, `multipart`, `noContent`, a body or form parameter, or a `result` that is no flat object of lowercase header names, each a
