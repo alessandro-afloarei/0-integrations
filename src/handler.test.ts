@@ -487,6 +487,10 @@ describe('the OAuth 2 start and callback', () => {
     ['another route\'s entry', c => [c.back.replace('/callback/linear', '/callback/github'), { cookie: c.cookie }], 'state_mismatch', true],
     ['no cookie', c => [c.back, {}], 'state_mismatch', true],
     ['another cookie', c => [c.back, { cookie: `${COOKIE}=kit-other-state` }], 'state_mismatch', true],
+    // The cookie's exact pair: an app cookie echoing a URL value can carry a state another person started.
+    ['the state under another cookie\'s name', c => [c.back, { cookie: `kit=${c.state}` }], 'state_mismatch', true],
+    ['a cookie whose value begins with the state', c => [c.back, { cookie: `${COOKIE}=${c.state}x` }], 'state_mismatch', true],
+    ['the cookie inside another cookie\'s value', c => [c.back, { cookie: `utm=${COOKIE}=${c.state}` }], 'state_mismatch', true],
     ['a session of another person', c => [c.back, { cookie: c.cookie, owner: BOB }], 'user_mismatch', true],
     ['no code', c => [c.back.replace(/code=[^&]*&/u, ''), { cookie: c.cookie }], 'denied', true],
     ['the provider\'s refusal', c => [c.back.replace(/code=[^&]*/u, 'error=access_denied'), { cookie: c.cookie }], 'denied', true],
@@ -549,6 +553,35 @@ describe('the OAuth 2 start and callback', () => {
       .toEqual([true, `${COOKIE}=; Max-Age=0; Secure; HttpOnly; Path=/; SameSite=None`, 1]);
   });
 
+  test('a form-post callback reads its body no further than 1 MiB: past it, a mismatch, nothing exchanged', async () => {
+    const t = oauthApp([shipbob]);
+    const { back, cookie } = await begin(t, 'shipbob');
+    const [path = '', query = ''] = back.split('?');
+    // The right form first, then padding: read whole, it would connect.
+    const total = 4 * 1024 * 1024;
+    let pulled = 0;
+    const body = new ReadableStream<Uint8Array>({ pull(controller) {
+      if (pulled >= total) { controller.close(); return; }
+      controller.enqueue(new TextEncoder().encode(pulled === 0 ? `${query}&pad=` : 'a'.repeat(64 * 1024)));
+      pulled += 64 * 1024;
+    } });
+    const answer = await t.app.handler(new Request(BASE + path, { method: 'POST', body, duplex: 'half',
+      headers: { cookie, 'content-type': 'application/x-www-form-urlencoded', 'x-kit-owner': 'tenant-a:alice' } }));
+    expect([answer.headers.get('location'), pulled < total, t.exchanges()]).toEqual(['/settings?error=state_mismatch', true, 0]);
+  });
+
+  test('a key and an OAuth 2 connection of one account and values are two connections: the sign-in is part of the account', async () => {
+    const t = oauthApp([linear]);
+    const { back, cookie } = await begin(t);
+    expect((await t.send('GET', back, { origin: null, cookie })).headers.get('location')).toMatch(/^\/settings\?connected=/u);
+    const keyed = integrations({ entries: [linearKey], baseUrl: BASE, store: t.store, keys: t.memory, keySource: t.source, user: t.user, returnTo: '/settings',
+      onRevokeFailed: () => undefined, fetch: fakeFetch(fakeProvider(linearKey, { key: 'kit-key-two' })).fetch });
+    const connected = await keyed.handler(new Request(`${BASE}/connect/linear`, { method: 'POST', body: JSON.stringify({ secret: { apiKey: 'kit-key-two' } }),
+      headers: { origin: ORIGIN, 'content-type': 'application/json', 'x-kit-owner': 'tenant-a:alice' } }));
+    expect(connected.status).toBe(201);
+    expect((await t.store.connections.list(ALICE.tenantId, ALICE.ownerId)).map(({ kind, account }) => [kind, account?.id])).toEqual([['oauth2', 'kit-account'], ['key', 'kit-account']]);
+  });
+
   test('returnTo, redirect_uri, host and next in a request are ignored, and so is the request\'s own host', async () => {
     const t = oauthApp();
     const smuggled = 'returnTo=%2F%2Fevil.test&redirect_uri=https%3A%2F%2Fevil.test%2Fcb&host=evil.test&next=%2F%2Fevil.test';
@@ -565,6 +598,9 @@ describe('the OAuth 2 start and callback', () => {
     const begun = await begin(t);
     const refused = await t.send('GET', begun.back.replace('code=kit-code', 'code=kit-wrong'), { origin: null, cookie: begun.cookie });
     expect([refused.headers.get('location'), await t.rows()]).toEqual(['/settings?error=rejected', 0]);
+    // The state was spent by the refused exchange: the right code sent with it again is a mismatch, never exchanged.
+    const retried = await t.send('GET', begun.back, { origin: null, cookie: begun.cookie });
+    expect([retried.headers.get('location'), t.exchanges(), await t.rows()]).toEqual(['/settings?error=state_mismatch', 1, 0]);
     const other = oauthApp();
     const again = await begin(other);
     vi.spyOn(other.store.connections, 'insert').mockRejectedValue(new Error('store down'));
