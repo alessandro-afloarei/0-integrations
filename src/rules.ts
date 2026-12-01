@@ -349,12 +349,14 @@ export function checkHosts(entry: Entry, values: Values = {}): void {
 
 /** A step's one read of the values it is given, at its top: `checkHosts` over their names, then each plain field and
  * `save` key given read once, never a secret field's name, then each paired host looked up, so a kept choice is checked
- * on every send, whether or not it fills a host the send uses. The step checks this copy and sends it. */
+ * on every send, whether or not it fills a host the send uses; one given that a template reads as none (blank, `null`,
+ * not a string) is no choice either. The step checks this copy and sends it. */
 export function readValues(entry: Entry, given: Values = {}): Values {
   checkHosts(entry, given);
   const values = Object.fromEntries([...plainFields(entry).map(({ name }) => name), ...Object.keys(entry.save ?? {})]
     .filter(name => Object.hasOwn(given, name)).map(name => [name, given[name]]));
-  for (const field of entry.fields ?? []) for (const name of Object.keys(field.hosts ?? {})) hostValue(entry, name, values);
+  for (const field of entry.fields ?? []) for (const name of Object.keys(field.hosts ?? {}))
+    if (hostValue(entry, name, values) === undefined && Object.hasOwn(values, field.name) && values[field.name] !== undefined) throw new TypeError(`base_host_refused: ${entry.id}`);
   return values;
 }
 

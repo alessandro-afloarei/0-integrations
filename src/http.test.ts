@@ -2028,8 +2028,11 @@ describe("a chosen host: a stored value that is not exactly one of its field's c
     revoke: { url: 'https://api.k.test/revoke', token: ['refresh'] },
     http: { baseUrl: 'https://api.k.test/v1', host: ['login.k.test', 'login.eu.k.test'] } });
 
-  test.each(['login.eu.k.test', 'EU', 'evil.test'])('a kept choice %j that is not one of the choices is base_host_refused on a call to a fixed base, a refresh and a revoke: zero secret reads, zero requests', async region => {
-    const values = { region };
+  /** Kept values that are not exactly a choice: another host, another case, and forms no template reads (blank, not a string). */
+  const notChoices: unknown[] = ['login.eu.k.test', 'EU', 'evil.test', '', '   ', null, {}, [], ['eu'], 0, Number.NaN, true];
+
+  test.each(notChoices.map(value => [value]))('a kept choice %o that is not one of the choices is base_host_refused on a call to a fixed base, a refresh and a revoke: zero secret reads, zero requests', async region => {
+    const values = { region } as { region: string };
     const fake = answering();
     const { reads, token, client: app, input } = counted();
     const refused = new TypeError('base_host_refused: sign-in-only');
@@ -2054,7 +2057,7 @@ describe("a chosen host: a stored value that is not exactly one of its field's c
     expect(fake.calls.map(call => call.url)).toEqual(['https://www.eu.k.test/oauth/token', 'https://www.eu.k.test/oauth/token', 'https://api.eu.k.test/v1/items']);
   });
 
-  test('a token request with a kept choice that is not one of the choices is base_host_refused before the app key is read', async () => {
+  test.each(notChoices.map(value => [value]))('a token request with a kept choice %o that is not one of the choices is base_host_refused before the app key is read', async region => {
     const entry = defineProvider({ id: 'paired-token', name: 'Paired token', scopes: { default: [] },
       fields: [{ name: 'region', title: 'Region', choices: ['us', 'eu'], default: 'us', hosts: { authHost: { us: 'auth.k.test', eu: 'auth.eu.k.test' } } },
         { name: 'clientSecret', title: 'Client secret', secret: true }],
@@ -2062,9 +2065,28 @@ describe("a chosen host: a stored value that is not exactly one of its field's c
       http: { baseUrl: 'https://api.k.test/v1', host: ['auth.k.test', 'auth.eu.k.test'] } });
     const fake = answering();
     const reads: string[] = [];
-    await expect(requestToken(entry, { values: { region: 'login.eu.k.test' }, secret: { get clientSecret() { reads.push('clientSecret'); return 's'; } },
+    await expect(requestToken(entry, { values: { region }, secret: { get clientSecret() { reads.push('clientSecret'); return 's'; } },
       get appKey() { reads.push('appKey'); return 'k'; }, fetch: fake.fetch })).rejects.toThrow(new TypeError('base_host_refused: paired-token'));
     expect({ reads, requests: fake.calls.length }).toEqual({ reads: [], requests: 0 });
+  });
+
+  test.each([{}, { region: undefined }])('a choice truly omitted (%o) is no refusal: a call to the fixed base goes out; a refresh, a revoke and a token request are template_missing', async omitted => {
+    const values = omitted as { region: string };
+    const fake = answering();
+    const { reads, token, client: app, input } = counted();
+    const outcome = (sent: Promise<unknown>) => sent.then(() => 'sent', (error: unknown) => String(error));
+    const tokenEntry = defineProvider({ id: 'paired-token', name: 'Paired token', scopes: { default: [] },
+      fields: [{ name: 'region', title: 'Region', choices: ['us', 'eu'], default: 'us', hosts: { authHost: { us: 'auth.k.test', eu: 'auth.eu.k.test' } } }],
+      auth: [{ kind: 'token', request: { url: 'https://{authHost}/token', body: { app: '{appKey}' } } }],
+      http: { baseUrl: 'https://api.k.test/v1', host: ['auth.k.test', 'auth.eu.k.test'] } });
+    expect({
+      call: await outcome(Promise.resolve().then(() => client(signInOnly, { token, values, fetch: fake.fetch }).json('/me'))),
+      refresh: await outcome(refreshGrant(signInOnly, app, 'r', { values, fetch: fake.fetch })),
+      revoke: await outcome(revokeGrant(signInOnly, { client: app, get refreshToken() { return input.refreshToken; }, values, fetch: fake.fetch })),
+      token: await outcome(requestToken(tokenEntry, { values, secret: {}, get appKey() { reads.push('appKey'); return 'k'; }, fetch: fake.fetch })),
+      reads, sent: fake.calls.map(call => call.url),
+    }).toEqual({ call: 'sent', refresh: 'TypeError: template_missing: sign-in-only {loginHost}', revoke: 'TypeError: template_missing: sign-in-only {loginHost}',
+      token: 'TypeError: template_missing: paired-token {authHost}', reads: ['token', 'appKey'], sent: ['https://api.k.test/v1/me'] });
   });
 
   /** Typeform's shape: the base chosen, every OAuth 2 URL fixed on another host. */
