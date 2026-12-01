@@ -24,16 +24,17 @@ Nothing here is released yet.
   records and its `next` in one write that advances a revision kept beside the stored value and succeeds only while that
   revision is the one the run read, so a run that lost a race stops. `Checkpoint` is the stored value's type. See
   [sync](docs/modules/sync.md).
-- New: `since` on an operation: `{ param }`, the `string` `query` or `body` parameter its provider reads as "changed at
-  or after" an ISO 8601 instant. A walk of it that reaches the end hands back a `next` that is not null,
-  `{ page: null, since, call }`, which starts the next pass with that parameter set to when this pass started: the
-  earlier of the app's clock just before the first request and the provider's `Date` on its answer, floored to the
-  second, carried across a resume (`started`) and sent on every page of the next pass. Nothing is read from the
-  records. `sync` needs no new argument, and `from: null` starts a full pass. An app's own value of the parameter is
-  sent on a full pass and refused beside a stored bound (`param_invalid`). The table test and `client()` refuse
-  `since` on a `page` or `offset` list and on any other parameter (`since_unplaced`). No catalogue entry declares it
-  yet: each comes with its provider's page stating that the parameter filters by the provider's own record of the
-  last change, inclusively, as an ISO 8601 instant. See [client](docs/modules/client.md#a-list-that-reads-only-what-changed).
+- New: `since` on an operation: `{ param }`, the `string` `query` or `body` parameter its provider reads as "modified
+  after" (or since, or at or after) an ISO 8601 UTC instant. A walk of it that reaches the end hands back a `next` that
+  is not null, `{ page: null, since, call }`, which starts the next pass with that parameter set to a second before
+  this pass started: the earlier of the app's clock as the first request is sent and the provider's `Date` on its
+  answer less the time the request took, floored to the second, then one second earlier, carried across a resume
+  (`started`) and sent on every page of the next pass. Nothing is read from the records. `sync` needs no new argument,
+  and `from: null` starts a full pass. An app's own value of the parameter is sent on a full pass and refused beside a
+  stored bound (`param_invalid`). The table test and `client()` refuse `since` on a `page` or `offset` list and on any
+  other parameter (`since_unplaced`). No catalogue entry declares it yet: each comes with its provider's page stating
+  in a sentence that the parameter limits the list to records modified after a time, as an ISO 8601 UTC instant. See
+  [client](docs/modules/client.md#a-list-that-reads-only-what-changed).
 - Changed: each page `walk` yields carries `done`, true on a pass's last page, and `sync` reads it: it answers
   `{ next, done: true }` with the last page's `next` (null, or on a `since` list the next pass's start).
 - New: `walk(id, args, { from })` on a client reads a paged operation page by page: `{ records, skipped, next }`, where

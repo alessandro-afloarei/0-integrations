@@ -157,8 +157,9 @@ export type Operation = ({ method?: Method; path: Template } | { graphql: string
   /** The page answers 204 with no body when there is nothing: `null` unpaged; in a walk, its end. */
   noContent?: 'null';
   /** A paged list the provider bounds by its own record of each change: `param`, one of the operation's `string`
-   * `query` or `body` parameters, is read as "changed at or after" an ISO 8601 instant. A walk that reaches the end
-   * hands back a value whose next pass sends, there, the instant this pass started. Never on a `page` or `offset` list. */
+   * `query` or `body` parameters, limits the list to records modified after (or since, or at or after) an ISO 8601 UTC
+   * instant. A walk that reaches the end hands back a value whose next pass sends, there, a second before this pass
+   * started, so an "after" filter misses nothing. Never on a `page` or `offset` list. */
   since?: { param: string };
   /** With `result: 'bytes'`: the 2xx is JSON naming the file's link at this path (`true`: the whole answer), which the
    * engine fetches bare, as a download's hop away. The link never reaches the caller. */

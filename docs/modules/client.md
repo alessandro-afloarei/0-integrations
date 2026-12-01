@@ -328,17 +328,18 @@ that names no paged operation is `TypeError('operation_unpaged: <id>')` when `wa
 ### A list that reads only what changed
 
 An operation whose entry declares [`since`](../design/entries-and-engine.md#since-a-list-bounded-by-modification-time)
-names the parameter its provider reads as "changed at or after". A walk of it ends its last page (`done`) with a `next`
-that is not null: `{ page: null, since, call }`, which starts the next pass at the first page with that parameter set to
-when this pass started. Store it as any other `next`: the run after the end then reads only what changed since, and the
-records changed at that very second again (delivery is at least once). A list with no `since` still ends with null and
-reads the whole list each pass.
+names the parameter its provider reads as "modified after" (or since, or at or after) a time. A walk of it ends its
+last page (`done`) with a `next` that is not null: `{ page: null, since, call }`, which starts the next pass at the
+first page with that parameter set to a second before this pass started. Store it as any other `next`: the run after
+the end then reads only what changed since, and the records changed in that second again (delivery is at least once).
+A list with no `since` still ends with null and reads the whole list each pass.
 
-- A pass starts at the earlier of the app's clock, read just before its first request, and the provider's `Date` on the
-  answer, to the whole second. The earlier is safe whichever clock runs ahead; a `Date` that is missing, unreadable or
-  later than the app's clock is not used.
-- The start is fixed when the pass starts and carried in each page's `next` (`started`), so a pass stopped and resumed,
-  hours later or in another process, ends with the start of its first page. Each page of the pass sends the same bound.
+- The bound is taken as the pass's first request is sent: the earlier of the app's clock and the provider's (its `Date`
+  on the answer less the time the request took), floored to the whole second, one second earlier. The earlier is safe
+  whichever clock runs ahead; a `Date` that is missing, unreadable or later is not used. The second earlier lets a
+  filter that is strictly "after", or keeps whole seconds, still return a record changed as the pass started.
+- The bound is fixed when the pass starts and carried in each page's `next` (`started`), so a pass stopped and resumed,
+  hours later or in another process, ends with its first page's. Each page of the pass sends the same bound.
 - The app's own value for that parameter is sent on a pass with no stored bound, and refused beside one:
   `TypeError('param_invalid: <param>')`, before anything is sent.
 - `from: null` starts a full pass. Run one now and then: an incremental pass never sees a change the provider records

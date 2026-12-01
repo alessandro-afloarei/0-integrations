@@ -121,11 +121,12 @@ Everything a walk refuses, `sync` refuses too: it is a loop over the client's `w
 
 A run after `done` reads the whole list again, unless the operation's entry declares
 [`since`](client.md#a-list-that-reads-only-what-changed): then the `next` stored after `done` starts a pass that reads
-only the records changed since the last pass started (the earlier of your clock and the provider's, to the second),
-those changed in that very second again. `sync` takes no argument for it: the stored value carries it, and
-`from: null` (a reset) starts a full pass. Run a full pass now and then: an incremental pass never sees a change the
-provider records with a time before the bound (its own clocks disagreeing, or a back-dated write). The stored value is
-your own row: on resume it is checked for its shape and for the call it belongs to, never trusted further.
+only the records changed since a second before the last pass started (the earlier of your clock and the provider's
+as its first request was sent, to the second), those changed in that second again. `sync` takes no argument for it:
+the stored value carries it, and `from: null` (a reset) starts a full pass. Run a full pass now and then: an
+incremental pass never sees a change the provider records with a time before the bound (its own clocks disagreeing, or
+a back-dated write). The stored value is your own row: on resume it is checked for its shape and for the call it
+belongs to, never trusted further.
 No run reports deletions: a record deleted at the provider stays in your copy. A webhook delivery can ask for a run (the handler's
 [`onDelivery`](handler.md#ondelivery) puts one on your queue), but a change on a page an unfinished run has already
 passed is read only by a later pass, so keep a periodic run as well.

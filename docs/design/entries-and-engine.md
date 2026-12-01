@@ -1012,37 +1012,41 @@ refuses a next value equal to the one it started from, or a page equal to a stor
 
 An operation may declare how its provider reads only what changed, as one line of data: `since: { param }`. With it, a
 walk that reaches the end of the list hands back a value that is not null: it starts the next pass at the first page
-with `param` set to the instant this pass started, so a run after the end reads only what changed since. A list with no
-`since` ends with null, as before. Nothing is read from the records.
+with `param` set to a second before this pass started, so a run after the end reads only what changed since. A list
+with no `since` ends with null, as before. Nothing is read from the records.
 
-- Declare it only where the provider's own page for that list states, in words, each of these: that `param` filters by
-  the provider's own record of each record's last change, every kind of change (not creation time, and not a time
-  taken from another system, such as when an event changed in an external calendar or the date a document's author
-  set); that it is inclusive ("at or after", "on or after", "greater than or equal"; a name such as `updated_gte` alone
-  is no statement, and a filter that is strictly "after" gets no `since`); and that it takes an ISO 8601 instant (the
-  engine sends `2026-01-15T03:00:00Z`).
+- Declare it only where the provider's own page for that list states both of these: in a sentence (a heading or the
+  parameter's name alone is no statement), that `param` limits the list to records modified or updated after, since,
+  or at or after a time, which is modification, not creation; and that it takes an ISO 8601 UTC instant, stated or
+  shown in an example ending in `Z` (the engine sends `2026-01-15T03:00:00Z`). The filter may be strictly "after": the
+  bound is a second early (below). Never declare it where the page says that time comes from another system than the
+  provider's own record of the change (when an event changed in an external calendar, the date a document's author
+  set), where the parameter cannot be sent together with the list's paging, or where another parameter decides the
+  zone its dates are read in.
 - `param` names one of the operation's own `string` `query` or `body` parameters, with no `enum` and no `firstPage` (a
   `body` one with no `.` in its name), so the walk can send the bound on every page. Never on a `page` or `offset`
   list: there a record changed during a pass moves to another position, and those behind it shift past the reader,
   whatever order the list is in. The table test refuses any other, and `client()` refuses an app's own with
   `since_unplaced: <id>`.
-- A pass starts at the earlier of two clocks: the app's, read just before the pass's first request, and the provider's
-  `Date` header on the answer to it, when there is one a clock reads. The earlier is safe whichever clock runs ahead,
-  and a `Date` far in the future cannot move the bound past now. The instant is floored to the whole second, so a
-  provider that keeps times to the second still reads a record changed in that second.
-- The stored value carries `started`, the pass's start, on every page of the pass, and `since`, the bound the pass
+- The next pass's bound is taken as this pass's first request is sent: the earlier of the app's clock, read just
+  before the request, and the provider's, its `Date` header on the answer less the time the request took on the app's
+  monotonic clock (the header is stamped after the provider read, so the difference is at or before its clock at the
+  send). A `Date` that is missing, unreadable or later is not used, so one far in the future cannot move the bound past
+  the send. The instant is floored to the whole second and set one second earlier, so a filter that is strictly
+  "after", or keeps times to the second, still returns a record changed in the second the pass started.
+- The stored value carries `started`, the next pass's bound, on every page of the pass, and `since`, the bound the pass
   sends, where it has one; a pass resumed in another process keeps both. A pass's last page gives
-  `{ page: null, since, call }`, `since` being this pass's start, even when the pass read nothing. The first pass ever
-  (`from: null`) sends no bound: it reads the whole list. Each is an instant in the form the engine writes, and any
+  `{ page: null, since, call }`, `since` being the next pass's bound, even when the pass read nothing. The first pass
+  ever (`from: null`) sends no bound: it reads the whole list. Each is an instant in the form the engine writes, and any
   other stored value is `from_invalid` before anything is sent. Neither is a secret, and the value still holds no
   credential. The call's digest is taken before the bound is set, and binds the operation's declaration: a value
   stored before a `since` was added or edited is `from_invalid`.
 - The bound goes in `param`'s place on every page the walk writes; on a `nextUrl` or `linkHeader` list, a later page
   is the link the provider gave, which carries the provider's own continuation. An app's own value of `param` is sent
   on a pass with no stored bound, and refused (`param_invalid: <param>`) beside one.
-- Records changed at the bound itself are read again: delivery is at least once. What an incremental pass cannot see:
-  a change the provider records with a time before the bound (its own clocks disagreeing, or a back-dated write), and a
-  deletion. A full pass from `from: null`, run now and then, reads them.
+- Records changed between the bound and the pass's start are read again: delivery is at least once. What an
+  incremental pass cannot see: a change the provider records with a time before the bound (its own clocks disagreeing,
+  or a back-dated write), and a deletion. A full pass from `from: null`, run now and then, reads them.
 
 ### `webhook`
 

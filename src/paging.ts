@@ -166,7 +166,7 @@ function restored(shape: Paging, from: Checkpoint | null | undefined, bound: boo
  * declares `since`, whose pass starts a second before the earlier of the app's clock and the provider's (its `Date`
  * less the time the request took) as its first request is sent: there the pass's stored bound is sent in its parameter's place on every page the walk writes,
  * after the call's digest is taken (an app's own value of that parameter beside one is `param_invalid`), and the last
- * page's value starts the next pass, bounded by this pass's start. */
+ * page's value starts the next pass, bounded a second before this pass's start. */
 export async function* pages(client: HttpClient, shape: Paging, path: string, given: RequestOptions = {}, noContent?: Pick<Entry, 'http' | 'errors'>,
   firstPage: readonly string[] = [], from?: Checkpoint | null, call?: readonly [entry: string, operation: string, declared: Operation]): AsyncGenerator<{ items: unknown[]; next: Checkpoint | null; done: boolean }, void, undefined> {
   const since = call?.[2].since;
