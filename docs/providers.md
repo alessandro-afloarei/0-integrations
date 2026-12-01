@@ -1,7 +1,7 @@
 # Providers
 
-Generated from `src/catalogue/` by `pnpm providers`: do not edit. 340 providers: 340 declared, 0 recorded;
-1854 typed operations; webhooks: basic 9, ed25519 1, hmac 107, publicKey 4, standard 15, token 16. What waits is in the [waiting list](waiting-list.md).
+Generated from `src/catalogue/` by `pnpm providers`: do not edit. 344 providers: 344 declared, 0 recorded;
+1871 typed operations; webhooks: basic 9, ed25519 1, hmac 108, publicKey 4, standard 15, token 16. What waits is in the [waiting list](waiting-list.md).
 
 | Provider | Categories | Sign-in | Operations | Webhook | Tier |
 |---|---|---|---|---|---|
@@ -36,6 +36,7 @@ Generated from `src/catalogue/` by `pnpm providers`: do not edit. 340 providers:
 | [BigCommerce](https://docs.bigcommerce.com/developer/docs/overview/api-fundamentals/api-accounts) | ecommerce | key | products.list, products.get, orders.list, orders.get, customers.list, customers.get | — | declared |
 | [BILL](https://developer.bill.com/docs/token-based-sign-in) | finance | token | customers.list, customers.get, invoices.list, invoices.get, chartOfAccounts.list, bills.list, bills.get, items.list | — | declared |
 | [Bitbucket](https://developer.atlassian.com/cloud/bitbucket/rest/intro/#authentication) | code | OAuth 2, key | repositories.list, repositories.get, pullRequests.list, pullRequests.get, pullRequests.create | hmac | declared |
+| [Bitly](https://dev.bitly.com/docs/getting-started/authentication/) | marketing | OAuth 2, key | groups.list, bitlinks.list, bitlinks.get, bitlinks.create, bsds.list | — | declared |
 | [Bonusly](https://docs.bonus.ly/docs/authentication.md) | hr | key | users.list, users.get, bonuses.list | — | declared |
 | [Box](https://developer.box.com/guides/authentication/oauth2/without-sdk) | storage | OAuth 2 | items.list, files.get, versions.list | hmac | declared |
 | [Braintree](https://developer.paypal.com/braintree/graphql/guides/making_api_calls/) | finance | key | customers.search, customers.get, customers.create, customers.update, transactions.search, transactions.get, subscriptions.search, subscriptions.get, plans.list | — | declared |
@@ -94,6 +95,7 @@ Generated from `src/catalogue/` by `pnpm providers`: do not edit. 340 providers:
 | [Donorbox](https://github.com/donorbox/donorbox-api#make-api-calls-to-donorbox) | finance | key | donors.list, donations.list, plans.list | — | declared |
 | [Drift](https://devdocs.drift.com/docs/authentication-and-scopes) | support | OAuth 2, key | conversations.list, conversations.get, conversations.create, messages.list, messages.create | token | declared |
 | [Dropbox](https://docs.dropboxapi.com/dropbox-api/docs/get-started/authorization) | storage | OAuth 2 | files.get, revisions.list, usage.get, folders.create, files.download | hmac | declared |
+| [Dub](https://dub.co/docs/api-reference/authentication.md) | marketing | OAuth 2, key | links.list, links.get, links.create | hmac | declared |
 | [EasyPost](https://docs.easypost.com/docs/authentication) | ecommerce | key | shipments.list, shipments.get, carrierAccounts.list | basic | declared |
 | [Easyship](https://developers.easyship.com/docs/how-to-authorize-easyship-user) | ecommerce | OAuth 2 | shipments.list, shipments.get, couriers.list | — | declared |
 | [Visma e-conomic](https://restdocs.e-conomic.com/) | finance | key | accounts.get, customers.get, invoices.get | — | declared |
@@ -246,6 +248,7 @@ Generated from `src/catalogue/` by `pnpm providers`: do not edit. 340 providers:
 | [Ramp](https://docs.ramp.com/llms-guides/authorization.txt) | finance | OAuth 2, token | accounts.list, accounts.get, transactions.list, transactions.get, cards.list, users.list, vendors.list, vendors.get, vendors.create | hmac | declared |
 | [Razorpay](https://razorpay.com/docs/api/authentication) | finance | OAuth 2, key | customers.list, customers.get, invoices.list, invoices.get, payments.list, payments.get, subscriptions.list, subscriptions.get, plans.list | hmac | declared |
 | [Re:amaze](https://www.reamaze.com/api) | support | key | conversations.list, conversations.get, conversations.create, conversations.update, messages.list, messages.create, contacts.list | — | declared |
+| [Rebrandly](https://developers.rebrandly.com/docs/api-key-authentication.md) | marketing | key | workspaces.list, links.list, links.get, links.create, domains.list | — | declared |
 | [Recall.ai](https://docs.recall.ai/reference/authentication) | meetings | key | recordings.list, recordings.get, transcripts.get | standard | declared |
 | [Recharge](https://developer.rechargepayments.com/v2/authentication) | ecommerce | key | customers.list, customers.get, orders.list, orders.get, subscriptions.list, subscriptions.get, products.list, products.get | hmac | declared |
 | [Recruitee](https://docs.recruitee.com/reference/getting-started) | hr | key | offers.list, offers.get, candidates.list, candidates.get, candidates.create, placements.list, stages.list | hmac | declared |
@@ -277,6 +280,7 @@ Generated from `src/catalogue/` by `pnpm providers`: do not edit. 340 providers:
 | [ShipStation](https://docs.shipstation.com/authentication) | ecommerce | key | shipments.list, shipments.get, carriers.list, warehouses.list, inventory.list, products.list, products.get | publicKey | declared |
 | [Shopify](https://shopify.dev/docs/api/admin-graphql) | ecommerce | OAuth 2, key | products.list, products.get, orders.list, orders.get, customers.list, customers.get | hmac | declared |
 | [Shortcut](https://developer.shortcut.com/api/rest/v3#Authentication) | tasks | key | stories.search, stories.get, stories.create, stories.update, workflows.list | hmac | declared |
+| [Short.io](https://developers.short.io/docs/creating-an-api-key.md) | marketing | key | domains.list, links.list, links.get, links.create | — | declared |
 | [SimpleTexting](https://api-doc.simpletexting.com/#section/Authentication) | marketing | key | contactLists.list, contacts.list, contacts.get, campaigns.list, campaigns.get | hmac | declared |
 | [Skio](https://code.skio.com/) | ecommerce | key | subscriptions.list, subscriptions.get, orders.list, orders.get, customers.list, products.list, products.get | — | declared |
 | [Slack](https://docs.slack.dev/authentication/installing-with-oauth) | chat | OAuth 2 | — | hmac | declared |
