@@ -1002,13 +1002,24 @@ describe('the OAuth 2 start and callback', () => {
     expect([t.added.length, size > 5000 && size < 8192]).toEqual([1, true]);
   });
 
-  test('a body of another type is 415 form_required before the session is read, the body unread', async () => {
+  test('a body of another type is 415 form_required once the session is read, the body unread', async () => {
     const t = oauthApp([shopify], {}, kitValues(shopify));
     for (const [type, body] of [['application/json', '{"shop":"kit-shop"}'], ['text/plain', 'shop=kit-shop'], ['multipart/form-data; boundary=x', '--x--']] as const) {
       const answer = await t.send('POST', '/connect/shopify', { body, type });
       expect([type, answer.status, await answer.json(), answer.request.bodyUsed]).toEqual([type, 415, { error: 'form_required' }, false]);
     }
-    expect([t.user.mock.calls.length, t.added.length, t.calls.length]).toEqual([0, 0, 0]);
+    expect([t.user.mock.calls.length, t.added.length, t.calls.length]).toEqual([3, 0, 0]);
+  });
+
+  test('an id configured for nothing is 404 provider_unknown whatever it is sent, its body unread; with no session, 401', async () => {
+    const t = oauthApp([shopify], {}, kitValues(shopify));
+    for (const options of [{ body: 'shop=kit-shop', type: FORM }, { body: '{"secret":{}}' }, {}]) {
+      const answer = await t.send('POST', '/connect/kit-unknown', options);
+      expect([answer.status, await answer.json(), answer.request.bodyUsed]).toEqual([404, { error: 'provider_unknown' }, false]);
+    }
+    const anonymous = await t.send('POST', '/connect/kit-unknown', { owner: null, body: 'shop=kit-shop', type: FORM });
+    expect([anonymous.status, await anonymous.json(), anonymous.request.bodyUsed]).toEqual([401, { error: 'unauthenticated' }, false]);
+    expect([t.added.length, t.calls.length]).toEqual([0, 0]);
   });
 
   test('a refusal of the app\'s own entry at the start is thrown, never landed', async () => {

@@ -276,8 +276,14 @@ export function integrations(config: IntegrationsConfig): Integrations {
     }
   }
 
+  /** A connect, once the Origin, the person and the entry are known; then its body's type, before the body is read: a key
+   * connect takes JSON alone, which no other site's form can send; an OAuth 2 start, a form or no body type. */
   async function connect(request: Request, owner: Owner, entry: Entry): Promise<Response> {
-    if (entry.auth[0].kind === 'oauth2') return start(request, owner, entry);
+    const type = request.headers.get('content-type')?.split(';')[0]?.trim().toLowerCase();
+    if (entry.auth[0].kind === 'oauth2') {
+      return type === undefined || type === 'application/x-www-form-urlencoded' ? start(request, owner, entry) : answer(415, { error: 'form_required' });
+    }
+    if (type !== 'application/json') return answer(415, { error: 'json_required' });
     const raw = await readCappedBody(request, MAX_BODY_BYTES);
     if (raw === null) return answer(413, { error: 'body_too_large' });
     const body: unknown = await new Response(raw).json().catch(() => null);
@@ -357,10 +363,6 @@ export function integrations(config: IntegrationsConfig): Integrations {
     if (route === 'callback') return entry?.auth[0].kind === 'oauth2' ? callback(request, entry) : answer(404, { error: 'provider_unknown' });
     // A change is acted on only from the app's own page, checked before anything else is read.
     if ((route === 'connect' || route === 'disconnect') && request.headers.get('origin') !== origin) return answer(403, { error: 'origin_refused' });
-    // A key connect takes JSON alone, which no other site's form can send; an OAuth 2 start, a form or no body type.
-    const type = request.headers.get('content-type')?.split(';')[0]?.trim().toLowerCase();
-    if (route === 'connect' && entry?.auth[0].kind !== 'oauth2' && type !== 'application/json') return answer(415, { error: 'json_required' });
-    if (route === 'connect' && entry?.auth[0].kind === 'oauth2' && type !== undefined && type !== 'application/x-www-form-urlencoded') return answer(415, { error: 'form_required' });
     const owner = await signedIn(request);
     if (!owner) return answer(401, { error: 'unauthenticated' });
     if (route === 'providers') {

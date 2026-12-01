@@ -330,12 +330,12 @@ test('a start body past 2 KiB is 413, answered before the rest of it is sent, no
   expect([answer.statusCode, app.added.length, world.seen.length]).toEqual([413, 0, 0]);
 });
 
-test('a start posting JSON is 415 form_required, and a form from another origin 403, each before the session is read, nothing kept', async () => {
+test('a form from another origin is 403 before the session is read, and a start posting JSON 415 form_required after it, nothing kept', async () => {
   const app = await open([shopify]);
-  const json = await app.send('POST', '/integrations/connect/shopify', { shop: 'kit-shop' });
   const foreign = await app.send('POST', '/integrations/connect/shopify', 'shop=kit-shop', { ...FORM, origin: 'https://evil.test' });
-  expect([json.status, await json.json(), foreign.status, await foreign.json(), app.origins.length, app.added.length, world.seen.length])
-    .toEqual([415, { error: 'form_required' }, 403, { error: 'origin_refused' }, 0, 0, 0]);
+  expect([foreign.status, await foreign.json(), app.origins.length]).toEqual([403, { error: 'origin_refused' }, 0]);
+  const json = await app.send('POST', '/integrations/connect/shopify', { shop: 'kit-shop' });
+  expect([json.status, await json.json(), app.origins.length, app.added.length, world.seen.length]).toEqual([415, { error: 'form_required' }, 1, 0, 0]);
 });
 
 test('the callback finishes on the shop sealed at the start, whatever shop its request carries', async () => {

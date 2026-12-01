@@ -74,8 +74,8 @@ not installed here, so the Next.js line is checked only as TypeScript. A plain N
 | Method and path | Needs | Answers |
 |---|---|---|
 | `GET P/providers` | a person | 401 `unauthenticated`; 200 `[{ id, name, categories, kind, fields }]` in config order, `kind` the sign-in's, `fields` the fields a person fills, as the entry declares them: a key or token entry's, an OAuth 2 entry's [values a person gives](#values-a-person-gives) |
-| `POST P/connect/:id`, OAuth 2 | the app's Origin, a form body or none, a person | 403 `origin_refused`; 415 `form_required` for another body type; 401; 404 `provider_unknown`; 413 `body_too_large` past 2 KiB; a value refused (one [below](#errors), the person's or the config's) lands as the callback's do, a 303 to `returnTo` with `error=<code>&provider=<id>`, nothing kept and no cookie set; any other refusal of the config thrown; 303 to the provider's consent with the state cookie |
-| `POST P/connect/:id`, key or token | the app's Origin, `application/json`, a person | 403; 415 `json_required`; 401; 404 `provider_unknown`; 413 `body_too_large` past 1 MiB; 400 `invalid_json`; 400 with the library's code (`connect_field_required`); a provider's refusal as [below](#errors); 201 `{ connection, account }` |
+| `POST P/connect/:id`, OAuth 2 | the app's Origin, a person, a form body or none | 403 `origin_refused`; 401; 404 `provider_unknown`; 415 `form_required` for another body type; 413 `body_too_large` past 2 KiB; a value refused (one [below](#errors), the person's or the config's) lands as the callback's do, a 303 to `returnTo` with `error=<code>&provider=<id>`, nothing kept and no cookie set; any other refusal of the config thrown; 303 to the provider's consent with the state cookie |
+| `POST P/connect/:id`, key or token | the app's Origin, a person, `application/json` | 403; 401; 404 `provider_unknown`; 415 `json_required`; 413 `body_too_large` past 1 MiB; 400 `invalid_json`; 400 with the library's code (`connect_field_required`); a provider's refusal as [below](#errors); 201 `{ connection, account }` |
 | `GET` or `POST P/callback/:id` | the state cookie | 404 `provider_unknown` when `:id` is no configured OAuth 2 entry, nothing read; otherwise every outcome of the sign-in is a 303 to `returnTo` as an absolute URL on `baseUrl`'s origin, with `connected=<id>` or `error=<code>`, then `provider=<entry id>`, the cookie cleared, a person's refusal of a value the callback carries (QuickBooks' `realmId`) included. The app's own store, keys, hook or config failing is thrown, not redirected. |
 | `GET` or `POST P/webhooks/:id` | a signed delivery | 404 `webhook_unknown` (no such entry, no webhook, no secret, or no `webhooks`); 413 `body_too_large`; a challenge's own answer; 401 with no body; 503 `delivery_in_progress` while another request handles one of its ids; 200 with no body |
 | `GET P/connections` | a person | 401; 200 `[{ id, provider, kind, account }]`, that person's, oldest first |
@@ -120,9 +120,9 @@ were fine.
 ## What keeps a connect safe
 
 - **The app's own page.** `POST P/connect/:id` and `DELETE P/connections/:id` act only when `Origin` is exactly
-  `baseUrl`'s origin, checked before the session, the body or anything else is read. The key connect also takes
-  `application/json` alone, which another site's form cannot send; the OAuth 2 start, a form or no body, its type
-  checked before the session too.
+  `baseUrl`'s origin, checked before the session, the body or anything else is read. Then the person, then the entry:
+  an id configured for nothing is 404 whatever the request carries. Only then is the body's type checked: the key
+  connect takes `application/json` alone, which another site's form cannot send; the OAuth 2 start, a form or no body.
 - **The connect in flight.** The OAuth 2 start draws a state of 32 random bytes. It seals the entry id, the person, the
   PKCE verifier and the plain values with the vault under the person's tenant, and keeps them in `keys` as
   `connect:<state>` for ten minutes. The verifier never reaches the browser.
