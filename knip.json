@@ -1,6 +1,6 @@
 {
   "$schema": "https://unpkg.com/knip@6/schema.json",
-  "entry": ["src/{errors,vault,oauth,credentials,client,webhooks,handler,screen,postgres,testing}.ts", "src/**/*.test.ts"],
-  "project": ["src/**/*.ts"],
+  "entry": ["src/{errors,vault,oauth,credentials,client,webhooks,handler,screen,postgres,testing}.ts", "src/react.tsx", "src/**/*.test.{ts,tsx}"],
+  "project": ["src/**/*.{ts,tsx}"],
   "ignoreDependencies": ["@electric-sql/pglite"]
 }

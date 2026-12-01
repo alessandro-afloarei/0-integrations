@@ -1,0 +1,196 @@
+'use client';
+import { useCallback, useEffect, useId, useRef, useState, type SyntheticEvent } from 'react';
+import { connectKey, connectPath, controlOf, disconnect as removeConnection, listConnections, listProviders, readLanding, wordsFor,
+  type ListedConnection, type ListedProvider } from './screen.js';
+
+// What this file reads of the browser, typed here alone: the DOM library, referenced from one file, would type every
+// file of the package. Each is read in an effect or an event, never while rendering, so the screen renders on a server.
+declare const location: { href: string };
+declare const history: { state: unknown; replaceState(state: unknown, unused: string, url: string): void };
+type Focusable = { focus(): void };
+type Form = { elements: { namedItem(name: string): { value: string } | null }; reset(): void; querySelector(selectors: string): Focusable | null };
+
+type Words = Readonly<Record<string, string>>;
+type Refused = { error: string; field?: string };
+/** The parts' own lines, read through `wordsFor` like every code's, so an app's `words` table replaces them too. */
+const LABELS: Words = {
+  loading: 'Loading…',
+  connect: 'Connect {provider}',
+  no_connections: 'Nothing is connected yet.',
+  disconnect: 'Disconnect {provider}',
+  disconnect_confirm: 'Disconnect {provider}? This app loses its access.',
+  disconnect_yes: 'Disconnect',
+  disconnect_keep: 'Keep',
+};
+const say = (words: Words, code: string, provider: { name?: string | undefined; kind?: string } = {}) =>
+  wordsFor(code, { provider: provider.name, kind: provider.kind, words: { ...LABELS, ...words } });
+
+/** The connect screen's state: the providers the app offers and the person's connections, read from the handler at
+ * `base` once mounted; the landing read once from the page's URL, which is then cleaned; and the key or token connect and
+ * the disconnect, each reading the lists again once done. */
+export function useIntegrations(base: string, { words = {} }: { words?: Words } = {}) {
+  const [lists, setLists] = useState<{ status: 'loading' | 'ready' | 'failed'; error?: string; providers: readonly ListedProvider[];
+    connections: readonly ListedConnection[] }>({ status: 'loading', providers: [], connections: [] });
+  const [landed, setLanded] = useState<ReturnType<typeof readLanding>>(null);
+  const refresh = useCallback(async () => {
+    const [providers, connections] = await Promise.all([listProviders(base), listConnections(base)]);
+    if ('error' in providers || 'error' in connections) {
+      const { error } = 'error' in providers ? providers : connections as Refused;
+      setLists(previous => ({ ...previous, status: 'failed', error }));
+    } else setLists({ status: 'ready', providers, connections });
+  }, [base]);
+  useEffect(() => {
+    const landing = readLanding(location.href);
+    if (landing === null) return;
+    history.replaceState(history.state, '', landing.url);
+    setLanded(landing);
+  }, []);
+  useEffect(() => { void refresh(); }, [refresh]);
+  return { ...lists, base, words, landed, refresh,
+    async connect(provider: ListedProvider, data: Readonly<Record<string, string>>) {
+      const done = await connectKey(base, provider, data);
+      if (!('error' in done)) void refresh();
+      return done;
+    },
+    async disconnect(id: string) {
+      const done = await removeConnection(base, id);
+      if (!('error' in done) || done.error === 'connection_unknown') void refresh();
+      return done;
+    } };
+}
+type Integrations = ReturnType<typeof useIntegrations>;
+
+/** One provider's form. An OAuth 2 start is left to the browser: it posts the form to the handler, which sends the person
+ * on to the provider, with script or without. A key or token form is sent by script, as JSON, and shows its outcome. */
+export function ProviderForm({ state, provider, className }: { state: Pick<Integrations, 'base' | 'words' | 'landed' | 'connect'>;
+  provider: ListedProvider; className?: string }) {
+  const id = useId();
+  const form = useRef<Form>(null);
+  const sending = useRef(false);
+  const [outcome, setOutcome] = useState<{ state: 'idle' | 'submitting' | 'connected' } | ({ state: 'refused' } & Refused)>({ state: 'idle' });
+  const { landed } = state;
+  const refused: Refused | undefined = outcome.state === 'refused' ? outcome
+    : landed?.provider === provider.id && landed.error !== undefined ? { error: landed.error, ...landed.field !== undefined && { field: landed.field } } : undefined;
+  // The field a refusal is about: the one it names, else a refused key's first secret field, which is the credential.
+  const invalid = refused && (provider.fields.find(field => field.name === refused.field)
+    ?? (refused.error === 'rejected' && provider.kind !== 'oauth2' ? provider.fields.find(field => field.secret === true) : undefined));
+  // A refusal of no field is the form's own message; a landing's is the Landing's.
+  const message = outcome.state === 'connected' ? say(state.words, 'connected', provider)
+    : outcome.state === 'refused' && invalid === undefined ? say(state.words, outcome.error, provider) : undefined;
+  useEffect(() => {
+    if (outcome.state === 'refused') form.current?.querySelector('[aria-invalid="true"], [data-slot="form-message"]')?.focus();
+  }, [outcome]);
+  async function submit(event: SyntheticEvent) {
+    event.preventDefault();
+    const sent = form.current;
+    if (sending.current || sent === null) return;
+    sending.current = true;
+    setOutcome({ state: 'submitting' });
+    const data = Object.fromEntries(provider.fields.map(({ name }) => [name, sent.elements.namedItem(name)?.value ?? '']));
+    const done = await state.connect(provider, data);
+    sending.current = false;
+    if ('error' in done) setOutcome({ state: 'refused', ...done });
+    else { sent.reset(); setOutcome({ state: 'connected' }); }
+  }
+  const consent = provider.help === undefined ? undefined : `${id}-consent`;
+  const status = outcome.state === 'idle' && refused ? 'refused' : outcome.state;
+  return (
+    <form ref={form} method="post" action={connectPath(state.base, provider)} className={className} data-slot="provider-form" data-state={status}
+      data-provider={provider.id} aria-busy={outcome.state === 'submitting' || undefined} onSubmit={provider.kind === 'oauth2' ? undefined : event => void submit(event)}>
+      <fieldset>
+        <legend>{provider.name}</legend>
+        {provider.fields.map(field => {
+          const control = controlOf(field);
+          const at = `${id}-${field.name}`;
+          const help = field.help === undefined ? undefined : `${at}-help`;
+          const error = field === invalid ? `${at}-error` : undefined;
+          const shared = { id: at, name: control.name, required: control.required, 'aria-invalid': error !== undefined || undefined,
+            'aria-describedby': [help, error].filter(Boolean).join(' ') || undefined };
+          return (
+            <div key={field.name} data-slot="field" data-state={error === undefined ? 'idle' : 'refused'}>
+              <label htmlFor={at}>{field.title}</label>
+              {control.type === 'select'
+                ? <select {...shared} defaultValue={control.selected}>{control.options.map(option => <option key={option}>{option}</option>)}</select>
+                : <input {...shared} type={control.type} placeholder={control.placeholder}
+                  {...control.type === 'password' && { autoComplete: 'off', spellCheck: false }} />}
+              {help !== undefined && <p id={help} data-slot="field-help">{field.help}</p>}
+              {error !== undefined && refused && <p id={error} data-slot="field-error">{say(state.words, refused.error, provider)}</p>}
+            </div>
+          );
+        })}
+      </fieldset>
+      {consent !== undefined && <p id={consent} data-slot="consent">{provider.help}</p>}
+      {message !== undefined && <p data-slot="form-message" role={outcome.state === 'connected' ? 'status' : 'alert'} tabIndex={-1}>{message}</p>}
+      <button type="submit" aria-describedby={consent}>{say(state.words, 'connect', provider)}</button>
+    </form>
+  );
+}
+
+/** The person's connections, each with its disconnect: a second button confirms it, and Keep or Escape cancels. */
+export function ConnectionList({ state, className }: { state: Pick<Integrations, 'words' | 'providers' | 'connections' | 'disconnect'>; className?: string }) {
+  if (state.connections.length === 0) return <p className={className} data-slot="connections" data-state="empty">{say(state.words, 'no_connections')}</p>;
+  return (
+    <ul className={className} data-slot="connections" data-state="idle">
+      {state.connections.map(connection => <Connection key={connection.id} state={state} connection={connection} />)}
+    </ul>
+  );
+}
+
+function Connection({ state, connection }: { state: Pick<Integrations, 'words' | 'providers' | 'disconnect'>; connection: ListedConnection }) {
+  const [step, setStep] = useState<'idle' | 'cancelled' | 'confirming' | 'removing'>('idle');
+  const [error, setError] = useState<string>();
+  const provider = state.providers.find(({ id }) => id === connection.provider) ?? { name: connection.provider, kind: connection.kind };
+  const remove = async () => {
+    setStep('removing');
+    const done = await state.disconnect(connection.id);
+    setError('error' in done && done.error !== 'connection_unknown' ? done.error : undefined);
+    setStep('cancelled');
+  };
+  return (
+    <li data-slot="connection" data-state={step === 'cancelled' ? 'idle' : step} data-provider={connection.provider} aria-busy={step === 'removing' || undefined}
+      onKeyDown={event => { if (event.key === 'Escape' && step === 'confirming') setStep('cancelled'); }}>
+      {provider.name}{connection.account === null ? '' : ` · ${connection.account.name}`}
+      {step === 'confirming' || step === 'removing'
+        ? <>
+          <p>{say(state.words, 'disconnect_confirm', provider)}</p>
+          <button type="button" autoFocus onClick={() => { if (step === 'confirming') void remove(); }}>{say(state.words, 'disconnect_yes', provider)}</button>
+          <button type="button" onClick={() => { setStep('cancelled'); }}>{say(state.words, 'disconnect_keep', provider)}</button>
+        </>
+        : <button type="button" autoFocus={step === 'cancelled'} onClick={() => { setError(undefined); setStep('confirming'); }}>
+          {say(state.words, 'disconnect', provider)}</button>}
+      {error !== undefined && <p role="alert">{say(state.words, error, provider)}</p>}
+    </li>
+  );
+}
+
+/** What a connect that came back to this page says: that the provider is connected, or why not. It takes focus. */
+export function Landing({ state, className }: { state: Pick<Integrations, 'words' | 'providers' | 'landed' | 'status'>; className?: string }) {
+  const own = useRef<Focusable>(null);
+  const { landed } = state;
+  const shown = landed !== null && state.status !== 'loading';
+  useEffect(() => { if (shown) own.current?.focus(); }, [shown]);
+  if (!shown) return null;
+  const provider = { name: state.providers.find(({ id }) => id === landed.provider)?.name, kind: 'oauth2' };
+  return (
+    <p ref={own} className={className} data-slot="landing" data-state={landed.error === undefined ? 'connected' : 'refused'}
+      data-provider={landed.provider} role={landed.error === undefined ? 'status' : 'alert'} tabIndex={-1}>
+      {say(state.words, landed.error ?? 'connected', provider)}
+    </p>
+  );
+}
+
+/** The whole connect screen for the handler at `base`: the landing, the person's connections, and a form for each provider. */
+export function Connect({ base, words, className }: { base: string; words?: Words; className?: string }) {
+  const state = useIntegrations(base, words === undefined ? {} : { words });
+  return (
+    <div className={className} data-slot="connect" data-state={state.status}>
+      <Landing state={state} />
+      {state.status === 'loading' && <p role="status">{say(state.words, 'loading')}</p>}
+      {state.status === 'failed' && <p role="alert">{say(state.words, state.error ?? 'unknown')}</p>}
+      {state.status === 'ready' && <>
+        <ConnectionList state={state} />
+        {state.providers.map(provider => <ProviderForm key={provider.id} state={state} provider={provider} />)}
+      </>}
+    </div>
+  );
+}

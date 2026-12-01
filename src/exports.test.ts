@@ -7,7 +7,7 @@ const INTERNAL = new Set(['http-response', 'retry-after', 'parse', 'shapes', 'ru
 const target = (path: string) => ({ types: `./dist/${path}.d.ts`, default: `./dist/${path}.js` });
 
 test('package exports name every public source file and nothing else', () => {
-  const paths = globSync('src/**/*.ts').map(file => file.slice('src/'.length, -'.ts'.length))
+  const paths = globSync('src/**/*.{ts,tsx}').map(file => file.slice('src/'.length).replace(/\.tsx?$/u, ''))
     .filter(path => !/\.test(-support)?$/u.test(path) && !path.startsWith('catalogue/') && !INTERNAL.has(path));
   const expected: Record<string, unknown> = Object.fromEntries(paths.map(path => {
     const [dir = '', file] = path.split('/');
