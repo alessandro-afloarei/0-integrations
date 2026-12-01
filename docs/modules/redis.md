@@ -7,8 +7,8 @@ passes its own client as one function, `Command`: the library holds no client an
 
 ## Your client, as one function
 
-`Command` is `(args) => Promise<reply>`: a command and its arguments, as strings, answering the server's reply. With
-`ioredis` (its `call`, which sends any command):
+`Command` is `(args) => Promise<reply>`: a command and its arguments, as strings, answering the server's reply. The
+lines below are for a client of a single server. With `ioredis` (its `call`, which sends any command):
 
 ```ts
 const command: Command = args => redis.call(...args);
@@ -19,6 +19,12 @@ With `redis` (its `sendCommand`):
 ```ts
 const command: Command = args => client.sendCommand(args);
 ```
+
+A command whose reply was lost with its connection must reject, never be sent again. Sent again, a take answers
+`null` for the key it already deleted and an add reads its own key as taken: nobody gets a second lock, but a sign-in
+in flight must be started again. `redis` rejects such a command by default. `ioredis` sends it again once it
+reconnects, unless it is created with `autoResendUnfulfilledCommands: false` (the command rejects once the connection
+is back) or `maxRetriesPerRequest: 0` (it rejects as the connection drops); either one is enough.
 
 Then the handler's `keys`, beside the store on Postgres ([quickstart](handler.md#quickstart)):
 
@@ -58,13 +64,18 @@ next add replaces it. The app's clock plays no part, and nothing needs sweeping.
 
 ## Clusters and replicas
 
-Each command names one key, declared as the script's key, so a cluster sends it to the node that holds that key. The
-lock is one key on one primary: a lease of its own random token, removed only by its own holder's release, which
-expires by itself. It is not a lock across several independent servers. Send the commands to a primary, never to a
-replica: both write. Redis replicates to replicas asynchronously, so a primary that fails over before a key reached its
-replica loses it: another holder can take the lock while the first still works, a delivery can be handled twice, and
-a sign-in in flight ends in `state_mismatch`. The refresh reads the token again when a provider refuses a refresh token
-the winner already spent, which covers a lock lost that way.
+Each command names one key, declared as the script's key. The lock is one key on one primary: a lease of its own random
+token, which another holder's release never removes and which expires by itself. It is not a lock across several
+independent servers. Send the commands to a primary, never to a replica: both write. Redis replicates to replicas
+asynchronously, so a primary that fails over before a key reached its replica loses it: another holder can take the lock
+while the first still works, a delivery can be handled twice, and a sign-in in flight ends in `state_mismatch`. A key
+goes before its time with the same outcomes when Redis
+[evicts](https://redis.io/docs/latest/develop/reference/eviction/) it to stay under its memory limit, which every
+`maxmemory-policy` but `noeviction` can do to these keys (each has a time, so the `volatile-*` policies reach them too),
+and when a server without [persistence](https://redis.io/docs/latest/operate/oss_and_stack/management/persistence/)
+restarts. So run it on a Redis whose policy is `noeviction`, where a full server refuses the add with an error, which is
+thrown, and with persistence if a restart must keep these keys. The refresh reads the token again when a provider
+refuses a refresh token the winner already spent, which covers a lock lost in any of these ways.
 
 ## Testing your Redis
 
