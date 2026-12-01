@@ -12,6 +12,15 @@ Nothing here is released yet.
   an app's logs. An app that caught its own `fetch`'s error through a client, by its message or its type, now gets
   `unavailable`, or `redirect_host_answered` on a hop away, and reads its error inside its `fetch`, where it throws
   it. Through a client, the test kit's `fakeFetch` "no route" error now reads `unavailable` too.
+- New: `publicKey` webhooks, signed with the provider's RSA key (SHA-256 or SHA-512); the app passes the key, or the
+  key set it fetched with `keyId` choosing the key; the engine fetches none. Lexware Office verifies its webhooks.
+- Breaking: `verifyWebhook` refuses a webhook whose `kind` it does not know (`false`); until now a kind it did not
+  recognise fell through to the HMAC verifier (keyed by the secret, SHA-256 by default), so with a provider's public
+  key as that secret anyone could sign it. The types admit no other kind; an app's own entry that names one (a wrong
+  case, a cast) declares `kind: 'hmac'` where it means the HMAC. Every catalogue entry's kind is known.
+- Freshchat, ShipStation and ShipStation API verify their webhooks (`publicKey`, RSA-SHA256). ShipStation's two pick
+  the key from the key set the app fetches, check a timestamp within 5 minutes, and read a freight tracking event's
+  `data.event_id` as its delivery id.
 - New: `unit: 'httpDate'` for a reset header and a webhook timestamp, read as `Retry-After` is. GoCardless waits for
   its stated reset.
 - New: a base whose path ends in `/` keeps it for a GraphQL call (Saleor's `/graphql/`). Saleor connects.

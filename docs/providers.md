@@ -1,7 +1,7 @@
 # Providers
 
 Generated from `src/catalogue/` by `pnpm providers`: do not edit. 340 providers: 340 declared, 0 recorded;
-1857 typed operations; webhooks: basic 9, ed25519 1, hmac 107, standard 15, token 16. What waits is in the [waiting list](waiting-list.md).
+1857 typed operations; webhooks: basic 9, ed25519 1, hmac 107, publicKey 4, standard 15, token 16. What waits is in the [waiting list](waiting-list.md).
 
 | Provider | Categories | Sign-in | Operations | Webhook | Tier |
 |---|---|---|---|---|---|
@@ -118,7 +118,7 @@ Generated from `src/catalogue/` by `pnpm providers`: do not edit. 340 providers:
 | [Frame.io](https://developer.frame.io/platform/v4/docs/guides/authentication/overview) | storage | OAuth 2 | accounts.list, projects.list, folders.list, folders.create, files.list, files.get, files.download | hmac | declared |
 | [FreeAgent](https://dev.freeagent.com/docs/oauth) | finance | OAuth 2 | contacts.list, contacts.get, contacts.create, contacts.update, invoices.list, invoices.get, invoices.create, categories.list, bills.list, bills.get, priceListItems.list | — | declared |
 | [FreshBooks](https://www.freshbooks.com/api/authentication) | finance | OAuth 2 | clients.list, clients.get, clients.create, invoices.list, invoices.get, invoices.create, bills.list, bills.get, items.list, taxes.list | — | declared |
-| [Freshchat](https://developers.freshchat.com/api/#authentication) | support | key | conversations.list, conversations.get, conversations.create, conversations.update, messages.list, messages.create, users.list, channels.list | — | declared |
+| [Freshchat](https://developers.freshchat.com/api/#authentication) | support | key | conversations.list, conversations.get, conversations.create, conversations.update, messages.list, messages.create, users.list, channels.list | publicKey | declared |
 | [Freshdesk](https://developers.freshdesk.com/api/#authentication) | support | key | tickets.list, tickets.search, tickets.get, tickets.create, tickets.update, conversations.list, conversations.create, notes.create, contacts.list, contacts.search | — | declared |
 | [Freshsales](https://developers.freshworks.com/crm/api/#authentication) | crm | key | contacts.list, contacts.search, contacts.get, contacts.create, contacts.update, accounts.list, deals.list | — | declared |
 | [Freshservice](https://api.freshservice.com/#authentication) | support | key | tickets.list, tickets.search, tickets.get, tickets.create, tickets.update, conversations.list, conversations.create, notes.create, requesters.list | — | declared |
@@ -181,7 +181,7 @@ Generated from `src/catalogue/` by `pnpm providers`: do not edit. 340 providers:
 | [LeadIQ](https://leadiqhelp.zendesk.com/hc/en-us/articles/29375289152795-LeadIQ-Public-API-Guide) | sales | key | people.search, people.get, companies.search, companies.get | — | declared |
 | [lemlist](https://developer.lemlist.com/api-reference/getting-started/authentication) | sales | key | campaigns.list, contacts.list, contacts.get, contacts.create, contacts.update, leads.create | — | declared |
 | [Lever](https://hire.lever.co/developer/documentation#authentication) | hr | OAuth 2, key | opportunities.list, opportunities.get, postings.list, postings.get, stages.list, users.list, notes.create | — | declared |
-| [Lexware Office](https://developers.lexware.io/partner/docs/) | finance | OAuth 2, key | contacts.list, contacts.get, contacts.create, invoices.list, invoices.get, invoices.create, accounts.list, bills.list, bills.get, items.list | — | declared |
+| [Lexware Office](https://developers.lexware.io/partner/docs/) | finance | OAuth 2, key | contacts.list, contacts.get, contacts.create, invoices.list, invoices.get, invoices.create, accounts.list, bills.list, bills.get, items.list | publicKey | declared |
 | [LINE](https://developers.line.biz/en/reference/messaging-api/#get-bot-info) | chat | key | messages.create, followers.list | hmac | declared |
 | [Linear](https://linear.app/developers/graphql#authentication) | tasks | OAuth 2, key | issues.list, issues.get, issues.create, issues.update, teams.list | hmac | declared |
 | [Akamai Object Storage](https://techdocs.akamai.com/linode-api/reference/get-started) | storage | OAuth 2, key | buckets.list, objects.list | — | declared |
@@ -272,9 +272,9 @@ Generated from `src/catalogue/` by `pnpm providers`: do not edit. 340 providers:
 | [sevdesk](https://api.sevdesk.de/#section/Authentication-and-Authorization) | finance | key | contacts.list, contacts.get, contacts.create, invoices.list, invoices.get, accounts.list, vouchers.list, vouchers.get, parts.list | — | declared |
 | [7shifts](https://developers.7shifts.com/reference/authentication) | hr | key | companies.list, users.list, timePunches.list, timePunches.get, shifts.list, timeOff.list, timeOff.get | — | declared |
 | [ShipBob](https://developer.shipbob.com/auth.md) | ecommerce | key | orders.list, orders.get, products.list, products.get, inventory.list, locations.list, returns.list, returns.get | standard | declared |
-| [ShipStation API (ShipEngine)](https://docs.shipstation.com/apis/shipengine/docs/guides/auth) | ecommerce | key | shipments.list, shipments.get, carriers.list, warehouses.list | — | declared |
+| [ShipStation API (ShipEngine)](https://docs.shipstation.com/apis/shipengine/docs/guides/auth) | ecommerce | key | shipments.list, shipments.get, carriers.list, warehouses.list | publicKey | declared |
 | [Shippo](https://docs.goshippo.com/o-auth-integrations/o-auth) | ecommerce | OAuth 2 | orders.list, orders.get, shipments.list, shipments.get, carrierAccounts.list | hmac | declared |
-| [ShipStation](https://docs.shipstation.com/authentication) | ecommerce | key | shipments.list, shipments.get, carriers.list, warehouses.list, inventory.list, products.list, products.get | — | declared |
+| [ShipStation](https://docs.shipstation.com/authentication) | ecommerce | key | shipments.list, shipments.get, carriers.list, warehouses.list, inventory.list, products.list, products.get | publicKey | declared |
 | [Shopify](https://shopify.dev/docs/api/admin-graphql) | ecommerce | OAuth 2, key | products.list, products.get, orders.list, orders.get, customers.list, customers.get | hmac | declared |
 | [Shortcut](https://developer.shortcut.com/api/rest/v3#Authentication) | tasks | key | stories.search, stories.get, stories.create, stories.update, workflows.list | hmac | declared |
 | [SimpleTexting](https://api-doc.simpletexting.com/#section/Authentication) | marketing | key | contactLists.list, contacts.list, contacts.get, campaigns.list, campaigns.get | hmac | declared |

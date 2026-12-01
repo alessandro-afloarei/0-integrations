@@ -1,3 +1,4 @@
+import { createPublicKey } from 'node:crypto';
 import { describe, expect, test } from 'vitest';
 import { identifyAccount } from './account.js';
 import { defineProvider, signInWith, type Entry, type Paging, type Webhook } from './catalogue.js';
@@ -1720,7 +1721,12 @@ describe('fakeDelivery', () => {
     ['hmac, an ISO 8601 time in the body', { kind: 'hmac', header: 'x-sig', timestamp: { path: 'meta.sent', unit: 'iso8601', toleranceSeconds: 60 } }],
     ['hmac, a time in milliseconds in the body', { kind: 'hmac', header: 'x-sig', timestamp: { path: 'webhookTimestamp', unit: 'epochMs' } }],
     ['ed25519, a time in seconds in the body', { kind: 'ed25519', header: 'x-sig', timestamp: { path: 'sent' } }],
+    ['publicKey, RSA-SHA512 of the body', { kind: 'publicKey', header: 'x-sig', algorithm: 'rsa-sha512' }],
+    ['publicKey, a key set and an ISO 8601 timestamp', { kind: 'publicKey', header: 'x-sig', algorithm: 'rsa-sha256', signed: '{timestamp}.{body}',
+      timestamp: { ...ts, unit: 'iso8601' }, keyId: 'x-key-id' }],
     ['hmac, an HTTP-date header after the body', { kind: 'hmac', header: 'x-sig', signed: '{body}{timestamp}', timestamp: { header: 'x-ts', unit: 'httpDate' } }],
+    ['publicKey, an HTTP-date timestamp', { kind: 'publicKey', header: 'x-sig', algorithm: 'rsa-sha256', signed: '{timestamp}.{body}',
+      timestamp: { header: 'x-ts', unit: 'httpDate' } }],
   ];
 
   test('a body timestamp is written at its path in its unit, over what the body holds there, before the body is signed', async () => {
@@ -1744,6 +1750,22 @@ describe('fakeDelivery', () => {
       const old = fakeDelivery(webhook, { url, at: Date.now() - 400_000 });
       expect(verifyWebhook(webhook, await received(old.request), old.secret)).toBe(false);
     }
+  });
+
+  test("publicKey: the kit's RSA key, the same on every call, as SPKI PEM, or with `keyId` in a key set under `kit-key` beside a decoy of another type", async () => {
+    const one = fakeDelivery({ kind: 'publicKey', header: 'x-sig', algorithm: 'rsa-sha512' }, { url });
+    const again = fakeDelivery({ kind: 'publicKey', header: 'x-sig', algorithm: 'rsa-sha256' }, { url });
+    const key = createPublicKey(one.secret);
+    expect([one.secret === again.secret, /^-----BEGIN PUBLIC KEY-----\n/u.test(one.secret), key.asymmetricKeyType, key.asymmetricKeyDetails?.modulusLength])
+      .toEqual([true, true, 'rsa', 2048]);
+    const webhook = { kind: 'publicKey', header: 'x-sig', algorithm: 'rsa-sha256', keyId: 'x-key-id' } as const;
+    const { secret, request } = fakeDelivery(webhook, { url });
+    const { keys } = JSON.parse(secret) as { keys: { kid: string; kty: string; n?: string }[] };
+    expect([request.headers.get('x-key-id'), keys.map(({ kid, kty }) => [kid, kty]), keys.find(({ kid }) => kid === 'kit-key')?.n])
+      .toEqual(['kit-key', [['kit-decoy', 'OKP'], ['kit-key', 'RSA']], key.export({ format: 'jwk' }).n]);
+    // Under any other id, the delivery verifies nothing.
+    request.headers.set('x-key-id', 'kit-decoy');
+    expect(verifyWebhook(webhook, await received(request), secret)).toBe(false);
   });
 
   test('an unchecked timestamp, in a header or a part: what fakeDelivery signs verifies now and a year old, tampered refused', async () => {

@@ -7,6 +7,8 @@ import { stripe } from './catalogue/stripe.js';
 import { discord } from './catalogue/discord.js';
 import { slack } from './catalogue/slack.js';
 import { google } from './catalogue/google.js';
+import { lexware } from './catalogue/lexware.js';
+import { shipstation } from './catalogue/shipstation.js';
 import { hubspot } from './catalogue/hubspot.js';
 import { linear } from './catalogue/linear.js';
 import { mailjet } from './catalogue/mailjet.js';
@@ -246,6 +248,12 @@ function webhooksDeclared() {
   // `ed25519`: the secret is the provider's public key (Discord)
   const signedWithKey: Webhook = { kind: 'ed25519', header: 'x-signature-ed25519', signed: '{timestamp}{body}',
     timestamp: { header: 'x-signature-timestamp' } };
+  // `publicKey`: the secret is the provider's RSA public key, SPKI as PEM (Lexware Office)
+  const signedWithRsa: Webhook = { kind: 'publicKey', header: 'x-lxo-signature', algorithm: 'rsa-sha512' };
+  // `publicKey` with `keyId`: the secret is the key set the app fetched (ShipStation)
+  const keySet: Webhook = { kind: 'publicKey', header: 'x-shipengine-rsa-sha256-signature', algorithm: 'rsa-sha256',
+    signed: '{timestamp}.{body}', timestamp: { header: 'x-shipengine-timestamp', unit: 'iso8601' },
+    keyId: 'x-shipengine-rsa-sha256-key-id', deliveryId: { body: ['data.event_id'] } };
   // `token`: the header is the secret itself (Google Calendar push)
   const sharedToken: Webhook = { kind: 'token', header: 'x-goog-channel-token' };
   // `hmac` over an ISO 8601 timestamp header and the body, base64 (Zendesk)
@@ -272,7 +280,7 @@ function webhooksDeclared() {
   // `hmac` of the body alone, its time read from the signed body and checked within a minute (Toggl Track)
   const bodyTime: Webhook = { kind: 'hmac', header: 'x-webhook-signature-256', prefix: 'sha256=',
     timestamp: { path: 'timestamp', unit: 'iso8601', toleranceSeconds: 60 } };
-  return [timestamped, pieces, signedWithKey, sharedToken, instant, decoded, credentials, standard, challenged, queried, headed, bodyTime];
+  return [timestamped, pieces, signedWithKey, signedWithRsa, keySet, sharedToken, instant, decoded, credentials, standard, challenged, queried, headed, bodyTime];
 }
 
 // docs/modules/webhooks.md › Receiving a delivery (its last line, a comment there, is the three calls below).
@@ -341,8 +349,9 @@ test('every docs example compiles', () => {
 
 test("webhooks.md's declarations are the entries' own (Discord's without its challenge)", () => {
   // `toEqual` reads a property set to undefined as missing.
-  expect(webhooksDeclared()).toEqual([breakcold.webhook, stripe.webhook, { ...discord.webhook, challenge: undefined }, google.webhook,
-    zendesk.webhook, close.webhook, mailjet.webhook, gitlab.webhook, slack.webhook, nylas.webhook, front.webhook, toggl.webhook]);
+  expect(webhooksDeclared()).toEqual([breakcold.webhook, stripe.webhook, { ...discord.webhook, challenge: undefined }, lexware.webhook,
+    shipstation.webhook, google.webhook, zendesk.webhook, close.webhook, mailjet.webhook, gitlab.webhook, slack.webhook, nylas.webhook,
+    front.webhook, toggl.webhook]);
 });
 
 test("testing.md's derived-fake examples run", async () => {
