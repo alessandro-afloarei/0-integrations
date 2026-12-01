@@ -110,7 +110,7 @@ export async function openApp(world: World, entries: readonly Entry[], options: 
     headers.set(KIT_USER, `${owner.tenantId}:${owner.ownerId}`);
     return fetch(input, { ...init, headers });
   };
-  return { url, owner, base: `${url}/integrations`, page, store: config.store, keySource: config.keySource, added, deliveries, revokeFailures, errors, origins, answers, raw, fetch, send,
+  return { url, owner, base: `${url}/integrations`, page, store: config.store, keys: config.keys, keySource: config.keySource, added, deliveries, revokeFailures, errors, origins, answers, raw, fetch, send,
     /** `open` and `disconnect` of a second handler over the same store and keys, as a background job's would be. */
     jobs: integrations(config),
     async close() {

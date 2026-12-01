@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import postgres from 'postgres';
-import { expect, expectTypeOf, test } from 'vitest';
+import { afterAll, beforeAll, expect, expectTypeOf, test } from 'vitest';
 import { defineProvider, signInWith, type Entry, type Values, type Webhook } from './catalogue.js';
 import { attio } from './catalogue/attio.js';
 import { breakcold } from './catalogue/breakcold.js';
@@ -25,15 +25,17 @@ import { metabase } from './catalogue/metabase.js';
 import { trello } from './catalogue/trello.js';
 import { zendesk } from './catalogue/zendesk.js';
 import { zoom } from './catalogue/zoom.js';
-import { client } from './client.js';
+import { client, type Client } from './client.js';
 import { finishConnect, startConnect } from './connect.js';
-import { accessToken, type WithLock } from './credentials.js';
-import { integrations, type Owner } from './handler.js';
+import { ProviderHttpError } from './errors.js';
+import { accessToken, lockFrom, type Keys, type WithLock } from './credentials.js';
+import { integrations, type Integrations, type Owner } from './handler.js';
 import { fakeHubSpot, type HubSpotFakeData } from './hubspot/fake.js';
 import { refreshGrant, revokeGrant, tokenSource, type OAuthClient } from './oauth.js';
 import { postgresKeys, postgresStore, type Query } from './postgres.js';
 import { redisKeys, type Command } from './redis.js';
 import { connectKey, connectPath, controlOf, listProviders, readLanding, wordsFor, type ListedProvider } from './screen.js';
+import { sync, type Checkpoint } from './sync.js';
 import { fakeDelivery, fakeFetch, fakeProvider } from './testing.js';
 import { keySource, type SecretStore, type Vault } from './vault.js';
 import { challengeAnswer, deliveryId, readCappedBody, verifyWebhook } from './webhooks.js';
@@ -132,6 +134,130 @@ async function clientWalk(token: string, teamId: string, stored: () => Promise<{
     await save(records, next); // one write: the page's records and the value that reads on after it
     if (Date.now() > deadline) break;
   }
+}
+
+// docs/modules/sync.md › The one rule: the store the examples write through, printed there whole.
+type Page = { records: unknown[]; next: Checkpoint | null };
+
+const issuesDb = (query: Query) => ({
+  /** One run's view of a connection's row, read as the run starts: the value to read from, and the run's writes. */
+  async issues(connectionId: string) {
+    const [row] = await query('select issues_next::text as next, revision from linear_syncs where connection_id = $1', [connectionId]);
+    if (typeof row?.next !== 'string') throw new Error('sync_row_missing');
+    let revision = Number(row.revision);
+    /** Runs a write that holds this run's revision as $2. Until it is known to have landed the run holds -1, which no
+     * row has: a run whose write failed writes nothing more. */
+    const write = async (text: string, params: string[]) => {
+      const held = revision;
+      revision = -1;
+      const written = await query(text, [connectionId, held, ...params]);
+      if (written.length === 0) throw new Error('sync_overtaken'); // another run wrote since: this one stops
+      revision = held + 1;
+    };
+    return {
+      next: JSON.parse(row.next) as Checkpoint | null,
+      save: ({ records, next }: Page) => write(`with moved as (update linear_syncs set issues_next = $3::text::jsonb,
+          revision = revision + 1 where connection_id = $1 and revision = $2 returning connection_id),
+        kept as (insert into issues (connection_id, id, data)
+          select $1, issue->>'id', issue from moved, jsonb_array_elements($4::text::jsonb) issue
+          on conflict (connection_id, id) do update set data = excluded.data)
+        select connection_id from moved`, [JSON.stringify(next), JSON.stringify(records)]),
+      reset: () => write(`update linear_syncs set issues_next = 'null', revision = revision + 1
+        where connection_id = $1 and revision = $2 returning connection_id`, []), // the next run reads from the start
+    };
+  },
+});
+/** The examples' store, and the connections a cron script reads. */
+type IssuesDb = ReturnType<typeof issuesDb> & { connections(entryId: string): Promise<{ id: string; owner: Owner; teamId: string }[]> };
+type SyncJob = { connectionId: string; owner: Owner; teamId: string };
+
+// docs/modules/sync.md, its first example, on a connection's client.
+async function syncFirst(api: Client<typeof linear>, db: IssuesDb, keys: Keys, connectionId: string, teamId: string) {
+  const issues = await db.issues(connectionId); // your row's stored value and revision, read as the run starts
+  const run = await sync({
+    client: api,                       // from the handler's open(entry, connectionId, owner), or client(entry, …)
+    operation: 'issues.list',          // a paged operation of the entry
+    args: { teamId },                  // its arguments, the same on every run
+    from: issues.next,                 // the value stored last; null on the first run
+    lock: lockFrom(keys),              // the keys the handler already uses
+    key: `${connectionId}:issues.list`, // your name for this sync
+    until: Date.now() + 4 * 60_000,    // no page starts after it
+    onPage: issues.save,               // one write, only while your row still holds this run's revision
+  });
+  return run;
+}
+
+// docs/modules/sync.md › Three runners: a cron script.
+async function syncCron(app: Integrations, db: IssuesDb, keys: Keys, log: (connectionId: string, error: unknown) => void) {
+  const lock = lockFrom(keys);
+  for (const row of await db.connections('linear')) {
+    try {
+      const api = await app.open(linear, row.id, row.owner);
+      if (!api) continue;
+      for (;;) {
+        const issues = await db.issues(row.id); // read as each run starts
+        try {
+          const run = await sync({ client: api, operation: 'issues.list', args: { teamId: row.teamId }, from: issues.next,
+            lock, key: `${row.id}:issues.list`, until: Date.now() + 10 * 60_000, onPage: issues.save });
+          if (run === 'busy' || run.done) break; // 'busy': another run has it
+        } catch (error) {
+          if (!(error instanceof TypeError && error.message === 'from_invalid')) throw error;
+          await issues.reset(); // the next night reads from the start; sync_overtaken if another run has moved on
+          break;
+        }
+      }
+    } catch (error) {
+      log(row.id, error); // a rate limit, an outage, a needless reset: this connection waits for the next night
+    }
+  }
+}
+
+// docs/modules/sync.md › Three runners: a queue worker.
+function syncWorker(app: Integrations, db: IssuesDb, keys: Keys, queue: { process(name: string, handle: (job: { data: SyncJob }) => Promise<void>): void;
+  add(name: string, data: SyncJob, options?: { delay: number }): Promise<unknown> }) {
+  const lock = lockFrom(keys);
+  queue.process('sync', async job => {
+    const { connectionId, owner, teamId } = job.data;
+    const api = await app.open(linear, connectionId, owner);
+    if (!api) return;
+    const issues = await db.issues(connectionId); // read as the run starts
+    try {
+      const run = await sync({ client: api, operation: 'issues.list', args: { teamId }, from: issues.next, lock,
+        key: `${connectionId}:issues.list`, until: Date.now() + 4 * 60_000, onPage: issues.save });
+      if (run === 'busy') await queue.add('sync', job.data, { delay: 60_000 }); // another run has it: look again later
+      else if (!run.done) await queue.add('sync', job.data); // a new job reads on
+    } catch (error) {
+      if (error instanceof TypeError && error.message === 'from_invalid') await issues.reset(); // the next run reads from the start
+      else if (error instanceof ProviderHttpError && error.retryAfterMs !== null) await queue.add('sync', job.data, { delay: error.retryAfterMs });
+      else throw error; // the queue's own retries, a needless reset's included
+    }
+  });
+}
+
+// docs/modules/sync.md › Three runners: a serverless function with a time limit.
+function syncServerless(app: Integrations, db: IssuesDb, keys: Keys, secret: string, ownerOf: (connectionId: string) => Promise<Owner>,
+  callSelf: (job: { connectionId: string; teamId: string }, delayMs?: number) => Promise<void>) {
+  const lock = lockFrom(keys);
+  async function POST(request: Request) {
+    const started = Date.now();
+    if (request.headers.get('authorization') !== `Bearer ${secret}`) return new Response(null, { status: 401 });
+    const { connectionId, teamId } = await request.json() as { connectionId: string; teamId: string };
+    const api = await app.open(linear, connectionId, await ownerOf(connectionId));
+    if (!api) return new Response(null, { status: 404 });
+    const issues = await db.issues(connectionId); // read as the run starts
+    try {
+      const run = await sync({ client: api, operation: 'issues.list', args: { teamId }, from: issues.next, lock,
+        key: `${connectionId}:issues.list`, until: started + 300_000 - 240_000, // a 300 s limit
+        onPage: issues.save });
+      if (run !== 'busy' && !run.done) await callSelf({ connectionId, teamId }); // 'busy': the run holding it goes on
+    } catch (error) {
+      if (error instanceof TypeError && error.message === 'from_invalid') await issues.reset(); // the next run reads from the start
+      else if (error instanceof ProviderHttpError && error.retryAfterMs !== null) await callSelf({ connectionId, teamId }, error.retryAfterMs);
+      else throw error;
+    }
+    return new Response(null, { status: 204 });
+  }
+  return POST;
 }
 
 async function clientOwnEntry(token: string, teamId: string, skipped: (string | null)[], titles: string[]) {
@@ -415,7 +541,7 @@ function screenWords() {
 }
 
 test('every docs example compiles', () => {
-  expect([readmeConnectKey, handlerQuickstart, readmeCall, catalogueEntry, clientOAuthToken, clientOwnEntry, clientWalk, connectKeyForm,
+  expect([readmeConnectKey, handlerQuickstart, readmeCall, catalogueEntry, clientOAuthToken, clientOwnEntry, clientWalk, issuesDb, syncFirst, syncCron, syncWorker, syncServerless, connectKeyForm,
     connectTwoSignIns, connectOwnServer, connectOtherScopes, hubspotFakeConnect, designClient, clientGuarded, postgresClients, redisClients, oauthTokenSource, oauthWrapper, connectToken, webhooksReceive,
     webhooksReceiveCalls, webhooksDeclared, webhooksFakeDelivery, testingDerivedFake, testingDerivedOperation,
     testingDerivedToken, testingDerivedOAuth, screenNoFramework, screenWords].every(example => typeof example === 'function')).toBe(true);
@@ -476,4 +602,94 @@ test("testing.md's derived-fake examples run", async () => {
   await expect(testingDerivedOperation()).resolves.toEqual({ markdown: '# Page p1', truncated: false });
   await expect(testingDerivedToken()).resolves.toEqual({ id: 'kit-account', name: 'kit-account' });
   await expect(testingDerivedOAuth()).resolves.toEqual({ id: 'kit-account', name: 'kit-name' });
+});
+
+// docs/modules/sync.md › The one rule: its tables and its store, as printed, on PGlite, Postgres in this process. One
+// connection, so a race here is an order two runs' statements arrive in, each statement whole; the revision is what
+// tells an overtaken run, where a comparison of the stored value would find it again.
+const syncPage = readFileSync(new URL('../docs/modules/sync.md', import.meta.url), 'utf8');
+const oneRule = /## The one rule([\s\S]*?)\n## /u.exec(syncPage)?.[1] ?? '';
+type PGlite = { exec(sql: string): Promise<unknown>; query(text: string, params: unknown[]): Promise<{ rows: Record<string, unknown>[] }>; close(): Promise<void> };
+const PGLITE = '@electric-sql/pglite';
+let syncDb: PGlite;
+let db: ReturnType<typeof issuesDb>;
+beforeAll(async () => {
+  const { PGlite } = await import(/* @vite-ignore */ PGLITE) as { PGlite: new () => PGlite };
+  syncDb = new PGlite();
+  await syncDb.exec(/```sql\n([\s\S]*?)```/u.exec(oneRule)?.[1] ?? '');
+  db = issuesDb(async (text, params) => (await syncDb.query(text, params)).rows);
+});
+afterAll(() => syncDb.close());
+
+/** A connection's row as made with the connection, and what it holds now: its value, its revision and its records. */
+const made = async () => {
+  const id = crypto.randomUUID();
+  await syncDb.query('insert into linear_syncs (connection_id) values ($1)', [id]);
+  return id;
+};
+const held = async (id: string) => ({
+  ...(await syncDb.query('select issues_next as next, revision from linear_syncs where connection_id = $1', [id])).rows[0],
+  issues: (await syncDb.query("select id, data->>'title' as title from issues where connection_id = $1 order by id", [id])).rows,
+});
+/** Three pages of a list, their records titled `title`. */
+const pages = (title: string) => [{ records: [{ id: 'a1', title }], next: { page: 'c2' } },
+  { records: [{ id: 'b1', title }], next: { page: 'c3' } }, { records: [{ id: 'c1', title }], next: null }];
+const titled = (title: string) => ['a1', 'b1', 'c1'].map(id => ({ id, title }));
+
+test("sync.md prints its store whole: the statements run below are the page's", () => {
+  const printed = (/```ts\n([\s\S]*?)```/u.exec(oneRule)?.[1] ?? '').split('\n').filter(line => !line.startsWith('import ')).join('\n').trim();
+  expect([printed.length > 0, readFileSync(new URL(import.meta.url), 'utf8').includes(printed)]).toEqual([true, true]);
+});
+
+test('sync store: a run of three pages saves each, its revision one further a page, and ends at null', async () => {
+  const id = await made();
+  const run = await db.issues(id);
+  expect(run.next).toBeNull();
+  for (const page of pages('new')) await run.save(page);
+  expect(await held(id)).toEqual({ next: null, revision: 3, issues: titled('new') });
+  expect((await db.issues(id)).next).toBeNull();
+});
+
+test('sync store: a run overtaken by a whole run, both from null, fails its first write; the newer records and value stand', async () => {
+  const id = await made();
+  const paused = await db.issues(id); // reads null, then pauses before its first write
+  const other = await db.issues(id);
+  for (const page of pages('new')) await other.save(page); // reads the whole list and stores null again
+  await expect(paused.save(pages('old')[0] ?? { records: [], next: null })).rejects.toThrow('sync_overtaken');
+  expect(await held(id)).toEqual({ next: null, revision: 3, issues: titled('new') });
+});
+
+test("sync store: the last page's write advances the revision, so a run that held the one before cannot write", async () => {
+  const id = await made();
+  const run = await db.issues(id);
+  const [first, second, last] = pages('new');
+  for (const page of [first, second]) if (page) await run.save(page);
+  const before = await db.issues(id); // holds revision 2, the value c3
+  if (last) await run.save(last);
+  expect(await held(id)).toEqual({ next: null, revision: 3, issues: titled('new') });
+  await expect(before.save({ records: [{ id: 'c1', title: 'old' }], next: null })).rejects.toThrow('sync_overtaken');
+  await expect(before.reset()).rejects.toThrow('sync_overtaken');
+  expect(await held(id)).toEqual({ next: null, revision: 3, issues: titled('new') });
+});
+
+test('sync store: a reset after another run moved on resets nothing; one by the run that holds the revision does', async () => {
+  const id = await made();
+  const invalid = await db.issues(id); // its run meets from_invalid
+  const other = await db.issues(id);
+  await other.save(pages('new')[0] ?? { records: [], next: null });
+  await expect(invalid.reset()).rejects.toThrow('sync_overtaken');
+  expect(await held(id)).toMatchObject({ next: { page: 'c2' }, revision: 1 });
+  await (await db.issues(id)).reset();
+  expect(await held(id)).toMatchObject({ next: null, revision: 2 });
+});
+
+test("sync store: a failed write leaves the row's revision behind, so the run's next write matches no row", async () => {
+  const id = await made();
+  const run = await db.issues(id);
+  const [first, second] = pages('new');
+  if (first) await run.save(first);
+  await expect(run.save({ records: [{ title: 'no id' }], next: { page: 'c3' } })).rejects.toThrow(); // nothing written
+  expect(await held(id)).toMatchObject({ next: { page: 'c2' }, revision: 1 });
+  await expect(run.save(second ?? { records: [], next: null })).rejects.toThrow('sync_overtaken');
+  expect(await held(id)).toMatchObject({ next: { page: 'c2' }, revision: 1, issues: [{ id: 'a1', title: 'new' }] });
 });

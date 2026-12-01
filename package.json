@@ -69,6 +69,10 @@
       "types": "./dist/paginate.d.ts",
       "default": "./dist/paginate.js"
     },
+    "./sync": {
+      "types": "./dist/sync.d.ts",
+      "default": "./dist/sync.js"
+    },
     "./exa": {
       "types": "./dist/exa/exa.d.ts",
       "default": "./dist/exa/exa.js"

@@ -163,6 +163,7 @@ the [waiting list](docs/waiting-list.md). The providers below also have a module
 | [`vault`](docs/modules/vault.md) | Seals JSON secrets under per-tenant data keys |
 | [`webhooks`](docs/modules/webhooks.md) | HMAC (SHA-256 or SHA-1, Stripe-style `t=…,v1=…` headers), Ed25519, RSA (SHA-256 or SHA-512, the provider's public key), shared-token, HTTP Basic and Standard Webhooks checks over the raw body bytes, delivery ids, and challenge answers (Slack, Discord, Nylas) |
 | [`paginate`](docs/modules/paginate.md) | Walks a module's pages and refuses a repeated cursor |
+| [`sync`](docs/modules/sync.md) | Reads a paged operation inside your own job, from the value you stored, under a lease, until a deadline |
 | [`errors`](docs/modules/errors.md) | Coded errors such as `ProviderHttpError` and `GrantRevoked`, never carrying provider bodies or secrets |
 | [`postgres`](docs/modules/postgres.md) | The handler's store and keys on Postgres, through your own client, with the tables as a `.sql` file |
 | [`redis`](docs/modules/redis.md) | The handler's keys on Redis, through your own client, beside the store on Postgres |
