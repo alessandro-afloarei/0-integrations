@@ -6,6 +6,10 @@ Nothing here is released yet.
 
 - New: `publicKey` webhooks, signed with the provider's RSA key (SHA-256 or SHA-512); the app passes the key, or the
   key set it fetched with `keyId` choosing the key; the engine fetches none. Lexware Office verifies its webhooks.
+- Breaking: `verifyWebhook` refuses a webhook whose `kind` it does not know (`false`); 0.13.0 read every declaration as
+  an HMAC-SHA256 keyed by the secret, so with a provider's public key as that secret anyone could sign it. The types
+  admit no other kind; an app's own entry that names one (a wrong case, a cast) declares `kind: 'hmac'` where it means
+  the HMAC. Every catalogue entry's kind is known.
 - New entries: 18 providers, each with the operations of its category's template the engine can say (what waits is
   in the waiting list): sales (smartlead, snovio, woodpecker), crm (streak), mail (mailgun, sparkpost), calendar
   (cronofy, oncehub), meetings (gong, grain, jiminny, tldv), support (drift, gladly, kustomer, userlike), docs

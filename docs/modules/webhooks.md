@@ -85,8 +85,11 @@ header. The library fetches no key, ever: fetch the set from that fixed URL your
 delivery names a key you do not hold (with a cooldown, since anyone can send a delivery naming a new key). A key that is
 not RSA (EC, Ed25519, RSA-PSS), is shorter than 2048 bits, or is no public key (a private key, a certificate, a JSON Web
 Key holding `d`: Node would read a public key out of each, the library does not), a key id that matches no key or two,
-and a signature that is not strict base64 (the `+` and `/` alphabet with its `=` padding) are all `false`. Lexware
-Office signs the body alone and sends no timestamp and no id, so a replay of the same bytes verifies: dedupe on what the
+and a signature that is not strict base64 (the `+` and `/` alphabet with its `=` padding) are all `false`. A file that
+begins `-----BEGIN RSA PUBLIC KEY-----` is PKCS #1 and is refused: convert it to SPKI first
+(`openssl rsa -RSAPublicKey_in -in key.pem -pubout`). When a provider with one key changes it, pass the new key: the
+library fetches none and remembers none. Lexware Office signs the body alone and sends no timestamp and no id, so a
+replay of the same bytes verifies: dedupe on what the
 body holds, if it holds anything that tells events apart.
 
 Slack's entry signs `v0:{timestamp}:{body}` with the app's signing secret: `X-Slack-Signature: v0=<hex>` and an
