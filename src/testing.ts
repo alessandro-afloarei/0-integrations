@@ -788,13 +788,22 @@ export async function checkKeys(keys: Keys): Promise<void> {
   ok(await keys.add(key('b'), 'b', 60) && await keys.add(key('c'), 'c', 60), 'an add of a new key was refused');
   ok(await keys.take(key('b')) === 'b' && await keys.take(key('c')) === 'c', 'one key changed another');
   for (const [name, value] of [['a:b/c', 'x:y/z'], ['ключ ✓ 🔑', 'значение ✓ 🔑'], ['empty', '']] as const) {
-    ok(await keys.add(key(name), value, 60) && await keys.take(key(name)) === value,
-      `the key ${name} and its value did not round trip`);
+    ok(await keys.add(key(name), value, 60), 'an add of a new key was refused');
+    ok(!await keys.add(key(name), 'other', 60), `an add over the live key ${name} was kept`);
+    ok(await keys.take(key(name)) === value, `the key ${name} and its value did not round trip`);
   }
+  const long = key('k'.repeat(511 - prefix.length));
+  ok(await keys.add(`${long}a`, 'v'.repeat(8192), 60) && await keys.add(`${long}A`, 'other', 60),
+    'two 512-character keys differing only in the case of their last letter were one');
+  ok(await keys.take(`${long}a`) === 'v'.repeat(8192) && await keys.take(`${long}A`) === 'other',
+    'a 512-character key and its 8 KiB value did not round trip');
   const adds = await Promise.all(Array.from({ length: 8 }, (_, index) => keys.add(key('race'), String(index), 60)));
   ok(adds.filter(Boolean).length === 1, 'adds at once kept a key more or fewer than once');
   const takes = await Promise.all(Array.from({ length: 8 }, () => keys.take(key('race'))));
   ok(takes.filter(found => found !== null).length === 1, 'takes at once got the value more than once, or never');
+  ok(await keys.add(key('race'), 'kept', 60), 'an add of a new key was refused');
+  const matching = await Promise.all(Array.from({ length: 8 }, () => keys.take(key('race'), 'kept')));
+  ok(matching.filter(found => found !== null).length === 1, 'takes of the kept value at once got it more than once, or never');
 
   const lock = lockFrom(keys);
   const nested = await lock(key('lock'), 60, async () => ({
@@ -808,7 +817,9 @@ export async function checkKeys(keys: Keys): Promise<void> {
   ok(await lock(key('lock'), 60, () => Promise.resolve('freed')) === 'freed', 'the lock was not released after its work threw');
 
   // One wait serves both: the keys added for a second, and a lease of a second its work outlives.
-  ok(await keys.add(key('old'), 'old', 1) && await keys.add(key('old-take'), 'old', 1), 'an add of a new key was refused');
+  ok(await keys.add(key('old'), 'old', 1) && await keys.add(key('old-take'), 'old', 1) && await keys.add(key('kept'), 'kept', 60),
+    'an add of a new key was refused');
+  ok(!await keys.add(key('old'), 'other', 60), 'an add over a live key was kept');
   let entered = () => {};
   const secondIn = new Promise<boolean>(resolve => { entered = () => { resolve(true); }; });
   let open = () => {};
@@ -819,6 +830,7 @@ export async function checkKeys(keys: Keys): Promise<void> {
     second = lock(key('lease'), 60, async () => { entered(); await gate; return 'second'; });
     return Promise.race([secondIn, second.then(() => false)]);
   });
+  ok(await keys.take(key('kept')) === 'kept', 'a key of 60 seconds was gone after one');
   ok(await keys.take(key('old-take')) === null, 'an expired key was taken');
   ok(await keys.add(key('old'), 'new', 60), 'an add over an expired key was refused');
   ok(first === true, 'a lease past its time kept a second holder out');

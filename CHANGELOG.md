@@ -12,8 +12,9 @@ Nothing here is released yet.
   integer, or a key not 32 bytes is refused when it is built, the message naming the version alone.
 - New: `memoryKeys()` in `testing`, `Keys` in the process's memory, its time read from `Date.now()`; an add whose
   `ttlSeconds` is not a whole number of seconds, 1 or more, rejects with `ttl_invalid`.
-- New: `checkKeys(keys)` in `testing`, the contract an app's own `Keys` keeps (add and take, expiry, takes at once, and
-  the lock built on it), as `checkCredentialStore` is the stores'.
+- New: `checkKeys(keys)` in `testing`, the contract an app's own `Keys` keeps (add and take, expiry, adds and takes at
+  once, keys up to 512 characters and values up to 8 KiB, and the lock built on it), as `checkCredentialStore` is the
+  stores'.
 - Breaking: `memoryLock()` is now `lockFrom(memoryKeys())`, and its lease ends after its `ttlSeconds`, as a shared
   lock's does: a holder still working past it no longer keeps a second caller out.
 - New: the `marketing` category's links half: a link shortener's links read and created, and its domains and the

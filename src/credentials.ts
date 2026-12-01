@@ -11,7 +11,7 @@ const REFRESH_MARGIN_MS = 15 * 60_000;
 export type WithLock = <T>(key: string, ttlSeconds: number, work: () => Promise<T>) => Promise<T | 'busy'>;
 
 /** Keys that expire, each claimed once (a lock's lease, a pending connect, a delivery seen); one past its time is
- * absent. */
+ * absent. A store holds keys up to 512 characters and values up to 8 KiB. */
 export interface Keys {
   /** Keeps `value` under `key` for `ttlSeconds` unless a live key is there: true when it was kept. `ttlSeconds` is a
    * whole number of seconds, 1 or more; the library passes no other. */

@@ -1295,25 +1295,40 @@ test('checkKeys passes on memoryKeys', async () => {
   await expect(checkKeys(memoryKeys())).resolves.toBeUndefined();
 });
 
+test('checkKeys passes twice at once on one store, each under its own keys', async () => {
+  const keys = memoryKeys();
+  await expect(Promise.all([checkKeys(keys), checkKeys(keys)])).resolves.toEqual([undefined, undefined]);
+});
+
 describe('checkKeys catches a store that breaks the contract', () => {
   const flawed = (change: (base: Keys) => Partial<Keys>): Keys => {
     const base = memoryKeys();
     return { add: base.add.bind(base), take: base.take.bind(base), ...change(base) };
   };
-  const twoSteps = (): Keys => {
-    const kept = new Map<string, string>();
+  /** Keys over a Map with one flaw a backend could have. */
+  const mapKeys = (flaw: { ttlMs?: true; extends?: true; emptyFree?: true; slowAdd?: true; slowTake?: 'always' | 'withValue';
+    cutValues?: true; cutKeys?: true; fold?: true }): Keys => {
+    const kept = new Map<string, { value: string; until: number }>();
+    const name = (key: string) => (flaw.fold ? key.toLowerCase() : flaw.cutKeys ? key.slice(0, 191) : key);
+    const until = (ttl: number) => Date.now() + (flaw.ttlMs ? ttl : ttl * 1000);
+    const tick = () => new Promise(resolve => { setTimeout(resolve, 0); });
     return {
-      add(key, value) {
-        if (kept.has(key)) return Promise.resolve(false);
-        kept.set(key, value);
-        return Promise.resolve(true);
+      async add(key, value, ttl) {
+        const row = kept.get(name(key));
+        if (flaw.slowAdd) await tick();
+        if (row && row.until > Date.now() && (row.value !== '' || !flaw.emptyFree)) {
+          if (flaw.extends) row.until = until(ttl);
+          return false;
+        }
+        kept.set(name(key), { value: flaw.cutValues ? value.slice(0, 255) : value, until: until(ttl) });
+        return true;
       },
       async take(key, value) {
-        const found = kept.get(key);
-        await new Promise(resolve => { setTimeout(resolve, 0); });
-        if (found === undefined || (value !== undefined && found !== value)) return null;
-        kept.delete(key);
-        return found;
+        const row = kept.get(name(key));
+        if (flaw.slowTake === 'always' || (flaw.slowTake === 'withValue' && value !== undefined)) await tick();
+        if (!row || row.until <= Date.now() || (value !== undefined && row.value !== value)) return null;
+        kept.delete(name(key));
+        return row.value;
       },
     };
   };
@@ -1328,7 +1343,15 @@ describe('checkKeys catches a store that breaks the contract', () => {
     ['takes whatever the value', flawed(base => ({ take: key => base.take(key) })), 'a take with another value got the key'],
     ['reads an empty value as none', flawed(base => ({ take: async (key, value) => await base.take(key, value) || null })),
       'did not round trip'],
-    ['takes in two steps, a read then a delete', twoSteps(), 'takes at once got the value more than once'],
+    ['takes in two steps, a read then a delete', mapKeys({ slowTake: 'always' }), 'takes at once got the value more than once'],
+    ['takes a given value in two steps', mapKeys({ slowTake: 'withValue' }), 'takes of the kept value at once got it more than once'],
+    ['adds in two steps, a read then a write', mapKeys({ slowAdd: true }), 'adds at once kept a key more or fewer than once'],
+    ['reads the ttl as milliseconds', mapKeys({ ttlMs: true }), 'a key of 60 seconds was gone after one'],
+    ['extends a live key\'s life on a refused add', mapKeys({ extends: true }), 'an add over an expired key was refused'],
+    ['reads a live empty value as absent on add', mapKeys({ emptyFree: true }), 'an add over the live key empty was kept'],
+    ['cuts values to 255 characters', mapKeys({ cutValues: true }), 'its 8 KiB value did not round trip'],
+    ['cuts keys to 191 characters', mapKeys({ cutKeys: true }), 'were one'],
+    ['folds keys to lower case', mapKeys({ fold: true }), 'were one'],
     ['never expires a key', flawed(base => ({ add: (key, value, ttl) => base.add(key, value, ttl * 1000) })),
       'an expired key was taken'],
   ];
