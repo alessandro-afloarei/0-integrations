@@ -9,11 +9,12 @@ Nothing here is released yet.
   marketing (encharge, flodesk), code (netlify) and analytics (metabasekey). Every entry is `declared`. Each signs in
   with a key or token kept to the account's own use, its help opening "For your own …"; Flodesk connects with OAuth 2
   first, its client issued once Flodesk accepts the partner's application. Wise reads its profiles and balances; Keap
-  creates a contact, Flodesk adds a subscriber with nothing sent to them, and Netlify starts a draft build that is
-  never published. Metabase (API key) is a Metabase group's API key in `X-API-Key`, beside `metabase`'s password
-  session, and declares its sign-in and no operation.
+  creates a contact, Flodesk adds or updates a subscriber with nothing sent to them, and Netlify starts a draft build
+  that is never published. Metabase (API key) is a Metabase group's API key in `X-API-Key`, beside `metabase`'s
+  password session, and declares its sign-in and no operation.
 - ShipBob connects with OAuth 2 first: its code is posted to the app's callback (`response_mode=form_post`), with
-  PKCE, six read scopes and `offline_access`; the personal access token stays second.
+  PKCE, six read scopes and `offline_access`; the personal access token stays second. Its entry now lists OAuth 2
+  first: an app that used `shipbob` for its token names that sign-in, `signInWith(shipbob, 'key')`.
 - Shippo and Easyship take their own API key as a second sign-in ("For your own … account"), beside their partner
   OAuth 2; Shippo's is sent as `ShippoToken`.
 - Squarespace connects with OAuth 2 first (its client taken live after Squarespace's review), the key second, for your
