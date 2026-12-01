@@ -8,7 +8,7 @@ const product = { id: 'string', 'name?': 'string', 'slug?': 'string', 'visible?'
   'createdDate?': 'string', 'updatedDate?': 'string' } as const;
 const order = { id: 'string', 'status?': 'string', 'paymentStatus?': 'string', 'currency?': 'string',
   'priceSummary?': { 'total?': { 'amount?': 'string' } }, 'createdDate?': 'string', 'updatedDate?': 'string' } as const;
-// A contact read with no `fields` returns the whole contact; the entry declares only these keys.
+// Get Contact with no `fields` returns the whole contact; its addresses, birthdate and picture URL are not declared.
 const contact = { id: 'string', 'createdDate?': 'string', 'updatedDate?': 'string', 'primaryInfo?': { 'email?': 'string', 'phone?': 'string' },
   'info?': { 'name?': { 'first?': 'string', 'last?': 'string' } } } as const;
 const limit = { type: { 'cursorPaging?': { 'limit?': 'integer' } }, description: 'cursorPaging.limit: how many records a page holds, at most 100.' } as const;
