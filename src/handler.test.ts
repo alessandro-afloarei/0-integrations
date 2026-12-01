@@ -663,6 +663,36 @@ describe('errorResponse', () => {
     }
   });
 
+  // A code-shaped TypeError of the app's own: answered, its text would reach the browser.
+  const theirs: [string, (t: ReturnType<typeof setup>, error: TypeError) => Promise<unknown>][] = [
+    ['the store\'s insert', (t, error) => { vi.spyOn(t.store.connections, 'insert').mockRejectedValue(error); return connectKey(t.send); }],
+    ['the store\'s get', async (t, error) => {
+      const { connection } = await (await connectKey(t.send)).json() as { connection: string };
+      vi.spyOn(t.store.connections, 'get').mockRejectedValue(error);
+      return t.send('DELETE', `/connections/${connection}`);
+    }],
+    ['the store\'s remove', async (t, error) => {
+      const { connection } = await (await connectKey(t.send)).json() as { connection: string };
+      vi.spyOn(t.store.connections, 'remove').mockRejectedValue(error);
+      return t.send('DELETE', `/connections/${connection}`);
+    }],
+    ['the keys store\'s add', (t, error) => { vi.spyOn(t.keys, 'add').mockRejectedValue(error); return t.send('POST', '/connect/github'); }],
+    ['the keys store\'s take', async (t, error) => {
+      const start = await t.send('POST', '/connect/github');
+      const state = new URL(start.headers.get('location') ?? '').searchParams.get('state') ?? '';
+      vi.spyOn(t.keys, 'take').mockRejectedValue(error);
+      return t.send('GET', `/callback/github?code=kit-code&state=${state}`, { origin: null, cookie: start.headers.get('set-cookie')?.split(';')[0] ?? '' });
+    }],
+    ['user()', (t, error) => { t.user.mockRejectedValue(error); return t.send('GET', '/connections'); }],
+  ];
+  for (const [name, fail] of theirs) {
+    test(`a TypeError of ${name} is thrown to the app, the same object, never answered`, async () => {
+      const t = setup([linearKey, github], fakeProvider(linearKey, { key: KEY }), { oauth: { github: { client: CLIENT } } });
+      const error = new TypeError('store: row 7 secret');
+      await expect(fail(t, error)).rejects.toBe(error);
+    });
+  }
+
   test('a store that fails during the key connect is thrown to the app, never answered', async () => {
     const t = setup([linearKey], fakeProvider(linearKey, { key: KEY }));
     vi.spyOn(t.store.connections, 'insert').mockRejectedValue(new Error('store down'));

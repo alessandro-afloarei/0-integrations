@@ -126,8 +126,11 @@ export function integrations(config: IntegrationsConfig): Integrations {
   /** An OAuth 2 start: the connect in flight sealed, kept ten minutes under a random state, the state bound to this browser. */
   async function start(owner: Owner, entry: Entry): Promise<Response> {
     const state = base64url(crypto.getRandomValues(new Uint8Array(32)));
-    const begun = await startConnect(entry, { clientId: clientOf(entry.id).clientId, redirectUri: redirectUri(entry.id), state,
-      values: oauth[entry.id]?.values ?? {} }) as { url: string; codeVerifier?: string; values: Record<string, string> };
+    let begun: { url: string; codeVerifier?: string; values: Record<string, string> };
+    try {
+      begun = await startConnect(entry, { clientId: clientOf(entry.id).clientId, redirectUri: redirectUri(entry.id), state,
+        values: oauth[entry.id]?.values ?? {} }) as typeof begun;
+    } catch (error) { return errorResponse(error); } // the library's refusal alone: the store's and the keys' are thrown
     const sealed = await vault.seal(owner.tenantId, `connect:${state}`,
       { provider: entry.id, ownerId: owner.ownerId, codeVerifier: begun.codeVerifier, values: begun.values } satisfies Pending);
     await keys.add(`connect:${state}`, JSON.stringify({ tenantId: owner.tenantId, sealed }), 600);
@@ -159,14 +162,15 @@ export function integrations(config: IntegrationsConfig): Integrations {
     if (session && (session.tenantId !== owner.tenantId || session.ownerId !== owner.ownerId)) return land('error', 'user_mismatch');
     const code = params.get('code');
     if (!code) return land('error', 'denied'); // the provider's refusal: its text is never repeated
+    let done: Connected;
     try {
-      const done = await finishConnect(entry, { client: clientOf(entry.id), code, redirectUri: redirectUri(entry.id), codeVerifier: pending.codeVerifier,
+      done = await finishConnect(entry, { client: clientOf(entry.id), code, redirectUri: redirectUri(entry.id), codeVerifier: pending.codeVerifier,
         values: pending.values, callback: params, onRevokeFailed, ...options(entry.id) });
-      return land('connected', await save(owner, entry, done));
     } catch (error) {
       if (error instanceof ProviderHttpError) return land('error', error.code);
       throw error;
     }
+    return land('connected', await save(owner, entry, done));
   }
 
   /** A provider's delivery, verified over the bytes received before any id is read; each id is then kept a week (hashed:
@@ -201,17 +205,18 @@ export function integrations(config: IntegrationsConfig): Integrations {
   }
 
   async function connect(request: Request, owner: Owner, entry: Entry): Promise<Response> {
-    if (entry.auth[0].kind === 'oauth2') return start(owner, entry).catch(errorResponse);
+    if (entry.auth[0].kind === 'oauth2') return start(owner, entry);
     const raw = await readCappedBody(request, MAX_BODY_BYTES);
     if (raw === null) return answer(413, { error: 'body_too_large' });
     let body: unknown;
     try { body = JSON.parse(new TextDecoder().decode(raw)); } catch { return answer(400, { error: 'invalid_json' }); }
     if (!isRecord(body)) return answer(400, { error: 'invalid_json' });
+    let done: Connected;
     try {
-      const done = await finishConnect(entry, { secret: isRecord(body.secret) ? body.secret : {}, values: isRecord(body.values) ? body.values : {},
+      done = await finishConnect(entry, { secret: isRecord(body.secret) ? body.secret : {}, values: isRecord(body.values) ? body.values : {},
         ...options(entry.id) } as Parameters<typeof finishConnect<Entry>>[1]);
-      return answer(201, { connection: await save(owner, entry, done), account: done.account });
-    } catch (error) { return errorResponse(error); }
+    } catch (error) { return errorResponse(error); } // the library's refusal alone: the store's is thrown
+    return answer(201, { connection: await save(owner, entry, done), account: done.account });
   }
 
   async function open<const E extends Entry>(entry: E, connectionId: string, owner: Owner): Promise<Client<E> | null> {

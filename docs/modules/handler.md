@@ -85,9 +85,10 @@ provider's own text.
 
 `errorResponse(error)`, also exported for the app's own routes, answers a `ProviderHttpError` by its code: `rejected`
 401, `rate_limited` 429 (with `retry-after` in seconds when the provider stated a wait), `not_found` 404, any other 502.
-A `TypeError` whose message is one of the library's codes is 400. It throws anything else. So does the handler: a
-store's failure, the app's own error or a bug reaches the app's error handling and is never answered as if it were
-fine.
+A `TypeError` whose message is one of the library's codes is 400. It throws anything else. The handler answers this
+way only what the library call a route makes refuses (the OAuth 2 start, the key connect's sign-in); an error of the
+app's store, its keys, `user`, `onDelivery` or `onRevokeFailed`, whatever its message, and a bug, reach the app's
+error handling and are never answered as if they were fine.
 
 ## What keeps a connect safe
 
