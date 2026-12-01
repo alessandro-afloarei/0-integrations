@@ -1067,13 +1067,15 @@ is null when the list is missing or is no list. `deliveryId` is null for such a 
    names, and the key is the one RSA key whose `kid` equals that request header's value. The engine fetches no key: the
    app fetches the set, keeps it, and fetches it again when a delivery names a key it does not hold. A key that is not
    RSA, is shorter than 2048 bits or is no public key, a key id that matches no key or two, a signature that is not
-   strict base64: `false`. Timestamps and `deliveryId` follow `ed25519`'s rules; a header delivery id is refused (the
-   signature does not cover a header). The hash is the entry's, never the delivery's, and the key only ever checks an
-   RSA signature, so a delivery signed with an HMAC keyed by the public key's text is `false`. A private key, a
+   strict base64: `false`. Timestamps and `deliveryId` follow `ed25519`'s rules: the table refuses a header delivery id
+   (the signature does not cover a header). The hash is the entry's, never the delivery's, and the key only ever checks
+   an RSA signature, so a delivery signed with an HMAC keyed by the public key's text is `false`. A private key, a
    certificate and a JSON Web Key holding `d` are no public key, though each holds one: the app passes the key the
    provider publishes. Strict base64 is the `+` and `/` alphabet with its `=` padding, encoding back to exactly the
-   header: base64url, hex, a missing pad or a space is `false`. A key id header that is absent, empty or over 8 KiB is
-   `false` before the secret is read; the key's checks come before any signature is checked.
+   header: base64url, a missing pad or a space is `false`, and so is a signature under 256 bytes, which no key of 2048
+   bits or more makes; a signature in another encoding decodes to other bytes and is `false`. A key id header that is
+   absent, empty or over 8 KiB is `false` before the secret is read; the key's checks come before any signature is
+   checked.
 6. `token` (Google Calendar push): the header must equal the secret, compared over the SHA-256 digests of both, so its
    length leaks nothing.
 7. `standard` (Standard Webhooks, GitLab): `webhook-id`, `webhook-timestamp`
