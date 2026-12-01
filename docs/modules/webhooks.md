@@ -77,7 +77,7 @@ provider's public key, passed as `secret` in 64 hex characters, as the provider'
 not 128 hex characters, a key that is not 64, a key that is no Ed25519 point and a wrong signature are all `false`; the
 timestamp rule is the same as `hmac`'s. Discord asks for a `401` when the check fails.
 
-`kind: 'publicKey'` (Lexware Office) checks a base64 RSA signature (PKCS #1 v1.5) of the filled `signed` with SHA-256 or
+`kind: 'publicKey'` (Lexware Office, Freshchat, ShipStation) checks a base64 RSA signature (PKCS #1 v1.5) of the filled `signed` with SHA-256 or
 SHA-512, as the entry's `algorithm` says, never as the delivery says. Pass the provider's public key as `secret`, SPKI as
 PEM (`-----BEGIN PUBLIC KEY-----`), as you copy it from the provider's page or the account's settings. An entry with
 `keyId` names the request header that picks the key: pass the provider's key set (a JSON Web Key Set, `{ "keys": [...] }`)
@@ -89,9 +89,9 @@ Key holding `d`: Node would read a public key out of each, the library does not)
 and a signature that is not strict base64 (the `+` and `/` alphabet with its `=` padding) are all `false`. A file that
 begins `-----BEGIN RSA PUBLIC KEY-----` is PKCS #1 and is refused: convert it to SPKI first
 (`openssl rsa -RSAPublicKey_in -in key.pem -pubout`). When a provider with one key changes it, pass the new key: the
-library fetches none and remembers none. Lexware Office signs the body alone and sends no timestamp and no id, so a
-replay of the same bytes verifies: dedupe on what the
-body holds, if it holds anything that tells events apart.
+library fetches none and remembers none. Lexware Office signs the body alone and sends no timestamp header and no id
+(its body's `eventDate` no page asks to check), so a replay of the same bytes verifies: dedupe on what the body holds,
+if it holds anything that tells events apart.
 
 Slack's entry signs `v0:{timestamp}:{body}` with the app's signing secret: `X-Slack-Signature: v0=<hex>` and an
 `X-Slack-Request-Timestamp` within five minutes.
@@ -151,6 +151,10 @@ const signedWithKey: Webhook = { kind: 'ed25519', header: 'x-signature-ed25519',
   timestamp: { header: 'x-signature-timestamp' } };
 // `publicKey`: the secret is the provider's RSA public key, SPKI as PEM (Lexware Office)
 const signedWithRsa: Webhook = { kind: 'publicKey', header: 'x-lxo-signature', algorithm: 'rsa-sha512' };
+// `publicKey` with `keyId`: the secret is the key set the app fetched (ShipStation)
+const keySet: Webhook = { kind: 'publicKey', header: 'x-shipengine-rsa-sha256-signature', algorithm: 'rsa-sha256',
+  signed: '{timestamp}.{body}', timestamp: { header: 'x-shipengine-timestamp', unit: 'iso8601' },
+  keyId: 'x-shipengine-rsa-sha256-key-id', deliveryId: { body: ['data.event_id'] } };
 // `token`: the header is the secret itself (Google Calendar push)
 const sharedToken: Webhook = { kind: 'token', header: 'x-goog-channel-token' };
 // `hmac` over an ISO 8601 timestamp header and the body, base64 (Zendesk)
