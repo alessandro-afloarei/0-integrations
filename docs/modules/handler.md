@@ -275,7 +275,8 @@ export function bridge(origin: string, handle: (request: Request) => Promise<Res
 }
 ```
 
-A bridge must pass a repeated `Content-Type` on, joined, since Node keeps only the first, and the handler refuses two.
+A bridge must pass a repeated `Content-Type` on, joined, since Node keeps only the first, and the handler refuses a
+body sent under two.
 Mount it with `createServer(bridge('https://app.example.com', app.handler, report))` from
 `node:http`. The [reference app](../../examples/reference-app) adds its own call route beside the handler.
 
