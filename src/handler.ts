@@ -109,12 +109,13 @@ export function integrations(config: IntegrationsConfig): Integrations {
     return row?.tenantId === owner.tenantId && row.ownerId === owner.ownerId ? row : null;
   };
 
-  /** Keeps a finished sign-in for its owner; a second connect of the same account, kind and values keeps the first id. */
+  /** Keeps a finished sign-in for its owner; a second connect of the same account, kind and values keeps the first id. The
+   * owner's two ids are read by name: nothing else of the app's session object reaches a row. */
   async function save(owner: Owner, entry: Entry, done: Connected, retry = true): Promise<string> {
     const { secret, values, account } = done;
     const id = crypto.randomUUID();
     const kind = entry.auth[0].kind;
-    const kept = await connections.insert({ id, ...owner, provider: entry.id, kind, account, values,
+    const kept = await connections.insert({ id, tenantId: owner.tenantId, ownerId: owner.ownerId, provider: entry.id, kind, account, values,
       accountKey: account === null ? null : JSON.stringify([kind, account.id, values]), sealed: await vault.seal(owner.tenantId, id, secret) });
     if (kept.id === id) return id;
     if (await connections.replace(kept.id, await vault.seal(owner.tenantId, kept.id, secret), kept.version)) return kept.id;

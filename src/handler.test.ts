@@ -197,6 +197,27 @@ describe('the key connect', () => {
     expect(t.calls.at(-1)?.headers.authorization).toBe('kit-key-two');
   });
 
+  test('a session object\'s other fields never reach a row: two people connect and reconnect, each keeping their own id and key', async () => {
+    const one = respondFrom(fakeProvider(linearKey, { key: KEY }));
+    const two = respondFrom(fakeProvider(linearKey, { key: 'kit-key-two' }));
+    // `user()` answers the app's whole session object, as `request => session(request)` does.
+    const t = setup([linearKey], [{ url: () => true, respond: async request => (await (request.headers.get('authorization') === 'kit-key-two' ? two : one)(request)) ?? Response.error() }],
+      { user: request => {
+        const [tenantId = '', ownerId = ''] = (request.headers.get('x-kit-owner') ?? '').split(':');
+        return Promise.resolve({ tenantId, ownerId, id: 'kit-session', kind: 'key', sealed: { ciphertext: 'kit' }, provider: 'other', version: 9 });
+      } });
+    const connectionOf = async (key: string, owner: Owner) => (await (await connectKey(t.send, key, owner)).json() as { connection: string }).connection;
+    const alice = await connectionOf(KEY, ALICE);
+    const bob = await connectionOf('kit-key-two', BOB);
+    expect(await connectionOf(KEY, ALICE)).toBe(alice);
+    expect(new Set([alice, bob, 'kit-session']).size).toBe(3);
+    for (const [connection, owner, key] of [[alice, ALICE, KEY], [bob, BOB, 'kit-key-two']] as const) {
+      expect(await t.store.connections.get(connection)).toEqual({ id: connection, ...owner, provider: 'linear', kind: 'key', account: { id: 'kit-account', name: 'kit-name' }, values: {} });
+      await (await t.app.open(linearKey, connection, owner))?.issues.get({ id: 'kit-1' });
+      expect(t.calls.at(-1)?.headers.authorization).toBe(key);
+    }
+  });
+
   test('the same account id on two typed hosts is two connections, each key sent to its own host alone', async () => {
     const hostA = { ...kitValues(gitlabKey), host: 'a.gitlab.kit.test' };
     const hostB = { ...kitValues(gitlabKey), host: 'b.gitlab.kit.test' };
