@@ -301,7 +301,7 @@ describe.each(signIns)('$label', ({ entry, kind, first, one, label }) => {
           } });
           return [result, own(before)];
         } finally {
-          vi.useRealTimers();
+          vi.restoreAllMocks();
         }
       };
       const until = Date.now() + 60_000;
@@ -313,8 +313,8 @@ describe.each(signIns)('$label', ({ entry, kind, first, one, label }) => {
           const second = other && await sync({ client: other, operation: id, args: sampleArgs(op), from: null, lock, key, until, onPage: () => Promise.resolve() });
           expect([second, own(before)]).toEqual(['busy', 0]);
         }
-        vi.useFakeTimers({ toFake: ['Date'] });
-        vi.setSystemTime(until); // the deadline passes while the first page is handled
+        // The deadline passes while the first page is handled, on the clock sync reads it on.
+        vi.spyOn(performance, 'now').mockReturnValue(performance.now() + 60_000);
       });
       const rest = await run(signInWith(again ?? entry, kind), pages[0]?.next, Date.now() + 600_000);
       expect(pages.map(page => page.next === null)).toEqual(pages.map((_page, at) => at === pages.length - 1));

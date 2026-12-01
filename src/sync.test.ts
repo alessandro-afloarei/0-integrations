@@ -2,7 +2,6 @@ import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { defineProvider } from './catalogue.js';
 import { client } from './client.js';
 import { lockFrom, type Keys } from './credentials.js';
-import { ProviderHttpError } from './errors.js';
 import { sync } from './sync.js';
 import { fakeFetch, memoryKeys } from './testing.js';
 
@@ -48,10 +47,11 @@ function runOf(api: ReturnType<typeof provider>['api'], keys: Keys, saved: { rec
 /** Whether another holder can take `key`'s lease now (and then gives it back). */
 const free = async (keys: Keys) => (await lockFrom(keys)('c1:issues', 1, () => Promise.resolve('taken'))) === 'taken';
 
-beforeEach(() => { vi.useFakeTimers({ toFake: ['Date'] }); vi.setSystemTime(T0); });
+// Time passes on both clocks (`advanceTimersByTime`); `setSystemTime` moves only the wall clock, as a corrected one does.
+beforeEach(() => { vi.useFakeTimers({ toFake: ['Date', 'performance'] }); vi.setSystemTime(T0); });
 afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); });
 
-test('onPage gets each page as walk yields it, the next page asked for only once onPage returned; the end is done', async () => {
+test('onPage gets each page as walk yields it with the value it was read from, the next page asked for only once onPage returned; the end is done', async () => {
   const { asked, api } = provider();
   const pages: unknown[] = [];
   const result = await sync({ client: api, operation: 'issues.list', args: { teamId: 'T' }, from: null, lock: lockFrom(memoryKeys()), key: 'c1:issues',
@@ -62,7 +62,8 @@ test('onPage gets each page as walk yields it, the next page asked for only once
       pages.push(JSON.parse(JSON.stringify(page)));
     } });
   expect(result).toEqual({ next: null, done: true });
-  expect(pages).toEqual(await unbroken());
+  const walked = await unbroken();
+  expect(pages).toEqual(walked.map((page, index) => ({ ...page, from: walked[index - 1]?.next ?? null })));
   expect(asked).toEqual(['', 'c2', 'c3']);
 });
 
@@ -79,7 +80,7 @@ test('a deadline already past reads nothing: the value to continue from is the o
 test('a deadline that falls between pages stops before the next: the value is the last page handed over, and a run from it reads the rest', async () => {
   const keys = memoryKeys();
   // The first page takes 11 minutes: the deadline, 10 minutes on, passes while it is read.
-  const { asked, api } = provider(cursor => { if (cursor === '') vi.setSystemTime(T0 + 11 * MINUTE); return undefined; });
+  const { asked, api } = provider(cursor => { if (cursor === '') vi.advanceTimersByTime(11 * MINUTE); return undefined; });
   const saved: { records: { id: string }[]; next: unknown }[] = [];
   const stopped = await sync({ ...runOf(api, keys, saved), from: null });
   const pages = await unbroken();
@@ -90,6 +91,25 @@ test('a deadline that falls between pages stops before the next: the value is th
   const ended = await sync({ ...runOf(again.api, keys, saved), from: stopped === 'busy' ? null : stopped.next, until: T0 + 20 * MINUTE });
   expect(ended).toEqual({ next: null, done: true });
   expect([again.asked, saved]).toEqual([['c2', 'c3'], kept(pages)]);
+});
+
+test("each page's from is the previous page's next, across a run stopped by its deadline and the run from its value", async () => {
+  const keys = memoryKeys();
+  const chain: { from: unknown; next: unknown }[] = [];
+  const onPage = async ({ from, next }: { from: unknown; next: unknown }) => { chain.push(JSON.parse(JSON.stringify({ from, next })) as { from: unknown; next: unknown }); await Promise.resolve(); };
+  const stopped = await sync({ ...runOf(provider(cursor => { if (cursor === 'c2') vi.advanceTimersByTime(11 * MINUTE); return undefined; }).api, keys, []), from: null, onPage });
+  expect(stopped).toMatchObject({ done: false });
+  await sync({ ...runOf(provider().api, keys, []), from: stopped === 'busy' ? null : stopped.next, until: T0 + 30 * MINUTE, onPage });
+  const nexts = (await unbroken()).map(page => page.next);
+  expect(chain).toEqual(nexts.map((next, index) => ({ from: nexts[index - 1] ?? null, next })));
+});
+
+test('a deadline is read on a clock that never goes back: a wall clock set back mid-run does not stretch the run', async () => {
+  // The first page takes 11 minutes, and meanwhile the wall clock is corrected back to where the run began.
+  const { asked, api } = provider(cursor => { if (cursor === '') { vi.advanceTimersByTime(11 * MINUTE); vi.setSystemTime(T0); } return undefined; });
+  const saved: { records: { id: string }[]; next: unknown }[] = [];
+  expect(await sync({ ...runOf(api, memoryKeys(), saved), from: null })).toEqual({ next: (await unbroken())[0]?.next, done: false });
+  expect(asked).toEqual(['']);
 });
 
 test('a thrown onPage stops the run with its own error, the lease released; a run from the value saved ends with every record', async () => {
@@ -130,7 +150,7 @@ test("a run while another holds the key is 'busy', never a throw, and reads noth
 
 test.each([
   ['the end', () => undefined, { next: null, done: true }],
-  ['a deadline stop', (cursor: string) => { if (cursor === 'c2') vi.setSystemTime(T0 + 11 * MINUTE); return undefined; }, { done: false }],
+  ['a deadline stop', (cursor: string) => { if (cursor === 'c2') vi.advanceTimersByTime(11 * MINUTE); return undefined; }, { done: false }],
   ['a provider error', (cursor: string) => (cursor === 'c2' ? Response.json({ error: 'boom' }, { status: 400 }) : undefined), 'request_failed'],
 ])('the lease is released after %s', async (_name, answer, outcome) => {
   const keys = memoryKeys();
@@ -151,7 +171,7 @@ test('the lease outlives until by one page request and one save, computed from u
   const until = T0 + 10 * MINUTE + 1;
   await sync({ ...run, from: null, until, onPage: async page => {
     // A page that ends 3 min 59 s after the deadline still holds the lease.
-    vi.setSystemTime(until + 239_000);
+    vi.advanceTimersByTime(until + 239_000 - Date.now());
     busy.push(await sync({ ...runOf(provider().api, keys, []), from: null }));
     await run.onPage(page);
   } });
@@ -159,23 +179,20 @@ test('the lease outlives until by one page request and one save, computed from u
   expect(busy).toEqual(['busy']);
 });
 
-test('a request of the run still going 3 minutes past until is aborted, so none outlives the lease', async () => {
-  const keys = memoryKeys();
-  const ending = new AbortController();
-  const timeout = vi.spyOn(AbortSignal, 'timeout').mockReturnValue(ending.signal);
-  // The second page never answers: only the abort ends its request.
-  const hanging = fakeFetch([{ url: /https:/, respond: request => {
-    const cursor = new URL(request.url).searchParams.get('cursor') ?? '';
-    return cursor === 'c2' ? new Promise<Response>((_resolve, reject) => { request.signal.addEventListener('abort', () => { reject(new Error('aborted')); }); })
-      : Response.json(PAGES[cursor]);
-  } }]);
+test.each([
+  ['a 429 asking for one second', () => new Response(null, { status: 429, headers: { 'retry-after': '1' } })],
+  ['a 503', () => new Response(null, { status: 503 })],
+  ['a network failure', () => { throw new TypeError('fetch failed'); }],
+])('%s once is waited through or retried inside one run, as a plain walk does', async (_name, fail) => {
+  vi.spyOn(Math, 'random').mockReturnValue(0); // no backoff to wait
+  const failOnce = () => { let failed = false; return (cursor: string) => { if (cursor !== 'c2' || failed) return undefined; failed = true; return fail(); }; };
+  const plain = provider(failOnce());
+  for await (const page of plain.api.walk('issues.list', { teamId: 'T' })) expect(page.records.length).toBeGreaterThan(0);
+  const { asked, api } = provider(failOnce());
   const saved: { records: { id: string }[]; next: unknown }[] = [];
-  const run = runOf(client(tasks, { token: 'k', fetch: hanging.fetch }), keys, saved);
-  const running = sync({ ...run, from: null, onPage: async page => { await run.onPage(page); setTimeout(() => { ending.abort(); }, 5); } });
-  await expect(running).rejects.toEqual(new ProviderHttpError('unavailable', null));
-  expect(timeout).toHaveBeenCalledWith(10 * MINUTE + 180_000);
-  expect(saved).toHaveLength(1);
-  expect(await free(keys)).toBe(true);
+  expect(await sync({ ...runOf(api, memoryKeys(), saved), from: null })).toEqual({ next: null, done: true });
+  expect([asked, saved]).toEqual([plain.asked, kept(await unbroken())]);
+  expect(asked).toEqual(['', 'c2', 'c2', 'c3']);
 });
 
 test("a rate limit past the engine's wait reaches the app with its wait; the value saved is the last page's", async () => {
@@ -187,10 +204,26 @@ test("a rate limit past the engine's wait reaches the app with its wait; the val
   expect(await free(keys)).toBe(true);
 });
 
-test('an until that is no time is refused before the lease is taken', async () => {
+test.each([
+  ['no number', Number.NaN],
+  ['no end', Number.POSITIVE_INFINITY],
+  ['a lease past what Postgres keeps (2,147,483,647 s)', T0 + (2_147_483_647 - 240 + 1) * 1000],
+  ['Number.MAX_SAFE_INTEGER', Number.MAX_SAFE_INTEGER],
+])('an until that is %s is refused before the lease is taken, nothing read', async (_name, until) => {
   const { asked, api } = provider();
   const ttls: number[] = [];
   const keys: Keys = { add: (_key, _value, ttl) => { ttls.push(ttl); return Promise.resolve(true); }, take: () => Promise.resolve(null) };
-  await expect(sync({ ...runOf(api, keys, []), from: null, until: Number.NaN })).rejects.toEqual(new TypeError('until_invalid'));
+  await expect(sync({ ...runOf(api, keys, []), from: null, until })).rejects.toEqual(new TypeError('until_invalid'));
   expect([asked, ttls]).toEqual([[], []]);
+});
+
+test.each([
+  ['a fraction of a millisecond', T0 + 10 * MINUTE + 0.5, 601 + 240],
+  ['the furthest a lease reaches', T0 + (2_147_483_647 - 240) * 1000, 2_147_483_647],
+])('an until %s ahead reads the list, its lease a whole number of seconds', async (_name, until, ttl) => {
+  const keys = memoryKeys();
+  const ttls: number[] = [];
+  const watched: Keys = { add: (key, value, seconds) => { ttls.push(seconds); return keys.add(key, value, seconds); }, take: (key, value) => keys.take(key, value) };
+  expect(await sync({ ...runOf(provider().api, watched, []), from: null, until })).toEqual({ next: null, done: true });
+  expect(ttls).toEqual([ttl]);
 });

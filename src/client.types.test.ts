@@ -187,6 +187,14 @@ function typed() {
   void sync({ ...run, operation: 'issues.list', args: { teamId: 'T1', state: 'merged' }, onPage: () => Promise.resolve() });
   // @ts-expect-error a page's records are the operation's own
   void sync({ ...run, operation: 'builds.list', onPage: async (page: { records: Issue[] }) => { await Promise.resolve(page); } });
+  // `onPage` may answer anything: a save that answers its query's result.
+  void sync({ ...run, operation: 'builds.list', onPage: () => Promise.resolve({ rowCount: 1 }) });
+  // Of a union of ids, each keeps its own arguments.
+  const listed = (wide: boolean) => (wide ? { operation: 'issues.list' as const, args: { teamId: 'T1' } } : { operation: 'builds.list' as const });
+  void sync({ ...run, ...listed(true), onPage: () => Promise.resolve() });
+  const either = 'issues.list' as 'issues.list' | 'builds.list';
+  // @ts-expect-error issues.list needs its teamId, whichever id the union holds
+  void sync({ ...run, operation: either, onPage: () => Promise.resolve() });
   // On a client of an entry typed `Entry`, any id, arguments optional, records unknown.
   void sync({ ...run, client: anyApi, operation: 'any.list', onPage: async ({ records }) => {
     expectTypeOf(records).toEqualTypeOf<unknown[]>();

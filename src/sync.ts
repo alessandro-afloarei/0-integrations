@@ -3,42 +3,42 @@ import type { Checkpoint } from './paging.js';
 
 export type { Checkpoint };
 
-/** One page's request at the engine's default bounds, at most: two attempts, each 30 s for its answer and 30 s for its
- * body, and up to 60 s waited between them. A request of the run still going this long after `until` is aborted. */
-const PAGE_MS = 180_000;
-/** The last page's `onPage` (one write), after that, before the lease runs out. */
-const SAVE_MS = 60_000;
+/** Slack past `until` for the last page's request and its `onPage`: about one request at the engine's default bounds and
+ * one write. Not a bound: a slower page or write lets a second run start. The longest lease: Postgres's `integer`. */
+const MARGIN_SECONDS = 240, MAX_LEASE_SECONDS = 2_147_483_647;
 
-/** A client: anything with the client's `walk`. */
-type Walking = { walk: (...call: never) => unknown };
+type Walking = { walk: (...call: never) => unknown }; // a client: anything with the client's `walk`
 /** An operation's method on a client, by its id, nested on each `.` as the client nests it. */
 type MethodAt<T, K> = K extends `${infer H}.${infer R}` ? H extends keyof T ? MethodAt<T[H], R> : never : K extends keyof T ? T[K] : never;
 /** The method `sync` reads: on a client of an entry typed `Entry`, whose ids are any string, one with optional arguments
  * that yields unknown records. */
 type Method<C extends Walking, K> = string extends Parameters<C['walk']>[0] ? (args?: Readonly<Record<string, unknown>>) => AsyncGenerator : MethodAt<C, K>;
-/** A page of the operation: its records, typed as its own method yields them, the ids skipped, the value to store. */
-type Page<M> = { records: (M extends (...call: never) => AsyncGenerator<infer R, unknown> ? R : unknown)[]; skipped: (string | null)[]; next: Checkpoint | null };
-/** The operation's arguments: required when its method requires them. */
-type ArgsOf<M> = M extends (...call: infer C extends unknown[]) => unknown ? [] extends C ? { args?: C[0] } : { args: C[0] } : never;
-type Walk = { walk: (id: string, args: unknown, options: { from: Checkpoint | null; signal: AbortSignal }) => AsyncIterable<Page<unknown>> };
+/** A page of the operation: its records, typed as its own method yields them, the ids skipped, the stored value it was
+ * read from and the one to store after it. */
+type Page<M> = { records: (M extends (...call: never) => AsyncGenerator<infer R, unknown> ? R : unknown)[]; skipped: (string | null)[];
+  from: Checkpoint | null; next: Checkpoint | null };
+/** The operation, its arguments (required when its method requires them) and `onPage`, each id with its own. */
+type Operation<C extends Walking, K> = K extends unknown ? { operation: K; onPage: (page: Page<Method<C, K>>) => Promise<unknown> }
+  & (Method<C, K> extends (...call: infer A extends unknown[]) => unknown ? [] extends A ? { args?: A[0] } : { args: A[0] } : never) : never;
+type Read = { client: { walk: (id: string, args: unknown, options: { from: Checkpoint | null }) => AsyncIterable<Omit<Page<unknown>, 'from'>> };
+  operation: string; args?: unknown; from: Checkpoint | null; lock: WithLock; key: string; until: number; onPage: (page: Page<unknown>) => Promise<unknown> };
 
 /** Reads a paged operation from `from` under a lease on `key`, handing each page to `onPage` and asking for the next one
- * only once it returned; no page starts after `until` (epoch milliseconds). The lease outlives `until` by the margins
- * above, and no request of the run outlives the lease. `'busy'` while another run holds `key`. */
+ * only once it returned; no page starts after `until` (epoch milliseconds). `'busy'` while another run holds `key`. */
 export async function sync<C extends Walking, K extends Parameters<C['walk']>[0] & string>(input: {
-  client: C; operation: K; from: Checkpoint | null; lock: WithLock; key: string; until: number;
-  onPage: (page: Page<Method<C, K>>) => Promise<void>;
-} & ArgsOf<Method<C, K>>): Promise<{ next: Checkpoint | null; done: boolean } | 'busy'> {
-  const { client, operation, from, lock, key, until, onPage } = input;
-  if (!Number.isFinite(until)) throw new TypeError('until_invalid');
-  return lock(key, Math.max(1, Math.ceil((until - Date.now() + PAGE_MS + SAVE_MS) / 1000)), async () => {
+  client: C; from: Checkpoint | null; lock: WithLock; key: string; until: number;
+} & Operation<C, K>): Promise<{ next: Checkpoint | null; done: boolean } | 'busy'> {
+  const { client, operation, args, from, lock, key, until, onPage } = input as unknown as Read;
+  const left = until - Date.now(), start = performance.now(), past = () => performance.now() - start >= left;
+  const lease = Math.max(1, Math.ceil(left / 1000) + MARGIN_SECONDS);
+  if (!(lease <= MAX_LEASE_SECONDS)) throw new TypeError('until_invalid');
+  return lock(key, lease, async () => {
     let next = from;
-    if (Date.now() >= until) return { next, done: false };
-    const signal = AbortSignal.timeout(until - Date.now() + PAGE_MS);
-    for await (const page of (client as unknown as Walk).walk(operation, input.args, { from, signal })) {
-      await onPage(page);
+    if (past()) return { next, done: false };
+    for await (const page of client.walk(operation, args, { from })) {
+      await onPage({ ...page, from: next });
       next = page.next;
-      if (next !== null && Date.now() >= until) return { next, done: false };
+      if (next !== null && past()) return { next, done: false };
     }
     return { next: null, done: true };
   });
