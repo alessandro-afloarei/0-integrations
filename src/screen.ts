@@ -65,7 +65,7 @@ export function readLanding(href: string | URL): (Landing & { url: string }) | n
  * chosen by the person, never sent as its first. */
 export function controlOf({ name, secret, choices, default: given, optional }: Field) {
   const required = secret === true || (optional !== true && given === undefined);
-  if (choices && !secret) return { name, type: 'select' as const, required, ...given === undefined ? { options: ['', ...choices] } : { options: choices, selected: given } };
+  if (choices && !secret) return { name, type: 'select' as const, required, options: given === undefined ? ['', ...choices] : choices, ...given !== undefined && { selected: given } };
   return { name, type: secret ? 'password' as const : 'text' as const, required, ...!secret && given !== undefined && { placeholder: given } };
 }
 
