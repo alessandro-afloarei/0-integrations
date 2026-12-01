@@ -4,9 +4,8 @@
 each, the person's connections with a way to disconnect each, and what a connect that came back to the page says. It is
 unstyled: plain HTML that your own classes, or selectors on its data attributes, style. Every request and every word goes
 through [`screen`](screen.md); this layer only holds state and draws. React 18.2 or 19 is its one peer, and an optional
-one: nothing else in the package needs React. Its tests run on React 19; the interaction tests also passed on React 18.2
-in a run by hand, which CI does not repeat, and its types accept the declarations, which name no type React 18.2's
-types lack.
+one: nothing else in the package needs React. The repository's tests run on React 19; the same interaction tests passed
+against React 18.2 when run by hand. Its types accept the declarations, which name no type React 18.2's types lack.
 
 ## Mount it
 
@@ -52,7 +51,8 @@ provider, a `<label>` for each control, a `<select>` for a field with choices (a
 default, so a required one is chosen) and a password field for a secret; a key or token form ends with its message line.
 The connections hold a `<ul>` of rows, or one line while they load, fail or are empty: plain elements, reached through
 the part that holds them (`[data-slot="connections"] > ul`). Lists that cannot be read again after a connect or a
-disconnect stay as shown, the forms with them, and an alert line says why.
+disconnect stay as shown, the forms with them, the connection just made listed all the same, and an alert line says why;
+it stays the same line while rows come and go, so it is announced once.
 
 ## Words
 
@@ -73,8 +73,9 @@ gives a confirmation's two buttons, its row's name in them; each is overridable 
 `useIntegrations(base, { words })` is the state `<Connect>` draws: `status` (`failed` only when the first read
 fails), `error` when the last read failed, `providers`, `connections`, `landed` (the landing read from the page's URL,
 which is then cleaned of the handler's parameters), and `connect` and `disconnect`, each reading the lists again once
-done; a disconnect that succeeds takes its connection off `connections` at once, before that read answers, and its row
-is done removing whatever list you then pass. The
+done; a connect that succeeds adds its connection to `connections` at once (once: a reconnect answers the same id), and
+a disconnect that succeeds takes its connection off at once, both before that read answers, and its row is done
+removing whatever list you then pass. The
 parts take it as `state`; `ConnectionList` says itself when the lists load or failed:
 
 ```tsx
@@ -126,24 +127,30 @@ words are announced. While it is sent the form's fields are disabled. A landing'
 landing, a status or an alert for an error, takes focus. A key the provider refused is the form's first secret field. A
 secret field is `autocomplete="new-password"` and every other `off`, so a browser does not fill a login it saved for the
 app into a provider's form. Disconnecting asks first, in the row, named by its account: a second button confirms, and
-Keep or Escape goes back; both are disabled while it runs, then focus moves to the connections, or back to the row's
-button with the refusal's words.
+Keep or Escape goes back. While it runs, the confirm button keeps focus and is `aria-disabled`, ignoring presses (a
+`disabled` button would lose focus to the page), Keep is disabled and Escape does nothing; then focus moves to the
+connections, or back to the row's button with the refusal's words.
 
 ## Tested
 
 The markup each part draws is read without a DOM (`src/react.test.tsx`); what a person does on it runs in
 [happy-dom](https://github.com/capricorn86/happy-dom), on React's own root and `act`, against a stub of the handler
-whose answers can be slow, refused, failed or out of order (`src/react.dom.test.tsx`). A console error, React's `act`
-warnings among them, fails a test. Those tests show that a key form sends once however often it is pressed, its
-fields frozen until it answers; that a success is said in the status line, which takes focus, clears the secret and
-lists the new connection; that a refusal marks and focuses its field, or the message when it names none; that a
-failed request leaves the form usable; that an OAuth 2 form's submit is left to the browser; that a list answering
-late, or after the screen is gone, changes nothing; that a landing is shown once, focused, and taken out of the URL,
-under `StrictMode` too; and that a disconnect confirms, cancels with Keep or Escape back to its button, sends one
-DELETE, and leaves focus on the list or the row's button, never on nothing.
+whose answers can be slow, refused, failed or out of order (`src/react.dom.test.tsx`). Each step runs in `act`, with no
+timer. A console error, React's `act` warnings among them, fails a test. Those tests show that a key form sends once
+however often it is pressed, its fields frozen until it answers; that a success is said in the status line, which takes
+focus, clears the secret and lists the new connection at once, even when the lists cannot then be read, and once only;
+that a refusal marks and focuses its field, or the message when it names none; that a failed request leaves the form
+usable; that an OAuth 2 form's submit is left to the browser, sent urlencoded (no `enctype`); that a read answering
+late changes nothing, under `StrictMode` too, where the first mount's read answers after the second's; that lists
+which cannot be read again stay as shown with one alert line, kept as the last row goes and taken away by a read that
+succeeds; that a connect answered once the screen is gone reads nothing more; that a landing is shown once, focused,
+and taken out of the URL, under `StrictMode` too; and that a disconnect confirms, cancels with Keep or Escape back to
+its button, sends one DELETE however often the confirm button is pressed, keeps that button `aria-disabled` rather
+than `disabled` while it runs, ignores Escape then, and leaves focus on the list or the row's button, never on nothing.
 
-Only a real browser shows the rest: whether a password manager leaves the secret fields alone, what a screen reader
-announces, and where focus is while a request runs. By the HTML standard, a focused control that becomes disabled (a
-form's fields, a confirmation's buttons) loses focus to the page until the answer moves it back, which happy-dom does
-not do; nor does it apply a disabled `<fieldset>` to the controls inside it, so the tests check that every control is
-inside the disabled one.
+Only a real browser shows the rest: whether a password manager leaves the secret fields alone; what a screen reader
+announces, and in what order; and where focus goes when a control becomes disabled. By the HTML standard, a focused
+control that becomes disabled (a form's fields while it is sent) loses focus to the page until the answer moves it back;
+happy-dom keeps it there, so the tests check the confirm button's markup (`aria-disabled`, not `disabled`) rather than
+the focus a browser would move. Nor does happy-dom apply a disabled `<fieldset>` to the controls inside it, so the tests
+check that every control is inside the disabled one.
