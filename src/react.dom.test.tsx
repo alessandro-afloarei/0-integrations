@@ -30,12 +30,9 @@ const oauth: ListedProvider = { id: 'shop', name: 'Shop', categories: ['ecommerc
 const acme: ListedConnection = { id: 'c1', provider: 'kit', kind: 'key', account: { id: 'a1', name: 'Acme' } };
 const beta: ListedConnection = { id: 'c2', provider: 'kit', kind: 'key', account: { id: 'a2', name: 'Beta' } };
 
-/** Runs a step (a render, a press, an answer) inside `act`, then lets all it set off reach the screen: the fetch, its
- * body, the state it sets and React's render. */
-const settle = (step: () => void = () => undefined) => act(async () => {
-  step();
-  for (let tick = 0; tick < 5; tick += 1) await new Promise(resolve => setTimeout(resolve, 0));
-});
+/** Runs a step (a render, a press, an answer) inside `act`, which returns once all it set off has reached the screen:
+ * the fetch, its body, the state it sets and React's render, each a microtask that `act` flushes once given a promise. */
+const settle = (step: () => void) => act(() => { step(); return Promise.resolve(); });
 
 /** The handler as a stub fetch: each request waits until the test answers it, as the handler does (a status and its JSON
  * body), or rejects it as a network failure; so a request can be slow, refused, failed, or answered out of order. */
@@ -99,6 +96,9 @@ const buttonNamed = (name: string) => {
 };
 const press = (button: El) => settle(() => { button.click(); });
 const focused = () => document.activeElement;
+/** The rows' names, as the list shows them. */
+const rowNames = () => all('[data-slot="connection"]').map(row => text(row).split('Disconnect')[0]);
+const listAlert = () => container.querySelector('[data-slot="connections"] [role="alert"]');
 const stateOf = (element: El) => element.getAttribute('data-state');
 
 beforeEach(() => {
@@ -210,17 +210,15 @@ describe('the key form', () => {
     await render(<ProviderForm state={{ base: BASE, words: {}, landed: null, connect }} provider={key} />);
     for (const name of ['subdomain', 'apiKey']) find(`[name="${name}"]`).value = 'x';
     await press(find('button[type="submit"]'));
-    await settle();
     const message = find('[data-slot="form-message"]');
     expect([text(message), focused()]).toEqual([wordsFor('unknown'), message]);
     await press(find('button[type="submit"]'));
-    await settle();
     expect(connect).toHaveBeenCalledTimes(2);
   });
 });
 
 describe('the OAuth 2 form', () => {
-  test('pressing Connect leaves the form to the browser: no request by script, the submit not prevented, its controls named for the handler', async () => {
+  test('pressing Connect leaves the form to the browser: no request by script, the submit not prevented, sent urlencoded, its controls named for the handler', async () => {
     await mount();
     const form = formOf(oauth);
     field(oauth, 'shop').value = 'acme';
@@ -234,6 +232,9 @@ describe('the OAuth 2 form', () => {
     expect(submits).toEqual([false]);
     expect(asked).toHaveLength(2);
     expect([form.getAttribute('method'), form.getAttribute('action')]).toEqual(['post', `${BASE}/connect/shop`]);
+    // No `enctype` on the form or its button: the browser sends it as application/x-www-form-urlencoded, which the handler
+    // reads, never as multipart.
+    expect([form.hasAttribute('enctype'), find('button[type="submit"]', form).hasAttribute('formenctype')]).toEqual([false, false]);
     expect([...new page.FormData(form).entries()]).toEqual([['shop', 'acme'], ['region', 'eu']]);
     expect(find('button[type="submit"]', form).hasAttribute('name')).toBe(false);
   });
@@ -268,7 +269,7 @@ describe('the lists', () => {
     await take('GET', '/providers', { newest: true }).answer(200, [key, oauth]);
     await take('GET', '/connections', { newest: true }).answer(200, [acme, beta]);
     await answerLists([key, oauth], [acme]);
-    expect(all('[data-slot="connection"]').map(row => text(row).split('Disconnect')[0])).toEqual(['Kit · Acme', 'Kit · Beta']);
+    expect(rowNames()).toEqual(['Kit · Acme', 'Kit · Beta']);
   });
 
   test.each([['a connection', [acme], ['Kit · Acme']], ['none', [], []]] as const)(
@@ -281,16 +282,39 @@ describe('the lists', () => {
       await take('GET', '/connections').fail();
       const message = find('[data-slot="form-message"]', formOf(key));
       expect([all('[data-slot="provider-form"]').length, text(message), focused()]).toEqual([2, 'Kit is connected.', message]);
-      expect(all('[data-slot="connection"]').map(row => text(row).split('Disconnect')[0])).toEqual(rows);
+      expect(rowNames()).toEqual(rows);
       expect(text(find('[data-slot="connections"] [role="alert"]'))).toBe(wordsFor('network_failed'));
       expect(text(container)).not.toContain(wordsFor('label:no_connections'));
     });
 
-  test('lists that answer once the screen is gone change nothing and raise no warning', async () => {
-    await render(<Connect base={BASE} />);
+  test('under StrictMode, the first mount’s lists, answering after the second’s with older rows, never replace them', async () => {
+    await render(<StrictMode><Connect base={BASE} /></StrictMode>);
+    expect(sent('GET')).toHaveLength(4);
+    await take('GET', '/providers', { newest: true }).answer(200, [key, oauth]);
+    await take('GET', '/connections', { newest: true }).answer(200, [acme, beta]);
+    await answerLists([key, oauth], [acme]);
+    expect(rowNames()).toEqual(['Kit · Acme', 'Kit · Beta']);
+  });
+
+  test('after a failed re-read, a read that succeeds shows its rows and takes the failure words away', async () => {
+    await mount([acme]);
+    await typeAndConnect();
+    await take('POST', '/connect/kit').answer(201, { connection: 'c2', account: beta.account });
+    await take('GET', '/providers').answer(200, [key, oauth]);
+    await take('GET', '/connections').fail();
+    expect(text(find('[data-slot="connections"] [role="alert"]'))).toBe(wordsFor('network_failed'));
+    await typeAndConnect('acme', 'k-2');
+    await take('POST', '/connect/kit').answer(201, { connection: 'c2', account: beta.account });
+    await answerLists([key, oauth], [acme, beta]);
+    expect([rowNames(), listAlert()]).toEqual([['Kit · Acme', 'Kit · Beta'], null]);
+  });
+
+  test('a connect answered once the screen is gone reads the lists no more', async () => {
+    await mount();
+    await typeAndConnect();
     await settle(() => { root.unmount(); });
-    await answerLists([key], [acme]);
-    expect([container.innerHTML, asked.length]).toEqual(['', 2]);
+    await take('POST', '/connect/kit').answer(201, { connection: 'c1', account: acme.account });
+    expect(sent('GET')).toHaveLength(2);
   });
 });
 
@@ -362,6 +386,16 @@ describe('disconnect', () => {
       expect(sent('DELETE')).toEqual([]);
     });
 
+  test('Escape while the DELETE runs changes nothing: the question stays, nothing more is sent, and the answer removes the row', async () => {
+    await mount([acme, beta]);
+    await press(buttonNamed('Disconnect Kit · Acme'));
+    await press(buttonNamed('Disconnect Kit · Acme'));
+    await settle(() => { find('[data-slot="confirm"]', rowOf(acme)).dispatchEvent(new page.KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); });
+    expect([stateOf(rowOf(acme)), all('[data-slot="confirm"]').length, sent('DELETE').length]).toEqual(['removing', 1, 1]);
+    await take('DELETE', '/connections/c1').answer(204);
+    expect(rowNames()).toEqual(['Kit · Beta']);
+  });
+
   test('confirming sends one DELETE, both buttons disabled while it runs; once gone the row leaves at once and focus is on the list', async () => {
     await mount([acme, beta]);
     await press(buttonNamed('Disconnect Kit · Acme'));
@@ -388,7 +422,7 @@ describe('disconnect', () => {
     await take('GET', '/providers').answer(503, { error: 'unavailable' });
     await take('GET', '/connections').answer(200, [beta]);
     const list = find('[data-slot="connections"]');
-    expect(all('[data-slot="connection"]').map(row => text(row).split('Disconnect')[0])).toEqual(['Kit · Beta']);
+    expect(rowNames()).toEqual(['Kit · Beta']);
     expect([all('[data-slot="provider-form"]').length, focused()]).toEqual([2, list]);
     expect(text(find('[role="alert"]', list))).toBe(wordsFor('unavailable'));
   });
@@ -423,7 +457,6 @@ describe('disconnect', () => {
     await render(<ConnectionList state={{ status: 'ready', words: {}, providers: [key], connections: [acme], disconnect }} />);
     await press(buttonNamed('Disconnect Kit · Acme'));
     await press(buttonNamed('Disconnect Kit · Acme'));
-    await settle();
     expect([text(find('[data-slot="connection-error"]')), focused()]).toEqual([wordsFor('unknown'), buttonNamed('Disconnect Kit · Acme')]);
   });
 
