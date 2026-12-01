@@ -45,9 +45,11 @@ describe('ProviderForm', () => {
       ['input', 'shop', 'text', ''], ['select', 'region', undefined, undefined], ['select', 'zone', undefined, ''],
       ['input', 'host', 'text', undefined], ['input', 'tag', 'text', undefined]]);
     expect(controls(html).find(({ attrs: { name } }) => name === 'host')?.attrs.placeholder).toBe('kit.test');
-    // Each choice offered, the default chosen; with none the browser shows the first.
+    // Each choice offered by its value, the default chosen; with none an empty option first, so a required choice is the
+    // person's, never the first sent unseen.
     const options = elements(html).filter(({ tag }) => tag === 'option');
-    expect(options.map(({ text, attrs: { selected } }) => [text, selected])).toEqual([['us', undefined], ['eu', ''], ['au', undefined], ['one', undefined], ['two', undefined]]);
+    expect(options.map(({ text, attrs: { value, selected } }) => [text, value, selected])).toEqual([['us', 'us', undefined], ['eu', 'eu', ''],
+      ['au', 'au', undefined], ['', '', undefined], ['one', 'one', undefined], ['two', 'two', undefined]]);
     const button = one(html, 'button');
     expect([button.attrs.type, button.attrs.name, button.text]).toEqual(['submit', undefined, 'Connect Kit']);
   });

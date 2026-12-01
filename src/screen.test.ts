@@ -145,7 +145,9 @@ describe('controlOf', async () => {
     ['a plain field', { name: 'subdomain', title: 'Subdomain' }, { name: 'subdomain', type: 'text', required: true }],
     ['an optional field', { name: 'note', title: 'Note', optional: true }, { name: 'note', type: 'text', required: false }],
     ['a field with a default', { name: 'host', title: 'Host', default: 'api.kit.test' }, { name: 'host', type: 'text', required: false, placeholder: 'api.kit.test' }],
-    ['a choice', region, { name: 'region', type: 'select', required: true, options: ['eu', 'us'] }],
+    // No default: an empty first option, so a required choice is chosen, never sent as the first.
+    ['a choice', region, { name: 'region', type: 'select', required: true, options: ['', 'eu', 'us'] }],
+    ['an optional choice', { ...region, optional: true }, { name: 'region', type: 'select', required: false, options: ['', 'eu', 'us'] }],
     ['a choice with a default', { ...region, default: 'us' }, { name: 'region', type: 'select', required: false, options: ['eu', 'us'], selected: 'us' }],
   ])('draws %s', (_case, field, control) => {
     expect(controlOf(field)).toEqual(control);
@@ -161,7 +163,8 @@ describe('controlOf', async () => {
   // Every kind the catalogue has, by the same rule: a consistency check over the cases above.
   test.each(kinds)('draws a field marked %s', (_kind, field) => {
     const required = field.secret === true || (field.optional === undefined && field.default === undefined);
-    const expected = field.secret ? { type: 'password' } : field.choices ? { type: 'select', options: field.choices, selected: field.default }
+    const expected = field.secret ? { type: 'password' }
+      : field.choices ? { type: 'select', options: field.default === undefined ? ['', ...field.choices] : field.choices, selected: field.default }
       : { type: 'text', placeholder: field.default };
     expect(controlOf(field)).toEqual({ name: field.name, required, ...expected });
   });
@@ -187,8 +190,16 @@ describe('wordsFor', () => {
   test.each(codes)('%s has its own words', code => { expect(Object.hasOwn(WORDS, code)).toBe(true); });
   test('every line of the table is for one of those codes, one kind of sign-in, a connect, or a code with none', () => {
     const kinds = ['key', 'oauth2', 'token'];
-    expect(Object.keys(WORDS).filter(key => ![...codes, 'connected', 'unknown'].includes(key)
+    expect(Object.keys(WORDS).filter(key => ![...codes, 'connected', 'unknown', ...LABELS].includes(key)
       && !(kinds.includes(key.split('.')[1] ?? '') && codes.includes(key.split('.')[0] ?? '')))).toEqual([]);
+  });
+  // The lines a screen draws of its own, keyed apart from every code: no code holds a colon.
+  const LABELS = ['label:loading', 'label:connect', 'label:no_connections', 'label:disconnect', 'label:disconnect_confirm', 'label:disconnect_yes', 'label:disconnect_keep'];
+  test('a screen\'s own labels are in the one table, keyed apart from the codes, and an app\'s table replaces them', () => {
+    expect([LABELS.filter(label => !Object.hasOwn(WORDS, label)), codes.filter(code => code.includes(':'))]).toEqual([[], []]);
+    expect([wordsFor('label:connect', { provider: 'Kit' }), wordsFor('label:disconnect_confirm', { provider: 'Kit' }), wordsFor('label:no_connections'),
+      wordsFor('label:connect', { provider: 'Kit', kind: 'oauth2', words: { 'label:connect.oauth2': 'Mit {provider} anmelden' } })])
+      .toEqual(['Connect Kit', 'Disconnect Kit? This app loses its access.', 'Nothing is connected yet.', 'Mit Kit anmelden']);
   });
   test("fills in the provider's name, the service without one, its first letter a capital only where it starts the line", () => {
     expect([wordsFor('rate_limited', { provider: 'Kit' }), wordsFor('rate_limited'), wordsFor('connect_field_invalid'), wordsFor('denied', { provider: 'K$&t' })])

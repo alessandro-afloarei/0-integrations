@@ -110,7 +110,7 @@ export function ProviderForm({ state, provider, className }: { state: Pick<Integ
             <div key={field.name} data-slot="field" data-state={error === undefined ? 'idle' : 'refused'}>
               <label htmlFor={at}>{field.title}</label>
               {control.type === 'select'
-                ? <select {...shared} defaultValue={control.selected}>{control.options.map(option => <option key={option}>{option}</option>)}</select>
+                ? <select {...shared} defaultValue={control.selected}>{control.options.map(option => <option key={option} value={option}>{option}</option>)}</select>
                 : <input {...shared} type={control.type} placeholder={control.placeholder}
                   {...control.type === 'password' && { autoComplete: 'off', spellCheck: false }} />}
               {help !== undefined && <p id={help} data-slot="field-help">{field.help}</p>}

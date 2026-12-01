@@ -12,7 +12,7 @@ configured, and the fields a person fills.
 | `connectKey(base, provider, data, fetch?)` | A key or token connect. `data` is the form's values by field name; each listed field goes as a secret or a plain value by its own mark, any other name is left out. `{ connection, account }` |
 | `disconnect(base, id, fetch?)` | `DELETE connections/:id`, which revokes the grant where the entry declares a revoke: `{ gone: true }` |
 | `readLanding(url)` | From the absolute URL of the page a connect lands on (`location.href`), the outcome, `{ connected?, error?, provider?, field? }`, and `url`, that URL without those four parameters, the app's own query kept as written. A landing names its `provider` and exactly one of `connected` and `error`; any other URL, an app's own `?error=` among them, is null |
-| `controlOf(field)` | What an input needs from a listed field: `type` (`password` for a secret, `select` with its `options` for a choice, else `text`), `required`, and what a blank takes, a select's `selected` value or a text field's `placeholder` |
+| `controlOf(field)` | What an input needs from a listed field: `type` (`password` for a secret, `select` with its `options` for a choice, else `text`), `required`, and what a blank takes, a select's `selected` value or a text field's `placeholder`. A choice with no default lists `''` first, an empty option, so a required one is chosen, never sent as its first |
 | `connectPath(base, provider)` | Where a connect posts: the `action` of an OAuth 2 start's form |
 | `WORDS`, `wordsFor(code, options?)` | The line a person reads for each code |
 
@@ -79,8 +79,9 @@ browser follows the form itself.
 
 ## Words
 
-`WORDS` holds an English line for every code the handler answers or lands on the screen's routes, and for the screen's
-own two. `wordsFor(code, { provider, kind, words })` reads an app's own table over it, `<code>.<kind>` first (an OAuth 2
+`WORDS` holds an English line for every code the handler answers or lands on the screen's routes, for the screen's own
+two, and for the lines a screen draws of its own, keyed `label:…` apart from every code (`label:connect` reads "Connect
+{provider}"). `wordsFor(code, { provider, kind, words })` reads an app's own table over it, `<code>.<kind>` first (an OAuth 2
 `rejected` reads "Kit refused the sign-in.", a key's "Kit refused this key or token. Check it and try again.", any other
 "Kit refused these credentials. Check them and try again."), then the code, then `unknown`, and fills in `{provider}`
 with the provider's name as its entry spells it, "the service" without one ("The service" where it starts the line). An
