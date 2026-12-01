@@ -32,10 +32,13 @@ export const anrok = defineProvider({
     'customers.create': { docs: `${ref}/Customers/operation/customersCreate`, method: 'POST', path: '/v1/seller/customers/create', kind: 'write',
       params: { id: { in: 'body', type: 'string', required: true }, name: { in: 'body', type: 'string', required: true },
         emailAddress: { in: 'body', type: 'string' } } },
-    // A premium feature, which Anrok enables on request (hello@anrok.com).
+    // A premium feature, which Anrok enables on request (hello@anrok.com). Its filter goes on the first page only:
+    // "Request body: cursor and filter cannot both be provided."
     'transactions.list': { docs: `${ref}/Transactions/operation/transactionsList`, method: 'POST', kind: 'read', path: '/v1/seller/transactions/list',
       paging: 'cursor', records: 'transactions',
-      params: { limit: { in: 'body', type: 'integer', description: '10 by default, 20 at most.' } },
+      params: { filter: { in: 'body', type: 'unknown', firstPage: true,
+        description: '{ type: "lastModifiedAfter", value: <an ISO 8601 date-time in UTC, YYYY-MM-DDTHH:mm:ss.dddZ> } or { type: "filingInfo", value: { filingAssociationStatus: "associated", jurisId, jurisFilingId } }.' },
+      limit: { in: 'body', type: 'integer', description: '10 by default, 20 at most.' } },
       result: { transactions: [transaction] } },
     'transactions.get': { docs: `${ref}/Transactions/operation/transactionsGet`, method: 'POST', kind: 'read',
       path: '/v1/seller/transactions/id:{transactionId}/get', json: true,

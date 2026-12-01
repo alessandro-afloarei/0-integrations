@@ -2,6 +2,7 @@ import { createHash, createHmac, createPublicKey, timingSafeEqual, verify, type 
 import { types } from 'node:util';
 import type { Webhook } from './catalogue.js';
 import { instantMs } from './http-response.js';
+import { httpDate } from './retry-after.js';
 import { echoable, holds, parseJson, readPath, textOf } from './rules.js';
 
 export { readCappedBody } from './http-response.js';
@@ -95,15 +96,16 @@ export function verifyWebhook(given: Webhook, request: WebhookRequest, secret: s
   const stamp = scheme.timestamp;
   const inBody = stamp !== undefined && 'path' in stamp;
   const timestamp = stamp === undefined || inBody ? '' : 'part' in stamp ? named(stamp.part)[0] ?? '' : headers.get(stamp.header) ?? '';
-  // Seconds, milliseconds or an ISO 8601 instant, within the tolerance unless an `hmac` timestamp is `unchecked: true`:
+  // Seconds, milliseconds, an ISO 8601 instant or an HTTP-date, within the tolerance unless an `hmac` timestamp is `unchecked: true`:
   // read as digits even then: `0`, or no leading zero, so a digit moved in or out always changes the number. Any
   // timestamp has the body, the URL and the method on one side at most. An unchecked one stands apart from them by a
   // literal that is not only digits or, signed directly before the body, by a body that begins with no digit and is not
   // followed by the URL or the method with only digits between, so they trade no bytes. Beside a checked one,
   // `{body}{timestamp}` stands: a moved digit scales the epoch by ten or more and leaves the window, and an ISO 8601
-  // value moved by a byte has no four-digit year. The header's text is what is signed. A body time is the signed body's own: a JSON number for an
+  // value moved by a byte has no four-digit year, an HTTP-date one no weekday first or `GMT` last. The header's text is what is signed. A body time is the signed body's own: a JSON number for an
   // epoch unit, a string for `iso8601`, read only once the signature matches.
   const instant = (text: string) => (stamp?.unchecked !== true && stamp?.unit === 'iso8601' ? instantMs(text)
+    : stamp?.unchecked !== true && stamp?.unit === 'httpDate' ? httpDate(text, Date.now()) ?? undefined
     : /^(?:0|[1-9]\d{0,14})$/u.test(text) ? Number(text) * (stamp?.unit === 'epochMs' ? 1 : 1000) : undefined);
   const now = stamp?.unit === undefined ? Math.floor(Date.now() / 1000) * 1000 : Date.now();
   const fresh = (at: number | undefined) => at !== undefined

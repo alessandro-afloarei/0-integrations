@@ -24,6 +24,9 @@ const deduped = defineProvider({ ...unchecked, id: 'deduped', name: 'Deduped', w
 const rotated = defineProvider({ ...hooked, id: 'rotated', name: 'Rotated', webhook: { kind: 'hmac', header: 'x-orb-signature', part: 'v1', between: ' ',
   signed: 'v1:{timestamp}:{body}', timestamp: { header: 'x-orb-timestamp', unit: 'iso8601' } } });
 const listed = defineProvider({ ...hooked, id: 'listed', name: 'Listed', webhook: { kind: 'hmac', header: 'x-sig', between: ',' } });
+/** Klaviyo's shape: the hex HMAC of the body followed by its HTTP-date timestamp. */
+const dated = defineProvider({ ...hooked, id: 'dated', name: 'Dated', webhook: { kind: 'hmac', header: 'x-sig', signed: '{body}{timestamp}',
+  timestamp: { header: 'x-ts', unit: 'httpDate' } } });
 /** Toggl Track's shape: the HMAC of the body alone, its time in the body, a minute's tolerance. */
 const timed = defineProvider({ ...hooked, id: 'timed', name: 'Timed', webhook: { kind: 'hmac', header: 'x-sig',
   timestamp: { path: 'timestamp', unit: 'iso8601', toleranceSeconds: 60 } } });
@@ -37,9 +40,9 @@ let world: World;
 let app: Awaited<ReturnType<typeof openApp>>;
 beforeEach(async () => {
   world = await openWorld();
-  app = await openApp(world, [hooked, stamped, batched, numbered, unchecked, deduped, rotated, listed, timed, keyset],
+  app = await openApp(world, [hooked, stamped, batched, numbered, unchecked, deduped, rotated, listed, timed, keyset, dated],
     { hooked: SECRET, stamped: SECRET, batched: SECRET, numbered: SECRET, unchecked: 'test-secret', deduped: SECRET, rotated: SECRET, listed: SECRET, timed: SECRET,
-      keyset: KEY_SET });
+      keyset: KEY_SET, dated: SECRET });
 });
 afterEach(() => Promise.all([app.close(), world.close()]));
 
@@ -82,6 +85,16 @@ test('a body over 1 MiB is 413, and the app stops reading it', async () => {
 test('a delivery signed past its tolerance is refused; one signed now is taken', async () => {
   const sent = async (at: number) => (await loopbackFetch(fakeDelivery(stamped.webhook, { url: `${app.url}/webhooks/stamped`, at }).request)).status;
   expect([await sent(Date.now() - 61_000), await sent(Date.now())]).toEqual([401, 200]);
+});
+
+test('an HTTP-date timestamp signed after the body is taken now and refused ten minutes old', async () => {
+  const body = '{"type":"profile.created"}';
+  const sent = async (at: number) => {
+    const timestamp = new Date(at).toUTCString();
+    const signature = createHmac('sha256', SECRET).update(body + timestamp).digest('hex');
+    return (await loopbackFetch(`${app.url}/webhooks/dated`, { method: 'POST', body, headers: { 'content-type': 'application/json', 'x-ts': timestamp, 'x-sig': signature } })).status;
+  };
+  expect([await sent(Date.now()), await sent(Date.now() - 600_000)]).toEqual([200, 401]);
 });
 
 test('a body time is read from the bytes the socket carried, after the signature: signed but a minute old is refused, signed now taken, tampered refused', async () => {

@@ -10,6 +10,34 @@ Nothing here is released yet.
   an HMAC-SHA256 keyed by the secret, so with a provider's public key as that secret anyone could sign it. The types
   admit no other kind; an app's own entry that names one (a wrong case, a cast) declares `kind: 'hmac'` where it means
   the HMAC. Every catalogue entry's kind is known.
+- New: `unit: 'httpDate'` for a reset header and a webhook timestamp, read as `Retry-After` is. GoCardless waits for
+  its stated reset.
+- New: a base whose path ends in `/` keeps it for a GraphQL call (Saleor's `/graphql/`). Saleor connects.
+- Breaking: a base ending in `/` keeps that `/` on a call with no path (every GraphQL call, a raw `json('')`, an
+  operation, identify or revoke with an empty path), whether it is the entry's, a named base or an app's own `baseUrl`:
+  `https://test.example/graphql/` is now sent to as written, where its `/` was dropped; pass an app's own without the `/`
+  for the old address. Any base whose path ends in `//` is `base_host_refused`, before the token is read.
+- Breaking: a cursor walk whose answer names its next page with an object, a list or `true` fails
+  (`invalid_response`); it ended quietly after that page. A next value of `0` ends the walk, and beside a truthy
+  `more` fails it (`cursor_missing`); it was sent as `0`.
+- New: `firstPage` on a paged operation's query or body parameter: the walk sends it on its first request only (a
+  filter a provider refuses beside its cursor). BILL's lists take their filters and sort.
+- BILL's invoices, chart of accounts, bills and items lists, Anrok's `transactions.list`, Recharge's customers, orders,
+  subscriptions and products lists, Squarespace's `orders.list` and Yotpo's orders, customers and products lists take
+  their filters on the first page only, as each page refuses them beside its cursor.
+- Saleor reads products, orders, customers and warehouses; `products.list` and `products.get` take an optional
+  `channel`. A 200 carrying GraphQL `errors` is a failure, and one coded `PermissionDenied` is `rejected`.
+- Cloudinary: a 420 is `rate_limited`, carrying its stated reset; a read waits for a reset within the minute and is
+  retried once. Its reads are now also retried once after a 408, 429, 500, 502, 503 or 504, or a network failure.
+- Klaviyo verifies its system webhook (`Klaviyo-Signature`, over the body then the HTTP-date `Klaviyo-Timestamp`);
+  each event's `external_id` is read with `eventIds()`.
+- Fixed: the Google and Microsoft calendar modules keep an event whose meeting link the URL parser refuses; in a process
+  that had already parsed many URLs, such a link failed the whole events page. Its `provider` is then read from the event
+  alone (Google's `google_meet` for a `hangoutLink` or a Meet conference, else its conference solution's name lowercased;
+  Microsoft's `teams` for `teamsForBusiness`, else its `onlineMeetingProvider`), and is `unknown` only when the event
+  names none.
+- Fixed: a walk's next link the URL parser refuses is `invalid_response` (`next_link_foreign`); in a long-running
+  process the released version could throw a raw `TypeError` that named the link.
 - New entries: 18 providers, each with the operations of its category's template the engine can say (what waits is
   in the waiting list): sales (smartlead, snovio, woodpecker), crm (streak), mail (mailgun, sparkpost), calendar
   (cronofy, oncehub), meetings (gong, grain, jiminny, tldv), support (drift, gladly, kustomer, userlike), docs
@@ -267,8 +295,7 @@ Nothing here is released yet.
 - New: `json: true` sends `{}` on a declared request with no body parameter (identify, a request revoke, an
   operation).
 - New entries: Anrok (finance): customers (list, get, create), transactions (list, get), products and product tax
-  categories. Every request is a POST with a JSON body, `{}` where none is named. `transactions.list` takes no filter
-  (its page refuses a cursor beside one), so it walks every transaction.
+  categories. Every request is a POST with a JSON body, `{}` where none is named.
 - Unthread's and Ortto's identify send `{}` as their JSON body, as their pages give that request a JSON object body.
   Nothing an app calls or reads changes.
 - Constant Contact retries a read's 429 once, after its `Retry-After`, else a second (one past the engine's 60-second

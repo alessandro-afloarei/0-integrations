@@ -11,7 +11,7 @@ const written = { LAST_NAME: { in: 'body', type: 'string' }, EMAIL_ADDRESS: { in
   TITLE: { in: 'body', type: 'string' }, ORGANISATION_ID: { in: 'body', type: 'integer' }, OWNER_USER_ID: { in: 'body', type: 'integer' } } as const;
 
 export const insightly = defineProvider({
-  id: 'insightly', name: 'Insightly', docs: 'https://api.insightly.com/v3.1/Help',
+  id: 'insightly', name: 'Insightly', docs: 'https://support.insight.ly/hc/en-us/articles/204061444-Working-with-the-Insightly-Web-API',
   categories: ['crm'],
   fields: [{ name: 'pod', title: 'Pod',
     help: 'The pod in your API URL, shown under your API key in User Settings: na1 in https://api.na1.insightly.com/v3.1/.' },
