@@ -809,6 +809,7 @@ export async function checkKeys(keys: Keys): Promise<void> {
   ok(await keys.add(key('a'), 'first', 60), 'an add of a new key was refused');
   ok(!await keys.add(key('a'), 'second', 60), 'an add over a live key was kept');
   ok(await keys.take(key('a'), 'second') === null, 'a take with another value got the key');
+  ok(await keys.take(key('a'), '') === null, 'a take of the empty value got another value'); // a webhook's handled mark
   ok(await keys.take(key('a'), 'first') === 'first', 'a take with the kept value did not get it');
   ok(await keys.take(key('a')) === null, 'a key was taken twice');
   ok(await keys.add(key('b'), 'b', 60) && await keys.add(key('c'), 'c', 60), 'an add of a new key was refused');

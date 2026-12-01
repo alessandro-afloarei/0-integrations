@@ -188,7 +188,7 @@ as the seam has no delete). A failure throws `checkConnectionStore: <what broke>
 
 Run `checkKeys(keys)` against an app's own `Keys` (a database's or Redis's) the same way. Under keys of a random prefix,
 so a shared database will do, it checks that `add` keeps a new key and refuses a live one, the first value staying; that
-`take` returns the value once, with `value` only when it is the kept one; that keys are independent and that keys and
+`take` returns the value once, with `value` only when it is the kept one (an empty `value` included); that keys are independent and that keys and
 values holding `:`, `/`, Unicode text, or an empty value round trip, an add over a live empty value being refused; that
 a 512-character key and an 8 KiB value round trip, and two keys differing only in case are two keys; that of eight adds,
 of eight takes and of eight takes with the kept value of one key at once exactly one succeeds; and, through

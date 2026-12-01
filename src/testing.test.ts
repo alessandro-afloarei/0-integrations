@@ -1352,6 +1352,8 @@ describe('checkKeys catches a store that breaks the contract', () => {
     ['takes whatever the value', flawed(base => ({ take: key => base.take(key) })), 'a take with another value got the key'],
     ['reads an empty value as none', flawed(base => ({ take: async (key, value) => await base.take(key, value) || null })),
       'did not round trip'],
+    ['reads an empty given value as none', flawed(base => ({ take: (key, value) => base.take(key, value || undefined) })),
+      'a take of the empty value got another value'],
     ['takes in two steps, a read then a delete', mapKeys({ slowTake: 'always' }), 'takes at once got the value more than once'],
     ['takes a given value in two steps', mapKeys({ slowTake: 'withValue' }), 'takes of the kept value at once got it more than once'],
     ['adds in two steps, a read then a write', mapKeys({ slowAdd: true }), 'adds at once kept a key more or fewer than once'],
