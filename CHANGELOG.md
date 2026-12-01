@@ -54,7 +54,7 @@ Nothing here is released yet.
   name the other host it fills in that field's `hosts`.
 - Breaking: a Clover, commercetools or Cronofy connection kept before its regions came (none of the three is released
   yet) has no `apiHost`, and no default is applied at a call: without it a call, a refresh or a token request is
-  `template_missing` and sends nothing. An app sets `apiHost` on each kept connection to the host it used, its field's
+  `template_missing` and sends nothing (a blank or `null` one is `base_host_refused`). An app sets `apiHost` on each kept connection to the host it used, its field's
   default: `api.clover.com` for Clover, `api.us-central1.gcp.commercetools.com` for commercetools, `api.cronofy.com` for
   Cronofy.
 - New: a typed host under the provider's own domain may stand beside a fixed sign-in host or API host, or beside
@@ -79,7 +79,8 @@ Nothing here is released yet.
   value it does not declare, hosts that split, an entry it refuses) synchronously, as `client()` does: build the source
   where the app catches a throw. What a value holds (a typed host's port, a blank value) is checked at the first request,
   which rejects (`base_value_invalid` for a host), as a call on the base does; a value that chooses a region's hosts
-  is checked when built (`base_host_refused` unless it is one of the field's choices).
+  is checked when built, by `tokenSource()` and by `client()` alike (`base_host_refused` unless it is exactly one of the
+  field's choices, a blank or `null` one included).
 - New: a signed entry may declare a download (`result: 'bytes'`); DigitalOcean Spaces, Amazon S3, Backblaze B2,
   Scaleway Object Storage and Tigris download an object (`objects.download`, GetObject). A missing object is
   `not_found`.
