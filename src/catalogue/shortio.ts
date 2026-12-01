@@ -5,7 +5,9 @@ import { defineProvider } from '../catalogue.js';
  * routing rules; domains carry analytics ids and a webhook address: none declared. Click statistics are on another
  * host. A 429 states no wait: https://developers.short.io/changelog/rate-limit-fixed.md */
 const ref = 'https://developers.short.io/reference';
-const link = { id: 'string', originalURL: 'string', shortURL: 'string', secureShortURL: 'string', 'path?': 'string',
+// A link's id is `idString`: `id` is being removed, already "for new users and those who did not use API before":
+// https://developers.short.io/changelog/breaking-change-deprecation-of-id-property-in-the-link-create-endpoint.md
+const link = { idString: 'string', originalURL: 'string', shortURL: 'string', secureShortURL: 'string', 'path?': 'string',
   'title?': 'string', 'archived?': 'boolean', 'DomainId?': 'integer' } as const;
 const domain = { id: 'integer', hostname: 'string', unicodeHostname: 'string', 'TeamId?': 'integer', createdAt: 'string',
   updatedAt: 'string' } as const;
@@ -14,14 +16,14 @@ export const shortio = defineProvider({
   id: 'shortio', name: 'Short.io', docs: 'https://developers.short.io/docs/creating-an-api-key.md',
   categories: ['marketing'],
   fields: [{ name: 'apiKey', title: 'Secret API key', secret: true,
-    help: 'Make it under Integrations and API in Short.io with Public key off, restricted to a team or a domain: it reaches only those. Short.io names no read-only key: it can also change, archive and delete links, set their targeting, permissions and QR codes, add domains and change their settings, and clear a domain\'s statistics.' }],
+    help: 'Make it under Integrations and API in Short.io with Public key off, restricted to a team or a domain: it reaches only those. Short.io names no read-only key: it can also change, archive and delete links, set their targeting, permissions and QR codes, make folders and tag links in bulk, add domains and change their settings, clear a domain\'s statistics, and read each click\'s visitor details (IP address, city, browser and user agent) on its statistics API.' }],
   auth: [{ kind: 'key', send: { header: 'authorization' } }],
   http: { baseUrl: 'https://api.short.io', retry: {} },
   identify: { request: { path: '/api/domains', query: { limit: '1' } } },
-  paging: { domains: { kind: 'offset', send: { query: 'offset' } } },
   operations: {
-    'domains.list': { docs: `${ref}/get_api-domains.md`, path: '/api/domains', paging: 'domains',
-      params: { limit: { in: 'query', type: 'integer', description: 'Domains a page: 100 by default, at most 300.' },
+    // One page: no page says what its offset counts.
+    'domains.list': { docs: `${ref}/get_api-domains.md`, path: '/api/domains',
+      params: { limit: { in: 'query', type: 'integer', description: 'Domains in the one page: 100 by default, at most 300.' },
         teamId: { in: 'query', type: 'number', description: 'Only the domains of this team.' },
         pattern: { in: 'query', type: 'string' } },
       result: [domain] },
