@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { afterAll, beforeAll, expect, test, vi } from 'vitest';
 import { postgresKeys, postgresStore, type Query } from './postgres.js';
@@ -128,6 +128,25 @@ test('inside a transaction begun before a key expired, the key reads as expired 
   } finally {
     vi.useRealTimers();
   }
+});
+
+test('an account key of any length is kept as its digest: a 4 KB key connects and reconnects to its row', async () => {
+  const { connections } = postgresStore(query);
+  // Random, so Postgres cannot compress it into its index's limit of about 2.7 KB.
+  const row = connection({ accountKey: randomBytes(3072).toString('base64') });
+  expect(await connections.insert(row)).toEqual({ id: row.id, version: 1 });
+  await connections.replace(row.id, sealed('next'), 1);
+  expect(await connections.insert({ ...row, id: randomUUID() })).toEqual({ id: row.id, version: 2 });
+  const [kept] = await query('select account_key from integrations.connections where id = $1', [row.id]);
+  expect(String(kept?.account_key)).toMatch(/^[0-9a-f]{64}$/u);
+});
+
+test('two long account keys that differ only in their last character are two rows', async () => {
+  const { connections } = postgresStore(query);
+  const tenantId = randomUUID();
+  const a = connection({ tenantId, accountKey: `${'k'.repeat(4096)}a` });
+  const b = connection({ tenantId, accountKey: `${'k'.repeat(4096)}b` });
+  expect([await connections.insert(a), await connections.insert(b)]).toEqual([{ id: a.id, version: 1 }, { id: b.id, version: 1 }]);
 });
 
 test('a version past 2^31 reads as a number the compare-and-swap accepts', async () => {

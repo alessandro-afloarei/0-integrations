@@ -76,7 +76,8 @@ create table if not exists integrations.connections (
   account_id   text,                             -- null where the entry's identify names no id
   account_name text,
   "values"     jsonb not null,                   -- the plain values: never a secret
-  account_key  text,                             -- what a reconnect of the same account matches; null matches nothing
+  account_key  text,                             -- the SHA-256 digest (hex) of what a reconnect of the same account
+                                                 -- matches; null matches nothing
   sealed       jsonb not null,                   -- the sealed secret: the vault's `Sealed` object
   version      bigint not null default 1,
   inserted     bigint generated always as identity, -- the order the owner's list answers, oldest first

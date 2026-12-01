@@ -44,9 +44,10 @@ export function postgresStore(query: Query): ConnectionStore {
       },
       async insert(row) {
         // A row of the same account answers itself, changed in nothing; the update waits for one being inserted at once.
+        // The account key is kept as its digest, so a key of any length fits the unique index.
         const { id, version } = await kept(`insert into integrations.connections
           (id, tenant_id, owner_id, provider, kind, account_id, account_name, "values", account_key, sealed)
-          values ($1, $2, $3, $4, $5, $6, $7, $8::text::jsonb, $9, $10::text::jsonb)
+          values ($1, $2, $3, $4, $5, $6, $7, $8::text::jsonb, encode(sha256(convert_to($9, 'UTF8')), 'hex'), $10::text::jsonb)
           on conflict (tenant_id, owner_id, provider, account_key) where account_key is not null
           do update set tenant_id = excluded.tenant_id returning id, version`,
         [row.id, row.tenantId, row.ownerId, row.provider, row.kind, row.account?.id ?? null, row.account?.name ?? null,
