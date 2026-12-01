@@ -2,6 +2,7 @@ import * as oauth from 'oauth4webapi';
 import { lookupNames } from './account.js';
 import type { AppKeyOption, Entry, Kept, Plain, Values, ValuesOption, When } from './catalogue.js';
 import { GrantRevoked, ProviderHttpError } from './errors.js';
+import { refused } from './guard.js';
 import { appKeyOf, callBase, callRequest, checkSigned, createClient, defaultFetch, filledBase, filledHeaders, keyForms, preflight, type ProviderResponse } from './http.js';
 import { classify, codeOf, readCappedBody, responseJson, safeDetail, sentWith } from './http-response.js';
 import { ENGINE_PARAMS, exchangeParamsOf, fill, holds, listOf, namedHosts, oauthUrls, parseJson, placeholders, plainFields, plainValue, readPath, readValues } from './rules.js';
@@ -205,7 +206,7 @@ async function send(c: Context, entry: Entry, secrets: readonly string[], work: 
   try {
     response = await work();
   } catch (error) {
-    if (error instanceof ProviderHttpError) throw error; // the address guard's refusal
+    if (refused(error)) throw error; // the address guard's refusal, by identity: never one an app's fetch made up
     throw new ProviderHttpError('unavailable', null);
   }
   if (exchange) return response; // the exchange reads every answer itself
@@ -418,7 +419,7 @@ async function sendSigned(entry: Entry, url: string, signed: { method?: 'DELETE'
       body: signed.json ? JSON.stringify(body) : new URLSearchParams(body), signal: AbortSignal.timeout(entry.http.timeoutMs ?? 30_000) });
     return { response: await firstAnswer(answer, secrets), secrets };
   } catch (error) {
-    if (error instanceof ProviderHttpError) throw error; // the address guard's refusal
+    if (refused(error)) throw error; // the address guard's refusal, by identity: never one an app's fetch made up
     throw new ProviderHttpError('unavailable', null);
   }
 }

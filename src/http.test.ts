@@ -1114,7 +1114,8 @@ test('whenever the engine sends, the host is the template\'s host part filled wi
   expect(sent).toBeGreaterThan(300);
 }, 30_000);
 
-const addressBlocked = new ProviderHttpError('request_failed', null, 'address_blocked');
+/** The guard's own refusal: only one the guard made passes as `address_blocked`. */
+const addressBlocked = guard.refusal();
 
 test.each(['127.0.0.1', '2130706433', '0x7f.1', '169.254.169.254', '10.0.0.1'])(
   "a typed host that is a blocked address (%s) is refused before the token is read, whatever the app's fetch", async host => {
@@ -2741,6 +2742,16 @@ describe("a download's redirect to another origin", () => {
     expect({ cancels, text: await unrelated.text().catch(() => 'cancelled'), ...reads, requests: fake.calls.length }).toEqual({ cancels: 0, text: 'theirs', token: 1, requests: 2 });
   });
 
+  test("hostile: a caller's abort of the call itself whose reason is the HTTP dependency's own error around a 404, the fetch rejecting with it, is unavailable, never read as that 404: one token read, one request", async () => {
+    const { reads, token } = counted();
+    const controller = new AbortController();
+    const reason = reasonAround(undefined);
+    const fake = routes(() => { controller.abort(reason); throw reason; });
+    const error: unknown = await client(drive, { token, fetch: fake.fetch }).items.download({ id: 'i1' }, { signal: controller.signal }).then(() => 'answered', (caught: unknown) => caught);
+    expect(error).toEqual(new ProviderHttpError('unavailable', null));
+    expect({ ...reads, requests: fake.calls.length }).toEqual({ token: 1, requests: 1 });
+  });
+
   test.each([['a revoked Proxy', revoked], ['an object whose prototype traps and getters throw', () => Object.create(new Proxy({}, { getPrototypeOf: trap, get: trap, has: trap }),
     Object.fromEntries(['body', 'constructor', 'status'].map(key => [key, { get: trap }]))) as unknown]] as [string, () => unknown][])(
     "hostile: a caller's abort on the other host's hop whose reason is the HTTP dependency's own error around a status, its data %s, is unavailable, never a TypeError: one token read, two requests", async (_, make) => {
@@ -3020,7 +3031,7 @@ describe("a download's redirect to another origin", () => {
       expect({ ...counts, ...reads, requests: fetch.mock.calls.length }).toEqual({ cancels: 1, cancelled, readers: 0, token: 1, requests: 1 });
     });
 
-  test("hostile, a hook: one of the HTTP dependency's hooks throwing once a download's 2xx arrived leaves that body cancelled once: one token read, one request", async () => {
+  test("hostile, a hook: one of the HTTP dependency's hooks throwing once a download's 2xx arrived is unavailable and leaves that body cancelled once: one token read, one request", async () => {
     vi.resetModules();
     vi.doMock('ky', async original => {
       const real = await original<typeof import('ky')>();
@@ -3034,7 +3045,7 @@ describe("a download's redirect to another origin", () => {
       const { reads, token } = counted();
       const { counts, answer } = watched();
       const fetch = vi.fn(answer);
-      await expect(hooked(drive, { token, fetch }).download('/items/i1/content')).rejects.toThrow('hook failed');
+      await expect(hooked(drive, { token, fetch }).download('/items/i1/content')).rejects.toThrow(new ProviderHttpError('unavailable', null));
       expect({ ...counts, ...reads, requests: fetch.mock.calls.length }).toEqual({ cancels: 1, cancelled: 1, readers: 0, token: 1, requests: 1 });
     } finally {
       vi.doUnmock('ky');
@@ -3092,7 +3103,7 @@ describe("a download's redirect to another origin", () => {
     }
   });
 
-  test.each([[1, 'the copy its HTTP dependency is given', new Error('headers unreadable')], [2, 'the Response handed over', new ProviderHttpError('invalid_response', 200)]] as const)(
+  test.each([[1, 'the copy its HTTP dependency is given', new ProviderHttpError('unavailable', null)], [2, 'the Response handed over', new ProviderHttpError('invalid_response', 200)]] as const)(
     "hostile: a download's kept 2xx whose headers throw when %s read for %s fails with %s, its body cancelled once: one token read, one request", async (failing, _, thrown) => {
       const { reads, token } = counted();
       const { counts, answer } = watched();

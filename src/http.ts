@@ -1,13 +1,13 @@
 import { randomUUID } from 'node:crypto';
 import type { ReadableStreamDefaultReader } from 'node:stream/web';
-import ky, { HTTPError, isNetworkError, isTimeoutError } from 'ky';
-import type { Call, Entry, Method, Values } from './catalogue.js';
+import ky, { HTTPError, isNetworkError } from 'ky';
+import type { Call, Entry, Method, Path, Values } from './catalogue.js';
 import { ProviderHttpError } from './errors.js';
 import { blockedHost, guardedFetch, refusal, refused } from './guard.js';
 import { backoffMs, classify, codeOf, declaredLimit, declaredWait, emptyAnswers, foreignAnswers, responseJson, retryPolicy, sentWith } from './http-response.js';
 import { decodings, normal } from './normal.js';
 import { retryAfterMs } from './retry-after.js';
-import { declaredUrls, fill, holds, hostPart, hostValue, namedHosts, namesAppKey, optionalIn, parseJson, placeholders, plainFields, plainValue, readValues } from './rules.js';
+import { declaredUrls, fill, holds, hostPart, hostValue, namedHosts, namesAppKey, optionalIn, parseJson, placeholders, plainFields, plainValue, readPath, readValues } from './rules.js';
 import { canonicalize, sha256, signedHeaders } from './sigv4.js';
 import { readXml } from './xml.js';
 
@@ -41,8 +41,9 @@ export type HttpClient = {
   /** `json`'s answer with the response's headers (a `Link` header). */
   answer(path: string, options?: RequestOptions): Promise<{ data: unknown; headers: Headers }>;
   request(path: string, options?: CallOptions): Promise<ProviderResponse>;
-  /** `request` for a file's bytes: a 2xx answers the platform `Response` as its `data`, its body unread. */
-  download(path: string, options?: CallOptions): Promise<ProviderResponse>;
+  /** `request` for a file's bytes: a 2xx answers the platform `Response` as its `data`, its body unread; with `link`, the
+   * 2xx is JSON naming the file's link there, fetched bare. */
+  download(path: string, options?: CallOptions, link?: Path | true): Promise<ProviderResponse>;
   /** This client with the app's values and headers read now, once, for every call it makes: a walk's pages. */
   once(): HttpClient;
   /** This client on a fixed URL in place of the base, whatever base the app gave: an operation's named base. */
@@ -89,6 +90,9 @@ async function bodyText(response: Response, timeoutMs: number, maxBytes: number)
  * the bound is ''. A body that fails as it is read states no wait, and its error is the provider's, never ours. */
 const retryText = (read: Promise<string | null | undefined>) => read.then(text => (text === undefined ? '' : text), () => '');
 
+/** The errors the engine makes while a request is out, known by identity: what an app's fetch throws is never one. */
+const made = new WeakSet<object>();
+const ours = <T extends object>(error: T) => { made.add(error); return error; };
 /** What a foreign hop's fetch rejected with, whatever it was, kept unread under a marker the engine made: no value of the
  * app's reaches the HTTP dependency, which could read it as an answer, or any code that would read it. */
 const rejections = new WeakMap<object, unknown>();
@@ -96,7 +100,7 @@ const rejecting = (fetch: typeof globalThis.fetch): typeof globalThis.fetch => a
   try {
     return await fetch(...args);
   } catch (reason) {
-    const marker = new Error('rejected');
+    const marker = ours(new Error('rejected'));
     rejections.set(marker, reason);
     throw marker;
   }
@@ -116,6 +120,9 @@ const isErrorResponse = (answer: Response) => {
   }
 };
 
+/** A URL as the parser reads it, or null: never asked of `URL.canParse` first, which, run hot, can accept a one-byte string
+ * the parser then refuses with an error that names it (Node 22). */
+const parsedUrl = (text: string, base?: URL) => { try { return new URL(text, base); } catch { return null; } };
 const MAX_REDIRECTS = 5;
 /** A GET or a HEAD: safe, and holding no body (RFC 9110). */
 const bodiless = (method: string) => method === 'GET' || method === 'HEAD';
@@ -131,16 +138,15 @@ const RETRIED = [408, 429, 500, 502, 503, 504];
  * `redirect_refused`, and one to an address the guard blocks is refused whatever fetch sends it, since an app's own
  * cannot be seen to dial.
  */
-function redirectTarget(url: URL, method: string, response: ProviderResponse, download: boolean): URL | null {
-  const { status } = response;
+function redirectTarget(url: URL, method: string, status: number, read: () => URL | string | null, download: boolean): URL | null {
   // A Location is read only for a redirect: no other answer's header is read here, a 2xx handed over included.
   if (![301, 302, 303, 307, 308].includes(status)) return null;
   const keepsRequest = status === 307 || status === 308 || (bodiless(method) && (status === 301 || status === 302 || status === 303));
-  const location = response.headers.get('location');
-  const next = location !== null && URL.canParse(location, url.href) ? new URL(location, url) : null;
+  const location = read();
+  const next = typeof location === 'string' ? parsedUrl(location, url) : location; // a link comes parsed, alone
   if (next === null) return null;
   const userinfo = next.username !== '' || next.password !== '';
-  if (next.origin === url.origin && !userinfo) return keepsRequest ? next : null;
+  if (typeof location === 'string' && next.origin === url.origin && next.protocol === url.protocol && !userinfo) return keepsRequest ? next : null; // a link takes every check below
   if (!download) return null;
   if (next.protocol !== 'https:' || userinfo || (status >= 307 && method !== 'GET')) throw new ProviderHttpError('request_failed', null, 'redirect_refused');
   if (blockedHost(next.hostname)) throw refusal();
@@ -167,7 +173,9 @@ const sentForms = (token: string, { header, query = [] }: Credential, signed: re
     .map(form => form.replace(/=+$/u, '')).filter(form => form.trim() !== '');
 /** A call as every hop, retry and renewal sends it: its body's bytes and every header but the credential; `download`
  * hands a 2xx over unread; `appKey`, the app's own key its headers carry, kept from every detail and foreign Location. */
-type Prepared = { method: Method; headers: Headers; body: string | Blob | undefined; limit: number; signal: AbortSignal | undefined; download: boolean; appKey: string | undefined };
+type Prepared = { method: Method; headers: Headers; body: string | Blob | undefined; limit: number; signal: AbortSignal | undefined; download: boolean; appKey: string | undefined;
+  /** A linked download's: where its JSON 2xx names the file's link (`true`: the whole answer). */
+  link: Path | true | undefined };
 
 /** A multipart text part as the platform writes it: every line break CRLF. */
 export const crlf = (text: string) => text.replace(/\r\n|\r|\n/gu, '\r\n');
@@ -606,7 +614,7 @@ export function createClient(entry: Entry, input: HttpOptions, beforeSave = fals
     const keeping: typeof globalThis.fetch = async (...args) => {
       // Anything but a Response (an object, an Error an app's wrapper returned) is no answer, as the HTTP dependency reads it.
       const answer = await fetch(...args);
-      if (Object.prototype.toString.call(answer) !== '[object Response]') throw new ProviderHttpError('invalid_response', null);
+      if (Object.prototype.toString.call(answer) !== '[object Response]') throw ours(new ProviderHttpError('invalid_response', null));
       release();
       kept = answer;
       sent = args;
@@ -614,14 +622,14 @@ export function createClient(entry: Entry, input: HttpOptions, beforeSave = fals
       if (ended || method === 'HEAD') release();
       // ky is always handed a Response the engine made, never the app's object, whose `clone()` or `body` could hand it a
       // stream to tee. A `Response.error()`, whose status 0 no copy can carry, is handed a fresh one; any other answer no
-      // copy can be made of (a status or headers no Response holds) is no answer. An app's getter that throws, throws as
-      // it is.
+      // copy can be made of (a status or headers no Response holds) is no answer. An answer's getter that throws fails as
+      // its fetch would: unavailable.
       const { status, headers } = answer;
       try {
         return new Response(null, { status, headers });
       } catch {
         if (isErrorResponse(answer)) return Response.error();
-        throw new ProviderHttpError('invalid_response', null);
+        throw ours(new ProviderHttpError('invalid_response', null));
       }
     };
     try {
@@ -674,7 +682,7 @@ export function createClient(entry: Entry, input: HttpOptions, beforeSave = fals
         try {
           handed = { status: kept.status, headers: kept.headers, data: new Response(kept.body, kept) };
         } catch {
-          throw new ProviderHttpError('invalid_response', kept.status);
+          throw ours(new ProviderHttpError('invalid_response', kept.status));
         }
         // The body, which whoever reads it holds, keeps what carries an abort to its transport: the request the transport
         // was handed (the platform's fetch follows a Request's signal only while that Request lives, and the HTTP
@@ -693,18 +701,20 @@ export function createClient(entry: Entry, input: HttpOptions, beforeSave = fals
       // A 2xx past its bound is no answer; one that fails or does not arrive in time is unavailable, as any is.
       const text = await answered(xml ? MAX_ANSWER_BYTES : MAX_JSON_BYTES).catch(() => null);
       if (text === null || signal?.aborted) throw new ProviderHttpError('unavailable', null);
-      if (text === undefined) throw new ProviderHttpError('invalid_response', response.status);
+      if (text === undefined) throw ours(new ProviderHttpError('invalid_response', response.status));
       const answer = { status: response.status, headers: response.headers, data: parse(text) };
       if (text.trim() === '') emptyAnswers.add(answer);
       return answer;
     } catch (error) {
-      if (error instanceof HTTPError) {
+      if (!signal?.aborted && error instanceof HTTPError) {
         // An error is never thrown (`throwHttpErrors`): one here is an app's fetch's. On an XML entry its data, parsed or
         // text, is no body the engine read: classified by its status and headers alone, as a HEAD's error always is.
         return { status: error.response.status, headers: error.response.headers,
           data: xml || method === 'HEAD' ? undefined : typeof error.data === 'string' ? parse(error.data) : error.data };
       }
-      if (isNetworkError(error) || isTimeoutError(error) || signal?.aborted) throw new ProviderHttpError('unavailable', null);
+      // Only what the engine made passes, and the guard's refusal: anything else an app's fetch throws (an adapter's error
+      // can hold the request's headers) is unavailable, as a network failure, a timeout and the caller's abort are.
+      if (signal?.aborted || !(made.has(error as object) || refused(error))) throw new ProviderHttpError('unavailable', null);
       throw error;
     } finally {
       ended = true;
@@ -735,7 +745,7 @@ export function createClient(entry: Entry, input: HttpOptions, beforeSave = fals
     let forms: (readonly [raws: string[], readings: Buffer[]])[] | undefined;
     // A download's hop that has left the origin, and every hop after it, even one that comes back: a bodiless GET with
     // no header at all, sent once by the app's own fetch, else through the address guard.
-    const away = { ...prepared, method: 'GET' as const, headers: new Headers(), body: undefined, limit: 0 };
+    const away = { ...prepared, method: 'GET' as const, headers: new Headers(), body: undefined, limit: 0, download: true };
     // What another host answers or fails with is the hop's own, never the provider's. The caller's abort is decided
     // first, by the caller's signal, however the hop ended: the HTTP dependency rejects with the abort's own reason, and
     // reads one of its own type (an `HTTPError`) as an answer, whose data is then the caller's. It is `unavailable` as any
@@ -761,6 +771,13 @@ export function createClient(entry: Entry, input: HttpOptions, beforeSave = fals
       if (refused(reason)) throw reason;
       throw new ProviderHttpError('request_failed', null, 'redirect_host_answered');
     };
+    /** The link a linked download's 2xx names, the answer classified first, as written and as parsed alone: http or https, else `link_missing`. */
+    const linkIn = (response: ProviderResponse, at: Path | true) => {
+      const text = at === true ? responseJson(entry, response) : readPath(responseJson(entry, response), at);
+      const url = typeof text === 'string' ? parsedUrl(text) : null;
+      if (typeof text !== 'string' || url === null || !/^https?:$/u.test(url.protocol)) throw new ProviderHttpError('invalid_response', response.status, 'link_missing');
+      return { text, url };
+    };
     let url = start;
     let left = false;
     for (let hop = 0; ; hop++) {
@@ -770,14 +787,20 @@ export function createClient(entry: Entry, input: HttpOptions, beforeSave = fals
       if (!left) for (const [name, value] of query) sent.searchParams.set(name, value);
       else if (query.length > 0) sent.search = sent.search.slice(1).split('&').filter(pair => !query.some(([name]) => new URLSearchParams(pair).has(name))).join('&');
       const response: ProviderResponse = await (left ? foreign(sent) : send(sent, credential, prepared));
-      const next: URL | null = hop < MAX_REDIRECTS ? redirectTarget(url, left ? 'GET' : prepared.method, response, prepared.download) : null;
+      // A linked download's 2xx at home names its link, which is then followed as a GET's 302 away from the origin is, even
+      // to the origin's own address.
+      const link: { text: string; url: URL } | undefined = !left && response.status >= 200 && response.status <= 299 && prepared.link !== undefined ? linkIn(sentWith(response, rendered()), prepared.link) : undefined;
+      const location = () => link?.url ?? response.headers.get('location');
+      const next: URL | null = hop < MAX_REDIRECTS ? redirectTarget(url, left || link !== undefined ? 'GET' : prepared.method,
+        link === undefined ? response.status : 302, location, left || link !== undefined || prepared.download) : null;
       if (next === null) {
+        if (link !== undefined) throw new ProviderHttpError('request_failed', null, 'redirect_refused'); // past the hops
         // No refused credential, missing file or rate limit of the other host's is the provider's.
         if (left && (response.status < 200 || response.status > 299)) throw new ProviderHttpError('request_failed', response.status, 'redirect_host_answered');
         if (left) foreignAnswers.add(response);
         return sentWith(response, rendered());
       }
-      left ||= next.origin !== start.origin;
+      left ||= link !== undefined || next.origin !== start.origin;
       // A signed hop home goes in the form it is signed in, never to a pre-signed URL or a path holding an encoded slash
       // (refused); a hop away is never signed.
       if (sign !== undefined && !left && slashed(next)) throw new ProviderHttpError('request_failed', null, 'redirect_refused');
@@ -786,7 +809,7 @@ export function createClient(entry: Entry, input: HttpOptions, beforeSave = fals
       // normalised against normalised, byte for byte (encoded again, decoded, in any case, in any byte form): no hop strips it.
       if (left) {
         forms ??= [...asSent, ...signedForms()].map(form => [[form, form.trim()].filter(raw => raw !== ''), normal(form).filter(bytes => bytes.length > 0)] as const);
-        const texts = [next.href, response.headers.get('location') ?? ''];
+        const texts = [next.href, link?.text ?? response.headers.get('location') ?? ''];
         const decoded = texts.flatMap(text => decodings(Buffer.from(text, 'latin1')).map(bytes => bytes.toString('latin1')));
         const folded = texts.flatMap(normal);
         if (forms.some(([raws, readings]) => decoded.some(text => raws.some(raw => text.includes(raw))) || folded.some(bytes => readings.some(form => bytes.includes(form))))) {
@@ -800,7 +823,7 @@ export function createClient(entry: Entry, input: HttpOptions, beforeSave = fals
   /** The app's values and headers, each read once: every declared URL well formed, the hosts one, before a base is used. */
   const appSide = () => ({ values: readValues(entry, input.values), appHeaders: Object.entries(input.headers ?? {}) });
 
-  const request = async (path: string, call: CallOptions = {}, { values, appHeaders } = appSide(), named?: string, download = false): Promise<ProviderResponse> => {
+  const request = async (path: string, call: CallOptions = {}, { values, appHeaders } = appSide(), named?: string, download = false, link?: Path | true): Promise<ProviderResponse> => {
     // The call read once, here, and the app's values and headers once a call (a walk's once): what is checked below is
     // what every hop, retry and renewal sends, and nothing of the caller's is read once the token is.
     const { method = 'GET', query = {}, headers: own = {}, idempotent, signal, json, form, parts, file } = call;
@@ -839,7 +862,7 @@ export function createClient(entry: Entry, input: HttpOptions, beforeSave = fals
     // or a multipart body) are a write whatever the caller says: never retried, and never held in memory (a renewal or a
     // same-origin 307 or 308 sends the same bytes again).
     const read = (idempotent ?? bodiless(method)) && !signal && !(body instanceof Blob);
-    const prepared = { method, headers, body, limit: read ? retry.limit : 0, signal, download, appKey };
+    const prepared = { method, headers, body, limit: read ? retry.limit : 0, signal, download: download && link === undefined, appKey, link };
     await input.beforeRequest?.(new URL(url));
     const sendAs = (bearer: string) => follow(url, bearer, credentialOf(entry, bearer, values), prepared);
     const bearer = await token();
@@ -859,7 +882,7 @@ export function createClient(entry: Entry, input: HttpOptions, beforeSave = fals
   const view = (app?: ReturnType<typeof appSide>, named?: string): HttpClient => ({
     get baseUrl() { return (named === undefined ? based((app ?? appSide()).values) : homeOf(entry, named)).url; },
     request: (path, options) => request(path, options, app, named),
-    download: (path, options) => request(path, options, app, named, true),
+    download: (path, options, link) => request(path, options, app, named, true, link),
     answer: (path, options) => answer(path, options, app, named),
     async json(path, options) { return (await answer(path, options, app, named)).data; },
     once: () => view(appSide(), named),

@@ -12,7 +12,7 @@ import { callBase, credentialOf, filledBase } from '../http.js';
 import { refreshGrant, revokeGrant } from '../oauth.js';
 import { retryPolicy } from '../http-response.js';
 import { BAD_KEY, catalogueEntries, catalogueRecordings, GOOD_KEY, recordedSignIn, replayProblem, signIn } from '../kit.test-support.js';
-import { appKeyPlaced, argumentShape, bytesPlaced, callbackDerived, multipartPlaced, callbackNames, callbackRefused, clashing, declaredUrls, ENGINE_PARAMS, EXCHANGE_PARAMS, exchangeName, headPlaced, hostPart, hostSplit, isLiteral, isRead, jsonPlaced, firstPagePlaced, optionalIn, optionalRecords, keepsPath, namedHosts, oauthUrls, pagedParam, pagedRecords, pagingPlaced, placed, placeholders, shapeAt } from '../rules.js';
+import { appKeyPlaced, argumentShape, bytesPlaced, linkPlaced, callbackDerived, multipartPlaced, callbackNames, callbackRefused, clashing, declaredUrls, ENGINE_PARAMS, EXCHANGE_PARAMS, exchangeName, headPlaced, hostPart, hostSplit, isLiteral, isRead, jsonPlaced, firstPagePlaced, optionalIn, optionalRecords, keepsPath, namedHosts, oauthUrls, pagedParam, pagedRecords, pagingPlaced, placed, placeholders, shapeAt } from '../rules.js';
 import { fakeDelivery, fakeFetch, fakeProvider, kitValues } from '../testing.js';
 import { tierOf } from '../tier.js';
 import { challengeAnswer, verifyWebhook } from '../webhooks.js';
@@ -84,7 +84,8 @@ const operationParts = { docs: https.optional(), kind: z.enum(['read', 'write', 
     .refine(params => Object.entries(params).every(([name, param]) => param.in !== 'header' || headerName.safeParse(name).success), headerMessage)
     .optional(),
   result: shape.optional(), records: z.string().optional(), paging: z.string().optional(), notFound: z.literal('null').optional(), noContent: z.literal('null').optional(),
-  anyOf: z.array(z.array(z.string())).optional(), json: z.literal(true).optional(), base: z.string().optional(), multipart: z.literal(true).optional() };
+  anyOf: z.array(z.array(z.string())).optional(), json: z.literal(true).optional(), base: z.string().optional(), multipart: z.literal(true).optional(),
+  link: z.union([z.string(), z.literal(true)]).optional() };
 const toleranceSeconds = z.number().int().positive().optional();
 /** A refinement, not an enum, so a union of the two timestamp forms names this message rather than its own. */
 const STAMP_UNIT = "a webhook timestamp's `unit` is 'epochMs' or 'iso8601', or on a header 'httpDate', or left out (epoch seconds)";
@@ -528,6 +529,7 @@ const PAIRED_HOSTS = "`fields[].hosts` only on a plain, required field with `cho
 const PLACED = "a `params[].in` the operation's request has (a path parameter in its `path`, no body or form on a GET, never a body beside a form, only variables on GraphQL, a header a scalar, never `nullable`, never named `content-type`, `host` or a sign-in's credential header, `segments` on a path parameter alone, no `'bytes'` in a parameter's type, nor on a `kind: 'read'` operation, nor `nullable`)";
 const MULTIPART_PLACED = '`multipart` only on a write with a path and a `method` other than GET, never paged, with no `json` or `body` parameter, its part names HTTP tokens (`form` parameters are its parts)';
 const BYTES_PLACED = "`'bytes'` only as a read's whole `result` (a download: a GET, or a POST declared `kind: 'read'`), never paged, beside `records` or on GraphQL, and inside no other shape; an upload (a parameter of type `'bytes'`) never paged";
+const LINK_PLACED = "`link` only beside `result: 'bytes'` (a download whose answer names its file's link), on an entry with no `http.xml`, beside no `notFound`, at a path through no list index (`true`: the whole answer is the link)";
 const NO_CONTENT_READ = "`noContent` only on a read (a GET, or `kind: 'read'`)";
 const NO_CONTENT_RESULT = "`noContent` only beside a `result` that is no `'bytes'` (an operation without one already answers an empty 2xx with null, and a download hands its 2xx over unread)";
 const OPTIONAL_PLAIN = '`optional` only on a plain field: a secret is the credential, never left blank';
@@ -718,6 +720,8 @@ const runnable = {
   [JSON_PLACED]: (entry: Entry) => [...operations(entry), ...calls(entry)].every(call => !call || jsonPlaced(call)),
   // The rule `client()` applies (`bytes_unplaced`): a download is a Response, never parsed, paged or nested.
   [BYTES_PLACED]: (entry: Entry) => operations(entry).every(bytesPlaced),
+  // The rule `client()` applies (`link_unplaced`): a link is read only from a download's JSON answer, then fetched bare.
+  [LINK_PLACED]: (entry: Entry) => operations(entry).every(op => linkPlaced(op, entry.http.xml)),
   // The rule `client()` applies (`multipart_unplaced`); a part's name is written into its header as it is.
   [MULTIPART_PLACED]: (entry: Entry) => operations(entry).every(op => multipartPlaced(op) && (op.multipart === undefined
     || Object.entries(op.params ?? {}).every(([name, param]) => param.in !== 'form' || headerName.safeParse(name.toLowerCase()).success))),
@@ -1506,6 +1510,12 @@ test.each<[Rule, Entry]>([
     [BYTES_PLACED, { list: { path: '/items', paging: 'cursor', result: 'bytes' } }],
     [BYTES_PLACED, { get: { path: '/items', records: 'items', result: 'bytes' } }],
     [BYTES_PLACED, { me: { graphql: 'query { me { id } }', result: 'bytes' } }],
+    [LINK_PLACED, { get: { path: '/items', result: { url: 'string' }, link: 'url' } }],
+    [LINK_PLACED, { get: { path: '/items', link: true } }],
+    [LINK_PLACED, { get: { path: '/items', result: 'bytes', link: 'files.0.url' } }],
+    [LINK_PLACED, { get: { path: '/items', result: 'bytes', link: 'url', notFound: 'null' } }],
+    [NO_CONTENT_RESULT, { get: { path: '/items', result: 'bytes', link: 'url', noContent: 'null' } }],
+    [HEAD_PLACED, { head: { method: 'HEAD', path: '/items', result: 'bytes', link: 'url' } }],
     [BYTES_PLACED, { add: { method: 'POST', kind: 'write', path: '/items', result: 'bytes' } }],
     [BYTES_PLACED, { remove: { method: 'DELETE', path: '/items', result: 'bytes' } }],
     [BYTES_PLACED, { add: { method: 'POST', path: '/items', paging: 'cursor', params: { file: { in: 'body', type: 'bytes', required: true } } } }],
@@ -1525,6 +1535,7 @@ test.each<[Rule, Entry]>([
     [JSON_PLACED, { add: { method: 'POST', path: '/items', json: true, params: { file: { in: 'body', type: 'bytes' } } } }],
     [PLACED, { add: { method: 'POST', path: '/items', multipart: true, params: { file: { in: 'form', type: { inner: 'bytes' } } } } }],
   ] as const).map(([rule, operations]): [Rule, Entry] => [rule, { ...key, auth: [{ kind: 'key' }], fields: [secret], operations }]),
+  [LINK_PLACED, { ...key, auth: [{ kind: 'key' }], fields: [secret], http: { ...key.http, xml: true }, operations: { get: { path: '/items', result: 'bytes', link: 'url' } } }],
   ...([
     ["no `webhook.prefix` beside `webhook.part`", { kind: 'hmac', header: 'stripe-signature', part: 'v1', prefix: 'v1=' }],
     ["no `webhook.between` character in a `webhook.part` or `webhook.timestamp.part` name", { kind: 'hmac', header: 'paddle-signature', part: 'h;1', between: ';' }],

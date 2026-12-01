@@ -4,7 +4,7 @@ import { appKeyOf, callBase, callRequest, createClient, defaultFetch, type CallO
 import { classify, emptyAnswers, responseJson } from './http-response.js';
 import { walk } from './paging.js';
 import { parseAnswer, parseEntries } from './parse.js';
-import { argumentShape, bytesPlaced, clashing, fill, firstPagePlaced, headPlaced, isLiteral, isRead, jsonPlaced, listOf, multipartPlaced, optionalRecords, pagedParam, pagedRecords, pagingPlaced, placed, placeholders, readPath, readValues, shapeAt } from './rules.js';
+import { argumentShape, bytesPlaced, clashing, fill, firstPagePlaced, headPlaced, isLiteral, isRead, jsonPlaced, linkPlaced, listOf, multipartPlaced, optionalRecords, pagedParam, pagedRecords, pagingPlaced, placed, placeholders, readPath, readValues, shapeAt } from './rules.js';
 
 export type { ProviderResponse, RequestOptions };
 export { guardedFetch } from './guard.js';
@@ -186,6 +186,7 @@ export function client<const E extends Entry>(entry: E, options: ClientOptions &
     }
     if (!jsonPlaced(op)) refuse(`json_unplaced: ${id}`);
     if (!bytesPlaced(op)) refuse(`bytes_unplaced: ${id}`);
+    if (!linkPlaced(op, entry.http.xml)) refuse(`link_unplaced: ${id}`);
     if (!multipartPlaced(op)) refuse(`multipart_unplaced: ${id}`);
     if ('path' in op && placeholders(op.path).includes('appKey')) refuse(`app_key_unplaced: ${entry.id}`); // a path value is the caller's, never the app's key
     // A download hands its 2xx over unread, so it has no empty 204 to read.
@@ -217,8 +218,9 @@ export function client<const E extends Entry>(entry: E, options: ClientOptions &
       return async (args: Given = {}, { signal }: Pick<RequestOptions, 'signal'> = {}) => {
         try {
           const request = operationRequest(id, op, args, signal, signed);
-          // A download's 2xx is the platform Response, handed over unread: never read as empty, as JSON or as XML.
-          const response = await (result === 'bytes' ? on.download(...request) : on.request(...request));
+          // A download's 2xx is the platform Response, handed over unread: never read as empty, as JSON or as XML; with
+          // `link`, the Response of the link its JSON answer names.
+          const response = await (result === 'bytes' ? on.download(...request, op.link) : on.request(...request));
           // A HEAD's 2xx is its headers, lowercase names to text (repeats joined by `, `), its body never read.
           if (head && classify(entry, response) === null) return parseAnswer(schemaOf(result ?? {}, true), Object.fromEntries(response.headers));
           // An empty 2xx answers null when no result is declared, and an empty 204 with `noContent`; any other answer

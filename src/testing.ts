@@ -220,7 +220,7 @@ export function fakeProvider<const E extends Entry>(entry: E, data: { key: strin
   const operations = (data.operations ?? {}) as Readonly<Record<string, Answer | undefined>>;
   // Each upload's bytes, by its object, for the connection; each download's, by the number its Location names.
   const files = new Map<string, Uint8Array>();
-  const downloads: Uint8Array[] = [];
+  const downloads = new Map<string, Uint8Array>();
   const [auth] = entry.auth;
   // The engine's own rules fill the base and the credential, so the fake and the engine never disagree.
   const { header, query = [] } = credentialOf(entry, auth.kind === 'token' ? 'kit-token' : key, values);
@@ -299,10 +299,12 @@ export function fakeProvider<const E extends Entry>(entry: E, data: { key: strin
   const derived = (op: Operation): Answer => call => {
     const shape = op.paging === undefined ? undefined : entry.paging?.[op.paging];
     // A download moves to the second origin, as a signed host's does: the bytes its object holds, else those of the last
-    // upload that named no object (`kit-bytes` before an upload), are served there, to a bare request.
+    // upload that named no object (`kit-bytes` before an upload), are served there, to a bare request. A linked one names
+    // that address in its JSON answer, in the nested objects its `link` names, or as the whole answer.
     if (op.result === 'bytes') {
-      downloads.push(files.get(objectOf(op, call)) ?? files.get('[]') ?? KIT_BYTES);
-      return new Response(null, { status: 302, headers: { location: `${DOWNLOADS}${new URL(call.url).pathname}?kit-download=${String(downloads.length - 1)}` } });
+      const location = `${DOWNLOADS}${new URL(call.url).pathname}?kit-download=${String(downloads.size)}`;
+      downloads.set(location, files.get(objectOf(op, call)) ?? files.get('[]') ?? KIT_BYTES);
+      return op.link === undefined ? new Response(null, { status: 302, headers: { location } }) : Response.json(op.link === true ? location : put({}, op.link, location));
     }
     // A HEAD answers its result's sample as headers, each as its text.
     if ('method' in op && op.method === 'HEAD') return new Response(null, { headers: Object.entries(sample(op.result ?? {}, 1) as object).map(([name, value]) => [name, String(value)]) });
@@ -563,15 +565,18 @@ export function fakeProvider<const E extends Entry>(entry: E, data: { key: strin
       }, true));
     }
   }
-  // The second origin answers a request that carries the credential, a signature, a credential query or an entry's
-  // header 400.
+  // The second origin answers a request that carries the credential, a signature, a credential query, an entry's header,
+  // an authorization or a cookie 400, and serves a download's bytes only at the address it issued for it (else 404).
   const bare = (request: Request) => (header === undefined || !request.headers.has(header[0]))
     && (signing === undefined || ![...request.headers.keys()].some(name => name === 'authorization' || name.startsWith('x-amz-')));
   const unheaded = (request: Request) => Object.keys(entry.http.headers ?? {}).every(name => !request.headers.has(name));
   if (Object.values(entry.operations ?? {}).some(op => op.result === 'bytes')) {
-    routes.push([[], { method: 'GET', url: url => url.origin === DOWNLOADS, respond: request => (bare(request) && unheaded(request)
-      && query.every(([name]) => !new URL(request.url).searchParams.has(name))
-      ? served(downloads[Number(new URL(request.url).searchParams.get('kit-download'))] ?? KIT_BYTES) : Response.json({ error: 'credential_sent' }, { status: 400 })) }]);
+    routes.push([[], { method: 'GET', url: url => url.origin === DOWNLOADS, respond: request => {
+      const bytes = downloads.get(request.url);
+      return bare(request) && unheaded(request) && !['authorization', 'cookie'].some(name => request.headers.has(name))
+        && query.every(([name]) => !new URL(request.url).searchParams.has(name))
+        ? bytes === undefined ? Response.json({ error: 'not_found' }, { status: 404 }) : served(bytes) : Response.json({ error: 'credential_sent' }, { status: 400 });
+    } }]);
   }
   // Stable: the more specific route first, and on a tie an operation beats identify. Where the callback carries a base
   // value, any other one on the base's origin is a company the grant was not given: 403.
