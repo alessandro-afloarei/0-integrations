@@ -4,12 +4,14 @@ import { signInWith, type Entry } from './catalogue.js';
 import { github } from './catalogue/github.js';
 import { gitlab } from './catalogue/gitlab.js';
 import { linear } from './catalogue/linear.js';
+import { shipbob } from './catalogue/shipbob.js';
 import { zoominfo } from './catalogue/zoominfo.js';
-import { ProviderHttpError } from './errors.js';
+import type { Keys } from './credentials.js';
+import { ProviderHttpError, SecretUnavailable } from './errors.js';
 import { errorResponse, integrations, type IntegrationsConfig, type Owner } from './handler.js';
 import type { Grant } from './oauth.js';
 import { fakeFetch, fakeProvider, kitValues, memoryKeys, memoryStore, respondFrom, type RecordedCall, type Route } from './testing.js';
-import { createVault, keySource, type NewConnection } from './vault.js';
+import { createVault, keySource, type NewConnection, type Sealed } from './vault.js';
 
 const BASE = 'https://app.example.test/api/integrations';
 const ORIGIN = 'https://app.example.test';
@@ -20,7 +22,7 @@ const CLIENT = { clientId: 'kit-client', clientSecret: 'kit-secret' };
 const linearKey = signInWith(linear, 'key');
 const gitlabKey = signInWith(gitlab, 'key');
 /** Every secret of these tests, each searched for in every answer, raw, base64 and hex. */
-const SECRETS = [KEY, 'kit-key-two', 'kit-secret', 'kit-refresh', 'kit-token'];
+const SECRETS = [KEY, 'kit-key-two', 'kit-secret', 'kit-refresh', 'kit-token', 'kit-code'];
 
 /** A fetch answering from routes and recording each request. */
 function world(routes: readonly Route[]): { fetch: typeof fetch; calls: RecordedCall[] } {
@@ -41,12 +43,13 @@ function setup(entries: readonly Entry[], routes: readonly Route[] = [], extra: 
   const app = integrations({ entries, baseUrl: BASE, store, keys, keySource: source, user, returnTo: '/settings',
     onRevokeFailed: error => { revokeFailures.push(error); }, oauth: { linear: { client: CLIENT } }, fetch, ...extra });
   /** A request to the handler; every answer is checked for `no-store` and for every secret. */
-  async function send(method: string, path: string, options: { owner?: Owner | null; origin?: string | null; body?: unknown; type?: string } = {}) {
-    const { owner = ALICE, origin = ORIGIN, body, type = 'application/json' } = options;
+  async function send(method: string, path: string, options: { owner?: Owner | null; origin?: string | null; body?: unknown; type?: string; cookie?: string } = {}) {
+    const { owner = ALICE, origin = ORIGIN, body, type = 'application/json', cookie } = options;
     const headers = new Headers();
     if (origin !== null) headers.set('origin', origin);
     if (owner !== null) headers.set('x-kit-owner', `${owner.tenantId}:${owner.ownerId}`);
     if (body !== undefined) headers.set('content-type', type);
+    if (cookie !== undefined) headers.set('cookie', cookie);
     const request = new Request(BASE + path, { method, headers, ...body !== undefined && { body: typeof body === 'string' ? body : JSON.stringify(body) } });
     const response = await app.handler(request);
     expect(response.headers.get('cache-control')).toBe('no-store');
@@ -61,7 +64,7 @@ function setup(entries: readonly Entry[], routes: readonly Route[] = [], extra: 
       values: {}, accountKey: null, sealed: await vault.seal(owner.tenantId, id, grant) });
     return id;
   }
-  return { app, send, store, keys, calls, user, revokeFailures, keepGrant };
+  return { app, send, store, keys, source, fetch, calls, user, revokeFailures, keepGrant };
 }
 
 function expectNoSecret(text: string): void {
@@ -327,6 +330,180 @@ describe('open and disconnect', () => {
     expect([await t.app.disconnect(connection, BOB), await t.app.disconnect(randomUUID(), ALICE)]).toEqual([false, false]);
     expect([read.mock.calls.length, t.calls.length]).toEqual([0, 0]);
     expect(await t.app.disconnect(connection, ALICE)).toBe(true);
+  });
+});
+
+describe('the OAuth 2 start and callback', () => {
+  const COOKIE = '__Host-integrations-connect';
+  const CLEAR = `${COOKIE}=; Max-Age=0; Secure; HttpOnly; Path=/; SameSite=Lax`;
+  /** A handler for OAuth 2 entries whose keys record every add. */
+  function oauthApp(entries: readonly Entry[] = [linear, github], extra: Partial<IntegrationsConfig> = {}, values?: Record<string, string>) {
+    const memory = memoryKeys();
+    const added: [string, string][] = [];
+    const keys: Keys = { add: (key, value, ttl) => { added.push([key, value]); return memory.add(key, value, ttl); }, take: (key, value) => memory.take(key, value) };
+    const t = setup(entries, entries.flatMap(entry => fakeProvider(entry, { key: KEY, client: CLIENT, ...values && { values } })),
+      { keys, oauth: Object.fromEntries(entries.map(entry => [entry.id, { client: CLIENT }])), ...extra });
+    const exchanges = () => t.calls.filter(call => /\/(?:oauth\/token|access_token|connect\/token)$/u.test(new URL(call.url).pathname)).length;
+    const rows = async () => (await Promise.all([ALICE, BOB].map(owner => t.store.connections.list(owner.tenantId, owner.ownerId)))).flat().length;
+    return { ...t, memory, added, exchanges, rows };
+  }
+  /** A start and the consent the provider plays: the callback's path under the base, its state and the state cookie. */
+  async function begin(t: ReturnType<typeof oauthApp>, id = 'linear') {
+    const start = await t.send('POST', `/connect/${id}`);
+    const back = (await t.fetch(start.headers.get('location') ?? '', { redirect: 'manual' })).headers.get('location') ?? '';
+    return { back: back.slice(BASE.length), state: new URL(back).searchParams.get('state') ?? '', cookie: start.headers.get('set-cookie')?.split(';')[0] ?? '' };
+  }
+  const landing = (response: Response) => [response.status, response.headers.get('location'), response.headers.get('set-cookie')];
+
+  test('the start is a 303 to the provider, its state 256 random bits in a __Host- cookie, nothing sent', async () => {
+    const t = oauthApp();
+    const start = await t.send('POST', '/connect/linear');
+    const authorize = new URL(start.headers.get('location') ?? '');
+    const state = authorize.searchParams.get('state') ?? '';
+    expect([start.status, authorize.searchParams.get('redirect_uri'), authorize.searchParams.get('code_challenge_method'), /^[\w-]{43}$/u.test(state)])
+      .toEqual([303, `${BASE}/callback/linear`, 'S256', true]);
+    expect(start.headers.get('set-cookie')).toBe(`${COOKIE}=${state}; Secure; HttpOnly; Path=/; SameSite=Lax`);
+    expect([t.calls.length, t.added.map(([key]) => key)]).toEqual([0, [`connect:${state}`]]);
+    const form = await oauthApp([shipbob]).send('POST', '/connect/shipbob');
+    expect(form.headers.get('set-cookie')).toMatch(new RegExp(`^${COOKIE}=[\\w-]{43}; Secure; HttpOnly; Path=/; SameSite=None$`, 'u'));
+    const loopback = integrations({ entries: [linear], baseUrl: 'http://127.0.0.1:4000/integrations', store: memoryStore(), keys: memoryKeys(),
+      keySource: keySource({ 1: randomBytes(32) }), user: () => Promise.resolve(ALICE), returnTo: '/', onRevokeFailed: () => undefined, oauth: { linear: { client: CLIENT } } });
+    const local = await loopback.handler(new Request('http://127.0.0.1:4000/integrations/connect/linear', { method: 'POST', headers: { origin: 'http://127.0.0.1:4000' } }));
+    expect(local.headers.get('set-cookie')).toMatch(/^integrations-connect=[\w-]{43}; HttpOnly; Path=\/; SameSite=Lax$/u);
+  });
+
+  test('a start without Origin, without a session, or refused by its config keeps nothing and sends nothing', async () => {
+    const t = oauthApp([gitlab], { oauth: { gitlab: { client: CLIENT, values: { host: 'Not A Host' } } } }, { host: 'kit.gitlab.test' });
+    const answers = [await t.send('POST', '/connect/gitlab', { origin: null }), await t.send('POST', '/connect/gitlab', { owner: null }), await t.send('POST', '/connect/gitlab')];
+    expect(await Promise.all(answers.map(async answer => [answer.status, await answer.json()])))
+      .toEqual([[403, { error: 'origin_refused' }], [401, { error: 'unauthenticated' }], [400, { error: 'base_value_invalid: gitlab {host}' }]]);
+    expect([t.added.length, t.calls.length]).toEqual([0, 0]);
+  });
+
+  test('the connect in flight is kept sealed: no verifier and no value in any encoding, opened under its own state alone', async () => {
+    const values = { host: 'kit-own.gitlab.test' };
+    const t = oauthApp([gitlab], { oauth: { gitlab: { client: CLIENT, values } } }, values);
+    const { state } = await begin(t, 'gitlab');
+    const [[key, stored] = ['', '']] = t.added;
+    const { tenantId, sealed } = JSON.parse(stored) as { tenantId: string; sealed: Sealed };
+    const vault = createVault({ tenantKeys: t.store.tenantKeys, keys: t.source });
+    const pending = await vault.open(tenantId, key, sealed) as { codeVerifier: string; values: Record<string, string> };
+    expect([key, tenantId, pending.values, typeof pending.codeVerifier]).toEqual([`connect:${state}`, ALICE.tenantId, values, 'string']);
+    for (const secret of [pending.codeVerifier, values.host]) {
+      for (const form of [secret, Buffer.from(secret).toString('base64'), Buffer.from(secret).toString('hex')]) expect(stored).not.toContain(form);
+    }
+    await expect(vault.open(tenantId, 'connect:kit-other-state', sealed)).rejects.toThrow(SecretUnavailable);
+  });
+
+  test('a connect in flight moved under another state does not open: a mismatch, nothing sent', async () => {
+    const t = oauthApp();
+    const a = await begin(t);
+    const b = await begin(t);
+    const value = await t.memory.take(`connect:${a.state}`) ?? '';
+    await t.memory.take(`connect:${b.state}`);
+    await t.memory.add(`connect:${b.state}`, value, 600);
+    expect(landing(await t.send('GET', b.back, { origin: null, cookie: b.cookie }))).toEqual([303, '/settings?error=state_mismatch', CLEAR]);
+    expect([t.exchanges(), await t.rows()]).toEqual([0, 0]);
+  });
+
+  test('the callback connects for the starter, clears the cookie and lands on returnTo; replayed, it is a mismatch', async () => {
+    const t = oauthApp();
+    const { back, cookie } = await begin(t);
+    const done = await t.send('GET', back, { origin: null, cookie });
+    const connection = new URL(done.headers.get('location') ?? '', ORIGIN).searchParams.get('connected') ?? '';
+    expect(landing(done)).toEqual([303, `/settings?connected=${connection}`, CLEAR]);
+    expect(await t.store.connections.get(connection)).toEqual({ id: connection, ...ALICE, provider: 'linear', kind: 'oauth2',
+      account: { id: 'kit-account', name: 'kit-name' }, values: {} });
+    expect(landing(await t.send('GET', back, { origin: null, cookie }))).toEqual([303, '/settings?error=state_mismatch', CLEAR]);
+    expect(t.exchanges()).toBe(1);
+  });
+
+  test('a callback with no session saves the connection for the person who started it, keeping returnTo\'s own query', async () => {
+    const t = oauthApp([linear], { returnTo: '/settings?tab=apps' });
+    const { back, cookie } = await begin(t);
+    const done = await t.send('GET', back, { origin: null, cookie, owner: null });
+    expect(done.headers.get('location')).toMatch(/^\/settings\?tab=apps&connected=[\w-]+$/u);
+    expect((await t.store.connections.list(ALICE.tenantId, ALICE.ownerId)).length).toBe(1);
+  });
+
+  type Begun = Awaited<ReturnType<typeof begin>>;
+  const mismatches: [string, (c: Begun) => [string, { cookie?: string; owner?: Owner }], string, boolean][] = [
+    ['no state', c => [c.back.replace(/&?state=[^&]*/u, ''), { cookie: c.cookie }], 'state_mismatch', false],
+    ['a blank state', c => [c.back.replace(/state=[^&]*/u, 'state='), { cookie: `${COOKIE}=` }], 'state_mismatch', false],
+    ['an unknown state', c => [c.back.replace(/state=[^&]*/u, 'state=kit-other-state'), { cookie: `${COOKIE}=kit-other-state` }], 'state_mismatch', false],
+    ['another route\'s entry', c => [c.back.replace('/callback/linear', '/callback/github'), { cookie: c.cookie }], 'state_mismatch', true],
+    ['no cookie', c => [c.back, {}], 'state_mismatch', true],
+    ['another cookie', c => [c.back, { cookie: `${COOKIE}=kit-other-state` }], 'state_mismatch', true],
+    ['a session of another person', c => [c.back, { cookie: c.cookie, owner: BOB }], 'user_mismatch', true],
+    ['no code', c => [c.back.replace(/code=[^&]*&/u, ''), { cookie: c.cookie }], 'denied', true],
+    ['the provider\'s refusal', c => [c.back.replace(/code=[^&]*/u, 'error=access_denied'), { cookie: c.cookie }], 'denied', true],
+    ['an error of markup', c => [c.back.replace(/code=[^&]*/u, 'error=%3Cscript%3E'), { cookie: c.cookie }], 'denied', true],
+  ];
+  for (const [name, make, code, spends] of mismatches) {
+    test(`${name}: error=${code}, the code never exchanged${spends ? ', the state spent' : ''}`, async () => {
+      const t = oauthApp();
+      const begun = await begin(t);
+      const [path, options] = make(begun);
+      expect(landing(await t.send('GET', path, { origin: null, ...options }))).toEqual([303, `/settings?error=${code}`, CLEAR]);
+      expect([t.exchanges(), await t.rows()]).toEqual([0, 0]);
+      // The right callback afterwards: refused once the state is spent, else it connects.
+      await t.send('GET', begun.back, { origin: null, cookie: begun.cookie });
+      expect([t.exchanges(), await t.rows()]).toEqual(spends ? [0, 0] : [1, 1]);
+    });
+  }
+
+  test('a callback to an entry not configured for OAuth 2 is 404, its state untouched', async () => {
+    const t = oauthApp([linear, zoominfo], {}, kitValues(zoominfo));
+    const { back, cookie } = await begin(t);
+    for (const id of ['kit-unknown', '__proto__', 'constructor', 'zoominfo']) {
+      const refused = await t.send('GET', back.replace('/callback/linear', `/callback/${id}`), { origin: null, cookie });
+      expect([refused.status, await refused.json()]).toEqual([404, { error: 'provider_unknown' }]);
+    }
+    expect((await t.send('GET', back, { origin: null, cookie })).headers.get('location')).toMatch(/^\/settings\?connected=/u);
+  });
+
+  test('a callback after ten minutes is a mismatch, the code never exchanged', async () => {
+    const t = oauthApp();
+    const { back, cookie } = await begin(t);
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      vi.setSystemTime(Date.now() + 601_000);
+      expect(landing(await t.send('GET', back, { origin: null, cookie }))).toEqual([303, '/settings?error=state_mismatch', CLEAR]);
+    } finally { vi.useRealTimers(); }
+    expect(t.exchanges()).toBe(0);
+  });
+
+  test('a form-post callback connects from its form; one posted as JSON is a mismatch', async () => {
+    const t = oauthApp([shipbob]);
+    const { back, cookie } = await begin(t, 'shipbob');
+    const [path = '', query = ''] = back.split('?');
+    const json = await t.send('POST', path, { origin: null, cookie, body: Object.fromEntries(new URLSearchParams(query)) });
+    expect(json.headers.get('location')).toBe('/settings?error=state_mismatch');
+    const done = await t.send('POST', path, { origin: null, cookie, body: query, type: 'application/x-www-form-urlencoded' });
+    expect([done.headers.get('location')?.startsWith('/settings?connected='), done.headers.get('set-cookie'), t.exchanges()])
+      .toEqual([true, `${COOKIE}=; Max-Age=0; Secure; HttpOnly; Path=/; SameSite=None`, 1]);
+  });
+
+  test('returnTo, redirect_uri, host and next in a request are ignored, and so is the request\'s own host', async () => {
+    const t = oauthApp();
+    const smuggled = 'returnTo=%2F%2Fevil.test&redirect_uri=https%3A%2F%2Fevil.test%2Fcb&host=evil.test&next=%2F%2Fevil.test';
+    const start = await t.send('POST', `/connect/linear?${smuggled}`, { body: smuggled, type: 'application/x-www-form-urlencoded' });
+    const forged = await t.app.handler(new Request(`https://evil.test/api/integrations/connect/linear?${smuggled}`,
+      { method: 'POST', headers: { origin: ORIGIN, 'x-kit-owner': 'tenant-a:alice' } }));
+    for (const answer of [start, forged]) expect(new URL(answer.headers.get('location') ?? '').searchParams.get('redirect_uri')).toBe(`${BASE}/callback/linear`);
+    const { back, cookie } = await begin(t);
+    expect((await t.send('GET', `${back}&${smuggled}`, { origin: null, cookie })).headers.get('location')).toMatch(/^\/settings\?connected=[\w-]+$/u);
+  });
+
+  test('a code the provider refuses lands on error=rejected, keeping nothing; a store failing during the save is thrown', async () => {
+    const t = oauthApp();
+    const begun = await begin(t);
+    const refused = await t.send('GET', begun.back.replace('code=kit-code', 'code=kit-wrong'), { origin: null, cookie: begun.cookie });
+    expect([refused.headers.get('location'), await t.rows()]).toEqual(['/settings?error=rejected', 0]);
+    const other = oauthApp();
+    const again = await begin(other);
+    vi.spyOn(other.store.connections, 'insert').mockRejectedValue(new Error('store down'));
+    await expect(other.send('GET', again.back, { origin: null, cookie: again.cookie })).rejects.toThrow('store down');
   });
 });
 

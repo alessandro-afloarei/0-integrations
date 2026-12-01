@@ -1,11 +1,11 @@
 import { signInWith, type Entry } from './catalogue.js';
 import { client, type Client } from './client.js';
-import { finishConnect, type Connected } from './connect.js';
+import { finishConnect, startConnect, type Connected } from './connect.js';
 import { accessToken, lockFrom, readSecret, type Keys } from './credentials.js';
-import { ProviderHttpError, SecretUnavailable } from './errors.js';
+import { GrantRevoked, ProviderHttpError, SecretUnavailable } from './errors.js';
 import { readCappedBody } from './http-response.js';
 import { refreshGrant, revokeGrant, tokenSource, type Grant, type OAuthClient } from './oauth.js';
-import { createVault, type ConnectionStore, type KeySource } from './vault.js';
+import { createVault, type ConnectionStore, type KeySource, type Sealed } from './vault.js';
 
 /** The person a request or a job acts for, as the app's own sign-in knows them. */
 export type Owner = { tenantId: string; ownerId: string };
@@ -36,12 +36,16 @@ export type Integrations = {
 
 const MAX_BODY_BYTES = 1024 * 1024;
 const LOOPBACK = ['127.0.0.1', 'localhost', '[::1]'];
+/** A connect in flight, sealed under its starter's tenant as `connect:<state>`. */
+type Pending = { provider: string; ownerId: string; codeVerifier: string | undefined; values: Record<string, string> };
 
 const answer = (status: number, body?: unknown, headers: Record<string, string> = {}) => new Response(
   body === undefined ? null : JSON.stringify(body),
   { status, headers: { 'cache-control': 'no-store', ...body !== undefined && { 'content-type': 'application/json' }, ...headers } });
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
 const decoded = (segment: string) => { try { return decodeURIComponent(segment); } catch { return null; } };
+/** An entry whose provider posts its callback as a form, which a `SameSite=Lax` cookie does not reach. */
+const formPost = ({ auth: [auth] }: Entry) => auth.kind === 'oauth2' && auth.authorizeParams?.response_mode === 'form_post';
 
 /** An error as its status and its code alone, never a provider body or a secret: a provider error by its code, the
  * library's `TypeError` by its message (a code); any other error is thrown, for the app's own error handling. */
@@ -65,6 +69,13 @@ export function integrations(config: IntegrationsConfig): Integrations {
     || !(base.protocol === 'https:' || (base.protocol === 'http:' && LOOPBACK.includes(base.hostname)))) throw new TypeError('base_url_invalid');
   const { origin } = base;
   if (!returnTo.startsWith('/') || new URL(returnTo, origin).origin !== origin) throw new TypeError('return_to_invalid');
+  // The state cookie: `__Host-` behind https, so no sibling host can set one of that name; a form post's crosses sites.
+  const secure = base.protocol === 'https:';
+  const cookieName = secure ? '__Host-integrations-connect' : 'integrations-connect';
+  const cookie = (entry: Entry, state: string) => `${cookieName}=${state}; ${state ? '' : 'Max-Age=0; '}${secure || formPost(entry) ? 'Secure; ' : ''}`
+    + `HttpOnly; Path=/; SameSite=${formPost(entry) ? 'None' : 'Lax'}`;
+  /** The one redirect URI per entry: the start, the exchange and a refresh that repeats it send this. */
+  const redirectUri = (id: string) => `${baseUrl}/callback/${id}`;
   const { oauth, appKeys } = structuredClone({ oauth: clients, appKeys: givenKeys }); // checked as kept: own values alone
   const byId = new Map<string, Entry>();
   for (const entry of entries) {
@@ -99,8 +110,55 @@ export function integrations(config: IntegrationsConfig): Integrations {
     return save(owner, entry, done, false);
   }
 
+  /** An OAuth 2 start: the connect in flight sealed, kept ten minutes under a random state, the state bound to this browser. */
+  async function start(owner: Owner, entry: Entry): Promise<Response> {
+    const state = btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(32)))).replace(/\+/gu, '-').replace(/\//gu, '_').replace(/=+$/u, '');
+    const begun = await startConnect(entry, { clientId: clientOf(entry.id).clientId, redirectUri: redirectUri(entry.id), state,
+      values: oauth[entry.id]?.values ?? {} }) as { url: string; codeVerifier?: string; values: Record<string, string> };
+    const sealed = await vault.seal(owner.tenantId, `connect:${state}`,
+      { provider: entry.id, ownerId: owner.ownerId, codeVerifier: begun.codeVerifier, values: begun.values } satisfies Pending);
+    await keys.add(`connect:${state}`, JSON.stringify({ tenantId: owner.tenantId, sealed }), 600);
+    return answer(303, undefined, { location: begun.url, 'set-cookie': cookie(entry, state) });
+  }
+
+  /** The provider's redirect back. The state is taken first; then the entry, the cookie and the session are checked, and
+   * only then is the code exchanged. Every outcome lands on `returnTo` with the cookie cleared. */
+  async function callback(request: Request, entry: Entry): Promise<Response> {
+    // A form post's parameters are its body's (any other body reads as no state); every other callback's, its query's.
+    const params = request.method === 'POST' && formPost(entry)
+      ? new URLSearchParams(new TextDecoder().decode(await readCappedBody(request, MAX_BODY_BYTES) ?? new Uint8Array()))
+      : new URL(request.url).searchParams;
+    const state = params.get('state') ?? '';
+    const kept = state === '' ? null : await keys.take(`connect:${state}`); // taken first: every outcome spends it
+    let pending: (Pending & { tenantId: string }) | null = null;
+    try {
+      const { tenantId, sealed } = JSON.parse(kept ?? '{}') as Partial<{ tenantId: string; sealed: Sealed }>;
+      if (tenantId !== undefined && sealed !== undefined) pending = { ...await vault.open(tenantId, `connect:${state}`, sealed) as Pending, tenantId };
+    } catch (error) { if (!(error instanceof SyntaxError || error instanceof SecretUnavailable)) throw error; }
+    const land = (outcome: 'connected' | 'error', value: string) => {
+      const to = new URL(returnTo, origin);
+      to.searchParams.set(outcome, value);
+      return answer(303, undefined, { location: to.href.slice(origin.length), 'set-cookie': cookie(entry, '') });
+    };
+    if (pending?.provider !== entry.id || !request.headers.get('cookie')?.split(/;\s*/u).includes(`${cookieName}=${state}`)) return land('error', 'state_mismatch');
+    const owner = { tenantId: pending.tenantId, ownerId: pending.ownerId };
+    const session = await user(request); // none on a form post's cross-site request: the cookie and the state bind it
+    if (session && (session.tenantId !== owner.tenantId || session.ownerId !== owner.ownerId)) return land('error', 'user_mismatch');
+    const code = params.get('code');
+    if (!code) return land('error', 'denied'); // the provider's refusal: its text is never repeated
+    try {
+      const done = await finishConnect(entry, { client: clientOf(entry.id), code, redirectUri: redirectUri(entry.id), codeVerifier: pending.codeVerifier,
+        values: pending.values, callback: params, onRevokeFailed, ...options(entry.id) });
+      return land('connected', await save(owner, entry, done));
+    } catch (error) {
+      if (error instanceof GrantRevoked) return land('error', 'rejected'); // the code refused
+      if (error instanceof ProviderHttpError) return land('error', error.code);
+      throw error;
+    }
+  }
+
   async function connect(request: Request, owner: Owner, entry: Entry): Promise<Response> {
-    if (entry.auth[0].kind === 'oauth2') return answer(404, { error: 'route_unknown' });
+    if (entry.auth[0].kind === 'oauth2') return start(owner, entry).catch(errorResponse);
     const raw = await readCappedBody(request, MAX_BODY_BYTES);
     if (raw === null) return answer(413, { error: 'body_too_large' });
     let body: unknown;
@@ -123,10 +181,8 @@ export function integrations(config: IntegrationsConfig): Integrations {
     const { values } = row;
     if (row.kind === 'oauth2') {
       const app = clientOf(entry.id);
-      // The redirect URI the start and the exchange sent, for an entry whose refresh repeats it.
-      const redirectUri = `${baseUrl}/callback/${entry.id}`;
       const token = (rejected?: string) => accessToken({ ...secrets, provider, withLock, rejected,
-        refresh: refreshToken => refreshGrant(provider, app, refreshToken, { values, redirectUri, ...fetch && { fetch } }) });
+        refresh: refreshToken => refreshGrant(provider, app, refreshToken, { values, redirectUri: redirectUri(entry.id), ...fetch && { fetch } }) });
       return client(provider, { token, values, clientId: app.clientId, ...options(entry.id) }) as unknown as Client<E>;
     }
     // A token sign-in's secret is opened once, here; a key's on each call, its first secret field by name.
@@ -166,11 +222,14 @@ export function integrations(config: IntegrationsConfig): Integrations {
     const route = segments.includes(null) || rest.length > 0 ? undefined
       : method === 'GET' && id === undefined && (area === 'providers' || area === 'connections') ? area
       : method === 'POST' && area === 'connect' && id !== undefined ? 'connect'
+      : (method === 'GET' || method === 'POST') && area === 'callback' && id !== undefined ? 'callback'
       : method === 'DELETE' && area === 'connections' && id !== undefined ? 'disconnect' : undefined;
     if (route === undefined) return answer(404, { error: 'route_unknown' });
+    const entry = byId.get(id ?? '');
+    // From the provider: no Origin, and the session is the callback's to read.
+    if (route === 'callback') return entry?.auth[0].kind === 'oauth2' ? callback(request, entry) : answer(404, { error: 'provider_unknown' });
     // A change is acted on only from the app's own page, checked before anything else is read.
     if ((route === 'connect' || route === 'disconnect') && request.headers.get('origin') !== origin) return answer(403, { error: 'origin_refused' });
-    const entry = route === 'connect' ? byId.get(id ?? '') : undefined;
     // A key connect takes JSON alone, which no other site's form can send.
     if (route === 'connect' && entry?.auth[0].kind !== 'oauth2'
       && request.headers.get('content-type')?.split(';')[0]?.trim().toLowerCase() !== 'application/json') return answer(415, { error: 'json_required' });
