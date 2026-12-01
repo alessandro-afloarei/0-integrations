@@ -37,8 +37,9 @@ export const flodesk = defineProvider({
       params: { id_or_email: { in: 'path', type: 'string', required: true, description: 'The subscriber\'s id or email address.' } },
       result: subscriber },
     // Creates a subscriber, or updates the one with that id or email. It sends nothing: `double_optin` stays false
-    // (true emails a request to confirm), and no segment is added. It never subscribes again a person who
-    // unsubscribed: Flodesk does so only for an opt-in timestamp newer than the one on file, and this write sends none
+    // (true emails a request to confirm; a call that leaves it out relies on Flodesk's stated default of false, and
+    // `true` cannot be passed), and no segment is added. It never subscribes again a person who unsubscribed: Flodesk
+    // does so only for an opt-in timestamp newer than the one on file, and this write sends none
     // (https://help.flodesk.com/en/articles/11348673).
     'subscribers.create': { docs: `${ref}/subscriber/operation/createOrUpdateSubscriber`, method: 'POST', path: '/subscribers',
       kind: 'write', anyOf: [['email'], ['id']],
