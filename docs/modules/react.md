@@ -49,10 +49,11 @@ So `[data-slot="provider-form"][data-state="refused"]` in CSS, or `data-[state=r
 refused form; `[data-provider="linear"]` adds Linear's own icon. A form is a `<form>` holding a `<fieldset>` named by the
 provider, a `<label>` for each control, a `<select>` for a field with choices (an empty first option when it has no
 default, so a required one is chosen) and a password field for a secret; a key or token form ends with its message line.
-The connections hold a `<ul>` of rows, or one line while they load, fail or are empty: plain elements, reached through
-the part that holds them (`[data-slot="connections"] > ul`). Lists that cannot be read again after a connect or a
-disconnect stay as shown, the forms with them, the connection just made listed all the same, and an alert line says why;
-it stays the same line while rows come and go, so it is announced once.
+The connections hold a `<ul>` of rows, or one line while they load or are empty, and once read an alert line, empty
+until a read fails: plain elements, reached through the part that holds them (`[data-slot="connections"] > ul`,
+`[data-slot="connections"] > [role="alert"]:empty`). Lists that cannot be read again after a connect or a disconnect
+stay as shown, the forms with them, the connection just made listed all the same, and the alert line says why; it is
+the same live region from the first read on, so the words come into a region already on the page, once.
 
 ## Words
 
@@ -143,11 +144,12 @@ while a reconnect leaves its row as it was and a connection disconnected meanwhi
 that a refusal marks and focuses its field, or the message when it names none; that a failed request leaves the form
 usable; that an OAuth 2 form's submit is left to the browser, sent urlencoded (no `enctype`); that a read answering
 late changes nothing, under `StrictMode` too, where the first mount's read answers after the second's; that lists
-which cannot be read again stay as shown with one alert line, kept as the last row goes and taken away by a read that
-succeeds; that a connect answered once the screen is gone reads nothing more; that a landing is shown once, focused,
-and taken out of the URL, under `StrictMode` too; and that a disconnect confirms, cancels with Keep or Escape back to
-its button, sends one DELETE however often the confirm button is pressed, keeps that button `aria-disabled` rather
-than `disabled` while it runs, ignores Escape then, and leaves focus on the list or the row's button, never on nothing.
+which cannot be read again stay as shown with one alert line, drawn empty once the lists are read, filled by the
+failure, kept as the last row goes and emptied by a read that succeeds, the same node throughout; that a connect
+answered once the screen is gone reads nothing more; that a landing is shown once, focused, and taken out of the URL,
+under `StrictMode` too; and that a disconnect confirms, cancels with Keep or Escape back to its button, sends one
+DELETE however often the confirm button is pressed, keeps that button `aria-disabled` rather than `disabled` while it
+runs, ignores Escape then, and leaves focus on the list or the row's button, never on nothing.
 
 Only a real browser shows the rest: whether a password manager leaves the secret fields alone; what a screen reader
 announces, and in what order; and where focus goes when a control becomes disabled. By the HTML standard, a focused

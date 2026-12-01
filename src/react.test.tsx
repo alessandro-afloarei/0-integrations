@@ -195,6 +195,9 @@ describe('ConnectionList', () => {
       [['div', 'failed', undefined, ''], ['p', undefined, 'alert', 'Your session ended. Sign in again.']],
       [['div', 'empty', undefined, ''], ['p', undefined, 'status', 'Nothing is connected yet.']]]);
     expect(elements(list(connections, 'failed')).map(({ text }) => text)).toEqual(['', wordsFor('unknown')]);
+    // Once read, the list's alert line is drawn empty, so a failure later fills a live region already there.
+    const alerts = (html: string) => elements(html).filter(({ attrs }) => attrs.role === 'alert').map(({ tag, text }) => [tag, text]);
+    expect([alerts(list(connections, 'loading')), alerts(list(connections)), alerts(list([]))]).toEqual([[], [['p', '']], [['p', '']]]);
   });
 });
 

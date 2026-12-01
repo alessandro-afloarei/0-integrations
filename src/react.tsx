@@ -161,8 +161,8 @@ export function ConnectionList({ state, className }: { state: Pick<Integrations,
         ? <ul>{state.connections.map((connection, index) => <Connection key={connection.id} state={state} connection={connection}
           name={placed[index] ?? connection.provider} onGone={() => own.current?.focus()} />)}</ul>
         : shown !== 'failed' && <p role="status">{say(state.words, line[shown])}</p>}
-      {/* The failure's one line, kept in its place as the rows come and go, so it is not announced again. */}
-      {(shown === 'failed' || state.error !== undefined) && <p role="alert">{say(state.words, state.error ?? 'unknown')}</p>}
+      {/* The failure's one live line, there and empty once the lists are read, so a failure is announced, and once only. */}
+      {state.status !== 'loading' && <p role="alert">{(shown === 'failed' || state.error !== undefined) && say(state.words, state.error ?? 'unknown')}</p>}
     </div>
   );
 }

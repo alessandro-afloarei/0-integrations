@@ -98,7 +98,8 @@ const press = (button: El) => settle(() => { button.click(); });
 const focused = () => document.activeElement;
 /** The rows' names, as the list shows them. */
 const rowNames = () => all('[data-slot="connection"]').map(row => text(row).split('Disconnect')[0]);
-const listAlert = () => container.querySelector('[data-slot="connections"] [role="alert"]');
+/** The list's own alert line, not a row's. */
+const listAlert = () => container.querySelector('[data-slot="connections"] > [role="alert"]');
 const stateOf = (element: El) => element.getAttribute('data-state');
 
 beforeEach(() => {
@@ -290,7 +291,7 @@ describe('the lists', () => {
       await take('POST', '/connect/kit').answer(201, { connection: 'c2', account: beta.account });
       expect(rowNames()).toEqual(rows);
       await answerLists([key, oauth], [...listed, beta]);
-      expect([rowNames(), listAlert()]).toEqual([rows, null]);
+      expect([rowNames(), listAlert() && text(listAlert() as El)]).toEqual([rows, '']);
     });
 
   test('a reconnect of a listed connection whose lists cannot be read again leaves its row where it was, with the name it had', async () => {
@@ -342,7 +343,25 @@ describe('the lists', () => {
     await typeAndConnect('acme', 'k-2');
     await take('POST', '/connect/kit').answer(201, { connection: 'c2', account: beta.account });
     await answerLists([key, oauth], [acme, { ...beta, account: { id: 'a2', name: 'Beta Inc' } }]);
-    expect([rowNames(), listAlert()]).toEqual([['Kit · Acme', 'Kit · Beta Inc'], null]);
+    expect([rowNames(), listAlert() && text(listAlert() as El)]).toEqual([['Kit · Acme', 'Kit · Beta Inc'], '']);
+  });
+
+  test('the list’s alert line is there, empty, once the lists are read, so a failure fills it and a read that succeeds empties it, one node throughout', async () => {
+    await render(<Connect base={BASE} />);
+    expect(listAlert()).toBe(null);
+    await answerLists([key, oauth], [acme]);
+    const alert = listAlert();
+    expect(alert && [text(alert), alert.getAttribute('role')]).toEqual(['', 'alert']);
+    await typeAndConnect();
+    await take('POST', '/connect/kit').answer(201, { connection: 'c2', account: beta.account });
+    await take('GET', '/providers').answer(200, [key, oauth]);
+    await take('GET', '/connections').fail();
+    expect([listAlert(), alert && text(alert)]).toEqual([alert, wordsFor('network_failed')]);
+    await press(buttonNamed('Disconnect Kit · Beta'));
+    await press(buttonNamed('Disconnect Kit · Beta'));
+    await take('DELETE', '/connections/c2').answer(204);
+    await answerLists([key, oauth], [acme]);
+    expect([listAlert(), alert && text(alert), all('[data-slot="connections"] > [role="alert"]').length]).toEqual([alert, '', 1]);
   });
 
   test('a connect answered once the screen is gone reads the lists no more', async () => {
