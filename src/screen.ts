@@ -11,13 +11,14 @@ const OWN = ['connected', 'error', 'provider', 'field'] as const;
 export type Landing = Partial<Record<typeof OWN[number], string>>;
 const isText = (value: unknown) => typeof value === 'string';
 
-/** One request to the handler: its JSON (null for no body), or its refusal; never a throw. */
-async function ask<T>(url: string, init: RequestInit, fetch: typeof globalThis.fetch): Promise<T | Refused> {
+/** One request to the handler, never following a redirect: its JSON when `done` says it is the function's success (a
+ * 204's is null), else its refusal; never a throw. */
+async function ask<T>(url: string, init: RequestInit, fetch: typeof globalThis.fetch, done: (body: unknown, status: number) => boolean): Promise<T | Refused> {
   let answer: Response;
-  try { answer = await fetch(url, init); } catch { return { error: 'network_failed' }; }
-  const body = answer.status === 204 ? null : await answer.json().catch(() => undefined) as Record<string, unknown> | null | undefined;
-  if (answer.ok && body !== undefined) return body as T;
-  const { error, field } = body ?? {};
+  try { answer = await fetch(url, { ...init, redirect: 'manual' }); } catch { return { error: 'network_failed' }; }
+  const body: unknown = answer.status === 204 ? null : await answer.json().catch(() => undefined);
+  if (answer.ok) return done(body, answer.status) ? body as T : { error: 'answer_invalid' };
+  const { error, field } = (answer.status >= 400 ? body ?? {} : {}) as Record<string, unknown>;
   return isText(error) ? { error, ...isText(field) && { field } } : { error: 'answer_invalid' };
 }
 
@@ -25,10 +26,10 @@ async function ask<T>(url: string, init: RequestInit, fetch: typeof globalThis.f
 export const connectPath = (base: string, provider: Pick<ListedProvider, 'id'>) => `${base}/connect/${encodeURIComponent(provider.id)}`;
 
 /** The providers the app offers, in its config's order. */
-export const listProviders = (base: string, fetch = globalThis.fetch) => ask<ListedProvider[]>(`${base}/providers`, {}, fetch);
+export const listProviders = (base: string, fetch = globalThis.fetch) => ask<ListedProvider[]>(`${base}/providers`, {}, fetch, Array.isArray);
 
 /** The person's connections, oldest first. */
-export const listConnections = (base: string, fetch = globalThis.fetch) => ask<ListedConnection[]>(`${base}/connections`, {}, fetch);
+export const listConnections = (base: string, fetch = globalThis.fetch) => ask<ListedConnection[]>(`${base}/connections`, {}, fetch, Array.isArray);
 
 /** A key or token connect from a form's values by field name: each listed field's value sent as a secret or a plain value
  * by its own mark, any other name left out. */
@@ -36,12 +37,13 @@ export function connectKey(base: string, provider: ListedProvider, data: Readonl
   const part = (secret: boolean) => Object.fromEntries(provider.fields.filter(field => (field.secret === true) === secret && Object.hasOwn(data, field.name))
     .map(({ name }) => [name, data[name]]));
   return ask<{ connection: string; account: ListedConnection['account'] }>(connectPath(base, provider),
-    { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ secret: part(true), values: part(false) }) }, fetch);
+    { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ secret: part(true), values: part(false) }) }, fetch,
+    body => isText((body as { connection?: unknown } | null | undefined)?.connection));
 }
 
 /** Deletes a connection, revoking its grant where the entry declares a revoke. */
 export async function disconnect(base: string, id: string, fetch = globalThis.fetch): Promise<{ gone: true } | Refused> {
-  const done = await ask<null>(`${base}/connections/${encodeURIComponent(id)}`, { method: 'DELETE' }, fetch);
+  const done = await ask<null>(`${base}/connections/${encodeURIComponent(id)}`, { method: 'DELETE' }, fetch, (_, status) => status === 204);
   return done ?? { gone: true };
 }
 

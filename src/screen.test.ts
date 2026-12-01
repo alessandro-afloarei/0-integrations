@@ -5,12 +5,14 @@ import { catalogueEntries } from './kit.test-support.js';
 import { connectKey, connectPath, controlOf, disconnect, listConnections, listProviders, readLanding, WORDS, wordsFor, type ListedProvider } from './screen.js';
 
 const BASE = '/api/integrations';
-/** A fetch that answers once as given, or throws for `'down'`, keeping what it was asked. */
-function stub(status: number | 'down', body?: unknown) {
+/** A fetch that answers once as given (a status and a body, or a whole answer), or throws for `'down'`, keeping what
+ * it was asked. */
+function stub(status: number | 'down' | (() => Response), body?: unknown) {
   const asked: { url: string; init: RequestInit }[] = [];
   const fetch: typeof globalThis.fetch = (url, init = {}) => {
     asked.push({ url: url as string, init }); // the screen sends a URL's text
     if (status === 'down') return Promise.reject(new TypeError('Failed to fetch'));
+    if (typeof status === 'function') return Promise.resolve(status());
     return Promise.resolve(new Response(body === undefined ? null : typeof body === 'string' ? body : JSON.stringify(body), { status }));
   };
   return { fetch, asked };
@@ -18,7 +20,7 @@ function stub(status: number | 'down', body?: unknown) {
 const provider = (fields: readonly Field[], id = 'kit'): ListedProvider => ({ id, name: 'Kit', categories: [], kind: 'key', fields });
 
 /** Every way the handler, or no handler, can answer a request that is refused: each to what the screen answers. */
-const REFUSALS: [string, number | 'down', unknown, unknown][] = [
+const REFUSALS: [string, Parameters<typeof stub>[0], unknown, unknown][] = [
   ['a field named', 400, { error: 'connect_field_required', field: 'apiKey' }, { error: 'connect_field_required', field: 'apiKey' }],
   ['a code alone', 400, { error: 'base_value_invalid' }, { error: 'base_value_invalid' }],
   ['the key refused', 401, { error: 'rejected' }, { error: 'rejected' }],
@@ -34,16 +36,28 @@ const REFUSALS: [string, number | 'down', unknown, unknown][] = [
   ['a 500 with no body', 500, undefined, { error: 'answer_invalid' }],
   ['JSON with no code', 500, { message: 'kit' }, { error: 'answer_invalid' }],
   ['a network failure', 'down', undefined, { error: 'network_failed' }],
+  // A redirect is never followed, so a body holding a secret is never sent on: a browser's opaque redirect (status 0, no
+  // body) and a server's own alike, whatever its body says.
+  ['a browser\'s opaque redirect', () => Response.error(), undefined, { error: 'answer_invalid' }],
+  ['a 307', () => new Response(JSON.stringify({ error: 'rejected' }), { status: 307, headers: { location: 'https://evil.test/' } }), undefined, { error: 'answer_invalid' }],
+  ['a 308', () => new Response(null, { status: 308, headers: { location: '/login' } }), undefined, { error: 'answer_invalid' }],
 ];
+/** A 2xx that is no success of the function's own shape: answered as no answer of the handler's. */
+const NOT_SUCCESSES: [string, unknown][] = [['null', null], ['a string', '"ok"'], ['true', true], ['a number', 1], ['no body', undefined],
+  ['an object with a code', { error: 'denied' }]];
+const invalid = { error: 'answer_invalid' };
 
 describe.each([['listProviders', listProviders, 'providers'], ['listConnections', listConnections, 'connections']] as const)('%s', (_name, list, path) => {
   test('reads the list by GET', async () => {
     const { fetch, asked } = stub(200, [{ id: 'kit' }]);
     expect(await list(BASE, fetch)).toEqual([{ id: 'kit' }]);
-    expect(asked).toEqual([{ url: `${BASE}/${path}`, init: {} }]);
+    expect(asked).toEqual([{ url: `${BASE}/${path}`, init: { redirect: 'manual' } }]);
   });
   test.each(REFUSALS)('answers %s as its refusal, never a throw', async (_case, status, body, expected) => {
     expect(await list(BASE, stub(status, body).fetch)).toEqual(expected);
+  });
+  test.each([...NOT_SUCCESSES, ['an object where a list is due', { user: null }]])('answers a 200 of %s as no list', async (_case, body) => {
+    expect(await list(BASE, stub(200, body).fetch)).toEqual(invalid);
   });
 });
 
@@ -71,6 +85,15 @@ describe('connectKey', () => {
   test.each(REFUSALS)('answers %s as its refusal, never a throw', async (_case, status, body, expected) => {
     expect(await connectKey(BASE, provider([secret]), { apiKey: 'k' }, stub(status, body).fetch)).toEqual(expected);
   });
+  test.each([...NOT_SUCCESSES, ['an object of another shape', { ok: true }], ['a connection that is no text', { connection: 7, account: null }],
+    ['a list where an object is due', [{ connection: 'c1', account: null }]]])('answers a 201 of %s as no connect', async (_case, body) => {
+    expect(await connectKey(BASE, provider([secret]), { apiKey: 'k' }, stub(201, body).fetch)).toEqual(invalid);
+  });
+  test('never follows a redirect', async () => {
+    const { fetch, asked } = stub(201, { connection: 'c1', account: null });
+    await connectKey(BASE, provider([secret]), { apiKey: 'k' }, fetch);
+    expect(asked.map(({ init }) => init.redirect)).toEqual(['manual']);
+  });
   test("posts to the entry's own path, its id encoded", () => {
     expect(connectPath('https://app.test/x', provider([], 'a/b c'))).toBe('https://app.test/x/connect/a%2Fb%20c');
   });
@@ -80,7 +103,10 @@ describe('disconnect', () => {
   test('answers a 204 as gone, by DELETE on the connection', async () => {
     const { fetch, asked } = stub(204);
     expect(await disconnect(BASE, 'c 1', fetch)).toEqual({ gone: true });
-    expect(asked).toEqual([{ url: `${BASE}/connections/c%201`, init: { method: 'DELETE' } }]);
+    expect(asked).toEqual([{ url: `${BASE}/connections/c%201`, init: { method: 'DELETE', redirect: 'manual' } }]);
+  });
+  test.each([...NOT_SUCCESSES, ['an object', { redirect: '/login' }], ['an empty object', {}], ['a list', []]])('answers a 200 of %s as not gone', async (_case, body) => {
+    expect(await disconnect(BASE, 'c1', stub(200, body).fetch)).toEqual(invalid);
   });
   test.each([...REFUSALS, ['a connection already gone', 404, { error: 'connection_unknown' }, { error: 'connection_unknown' }]] as const)(
     'answers %s as its refusal, never a throw', async (_case, status, body, expected) => {
