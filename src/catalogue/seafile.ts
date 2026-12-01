@@ -1,8 +1,8 @@
 import { defineProvider } from '../catalogue.js';
 
 /** Seafile on the person's own server: their email and password ask for an account token, which reaches every library
- * the account can, shared and group ones too. Downloads and uploads go through links the server answers, and are not
- * declared. The answers' `avatar_url` and `creator_avatar_url` are left out. Not for SeafilePlus Cloud or an account
+ * the account can, shared and group ones too. An upload goes through a link the server answers, and is not declared.
+ * The answers' `avatar_url` and `creator_avatar_url` are left out. Not for SeafilePlus Cloud or an account
  * with two-factor authentication. */
 const ref = 'https://seafile-api.readme.io/reference/';
 const repo = { repo_id: { in: 'path', type: 'string', required: true, description: "The library's id." } } as const;
@@ -15,7 +15,8 @@ export const seafile = defineProvider({
   // keeps the password with the app, to ask for a new token. An account with two-factor authentication cannot connect:
   // the one-time code, "only needed if 2FA is activated for your account", cannot be asked for each new token.
   fields: [{ name: 'server', title: 'Seafile server', help: 'The host name of your own Seafile server, version 11.0 or later, such as seafile.example.com, without https://. If it is available on a non-standard port, add the port it answers HTTPS on (seafile.example.com:8443). The server must answer on HTTPS with a publicly trusted certificate: Seahub on 8000 or the file server on 8082 reached directly (plain HTTP, with no proxy in front), any other server on plain HTTP, or one with a self-signed certificate cannot connect. Not for a SeafilePlus Cloud account, or an account with two-factor authentication.' },
-    { name: 'username', title: 'Email' }, { name: 'password', title: 'Password', secret: true }],
+    { name: 'username', title: 'Email' }, { name: 'password', title: 'Password', secret: true,
+      help: 'With it the app acts as your account in every library your account reaches, and can read your files\' contents.' }],
   // https://seafile-api.readme.io/reference/post_api2-auth-token
   auth: [{ kind: 'token', request: { url: 'https://{server}/api2/auth-token/', json: true, token: 'token',
     body: { username: '{username}', password: '{password}' } } }],
@@ -51,6 +52,11 @@ export const seafile = defineProvider({
     // type.
     'usage.get': { docs: `${ref}get_api2-account-info`, path: '/api2/account/info/',
       result: { 'space_usage?': 'string' } },
+    // The answer is the link itself, a JSON string ("Return a download link for this file"), in the sample on the
+    // server under `/seafhttp/`. It is fetched bare and never handed over: no page says whether it needs the account
+    // token. `reuse`, to open the link "more than once in one hour", is never sent.
+    'files.download': { docs: `${ref}get_api2-repos-repo-id-file`, path: '/api2/repos/{repo_id}/file/', result: 'bytes', link: true,
+      params: { ...repo, p: { in: 'query', type: 'string', required: true, description: "The file's path, such as /docs/a.pdf." } } },
     // Adds a folder, never replacing one: "Newly created directory will be renamed if the name is duplicated."
     'folders.create': { docs: `${ref}post_api2-repos-repo-id-dir`, method: 'POST', kind: 'write', path: '/api2/repos/{repo_id}/dir/',
       multipart: true, params: { ...repo, p: { in: 'query', type: 'string', required: true, description: "The new folder's path, never `/`." },

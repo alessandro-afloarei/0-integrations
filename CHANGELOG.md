@@ -4,6 +4,15 @@
 
 Nothing here is released yet.
 
+- New: `link` on a download: the engine reads the file's link from the answer and fetches it bare; the link never
+  reaches the app. Bynder downloads an asset.
+- Seafile and Frame.io download a file (`files.download`).
+- Breaking: an error an app's own `fetch` throws is passed on only where the engine made it (the address guard's
+  refusal, `invalid_response`), and on a call an error of the HTTP dependency's own type (ky's `HTTPError`) is still read
+  as the provider's answer; anything else is `unavailable` with no message or cause, so no request header reaches an
+  app's logs. An app that caught its own `fetch`'s error through a client, by its message or its type, now gets
+  `unavailable`, or `redirect_host_answered` on a hop away, and reads its error inside its `fetch`, where it throws
+  it. Through a client, the test kit's `fakeFetch` "no route" error now reads `unavailable` too.
 - New entries: 13 providers, each with the operations of its category's template the engine can say (what waits is
   in the waiting list): hr (certn, hibob, lattice, oysterhr, teachable, thinkific), finance (mercury, wise), crm (keap),
   marketing (encharge, flodesk), code (netlify) and analytics (metabasekey). Every entry is `declared`. Each signs in
@@ -73,6 +82,12 @@ Nothing here is released yet.
   names none.
 - Fixed: a walk's next link the URL parser refuses is `invalid_response` (`next_link_foreign`); in a long-running
   process the released version could throw a raw `TypeError` that named the link.
+- Fixed: a download's `Location` the URL parser refuses is the redirect answer it is, never followed; in a long-running
+  process the released version could throw a raw `TypeError` that named the `Location`.
+- Fixed: a redirect is followed as same-origin only on the request's own scheme too: a `Location` such as
+  `blob:https://api.example.com/x` shares that host's origin, and the released version followed it carrying the
+  credential (such an address reaches no host); it is now handed back on a call, as any redirect not followed, and
+  `redirect_refused` on a download.
 - New entries: 18 providers, each with the operations of its category's template the engine can say (what waits is
   in the waiting list): sales (smartlead, snovio, woodpecker), crm (streak), mail (mailgun, sparkpost), calendar
   (cronofy, oncehub), meetings (gong, grain, jiminny, tldv), support (drift, gladly, kustomer, userlike), docs

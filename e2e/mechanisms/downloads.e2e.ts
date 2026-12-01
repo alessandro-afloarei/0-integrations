@@ -98,6 +98,48 @@ test('a signed download answered 503, then 302 to another origin: the retry is s
     { url: 'https://files.other.test/q3.bin?sig=s', date: undefined, signed: false, signing: [] }]);
 });
 
+// A linked download: the provider's JSON answer names the file's link, which the engine fetches bare. Two servers: the
+// provider's, and the link's own, which records what reaches it on the wire.
+const linked = defineProvider({ id: 'linked', name: 'Linked', fields: [{ name: 'apiKey', title: 'API key', secret: true }], auth: [{ kind: 'key', send: { query: { api_key: '{apiKey}' } } }],
+  http: { baseUrl: base, headers: { 'x-entry': 'e' } },
+  operations: { 'assets.download': { path: '/media/{id}/download', result: 'bytes', link: 's3_file', params: { id: { in: 'path', type: 'string', required: true } } } } });
+const LINKS = 'https://files.links.test';
+/** The app's fetch: the link's origin to its own server, everything else to the provider's. */
+const twoServers = (files: World): typeof globalThis.fetch => (input, init) =>
+  (new URL(input instanceof Request ? input.url : String(input)).origin === LINKS ? files.fetch : world.fetch)(input, init);
+/** What the platform's fetch adds to any request: nothing of the entry's, the app's or the call's. */
+const PLATFORM = ['accept', 'accept-encoding', 'accept-language', 'sec-fetch-mode', 'user-agent'];
+
+test("a linked download: the link's own server sees one bodiless GET with no credential and no header of the entry, the app or the call, and the app reads the bytes as they stream, its url empty", async () => {
+  const files = await openWorld();
+  try {
+    const slowly = held();
+    world.serve([{ url: `${base}/media/a1/download`, respond: () => Response.json({ s3_file: `${LINKS}/f.bin?sig=1`, disclaimer: 'kit' }) }]);
+    files.script(() => true, slowly.answer);
+    const answer = await client(linked, { token: 's3cr3t-Key', fetch: twoServers(files), headers: { cookie: 's=1' } }).assets.download({ id: 'a1' });
+    // Handed over before its last chunk was written: the bytes stream to the app, never read by the engine first.
+    const reading = answer.arrayBuffer();
+    slowly.release();
+    expect({ length: (await reading).byteLength, url: answer.url }).toEqual({ length: 5 * 1024, url: '' });
+    expect(world.seen.map(call => [call.url, call.headers['x-entry'], call.headers.cookie])).toEqual([[`${base}/media/a1/download?api_key=s3cr3t-Key`, 'e', 's=1']]);
+    expect(files.seen.map(call => ({ method: call.method, url: call.url, body: call.body, headers: Object.keys(call.headers).filter(name => !PLATFORM.includes(name)) })))
+      .toEqual([{ method: 'GET', url: `${LINKS}/f.bin?sig=1`, body: '', headers: [] }]);
+  } finally {
+    await files.close();
+  }
+});
+
+test("a link naming the provider's own origin is fetched bare too, and one holding the token is refused before any second request", async () => {
+  world.serve([{ url: `${base}/media/a2/download`, respond: () => Response.json({ s3_file: 'https://api.mech.test/own/f.bin?sig=2' }) },
+    { url: `${base}/media/a3/download`, respond: () => Response.json({ s3_file: `${LINKS}/f.bin?sig=s3cr3t-Key` }) },
+    { url: 'https://api.mech.test/own/f.bin', respond: () => new Response('own bytes') }]);
+  const api = client(linked, { token: 's3cr3t-Key', fetch: world.fetch });
+  await expect((await api.assets.download({ id: 'a2' })).text()).resolves.toBe('own bytes');
+  await expect(api.assets.download({ id: 'a3' })).rejects.toMatchObject({ code: 'request_failed', detail: 'redirect_refused' });
+  expect(world.seen.map(call => [call.url, Object.keys(call.headers).filter(name => !PLATFORM.includes(name))])).toEqual([
+    [`${base}/media/a2/download?api_key=s3cr3t-Key`, ['x-entry']], ['https://api.mech.test/own/f.bin?sig=2', []], [`${base}/media/a3/download?api_key=s3cr3t-Key`, ['x-entry']]]);
+});
+
 const MIB = 1024 * 1024;
 
 // Only what is still held counts: a collection before each measure leaves out the chunks read and dropped, which stay

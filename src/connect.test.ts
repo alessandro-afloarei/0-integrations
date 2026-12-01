@@ -566,8 +566,9 @@ describe('connect review regressions', () => {
     expect(http.calls.at(-1)?.headers.authorization).toBe('Bearer xoxe.xoxb-fixture-1793491200000');
     if (revocation === 'success') expect(onRevokeFailed).not.toHaveBeenCalled();
     else {
+      // What the app's fetch threw is its own: the revoke reports it as unavailable, holding nothing of it.
       expect(onRevokeFailed).toHaveBeenCalledExactlyOnceWith(revocation === 'throws'
-        ? revokeError : new ProviderHttpError('request_failed', 200, 'fatal_error'));
+        ? new ProviderHttpError('unavailable', null) : new ProviderHttpError('request_failed', 200, 'fatal_error'));
     }
   });
 

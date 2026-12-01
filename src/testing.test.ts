@@ -285,9 +285,10 @@ describe('fakeProvider', () => {
       .rejects.toThrow('fakeProvider: no answer for this GraphQL query at POST https://api.fireflies.ai/graphql');
   });
 
-  test('a request no route matches is fakeFetch\'s own "no route" error', async () => {
+  test('a request no route matches is fakeFetch\'s own "no route" error, which a client, as for anything an app\'s fetch throws, answers unavailable', async () => {
     const { fetch } = fakeFetch(fakeProvider(notion, { key: 'k' }));
-    await expect(client(notion, { token: 'k', fetch }).json('/nope')).rejects.toThrow('fakeFetch: no route for GET https://api.notion.com/v1/nope');
+    await expect(fetch('https://api.notion.com/v1/nope')).rejects.toThrow('fakeFetch: no route for GET https://api.notion.com/v1/nope');
+    await expect(client(notion, { token: 'k', fetch }).json('/nope')).rejects.toThrow(new ProviderHttpError('unavailable', null));
   });
 
   test("Zoom's fake answers the token request to the right Basic, and invalid_client to another", async () => {
@@ -381,6 +382,41 @@ describe('fakeProvider', () => {
     await expect(client(based, { token: 'k', fetch }).items.list()).resolves.toEqual({ here: 'kit-1' });
     await expect(client(based, { token: 'bad', fetch }).messages.list()).rejects.toMatchObject({ code: 'rejected' });
     expect(calls.map(call => call.url)).toEqual(['https://api.based.test/items', 'https://api.based.test/apps/a1/items', 'https://api.based.test/items']);
+  });
+
+  test.each([['at a path', 'media_links.original.download_url'], ['as the whole answer', true]] as const)(
+    'a linked download is answered by a JSON 200 naming the second origin %s, whose bytes reach the caller from a request with no credential', async (_where, link) => {
+      const linked = defineProvider({ id: 'linked', name: 'Linked', fields: [{ name: 'apiKey', title: 'API key', secret: true }], auth: [{ kind: 'key' }],
+        http: { baseUrl: 'https://api.linked.test/v1' },
+        operations: { 'files.download': { path: '/files/{id}', result: 'bytes', link, params: { id: { in: 'path', type: 'string', required: true } } } } });
+      const { fetch, calls } = fakeFetch(fakeProvider(linked, { key: 'kit-key' }));
+      await expect((await client(linked, { token: 'kit-key', fetch }).files.download({ id: 'f1' })).text()).resolves.toBe('kit-bytes');
+      expect(calls.map(call => [call.url, call.headers.authorization])).toEqual([['https://api.linked.test/v1/files/f1', 'Bearer kit-key'],
+        ['https://download.kit.test/v1/files/f1?kit-download=0', undefined]]);
+    });
+
+  test.each([['at a path it never issued', '/files/f2', {}, 404, 'not_found'], ['carrying a cookie', '/files/f1', { cookie: 's=1' }, 400, 'credential_sent'],
+    ['carrying an authorization header', '/files/f1', { authorization: 'Bearer other' }, 400, 'credential_sent']] as const)(
+    "the second origin answers a download's hop %s with an error, never the bytes", async (_what, path, headers, status, error) => {
+      const linked = defineProvider({ id: 'linked', name: 'Linked', fields: [{ name: 'apiKey', title: 'API key', secret: true }], auth: [{ kind: 'key', send: { header: 'x-api-key' } }],
+        http: { baseUrl: 'https://api.linked.test/v1' },
+        operations: { 'files.download': { path: '/files/{id}', result: 'bytes', link: true, params: { id: { in: 'path', type: 'string', required: true } } } } });
+      const { fetch } = fakeFetch(fakeProvider(linked, { key: 'kit-key' }));
+      const issued = String(await (await fetch('https://api.linked.test/v1/files/f1', { headers: { 'x-api-key': 'kit-key' } })).json());
+      const answer = await fetch(issued.replace('/files/f1', path), { headers });
+      expect([issued, answer.status, await answer.json()]).toEqual(['https://download.kit.test/v1/files/f1?kit-download=0', status, { error }]);
+    });
+
+  test("a linked download's dotted `link` is answered as the nested objects it names, so a path that is wrong for that shape is `link_missing`", async () => {
+    const linkedAt = (link: string) => defineProvider({ id: 'linked', name: 'Linked', fields: [{ name: 'apiKey', title: 'API key', secret: true }], auth: [{ kind: 'key' }],
+      http: { baseUrl: 'https://api.linked.test/v1' },
+      operations: { 'files.download': { path: '/files/{id}', result: 'bytes', link, params: { id: { in: 'path', type: 'string', required: true } } } } });
+    const { fetch } = fakeFetch(fakeProvider(linkedAt('data.media_links.original.download_url'), { key: 'kit-key' }));
+    const first = await fetch('https://api.linked.test/v1/files/f1', { headers: { authorization: 'Bearer kit-key' } });
+    await expect(first.json()).resolves.toEqual({ data: { media_links: { original: { download_url: 'https://download.kit.test/v1/files/f1?kit-download=0' } } } });
+    for (const wrong of ['media_links.original.download_url', 'data.media_links.download_url', 'data.media_links.original']) {
+      await expect(client(linkedAt(wrong), { token: 'kit-key', fetch }).files.download({ id: 'f1' })).rejects.toMatchObject({ code: 'invalid_response', detail: 'link_missing' });
+    }
   });
 
   test("a download is answered by a 302 to a second origin, which answers `kit-bytes` (before an upload), its type and length, to a request with no credential; a segments value is read whole and decoded", async () => {
