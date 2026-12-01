@@ -750,6 +750,7 @@ export function memoryKeys(): Keys {
   };
   return {
     add(key, value, ttlSeconds) {
+      if (!Number.isSafeInteger(ttlSeconds) || ttlSeconds < 1) return Promise.reject(new TypeError('ttl_invalid'));
       if (live(key)) return Promise.resolve(false);
       kept.set(key, { value, until: Date.now() + ttlSeconds * 1000 });
       return Promise.resolve(true);

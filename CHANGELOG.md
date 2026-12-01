@@ -10,7 +10,8 @@ Nothing here is released yet.
 - New: `keySource(keys)` in `vault`: the app's key-encryption keys by version (32 bytes each, base64 text or bytes)
   as a `KeySource`, the highest version current and format 2 written. No key, a version that is not a positive
   integer, or a key not 32 bytes is refused when it is built, the message naming the version alone.
-- New: `memoryKeys()` in `testing`, `Keys` in the process's memory, its time read from `Date.now()`.
+- New: `memoryKeys()` in `testing`, `Keys` in the process's memory, its time read from `Date.now()`; an add whose
+  `ttlSeconds` is not a whole number of seconds, 1 or more, rejects with `ttl_invalid`.
 - New: `checkKeys(keys)` in `testing`, the contract an app's own `Keys` keeps (add and take, expiry, takes at once, and
   the lock built on it), as `checkCredentialStore` is the stores'.
 - Breaking: `memoryLock()` is now `lockFrom(memoryKeys())`, and its lease ends after its `ttlSeconds`, as a shared

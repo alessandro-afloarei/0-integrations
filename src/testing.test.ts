@@ -1283,6 +1283,14 @@ test('memoryKeys keeps a key until its time, each taken once', async () => {
   }
 });
 
+test('memoryKeys refuses a ttl that is not a whole number of seconds, 1 or more, before keeping anything', async () => {
+  const keys = memoryKeys();
+  const ttls = [0, -1, 0.5, Number.NaN, Number.POSITIVE_INFINITY, 1e300, '30' as unknown as number];
+  expect(await Promise.all(ttls.map(ttl => keys.add('k', 'v', ttl).then(() => 'kept', (error: unknown) => error instanceof TypeError && error.message))))
+    .toEqual(ttls.map(() => 'ttl_invalid'));
+  expect(await keys.add('k', 'v', 1)).toBe(true);
+});
+
 test('checkKeys passes on memoryKeys', async () => {
   await expect(checkKeys(memoryKeys())).resolves.toBeUndefined();
 });

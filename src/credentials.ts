@@ -13,7 +13,8 @@ export type WithLock = <T>(key: string, ttlSeconds: number, work: () => Promise<
 /** Keys that expire, each claimed once (a lock's lease, a pending connect, a delivery seen); one past its time is
  * absent. */
 export interface Keys {
-  /** Keeps `value` under `key` for `ttlSeconds` unless a live key is there: true when it was kept. */
+  /** Keeps `value` under `key` for `ttlSeconds` unless a live key is there: true when it was kept. `ttlSeconds` is a
+   * whole number of seconds, 1 or more; the library passes no other. */
   add(key: string, value: string, ttlSeconds: number): Promise<boolean>;
   /** Removes `key` and returns its value, or null when it is absent; with `value`, only when the kept value equals it.
    * Of two takes of one key at once, one gets the value. */

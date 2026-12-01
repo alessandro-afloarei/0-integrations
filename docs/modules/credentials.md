@@ -6,7 +6,8 @@ a refresh function, and the provider's catalogue entry. Refreshes use a 15-minut
 A busy lock can serve a still-valid token; `RefreshBusy` asks the app to retry later.
 
 `lockFrom(keys)` builds the lock from `Keys`, a store of keys that expire, each claimed once: `add(key, value,
-ttlSeconds)` keeps a value unless a live key is there, and `take(key, value?)` removes a key and returns its value, with
+ttlSeconds)` keeps a value unless a live key is there (`ttlSeconds` a whole number of seconds, 1 or more: the library
+passes no other), and `take(key, value?)` removes a key and returns its value, with
 `value` only when the kept value equals it. A key past its time is absent to both. The lock is a lease on
 `lock:<key>` holding a random token of its own, and `'busy'` means another lease on that key is live. The release after
 the work removes only that token, so a holder whose lease expired mid-work never frees the next holder's. An `add` that
