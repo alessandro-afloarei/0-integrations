@@ -10,11 +10,13 @@ afternoon, not a week. For each service it covers, the library provides:
 - incoming webhooks.
 
 **Today** (0.13.0, with Stage B not yet released) the library is the core (`catalogue`, `connect`, `client`, `oauth`,
-`credentials`, `vault`, `webhooks`, `paginate`, `testing`), the entries listed in [`docs/providers.md`](docs/providers.md),
-which one engine runs, and a module with a fake for 17 of those providers. Any entry gets a fake derived from it, an
-end-to-end sweep runs every entry through a reference app over real sockets, `pnpm new <id>` writes a new entry's skeleton, and the recorder records an entry from a test account. What providers
-need that the engine cannot say yet is on the [waiting list](docs/waiting-list.md). The adapters and the connect screen
-are planned; the rest of this page describes where it is going.
+`credentials`, `vault`, `webhooks`, `paginate`, `testing`), the [handler](docs/modules/handler.md) an app mounts once
+for sign-in, webhooks and connections, the entries listed in [`docs/providers.md`](docs/providers.md), which one engine
+runs, and a module with a fake for 17 of those providers. Any entry gets a fake derived from it, an end-to-end sweep
+runs every entry through the handler, mounted in a reference app over real sockets, `pnpm new <id>` writes a new
+entry's skeleton, and the recorder records an entry from a test account. What providers need that the engine cannot
+say yet is on the [waiting list](docs/waiting-list.md). The database adapters and the connect screen are planned; the
+rest of this page describes where it is going.
 
 ## Goals
 
@@ -25,7 +27,7 @@ are planned; the rest of this page describes where it is going.
 3. **Depth where it pays.** 20 to 30 deep modules at the first public release, in CRM, tasks and projects, mail and
    calendar, meeting recorders and chat.
 4. **Batteries included.** From zero to a working connection without writing storage, locks, OAuth routes or a connect
-   screen. The ready-made pieces are optional, and the four seams stay for anyone who brings their own.
+   screen. The ready-made pieces are optional, and the seams stay for anyone who brings their own.
 5. **One place per provider.** Sign-in, quirks, identity, revoke, paging, rate limits, webhook signing, scopes and docs
    all live in the provider's entry or beside it, never in a central `switch`.
 
@@ -40,10 +42,10 @@ are planned; the rest of this page describes where it is going.
 ## Layers
 
 ```text
-adapters (separate packages)   postgres · redis · next (route handlers) · react (connect screen)
-deep modules                   <provider>  typed reads/writes, parsed webhooks, fake, recordings
-catalogue                      catalogue/<provider>  one declared entry each, tiered
-core                           connect · client · oauth · credentials · vault · paginate · webhooks · sync · errors · testing
+adapters (subpaths of the one package)   handler · postgres · redis · react (connect screen)
+deep modules                             <provider>  typed reads/writes, parsed webhooks, fake, recordings
+catalogue                                catalogue/<provider>  one declared entry each, tiered
+core                                     connect · client · oauth · credentials · vault · paginate · webhooks · sync · errors · testing
 ```
 
 Each layer will use only the ones below it, and each piece will be usable alone: the vault without the catalogue, the
@@ -58,8 +60,9 @@ catalogue without the adapters.
   inferred from the entry.
 - **Deep modules.** Hand-written clients for the providers that earn them: typed reads and writes, zod-checked
   answers, parsed webhooks, a fake and recordings.
-- **Adapters.** Will be separate packages: a Postgres store, a Redis lock and nonce store, route handlers for OAuth and
-  webhooks, and an unstyled React connect screen drawn from the catalogue.
+- **Adapters.** Subpaths of the one package, with no dependency of their own: `0-integrations/handler` now, one Web
+  handler for sign-in, webhooks and connections; `/postgres` and `/redis` next, a Postgres store and keys and a Redis
+  keys store; then an unstyled React connect screen drawn from the catalogue.
 
 ## Tiers
 
@@ -88,7 +91,7 @@ Each phase ends with a release. Breaking changes are listed in the changelog wit
 | 0 | Open-source readiness | Apache 2.0 license, contributor docs, security policy and issue templates; the repository public |
 | 1 | Entry format and generic engine | Stage A, done in 0.13.0: the entry format, its table test, `catalogue.json`, tiers, generic identify and revoke, the paging walker, declared operations with an inferred typed client, and the 17 providers moved onto entries. Stage B, done: keys in the query string, field choices, templated base URLs and a guarded `fetch`; JSON token bodies, a second base, a separate refresh URL; client-credentials and session logins; more webhook schemes and challenge handshakes; 5xx and network retries on reads; a fake derived from an entry, the recorder for an entry with no module, and a scaffolder; 28 entries. Next: the release of Stage B |
 | 2 | Breadth | 300 or more entries, added in category batches with their main operations, 100 or more at `recorded` or above |
-| 3 | Adapters | The Postgres, Redis and route-handler packages |
+| 3 | Adapters | The handler, done; the Postgres and Redis adapters, as subpaths of the one package |
 | 4 | Connect screen | The React connect screen, drawn from `catalogue.json` |
 | 5 | Sync helper and deep modules | The `sync` helper, and deep modules up to 20 to 30 |
 | 6 | First public release | A docs site generated from the entries, a comparison page, the npm release and the announcement |
