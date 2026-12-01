@@ -1616,8 +1616,9 @@ test("verifies Lexware Office's RSA-SHA512 signature of the raw body with its pu
 
 test('hostile: a delivery signed with an HMAC keyed by the public key\'s text is false: the key only ever verifies an RSA signature', () => {
   const forged = (digest: 'base64' | 'hex') => createHmac('sha512', pem).update(body).digest(digest);
+  // 64 bytes either way, so false before the key is read.
   expect([keyCounted(keyed, request({ 'x-lxo-signature': forged('base64') }), pem), keyCounted(keyed, request({ 'x-lxo-signature': forged('hex') }), pem)])
-    .toEqual([notSigned, notSigned]);
+    .toEqual([keyUnread, keyUnread]);
 });
 
 test('hostile: a kind the engine does not know is false, never an HMAC keyed by the secret, here a public key anyone can read', () => {
@@ -1645,16 +1646,17 @@ test('hostile: a secret that is no RSA public key of 2048 bits or more, as SPKI 
     ['a public key, PKCS #1', rsa.publicKey.export({ type: 'pkcs1', format: 'pem' }).toString(), rsaSigned(body)],
     ['the SPKI under another label', relabelled(pem, 'CERTIFICATE'), rsaSigned(body)],
     ['a certificate', certificate, rsaSigned(body)],
-    ['an EC key', pemOf(ec.publicKey), sign('sha512', body, ec.privateKey).toString('base64')],
-    ['an Ed25519 key', pemOf(ed.publicKey), sign(null, body, ed.privateKey).toString('base64')],
+    ['an EC key', pemOf(ec.publicKey), rsaSigned(body)],
+    ['an Ed25519 key', pemOf(ed.publicKey), rsaSigned(body)],
     ['an RSA-PSS key', pemOf(pss.publicKey), sign('sha512', body, pss.privateKey).toString('base64')],
-    ['RSA of 1024 bits', pemOf(small.publicKey), rsaSigned(body, 'sha512', small.privateKey)],
+    ['RSA of 1024 bits', pemOf(small.publicKey), rsaSigned(body)],
     ['two keys', `${pem}${pem}`, rsaSigned(body)],
     ['text that is no key', 'not a key', rsaSigned(body)],
     ['an empty secret', '', rsaSigned(body)],
     ['a key set where the entry asks one key', set, rsaSigned(body)],
   ];
-  // Each signature verifies under its own key read as the engine would not: the refusal is the key's.
+  // Each signature is 256 bytes, as a 2048-bit key's, or verifies under its own key read as the engine would not: the
+  // refusal is the key's. A signature these keys make is shorter, and false before the key is read.
   expect(keyCounted(keyed, request({ 'x-lxo-signature': rsaSigned(body) }), pem)).toEqual(keyTaken);
   expect(cases.map(([name, key, signature]) => [name, keyCounted(keyed, request({ 'x-lxo-signature': signature }), key)]))
     .toEqual(cases.map(([name]) => [name, beforeVerify]));
@@ -1676,6 +1678,15 @@ test('the signature is strict base64 with its padding, never base64url, hex, unp
     .toEqual([keyUnread, keyUnread]);
 });
 
+test('hostile: a signature shorter than 256 bytes, which no key of 2048 bits or more makes, is false before the secret is read', () => {
+  const sent = (bytes: number) => keyCounted(keyed, request({ 'x-lxo-signature': Buffer.alloc(bytes, 1).toString('base64') }), pem);
+  const large = generateKeyPairSync('rsa', { modulusLength: 4096 });
+  expect([sent(1), sent(255), sent(256)]).toEqual([keyUnread, keyUnread, notSigned]);
+  expect([keyCounted(keyed, request({ 'x-lxo-signature': rsaSigned(body) }), pem),
+    keyCounted(keyed, request({ 'x-lxo-signature': rsaSigned(body, 'sha512', large.privateKey) }), large.publicKey.export({ type: 'spki', format: 'pem' }).toString())])
+    .toEqual([keyTaken, keyTaken]);
+});
+
 test("with `keyId`, the key is the one RSA key of the app's key set whose `kid` the header names: the engine fetches none", () => {
   expect(keyCounted(setKeyed, setSigned('rsa-1'), set)).toEqual(keyTaken);
   const changed = Buffer.from(body);
@@ -1687,7 +1698,6 @@ test("with `keyId`, the key is the one RSA key of the app's key set whose `kid` 
   const cases: [string, WebhookRequest, string][] = [
     ['an id the set lacks', setSigned('rsa-2'), set],
     ['the id of the EC key, RSA-signed', setSigned('ec-1'), set],
-    ['the id of the EC key, signed by it', setSigned('ec-1', { signature: sign('sha256', Buffer.from(`${nowIso}.${body.toString()}`), ec.privateKey).toString('base64') }), set],
     ['two keys of that id', setSigned('rsa-1'), twice],
     ['two keys of that id, one of another type', setSigned('rsa-1'), keySet(jwk(rsa.publicKey, 'rsa-1'), jwk(ec.publicKey, 'rsa-1'))],
     ['a private key of that id', setSigned('rsa-1'), keySet(jwk(rsa.privateKey, 'rsa-1'))],
@@ -1702,9 +1712,10 @@ test("with `keyId`, the key is the one RSA key of the app's key set whose `kid` 
     ['an empty secret', setSigned('rsa-1'), ''],
   ];
   expect(cases.map(([name, delivery, key]) => [name, keyCounted(setKeyed, delivery, key)])).toEqual(cases.map(([name]) => [name, beforeVerify]));
-  // No key id, an empty one or one past 8 KiB: false before the set is read.
-  expect([keyCounted(setKeyed, setSigned(undefined), set), keyCounted(setKeyed, setSigned(''), set), keyCounted(setKeyed, setSigned('k'.repeat(8 * 1024 + 1)), set)])
-    .toEqual([keyUnread, keyUnread, keyUnread]);
+  // No key id, an empty one or one past 8 KiB, or the EC key's own signature (under 256 bytes): false before the set is read.
+  expect([keyCounted(setKeyed, setSigned(undefined), set), keyCounted(setKeyed, setSigned(''), set), keyCounted(setKeyed, setSigned('k'.repeat(8 * 1024 + 1)), set),
+    keyCounted(setKeyed, setSigned('ec-1', { signature: sign('sha256', Buffer.from(`${nowIso}.${body.toString()}`), ec.privateKey).toString('base64') }), set)])
+    .toEqual([keyUnread, keyUnread, keyUnread, keyUnread]);
 });
 
 test('a `publicKey` timestamp follows the rule of every timestamp: signed, inside its tolerance, present', () => {
