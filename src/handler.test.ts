@@ -1032,6 +1032,20 @@ describe('the OAuth 2 start and callback', () => {
       .toMatch(/^https:\/\/app\.example\.test\/settings\?keep=1&connected=[\w-]+&provider=shopify$/u);
   });
 
+  test('a landing\'s outcome is the handler\'s: a success removes an error returnTo carries, an error a connected', async () => {
+    const location = async (answer: Promise<Response>) => (await answer).headers.get('location');
+    const failing = oauthApp([shopify], { returnTo: '/settings?connected=old&keep=1' }, { shop: 'kit-shop' });
+    expect(await location(failing.send('POST', '/connect/shopify', { body: 'kit=kit-x', type: FORM })))
+      .toBe(`${ORIGIN}/settings?keep=1&error=value_undeclared&provider=shopify`);
+    const refused = await begin(failing, 'shopify', 'shop=kit-shop');
+    expect(await location(failing.send('GET', refused.back, { origin: null, cookie: `${refused.cookie}x` })))
+      .toBe(`${ORIGIN}/settings?keep=1&error=state_mismatch&provider=shopify`);
+    const passing = oauthApp([shopify], { returnTo: '/settings?error=old&keep=1' }, { shop: 'kit-shop' });
+    const done = await begin(passing, 'shopify', 'shop=kit-shop');
+    expect(await location(passing.send('GET', done.back, { origin: null, cookie: done.cookie })))
+      .toMatch(/^https:\/\/app\.example\.test\/settings\?keep=1&connected=[\w-]+&provider=shopify$/u);
+  });
+
   for (const pin of ['', ' ']) {
     test(`a pin of ${JSON.stringify(pin)} is still a pin: the field is not listed, a posted one is value_undeclared, and the start takes the default`, async () => {
       const t = oauthApp([typeform], { oauth: { typeform: { client: CLIENT, values: { apiHost: pin } } } }, kitValues(typeform));

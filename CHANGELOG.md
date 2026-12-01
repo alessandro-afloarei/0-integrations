@@ -31,13 +31,22 @@ Nothing here is released yet.
   chooses (a Shopify shop, a Zoho data centre): only the fields `GET providers` lists for the entry, those its `oauth`
   values do not set, none on an entry whose host is typed whole (GitLab's, Mattermost's, Pydio Cells'), each held to the
   entry's host pattern or choices; a body that is not empty and not a form is 415 `form_required`, and a refused value lands on `returnTo`
-  with its code, keeping nothing and setting no cookie. Every landing names the entry as `provider`. A required value with
+  with its code, keeping nothing and setting no cookie. Every landing names the entry as `provider` and one outcome:
+  `connected`, `error`, `provider` and `field` in `returnTo`'s own query are the handler's. A required value with
   no default that the config pins empty or to spaces alone, or a host typed whole it leaves unset, is refused (`oauth_value_missing`). See [handler](docs/modules/handler.md).
 - New: what a connect screen needs from the handler. `GET providers` lists an OAuth 2 sign-in's `help`, the line a
   person reads before consenting, as the entry declares it, and leaves it out where there is none. A refusal of a
   field a person fills, `connect_field_required` or `connect_field_invalid`, names it: the key connect answers
   `{ error, field }` and the OAuth 2 start's landing carries `field=<name>`. The name is the entry's own, compared whole and
   never read out of an error's message; every other code is still answered as the code alone.
+- New: `0-integrations/screen`, what a connect screen needs to talk to the handler, with no dependency and no DOM:
+  `listProviders` and `listConnections`; `connectKey`, a key or token connect that sends each listed field as a secret or
+  a plain value by its own mark; `disconnect`; `readLanding`, the outcome on the page a connect lands on and that page's
+  URL without the handler's parameters; `controlOf`, the input a listed field needs; `connectPath`, an OAuth 2 start
+  form's action; and `WORDS` and `wordsFor`, an English line for each code, an app's own table read over it. A refusal
+  is answered as `{ error, field? }`, never thrown, with `network_failed` and `answer_invalid` for no answer and one
+  that is not the handler's (a success of the wrong shape, or a redirect, which no request follows). The handler exports the rows it lists as `ListedProvider` and `ListedConnection`. See
+  [screen](docs/modules/screen.md).
 - New: the `ConnectionStore` seam in `vault`, `{ connections, tenantKeys }`, with `Connection`, `NewConnection` and
   `Connections`: a `SecretStore` that also inserts (a reconnect of the same account answers the kept row), gets, lists
   and removes connections, and never answers a secret; its ids are case-sensitive. `memoryStore()` and

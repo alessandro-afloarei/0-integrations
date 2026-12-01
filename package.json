@@ -49,6 +49,10 @@
       "types": "./dist/handler.d.ts",
       "default": "./dist/handler.js"
     },
+    "./screen": {
+      "types": "./dist/screen.d.ts",
+      "default": "./dist/screen.js"
+    },
     "./postgres": {
       "types": "./dist/postgres.d.ts",
       "default": "./dist/postgres.js"
