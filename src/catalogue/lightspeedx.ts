@@ -3,9 +3,7 @@ import { defineProvider } from '../catalogue.js';
 /** Lightspeed Retail (X-Series): OAuth 2; an unapproved app connects at most 30 stores. Not declared: a sale's
  * `payments` (a card's last four digits), `note`, `source` (register, outlet, cashier) and gift card numbers, product
  * image URLs, an outlet's address, phone, email and coordinates, a customer's addresses, birth date, gender, tax ID,
- * notes and website. Inventory levels are not read: its page marks the whole answer nullable and orders by a count
- * that changes under a walk. A 429's `Retry-After` is an HTTP date:
- * https://x-series-api.lightspeedhq.com/docs/rate_limiting */
+ * notes and website. A 429's `Retry-After` is an HTTP date: https://x-series-api.lightspeedhq.com/docs/rate_limiting */
 const ref = 'https://x-series-api.lightspeedhq.com/reference';
 const product = { id: 'string', variant_name: 'string', sku: 'string', family_id: 'string',
   prices: { price_excluding_tax: 'string', 'price_including_tax?': 'string' }, created_at: 'string', updated_at: 'string',
@@ -43,6 +41,8 @@ export const lightspeedx = defineProvider({
   // https://x-series-api.lightspeedhq.com/docs/pagination
   paging: { version: { kind: 'cursor', next: 'version.max', send: { query: 'after' } },
     lastVersion: { kind: 'last', next: 'version', send: { query: 'after' }, list: 'data' } },
+  // Inventory levels are not read: its page marks the whole answer nullable and orders by a count that changes
+  // under a walk.
   operations: {
     'products.list': { docs: `${ref}/listproducts`, path: '/products', paging: 'lastVersion', records: 'data', params: pageSize,
       result: { data: [product] } },
