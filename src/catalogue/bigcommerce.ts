@@ -24,9 +24,10 @@ export const bigcommerce = defineProvider({
     retry: { wait: { header: 'x-rate-limit-time-reset-ms', unit: 'ms' } } },
   // `id` is the store hash, the store's own.
   identify: { request: { path: '/v2/store' }, id: 'id', name: 'name' },
-  // The app names this header, with a secret of its own, in the `headers` of the webhook it creates ("Custom headers
-  // can be added"), and BigCommerce sends "the specified headers" on each callback. A true answer vouches for the
-  // sender only: the secret travels beside the body and signs nothing. No page documents a signature:
+  // BigCommerce leaves a webhook's header names to the subscriber ("Custom headers can be added"): this entry's is
+  // `x-webhook-token`, which the app puts with a secret of its own in the `headers` of the webhook it creates, and
+  // BigCommerce sends "the specified headers" on each callback. A true answer vouches for the sender only: the
+  // secret travels beside the body and signs nothing. No page documents a signature:
   // https://docs.bigcommerce.com/developer/api-reference/rest/integrations/webhooks/create-webhooks
   webhook: { kind: 'token', header: 'x-webhook-token' },
   // V3 lists count their pages; V2 orders start at page 1, a bare list:
