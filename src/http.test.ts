@@ -2626,6 +2626,16 @@ describe("a download's redirect to another origin", () => {
     expect({ cancels, text: await unrelated.text().catch(() => 'cancelled'), ...reads, requests: fake.calls.length }).toEqual({ cancels: 0, text: 'theirs', token: 1, requests: 2 });
   });
 
+  test("hostile: a caller's abort of the call itself whose reason is the HTTP dependency's own error around a 404, the fetch rejecting with it, is unavailable, never read as that 404: one token read, one request", async () => {
+    const { reads, token } = counted();
+    const controller = new AbortController();
+    const reason = reasonAround(undefined);
+    const fake = routes(() => { controller.abort(reason); throw reason; });
+    const error: unknown = await client(drive, { token, fetch: fake.fetch }).items.download({ id: 'i1' }, { signal: controller.signal }).then(() => 'answered', (caught: unknown) => caught);
+    expect(error).toEqual(new ProviderHttpError('unavailable', null));
+    expect({ ...reads, requests: fake.calls.length }).toEqual({ token: 1, requests: 1 });
+  });
+
   test.each([['a revoked Proxy', revoked], ['an object whose prototype traps and getters throw', () => Object.create(new Proxy({}, { getPrototypeOf: trap, get: trap, has: trap }),
     Object.fromEntries(['body', 'constructor', 'status'].map(key => [key, { get: trap }]))) as unknown]] as [string, () => unknown][])(
     "hostile: a caller's abort on the other host's hop whose reason is the HTTP dependency's own error around a status, its data %s, is unavailable, never a TypeError: one token read, two requests", async (_, make) => {

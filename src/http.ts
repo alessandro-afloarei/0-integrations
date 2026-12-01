@@ -705,7 +705,7 @@ export function createClient(entry: Entry, input: HttpOptions, beforeSave = fals
       if (text.trim() === '') emptyAnswers.add(answer);
       return answer;
     } catch (error) {
-      if (error instanceof HTTPError) {
+      if (!signal?.aborted && error instanceof HTTPError) {
         // An error is never thrown (`throwHttpErrors`): one here is an app's fetch's. On an XML entry its data, parsed or
         // text, is no body the engine read: classified by its status and headers alone, as a HEAD's error always is.
         return { status: error.response.status, headers: error.response.headers,
