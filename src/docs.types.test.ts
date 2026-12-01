@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { expect, expectTypeOf, test } from 'vitest';
 import { defineProvider, signInWith, type Entry, type Values, type Webhook } from './catalogue.js';
 import { attio } from './catalogue/attio.js';
@@ -26,10 +27,11 @@ import { zoom } from './catalogue/zoom.js';
 import { client } from './client.js';
 import { finishConnect, startConnect } from './connect.js';
 import { accessToken, type WithLock } from './credentials.js';
+import { integrations, type Owner } from './handler.js';
 import { fakeHubSpot, type HubSpotFakeData } from './hubspot/fake.js';
 import { refreshGrant, revokeGrant, tokenSource, type OAuthClient } from './oauth.js';
-import { fakeDelivery, fakeFetch, fakeProvider } from './testing.js';
-import type { SecretStore, Vault } from './vault.js';
+import { fakeDelivery, fakeFetch, fakeProvider, memoryKeys, memoryStore } from './testing.js';
+import { keySource, type SecretStore, type Vault } from './vault.js';
 import { challengeAnswer, deliveryId, readCappedBody, verifyWebhook } from './webhooks.js';
 
 // Every code example of README.md and docs/, as written, each in its own function. An import of
@@ -56,6 +58,30 @@ async function readmeConnectOAuth(oauthClient: OAuthClient, redirectUri: string,
   });
   expectTypeOf(account).toEqualTypeOf<{ id: string; name: string }>();
   return [start, secret];
+}
+
+// README.md › Quickstart, and docs/modules/handler.md › Quickstart (`export` dropped: this is a function body).
+async function handlerQuickstart(env: { LINEAR_CLIENT_ID: string; LINEAR_CLIENT_SECRET: string }, session: (request: Request) => Promise<Owner | null>,
+  report: (error: unknown) => void, connectionId: string, owner: Owner, issueId: string) {
+  const app = integrations({
+    entries: [linear],
+    baseUrl: 'https://app.example.com/api/integrations', // where the handler is mounted
+    store: memoryStore(), // in memory, for a first try: your own store in production
+    keys: memoryKeys(),
+    keySource: keySource({ 1: process.env.INTEGRATIONS_KEK_1 }), // 32 bytes as base64: openssl rand -base64 32
+    oauth: { linear: { client: { clientId: env.LINEAR_CLIENT_ID, clientSecret: env.LINEAR_CLIENT_SECRET } } },
+    user: request => session(request), // your own sign-in: { tenantId, ownerId }, or null
+    returnTo: '/settings/integrations',
+    onRevokeFailed: error => { report(error); },
+  });
+
+  // Next.js, in app/api/integrations/[...all]/route.ts:
+  const GET = (request: Request) => app.handler(request), POST = GET, DELETE = GET;
+
+  // In your own code, for the person signed in:
+  const api = await app.open(linear, connectionId, owner); // a typed client, or null when it is not theirs
+  const issue = await api?.issues.get({ id: issueId });
+  return [POST, DELETE, issue];
 }
 
 // README.md › Call a provider, and the first example of docs/modules/client.md.
@@ -341,7 +367,7 @@ async function testingDerivedOAuth() {
 }
 
 test('every docs example compiles', () => {
-  expect([readmeConnectKey, readmeConnectOAuth, readmeCall, catalogueEntry, clientOAuthToken, clientOwnEntry, connectKey,
+  expect([readmeConnectKey, readmeConnectOAuth, handlerQuickstart, readmeCall, catalogueEntry, clientOAuthToken, clientOwnEntry, connectKey,
     connectTwoSignIns, connectOwnServer, connectOtherScopes, hubspotFakeConnect, designClient, clientGuarded, oauthTokenSource, oauthWrapper, connectToken, webhooksReceive,
     webhooksReceiveCalls, webhooksDeclared, webhooksFakeDelivery, testingDerivedFake, testingDerivedOperation,
     testingDerivedToken, testingDerivedOAuth].every(example => typeof example === 'function')).toBe(true);
@@ -352,6 +378,15 @@ test("webhooks.md's declarations are the entries' own (Discord's without its cha
   expect(webhooksDeclared()).toEqual([breakcold.webhook, stripe.webhook, { ...discord.webhook, challenge: undefined }, lexware.webhook,
     shipstation.webhook, google.webhook, zendesk.webhook, close.webhook, mailjet.webhook, gitlab.webhook, slack.webhook, nylas.webhook,
     front.webhook, toggl.webhook]);
+});
+
+// docs/modules/handler.md › The Node bridge: printed from the reference app, which `pnpm e2e` type-checks and runs.
+test("handler.md's Node bridge is the reference app's own, line for line", () => {
+  const page = readFileSync(new URL('../docs/modules/handler.md', import.meta.url), 'utf8');
+  const printed = /## The Node bridge[\s\S]*?```ts\n([\s\S]*?)```/u.exec(page)?.[1] ?? '';
+  const app = readFileSync(new URL('../examples/reference-app/app.ts', import.meta.url), 'utf8').split('\n');
+  const lines = printed.split('\n').filter(line => line.trim() !== '');
+  expect([lines.length > 20, lines.filter(line => !app.includes(line))]).toEqual([true, []]);
 });
 
 test("testing.md's derived-fake examples run", async () => {
