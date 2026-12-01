@@ -1071,9 +1071,10 @@ is null when the list is missing or is no list. `deliveryId` is null for such a 
    (the signature does not cover a header). The hash is the entry's, never the delivery's, and the key only ever checks
    an RSA signature, so a delivery signed with an HMAC keyed by the public key's text is `false`. A private key, a
    certificate and a JSON Web Key holding `d` are no public key, though each holds one: the app passes the key the
-   provider publishes. Strict base64 is the `+` and `/` alphabet with its `=` padding, encoding back to exactly the
-   header: base64url, a missing pad or a space is `false`, and so is a signature under 256 bytes, which no key of 2048
-   bits or more makes; a signature in another encoding decodes to other bytes and is `false`. A key id header that is
+   provider publishes. The header must be exactly the base64 encoding of the bytes it decodes to (the `+` and `/`
+   alphabet, with its `=` padding): another spelling of those bytes (base64url's `-` or `_`, a missing pad, a space) is
+   `false`, and so is a signature under 256 bytes, which no key of 2048 bits or more makes; a signature in another
+   encoding decodes to other bytes and is `false`. A key id header that is
    absent, empty or over 8 KiB is `false` before the secret is read; the key's checks come before any signature is
    checked.
 6. `token` (Google Calendar push): the header must equal the secret, compared over the SHA-256 digests of both, so its

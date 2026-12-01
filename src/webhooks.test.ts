@@ -1616,7 +1616,7 @@ test("verifies Lexware Office's RSA-SHA512 signature of the raw body with its pu
 
 test('hostile: a delivery signed with an HMAC keyed by the public key\'s text is false: the key only ever verifies an RSA signature', () => {
   const forged = (digest: 'base64' | 'hex') => createHmac('sha512', pem).update(body).digest(digest);
-  // 64 bytes either way, so false before the key is read.
+  // Under 256 bytes either way, so false before the key is read.
   expect([keyCounted(keyed, request({ 'x-lxo-signature': forged('base64') }), pem), keyCounted(keyed, request({ 'x-lxo-signature': forged('hex') }), pem)])
     .toEqual([keyUnread, keyUnread]);
 });
