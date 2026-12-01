@@ -76,7 +76,7 @@ export function errorResponse(error: unknown): Response {
 
 /** One handler an app mounts at `baseUrl`, with `open` and `disconnect` for its own code. The config is read once. */
 export function integrations(config: IntegrationsConfig): Integrations {
-  const { entries, baseUrl, store, keys, keySource, user, returnTo, onRevokeFailed, oauth: clients = {}, appKeys: givenKeys = {}, webhooks, fetch } = config;
+  const { entries, baseUrl, store, keys, keySource, user, returnTo, onRevokeFailed, webhooks, fetch } = config;
   const base = URL.canParse(baseUrl) ? new URL(baseUrl) : null;
   const path = base?.pathname === '/' ? '' : base?.pathname ?? '';
   if (!base || `${base.origin}${path}` !== baseUrl || path.endsWith('/')
@@ -92,7 +92,7 @@ export function integrations(config: IntegrationsConfig): Integrations {
     + `HttpOnly; Path=/; SameSite=${formPost(entry) ? 'None' : 'Lax'}`;
   /** The one redirect URI per entry: the start, the exchange and a refresh that repeats it send this. */
   const redirectUri = (id: string) => `${baseUrl}/callback/${id}`;
-  const { oauth, appKeys, secrets } = structuredClone({ oauth: clients, appKeys: givenKeys, secrets: webhooks?.secrets ?? {} }); // checked as kept: own values alone
+  const { oauth = {}, appKeys = {}, secrets = {} } = structuredClone({ oauth: config.oauth, appKeys: config.appKeys, secrets: webhooks?.secrets }); // checked as kept: own values alone
   const onDelivery = webhooks?.onDelivery;
   const byId = new Map<string, Entry>();
   for (const entry of entries) {
@@ -231,8 +231,7 @@ export function integrations(config: IntegrationsConfig): Integrations {
     if (entry.auth[0].kind === 'oauth2') return start(owner, entry);
     const raw = await readCappedBody(request, MAX_BODY_BYTES);
     if (raw === null) return answer(413, { error: 'body_too_large' });
-    let body: unknown;
-    try { body = JSON.parse(new TextDecoder().decode(raw)); } catch { return answer(400, { error: 'invalid_json' }); }
+    const body: unknown = await new Response(raw).json().catch(() => null);
     if (!isRecord(body)) return answer(400, { error: 'invalid_json' });
     let done: Connected;
     try {
@@ -248,16 +247,16 @@ export function integrations(config: IntegrationsConfig): Integrations {
     const row = await owned(connectionId, owner);
     if (row?.provider !== entry.id) return null;
     const provider: Entry = signInWith(configured, row.kind);
-    const secrets = { connectionId, secrets: connections, vault };
+    const stored = { connectionId, secrets: connections, vault };
     const { values } = row;
     if (row.kind === 'oauth2') {
       const app = clientOf(entry.id);
-      const token = (rejected?: string) => accessToken({ ...secrets, provider, withLock, rejected,
+      const token = (rejected?: string) => accessToken({ ...stored, provider, withLock, rejected,
         refresh: refreshToken => refreshGrant(provider, app, refreshToken, { values, redirectUri: redirectUri(entry.id), ...fetch && { fetch } }) });
       return client(provider, { token, values, clientId: app.clientId, ...options(entry.id) }) as unknown as Client<E>;
     }
     if (row.kind === 'token') {
-      const { value, version } = await readSecret(secrets);
+      const { value, version } = await readSecret(stored);
       const kept = sources.get(connectionId);
       const token = kept?.version === version ? kept.token : tokenSource(provider, { secret: value as Record<string, string>, values, ...options(entry.id) });
       sources.set(connectionId, { version, token });
@@ -266,7 +265,7 @@ export function integrations(config: IntegrationsConfig): Integrations {
     // A key's secret is opened on each call, its first secret field by name.
     const field = provider.fields?.find(each => each.secret)?.name ?? '';
     const token = async () => {
-      const key = ((await readSecret(secrets)).value as Record<string, unknown>)[field];
+      const key = ((await readSecret(stored)).value as Record<string, unknown>)[field];
       if (typeof key !== 'string' || key === '') throw new SecretUnavailable();
       return key;
     };

@@ -35,7 +35,7 @@ export function memoryStore(): ConnectionStore {
       insert(row) {
         const account = accountOf(row);
         const keptId = account === null ? undefined : accounts.get(account);
-      const kept = keptId === undefined ? undefined : rows.get(keptId);
+        const kept = keptId === undefined ? undefined : rows.get(keptId);
         if (kept) return Promise.resolve({ id: kept.id, version: kept.version });
         rows.set(row.id, { ...structuredClone(row), version: 1 });
         if (account !== null) accounts.set(account, row.id);

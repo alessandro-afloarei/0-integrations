@@ -12,7 +12,7 @@ import type { Keys } from './credentials.js';
 import { ProviderHttpError, SecretUnavailable } from './errors.js';
 import { errorResponse, integrations, type Delivery, type IntegrationsConfig, type Owner } from './handler.js';
 import type { Grant } from './oauth.js';
-import { fakeDelivery, fakeFetch, fakeProvider, kitValues, memoryKeys, memoryStore, respondFrom, type RecordedCall, type Route } from './testing.js';
+import { fakeDelivery, fakeFetch, fakeProvider, kitValues, memoryKeys, memoryStore, respondFrom, type Route } from './testing.js';
 import { createVault, keySource, type NewConnection, type Sealed } from './vault.js';
 
 const BASE = 'https://app.example.test/api/integrations';
@@ -26,14 +26,9 @@ const gitlabKey = signInWith(gitlab, 'key');
 /** Every secret of these tests, each searched for in every answer, raw, base64 and hex. */
 const SECRETS = [KEY, 'kit-key-two', 'kit-secret', 'kit-refresh', 'kit-token', 'kit-code'];
 
-/** A fetch answering from routes and recording each request. */
-function world(routes: readonly Route[]): { fetch: typeof fetch; calls: RecordedCall[] } {
-  return fakeFetch(routes);
-}
-
 /** A handler over a memory store and memory keys, its session read from `x-kit-owner` (`tenant:owner`). */
 function setup(entries: readonly Entry[], routes: readonly Route[] = [], extra: Partial<IntegrationsConfig> = {}) {
-  const { fetch, calls } = world(routes);
+  const { fetch, calls } = fakeFetch(routes);
   const store = memoryStore();
   const keys = memoryKeys();
   const source = keySource({ 1: randomBytes(32) });
