@@ -1729,6 +1729,14 @@ describe("what an app's own fetch throws reaches the caller only where the engin
       .toEqual({ code: 'unavailable', cause: undefined, reads: 1, requests: 1, holds: false });
   });
 
+  it("an engine error an app caught takes what its handler writes onto it (a framework's default handler sets the status it answers), with no throw", async () => {
+    const fetch = (async () => Promise.resolve({ status: 200 })) as unknown as typeof globalThis.fetch;
+    const caught = await Promise.all([client(keyed, { token: TOKEN, values: { region: 'eu' }, fetch }).request('/a'), guardedFetch('https://127.0.0.1/x')]
+      .map(async sent => sent.catch((error: unknown) => error as { status: unknown }))) as { status: unknown }[];
+    for (const error of caught) error.status = 500;
+    expect(caught).toMatchObject([{ code: 'invalid_response', status: 500 }, { code: 'request_failed', detail: 'address_blocked', status: 500 }]);
+  });
+
   it("the engine's own invalid_response, for an answer that is no Response, still passes: one token read, one request", async () => {
     let requests = 0;
     const { reads, read } = counting();
