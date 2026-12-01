@@ -173,6 +173,16 @@ const { account } = await finishConnect(linear, { client: { clientId: 'kit-clien
 Run `checkCredentialStore` against each real store adapter in the app's database test tier, using an
 isolated existing connection fixture and a tenant with no key; it restores the connection's original sealed secret.
 
+Run `checkKeys(keys)` against an app's own `Keys` (a database's or Redis's) the same way. Under keys of a random prefix,
+so a shared database will do, it checks that `add` keeps a new key and refuses a live one, the first value staying; that
+`take` returns the value once, with `value` only when it is the kept one, and nothing for a key never added; that keys
+are independent and that keys and values holding `:`, `/`, any Unicode, or an empty value round trip; that of eight adds
+and of eight takes of one key at once exactly one succeeds; and, through `lockFrom(keys)`, that a second holder is
+`'busy'`, that the work's result is returned and its error rethrown with the lease released both times, and that a lease
+of one second its work outlives lets a second holder in, whose lease the first holder's release leaves in place. Keys of
+one second must be absent after just over a second: it waits on the real clock, so it runs without fake timers. A
+failure throws `checkKeys: <what broke>`.
+
 ## A delivery for a webhook route
 
 `fakeDelivery(webhook, { url, body?, at?, challenge? })` returns a secret and a delivery signed as the webhook declares,

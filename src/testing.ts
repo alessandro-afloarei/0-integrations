@@ -1,4 +1,4 @@
-import { createHash, createHmac, createPrivateKey, createPublicKey, generateKeyPairSync, sign, timingSafeEqual, type KeyPairKeyObjectResult } from 'node:crypto';
+import { createHash, createHmac, createPrivateKey, createPublicKey, generateKeyPairSync, randomUUID, sign, timingSafeEqual, type KeyPairKeyObjectResult } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import * as oauth from 'oauth4webapi';
 import { lookupNames } from './account.js';
@@ -770,6 +770,62 @@ export function memoryLock(): WithLock {
 
 export function openLock(): WithLock {
   return (_key, _ttlSeconds, work) => work();
+}
+
+/** Checks an app's `Keys` against what the lock (`lockFrom`) and a connect or a webhook route rely on, under keys of a
+ * random prefix, so a shared database will do. It waits just over a second, on the real clock, for 1-second keys to
+ * expire. A failure throws `checkKeys: <what broke>`. */
+export async function checkKeys(keys: Keys): Promise<void> {
+  const ok = (passed: boolean, message: string) => { if (!passed) throw new Error(`checkKeys: ${message}`); };
+  const prefix = `check:${randomUUID()}:`;
+  const key = (name: string) => prefix + name;
+  ok(await keys.add(key('a'), 'first', 60), 'an add of a new key was refused');
+  ok(!await keys.add(key('a'), 'second', 60), 'an add over a live key was kept');
+  ok(await keys.take(key('a'), 'second') === null, 'a take with another value got the key');
+  ok(await keys.take(key('a'), 'first') === 'first', 'a take with the kept value did not get it');
+  ok(await keys.take(key('a')) === null, 'a key was taken twice');
+  ok(await keys.add(key('b'), 'b', 60) && await keys.add(key('c'), 'c', 60), 'an add of a new key was refused');
+  ok(await keys.take(key('b')) === 'b' && await keys.take(key('c')) === 'c', 'one key changed another');
+  for (const [name, value] of [['a:b/c', 'x:y/z'], ['ключ ✓ 🔑', 'значение ✓ 🔑'], ['empty', '']] as const) {
+    ok(await keys.add(key(name), value, 60) && await keys.take(key(name)) === value,
+      `the key ${name} and its value did not round trip`);
+  }
+  const adds = await Promise.all(Array.from({ length: 8 }, (_, index) => keys.add(key('race'), String(index), 60)));
+  ok(adds.filter(Boolean).length === 1, 'adds at once kept a key more or fewer than once');
+  const takes = await Promise.all(Array.from({ length: 8 }, () => keys.take(key('race'))));
+  ok(takes.filter(found => found !== null).length === 1, 'takes at once got the value more than once, or never');
+
+  const lock = lockFrom(keys);
+  const nested = await lock(key('lock'), 60, async () => ({
+    second: await lock(key('lock'), 60, () => Promise.resolve('in')),
+  }));
+  ok(typeof nested === 'object' && nested.second === 'busy', 'a second holder got in while the first held the lock');
+  ok(await lock(key('lock'), 60, () => Promise.resolve('result')) === 'result', 'the lock did not run its work or was not released');
+  const failure = new Error('work failed');
+  ok(await lock(key('lock'), 60, () => Promise.reject(failure)).catch((error: unknown) => error) === failure,
+    'the lock did not rethrow its work\'s error');
+  ok(await lock(key('lock'), 60, () => Promise.resolve('freed')) === 'freed', 'the lock was not released after its work threw');
+
+  // One wait serves both: the keys added for a second, and a lease of a second its work outlives.
+  ok(await keys.add(key('old'), 'old', 1) && await keys.add(key('old-take'), 'old', 1), 'an add of a new key was refused');
+  let entered = () => {};
+  const secondIn = new Promise<boolean>(resolve => { entered = () => { resolve(true); }; });
+  let open = () => {};
+  const gate = new Promise<void>(resolve => { open = resolve; });
+  let second: Promise<unknown> = Promise.resolve();
+  const first = await lock(key('lease'), 1, async () => {
+    await new Promise(resolve => { setTimeout(resolve, 1100); });
+    second = lock(key('lease'), 60, async () => { entered(); await gate; return 'second'; });
+    return Promise.race([secondIn, second.then(() => false)]);
+  });
+  ok(await keys.take(key('old-take')) === null, 'an expired key was taken');
+  ok(await keys.add(key('old'), 'new', 60), 'an add over an expired key was refused');
+  ok(first === true, 'a lease past its time kept a second holder out');
+  ok(await lock(key('lease'), 60, () => Promise.resolve('third')) === 'busy',
+    'a holder whose lease had expired freed the next holder\'s');
+  open();
+  ok(await second === 'second', 'the second holder did not run its work');
+  await keys.take(key('old'));
 }
 
 function check(passed: unknown, message: string): asserts passed {

@@ -11,6 +11,8 @@ Nothing here is released yet.
   as a `KeySource`, the highest version current and format 2 written. No key, a version that is not a positive
   integer, or a key not 32 bytes is refused when it is built, the message naming the version alone.
 - New: `memoryKeys()` in `testing`, `Keys` in the process's memory, its time read from `Date.now()`.
+- New: `checkKeys(keys)` in `testing`, the contract an app's own `Keys` keeps (add and take, expiry, takes at once, and
+  the lock built on it), as `checkCredentialStore` is the stores'.
 - Breaking: `memoryLock()` is now `lockFrom(memoryKeys())`, and its lease ends after its `ttlSeconds`, as a shared
   lock's does: a holder still working past it no longer keeps a second caller out.
 - New: the `marketing` category's links half: a link shortener's links read and created, and its domains and the

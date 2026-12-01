@@ -26,9 +26,10 @@ import { trello as trelloEntry } from './catalogue/trello.js';
 import { zoom } from './catalogue/zoom.js';
 import { client } from './client.js';
 import { finishConnect, startConnect } from './connect.js';
+import type { Keys } from './credentials.js';
 import { GrantRevoked, ProviderHttpError } from './errors.js';
 import { authorizeUrl, exchangeCode, pkcePair, refreshGrant, requestToken, revokeGrant, tokenSource, type Grant } from './oauth.js';
-import { checkCredentialStore, fakeDelivery, fakeFetch, fakeProvider, kitValues, memoryKeys, memoryStores, respondFrom, sequence, type FakeCall } from './testing.js';
+import { checkCredentialStore, checkKeys, fakeDelivery, fakeFetch, fakeProvider, kitValues, memoryKeys, memoryStores, respondFrom, sequence, type FakeCall } from './testing.js';
 import type { Sealed } from './vault.js';
 import { challengeAnswer, deliveryId, eventIds, verifyWebhook } from './webhooks.js';
 
@@ -1279,6 +1280,54 @@ test('memoryKeys keeps a key until its time, each taken once', async () => {
     expect(await keys.take('k')).toBe('new');
   } finally {
     vi.useRealTimers();
+  }
+});
+
+test('checkKeys passes on memoryKeys', async () => {
+  await expect(checkKeys(memoryKeys())).resolves.toBeUndefined();
+});
+
+describe('checkKeys catches a store that breaks the contract', () => {
+  const flawed = (change: (base: Keys) => Partial<Keys>): Keys => {
+    const base = memoryKeys();
+    return { add: base.add.bind(base), take: base.take.bind(base), ...change(base) };
+  };
+  const twoSteps = (): Keys => {
+    const kept = new Map<string, string>();
+    return {
+      add(key, value) {
+        if (kept.has(key)) return Promise.resolve(false);
+        kept.set(key, value);
+        return Promise.resolve(true);
+      },
+      async take(key, value) {
+        const found = kept.get(key);
+        await new Promise(resolve => { setTimeout(resolve, 0); });
+        if (found === undefined || (value !== undefined && found !== value)) return null;
+        kept.delete(key);
+        return found;
+      },
+    };
+  };
+  const cases: [string, Keys, string][] = [
+    ['keeps an add over a live key', flawed(base => ({ add: async (key, value, ttl) => { await base.take(key); return base.add(key, value, ttl); } })),
+      'an add over a live key was kept'],
+    ['takes without removing', flawed(base => ({ take: async (key, value) => {
+      const found = await base.take(key, value);
+      if (found !== null) await base.add(key, found, 60);
+      return found;
+    } })), 'a key was taken twice'],
+    ['takes whatever the value', flawed(base => ({ take: key => base.take(key) })), 'a take with another value got the key'],
+    ['reads an empty value as none', flawed(base => ({ take: async (key, value) => await base.take(key, value) || null })),
+      'did not round trip'],
+    ['takes in two steps, a read then a delete', twoSteps(), 'takes at once got the value more than once'],
+    ['never expires a key', flawed(base => ({ add: (key, value, ttl) => base.add(key, value, ttl * 1000) })),
+      'an expired key was taken'],
+  ];
+  for (const [name, keys, message] of cases) {
+    test(name, async () => {
+      await expect(checkKeys(keys)).rejects.toThrow(new RegExp(`^checkKeys: .*${message}`, 'u'));
+    });
   }
 });
 
