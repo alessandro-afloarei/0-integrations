@@ -1,6 +1,6 @@
 // What the sweep cannot show about the handler and the reference app over real sockets: their guards, each connect bound
 // to one browser and one person, each connection to its owner, a failed delivery sent again, a token entry's renewal,
-// three refreshes at once, and the bridge. No answer of any case holds a secret.
+// three refreshes at once, and the bridge. No answer of any case, and no value it keeps, holds a secret.
 import { request as send, type ServerResponse } from 'node:http';
 import { gzipSync } from 'node:zlib';
 import { afterEach, beforeEach, expect, test } from 'vitest';
@@ -19,10 +19,11 @@ const apps: App[] = [];
 beforeEach(async () => { world = await openWorld(); });
 afterEach(async () => {
   try {
-    // The kit's keys, tokens and client secret, and every code and verifier the world was sent: in no answer, in any form.
+    // The kit's keys, tokens and client secret, and every code and verifier the world was sent: in no answer and no value
+    // the app kept in its keys store (a connect in flight among them), in any form.
     const sent = world.seen.flatMap(call => [...new URLSearchParams(call.body), ...new URL(call.url).searchParams])
       .filter(([name]) => name === 'code' || name === 'code_verifier').map(([, value]) => value);
-    const answers = apps.flatMap(app => app.answers).join('\n');
+    const answers = apps.flatMap(app => [...app.answers, ...app.added.map(([key, value]) => `${key} ${value}`)]).join('\n');
     for (const secret of [GOOD_KEY, 'kit-key-a', 'kit-key-b', 'kit-token', 'kit-refresh', 'kit-secret', ...sent]) {
       for (const form of [secret, Buffer.from(secret).toString('base64'), Buffer.from(secret).toString('hex')]) expect(answers).not.toContain(form);
     }

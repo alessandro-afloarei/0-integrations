@@ -33,9 +33,9 @@ export async function openApp(world: World, entries: readonly Entry[], options: 
   const appKeys = Object.fromEntries(entries.filter(entry => [...Object.values(entry.http.headers ?? {}),
     ...entry.auth.flatMap(auth => (auth.kind === 'token' ? Object.values(auth.request.body) : []))].some(template => template.includes('{appKey}'))).map(entry => [entry.id, appKey]));
   const memory = memoryKeys();
-  // What the app did, as the suite reads it: the keys added, each delivery, each failed revoke, each error it logged, and
-  // the origin of every request URL the handler was given.
-  const added: string[] = [];
+  // What the app did, as the suite reads it: each key added with its value, each delivery, each failed revoke, each error
+  // it logged, and the origin of every request URL the handler was given.
+  const added: [key: string, value: string][] = [];
   const deliveries: Delivery[] = [];
   const revokeFailures: unknown[] = [];
   const errors: unknown[] = [];
@@ -46,7 +46,7 @@ export async function openApp(world: World, entries: readonly Entry[], options: 
   await once(server, 'listening');
   const url = `http://127.0.0.1:${String((server.address() as AddressInfo).port)}`;
   const config: IntegrationsConfig = { entries, baseUrl: `${url}/integrations`, store: memoryStore(), oauth, appKeys, returnTo: '/done',
-    keys: { add: (key, value, ttl) => { added.push(key); return memory.add(key, value, ttl); }, take: (key, value) => memory.take(key, value) },
+    keys: { add: (key, value, ttl) => { added.push([key, value]); return memory.add(key, value, ttl); }, take: (key, value) => memory.take(key, value) },
     keySource: keySource({ 1: randomBytes(32) }),
     // The suite's stand-in for an app's session: a header it sets, `tenant:owner`. A real app reads its own sign-in.
     user: request => {
