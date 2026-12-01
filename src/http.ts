@@ -146,7 +146,7 @@ function redirectTarget(url: URL, method: string, status: number, read: () => UR
   const next = typeof location === 'string' ? parsedUrl(location, url) : location; // a link comes parsed, alone
   if (next === null) return null;
   const userinfo = next.username !== '' || next.password !== '';
-  if (next.origin === url.origin && !userinfo) return keepsRequest ? next : null;
+  if (next.origin === url.origin && next.protocol === url.protocol && !userinfo) return keepsRequest ? next : null;
   if (!download) return null;
   if (next.protocol !== 'https:' || userinfo || (status >= 307 && method !== 'GET')) throw new ProviderHttpError('request_failed', null, 'redirect_refused');
   if (blockedHost(next.hostname)) throw refusal();

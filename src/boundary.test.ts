@@ -1503,7 +1503,7 @@ describe('a linked download reads its link from the answer and fetches it bare, 
   it.each([['absent', {}], ['null', { s3_file: null }], ['a number', { s3_file: 1 }], ['an object', { s3_file: { url: LINK } }], ['empty', { s3_file: '' }],
     ['relative', { s3_file: '/x' }], ['scheme-relative', { s3_file: '//files.cdn.test/x' }], ['a backslash host', { s3_file: '\\\\files.cdn.test\\x' }],
     ['data:', { s3_file: 'data:text/plain,the%20bytes' }], ['javascript:', { s3_file: 'javascript:alert(1)' }], ['file:', { s3_file: 'file:///etc/passwd' }],
-    ['ftp:', { s3_file: 'ftp://files.cdn.test/f' }], ['a list holding it', { s3_file: [LINK] }]])(
+    ['ftp:', { s3_file: 'ftp://files.cdn.test/f' }], ['blob: on the base\'s origin', { s3_file: 'blob:https://api.keyed.test/x' }], ['a list holding it', { s3_file: [LINK] }]])(
     'hostile: a link %s is invalid_response link_missing: one token read and one request, the link in no error', async (_what, answer) => {
       const w = world(answer);
       const error = await call(w).catch((caught: unknown) => caught);
@@ -1609,6 +1609,15 @@ describe('a linked download reads its link from the answer and fetches it bare, 
     const error = await call({ ...w, http }, plain).catch((caught: unknown) => caught);
     expect(error).toMatchObject({ code: 'request_failed', status: 302 });
     expect([w.reads.token, http.calls.length, carried(error).includes(TOKEN), Object.hasOwn(error as object, 'input')]).toEqual([1, 1, false, false]);
+  });
+
+  it("hostile: a redirect to a blob: address on the base's own origin is not followed, a download's refused and a read's handed back: one token read and one request each", async () => {
+    const w = world({});
+    const http = fakeFetch([{ url: /./u, respond: () => new Response(null, { status: 302, headers: { location: 'blob:https://api.keyed.test/x' } }) }]);
+    const plain = defineProvider({ ...keyed, operations: { 'assets.download': { path: download.path, result: 'bytes', params: download.params } } });
+    await expect(call({ ...w, http }, plain)).rejects.toMatchObject({ code: 'request_failed', detail: 'redirect_refused' });
+    await expect(client(keyed, { token: w.token, values: { region: 'eu' }, fetch: http.fetch }).request('/media/a1/download')).resolves.toMatchObject({ status: 302 });
+    expect([w.reads.token, http.calls.length]).toEqual([2, 2]);
   });
 
   it('hostile: a link answered after five same-origin redirects is past the hops: request_failed redirect_refused, one token read, six requests, the link never fetched', async () => {
