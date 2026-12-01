@@ -137,7 +137,8 @@ const FIRST_PAGE_PAGED = 'a `firstPage` parameter only on a paged operation: an 
 const FIRST_PAGE_PLACE = 'a `firstPage` parameter in `query` or `body` only, never named in its path\'s own query: a later page leaves it out of those';
 const FIRST_PAGE_SEND = 'no `firstPage` parameter on a `linkHeader` or `nextUrl` walk: the next link carries the query itself';
 const ONE_OF_EACH = 'at most one sign-in of each kind in `auth`: an app picks one by its kind';
-const DELIVERY_SIGNED = 'no header `deliveryId` on a signed webhook (`hmac`, `ed25519`): its signature does not cover a header, so a replay renames it; read the id from the body';
+const DELIVERY_SIGNED = 'no header `deliveryId` on a signed webhook (`hmac`, `ed25519`, `publicKey`): its signature does not cover a header, so a replay renames it; read the id from the body';
+const KEY_ID_APART = "a `webhook.keyId` header apart from the webhook's signature and timestamp headers: it names the key, never the signature or a time";
 const TIMEOUT_MAX = '`http.timeoutMs` is at most 2,147,483,647: the longest wait a timer holds';
 const RETRY_UNLESS = '`retry.unless` lists one or more conditions, each stating a part: an empty one would hold for every answer and stop every retry';
 const KEY_THEN_TOKEN = 'the `key` sign-in before the `token` one: the recorder records the first that is not OAuth 2, the key a person pastes';
@@ -219,6 +220,12 @@ const entrySchema = z.strictObject({
       timestamp: z.union([timestamp, bodyTimestamp], { error: BODY_TIME }).optional(),
       ...webhookParts }, { error: issue => (issue.code === 'unrecognized_keys' && issue.keys.every(name => ['prefix', 'encoding', 'hash', 'part'].includes(name))
       ? 'an `ed25519` webhook takes no `prefix`, `encoding`, `hash` or `part`: leave them out' : undefined) }),
+    // Signed with the provider's RSA key: the hash is the entry's; no digest to prefix, encode or pick from a list.
+    z.strictObject({ kind: z.literal('publicKey'), header: headerName,
+      algorithm: z.enum(['rsa-sha256', 'rsa-sha512'], "`algorithm` is 'rsa-sha256' or 'rsa-sha512': the entry's, never the delivery's"),
+      signed: template.optional(), timestamp: z.union([timestamp, bodyTimestamp], { error: BODY_TIME }).optional(), keyId: headerName.optional(),
+      ...webhookParts }, { error: issue => (issue.code === 'unrecognized_keys' && issue.keys.every(name => ['prefix', 'encoding', 'hash', 'secret', 'part', 'between'].includes(name))
+      ? 'a `publicKey` webhook takes no `prefix`, `encoding`, `hash`, `secret`, `part` or `between`: leave them out' : undefined) }),
     // The header is compared whole: nothing is signed, so nothing to fill, prefix or time.
     z.strictObject({ kind: z.literal('token'), header: headerName, ...webhookParts }, { error: issue => (issue.code === 'unrecognized_keys'
       ? 'a `token` webhook takes only its `header` (and `deliveryId` and `challenge`): leave the rest out' : undefined) }),
@@ -394,8 +401,8 @@ const XML_LEAVES = "on an `xml` entry, every `equals` a string, and no path thro
 const SIGV4_SIGNED = "on a `sigv4` entry, no `http.headers` named `authorization`, `host` or `x-amz-*`, and no operation `header` or `query` parameter, call `query` or literal query named `x-amz-*` in any case: the engine signs and sets those, and a signed query is a pre-signed URL";
 /** An `hmac` webhook, the one kind with a digest's `prefix` and `part`. */
 const hmac = (entry: Entry) => (entry.webhook?.kind === 'hmac' ? entry.webhook : undefined);
-/** A webhook whose entry declares what is signed: `hmac` or `ed25519`. */
-const signing = (entry: Entry) => (entry.webhook?.kind === 'hmac' || entry.webhook?.kind === 'ed25519' ? entry.webhook : undefined);
+/** A webhook whose entry declares what is signed: `hmac`, `ed25519` or `publicKey`. */
+const signing = (entry: Entry) => (entry.webhook?.kind === 'hmac' || entry.webhook?.kind === 'ed25519' || entry.webhook?.kind === 'publicKey' ? entry.webhook : undefined);
 /** The names an entry's `http.headers` values read. */
 const headerReads = (entry: Entry) => Object.values(entry.http.headers ?? {}).flatMap(placeholders);
 /** The plain fields an entry reads: in its base or its headers, or as `connection.*` in identify and `save`. */
@@ -711,7 +718,13 @@ const runnable = {
   // `standard` signs its id header, and `basic` and `token` sign nothing, so there a header is no weaker than the body.
   [DELIVERY_SIGNED]: (entry: Entry) => {
     const webhook = entry.webhook;
-    return webhook === undefined || !['hmac', 'ed25519'].includes(webhook.kind) || webhook.deliveryId === undefined || 'body' in webhook.deliveryId;
+    return webhook === undefined || !['hmac', 'ed25519', 'publicKey'].includes(webhook.kind) || webhook.deliveryId === undefined || 'body' in webhook.deliveryId;
+  },
+  // The key id only chooses among the provider's keys: read from the signature's or the timestamp's header, it would be one.
+  [KEY_ID_APART]: (entry: Entry) => {
+    const webhook = entry.webhook;
+    if (webhook?.kind !== 'publicKey' || webhook.keyId === undefined) return true;
+    return webhook.keyId !== webhook.header && (webhook.timestamp === undefined || !('header' in webhook.timestamp) || webhook.keyId !== webhook.timestamp.header);
   },
   // A value read from the signature's or the timestamp's own header would echo the signature, or a time.
   "a `webhook.challenge.echo` header apart from the webhook's signature and timestamp headers": (entry: Entry) => {
@@ -1412,6 +1425,14 @@ test.each<[Rule, Entry]>([
     [ONE_SIDE, { kind: 'ed25519', header: 'x-signature-ed25519', signed: '{url}{timestamp}{body}', timestamp: { header: 'x-t' } }],
     [DELIVERY_SIGNED, { kind: 'hmac', header: 'x', deliveryId: { header: 'x-id' } }],
     [DELIVERY_SIGNED, { kind: 'ed25519', header: 'x-signature-ed25519', deliveryId: { header: 'x-id' } }],
+    ['`{body}` in `webhook.signed` (left out, `signed` is the body)', { kind: 'publicKey', header: 'x-sig', algorithm: 'rsa-sha256', signed: '{timestamp}.{url}', timestamp: { header: 'x-t' } }],
+    ['`{timestamp}` in `webhook.signed` exactly when a `webhook.timestamp` is read from a header or a part', { kind: 'publicKey', header: 'x-sig', algorithm: 'rsa-sha256', timestamp: { header: 'x-t' } }],
+    ['`{timestamp}` in `webhook.signed` exactly when a `webhook.timestamp` is read from a header or a part', { kind: 'publicKey', header: 'x-sig', algorithm: 'rsa-sha256', signed: '{timestamp}.{body}' }],
+    ["a `webhook.timestamp` read apart from the signature (another `part`, another header)", { kind: 'publicKey', header: 'x-sig', algorithm: 'rsa-sha256', signed: '{timestamp}.{body}', timestamp: { header: 'x-sig' } }],
+    [ONE_SIDE, { kind: 'publicKey', header: 'x-sig', algorithm: 'rsa-sha256', signed: '{url}{timestamp}{body}', timestamp: { header: 'x-t' } }],
+    [DELIVERY_SIGNED, { kind: 'publicKey', header: 'x-sig', algorithm: 'rsa-sha256', deliveryId: { header: 'x-id' } }],
+    [KEY_ID_APART, { kind: 'publicKey', header: 'x-sig', algorithm: 'rsa-sha256', keyId: 'x-sig' }],
+    [KEY_ID_APART, { kind: 'publicKey', header: 'x-sig', algorithm: 'rsa-sha256', signed: '{timestamp}.{body}', timestamp: { header: 'x-t' }, keyId: 'x-t' }],
     ...([{ kind: 'hmac', header: 'x-front-signature', signed: '{timestamp}:{body}', timestamp: { header: 'x-front-request-timestamp', unit: 'epochMs' },
       challenge: { echo: { header: 'x-front-signature' }, text: true } },
     { kind: 'hmac', header: 'x-front-signature', signed: '{timestamp}:{body}', timestamp: { header: 'x-front-request-timestamp', unit: 'epochMs' },
@@ -2292,6 +2313,33 @@ test.each<[string, Record<string, unknown>, string]>([
 ])('a `%s` webhook with the separator %j fails the schema, with what to fix', (kind, parts, message) => {
   const bad = { ...key, auth: [{ kind: 'key' }], fields: [secret], webhook: { kind, ...parts } };
   expect(entrySchema.safeParse(bad).error?.issues.map(issue => issue.message)).toEqual([message]);
+});
+
+test.each(['prefix', 'encoding', 'hash', 'secret', 'part', 'between'])('a `publicKey` webhook with `%s` fails the schema, with what to fix', part => {
+  const bad = { ...key, auth: [{ kind: 'key' }], fields: [secret], webhook: { kind: 'publicKey', header: 'x-sig', algorithm: 'rsa-sha256', [part]: part === 'encoding' ? 'base64' : 'x' } };
+  expect(entrySchema.safeParse(bad).error?.issues.map(issue => issue.message))
+    .toEqual(['a `publicKey` webhook takes no `prefix`, `encoding`, `hash`, `secret`, `part` or `between`: leave them out']);
+});
+
+test.each<[string, Record<string, unknown>, string]>([
+  ...['rsa-sha1', 'RSA-SHA256', 'rs256', 'ed25519', undefined].map((algorithm): [string, Record<string, unknown>, string] => ['the algorithm', { algorithm },
+    "`algorithm` is 'rsa-sha256' or 'rsa-sha512': the entry's, never the delivery's"]),
+  ...['X-Key-Id', 'x key', ''].map((keyId): [string, Record<string, unknown>, string] => ['the key id header', { algorithm: 'rsa-sha256', keyId }, headerMessage]),
+  ['an unchecked timestamp', { algorithm: 'rsa-sha256', signed: '{timestamp}.{body}', timestamp: { header: 'x-t', unchecked: true } }, 'Unrecognized key: "unchecked"'],
+  ['a timestamp unit', { algorithm: 'rsa-sha256', signed: '{timestamp}.{body}', timestamp: { header: 'x-t', unit: 'iso' } }, STAMP_UNIT],
+  ['an HTTP-date body time', { algorithm: 'rsa-sha256', timestamp: { path: 'sent', unit: 'httpDate' } }, STAMP_UNIT],
+])('a `publicKey` webhook with %s %j fails the schema, with what to fix', (_name, parts, message) => {
+  const bad = { ...key, auth: [{ kind: 'key' }], fields: [secret], webhook: { kind: 'publicKey', header: 'x-sig', ...parts } };
+  expect(entrySchema.safeParse(bad).error?.issues.map(issue => issue.message)).toEqual([message]);
+});
+
+test.each([[{ kind: 'publicKey', header: 'x-lxo-signature', algorithm: 'rsa-sha512' }],
+  [{ kind: 'publicKey', header: 'x-sig', algorithm: 'rsa-sha256', signed: '{timestamp}.{body}', timestamp: { header: 'x-ts', unit: 'iso8601' }, keyId: 'x-key-id' }],
+  [{ kind: 'publicKey', header: 'x-sig', algorithm: 'rsa-sha256', signed: '{timestamp}.{body}', timestamp: { header: 'x-ts', unit: 'httpDate' } }],
+  [{ kind: 'publicKey', header: 'x-sig', algorithm: 'rsa-sha256', timestamp: { path: 'sent', unit: 'iso8601' }, deliveryId: { body: ['id'] } }]] as const)('the `publicKey` webhook %j passes the schema and every rule', webhook => {
+  const entry = defineProvider({ ...key, auth: [{ kind: 'key' }], fields: [secret], webhook });
+  expect(entrySchema.safeParse(entry).error).toBeUndefined();
+  expect(Object.keys(runnable).filter(rule => !runnable[rule as Rule](entry))).toEqual([]);
 });
 
 test.each(['prefix', 'encoding', 'hash', 'part'])('an `ed25519` webhook with `%s` fails the schema, with what to fix', part => {
