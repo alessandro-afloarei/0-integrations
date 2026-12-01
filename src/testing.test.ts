@@ -1478,12 +1478,48 @@ describe('checkConnectionStore catches a store that breaks the contract', () => 
         const key = JSON.stringify([row.tenantId, row.ownerId, row.provider, row.accountKey]);
         const found = kept.get(key);
         await new Promise(resolve => { setTimeout(resolve, 0); });
-        if (found !== undefined && row.accountKey !== null) return { id: found, version: 1 };
+        if (found !== undefined && row.accountKey !== null) return { id: found, version: (await connections.read(found))?.version ?? 0 };
         kept.set(key, row.id);
         return connections.insert({ ...row, accountKey: null });
       } };
     }), 'inserts at once of one account answered more than one connection'],
     ['answers a refused replace as a success', flawed(() => ({ replace: () => Promise.resolve(false) })), 'a replace at the current version was refused'],
+    // A case-insensitive collation (MySQL's and SQL Server's default, Postgres citext): `Bob` and `bob` would share a row.
+    ['matches a kept account\'s tenant and owner ignoring case', flawed(({ connections }) => {
+      const kept = new Map<string, string>();
+      return { async insert(row) {
+        const key = JSON.stringify([row.tenantId.toLowerCase(), row.ownerId.toLowerCase(), row.provider, row.accountKey]);
+        const found = row.accountKey === null ? undefined : kept.get(key);
+        if (found !== undefined) return { id: found, version: (await connections.read(found))?.version ?? 0 };
+        if (row.accountKey !== null) kept.set(key, row.id);
+        return connections.insert({ ...row, accountKey: null });
+      } };
+    }), 'an insert matched another'],
+    ['lists ignoring the case of the tenant and owner', flawed((base, ids) => ({ list: async (tenantId, ownerId) => (await all(base, ids))
+      .filter(row => row.tenantId.toLowerCase() === tenantId.toLowerCase() && row.ownerId.toLowerCase() === ownerId.toLowerCase()) })),
+      'list answered another owner\'s or tenant\'s connection'],
+    ['removes ignoring the case of the tenant and owner', flawed(({ connections }) => ({ async remove(id, tenantId, ownerId) {
+      const row = await connections.get(id);
+      return row !== null && row.tenantId.toLowerCase() === tenantId.toLowerCase() && row.ownerId.toLowerCase() === ownerId.toLowerCase()
+        && connections.remove(id, row.tenantId, row.ownerId);
+    } })), 'a remove by another tenant or owner deleted connection '],
+    ['answers version 1 for a kept account', flawed(({ connections }) => ({ async insert(row) {
+      const kept = await connections.insert(row);
+      return kept.id === row.id ? kept : { id: kept.id, version: 1 };
+    } })), 'an insert of a kept account answered another version than its row\'s'],
+    ['keeps every kind as key', flawed(({ connections }) => ({ insert: row => connections.insert({ ...row, kind: 'key' }) })),
+      'a kind or a null account did not round trip'],
+    ['answers a null account as an object', flawed(({ connections }) => ({ insert: row => connections.insert({ ...row, account: row.account ?? { id: '', name: '' } }) })),
+      'a kind or a null account did not round trip'],
+    ['lists live references', flawed(({ connections }) => {
+      const rows = new Map<string, Connection>();
+      return { list: async (tenantId, ownerId) => (await connections.list(tenantId, ownerId)).map(row => rows.get(row.id) ?? rows.set(row.id, row).get(row.id) ?? row) };
+    }), 'a list answered the stored rows, not copies'],
+    ['replaces in two steps, a read then a write', flawed(({ connections }) => ({ async replace(id, sealed, expected) {
+      if ((await connections.read(id))?.version !== expected) return false;
+      await new Promise(resolve => { setTimeout(resolve, 0); });
+      return connections.replace(id, sealed, (await connections.read(id))?.version ?? 0);
+    } })), 'two replaces at one version both won'],
     ['lets two tenant-key inserts both win', flawed(() => ({}), () => ({ insert: (_id, wrapped) => Promise.resolve({ wrapped, version: 1 }) })),
       'two inserts returned different keys'],
     ['corrupts the winning tenant key', flawed(() => ({}), base => ({ insert: (id, wrapped) => base.insert(id, { ...wrapped, format: 1 }) })),

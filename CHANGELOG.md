@@ -18,7 +18,8 @@ Nothing here is released yet.
   (`key_format_unsupported`). See [handler](docs/modules/handler.md).
 - New: the `ConnectionStore` seam in `vault`, `{ connections, tenantKeys }`, with `Connection`, `NewConnection` and
   `Connections`: a `SecretStore` that also inserts (a reconnect of the same account answers the kept row), gets, lists
-  and removes connections, and never answers a secret. `memoryStore()` and `checkConnectionStore(store)` in `testing`.
+  and removes connections, and never answers a secret; its ids are case-sensitive. `memoryStore()` and
+  `checkConnectionStore(store)` in `testing`.
 - Breaking: `memoryStores()` is `memoryStore()`, answering `{ connections, tenantKeys }`; its `secrets.put` is
   `connections.insert`. `checkCredentialStore({ secrets, tenantKeys, connectionId, freshTenantId })` is
   `checkConnectionStore(store)`, which also checks insert, get, list and remove and needs no seeded row.

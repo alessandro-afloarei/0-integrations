@@ -176,11 +176,14 @@ const { account } = await finishConnect(linear, { client: { clientId: 'kit-clien
 Run `checkConnectionStore(store)` against each real store in the app's database test tier. It needs no seeded row:
 under random ids, tenants and owners, so a shared database will do, it checks that `insert` stores a new connection and
 answers its own id, and for a kept account (the same tenant, owner, provider and account key) answers that row's id and
-version, changing nothing, while a null account key never matches and eight inserts of one account at once answer one
-connection; that `get` and `list` never answer the sealed secret, the version or the account key; that `list` answers
-that owner's connections alone, oldest first; that `remove` deletes only the owner's row; that `replace` succeeds only
-at the current version and moves it; that every row read is a copy; and that two tenant-key inserts at once keep one key
-and a tenant-key `replace` is a compare-and-swap. It removes every connection it inserted (a tenant key it made stays,
+its current version, changing nothing, while a null account key never matches and eight inserts of one account at once
+answer one connection; that a tenant, an owner or an account key differing in case alone is another, in `insert`,
+`list` and `remove`; that each sign-in kind and a null account round trip; that `get` and `list` never answer the
+sealed secret, the version or the account key; that `list` answers that owner's connections alone, oldest first; that
+`remove` deletes only the owner's row; that `replace` succeeds only at the current version and moves it, and of two
+replaces at one version at once exactly one wins, its secret kept and the version moved once; that every row read or
+listed is a copy; and that two tenant-key inserts at once keep one key and a tenant-key `replace` is a
+compare-and-swap. It removes every connection it inserted (a tenant key it made stays,
 as the seam has no delete). A failure throws `checkConnectionStore: <what broke>`.
 
 Run `checkKeys(keys)` against an app's own `Keys` (a database's or Redis's) the same way. Under keys of a random prefix,

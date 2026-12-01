@@ -901,15 +901,32 @@ export async function checkConnectionStore(store: ConnectionStore): Promise<void
     (got.values as Record<string, unknown>).host = 'changed';
     ok(isDeepStrictEqual(await connections.get(first.id), shown(first)), 'a get answered the stored row, not a copy');
 
-    const again = connection({ sealed: sealed('second'), account: { id: 'account', name: 'Renamed' } });
+    ok(await connections.replace(first.id, sealed('second'), answer.version), 'a replace at the current version was refused');
+    const moved = await connections.read(first.id);
+    ok(moved && moved.version > answer.version, 'a replace did not move the version');
+    ok(moved.tenantId === first.tenantId && isDeepStrictEqual(moved.sealed, sealed('second')), 'the replaced secret round trip changed a field');
+    ok(!await connections.replace(first.id, sealed('stale'), answer.version), 'a replace at an old version was accepted');
+    ok(isDeepStrictEqual(await connections.read(first.id), moved), 'a stale replace changed the secret');
+
+    const again = connection({ sealed: sealed('again'), account: { id: 'account', name: 'Renamed' } });
     const kept = await insert(again);
-    ok(kept.id === first.id && kept.version === answer.version && await connections.get(again.id) === null, 'an insert of a kept account added a row');
-    ok(isDeepStrictEqual((await connections.read(first.id))?.sealed, first.sealed) && isDeepStrictEqual(await connections.get(first.id), shown(first)),
+    ok(kept.id === first.id && await connections.get(again.id) === null, 'an insert of a kept account added a row');
+    ok(kept.version === moved.version, 'an insert of a kept account answered another version than its row\'s');
+    ok(isDeepStrictEqual(await connections.read(first.id), moved) && isDeepStrictEqual(await connections.get(first.id), shown(first)),
       'an insert of a kept account changed its secret or its row');
-    const loose = [connection({ accountKey: null }), connection({ accountKey: null })];
-    for (const row of loose) ok((await insert(row)).id === row.id, 'an insert with no account key matched a kept connection');
-    const others = [connection({ tenantId: `${run}:other-tenant` }), connection({ ownerId: `${run}:other-owner` }),
-      connection({ provider: 'check-other' }), connection({ accountKey: `${run}:other-account` })];
+    const raced = await Promise.all(['left', 'right'].map(text => connections.replace(first.id, sealed(text), moved.version)));
+    const won = await connections.read(first.id);
+    ok(raced.filter(Boolean).length === 1 && won?.version === 2 * moved.version - answer.version && isDeepStrictEqual(won.sealed, sealed(raced[0] ? 'left' : 'right')),
+      'two replaces at one version both won, or the version or the secret is not the winner\'s');
+    const loose = [connection({ accountKey: null, kind: 'oauth2', account: null }), connection({ accountKey: null, kind: 'token', account: null })];
+    for (const row of loose) {
+      ok((await insert(row)).id === row.id, 'an insert with no account key matched a kept connection');
+      ok(isDeepStrictEqual(await connections.get(row.id), shown(row)), 'a kind or a null account did not round trip');
+    }
+    // Ids are case-sensitive: a tenant, an owner or an account key differing in case alone is another.
+    const others = [connection({ tenantId: `${run}:other-tenant` }), connection({ ownerId: `${run}:other-owner` }), connection({ tenantId: `${run}:Tenant` }),
+      connection({ ownerId: `${run}:Owner` }), connection({ provider: 'check-other' }), connection({ accountKey: `${run}:other-account` }),
+      connection({ accountKey: `${run}:Account` })];
     for (const row of others) ok((await insert(row)).id === row.id, 'an insert matched another tenant\'s, owner\'s, provider\'s or account\'s connection');
     const racing = Array.from({ length: 8 }, () => connection({ accountKey: `${run}:race` }));
     const winners = new Set((await Promise.all(racing.map(insert))).map(({ id }) => id));
@@ -917,19 +934,15 @@ export async function checkConnectionStore(store: ConnectionStore): Promise<void
 
     const mine = await connections.list(first.tenantId, first.ownerId);
     ok(mine.every(hidden), 'list answered the sealed secret, the version or the account key');
-    const expected = [first, ...loose, ...others.slice(2)].map(({ id }) => id).concat([...winners]);
+    const expected = [first, ...loose, ...others.slice(4)].map(({ id }) => id).concat([...winners]);
     ok(mine.every(row => expected.includes(row.id)), 'list answered another owner\'s or tenant\'s connection');
     ok(isDeepStrictEqual(mine.map(({ id }) => id), expected) && isDeepStrictEqual(mine[0], shown(first)),
       'list did not answer oldest first, or changed or left out a connection');
+    (mine[0]?.values as Record<string, unknown>).host = 'changed';
+    ok(isDeepStrictEqual((await connections.list(first.tenantId, first.ownerId))[0], shown(first)), 'a list answered the stored rows, not copies');
 
-    ok(await connections.replace(first.id, sealed('third'), answer.version), 'a replace at the current version was refused');
-    const replaced = await connections.read(first.id);
-    ok(replaced && replaced.version > answer.version, 'a replace did not move the version');
-    ok(replaced.tenantId === first.tenantId && isDeepStrictEqual(replaced.sealed, sealed('third')), 'the replaced secret round trip changed a field');
-    ok(!await connections.replace(first.id, sealed('fourth'), answer.version), 'a replace at an old version was accepted');
-    ok(isDeepStrictEqual(await connections.read(first.id), replaced), 'a stale replace changed the secret');
-
-    for (const [tenantId, ownerId] of [[`${run}:other-tenant`, first.ownerId], [first.tenantId, `${run}:other-owner`]] as const) {
+    for (const [tenantId, ownerId] of [[`${run}:other-tenant`, first.ownerId], [first.tenantId, `${run}:other-owner`], [`${run}:Tenant`, first.ownerId],
+      [first.tenantId, `${run}:Owner`]] as const) {
       ok(!await connections.remove(first.id, tenantId, ownerId) && await connections.get(first.id) !== null,
         `a remove by another tenant or owner deleted connection ${first.id}`);
     }

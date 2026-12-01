@@ -24,4 +24,6 @@ entry's identify names no id) and its plain `values`, never a secret. A `NewConn
 `accountKey` that `insert` matches on: an insert of a row whose tenant, owner, provider and non-null account key a kept
 row shares answers that row's id and version and stores nothing, so a reconnect keeps its connection id. `get` and
 `list` never answer the sealed secret, the version or the account key; `list` answers one owner's connections, oldest
-first, and `remove` deletes only that owner's row. Check an implementation with `checkConnectionStore` from `testing`.
+first, and `remove` deletes only that owner's row. Ids are case-sensitive: `Bob` and `bob` are two owners, so a store
+compares them exactly (not under a case-insensitive collation). Check an implementation with `checkConnectionStore` from
+`testing`.
