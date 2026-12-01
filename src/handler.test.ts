@@ -324,6 +324,18 @@ describe('the providers and connections routes', () => {
     }
   });
 
+  test('a key connection has no revoke: deleted, configured or not, it reports nothing and sends nothing', async () => {
+    const t = setup([linearKey], fakeProvider(linearKey, { key: KEY }));
+    const { connection } = await (await connectKey(t.send)).json() as { connection: string };
+    const { connection: other } = await (await connectKey(t.send, KEY, BOB)).json() as { connection: string };
+    const before = t.calls.length;
+    expect((await t.send('DELETE', `/connections/${connection}`)).status).toBe(204);
+    const later = integrations({ entries: [github], baseUrl: BASE, store: t.store, keys: t.keys, keySource: t.source, user: t.user, returnTo: '/settings',
+      onRevokeFailed: error => { t.revokeFailures.push(error); }, oauth: { github: { client: CLIENT } }, fetch: t.fetch });
+    expect(await later.disconnect(other, BOB)).toBe(true);
+    expect([t.calls.length - before, t.revokeFailures, await t.store.connections.get(connection), await t.store.connections.get(other)]).toEqual([0, [], null, null]);
+  });
+
   test('a hook that throws as an unconfigured connection is deleted has its own error thrown, the row kept', async () => {
     const hook = new Error('report_failed');
     const t = setup([linearKey], [], { onRevokeFailed: () => { throw hook; } });
