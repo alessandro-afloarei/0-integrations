@@ -8,7 +8,9 @@ Nothing here is released yet.
   reaches the app. Bynder downloads an asset.
 - Breaking: an error an app's own `fetch` throws is passed on only where the engine made it (the address guard's
   refusal, `invalid_response`); anything else is `unavailable` with no message or cause, so no request header reaches
-  an app's logs.
+  an app's logs. An app that caught its own `fetch`'s error through a client, by its message or its type, now gets
+  `unavailable`, or `redirect_host_answered` on a hop away, and reads its error inside its `fetch`, where it throws
+  it. Through a client, the test kit's `fakeFetch` "no route" error now reads `unavailable` too.
 - Fixed: a download's `Location` that the URL parser refuses is the redirect answer it is, never Node's own error,
   which named it.
 - New entries: 18 providers, each with the operations of its category's template the engine can say (what waits is
