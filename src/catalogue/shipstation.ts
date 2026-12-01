@@ -30,6 +30,14 @@ export const shipstation = defineProvider({
     carriers: { kind: 'page', send: { query: 'page' }, list: 'carriers' },
     products: { kind: 'page', send: { query: 'page' }, list: 'products' },
     next: { kind: 'nextUrl', next: 'links.next.href' } },
+  // Every webhook signs the timestamp header's value, a period and the raw body (RSA-SHA256, base64); the timestamp
+  // is checked within 5 minutes either way. The key is the one whose `kid` is the delivery's key id, in the key set the
+  // page names: https://api.shipengine.com/jwks (named as an API host; the library never requests it). Fetch that set
+  // yourself, keep it, pass it as the secret, and fetch it again when a delivery names a key id it lacks: "ShipStation
+  // may periodically rotate our signing keys", and a new key is in the set before it signs. No delivery id.
+  webhook: { kind: 'publicKey', header: 'x-shipengine-rsa-sha256-signature', algorithm: 'rsa-sha256',
+    signed: '{timestamp}.{body}', timestamp: { header: 'x-shipengine-timestamp', unit: 'iso8601' },
+    keyId: 'x-shipengine-rsa-sha256-key-id' },
   operations: {
     'shipments.list': { docs: `${ref}/shipments/list_shipments`, path: '/shipments', paging: 'shipments', records: 'shipments',
       params: { shipment_status: { in: 'query', type: 'string', enum: ['pending', 'processing', 'label_purchased', 'cancelled'] },
