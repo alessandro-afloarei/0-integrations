@@ -139,6 +139,18 @@ describe('readLanding', () => {
 });
 
 describe('controlOf', async () => {
+  const region = { name: 'region', title: 'Region', choices: ['eu', 'us'] } as const;
+  test.each<[string, Field, unknown]>([
+    ['a secret', { name: 'apiKey', title: 'API key', secret: true }, { name: 'apiKey', type: 'password', required: true }],
+    ['a plain field', { name: 'subdomain', title: 'Subdomain' }, { name: 'subdomain', type: 'text', required: true }],
+    ['an optional field', { name: 'note', title: 'Note', optional: true }, { name: 'note', type: 'text', required: false }],
+    ['a field with a default', { name: 'host', title: 'Host', default: 'api.kit.test' }, { name: 'host', type: 'text', required: false, placeholder: 'api.kit.test' }],
+    ['a choice', region, { name: 'region', type: 'select', required: true, options: ['eu', 'us'] }],
+    ['a choice with a default', { ...region, default: 'us' }, { name: 'region', type: 'select', required: false, options: ['eu', 'us'], selected: 'us' }],
+  ])('draws %s', (_case, field, control) => {
+    expect(controlOf(field)).toEqual(control);
+  });
+
   // Every field of every sign-in in the catalogue, grouped by which of its marks it carries: one case for each kind.
   const fields = (await catalogueEntries()).flatMap(([, entry]) => entry.auth.flatMap(({ kind }) => signInWith(entry, kind).fields ?? []));
   const marks = (field: Field) => (['secret', 'choices', 'default', 'optional'] as const).filter(mark => field[mark] !== undefined).join('+') || 'plain';
@@ -146,6 +158,7 @@ describe('controlOf', async () => {
   test('the catalogue has fields of several kinds', () => {
     expect([kinds.length > 3, kinds.map(([kind]) => kind)]).toEqual([true, expect.arrayContaining(['secret', 'plain', 'choices', 'default'])]);
   });
+  // Every kind the catalogue has, by the same rule: a consistency check over the cases above.
   test.each(kinds)('draws a field marked %s', (_kind, field) => {
     const required = field.secret === true || (field.optional === undefined && field.default === undefined);
     const expected = field.secret ? { type: 'password' } : field.choices ? { type: 'select', options: field.choices, selected: field.default }

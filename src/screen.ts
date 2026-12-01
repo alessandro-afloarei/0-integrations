@@ -4,11 +4,11 @@ import type { ListedConnection, ListedProvider } from './handler.js';
 export type { ListedConnection, ListedProvider } from './handler.js';
 /** A refusal, by its code: the handler's, `network_failed` when no answer came, `answer_invalid` for an answer that is not
  * the handler's (a 500 with no body, a page that is no JSON); `field`, the field a person fills that it is about. */
-export type Refused = { error: string; field?: string };
+type Refused = { error: string; field?: string };
 /** The handler's own parameters on a landing. */
 const OWN = ['connected', 'error', 'provider', 'field'] as const;
 /** What a landing on the app's page says: a connect's id, or an error's code, the field it names, and the entry. */
-export type Landing = Partial<Record<typeof OWN[number], string>>;
+type Landing = Partial<Record<typeof OWN[number], string>>;
 const isText = (value: unknown) => typeof value === 'string';
 
 /** One request to the handler, never following a redirect: its JSON when `done` says it is the function's success (a

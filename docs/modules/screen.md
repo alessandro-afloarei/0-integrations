@@ -1,8 +1,8 @@
 # `screen`
 
 `0-integrations/screen` is what a connect screen needs to talk to the [handler](handler.md), in any front end: a few
-plain functions over `fetch` and one table of words. It has no dependency and touches no DOM, so it runs in a browser
-bundle, a server component or a test alike. The screen is drawn from the handler's providers list: the entries the app
+plain functions over `fetch` and one table of words. It has no dependency and touches no DOM, so it runs in any browser
+bundle, and in a test with a stub `fetch`. The screen is drawn from the handler's providers list: the entries the app
 configured, and the fields a person fills.
 
 | Export | What it does |
@@ -16,11 +16,13 @@ configured, and the fields a person fills.
 | `connectPath(base, provider)` | Where a connect posts: the `action` of an OAuth 2 start's form |
 | `WORDS`, `wordsFor(code, options?)` | The line a person reads for each code |
 
-`base` is the path, or the URL, the handler is mounted at. A function that fetches never throws for an answer: a
-refusal is `{ error, field? }`, the handler's code, `field` the field a person fills that it is about. No answer at all
-is `network_failed`; an answer that is not the handler's (a 500 with no body, a page that is no JSON) is
-`answer_invalid`. So a screen has one path for every outcome. `fetch` is for tests; in a browser the default sends the
-session cookie on a relative `base`.
+`base` is the path, or the URL, the handler is mounted at, with no trailing slash and no query. A function that fetches
+never throws for an answer: a refusal is `{ error, field? }`, the handler's code, `field` the field a person fills that
+it is about. No answer at all is `network_failed`; an answer that is not the handler's (a 500 with no body, a page that
+is no JSON) is `answer_invalid`, and so is a success of the wrong shape (a list that is no array, a connect with no
+`connection`, a delete answered by anything but a 204) and any redirect: no request follows one, so a key is never sent
+on. So a screen has one path for every outcome. In a browser the default `fetch` sends the session cookie on a relative `base`; an app passes its
+own to add something to every request, such as a header, and a test passes a stub.
 
 The handler acts only for its own origin: a connect or a delete whose `Origin` is not `baseUrl`'s is 403
 `origin_refused`. The screen is therefore the app's own page, on the handler's origin. A page on another origin cannot
