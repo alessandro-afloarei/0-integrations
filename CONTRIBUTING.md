@@ -45,7 +45,10 @@ one takes five steps:
    design's [`auth` section](docs/design/entries-and-engine.md#auth) gives every sign-in rule. Declare every sign-in
    the provider documents in one pass: its OAuth 2 grant first, then its key or token, which may declare its own
    `fields`, `http.baseUrl` and `host`, `identify` and `save` when they differ from OAuth 2's (Outline's key on a host the
-   person types; [sign-in alternatives](docs/design/entries-and-engine.md#sign-in-alternatives)). An OAuth 2 whose
+   person types; [sign-in alternatives](docs/design/entries-and-engine.md#sign-in-alternatives)). An entry declares
+   one OAuth 2 app: where one provider's sign-in serves several entries (Jira, Confluence, Jira Service Management),
+   each entry's leading comment says that an app connecting several of them for a person registers an OAuth 2 app for
+   each, or the later consent's scopes override the earlier. An OAuth 2 whose
    client the provider issues only after a partner review is declared when its public pages document the whole flow
    (authorize and token URLs, scopes, refresh), its leading comment naming the review (its `help`, a line the person
    reads before consenting, says what the grant reaches beyond the entry or who may authorize, never the developer's
