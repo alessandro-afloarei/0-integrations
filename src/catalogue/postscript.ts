@@ -21,15 +21,14 @@ export const postscript = defineProvider({
   // Pages count from 1, and `page_info.total_pages` says how many there are.
   paging: { page: { kind: 'page', send: { query: 'page' }, list: 'subscribers', total: { pages: 'page_info.total_pages' } } },
   operations: {
-    // Returns personal data: each subscriber's phone number and email. Walked from a stored bound, it is read with
-    // `sort: 'updated_at__asc'`, the order `ordered` states: any other order is `since_unordered`.
+    // Returns personal data: each subscriber's phone number and email.
     'subscribers.list': { docs: `${ref}/get-subscribers`, path: '/subscribers', paging: 'page', records: 'subscribers',
       params: { subscription_type: { in: 'query', type: 'string', enum: ['promotional', 'transactional', 'all'],
         description: 'Whether to fetch promotional subscribers, transactional subscribers or all subscribers (both transactional and promotional); promotional by default, which leaves out subscribers who are only transactional.' },
         email__eq: filter('The email, exactly.'), phone_number__eq: filter('The phone number, exactly.'),
         created_at__gte: filter('Created at or after this date-time.'), updated_at__gte: filter('Updated at or after this date-time.'),
         sort: filter('`{field}__asc` or `{field}__desc`, over `created_at`, `updated_at`, `phone_number` or `shopify_customer_id`.') },
-      result: { subscribers: [subscriber] }, since: { param: 'updated_at__gte', field: 'updated_at', ordered: true } },
+      result: { subscribers: [subscriber] } },
     // Returns personal data, as the list does.
     'subscribers.get': { docs: `${ref}/get-subscriber`, path: '/subscribers/{id}',
       params: { id: { in: 'path', type: 'string', required: true, description: 'The subscriber\'s id, beginning with `s_`.' } }, result: subscriber },

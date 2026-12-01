@@ -2,7 +2,7 @@ import type { AppKeyOption, Entry, Operation, Shape, TypeOf } from './catalogue.
 import { ProviderHttpError } from './errors.js';
 import { appKeyOf, callBase, callRequest, createClient, defaultFetch, type CallOptions, type HttpOptions, type ProviderResponse, type RequestOptions, signsEach } from './http.js';
 import { classify, emptyAnswers, responseJson } from './http-response.js';
-import { isBound, pages, walk, type Checkpoint } from './paging.js';
+import { pages, walk, type Checkpoint } from './paging.js';
 import { parseAnswer, parseEntries } from './parse.js';
 import { argumentShape, bytesPlaced, clashing, fill, firstPagePlaced, headPlaced, isLiteral, isRead, jsonPlaced, linkPlaced, listOf, multipartPlaced, optionalRecords, pagedParam, pagedRecords, pagingPlaced, placed, placeholders, readPath, readValues, shapeAt, sinceRefused } from './rules.js';
 
@@ -202,8 +202,7 @@ export function client<const E extends Entry>(entry: E, options: ClientOptions &
     if ('path' in op && placeholders(op.path).includes('appKey')) refuse(`app_key_unplaced: ${entry.id}`); // a path value is the caller's, never the app's key
     // A download hands its 2xx over unread, so it has no empty 204 to read.
     if (op.noContent !== undefined && (!isRead(op) || op.result === undefined || op.result === 'bytes')) refuse(`no_content_unplaced: ${id}`);
-    const since = sinceRefused(op, op.paging === undefined ? undefined : entry.paging?.[op.paging]);
-    if (since !== undefined) refuse(`since_${since === 'param' ? 'unplaced' : since === 'field' ? 'unshaped' : 'unordered'}: ${id}`);
+    if (sinceRefused(op, op.paging === undefined ? undefined : entry.paging?.[op.paging])) refuse(`since_unplaced: ${id}`);
   }
   const { clientId } = options;
   // The app's key and the token option are each read once, where a call first needs them, after every check: a refusal
@@ -216,7 +215,7 @@ export function client<const E extends Entry>(entry: E, options: ClientOptions &
     token: (...rejected) => { const [token] = read ??= [options.token]; return typeof token === 'function' ? token(...rejected) : Promise.resolve(token ?? ''); } });
   const xml = entry.http.xml === true;
   const signed = signsEach(entry);
-  const walkers = new Map<string, (args?: Given, options?: Pick<RequestOptions, 'signal'> & Resume, incremental?: boolean) => AsyncGenerator<Walked<unknown>>>();
+  const walkers = new Map<string, (args?: Given, options?: Pick<RequestOptions, 'signal'> & Resume) => AsyncGenerator<Walked<unknown>>>();
   const pagingOf = (name: string) => (entry.paging !== undefined && Object.hasOwn(entry.paging, name) ? entry.paging[name] : undefined)
     ?? refuse(`paging_unknown: ${name}`);
 
@@ -261,18 +260,9 @@ export function client<const E extends Entry>(entry: E, options: ClientOptions &
     const item = Array.isArray(list) ? (list as readonly [Shape])[0] : records === undefined ? undefined : refuse(`records_unshaped: ${id}`);
     const counted = (shape.kind === 'page' || shape.kind === 'offset') && shape.total !== undefined;
     const firstNames = Object.keys(op.params ?? {}).filter(name => op.params?.[name]?.firstPage);
-    // A walk of a `since` list: a record without a modification time it may send is a bad one, and `high`, the newest
-    // read, moves into the value after each page; a page that runs backwards breaks the list's `ordered`.
-    const { since } = op;
-    const sinceType = since && op.params?.[since.param]?.type;
-    const timed = (schema: ReturnType<typeof schemaOf>) => ({ safeParse(data: unknown) {
-      const parsed = schema.safeParse(data);
-      return parsed.success && !isBound(readPath(parsed.data, since?.field ?? ''), sinceType) ? { success: false as const } : parsed;
-    } });
     // Each page's records, a bad one skipped; with none, each page's whole answer; and the value that resumes after it.
-    const walked = async function* (args: Given = {}, { signal, from }: { signal?: AbortSignal | undefined } & Resume = {}, incremental = since !== undefined) {
+    const walked = async function* (args: Given = {}, { signal, from }: { signal?: AbortSignal | undefined } & Resume = {}) {
       const [path, request] = operationRequest(id, op, args, undefined, signed);
-      let high = from?.high;
       for await (const { items, next, done } of pages(on, shape, path, { ...request, ...(signal ? { signal } : {}) }, op.noContent && entry, firstNames, from, [entry.id, id, op])) {
         const page: Walked<unknown> = { records: [], skipped: [], next, done };
         for (const answer of items) {
@@ -283,16 +273,9 @@ export function client<const E extends Entry>(entry: E, options: ClientOptions &
           // (the walk has read the page's next value, or refused it).
           if ((found === undefined || found === null) && (counted || (holder !== undefined && shaped({}, holder.reduce<unknown>((value, key) => readPath(value, key), answer), xml) !== INVALID))) continue;
           if (!Array.isArray(found)) throw new ProviderHttpError('invalid_response', null);
-          const parsed = parseEntries(incremental ? timed(schemaOf(item, xml)) : schemaOf(item, xml), found);
+          const parsed = parseEntries(schemaOf(item, xml), found);
           page.records = page.records.concat(parsed.items);
           page.skipped = page.skipped.concat(parsed.skipped);
-        }
-        if (incremental && since !== undefined && next !== null) {
-          for (const value of page.records.map(record => readPath(record, since.field) as string | number)) {
-            if (high !== undefined && value < high && since.ordered) throw new ProviderHttpError('invalid_response', null, 'since_unordered');
-            if (high === undefined || value > high) high = value;
-          }
-          if (high !== undefined) page.next = done ? { ...next, since: since.unit === 'date' ? String(high).slice(0, 10) : high } : { ...next, high };
         }
         yield page;
       }
@@ -300,7 +283,7 @@ export function client<const E extends Entry>(entry: E, options: ClientOptions &
     walkers.set(id, walked);
     // Each page's records, its skipped ones reported.
     return async function* (args: Given = {}, { signal, onSkipped }: Pick<RequestOptions, 'signal'> & Paged = {}) {
-      for await (const { records, skipped } of walked(args, { signal }, false)) {
+      for await (const { records, skipped } of walked(args, { signal })) {
         if (skipped.length > 0) onSkipped?.(skipped);
         yield* records;
       }

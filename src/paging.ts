@@ -19,16 +19,14 @@ const END = { items: [], skipped: [], cursor: null };
 /** What a walk resumes from, JSON an app stores as it is: the next page's value (a next link whole, without a query
  * credential), on a list with `total` the pages or entries read so far, on a page-number, offset or last-record list
  * the digests of the page just read (`seen`) and of the walk's first page (`first`), and the digest of the call that
- * read it (`call`). A `page` of null alone starts at the first page. On an operation that declares `since`: the bound
- * the pass sends (`since`) and the newest `field` value it has read (`high`); a pass that reached the end gives a
- * `page` of null with the next pass's bound and its call. */
-export type Checkpoint = { page: string | null; read?: number; seen?: string; first?: string; call?: string; since?: string | number; high?: string | number };
+ * read it (`call`). A `page` of null alone starts at the first page. On an operation that declares `since`: when the
+ * pass started (`started`) and the bound it sends (`since`), if any; a pass that reached the end gives a `page` of null
+ * with its call and the next pass's bound, its own start. */
+export type Checkpoint = { page: string | null; read?: number; seen?: string; first?: string; call?: string; since?: string; started?: string };
 /** A short digest of a text, as a stored value holds a page or a call. */
 const digest = (text: string) => sha256(text).slice(0, 16);
-/** A modification time a walk may put back into a request, by the declared type: a safe integer, or 1 to 64 printable
- * ASCII characters. */
-export const isBound = (value: unknown, type: unknown) => (type === 'integer' ? Number.isSafeInteger(value)
-  : typeof value === 'string' && /^[\x20-\x7e]{1,64}$/u.test(value));
+/** An instant as a walk writes one: ISO 8601 in UTC, floored to the whole second (`2026-01-15T03:00:00Z`). */
+const instant = (time: number) => `${new Date(time).toISOString().slice(0, 19)}Z`;
 
 /** The next cursor, or null on the last page: with `more`, a falsy one ends the list and a truthy one needs a cursor;
  * without it, a blank cursor ends the list. `next` is read in `record` (the answer by default), as `textOf` reads it, 0
@@ -137,42 +135,42 @@ function listed(pageOf: Reader, shape: Listed, path: string, options: RequestOpt
 /** `from` as a walk on `shape` (for a call, with `bound`) wrote it, read once, or undefined to start at the first page
  * (null, left out or `{ page: null }` alone); any other value is `from_invalid`: its keys are exactly those the walk
  * writes, a page-number or offset value is canonical digits, `read` a whole number, and `seen` and `first` digests;
- * `call` is compared once the walk has its own (`pages`). With `since`, the type of the operation's bound: `since`
- * and `high` may be there too, each a bound of that type, and a pass's start is a `page` of null with its `call` and
- * its `since`. */
-function restored(shape: Paging, from: Checkpoint | null | undefined, bound: boolean, since?: unknown) {
+ * `call` is compared once the walk has its own (`pages`). `timed`, on an operation that declares `since`: a value also
+ * holds `started`, and `since` where its pass sends one, each an instant as the walk writes it; a pass's start is a
+ * `page` of null with its `call` and its `since` alone. */
+function restored(shape: Paging, from: Checkpoint | null | undefined, bound: boolean, timed: boolean) {
   if (from === undefined || from === null) return undefined;
   const numbered = shape.kind === 'page' || shape.kind === 'offset';
-  const { page, read = 0, seen, first, call } = from;
+  const { page, read = 0, seen, first, call, since, started } = from;
   const keys = JSON.stringify(typeof from === 'object' ? Object.keys(from).sort() : null);
   if (keys === '["page"]' && page === null) return undefined;
-  const start = since !== undefined && page === null;
-  const carried = since === undefined ? [] : (start ? ['since'] : ['high', 'since']).filter(key => Object.hasOwn(from, key));
-  const written = [...start ? ['call', 'page'] : ['call', 'first', 'page', 'read', 'seen'].filter(key => key === 'page' || (key === 'call' ? bound
-    : key === 'read' ? numbered && shape.total !== undefined : numbered || shape.kind === 'last')), ...carried].sort();
-  if (keys !== JSON.stringify(written) || (!start && typeof page !== 'string') || (numbered && !start && !/^(0|[1-9]\d{0,15})$/u.test(String(page)))
-    || !(Number.isSafeInteger(read) && read >= 0) || !carried.every(key => isBound(from[key as 'since' | 'high'], since))
+  const start = timed && page === null;
+  const written = ['call', 'first', 'page', 'read', 'seen', 'since', 'started'].filter(key => key === 'page' || (key === 'call' ? bound
+    : key === 'since' ? timed && (start || since !== undefined) : key === 'started' ? timed && !start
+    : !start && (key === 'read' ? numbered && shape.total !== undefined : numbered || shape.kind === 'last')));
+  if (keys !== JSON.stringify(written) || (typeof page === 'string' ? numbered && !/^(0|[1-9]\d{0,15})$/u.test(page) : !start) || !(Number.isSafeInteger(read) && read >= 0)
+    || ![since, started].every(value => value === undefined || (typeof value === 'string' && instant(Date.parse(value) || 0) === value))
     || ![seen, first].every(value => value === undefined || (typeof value === 'string' && /^[\da-f]{16}$/u.test(value)))) throw new TypeError('from_invalid');
-  return { page, read, seen, first, call, since: from.since };
+  return { page, read, seen, first, call, since, started };
 }
 
-/** Every page's answers, in order, each with the value that resumes after it (null on the last) and whether it is the
- * last (`done`), until the shape names
- * no next page; a cursor that comes back is `cursor_repeated`. `noContent`, an operation's entry where it declares the
- * key: an empty 204 its rules read as no error is a page with no records that names no next value, whatever the shape
- * would read. `firstPage`: names every page after the first leaves out of its query and its JSON body's top level.
+/** Every page's answers, in order, each with the value that resumes after it and `done` on the last, until the shape
+ * names no next page; a cursor that comes back is `cursor_repeated`. `noContent`, an operation's entry where it declares
+ * the key: an empty 204 its rules read as no error is a page with no records that names no next value, whatever the
+ * shape would read. `firstPage`: names every page after the first leaves out of its query and its JSON body's top level.
  * `from`, a value a walk gave (`restored`), starts at its page as a later one; `call`, the entry and the operation the
  * walk reads for, by id and as declared: the digest of those, the base and the first page's request goes in each value it gives and must be
  * the one `from` holds. A next link stored is the very one a walk writes, else `from_invalid` (a base that moved
  * since, or a link no walk gave); a next value equal to `from`'s is `cursor_repeated` before its page is handed out,
- * so a run of one page never stores the same value again. On an operation that declares `since`, a stored bound is sent
- * in its parameter's place on every page of the pass, after the call's digest is taken, and the last page's value is
- * not null: it starts the next pass with the same bound, which the caller moves to the newest value it read. */
+ * so a run of one page never stores the same value again. The last page's value is null, but on an operation that
+ * declares `since`, whose pass starts at the earlier of the app's clock before its first request and the `Date` its
+ * provider answers with: there the pass's stored bound is sent in its parameter's place on every page the walk writes,
+ * after the call's digest is taken (an app's own value of that parameter beside one is `param_invalid`), and the last
+ * page's value starts the next pass, bounded by this pass's start. */
 export async function* pages(client: HttpClient, shape: Paging, path: string, given: RequestOptions = {}, noContent?: Pick<Entry, 'http' | 'errors'>,
   firstPage: readonly string[] = [], from?: Checkpoint | null, call?: readonly [entry: string, operation: string, declared: Operation]): AsyncGenerator<{ items: unknown[]; next: Checkpoint | null; done: boolean }, void, undefined> {
   const since = call?.[2].since;
-  const bounded = since && call[2].params?.[since.param];
-  const resume = restored(shape, from, call !== undefined, bounded?.type);
+  const resume = restored(shape, from, call !== undefined, since !== undefined);
   // A walk is one call: the app's values and headers and the caller's options read once, before the first page, and
   // every page built from this copy, its JSON body as a call serializes it, as the root value, read back with each
   // string, number and boolean as the text it was serialized as (a raw string, or a number no double holds, included;
@@ -191,15 +189,26 @@ export async function* pages(client: HttpClient, shape: Paging, path: string, gi
   const base = url.replace(/\/$/u, '');
   const bound = call && digest(JSON.stringify([...call, shape, sent, path === '' ? url : base, path, { ...asked, signal: undefined }], (_key, value: unknown) => (value !== null
     && typeof value === 'object' && !Array.isArray(value) && !isRawJSON(value) ? Object.fromEntries(Object.entries(value).sort(([a], [b]) => (a < b ? -1 : 1))) : value)));
-  const options = since === undefined || bounded === undefined || resume?.since === undefined ? asked
-    : withCursor(bounded.in === 'query' ? { query: since.param } : { body: since.param }, asked, resume.since);
+  let options = asked;
+  if (since !== undefined && resume?.since !== undefined) {
+    const where = call?.[2].params?.[since.param]?.in === 'body' ? { body: since.param } : { query: since.param };
+    if (Object.hasOwn(('body' in where ? asked.json : asked.query) as object | undefined ?? {}, since.param)) throw new TypeError(`param_invalid: ${since.param}`);
+    options = withCursor(where, asked, resume.since);
+  }
   const without = (record: object | undefined) => record && Object.fromEntries(Object.entries(record).filter(([key]) => !firstPage.includes(key)));
   const later = firstPage.length === 0 ? options : { ...options, query: without(options.query), json: without(options.json as object | undefined) } as RequestOptions;
   const progress = { read: resume?.read ?? 0, seen: resume?.seen, first: resume?.first };
-  const read: Reader = noContent === undefined ? (at, sent) => http.answer(at, sent) : async (at, sent) => {
+  const answered: Reader = noContent === undefined ? (at, sent) => http.answer(at, sent) : async (at, sent) => {
     const response = await http.request(at, sent);
     return response.status === 204 && emptyAnswers.has(response) && classify(noContent, response) === null ? null
       : { data: responseJson(noContent, response), headers: response.headers };
+  };
+  let { started } = resume ?? {};
+  const read: Reader = since === undefined ? answered : async (at, sent) => {
+    const before = Date.now();
+    const page = await answered(at, sent);
+    started ??= instant(Math.max(0, Math.min(before, Date.parse(page?.headers.get('date') ?? '') || before))); // no Date, or one no clock reads: NaN
+    return page;
   };
   const load = shape.kind === 'cursor'
     ? async (cursor: string | undefined) => {
@@ -221,10 +230,10 @@ export async function* pages(client: HttpClient, shape: Paging, path: string, gi
   const numbered = shape.kind === 'page' || shape.kind === 'offset';
   for await (const { items, cursor } of paginate(load, start)) {
     if (cursor !== null && cursor === start) throw new ProviderHttpError('invalid_response', null, 'cursor_repeated');
-    const carried = resume?.since === undefined ? {} : { since: resume.since };
-    yield { items, done: cursor === null, next: cursor === null ? since === undefined ? null : { page: null, ...carried, ...bound !== undefined && { call: bound } }
+    const timed = { ...resume?.since !== undefined && { since: resume.since }, ...started !== undefined && { started } };
+    yield { items, done: cursor === null, next: cursor === null ? since === undefined ? null : { page: null, ...bound !== undefined && { call: bound }, ...started !== undefined && { since: started } }
       : { page: linked ? base + cursor : cursor, ...numbered && shape.total !== undefined && { read: progress.read },
-        ...progress.seen !== undefined && { seen: progress.seen }, ...progress.first !== undefined && { first: progress.first }, ...bound !== undefined && { call: bound }, ...carried } };
+        ...progress.seen !== undefined && { seen: progress.seen }, ...progress.first !== undefined && { first: progress.first }, ...bound !== undefined && { call: bound }, ...timed } };
   }
 }
 

@@ -3,7 +3,7 @@ import { defineProvider } from './catalogue.js';
 import { client } from './client.js';
 import { lockFrom, type Keys } from './credentials.js';
 import { sync } from './sync.js';
-import { fakeFetch, memoryKeys } from './testing.js';
+import { fakeFetch, fakeProvider, memoryKeys } from './testing.js';
 
 const BASE = 'https://api.tasks.test/v1';
 const tasks = defineProvider({
@@ -92,30 +92,43 @@ test('a deadline that falls between pages stops before the next: the value is th
   expect([again.asked, saved]).toEqual([['c2', 'c3'], kept(pages)]);
 });
 
-test('on a `since` list the end is done with the next pass\'s start, even past the deadline, and a run from it sends the newest time read', async () => {
-  const changed = defineProvider({ ...tasks, operations: { 'issues.list': { ...tasks.operations['issues.list'],
-    params: { ...tasks.operations['issues.list'].params, since: { in: 'query', type: 'string' } },
-    result: { items: [{ id: 'string', 'at?': 'string' }], 'next?': 'string' }, since: { param: 'since', field: 'at' } } } });
-  const times: Record<string, unknown> = { '': { items: [{ id: 'a1', at: '2026-01-02' }], next: 'c2' }, c2: { items: [{ id: 'b1', at: '2026-01-03' }] } };
-  const asked: string[] = [];
+/** `tasks` with its list bounded by the provider's record of each change, in `since`. */
+const changed = defineProvider({ ...tasks, operations: { 'issues.list': { ...tasks.operations['issues.list'],
+  params: { ...tasks.operations['issues.list'].params, since: { in: 'query', type: 'string' } }, since: { param: 'since' } } } });
+
+test('on a `since` list the end is done with the next pass\'s start, even past the deadline; a stop mid-pass keeps the pass\'s bound and start', async () => {
+  const asked: (string | null)[] = [];
   let slow = 'c2'; // the page that takes 11 minutes
   const fake = fakeFetch([{ url: /https:/, respond: request => {
-    const url = new URL(request.url);
-    asked.push(url.search);
-    if ((url.searchParams.get('cursor') ?? '') === slow) vi.advanceTimersByTime(11 * MINUTE);
-    return Response.json(times[url.searchParams.get('cursor') ?? '']);
+    const { searchParams } = new URL(request.url);
+    asked.push(searchParams.get('since'));
+    if ((searchParams.get('cursor') ?? '') === slow) vi.advanceTimersByTime(11 * MINUTE);
+    return Response.json({ '': { items: [{ id: 'a1' }], next: 'c2' }, c2: { items: [{ id: 'b1' }] } }[searchParams.get('cursor') ?? '']);
   } }]);
   const api = client(changed, { token: 'k', fetch: fake.fetch });
   const run = { client: api, operation: 'issues.list' as const, args: { teamId: 'T' }, lock: lockFrom(memoryKeys()), key: 'c1:issues', onPage: () => Promise.resolve() };
-  // The deadline passes while the last page is read: the pass has still ended.
+  // The deadline passes while the last page is read: the pass has still ended, and the next starts at this one's start.
   const ended = await sync({ ...run, from: null, until: T0 + 10 * MINUTE });
   const call = expect.stringMatching(/^[\da-f]{16}$/u) as string;
-  expect(ended).toEqual({ next: { page: null, call, since: '2026-01-03' }, done: true });
-  // The deadline passes on the first page of the next pass: not done, the page's value carries its bound and newest time.
+  expect(ended).toEqual({ next: { page: null, call, since: '2026-01-01T00:00:00Z' }, done: true });
+  // The deadline passes on the next pass's first page: not done, its value carries its bound and its own start.
   slow = '';
   const stopped = await sync({ ...run, from: ended === 'busy' ? null : ended.next, until: Date.now() + 10 * MINUTE });
-  expect(stopped).toEqual({ next: { page: 'c2', call, since: '2026-01-03', high: '2026-01-02' }, done: false });
-  expect(asked).toEqual(['', '?cursor=c2', '?since=2026-01-03']);
+  expect(stopped).toEqual({ next: { page: 'c2', call, since: '2026-01-01T00:00:00Z', started: '2026-01-01T00:11:00Z' }, done: false });
+  expect(asked).toEqual([null, null, '2026-01-01T00:00:00Z']);
+});
+
+test('the derived fake reads a `since` list through `sync` to its end, and a second pass sends the first one\'s start on every page', async () => {
+  const fake = fakeFetch(fakeProvider(changed, { key: 'k' }));
+  const api = client(changed, { token: 'k', fetch: fake.fetch });
+  const run = { client: api, operation: 'issues.list' as const, args: { teamId: 'T' }, lock: lockFrom(memoryKeys()), key: 'c1:issues', onPage: () => Promise.resolve() };
+  vi.setSystemTime(T0 + 1234);
+  const first = await sync({ ...run, from: null, until: T0 + 10 * MINUTE });
+  expect(first).toEqual({ next: { page: null, call: expect.stringMatching(/^[\da-f]{16}$/u) as string, since: '2026-01-01T00:00:01Z' }, done: true });
+  const before = fake.calls.length;
+  const second = await sync({ ...run, from: first === 'busy' ? null : first.next, until: T0 + 10 * MINUTE });
+  const sent = fake.calls.slice(before).map(asked => new URL(asked.url).searchParams.get('since'));
+  expect([second, sent]).toEqual([first, ['2026-01-01T00:00:01Z', '2026-01-01T00:00:01Z']]);
 });
 
 test('a deadline is read on a clock that never goes back: a wall clock set back mid-run does not stretch the run', async () => {

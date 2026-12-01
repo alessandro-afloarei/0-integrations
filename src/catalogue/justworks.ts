@@ -30,7 +30,7 @@ export const justworks = defineProvider({
     'members.list': { docs: `${ref}#tag/members/operation/listMembers`, path: '/v1/members', paging: 'cursor', records: 'items',
       params: { status: { in: 'query', type: 'string', enum: ['active', 'terminated'] },
         updated_at_gte: { in: 'query', type: 'string', description: 'Updated on or after this date (YYYY-MM-DD).' }, ...limit },
-      result: { items: [member] }, since: { param: 'updated_at_gte', field: 'updated_at', unit: 'date' } },
+      result: { items: [member] } },
     'members.get': { docs: `${ref}#tag/members/operation/getMemberByID`, path: '/v1/members/{member_id}', notFound: 'null',
       params: { member_id: { in: 'path', type: 'string', required: true } }, result: member },
     // The company's departments come with the company.

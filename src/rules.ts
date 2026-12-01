@@ -152,19 +152,15 @@ export function pagedParam(op: Operation, shape: Paging): string | undefined {
     : Object.entries(op.params ?? {}).find(([name, param]) => param.in in sent && sent[param.in as keyof typeof sent] === name)?.[0];
 }
 
-/** Why an operation's `since` cannot run, or undefined: `param` names no `string` or `integer` `query` or `body`
- * parameter of a paged operation's own, with no `enum` (`unit: 'date'`: a `string`; a `body` one never a dotted name,
- * which the walk would write as a path); `field` names no key of that same type in each record its result declares; or
- * a `page` or `offset` list is not `ordered`. */
-export function sinceRefused(op: Operation, shape: Paging | undefined): 'param' | 'field' | 'ordered' | undefined {
-  const { since } = op;
-  if (since === undefined) return undefined;
-  const param = Object.hasOwn(op.params ?? {}, since.param) ? op.params?.[since.param] : undefined;
-  if (shape === undefined || param === undefined || (param.in !== 'query' && param.in !== 'body') || (param.type !== 'string' && param.type !== 'integer')
-    || param.enum !== undefined || (param.in === 'body' && since.param.includes('.')) || (since.unit === 'date' && param.type !== 'string')) return 'param';
-  const list = op.records === undefined ? op.result : shapeAt(op.result, op.records);
-  if (!Array.isArray(list) || shapeAt((list as readonly [Shape])[0], since.field) !== param.type) return 'field';
-  return (shape.kind === 'page' || shape.kind === 'offset') && since.ordered === undefined ? 'ordered' : undefined;
+/** Whether an operation's `since` cannot run: its `param` names no `string` `query` or `body` parameter of the paged
+ * operation's own, with no `enum`, sent on every page (no `firstPage`; a `body` one never a dotted name, which the walk
+ * would write as a path); or its list is a `page` or `offset` one, where a record changed during a pass moves and those
+ * behind it shift past the reader. */
+export function sinceRefused(op: Operation, shape: Paging | undefined): boolean {
+  const param = op.since && Object.hasOwn(op.params ?? {}, op.since.param) ? op.params?.[op.since.param] : undefined;
+  return op.since !== undefined && (shape === undefined || shape.kind === 'page' || shape.kind === 'offset' || param === undefined
+    || (param.in !== 'query' && param.in !== 'body') || param.type !== 'string' || param.enum !== undefined || param.firstPage === true
+    || (param.in === 'body' && op.since.param.includes('.')));
 }
 
 /** Whether a `firstPage` parameter has a place: a `query` or `body` one of an operation paged on a shape that writes its

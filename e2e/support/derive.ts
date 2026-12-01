@@ -256,17 +256,7 @@ export function answerLike(op: Operation): unknown {
   if (op.paging === undefined) return kitLike(op.result ?? {}, 1);
   const list = op.records === undefined ? op.result : op.result === undefined ? ['unknown'] as const : within(op.result, op.records.split('.'));
   const record = Array.isArray(list) ? (list as readonly [Shape])[0] : op.result ?? {};
-  const timed = (n: number) => (op.since === undefined ? record : stamped(record, op.since.field.split('.'), sinceTime(n)));
-  return [kitLike(timed(1), 1), kitLike(timed(2), 2)];
-}
-/** The time a `since` list's record holds on page `n` of the derived fake, when its field is a string. */
-export const sinceTime = (n: number) => new Date(Date.UTC(2026, 0, n)).toISOString();
-/** A record's shape with its `since` field, when a string, the literal `time`. */
-function stamped(shape: Shape, [key = '', ...rest]: readonly string[], time: string): Shape {
-  const object = shape as Readonly<Record<string, Shape>>;
-  const name = Object.hasOwn(object, key) ? key : `${key}?`;
-  const inner = object[name] ?? 'unknown';
-  return { ...object, [name]: rest.length > 0 ? stamped(inner, rest, time) : inner === 'string' ? time : inner };
+  return [kitLike(record, 1), kitLike(record, 2)];
 }
 /** Whether the world was asked a request of the operation: its method and path (a GraphQL one, its query). */
 export function sentFor(op: Operation): (call: RecordedCall) => boolean {
