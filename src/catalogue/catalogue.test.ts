@@ -134,7 +134,7 @@ const pathPrefix = z.string().regex(/^\/(?:.*\/)?$/u, '`pathPrefix` is a whole d
 const firstPaged = (op: { params?: Readonly<Record<string, { firstPage?: true }>> }) => Object.values(op.params ?? {}).some(param => param.firstPage);
 const PAGING_PLACED = 'a GraphQL operation paged only on a shape whose `send` is `variables`, and a path operation never on one';
 const FIRST_PAGE_PAGED = 'a `firstPage` parameter only on a paged operation: an unpaged call has no later page to leave it out of';
-const FIRST_PAGE_PLACE = 'a `firstPage` parameter in `query` or `body` only: a later page leaves it out of those';
+const FIRST_PAGE_PLACE = 'a `firstPage` parameter in `query` or `body` only, never named in its path\'s own query: a later page leaves it out of those';
 const FIRST_PAGE_SEND = 'no `firstPage` parameter on a `linkHeader` or `nextUrl` walk: the next link carries the query itself';
 const ONE_OF_EACH = 'at most one sign-in of each kind in `auth`: an app picks one by its kind';
 const DELIVERY_SIGNED = 'no header `deliveryId` on a signed webhook (`hmac`, `ed25519`): its signature does not cover a header, so a replay renames it; read the id from the body';
@@ -807,7 +807,7 @@ const runnable = {
   // A later page leaves a first-page parameter out: it needs a later page, a place it can be left out of, and a next value
   // the walk writes (a next link carries its own query).
   [FIRST_PAGE_PAGED]: (entry: Entry) => operations(entry).every(op => op.paging !== undefined || !firstPaged(op)),
-  [FIRST_PAGE_PLACE]: (entry: Entry) => operations(entry).every(op => Object.values(op.params ?? {}).every(param => !param.firstPage || ['query', 'body'].includes(param.in))),
+  [FIRST_PAGE_PLACE]: (entry: Entry) => operations(entry).every(op => Object.entries(op.params ?? {}).every(([name, param]) => !param.firstPage || (['query', 'body'].includes(param.in) && !new URLSearchParams('path' in op ? op.path.split('?')[1] : '').has(name)))),
   [FIRST_PAGE_SEND]: (entry: Entry) => operations(entry).every(op => !firstPaged(op) || op.paging === undefined || firstPagePlaced(entry, op, { in: 'query', type: 'string', firstPage: true })),
   // The walk sets that parameter itself on every page after the first.
   "no `operations[].params` entry in the place its paging shape's `send` writes (the walk sends it), and no `form` one beside a `send.body`": (entry: Entry) => operations(entry).every(op => {
@@ -1466,6 +1466,8 @@ test.each<[Rule, Entry]>([
     auth: [{ kind: 'key' }], fields: [secret], paging: { list: { kind: 'cursor', next: 'next', send: { query: 'after' } } },
     operations: { 'items.list': { docs: 'https://k.test/docs/items', method: 'POST', kind: 'read', path: '/items', paging: 'list',
       params: { q: { in: place, type: 'string', firstPage: true } } } } })]),
+  [FIRST_PAGE_PLACE, defineProvider({ ...key, auth: [{ kind: 'key' }], fields: [secret], paging: { list: { kind: 'cursor', next: 'next', send: { query: 'after' } } },
+    operations: { 'items.list': { docs: 'https://k.test/docs/items', path: '/items?filter=default', paging: 'list', params: { filter: { in: 'query', type: 'string', firstPage: true } } } } })],
   [FIRST_PAGE_PLACE, defineProvider({ ...key, auth: [{ kind: 'key' }], fields: [secret], paging: { list: { kind: 'cursor', next: 'next', send: { query: 'after' } } },
     operations: { 'items.get': { docs: 'https://k.test/docs/items', path: '/items/{q}', paging: 'list', params: { q: { in: 'path', type: 'string', required: true, firstPage: true } } } } })],
   [FIRST_PAGE_PLACE, defineProvider({ ...key, auth: [{ kind: 'key' }], fields: [secret], paging: { list: { kind: 'cursor', next: 'next', send: { variables: 'after' } } },
