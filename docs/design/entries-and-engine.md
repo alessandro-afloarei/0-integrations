@@ -994,6 +994,8 @@ type Webhook = (
       secret?: 'base64' | 'hex'; part?: string; between?: ',' | ' ' | ';';
       timestamp?: { header: string } & (Checked | Unchecked | Dated) | { part: string } & (Checked | Unchecked) | BodyTime }
   | { kind: 'ed25519'; header: string; signed?: Template; timestamp?: Timestamp }
+  | { kind: 'publicKey'; header: string; algorithm: 'rsa-sha256' | 'rsa-sha512'; signed?: Template; timestamp?: Timestamp;
+      keyId?: string }
   | { kind: 'token'; header: string }
   | { kind: 'standard' }
   | { kind: 'basic' }
@@ -1008,7 +1010,7 @@ and a signature header longer than 8 KiB is `false` before it is parsed.
 `deliveryId` is what an app dedupes on; several body paths are joined with `:`. A body id is a non-empty string, or a
 non-negative safe integer as its digits; any other value (a number past 2^53, a fraction, a negative) is none, so the
 delivery id is null and the app decides, as for a missing id. A catalogue entry's `deliveryId` is
-signed content where the scheme signs anything: a body path for `hmac` and `ed25519`, the signed id header for
+signed content where the scheme signs anything: a body path for `hmac`, `ed25519` and `publicKey`, the signed id header for
 `standard`. `basic` and `token` sign nothing, so a header is no weaker than the body there. A catalogue entry
 declares a delivery id only where the provider's page describes that value as the id of one delivery or one event;
 where a page says several deliveries share it, the entry declares none.
@@ -1084,9 +1086,26 @@ is null when the list is missing or is no list. `deliveryId` is null for such a 
    none.
 4. `ed25519` (Discord): the secret is the provider's public key as 64 hex characters; the header holds a
    128-hex-character signature over the filled `signed`. A bad key, a bad signature or a wrong length is `false`.
-5. `token` (Google Calendar push): the header must equal the secret, compared over the SHA-256 digests of both, so its
+5. `publicKey` (Lexware Office, Freshchat, ShipStation, ShipStation API): the header holds the base64 of an RSA PKCS #1
+   v1.5 signature over the filled `signed`, with SHA-256 or SHA-512 as `algorithm` says. The secret is the provider's
+   public key, SPKI as PEM, as the app copies it from the provider's page or the account's settings. With `keyId`, the
+   secret is the provider's key set (a JSON Web Key Set) as the app last fetched it from the URL the entry's comment
+   names, and the key is the one RSA key whose `kid` equals that request header's value. The engine fetches no key: the
+   app fetches the set, keeps it, and fetches it again when a delivery names a key it does not hold. A key that is not
+   RSA, is shorter than 2048 bits or is no public key, a key id that matches no key or two, a signature that is not
+   strict base64: `false`. Timestamps and `deliveryId` follow `ed25519`'s rules: the table refuses a header delivery id
+   (the signature does not cover a header). The hash is the entry's, never the delivery's, and the key only ever checks
+   an RSA signature, so a delivery signed with an HMAC keyed by the public key's text is `false`. A private key, a
+   certificate and a JSON Web Key holding `d` are no public key, though each holds one: the app passes the key the
+   provider publishes. The header must be exactly the base64 encoding of the bytes it decodes to (the `+` and `/`
+   alphabet, with its `=` padding): another spelling of those bytes (base64url's `-` or `_`, a missing pad, a space) is
+   `false`, and so is a signature under 256 bytes, which no key of 2048 bits or more makes; a signature in another
+   encoding decodes to other bytes and is `false`. A key id header that is
+   absent, empty or over 8 KiB is `false` before the secret is read; the key's checks come before any signature is
+   checked.
+6. `token` (Google Calendar push): the header must equal the secret, compared over the SHA-256 digests of both, so its
    length leaks nothing.
-6. `standard` (Standard Webhooks, GitLab): `webhook-id`, `webhook-timestamp`
+7. `standard` (Standard Webhooks, GitLab): `webhook-id`, `webhook-timestamp`
    (seconds, 300 seconds of tolerance) and `webhook-signature` (space-separated `v1,<base64>`, other versions ignored)
    over `<webhook-id>.<webhook-timestamp>.<raw body>`, keyed with the base64 decoding of the secret after an optional
    `whsec_`, as strict as `secret: 'base64'`. An id holding a `.` is `false`, as the specification bars it. When a
@@ -1094,12 +1113,12 @@ is null when the list is missing or is no list. `deliveryId` is null for such a 
    reference implementation, sends these; AgentMail). One set is read whole, never an id or timestamp of one set beside
    a signature of the other. An entry whose `deliveryId` is a header reads only that header's set (any other request is
    `false`), so the id it dedupes on is the one signed; an entry with a body id or none reads either set.
-7. `basic` (Pipedrive, Postmark, Mailjet: the user and password the app puts on the subscription; nothing is signed):
+8. `basic` (Pipedrive, Postmark, Mailjet: the user and password the app puts on the subscription; nothing is signed):
    the secret is `user:password`; the request passes when its `authorization` header is the scheme `Basic` (any case),
    one space, and the base64 of the secret's UTF-8 bytes, compared over the SHA-256 digests of both, as `token`
    compares. A secret with no `:`, or with an empty password, keys nothing (`false`).
-8. A header send's `value` (`Send.value`, Discord's `Bot {token}`, Trello's) is filled as every credential template is.
-9. `challengeAnswer(webhook, request, secret)` answers a handshake, or is null. It checks the request first with
+9. A header send's `value` (`Send.value`, Discord's `Bot {token}`, Trello's) is filled as every credential template is.
+10. `challengeAnswer(webhook, request, secret)` answers a handshake, or is null. It checks the request first with
    `verifyWebhook`, unless the challenge is `unsigned` (Fellow's and Nylas' verification requests carry no signature).
    The request is read once and its body's bytes copied once, and that copy is what `verifyWebhook` checks, so the
    value answered comes from the bytes the signature covers.
@@ -1113,25 +1132,29 @@ is null when the list is missing or is no list. `deliveryId` is null for such a 
    nothing and holds nothing secret; an app calls it first, and verifies every other request.
 
 In the code today: `hmac` (Breakcold, Fireflies, Slack), with `hash` (Intercom), `part` (Stripe), `between` (Orb's
-space, Paddle's `;`) and `secret` (Airtable, Chatwork, Close), `ed25519` and `Send.value` (Discord, Trello), `token`
+space, Paddle's `;`) and `secret` (Airtable, Chatwork, Close), `ed25519` and `Send.value` (Discord, Trello), `publicKey`
+(Lexware Office, Freshchat; with `keyId`: ShipStation, ShipStation API), `token`
 (Google; on `authorization`: Krisp),
 `standard` (GitLab; Svix's names: AgentMail, Resend, Fellow, Recall.ai's older accounts), `basic` (Mailjet, Pipedrive,
 Postmark) and `challenge` (Slack, Discord; as text: Front from a header, and `unsigned`, Fellow from the body and Nylas
-from a query). Timestamps are seconds but for Zendesk (`iso8601`) and Front (`epochMs`), and an unchecked timestamp
-(Qonto, Dixa, Close, Breakcold, Customer.io). A secret
+from a query). Timestamps are seconds but for Zendesk and ShipStation's two (`iso8601`), Front (`epochMs`) and
+Klaviyo (`httpDate`), and an unchecked timestamp (Qonto, Dixa, Close, Breakcold, Customer.io). A secret
 that keys nothing (one that does not decode exactly, a key of only zero bytes, or a Basic secret without a password) is
 `false`. The table test also refuses a `challenge.when` with a `status` or `detail`, a body `echo` whose `when` reads no
 body `path`, an `echo` path holding a `.`, an empty query name, a query or header `echo` without `text`, a header `echo`
 that is no lowercase token or that names the webhook's signature or timestamp header, a timestamp `unit` other than
-`epochMs` and `iso8601` (and `httpDate` on a header's timestamp), and a header `deliveryId` on an `hmac` or `ed25519`
-webhook (its signature does not cover a header, so a replay renames it) (a body `echo` without a `when` does not
-compile).
+`epochMs` and `iso8601` (and `httpDate` on a header's timestamp), a header `deliveryId` on an `hmac`, `ed25519` or
+`publicKey` webhook (its signature does not cover a header, so a replay renames it), a `publicKey` `algorithm` other
+than `rsa-sha256` and `rsa-sha512`, `prefix`, `encoding`, `hash`, `secret`, `part` or `between` on a `publicKey`
+webhook, and a `keyId` that is no lowercase token or that names the signature or timestamp header (a body `echo`
+without a `when` does not compile).
 
 Left as code in a module, not data: Twilio (sorted form parameters), HubSpot v3 (URI decoding), PayPal (a certificate
 chain), SendGrid (ECDSA DER), Microsoft Graph rich notifications and Jira app tokens (JWT). Not declared until a
 provider needs them: the challenges of providers not declared yet (Microsoft Graph's
 `validationToken`, Zoom's `endpoint.url_validation`, Dropbox's GET, Asana's `X-Hook-Secret`) and a default `deliveryId`
-for `standard`.
+for `standard`. Never built: a key the engine fetches itself. `verifyWebhook` stays synchronous and requests nothing;
+with a key id the app passes the set it fetched.
 
 ### `operations`
 

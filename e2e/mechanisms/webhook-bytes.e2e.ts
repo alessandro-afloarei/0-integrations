@@ -1,6 +1,6 @@
 // A webhook is verified over the bytes sent, never JSON read back, within its timestamp's tolerance, and a body past
 // the app's cap is not read; a delivery of many events is deduped event by event, and a numeric id that is no safe
-// integer is none, never a rounded one.
+// integer is none, never a rounded one; a delivery signed with an RSA key is verified with the key set the app holds.
 import { createHmac } from 'node:crypto';
 import { request as send } from 'node:http';
 import { afterEach, beforeEach, expect, test } from 'vitest';
@@ -30,14 +30,19 @@ const dated = defineProvider({ ...hooked, id: 'dated', name: 'Dated', webhook: {
 /** Toggl Track's shape: the HMAC of the body alone, its time in the body, a minute's tolerance. */
 const timed = defineProvider({ ...hooked, id: 'timed', name: 'Timed', webhook: { kind: 'hmac', header: 'x-sig',
   timestamp: { path: 'timestamp', unit: 'iso8601', toleranceSeconds: 60 } } });
+/** ShipStation's shape: RSA-SHA256 of `<ISO 8601 time>.<body>`, the key the one of the app's key set the header names. */
+const keyset = defineProvider({ ...hooked, id: 'keyset', name: 'Keyset', webhook: { kind: 'publicKey', header: 'x-rsa-sig', algorithm: 'rsa-sha256',
+  signed: '{timestamp}.{body}', timestamp: { header: 'x-rsa-ts', unit: 'iso8601' }, keyId: 'x-rsa-key-id' } });
+/** The kit's key set, as an app holds it once fetched: the kit key under `kit-key`, a decoy beside it. */
+const KEY_SET = fakeDelivery(keyset.webhook, { url: 'https://kit.test' }).secret;
 const SECRET = 'kit-webhook-secret';
 let world: World;
 let app: Awaited<ReturnType<typeof openApp>>;
 beforeEach(async () => {
   world = await openWorld();
-  app = await openApp(world, [hooked, stamped, batched, numbered, unchecked, deduped, rotated, listed, timed, dated],
+  app = await openApp(world, [hooked, stamped, batched, numbered, unchecked, deduped, rotated, listed, timed, keyset, dated],
     { hooked: SECRET, stamped: SECRET, batched: SECRET, numbered: SECRET, unchecked: 'test-secret', deduped: SECRET, rotated: SECRET, listed: SECRET, timed: SECRET,
-      dated: SECRET });
+      keyset: KEY_SET, dated: SECRET });
 });
 afterEach(() => Promise.all([app.close(), world.close()]));
 
@@ -159,4 +164,25 @@ test('a header of several signatures is taken when any one matches, first or las
     await status('listed', { 'x-sig': [wrong, plain] }),
     await status('listed', { 'x-sig': [wrong, wrong] }),
   ]).toEqual([200, 200, 401, 200, 200, 401]);
+});
+
+test("a delivery signed with the provider's RSA key over its ISO time and the body, sent with a length and chunked, is verified with the app's key set; a changed body byte or an id the set lacks is refused", async () => {
+  const { request } = fakeDelivery(keyset.webhook, { url: `${app.url}/webhooks/keyset`, body: { id: 'evt-1', note: 'é' } });
+  const raw = Buffer.from(await request.arrayBuffer());
+  const headers = Object.fromEntries(request.headers);
+  // A 2048-bit signature is 344 characters of base64, carried whole; the set holds a decoy of another type.
+  expect([headers['x-rsa-sig']?.length, headers['x-rsa-key-id'], (JSON.parse(KEY_SET) as { keys: unknown[] }).keys.length]).toEqual([344, 'kit-key', 2]);
+  const changed = Buffer.from(raw);
+  changed[2] = (changed[2] ?? 0) ^ 1;
+  const status = async (sent: Record<string, string>, parts: Buffer[]) => (await post(`${app.url}/webhooks/keyset`, sent, parts)).status;
+  expect([
+    await status({ ...headers, 'content-length': String(raw.length) }, [raw]),
+    await status(headers, [raw.subarray(0, 7), raw.subarray(7, 20), raw.subarray(20)]),
+    await status({ ...headers, 'content-length': String(raw.length) }, [changed]),
+    await status(headers, [changed.subarray(0, 7), changed.subarray(7)]),
+    await status({ ...headers, 'x-rsa-key-id': 'kit-other' }, [raw]),
+    await status({ ...headers, 'x-rsa-key-id': 'kit-decoy' }, [raw]),
+  ]).toEqual([200, 200, 401, 401, 401, 401]);
+  // Past the app's cap, the body is not read and nothing is verified.
+  expect(await status(headers, Array.from({ length: 32 }, () => Buffer.alloc(65536, 0x61)))).toBe(413);
 });

@@ -95,6 +95,8 @@ type Timestamp = { header: string } & (Checked | Dated) | BodyTime;
  * `between` (`,` by default), each piece named `part` a signature, any of which may match; `timestamp.part` reads the
  * timestamp from the same list, `timestamp.path` from the signed body; `between` without `part`: every piece is a
  * signature. `ed25519`: the header is the hex signature of `signed`, the secret the provider's public key in hex.
+ * `publicKey`: the header is the base64 RSA signature of `signed` (PKCS #1 v1.5, `algorithm`'s hash), the secret the
+ * provider's public key as SPKI PEM or, with `keyId`, the key set the app fetched, the header naming the key's `kid`.
  * `token`: the header is the secret itself. `basic`: `authorization` is HTTP Basic of the secret, `user:password`.
  * `standard`: Standard Webhooks, the secret base64 after an optional `whsec_`. `deliveryId` is what an app dedupes on:
  * with `each`, the delivery is a list of events (at that path, or the body itself with `true`), each deduped on its own
@@ -107,6 +109,7 @@ export type Webhook = (
   | { kind: 'hmac'; header: string; signed?: Template; prefix?: string; encoding?: 'base64'; hash?: 'sha1';
     secret?: 'base64' | 'hex'; part?: string; between?: ',' | ' ' | ';'; timestamp?: { header: string } & (Checked | Unchecked | Dated) | { part: string } & (Checked | Unchecked) | BodyTime }
   | { kind: 'ed25519'; header: string; signed?: Template; timestamp?: Timestamp }
+  | { kind: 'publicKey'; header: string; algorithm: 'rsa-sha256' | 'rsa-sha512'; signed?: Template; timestamp?: Timestamp; keyId?: string }
   | { kind: 'token'; header: string }
   | { kind: 'standard' }
   | { kind: 'basic' }

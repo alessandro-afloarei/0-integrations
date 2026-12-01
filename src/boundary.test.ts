@@ -1,4 +1,4 @@
-import { createHmac } from 'node:crypto';
+import { createHmac, generateKeyPairSync, sign, verify, type KeyObject } from 'node:crypto';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { defineProvider, type Entry } from './catalogue.js';
 import { client } from './client.js';
@@ -7,7 +7,13 @@ import { ProviderHttpError } from './errors.js';
 import { authorizeUrl, exchangeCode, refreshGrant, requestToken, revokeGrant, tokenSource } from './oauth.js';
 import { sha256 } from './sigv4.js';
 import { fakeDelivery, fakeFetch, fakeProvider, respondFrom } from './testing.js';
-import { challengeAnswer, deliveryId, verifyWebhook } from './webhooks.js';
+import { challengeAnswer, deliveryId, verifyWebhook, type WebhookRequest } from './webhooks.js';
+
+// The real verify, counted: a key's refusal comes before any signature is checked.
+vi.mock('node:crypto', async original => {
+  const crypto = await original<typeof import('node:crypto')>();
+  return { ...crypto, verify: vi.fn(crypto.verify) };
+});
 
 /** Every read of a caller's object, each plain object and list nested in it wrapped in a Proxy that counts, in order with
  * the secret reads (a secret path read, the token function called) and the requests the stub fetch received. */
@@ -1534,5 +1540,76 @@ describe('verifyWebhook reads its declaration once, before the secret keys the s
     const w = watcher([]);
     const verified = verifyWebhook({ kind: 'hmac', header: 'x-signature', signed: '{body}{timestamp}', timestamp: { header: 'x-t' } }, request, keyOf(w, secret));
     expect({ verified, secrets: w.verdict().secrets, requests: w.verdict().requests }).toEqual({ verified: false, secrets: [], requests: 0 });
+  });
+});
+
+describe('verifyWebhook, a `publicKey` webhook: the key is the secret the app passes, read once; the engine fetches none', () => {
+  const rsa = generateKeyPairSync('rsa', { modulusLength: 2048 });
+  const pem = rsa.publicKey.export({ type: 'spki', format: 'pem' }).toString();
+  const raw = Buffer.from('{"kit":true}');
+  const lexwareLike = { kind: 'publicKey', header: 'x-sig', algorithm: 'rsa-sha512' } as const;
+  const keyIdLike = { kind: 'publicKey', header: 'x-sig', algorithm: 'rsa-sha256', keyId: 'x-kid' } as const;
+  const jwk = (key: KeyObject, kid: string) => ({ ...key.export({ format: 'jwk' }), kid });
+  const set = JSON.stringify({ keys: [jwk(rsa.publicKey, 'k')] });
+  const delivery = (kid?: string | string[], key: KeyObject = rsa.privateKey): WebhookRequest => {
+    const headers = new Headers({ 'x-sig': sign(kid === undefined ? 'sha512' : 'sha256', raw, key).toString('base64') });
+    for (const value of [kid ?? []].flat()) headers.append('x-kid', value);
+    return { method: 'POST', url: 'https://app.test/hook', headers, rawBody: raw };
+  };
+  /** The declaration and the request watched, the secret a value whose every read is a secret read, `verify` and every
+   * `fetch` counted (a `fetch` throws). */
+  const run = (webhook: object, request: WebhookRequest, secret: string) => {
+    const w = watcher([]);
+    vi.mocked(verify).mockClear();
+    const fetch = vi.spyOn(globalThis, 'fetch').mockImplementation(() => { throw new Error('fetched'); });
+    const verified = verifyWebhook(w.wrap(webhook, 'webhook') as never, w.wrap({ ...request }, 'request'),
+      { [Symbol.toPrimitive]: () => { void w.token(); return secret; } } as unknown as string);
+    const fetched = fetch.mock.calls.length;
+    fetch.mockRestore();
+    const { twice, late, secrets, requests } = w.verdict();
+    return { verified, twice, late, secrets, requests: requests + fetched, verifies: vi.mocked(verify).mock.calls.length };
+  };
+  const taken = { verified: true, twice: [], late: [], secrets: ['token()'], requests: 0, verifies: 1 };
+  const keyRefused = { ...taken, verified: false, verifies: 0 };
+  const unread = { ...keyRefused, secrets: [] };
+
+  it('a key, and a key set chosen by the header: each property read once, the secret once, one signature checked and zero requests', () => {
+    expect([run(lexwareLike, delivery(), pem), run(keyIdLike, delivery('k'), set)]).toEqual([taken, taken]);
+  });
+
+  it('hostile: a private key, a certificate, an EC, Ed25519 or RSA-PSS key, RSA under 2048 bits, text that is no key: false with one secret read (the key), zero verifies and zero requests', () => {
+    const spki = (key: KeyObject) => key.export({ type: 'spki', format: 'pem' }).toString();
+    const keys = [rsa.privateKey.export({ type: 'pkcs8', format: 'pem' }).toString(), pem.replace(/PUBLIC KEY/gu, 'CERTIFICATE'),
+      spki(generateKeyPairSync('ec', { namedCurve: 'P-256' }).publicKey), spki(generateKeyPairSync('ed25519').publicKey),
+      spki(generateKeyPairSync('rsa-pss', { modulusLength: 2048 }).publicKey), spki(generateKeyPairSync('rsa', { modulusLength: 1024 }).publicKey), 'no key'];
+    expect([run(lexwareLike, delivery(), pem), ...keys.map(key => run(lexwareLike, delivery(), key))]).toEqual([taken, ...keys.map(() => keyRefused)]);
+  });
+
+  it('hostile: with `keyId`, the header absent, empty or past 8 KiB: false with zero secret reads, zero verifies and zero requests', () => {
+    expect([run(keyIdLike, delivery(), set), run(keyIdLike, delivery(''), set), run(keyIdLike, delivery('k'.repeat(8 * 1024 + 1)), set)])
+      .toEqual([unread, unread, unread]);
+  });
+
+  it('hostile: with `keyId`, two joined values, a set that is no JSON, two keys of that id, the id on a key that is no RSA: false with one secret read, zero verifies and zero requests', () => {
+    const ec = generateKeyPairSync('ec', { namedCurve: 'P-256' }).publicKey;
+    const cases: [WebhookRequest, string][] = [[delivery(['k', 'k']), set], [delivery('k'), set.slice(1)],
+      [delivery('k'), JSON.stringify({ keys: [jwk(rsa.publicKey, 'k'), jwk(rsa.publicKey, 'k')] })], [delivery('k'), JSON.stringify({ keys: [jwk(ec, 'k')] })]];
+    expect([run(keyIdLike, delivery('k'), set), ...cases.map(([request, key]) => run(keyIdLike, request, key))]).toEqual([taken, ...cases.map(() => keyRefused)]);
+  });
+
+  it('hostile: a kind the engine does not know, signed with an HMAC keyed by the public key: false with zero secret reads, zero verifies and zero requests', () => {
+    const forged: WebhookRequest = { ...delivery(), headers: new Headers({ 'x-sig': createHmac('sha256', pem).update(raw).digest('hex') }) };
+    expect(run({ kind: 'publickey', header: 'x-sig' }, forged, pem)).toEqual(unread);
+  });
+
+  it('`algorithm` and `keyId` read once: a getter that answers differently on a second read, its first answer decides', () => {
+    const shifting = (name: 'algorithm' | 'keyId', first: string, then: string, base: object) => {
+      let reads = 0;
+      return Object.defineProperty({ ...base }, name, { enumerable: true, get: () => (++reads === 1 ? first : then) });
+    };
+    expect([run(shifting('algorithm', 'rsa-sha512', 'rsa-sha256', lexwareLike), delivery(), pem),
+      run(shifting('algorithm', 'rsa-md5', 'rsa-sha512', lexwareLike), delivery(), pem),
+      run(shifting('keyId', 'x-kid', 'x-none', keyIdLike), delivery('k'), set),
+      run(shifting('keyId', 'x-none', 'x-kid', keyIdLike), delivery('k'), set)]).toEqual([taken, unread, taken, unread]);
   });
 });

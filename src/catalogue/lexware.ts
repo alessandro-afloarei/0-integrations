@@ -44,8 +44,19 @@ export const lexware = defineProvider({
   identify: { request: { path: '/v1/profile' }, id: 'organizationId', name: 'companyName' },
   // Contacts and vouchers answer the legacy `IssueList`; the other endpoints the regular error with `details`.
   errors: { detail: ['IssueList.0.i18nKey', 'details.0.violation'] },
-  // Pages count from 0; `totalPages` is the number of pages for the search.
+  // Pages count from 0; `totalPages` is the number of pages for the search. Every list here stops at 10,000 entries
+  // ("For paged resources such as the voucher list, there is a technical limit"): past it, "Maximum search window size
+  // exceeded"; the page's way round it is narrower criteria.
   paging: { page: { kind: 'page', send: { query: 'page' }, list: 'content', zeroBased: true, total: { pages: 'totalPages' } } },
+  // "an RSA-SHA512 encrypted signature of the JSON request body … in a base64 encoded header called X-Lxo-Signature"
+  // ("Verify Authenticity"), checked with the public key the docs link for the sign-in. OAuth 2: the partner docs'
+  // production key, https://developers.lexware.io/webhookSignature/partner/public_key_prod.pub (their sandbox has its
+  // own, partner/public_key_sandbox.pub). The private API key, as https://developers.lexware.io/docs/ links it:
+  // https://developers.lexware.io/webhookSignature/public/public_key.pub
+  // Neither page shows the file's form: pass it as SPKI PEM, converting a file that begins BEGIN RSA PUBLIC KEY first.
+  // A delivery's headers carry no timestamp and no id, and no page asks a check of the body's `eventDate` (when the
+  // event was triggered), so an identical delivery verifies again, as a signature of the body alone does.
+  webhook: { kind: 'publicKey', header: 'x-lxo-signature', algorithm: 'rsa-sha512' },
   operations: {
     'contacts.list': { docs: `${docs}#contacts-endpoint-filtering-contacts`, path: '/v1/contacts', paging: 'page', records: 'content',
       params: { ...size, email: { in: 'query', type: 'string' }, name: { in: 'query', type: 'string' },
