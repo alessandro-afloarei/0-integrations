@@ -61,16 +61,18 @@ export function readLanding(href: string | URL): (Landing & { url: string }) | n
 
 /** What an input needs from a listed field: a secret's password, a choice's select with its options, else text; required
  * unless a blank may be sent (a secret never: a blank one is refused); what a blank takes, as a select's chosen value or a
- * text field's placeholder. */
+ * text field's placeholder. A choice with no default opens on an empty first option, the blank, so a required one is
+ * chosen by the person, never sent as its first. */
 export function controlOf({ name, secret, choices, default: given, optional }: Field) {
   const required = secret === true || (optional !== true && given === undefined);
-  if (choices && !secret) return { name, type: 'select' as const, required, options: choices, ...given !== undefined && { selected: given } };
+  if (choices && !secret) return { name, type: 'select' as const, required, options: given === undefined ? ['', ...choices] : choices, ...given !== undefined && { selected: given } };
   return { name, type: secret ? 'password' as const : 'text' as const, required, ...!secret && given !== undefined && { placeholder: given } };
 }
 
 const AGAIN = 'Something went wrong. Reload the page and try again.';
 const LATER = '{provider} didn’t answer as expected. Try again later.';
-/** The words a person reads, by code; `<code>.<kind>` for one sign-in kind's own; `unknown` for a code with none. */
+/** The words a person reads, by code; `<code>.<kind>` for one sign-in kind's own; `unknown` for a code with none; `label:…`
+ * for a screen's own lines. */
 export const WORDS: Readonly<Record<string, string>> = {
   connected: '{provider} is connected.',
   connect_field_required: 'Fill in this field.',
@@ -93,6 +95,17 @@ export const WORDS: Readonly<Record<string, string>> = {
   provider_unknown: 'This service isn’t offered here.',
   connection_unknown: 'This connection is already gone.',
   network_failed: 'Couldn’t reach the server. Try again in a moment.',
+  // A screen's own lines, keyed apart from every code.
+  'label:loading': 'Loading…',
+  'label:connect': 'Connect {provider}',
+  'label:no_connections': 'Nothing is connected yet.',
+  'label:disconnect': 'Disconnect {provider}',
+  'label:disconnect_confirm': 'Disconnect {provider}? This app loses its access.',
+  'label:disconnect_yes': 'Disconnect',
+  'label:disconnect_keep': 'Keep',
+  // A confirmation's buttons as a screen reader names them, so two rows' confirmations tell apart.
+  'label:disconnect_yes_named': 'Disconnect {provider}',
+  'label:disconnect_keep_named': 'Keep {provider}',
   // The screen's own mistakes, never the person's.
   body_too_large: AGAIN, json_required: AGAIN, form_required: AGAIN, invalid_json: AGAIN, route_unknown: AGAIN, answer_invalid: AGAIN,
   unknown: AGAIN,

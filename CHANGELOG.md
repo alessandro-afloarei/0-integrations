@@ -52,11 +52,20 @@ Nothing here is released yet.
 - New: `0-integrations/screen`, what a connect screen needs to talk to the handler, with no dependency and no DOM:
   `listProviders` and `listConnections`; `connectKey`, a key or token connect that sends each listed field as a secret or
   a plain value by its own mark; `disconnect`; `readLanding`, the outcome on the page a connect lands on and that page's
-  URL without the handler's parameters; `controlOf`, the input a listed field needs; `connectPath`, an OAuth 2 start
-  form's action; and `WORDS` and `wordsFor`, an English line for each code, an app's own table read over it. A refusal
+  URL without the handler's parameters; `controlOf`, the input a listed field needs (a choice with no default opens on
+  an empty option); `connectPath`, an OAuth 2 start form's action; and `WORDS` and `wordsFor`, an English line for each
+  code and for a screen's own labels (`label:…`), an app's own table read over it. A refusal
   is answered as `{ error, field? }`, never thrown, with `network_failed` and `answer_invalid` for no answer and one
   that is not the handler's (a success of the wrong shape, or a redirect, which no request follows). The handler exports the rows it lists as `ListedProvider` and `ListedConnection`. See
   [screen](docs/modules/screen.md).
+- New: `0-integrations/react`, the connect screen for React, unstyled, on `screen`: `<Connect base>` draws the landing,
+  the person's connections with a confirmed disconnect, and a form for each provider the handler lists; the hook
+  `useIntegrations` and the parts `ProviderForm`, `ConnectionList` and `Landing` draw a layout of the app's own. An
+  OAuth 2 form is a plain POST to the start, so it works before the script runs; a key or token form posts too, and is
+  sent as JSON by script. Each part takes `className` and marks itself with `data-slot`, `data-state` and
+  `data-provider`; the words are `wordsFor`'s, an app's own table passed as `words`. The module is a client module
+  (`'use client'`) and renders on a server as its loading state. React (`^18.2.0 || ^19.0.0`) is an optional peer
+  dependency; the package's runtime dependencies are unchanged. See [react](docs/modules/react.md).
 - New: the `ConnectionStore` seam in `vault`, `{ connections, tenantKeys }`, with `Connection`, `NewConnection` and
   `Connections`: a `SecretStore` that also inserts (a reconnect of the same account answers the kept row), gets, lists
   and removes connections, and never answers a secret; its ids are case-sensitive. `memoryStore()` and

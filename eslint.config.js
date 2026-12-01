@@ -5,9 +5,9 @@ const suite = ['e2e/**/*.ts', 'examples/**/*.ts'];
 
 export default tseslint.config(
   { ignores: ['dist/**', 'node_modules/**', ...suite] },
-  ...tseslint.configs.strictTypeChecked.map(config => ({ ...config, files: ['src/**/*.ts', ...suite] })),
+  ...tseslint.configs.strictTypeChecked.map(config => ({ ...config, files: ['src/**/*.ts', 'src/**/*.tsx', ...suite] })),
   {
-    files: ['src/**/*.ts'],
+    files: ['src/**/*.ts', 'src/**/*.tsx'],
     languageOptions: { parserOptions: { projectService: true, tsconfigRootDir: import.meta.dirname } },
   },
   // The suite runs the package as an app does: by its own name, never its source.

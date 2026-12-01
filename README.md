@@ -75,6 +75,21 @@ as Shopify needs the shop, takes it as a field of that form, one of those `GET /
 The [handler page](docs/modules/handler.md) has its routes, its security rules, which values an app pins and a person
 cannot send, a bridge for a plain Node server and how to bring your own store.
 
+## Draw the connect screen
+
+In a React app, the page `returnTo` names draws the whole screen, unstyled, from the handler's providers list: a form
+for each provider, the person's connections, and what a connect that came back says ([react](docs/modules/react.md)).
+
+```tsx
+import { Connect } from '0-integrations/react';
+
+export default function Integrations() {
+  return <Connect base="/api/integrations" />;
+}
+```
+
+Any other front end draws it from [`screen`](docs/modules/screen.md), the same calls and words with no framework.
+
 ## Connect a key provider
 
 Without the handler, a connect is two calls ([connect](docs/modules/connect.md) has OAuth 2 too):
@@ -140,6 +155,7 @@ the [waiting list](docs/waiting-list.md). The providers below also have a module
 | [`catalogue`](docs/modules/catalogue.md) | `defineProvider` and the entry types; `catalogue/<id>` is one entry, `catalogue.json` all of them |
 | [`handler`](docs/modules/handler.md) | One Web handler for sign-in, webhooks and a person's connections, with `open` and `disconnect` |
 | [`screen`](docs/modules/screen.md) | A connect screen's calls to the handler and the words for its codes, with no dependency and no DOM |
+| [`react`](docs/modules/react.md) | The connect screen for React, unstyled, drawn from the handler's providers list (React is an optional peer) |
 | [`connect`](docs/modules/connect.md) | `startConnect` and `finishConnect`: one flow for OAuth and key forms, run from an entry |
 | [`client`](docs/modules/client.md) | `client(entry, { token })`: the entry's operations, and `json`, `request` and `paginate` |
 | [`oauth`](docs/modules/oauth.md) | Consent URLs, code exchange, refresh and revoke, with PKCE |

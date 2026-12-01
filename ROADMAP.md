@@ -15,9 +15,9 @@ for sign-in, webhooks and connections, its store and keys on [Postgres](docs/mod
 runs, and a module with a fake for 17 of those providers. Any entry gets a fake derived from it, an end-to-end sweep
 runs every entry through the handler, mounted in a reference app over real sockets, `pnpm new <id>` writes a new
 entry's skeleton, and the recorder records an entry from a test account. What providers need that the engine cannot
-say yet is on the [waiting list](docs/waiting-list.md). The connect screen's framework-free core,
-[`screen`](docs/modules/screen.md), is done; the React connect screen is next; the rest of
-this page describes where it is going.
+say yet is on the [waiting list](docs/waiting-list.md). The connect screen is done: its framework-free core,
+[`screen`](docs/modules/screen.md), and the unstyled React layer on it, [`react`](docs/modules/react.md), whose focus and
+key handling get their interaction tests next; the rest of this page describes where it is going.
 
 ## Goals
 
@@ -64,8 +64,8 @@ catalogue without the adapters.
 - **Adapters.** Subpaths of the one package, with no dependency of their own: `0-integrations/handler` now, one Web
   handler for sign-in, webhooks and connections; `/postgres` now, its store and keys on Postgres through the app's own
   client; `/redis` now, its keys on Redis through the app's own client; and the connect screen, drawn from the
-  handler's providers list: its framework-free core, `0-integrations/screen`, done, and an unstyled React layer on it
-  next.
+  handler's providers list: its framework-free core, `0-integrations/screen`, and the unstyled React layer on it,
+  `0-integrations/react`, both done.
 
 ## Tiers
 
@@ -95,7 +95,7 @@ Each phase ends with a release. Breaking changes are listed in the changelog wit
 | 1 | Entry format and generic engine | Stage A, done in 0.13.0: the entry format, its table test, `catalogue.json`, tiers, generic identify and revoke, the paging walker, declared operations with an inferred typed client, and the 17 providers moved onto entries. Stage B, done: keys in the query string, field choices, templated base URLs and a guarded `fetch`; JSON token bodies, a second base, a separate refresh URL; client-credentials and session logins; more webhook schemes and challenge handshakes; 5xx and network retries on reads; a fake derived from an entry, the recorder for an entry with no module, and a scaffolder; 28 entries. Next: the release of Stage B |
 | 2 | Breadth | 300 or more entries, added in category batches with their main operations, 100 or more at `recorded` or above |
 | 3 | Adapters | The handler, the Postgres adapter and the Redis adapter, done, as subpaths of the one package |
-| 4 | Connect screen | The connect screen, drawn from the handler's providers list: its framework-free core (`screen`), done; the unstyled React layer next |
+| 4 | Connect screen | The connect screen, drawn from the handler's providers list: its framework-free core (`screen`) and the unstyled React layer (`react`), done; next the interaction tests of its focus and keys |
 | 5 | Sync helper and deep modules | The `sync` helper, and deep modules up to 20 to 30 |
 | 6 | First public release | A docs site generated from the entries, a comparison page, the npm release and the announcement |
 
