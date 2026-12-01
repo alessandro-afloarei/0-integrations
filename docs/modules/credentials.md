@@ -7,14 +7,16 @@ A busy lock can serve a still-valid token; `RefreshBusy` asks the app to retry l
 
 `lockFrom(keys)` builds the lock from `Keys`, a store of keys that expire, each claimed once: `add(key, value,
 ttlSeconds)` keeps a value unless a live key is there (`ttlSeconds` a whole number of seconds, 1 or more: the library
-passes no other), and `take(key, value?)` removes a key and returns its value, with
-`value` only when the kept value equals it. A key past its time is absent to both. A store holds keys up to 512
-characters and values up to 8 KiB. The lock is a lease on
-`lock:<key>` holding a random token of its own, and `'busy'` means another lease on that key is live. The release after
-the work removes only that token, so a holder whose lease expired mid-work never frees the next holder's. An `add` that
-throws rejects with its error and the work does not run; a release that throws is dropped, the work's result or error is
-kept, and the lease ends at its time. The same store can keep an app's pending connects and the webhook deliveries it
-has seen.
+passes no other), and `take(key, value?)` removes a key and returns its value, with `value` only when the kept value
+equals it. Of two adds of one key at once, one is kept. A key past its time is absent to both, judged by the store's own
+clock, never one the caller sends. A store holds keys up to 512 characters and values up to 8 KiB. The lock is a lease
+on `lock:<key>` holding a random token of its own, and `'busy'` means another lease on that key is live. The release
+after the work removes only that token, so a holder whose lease expired mid-work never frees the next holder's. Once a
+lease has run out, another holder can start while the first still works, which `accessToken`'s re-read and
+compare-and-swap save are built for. An `add` that throws rejects with its error and the work does not run; a release
+that throws is dropped, the work's result or error is kept, and the lease ends at its time. The same store can keep an
+app's pending connects and the webhook deliveries it has seen. The library's own keys begin `lock:`, `connect:` or
+`webhook:`; an app that shares the store keeps its own keys off those prefixes.
 
 An entry whose refresh repeats the redirect URI (`oauth2.repeat` naming `'redirect_uri'`) is refreshed with the app's
 `redirectUri`, passed in the refresh function. A wrong one is answered `invalid_grant`, which the engine reads as a

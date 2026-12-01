@@ -11,10 +11,12 @@ const REFRESH_MARGIN_MS = 15 * 60_000;
 export type WithLock = <T>(key: string, ttlSeconds: number, work: () => Promise<T>) => Promise<T | 'busy'>;
 
 /** Keys that expire, each claimed once (a lock's lease, a pending connect, a delivery seen); one past its time is
- * absent. A store holds keys up to 512 characters and values up to 8 KiB. */
+ * absent, judged by the store's own clock, never one the caller sends. A store holds keys up to 512 characters and
+ * values up to 8 KiB. The library's keys begin `lock:`, `connect:` or `webhook:`; an app sharing the store keeps its
+ * own off those. */
 export interface Keys {
   /** Keeps `value` under `key` for `ttlSeconds` unless a live key is there: true when it was kept. `ttlSeconds` is a
-   * whole number of seconds, 1 or more; the library passes no other. */
+   * whole number of seconds, 1 or more; the library passes no other. Of two adds of one key at once, one is kept. */
   add(key: string, value: string, ttlSeconds: number): Promise<boolean>;
   /** Removes `key` and returns its value, or null when it is absent; with `value`, only when the kept value equals it.
    * Of two takes of one key at once, one gets the value. */
@@ -22,8 +24,8 @@ export interface Keys {
 }
 
 /** A lease on `lock:<key>` under a token of this call's own, `'busy'` while another is live; the release removes only
- * that token. A failed `add` rejects before the work; a failed release is dropped, keeping the work's outcome, and the
- * lease expires. */
+ * that token. Once a lease has run out, another holder can start while the first still works. A failed `add` rejects
+ * before the work; a failed release is dropped, keeping the work's outcome, and the lease expires. */
 export function lockFrom(keys: Keys): WithLock {
   return async (key, ttlSeconds, work) => {
     const token = randomUUID();
