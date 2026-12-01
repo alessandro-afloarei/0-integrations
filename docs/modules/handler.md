@@ -3,7 +3,8 @@
 `integrations(config)` from `0-integrations/handler` gives an app one Web handler, `(request: Request) =>
 Promise<Response>`, which it mounts once. The handler lists the providers, connects an account (the OAuth 2 start and
 callback, or a key or token form), takes webhook deliveries, and lists and deletes a person's connections. `open` and
-`disconnect` serve the app's own code. It runs wherever a Web `Request` does: it imports nothing from `node:`.
+`disconnect` serve the app's own code. It takes a Web `Request` and runs on Node 22 or later: the vault and the
+webhook check beneath it use Node's `crypto`.
 
 ## Quickstart
 
@@ -37,8 +38,9 @@ Register `https://app.example.com/api/integrations/callback/linear` as the OAuth
 connect with a form that posts to `/api/integrations/connect/linear`, and the person comes back to
 `/settings/integrations?connected=<connection id>`, or `?error=<code>`.
 
-Any framework whose routes take a Web `Request` mounts the handler the same way: Hono passes `c.req.raw`. Those
-frameworks are not installed here, so the Next.js line is checked only as TypeScript. A plain Node server uses the
+A framework running on Node 22 or later whose routes take a Web `Request` mounts the handler the same way: Next.js on
+its Node runtime (not its Edge runtime), Hono on Node with `c.req.raw`. These mounts are sketches: those frameworks are
+not installed here, so the Next.js line is checked only as TypeScript. A plain Node server uses the
 [bridge](#the-node-bridge).
 
 ## The config
