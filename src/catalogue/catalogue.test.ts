@@ -2152,6 +2152,12 @@ test.each(Object.entries(MARKETING).flatMap(([list, words]) => words.map(word =>
     expect(broken(entry)).toEqual(rule === '' ? [] : [`${rule} (key)`]);
     if (list === 'links' || list === 'referral') expect(halfEntry(entry, MARKETING[list])).toBe(true);
   });
+// The cases come from the lists themselves, so a word dropped from a list drops its own case: each list's size is pinned.
+test('the marketing lists hold the words their generated cases test', () => {
+  expect(Object.fromEntries(Object.entries(MARKETING).map(([list, words]) => [list, words.length]))).toEqual({ links: 3, linksShared: 4, partners: 4,
+    referral: 10, referralShared: 3, referred: 3, persons: 18, contact: 1, referredKeys: 6, never: 50, personAddress: 5, linkContact: 2, linkPersons: 2,
+    hiddenAddress: 7 });
+});
 
 test("the links and referral rules bind a marketing entry that names a half's own noun: an audience entry's customers and campaigns, and another category's links, keep their shape", () => {
   const audience = defineProvider({ ...marketed, operations: {
