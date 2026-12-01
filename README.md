@@ -23,10 +23,46 @@ entry, with a fake for tests.
 An entry signs in one of three ways: a `key` the person enters, an `oauth2` grant from the provider's consent screen,
 or a `token` request that turns what the person entered into a short-lived token (client credentials, or a session
 sign-in). What an app keeps for each account is a connection: a secret to seal (an API key or a token entry's secret,
-or an OAuth grant) and plain values to store. Sign-in is `startConnect` and `finishConnect`, and calls go through
-`client`.
+or an OAuth grant) and plain values to store. The [handler](docs/modules/handler.md) runs sign-in, webhooks and the
+connections for an app; under it, sign-in is `startConnect` and `finishConnect`, and calls go through `client`.
+
+## Quickstart
+
+One handler, mounted once, connects your users' accounts and keeps their connections:
+
+```ts
+import { linear } from '0-integrations/catalogue/linear';
+import { integrations } from '0-integrations/handler';
+import { memoryKeys, memoryStore } from '0-integrations/testing';
+import { keySource } from '0-integrations/vault';
+
+export const app = integrations({
+  entries: [linear],
+  baseUrl: 'https://app.example.com/api/integrations', // where the handler is mounted
+  store: memoryStore(), // in memory, for a first try: your own store in production
+  keys: memoryKeys(),
+  keySource: keySource({ 1: process.env.INTEGRATIONS_KEK_1 }), // 32 bytes as base64: openssl rand -base64 32
+  oauth: { linear: { client: { clientId: env.LINEAR_CLIENT_ID, clientSecret: env.LINEAR_CLIENT_SECRET } } },
+  user: request => session(request), // your own sign-in: { tenantId, ownerId }, or null
+  returnTo: '/settings/integrations',
+  onRevokeFailed: error => { report(error); },
+});
+
+// Next.js, in app/api/integrations/[...all]/route.ts:
+export const GET = (request: Request) => app.handler(request), POST = GET, DELETE = GET;
+
+// In your own code, for the person signed in:
+const api = await app.open(linear, connectionId, owner); // a typed client, or null when it is not theirs
+const issue = await api?.issues.get({ id: issueId });
+```
+
+Register `https://app.example.com/api/integrations/callback/linear` as the OAuth app's redirect URI, and start a connect
+with a form that posts to `/api/integrations/connect/linear`. The [handler page](docs/modules/handler.md) has its
+routes, its security rules, a bridge for a plain Node server and how to bring your own store.
 
 ## Connect a key provider
+
+Without the handler, a connect is two calls ([connect](docs/modules/connect.md) has OAuth 2 too):
 
 ```ts
 import { signInWith } from '0-integrations/catalogue';
@@ -38,26 +74,6 @@ const { fields } = await startConnect(key); // the form to draw: one secret fiel
 const { secret, account } = await finishConnect(key, { secret: { apiKey }, fetch });
 // secret: { apiKey }, to seal; account: { id, name } of the workspace. A bad key throws ProviderHttpError `rejected`.
 ```
-
-## Connect an OAuth provider
-
-```ts
-import { google } from '0-integrations/catalogue/google';
-import { finishConnect, startConnect } from '0-integrations/connect';
-
-// Send the browser to `start.url`; keep `state`, `start.codeVerifier`, and `start.values` when the entry has plain
-// fields, on the server.
-const start = await startConnect(google, { clientId: oauthClient.clientId, redirectUri, state });
-
-// In the callback, once the state matches, with the verifier kept at the start:
-const { secret, account } = await finishConnect(google, {
-  client: oauthClient, code, redirectUri, codeVerifier, fetch, onRevokeFailed: error => { report(error); },
-});
-// secret: the grant, to seal; account: { id, name }, the member's address.
-```
-
-The [HubSpot page](docs/modules/hubspot.md) runs a whole OAuth connect against the HubSpot fake, with no account or
-network.
 
 ## Call a provider
 
@@ -107,6 +123,7 @@ the [waiting list](docs/waiting-list.md). The providers below also have a module
 | Module | What it does |
 |---|---|
 | [`catalogue`](docs/modules/catalogue.md) | `defineProvider` and the entry types; `catalogue/<id>` is one entry, `catalogue.json` all of them |
+| [`handler`](docs/modules/handler.md) | One Web handler for sign-in, webhooks and a person's connections, with `open` and `disconnect` |
 | [`connect`](docs/modules/connect.md) | `startConnect` and `finishConnect`: one flow for OAuth and key forms, run from an entry |
 | [`client`](docs/modules/client.md) | `client(entry, { token })`: the entry's operations, and `json`, `request` and `paginate` |
 | [`oauth`](docs/modules/oauth.md) | Consent URLs, code exchange, refresh and revoke, with PKCE |
@@ -115,18 +132,20 @@ the [waiting list](docs/waiting-list.md). The providers below also have a module
 | [`webhooks`](docs/modules/webhooks.md) | HMAC (SHA-256 or SHA-1, Stripe-style `t=…,v1=…` headers), Ed25519, RSA (SHA-256 or SHA-512, the provider's public key), shared-token, HTTP Basic and Standard Webhooks checks over the raw body bytes, delivery ids, and challenge answers (Slack, Discord, Nylas) |
 | [`paginate`](docs/modules/paginate.md) | Walks a module's pages and refuses a repeated cursor |
 | [`errors`](docs/modules/errors.md) | Coded errors such as `ProviderHttpError` and `GrantRevoked`, never carrying provider bodies or secrets |
-| [`testing`](docs/modules/testing.md) | Scripted fetch, in-memory stores and locks, and a check for your own credential store |
+| [`testing`](docs/modules/testing.md) | Scripted fetch, fakes derived from entries, in-memory stores, keys and locks, and a contract test for your own stores |
 | [`mailbox`](docs/modules/mailbox.md) | One shape for a member's mail and calendar, whatever the transport |
 
-To store credentials (`vault` and `credentials`), an app implements four seams; the library contains no database or
-Redis client. `testing` has in-memory versions of the stores and the lock for tests:
+The handler takes three seams; the library contains no database or Redis client:
 
 ```text
-SecretStore: read a connection secret and replace it only at the expected version.
-TenantKeyStore: read, insert the winning tenant key, and replace at the expected version.
-KeySource: expose current KEK version, write format, and get(version); keySource({ 1: kek }) builds one from your keys.
-WithLock: run work under a named lock, or return "busy"; lockFrom(keys) builds one from Keys, keys that expire, each taken once.
+ConnectionStore: the connections (insert, get, list, remove; read and replace the sealed secret at a version) and the vault's tenant keys.
+Keys: keys that expire, each taken once: connects in flight, webhook ids seen, and the refresh lock (lockFrom(keys)).
+KeySource: the key-encryption keys by version; keySource({ 1: kek }) builds one.
 ```
+
+`testing` has `memoryStore()` and `memoryKeys()`, in one process's memory, and a contract test for your own of each,
+`checkConnectionStore(store)` and `checkKeys(keys)`. Without the handler, `credentials` and `vault` take the same parts:
+`store.connections` is a `SecretStore`, `store.tenantKeys` a `TenantKeyStore`, and `lockFrom(keys)` the lock.
 
 ## Roadmap and contributing
 

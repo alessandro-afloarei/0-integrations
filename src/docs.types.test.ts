@@ -46,20 +46,6 @@ async function readmeConnectKey(apiKey: string) {
   return [fields, secret];
 }
 
-async function readmeConnectOAuth(oauthClient: OAuthClient, redirectUri: string, state: string, code: string,
-  codeVerifier: string | undefined, report: (error: unknown) => void) {
-  // Send the browser to `start.url`; keep `state`, `start.codeVerifier`, and `start.values` when the entry has plain
-  // fields, on the server.
-  const start = await startConnect(google, { clientId: oauthClient.clientId, redirectUri, state });
-
-  // In the callback, once the state matches, with the verifier kept at the start:
-  const { secret, account } = await finishConnect(google, {
-    client: oauthClient, code, redirectUri, codeVerifier, fetch, onRevokeFailed: error => { report(error); },
-  });
-  expectTypeOf(account).toEqualTypeOf<{ id: string; name: string }>();
-  return [start, secret];
-}
-
 // README.md › Quickstart, and docs/modules/handler.md › Quickstart (`export` dropped: this is a function body).
 async function handlerQuickstart(env: { LINEAR_CLIENT_ID: string; LINEAR_CLIENT_SECRET: string }, session: (request: Request) => Promise<Owner | null>,
   report: (error: unknown) => void, connectionId: string, owner: Owner, issueId: string) {
@@ -367,7 +353,7 @@ async function testingDerivedOAuth() {
 }
 
 test('every docs example compiles', () => {
-  expect([readmeConnectKey, readmeConnectOAuth, handlerQuickstart, readmeCall, catalogueEntry, clientOAuthToken, clientOwnEntry, connectKey,
+  expect([readmeConnectKey, handlerQuickstart, readmeCall, catalogueEntry, clientOAuthToken, clientOwnEntry, connectKey,
     connectTwoSignIns, connectOwnServer, connectOtherScopes, hubspotFakeConnect, designClient, clientGuarded, oauthTokenSource, oauthWrapper, connectToken, webhooksReceive,
     webhooksReceiveCalls, webhooksDeclared, webhooksFakeDelivery, testingDerivedFake, testingDerivedOperation,
     testingDerivedToken, testingDerivedOAuth].every(example => typeof example === 'function')).toBe(true);
