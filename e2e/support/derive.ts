@@ -22,11 +22,13 @@ export const KIT_USER = 'x-kit-user';
 export const NOT_RUN: Readonly<Record<string, string>> = {};
 const OAUTH_CLIENT = { clientId: 'kit-client', clientSecret: 'kit-secret' };
 
-/** The store and keys an app runs on: the run's Postgres database when it has one (e2e/support/database.ts), else memory. */
+/** The store and keys an app runs on: the run's Postgres database when it has one (e2e/support/database.ts), else memory.
+ * Two connections an app: no test holds more than two apps open, so the run stays far under a server's 100 however many
+ * workers it has. */
 function storage() {
   const url = inject('databaseUrl');
   if (url === '') return { store: memoryStore(), keys: memoryKeys(), end: () => Promise.resolve() };
-  const sql = postgres(url, { max: 4 });
+  const sql = postgres(url, { max: 2 });
   const query = (text: string, params: (string | number | null)[]) => sql.unsafe(text, params);
   return { store: postgresStore(query), keys: postgresKeys(query), end: () => sql.end() };
 }

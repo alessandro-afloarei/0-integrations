@@ -1,7 +1,8 @@
 // The Postgres adapter on a real server (the run's database, e2e/support/database.ts): both contracts over a pool, and
 // the races a single connection cannot show. Each race runs two racers on connections of their own while a third holds
 // a transaction open until both wait on its lock, then commits: each racer's statement then meets a row committed after
-// it began, which is where read committed differs from one connection, every time rather than by chance.
+// it began, which is where read committed differs from one connection, every time rather than by chance. It holds at
+// most five connections (the pool's two, the holder's and each racer's), every app of the other files two.
 import { randomUUID } from 'node:crypto';
 import postgres from 'postgres';
 import { afterAll, describe, expect, inject, test } from 'vitest';
@@ -12,6 +13,7 @@ import type { NewConnection, Sealed } from '0-integrations/vault';
 
 const url = inject('databaseUrl');
 const queryOf = (sql: postgres.Sql | postgres.TransactionSql): Query => (text, params) => sql.unsafe(text, params);
+const sleep = (ms: number) => new Promise(resolve => { setTimeout(resolve, ms); });
 const sealed = (text: string): Sealed => ({ ciphertext: Buffer.from(text).toString('base64'), iv: 'AQEBAQEBAQEBAQEB',
   authTag: 'AgICAgICAgICAgICAgICAg==', kekVersion: 1, dekVersion: 1, format: 2 });
 const connection = (change: Partial<NewConnection> = {}): NewConnection => ({ id: randomUUID(), tenantId: randomUUID(), ownerId: 'owner',
@@ -20,31 +22,37 @@ const connection = (change: Partial<NewConnection> = {}): NewConnection => ({ id
 
 describe('the Postgres adapter on a real server', () => {
   if (url === '') {
-    test.skip('is not run: DATABASE_URL is not set, so the run has no database');
+    test.skip('is not run: INTEGRATIONS_TEST_DATABASE_URL is not set, so the run has no database');
     return;
   }
-  const pool = postgres(url, { max: 8 });
+  const pool = postgres(url, { max: 2 });
   const holder = postgres(url, { max: 1 });
   const racers = [postgres(url, { max: 1 }), postgres(url, { max: 1 })] as const;
-  afterAll(() => Promise.all([pool, holder, ...racers].map(sql => sql.end())));
+  afterAll(() => Promise.all([pool, holder, ...racers].map(sql => sql.end({ timeout: 5 }))));
   const store = postgresStore(queryOf(pool));
   const keys = postgresKeys(queryOf(pool));
 
-  /** `race` on each racer's connection, started while the holder's transaction has run `hold`, which it commits once
-   * both racers wait on a lock. */
-  async function behind<T>(hold: (query: Query) => Promise<unknown>, race: (query: Query, at: number) => Promise<T>): Promise<T[]> {
+  /** `race` on each racer's connection, started while the holder's transaction has run `hold`, which it commits
+   * `lingerMs` after both racers wait on a lock. Within 3 s, under the test's 5: else it says why and rolls back. */
+  async function behind<T>(hold: (query: Query) => Promise<unknown>, race: (query: Query, at: number) => Promise<T>,
+    lingerMs = 0): Promise<T[]> {
     const pids = await Promise.all(racers.map(async sql => Number((await sql`select pg_backend_pid() as pid`)[0]?.pid)));
     let results: Promise<T[]> = Promise.resolve([]);
     await holder.begin(async tx => {
       await hold(queryOf(tx));
       results = Promise.all(racers.map((sql, at) => race(queryOf(sql), at)));
-      void results.catch(() => undefined); // read below, once the holder has committed
-      for (let waited = 0; ; waited += 10) {
-        const [row] = await tx`select count(*)::int as waiting from pg_stat_activity where pid = any(${pids}) and wait_event_type = 'Lock'`;
+      const ended: { done?: boolean; error?: unknown } = {};
+      results.then(() => { ended.done = true; }, (error: unknown) => { ended.done = true; ended.error = error; });
+      // Polled on the pool, each poll a transaction of its own: inside the holder's, Postgres would show the activity it
+      // read first on every poll.
+      for (const started = Date.now(); ;) {
+        const [row] = await pool`select count(*)::int as waiting from pg_stat_activity where pid = any(${pids}) and wait_event_type = 'Lock'`;
         if (row?.waiting === racers.length) break;
-        if (waited > 10_000) throw new Error('the racers never waited on the holder');
-        await new Promise(resolve => { setTimeout(resolve, 10); });
+        if (ended.done) throw new Error('the racers ended without waiting on the holder', { cause: ended.error });
+        if (Date.now() - started > 3_000) throw new Error(`after 3 s, ${String(row?.waiting)} of 2 racers wait on the holder`);
+        await sleep(10);
       }
+      await sleep(lingerMs);
     });
     return results;
   }
@@ -93,6 +101,25 @@ describe('the Postgres adapter on a real server', () => {
     const kept = await behind(query => query('select key from integrations.keys where key = $1 for update', [key]),
       (query, at) => postgresKeys(query).add(key, `racer ${String(at)}`, 60));
     expect([kept.filter(Boolean).length, await keys.take(key)]).toEqual([1, `racer ${String(kept.indexOf(true))}`]);
+  });
+
+  test('an add that waited on the row for longer than its time to live still grants that time from when it got the row', async () => {
+    const key = `race:${randomUUID()}`;
+    await pool`insert into integrations.keys (key, value, expires_at) values (${key}, 'old', now() - interval '1 second')`;
+    const kept = await behind(query => query('select key from integrations.keys where key = $1 for update', [key]),
+      (query, at) => postgresKeys(query).add(key, `racer ${String(at)}`, 1), 1_500);
+    expect([kept.filter(Boolean).length, await keys.take(key)]).toEqual([1, `racer ${String(kept.indexOf(true))}`]);
+  });
+
+  test('inside a transaction begun before a key expired, the key reads as expired and an add grants its full time', async () => {
+    const [old, fresh] = [`long:${randomUUID()}`, `long:${randomUUID()}`];
+    await keys.add(old, 'old', 1);
+    const inside = await holder.begin(async tx => {
+      await sleep(1_500);
+      const late = postgresKeys(queryOf(tx));
+      return [await late.take(old), await late.add(fresh, 'fresh', 1)];
+    });
+    expect([...inside, await keys.take(fresh)]).toEqual([null, true, 'fresh']);
   });
 
   test('of two adds of a new key behind an uncommitted one, neither is kept', async () => {

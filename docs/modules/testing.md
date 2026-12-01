@@ -219,7 +219,7 @@ reads only the first piece is refused.
 
 `pnpm e2e` runs the end-to-end suite in `e2e/` against the built package, imported by its own name
 (`0-integrations/client`) as an app imports it, never from `src/`, with no network. The sweep runs every sign-in through the
-[handler](handler.md), mounted in the reference app through its Node bridge, on memory, or with `DATABASE_URL` naming a
+[handler](handler.md), mounted in the reference app through its Node bridge, on memory, or with `INTEGRATIONS_TEST_DATABASE_URL` naming a
 Postgres server (as CI's does) on `postgresStore` and `postgresKeys` in a database the run makes there, applies
 `postgres.sql` to and drops at its end; `e2e/postgres.e2e.ts` then also runs the store's races across connections, and
 is skipped, saying why, without it. `pnpm consumer` packs the package,
