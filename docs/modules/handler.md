@@ -99,7 +99,8 @@ error handling and are never answered as if they were fine.
   PKCE verifier and the plain values with the vault under the person's tenant, and keeps them in `keys` as
   `connect:<state>` for ten minutes. The verifier never reaches the browser.
 - **The callback's order.** It reads the state from the query, or from the posted form for an entry whose provider
-  posts its callback. It takes `connect:<state>` before anything else, so every outcome spends the state. Then the kept
+  posts its callback. It takes `connect:<state>` before anything else, so every outcome spends the state; a state not
+  of the shape the start draws (43 base64url characters) is a mismatch with nothing looked up. Then the kept
   entry must be the route's and the cookie must hold the state, else `state_mismatch`. A session, when there is one,
   must be the starter's, else `user_mismatch`. A provider's refusal (no `code`) is `denied`. Only then is the code
   exchanged, and the connection saved for the person who started it.

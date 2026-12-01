@@ -486,6 +486,18 @@ describe('the OAuth 2 start and callback', () => {
     });
   }
 
+  test('a state not of the issued shape is a mismatch with nothing looked up, and the right callback still connects', async () => {
+    const t = oauthApp();
+    const begun = await begin(t);
+    const take = vi.spyOn(t.memory, 'take');
+    for (const state of ['x'.repeat(10 * 1024), '%00', 'a'.repeat(42), 'a'.repeat(44), `${begun.state.slice(1)}.`, '']) {
+      const path = begun.back.replace(/state=[^&]*/u, `state=${state}`);
+      expect(landing(await t.send('GET', path, { origin: null, cookie: `${COOKIE}=${state}` }))).toEqual([303, '/settings?error=state_mismatch', CLEAR]);
+    }
+    expect(take).not.toHaveBeenCalled();
+    expect((await t.send('GET', begun.back, { origin: null, cookie: begun.cookie })).headers.get('location')).toMatch(/^\/settings\?connected=/u);
+  });
+
   test('a callback to an entry not configured for OAuth 2 is 404, its state untouched', async () => {
     const t = oauthApp([linear, zoominfo], {}, kitValues(zoominfo));
     const { back, cookie } = await begin(t);

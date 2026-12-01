@@ -149,7 +149,8 @@ export function integrations(config: IntegrationsConfig): Integrations {
       ? new URLSearchParams(new TextDecoder().decode(await readCappedBody(request, MAX_BODY_BYTES) ?? new Uint8Array()))
       : new URL(request.url).searchParams;
     const state = params.get('state') ?? '';
-    const kept = state === '' ? null : await keys.take(`connect:${state}`); // taken first: every outcome spends it
+    // Taken first, so every outcome spends it; only a state of the shape the start draws (32 bytes, base64url) is looked up.
+    const kept = /^[\w-]{43}$/u.test(state) ? await keys.take(`connect:${state}`) : null;
     let pending: (Pending & { tenantId: string }) | null = null;
     try {
       const { tenantId, sealed } = JSON.parse(kept ?? '{}') as Partial<{ tenantId: string; sealed: Sealed }>;
