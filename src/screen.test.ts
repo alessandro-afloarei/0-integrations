@@ -1,0 +1,168 @@
+import { readFileSync } from 'node:fs';
+import { describe, expect, test } from 'vitest';
+import { signInWith, type Field } from './catalogue.js';
+import { catalogueEntries } from './kit.test-support.js';
+import { connectKey, connectPath, controlOf, disconnect, listConnections, listProviders, readLanding, WORDS, wordsFor, type ListedProvider } from './screen.js';
+
+const BASE = '/api/integrations';
+/** A fetch that answers once as given, or throws for `'down'`, keeping what it was asked. */
+function stub(status: number | 'down', body?: unknown) {
+  const asked: { url: string; init: RequestInit }[] = [];
+  const fetch: typeof globalThis.fetch = (url, init = {}) => {
+    asked.push({ url: url as string, init }); // the screen sends a URL's text
+    if (status === 'down') return Promise.reject(new TypeError('Failed to fetch'));
+    return Promise.resolve(new Response(body === undefined ? null : typeof body === 'string' ? body : JSON.stringify(body), { status }));
+  };
+  return { fetch, asked };
+}
+const provider = (fields: readonly Field[], id = 'kit'): ListedProvider => ({ id, name: 'Kit', categories: [], kind: 'key', fields });
+
+/** Every way the handler, or no handler, can answer a request that is refused: each to what the screen answers. */
+const REFUSALS: [string, number | 'down', unknown, unknown][] = [
+  ['a field named', 400, { error: 'connect_field_required', field: 'apiKey' }, { error: 'connect_field_required', field: 'apiKey' }],
+  ['a code alone', 400, { error: 'base_value_invalid' }, { error: 'base_value_invalid' }],
+  ['the key refused', 401, { error: 'rejected' }, { error: 'rejected' }],
+  ['no session', 401, { error: 'unauthenticated' }, { error: 'unauthenticated' }],
+  ['another origin', 403, { error: 'origin_refused' }, { error: 'origin_refused' }],
+  ['not found', 404, { error: 'not_found' }, { error: 'not_found' }],
+  ['busy', 429, { error: 'rate_limited' }, { error: 'rate_limited' }],
+  ['the provider down', 502, { error: 'unavailable' }, { error: 'unavailable' }],
+  ['more than a code and a field', 400, { error: 'connect_field_invalid', field: 'region', detail: 'kit-secret' }, { error: 'connect_field_invalid', field: 'region' }],
+  ['a field that is no text', 400, { error: 'connect_field_invalid', field: 7 }, { error: 'connect_field_invalid' }],
+  ['an answer that is no JSON', 502, '<html>Bad gateway</html>', { error: 'answer_invalid' }],
+  ['a success that is no JSON', 200, '<html>Sign in</html>', { error: 'answer_invalid' }],
+  ['a 500 with no body', 500, undefined, { error: 'answer_invalid' }],
+  ['JSON with no code', 500, { message: 'kit' }, { error: 'answer_invalid' }],
+  ['a network failure', 'down', undefined, { error: 'network_failed' }],
+];
+
+describe.each([['listProviders', listProviders, 'providers'], ['listConnections', listConnections, 'connections']] as const)('%s', (_name, list, path) => {
+  test('reads the list by GET', async () => {
+    const { fetch, asked } = stub(200, [{ id: 'kit' }]);
+    expect(await list(BASE, fetch)).toEqual([{ id: 'kit' }]);
+    expect(asked).toEqual([{ url: `${BASE}/${path}`, init: {} }]);
+  });
+  test.each(REFUSALS)('answers %s as its refusal, never a throw', async (_case, status, body, expected) => {
+    expect(await list(BASE, stub(status, body).fetch)).toEqual(expected);
+  });
+});
+
+describe('connectKey', () => {
+  const secret: Field = { name: 'apiKey', title: 'API key', secret: true };
+  const host: Field = { name: 'host', title: 'Host', default: 'kit.test' };
+  const region: Field = { name: 'region', title: 'Region', choices: ['eu', 'us'] };
+  const note: Field = { name: 'note', title: 'Note', optional: true };
+  const sent = async (fields: readonly Field[], data: Record<string, string>) => {
+    const { fetch, asked } = stub(201, { connection: 'c1', account: null });
+    expect(await connectKey(BASE, provider(fields), data, fetch)).toEqual({ connection: 'c1', account: null });
+    const [{ url, init } = { url: '', init: {} }] = asked;
+    return { url, method: init.method, type: new Headers(init.headers).get('content-type'), body: JSON.parse(init.body as string) as unknown };
+  };
+  test.each<[string, Field[], Record<string, string>, unknown]>([
+    ['only a secret', [secret], { apiKey: 'k' }, { secret: { apiKey: 'k' }, values: {} }],
+    ['only plain fields', [host, region], { host: 'h.test', region: 'us' }, { secret: {}, values: { host: 'h.test', region: 'us' } }],
+    ['both', [secret, host], { apiKey: 'k', host: 'h.test' }, { secret: { apiKey: 'k' }, values: { host: 'h.test' } }],
+    ['an optional field left empty', [secret, note], { apiKey: 'k', note: '' }, { secret: { apiKey: 'k' }, values: { note: '' } }],
+    ['a choice', [region], { region: 'eu' }, { secret: {}, values: { region: 'eu' } }],
+    ['a name no field lists, and a field not given', [secret, host], { apiKey: 'k', other: 'x' }, { secret: { apiKey: 'k' }, values: {} }],
+  ])('posts %s as JSON, each field by its own mark', async (_case, fields, data, body) => {
+    expect(await sent(fields, data)).toEqual({ url: `${BASE}/connect/kit`, method: 'POST', type: 'application/json', body });
+  });
+  test.each(REFUSALS)('answers %s as its refusal, never a throw', async (_case, status, body, expected) => {
+    expect(await connectKey(BASE, provider([secret]), { apiKey: 'k' }, stub(status, body).fetch)).toEqual(expected);
+  });
+  test("posts to the entry's own path, its id encoded", () => {
+    expect(connectPath('https://app.test/x', provider([], 'a/b c'))).toBe('https://app.test/x/connect/a%2Fb%20c');
+  });
+});
+
+describe('disconnect', () => {
+  test('answers a 204 as gone, by DELETE on the connection', async () => {
+    const { fetch, asked } = stub(204);
+    expect(await disconnect(BASE, 'c 1', fetch)).toEqual({ gone: true });
+    expect(asked).toEqual([{ url: `${BASE}/connections/c%201`, init: { method: 'DELETE' } }]);
+  });
+  test.each([...REFUSALS, ['a connection already gone', 404, { error: 'connection_unknown' }, { error: 'connection_unknown' }]] as const)(
+    'answers %s as its refusal, never a throw', async (_case, status, body, expected) => {
+      expect(await disconnect(BASE, 'c1', stub(status, body).fetch)).toEqual(expected);
+    });
+});
+
+describe('readLanding', () => {
+  const page = 'https://app.test/settings';
+  test.each([
+    ['a connect', `${page}?connected=c1&provider=kit`, { connected: 'c1', provider: 'kit' }, page],
+    ['an error', `${page}?error=denied&provider=kit`, { error: 'denied', provider: 'kit' }, page],
+    ['an error naming its field', `${page}?error=connect_field_invalid&provider=kit&field=region`,
+      { error: 'connect_field_invalid', provider: 'kit', field: 'region' }, page],
+    ['the app\'s own query, kept in order as written', `${page}?tab=a&x=b%20c&connected=c1&flag&provider=kit&z=1+2`,
+      { connected: 'c1', provider: 'kit' }, `${page}?tab=a&x=b%20c&flag&z=1+2`],
+    ['a fragment', `${page}?a=1&error=denied&provider=kit#top`, { error: 'denied', provider: 'kit' }, `${page}?a=1#top`],
+    ['a parameter repeated, the first read and every one removed', `${page}?error=denied&error=x&provider=kit&provider=y`,
+      { error: 'denied', provider: 'kit' }, page],
+    ['a name encoded', `${page}?%63onnected=c1&provider=kit`, { connected: 'c1', provider: 'kit' }, page],
+  ])('reads %s, and the URL without the handler\'s parameters', (_case, href, landing, url) => {
+    expect(readLanding(href)).toEqual({ ...landing, url });
+    expect(readLanding(new URL(href))).toEqual({ ...landing, url });
+  });
+  test.each([page, `${page}?tab=a`, `${page}?provider=kit&field=region`, `${page}#connected=c1`])('%s is no landing', href => {
+    expect(readLanding(href)).toBeNull();
+  });
+});
+
+describe('controlOf', async () => {
+  // Every field of every sign-in in the catalogue, grouped by which of its marks it carries: one case for each kind.
+  const fields = (await catalogueEntries()).flatMap(([, entry]) => entry.auth.flatMap(({ kind }) => signInWith(entry, kind).fields ?? []));
+  const marks = (field: Field) => (['secret', 'choices', 'default', 'optional'] as const).filter(mark => field[mark] !== undefined).join('+') || 'plain';
+  const kinds = [...new Map(fields.map(field => [marks(field), field]))];
+  test('the catalogue has fields of several kinds', () => {
+    expect([kinds.length > 3, kinds.map(([kind]) => kind)]).toEqual([true, expect.arrayContaining(['secret', 'plain', 'choices', 'default'])]);
+  });
+  test.each(kinds)('draws a field marked %s', (_kind, field) => {
+    const required = field.secret === true || (field.optional === undefined && field.default === undefined);
+    const expected = field.secret ? { type: 'password' } : field.choices ? { type: 'select', options: field.choices, selected: field.default }
+      : { type: 'text', placeholder: field.default };
+    expect(controlOf(field)).toEqual({ name: field.name, required, ...expected });
+  });
+});
+
+describe('wordsFor', () => {
+  // Every code the handler answers or lands on a route a person's page reaches, read from its source: what it answers,
+  // what it lands, the refusals of a person's input and the provider's codes. The webhook route answers a provider, and
+  // the operation codes come only from the app's own call route.
+  const source = (file: string) => readFileSync(new URL(file, import.meta.url), 'utf8');
+  const handler = source('./handler.ts');
+  const quoted = (text = '') => [...text.matchAll(/'([a-z_]+)'/gu)].map(([, code = '']) => code);
+  const answered = [...handler.matchAll(/error: '([a-z_]+)'|'error', '([a-z_]+)'/gu)].map(([, a, b]) => a ?? b ?? '');
+  const refusals = quoted(/const REFUSALS = new Set\(\[([^\]]*)\]/u.exec(handler)?.[1]);
+  const provider = quoted(/type ProviderErrorCode = ([^;]*);/u.exec(source('./errors.ts'))?.[1]);
+  const notAPerson = ['webhook_unknown', 'delivery_in_progress', 'param_missing', 'param_invalid', 'param_group_missing'];
+  const codes = [...new Set([...answered, ...refusals, ...provider, 'network_failed', 'answer_invalid'])].filter(code => !notAPerson.includes(code));
+
+  test('the codes are read from the source', () => {
+    expect([answered.length > 10, refusals.length, provider.length]).toEqual([true, 9, 6]);
+    expect(codes).toEqual(expect.arrayContaining(['state_mismatch', 'denied', 'connection_unknown', 'connect_field_required', 'rejected']));
+  });
+  test.each(codes)('%s has its own words', code => { expect(Object.hasOwn(WORDS, code)).toBe(true); });
+  test('every line of the table is for one of those codes, one kind of sign-in, a connect, or a code with none', () => {
+    const kinds = ['key', 'oauth2', 'token'];
+    expect(Object.keys(WORDS).filter(key => ![...codes, 'connected', 'unknown'].includes(key)
+      && !(kinds.includes(key.split('.')[1] ?? '') && codes.includes(key.split('.')[0] ?? '')))).toEqual([]);
+  });
+  test("fills in the provider's name, the service without one, a line's first letter a capital", () => {
+    expect([wordsFor('rate_limited', { provider: 'Kit' }), wordsFor('rate_limited'), wordsFor('denied', { provider: 'K$&t' })])
+      .toEqual(['Kit is busy. Try again in a minute.', 'The service is busy. Try again in a minute.', 'The connection was cancelled at K$&t.']);
+  });
+  test("a kind's own line first, else the code's", () => {
+    expect([wordsFor('rejected', { provider: 'Kit', kind: 'oauth2' }), wordsFor('rejected', { provider: 'Kit', kind: 'key' })])
+      .toEqual(['Kit refused the sign-in.', 'Kit refused this key. Check it and try again.']);
+  });
+  test("an app's own table over the library's", () => {
+    const words = { denied: '{provider}: abgebrochen.', unknown: 'Fehler.' };
+    expect([wordsFor('denied', { provider: 'Kit', words }), wordsFor('rejected', { words }), wordsFor('kit_new_code', { words })])
+      .toEqual(['Kit: abgebrochen.', 'The service refused this key. Check it and try again.', 'Fehler.']);
+  });
+  test.each(['kit_new_code', 'constructor', '__proto__', ''])('%j answers the generic line, never the code', code => {
+    expect(wordsFor(code)).toBe('Something went wrong. Reload the page and try again.');
+  });
+});

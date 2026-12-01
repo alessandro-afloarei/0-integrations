@@ -1,4 +1,4 @@
-import { signInWith, type Entry, type Field } from './catalogue.js';
+import { signInWith, type Auth, type Category, type Entry, type Field } from './catalogue.js';
 import { client, type Client } from './client.js';
 import { finishConnect, startConnect, type Connected } from './connect.js';
 import { accessToken, lockFrom, readSecret, type Keys } from './credentials.js';
@@ -6,7 +6,7 @@ import { ProviderHttpError, SecretUnavailable } from './errors.js';
 import { readCappedBody } from './http-response.js';
 import { refreshGrant, revokeGrant, tokenSource, type Grant, type OAuthClient } from './oauth.js';
 import { plainFields, plainValue } from './rules.js';
-import { createVault, type ConnectionStore, type KeySource, type Sealed } from './vault.js';
+import { createVault, type Connection, type ConnectionStore, type KeySource, type Sealed } from './vault.js';
 import { challengeAnswer, deliveryId, eventIds, verifyWebhook, type WebhookRequest } from './webhooks.js';
 
 /** The person a request or a job acts for, as the app's own sign-in knows them. */
@@ -37,6 +37,12 @@ export type IntegrationsConfig = {
   /** None in production: the engine's own fetch, the address guard included. */
   fetch?: typeof fetch;
 };
+/** A provider as `GET providers` lists it: the sign-in's kind, the fields a person fills, and an OAuth 2 sign-in's
+ * consent line, left out where it declares none. */
+export type ListedProvider = { id: string; name: string; categories: readonly Category[]; kind: Auth['kind']; fields: readonly Field[];
+  help?: string | undefined };
+/** A connection as `GET connections` lists it: never a value or a secret. */
+export type ListedConnection = Pick<Connection, 'id' | 'provider' | 'kind' | 'account'>;
 /** Function properties, so each can be passed on alone: `export const GET = app.handler`. */
 export type Integrations = {
   handler: (request: Request) => Promise<Response>;
@@ -380,12 +386,12 @@ export function integrations(config: IntegrationsConfig): Integrations {
     const owner = await signedIn(request);
     if (!owner) return answer(401, { error: 'unauthenticated' });
     if (route === 'providers') {
-      return answer(200, [...byId.values()].map(listed => ({ id: listed.id, name: listed.name, categories: listed.categories ?? [],
+      return answer(200, [...byId.values()].map((listed): ListedProvider => ({ id: listed.id, name: listed.name, categories: listed.categories ?? [],
         kind: listed.auth[0].kind, fields: personFields(listed), help: listed.auth[0].help })));
     }
     if (route === 'connect') return entry ? connect(request, owner, entry) : answer(404, { error: 'provider_unknown' });
     if (route === 'disconnect') return await disconnect(id ?? '', owner) ? answer(204) : answer(404, { error: 'connection_unknown' });
-    return answer(200, (await connections.list(owner.tenantId, owner.ownerId)).map(({ id: connection, provider, kind, account }) =>
+    return answer(200, (await connections.list(owner.tenantId, owner.ownerId)).map(({ id: connection, provider, kind, account }): ListedConnection =>
       ({ id: connection, provider, kind, account })));
   }
 
