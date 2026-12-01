@@ -59,8 +59,10 @@ export type Revoke = ({ url: string; token: readonly ('refresh' | 'access')[] } 
   | { client: { url: Template; method?: 'DELETE'; token: 'access' | 'refresh'; body: Readonly<Record<string, Template>>; json?: true;
     basic?: readonly [Template, Template] } }) & { goneErrors?: readonly string[] };
 /** A wait an answer states: a header's positive decimal number (of several, the longest present) or a body's number, a
- * duration (`s`, `ms`) or an instant (`epochSeconds`, `epochMs`); or an ISO 8601 instant with its zone (`iso8601`). */
-export type Wait = ({ header: string | readonly string[] } | { path: Path }) & { unit: 's' | 'ms' | 'epochSeconds' | 'epochMs' | 'iso8601' };
+ * duration (`s`, `ms`) or an instant (`epochSeconds`, `epochMs`); or an ISO 8601 instant with its zone (`iso8601`); or a
+ * header's HTTP-date (`httpDate`), read as `Retry-After` is. */
+type WaitUnit = 's' | 'ms' | 'epochSeconds' | 'epochMs' | 'iso8601';
+export type Wait = { header: string | readonly string[]; unit: WaitUnit | 'httpDate' } | { path: Path; unit: WaitUnit };
 /** `onlyStated`: an answer that states no wait, and a network failure, are not retried. `unless`: answers never retried,
  * whatever their status; one holds and the answer is classified at once. */
 export type Retry = { limit?: number; maxWaitMs?: number; defaultWaitMs?: number; onlyStated?: true; wait?: Wait;
@@ -79,11 +81,13 @@ export type Http = { baseUrl: Template;
 export type Errors = { detail?: Path | readonly Path[]; allow?: readonly string[]; failed?: When;
   revoked?: readonly string[]; rules?: readonly { when: When; code: ProviderErrorCode; detail?: string }[] };
 type Checked = { unit?: 'epochMs' | 'iso8601'; toleranceSeconds?: number; unchecked?: never };
+/** A header's HTTP-date, read as `Retry-After` is: never a body time or a piece of a list. */
+type Dated = { unit: 'httpDate'; toleranceSeconds?: number; unchecked?: never };
 /** Signed as received and read as epoch digits, its age never compared. */
 type Unchecked = { unchecked: true; unit?: never; toleranceSeconds?: never };
 /** Read from the signed body after the signature matches: a JSON number for an epoch unit, a string for `iso8601`. */
 type BodyTime = { path: Path; header?: never; part?: never } & Checked;
-type Timestamp = { header: string } & Checked | BodyTime;
+type Timestamp = { header: string } & (Checked | Dated) | BodyTime;
 /** How a delivery is signed. `hmac`: `hash: 'sha1'` is HMAC-SHA1 (else SHA-256); `secret`: the key is the secret's
  * exact `base64` or `hex` decoding (else its bytes); `part`: the header is a list of `name=value` pieces split on
  * `between` (`,` by default), each piece named `part` a signature, any of which may match; `timestamp.part` reads the
@@ -99,7 +103,7 @@ type Timestamp = { header: string } & Checked | BodyTime;
  * carries no signature. */
 export type Webhook = (
   | { kind: 'hmac'; header: string; signed?: Template; prefix?: string; encoding?: 'base64'; hash?: 'sha1';
-    secret?: 'base64' | 'hex'; part?: string; between?: ',' | ' ' | ';'; timestamp?: ({ header: string } | { part: string }) & (Checked | Unchecked) | BodyTime }
+    secret?: 'base64' | 'hex'; part?: string; between?: ',' | ' ' | ';'; timestamp?: { header: string } & (Checked | Unchecked | Dated) | { part: string } & (Checked | Unchecked) | BodyTime }
   | { kind: 'ed25519'; header: string; signed?: Template; timestamp?: Timestamp }
   | { kind: 'token'; header: string }
   | { kind: 'standard' }
@@ -134,9 +138,10 @@ export type Shape = 'string' | 'integer' | 'number' | 'boolean' | 'unknown' | 'b
   | readonly [Shape] | { readonly [key: string]: Shape };
 /** An operation's argument and where it is sent: `body` in a JSON object, `form` in a form-encoded body (never beside a
  * `body` one), `header` as the request header of its name; `nullable` lets it be sent as JSON `null`; `segments`: a
- * `path` value of several `/`-joined segments, each encoded. */
+ * `path` value of several `/`-joined segments, each encoded; `firstPage`: a paged `query` or `body` one sent on a walk's
+ * first request only. */
 export type Param = { in: 'path' | 'query' | 'body' | 'form' | 'variables' | 'header'; type: Shape; required?: true; nullable?: true;
-  enum?: readonly string[]; description?: string; segments?: true };
+  enum?: readonly string[]; description?: string; segments?: true; firstPage?: true };
 /** A named read or write. `kind` defaults from the method; `paging` names an entry's shape, `records` the list in a page;
  * `json` sends a JSON body with no body parameter: `{}`; `base` names one of `http.bases`, a fixed URL, to send it to
  * instead of the entry's own base; `multipart` sends its `form` parameters as `multipart/form-data` parts, in order.

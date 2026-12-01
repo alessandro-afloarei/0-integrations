@@ -2,7 +2,7 @@ import type { ReadableStreamDefaultReader } from 'node:stream/web';
 import type { Entry, Errors, Http, Retry, Wait } from './catalogue.js';
 import { GrantRevoked, ProviderHttpError, type ProviderErrorCode } from './errors.js';
 import type { ProviderResponse } from './http.js';
-import { retryAfterMs } from './retry-after.js';
+import { httpDate, retryAfterMs } from './retry-after.js';
 import { holds, readPath, textOf, type Answer } from './rules.js';
 
 function statusCode(status: number): ProviderErrorCode {
@@ -72,7 +72,7 @@ export function waitOf(wait: Wait | undefined, { headers, body }: Pick<Answer, '
   // A header holds a positive decimal number (the longest of those present counts), a body a number from 0; an
   // `iso8601` wait either's string, an instant.
   const read = 'path' in wait ? [readPath(body, wait.path)].map(value => (wait.unit === 'iso8601' ? instantMs(value) : value))
-    : [wait.header].flat().map(name => headers.get(name) ?? '').map(text => (wait.unit === 'iso8601' ? instantMs(text)
+    : [wait.header].flat().map(name => headers.get(name) ?? '').map(text => (wait.unit === 'iso8601' ? instantMs(text) : wait.unit === 'httpDate' ? httpDate(text, now) ?? undefined
       : /^\d+(?:\.\d+)?$/u.test(text) && Number(text) > 0 ? Number(text) : undefined));
   const values = read.filter((value): value is number => typeof value === 'number' && value >= 0);
   if (values.length === 0) return undefined;
