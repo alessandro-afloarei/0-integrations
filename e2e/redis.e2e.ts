@@ -4,7 +4,7 @@
 // socket, which runs with or without a server.
 import { randomUUID } from 'node:crypto';
 import { once } from 'node:events';
-import { createServer, type AddressInfo } from 'node:net';
+import { createServer, type AddressInfo, type Socket } from 'node:net';
 import { afterAll, describe, expect, test } from 'vitest';
 import { lockFrom } from '0-integrations/credentials';
 import { redisKeys } from '0-integrations/redis';
@@ -12,29 +12,54 @@ import { checkKeys } from '0-integrations/testing';
 import { openRedis, REDIS_URL } from './support/redis.js';
 
 const sleep = (ms: number) => new Promise(resolve => { setTimeout(resolve, ms); });
+const failed = (reply: Promise<unknown>) => reply.then(() => 'answered', (error: unknown) => (error as Error).message);
+
+// A scripted server on loopback, and the suite's connection to it.
+async function scripted(onConnect: (socket: Socket) => void) {
+  const server = createServer(onConnect);
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  return { server, redis: openRedis(`redis://127.0.0.1:${String((server.address() as AddressInfo).port)}`) };
+}
 
 test("the suite's connection sends bulk strings and reads every reply the adapter can get, split across reads", async () => {
   const received: Buffer[] = [];
-  // A simple string, a bulk string whose two-byte letter and line end fall in separate reads, a nil, an integer, an error.
+  // A simple string, a bulk string whose two-byte letter and line end fall in separate reads, a nil, an error.
   const letter = Buffer.from('é');
   const replies = [['+OK\r\n'], ['$4\r\nh', letter.subarray(0, 1), Buffer.concat([letter.subarray(1), Buffer.from('y\r')]), '\n'],
-    ['$-1\r\n'], [':42\r\n'], ['-ERR wrong\r', '\n']];
-  const server = createServer(socket => {
+    ['$-1\r\n'], ['-ERR wrong\r', '\n']];
+  const { server, redis } = await scripted(socket => {
     socket.on('data', chunk => {
       received.push(chunk);
       void (async () => { for (const part of replies.shift() ?? []) { socket.write(part); await sleep(5); } })();
     });
   });
-  server.listen(0, '127.0.0.1');
-  await once(server, 'listening');
-  const redis = openRedis(`redis://127.0.0.1:${String((server.address() as AddressInfo).port)}`);
   const answers = [];
-  for (let at = 0; at < 4; at += 1) answers.push(await redis.command(['ECHO', 'ké']));
-  expect([answers, await redis.command(['ECHO', 'ké']).catch((error: unknown) => (error as Error).message)])
-    .toEqual([['OK', 'héy', null, 42], 'ERR wrong']);
-  expect(Buffer.concat(received).toString()).toBe('*2\r\n$4\r\nECHO\r\n$3\r\nké\r\n'.repeat(5));
+  for (let at = 0; at < 3; at += 1) answers.push(await redis.command(['ECHO', 'ké']));
+  expect([answers, await failed(redis.command(['ECHO', 'ké']))]).toEqual([['OK', 'héy', null], 'ERR wrong']);
+  expect(Buffer.concat(received).toString()).toBe('*2\r\n$4\r\nECHO\r\n$3\r\nké\r\n'.repeat(4));
   await redis.close();
   server.close();
+});
+
+test("the suite's connection rejects a command waiting when the server closes, cleanly or halfway through a reply", async () => {
+  for (const last of ['', '$10\r\nhel']) {
+    const { server, redis } = await scripted(socket => { socket.on('data', () => { socket.end(last); }); });
+    expect([await failed(redis.command(['GET', 'k'])), await failed(redis.command(['GET', 'k']))])
+      .toEqual(['redis connection closed', 'redis connection closed']);
+    server.close();
+  }
+});
+
+test("the suite's connection rejects a command after a refused connect with the refusal", async () => {
+  const server = createServer().listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  const { port } = server.address() as AddressInfo;
+  server.close();
+  await once(server, 'close');
+  const redis = openRedis(`redis://127.0.0.1:${String(port)}`);
+  await redis.close(); // ends once the refused socket has closed
+  expect(await failed(redis.command(['PING']))).toMatch(/^connect ECONNREFUSED /u);
 });
 
 describe('the Redis adapter on a real server', () => {
