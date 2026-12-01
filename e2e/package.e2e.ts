@@ -19,3 +19,8 @@ test('the built screen imports no module, directly or through what it imports: n
   const screen = new URL(import.meta.resolve('0-integrations/screen'));
   expect([screen.pathname.endsWith('/dist/screen.js'), imported(screen)]).toEqual([true, []]);
 });
+
+test('the built React screen is a client module: its first line is the directive, ahead of every import', () => {
+  const screen = new URL(import.meta.resolve('0-integrations/react'));
+  expect([screen.pathname.endsWith('/dist/react.js'), readFileSync(screen, 'utf8').split('\n')[0]]).toEqual([true, "'use client';"]);
+});

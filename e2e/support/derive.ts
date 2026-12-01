@@ -3,11 +3,14 @@ import { once } from 'node:events';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import postgres from 'postgres';
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
 import { expect, inject } from 'vitest';
 import type { Entry, Operation, Shape } from '0-integrations/catalogue';
 import { integrations, type Delivery, type IntegrationsConfig, type Owner } from '0-integrations/handler';
 import { postgresKeys, postgresStore } from '0-integrations/postgres';
-import { connectKey, connectPath, controlOf, listProviders, readLanding } from '0-integrations/screen';
+import { ProviderForm } from '0-integrations/react';
+import { connectKey, connectPath, listProviders, readLanding } from '0-integrations/screen';
 import { kitValues, memoryKeys, memoryStore, type RecordedCall } from '0-integrations/testing';
 import { keySource } from '0-integrations/vault';
 import { referenceApp } from '../../examples/reference-app/app.js';
@@ -131,16 +134,36 @@ export async function listedRow(app: App, entry: Entry) {
   return row;
 }
 
-/** An OAuth 2 start's form as a connect screen draws it from the providers list alone, each field through `controlOf`:
- * a text field typed with the kit's value, a select left on the value it shows, which must be the kit's (its default,
- * else its first choice). A secret field is never one of a start's. */
+/** Text as React escapes it in markup, read back. */
+const unescaped = (text: string) => text.replace(/&(amp|lt|gt|quot|#x27);/gu, (_all, name: string) => ({ amp: '&', lt: '<', gt: '>', quot: '"' })[name] ?? "'");
+/** Each opening tag of the markup, its attributes by their lower-case names (a bare one as ''), and the text after it. */
+const elements = (html: string) => [...html.matchAll(/<([a-z]+)((?:\s+[^\s=>/]+(?:="[^"]*")?)*)\s*\/?>([^<]*)/gu)]
+  .map(([, tag = '', attrs = '', text = '']) => ({ tag, text: unescaped(text),
+    attrs: new Map([...attrs.matchAll(/([^\s=]+)(?:="([^"]*)")?/gu)].map(([, name = '', value = '']) => [name.toLowerCase(), unescaped(value)])) }));
+/** An OAuth 2 start's form as the connect screen's own `ProviderForm` draws it from the providers list, read back from its
+ * markup: a POST to the connect path, each named control as a browser sends it, a text field typed with the kit's value,
+ * a select left on the option it shows (the one marked selected, else its first), which must be the kit's. A secret field
+ * is never one of a start's, and a button sends its name only when it has one. */
 export async function startForm(app: App, entry: Entry): Promise<URLSearchParams> {
   const values = kitValues(entry);
-  return new URLSearchParams((await listedRow(app, entry)).fields.map((field): [string, string] => {
-    const control = controlOf(field);
-    const value = control.type === 'select' ? control.selected ?? control.options[0] : values[field.name];
-    expect([field.name, control.type === 'password', value]).toEqual([field.name, false, values[field.name]]);
-    return [field.name, value ?? ''];
+  const html = renderToStaticMarkup(createElement(ProviderForm, { provider: await listedRow(app, entry),
+    state: { base: '/integrations', words: {}, landed: null, connect: (provider, data) => connectKey(app.base, provider, data, app.page) } }));
+  const all = elements(html);
+  const form = all.filter(({ tag }) => tag === 'form').map(({ attrs }) => [attrs.get('method'), attrs.get('action')]);
+  expect(form).toEqual([['post', connectPath('/integrations', entry)]]);
+  return new URLSearchParams(all.flatMap(({ tag, attrs }, at): [string, string][] => {
+    const name = attrs.get('name');
+    if (name === undefined) return [];
+    if (tag !== 'select') {
+      expect([name, tag, attrs.get('type')]).toEqual([name, tag, tag === 'button' ? 'submit' : 'text']);
+      return [[name, tag === 'button' ? attrs.get('value') ?? '' : values[name] ?? '']];
+    }
+    // Its options are the elements right after it, up to the first that is none.
+    const end = all.findIndex((next, index) => index > at && next.tag !== 'option');
+    const options = all.slice(at + 1, end === -1 ? undefined : end);
+    const shown = (options.find(option => option.attrs.has('selected')) ?? options[0])?.text;
+    expect([name, shown]).toEqual([name, values[name]]);
+    return [[name, shown ?? '']];
   }));
 }
 /** An OAuth 2 start posting a form to the action the connect screen draws, as the browser sends it. */
