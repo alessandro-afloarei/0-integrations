@@ -17,13 +17,18 @@ export const gist = defineProvider({
   id: 'gist', name: 'Gist', docs: 'https://developers.getgist.com/docs/working-with-oauth',
   categories: ['support'],
   fields: [{ name: 'apiKey', title: 'API key', secret: true,
-    help: 'For your own Gist workspace, from Integration Settings: Gist asks an app for other workspaces to connect with OAuth 2.' }],
+    help: 'For your own Gist workspace, from Integration Settings: Gist asks an app for other workspaces to connect with OAuth 2. Webhooks are on Gist\'s Premium plans: in Settings, API, Webhooks, add an x-webhook-token request header holding a secret of your own, and give the app the same secret. The header shows only that the sender knows the secret: nothing signs the body.' }],
   auth: [{ kind: 'oauth2', authorizeUrl: 'https://app.getgist.com/oauth/authorize', tokenUrl: 'https://api.getgist.com/oauth/token',
     authorizeParams: { response_type: 'code' } }, { kind: 'key' }],
   scopes: { default: ['read_conversations', 'write_conversations', 'read_bulk_contacts'] },
   http: { baseUrl: 'https://api.getgist.com', retry: { defaultWaitMs: 10_000 } },
   identify: { request: { path: '/token/info' }, id: 'workspace_id' },
   paging: { next: { kind: 'nextUrl', next: 'pages.next' } },
+  // The person adds this header, with a secret of their own, when they set up the webhook in Gist ("Choose the topic
+  // and request headers and body"), a Premium feature. A true answer vouches for the sender only: the secret travels
+  // beside the body and signs nothing. No page documents a signature:
+  // https://developers.getgist.com/api/#setup-webhooks
+  webhook: { kind: 'token', header: 'x-webhook-token' },
   operations: {
     'conversations.list': { docs: `${ref}/#list-all-conversations`, path: '/conversations', params: listed },
     'conversations.search': { docs: `${ref}/#search-conversations`, method: 'POST', path: '/conversations/search', kind: 'read',
