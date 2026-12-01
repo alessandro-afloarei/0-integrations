@@ -185,7 +185,8 @@ function Connection({ state, connection, name, onGone }: { state: Pick<Integrati
       {step === 'confirming' || removing
         ? <>
           <p data-slot="confirm">{say(state.words, 'label:disconnect_confirm', named)}</p>
-          <button type="button" autoFocus disabled={removing} aria-label={say(state.words, 'label:disconnect_yes_named', named)} onClick={() => void remove()}>{say(state.words, 'label:disconnect_yes', named)}</button>
+          {/* Pressed, it keeps focus while the request runs: `disabled` would send focus to the page, so it ignores presses instead. */}
+          <button type="button" autoFocus aria-disabled={removing || undefined} aria-label={say(state.words, 'label:disconnect_yes_named', named)} onClick={() => { if (!removing) void remove(); }}>{say(state.words, 'label:disconnect_yes', named)}</button>
           <button type="button" disabled={removing} aria-label={say(state.words, 'label:disconnect_keep_named', named)} onClick={() => { setStep('cancelled'); }}>{say(state.words, 'label:disconnect_keep', named)}</button>
         </>
         : <button type="button" autoFocus={step === 'cancelled'} onClick={() => { setError(undefined); setStep('confirming'); }}>

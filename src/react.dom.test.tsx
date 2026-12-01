@@ -402,14 +402,17 @@ describe('disconnect', () => {
     expect(rowNames()).toEqual(['Kit · Beta']);
   });
 
-  test('confirming sends one DELETE, both buttons disabled while it runs; once gone the row leaves at once and focus is on the list', async () => {
+  test('confirming sends one DELETE; while it runs the pressed button keeps focus, marked aria-disabled, and Keep is disabled; once gone the row leaves at once and focus is on the list', async () => {
     await mount([acme, beta]);
     await press(buttonNamed('Disconnect Kit · Acme'));
     const yes = buttonNamed('Disconnect Kit · Acme');
     await press(yes);
+    // Not `disabled`, which would send focus to the page for the whole request (HTML's focus fix-up): a second press
+    // reaches the button and sends nothing.
+    expect([yes.getAttribute('aria-disabled'), yes.disabled, focused()]).toEqual(['true', false, yes]);
     await press(yes);
     expect(sent('DELETE')).toEqual([{ method: 'DELETE', path: '/connections/c1' }]);
-    expect([yes.disabled, buttonNamed('Keep Kit · Acme').disabled, rowOf(acme).getAttribute('aria-busy')]).toEqual([true, true, 'true']);
+    expect([buttonNamed('Keep Kit · Acme').disabled, rowOf(acme).getAttribute('aria-busy')]).toEqual([true, 'true']);
     await take('DELETE', '/connections/c1').answer(204);
     // Off the list before the lists are read again.
     expect(all('[data-slot="connection"]').map(row => row.getAttribute('data-provider'))).toEqual(['kit']);
