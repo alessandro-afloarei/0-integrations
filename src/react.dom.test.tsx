@@ -332,17 +332,17 @@ describe('the lists', () => {
     expect(rowNames()).toEqual(['Kit · Acme', 'Kit · Beta']);
   });
 
-  test('after a failed re-read, a read that succeeds shows its rows and takes the failure words away', async () => {
+  test('after a failed re-read, a read that succeeds shows its own rows, not the connect’s, and takes the failure words away', async () => {
     await mount([acme]);
     await typeAndConnect();
     await take('POST', '/connect/kit').answer(201, { connection: 'c2', account: beta.account });
     await take('GET', '/providers').answer(200, [key, oauth]);
     await take('GET', '/connections').fail();
-    expect(text(find('[data-slot="connections"] [role="alert"]'))).toBe(wordsFor('network_failed'));
+    expect([rowNames(), text(find('[data-slot="connections"] [role="alert"]'))]).toEqual([['Kit · Acme', 'Kit · Beta'], wordsFor('network_failed')]);
     await typeAndConnect('acme', 'k-2');
     await take('POST', '/connect/kit').answer(201, { connection: 'c2', account: beta.account });
-    await answerLists([key, oauth], [acme, beta]);
-    expect([rowNames(), listAlert()]).toEqual([['Kit · Acme', 'Kit · Beta'], null]);
+    await answerLists([key, oauth], [acme, { ...beta, account: { id: 'a2', name: 'Beta Inc' } }]);
+    expect([rowNames(), listAlert()]).toEqual([['Kit · Acme', 'Kit · Beta Inc'], null]);
   });
 
   test('a connect answered once the screen is gone reads the lists no more', async () => {
