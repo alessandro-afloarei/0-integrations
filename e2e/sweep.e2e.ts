@@ -9,7 +9,7 @@ import { tokenSource } from '0-integrations/oauth';
 import { disconnect, listConnections } from '0-integrations/screen';
 import { fakeDelivery, fakeProvider, kitValues, type RecordedCall } from '0-integrations/testing';
 import { createVault } from '0-integrations/vault';
-import { answerLike, callBack, connectOAuth, GOOD_KEY, keyConnect, KIT_APP_KEY, KIT_FILE, KIT_OWNER, literalPaths, NOT_RUN, openApp, outcome, postStart, sampleArgs, sampled,
+import { answerLike, callBack, connectOAuth, GOOD_KEY, keyConnect, KIT_APP_KEY, KIT_FILE, literalPaths, NOT_RUN, openApp, outcome, postStart, sampleArgs, sampled,
   screened, secretOf, sentFor, startForm, type App } from './support/derive.js';
 import { loopbackFetch, openWorld, type World } from './support/world.js';
 
@@ -148,7 +148,7 @@ describe.each(signIns)('$label', ({ entry, kind, first, one, label }) => {
     connection = answer.connection ?? '';
     // Kept for the person who connected, with its kind; its account read back from the store, the key connect's answer too.
     const row = await app.store.connections.get(connection);
-    expect([row?.tenantId, row?.ownerId, row?.kind, row?.account === null]).toEqual([KIT_OWNER.tenantId, KIT_OWNER.ownerId, kind, one.identify?.id === undefined]);
+    expect([row?.tenantId, row?.ownerId, row?.kind, row?.account === null]).toEqual([app.owner.tenantId, app.owner.ownerId, kind, one.identify?.id === undefined]);
     if (kind !== 'oauth2') expect(answer.account).toEqual(row?.account);
     // The person's connections, as the connect screen reads them: this one, its account the store's.
     expect(screened(app, await listConnections(app.base, app.page))).toEqual([200, [{ id: connection, provider: entry.id, kind, account: row?.account }]]);
@@ -177,7 +177,7 @@ describe.each(signIns)('$label', ({ entry, kind, first, one, label }) => {
       const form = await startForm(app, one);
       expect([...form.keys()]).toEqual(given.map(field => field.name));
       const counts = async () => [world.seen.length, app.added.filter(([key]) => key.startsWith('connect:')).length,
-        (await app.store.connections.list(KIT_OWNER.tenantId, KIT_OWNER.ownerId)).length];
+        (await app.store.connections.list(app.owner.tenantId, app.owner.ownerId)).length];
       const before = await counts();
       const landed = async (changed: URLSearchParams) => (await postStart(app, one, changed)).headers.get('location');
       expect(await landed(new URLSearchParams([...form, ['kit-undeclared', '1']]))).toBe(`${app.url}/done?error=value_undeclared&provider=${entry.id}`);

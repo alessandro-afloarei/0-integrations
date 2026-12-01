@@ -1,10 +1,12 @@
-import { randomBytes } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
 import { once } from 'node:events';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { expect } from 'vitest';
+import postgres from 'postgres';
+import { expect, inject } from 'vitest';
 import type { Entry, Operation, Shape } from '0-integrations/catalogue';
-import { integrations, type Delivery, type IntegrationsConfig } from '0-integrations/handler';
+import { integrations, type Delivery, type IntegrationsConfig, type Owner } from '0-integrations/handler';
+import { postgresKeys, postgresStore } from '0-integrations/postgres';
 import { connectKey, connectPath, controlOf, listProviders, readLanding } from '0-integrations/screen';
 import { kitValues, memoryKeys, memoryStore, type RecordedCall } from '0-integrations/testing';
 import { keySource } from '0-integrations/vault';
@@ -14,15 +16,26 @@ import { loopbackFetch, type World } from './world.js';
 export const GOOD_KEY = 'kit-good-key';
 /** The app's own key the derived fake expects where an entry names `{appKey}`. */
 export const KIT_APP_KEY = 'kit-app-key';
-/** The header the suite's stand-in session reads, and the person it names unless a request says otherwise. */
+/** The header the suite's stand-in session reads; each app's person (`app.owner`) is one of a tenant of its own. */
 export const KIT_USER = 'x-kit-user';
-export const KIT_OWNER = { tenantId: 'kit-tenant', ownerId: 'kit-owner' };
 
 /** The entries, or sign-ins (`id (kind)`), the sweep cannot run, each with the reason: a finding, never a silent skip. */
 export const NOT_RUN: Readonly<Record<string, string>> = {};
 const OAUTH_CLIENT = { clientId: 'kit-client', clientSecret: 'kit-secret' };
 
-/** The reference app on its own loopback port, the handler at `/integrations` over a memory store and memory keys,
+/** The store and keys an app runs on: the run's Postgres database when it has one (e2e/support/database.ts), else memory.
+ * Two connections an app: no test holds more than two apps open, so the run stays far under a server's 100 however many
+ * workers it has. */
+function storage() {
+  const url = inject('databaseUrl');
+  if (url === '') return { store: memoryStore(), keys: memoryKeys(), end: () => Promise.resolve() };
+  const sql = postgres(url, { max: 2 });
+  const query = (text: string, params: (string | number | null)[]) => sql.unsafe(text, params);
+  return { store: postgresStore(query), keys: postgresKeys(query), end: () => sql.end() };
+}
+
+/** The reference app on its own loopback port, the handler at `/integrations` over the store and keys of `storage()`,
+ * its person of a tenant of its own and its keys under a prefix of its own, so apps sharing a database never meet,
  * calling the providers through the world; `values`, the values each OAuth 2 client is registered for, when not only the
  * kit's host typed whole (every other value the person gives at the start); `appKey`, the app's own key, when not the
  * kit's; `onDelivery`, run after a delivery is recorded. */
@@ -35,7 +48,9 @@ export async function openApp(world: World, entries: readonly Entry[], options: 
   // Each entry whose templates name the app's own key (a header, a token request's body) is given the kit's.
   const appKeys = Object.fromEntries(entries.filter(entry => [...Object.values(entry.http.headers ?? {}),
     ...entry.auth.flatMap(auth => (auth.kind === 'token' ? Object.values(auth.request.body) : []))].some(template => template.includes('{appKey}'))).map(entry => [entry.id, appKey]));
-  const memory = memoryKeys();
+  const { store, keys, end } = storage();
+  const owner: Owner = { tenantId: `kit-tenant-${randomUUID()}`, ownerId: 'kit-owner' };
+  const prefix = `${randomUUID()}:`;
   // What the app did, as the suite reads it: each key added with its value, each delivery, each failed revoke, each error
   // it logged, and the origin of every request URL the handler was given.
   const added: [key: string, value: string][] = [];
@@ -48,8 +63,8 @@ export async function openApp(world: World, entries: readonly Entry[], options: 
   server.listen(0, '127.0.0.1');
   await once(server, 'listening');
   const url = `http://127.0.0.1:${String((server.address() as AddressInfo).port)}`;
-  const config: IntegrationsConfig = { entries, baseUrl: `${url}/integrations`, store: memoryStore(), oauth, appKeys, returnTo: '/done',
-    keys: { add: (key, value, ttl) => { added.push([key, value]); return memory.add(key, value, ttl); }, take: (key, value) => memory.take(key, value) },
+  const config: IntegrationsConfig = { entries, baseUrl: `${url}/integrations`, store, oauth, appKeys, returnTo: '/done',
+    keys: { add: (key, value, ttl) => { added.push([key, value]); return keys.add(prefix + key, value, ttl); }, take: (key, value) => keys.take(prefix + key, value) },
     keySource: keySource({ 1: randomBytes(32) }),
     // The suite's stand-in for an app's session: a header it sets, `tenant:owner`. A real app reads its own sign-in.
     user: request => {
@@ -75,7 +90,7 @@ export async function openApp(world: World, entries: readonly Entry[], options: 
   };
   /** A request from the app's own page for the kit's person; a header given null is left out. */
   const send = (method: string, path: string, body?: unknown, headers: Readonly<Record<string, string | null>> = {}) => {
-    const sent: Record<string, string | null> = { origin: url, [KIT_USER]: `${KIT_OWNER.tenantId}:${KIT_OWNER.ownerId}`, ...body !== undefined && { 'content-type': 'application/json' }, ...headers };
+    const sent: Record<string, string | null> = { origin: url, [KIT_USER]: `${owner.tenantId}:${owner.ownerId}`, ...body !== undefined && { 'content-type': 'application/json' }, ...headers };
     return fetch(url + path, { method, headers: Object.entries(sent).filter((pair): pair is [string, string] => pair[1] !== null),
       ...body !== undefined && { body: typeof body === 'string' ? body : JSON.stringify(body) } });
   };
@@ -83,15 +98,16 @@ export async function openApp(world: World, entries: readonly Entry[], options: 
   const page: typeof globalThis.fetch = (input, init) => {
     const headers = new Headers(init?.headers);
     headers.set('origin', url);
-    headers.set(KIT_USER, `${KIT_OWNER.tenantId}:${KIT_OWNER.ownerId}`);
+    headers.set(KIT_USER, `${owner.tenantId}:${owner.ownerId}`);
     return fetch(input, { ...init, headers });
   };
-  return { url, base: `${url}/integrations`, page, store: config.store, keySource: config.keySource, added, deliveries, revokeFailures, errors, origins, answers, raw, fetch, send,
+  return { url, owner, base: `${url}/integrations`, page, store: config.store, keySource: config.keySource, added, deliveries, revokeFailures, errors, origins, answers, raw, fetch, send,
     /** `open` and `disconnect` of a second handler over the same store and keys, as a background job's would be. */
     jobs: integrations(config),
-    close() {
+    async close() {
       server.closeAllConnections();
-      return new Promise<void>(resolve => { server.close(() => { resolve(); }); });
+      await new Promise<void>(resolve => { server.close(() => { resolve(); }); });
+      await end();
     } };
 }
 export type App = Awaited<ReturnType<typeof openApp>>;

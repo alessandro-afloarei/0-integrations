@@ -1,5 +1,5 @@
-// Packs the package and checks it as a consumer installs it: every subpath imports, a consumer file
-// naming every subpath's types type-checks under nodenext, and no declaration file names zod, which stays private to
+// Packs the package and checks it as a consumer installs it: every subpath imports (a SQL file reads), a consumer file
+// naming every module subpath's types type-checks under nodenext, and no declaration file names zod, which stays private to
 // the library.
 import { execFileSync } from 'node:child_process';
 import { globSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
@@ -34,10 +34,15 @@ try {
   const subpaths = Object.keys(exports).flatMap(key => (key === './catalogue/*'
     ? readdirSync(join(installed, 'dist/catalogue')).filter(file => file.endsWith('.js')).map(file => `./catalogue/${file.slice(0, -3)}`)
     : [key]));
-  write('imports.mjs', subpaths.map(path => `await import('0-integrations${path.slice(1)}'${path.endsWith('.json') ? ", { with: { type: 'json' } }" : ''});`).join('\n'));
+  // A `.sql` subpath is a file to read, not a module: it is resolved and read, never imported or named as types.
+  const sql = subpaths.filter(path => path.endsWith('.sql'));
+  const modules = subpaths.filter(path => !path.endsWith('.sql'));
+  write('imports.mjs', ["import { readFileSync } from 'node:fs';", "import { fileURLToPath } from 'node:url';",
+    ...modules.map(path => `await import('0-integrations${path.slice(1)}'${path.endsWith('.json') ? ", { with: { type: 'json' } }" : ''});`),
+    ...sql.map(path => `if (!readFileSync(fileURLToPath(import.meta.resolve('0-integrations${path.slice(1)}')), 'utf8').includes('create table')) throw new Error('${path} is empty');`)].join('\n'));
   run('node', ['imports.mjs']);
   // Every subpath's declarations, so one naming a package the tarball does not install fails the check.
-  const named = subpaths.map((path, at) => (path.endsWith('.json') ? `import m${String(at)} from '0-integrations${path.slice(1)}' with { type: 'json' };`
+  const named = modules.map((path, at) => (path.endsWith('.json') ? `import m${String(at)} from '0-integrations${path.slice(1)}' with { type: 'json' };`
     : `import type * as m${String(at)} from '0-integrations${path.slice(1)}';`)).join('\n');
   write('consumer.ts', `${named}
 import { signInWith } from '0-integrations/catalogue';
@@ -60,7 +65,7 @@ export const page: Promise<{ markdown: string; truncated: boolean }> = client(no
   if (outside.length > 0) throw new Error(`these files are not in the tarball's install: ${outside.join(', ')}`);
   const zod = globSync('dist/**/*.d.ts', { cwd: installed }).filter(file => /["']zod(\/[^"']*)?["']/u.test(readFileSync(join(installed, file), 'utf8')));
   if (zod.length > 0) throw new Error(`these declaration files name zod: ${zod.join(', ')}`);
-  console.log(`consumer: ${subpaths.length} subpaths import, a consumer file naming them all type-checks, no declaration names zod`);
+  console.log(`consumer: ${subpaths.length} subpaths resolve (each module imports, each SQL file reads), a consumer file naming the modules type-checks, no declaration names zod`);
 } finally {
   rmSync(dir, { recursive: true, force: true });
 }
