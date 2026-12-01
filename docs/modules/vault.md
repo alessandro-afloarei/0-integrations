@@ -11,5 +11,7 @@ read from a file with its newline is the mistake to catch loudly, not to decode 
 and on every `get`, so changing an array afterwards changes no key. The highest version is current and the vault writes
 format 2; `get` of a version not given rejects with `SecretUnavailable`. It generates and stores nothing. No key, a
 version that is not a positive integer (`key_version_invalid`), or any other key (`key_invalid: 2`) is refused when it
-is built, by a `TypeError` whose message holds no key and no invalid label. To rotate, add the next version: new seals use it,
-old ones still open, and `rewrapTenantKey` moves each tenant's data key to it.
+is built, by a `TypeError` whose message holds no key and no invalid label. To rotate, add the next version: a new
+tenant's data key is wrapped under it, while an existing tenant's seals stay on the version its data key was wrapped
+under until `rewrapTenantKey` moves that key to the new one. Keep the old version until every tenant is rewrapped: once
+it is removed, a tenant still on it is refused, even for what was sealed after the rotation.
