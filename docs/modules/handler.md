@@ -98,7 +98,7 @@ that code alone, never the detail after it (`base_value_invalid`, not `base_valu
 | Code | What the person did |
 |---|---|
 | `connect_field_required` | Left a required field of the connect form blank. |
-| `connect_field_invalid` | Sent a field that is no text, or not one of its choices. |
+| `connect_field_invalid` | Sent a field that is no text, or not one of its choices; at the OAuth 2 start, also a field twice, or a value holding a control character or a byte no UTF-8 holds. |
 | `value_undeclared` | Sent a value no field of the entry declares. |
 | `base_value_invalid` | Typed a host or path value that is not one (a host with a port the library never dials, a `/` in a bucket). |
 | `base_host_refused` | Chose or typed a host the entry does not allow. |
@@ -109,7 +109,10 @@ that code alone, never the detail after it (`base_value_invalid`, not `base_valu
 
 `base_value_invalid`, `base_host_refused` and `header_value_invalid` also refuse a value of the app's own config (its
 `oauth` values, a client secret), and are answered the same way; at the OAuth 2 start every one of these refusals lands
-on `returnTo` instead, as the callback's do. Any other error is thrown, whatever its message: a
+on `returnTo` instead, as the callback's do. At the start an app's bad pin can also land on every person, shown to
+them and not thrown: `value_undeclared` (a pinned name the entry lets no person give, such as Clover's `webHost`),
+`connect_field_invalid` (a pinned value off its choices) or `connect_field_required` (a pin of spaces alone). Pin values
+you have tested. Any other error is thrown, whatever its message: a
 refusal of the app's config or code (`oauth_client_missing`, `provider_unknown`, `sign_in_unknown`, `template_missing`,
 …) is the app's bug, for its log as a 500, and another error's text is never answered. It is meant for the catch around
 one library call. The handler answers or lands only
@@ -164,11 +167,13 @@ gives it at the start, as a field of the form that posts there:
 ```
 
 The fields a person may send are the ones `GET P/providers` lists for the entry: its plain fields (never a secret one)
-that the app's `oauth` values do not set, even to an empty value. Anything else is refused before anything is kept or sent: a name not listed
-(a field the config sets, a secret field, a value the provider's answer gives, `redirect_uri`, `state`) is
-`value_undeclared`; a name given twice, or a value holding a control character or a byte no UTF-8 holds,
-`connect_field_invalid`. Then each value is held to the entry's own rules, as a configured one is: a typed host to its
-host pattern, a path value to one segment, a chosen value to its choices. A field left blank takes its default.
+that the app's `oauth` values do not set, even to an empty value. The start takes them as a form, or no body. Anything
+else is refused before anything is kept or sent: a name not listed (a field the config sets, a secret field, a value the
+provider's answer gives, `redirect_uri`, `state`) is `value_undeclared`; a name given twice, or a value holding a control
+character or a byte no UTF-8 holds, `connect_field_invalid`. Then each value is held to the entry's own rules, as a
+configured one is: a typed host to its host pattern, a path value to one segment, a chosen value to its choices. A field
+left blank takes its default. A typed host value may hold dots and is held to the provider's own domain, so `a.b` under
+`*.example.com` is `a.b.example.com`, a name the provider's own DNS answers for.
 
 Pin in `oauth` what is the app's, not the person's:
 
@@ -181,9 +186,9 @@ Pin in `oauth` what is the app's, not the person's:
   registered there: pin the one the app's client belongs to, or a person choosing another reaches a provider that
   refuses the client. Clover's region is the merchant's; an app whose Clover client is registered for one region pins
   it.
-- **A value the app's client belongs to.** An app whose client is registered for one tenant (one Okta org, one Zendesk
-  account) pins it: a person typing another sends the client to that tenant, on the provider's own domain, which
-  refuses it.
+- **A value the app's client belongs to.** An app whose OAuth client is valid for one organisation (one Okta org, one
+  Zendesk account) pins it: a person who types another organisation has the app's client secret and the code posted to
+  that organisation's token URL, on the provider's own host, which refuses them.
 
 ## `onDelivery`
 
