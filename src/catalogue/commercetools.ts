@@ -54,8 +54,8 @@ export const commercetools = defineProvider({
     // Inventory entries and reviews are read with the view_products scope.
     'inventory.list': { docs: page('inventory'), path: '/inventory', paging: 'offset', records: 'results', params: limit,
       result: { results: [inventoryEntry] } },
-    // A review's target is a product or a channel. Reviews also carry `authorName`, `title`, `text` and `custom`; none is
-    // declared.
+    // A review's target is a product or a channel. Reviews also carry `authorName`, `title`, `text` and `custom`;
+    // none is declared.
     'reviews.list': { docs: page('reviews'), path: '/reviews', paging: 'offset', records: 'results', params: limit,
       result: { results: [review] } },
     'reviews.get': { docs: page('reviews'), path: '/reviews/{id}', notFound: 'null', params: id, result: review },
