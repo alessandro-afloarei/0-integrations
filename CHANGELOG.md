@@ -4,6 +4,23 @@
 
 Nothing here is released yet.
 
+- New: `0-integrations/handler`. `integrations(config)` gives an app one Web handler, mounted once at its `baseUrl`, for
+  the OAuth 2 start and callback, the key and token connect, webhooks, and a person's connections listed and deleted,
+  with `open(entry, connectionId, owner)`, a typed client of a kept connection for its owner, and
+  `disconnect(connectionId, owner)`, which revokes and deletes it. The start is a POST behind an Origin check; the
+  connect in flight is sealed, used once and kept ten minutes, bound to a `__Host-` cookie and to the person who started
+  it; a delivery is verified over its raw bytes before its ids are kept a week, and an error the app's `onDelivery`
+  throws is thrown on once the delivery's ids are freed, so the provider sends it again. `errorResponse` answers a
+  library error as its status and code alone. See [handler](docs/modules/handler.md).
+- New: the `ConnectionStore` seam in `vault`, `{ connections, tenantKeys }`, with `Connection`, `NewConnection` and
+  `Connections`: a `SecretStore` that also inserts (a reconnect of the same account answers the kept row), gets, lists
+  and removes connections, and never answers a secret. `memoryStore()` and `checkConnectionStore(store)` in `testing`.
+- Breaking: `memoryStores()` is `memoryStore()`, answering `{ connections, tenantKeys }`; its `secrets.put` is
+  `connections.insert`. `checkCredentialStore({ secrets, tenantKeys, connectionId, freshTenantId })` is
+  `checkConnectionStore(store)`, which also checks insert, get, list and remove and needs no seeded row.
+- The reference app is the handler mounted at `/integrations` through a Node bridge, beside its own call route,
+  `POST /calls/:provider/:connection/:operation`, which opens the connection for its owner and acts only from the app's
+  own origin. Its `AppConfig` and `stateCookie` are gone.
 - New: `Keys`, a store of keys that expire, each taken once, and `lockFrom(keys)` in `credentials`, the lock built on
   it: a lease under a random token, released by its own holder only, so a lease that expired mid-work never frees the
   next holder's. The same store can keep pending connects and seen webhook deliveries.
@@ -14,8 +31,8 @@ Nothing here is released yet.
 - New: `memoryKeys()` in `testing`, `Keys` in the process's memory, its time read from `Date.now()`; an add whose
   `ttlSeconds` is not a whole number of seconds, 1 or more, rejects with `ttl_invalid`.
 - New: `checkKeys(keys)` in `testing`, the contract an app's own `Keys` keeps (add and take, expiry, adds and takes at
-  once, keys up to 512 characters and values up to 8 KiB, and the lock built on it), as `checkCredentialStore` is the
-  stores'.
+  once, keys up to 512 characters and values up to 8 KiB, and the lock built on it), as `checkConnectionStore` is the
+  store's.
 - Breaking: `memoryLock()` is now `lockFrom(memoryKeys())`, and its lease ends after its `ttlSeconds`, as a shared
   lock's does: a holder still working past it no longer keeps a second caller out. `accessToken`'s refresh lease is
   now the entry's request timeout plus 30 seconds for the read inside the lock and the save (60 by default, was 30);
