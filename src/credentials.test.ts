@@ -139,8 +139,29 @@ test('refreshes inside the margin, seals the new grant and moves the version', a
   const input = await setup(old, (key, ttl, work) => { calls.push([key, ttl]); return lock(key, ttl, work); });
   expect(await accessToken(input)).toBe('fresh');
   expect(input.refresh).toHaveBeenCalledExactlyOnceWith('old-refresh');
-  expect(calls).toEqual([['hubspot:refresh:c1', 30]]);
+  expect(calls).toEqual([['hubspot:refresh:c1', 60]]);
   expect(await readSecret(input)).toEqual({ value: fresh, tenantId: 't1', version: 2 });
+});
+
+test.each<[string, Grant, string | typeof RefreshBusy]>([
+  ['a still-valid token', old, 'old'],
+  ['RefreshBusy once the token has expired', { ...old, expiresAt: '2026-10-24T11:59:00Z' }, RefreshBusy],
+])('the refresh lease outlasts the token request: a caller while it waits gets %s, never a second refresh', async (_name, grant, second) => {
+  const ttls: number[] = [];
+  const lock = memoryLock();
+  const input = { ...await setup(grant, (key, ttl, work) => { ttls.push(ttl); return lock(key, ttl, work); }),
+    provider: { ...hubspot, http: { ...hubspot.http, timeoutMs: 120_000 } } };
+  input.refresh.mockImplementation(() => new Promise(resolve => { setTimeout(() => { resolve(fresh); }, 119_000); }));
+  const first = accessToken(input);
+  await vi.advanceTimersByTimeAsync(31_000);
+  const answer = accessToken(input).catch((error: unknown) => error);
+  await vi.advanceTimersByTimeAsync(88_000);
+  expect(input.refresh).toHaveBeenCalledExactlyOnceWith('old-refresh');
+  expect(ttls).toEqual([150, 150]);
+  expect(await first).toBe('fresh');
+  const got = await answer;
+  if (typeof second === 'string') expect(got).toBe(second);
+  else expect(got).toBeInstanceOf(second);
 });
 
 test('two callers at once make one refresh', async () => {

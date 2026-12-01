@@ -71,7 +71,10 @@ export async function accessToken(input: SecretInput & {
 
   const initial = await read();
   if (usable(initial.grant, REFRESH_MARGIN_MS)) return initial.grant.accessToken;
-  const result = await input.withLock(`${input.provider.id}:refresh:${input.connectionId}`, 30, async () => {
+  // The lease outlasts the token request (its timeout, never retried) by 30 s for the read, seal and save: a second
+  // caller must not spend the same refresh token while the first still waits.
+  const leaseSeconds = Math.ceil((input.provider.http.timeoutMs ?? 30_000) / 1000) + 30;
+  const result = await input.withLock(`${input.provider.id}:refresh:${input.connectionId}`, leaseSeconds, async () => {
     const latest = await read();
     if (usable(latest.grant, REFRESH_MARGIN_MS)) return latest.grant.accessToken;
     if (latest.grant.refreshToken === null) throw new GrantRevoked();

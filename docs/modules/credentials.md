@@ -1,9 +1,12 @@
 # `credentials`
 
-`credentials` supplies `readSecret` for API keys and `accessToken` for OAuth grants. Pass the stores, vault, lock and
-a refresh function, and the provider's catalogue entry. Refreshes use a 15-minute margin, a 30-second lock on
-`<entry id>:refresh:<connectionId>`, and compare-and-swap saves. A refused refresh allows a concurrent writer 5 seconds to save, with reads every 500 ms.
-A busy lock can serve a still-valid token; `RefreshBusy` asks the app to retry later.
+`credentials` supplies `readSecret` for API keys and `accessToken` for OAuth grants. Pass the stores, vault, lock and a
+refresh function, and the provider's catalogue entry. Refreshes use a 15-minute margin, a lock on
+`<entry id>:refresh:<connectionId>`, and compare-and-swap saves. The lock's lease is the entry's token request timeout
+(`http.timeoutMs`, 30 seconds by default) plus 30 seconds, 60 by default: it outlasts the request, sent once, and the
+save, so a second caller never spends the same single-use refresh token while the first still waits. A refused refresh
+allows a concurrent writer 5 seconds to save, with reads every 500 ms. A busy lock can serve a still-valid token;
+`RefreshBusy` asks the app to retry later.
 
 `lockFrom(keys)` builds the lock from `Keys`, a store of keys that expire, each claimed once: `add(key, value,
 ttlSeconds)` keeps a value unless a live key is there (`ttlSeconds` a whole number of seconds, 1 or more: the library
