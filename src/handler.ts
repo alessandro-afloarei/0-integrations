@@ -30,7 +30,8 @@ export type IntegrationsConfig = {
   /** The app's own key a provider issued it, by entry id, for an entry that names `{appKey}`. */
   appKeys?: Readonly<Record<string, string>>;
   /** Each entry's webhook secret by entry id (an entry without one has no webhook route), and the app's handler of a
-   * verified delivery: one that throws makes the provider send it again. */
+   * verified delivery: its error is thrown on, the delivery's ids freed, so the framework's 500 makes the provider send
+   * it again. */
   webhooks?: { secrets: Readonly<Record<string, string>>; onDelivery: (delivery: Delivery) => Promise<void> };
   /** None in production: the engine's own fetch, the address guard included. */
   fetch?: typeof fetch;
@@ -191,9 +192,9 @@ export function integrations(config: IntegrationsConfig): Integrations {
     if (events.every(event => event.duplicate)) return answer(200);
     try {
       await onDelivery({ entry, request: delivery, events });
-    } catch {
+    } catch (error) {
       await Promise.all(kept.map(key => keys.take(key))); // this delivery's own ids freed: the provider's retry is delivered
-      return answer(500, { error: 'delivery_failed' });
+      throw error; // the app's own, for its framework's 500
     }
     return answer(200);
   }

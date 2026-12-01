@@ -574,16 +574,18 @@ describe('the webhook route', () => {
     expect(new Set(t.added.map(([key]) => key)).size).toBe(2);
   });
 
-  test('an app that throws is 500 delivery_failed and frees only the ids that delivery kept: the retry reaches it, the next does not', async () => {
+  test("an app that throws has its own error thrown, after the ids that delivery kept are freed: the retry reaches it, the next does not", async () => {
     const seen: Delivery['events'][] = [];
-    const t = hooks([fastspring], delivery => { seen.push(delivery.events); return seen.length === 2 ? Promise.reject(new Error('app down')) : Promise.resolve(); });
+    const down = new Error('app down');
+    const t = hooks([fastspring], delivery => { seen.push(delivery.events); return seen.length === 2 ? Promise.reject(down) : Promise.resolve(); });
     const signed = signedFor(fakeDelivery(fastspring.webhook, { url: BASE }).secret);
     const a = JSON.stringify({ events: [{ id: 'a' }] });
     const both = JSON.stringify({ events: [{ id: 'a' }, { id: 'b' }] });
     const answers = [];
-    for (const body of [a, both, both, both]) answers.push(await t.deliver(signed(body)));
-    expect(await Promise.all(answers.map(async answer => [answer.status, await answer.text()])))
-      .toEqual([[200, ''], [500, '{"error":"delivery_failed"}'], [200, ''], [200, '']]);
+    for (const body of [a, both, both, both]) answers.push(await t.deliver(signed(body)).catch((error: unknown) => error));
+    expect(answers[1]).toBe(down);
+    expect(await Promise.all(answers.filter(answer => answer !== down).map(async answer => [(answer as Response).status, await (answer as Response).text()])))
+      .toEqual([[200, ''], [200, ''], [200, '']]);
     expect(seen).toEqual([[{ id: 'a', duplicate: false }], [{ id: 'a', duplicate: true }, { id: 'b', duplicate: false }],
       [{ id: 'a', duplicate: true }, { id: 'b', duplicate: false }]]);
     expect(t.taken).toHaveLength(1);
