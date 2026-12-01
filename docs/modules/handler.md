@@ -74,14 +74,15 @@ not installed here, so the Next.js line is checked only as TypeScript. A plain N
 | `GET P/providers` | a person | 401 `unauthenticated`; 200 `[{ id, name, categories, kind, fields }]` in config order, `kind` the sign-in's, `fields` `[]` for OAuth 2 |
 | `POST P/connect/:id`, OAuth 2 | the app's Origin, a person | 403 `origin_refused`; 401; 404 `provider_unknown`; 400 with the code when a configured value is one [below](#errors) refuses, any other refusal of the config thrown (nothing kept); 303 to the provider's consent with the state cookie. The body is not read. |
 | `POST P/connect/:id`, key or token | the app's Origin, `application/json`, a person | 403; 415 `json_required`; 401; 404 `provider_unknown`; 413 `body_too_large` past 1 MiB; 400 `invalid_json`; 400 with the library's code (`connect_field_required`); a provider's refusal as [below](#errors); 201 `{ connection, account }` |
-| `GET` or `POST P/callback/:id` | the state cookie | 404 `provider_unknown` when `:id` is no configured OAuth 2 entry, nothing read; otherwise every outcome of the sign-in is a 303 to `returnTo` as an absolute URL on `baseUrl`'s origin, with `connected=<id>` or `error=<code>`, the cookie cleared. The app's own store, keys or hook failing is thrown, not redirected. |
+| `GET` or `POST P/callback/:id` | the state cookie | 404 `provider_unknown` when `:id` is no configured OAuth 2 entry, nothing read; otherwise every outcome of the sign-in is a 303 to `returnTo` as an absolute URL on `baseUrl`'s origin, with `connected=<id>` or `error=<code>`, the cookie cleared, a person's refusal of a value the callback carries (QuickBooks' `realmId`) included. The app's own store, keys, hook or config failing is thrown, not redirected. |
 | `GET` or `POST P/webhooks/:id` | a signed delivery | 404 `webhook_unknown` (no such entry, no webhook, no secret, or no `webhooks`); 413 `body_too_large`; a challenge's own answer; 401 with no body; 503 `delivery_in_progress` while another request handles one of its ids; 200 with no body |
 | `GET P/connections` | a person | 401; 200 `[{ id, provider, kind, account }]`, that person's, oldest first |
 | `DELETE P/connections/:id` | the app's Origin, a person | 403; 401; 204; 404 `connection_unknown` |
 
 The key connect's body is `{ secret: { <field>: string }, values?: { <field>: string } }`, as `finishConnect` takes it.
-The callback's `error` is one of `state_mismatch`, `user_mismatch`, `denied` or a provider error's code, never the
-provider's own text.
+The callback's `error` is one of `state_mismatch`, `user_mismatch`, `denied`, a provider error's code, or a refusal
+[below](#errors) of a value the callback carries, which the person's browser brings and can change (`realmId=..` is
+`base_value_invalid`); never the provider's own text.
 
 ### Errors
 

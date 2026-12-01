@@ -66,6 +66,11 @@ const formPost = ({ auth: [auth] }: Entry) => auth.kind === 'oauth2' && auth.aut
 /** The library's refusals of what a person typed into a connect form or sent as an operation's arguments: only these are a 400. */
 const REFUSALS = new Set(['connect_field_required', 'connect_field_invalid', 'value_undeclared', 'base_value_invalid', 'base_host_refused',
   'header_value_invalid', 'param_missing', 'param_invalid', 'param_group_missing']);
+/** The code of a `TypeError` whose message begins with one of the refusals, or undefined. */
+const refusalOf = (error: unknown) => {
+  const code = error instanceof TypeError ? error.message.split(':')[0] : undefined;
+  return code !== undefined && REFUSALS.has(code) ? code : undefined;
+};
 
 /** A library refusal as its status and its code alone, never its detail, a provider body or another error's text: a
  * provider error by its code, a `TypeError` whose message begins with one of the refusals a person's input causes by that
@@ -77,8 +82,8 @@ export function errorResponse(error: unknown): Response {
     return answer(status, { error: error.code }, error.code === 'rate_limited' && error.retryAfterMs !== null
       ? { 'retry-after': String(Math.ceil(error.retryAfterMs / 1000)) } : {});
   }
-  const code = error instanceof TypeError ? error.message.split(':')[0] ?? '' : '';
-  if (REFUSALS.has(code)) return answer(400, { error: code });
+  const code = refusalOf(error);
+  if (code !== undefined) return answer(400, { error: code });
   throw error;
 }
 
@@ -189,7 +194,9 @@ export function integrations(config: IntegrationsConfig): Integrations {
     } catch (error) { done = { refused: error }; }
     for (const error of failedRevokes) onRevokeFailed(error);
     if (!('refused' in done)) return land('connected', await save(owner, entry, done));
-    if (done.refused instanceof ProviderHttpError) return land('error', done.refused.code);
+    // The provider's refusal, or a person's: a value the callback carries comes through their browser.
+    const refusal = done.refused instanceof ProviderHttpError ? done.refused.code : refusalOf(done.refused);
+    if (refusal !== undefined) return land('error', refusal);
     throw done.refused;
   }
 

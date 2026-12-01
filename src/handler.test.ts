@@ -5,6 +5,7 @@ import { fastspring } from './catalogue/fastspring.js';
 import { github } from './catalogue/github.js';
 import { gitlab } from './catalogue/gitlab.js';
 import { linear } from './catalogue/linear.js';
+import { quickbooks } from './catalogue/quickbooks.js';
 import { shipbob } from './catalogue/shipbob.js';
 import { slack } from './catalogue/slack.js';
 import { zoominfo } from './catalogue/zoominfo.js';
@@ -775,6 +776,30 @@ describe('the OAuth 2 start and callback', () => {
     for (const answer of [start, forged]) expect(new URL(answer.headers.get('location') ?? '').searchParams.get('redirect_uri')).toBe(`${BASE}/callback/linear`);
     const { back, cookie } = await begin(t);
     expect((await t.send('GET', `${back}&${smuggled}`, { origin: null, cookie })).headers.get('location')).toMatch(/^https:\/\/app\.example\.test\/settings\?connected=[\w-]+$/u);
+  });
+
+  test('a value the callback carries that a person changed lands on its refusal, the cookie cleared, nothing sent and nothing kept', async () => {
+    const t = oauthApp([quickbooks]);
+    const begun = await begin(t, 'quickbooks');
+    const before = t.calls.length;
+    const changed = begun.back.replace(/realmId=[^&]*/u, 'realmId=..');
+    expect(landing(await t.send('GET', changed, { origin: null, cookie: begun.cookie }))).toEqual([303, `${ORIGIN}/settings?error=base_value_invalid`, CLEAR]);
+    expect([t.calls.length - before, await t.rows(), t.revokeFailures]).toEqual([0, 0, []]);
+    // The state was spent: the callback as the provider sent it is a mismatch.
+    expect(landing(await t.send('GET', begun.back, { origin: null, cookie: begun.cookie }))).toEqual([303, `${ORIGIN}/settings?error=state_mismatch`, CLEAR]);
+    expect([t.calls.length - before, await t.rows()]).toEqual([0, 0]);
+  });
+
+  test('a refusal of the app\'s own config at the callback is thrown, the same object, never landed', async () => {
+    const t = oauthApp([quickbooks]);
+    const { back, cookie } = await begin(t, 'quickbooks');
+    // The app redeployed between the start and the callback, its client id now blank.
+    const later = integrations({ entries: [quickbooks], baseUrl: BASE, store: t.store, keys: t.memory, keySource: t.source, user: t.user, returnTo: '/settings',
+      onRevokeFailed: () => undefined, oauth: { quickbooks: { client: { ...CLIENT, clientId: '' } } }, fetch: t.fetch });
+    const before = t.calls.length;
+    const thrown = await later.handler(new Request(BASE + back, { headers: { cookie } })).catch((error: unknown) => error);
+    expect([thrown instanceof TypeError, (thrown as TypeError).message.split(':')[0], t.calls.length - before, await t.rows()])
+      .toEqual([true, 'template_missing', 0, 0]);
   });
 
   test('a code the provider refuses lands on error=rejected, keeping nothing; a store failing during the save is thrown', async () => {
