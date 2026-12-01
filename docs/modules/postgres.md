@@ -31,7 +31,7 @@ const keys = postgresKeys(query);
 Each method is one statement, and every write is answered by the rows its `returning` gives, never by a row count,
 which clients report differently. No statement needs another on the same connection or inside one transaction, so the
 function can run each on whichever connection a pool hands it, a pooler in transaction mode included. Let each statement
-commit on its own: inside a transaction the app holds open, a key just added makes every other caller wait where it
+commit on its own: inside a transaction the app holds open, a key just added makes another add of it wait where it
 should be told the key is taken. The statements need PostgreSQL 11 or later. A parameter is
 only ever a string, a number or null: a JSON value goes in as its text and the statement casts it, so `pg`, `postgres`
 and others send it alike, and a version comes back as a number whichever form the client reads a `bigint` in. A
