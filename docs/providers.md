@@ -1,7 +1,7 @@
 # Providers
 
-Generated from `src/catalogue/` by `pnpm providers`: do not edit. 342 providers: 342 declared, 0 recorded;
-1865 typed operations; webhooks: basic 9, ed25519 1, hmac 107, publicKey 4, standard 15, token 16. What waits is in the [waiting list](waiting-list.md).
+Generated from `src/catalogue/` by `pnpm providers`: do not edit. 355 providers: 355 declared, 0 recorded;
+1928 typed operations; webhooks: basic 9, ed25519 1, hmac 111, publicKey 4, standard 15, token 19. What waits is in the [waiting list](waiting-list.md).
 
 | Provider | Categories | Sign-in | Operations | Webhook | Tier |
 |---|---|---|---|---|---|
@@ -33,7 +33,7 @@ Generated from `src/catalogue/` by `pnpm providers`: do not edit. 342 providers:
 | [BambooHR](https://documentation.bamboohr.com/docs/getting-started.md) | hr | OAuth 2, key | employees.list, employees.get, timeOffRequests.list, timeOffRequests.get, timeOffRequests.create, timeOffTypes.list | — | declared |
 | [Baremetrics](https://developers.baremetrics.com/reference/authentication) | finance | key | sources.list, customers.list, customers.get, customers.create, subscriptions.list, subscriptions.get, plans.list, charges.list, charges.get, refunds.list, refunds.get | — | declared |
 | [Better Stack](https://betterstack.com/docs/uptime/api/getting-started-with-uptime-api/) | monitoring | key | incidents.list, incidents.get, incidents.create, incidents.update, monitors.list | — | declared |
-| [BigCommerce](https://docs.bigcommerce.com/developer/docs/overview/api-fundamentals/api-accounts) | ecommerce | key | products.list, products.get, orders.list, orders.get, customers.list, customers.get | — | declared |
+| [BigCommerce](https://docs.bigcommerce.com/developer/docs/overview/api-fundamentals/api-accounts) | ecommerce | key | products.list, products.get, orders.list, orders.get, customers.list, customers.get | token | declared |
 | [BILL](https://developer.bill.com/docs/token-based-sign-in) | finance | token | customers.list, customers.get, invoices.list, invoices.get, chartOfAccounts.list, bills.list, bills.get, items.list | — | declared |
 | [Bitbucket](https://developer.atlassian.com/cloud/bitbucket/rest/intro/#authentication) | code | OAuth 2, key | repositories.list, repositories.get, pullRequests.list, pullRequests.get, pullRequests.create | hmac | declared |
 | [Bonusly](https://docs.bonus.ly/docs/authentication.md) | hr | key | users.list, users.get, bonuses.list | — | declared |
@@ -56,6 +56,7 @@ Generated from `src/catalogue/` by `pnpm providers`: do not edit. 342 providers:
 | [Calendly](https://developer.calendly.com/docs/authentication/creating-an-oauth-app) | calendar | OAuth 2, key | eventTypes.list, scheduledEvents.list, scheduledEvents.get, invitees.create | hmac | declared |
 | [Campaign Monitor](https://www.campaignmonitor.com/api/v3-3/getting-started/) | marketing | OAuth 2, key | lists.list, subscribers.list, subscribers.get, subscribers.create, subscribers.update, campaigns.list, campaigns.create | — | declared |
 | [Capsule](https://developer.capsulecrm.com/v2/overview/authentication) | crm | OAuth 2, key | parties.list, parties.get, parties.create, parties.update, parties.search, opportunities.list | — | declared |
+| [Certn](https://centric-api-docs.certn.co/reference/authentication.md) | hr | key | cases.list, cases.get | hmac | declared |
 | [Chargebee](https://apidocs.chargebee.com/docs/api/auth) | finance | key | customers.list, customers.get, customers.create, invoices.list, invoices.get, transactions.list, transactions.get, subscriptions.list, subscriptions.get, items.list | basic | declared |
 | [ChargeOver](https://developer.chargeover.com/docs/api-information/authentication/curl/) | finance | key | customers.list, customers.get, customers.create, invoices.list, invoices.get, transactions.list, transactions.get, subscriptions.list, subscriptions.get, items.list | token | declared |
 | [ChartMogul](https://dev.chartmogul.com/docs/authentication) | finance | key | customers.list, customers.get, customers.create, invoices.list, invoices.get, transactions.get, subscriptions.list, plans.list | — | declared |
@@ -73,7 +74,7 @@ Generated from `src/catalogue/` by `pnpm providers`: do not edit. 342 providers:
 | [Clover](https://docs.clover.com/dev/docs/high-trust-app-auth-flow) | ecommerce | OAuth 2 | items.list, items.get, orders.list, orders.get, customers.list, customers.get | token | declared |
 | [Superhuman Docs (formerly Coda)](https://docs.superhuman.com/developers/apis/v1#operation/whoami) | docs | key | pages.list, pages.get, pages.create, pages.update, docs.list | — | declared |
 | [Cognism](https://developers.cognism.com/#authentication) | sales | key | contacts.search, contacts.get, accounts.search, accounts.get | — | declared |
-| [commercetools](https://docs.commercetools.com/api/authorization) | ecommerce | token | products.list, products.get, orders.list, orders.get, customers.list, customers.get | — | declared |
+| [commercetools](https://docs.commercetools.com/api/authorization) | ecommerce | token | products.list, products.get, orders.list, orders.get, customers.list, customers.get, inventory.list, reviews.list, reviews.get | — | declared |
 | [Confluence](https://developer.atlassian.com/cloud/confluence/oauth-2-3lo-apps/) | docs | OAuth 2 | pages.list, pages.get, pages.create, pages.update, spaces.list | — | declared |
 | [Connecteam](https://developer.connecteam.com/docs/authentication-1) | hr | key, token | users.list, timeClocks.list, timeActivities.list, timeOffRequests.list, policyTypes.list, schedulers.list, shifts.list | token | declared |
 | [Constant Contact](https://v3.developer.constantcontact.com/api_guide/oauth2-authorization/server-flow) | marketing | OAuth 2 | contactLists.list, contacts.list, contacts.get, contacts.create, emailCampaigns.list, emailCampaigns.get | — | declared |
@@ -95,11 +96,12 @@ Generated from `src/catalogue/` by `pnpm providers`: do not edit. 342 providers:
 | [Drift](https://devdocs.drift.com/docs/authentication-and-scopes) | support | OAuth 2, key | conversations.list, conversations.get, conversations.create, messages.list, messages.create | token | declared |
 | [Dropbox](https://docs.dropboxapi.com/dropbox-api/docs/get-started/authorization) | storage | OAuth 2 | files.get, revisions.list, usage.get, folders.create, files.download | hmac | declared |
 | [EasyPost](https://docs.easypost.com/docs/authentication) | ecommerce | key | shipments.list, shipments.get, carrierAccounts.list | basic | declared |
-| [Easyship](https://developers.easyship.com/docs/how-to-authorize-easyship-user) | ecommerce | OAuth 2 | shipments.list, shipments.get, couriers.list | — | declared |
+| [Easyship](https://developers.easyship.com/docs/how-to-authorize-easyship-user) | ecommerce | OAuth 2, key | shipments.list, shipments.get, couriers.list | — | declared |
 | [Visma e-conomic](https://restdocs.e-conomic.com/) | finance | key | accounts.get, customers.get, invoices.get | — | declared |
 | [eDesk](https://developers.edesk.com/reference/whoami) | support | key | tickets.list, tickets.get, tickets.create, tickets.update, messages.list, messages.create, contacts.list, channels.list | — | declared |
 | [EmailOctopus](https://emailoctopus.com/api-documentation/v2) | marketing | key | lists.list, contacts.list, contacts.get, contacts.create, contacts.update, campaigns.list, campaigns.get | hmac | declared |
 | [Employment Hero](https://developer.employmenthero.com/api-references/authentication/obtain-access-token.md) | hr | OAuth 2 | organisations.list, employees.list, employees.get, teams.list, workLocations.list, leaveRequests.list, leaveRequests.get, leaveCategories.list | — | declared |
+| [Encharge](https://app-encharge-resources.s3.amazonaws.com/redoc.html#tag/Authentication) | marketing | key | segments.list, people.list, people.get | — | declared |
 | [Everhour](https://developers.everhour.com/oauth-reference.md) | hr | OAuth 2, key | users.list, projects.list, clients.list, timeRecords.list, assignments.list, timeOffTypes.list | — | declared |
 | [Exa](https://exa.ai/docs/reference/search) | search | key | — | — | declared |
 | [Factorial](https://apidoc.factorialhr.com/docs/authentication) | hr | OAuth 2, key | employees.list, employees.get, teams.list, locations.list, leaves.list, leaves.get, leaveTypes.list | token | declared |
@@ -111,6 +113,7 @@ Generated from `src/catalogue/` by `pnpm providers`: do not edit. 342 providers:
 | [Files.com](https://developers.files.com/rest/overview/authentication/) | storage | key | files.get, folders.create, files.download | — | declared |
 | [Firecrawl](https://docs.firecrawl.dev/api-reference/v2-introduction) | search | OAuth 2, key | — | — | declared |
 | [Fireflies](https://docs.fireflies.ai/fundamentals/authorization) | meetings | key | user | hmac | declared |
+| [Flodesk](https://developers.flodesk.com/#section/Authentication) | marketing | OAuth 2, key | segments.list, subscribers.list, subscribers.get, subscribers.create | — | declared |
 | [Flutterwave](https://developer.flutterwave.com/v4/docs/authentication) | finance | token | customers.list, customers.search, customers.get, customers.create, charges.list, charges.get, refunds.list, refunds.get, settlements.list, settlements.get | hmac | declared |
 | [folk](https://developer.folk.app/api-reference/authentication) | crm | key | people.list, people.search, people.get, people.create, people.update, companies.list, deals.list | standard | declared |
 | [Formstack](https://developers.formstack.com/reference/authentication) | marketing | key | forms.list, forms.get, submissions.list, submissions.get | — | declared |
@@ -124,7 +127,7 @@ Generated from `src/catalogue/` by `pnpm providers`: do not edit. 342 providers:
 | [Freshservice](https://api.freshservice.com/#authentication) | support | key | tickets.list, tickets.search, tickets.get, tickets.create, tickets.update, conversations.list, conversations.create, notes.create, requesters.list | — | declared |
 | [Front](https://dev.frontapp.com/docs/oauth) | support, mail | OAuth 2, key | conversations.list, conversations.search, conversations.get, inboxes.list, drafts.create, messages.create, conversations.update, messages.list, replies.create, comments.create, contacts.list | hmac | declared |
 | [GetResponse](https://apidocs.getresponse.com/v3/authentication) | marketing | OAuth 2, key | campaigns.list, contacts.list, contacts.get, contacts.create, contacts.update, newsletters.list, newsletters.get | — | declared |
-| [Gist](https://developers.getgist.com/docs/working-with-oauth) | support | OAuth 2, key | conversations.list, conversations.search, conversations.get, conversations.update, messages.list, messages.create, contacts.list | — | declared |
+| [Gist](https://developers.getgist.com/docs/working-with-oauth) | support | OAuth 2, key | conversations.list, conversations.search, conversations.get, conversations.update, messages.list, messages.create, contacts.list | token | declared |
 | [GitBook](https://gitbook.com/docs/developers/gitbook-api/authentication) | docs | key | pages.list, pages.get, spaces.list | — | declared |
 | [GitHub](https://docs.github.com/en/rest/authentication/authenticating-to-the-rest-api) | code | OAuth 2, key | — | — | declared |
 | [GitLab](https://docs.gitlab.com/api/rest/authentication/) | code | OAuth 2, key | — | standard | declared |
@@ -149,6 +152,7 @@ Generated from `src/catalogue/` by `pnpm providers`: do not edit. 342 providers:
 | [Help Scout](https://developer.helpscout.com/mailbox-api/overview/authentication/) | support, mail | OAuth 2 | conversations.list, conversations.get, inboxes.list, conversations.create, drafts.create, conversations.update, threads.list, threads.create, notes.create, customers.list | hmac | declared |
 | [Help Scout Docs](https://developer.helpscout.com/docs-api/) | docs | key | articles.list, articles.search, articles.get, articles.create, articles.update, collections.list | — | declared |
 | [Helpwise](https://helpwise.io/developers/) | support | key | conversations.list, conversations.get, contacts.list, contacts.search | — | declared |
+| [HiBob](https://apidocs.hibob.com/reference/authorization.md) | hr | key | people.search, timeOffRequests.list, timeOffRequests.get, policyTypes.list | — | declared |
 | [Hiver](https://developer.hiverhq.com/hiver-api) | support | key | inboxes.list, conversations.list, conversations.get, conversations.update, notes.create | — | declared |
 | [Holded](https://www.holded.com/en-us/developers/authentication) | finance | key | contacts.list, contacts.get, contacts.create, contacts.update, invoices.list, invoices.get, accounts.list, purchases.list, purchases.get, products.list, taxes.list | hmac | declared |
 | [Homebase](https://docs.joinhomebase.com/reference/authentication-1) | hr | key | locations.list, employees.list, shifts.list, timecards.list, timecards.get | — | declared |
@@ -171,6 +175,7 @@ Generated from `src/catalogue/` by `pnpm providers`: do not edit. 342 providers:
 | [Jotform](https://api.jotform.com/docs/) | marketing | key | forms.list, forms.get, submissions.list, submissions.get | — | declared |
 | [JumpCloud](https://docs.jumpcloud.com/api/1.0/index.html) | hr | key | systemUsers.list, systemUsers.get, userGroups.list | — | declared |
 | [Justworks](https://developer.justworks.com/docs/authentication/oauth) | hr | OAuth 2 | members.list, members.get, departments.list, timeOffRequests.list, timeOffPolicies.list | hmac | declared |
+| [Keap](https://developer.keap.com/docs/resources/personal-access-tokens) | crm | key | contacts.list, contacts.get, contacts.create, companies.list, opportunities.list | — | declared |
 | [Kenjo](https://kenjo.readme.io/reference/post_auth-login) | hr | token | employees.list, employees.get, departments.list, offices.list, timeOffRequests.list, timeOffTypes.list | — | declared |
 | [Kit](https://developers.kit.com/api-reference/authentication) | marketing | OAuth 2, key | tags.list, subscribers.list, subscribers.get, subscribers.create, subscribers.update, broadcasts.list, broadcasts.get | hmac | declared |
 | [Klaviyo](https://developers.klaviyo.com/en/docs/set_up_oauth) | marketing | OAuth 2, key | profiles.list, profiles.get, profiles.create, profiles.update, lists.list, subscriptions.create, campaigns.list, campaigns.get, events.create | hmac | declared |
@@ -178,6 +183,7 @@ Generated from `src/catalogue/` by `pnpm providers`: do not edit. 342 providers:
 | [Kustomer](https://developer.kustomer.com/docs/get-started/api-keys-and-roles) | support | key | conversations.list, conversations.get, conversations.create, conversations.update, messages.list, notes.create, customers.list | hmac | declared |
 | [Kustomer (user)](https://developer.kustomer.com/docs/get-started/oauth) | support | OAuth 2 | conversations.list, conversations.get, messages.list, customers.list | — | declared |
 | [Lago](https://getlago.com/docs/auth) | finance | key | customers.list, customers.get, customers.create, invoices.list, invoices.get, payments.list, payments.get, subscriptions.list, subscriptions.get, plans.list | standard | declared |
+| [Lattice](https://developers.lattice.com/docs/authentication-1.md) | hr | key | users.list, users.get, departments.list, reviewCycles.list, reviews.list, goals.list, goals.get, feedbacks.list | — | declared |
 | [Leadfeeder (formerly Dealfront)](https://docs.leadfeeder.com/api/public/authentication-354547m0) | sales | key | contacts.search, contacts.get, companies.search, companies.get | — | declared |
 | [LeadIQ](https://leadiqhelp.zendesk.com/hc/en-us/articles/29375289152795-LeadIQ-Public-API-Guide) | sales | key | people.search, people.get, companies.search, companies.get | — | declared |
 | [lemlist](https://developer.lemlist.com/api-reference/getting-started/authentication) | sales | key | campaigns.list, contacts.list, contacts.get, contacts.create, contacts.update, leads.create | — | declared |
@@ -202,13 +208,16 @@ Generated from `src/catalogue/` by `pnpm providers`: do not edit. 342 providers:
 | [MeetGeek](https://docs.meetgeek.ai/api/getting-started/authorization) | meetings | key | meetings.list, meetings.get, transcripts.get | hmac | declared |
 | [Mercado Libre](https://developers.mercadolibre.com.ar/en_us/authentication-and-authorization) | ecommerce | OAuth 2 | orders.search, orders.get, items.search, items.get | — | declared |
 | [Mercado Pago](https://www.mercadopago.com.ar/developers/en/docs/checkout-api-payments/additional-content/security/oauth/creation) | finance | OAuth 2, key | customers.search, customers.get, customers.create, payments.search, payments.get, preapprovals.search, plans.search, preapprovals.get | — | declared |
+| [Mercury](https://docs.mercury.com/docs/getting-started) | finance | key | accounts.list, accounts.get, transactions.list, transactions.get, cards.list, users.list, vendors.list, vendors.get | hmac | declared |
 | [Metabase](https://www.metabase.com/articles/set-up-metabase-from-code-with-the-api) | analytics | token | — | — | declared |
+| [Metabase (API key)](https://www.metabase.com/docs/latest/people-and-groups/api-keys) | analytics | key | — | — | declared |
 | [Microsoft](https://learn.microsoft.com/en-us/graph/auth-v2-user) | mail, calendar | OAuth 2 | — | — | declared |
 | [Missive](https://missiveapp.com/docs/developers/rest-api) | mail, support | key | conversations.list, conversations.get, sharedLabels.list, drafts.create, messages.create, conversations.update, messages.list, contacts.list | hmac | declared |
 | [Mollie](https://docs.mollie.com/reference/authentication) | finance | OAuth 2, key | customers.list, customers.get, customers.create, salesInvoices.list, salesInvoices.get, salesInvoices.create, payments.list, payments.get, subscriptions.list, subscriptions.get | — | declared |
 | [monday.com](https://developer.monday.com/api-reference/docs/authentication) | tasks | OAuth 2, key | items.list, items.get, items.create, items.update, boards.list | — | declared |
 | [Moneybird](https://developer.moneybird.com/authentication.md) | finance | OAuth 2, key | contacts.list, contacts.get, contacts.create, contacts.update, salesInvoices.list, salesInvoices.get, salesInvoices.create, ledgerAccounts.list, purchaseInvoices.list, purchaseInvoices.get, products.list, taxRates.list | hmac | declared |
 | [Mux](https://www.mux.com/docs/core/make-api-requests) | storage | key | assets.list, assets.get, assets.create, uploads.create | hmac | declared |
+| [Netlify](https://docs.netlify.com/api-and-cli-guides/api-guides/get-started-with-api/#authentication) | code | key | sites.list, builds.list, builds.get, builds.create | — | declared |
 | [Notion](https://developers.notion.com/reference/authentication) | docs | key | pages.markdown | — | declared |
 | [Nutshell](https://developers.nutshell.com/docs/api-authentication) | crm | key | contacts.list, contacts.get, contacts.create, accounts.list, leads.list | — | declared |
 | [Nylas](https://developer.nylas.com/docs/v3/auth/hosted-oauth-accesstoken/) | mail, calendar | OAuth 2 | messages.list, messages.get, folders.list, drafts.create, messages.create, calendars.list, events.list, events.get, events.create, events.update | hmac | declared |
@@ -223,6 +232,7 @@ Generated from `src/catalogue/` by `pnpm providers`: do not edit. 342 providers:
 | [Ortto](https://help.ortto.com/a-223-developer-guide) | marketing | key | audiences.list, people.list, people.create, subscriptions.create, events.create, campaigns.list | basic | declared |
 | [Outline](https://www.getoutline.com/developers#description/oauth-20) | docs | OAuth 2, key | documents.list, documents.get, documents.create, documents.update, collections.list | — | declared |
 | [Outreach](https://developers.outreach.io/api/getting-started) | sales | OAuth 2 | sequences.list, prospects.list, prospects.get, prospects.create, prospects.update, sequenceStates.create | hmac | declared |
+| [Oyster HR](https://docs.oysterhr.com/docs/client-credentials-authorization.md) | hr | token | engagements.list, engagements.get, departments.list, timeOffRequests.list, timeOffRequests.get | token | declared |
 | [Paddle](https://developer.paddle.com/api-reference/about/authentication) | finance | key | customers.list, customers.get, customers.create, customers.update, transactions.list, transactions.get, subscriptions.list, subscriptions.get, products.list | hmac | declared |
 | [PagerDuty](https://docs.pagerduty.com/developer/authentication) | monitoring | OAuth 2, key | incidents.list, incidents.get, incidents.create, incidents.update, services.list | hmac | declared |
 | [Patreon](https://docs.patreon.com/#oauth) | finance | OAuth 2, key | campaigns.list, members.list, members.get | — | declared |
@@ -273,9 +283,9 @@ Generated from `src/catalogue/` by `pnpm providers`: do not edit. 342 providers:
 | [SerpApi](https://serpapi.com/account-api) | search | key | — | — | declared |
 | [sevdesk](https://api.sevdesk.de/#section/Authentication-and-Authorization) | finance | key | contacts.list, contacts.get, contacts.create, invoices.list, invoices.get, accounts.list, vouchers.list, vouchers.get, parts.list | — | declared |
 | [7shifts](https://developers.7shifts.com/reference/authentication) | hr | key | companies.list, users.list, timePunches.list, timePunches.get, shifts.list, timeOff.list, timeOff.get | — | declared |
-| [ShipBob](https://developer.shipbob.com/auth.md) | ecommerce | key | orders.list, orders.get, products.list, products.get, inventory.list, locations.list, returns.list, returns.get | standard | declared |
+| [ShipBob](https://developer.shipbob.com/auth.md) | ecommerce | OAuth 2, key | orders.list, orders.get, products.list, products.get, inventory.list, locations.list, returns.list, returns.get | standard | declared |
 | [ShipStation API (ShipEngine)](https://docs.shipstation.com/apis/shipengine/docs/guides/auth) | ecommerce | key | shipments.list, shipments.get, carriers.list, warehouses.list | publicKey | declared |
-| [Shippo](https://docs.goshippo.com/o-auth-integrations/o-auth) | ecommerce | OAuth 2 | orders.list, orders.get, shipments.list, shipments.get, carrierAccounts.list | hmac | declared |
+| [Shippo](https://docs.goshippo.com/o-auth-integrations/o-auth) | ecommerce | OAuth 2, key | orders.list, orders.get, shipments.list, shipments.get, carrierAccounts.list | hmac | declared |
 | [ShipStation](https://docs.shipstation.com/authentication) | ecommerce | key | shipments.list, shipments.get, carriers.list, warehouses.list, inventory.list, products.list, products.get | publicKey | declared |
 | [Shopify](https://shopify.dev/docs/api/admin-graphql) | ecommerce | OAuth 2, key | products.list, products.get, orders.list, orders.get, customers.list, customers.get | hmac | declared |
 | [Shortcut](https://developer.shortcut.com/api/rest/v3#Authentication) | tasks | key | stories.search, stories.get, stories.create, stories.update, workflows.list | hmac | declared |
@@ -291,7 +301,7 @@ Generated from `src/catalogue/` by `pnpm providers`: do not edit. 342 providers:
 | [Spendesk](https://developer.spendesk.com/reference/how-to-authenticate) | finance | OAuth 2, token | users.list, suppliers.list, suppliers.get | — | declared |
 | [Sprout Social](https://api.sproutsocial.com/docs/#accessing-the-apis) | marketing | key, token | profiles.list, publishingPosts.get, publishingPosts.create | — | declared |
 | [Square](https://developer.squareup.com/docs/oauth-api/overview) | finance, ecommerce | OAuth 2, key | customers.list, customers.get, customers.create, customers.update, invoices.list, invoices.get, payments.list, payments.get, subscriptions.search, subscriptions.get, items.list, orders.search, orders.get, locations.list, inventoryCounts.list | hmac | declared |
-| [Squarespace](https://developers.squarespace.com/commerce-apis/authentication-and-permissions) | ecommerce | key | products.list, products.get, orders.list, orders.get | — | declared |
+| [Squarespace](https://developers.squarespace.com/commerce-apis/authentication-and-permissions) | ecommerce | OAuth 2, key | products.list, products.get, orders.list, orders.get, customers.list, customers.get | hmac | declared |
 | [Streak](https://streak.readme.io/docs/authentication) | crm | key | contacts.search, contacts.get, contacts.create, contacts.update, boxes.list, pipelines.list, teams.list | token | declared |
 | [Stripe](https://docs.stripe.com/api/authentication) | finance | key | customers.list, customers.get, customers.create, customers.update, invoices.list, invoices.get, invoices.create, charges.list, charges.get, subscriptions.list, subscriptions.get, products.list | hmac | declared |
 | [SumUp](https://developer.sumup.com/tools/authorization/oauth/) | ecommerce | OAuth 2, key | memberships.list, transactions.list, transactions.get | — | declared |
@@ -300,9 +310,11 @@ Generated from `src/catalogue/` by `pnpm providers`: do not edit. 342 providers:
 | [Swell](https://developers.swell.is/backend-api/authentication) | ecommerce | key | products.list, products.get, orders.list, orders.get, customers.list, customers.get, subscriptions.list, subscriptions.get, shipments.list, shipments.get, returns.list, returns.get | — | declared |
 | [Tally](https://developers.tally.so/api-reference/api-keys) | marketing | key | forms.list, forms.get, submissions.list, submissions.get | — | declared |
 | [TaxJar](https://developers.taxjar.com/integrations/authentication/) | finance | key | customers.list, customers.get, customers.create, orders.list, orders.get, refunds.list, refunds.get, taxCategories.list | — | declared |
+| [Teachable](https://docs.teachable.com/docs/authentication.md) | hr | key | users.list, users.get, courses.list, courses.get, enrollments.list | — | declared |
 | [Teamleader Focus](https://developer.focus.teamleader.eu/docs/authentication) | crm | OAuth 2 | contacts.list, contacts.get, contacts.create, contacts.update, companies.list, deals.list | — | declared |
 | [Teamtailor](https://docs.teamtailor.com/) | hr | key | jobs.list, jobs.get, candidates.list, candidates.get, jobApplications.list, stages.list, users.list | — | declared |
 | [Thena](https://docs.thena.ai/api-reference/introduction) | support | key | tickets.list, tickets.get, tickets.create, tickets.update, comments.list, comments.create, contacts.search | — | declared |
+| [Thinkific](https://support.thinkific.dev/hc/en-us/articles/38357676036887-Authorization-using-API-Access-Token) | hr | key | users.list, users.get, groups.list, courses.list, courses.get, enrollments.list | hmac | declared |
 | [360Learning](https://360learning.readme.io/docs/authentication.md) | hr | token | users.list, users.get, groups.list, courses.list, courses.get, paths.list, enrollments.list | standard | declared |
 | [TidyCal](https://tidycal.com/developer/docs) | calendar | key | bookingTypes.list, bookings.list, bookings.get, bookings.create | hmac | declared |
 | [Tiendanube](https://nuvemshop.dev/en-US/api/authentication) | ecommerce | OAuth 2 | products.list, products.get, orders.list, orders.get, customers.list, customers.get | hmac | declared |
@@ -324,8 +336,9 @@ Generated from `src/catalogue/` by `pnpm providers`: do not edit. 342 providers:
 | [Vercel](https://vercel.com/docs/rest-api#authentication) | code | key | deployments.list, deployments.get, deployments.create, projects.list | hmac | declared |
 | [Webex](https://developer.webex.com/docs/authentication) | meetings | OAuth 2 | meetings.list, meetings.get, recordings.list, meetings.create | hmac | declared |
 | [Whereby](https://docs.whereby.com/getting-started/overview-of-whereby-embedded/initial-setup) | meetings | key | meetings.list, meetings.get, recordings.list, meetings.create | hmac | declared |
+| [Wise](https://docs.wise.com/guides/developer/auth-and-security/personal-api-token) | finance | key | profiles.list, accounts.list | — | declared |
 | [Wistia](https://docs.wistia.com/docs/authenticating-with-oauth2) | storage | OAuth 2, key | medias.list, medias.get, folders.list | hmac | declared |
-| [Wix](https://dev.wix.com/docs/overview/auth-permissions/authentication-methods) | ecommerce | key | products.list, products.get, orders.search, orders.get | — | declared |
+| [Wix](https://dev.wix.com/docs/overview/auth-permissions/authentication-methods) | ecommerce | key | products.list, products.get, orders.search, orders.get, customers.list, customers.get | — | declared |
 | [WooCommerce](https://developer.woocommerce.com/docs/apis/rest-api/authentication/) | ecommerce | key | products.list, products.get, orders.list, orders.get, customers.list, customers.get, reviews.list, reviews.get | hmac | declared |
 | [Woodpecker](https://developers.woodpecker.co/docs/getting-started/authentication) | sales | key | campaigns.list, prospects.create, prospects.update, campaignProspects.create | — | declared |
 | [Workable](https://workable.readme.io/reference/generate-an-access-token) | hr | key | jobs.list, jobs.get, candidates.list, candidates.get, candidates.create, stages.list, members.list | — | declared |

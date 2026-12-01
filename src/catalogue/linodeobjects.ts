@@ -9,7 +9,8 @@ const ref = 'https://techdocs.akamai.com/linode-api/reference';
 export const linodeobjects = defineProvider({
   id: 'linodeobjects', name: 'Akamai Object Storage', docs: `${ref}/get-started`,
   categories: ['storage'],
-  // The login server "follows the methodology explained in RFC 6749", whose authorization request carries `response_type`.
+  // The login server "follows the methodology explained in RFC 6749", whose authorization request carries
+  // `response_type`.
   auth: [{ kind: 'oauth2', authorizeUrl: 'https://login.linode.com/oauth/authorize', tokenUrl: 'https://login.linode.com/oauth/token',
     authorizeParams: { response_type: 'code' } },
   // "you shall not … share your Account authentication" without consent: https://www.akamai.com/legal/msa

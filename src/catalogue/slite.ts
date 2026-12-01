@@ -1,8 +1,8 @@
 import { defineProvider } from '../catalogue.js';
 
-/** Slite: a personal API key as Bearer, the scheme of the API's OpenAPI file (https://api.slite.com/openapi.json) and of
- * every reference page; the getting-started guide sends it in `x-slite-api-key` instead. Errors carry a code in `id`, a
- * 429 past the rate limit. Notes nest under a parent note; no endpoint lists channels. */
+/** Slite: a personal API key as Bearer, the scheme of the API's OpenAPI file (https://api.slite.com/openapi.json) and
+ * of every reference page; the getting-started guide sends it in `x-slite-api-key` instead. Errors carry a code in
+ * `id`, a 429 past the rate limit. Notes nest under a parent note; no endpoint lists channels. */
 const note = { id: 'string', title: 'string', url: 'string', 'parentNoteId?': 'string', 'archivedAt?': 'string',
   'reviewState?': 'string', createdAt: 'string', updatedAt: 'string' } as const;
 const noteId = { in: 'path', type: 'string', required: true } as const;
