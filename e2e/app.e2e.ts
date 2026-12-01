@@ -6,7 +6,7 @@ import { createServer, request as send, type ServerResponse } from 'node:http';
 import { connect, type AddressInfo } from 'node:net';
 import { gzipSync } from 'node:zlib';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
-import { defineProvider, signInWith } from '0-integrations/catalogue';
+import { defineProvider, signInWith, type Entry } from '0-integrations/catalogue';
 import { cronofy } from '0-integrations/catalogue/cronofy';
 import { gitlab } from '0-integrations/catalogue/gitlab';
 import { linear } from '0-integrations/catalogue/linear';
@@ -299,10 +299,10 @@ test('Shopify through a form post: the shop the person typed is the authorize ho
 test('a start refuses what a person may not send: a shop with a path, a redirect_uri, a secret field, a choice not listed; each lands, nothing sent or kept', async () => {
   const app = await open([shopify, typeform]);
   const cases = [[shopify, 'shop=evil.test%2Fx', 'base_value_invalid'], [shopify, 'shop=kit-shop&redirect_uri=https%3A%2F%2Fevil.test%2Fcb', 'value_undeclared'],
-    [typeform, 'accessToken=kit-token', 'value_undeclared'], [typeform, 'apiHost=api.typeform.eu', 'connect_field_invalid']] as const;
-  for (const [entry, form, code] of cases) {
+    [typeform, 'accessToken=kit-token', 'value_undeclared'], [typeform, 'apiHost=api.typeform.eu', 'connect_field_invalid', '&field=apiHost']] as const;
+  for (const [entry, form, code, named = ''] of cases) {
     const answer = await postStart(app, entry, new URLSearchParams(form));
-    expect([landing(answer), answer.headers.get('set-cookie')]).toEqual([`${app.url}/done?error=${code}&provider=${entry.id}`, null]);
+    expect([landing(answer), answer.headers.get('set-cookie')]).toEqual([`${app.url}/done?error=${code}&provider=${entry.id}${named}`, null]);
   }
   expect([world.seen.length, app.added.length, await rowsOf(app)]).toEqual([0, 0, 0]);
 });
@@ -384,11 +384,13 @@ test('GitLab with no host pinned starts on gitlab.com; a host the person posts i
     .toEqual(['gitlab.com', `${app.url}/done?error=value_undeclared&provider=gitlab`, 1, 0]);
 });
 
-test('the providers list names the fields a person gives: none for Linear, the shop for Shopify, none for GitLab, whose host the app pins', async () => {
-  const app = await open([linear, shopify, signInWith(gitlab, 'oauth2')]);
+test('the providers list names the fields a person gives: none for Linear, the shop for Shopify, none for GitLab, whose host the app pins; and each consent line as declared, none where none is', async () => {
+  const entries: readonly Entry[] = [linear, shopify, signInWith(gitlab, 'oauth2')];
+  const app = await open(entries);
   const text = await (await app.send('GET', '/integrations/providers')).text();
-  expect([(JSON.parse(text) as { fields: { name: string }[] }[]).map(({ fields }) => fields.map(({ name }) => name)), text.includes('gitlab.com'), text.includes('kit-client')])
-    .toEqual([[[], ['shop'], []], false, false]);
+  const listed = JSON.parse(text) as { fields: { name: string }[]; help?: unknown }[];
+  expect([listed.map(({ fields }) => fields.map(({ name }) => name)), listed.map(each => [Object.hasOwn(each, 'help'), each.help]), text.includes('gitlab.com'), text.includes('kit-client')])
+    .toEqual([[[], ['shop'], []], entries.map(({ auth: [auth] }) => [auth.help !== undefined, auth.help]), false, false]);
 });
 
 test("a disconnect revokes with the entry's own app key: the revoke carries it, and the connection is deleted", async () => {
