@@ -282,15 +282,17 @@ placeholder in its host needs no `http.host`. Jira's is the first: `baseUrl:
   checked with the plain values alone, as it is sent, since no value its answer saves exists before it.
 - **On a typed host, a credential goes only to that host.** When the base, an `http.bases` value, an OAuth 2 URL or a
   token request's URL takes its host from a value the person types, every one of them has exactly the same host part
-  (`https://{host}`): on a person's own server the registration, the sign-in and the calls all belong to that server.
+  (`https://{host}`), but for the one exception below, where no token issued by a host that is not typed, at the token
+  URL or the refresh URL, goes to a typed host: on a person's own server the registration, the sign-in and the calls
+  all belong to that server.
   The hosts of an entry's declared URLs may differ where a host the person types stands among them only when ONE plain
   field fills every typed host, composed as `{field}.<the provider's own domain>` or the whole host, `http.host` names
   that domain (never `*`), and no token issued by a host that is not typed, at the token URL or at the refresh URL
   (which answers a new token), goes to a typed host: where the token URL, the refresh URL or a `token` request's URL is
   fixed, chosen or named, the base, an `http.bases` value, the refresh URL and a revoke URL are not typed. So a typed
-  host may issue a token that goes to the provider's fixed API host (Thinkific), and a fixed authorize host may send
-  the person to a typed token host (Lightspeed X); a cloud's token never goes to a host the person types (Keka's shape
-  stays refused). A typed label reaches every name under the provider's domain, as on every typed host. A cloud's
+  host may issue a token that goes to the provider's fixed API host, and a fixed authorize host may send the person to
+  a typed token host (`lightspeedx`); a cloud's token never goes to a host the person types (Keka's shape stays
+  refused). A typed label reaches every name under the provider's domain, as on every typed host. A cloud's
   fixed token URL never pairs with a typed base, nor a key on a typed host with a fixed second base, nor a fixed token
   request with a typed base, nor two typed fields, nor a typed host beside a named one.
   Kustomer's OAuth 2 is the first: its authorize URL on `{org}.kustomerapp.com`, its token and its calls on
@@ -299,8 +301,9 @@ placeholder in its host needs no `http.host`. Jira's is the first: `baseUrl:
   before anything is built or sent, and the table runs it as a rule on every sign-in. An entry whose hosts are all fixed
   (a value only in the base's path) is unaffected. No host is ever read from the callback's query: the callback is the
   person's browser. A value the callback carries is read only as one path segment of the base, where the entry's `save`
-  names it `callback.<parameter>`. An app's OAuth 2 client belongs to the host it was registered on: its secret goes
-  only to that host, so an app never takes an OAuth 2 host from a request without finding the client registered there.
+  names it `callback.<parameter>`. An app's OAuth 2 client belongs to where it was registered: its secret goes only to
+  the hosts the entry declares for it, a typed one included, so an app never takes an OAuth 2 host from a request
+  without finding the client registered there.
 - **A step reads what it is given once, at its top.** A client's call, `authorizeUrl`, `exchangeCode`, `refreshGrant`,
   a revoke, a token request, `startConnect` and `finishConnect` each read every option they use once into their own
   copy (a body as the bytes sent), check that copy whole as it will be sent (every URL, every header under its own name,
@@ -343,7 +346,9 @@ placeholder in its host needs no `http.host`. Jira's is the first: `baseUrl:
   split (`hostSplit`). On each sign-in, at most one plain field with `choices` fills a host: two would let a live
   sign-in pair with a sandbox base, or one connection hold two regions' hosts, so two are `host_split`, on an app's own
   entry too, and the table checks it. Beside an
-  `http.bases` value, or composed into another host (`https://api.{region}.example.com`), it splits. Beside a host the
+  `http.bases` value it splits. Composed into another host it is a typed host, still held to its choices, under the
+  rule above: beside other hosts only as the first label of a name under the domain `http.host` names
+  (`https://{region}.example.com`, never `https://api.{region}.example.com`), where that rule allows. Beside a host the
   token answer names it is no split: the token endpoint on the chosen host names the API host, and each is checked
   where it is used (Zoho's data centre: `tokenUrl: 'https://{accountsHost}/oauth/v2/token'`, `baseUrl:
   'https://{apiDomain}/books/v3'`, `save: { apiDomain: 'tokenAnswer.api_domain' }`). The refresh posts to the token URL
@@ -357,8 +362,9 @@ placeholder in its host needs no `http.host`. Jira's is the first: `baseUrl:
     an OAuth 2 URL, a token request's URL. `filledBase` checks it on every send whose URL it fills (a call, identify,
     an authorize URL, an exchange, a refresh, a revoke, a token request), not only when the person connects. A value
     outside them is `base_host_refused` before a credential is read or anything is sent; one that is no host part is
-    `base_value_invalid` first. A fixed URL reads no value. As for a named host, the engine cannot tell which choice a
-    connection was issued on: an app stores the choice with the connection and passes its kept `values` back unchanged.
+    `base_value_invalid` first, unless the field pairs hosts (below). A fixed URL reads no value. As for a named host,
+    the engine cannot tell which choice a connection was issued on: an app stores the choice with the connection and
+    passes its kept `values` back unchanged.
   - Its `http.host` holds a domain (a name, `*.` and a domain, or a list of those), never `'*'`, and each choice matches
     it; the table checks both.
   - A chosen field may name, under `hosts`, other placeholders its choice fills: a paired host. Each is a record whose
@@ -371,8 +377,11 @@ placeholder in its host needs no `http.host`. Jira's is the first: `baseUrl:
     (authorize, token, refresh, revoke, API) comes from ONE value, so the hosts it can reach are exactly the triples the
     entry wrote, never their cross product. A named host equal to any choice or any paired value is
     `base_host_refused`.
-  - A kept value is checked again on every send: one that is not exactly one of the field's choices (another region's
-    sign-in host, a choice in another case) is `base_host_refused` before any secret is read. A kept value changed to
+  - A kept value is checked again on every send, at the step's top as its values are read, whether or not the send
+    fills a host the field gives: one that is not exactly one of the field's choices (another region's sign-in host, a
+    choice in another case, a value that is no host part) is `base_host_refused` before any secret is read or anything
+    is sent, so a call to a fixed base and a token request refuse it before the token or the app's key is read, and a
+    client refuses it when it is built. A kept value changed to
     another choice moves every host of the connection to that region together, never a mix, since the engine keeps no
     state and an app passes its kept `values` back unchanged: a token one region issued can then be sent to the same
     provider's declared host of another region. So every choice and every host paired with it must be the provider's
