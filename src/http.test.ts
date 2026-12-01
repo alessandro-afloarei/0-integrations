@@ -1939,7 +1939,7 @@ describe("a chosen host: a stored value that is not exactly one of its field's c
     const values = { apiHost };
     const fake = answering();
     const { reads, token, client: app, input } = counted();
-    await expect(client(chosen, { token, values, fetch: fake.fetch }).json('/me')).rejects.toThrow(code);
+    await expect(Promise.resolve().then(() => client(chosen, { token, values, fetch: fake.fetch }).json('/me'))).rejects.toThrow(code);
     await expect(identifyAccount(chosen, { fetch: fake.fetch, get token() { return input.accessToken; }, values })).rejects.toThrow(code);
     expect(() => authorizeUrl(chosen, { clientId: 'c', redirectUri: 'https://app.test/cb', scopes: [], state: 's', codeChallenge: 'c', values })).toThrow(code);
     await expect(exchangeCode(chosen, app, { redirectUri: input.redirectUri, get code() { return input.code; },
@@ -2017,6 +2017,38 @@ describe("a chosen host: a stored value that is not exactly one of its field's c
     const fake = answering();
     const { reads, token } = counted();
     await expect(client(entry, { token, values: { ...good, apiDomain: 'login.eu.k.test' }, fetch: fake.fetch }).json('/me')).rejects.toThrow('base_host_refused');
+    expect({ reads, requests: fake.calls.length }).toEqual({ reads: [], requests: 0 });
+  });
+
+  /** The choice pairs the sign-in hosts alone: the base, and so a call, fills no host the choice gives. */
+  const signInOnly = defineProvider({ id: 'sign-in-only', name: 'Sign-in only', scopes: { default: [] },
+    fields: [{ name: 'region', title: 'Region', choices: ['us', 'eu'], default: 'us',
+      hosts: { loginHost: { us: 'login.k.test', eu: 'login.eu.k.test' } } }],
+    auth: [{ kind: 'oauth2', authorizeUrl: 'https://{loginHost}/authorize', tokenUrl: 'https://{loginHost}/token' }],
+    revoke: { url: 'https://api.k.test/revoke', token: ['refresh'] },
+    http: { baseUrl: 'https://api.k.test/v1', host: ['login.k.test', 'login.eu.k.test'] } });
+
+  test.each(['login.eu.k.test', 'EU', 'evil.test'])('a kept choice %j that is not one of the choices is base_host_refused on a call to a fixed base, a refresh and a revoke: zero secret reads, zero requests', async region => {
+    const values = { region };
+    const fake = answering();
+    const { reads, token, client: app, input } = counted();
+    const refused = new TypeError('base_host_refused: sign-in-only');
+    await expect(Promise.resolve().then(() => client(signInOnly, { token, values, fetch: fake.fetch }).json('/me'))).rejects.toThrow(refused);
+    await expect(refreshGrant(signInOnly, app, 'r', { values, fetch: fake.fetch })).rejects.toThrow(refused);
+    await expect(revokeGrant(signInOnly, { client: app, get refreshToken() { return input.refreshToken; }, values, fetch: fake.fetch })).rejects.toThrow(refused);
+    expect({ reads, requests: fake.calls.length }).toEqual({ reads: [], requests: 0 });
+  });
+
+  test('a token request with a kept choice that is not one of the choices is base_host_refused before the app key is read', async () => {
+    const entry = defineProvider({ id: 'paired-token', name: 'Paired token', scopes: { default: [] },
+      fields: [{ name: 'region', title: 'Region', choices: ['us', 'eu'], default: 'us', hosts: { authHost: { us: 'auth.k.test', eu: 'auth.eu.k.test' } } },
+        { name: 'clientSecret', title: 'Client secret', secret: true }],
+      auth: [{ kind: 'token', request: { url: 'https://{authHost}/token', body: { app: '{appKey}', secret: '{clientSecret}' } } }],
+      http: { baseUrl: 'https://api.k.test/v1', host: ['auth.k.test', 'auth.eu.k.test'] } });
+    const fake = answering();
+    const reads: string[] = [];
+    await expect(requestToken(entry, { values: { region: 'login.eu.k.test' }, secret: { get clientSecret() { reads.push('clientSecret'); return 's'; } },
+      get appKey() { reads.push('appKey'); return 'k'; }, fetch: fake.fetch })).rejects.toThrow(new TypeError('base_host_refused: paired-token'));
     expect({ reads, requests: fake.calls.length }).toEqual({ reads: [], requests: 0 });
   });
 
@@ -3260,7 +3292,7 @@ test('a base ending in `/` on a chosen host with a paired sign-in host, or on a 
     [paired, { apiHost: 'api.example.com' }, 'https://api.eu.example.com/graphql/', 'base_host_refused: paired-slash'],
     [typed, { prefix: 'acme:8443' }, undefined, 'base_value_invalid: typed-slash {prefix}'],
     [typed, { prefix: 'acme/graphql/' }, undefined, 'base_value_invalid: typed-slash {prefix}']] as const) {
-    await expect(client(entry, { token, values, ...baseUrl && { baseUrl }, fetch: fake.fetch }).products.list()).rejects.toThrow(new TypeError(message));
+    await expect(Promise.resolve().then(() => client(entry, { token, values, ...baseUrl && { baseUrl }, fetch: fake.fetch }).products.list())).rejects.toThrow(new TypeError(message));
   }
   expect({ reads, requests: fake.calls.length }).toEqual(sent);
 });
