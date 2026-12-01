@@ -1,7 +1,9 @@
 // What the sweep cannot show about the handler and the reference app over real sockets: their guards, each connect bound
 // to one browser and one person, each connection to its owner, a failed delivery sent again, a token entry's one token,
 // three refreshes at once, and the bridge. No answer of any case, and no value it keeps, holds a secret.
-import { request as send, type ServerResponse } from 'node:http';
+import { once } from 'node:events';
+import { createServer, request as send, type ServerResponse } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import { gzipSync } from 'node:zlib';
 import { afterEach, beforeEach, expect, test } from 'vitest';
 import { defineProvider, signInWith } from '0-integrations/catalogue';
@@ -11,8 +13,9 @@ import { shipbob } from '0-integrations/catalogue/shipbob';
 import { zoominfo } from '0-integrations/catalogue/zoominfo';
 import { ProviderHttpError } from '0-integrations/errors';
 import { fakeDelivery, fakeProvider, kitValues } from '0-integrations/testing';
+import { bridge } from '../examples/reference-app/app.js';
 import { callBack, connectOAuth, GOOD_KEY, KIT_OWNER, KIT_USER, openApp, outcome, sampleArgs, secretOf, sentFor, type App } from './support/derive.js';
-import { openWorld, type World } from './support/world.js';
+import { loopbackFetch, openWorld, type World } from './support/world.js';
 
 let world: World;
 const apps: App[] = [];
@@ -363,4 +366,14 @@ test("a client that goes away mid-body: the handler's read of it fails, nothing 
     await new Promise(resolve => { setTimeout(resolve, 10); });
   }
   expect([app.errors.length, app.deliveries.length]).toEqual([1, 0]);
+});
+
+test('the bridge sends every header of an answer back, each Set-Cookie on its own line', async () => {
+  const server = createServer(bridge('http://127.0.0.1', () => Promise.resolve(new Response('kit', { headers: [['set-cookie', 'a=1'], ['set-cookie', 'b=2']] })),
+    () => undefined)).listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  try {
+    const answer = await loopbackFetch(`http://127.0.0.1:${String((server.address() as AddressInfo).port)}/`);
+    expect([answer.headers.getSetCookie(), await answer.text()]).toEqual([['a=1', 'b=2'], 'kit']);
+  } finally { server.closeAllConnections(); server.close(); }
 });

@@ -48,14 +48,16 @@ afterEach(() => Promise.all([app.close(), world.close()]));
 /** Each delivery the app was handed: whether its bytes are these, and its events. */
 const delivered = (raw: Buffer) => app.deliveries.map(({ request: { rawBody }, events }) => ({ bytes: raw.equals(rawBody), events }));
 
-/** Posts `parts` one at a time, each after the last was written; ends early once the app answered. */
+/** Posts `parts` one at a time, each after the last was written, until the app closes the connection; answers once the
+ * app answered, with `closed`, the bytes sent by the time the connection closed. */
 function post(url: string, headers: Record<string, string | string[]>, parts: Iterable<Buffer>) {
-  return new Promise<{ status: number; body: string; sent: number }>((resolve, reject) => {
+  return new Promise<{ status: number; body: string; sent: number; closed: Promise<number> }>((resolve, reject) => {
     let sent = 0;
     const outgoing = send(url, { method: 'POST', headers }, response => {
       let body = '';
-      response.on('data', (chunk: Buffer) => { body += chunk.toString(); }).on('end', () => { resolve({ status: response.statusCode ?? 0, body, sent }); });
+      response.on('data', (chunk: Buffer) => { body += chunk.toString(); }).on('end', () => { resolve({ status: response.statusCode ?? 0, body, sent, closed }); });
     });
+    const closed = new Promise<number>(done => { outgoing.on('close', () => { done(sent); }); });
     outgoing.on('error', reject);
     const iterator = parts[Symbol.iterator]();
     const next = () => {
@@ -80,8 +82,8 @@ test('a body over 1 MiB is 413, and the app stops reading it', async () => {
   const total = 16 * 1024 * 1024;
   const parts = Array.from({ length: total / 65536 }, () => Buffer.alloc(65536, 0x61));
   const refused = await post(`${app.url}/integrations/webhooks/hooked`, { 'x-sig': 'x' }, parts);
-  expect(refused.status).toBe(413);
-  expect(refused.sent).toBeLessThan(total);
+  // The app closes the connection: a server that read the rest to keep it open would take all 16 MiB.
+  expect([refused.status, await refused.closed < total]).toEqual([413, true]);
 });
 
 test('a delivery signed past its tolerance is refused; one signed now is taken', async () => {
