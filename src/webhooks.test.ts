@@ -1660,7 +1660,7 @@ test('hostile: a secret that is no RSA public key of 2048 bits or more, as SPKI 
     .toEqual(cases.map(([name]) => [name, beforeVerify]));
 });
 
-test('the signature is strict base64 with its padding, never base64url, hex, unpadded or split: false, a malformed one before any signature is checked', () => {
+test('the signature is strict base64 with its padding, never base64url, hex, unpadded or split: false, a malformed one before the secret is read', () => {
   const signature = rsaSigned(body);
   const sent = (value: string) => keyCounted(keyed, request({ 'x-lxo-signature': value }), pem);
   // The last group's unused bits set: the same bytes, loosely encoded.
@@ -1668,7 +1668,7 @@ test('the signature is strict base64 with its padding, never base64url, hex, unp
   const loose = `${signature.slice(0, -3)}${alphabet[alphabet.indexOf(signature.at(-3) ?? '') + 1] ?? ''}==`;
   expect(Buffer.from(loose, 'base64')).toEqual(Buffer.from(signature, 'base64'));
   expect([sent(Buffer.from(signature, 'base64').toString('base64url')), sent(signature.replace(/=+$/u, '')), sent(`${signature.slice(0, 64)} ${signature.slice(64)}`),
-    sent(`${signature}=`), sent('***'), sent(loose)]).toEqual(Array(6).fill(beforeVerify));
+    sent(`${signature}=`), sent('***'), sent(loose)]).toEqual(Array(6).fill(keyUnread));
   // Hex is base64's alphabet too: it decodes, to other bytes, which verify nothing.
   expect(sent(Buffer.from(signature, 'base64').toString('hex'))).toEqual(notSigned);
   // Empty, or past 8 KiB, it is false before the secret is read.

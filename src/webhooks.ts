@@ -144,16 +144,16 @@ export function verifyWebhook(given: Webhook, request: WebhookRequest, secret: s
     // with `keyId` the one key of the app's key set whose `kid` that header names.
     const hash = /^rsa-(sha256|sha512)$/u.exec(scheme.algorithm)?.[1];
     const kid = scheme.keyId === undefined ? undefined : headers.get(scheme.keyId);
-    if (hash === undefined || kid === null || kid === '' || (kid?.length ?? 0) > MAX_HEADER_BYTES) return false;
+    // Strict base64, its padding included: any other form decodes to other bytes or is no encoding of them.
+    const signature = Buffer.from(received, 'base64');
+    if (hash === undefined || signature.toString('base64') !== received || kid === null || kid === '' || (kid?.length ?? 0) > MAX_HEADER_BYTES) return false;
     try {
       const [jwk, ...more] = kid === undefined ? [] : (JSON.parse(secret) as { keys: JsonWebKey[] }).keys.filter(one => one.kid === kid);
       // Only SPKI is read as a key: Node would take a private key's or a certificate's public half too.
       const key = kid === undefined ? createPublicKey({ key: Buffer.from(/^\s*-----BEGIN PUBLIC KEY-----([\w+/=\s]+)-----END PUBLIC KEY-----\s*$/u
         .exec(secret)?.[1] ?? '', 'base64'), format: 'der', type: 'spki' }) : jwk && more.length === 0 && !('d' in jwk) ? createPublicKey({ key: jwk, format: 'jwk' }) : undefined;
       if (key?.asymmetricKeyType !== 'rsa' || (key.asymmetricKeyDetails?.modulusLength ?? 0) < 2048) return false;
-      // Strict base64, its padding included: any other form decodes to other bytes or is no encoding of them.
-      const signature = Buffer.from(received, 'base64');
-      return signature.toString('base64') === received && verify(hash, content, key, signature) && bodyTime();
+      return verify(hash, content, key, signature) && bodyTime();
     } catch {
       return false;
     }
