@@ -16,7 +16,7 @@ tenant's data key is wrapped under it, while an existing tenant's seals stay on 
 under until `rewrapTenantKey` moves that key to the new one. Keep the old version until every tenant is rewrapped: once
 it is removed, a tenant still on it is refused, even for what was sealed after the rotation.
 
-The handler keeps its connections in a `ConnectionStore`, `{ connections, tenantKeys }`: `tenantKeys` is the vault's
+The [handler](handler.md) keeps its connections in a `ConnectionStore`, `{ connections, tenantKeys }`: `tenantKeys` is the vault's
 `TenantKeyStore`, and `connections` is a `SecretStore` (so `accessToken({ secrets: store.connections, … })` reads and
 refreshes it) that also inserts, gets, lists and removes connections. A `Connection` is a row as `get` and `list` answer
 it: its id, tenant, owner, provider (the entry id), the sign-in `kind` it was made with, its `account` (null where the

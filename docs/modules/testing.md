@@ -214,7 +214,8 @@ reads only the first piece is refused.
 ## End to end
 
 `pnpm e2e` runs the end-to-end suite in `e2e/` against the built package, imported by its own name
-(`0-integrations/client`) as an app imports it, never from `src/`, with no network. `pnpm consumer` packs the package,
+(`0-integrations/client`) as an app imports it, never from `src/`, with no network. The sweep runs every sign-in through the
+[handler](handler.md), mounted in the reference app through its Node bridge. `pnpm consumer` packs the package,
 installs the tarball as a consumer would (from the local store first, fetching only what it lacks from the registry) in a scratch folder outside the checkout, so nothing resolves from the checkout's own
 `node_modules`, imports every subpath and type-checks a consumer file that names
 every subpath's types, so a declaration naming a package the tarball does not install fails it.

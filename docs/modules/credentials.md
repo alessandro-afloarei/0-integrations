@@ -1,7 +1,8 @@
 # `credentials`
 
 `credentials` supplies `readSecret` for API keys and `accessToken` for OAuth grants. Pass the stores, vault, lock and a
-refresh function, and the provider's catalogue entry. Refreshes use a 15-minute margin, a lock on
+refresh function, and the provider's catalogue entry; the [handler](handler.md)'s `open` passes them for a kept
+connection. Refreshes use a 15-minute margin, a lock on
 `<entry id>:refresh:<connectionId>`, and compare-and-swap saves. The lock's lease is the entry's token request timeout
 (`http.timeoutMs`, 30 seconds by default) plus 30 seconds for the read inside the lock and the save, 60 by default, so a
 second caller does not spend the same single-use refresh token while the first waits on the request, sent once; past
@@ -19,7 +20,7 @@ after the work removes only that token, so a holder whose lease expired mid-work
 lease has run out, another holder can start while the first still works, which `accessToken`'s re-read and
 compare-and-swap save are built for. An `add` that throws rejects with its error and the work does not run; a release
 that throws is dropped, the work's result or error is kept, and the lease ends at its time. The same store can keep an
-app's pending connects and the webhook deliveries it has seen. The library's own keys begin `lock:`, `connect:` or
+app's pending connects and the webhook deliveries it has seen, as the [handler](handler.md) does. The library's own keys begin `lock:`, `connect:` or
 `webhook:`; an app that shares the store keeps its own keys off those prefixes.
 
 An entry whose refresh repeats the redirect URI (`oauth2.repeat` naming `'redirect_uri'`) is refreshed with the app's
