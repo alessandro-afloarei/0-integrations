@@ -2,7 +2,7 @@ import { signInWith, type Entry } from './catalogue.js';
 import { client, type Client } from './client.js';
 import { finishConnect, startConnect, type Connected } from './connect.js';
 import { accessToken, lockFrom, readSecret, type Keys } from './credentials.js';
-import { GrantRevoked, ProviderHttpError, SecretUnavailable } from './errors.js';
+import { ProviderHttpError, SecretUnavailable } from './errors.js';
 import { readCappedBody } from './http-response.js';
 import { refreshGrant, revokeGrant, tokenSource, type Grant, type OAuthClient } from './oauth.js';
 import { createVault, type ConnectionStore, type KeySource, type Sealed } from './vault.js';
@@ -151,7 +151,6 @@ export function integrations(config: IntegrationsConfig): Integrations {
         values: pending.values, callback: params, onRevokeFailed, ...options(entry.id) });
       return land('connected', await save(owner, entry, done));
     } catch (error) {
-      if (error instanceof GrantRevoked) return land('error', 'rejected'); // the code refused
       if (error instanceof ProviderHttpError) return land('error', error.code);
       throw error;
     }
