@@ -96,9 +96,9 @@ function withCursor(where: Where, options: RequestOptions, cursor: string | numb
  * list, or one that is no list, is `invalid_response`: a malformed answer never reads as an empty list. A list with
  * the same JSON text as the page before's (on a resumed walk, the page its stored value was written after: `seen`) or
  * this walk's first page's is `page_repeated`: the provider ignores the value, or answers a page past the end, and
- * would never end. A `page` or `offset` list with `total` also ends once the
- * pages, or the entries (a skipped record included), it read reach the number each answer names; an empty page before
- * then is `invalid_response`, and a list missing or null is an empty page. */
+ * would never end. A `page` or `offset` list with `total` also ends once the pages, or the entries (a skipped record
+ * included), it read reach the number each answer names; an empty page before then is `invalid_response`, and a list
+ * missing or null is an empty page. */
 function listed(pageOf: Reader, shape: Listed, path: string, options: RequestOptions, later: RequestOptions, progress: { read: number; seen: string | undefined }) {
   let first: string | undefined;
   // Read by value and by kind: a key that holds undefined, or stands where its kind reads none, is the key left out.

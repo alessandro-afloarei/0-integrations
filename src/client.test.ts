@@ -416,9 +416,9 @@ const keyed = defineProvider({
     'items.archived': { path: '/teams/{teamId}/items', paging: 'link', records: 'data',
       params: { teamId: { in: 'path', type: 'string', required: true }, state: { in: 'query', type: 'string' } }, result: { data: [{ id: 'string' }], 'next?': 'string' } },
     'notes.search': { method: 'POST', kind: 'read', path: '/notes/search', paging: 'cursor', records: 'data',
-      params: { filter: { in: 'body', type: { team: 'string', 'state?': 'string' }, required: true } }, result: { data: [{ id: 'string' }], 'next?': 'string' } },
+      params: { filter: { in: 'body', type: { team: 'string', 'state?': 'string' }, required: true }, meta: { in: 'body', type: 'unknown' } }, result: { data: [{ id: 'string' }], 'next?': 'string' } },
     'notes.find': { method: 'POST', kind: 'read', path: '/notes/search', paging: 'cursor', records: 'data',
-      params: { filter: { in: 'body', type: { team: 'string', 'state?': 'string' }, required: true } }, result: { data: [{ id: 'string' }], 'next?': 'string' } },
+      params: { filter: { in: 'body', type: { team: 'string', 'state?': 'string' }, required: true }, meta: { in: 'body', type: 'unknown' } }, result: { data: [{ id: 'string' }], 'next?': 'string' } },
   },
 });
 type KeyedId = 'items.list' | 'items.archived' | 'notes.search' | 'notes.find';
@@ -438,8 +438,10 @@ async function keyedWalk(id: KeyedId, args: Record<string, unknown>) {
 
 test.each([
   ['a next-link list', 'items.list', 'items.archived', { teamId: 'A', state: 'open' }, { teamId: 'B', state: 'open' }, { teamId: 'A' }, { state: 'open', teamId: 'A' }],
-  ['a cursor list', 'notes.search', 'notes.find', { filter: { team: 'A', state: 'open' } }, { filter: { team: 'A', state: 'closed' } }, { filter: { team: 'A' } },
-    { filter: { state: 'open', team: 'A' } }],
+  // A value of type `unknown` goes as given, its keys in the caller's order.
+  ['a cursor list', 'notes.search', 'notes.find', { filter: { team: 'A', state: 'open' }, meta: { a: 1, b: { c: 1, d: 2 } } },
+    { filter: { team: 'A', state: 'closed' }, meta: { a: 1, b: { c: 1, d: 2 } } }, { filter: { team: 'A' }, meta: { a: 1, b: { c: 1, d: 2 } } },
+    { meta: { b: { d: 2, c: 1 }, a: 1 }, filter: { state: 'open', team: 'A' } }],
 ] as const)('%s: a stored value belongs to the operation and arguments that read it; another is from_invalid, sending nothing', async (_name, id, other, args, changed, fewer, reordered) => {
   const { fake, token, walk, stored } = await keyedWalk(id, args);
   const before = [fake.calls.length, token.mock.calls.length];
