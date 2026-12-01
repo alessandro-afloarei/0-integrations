@@ -41,6 +41,13 @@ export const squarespace = defineProvider({
   // first page only; the products page states no such rule, and products are listed unfiltered. An empty list may come
   // as null.
   paging: { cursor },
+  // A delivery's `Squarespace-Signature` is the hex HMAC-SHA256 of the raw body, keyed by the subscription's `secret`
+  // decoded from hex ("always a hexadecimal value", returned only when the subscription is created or its secret
+  // rotated). An app creates the subscription itself with the OAuth 2 grant (API keys are not supported); this entry
+  // declares no subscription create. A delivery holds the notification's `id`, deduped on, the site's and the
+  // subscription's ids, its topic (order and contact events among them) and the event's data; no timestamp is signed:
+  // https://developers.squarespace.com/commerce-apis/webhooks/verifying-notifications
+  webhook: { kind: 'hmac', header: 'squarespace-signature', secret: 'hex', deliveryId: { body: ['id'] } },
   operations: {
     'products.list': { docs: `${ref}/retrieve-all-products`, path: '/v2/commerce/products', paging: 'cursor', records: 'products',
       result: { 'products?': [product] } },
