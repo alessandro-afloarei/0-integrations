@@ -1,7 +1,7 @@
 # Providers
 
-Generated from `src/catalogue/` by `pnpm providers`: do not edit. 342 providers: 342 declared, 0 recorded;
-1865 typed operations; webhooks: basic 9, ed25519 1, hmac 107, standard 15, token 16. What waits is in the [waiting list](waiting-list.md).
+Generated from `src/catalogue/` by `pnpm providers`: do not edit. 343 providers: 343 declared, 0 recorded;
+1871 typed operations; webhooks: basic 9, ed25519 1, hmac 108, standard 15, token 16. What waits is in the [waiting list](waiting-list.md).
 
 | Provider | Categories | Sign-in | Operations | Webhook | Tier |
 |---|---|---|---|---|---|
@@ -257,6 +257,7 @@ Generated from `src/catalogue/` by `pnpm providers`: do not edit. 342 providers:
 | [Reply.io](https://docs.reply.io/api-reference/authentication) | sales | key | sequences.list, contacts.list, contacts.get, contacts.create, contacts.update, contactLinks.create | — | declared |
 | [Resend](https://resend.com/docs/api-reference/introduction) | mail | OAuth 2, key | emails.list, emails.get, domains.list, emails.create | standard | declared |
 | [RevenueCat](https://www.revenuecat.com/docs/projects/oauth-setup) | finance | OAuth 2 | customers.list, customers.get, subscriptions.list, subscriptions.get, invoices.list, products.list | hmac | declared |
+| [Rewardful](https://developers.rewardful.com/rest-api/overview) | marketing | key | campaigns.list, affiliates.list, affiliates.get, referrals.list, commissions.list, payouts.list | hmac | declared |
 | [RocketReach](https://docs.rocketreach.co/reference/rocketreach-api-account) | sales | key | people.search, people.get, companies.search, companies.get | hmac | declared |
 | [Rollbar](https://docs.rollbar.com/reference/getting-started-1) | monitoring | key | items.list, items.get, items.update | — | declared |
 | [Sage Accounting](https://developer.sage.com/accounting/docs/v1.0.0/guides/learning/authenticating/authentication.md) | finance | OAuth 2 | contacts.list, contacts.get, contacts.create, salesInvoices.list, salesInvoices.get, salesInvoices.create, ledgerAccounts.list, purchaseInvoices.list, purchaseInvoices.get, products.list, taxRates.list | — | declared |
