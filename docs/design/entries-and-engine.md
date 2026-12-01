@@ -36,7 +36,8 @@ Five rules decide every choice below:
 
 - New providers. They come in the next phase, in batches.
 - Storage adapters, route handlers and the connect screen (later phases).
-- Unified data models, a scheduler, a sync engine.
+- Unified data models, a scheduler, a sync engine. `sync` is a function an app calls in its own job: it reads one list
+  and keeps nothing.
 - Describing every API feature as data. What data cannot say stays code, in a provider's module.
 - Compatibility with 0.12. An old call is removed in the step that replaces it; nothing is kept for old callers.
 

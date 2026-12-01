@@ -10,7 +10,7 @@ afternoon, not a week. For each service it covers, the library provides:
 - incoming webhooks.
 
 **Today** (0.13.0, with Stage B not yet released) the library is the core (`catalogue`, `connect`, `client`, `oauth`,
-`credentials`, `vault`, `webhooks`, `paginate`, `testing`), the [handler](docs/modules/handler.md) an app mounts once
+`credentials`, `vault`, `webhooks`, `paginate`, `testing`, and [`sync`](docs/modules/sync.md), which reads a list in an app's own job on a walk that resumes), the [handler](docs/modules/handler.md) an app mounts once
 for sign-in, webhooks and connections, its store and keys on [Postgres](docs/modules/postgres.md) and its keys on [Redis](docs/modules/redis.md) too, the entries listed in [`docs/providers.md`](docs/providers.md), which one engine
 runs, and a module with a fake for 17 of those providers. Any entry gets a fake derived from it, an end-to-end sweep
 runs every entry through the handler, mounted in a reference app over real sockets, `pnpm new <id>` writes a new
@@ -53,8 +53,8 @@ Each layer will use only the ones below it, and each piece will be usable alone:
 catalogue without the adapters.
 
 - **Core.** Runs any entry: connect, OAuth, credentials, the vault, HTTP with retries, paging, webhook checks and
-  declared operations. `guardedFetch` refuses private addresses, and is the default for a host the person types. A
-  sync helper the app runs in its own job runner is planned.
+  declared operations. `guardedFetch` refuses private addresses, and is the default for a host the person types.
+  `sync` reads a paged operation in the app's own job runner, from the value the app stored, under a lease.
 - **Declared catalogue.** Holds one typed entry per provider, written from the provider's own docs and checked by one
   table test. An entry is pure data: sign-in, form fields, identity (which also checks the credential), revoke, HTTP,
   retry and error rules, paging shapes, webhook scheme, scopes and named operations, with a client whose types are
@@ -96,7 +96,7 @@ Each phase ends with a release. Breaking changes are listed in the changelog wit
 | 2 | Breadth | 300 or more entries, added in category batches with their main operations, 100 or more at `recorded` or above |
 | 3 | Adapters | The handler, the Postgres adapter and the Redis adapter, done, as subpaths of the one package |
 | 4 | Connect screen | The connect screen, drawn from the handler's providers list: its framework-free core (`screen`) and the unstyled React layer (`react`), with interaction tests of its forms, focus and keys, done |
-| 5 | Sync helper and deep modules | The `sync` helper, and deep modules up to 20 to 30 |
+| 5 | Sync helper and deep modules | The resumable walk and the `sync` function, done; a declared "changed since" parameter next; deep modules up to 20 to 30 |
 | 6 | First public release | A docs site generated from the entries, a comparison page, the npm release and the announcement |
 
 After the first release, the catalogue keeps growing toward 1,000 entries or more, deep modules are added where users
