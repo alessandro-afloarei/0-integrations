@@ -2010,7 +2010,8 @@ test('a link shortener that reads and creates links, its short and long URLs and
         pagination: { 'next?': 'string', 'search_after?': 'string' } } },
     'bitlinks.get': { docs: 'https://k.test/docs/l', path: '/bitlinks/{id}', params: idParam,
       result: { id: 'string', 'shortURL?': 'string', 'secureShortURL?': 'string', 'originalURL?': 'string', 'clicks?': 'integer', 'dynamic_routing?': 'boolean',
-        'has_dynamic_routing?': 'boolean', 'routing_rules?': ['string'], 'emailingEnabled?': 'boolean', 'accesstokenized?': 'boolean' } },
+        'has_dynamic_routing?': 'boolean', 'routing_rules?': ['string'], 'emailingEnabled?': 'boolean', 'accesstokenized?': 'boolean',
+        'private?': 'boolean', 'downloads?': 'integer' } },
     'bitlinks.create': { docs: 'https://k.test/docs/l', method: 'POST', path: '/bitlinks', kind: 'write',
       params: { long_url: { in: 'body', type: 'string', required: true } }, result: { id: 'string', 'link?': 'string', 'long_url?': 'string' } },
     'bsds.list': { docs: 'https://k.test/docs/d', path: '/bsds', result: { bsds: ['string'], 'nextPageToken?': 'string' } },
@@ -2093,6 +2094,11 @@ test.each([
   [MARKETING_NEVER, referralRead({ id: 'string', email: 'string', profile: { avatar: 'string' } }, 'affiliates.get')],
   [MARKETING_NEVER, referralRead({ data: [{ id: 'string', signed: { url: 'string' } }] }, 'payouts.list')],
   [MARKETING_NEVER, referralRead({ data: [{ id: 'string', bank: { name: 'string' } }] }, 'payouts.list')],
+  [MARKETING_NEVER, referralRead({ id: 'string', email: 'string', avatar_info: { url: 'string' } }, 'affiliates.get')],
+  [MARKETING_PARTNER_CONTACT, referralRead({ id: 'string', phonenumber: 'string' }, 'affiliates.get')],
+  [MARKETING_LINKS, linkRead({ id: 'string', owneremail: 'string' })],
+  // The half is read on every operation, not the first alone: a links entry whose first read is its groups.
+  [MARKETING_LINKS, { ...linkRead([{ guid: 'string' }], 'groups.list'), ...sent('bitlinks.update', 'PUT', '/bitlinks/{id}') }],
   [MARKETING_NEVER, linkRead({ id: 'string', access_token: 'string' })],
   ...([{ payout: { email: 'string' } }, { payout: { method: 'string' } }, { wise: { email: 'string' } }, { tax: { id: 'string' } }] as const)
     .map((part): [Rule, NonNullable<Entry['operations']>] => [MARKETING_NEVER, referralRead({ id: 'string', email: 'string', ...part }, 'affiliates.get')]),
@@ -2118,6 +2124,34 @@ test.each([
 ] as [Rule, NonNullable<Entry['operations']>][])('a marketing entry breaking %s breaks it alone', (rule, operations) => {
   expect(broken(defineProvider({ ...marketed, operations }))).toEqual([`${rule} (key)`]);
 });
+
+const asKey = (word: string) => word.replaceAll(' ', '_');
+const asAddress = (word: string) => (namesLink(keyWords(asKey(word))) ? asKey(word) : `${asKey(word)}_url`);
+/** Each `MARKETING` list's smallest entry for one of its words, and the rule that refuses it (`''`: an exemption, the entry
+ * passes). A list without a case fails the type check. */
+const WORD_CASES: Record<keyof typeof MARKETING, (word: string) => [Rule | '', NonNullable<Entry['operations']>]> = {
+  links: noun => [MARKETING_LINKS, sent(`${noun}.update`, 'PUT', '/l/{id}')],
+  linksShared: noun => [MARKETING_LINKS, { ...linkRead({ id: 'string' }), ...linkRead([{ id: 'string', signed_url: 'string' }], `${noun}.list`) }],
+  partners: noun => ['', referralRead({ id: 'string', email: 'string', first_name: 'string' }, `${noun}.get`)],
+  referral: noun => [MARKETING_REFERRAL_READS, sent(`${noun}.create`, 'POST', '/r')],
+  referralShared: noun => [MARKETING_PARTNER_CONTACT, { ...referralRead([{ id: 'string' }], 'referrals.list'), ...referralRead([{ id: 'string', email: 'string' }], `${noun}.list`) }],
+  referred: noun => [MARKETING_PARTNER_CONTACT, { ...referralRead([{ id: 'string' }], 'affiliates.list'), ...referralRead([{ id: 'string', name: 'string' }], `${noun}.list`) }],
+  persons: word => [MARKETING_PARTNER_CONTACT, referralRead([{ id: 'string', [asKey(word)]: { name: 'string' } }])],
+  contact: word => [MARKETING_PARTNER_CONTACT, referralRead([{ id: 'string', [asKey(word)]: 'string' }])],
+  referredKeys: word => [MARKETING_PARTNER_CONTACT, referralRead({ id: 'string', email: 'string', [asKey(word)]: { name: 'string' } }, 'affiliates.get')],
+  never: word => [MARKETING_NEVER, referralRead({ id: 'string', email: 'string', [asKey(word)]: 'string' }, 'affiliates.get')],
+  personAddress: word => [MARKETING_NEVER, referralRead({ id: 'string', email: 'string', [asAddress(word)]: 'string' }, 'affiliates.get')],
+  linkContact: word => [MARKETING_LINKS, linkRead({ id: 'string', [asKey(word)]: 'string' })],
+  linkPersons: word => [MARKETING_LINKS, linkRead({ id: 'string', [asKey(word)]: { name: 'string' } })],
+  hiddenAddress: word => [MARKETING_LINKS, linkRead({ id: 'string', [asAddress(word)]: 'string' })],
+};
+test.each(Object.entries(MARKETING).flatMap(([list, words]) => words.map(word => [word, list as keyof typeof MARKETING] as const)))(
+  'the marketing word %s of %s decides its entry by its own rule', (word, list) => {
+    const [rule, operations] = WORD_CASES[list](word);
+    const entry = defineProvider({ ...marketed, operations });
+    expect(broken(entry)).toEqual(rule === '' ? [] : [`${rule} (key)`]);
+    if (list === 'links' || list === 'referral') expect(halfEntry(entry, MARKETING[list])).toBe(true);
+  });
 
 test("the links and referral rules bind a marketing entry that names a half's own noun: an audience entry's customers and campaigns, and another category's links, keep their shape", () => {
   const audience = defineProvider({ ...marketed, operations: {
