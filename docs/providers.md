@@ -1,7 +1,7 @@
 # Providers
 
 Generated from `src/catalogue/` by `pnpm providers`: do not edit. 343 providers: 343 declared, 0 recorded;
-1871 typed operations; webhooks: basic 9, ed25519 1, hmac 108, standard 15, token 16. What waits is in the [waiting list](waiting-list.md).
+1871 typed operations; webhooks: basic 9, ed25519 1, hmac 108, standard 15, token 17. What waits is in the [waiting list](waiting-list.md).
 
 | Provider | Categories | Sign-in | Operations | Webhook | Tier |
 |---|---|---|---|---|---|
@@ -111,7 +111,7 @@ Generated from `src/catalogue/` by `pnpm providers`: do not edit. 343 providers:
 | [Files.com](https://developers.files.com/rest/overview/authentication/) | storage | key | files.get, folders.create, files.download | — | declared |
 | [Firecrawl](https://docs.firecrawl.dev/api-reference/v2-introduction) | search | OAuth 2, key | — | — | declared |
 | [Fireflies](https://docs.fireflies.ai/fundamentals/authorization) | meetings | key | user | hmac | declared |
-| [FirstPromoter](https://docs.firstpromoter.com/api-reference-v2/api-admin/authentication) | marketing | key | campaigns.list, promoters.list, promoters.get, referrals.list, commissions.list, payouts.list | — | declared |
+| [FirstPromoter](https://docs.firstpromoter.com/api-reference-v2/api-admin/authentication) | marketing | key | campaigns.list, promoters.list, promoters.get, referrals.list, commissions.list, payouts.list | token | declared |
 | [Flutterwave](https://developer.flutterwave.com/v4/docs/authentication) | finance | token | customers.list, customers.search, customers.get, customers.create, charges.list, charges.get, refunds.list, refunds.get, settlements.list, settlements.get | hmac | declared |
 | [folk](https://developer.folk.app/api-reference/authentication) | crm | key | people.list, people.search, people.get, people.create, people.update, companies.list, deals.list | standard | declared |
 | [Formstack](https://developers.formstack.com/reference/authentication) | marketing | key | forms.list, forms.get, submissions.list, submissions.get | — | declared |

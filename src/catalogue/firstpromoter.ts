@@ -16,7 +16,7 @@ export const firstpromoter = defineProvider({
   fields: [{ name: 'accountId', title: 'Account ID',
     help: 'In your FirstPromoter dashboard, under Settings, Integrations, in the same API panel as your keys. It is sent with every request as the ACCOUNT-ID header.' },
   { name: 'apiKey', title: 'API key', secret: true,
-    help: "From Settings, Integrations, Manage API Keys in your FirstPromoter dashboard (Add new Key). Choose the Read-only access level: it reads every resource but impersonation, API keys, SSO settings and the AI assistant (each promoter's profile with their phone, address, VAT ID and tax forms, each referral's email and name, and payout details included), and FirstPromoter refuses any request that is not GET or HEAD. A Full access key, the default, can also create, update, accept, reject, block, archive, restore and move promoters and assign their parents (adds and moves can send campaign emails), create, update, move, approve, disable, enable and delete referrals and import their Stripe sales, create, update, approve, deny, fulfil and delete commissions and generate payouts from them, mark payouts paid or unpaid and delete them, create, pay and delete payments batches, create and send emails to promoters, sign contract documents on a promoter's behalf, manage payout methods, invoices, rewards, products, assets, contracts and webhooks, create, update and delete campaigns, update promoter campaigns, create, update and archive Stripe promo codes, track leads, sales, refunds and cancellations, and sign promoters in to an embedded dashboard; a key with a team role does what that role allows." }],
+    help: "From Settings, Integrations, Manage API Keys in your FirstPromoter dashboard (Add new Key). Choose the Read-only access level: it reads every resource but impersonation, API keys, SSO settings and the AI assistant (each promoter's profile with their phone, address, VAT ID and tax forms, each referral's email and name, and payout details included), and FirstPromoter refuses any request that is not GET or HEAD. A Full access key, the default, can also create, update, accept, reject, block, archive, restore and move promoters and assign their parents (adds and moves can send campaign emails), create, update, move, approve, disable, enable and delete referrals and import their Stripe sales, create, update, approve, deny, fulfil and delete commissions and generate payouts from them, mark payouts paid or unpaid and delete them, create, pay and delete payments batches, create and send emails to promoters, sign contract documents on a promoter's behalf, manage payout methods, invoices, rewards, products, assets, contracts and webhooks, create, update and delete campaigns, update promoter campaigns, create, update and archive Stripe promo codes, track leads, sales, refunds and cancellations, and sign promoters in to an embedded dashboard; a key with a team role does what that role allows. To receive webhooks, add an x-webhook-token header holding a secret of your own to the webhook in Settings, Integrations, Webhooks, and give the app the same secret." }],
   auth: [{ kind: 'key' }],
   http: { baseUrl: 'https://api.firstpromoter.com/api/v2/company', headers: { 'account-id': '{accountId}' },
     retry: { defaultWaitMs: 60_000 } },
@@ -24,6 +24,14 @@ export const firstpromoter = defineProvider({
   identify: { request: { path: '/campaigns', query: { per_page: '1' } } },
   // "page Integer The page number to retrieve (default: 1)": no answer holds a next value or a total.
   paging: { pages: { kind: 'page', send: { query: 'page' } }, data: { kind: 'page', send: { query: 'page' }, list: 'data' } },
+  // FirstPromoter leaves a webhook's custom headers to the person, so this header's name is this entry's choice: the
+  // person adds it, with a secret of their own, to the webhook in Settings, Integrations, Webhooks ("Custom HTTP
+  // headers to include on every request"). A true answer vouches for the sender only: the secret travels beside the
+  // body and signs nothing. FirstPromoter also signs deliveries with each subscription's secret key, but no page says
+  // in which header or how: https://docs.firstpromoter.com/webhooks-v2/overview
+  // `X-Event-Id` is "Same value as `event_id` in the payload. Useful for logging and deduplication at the transport
+  // layer.": https://docs.firstpromoter.com/webhooks-v2/payload
+  webhook: { kind: 'token', header: 'x-webhook-token', deliveryId: { header: 'x-event-id' } },
   operations: {
     // The account's campaigns, from FirstPromoter's campaigns API description: 10 a page by default, at most 50.
     'campaigns.list': { docs: `${ref}/api-advanced/campaigns-api/openapi-v2-campaigns.json`, path: '/campaigns', paging: 'pages',
