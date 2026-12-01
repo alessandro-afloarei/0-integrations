@@ -28,17 +28,17 @@ export const azuredevops = defineProvider({
   auth: [{ kind: 'oauth2', authorizeUrl: 'https://login.microsoftonline.com/organizations/oauth2/v2.0/authorize',
     tokenUrl: 'https://login.microsoftonline.com/organizations/oauth2/v2.0/token',
     authorizeParams: { response_type: 'code', response_mode: 'query' },
-    help: "Only a work or school account can connect: not a personal Microsoft account, nor a guest signing in to another organization's tenant. It can read your profile and your organizations, projects and teams, read, search, change and delete source code, create and manage pull requests and code reviews, and be notified of code events through service hooks, and it keeps this access for an extended time." },
+    help: "Only a work or school account can connect: not a personal Microsoft account, nor a guest signing in to another organization's tenant. It is granted every Azure DevOps permission the app is registered for, which the app's maker chooses. For what this connection does, an app registers vso.code_write, vso.profile and vso.project: they let it read your profile and your organizations, projects and teams, read, search, change and delete source code, create and manage pull requests and code reviews, and create and update service hook subscriptions and be notified of code events through them. It keeps this access for an extended time." },
   // The token as Basic with an empty user; it lists the organization's projects as its credential check:
   // https://learn.microsoft.com/en-us/rest/api/azure/devops/?view=azure-devops-rest-7.1
   { kind: 'key', send: { basic: ['', '{personalAccessToken}'] }, fields: [organization, { name: 'personalAccessToken',
     title: 'Personal access token', secret: true,
     help: 'For your own scripts and tools: a token scoped to this organization, with the Code (read and write) and Project and team (read) scopes. Microsoft says not to use personal access tokens as long-term credentials for production applications or services.' }],
   identify: { request: { path: '/_apis/projects', query: { 'api-version': '7.1' } } } }],
-  // Each permission appended to Azure DevOps' resource id, the narrowest its operations' pages name (`vso.code_write`
-  // holds `vso.code`; Projects - List names `vso.profile` and `vso.project`), and a refresh token:
-  // https://learn.microsoft.com/en-us/entra/identity-platform/scopes-oidc
-  scopes: { default: [`${devops}/vso.code_write`, `${devops}/vso.profile`, `${devops}/vso.project`, 'offline_access'] },
+  // `.default`: every Azure DevOps permission the app is registered for ("all scopes that the app is permissioned
+  // for"); a request cannot name others beside it. And `offline_access`, a refresh token:
+  // https://learn.microsoft.com/en-us/azure/devops/integrate/get-started/authentication/entra-oauth?view=azure-devops
+  scopes: { default: [`${devops}/.default`, 'offline_access'] },
   // A 429 may send Retry-After: https://learn.microsoft.com/en-us/azure/devops/integrate/concepts/rate-limits
   http: { baseUrl: 'https://dev.azure.com/{organization}', bases: { profile: 'https://app.vssps.visualstudio.com' },
     retry: { wait: { header: 'x-ratelimit-reset', unit: 'epochSeconds' } } },
