@@ -1620,6 +1620,13 @@ test('hostile: a delivery signed with an HMAC keyed by the public key\'s text is
     .toEqual([notSigned, notSigned]);
 });
 
+test('hostile: a kind the engine does not know is false, never an HMAC keyed by the secret, here a public key anyone can read', () => {
+  const hmacSigned = request({ 'x-sig': createHmac('sha256', pem).update(body).digest('hex') });
+  const unknown = ['publickey', 'rsa'].map(kind => ({ kind, header: 'x-sig' }) as unknown as Webhook);
+  expect([verifyWebhook({ kind: 'hmac', header: 'x-sig' }, hmacSigned, pem), ...unknown.map(webhook => verifyWebhook(webhook, hmacSigned, pem))])
+    .toEqual([true, false, false]);
+});
+
 test('hostile: a secret that is no RSA public key of 2048 bits or more, as SPKI PEM, is false before any signature is checked: one secret read, zero verifies and zero requests', () => {
   const pemOf = (key: KeyObject) => key.export({ type: 'spki', format: 'pem' }).toString();
   const relabelled = (text: string, label: string) => text.replace(/PUBLIC KEY/gu, label);

@@ -158,6 +158,7 @@ export function verifyWebhook(given: Webhook, request: WebhookRequest, secret: s
       return false;
     }
   }
+  if ((scheme.kind as string) !== 'hmac') return false;
   // The key is the secret's bytes, or its decoding, which must encode back to it exactly (hex in either case, base64's
   // `=` padding optional); a key that decodes loosely, or holds only zero bytes (HMAC pads a key with zeros, so that is
   // the empty key anyone can sign with), accepts nothing.
