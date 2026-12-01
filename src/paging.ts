@@ -169,9 +169,11 @@ export async function* pages(client: HttpClient, shape: Paging, path: string, gi
   const options = { method, query: query && { ...query }, headers: headers && { ...headers }, idempotent, signal,
     json: text === undefined ? json && Symbol('nothing') : JSON.parse(text, kept) as unknown, form: form && { ...form } } as RequestOptions;
   if ('send' in shape) withCursor(shape.send, options, 0); // a request no next value can be written into fails before the first
-  // The call a stored value belongs to: the entry, the operation, the base and the first page's request built from this
-  // copy (never the credential), each object's keys in order.
-  const bound = call && digest(JSON.stringify([...call, http.baseUrl, path, { ...options, signal: undefined }], (_key, value: unknown) => (value !== null
+  // The call a stored value belongs to: the entry, the operation, the shape and the first request from this copy, no credential
+  // or app's header, its base as sent (`/` kept only with no path), each object's keys in order. A next link is stored on it.
+  const { headers: sent, url } = http.route;
+  const base = url.replace(/\/$/u, '');
+  const bound = call && digest(JSON.stringify([...call, shape, sent, path === '' ? url : base, path, { ...options, signal: undefined }], (_key, value: unknown) => (value !== null
     && typeof value === 'object' && !Array.isArray(value) && !isRawJSON(value) ? Object.fromEntries(Object.entries(value).sort(([a], [b]) => (a < b ? -1 : 1))) : value)));
   const without = (record: object | undefined) => record && Object.fromEntries(Object.entries(record).filter(([key]) => !firstPage.includes(key)));
   const later = firstPage.length === 0 ? options : { ...options, query: without(options.query), json: without(options.json as object | undefined) } as RequestOptions;
@@ -192,16 +194,16 @@ export async function* pages(client: HttpClient, shape: Paging, path: string, gi
       if (page === null) return END;
       const { data } = page;
       const next = shape.kind === 'linkHeader' ? relNext(page.headers.get('link')) : shape.more === undefined ? readPath(data, shape.next) : nextCursor(shape, data);
-      return { items: [data], skipped: [], cursor: followed(shape, http.baseUrl, next, http.credentialQuery) };
+      return { items: [data], skipped: [], cursor: followed(shape, base, next, http.credentialQuery) };
     };
   const linked = shape.kind === 'linkHeader' || shape.kind === 'nextUrl';
-  const link = linked && resume !== undefined ? ownPath(shape, http.baseUrl, resume.page, http.credentialQuery) : undefined;
-  if (link === null || (link !== undefined && http.baseUrl + link !== resume?.page) || (resume !== undefined && resume.call !== bound)) throw new TypeError('from_invalid');
+  const link = linked && resume !== undefined ? ownPath(shape, base, resume.page, http.credentialQuery) : undefined;
+  if (link === null || (link !== undefined && base + link !== resume?.page) || (resume !== undefined && resume.call !== bound)) throw new TypeError('from_invalid');
   const start = linked ? link : resume?.page;
   const numbered = shape.kind === 'page' || shape.kind === 'offset';
   for await (const { items, cursor } of paginate(load, start)) {
     if (cursor !== null && cursor === start) throw new ProviderHttpError('invalid_response', null, 'cursor_repeated');
-    yield { items, next: cursor === null ? null : { page: linked ? http.baseUrl + cursor : cursor, ...numbered && shape.total !== undefined && { read: progress.read },
+    yield { items, next: cursor === null ? null : { page: linked ? base + cursor : cursor, ...numbered && shape.total !== undefined && { read: progress.read },
       ...progress.seen !== undefined && { seen: progress.seen }, ...progress.first !== undefined && { first: progress.first }, ...bound !== undefined && { call: bound } } };
   }
 }

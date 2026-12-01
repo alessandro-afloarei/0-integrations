@@ -498,6 +498,89 @@ test('a stored value belongs to the entry and the base it read: another host of 
   expect(rest).toStrictEqual([{ records: [{ id: 'b' }], skipped: [], next: null }]);
 });
 
+/** `keyed` with a tenant header filled from a plain field, and a secret field no request reads. */
+const tenanted = { ...keyed, id: 'tenanted', fields: [{ name: 'tenant', title: 'Tenant' }, { name: 'password', title: 'Password', secret: true }],
+  http: { baseUrl: BASE, headers: { 'x-tenant-id': '{tenant}' } } } as Entry;
+
+test('a stored value belongs to the connection\'s plain values: another tenant named in a header is from_invalid, sending nothing', async () => {
+  const fake = twoNotes();
+  const token = vi.fn(() => Promise.resolve('k'));
+  const on = (tenant: string) => ({ token, fetch: fake.fetch, values: { tenant } });
+  const args = { filter: { team: 'A' } };
+  const stored = await firstNext(tenanted, on('A'), args);
+  const counted = [fake.calls.length, token.mock.calls.length];
+  await expect(client(tenanted, on('B')).walk('notes.search', args as never, { from: stored as null }).next()).rejects.toEqual(new TypeError('from_invalid'));
+  expect([fake.calls.length, token.mock.calls.length]).toEqual(counted);
+  const rest: unknown[] = [];
+  for await (const page of client(tenanted, on('A')).walk('notes.search', args as never, { from: stored as null })) rest.push(page);
+  expect([rest, fake.calls.map(call => call.headers['x-tenant-id'])]).toStrictEqual([[{ records: [{ id: 'b' }], skipped: [], next: null }], ['A', 'A']]);
+});
+
+test('the known limit: a stored value cannot tell two accounts with the same plain values and other secrets apart, and holds nothing of a secret', async () => {
+  const fake = twoNotes();
+  const account = (secret: string) => ({ token: `TOKEN-${secret}`, fetch: fake.fetch, values: { tenant: 'A', password: `PASSWORD-${secret}` } });
+  const args = { filter: { team: 'A' } };
+  const [one, two] = [await firstNext(tenanted, account('ONE'), args), await firstNext(tenanted, account('TWO'), args)];
+  expect(two).toStrictEqual(one); // nothing in it depends on a secret, so it holds none and no digest of one
+  expect(JSON.stringify(one)).not.toMatch(/TOKEN|PASSWORD/u);
+  const rest: unknown[] = [];
+  for await (const page of client(tenanted, account('TWO')).walk('notes.search', args as never, { from: one as null })) rest.push(page);
+  expect(rest).toStrictEqual([{ records: [{ id: 'b' }], skipped: [], next: null }]);
+});
+
+test('a stored value belongs to the paging shape it was read under: page numbers resumed as offsets are from_invalid, sending nothing', async () => {
+  const numbered = defineProvider({ id: 'numbered', name: 'Numbered', auth: [{ kind: 'key' }], http: { baseUrl: BASE },
+    paging: { list: { kind: 'page', send: { query: 'at' }, list: 'data' } },
+    operations: { 'items.list': { path: '/items', paging: 'list', records: 'data', result: { data: [{ id: 'string' }] } } } });
+  const offsets = { ...numbered, paging: { list: { kind: 'offset', send: { query: 'at' }, list: 'data' } } } as Entry;
+  const fake = fakeFetch([{ url: /https:/, respond: request => Response.json({ data: new URL(request.url).searchParams.has('at') ? [] : [{ id: 'a' }] }) }]);
+  let stored: unknown;
+  for await (const page of client(numbered, { token: 'k', fetch: fake.fetch }).walk('items.list')) { stored = JSON.parse(JSON.stringify(page.next)); break; }
+  expect(stored).toMatchObject({ page: '2' });
+  await expect(client(offsets, { token: 'k', fetch: fake.fetch }).walk('items.list', {}, { from: stored as null }).next()).rejects.toEqual(new TypeError('from_invalid'));
+  expect(fake.calls).toHaveLength(1);
+  const rest: unknown[] = [];
+  for await (const page of client(numbered, { token: 'k', fetch: fake.fetch }).walk('items.list', {}, { from: stored as null })) rest.push(page);
+  expect([rest, fake.calls.at(-1)?.url]).toStrictEqual([[{ records: [], skipped: [], next: null }], `${BASE}/items?at=2`]);
+});
+
+test('a stored value resumes on its host in any letter case, a next link stored as the request is sent', async () => {
+  const hosted = { ...keyed, id: 'hosted', fields: [{ name: 'host', title: 'Host' }], http: { baseUrl: 'https://{host}/v1', host: '*' } } as Entry;
+  const fake = fakeFetch([{ url: /https:/, respond: async request => {
+    const second = new URL(request.url).searchParams.get('page') === '2' || (await request.clone().text()).includes('c2');
+    return Response.json(second ? { data: [{ id: 'b' }] } : { data: [{ id: 'a' }], next: request.method === 'GET' ? `${request.url.split('?')[0] ?? ''}?page=2` : 'c2' });
+  } }]);
+  const on = (host: string) => client(hosted, { token: 'k', fetch: fake.fetch, values: { host } });
+  for (const [id, args] of [['items.list', { teamId: 'A' }], ['notes.search', { filter: { team: 'A' } }]] as const) {
+    for (const [stored, resumed] of [['ONE.acme.test', 'one.acme.test'], ['one.acme.test', 'One.Acme.Test']] as const) {
+      let next: unknown;
+      for await (const page of on(stored).walk(id, args as never)) { next = JSON.parse(JSON.stringify(page.next)); break; }
+      if (id === 'items.list') expect(next).toMatchObject({ page: 'https://one.acme.test/v1/teams/A/items?page=2' });
+      const rest: unknown[] = [];
+      for await (const page of on(resumed).walk(id, args as never, { from: next as null })) rest.push(page);
+      expect(rest).toStrictEqual([{ records: [{ id: 'b' }], skipped: [], next: null }]);
+    }
+  }
+});
+
+test('a trailing slash on the base changes a stored value\'s call only where it changes the request: never after a path, always on a GraphQL base', async () => {
+  const rest = fakeFetch([{ url: /https:/, respond: async request => Response.json((await request.clone().text()).includes('c2') ? { data: [{ id: 'b' }] } : { data: [{ id: 'a' }], next: 'c2' }) }]);
+  const [slashed, bare] = [await firstNext(keyed, { token: 'k', fetch: rest.fetch, baseUrl: `${BASE}/` }, { filter: { team: 'A' } }),
+    await firstNext(keyed, { token: 'k', fetch: rest.fetch }, { filter: { team: 'A' } })];
+  expect([rest.calls[0]?.url, slashed]).toStrictEqual([rest.calls[1]?.url, bare]); // the same request, the same call
+  const page = (cursor: string | null, id: string) => () => Response.json({ data: { boards: [{ items_page: { cursor, items: [{ id }] } }] } });
+  const graphql = fakeFetch([{ url: /https:/, respond: sequence(page('c2', 'a'), page('c2', 'a')) }]);
+  const stored: unknown[] = [];
+  for (const baseUrl of ['https://api.boards.test/v2/', 'https://api.boards.test/v2']) {
+    for await (const { next } of client(boards, { token: 'k', fetch: graphql.fetch, baseUrl }).walk('items.list')) { stored.push(JSON.parse(JSON.stringify(next))); break; }
+  }
+  expect(graphql.calls.map(call => call.url)).toEqual(['https://api.boards.test/v2/', 'https://api.boards.test/v2']); // two requests
+  for (const [baseUrl, from] of [['https://api.boards.test/v2', stored[0]], ['https://api.boards.test/v2/', stored[1]]] as const) {
+    await expect(client(boards, { token: 'k', fetch: graphql.fetch, baseUrl }).walk('items.list', {}, { from: from as null }).next()).rejects.toEqual(new TypeError('from_invalid'));
+  }
+  expect(graphql.calls).toHaveLength(2);
+});
+
 test('an argument is read once, as the paged method reads it, and its first read is the body sent and the call stored', async () => {
   let reads = 0;
   const meta = { get n() { reads += 1; return reads; } };

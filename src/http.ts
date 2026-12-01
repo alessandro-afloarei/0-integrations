@@ -46,6 +46,8 @@ export type HttpClient = {
   download(path: string, options?: CallOptions, link?: Path | true): Promise<ProviderResponse>;
   /** The query parameters the credential travels in, which no URL keeps from a link (`callUrl`). */
   readonly credentialQuery: readonly string[];
+  /** Where a call goes, without a credential: the entry's headers as plain values fill them, and the URL of a call with no path. */
+  readonly route: { headers: Record<string, string>; url: string };
   /** This client with the app's values and headers read now, once, for every call it makes: a walk's pages. */
   once(): HttpClient;
   /** This client on a fixed URL in place of the base, whatever base the app gave: an operation's named base. */
@@ -887,6 +889,7 @@ export function createClient(entry: Entry, input: HttpOptions, beforeSave = fals
   const view = (app?: ReturnType<typeof appSide>, named?: string): HttpClient => ({
     get baseUrl() { return (named === undefined ? based((app ?? appSide()).values) : homeOf(entry, named)).url; },
     credentialQuery: hidden,
+    get route() { const { values } = app ?? appSide(); const home = named === undefined ? based(values) : homeOf(entry, named); return { headers: Object.fromEntries(filledHeaders(entry, values, beforeSave, 'client', 'app-key')), url: callUrl(entry, home, home.slash ? '/' : '', {}).href }; },
     request: (path, options) => request(path, options, app, named),
     download: (path, options, link) => request(path, options, app, named, true, link),
     answer: (path, options) => answer(path, options, app, named),
