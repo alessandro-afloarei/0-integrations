@@ -307,6 +307,15 @@ describe('the providers and connections routes', () => {
     expect([t.calls.length, t.revokeFailures.length, (await t.store.connections.get(connection))?.id]).toEqual([0, 0, connection]);
   });
 
+  test('a DELETE of an OAuth 2 connection whose entry is no longer configured for it throws as open does, nothing sent or removed', async () => {
+    for (const [entries, code] of [[[github], 'provider_unknown: linear'], [[linearKey], 'sign_in_unknown: linear oauth2']] as const) {
+      const t = setup(entries, [], { oauth: { github: { client: CLIENT } } });
+      const connection = await t.keepGrant(ALICE, { accessToken: KEY, refreshToken: 'kit-refresh', expiresAt: null });
+      await expect(t.send('DELETE', `/connections/${connection}`)).rejects.toThrow(new TypeError(code));
+      expect([t.calls.length, t.revokeFailures.length, (await t.store.connections.get(connection))?.id]).toEqual([0, 0, connection]);
+    }
+  });
+
   test('a hook that throws as a revoke fails has its own error thrown, the row kept', async () => {
     const hook = new TypeError('report_failed');
     const t = setup([linear], [{ url: /\/oauth\/revoke$/u, respond: () => new Response(null, { status: 500 }) }, ...fakeProvider(linear, { key: KEY, client: CLIENT })],
@@ -369,6 +378,16 @@ describe('open and disconnect', () => {
     const read = vi.spyOn(t.store.connections, 'read');
     await expect(t.app.open(linear, id, ALICE)).rejects.toThrow(new TypeError('sign_in_unknown: linear key'));
     expect([t.calls.length, read.mock.calls.length]).toEqual([0, 0]);
+  });
+
+  test('open of a key connection reads its key: one stored empty is refused there, nothing sent', async () => {
+    const t = setup([linearKey], fakeProvider(linearKey, { key: KEY }));
+    const id = randomUUID();
+    const vault = createVault({ tenantKeys: t.store.tenantKeys, keys: t.source });
+    await t.store.connections.insert({ id, ...ALICE, provider: 'linear', kind: 'key', account: null, values: {}, accountKey: null,
+      sealed: await vault.seal(ALICE.tenantId, id, { apiKey: '' }) });
+    await expect(t.app.open(linearKey, id, ALICE)).rejects.toThrow(SecretUnavailable);
+    expect(t.calls).toHaveLength(0);
   });
 
   test('a connection sealed in format 1 still opens', async () => {
@@ -979,11 +998,12 @@ describe('the webhook route', () => {
   });
 
   // Where a copy could slip between two store calls: holding the claim, it is 503 at each of them, never delivered.
-  const pauses: [string, (key: string, value: string | undefined, found?: string | null) => boolean, boolean][] = [
-    ['after the done mark is taken to be kept again', (key, _, found) => key.startsWith('webhook:done:') && found === '', true],
-    ['after the done mark is added, before the claim is freed', (key, _, found) => key.startsWith('webhook:claim:') && found === undefined, false],
+  const pauses: [string, 'add' | 'take', (key: string, value: string | undefined, found?: unknown) => boolean, boolean][] = [
+    ['after the done mark is taken to be kept again', 'take', (key, _, found) => key.startsWith('webhook:done:') && found === '', true],
+    ['as the done mark is added, the claim not yet freed', 'add', (key, value, found) => key.startsWith('webhook:done:') && found === undefined, false],
+    ['as the claim is freed, the done mark added', 'take', (key, _, found) => key.startsWith('webhook:claim:') && found === undefined, false],
   ];
-  for (const [when, pausesAt, seenBefore] of pauses) {
+  for (const [when, method, pausesAt, seenBefore] of pauses) {
     test(`a copy that arrives ${when} is 503`, async () => {
       const t = hooks([fastspring]);
       const copy = fastspringOf();
@@ -991,14 +1011,17 @@ describe('the webhook route', () => {
       const pause = held();
       const resume = held();
       let armed = true;
-      const take = t.memory.take.bind(t.memory);
-      const hold = async () => { armed = false; pause.open(); await resume.until; };
-      vi.spyOn(t.memory, 'take').mockImplementation(async (key, value) => {
-        if (armed && pausesAt(key, value)) await hold(); // before the take
-        const found = await take(key, value);
-        if (armed && pausesAt(key, value, found)) await hold(); // after it
+      const { add, take } = { add: t.memory.add.bind(t.memory), take: t.memory.take.bind(t.memory) };
+      /** The store call, held open before it runs or after it answers where the case says. */
+      const pausing = async <R>(kind: typeof method, key: string, value: string | undefined, call: () => Promise<R>) => {
+        const hold = async (found?: R) => { if (kind === method && armed && pausesAt(key, value, found)) { armed = false; pause.open(); await resume.until; } };
+        await hold();
+        const found = await call();
+        await hold(found);
         return found;
-      });
+      };
+      vi.spyOn(t.memory, 'take').mockImplementation((key, value) => pausing('take', key, value, () => take(key, value)));
+      vi.spyOn(t.memory, 'add').mockImplementation((key, value, ttl) => pausing('add', key, value, () => add(key, value, ttl)));
       const first = t.deliver(copy('a'));
       await pause.until;
       const during = await t.deliver(copy('a'));

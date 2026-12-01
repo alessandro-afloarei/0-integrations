@@ -1544,6 +1544,9 @@ describe('checkConnectionStore catches a store that breaks the contract', () => 
       await new Promise(resolve => { setTimeout(resolve, 0); });
       return connections.replace(id, sealed, (await connections.read(id))?.version ?? 0);
     } })), 'two replaces at one version both won'],
+    ['shows a version that stops moving past 2', flawed(({ connections }) => ({
+      read: async id => { const row = await connections.read(id); return row && { ...row, version: Math.min(row.version, 2) }; } })),
+    'two replaces at one version both won, or the version or the secret is not the winner\'s'],
     ['lets two tenant-key inserts both win', flawed(() => ({}), () => ({ insert: (_id, wrapped) => Promise.resolve({ wrapped, version: 1 }) })),
       'two inserts returned different keys'],
     ['corrupts the winning tenant key', flawed(() => ({}), base => ({ insert: (id, wrapped) => base.insert(id, { ...wrapped, format: 1 }) })),
