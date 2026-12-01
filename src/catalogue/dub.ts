@@ -12,12 +12,12 @@ export const dub = defineProvider({
   id: 'dub', name: 'Dub', docs: `${ref}/authentication.md`,
   categories: ['marketing'],
   fields: [{ name: 'apiKey', title: 'API key', secret: true,
-    help: "For your own Dub workspace: Dub keeps API keys for internal integrations and personal projects, and asks an app other workspaces use to sign in with OAuth 2. Make one under Settings, API Keys, in the workspace; a key reaches that workspace alone. By default a key has All permissions: it can also update and delete links, domains, folders and tags and reach Dub Partners' partners, customers, commissions and payouts. Choose Restricted and give it Links; with Links' write access it can also update and delete links. A Machine user's key has the owner role's permissions." }],
+    help: "For your own Dub workspace: Dub keeps API keys for internal integrations and personal projects, and asks an app other workspaces use to sign in with OAuth 2. Make one under Settings, API Keys, in the workspace; a key reaches that workspace alone. By default a key has All permissions: it can also update and delete links, domains, folders and tags, and in Dub Partners create partners and commissions, message partners, approve or reject their applications (Dub emails the partner), create discount codes and track leads and sales. Choose Restricted and give it Links (a Read only key cannot create links); Dub names no key that creates links but cannot also update and delete them. A Machine user, which holds a key instead of you, has the owner role's permissions." }],
   // Any workspace makes an app in its OAuth Apps tab; access tokens last 2 hours, and a refresh replaces both tokens:
   // https://dub.co/docs/integrations/quickstart.md
   auth: [{ kind: 'oauth2', authorizeUrl: 'https://app.dub.co/oauth/authorize', tokenUrl: 'https://api.dub.co/oauth/token',
     authorizeParams: { response_type: 'code' },
-    help: "Approving gives the app read and write access to the workspace's links (links.write): it can also update and delete every link there." },
+    help: "Approving gives the app read and write access to the workspace's links (links.write), and your name and picture (user.read, which Dub always includes): it can also update and delete every link there." },
   // No page says the user info answers a key: a key connection only checks the key, on the count of its links.
   { kind: 'key', identify: { request: { path: '/links/count' } } }],
   // links.write is "Read and write access to links": the reads need nothing more, and user.read comes by default.
@@ -25,7 +25,7 @@ export const dub = defineProvider({
   http: { baseUrl: 'https://api.dub.co', retry: {} },
   identify: { request: { path: '/oauth/userinfo' }, id: 'workspace.id', name: 'workspace.name' },
   errors: { detail: 'error.code' },
-  // On the Business plan; `id` is the "Unique event ID": https://dub.co/docs/webhooks/event-types.md
+  // On the Business plan and above; `id` is the "Unique event ID": https://dub.co/docs/webhooks/event-types.md
   webhook: { kind: 'hmac', header: 'dub-signature', deliveryId: { body: ['id'] } },
   operations: {
     // One page: no page ties `startingAfter`'s cursor to a field of the answer, and `page` is deprecated.
