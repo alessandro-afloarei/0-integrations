@@ -92,7 +92,7 @@ const retryText = (read: Promise<string | null | undefined>) => read.then(text =
 
 /** The errors the engine makes while a request is out, known by identity: what an app's fetch throws is never one. */
 const made = new WeakSet<object>();
-const ours = <T extends object>(error: T) => { made.add(error); return Object.freeze(error); };
+const ours = <T extends object>(error: T) => { made.add(Object.freeze(error)); return error; };
 /** What a foreign hop's fetch rejected with, whatever it was, kept unread under a marker the engine made: no value of the
  * app's reaches the HTTP dependency, which could read it as an answer, or any code that would read it. */
 const rejections = new WeakMap<object, unknown>();
