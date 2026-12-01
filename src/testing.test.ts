@@ -1,5 +1,5 @@
 import { createPublicKey } from 'node:crypto';
-import { describe, expect, test } from 'vitest';
+import { describe, expect, test, vi } from 'vitest';
 import { identifyAccount } from './account.js';
 import { defineProvider, signInWith, type Entry, type Paging, type Webhook } from './catalogue.js';
 import { aircall } from './catalogue/aircall.js';
@@ -26,9 +26,10 @@ import { trello as trelloEntry } from './catalogue/trello.js';
 import { zoom } from './catalogue/zoom.js';
 import { client } from './client.js';
 import { finishConnect, startConnect } from './connect.js';
+import type { Keys } from './credentials.js';
 import { GrantRevoked, ProviderHttpError } from './errors.js';
 import { authorizeUrl, exchangeCode, pkcePair, refreshGrant, requestToken, revokeGrant, tokenSource, type Grant } from './oauth.js';
-import { checkCredentialStore, fakeDelivery, fakeFetch, fakeProvider, kitValues, memoryStores, respondFrom, sequence, type FakeCall } from './testing.js';
+import { checkCredentialStore, checkKeys, fakeDelivery, fakeFetch, fakeProvider, kitValues, memoryKeys, memoryStores, respondFrom, sequence, type FakeCall } from './testing.js';
 import type { Sealed } from './vault.js';
 import { challengeAnswer, deliveryId, eventIds, verifyWebhook } from './webhooks.js';
 
@@ -1257,6 +1258,117 @@ test('sequence repeats its last response', async () => {
   expect(await next().text()).toBe('a');
   expect(await next().text()).toBe('b');
   expect(await next().text()).toBe('b');
+});
+
+test('memoryKeys keeps a key until its time, each taken once', async () => {
+  vi.useFakeTimers();
+  try {
+    const keys = memoryKeys();
+    expect(await keys.add('k', 'first', 10)).toBe(true);
+    expect(await keys.add('k', 'second', 10)).toBe(false);
+    expect(await keys.take('k', 'second')).toBeNull();
+    expect(await keys.take('k')).toBe('first');
+    expect(await keys.take('k')).toBeNull();
+    expect(await keys.add('k', '', 10)).toBe(true);
+    expect(await keys.take('k', '')).toBe('');
+    expect(await keys.add('k', 'old', 10)).toBe(true);
+    vi.advanceTimersByTime(9999);
+    expect(await keys.add('k', 'new', 10)).toBe(false);
+    vi.advanceTimersByTime(1);
+    expect(await keys.take('k')).toBeNull();
+    expect(await keys.add('k', 'new', 10)).toBe(true);
+    expect(await keys.take('k')).toBe('new');
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+test('memoryKeys refuses a ttl that is not a whole number of seconds, 1 or more, before keeping anything', async () => {
+  const keys = memoryKeys();
+  const ttls = [0, -1, 0.5, Number.NaN, Number.POSITIVE_INFINITY, 1e300, '30' as unknown as number];
+  expect(await Promise.all(ttls.map(ttl => keys.add('k', 'v', ttl).then(() => 'kept', (error: unknown) => error instanceof TypeError && error.message))))
+    .toEqual(ttls.map(() => 'ttl_invalid'));
+  expect(await keys.add('k', 'v', 1)).toBe(true);
+});
+
+test('checkKeys passes on memoryKeys', async () => {
+  await expect(checkKeys(memoryKeys())).resolves.toBeUndefined();
+});
+
+test('checkKeys passes twice at once on one store, each under its own keys', async () => {
+  const keys = memoryKeys();
+  await expect(Promise.all([checkKeys(keys), checkKeys(keys)])).resolves.toEqual([undefined, undefined]);
+});
+
+test('checkKeys passes on a correct store whose every call takes 350 ms', async () => {
+  const base = memoryKeys();
+  const slow = <T>(call: () => Promise<T>) => new Promise(resolve => { setTimeout(resolve, 350); }).then(call);
+  await expect(checkKeys({
+    add: (key, value, ttl) => slow(() => base.add(key, value, ttl)),
+    take: (key, value) => slow(() => base.take(key, value)),
+  })).resolves.toBeUndefined();
+}, 60_000);
+
+describe('checkKeys catches a store that breaks the contract', () => {
+  const flawed = (change: (base: Keys) => Partial<Keys>): Keys => {
+    const base = memoryKeys();
+    return { add: base.add.bind(base), take: base.take.bind(base), ...change(base) };
+  };
+  /** Keys over a Map with one flaw a backend could have. */
+  const mapKeys = (flaw: { ttlMs?: true; extends?: true; emptyFree?: true; slowAdd?: true; slowTake?: 'always' | 'withValue';
+    cutValues?: true; cutKeys?: true; fold?: true }): Keys => {
+    const kept = new Map<string, { value: string; until: number }>();
+    const name = (key: string) => (flaw.fold ? key.toLowerCase() : flaw.cutKeys ? key.slice(0, 191) : key);
+    const until = (ttl: number) => Date.now() + (flaw.ttlMs ? ttl : ttl * 1000);
+    const tick = () => new Promise(resolve => { setTimeout(resolve, 0); });
+    return {
+      async add(key, value, ttl) {
+        const row = kept.get(name(key));
+        if (flaw.slowAdd) await tick();
+        if (row && row.until > Date.now() && (row.value !== '' || !flaw.emptyFree)) {
+          if (flaw.extends) row.until = until(ttl);
+          return false;
+        }
+        kept.set(name(key), { value: flaw.cutValues ? value.slice(0, 255) : value, until: until(ttl) });
+        return true;
+      },
+      async take(key, value) {
+        const row = kept.get(name(key));
+        if (flaw.slowTake === 'always' || (flaw.slowTake === 'withValue' && value !== undefined)) await tick();
+        if (!row || row.until <= Date.now() || (value !== undefined && row.value !== value)) return null;
+        kept.delete(name(key));
+        return row.value;
+      },
+    };
+  };
+  const cases: [string, Keys, string][] = [
+    ['keeps an add over a live key', flawed(base => ({ add: async (key, value, ttl) => { await base.take(key); return base.add(key, value, ttl); } })),
+      'an add over a live key was kept'],
+    ['takes without removing', flawed(base => ({ take: async (key, value) => {
+      const found = await base.take(key, value);
+      if (found !== null) await base.add(key, found, 60);
+      return found;
+    } })), 'a key was taken twice'],
+    ['takes whatever the value', flawed(base => ({ take: key => base.take(key) })), 'a take with another value got the key'],
+    ['reads an empty value as none', flawed(base => ({ take: async (key, value) => await base.take(key, value) || null })),
+      'did not round trip'],
+    ['takes in two steps, a read then a delete', mapKeys({ slowTake: 'always' }), 'takes at once got the value more than once'],
+    ['takes a given value in two steps', mapKeys({ slowTake: 'withValue' }), 'takes of the kept value at once got it more than once'],
+    ['adds in two steps, a read then a write', mapKeys({ slowAdd: true }), 'adds at once kept a key more or fewer than once'],
+    ['reads the ttl as milliseconds', mapKeys({ ttlMs: true }), 'a key of 60 seconds was gone after one'],
+    ['extends a live key\'s life on a refused add', mapKeys({ extends: true }), 'an add over an expired key was refused'],
+    ['reads a live empty value as absent on add', mapKeys({ emptyFree: true }), 'an add over the live key empty was kept'],
+    ['cuts values to 255 characters', mapKeys({ cutValues: true }), 'its 8 KiB value did not round trip'],
+    ['cuts keys to 191 characters', mapKeys({ cutKeys: true }), 'were one'],
+    ['folds keys to lower case', mapKeys({ fold: true }), 'were one'],
+    ['never expires a key', flawed(base => ({ add: (key, value, ttl) => base.add(key, value, ttl * 1000) })),
+      'an expired key was taken'],
+  ];
+  for (const [name, keys, message] of cases) {
+    test(name, async () => {
+      await expect(checkKeys(keys)).rejects.toThrow(new RegExp(`^checkKeys: .*${message}`, 'u'));
+    });
+  }
 });
 
 const original: Sealed = { ciphertext: 'b3JpZ2luYWw=', iv: 'AAAAAAAAAAAAAAAA', authTag: 'AAAAAAAAAAAAAAAAAAAAAA==', kekVersion: 1, dekVersion: 1, format: 1 };

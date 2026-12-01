@@ -4,6 +4,22 @@
 
 Nothing here is released yet.
 
+- New: `Keys`, a store of keys that expire, each taken once, and `lockFrom(keys)` in `credentials`, the lock built on
+  it: a lease under a random token, released by its own holder only, so a lease that expired mid-work never frees the
+  next holder's. The same store can keep pending connects and seen webhook deliveries.
+- New: `keySource(keys)` in `vault`: the app's key-encryption keys by version (32 bytes each, as exactly their
+  standard base64 or a `Uint8Array`, copied in and out) as a `KeySource`, the highest version current and format 2
+  written. No key, a version that is not a positive integer, or any other key is refused when it is built, the message
+  holding no key and no invalid label.
+- New: `memoryKeys()` in `testing`, `Keys` in the process's memory, its time read from `Date.now()`; an add whose
+  `ttlSeconds` is not a whole number of seconds, 1 or more, rejects with `ttl_invalid`.
+- New: `checkKeys(keys)` in `testing`, the contract an app's own `Keys` keeps (add and take, expiry, adds and takes at
+  once, keys up to 512 characters and values up to 8 KiB, and the lock built on it), as `checkCredentialStore` is the
+  stores'.
+- Breaking: `memoryLock()` is now `lockFrom(memoryKeys())`, and its lease ends after its `ttlSeconds`, as a shared
+  lock's does: a holder still working past it no longer keeps a second caller out. `accessToken`'s refresh lease is
+  now the entry's request timeout plus 30 seconds for the read inside the lock and the save (60 by default, was 30);
+  past it the lock is a lease like any other.
 - New: the `marketing` category's links half: a link shortener's links read and created, and its domains and the
   workspaces a link list or create names, read. A link create is a POST and the link is public at once; no link update
   or delete is declared, and no result is a signed, private, internal, download or upload address or a link creator's

@@ -1,7 +1,11 @@
 # `testing`
 
-`testing` provides scripted `fakeFetch` routes, repeating `sequence` responses, `memoryStores`, `memoryLock` and
-`openLock`. Each provider module has a fake beside it at `<id>/fake` (`fakeHubSpot` from `hubspot/fake`, `fakeNotion`
+`testing` provides scripted `fakeFetch` routes, repeating `sequence` responses, `memoryStores`, `memoryKeys`,
+`memoryLock` and `openLock`. `memoryKeys()` is `Keys` in the process's memory, its time read from `Date.now()`, so fake
+timers move it. As a test double it keeps an expired key until that key is read again, and an add whose `ttlSeconds` is
+not a whole number of seconds, 1 or more, rejects with a `TypeError` (`ttl_invalid`). `memoryLock()` is
+`lockFrom(memoryKeys())`, the code path a shared store runs, its lease ending after its `ttlSeconds`. Each provider
+module has a fake beside it at `<id>/fake` (`fakeHubSpot` from `hubspot/fake`, `fakeNotion`
 from `notion/fake`), whose routes answer the calls its client makes, from data the app passes. Each client's own tests
 pin its exact requests. `respondFrom(routes)` answers a request from routes or returns null, for an app's fixture mode.
 `fakeFetch`'s `calls` are `RecordedCall`s: each request's method, URL, headers, its body as UTF-8 text (`body`) and as
@@ -170,6 +174,19 @@ const { account } = await finishConnect(linear, { client: { clientId: 'kit-clien
 
 Run `checkCredentialStore` against each real store adapter in the app's database test tier, using an
 isolated existing connection fixture and a tenant with no key; it restores the connection's original sealed secret.
+
+Run `checkKeys(keys)` against an app's own `Keys` (a database's or Redis's) the same way. Under keys of a random prefix,
+so a shared database will do, it checks that `add` keeps a new key and refuses a live one, the first value staying; that
+`take` returns the value once, with `value` only when it is the kept one; that keys are independent and that keys and
+values holding `:`, `/`, Unicode text, or an empty value round trip, an add over a live empty value being refused; that
+a 512-character key and an 8 KiB value round trip, and two keys differing only in case are two keys; that of eight adds,
+of eight takes and of eight takes with the kept value of one key at once exactly one succeeds; and, through
+`lockFrom(keys)`, that a second holder is `'busy'`, that the work's result is returned and its error rethrown with the
+lease released both times, and that a lease of one second its work outlives lets a second holder in, whose lease the
+first holder's release leaves in place. Keys of one second must be absent after just over a second, one of sixty still
+live, and an add refused over a live key must not have lengthened its life: it waits once on the real clock, so it runs
+without fake timers. A one-second key is asserted live only by the call right after its add, so the contract holds for a
+store answering each call well under a second. A failure throws `checkKeys: <what broke>`.
 
 ## A delivery for a webhook route
 

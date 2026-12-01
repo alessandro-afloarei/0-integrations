@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
-import { accessToken, readSecret, type WithLock } from './credentials.js';
+import { accessToken, lockFrom, readSecret, type Keys, type WithLock } from './credentials.js';
 import { GrantRevoked, RefreshBusy, SecretUnavailable } from './errors.js';
 import type { Grant } from './oauth.js';
 import { hubspot } from './catalogue/hubspot.js';
@@ -35,6 +35,20 @@ test('memoryLock answers busy to a second holder and frees the key after', async
   expect(await lock('key', 30, () => Promise.resolve('freed'))).toBe('freed');
 });
 
+test('memoryLock\'s lease ends after its ttl, and the first holder\'s release leaves the next one\'s', async () => {
+  const lock = memoryLock();
+  let release = () => {};
+  const first = lock('key', 30, () => new Promise<string>(resolve => { release = () => { resolve('first'); }; }));
+  vi.advanceTimersByTime(29_999);
+  expect(await lock('key', 30, () => Promise.resolve('second'))).toBe('busy');
+  vi.advanceTimersByTime(1);
+  expect(await lock('key', 30, async () => {
+    release();
+    return [await first, await lock('key', 30, () => Promise.resolve('third'))];
+  })).toEqual(['first', 'busy']);
+  expect(await lock('key', 30, () => Promise.resolve('freed'))).toBe('freed');
+});
+
 test('openLock lets both in', async () => {
   const lock = openLock();
   let release = () => {};
@@ -42,6 +56,75 @@ test('openLock lets both in', async () => {
   expect(await lock('key', 30, () => Promise.resolve('second'))).toBe('second');
   release();
   expect(await first).toBe('first');
+});
+
+/** Keys over a Map, every call recorded; `fail` makes `add` throw. */
+function recordedKeys(fail?: 'add') {
+  const kept = new Map<string, string>();
+  const calls: unknown[][] = [];
+  const keys: Keys = {
+    add(key, value, ttlSeconds) {
+      calls.push(['add', key, value, ttlSeconds]);
+      if (fail === 'add') return Promise.reject(new Error('add failed'));
+      if (kept.has(key)) return Promise.resolve(false);
+      kept.set(key, value);
+      return Promise.resolve(true);
+    },
+    take(key, value) {
+      calls.push(['take', key, value]);
+      const found = kept.get(key);
+      if (found === undefined || (value !== undefined && found !== value)) return Promise.resolve(null);
+      kept.delete(key);
+      return Promise.resolve(found);
+    },
+  };
+  return { keys, kept, calls };
+}
+
+test('lockFrom leases lock:<key> under a token of its own and releases only that token', async () => {
+  const { keys, kept, calls } = recordedKeys();
+  const lock = lockFrom(keys);
+  expect(await lock('k', 30, () => { expect([...kept.keys()]).toEqual(['lock:k']); return Promise.resolve('done'); })).toBe('done');
+  expect(await lock('k', 30, () => Promise.resolve('again'))).toBe('again');
+  expect(kept.size).toBe(0);
+  const [first, second] = [calls.slice(0, 2), calls.slice(2)];
+  for (const pair of [first, second]) {
+    expect(pair).toEqual([['add', 'lock:k', expect.any(String), 30], ['take', 'lock:k', pair[0]?.[2]]]);
+  }
+  expect(first[0]?.[2]).not.toBe(second[0]?.[2]);
+});
+
+test('lockFrom answers busy while a live lease is there, its work not run', async () => {
+  const { keys, kept } = recordedKeys();
+  kept.set('lock:k', 'another holder');
+  const work = vi.fn(() => Promise.resolve('ran'));
+  expect(await lockFrom(keys)('k', 30, work)).toBe('busy');
+  expect(work).not.toHaveBeenCalled();
+  expect(kept.get('lock:k')).toBe('another holder');
+});
+
+test('lockFrom rethrows the work\'s error and releases the lease', async () => {
+  const { keys, kept } = recordedKeys();
+  await expect(lockFrom(keys)('k', 30, () => Promise.reject(new Error('work failed')))).rejects.toThrow('work failed');
+  expect(kept.size).toBe(0);
+});
+
+const thenable = { then: (_: unknown, reject: (error: Error) => void) => { reject(new Error('take failed')); } };
+test.each<[string, Keys['take']]>([
+  ['throws at once', () => { throw new Error('take threw'); }],
+  ['rejects', () => Promise.reject(new Error('take rejected'))],
+  ['answers a thenable with no catch', () => thenable as unknown as Promise<null>],
+])('a release that %s keeps the work\'s result and the work\'s own error', async (_name, take) => {
+  const keys: Keys = { add: () => Promise.resolve(true), take };
+  expect(await lockFrom(keys)('k', 30, () => Promise.resolve('done'))).toBe('done');
+  const failure = new GrantRevoked();
+  expect(await lockFrom(keys)('k', 30, () => Promise.reject(failure)).catch((error: unknown) => error)).toBe(failure);
+});
+
+test('an add that throws rejects with its error, the work not run', async () => {
+  const work = vi.fn(() => Promise.resolve('ran'));
+  await expect(lockFrom(recordedKeys('add').keys)('k', 30, work)).rejects.toThrow('add failed');
+  expect(work).not.toHaveBeenCalled();
 });
 
 test('returns a stored token that is good for 15 more minutes', async () => {
@@ -56,8 +139,29 @@ test('refreshes inside the margin, seals the new grant and moves the version', a
   const input = await setup(old, (key, ttl, work) => { calls.push([key, ttl]); return lock(key, ttl, work); });
   expect(await accessToken(input)).toBe('fresh');
   expect(input.refresh).toHaveBeenCalledExactlyOnceWith('old-refresh');
-  expect(calls).toEqual([['hubspot:refresh:c1', 30]]);
+  expect(calls).toEqual([['hubspot:refresh:c1', 60]]);
   expect(await readSecret(input)).toEqual({ value: fresh, tenantId: 't1', version: 2 });
+});
+
+test.each<[string, Grant, string | typeof RefreshBusy]>([
+  ['a still-valid token', old, 'old'],
+  ['RefreshBusy once the token has expired', { ...old, expiresAt: '2026-10-24T11:59:00Z' }, RefreshBusy],
+])('the refresh lease outlasts the token request: a caller while it waits gets %s, never a second refresh', async (_name, grant, second) => {
+  const ttls: number[] = [];
+  const lock = memoryLock();
+  const input = { ...await setup(grant, (key, ttl, work) => { ttls.push(ttl); return lock(key, ttl, work); }),
+    provider: { ...hubspot, http: { ...hubspot.http, timeoutMs: 120_000 } } };
+  input.refresh.mockImplementation(() => new Promise(resolve => { setTimeout(() => { resolve(fresh); }, 119_000); }));
+  const first = accessToken(input);
+  await vi.advanceTimersByTimeAsync(31_000);
+  const answer = accessToken(input).catch((error: unknown) => error);
+  await vi.advanceTimersByTimeAsync(88_000);
+  expect(input.refresh).toHaveBeenCalledExactlyOnceWith('old-refresh');
+  expect(ttls).toEqual([150, 150]);
+  expect(await first).toBe('fresh');
+  const got = await answer;
+  if (typeof second === 'string') expect(got).toBe(second);
+  else expect(got).toBeInstanceOf(second);
 });
 
 test('two callers at once make one refresh', async () => {
