@@ -60,7 +60,7 @@ not installed here, so the Next.js line is checked only as TypeScript. A plain N
 | `user` | `(request: Request) => Promise<Owner \| null>` | yes | The app's own session: `{ tenantId, ownerId }`, or null when nobody is signed in. Only those two fields are read, each once, so a session object with more passes as it is. Asked on every request that needs a person, never cached. | |
 | `returnTo` | `string` | yes | The app's page a connect lands on, a path on `baseUrl`'s origin. Its own query is kept. | `return_to_invalid`, unless it starts with `/` and stays on that origin (`//evil.test` and `/\evil.test` are refused) |
 | `onRevokeFailed` | `(error: unknown) => void` | yes | Hears a revoke that failed: the cleanup of a connect that failed after the grant, and `disconnect`'s. | |
-| `oauth` | by entry id: `{ client: OAuthClient; values?: Record<string, string> }` | for each OAuth 2 entry | The app's OAuth client, and the plain values the app pins (the host or region it was registered for): a person cannot send these ([values a person gives](#values-a-person-gives)). | `oauth_client_missing: <id>`; `oauth_value_missing: <id> <field>` for a field with no default that is required and pinned empty, or a host typed whole (Mattermost's, Pydio Cells') left unset |
+| `oauth` | by entry id: `{ client: OAuthClient; values?: Record<string, string> }` | for each OAuth 2 entry | The app's OAuth client, and the plain values the app pins (the host or region it was registered for): a person cannot send these ([values a person gives](#values-a-person-gives)). | `oauth_client_missing: <id>`; `oauth_value_missing: <id> <field>` for a field with no default that is required and pinned empty or to spaces alone, or a host typed whole (Mattermost's, Pydio Cells') left unset |
 | `appKeys` | by entry id: `string` | where an entry names `{appKey}` | The app's own key a provider issued it, sent on every step; never read from a request. | |
 | `webhooks` | `{ secrets: Record<string, string>; onDelivery: (delivery: Delivery) => Promise<void> }` | no | Each entry's webhook secret, and the app's handler of a verified delivery. An entry with no secret here has no webhook route. | |
 | `fetch` | `typeof fetch` | no | Tests only. Without one, the engine's own: the address guard for a host the person types. | |
@@ -111,9 +111,9 @@ that code alone, never the detail after it (`base_value_invalid`, not `base_valu
 `base_value_invalid`, `base_host_refused` and `header_value_invalid` also refuse a value of the app's own config (its
 `oauth` values, a client secret), and are answered the same way; at the OAuth 2 start every one of these refusals lands
 on `returnTo` instead, as the callback's do. At the start an app's bad pin can also land on every person, shown to
-them and not thrown: `value_undeclared` (a pinned name the entry lets no person give, such as Clover's `webHost`),
-`connect_field_invalid` (a pinned value off its choices) or `connect_field_required` (a pin of spaces alone). Pin values
-you have tested. Any other error is thrown, whatever its message: a
+them and not thrown: `value_undeclared` (a pinned name the entry lets no person give, such as Clover's `webHost`)
+or `connect_field_invalid` (a pinned value off its choices). Pin values you have tested. Any other error is thrown,
+whatever its message: a
 refusal of the app's config or code (`oauth_client_missing`, `provider_unknown`, `sign_in_unknown`, `template_missing`,
 …) is the app's bug, for its log as a 500, and another error's text is never answered. It is meant for the catch around
 one library call. The handler answers or lands only
@@ -168,7 +168,8 @@ gives it at the start, as a field of the form that posts there:
 ```
 
 The fields a person may send are the ones `GET P/providers` lists for the entry: its plain fields (never a secret one)
-that the app's `oauth` values do not set, even to an empty value. The start takes them as a form, or no body. Anything
+that the app's `oauth` values do not set, even to an empty value or to spaces alone, which leave the field to its
+default. The start takes them as a form, or no body. Anything
 else is refused before anything is kept or sent: a name not listed (a field the config sets, a secret field, a value the
 provider's answer gives, `redirect_uri`, `state`) is `value_undeclared`; a name given twice, or a value holding a control
 character or a byte no UTF-8 holds, `connect_field_invalid`. Then each value is held to the entry's own rules, as a
@@ -181,7 +182,7 @@ Pin in `oauth` what is the app's, not the person's:
 - **A host typed whole** (GitLab's, Mattermost's and Pydio Cells' `host`: the entry's `http.host` is `*`, which allows
   any host). The callback sends the code and the app's client secret to that host, and the OAuth client is registered
   on one server, so such a host is never the person's: none of its fields is listed, and `integrations()` refuses one
-  with no default left unset or empty (`oauth_value_missing`). GitLab without a pinned host is gitlab.com.
+  with no default left unset, empty or of spaces alone (`oauth_value_missing`). GitLab without a pinned host is gitlab.com.
 - **A choice that names the app's own registration.** Cronofy's data centre, Nylas's region, Slack's domain (GovSlack
   registers apps apart) and the production or sandbox host of Square, Remote and FreeAgent each need a client
   registered there: pin the one the app's client belongs to, or a person choosing another reaches a provider that

@@ -111,6 +111,9 @@ describe('integrations() refuses its config before answering', () => {
     ['Mattermost with an empty host', { entries: [mattermost], oauth: { mattermost: { client: CLIENT, values: { host: '' } } } }, 'oauth_value_missing: mattermost host'],
     // A required field pinned empty would land connect_field_required on every person: the app's mistake, thrown here.
     ['Shopify with an empty shop', { entries: [shopify], oauth: { shopify: { client: CLIENT, values: { shop: '' } } } }, 'oauth_value_missing: shopify shop'],
+    // A pin of spaces alone is as empty to the engine, which reads a blank value as none.
+    ['Shopify with a blank shop', { entries: [shopify], oauth: { shopify: { client: CLIENT, values: { shop: '   ' } } } }, 'oauth_value_missing: shopify shop'],
+    ['Mattermost with a blank host', { entries: [mattermost], oauth: { mattermost: { client: CLIENT, values: { host: ' ' } } } }, 'oauth_value_missing: mattermost host'],
   ];
   for (const [name, change, code] of cases) {
     test(name, () => {
@@ -964,14 +967,16 @@ describe('the OAuth 2 start and callback', () => {
     });
   }
 
-  test('an empty pin is still a pin: the field is not listed, a posted one is value_undeclared, and the start takes the default', async () => {
-    const t = oauthApp([typeform], { oauth: { typeform: { client: CLIENT, values: { apiHost: '' } } } }, kitValues(typeform));
-    expect(((await (await t.send('GET', '/providers')).json()) as { fields: unknown[] }[]).map(listed => listed.fields)).toEqual([[]]);
-    expect(landing(await t.send('POST', '/connect/typeform', { body: 'apiHost=api.eu.typeform.com', type: FORM })))
-      .toEqual([303, `${ORIGIN}/settings?error=value_undeclared&provider=typeform`, null]);
-    expect([t.added.length, t.calls.length]).toEqual([0, 0]);
-    expect(new URL((await t.send('POST', '/connect/typeform')).headers.get('location') ?? '').host).toBe('api.typeform.com');
-  });
+  for (const pin of ['', ' ']) {
+    test(`a pin of ${JSON.stringify(pin)} is still a pin: the field is not listed, a posted one is value_undeclared, and the start takes the default`, async () => {
+      const t = oauthApp([typeform], { oauth: { typeform: { client: CLIENT, values: { apiHost: pin } } } }, kitValues(typeform));
+      expect(((await (await t.send('GET', '/providers')).json()) as { fields: unknown[] }[]).map(listed => listed.fields)).toEqual([[]]);
+      expect(landing(await t.send('POST', '/connect/typeform', { body: 'apiHost=api.eu.typeform.com', type: FORM })))
+        .toEqual([303, `${ORIGIN}/settings?error=value_undeclared&provider=typeform`, null]);
+      expect([t.added.length, t.calls.length]).toEqual([0, 0]);
+      expect(new URL((await t.send('POST', '/connect/typeform')).headers.get('location') ?? '').host).toBe('api.typeform.com');
+    });
+  }
 
   test('a host with no pattern starts on its default; a pinned choice starts on its own paired host', async () => {
     const own = await oauthApp([gitlab], {}, kitValues(gitlab)).send('POST', '/connect/gitlab');

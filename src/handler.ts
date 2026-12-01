@@ -5,7 +5,7 @@ import { accessToken, lockFrom, readSecret, type Keys } from './credentials.js';
 import { ProviderHttpError, SecretUnavailable } from './errors.js';
 import { readCappedBody } from './http-response.js';
 import { refreshGrant, revokeGrant, tokenSource, type Grant, type OAuthClient } from './oauth.js';
-import { plainFields } from './rules.js';
+import { plainFields, plainValue } from './rules.js';
 import { createVault, type ConnectionStore, type KeySource, type Sealed } from './vault.js';
 import { challengeAnswer, deliveryId, eventIds, verifyWebhook, type WebhookRequest } from './webhooks.js';
 
@@ -126,10 +126,10 @@ export function integrations(config: IntegrationsConfig): Integrations {
   for (const entry of entries) {
     if (byId.has(entry.id)) throw new TypeError(`entry_duplicate: ${entry.id}`);
     if (entry.auth[0].kind === 'oauth2' && !Object.hasOwn(oauth, entry.id)) throw new TypeError(`oauth_client_missing: ${entry.id}`);
-    // A required field with no default that the config pins empty could never be filled; nor could a host typed whole, the
-    // app's alone, that it leaves unset.
+    // A required field with no default that the config pins empty (or to spaces alone, which the engine reads as none) could
+    // never be filled; nor could a host typed whole, the app's alone, that it leaves unset.
     const missing = entry.auth[0].kind === 'oauth2' ? plainFields(entry).find(field => field.default === undefined && !field.optional
-      && (Object.hasOwn(pinned(entry.id), field.name) ? !pinned(entry.id)[field.name] : entry.http.host === '*')) : undefined;
+      && (Object.hasOwn(pinned(entry.id), field.name) ? plainValue(pinned(entry.id), field.name) === undefined : entry.http.host === '*')) : undefined;
     if (missing) throw new TypeError(`oauth_value_missing: ${entry.id} ${missing.name}`);
     byId.set(entry.id, entry);
   }
