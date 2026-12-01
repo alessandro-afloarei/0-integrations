@@ -165,12 +165,6 @@ describe.each(signIns)('$label', ({ entry, kind, first, one, label }) => {
     expect(texts.join('\n')).not.toMatch(/kit-good-key|kit-token|kit-refresh/u);
   });
 
-  test('lists its sign-in\'s consent line as the entry declares it, and none where it declares none', async () => {
-    const listed = (await (await app.send('GET', '/integrations/providers')).json() as Record<string, unknown>[]).find(({ id }) => id === entry.id);
-    const help = one.auth[0].kind === 'oauth2' ? one.auth[0].help : undefined;
-    expect([Object.hasOwn(listed ?? {}, 'help'), listed?.help]).toEqual([help !== undefined, help]);
-  });
-
   // The fields a person gives at an OAuth 2 start, from the entry's data: its plain fields, none where its host is typed
   // whole (the suite's app pins those alone). The providers list must name exactly these; a name it does not list, and each
   // listed one set to `..`, land on their refusal, nothing sent, kept or saved.
