@@ -147,7 +147,7 @@ export function ConnectionList({ state, className }: { state: Pick<Integrations,
   className?: string }): ReactElement {
   const own = useRef<Focusable>(null);
   const shown = state.status !== 'ready' ? state.status : state.connections.length > 0 ? 'idle' : state.error === undefined ? 'empty' : 'failed';
-  const line = { loading: 'label:loading', failed: state.error ?? 'unknown', empty: 'label:no_connections' };
+  const line = { loading: 'label:loading', empty: 'label:no_connections' };
   // Each row by its provider's name, then its account's; rows that would still read the same add their place among them.
   const names = state.connections.map(({ provider, account }) =>
     [state.providers.find(({ id }) => id === provider)?.name ?? provider, ...account === null ? [] : [account.name]].join(' · '));
@@ -158,8 +158,9 @@ export function ConnectionList({ state, className }: { state: Pick<Integrations,
       {shown === 'idle'
         ? <ul>{state.connections.map((connection, index) => <Connection key={connection.id} state={state} connection={connection}
           name={placed[index] ?? connection.provider} onGone={() => own.current?.focus()} />)}</ul>
-        : <p role={shown === 'failed' ? 'alert' : 'status'}>{say(state.words, line[shown])}</p>}
-      {shown === 'idle' && state.error !== undefined && <p role="alert">{say(state.words, state.error)}</p>}
+        : shown !== 'failed' && <p role="status">{say(state.words, line[shown])}</p>}
+      {/* The failure's one line, kept in its place as the rows come and go, so it is not announced again. */}
+      {(shown === 'failed' || state.error !== undefined) && <p role="alert">{say(state.words, state.error ?? 'unknown')}</p>}
     </div>
   );
 }

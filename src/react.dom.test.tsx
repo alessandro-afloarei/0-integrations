@@ -436,6 +436,20 @@ describe('disconnect', () => {
     expect(text(find('[role="alert"]', list))).toBe(wordsFor('unavailable'));
   });
 
+  test('a failure line still shown when the last row is disconnected stays the same line, so it is not announced again', async () => {
+    await mount();
+    await typeAndConnect();
+    await take('POST', '/connect/kit').answer(201, { connection: 'c2', account: beta.account });
+    await take('GET', '/providers').answer(200, [key, oauth]);
+    await take('GET', '/connections').fail();
+    const alert = listAlert();
+    await press(buttonNamed('Disconnect Kit · Beta'));
+    await press(buttonNamed('Disconnect Kit · Beta'));
+    await take('DELETE', '/connections/c2').answer(204);
+    expect([rowNames(), all('[data-slot="connections"] [role="alert"]').length, alert && text(alert)]).toEqual([[], 1, wordsFor('network_failed')]);
+    expect(listAlert()).toBe(alert);
+  });
+
   test('disconnecting the last connection leaves focus on the list, which then says nothing is connected', async () => {
     await mount([acme]);
     await press(buttonNamed('Disconnect Kit · Acme'));
