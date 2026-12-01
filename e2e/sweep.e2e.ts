@@ -5,8 +5,10 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, describe, expect, test, vi } from 'vitest';
 import { defineProvider, signInWith, type Entry, type Operation } from '0-integrations/catalogue';
+import { lockFrom } from '0-integrations/credentials';
 import { tokenSource } from '0-integrations/oauth';
 import { disconnect, listConnections } from '0-integrations/screen';
+import { sync } from '0-integrations/sync';
 import { fakeDelivery, fakeProvider, kitValues, type RecordedCall } from '0-integrations/testing';
 import { createVault } from '0-integrations/vault';
 import { answerLike, callBack, connectOAuth, GOOD_KEY, keyConnect, KIT_APP_KEY, KIT_FILE, literalPaths, NOT_RUN, openApp, outcome, postStart, sampleArgs, sampled,
@@ -35,6 +37,8 @@ const reloaded = new Map([...load(), JSON.parse(JSON.stringify(signedKit)) as En
 type SignIn = { entry: Entry; kind: Entry['auth'][number]['kind']; first: boolean; one: Entry; label: string };
 const signIns = catalogue.flatMap(entry => entry.auth.map(({ kind }, at): SignIn => ({ entry, kind, first: at === 0,
   one: signInWith(entry, kind), label: entry.auth.length > 1 ? `${entry.id} (${kind})` : entry.id })));
+/** Whether the sweep has seen a second `sync` of a key refused while the first holds it: once is enough. */
+let busyChecked = false;
 const refreshes = (call: RecordedCall) => /grant_type\W{0,3}refresh_token/u.test(call.body);
 /** A request for a credential, not of an operation: a refresh grant, or a token sign-in's request at its token URL. */
 const forCredential = (one: Entry, values: Readonly<Record<string, string>>) => {
@@ -274,28 +278,48 @@ describe.each(signIns)('$label', ({ entry, kind, first, one, label }) => {
     });
   }
 
-  // Each paged operation read through `walk` as a run whose budget ends after one page, its `next` stored as JSON; then
-  // read on from the value stored, as the next run does, on the entry loaded again: every record once, the first page
-  // never asked for again.
+  // Each paged operation read through `sync` in two runs on the app's own keys, as a job reads it: the first's deadline
+  // passes while its first page is handled, so it stops with that page's `next`, stored as JSON; the second, on the entry
+  // loaded again, reads on from the value stored to the end: every record once, the first page never asked for again.
+  // Once in the sweep, a run of the same key while the first holds it is 'busy' and reads nothing.
   for (const [id, op] of operations.filter(([, op]) => op.paging !== undefined)) {
-    test(`walks ${id} one page, then resumes it from the value stored, never from the start again`, async () => {
+    test(`syncs ${id} in two runs, the second from the value the first stored, never from the start again`, async () => {
       const again = reloaded.get(entry.id);
       expect(again).not.toBe(entry);
+      const lock = lockFrom(app.keys);
+      const key = `${connection}:${id}`;
       const pages: { records: unknown[]; next: unknown }[] = [];
-      const read = async (on: Entry, from: unknown, budget: number) => {
+      const own = (before: number) => world.seen.slice(before).filter(asked => !credential(asked) && sentFor(op)(asked) && origins.has(new URL(asked.url).origin)).length;
+      const run = async (on: Entry, from: unknown, until: number, handled: () => Promise<void> = () => Promise.resolve()) => {
         const api = await app.jobs.open(on, connection, app.owner);
+        if (api === null) throw new Error('the connection is gone');
         const before = world.seen.length;
-        for await (const page of api?.walk(id, sampleArgs(op) as Record<string, never>, { from: from as null }) ?? []) {
-          pages.push(JSON.parse(JSON.stringify(page)) as { records: unknown[]; next: unknown });
-          if (pages.length >= budget) break;
+        try {
+          const result = await sync({ client: api, operation: id, args: sampleArgs(op), from: from as null, lock, key, until, onPage: async page => {
+            pages.push(JSON.parse(JSON.stringify(page)) as { records: unknown[]; next: unknown });
+            await handled();
+          } });
+          return [result, own(before)];
+        } finally {
+          vi.useRealTimers();
         }
-        return world.seen.slice(before).filter(asked => !credential(asked) && sentFor(op)(asked) && origins.has(new URL(asked.url).origin)).length;
       };
-      const first = await read(one, null, 1);
-      const rest = await read(signInWith(again ?? entry, kind), pages[0]?.next, Infinity);
+      const until = Date.now() + 60_000;
+      const first = await run(one, null, until, async () => {
+        if (!busyChecked) {
+          busyChecked = true;
+          const other = await app.jobs.open(one, connection, app.owner);
+          const before = world.seen.length;
+          const second = other && await sync({ client: other, operation: id, args: sampleArgs(op), from: null, lock, key, until, onPage: () => Promise.resolve() });
+          expect([second, own(before)]).toEqual(['busy', 0]);
+        }
+        vi.useFakeTimers({ toFake: ['Date'] });
+        vi.setSystemTime(until); // the deadline passes while the first page is handled
+      });
+      const rest = await run(signInWith(again ?? entry, kind), pages[0]?.next, Date.now() + 600_000);
       expect(pages.map(page => page.next === null)).toEqual(pages.map((_page, at) => at === pages.length - 1));
       expect(pages.flatMap(page => page.records)).toEqual(answerLike(op));
-      expect([first, rest, pages.length]).toEqual([1, (called.get(id) ?? Number.NaN) - 1, called.get(id)]);
+      expect([first, rest, pages.length]).toEqual([[{ next: pages[0]?.next, done: false }, 1], [{ next: null, done: true }, (called.get(id) ?? Number.NaN) - 1], called.get(id)]);
     });
   }
 
