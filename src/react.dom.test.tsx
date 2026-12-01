@@ -271,6 +271,21 @@ describe('the lists', () => {
     expect(all('[data-slot="connection"]').map(row => text(row).split('Disconnect')[0])).toEqual(['Kit · Acme', 'Kit · Beta']);
   });
 
+  test.each([['a connection', [acme], ['Kit · Acme']], ['none', [], []]] as const)(
+    'with %s listed, a connect whose lists cannot be read again keeps the screen: the forms, the rows, the message and its focus, and says why',
+    async (_case, listed, rows) => {
+      await mount(listed);
+      await typeAndConnect();
+      await take('POST', '/connect/kit').answer(201, { connection: 'c2', account: beta.account });
+      await take('GET', '/providers').answer(200, [key, oauth]);
+      await take('GET', '/connections').fail();
+      const message = find('[data-slot="form-message"]', formOf(key));
+      expect([all('[data-slot="provider-form"]').length, text(message), focused()]).toEqual([2, 'Kit is connected.', message]);
+      expect(all('[data-slot="connection"]').map(row => text(row).split('Disconnect')[0])).toEqual(rows);
+      expect(text(find('[data-slot="connections"] [role="alert"]'))).toBe(wordsFor('network_failed'));
+      expect(text(container)).not.toContain(wordsFor('label:no_connections'));
+    });
+
   test('lists that answer once the screen is gone change nothing and raise no warning', async () => {
     await render(<Connect base={BASE} />);
     await settle(() => { root.unmount(); });
@@ -363,6 +378,19 @@ describe('disconnect', () => {
     expect([focused(), list.getAttribute('tabindex')]).toEqual([list, '-1']);
     await answerLists([key, oauth], [beta]);
     expect(focused()).toBe(list);
+  });
+
+  test('a disconnect whose lists cannot be read again keeps the other rows and the forms, focus on the list, and says why', async () => {
+    await mount([acme, beta]);
+    await press(buttonNamed('Disconnect Kit · Acme'));
+    await press(buttonNamed('Disconnect Kit · Acme'));
+    await take('DELETE', '/connections/c1').answer(204);
+    await take('GET', '/providers').answer(503, { error: 'unavailable' });
+    await take('GET', '/connections').answer(200, [beta]);
+    const list = find('[data-slot="connections"]');
+    expect(all('[data-slot="connection"]').map(row => text(row).split('Disconnect')[0])).toEqual(['Kit · Beta']);
+    expect([all('[data-slot="provider-form"]').length, focused()]).toEqual([2, list]);
+    expect(text(find('[role="alert"]', list))).toBe(wordsFor('unavailable'));
   });
 
   test('disconnecting the last connection leaves focus on the list, which then says nothing is connected', async () => {

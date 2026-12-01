@@ -38,7 +38,8 @@ export function useIntegrations(base: string, { words = {} }: { words?: Words } 
     if (mounted.current !== own || read !== own.reads) return;
     if ('error' in providers || 'error' in connections) {
       const { error } = 'error' in providers ? providers : connections as Refused;
-      setLists(previous => ({ ...previous, status: 'failed', error }));
+      // Read before, the lists stay as shown and say why they could not be read again: the screen is never blanked.
+      setLists(previous => ({ ...previous, status: previous.status === 'ready' ? 'ready' : 'failed', error }));
     } else setLists({ status: 'ready', providers, connections });
   }, [base]);
   useEffect(() => {
@@ -141,7 +142,7 @@ export function ProviderForm({ state, provider, className }: { state: Pick<Integ
 export function ConnectionList({ state, className }: { state: Pick<Integrations, 'status' | 'error' | 'words' | 'providers' | 'connections' | 'disconnect'>;
   className?: string }): ReactElement {
   const own = useRef<Focusable>(null);
-  const shown = state.status !== 'ready' ? state.status : state.connections.length === 0 ? 'empty' : 'idle';
+  const shown = state.status !== 'ready' ? state.status : state.connections.length > 0 ? 'idle' : state.error === undefined ? 'empty' : 'failed';
   const line = { loading: 'label:loading', failed: state.error ?? 'unknown', empty: 'label:no_connections' };
   // Each row by its provider's name, then its account's; rows that would still read the same add their place among them.
   const names = state.connections.map(({ provider, account }) =>
@@ -154,6 +155,7 @@ export function ConnectionList({ state, className }: { state: Pick<Integrations,
         ? <ul>{state.connections.map((connection, index) => <Connection key={connection.id} state={state} connection={connection}
           name={placed[index] ?? connection.provider} onGone={() => own.current?.focus()} />)}</ul>
         : <p role={shown === 'failed' ? 'alert' : 'status'}>{say(state.words, line[shown])}</p>}
+      {shown === 'idle' && state.error !== undefined && <p role="alert">{say(state.words, state.error)}</p>}
     </div>
   );
 }
