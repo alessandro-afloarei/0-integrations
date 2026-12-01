@@ -74,6 +74,16 @@ describe('fakeProvider', () => {
     await expect(pages(api.paginate('list', '/items', { query: { filters: 'x' } }))).rejects.toMatchObject({ code: 'request_failed' });
   });
 
+  test('a first-page name is read as the exact key it is: a dotted one is never found in a nested object a later page keeps', async () => {
+    const entry = defineProvider({ id: 'dotted', name: 'Dotted', auth: [{ kind: 'key' }], http: { baseUrl: 'https://api.dotted.test' },
+      paging: { posted: { kind: 'cursor', next: 'next', send: { body: 'cursor' } } },
+      operations: { 'items.search': { method: 'POST', kind: 'read', path: '/search', paging: 'posted', params: { 'filter.type': { in: 'body', type: 'string', firstPage: true } } } } });
+    const { fetch } = fakeFetch(fakeProvider(entry, { key: 'k' }));
+    const post = async (body: object) => (await fetch('https://api.dotted.test/search', { method: 'POST',
+      headers: { authorization: 'Bearer k', 'content-type': 'application/json' }, body: JSON.stringify(body) })).status;
+    expect([await post({ filter: { type: 'x' }, cursor: 'kit-cursor' }), await post({ 'filter.type': 'x', cursor: 'kit-cursor' })]).toEqual([200, 400]);
+  });
+
   test('a request declared `json` is answered only with a JSON object body, whatever its type names, else 400 (a form, none, a list, `null`): identify, an operation, one sharing identify\'s path, a revoke', async () => {
     const entry = defineProvider({ id: 'bodied', name: 'Bodied', auth: [{ kind: 'key' }], http: { baseUrl: 'https://api.bodied.test' },
       identify: { request: { method: 'POST', path: '/me', json: true }, id: 'id' }, revoke: { request: { method: 'POST', path: '/logout', json: true } },

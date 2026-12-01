@@ -310,7 +310,7 @@ export function fakeProvider<const E extends Entry>(entry: E, data: { key: strin
     const sent = send === undefined ? undefined : 'query' in send ? call.query[send.query] : readPath(call.body, 'body' in send ? send.body : `variables.${send.variables}`);
     // A first-page parameter beside a next value (the shape's `first` is none) is refused, as its provider refuses one.
     if (sent !== undefined && textOf(sent) !== String(shape.first) && Object.entries(op.params ?? {})
-      .some(([name, param]) => param.firstPage && readPath(param.in === 'query' ? call.query : call.body, name) !== undefined)) return Response.json({ error: 'invalid_request' }, { status: 400 });
+      .some(([name, param]) => param.firstPage && Object.hasOwn(Object(param.in === 'query' ? call.query : call.body) as object, name))) return Response.json({ error: 'invalid_request' }, { status: 400 });
     const next = new URL(call.url);
     const quiet = op.noContent !== undefined;
     const listed = shape.kind === 'page' || shape.kind === 'offset' || shape.kind === 'last';
