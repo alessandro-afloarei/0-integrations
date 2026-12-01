@@ -321,7 +321,7 @@ Generated from `src/catalogue/` by `pnpm providers`: do not edit. 362 providers:
 | [Teamleader Focus](https://developer.focus.teamleader.eu/docs/authentication) | crm | OAuth 2 | contacts.list, contacts.get, contacts.create, contacts.update, companies.list, deals.list | — | declared |
 | [Teamtailor](https://docs.teamtailor.com/) | hr | key | jobs.list, jobs.get, candidates.list, candidates.get, jobApplications.list, stages.list, users.list | — | declared |
 | [Thena](https://docs.thena.ai/api-reference/introduction) | support | key | tickets.list, tickets.get, tickets.create, tickets.update, comments.list, comments.create, contacts.search | — | declared |
-| [Thinkific](https://support.thinkific.dev/hc/en-us/articles/38357676036887-Authorization-using-API-Access-Token) | hr | key | users.list, users.get, groups.list, courses.list, courses.get, enrollments.list | hmac | declared |
+| [Thinkific](https://support.thinkific.dev/hc/en-us/articles/38357676036887-Authorization-using-API-Access-Token) | hr | OAuth 2, key | users.list, users.get, groups.list, courses.list, courses.get, enrollments.list | hmac | declared |
 | [360Learning](https://360learning.readme.io/docs/authentication.md) | hr | token | users.list, users.get, groups.list, courses.list, courses.get, paths.list, enrollments.list | standard | declared |
 | [TidyCal](https://tidycal.com/developer/docs) | calendar | key | bookingTypes.list, bookings.list, bookings.get, bookings.create | hmac | declared |
 | [Tiendanube](https://nuvemshop.dev/en-US/api/authentication) | ecommerce | OAuth 2 | products.list, products.get, orders.list, orders.get, customers.list, customers.get | hmac | declared |
