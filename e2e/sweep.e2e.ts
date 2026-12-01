@@ -181,8 +181,10 @@ describe.each(signIns)('$label', ({ entry, kind, first, one, label }) => {
       for (const field of given) {
         const changed = new URLSearchParams(form);
         changed.set(field.name, '..');
-        expect([field.name, await landed(changed)])
-          .toEqual([field.name, `${app.url}/done?error=${field.choices === undefined ? 'base_value_invalid' : 'connect_field_invalid'}&provider=${entry.id}`]);
+        // A choice refused is a refusal of the field, which the landing names after the entry.
+        const refused = field.choices === undefined ? 'base_value_invalid' : 'connect_field_invalid';
+        const named = field.choices === undefined ? '' : `&field=${field.name}`;
+        expect([field.name, await landed(changed)]).toEqual([field.name, `${app.url}/done?error=${refused}&provider=${entry.id}${named}`]);
       }
       expect(await counts()).toEqual(before);
     });
