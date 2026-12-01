@@ -395,6 +395,18 @@ describe('fakeProvider', () => {
         ['https://download.kit.test/v1/files/f1?kit-download=0', undefined]]);
     });
 
+  test.each([['at a path it never issued', '/files/f2', {}, 404, 'not_found'], ['carrying a cookie', '/files/f1', { cookie: 's=1' }, 400, 'credential_sent'],
+    ['carrying an authorization header', '/files/f1', { authorization: 'Bearer other' }, 400, 'credential_sent']] as const)(
+    "the second origin answers a download's hop %s with an error, never the bytes", async (_what, path, headers, status, error) => {
+      const linked = defineProvider({ id: 'linked', name: 'Linked', fields: [{ name: 'apiKey', title: 'API key', secret: true }], auth: [{ kind: 'key', send: { header: 'x-api-key' } }],
+        http: { baseUrl: 'https://api.linked.test/v1' },
+        operations: { 'files.download': { path: '/files/{id}', result: 'bytes', link: true, params: { id: { in: 'path', type: 'string', required: true } } } } });
+      const { fetch } = fakeFetch(fakeProvider(linked, { key: 'kit-key' }));
+      const issued = String(await (await fetch('https://api.linked.test/v1/files/f1', { headers: { 'x-api-key': 'kit-key' } })).json());
+      const answer = await fetch(issued.replace('/files/f1', path), { headers });
+      expect([issued, answer.status, await answer.json()]).toEqual(['https://download.kit.test/v1/files/f1?kit-download=0', status, { error }]);
+    });
+
   test("a linked download's dotted `link` is answered as the nested objects it names, so a path that is wrong for that shape is `link_missing`", async () => {
     const linkedAt = (link: string) => defineProvider({ id: 'linked', name: 'Linked', fields: [{ name: 'apiKey', title: 'API key', secret: true }], auth: [{ kind: 'key' }],
       http: { baseUrl: 'https://api.linked.test/v1' },
