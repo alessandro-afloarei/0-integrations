@@ -141,14 +141,17 @@ const elements = (html: string) => [...html.matchAll(/<([a-z]+)((?:\s+[^\s=>/]+(
   .map(([, tag = '', attrs = '', text = '']) => ({ tag, text: unescaped(text),
     attrs: new Map([...attrs.matchAll(/([^\s=]+)(?:="([^"]*)")?/gu)].map(([, name = '', value = '']) => [name.toLowerCase(), unescaped(value)])) }));
 /** An OAuth 2 start's form as the connect screen's own `ProviderForm` draws it from the providers list, read back from its
- * markup: a POST to the connect path, each named control as a browser sends it, a text field typed with the kit's value,
- * a select left on the option it shows (the one marked selected, else its first), which must be the kit's. A secret field
- * is never one of a start's, and a button sends its name only when it has one. */
+ * markup: a POST to the connect path, each named control inside the form as a browser sends it, a text field typed with
+ * the kit's value, a select left on the option it shows (the one marked selected, else its first), whose `value` must be
+ * the kit's. A secret field is never one of a start's, and a button sends its name only when it has one. */
 export async function startForm(app: App, entry: Entry): Promise<URLSearchParams> {
   const values = kitValues(entry);
   const html = renderToStaticMarkup(createElement(ProviderForm, { provider: await listedRow(app, entry),
     state: { base: '/integrations', words: {}, landed: null, connect: (provider, data) => connectKey(app.base, provider, data, app.page) } }));
-  const all = elements(html);
+  // Only what is inside the one form is posted: a control drawn outside it is none of the browser's POST.
+  const forms = [...html.matchAll(/<form[\s>][\s\S]*?<\/form>/gu)].map(([inside]) => inside);
+  expect(forms).toHaveLength(1);
+  const all = elements(forms[0] ?? '');
   const form = all.filter(({ tag }) => tag === 'form').map(({ attrs }) => [attrs.get('method'), attrs.get('action')]);
   expect(form).toEqual([['post', connectPath('/integrations', entry)]]);
   return new URLSearchParams(all.flatMap(({ tag, attrs }, at): [string, string][] => {
@@ -161,7 +164,7 @@ export async function startForm(app: App, entry: Entry): Promise<URLSearchParams
     // Its options are the elements right after it, up to the first that is none.
     const end = all.findIndex((next, index) => index > at && next.tag !== 'option');
     const options = all.slice(at + 1, end === -1 ? undefined : end);
-    const shown = (options.find(option => option.attrs.has('selected')) ?? options[0])?.text;
+    const shown = (options.find(option => option.attrs.has('selected')) ?? options[0])?.attrs.get('value');
     expect([name, shown]).toEqual([name, values[name]]);
     return [[name, shown ?? '']];
   }));
