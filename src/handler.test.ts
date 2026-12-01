@@ -135,9 +135,9 @@ describe('the key connect', () => {
     const bad = await connectKey(t.send, 'kit-key-two');
     expect([bad.status, await bad.json()]).toEqual([401, { error: 'rejected' }]);
     const missing = await t.send('POST', '/connect/linear', { body: { secret: {} } });
-    expect([missing.status, await missing.json()]).toEqual([400, { error: 'connect_field_required: apiKey' }]);
+    expect([missing.status, await missing.json()]).toEqual([400, { error: 'connect_field_required' }]);
     const odd = await t.send('POST', '/connect/linear', { body: { secret: null, values: 'x' } });
-    expect([odd.status, await odd.json()]).toEqual([400, { error: 'connect_field_required: apiKey' }]);
+    expect([odd.status, await odd.json()]).toEqual([400, { error: 'connect_field_required' }]);
     expect(await t.store.connections.list(ALICE.tenantId, ALICE.ownerId)).toEqual([]);
   });
 
@@ -530,7 +530,7 @@ describe('the OAuth 2 start and callback', () => {
     const t = oauthApp([gitlab], { oauth: { gitlab: { client: CLIENT, values: { host: 'Not A Host' } } } }, { host: 'kit.gitlab.test' });
     const answers = [await t.send('POST', '/connect/gitlab', { origin: null }), await t.send('POST', '/connect/gitlab', { owner: null }), await t.send('POST', '/connect/gitlab')];
     expect(await Promise.all(answers.map(async answer => [answer.status, await answer.json()])))
-      .toEqual([[403, { error: 'origin_refused' }], [401, { error: 'unauthenticated' }], [400, { error: 'base_value_invalid: gitlab {host}' }]]);
+      .toEqual([[403, { error: 'origin_refused' }], [401, { error: 'unauthenticated' }], [400, { error: 'base_value_invalid' }]]);
     expect([t.added.length, t.calls.length]).toEqual([0, 0]);
   });
 
@@ -1151,9 +1151,14 @@ describe('errorResponse', () => {
     expect(limited.headers.get('retry-after')).toBe('2');
   });
 
-  test('a library TypeError answers its code; any other error is thrown to the app', async () => {
+  test('a library TypeError answers its code alone, never its detail; any other error is thrown to the app', async () => {
     const refused = errorResponse(new TypeError('base_value_invalid: gitlab {host}'));
-    expect([refused.status, await refused.json()]).toEqual([400, { error: 'base_value_invalid: gitlab {host}' }]);
+    expect([refused.status, await refused.json()]).toEqual([400, { error: 'base_value_invalid' }]);
+    const bare = errorResponse(new TypeError('connect_field_required'));
+    expect([bare.status, await bare.json()]).toEqual([400, { error: 'connect_field_required' }]);
+    // A store's own code-shaped TypeError, handed in by an app's route: its word at most, none of its text.
+    const store = await errorResponse(new TypeError('store: row 7 secret')).text();
+    expect([store, store.includes('row'), store.includes('secret')]).toEqual(['{"error":"store"}', false, false]);
     for (const error of [new Error('store down'), new TypeError("Cannot read properties of undefined (reading 'kit-secret')"), 'text']) {
       expect(() => errorResponse(error)).toThrow();
     }

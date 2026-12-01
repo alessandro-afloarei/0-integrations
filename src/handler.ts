@@ -63,16 +63,17 @@ const base64url = (bytes: Uint8Array) => btoa(String.fromCharCode(...bytes)).rep
 /** An entry whose provider posts its callback as a form, which a `SameSite=Lax` cookie does not reach. */
 const formPost = ({ auth: [auth] }: Entry) => auth.kind === 'oauth2' && auth.authorizeParams?.response_mode === 'form_post';
 
-/** An error as its status and its code alone, never a provider body or a secret: a provider error by its code, the
- * library's `TypeError` by its message (a code); any other error is thrown, for the app's own error handling. */
+/** A library refusal as its status and its code alone, never its detail, a provider body or another error's text: a
+ * provider error by its code, the library's `TypeError` by the code its message begins with; any other error is thrown,
+ * for the app's own error handling. Meant for the catch around one library call. */
 export function errorResponse(error: unknown): Response {
   if (error instanceof ProviderHttpError) {
     const status = ({ rejected: 401, rate_limited: 429, not_found: 404 } as Record<string, number>)[error.code] ?? 502;
     return answer(status, { error: error.code }, error.code === 'rate_limited' && error.retryAfterMs !== null
       ? { 'retry-after': String(Math.ceil(error.retryAfterMs / 1000)) } : {});
   }
-  // The library's codes alone: a runtime's own TypeError (a store's bug) is the app's to see, not a 400.
-  if (error instanceof TypeError && /^[a-z][a-z0-9_]*(?::|$)/u.test(error.message)) return answer(400, { error: error.message });
+  // The code alone, its detail never: a runtime's own TypeError (a store's bug) is the app's to see, not a 400.
+  if (error instanceof TypeError && /^[a-z][a-z0-9_]*(?::|$)/u.test(error.message)) return answer(400, { error: error.message.split(':')[0] });
   throw error;
 }
 

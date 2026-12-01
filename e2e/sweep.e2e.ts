@@ -197,7 +197,7 @@ describe.each(signIns)('$label', ({ entry, kind, first, one, label }) => {
           const before = own.seen.length;
           const refused = await connect(`kit-${typed}:${port}`);
           try {
-            expect([refused.done.status, await refused.done.json(), own.seen.length - before]).toEqual([400, { error: `base_value_invalid: ${entry.id} {${typed}}` }, 0]);
+            expect([refused.done.status, await refused.done.json(), own.seen.length - before]).toEqual([400, { error: 'base_value_invalid' }, 0]);
           } finally { await refused.other.close(); }
         }
       } finally { await own.close(); }
@@ -251,7 +251,7 @@ describe.each(signIns)('$label', ({ entry, kind, first, one, label }) => {
           into[last] = typeof into[last] === 'boolean' ? !into[last] : 'kit-changed';
           const before = world.seen.length;
           const response = await call(id, { ...sampleArgs(op), ...holder });
-          expect([response.status, await response.json(), world.seen.length - before]).toEqual([400, { error: `param_invalid: ${name}` }, 0]);
+          expect([response.status, await response.json(), world.seen.length - before]).toEqual([400, { error: 'param_invalid' }, 0]);
         });
       }
     }
@@ -275,7 +275,7 @@ describe.each(signIns)('$label', ({ entry, kind, first, one, label }) => {
     test(`refuses a connect with its host value ${name} given a capital, sending nothing`, async () => {
       const before = world.seen.length;
       const response = await connectKey(app, { ...values, [name]: `Kit-${name}` });
-      expect([response.status, await response.json(), world.seen.length - before]).toEqual([400, { error: `base_value_invalid: ${entry.id} {${name}}` }, 0]);
+      expect([response.status, await response.json(), world.seen.length - before]).toEqual([400, { error: 'base_value_invalid' }, 0]);
     });
   }
 
