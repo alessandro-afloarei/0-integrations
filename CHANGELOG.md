@@ -78,7 +78,8 @@ Nothing here is released yet.
   calls do not use. When built, it checks the entry and the names of the values, and throws what those checks refuse (a
   value it does not declare, hosts that split, an entry it refuses) synchronously, as `client()` does: build the source
   where the app catches a throw. What a value holds (a typed host's port, a blank value) is checked at the first request,
-  which rejects (`base_value_invalid` for a host), as a call on the base does.
+  which rejects (`base_value_invalid` for a host), as a call on the base does; a value that chooses a region's hosts
+  is checked when built (`base_host_refused` unless it is one of the field's choices).
 - New: a signed entry may declare a download (`result: 'bytes'`); DigitalOcean Spaces, Amazon S3, Backblaze B2,
   Scaleway Object Storage and Tigris download an object (`objects.download`, GetObject). A missing object is
   `not_found`.
