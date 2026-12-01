@@ -66,8 +66,9 @@ Beside the codes, the parts draw the [`screen`](screen.md#words) table's labels:
 
 `useIntegrations(base, { words })` is the state `<Connect>` draws: `status`, `error` when it failed, `providers`,
 `connections`, `landed` (the landing read from the page's URL, which is then cleaned of the handler's parameters), and
-`connect` and `disconnect`, each reading the lists again once done. The parts take it as `state`; `ConnectionList` says
-itself when the lists load or failed:
+`connect` and `disconnect`, each reading the lists again once done; a disconnect that succeeds takes its connection
+off `connections` at once, before that read answers, and its row is done removing whatever list you then pass. The
+parts take it as `state`; `ConnectionList` says itself when the lists load or failed:
 
 ```tsx
 'use client';

@@ -60,7 +60,10 @@ export function useIntegrations(base: string, { words = {} }: { words?: Words } 
     },
     async disconnect(id: string) {
       const done = await removeConnection(base, id);
-      if (!('error' in done) || done.error === 'connection_unknown') void refresh();
+      if ('error' in done && done.error !== 'connection_unknown') return done;
+      // Gone: off the list at once, whether the read that follows answers or not.
+      setLists(previous => ({ ...previous, connections: previous.connections.filter(connection => connection.id !== id) }));
+      void refresh();
       return done;
     } };
 }
@@ -160,8 +163,8 @@ function Connection({ state, connection, onGone }: { state: Pick<Integrations, '
   const remove = async () => {
     setStep('removing');
     const done = await answered(() => state.disconnect(connection.id));
-    // Gone, the row leaves once the lists are read again: focus waits on the list. Refused, the row's action comes back.
-    if (!('error' in done) || done.error === 'connection_unknown') onGone();
+    // Gone, the row is done removing whatever its list says, and focus goes to the list. Refused, its action comes back.
+    if (!('error' in done) || done.error === 'connection_unknown') { setStep('idle'); onGone(); }
     else { setError(done.error); setStep('cancelled'); }
   };
   return (
