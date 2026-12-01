@@ -1,5 +1,5 @@
 // What the sweep cannot show about the handler and the reference app over real sockets: their guards, each connect bound
-// to one browser and one person, each connection to its owner, a failed delivery sent again, a token entry's renewal,
+// to one browser and one person, each connection to its owner, a failed delivery sent again, a token entry's one token,
 // three refreshes at once, and the bridge. No answer of any case, and no value it keeps, holds a secret.
 import { request as send, type ServerResponse } from 'node:http';
 import { gzipSync } from 'node:zlib';
@@ -93,17 +93,17 @@ test("a state is one browser's and used once: another browser's cookie spends it
 test("a form-post callback (ShipBob): the start's cookie crosses sites, the posted form connects, and without the cookie it is a mismatch, nothing sent", async () => {
   world.serve(fakeProvider(shipbob, { key: GOOD_KEY, values: kitValues(shipbob) }));
   const app = await open([shipbob]);
-  const post = async (cookie: string | null) => {
+  const post = async (withCookie: boolean) => {
     const start = await app.send('POST', '/integrations/connect/shipbob');
     expect(start.headers.get('set-cookie')).toMatch(/^integrations-connect=[\w-]{43}; Secure; HttpOnly; Path=\/; SameSite=None$/u);
     const back = new URL((await world.fetch(start.headers.get('location') ?? '', { redirect: 'manual' })).headers.get('location') ?? '');
     const before = world.seen.length;
     const answer = await app.fetch(back.origin + back.pathname, { method: 'POST', body: back.search.slice(1), headers: {
-      'content-type': 'application/x-www-form-urlencoded', ...cookie === null ? {} : { cookie: start.headers.get('set-cookie')?.split(';')[0] ?? '' } } });
+      'content-type': 'application/x-www-form-urlencoded', ...withCookie && { cookie: start.headers.get('set-cookie')?.split(';')[0] ?? '' } } });
     return [landing(answer), world.seen.length - before];
   };
-  expect(await post(null)).toEqual(['/done?error=state_mismatch', 0]);
-  expect(await post('')).toEqual([expect.stringMatching(/^\/done\?connected=/u), expect.any(Number)]);
+  expect(await post(false)).toEqual(['/done?error=state_mismatch', 0]);
+  expect(await post(true)).toEqual([expect.stringMatching(/^\/done\?connected=/u), expect.any(Number)]);
 });
 
 test("a callback is the starter's: another person's session is user_mismatch, nothing sent; with no session, it is saved for the starter alone", async () => {
