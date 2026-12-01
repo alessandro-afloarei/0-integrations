@@ -10,7 +10,7 @@ import { disconnect, listConnections } from '0-integrations/screen';
 import { fakeDelivery, fakeProvider, kitValues, type RecordedCall } from '0-integrations/testing';
 import { createVault } from '0-integrations/vault';
 import { answerLike, callBack, connectOAuth, GOOD_KEY, keyConnect, KIT_APP_KEY, KIT_FILE, KIT_OWNER, literalPaths, NOT_RUN, openApp, outcome, postStart, sampleArgs, sampled,
-  secretOf, sentFor, startForm, type App } from './support/derive.js';
+  screened, secretOf, sentFor, startForm, type App } from './support/derive.js';
 import { loopbackFetch, openWorld, type World } from './support/world.js';
 
 /** A signed entry the sweep plays beside the catalogue's: S3's shape, every request signed and every answer XML, with a
@@ -141,17 +141,17 @@ describe.each(signIns)('$label', ({ entry, kind, first, one, label }) => {
       answer = await outcome(done, one);
       await mismatch(back);
     } else {
-      if (sendsToSignIn) expect(await connectKey(app, values, 'kit-bad-key')).toEqual({ error: 'rejected' });
+      if (sendsToSignIn) expect(await connectKey(app, values, 'kit-bad-key')).toEqual({ status: 401, error: 'rejected' });
       answer = await connectKey(app, values);
     }
-    expect(answer).toMatchObject({ connection: expect.any(String) as string });
+    expect(answer).toMatchObject({ status: kind === 'oauth2' ? 303 : 201, connection: expect.any(String) as string });
     connection = answer.connection ?? '';
     // Kept for the person who connected, with its kind; its account read back from the store, the key connect's answer too.
     const row = await app.store.connections.get(connection);
     expect([row?.tenantId, row?.ownerId, row?.kind, row?.account === null]).toEqual([KIT_OWNER.tenantId, KIT_OWNER.ownerId, kind, one.identify?.id === undefined]);
     if (kind !== 'oauth2') expect(answer.account).toEqual(row?.account);
     // The person's connections, as the connect screen reads them: this one, its account the store's.
-    expect(await listConnections(app.base, app.page)).toEqual([{ id: connection, provider: entry.id, kind, account: row?.account }]);
+    expect(screened(app, await listConnections(app.base, app.page))).toEqual([200, [{ id: connection, provider: entry.id, kind, account: row?.account }]]);
   });
 
   test('seals the secret in the store', async () => {
@@ -214,8 +214,8 @@ describe.each(signIns)('$label', ({ entry, kind, first, one, label }) => {
       try {
         const { other, answer } = await connect(`kit-${typed}:8443/kit`);
         try {
-          const { connection: id = '' } = answer;
-          expect(id).not.toBe('');
+          const { status, connection: id = '' } = answer;
+          expect([status, id === '']).toEqual([kind === 'oauth2' ? 303 : 201, false]);
           if (firstOperation) expect((await other.send('POST', `/calls/${entry.id}/${id}/${firstOperation[0]}`, sampleArgs(firstOperation[1]))).status).toBe(200);
           expect(own.seen.length > 0 && own.seen.every(asked => asked.url.startsWith(site))).toBe(true);
           // One URL written out whole, apart from the fake, which derives its routes as the engine does.
@@ -227,7 +227,7 @@ describe.each(signIns)('$label', ({ entry, kind, first, one, label }) => {
           try {
             // A key connect's refusal; an OAuth 2 start's landing on the app's own page, setting no cookie: the same code either way.
             expect([refused.answer, refused.start?.headers.get('location') ?? null, refused.start?.headers.get('set-cookie') ?? null, own.seen.length - before]).toEqual([
-              kind === 'oauth2' ? { status: 303, error: 'base_value_invalid' } : { error: 'base_value_invalid' },
+              { status: kind === 'oauth2' ? 303 : 400, error: 'base_value_invalid' },
               kind === 'oauth2' ? `${refused.other.url}/done?error=base_value_invalid&provider=${entry.id}` : null, null, 0]);
           } finally { await refused.other.close(); }
         }
@@ -294,7 +294,7 @@ describe.each(signIns)('$label', ({ entry, kind, first, one, label }) => {
       const other = await openApp(world, [one], { appKey: 'kit-changed' });
       try {
         // Refused by the provider: the key connect's 401, or the callback's landing, each naming it.
-        expect(await connectOn(other)).toMatchObject({ error: 'rejected' });
+        expect(await connectOn(other)).toMatchObject({ status: kind === 'oauth2' ? 303 : 401, error: 'rejected' });
       } finally { await other.close(); }
     });
   }
@@ -305,7 +305,7 @@ describe.each(signIns)('$label', ({ entry, kind, first, one, label }) => {
   for (const name of signs(one) ? unchosen : []) {
     test(`refuses a connect with its host value ${name} given a capital, sending nothing`, async () => {
       const before = world.seen.length;
-      expect([await connectKey(app, { ...values, [name]: `Kit-${name}` }), world.seen.length - before]).toEqual([{ error: 'base_value_invalid' }, 0]);
+      expect([await connectKey(app, { ...values, [name]: `Kit-${name}` }), world.seen.length - before]).toEqual([{ status: 400, error: 'base_value_invalid' }, 0]);
     });
   }
 
@@ -466,7 +466,7 @@ describe.each(signIns)('$label', ({ entry, kind, first, one, label }) => {
   if (revoke) {
     test('revokes the grant, and deletes the connection', async () => {
       const before = world.seen.length;
-      expect(await disconnect(app.base, connection, app.page)).toEqual({ gone: true });
+      expect(screened(app, await disconnect(app.base, connection, app.page))).toEqual([204, { gone: true }]);
       const sent = world.seen.slice(before).filter(asked => !refreshes(asked));
       expect(sent).toHaveLength(1);
       const token = 'url' in revoke ? revoke.token[0] : 'client' in revoke ? revoke.client.token : 'access';

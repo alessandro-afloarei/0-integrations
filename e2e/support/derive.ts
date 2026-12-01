@@ -61,12 +61,16 @@ export async function openApp(world: World, entries: readonly Entry[], options: 
     webhooks: { secrets: webhookSecrets, onDelivery: async delivery => { deliveries.push(delivery); await onDelivery?.(delivery); } },
     fetch: world.fetch };
   listener = referenceApp(config, error => { errors.push(error); });
-  /** Every answer the app gave the suite, its status, headers and body, for a search of the secrets. */
+  /** Every answer the app gave the suite, its status, headers and body, for a search of the secrets; and each one's
+   * status and body as sent, for a check of what the connect screen read. */
   const answers: string[] = [];
+  const raw: { status: number; body: string }[] = [];
   const fetch = async (input: Parameters<typeof loopbackFetch>[0], init?: RequestInit) => {
     const answer = await loopbackFetch(input, init);
     // A body the world cut short is the caller's to read and see fail.
-    answers.push(`${String(answer.status)} ${JSON.stringify([...answer.headers])} ${await answer.clone().text().catch(() => '')}`);
+    const body = await answer.clone().text().catch(() => '');
+    raw.push({ status: answer.status, body });
+    answers.push(`${String(answer.status)} ${JSON.stringify([...answer.headers])} ${body}`);
     return answer;
   };
   /** A request from the app's own page for the kit's person; a header given null is left out. */
@@ -82,7 +86,7 @@ export async function openApp(world: World, entries: readonly Entry[], options: 
     headers.set(KIT_USER, `${KIT_OWNER.tenantId}:${KIT_OWNER.ownerId}`);
     return fetch(input, { ...init, headers });
   };
-  return { url, base: `${url}/integrations`, page, store: config.store, keySource: config.keySource, added, deliveries, revokeFailures, errors, origins, answers, fetch, send,
+  return { url, base: `${url}/integrations`, page, store: config.store, keySource: config.keySource, added, deliveries, revokeFailures, errors, origins, answers, raw, fetch, send,
     /** `open` and `disconnect` of a second handler over the same store and keys, as a background job's would be. */
     jobs: integrations(config),
     close() {
@@ -127,10 +131,22 @@ export async function startForm(app: App, entry: Entry): Promise<URLSearchParams
 export const postStart = (app: App, entry: Entry, form: URLSearchParams, query = '') =>
   app.send('POST', `${connectPath('/integrations', entry)}${query}`, form.toString(), { 'content-type': 'application/x-www-form-urlencoded' });
 
+/** What the connect screen answered beside the handler's own answer, the last the app gave: its status, and the screen's
+ * answer, which must be the handler's JSON body exactly, nothing more in it (a refusal's code and field alone); no body
+ * is a delete's, gone. */
+export function screened<T>(app: App, result: T): [status: number, result: T] {
+  const { status, body } = app.raw.at(-1) ?? { status: 0, body: '' };
+  expect(body === '' ? { gone: true } : JSON.parse(body) as unknown).toEqual(result);
+  return [status, result];
+}
+
 /** A key or token connect as the connect screen sends it: the form's values by field name, the entry's row from the
- * providers list. */
-export const keyConnect = async (app: App, entry: Entry, data: Readonly<Record<string, string>>):
-  Promise<{ connection?: string; account?: unknown; error?: string; field?: string }> => connectKey(app.base, await listedRow(app, entry), data, app.page);
+ * providers list; its status beside the screen's answer. */
+export async function keyConnect(app: App, entry: Entry, data: Readonly<Record<string, string>>):
+  Promise<{ status: number; connection?: string; account?: unknown; error?: string; field?: string }> {
+  const [status, result] = screened(app, await connectKey(app.base, await listedRow(app, entry), data, app.page));
+  return { status, ...result };
+}
 
 /** An OAuth 2 connect as a browser plays it, its consent played by the world: the start posting the form the providers
  * list draws, the provider's redirect back, the start's cookie and the callback's answer. */
