@@ -34,7 +34,8 @@ export const qonto = defineProvider({
   identify: { request: { path: '/v2/organization' }, id: 'organization.id', name: ['organization.name', 'organization.legal_name'] },
   // https://docs.qonto.com/api-reference/business-api/introduction/errors.md
   errors: { detail: 'errors.0.code' },
-  // `t={timestamp},v1={signature}`, over `{timestamp}.{raw_request_body}`: https://docs.qonto.com/guides/webhooks/setup.md
+  // `t={timestamp},v1={signature}`, over `{timestamp}.{raw_request_body}`:
+  // https://docs.qonto.com/guides/webhooks/setup.md
   webhook: { kind: 'hmac', header: 'x-qonto-signature', part: 'v1', timestamp: { part: 't', unchecked: true }, signed: '{timestamp}.{body}' },
   // Pages count from 1 (https://docs.qonto.com/api-reference/business-api/introduction/pagination.md). The bank
   // account list states no `meta`: its walk ends on the first empty page.

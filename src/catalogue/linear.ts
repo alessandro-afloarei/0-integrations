@@ -1,9 +1,10 @@
 import { defineProvider } from '../catalogue.js';
 
-/** Linear: OAuth 2, an app private to its workspace until made public (https://linear.app/developers/oauth-app-manifests),
- * or a personal key, bare; a 429 with `Retry-After` (https://linear.app/developers/rate-limiting). Webhooks: hex HMAC-SHA256
- * of the body in `Linear-Signature`; the body's `webhookTimestamp`, in ms, within a minute
- * (https://linear.app/developers/webhooks). Types: https://raw.githubusercontent.com/linear/linear/master/packages/sdk/src/schema.graphql */
+/** Linear: OAuth 2, an app private to its workspace until made public
+ * (https://linear.app/developers/oauth-app-manifests), or a personal key, bare; a 429 with `Retry-After`
+ * (https://linear.app/developers/rate-limiting). Webhooks: hex HMAC-SHA256 of the body in `Linear-Signature`; the
+ * body's `webhookTimestamp`, in ms, within a minute (https://linear.app/developers/webhooks). Types:
+ * https://raw.githubusercontent.com/linear/linear/master/packages/sdk/src/schema.graphql */
 const fields = 'id title url state { id name } team { id } createdAt updatedAt';
 const issue = { id: 'string', title: 'string', url: 'string', state: { id: 'string', name: 'string' }, team: { id: 'string' },
   createdAt: 'string', updatedAt: 'string' } as const;

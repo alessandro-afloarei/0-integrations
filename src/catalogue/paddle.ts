@@ -27,9 +27,9 @@ export const paddle = defineProvider({
   // https://developer.paddle.com/api-reference/about/versioning
   http: { baseUrl: 'https://{apiHost}', host: hosts, headers: { 'paddle-version': '1' }, retry: {} },
   errors: { detail: 'error.code' },
-  // `ts=…;h1=…`, split on `;` then on `=`, one `h1` per secret during a rotation, over `{ts}:{body}`; checked within the
-  // five seconds its SDKs default to: https://developer.paddle.com/webhooks/about/signature-verification. Deduped on
-  // `event_id`: https://developer.paddle.com/webhooks/about/how-webhooks-work
+  // `ts=…;h1=…`, split on `;` then on `=`, one `h1` per secret during a rotation, over `{ts}:{body}`; checked within
+  // the five seconds its SDKs default to: https://developer.paddle.com/webhooks/about/signature-verification. Deduped
+  // on `event_id`: https://developer.paddle.com/webhooks/about/how-webhooks-work
   webhook: { kind: 'hmac', header: 'paddle-signature', part: 'h1', between: ';', signed: '{timestamp}:{body}',
     timestamp: { part: 'ts', toleranceSeconds: 5 }, deliveryId: { body: ['event_id'] } },
   identify: { request: { path: '/customers', query: { per_page: '1' } } },

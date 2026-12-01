@@ -38,8 +38,8 @@ export const chargebee = defineProvider({
     'customers.get': { docs: `${ref}/customers/retrieve-a-customer`, path: '/customers/{customer_id}', notFound: 'null',
       params: { customer_id: { in: 'path', type: 'string', required: true } }, result: { customer } },
     // Creates a customer with contact fields alone: no card, payment method or payment source, so nothing is charged.
-    // The site's own email notifications, such as the "Customer created" welcome email when the site has switched it on,
-    // go to `email`; the create takes no parameter that stops them:
+    // The site's own email notifications, such as the "Customer created" welcome email when the site has switched it
+    // on, go to `email`; the create takes no parameter that stops them:
     // https://www.chargebee.com/docs/billing/2.0/customers/email-notifications-list
     'customers.create': { docs: `${ref}/customers/create-a-customer`, method: 'POST', path: '/customers', kind: 'write',
       params: { id: { in: 'form', type: 'string', description: 'Chargebee makes one when left out.' },

@@ -1,7 +1,7 @@
 import { defineProvider } from '../catalogue.js';
 
-/** Shortcut: an API token in `Shortcut-Token`; 200 requests a minute, a 429 past it. A search answers its next page as a
- * path and query string on the origin. A webhook with a secret is signed: the hex HMAC-SHA256 of the body in
+/** Shortcut: an API token in `Shortcut-Token`; 200 requests a minute, a 429 past it. A search answers its next page as
+ * a path and query string on the origin. A webhook with a secret is signed: the hex HMAC-SHA256 of the body in
  * `Payload-Signature` (https://developer.shortcut.com/api/webhook/v1#Signature). */
 const story = { id: 'integer', name: 'string', story_type: 'string', workflow_state_id: 'integer', 'epic_id?': 'integer',
   app_url: 'string', created_at: 'string', 'updated_at?': 'string' } as const;
