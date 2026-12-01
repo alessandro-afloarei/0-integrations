@@ -4,6 +4,22 @@
 
 Nothing here is released yet.
 
+- New: the `marketing` category's links half: a link shortener's links read and created, and its domains and the
+  workspaces a link list or create names, read. A link create is a POST and the link is public at once; no link update
+  or delete is declared, and no result is a signed, private, internal, download or upload address or a link creator's
+  or owner's contact.
+- New: the `marketing` category's referral half, reads only: an affiliate or partner program's programs, partners,
+  referrals, commissions and payouts. A partner's name and email are read only on its partners reads, its phone and
+  address nowhere, and a referred customer's nowhere; no result is a payout email or method, a tax or VAT id, a bank
+  detail, a token, an API key or a secret.
+- New entries (links): Bitly (groups, domains, and links listed, read and created; OAuth 2 or the account's access
+  token), Dub (links read and created, one page of the list, and its webhook, `hmac`; OAuth 2 or a workspace key),
+  Rebrandly (workspaces, domains, and links listed, read and created) and Short.io (domains and links, one page of
+  each list, links read and created). Every entry is `declared`.
+- New entries (referral): FirstPromoter (campaigns, promoters, referrals, commissions and payouts, and its webhook,
+  `token`, on a header the person adds), PartnerStack (groups, partnerships, referred customers and rewards; no payouts
+  list) and Rewardful (campaigns, affiliates, referrals, commissions and payouts, and its webhook, `hmac`). Every entry
+  is `declared`.
 - New: `link` on a download: the engine reads the file's link from the answer and fetches it bare; the link never
   reaches the app. Bynder downloads an asset.
 - Seafile and Frame.io download a file (`files.download`).

@@ -110,6 +110,12 @@ one takes five steps:
    - a `marketing` entry declares nothing that sends to an audience: a campaign or post create stays a draft (a literal
      fixes it, or the page says it is one when its send time is left out), and a subscriber write or a tracked event is
      a write that reaches people;
+   - a `marketing` entry's links half declares no link update or delete (its one write is a link create, a POST, the
+     comment above it saying the link is public at once), no signed, private, internal, download or upload address and
+     no link creator's or owner's contact, and its referral half declares reads only, a partner's name and email only on
+     `<partners>.list` (or `.search`) and `<partners>.get`, the comment above each saying it returns personal data, and
+     a partner's phone, address and date of birth never; in neither half is a result key a payout or PayPal email, a tax
+     id, bank details, a token or a secret;
    - a `finance` entry declares nothing that moves money or is sent to a customer: an invoice or bill create stays a
      draft (a literal fixes it, or the page says a create always is one), a customer, contact or vendor write carries no
      card, payment method, bank account, field that collects or bills, or field that mails the person (a literal turns
