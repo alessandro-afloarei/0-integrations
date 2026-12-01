@@ -179,8 +179,8 @@ function Connection({ state, connection, name, onGone }: { state: Pick<Integrati
       {step === 'confirming' || removing
         ? <>
           <p data-slot="confirm">{say(state.words, 'label:disconnect_confirm', named)}</p>
-          <button type="button" autoFocus disabled={removing} onClick={() => void remove()}>{say(state.words, 'label:disconnect_yes', named)}</button>
-          <button type="button" disabled={removing} onClick={() => { setStep('cancelled'); }}>{say(state.words, 'label:disconnect_keep', named)}</button>
+          <button type="button" autoFocus disabled={removing} aria-label={say(state.words, 'label:disconnect_yes_named', named)} onClick={() => void remove()}>{say(state.words, 'label:disconnect_yes', named)}</button>
+          <button type="button" disabled={removing} aria-label={say(state.words, 'label:disconnect_keep_named', named)} onClick={() => { setStep('cancelled'); }}>{say(state.words, 'label:disconnect_keep', named)}</button>
         </>
         : <button type="button" autoFocus={step === 'cancelled'} onClick={() => { setError(undefined); setStep('confirming'); }}>
           {say(state.words, 'label:disconnect', named)}</button>}

@@ -61,8 +61,10 @@ Every line comes from `wordsFor`. Pass your own table as `words`, one plain obje
 ```
 
 Beside the codes, the parts draw the [`screen`](screen.md#words) table's labels: `label:loading`, `label:connect`,
-`label:no_connections`, `label:disconnect`, `label:disconnect_confirm`, `label:disconnect_yes` and
-`label:disconnect_keep`, each overridable the same way (`'label:connect': 'Verbinden mit {provider}'`).
+`label:no_connections`, `label:disconnect`, `label:disconnect_confirm`, `label:disconnect_yes`,
+`label:disconnect_keep`, and `label:disconnect_yes_named` and `label:disconnect_keep_named`, the names a screen reader
+gives a confirmation's two buttons, its row's name in them; each is overridable the same way
+(`'label:connect': 'Verbinden mit {provider}'`). A name holds its button's words: change both together.
 
 ## Your own layout
 

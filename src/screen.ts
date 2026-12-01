@@ -103,6 +103,9 @@ export const WORDS: Readonly<Record<string, string>> = {
   'label:disconnect_confirm': 'Disconnect {provider}? This app loses its access.',
   'label:disconnect_yes': 'Disconnect',
   'label:disconnect_keep': 'Keep',
+  // A confirmation's buttons as a screen reader names them, so two rows' confirmations tell apart.
+  'label:disconnect_yes_named': 'Disconnect {provider}',
+  'label:disconnect_keep_named': 'Keep {provider}',
   // The screen's own mistakes, never the person's.
   body_too_large: AGAIN, json_required: AGAIN, form_required: AGAIN, invalid_json: AGAIN, route_unknown: AGAIN, answer_invalid: AGAIN,
   unknown: AGAIN,

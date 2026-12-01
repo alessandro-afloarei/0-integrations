@@ -193,7 +193,8 @@ describe('wordsFor', () => {
       && !(kinds.includes(key.split('.')[1] ?? '') && codes.includes(key.split('.')[0] ?? '')))).toEqual([]);
   });
   // The lines a screen draws of its own, keyed apart from every code: no code holds a colon.
-  const LABELS = ['label:loading', 'label:connect', 'label:no_connections', 'label:disconnect', 'label:disconnect_confirm', 'label:disconnect_yes', 'label:disconnect_keep'];
+  const LABELS = ['label:loading', 'label:connect', 'label:no_connections', 'label:disconnect', 'label:disconnect_confirm', 'label:disconnect_yes', 'label:disconnect_keep',
+    'label:disconnect_yes_named', 'label:disconnect_keep_named'];
   test('a screen\'s own labels are in the one table, keyed apart from the codes, and an app\'s table replaces them', () => {
     expect([LABELS.filter(label => !Object.hasOwn(WORDS, label)), codes.filter(code => code.includes(':'))]).toEqual([[], []]);
     expect([wordsFor('label:connect', { provider: 'Kit' }), wordsFor('label:disconnect_confirm', { provider: 'Kit' }), wordsFor('label:no_connections'),

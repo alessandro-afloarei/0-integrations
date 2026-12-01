@@ -1,9 +1,17 @@
 import { readFileSync } from 'node:fs';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { describe, expect, test } from 'vitest';
+import { describe, expect, test, vi } from 'vitest';
 import type { Field } from './catalogue.js';
 import { Connect, ConnectionList, Landing, ProviderForm, useIntegrations } from './react.js';
 import { wordsFor, type ListedConnection, type ListedProvider } from './screen.js';
+
+// A row's confirming step needs a click; while `confirming.on`, a row starts there instead, so its markup can be read. A row's
+// step is the parts' one state that starts as the string 'idle'.
+const confirming = vi.hoisted(() => ({ on: false }));
+vi.mock('react', async original => {
+  const react = await original<typeof import('react')>();
+  return { ...react, useState: (initial: unknown) => react.useState(confirming.on && initial === 'idle' ? 'confirming' : initial) };
+});
 
 // The markup the parts render with no DOM, read back structurally: each element's tag and attributes, never a snapshot of
 // the whole tree.
@@ -163,6 +171,21 @@ describe('ConnectionList', () => {
     expect(read([row('c1', 'Acme'), row('c2', 'Acme')])).toEqual([['Kit · Acme · 1', 'Kit · Acme · 2'], ['Disconnect Kit · Acme · 1', 'Disconnect Kit · Acme · 2']]);
     expect(read([row('c1'), row('c2', 'Acme'), row('c3')])).toEqual([['Kit · 1', 'Kit · Acme', 'Kit · 2'],
       ['Disconnect Kit · 1', 'Disconnect Kit · Acme', 'Disconnect Kit · 2']]);
+  });
+
+  test('a confirmation\'s buttons name their row, as its first button does, their words as shown', () => {
+    const row = (id: string, name?: string): ListedConnection => ({ id, provider: 'kit', kind: 'key', account: name === undefined ? null : { id: `a-${id}`, name } });
+    const read = (shown: ListedConnection[]) => {
+      confirming.on = true;
+      try {
+        return elements(list(shown)).filter(({ tag }) => tag === 'button').map(({ text, attrs }) => [text, attrs['aria-label']]);
+      } finally { confirming.on = false; }
+    };
+    const two = read([row('c1'), row('c2')]);
+    expect(two.map(([text]) => text)).toEqual(['Disconnect', 'Keep', 'Disconnect', 'Keep']);
+    expect(new Set(two.map(([, label]) => label)).size).toBe(4);
+    expect(two.map(([, label], index) => label?.includes(`Kit · ${String(index < 2 ? 1 : 2)}`))).toEqual([true, true, true, true]);
+    expect(read([row('c1', 'Acme')]).map(([, label]) => label?.includes('Kit · Acme'))).toEqual([true, true]);
   });
 
   test('tells loading, a failed read and nothing connected apart, never saying nothing is connected before the lists are read', () => {
