@@ -469,6 +469,63 @@ test('a next link that echoes a query credential is stored without it, and a wal
     .rejects.toEqual(new TypeError('from_invalid'));
 });
 
+/** A provider of `keyed`'s cursor list: two pages, the second asked for with the cursor `c2`. */
+const twoNotes = () => fakeFetch([{ url: /https:/, respond: async request => Response.json((await request.clone().text()).includes('c2')
+  ? { data: [{ id: 'b' }] } : { data: [{ id: 'a' }], next: 'c2' }) }]);
+/** The first page's `next` of a walk of `notes.search` with `args` on `entry`, as an app's database gives it back. */
+async function firstNext(entry: Entry, options: Parameters<typeof client<Entry>>[1], args: Record<string, unknown>) {
+  for await (const page of client(entry, options).walk('notes.search', args as never)) return JSON.parse(JSON.stringify(page.next)) as unknown;
+  throw new Error('no page');
+}
+
+test('a stored value belongs to the entry and the base it read: another host of a typed-host entry, or another entry, is from_invalid, sending nothing', async () => {
+  const hosted = { ...keyed, id: 'hosted', fields: [{ name: 'host', title: 'Host' }], http: { baseUrl: 'https://{host}/v1', host: '*' } } as Entry;
+  const fake = twoNotes();
+  const token = vi.fn(() => Promise.resolve('k'));
+  const on = (entry: Entry, host?: string) => ({ token, fetch: fake.fetch, ...host !== undefined && { values: { host } } });
+  const args = { filter: { team: 'A' } };
+  const stored = await firstNext(hosted, on(hosted, 'one.acme.test'), args);
+  // Another entry with an operation of the same id on the same base: a value `keyed` stored.
+  const own = await firstNext(keyed, on(keyed), args);
+  const counted = [fake.calls.length, token.mock.calls.length];
+  for (const [entry, host, from] of [[hosted, 'two.acme.test', stored], [keyed, undefined, stored], [{ ...keyed, id: 'twin' } as Entry, undefined, own]] as const) {
+    await expect(client(entry, on(entry, host)).walk('notes.search', args, { from: from as null }).next()).rejects.toEqual(new TypeError('from_invalid'));
+  }
+  expect([fake.calls.length, token.mock.calls.length]).toEqual(counted);
+  // The same entry on the same host reads on.
+  const rest: unknown[] = [];
+  for await (const page of client(hosted, on(hosted, 'one.acme.test')).walk('notes.search', args as never, { from: stored as null })) rest.push(page);
+  expect(rest).toStrictEqual([{ records: [{ id: 'b' }], skipped: [], next: null }]);
+});
+
+test('an argument is read once, as the paged method reads it, and its first read is the body sent and the call stored', async () => {
+  let reads = 0;
+  const meta = { get n() { reads += 1; return reads; } };
+  const fake = twoNotes();
+  const api = client(keyed, { token: 'k', fetch: fake.fetch });
+  const records: unknown[] = [];
+  for await (const record of api.notes.search({ filter: { team: 'A' }, meta })) records.push(record);
+  expect(records).toEqual([{ id: 'a' }, { id: 'b' }]);
+  expect([reads, fake.calls.map(call => (JSON.parse(call.body) as { meta: unknown }).meta)]).toEqual([1, [{ n: 1 }, { n: 1 }]]);
+  reads = 0;
+  const stored = await firstNext(keyed, { token: 'k', fetch: fake.fetch }, { filter: { team: 'A' }, meta });
+  expect([reads, JSON.parse(fake.calls.at(-1)?.body ?? '')]).toEqual([1, { filter: { team: 'A' }, meta: { n: 1 } }]);
+  await expect(api.walk('notes.search', { filter: { team: 'A' }, meta: { n: 2 } }, { from: stored as null }).next()).rejects.toEqual(new TypeError('from_invalid'));
+  const rest: unknown[] = [];
+  for await (const page of api.walk('notes.search', { filter: { team: 'A' }, meta: { n: 1 } }, { from: stored as null })) rest.push(page);
+  expect(rest).toStrictEqual([{ records: [{ id: 'b' }], skipped: [], next: null }]);
+});
+
+test('a stored value resumes its call after the arguments and the value went through JSON: nested objects, lists, undefined members, numbers, dates', async () => {
+  const args = { filter: { team: 'A', state: undefined }, meta: { list: [1, { b: 2, a: [] }], at: new Date(0), day: '2026-12-01', n: 1.5, big: 12345678901234567890,
+    gone: undefined, nested: { z: { y: 'x', w: null } } } };
+  const fake = twoNotes();
+  const stored = await firstNext(keyed, { token: 'k', fetch: fake.fetch }, args);
+  const rest: unknown[] = [];
+  for await (const page of client(keyed, { token: 'k', fetch: fake.fetch }).walk('notes.search', JSON.parse(JSON.stringify(args)) as never, { from: stored as null })) rest.push(page);
+  expect(rest).toStrictEqual([{ records: [{ id: 'b' }], skipped: [], next: null }]);
+});
+
 test('a paged operation without records yields each page whole, shaped by its result; a bad page fails', async () => {
   const { api } = setup(sequence(json({ next: `${BASE}/feed?page=2`, n: 1, extra: true }), json({ n: 2, next: null }), json({ n: 'three' })));
   const pages: unknown[] = [];

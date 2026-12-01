@@ -962,6 +962,28 @@ test.each([
   expect(job.handed).toEqual(handed);
 });
 
+/** A page-number list whose pages hold `records` in order, one a page, then an empty page. */
+const sequenced = (records: readonly string[]) => (url: URL) => Response.json({ data: records.slice(Number(asked(url, 'page') ?? 1) - 1).slice(0, 1) });
+
+test.each([
+  // The unbroken walk refuses a list that comes back to its first page, and reads on through a page met earlier.
+  ['A → B → A → B', ['A', 'B', 'A', 'B'], [2, 'page_repeated'], [1, 1, 0]],
+  ['A → B → C → B', ['A', 'B', 'C', 'B'], [5, undefined], [1, 1, 1, 1, 1]],
+] as const)('%s: a walk resumed after any page, or read one page a run, refuses what the unbroken walk refuses and nothing more', async (_name, records, unbroken, handed) => {
+  const shape: Paging = { kind: 'page', send: { query: 'page' }, list: 'data' };
+  const respond = sequenced(records);
+  const whole = await resumed(shape, respond);
+  expect([whole.read.length, (whole.error as { detail?: string } | undefined)?.detail]).toEqual(unbroken);
+  const items = (read: readonly { items: unknown[] }[]) => read.flatMap(page => page.items);
+  for (let k = 1; k < whole.read.length || (k === whole.read.length && whole.error !== undefined); k += 1) {
+    const stopped = await resumed(shape, respond, undefined, k);
+    const rest = await resumed(shape, respond, JSON.parse(JSON.stringify(stopped.read.at(-1)?.next)) as Checkpoint);
+    expect([items([...stopped.read, ...rest.read]), rest.error], `after ${String(k)}`).toEqual([items(whole.read), whole.error]);
+  }
+  const job = await oneAPage(shape, respond);
+  expect([job.handed, job.error]).toEqual([handed, whole.error]);
+});
+
 test.each(RESUMED)('$name: a from no walk gives is from_invalid, before anything is read or sent', async ({ shape, respond }) => {
   const numbered = shape.kind === 'page' || shape.kind === 'offset';
   const counted = numbered && shape.total !== undefined;
@@ -970,7 +992,7 @@ test.each(RESUMED)('$name: a from no walk gives is from_invalid, before anything
   const { read, seen, ...bare } = given;
   const malformed: unknown[] = ['c2', 'x'.repeat(1 << 20), 7, true, [], [given.page], [given], { page: 7 }, { ...given, page: undefined }, {},
     { ...given, read: -1 }, { ...given, read: 1.5 }, { ...given, read: '1' }, { ...given, read: Number.NaN },
-    { ...given, headers: { authorization: 'Bearer x' } }, { ...given, call: 'x' }, { ...given, seen: 'x' }, { ...given, seen: 1234567890123456 },
+    { ...given, headers: { authorization: 'Bearer x' } }, { ...given, call: 'x' }, { ...given, seen: 'x' }, { ...given, seen: 1234567890123456 }, { ...given, first: 'x' }, { ...given, first: 1234567890123456 },
     // A start from the first page carries nothing else: a count with it would end a `total` list early.
     { page: null, read: 3 }, { page: null, seen: '0123456789abcdef' }, JSON.parse(`{"page":${JSON.stringify(given.page)},"__proto__":{"read":1}}`)];
   // Each key a walk writes on this shape is there, and no other.
@@ -979,6 +1001,9 @@ test.each(RESUMED)('$name: a from no walk gives is from_invalid, before anything
   if (listed) malformed.push({ ...bare, ...counted && { read } });
   else malformed.push({ ...given, seen: '0123456789abcdef' });
   // A page or offset list's value is the number its walk wrote, in canonical digits.
+  // Two keys joined into one name stand for neither.
+  const others = Object.keys(given).filter(key => key !== 'page').sort();
+  if (others.length > 1) malformed.push({ page: given.page, ...Object.fromEntries(others.slice(0, -2).map(key => [key, given[key as keyof Checkpoint]])), [others.slice(-2).join()]: 1 });
   if (numbered) for (const page of ['c2', '-1', '1e3', '007', '2.0', ' 2', '9'.repeat(17), '9'.repeat(400), `${resumeBase}/items`]) malformed.push({ ...given, page });
   for (const from of malformed) {
     const rest = await resumed(shape, respond, from as Checkpoint);

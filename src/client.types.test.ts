@@ -99,7 +99,7 @@ function typed() {
   type Page = Yielded<ReturnType<typeof api.walk<'issues.list'>>>;
   expectTypeOf<Page['records'][number]>().branded.toEqualTypeOf<Issue>();
   expectTypeOf<Page['skipped']>().toEqualTypeOf<(string | null)[]>();
-  expectTypeOf<Page['next']>().toEqualTypeOf<{ page: string | null; read?: number; seen?: string; call?: string } | null>();
+  expectTypeOf<Page['next']>().toEqualTypeOf<{ page: string | null; read?: number; seen?: string; first?: string; call?: string } | null>();
   expectTypeOf<Yielded<ReturnType<typeof api.walk<'builds.list'>>>['records'][number]>().branded.toEqualTypeOf<{ id: string; number?: number }>();
   expectTypeOf<Parameters<typeof api.walk>[0]>().toEqualTypeOf<'issues.list' | 'events.list' | 'pages.all' | 'members.list' | 'items.list'
     | 'nested.list' | 'padded.list' | 'builds.list'>();

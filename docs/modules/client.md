@@ -289,8 +289,8 @@ this process or another. Each page is `{ records, skipped, next }`: the page's r
 yields them and typed the same; the ids of the records it skipped; and `next`, the value that reads on after the page
 (null after the last). `next` is plain JSON for the app to store as it is and never read: the next page's value (a
 next link whole, without a query credential), on a list that stops at a count its answers name (`total`) the pages or
-entries read so far, so a resumed walk still stops there, a digest of the page just read, and a digest of the call.
-`from` null, or left out, starts at the first page.
+entries read so far, so a resumed walk still stops there, digests of the page just read and of the walk's first page,
+and a digest of the call. `from` null, or left out, starts at the first page.
 
 Store each page's records and its `next` together, after the page is handled, in one write: a walk that stops anywhere
 (a crash, a deadline, a deploy) then reads a page again and never skips one. Delivery is at least once.
@@ -304,11 +304,12 @@ for await (const { records, next } of api.walk('issues.list', { teamId }, { from
 ```
 
 A resumed page is a later page, sent as the walk would have sent it: a `firstPage` parameter stays off it. A `next`
-belongs to the operation and the arguments that read it, compared as the request they build, in any key order. A next
-value equal to the one the walk started from is `invalid_response` (`cursor_repeated`), and on a page-number, offset or
-last-record list a page with the same records as the page before, the one the stored value was written after included,
-is `page_repeated`: each before the page is handed out, so a job that reads one page a run fails instead of storing
-the same value forever. A value named earlier in the same run is `cursor_repeated` when the next page is asked for.
+belongs to the entry, the operation, its arguments and the base it ran against (another host of a typed-host entry is
+another base), the arguments compared as the request they build, in any key order. A next value equal to the one the
+walk started from is `invalid_response` (`cursor_repeated`), and on a page-number, offset or last-record list a page
+with the same records as the page before, the one the stored value was written after included, or as the walk's first
+page, is `page_repeated`: each before the page is handed out, so a job that reads one page a run fails instead of
+storing the same value forever. A value named earlier in the same run is `cursor_repeated` when the next page is asked for.
 
 A `from` that is not exactly what a walk of this operation with these arguments wrote is `TypeError('from_invalid')`,
 before anything is sent or a token read: another call's value, another shape's, an edited one, or a next link the walk
