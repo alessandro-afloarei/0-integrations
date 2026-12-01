@@ -185,7 +185,8 @@ of eight takes and of eight takes with the kept value of one key at once exactly
 lease released both times, and that a lease of one second its work outlives lets a second holder in, whose lease the
 first holder's release leaves in place. Keys of one second must be absent after just over a second, one of sixty still
 live, and an add refused over a live key must not have lengthened its life: it waits once on the real clock, so it runs
-without fake timers. A failure throws `checkKeys: <what broke>`.
+without fake timers. A one-second key is asserted live only by the call right after its add, so the contract holds for a
+store answering each call well under a second. A failure throws `checkKeys: <what broke>`.
 
 ## A delivery for a webhook route
 

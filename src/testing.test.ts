@@ -1300,6 +1300,15 @@ test('checkKeys passes twice at once on one store, each under its own keys', asy
   await expect(Promise.all([checkKeys(keys), checkKeys(keys)])).resolves.toEqual([undefined, undefined]);
 });
 
+test('checkKeys passes on a correct store whose every call takes 350 ms', async () => {
+  const base = memoryKeys();
+  const slow = <T>(call: () => Promise<T>) => new Promise(resolve => { setTimeout(resolve, 350); }).then(call);
+  await expect(checkKeys({
+    add: (key, value, ttl) => slow(() => base.add(key, value, ttl)),
+    take: (key, value) => slow(() => base.take(key, value)),
+  })).resolves.toBeUndefined();
+}, 60_000);
+
 describe('checkKeys catches a store that breaks the contract', () => {
   const flawed = (change: (base: Keys) => Partial<Keys>): Keys => {
     const base = memoryKeys();

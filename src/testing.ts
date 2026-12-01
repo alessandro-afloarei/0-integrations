@@ -816,10 +816,11 @@ export async function checkKeys(keys: Keys): Promise<void> {
     'the lock did not rethrow its work\'s error');
   ok(await lock(key('lock'), 60, () => Promise.resolve('freed')) === 'freed', 'the lock was not released after its work threw');
 
-  // One wait serves both: the keys added for a second, and a lease of a second its work outlives.
-  ok(await keys.add(key('old'), 'old', 1) && await keys.add(key('old-take'), 'old', 1) && await keys.add(key('kept'), 'kept', 60),
-    'an add of a new key was refused');
+  // One wait serves both: the keys added for a second, and a lease of a second its work outlives. A 1-second key is
+  // asserted live only by the call right after its add, so a store answering each call well under a second passes.
+  ok(await keys.add(key('old'), 'old', 1), 'an add of a new key was refused');
   ok(!await keys.add(key('old'), 'other', 60), 'an add over a live key was kept');
+  ok(await keys.add(key('old-take'), 'old', 1) && await keys.add(key('kept'), 'kept', 60), 'an add of a new key was refused');
   let entered = () => {};
   const secondIn = new Promise<boolean>(resolve => { entered = () => { resolve(true); }; });
   let open = () => {};
