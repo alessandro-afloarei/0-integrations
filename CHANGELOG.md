@@ -24,17 +24,16 @@ Nothing here is released yet.
   records and its `next` in one write that advances a revision kept beside the stored value and succeeds only while that
   revision is the one the run read, so a run that lost a race stops. `Checkpoint` is the stored value's type. See
   [sync](docs/modules/sync.md).
-- New: `since` on an operation: `{ param, field, unit?, ordered? }`, the parameter its provider reads as "changed at or
-  after" and the record field holding each record's modification time. A walk of it that reaches the end hands back a
-  `next` that is not null, `{ page: null, since, call }`, which starts the next pass with that parameter set to the
-  newest modification time the pass read (`unit: 'date'`: its first 10 characters), sent inclusive on every page of the
-  pass, a resumed one too; `sync` needs no new argument, and `from: null` starts a full pass. A walked record with no
-  modification time it can send back is skipped and reported; on a list declared `ordered`, times that run backwards
-  are `invalid_response` (`since_unordered`). `ordered` is required on a `page` or `offset` list. The table test and
-  `client()` refuse a `since` the engine cannot run (`since_unplaced`, `since_unshaped`, `since_unordered`). Declared
-  on Cronofy's `events.list`, Postscript's `subscribers.list` (read with `sort: 'updated_at__asc'`) and Justworks'
-  `members.list`. The derived fake answers a `since` list's records with ascending times, and the sweep runs a third
-  `sync` from the end of each such list. See [client](docs/modules/client.md#a-list-that-reads-only-what-changed).
+- New: `since` on an operation: `{ param }`, the `string` `query` or `body` parameter its provider reads as "changed at
+  or after" an ISO 8601 instant. A walk of it that reaches the end hands back a `next` that is not null,
+  `{ page: null, since, call }`, which starts the next pass with that parameter set to when this pass started: the
+  earlier of the app's clock just before the first request and the provider's `Date` on its answer, floored to the
+  second, carried across a resume (`started`) and sent on every page of the next pass. Nothing is read from the
+  records. `sync` needs no new argument, and `from: null` starts a full pass. An app's own value of the parameter is
+  sent on a full pass and refused beside a stored bound (`param_invalid`). The table test and `client()` refuse
+  `since` on a `page` or `offset` list and on any other parameter (`since_unplaced`). No catalogue entry declares it
+  yet: each comes with its provider's page stating that the parameter filters by the provider's own record of the
+  last change, inclusively, as an ISO 8601 instant. See [client](docs/modules/client.md#a-list-that-reads-only-what-changed).
 - Changed: each page `walk` yields carries `done`, true on a pass's last page, and `sync` reads it: it answers
   `{ next, done: true }` with the last page's `next` (null, or on a `since` list the next pass's start).
 - New: `walk(id, args, { from })` on a client reads a paged operation page by page: `{ records, skipped, next }`, where
