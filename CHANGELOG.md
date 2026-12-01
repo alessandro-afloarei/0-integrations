@@ -11,7 +11,8 @@ Nothing here is released yet.
   connect in flight is sealed, used once and kept ten minutes, bound to a `__Host-` cookie and to the person who started
   it; a delivery is verified over its raw bytes before its ids are kept a week, and an error the app's `onDelivery`
   throws is thrown on once the delivery's ids are freed, so the provider sends it again. `errorResponse` answers a
-  library error as its status and code alone. See [handler](docs/modules/handler.md).
+  library error as its status and code alone. A `keySource` that does not write format 2 is refused
+  (`key_format_unsupported`). See [handler](docs/modules/handler.md).
 - New: the `ConnectionStore` seam in `vault`, `{ connections, tenantKeys }`, with `Connection`, `NewConnection` and
   `Connections`: a `SecretStore` that also inserts (a reconnect of the same account answers the kept row), gets, lists
   and removes connections, and never answers a secret. `memoryStore()` and `checkConnectionStore(store)` in `testing`.

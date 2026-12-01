@@ -94,6 +94,7 @@ describe('integrations() refuses its config before answering', () => {
     ['a returnTo with a tab', { returnTo: '/\t/evil.test/x' }, 'return_to_invalid'],
     ['a returnTo that is a URL', { returnTo: 'https://evil.test/x' }, 'return_to_invalid'],
     ['a relative returnTo', { returnTo: 'settings' }, 'return_to_invalid'],
+    ['a key source writing format 1', { keySource: { ...keySource({ 1: randomBytes(32) }), writeFormat: 1 } }, 'key_format_unsupported'],
     ['an entry twice', { entries: [linearKey, linearKey] }, 'entry_duplicate: linear'],
     ['an OAuth 2 entry with no client', { entries: [linear] }, 'oauth_client_missing: linear'],
     ['an OAuth 2 entry whose client is inherited', { entries: [linear], oauth: Object.create({ linear: { client: CLIENT } }) as Record<string, never> },
@@ -317,6 +318,16 @@ describe('open and disconnect', () => {
     const read = vi.spyOn(t.store.connections, 'read');
     await expect(t.app.open(linear, id, ALICE)).rejects.toThrow(new TypeError('sign_in_unknown: linear key'));
     expect([t.calls.length, read.mock.calls.length]).toEqual([0, 0]);
+  });
+
+  test('a connection sealed in format 1 still opens', async () => {
+    const t = setup([linearKey], fakeProvider(linearKey, { key: KEY }));
+    const id = randomUUID();
+    const old = createVault({ tenantKeys: t.store.tenantKeys, keys: { ...t.source, writeFormat: 1 } });
+    const sealed = await old.seal(ALICE.tenantId, id, { apiKey: KEY });
+    await t.store.connections.insert({ id, ...ALICE, provider: 'linear', kind: 'key', account: null, values: {}, accountKey: null, sealed });
+    await (await t.app.open(linearKey, id, ALICE))?.issues.get({ id: 'kit-1' });
+    expect([sealed.format, t.calls.at(-1)?.headers.authorization]).toEqual([1, KEY]);
   });
 
   test('open on an expiring grant refreshes it once, under the lock on the keys', async () => {

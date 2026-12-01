@@ -80,6 +80,8 @@ export function integrations(config: IntegrationsConfig): Integrations {
     || !(base.protocol === 'https:' || (base.protocol === 'http:' && LOOPBACK.includes(base.hostname)))) throw new TypeError('base_url_invalid');
   const { origin } = base;
   if (!returnTo.startsWith('/') || new URL(returnTo, origin).origin !== origin) throw new TypeError('return_to_invalid');
+  // Format 2 binds a sealed value to its tenant and key, a connect in flight to its state; older rows are still read.
+  if (keySource.writeFormat !== 2) throw new TypeError('key_format_unsupported');
   // The state cookie: `__Host-` behind https, so no sibling host can set one of that name; a form post's crosses sites.
   const secure = base.protocol === 'https:';
   const cookieName = secure ? '__Host-integrations-connect' : 'integrations-connect';
