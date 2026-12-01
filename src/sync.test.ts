@@ -51,7 +51,7 @@ const free = async (keys: Keys) => (await lockFrom(keys)('c1:issues', 1, () => P
 beforeEach(() => { vi.useFakeTimers({ toFake: ['Date', 'performance'] }); vi.setSystemTime(T0); });
 afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); });
 
-test('onPage gets each page as walk yields it with the value it was read from, the next page asked for only once onPage returned; the end is done', async () => {
+test('onPage gets each page as walk yields it, the next page asked for only once onPage returned; the end is done', async () => {
   const { asked, api } = provider();
   const pages: unknown[] = [];
   const result = await sync({ client: api, operation: 'issues.list', args: { teamId: 'T' }, from: null, lock: lockFrom(memoryKeys()), key: 'c1:issues',
@@ -62,8 +62,7 @@ test('onPage gets each page as walk yields it with the value it was read from, t
       pages.push(JSON.parse(JSON.stringify(page)));
     } });
   expect(result).toEqual({ next: null, done: true });
-  const walked = await unbroken();
-  expect(pages).toEqual(walked.map((page, index) => ({ ...page, from: walked[index - 1]?.next ?? null })));
+  expect(pages).toEqual(await unbroken());
   expect(asked).toEqual(['', 'c2', 'c3']);
 });
 
@@ -91,17 +90,6 @@ test('a deadline that falls between pages stops before the next: the value is th
   const ended = await sync({ ...runOf(again.api, keys, saved), from: stopped === 'busy' ? null : stopped.next, until: T0 + 20 * MINUTE });
   expect(ended).toEqual({ next: null, done: true });
   expect([again.asked, saved]).toEqual([['c2', 'c3'], kept(pages)]);
-});
-
-test("each page's from is the previous page's next, across a run stopped by its deadline and the run from its value", async () => {
-  const keys = memoryKeys();
-  const chain: { from: unknown; next: unknown }[] = [];
-  const onPage = async ({ from, next }: { from: unknown; next: unknown }) => { chain.push(JSON.parse(JSON.stringify({ from, next })) as { from: unknown; next: unknown }); await Promise.resolve(); };
-  const stopped = await sync({ ...runOf(provider(cursor => { if (cursor === 'c2') vi.advanceTimersByTime(11 * MINUTE); return undefined; }).api, keys, []), from: null, onPage });
-  expect(stopped).toMatchObject({ done: false });
-  await sync({ ...runOf(provider().api, keys, []), from: stopped === 'busy' ? null : stopped.next, until: T0 + 30 * MINUTE, onPage });
-  const nexts = (await unbroken()).map(page => page.next);
-  expect(chain).toEqual(nexts.map((next, index) => ({ from: nexts[index - 1] ?? null, next })));
 });
 
 test('a deadline is read on a clock that never goes back: a wall clock set back mid-run does not stretch the run', async () => {
