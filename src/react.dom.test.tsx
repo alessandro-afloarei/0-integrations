@@ -272,8 +272,8 @@ describe('the lists', () => {
     expect(rowNames()).toEqual(['Kit · Acme', 'Kit · Beta']);
   });
 
-  test.each([['a connection', [acme], ['Kit · Acme']], ['none', [], []]] as const)(
-    'with %s listed, a connect whose lists cannot be read again keeps the screen: the forms, the rows, the message and its focus, and says why',
+  test.each([['a connection', [acme], ['Kit · Acme', 'Kit · Beta']], ['none', [], ['Kit · Beta']]] as const)(
+    'with %s listed, a connect whose lists cannot be read again keeps the screen, lists the new connection, keeps its message focused, and says why',
     async (_case, listed, rows) => {
       await mount(listed);
       await typeAndConnect();
@@ -285,6 +285,12 @@ describe('the lists', () => {
       expect(rowNames()).toEqual(rows);
       expect(text(find('[data-slot="connections"] [role="alert"]'))).toBe(wordsFor('network_failed'));
       expect(text(container)).not.toContain(wordsFor('label:no_connections'));
+      // The same account connected again, then a read that succeeds: still one row for it.
+      await typeAndConnect('beta', 'k-2');
+      await take('POST', '/connect/kit').answer(201, { connection: 'c2', account: beta.account });
+      expect(rowNames()).toEqual(rows);
+      await answerLists([key, oauth], [...listed, beta]);
+      expect([rowNames(), listAlert()]).toEqual([rows, null]);
     });
 
   test('under StrictMode, the first mount’s lists, answering after the second’s with older rows, never replace them', async () => {

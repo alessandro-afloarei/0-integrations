@@ -56,7 +56,11 @@ export function useIntegrations(base: string, { words = {} }: { words?: Words } 
   return { ...lists, base, words, landed,
     async connect(provider: ListedProvider, data: Readonly<Record<string, string>>) {
       const done = await connectKey(base, provider, data);
-      if (!('error' in done)) void refresh();
+      if ('error' in done) return done;
+      // Connected: on the list at once, and once only, whether the read that follows answers or not.
+      const added = { id: done.connection, provider: provider.id, kind: provider.kind, account: done.account };
+      setLists(previous => ({ ...previous, connections: [...previous.connections.filter(({ id }) => id !== added.id), added] }));
+      void refresh();
       return done;
     },
     async disconnect(id: string) {
