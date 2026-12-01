@@ -38,7 +38,8 @@ export function useIntegrations(base: string, { words = {} }: { words?: Words } 
     if (mounted.current !== own || read !== own.reads) return;
     if ('error' in providers || 'error' in connections) {
       const { error } = 'error' in providers ? providers : connections as Refused;
-      setLists(previous => ({ ...previous, status: 'failed', error }));
+      // Read before, the lists stay as shown and say why they could not be read again: the screen is never blanked.
+      setLists(previous => ({ ...previous, status: previous.status === 'ready' ? 'ready' : 'failed', error }));
     } else setLists({ status: 'ready', providers, connections });
   }, [base]);
   useEffect(() => {
@@ -54,8 +55,14 @@ export function useIntegrations(base: string, { words = {} }: { words?: Words } 
   }, [refresh]);
   return { ...lists, base, words, landed,
     async connect(provider: ListedProvider, data: Readonly<Record<string, string>>) {
+      const listed = lists.connections;
       const done = await connectKey(base, provider, data);
-      if (!('error' in done)) void refresh();
+      if ('error' in done) return done;
+      // New, listed at once whatever the next read does; listed when sent or answered (a reconnect, a disconnect meanwhile), left as is.
+      const added = { id: done.connection, provider: provider.id, kind: provider.kind, account: done.account };
+      const isNew = (connections: readonly ListedConnection[]) => connections.every(({ id }) => id !== added.id);
+      if (isNew(listed)) setLists(previous => isNew(previous.connections) ? { ...previous, connections: [...previous.connections, added] } : previous);
+      void refresh();
       return done;
     },
     async disconnect(id: string) {
@@ -141,8 +148,8 @@ export function ProviderForm({ state, provider, className }: { state: Pick<Integ
 export function ConnectionList({ state, className }: { state: Pick<Integrations, 'status' | 'error' | 'words' | 'providers' | 'connections' | 'disconnect'>;
   className?: string }): ReactElement {
   const own = useRef<Focusable>(null);
-  const shown = state.status !== 'ready' ? state.status : state.connections.length === 0 ? 'empty' : 'idle';
-  const line = { loading: 'label:loading', failed: state.error ?? 'unknown', empty: 'label:no_connections' };
+  const shown = state.status !== 'ready' ? state.status : state.connections.length > 0 ? 'idle' : state.error === undefined ? 'empty' : 'failed';
+  const line = { loading: 'label:loading', empty: 'label:no_connections' };
   // Each row by its provider's name, then its account's; rows that would still read the same add their place among them.
   const names = state.connections.map(({ provider, account }) =>
     [state.providers.find(({ id }) => id === provider)?.name ?? provider, ...account === null ? [] : [account.name]].join(' · '));
@@ -153,7 +160,9 @@ export function ConnectionList({ state, className }: { state: Pick<Integrations,
       {shown === 'idle'
         ? <ul>{state.connections.map((connection, index) => <Connection key={connection.id} state={state} connection={connection}
           name={placed[index] ?? connection.provider} onGone={() => own.current?.focus()} />)}</ul>
-        : <p role={shown === 'failed' ? 'alert' : 'status'}>{say(state.words, line[shown])}</p>}
+        : shown !== 'failed' && <p role="status">{say(state.words, line[shown])}</p>}
+      {/* The failure's one live line, there and empty once the lists are read, so a failure is announced, and once only. */}
+      {state.status !== 'loading' && <p role="alert">{(shown === 'failed' || state.error !== undefined) && say(state.words, state.error ?? 'unknown')}</p>}
     </div>
   );
 }
@@ -179,7 +188,8 @@ function Connection({ state, connection, name, onGone }: { state: Pick<Integrati
       {step === 'confirming' || removing
         ? <>
           <p data-slot="confirm">{say(state.words, 'label:disconnect_confirm', named)}</p>
-          <button type="button" autoFocus disabled={removing} aria-label={say(state.words, 'label:disconnect_yes_named', named)} onClick={() => void remove()}>{say(state.words, 'label:disconnect_yes', named)}</button>
+          {/* Pressed, it keeps focus while the request runs: `disabled` would send focus to the page, so it ignores presses instead. */}
+          <button type="button" autoFocus aria-disabled={removing || undefined} aria-label={say(state.words, 'label:disconnect_yes_named', named)} onClick={() => { if (!removing) void remove(); }}>{say(state.words, 'label:disconnect_yes', named)}</button>
           <button type="button" disabled={removing} aria-label={say(state.words, 'label:disconnect_keep_named', named)} onClick={() => { setStep('cancelled'); }}>{say(state.words, 'label:disconnect_keep', named)}</button>
         </>
         : <button type="button" autoFocus={step === 'cancelled'} onClick={() => { setError(undefined); setStep('confirming'); }}>
