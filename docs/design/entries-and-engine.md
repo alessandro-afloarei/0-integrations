@@ -733,8 +733,8 @@ is not a second sign-in.
    and the entry is `recorded` when that sign-in is. An OAuth 2 alternative is proven by its derived fake, and by a
    recording once the recorder learns the OAuth exchange.
 10. An app keeps the kind it chose with the connection (the secret's shape already differs: a grant, or the key's
-    fields) and narrows again for every later `client`, `refreshGrant` or `revokeGrant`. The engine cannot see a
-    connection used with another narrowing (a token is a string): Outline's OAuth 2 access token used with its key's
+    fields; the handler keeps it on the connection) and narrows again for every later `client`, `refreshGrant` or
+    `revokeGrant`. The engine cannot see a connection used with another narrowing (a token is a string): Outline's OAuth 2 access token used with its key's
     narrowing would go to the host the values name. Each narrowing sends only to its own base.
 
 ### `identify` and `save`
@@ -1846,7 +1846,8 @@ The core functions keep their names and take an entry. `ProviderDefinition`, `./
 | `paginate` | Unchanged. The walker for the declared shapes is built on it. |
 | `webhooks` | `challengeAnswer(entry.webhook, request, secret)`, then `verifyWebhook(entry.webhook, request, secret)` and `deliveryId(entry.webhook, request)`, or `eventIds` for a delivery of many events. |
 | `client` (new) | `client(entry, options)` takes the HTTP client's options (`token`, `values?`, `clientId?`, `appKey?`, `baseUrl?`, `headers?`, `minIntervalMs?`, `timeoutMs?`, `beforeRequest?`, `fetch?`; `clientId` required where the entry's sign-in is OAuth 2 and its headers name `{clientId}`, `appKey` where its templates name `{appKey}`) and returns the typed operations, plus `json`, `request` and `paginate` for raw calls. `token` is a string or a function that renews it; a missing or blank one is refused when a request needs it (`token_missing`). `fetch` is the global one by default, or `guardedFetch` for an entry whose host is typed. |
-| `vault` | Unchanged. A connection's plain values are the app's to keep. |
+| `vault` | Unchanged. A connection's plain values are kept with it in the `ConnectionStore`. |
+| `handler` (new) | `integrations(config)`: one Web handler for the OAuth 2 start and callback, the key and token connect, webhooks, and a person's connections listed and deleted, on the `ConnectionStore`, `Keys` and `KeySource` seams; `open` and `disconnect` for the app's own code. |
 
 ```ts
 import { client } from '0-integrations/client';
@@ -1893,14 +1894,16 @@ One table test, `src/catalogue/catalogue.test.ts`, runs over every entry in the 
    with no recording.
 4. **Module fake**, when the provider's module has one: its kit runs the same cases against the fake, so the fake is
    held to the recording.
-5. **End to end.** `pnpm e2e` runs every entry, each sign-in on its own, through a small reference app over real sockets
-   on 127.0.0.1, against the fake derived from the entry: connect (an OAuth 2 sign-in through its authorize redirect,
-   its state and its PKCE challenge), seal and store the secret, identify, call every operation with the arguments its
+5. **End to end.** `pnpm e2e` runs every entry, each sign-in on its own, through the handler mounted in a small
+   reference app over real sockets on 127.0.0.1, against the fake derived from the entry: connect (an OAuth 2 sign-in
+   through its authorize redirect, its state, its PKCE challenge and its callback, replayed and refused), seal and
+   store the secret, identify, call every operation with the arguments its
    parameters require, refuse it with each fixed value changed, nothing sent, walk every paged list over two pages to
    its end, refresh on expiry before a first call where the sign-in has an operation to call, retry a 429 that states
    its wait on a first read where it has one, report a 429 on a first write after its one request, accept a webhook
-   delivery signed as declared, refuse it tampered, read a replay by its delivery id, answer a challenge, upload a
-   file's bytes and download the same bytes back where it declares both, and revoke. It runs the built package by its
+   delivery signed as declared and hand its raw bytes to the app once, refuse it tampered, read a replay by its delivery
+   id, answer a challenge, upload a file's bytes and download the same bytes back where it declares both, and revoke
+   and delete the connection. It runs the built package by its
    own name, never `src/`. Every entry passes the end-to-end sweep; an entry
    it cannot run is a finding, listed with its reason in the sweep's own table, and a step a sign-in has nothing to run
    on is named in the sweep's output with its reason: never skipped in silence. The fake is derived from the entry it
@@ -1926,7 +1929,8 @@ registry, what the local store lacks.
 ## What an app developer learns
 
 Two concepts: an **entry** (a provider) and a **connection** (one account's secret and plain values, which the app
-keeps). Sign-in is `startConnect` and `finishConnect`; calls go through `client`. OAuth app credentials are arguments,
+keeps). Sign-in is the handler's two routes, or `startConnect` and `finishConnect` under it; calls go through `open`,
+or `client`. OAuth app credentials are arguments,
 never a stored "integration" object.
 
 ## Order of work
