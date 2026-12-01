@@ -1,11 +1,9 @@
 import { defineProvider } from '../catalogue.js';
 
-/** PartnerStack (Vendor API v2), reads only: the vendor's key pair as Basic; no read names the company, so its
- * sign-in checks the keys on one group. Partnerships also carry an `address` and their manager's name and email;
- * customers their own name and email, a team member's and a signed photo URL; rewards the customer's and partner's
- * emails; none is declared. Payouts are listed only on the Partner API, a partner's own key. 4000 requests a minute per
- * IP address, past which an address may be blocked for a time no page states: no retry.
- * https://partnerstack.com/legal/saas-agreement */
+/** PartnerStack (Vendor API v2), reads only: the vendor's key pair as Basic; no read names the company, so its sign-in
+ * checks the keys on one group. Partnerships also carry an address and a manager; customers their name, email and a
+ * signed photo URL; rewards emails; none is declared. Payouts: the Partner API's alone. 4000 requests a minute per IP,
+ * then an address may be blocked for a time no page states: no retry. https://partnerstack.com/legal/saas-agreement */
 const ref = 'https://docs.partnerstack.com/reference';
 const partnership = { key: 'string', 'partner_key?': 'string', 'first_name?': 'string', 'last_name?': 'string', 'email?': 'string',
   'approved_status?': 'string', 'created_at?': 'integer', 'updated_at?': 'integer' } as const;
@@ -18,7 +16,7 @@ export const partnerstack = defineProvider({
   fields: [{ name: 'publicKey', title: 'Public key',
     help: 'Under Settings, Integrations, PartnerStack API Keys in your Vendor dashboard. Production keys reach your live program; customers created with test keys are marked as test.' },
   { name: 'secretKey', title: 'Secret key', secret: true,
-    help: "For your own PartnerStack account: PartnerStack's agreement has you not permit access to its platform to anyone else, and PartnerStack offers no sign-in for an app other vendors use. The secret key beside your public key. PartnerStack says the keys can perform many actions in your instance, and offers no read-only key: besides reading your groups, partnerships (with each partner's name, email and address), customers (with their names and emails), rewards, transactions, deals, leads and reports, they create, update and archive partnerships, invite or add partner team members, create, update and delete customers, create rewards, create and delete transactions, record and archive actions (archiving their rewards), create, update, convert and archive deals and leads, decide partner applications, manage products, product books, tiers and webhooks, and export reports." }],
+    help: "For your own PartnerStack account: PartnerStack's agreement has you not permit access to its platform to anyone else, and PartnerStack publishes no sign-in for an app other vendors use (its reference names OAuth 2 scopes, but no page gives the flow). The secret key beside your public key. PartnerStack says the keys can perform many actions in your instance, and offers no read-only key: besides reading your groups, partnerships (with each partner's name, email and address), partner teams (with their members), customers (with their names and emails), rewards, transactions, deals, leads, applications and reports, they create, update and archive partnerships, invite or add partner team members, create, update and delete customers, create rewards, create and delete transactions, record and archive actions (archiving their rewards), create, update, convert and archive deals and leads and assign partnerships to deals, create and decide partner applications, manage products, product books, tiers and webhooks, and export reports." }],
   auth: [{ kind: 'key', send: { basic: ['{publicKey}', '{secretKey}'] } }],
   http: { baseUrl: 'https://api.partnerstack.com/api' },
   identify: { request: { path: '/v2/groups', query: { limit: '1' } } },
