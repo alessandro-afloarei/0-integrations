@@ -145,3 +145,47 @@ test('a required records list left out of a page is invalid_response at that pag
     .rejects.toMatchObject({ code: 'invalid_response' });
   expect([seen, world.seen.length]).toEqual([[{ id: 'a' }], 2]);
 });
+
+// A filter the provider refuses beside its next value: BILL's "do not set any `filters` and `sort` parameters" on
+// `?page={nextPage_value}&max=5`, and a body that "cannot both" hold `cursor` and `filter`.
+const filtered = defineProvider({ id: 'filtered', name: 'Filtered', auth: [{ kind: 'key' }], http: { baseUrl: 'https://api.mech.test' },
+  paging: { page: { kind: 'cursor', next: 'nextPage', send: { query: 'page' } }, cursor: { kind: 'cursor', next: 'nextCursor', send: { body: 'cursor' } } },
+  operations: {
+    'customers.list': { path: '/customers', paging: 'page', records: 'results', result: { results: [{ id: 'string' }], 'nextPage?': 'string' },
+      params: { filters: { in: 'query', type: 'string', firstPage: true }, max: { in: 'query', type: 'integer' } } },
+    'transactions.list': { method: 'POST', kind: 'read', path: '/transactions', paging: 'cursor', records: 'transactions',
+      result: { transactions: [{ id: 'string' }], 'nextCursor?': 'string' },
+      params: { filter: { in: 'body', type: { after: 'string' }, firstPage: true }, limit: { in: 'body', type: 'integer' } } } } });
+const refused = Response.json({ error: 'cursorAndFilterBothProvided' }, { status: 400 });
+
+test('firstPage: a filter goes on the first request only, so a provider that refuses it beside its next value answers every page', async () => {
+  world.serve([
+    { url: /\/customers/u, respond: request => {
+      const query = new URL(request.url).searchParams;
+      return query.has('filters') && query.has('page') ? refused.clone()
+        : Response.json(query.has('page') ? { results: [{ id: 'c2' }] } : { results: [{ id: 'c1' }], nextPage: 'P2' });
+    } },
+    { url: /\/transactions/u, respond: async request => {
+      const sent = await request.json() as Record<string, unknown>;
+      return 'filter' in sent && 'cursor' in sent ? refused.clone()
+        : Response.json('cursor' in sent ? { transactions: [{ id: 't2' }] } : { transactions: [{ id: 't1' }], nextCursor: 'C2' });
+    } },
+  ]);
+  const api = client(filtered, { token: 'k', fetch: world.fetch });
+  await expect(read(api.customers.list({ filters: 'name:eq:Acme', max: 5 }))).resolves.toEqual([{ id: 'c1' }, { id: 'c2' }]);
+  await expect(read(api.transactions.list({ filter: { after: '2026-01-01' }, limit: 5 }))).resolves.toEqual([{ id: 't1' }, { id: 't2' }]);
+  expect(world.seen.map(call => [new URL(call.url).search, call.body])).toEqual([['?filters=name%3Aeq%3AAcme&max=5', ''], ['?max=5&page=P2', ''],
+    ['', '{"filter":{"after":"2026-01-01"},"limit":5}'], ['', '{"limit":5,"cursor":"C2"}']]);
+});
+
+const accounts = defineProvider({ id: 'mech', name: 'Mechanism', auth: [{ kind: 'key' }], http: { baseUrl: 'https://api.mech.test' },
+  paging: { cursor: { kind: 'cursor', next: 'next', send: { query: 'cursor' } } },
+  operations: { 'accounts.list': { path: '/accounts', paging: 'cursor', records: 'data', result: { data: [{ id: 'string' }] } } } });
+
+test('a next value that is an object is invalid_response after the pages before it, and nothing more is asked', async () => {
+  world.script(any, body('{"next":"c2","data":[{"id":"a"}]}'), body('{"next":{},"data":[{"id":"b"}]}'), body('{"data":[{"id":"c"}]}'));
+  const seen: unknown[] = [];
+  await expect((async () => { for await (const account of client(accounts, { token: 'k', fetch: world.fetch }).accounts.list()) seen.push(account); })())
+    .rejects.toMatchObject({ code: 'invalid_response' });
+  expect([seen, world.seen.map(call => new URL(call.url).search)]).toEqual([[{ id: 'a' }], ['', '?cursor=c2']]);
+});

@@ -74,7 +74,8 @@ function eventTime(time: z.infer<typeof graphTime>, allDay: boolean): MailboxEve
 function conference(event: z.infer<typeof eventSchema>): MailboxEvent['conference'] {
   const url = event.onlineMeeting?.joinUrl ?? null;
   if (url === null) return null;
-  const host = URL.canParse(url) ? new URL(url).hostname : '';
+  let host = ''; // one parse: hot, `URL.canParse` can pass what `new URL` then throws
+  try { host = new URL(url).hostname; } catch { /* no URL, no host */ }
   const provider = event.onlineMeetingProvider === 'teamsForBusiness' || host.endsWith('teams.microsoft.com') ? 'teams'
     : host.endsWith('zoom.us') ? 'zoom' : event.onlineMeetingProvider ?? 'unknown';
   return { provider, url };

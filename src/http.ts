@@ -434,16 +434,23 @@ export function checkSigned(entry: Entry, values: Values): void {
   if (entry.revoke !== undefined && 'client' in entry.revoke) filled(entry.revoke.client, ['token', 'clientId', 'clientSecret']);
 }
 
-/** The base a call's path is read after, and its origin: the app's own (identify's named base among them), else the
- * entry's filled. Read without a trailing slash, so a path after it never makes `//` (`https://x/v1/` + `/a`). An app's
- * own base passes the same check as the entry's; on a typed host it may move the path, never the origin. */
-function baseOf(entry: Entry, values: Values, appBase?: string): { url: string; origin: string } {
-  const url = (appBase ?? filledBase(entry, values)).replace(/\/+$/u, '');
-  const origin = sendable(entry, url).origin;
+/** A base as every call reads it (the entry's, a named one, an app's own): without its trailing `/`, so a path after it
+ * never makes `//` (`https://x/v1/` + `/a`), and `slash` when it ends in one, which a call with no path keeps. One whose
+ * path ends in `//` is refused. */
+function homeOf(entry: Entry, base: string): { url: string; origin: string; slash: boolean } {
+  const { origin, pathname } = sendable(entry, base);
+  if (pathname.endsWith('//')) throw new TypeError(`base_host_refused: ${entry.id}`);
+  return { url: base.replace(/\/+$/u, ''), origin, slash: base.endsWith('/') };
+}
+
+/** The base a call's path is read after: the app's own (identify's named base among them), else the entry's filled. An
+ * app's own base passes the same check as the entry's; on a typed host it may move the path, never the origin. */
+function baseOf(entry: Entry, values: Values, appBase?: string): ReturnType<typeof homeOf> {
+  const home = homeOf(entry, appBase ?? filledBase(entry, values));
   const authority = hostPart(entry.http.baseUrl) ?? ''; // well formed: `checkHosts` ran
   if (appBase !== undefined && placeholders(authority).length > 0
-    && origin !== new URL(filledBase(entry, values, authority)).origin) throw new TypeError(`base_host_refused: ${entry.id}`);
-  return { url, origin };
+    && home.origin !== new URL(filledBase(entry, values, authority)).origin) throw new TypeError(`base_host_refused: ${entry.id}`);
+  return home;
 }
 
 /** A call's URL as it is sent: its path after the base, on the base's origin and never run into its last segment, the
@@ -523,7 +530,7 @@ export type HttpOptions = {
 export function createClient(entry: Entry, input: HttpOptions, beforeSave = false): HttpClient {
   // Kept from the first call whose checks pass, filled from that call's values: a wrong value throws before it is sent,
   // never when the client is built, and a refused call keeps nothing. An app's own base is used as given.
-  let base: { url: string; origin: string } | undefined;
+  let base: ReturnType<typeof homeOf> | undefined;
   const based = (values: Values) => base ?? baseOf(entry, values, input.baseUrl);
   const sigv4 = signsEach(entry);
   // An entry's answers are read one way: XML, error bodies included, or JSON.
@@ -797,8 +804,9 @@ export function createClient(entry: Entry, input: HttpOptions, beforeSave = fals
     // what every hop, retry and renewal sends, and nothing of the caller's is read once the token is.
     const { method = 'GET', query = {}, headers: own = {}, idempotent, signal, json, form, parts, file } = call;
     // A named base is a fixed URL of the entry: its origin is the call's, and no app's own base moves it.
-    const home = named === undefined ? based(values) : { url: named, origin: sendable(entry, named).origin };
-    const url = callUrl(entry, home, path, query);
+    const home = named === undefined ? based(values) : homeOf(entry, named);
+    // A call with no path (GraphQL) goes to the base as written, its one trailing `/` kept (Saleor's `/graphql/`).
+    const url = callUrl(entry, home, path === '' && home.slash ? '/' : path, query);
     // A call holds one body: an untyped caller's second would go out under the other's type.
     if ([json, form, parts, file].filter(body => body !== undefined).length > 1) throw new ProviderHttpError('request_failed', null);
     // The body as the bytes sent; the entry's headers, the app's, the call's, then the body's type (JSON's unless one is set).
@@ -848,13 +856,13 @@ export function createClient(entry: Entry, input: HttpOptions, beforeSave = fals
     return { data: responseJson(entry, response), headers: response.headers };
   };
   const view = (app?: ReturnType<typeof appSide>, named?: string): HttpClient => ({
-    get baseUrl() { return named ?? based((app ?? appSide()).values).url; },
+    get baseUrl() { return (named === undefined ? based((app ?? appSide()).values) : homeOf(entry, named)).url; },
     request: (path, options) => request(path, options, app, named),
     download: (path, options) => request(path, options, app, named, true),
     answer: (path, options) => answer(path, options, app, named),
     async json(path, options) { return (await answer(path, options, app, named)).data; },
     once: () => view(appSide(), named),
-    at: url => view(app, url.replace(/\/+$/u, '')),
+    at: url => view(app, url),
   });
   return view();
 }
