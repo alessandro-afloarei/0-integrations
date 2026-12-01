@@ -59,8 +59,8 @@ export const squarespace = defineProvider({
     'customers.list': { docs: `${ref}/contacts`, path: '/v1/contacts', paging: 'cursor', records: 'contacts',
       params: { pageSize: { in: 'query', type: 'integer', description: 'How many contacts a page holds, 0 to 1000 (50 by default).' } },
       result: { 'contacts?': [contact] } },
-    // A contact: returns personal data (a name, an email, a phone number, an address), read with website.contacts.read or a
-    // key's Contacts Read Only.
+    // A contact: returns personal data (a name, an email, a phone number, an address), read with
+    // website.contacts.read or a key's Contacts Read Only.
     'customers.get': { docs: `${ref}/contacts`, path: '/v1/contacts/{contactId}',
       params: { contactId: { in: 'path', type: 'string', required: true } }, result: { contact } },
   },
