@@ -1,6 +1,6 @@
 # Providers
 
-Generated from `src/catalogue/` by `pnpm providers`: do not edit. 349 providers: 349 declared, 0 recorded;
+Generated from `src/catalogue/` by `pnpm providers`: do not edit. 350 providers: 350 declared, 0 recorded;
 1893 typed operations; webhooks: basic 9, ed25519 1, hmac 108, standard 15, token 18. What waits is in the [waiting list](waiting-list.md).
 
 | Provider | Categories | Sign-in | Operations | Webhook | Tier |
@@ -206,6 +206,7 @@ Generated from `src/catalogue/` by `pnpm providers`: do not edit. 349 providers:
 | [Mercado Pago](https://www.mercadopago.com.ar/developers/en/docs/checkout-api-payments/additional-content/security/oauth/creation) | finance | OAuth 2, key | customers.search, customers.get, customers.create, payments.search, payments.get, preapprovals.search, plans.search, preapprovals.get | — | declared |
 | [Mercury](https://docs.mercury.com/docs/getting-started) | finance | key | accounts.list, accounts.get, transactions.list, transactions.get, cards.list, users.list, vendors.list, vendors.get | hmac | declared |
 | [Metabase](https://www.metabase.com/articles/set-up-metabase-from-code-with-the-api) | analytics | token | — | — | declared |
+| [Metabase (API key)](https://www.metabase.com/docs/latest/people-and-groups/api-keys) | analytics | key | — | — | declared |
 | [Microsoft](https://learn.microsoft.com/en-us/graph/auth-v2-user) | mail, calendar | OAuth 2 | — | — | declared |
 | [Missive](https://missiveapp.com/docs/developers/rest-api) | mail, support | key | conversations.list, conversations.get, sharedLabels.list, drafts.create, messages.create, conversations.update, messages.list, contacts.list | hmac | declared |
 | [Mollie](https://docs.mollie.com/reference/authentication) | finance | OAuth 2, key | customers.list, customers.get, customers.create, salesInvoices.list, salesInvoices.get, salesInvoices.create, payments.list, payments.get, subscriptions.list, subscriptions.get | — | declared |
