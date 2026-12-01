@@ -394,6 +394,18 @@ describe('fakeProvider', () => {
         ['https://download.kit.test/v1/files/f1?kit-download=0', undefined]]);
     });
 
+  test("a linked download's dotted `link` is answered as the nested objects it names, so a path that is wrong for that shape is `link_missing`", async () => {
+    const linkedAt = (link: string) => defineProvider({ id: 'linked', name: 'Linked', fields: [{ name: 'apiKey', title: 'API key', secret: true }], auth: [{ kind: 'key' }],
+      http: { baseUrl: 'https://api.linked.test/v1' },
+      operations: { 'files.download': { path: '/files/{id}', result: 'bytes', link, params: { id: { in: 'path', type: 'string', required: true } } } } });
+    const { fetch } = fakeFetch(fakeProvider(linkedAt('data.media_links.original.download_url'), { key: 'kit-key' }));
+    const first = await fetch('https://api.linked.test/v1/files/f1', { headers: { authorization: 'Bearer kit-key' } });
+    await expect(first.json()).resolves.toEqual({ data: { media_links: { original: { download_url: 'https://download.kit.test/v1/files/f1?kit-download=0' } } } });
+    for (const wrong of ['media_links.original.download_url', 'data.media_links.download_url', 'data.media_links.original']) {
+      await expect(client(linkedAt(wrong), { token: 'kit-key', fetch }).files.download({ id: 'f1' })).rejects.toMatchObject({ code: 'invalid_response', detail: 'link_missing' });
+    }
+  });
+
   test("a download is answered by a 302 to a second origin, which answers `kit-bytes` (before an upload), its type and length, to a request with no credential; a segments value is read whole and decoded", async () => {
     const stored = defineProvider({ id: 'stored', name: 'Stored', fields: [{ name: 'apiKey', title: 'API key', secret: true }], auth: [{ kind: 'key' }],
       http: { baseUrl: 'https://api.stored.test/v1' },

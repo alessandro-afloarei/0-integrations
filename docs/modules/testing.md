@@ -97,7 +97,7 @@ the last page, an error `<Error><Code>…</Code></Error>`.
   a list one element (enough elements for a `records` path through a later one, `boards.1.items`), an operation with
   no `result` `{}`. A download (`result: 'bytes'`) answers a 302 to its path on a second origin,
   `https://download.kit.test`, as a provider's signed storage host does (one with `link`, a JSON 200 naming that
-  address at its `link`, read as one key, or as the whole answer); there a GET with no credential and none of the
+  address in the nested objects its `link` names, or as the whole answer); there a GET with no credential and none of the
   entry's headers (on a `sigv4` entry, no `authorization` and no `x-amz-*` header either) is answered the bytes the last upload of its object put there, else those of the last upload that named no
   object, else `kit-bytes` (`application/octet-stream`, its length), and one with any of them 400
   `{ "error": "credential_sent" }`. An upload's bytes are kept for the object its request names: its path values, then
