@@ -1424,7 +1424,7 @@ describe('verifyWebhook, a `publicKey` webhook: the key is the secret the app pa
     const w = watcher([]);
     vi.mocked(verify).mockClear();
     const fetch = vi.spyOn(globalThis, 'fetch').mockImplementation(() => { throw new Error('fetched'); });
-    const verified = verifyWebhook(w.wrap(structuredClone(webhook), 'webhook') as never, w.wrap({ ...request }, 'request'),
+    const verified = verifyWebhook(w.wrap(webhook, 'webhook') as never, w.wrap({ ...request }, 'request'),
       { [Symbol.toPrimitive]: () => { void w.token(); return secret; } } as unknown as string);
     const fetched = fetch.mock.calls.length;
     fetch.mockRestore();
@@ -1464,12 +1464,9 @@ describe('verifyWebhook, a `publicKey` webhook: the key is the secret the app pa
       let reads = 0;
       return Object.defineProperty({ ...base }, name, { enumerable: true, get: () => (++reads === 1 ? first : then) });
     };
-    const answers = [
-      verifyWebhook(shifting('algorithm', 'rsa-sha512', 'rsa-sha256', lexwareLike) as never, delivery(), pem),
-      verifyWebhook(shifting('algorithm', 'rsa-md5', 'rsa-sha512', lexwareLike) as never, delivery(), pem),
-      verifyWebhook(shifting('keyId', 'x-kid', 'x-none', keyIdLike) as never, delivery('k'), set),
-      verifyWebhook(shifting('keyId', 'x-none', 'x-kid', keyIdLike) as never, delivery('k'), set),
-    ];
-    expect(answers).toEqual([true, false, true, false]);
+    expect([run(shifting('algorithm', 'rsa-sha512', 'rsa-sha256', lexwareLike), delivery(), pem),
+      run(shifting('algorithm', 'rsa-md5', 'rsa-sha512', lexwareLike), delivery(), pem),
+      run(shifting('keyId', 'x-kid', 'x-none', keyIdLike), delivery('k'), set),
+      run(shifting('keyId', 'x-none', 'x-kid', keyIdLike), delivery('k'), set)]).toEqual([taken, unread, taken, unread]);
   });
 });
