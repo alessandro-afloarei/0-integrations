@@ -22,10 +22,12 @@ export const certn = defineProvider({
       + 'your service providers included, unless Certn approves it in writing, so an app another company runs for you '
       + 'needs that approval. Made in the Integrations area of the Client Portal, in this region; it belongs to the '
       + 'customer account rather than a user and expires after a year. It reaches the whole account: it can order '
-      + 'background checks, which email the applicant an invite by default, cancel cases, respond to checks with '
-      + 'identity documents, upload files, create packages, groups, tags and users (a new user gets an invitation '
-      + 'email), deactivate packages and groups, demote, deactivate and move users between groups, and read '
-      + "applicants' input claims, check results, scores, reports, files and invoices." }],
+      + 'background checks, which invite the applicant by email, SMS or WhatsApp and may send them the report, cancel '
+      + 'cases, respond to checks with identity documents, upload files, generate case reports, create packages, '
+      + 'groups, tags and users (a new user gets an invitation email), activate and deactivate packages, deactivate '
+      + "groups, update, demote, deactivate and move users, and read applicants' input claims, check results, scores, "
+      + "reports, supplementary information, files, legacy cases and their reports, the account's users, audit and "
+      + 'system events, and invoices.' }],
   auth: [{ kind: 'key', send: { header: 'authorization', value: 'Api-Key {token}' } }],
   http: { baseUrl: 'https://{host}/api/public', host: hosts },
   errors: { detail: 'errors.0.code' },
@@ -40,9 +42,7 @@ export const certn = defineProvider({
     total: { pages: 'pagination.page_count' } } },
   operations: {
     'cases.list': { docs: `${ref}/cases.md`, path: '/cases/', paging: 'page', records: 'results',
-      params: { email_address: { in: 'query', type: 'string',
-        description: 'Only the cases of the applicant with this email.' },
-        order_timeframe_after: date, order_timeframe_before: date,
+      params: { order_timeframe_after: date, order_timeframe_before: date,
         page_size: { in: 'query', type: 'integer', description: '10 by default, 100 at most.' } },
       result: { results: [kase] } },
     'cases.get': { docs: `${ref}/cases.md`, path: '/cases/{id}/', notFound: 'null',
