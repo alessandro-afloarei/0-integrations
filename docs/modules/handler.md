@@ -9,16 +9,20 @@ webhook check beneath it use Node's `crypto`.
 ## Quickstart
 
 ```ts
+import postgres from 'postgres'; // or pg: one line either way
 import { linear } from '0-integrations/catalogue/linear';
 import { integrations } from '0-integrations/handler';
-import { memoryKeys, memoryStore } from '0-integrations/testing';
+import { postgresKeys, postgresStore, type Query } from '0-integrations/postgres';
 import { keySource } from '0-integrations/vault';
+
+const sql = postgres(env.DATABASE_URL);
+const query: Query = (text, params) => sql.unsafe(text, params);
 
 export const app = integrations({
   entries: [linear],
   baseUrl: 'https://app.example.com/api/integrations', // where the handler is mounted
-  store: memoryStore(), // in memory, for a first try: your own store in production
-  keys: memoryKeys(),
+  store: postgresStore(query), // the tables of 0-integrations/postgres.sql, applied by your migrations
+  keys: postgresKeys(query),
   keySource: keySource({ 1: process.env.INTEGRATIONS_KEK_1 }), // 32 bytes as base64: openssl rand -base64 32
   oauth: { linear: { client: { clientId: env.LINEAR_CLIENT_ID, clientSecret: env.LINEAR_CLIENT_SECRET } } },
   user: request => session(request), // your own sign-in: { tenantId, ownerId }, or null
@@ -38,7 +42,7 @@ Register `https://app.example.com/api/integrations/callback/linear` as the OAuth
 connect with a form that posts to `/api/integrations/connect/linear`, and the person comes back to
 `/settings/integrations?connected=<connection id>&provider=linear`, or `?error=<code>&provider=linear`. An entry whose
 sign-in needs a value the person types or chooses takes it as a field of that form ([values a person
-gives](#values-a-person-gives)).
+gives](#values-a-person-gives)). A connect screen calls these routes through [`screen`](screen.md).
 
 A framework running on Node 22 or later whose routes take a Web `Request` mounts the handler the same way: Next.js on
 its Node runtime (not its Edge runtime), Hono on Node with `c.req.raw`. These mounts are sketches: those frameworks are
@@ -58,7 +62,7 @@ not installed here, so the Next.js line is checked only as TypeScript. A plain N
 | `keys` | `Keys` | yes | Keys that expire, each taken once: the connects in flight, the delivery ids seen and the refresh lock ([credentials](credentials.md)). | |
 | `keySource` | `KeySource` | yes | The key-encryption keys the vault seals with ([vault](vault.md)). Connections sealed in format 1 are still read. | `key_format_unsupported`, unless it writes format 2, which binds a connect in flight to its state |
 | `user` | `(request: Request) => Promise<Owner \| null>` | yes | The app's own session: `{ tenantId, ownerId }`, or null when nobody is signed in. Only those two fields are read, each once, so a session object with more passes as it is. Asked on every request that needs a person, never cached. | |
-| `returnTo` | `string` | yes | The app's page a connect lands on, a path on `baseUrl`'s origin. Its own query is kept. | `return_to_invalid`, unless it starts with `/` and stays on that origin (`//evil.test` and `/\evil.test` are refused) |
+| `returnTo` | `string` | yes | The app's page a connect lands on, a path on `baseUrl`'s origin. Its own query is kept, except the four names a landing owns: `connected`, `error`, `provider` and `field`, each set or removed by every landing. | `return_to_invalid`, unless it starts with `/` and stays on that origin (`//evil.test` and `/\evil.test` are refused) |
 | `onRevokeFailed` | `(error: unknown) => void` | yes | Hears a revoke that failed: the cleanup of a connect that failed after the grant, and `disconnect`'s. | |
 | `oauth` | by entry id: `{ client: OAuthClient; values?: Record<string, string> }` | for each OAuth 2 entry | The app's OAuth client, and the plain values the app pins (the host or region it was registered for): a person cannot send these ([values a person gives](#values-a-person-gives)). | `oauth_client_missing: <id>`; `oauth_value_missing: <id> <field>` for a field with no default that is required and pinned empty or to spaces alone, or a host typed whole (Mattermost's, Pydio Cells') left unset |
 | `appKeys` | by entry id: `string` | where an entry names `{appKey}` | The app's own key a provider issued it, sent on every step; never read from a request. | |
@@ -73,10 +77,10 @@ not installed here, so the Next.js line is checked only as TypeScript. A plain N
 
 | Method and path | Needs | Answers |
 |---|---|---|
-| `GET P/providers` | a person | 401 `unauthenticated`; 200 `[{ id, name, categories, kind, fields }]` in config order, `kind` the sign-in's, `fields` the fields a person fills, as the entry declares them: a key or token entry's, an OAuth 2 entry's [values a person gives](#values-a-person-gives) |
-| `POST P/connect/:id`, OAuth 2 | the app's Origin, a person, a form or no body | 403 `origin_refused`; 401; 404 `provider_unknown`; 413 `body_too_large` past 2 KiB, whatever its type; 415 `form_required` for a body that is not empty and not a form; a value refused (one [below](#errors), the person's or the config's) lands as the callback's do, a 303 to `returnTo` with `error=<code>&provider=<id>`, nothing kept and no cookie set; any other refusal of the config thrown; 303 to the provider's consent with the state cookie |
-| `POST P/connect/:id`, key or token | the app's Origin, a person, `application/json` | 403; 401; 404 `provider_unknown`; 415 `json_required`; 413 `body_too_large` past 1 MiB; 400 `invalid_json`; 400 with the library's code (`connect_field_required`); a provider's refusal as [below](#errors); 201 `{ connection, account }` |
-| `GET` or `POST P/callback/:id` | the state cookie | 404 `provider_unknown` when `:id` is no configured OAuth 2 entry, nothing read; otherwise every outcome of the sign-in is a 303 to `returnTo` as an absolute URL on `baseUrl`'s origin, with `connected=<id>` or `error=<code>`, then `provider=<entry id>`, the cookie cleared, a person's refusal of a value the callback carries (QuickBooks' `realmId`) included. The app's own store, keys, hook or config failing is thrown, not redirected. |
+| `GET P/providers` | a person | 401 `unauthenticated`; 200 `[{ id, name, categories, kind, fields, help? }]` in config order, `kind` the sign-in's, `fields` the fields a person fills, as the entry declares them: a key or token entry's, an OAuth 2 entry's [values a person gives](#values-a-person-gives); `help` an OAuth 2 sign-in's line for a person to read before consenting, as the entry declares it, left out where it declares none and on a key or token sign-in |
+| `POST P/connect/:id`, OAuth 2 | the app's Origin, a person, a form or no body | 403 `origin_refused`; 401; 404 `provider_unknown`; 413 `body_too_large` past 2 KiB, whatever its type; 415 `form_required` for a body that is not empty and not a form; a value refused (one [below](#errors), the person's or the config's) lands as the callback's do, a 303 to `returnTo` with `error=<code>&provider=<id>`, and `field=<name>` for [a field refused](#errors), nothing kept and no cookie set; any other refusal of the config thrown; 303 to the provider's consent with the state cookie |
+| `POST P/connect/:id`, key or token | the app's Origin, a person, `application/json` | 403; 401; 404 `provider_unknown`; 415 `json_required`; 413 `body_too_large` past 1 MiB; 400 `invalid_json`; 400 with the library's code (`connect_field_required`), `{ error, field }` for [a field refused](#errors); a provider's refusal as [below](#errors); 201 `{ connection, account }` |
+| `GET` or `POST P/callback/:id` | the state cookie | 404 `provider_unknown` when `:id` is no configured OAuth 2 entry, nothing read; otherwise every outcome of the sign-in is a 303 to `returnTo` as an absolute URL on `baseUrl`'s origin, with `connected=<id>` or `error=<code>`, then `provider=<entry id>`, the cookie cleared, a person's refusal of a value the callback carries (QuickBooks' `realmId`) included, never naming a field. The app's own store, keys, hook or config failing is thrown, not redirected. |
 | `GET` or `POST P/webhooks/:id` | a signed delivery | 404 `webhook_unknown` (no such entry, no webhook, no secret, or no `webhooks`); 413 `body_too_large`; a challenge's own answer; 401 with no body; 503 `delivery_in_progress` while another request handles one of its ids; 200 with no body |
 | `GET P/connections` | a person | 401; 200 `[{ id, provider, kind, account }]`, that person's, oldest first |
 | `DELETE P/connections/:id` | the app's Origin, a person | 403; 401; 204; 404 `connection_unknown` |
@@ -107,6 +111,16 @@ that code alone, never the detail after it (`base_value_invalid`, not `base_valu
 | `param_missing` | Left out an operation's required argument. |
 | `param_invalid` | Sent an argument that does not fit its type, its values or its place. |
 | `param_group_missing` | Gave none of the sets of arguments an operation needs one of. |
+
+**A field refused.** The connect routes name the field of `connect_field_required` and `connect_field_invalid`, and of
+these two codes alone, so a form can mark it: the key connect answers `{ "error": "<code>", "field": "<name>" }`, and the
+OAuth 2 start's landing carries `field=<name>`, encoded and set once; a `field` in the app's own `returnTo` is replaced,
+or removed from every landing that names none. The name is compared whole with the names of the fields this sign-in
+declares and a person fills, those `GET P/providers` lists (never a value the app pins), and never read out of the
+error's message: at most such a name is answered, never any other text of an error. At the OAuth 2 start a field given
+twice, or holding a character no value may hold, is named too. When more than one field is refused, one of them is
+named. Every other code stays the code alone, whatever field its detail names, and so does `errorResponse` itself: it
+knows no entry.
 
 `base_value_invalid`, `base_host_refused` and `header_value_invalid` also refuse a value of the app's own config (its
 `oauth` values, a client secret), and are answered the same way; at the OAuth 2 start every one of these refusals lands
@@ -282,10 +296,12 @@ Mount it with `createServer(bridge('https://app.example.com', app.handler, repor
 
 ## Your own store
 
-The handler keeps connections in a `ConnectionStore` and short-lived keys in `Keys`. `testing`'s `memoryStore()` and
-`memoryKeys()` live in one process's memory, for tests and a first try. For production, implement `ConnectionStore`
-([vault](vault.md)) and `Keys` ([credentials](credentials.md)) on your database, and run `checkConnectionStore(store)`
-and `checkKeys(keys)` against them ([testing](testing.md)). The library contains no database or Redis client.
+The handler keeps connections in a `ConnectionStore` and short-lived keys in `Keys`. On Postgres, `postgresStore(query)`
+and `postgresKeys(query)` are both, through your own client ([postgres](postgres.md)); `redisKeys(command)` keeps the
+keys on Redis instead ([redis](redis.md)). `testing`'s `memoryStore()` and
+`memoryKeys()` live in one process's memory, for tests and a first try. On another database, implement `ConnectionStore`
+([vault](vault.md)) and `Keys` ([credentials](credentials.md)), and run `checkConnectionStore(store)` and
+`checkKeys(keys)` against them ([testing](testing.md)). The library contains no database driver.
 
 ## What the app still owns
 
@@ -303,4 +319,4 @@ and `checkKeys(keys)` against them ([testing](testing.md)). The library contains
 - One OAuth client per entry id, so one server per entry whose host is typed whole: an app connects one self-hosted
   GitLab, not each person's own.
 - A reconnect keeps the account's first name.
-- The stores in `testing` are in memory, for tests. Database adapters come next.
+- The shipped stores are Postgres's and, for tests, memory's; the keys can also live on Redis ([redis](redis.md)).

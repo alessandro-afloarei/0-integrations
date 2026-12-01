@@ -31,16 +31,20 @@ connections for an app; under it, sign-in is `startConnect` and `finishConnect`,
 One handler, mounted once, connects your users' accounts and keeps their connections:
 
 ```ts
+import postgres from 'postgres'; // or pg: one line either way
 import { linear } from '0-integrations/catalogue/linear';
 import { integrations } from '0-integrations/handler';
-import { memoryKeys, memoryStore } from '0-integrations/testing';
+import { postgresKeys, postgresStore, type Query } from '0-integrations/postgres';
 import { keySource } from '0-integrations/vault';
+
+const sql = postgres(env.DATABASE_URL);
+const query: Query = (text, params) => sql.unsafe(text, params);
 
 export const app = integrations({
   entries: [linear],
   baseUrl: 'https://app.example.com/api/integrations', // where the handler is mounted
-  store: memoryStore(), // in memory, for a first try: your own store in production
-  keys: memoryKeys(),
+  store: postgresStore(query), // the tables of 0-integrations/postgres.sql, applied by your migrations
+  keys: postgresKeys(query),
   keySource: keySource({ 1: process.env.INTEGRATIONS_KEK_1 }), // 32 bytes as base64: openssl rand -base64 32
   oauth: { linear: { client: { clientId: env.LINEAR_CLIENT_ID, clientSecret: env.LINEAR_CLIENT_SECRET } } },
   user: request => session(request), // your own sign-in: { tenantId, ownerId }, or null
@@ -56,7 +60,9 @@ const api = await app.open(linear, connectionId, owner); // a typed client, or n
 const issue = await api?.issues.get({ id: issueId });
 ```
 
-Register `https://app.example.com/api/integrations/callback/linear` as the OAuth app's redirect URI, and start a connect
+Apply `0-integrations/postgres.sql` with your migrations ([postgres](docs/modules/postgres.md); `memoryStore()` and
+`memoryKeys()` from `testing` need nothing, for a first try). Register
+`https://app.example.com/api/integrations/callback/linear` as the OAuth app's redirect URI, and start a connect
 with a form that posts to `/api/integrations/connect/linear`. A sign-in that needs a value the person types or chooses,
 as Shopify needs the shop, takes it as a field of that form, one of those `GET /api/integrations/providers` lists:
 
@@ -133,6 +139,7 @@ the [waiting list](docs/waiting-list.md). The providers below also have a module
 |---|---|
 | [`catalogue`](docs/modules/catalogue.md) | `defineProvider` and the entry types; `catalogue/<id>` is one entry, `catalogue.json` all of them |
 | [`handler`](docs/modules/handler.md) | One Web handler for sign-in, webhooks and a person's connections, with `open` and `disconnect` |
+| [`screen`](docs/modules/screen.md) | A connect screen's calls to the handler and the words for its codes, with no dependency and no DOM |
 | [`connect`](docs/modules/connect.md) | `startConnect` and `finishConnect`: one flow for OAuth and key forms, run from an entry |
 | [`client`](docs/modules/client.md) | `client(entry, { token })`: the entry's operations, and `json`, `request` and `paginate` |
 | [`oauth`](docs/modules/oauth.md) | Consent URLs, code exchange, refresh and revoke, with PKCE |
@@ -141,10 +148,12 @@ the [waiting list](docs/waiting-list.md). The providers below also have a module
 | [`webhooks`](docs/modules/webhooks.md) | HMAC (SHA-256 or SHA-1, Stripe-style `t=…,v1=…` headers), Ed25519, RSA (SHA-256 or SHA-512, the provider's public key), shared-token, HTTP Basic and Standard Webhooks checks over the raw body bytes, delivery ids, and challenge answers (Slack, Discord, Nylas) |
 | [`paginate`](docs/modules/paginate.md) | Walks a module's pages and refuses a repeated cursor |
 | [`errors`](docs/modules/errors.md) | Coded errors such as `ProviderHttpError` and `GrantRevoked`, never carrying provider bodies or secrets |
+| [`postgres`](docs/modules/postgres.md) | The handler's store and keys on Postgres, through your own client, with the tables as a `.sql` file |
+| [`redis`](docs/modules/redis.md) | The handler's keys on Redis, through your own client, beside the store on Postgres |
 | [`testing`](docs/modules/testing.md) | Scripted fetch, fakes derived from entries, in-memory stores, keys and locks, and a contract test for your own stores |
 | [`mailbox`](docs/modules/mailbox.md) | One shape for a member's mail and calendar, whatever the transport |
 
-The handler takes three seams; the library contains no database or Redis client:
+The handler takes three seams; the library contains no database driver:
 
 ```text
 ConnectionStore: the connections (insert, get, list, remove; read and replace the sealed secret at a version) and the vault's tenant keys.
@@ -152,7 +161,9 @@ Keys: keys that expire, each taken once: connects in flight, webhook ids seen, a
 KeySource: the key-encryption keys by version; keySource({ 1: kek }) builds one.
 ```
 
-`testing` has `memoryStore()` and `memoryKeys()`, in one process's memory, and a contract test for your own of each,
+`postgres` has `postgresStore(query)` and `postgresKeys(query)` on your own Postgres client; `redis` has
+`redisKeys(command)`, the keys on your own Redis client. `testing` has
+`memoryStore()` and `memoryKeys()`, in one process's memory, and a contract test for your own of each,
 `checkConnectionStore(store)` and `checkKeys(keys)`. Without the handler, `credentials` and `vault` take the same parts:
 `store.connections` is a `SecretStore`, `store.tenantKeys` a `TenantKeyStore`, and `lockFrom(keys)` the lock.
 

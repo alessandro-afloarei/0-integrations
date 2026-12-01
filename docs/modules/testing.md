@@ -5,7 +5,8 @@
 memory, every row read or written a copy. `memoryKeys()` is `Keys` in the process's memory, its time read from `Date.now()`, so fake
 timers move it. As a test double it keeps an expired key until that key is read again, and an add whose `ttlSeconds` is
 not a whole number of seconds, 1 or more, rejects with a `TypeError` (`ttl_invalid`). `memoryLock()` is
-`lockFrom(memoryKeys())`, the code path a shared store runs, its lease ending after its `ttlSeconds`. Each provider
+`lockFrom(memoryKeys())`, the code path a shared store runs, its lease ending after its `ttlSeconds`. For a database,
+[postgres](postgres.md) has `postgresStore(query)` and `postgresKeys(query)`. Each provider
 module has a fake beside it at `<id>/fake` (`fakeHubSpot` from `hubspot/fake`, `fakeNotion`
 from `notion/fake`), whose routes answer the calls its client makes, from data the app passes. Each client's own tests
 pin its exact requests. `respondFrom(routes)` answers a request from routes or returns null, for an app's fixture mode.
@@ -218,7 +219,12 @@ reads only the first piece is refused.
 
 `pnpm e2e` runs the end-to-end suite in `e2e/` against the built package, imported by its own name
 (`0-integrations/client`) as an app imports it, never from `src/`, with no network. The sweep runs every sign-in through the
-[handler](handler.md), mounted in the reference app through its Node bridge. `pnpm consumer` packs the package,
+[handler](handler.md), mounted in the reference app through its Node bridge, on memory, or with `INTEGRATIONS_TEST_DATABASE_URL` naming a
+Postgres server (as CI's does) on `postgresStore` and `postgresKeys` in a database the run makes there, applies
+`postgres.sql` to and drops at its end; `e2e/postgres.e2e.ts` then also runs the store's races across connections, and
+is skipped, saying why, without it. With `INTEGRATIONS_TEST_REDIS_URL` naming a Redis server, `e2e/redis.e2e.ts` runs
+`redisKeys` there (the contract and the races across connections) and `e2e/app.e2e.ts` keeps its apps' keys there;
+without it the first is skipped, saying why. `pnpm consumer` packs the package,
 installs the tarball as a consumer would (from the local store first, fetching only what it lacks from the registry) in a scratch folder outside the checkout, so nothing resolves from the checkout's own
 `node_modules`, imports every subpath and type-checks a consumer file that names
 every subpath's types, so a declaration naming a package the tarball does not install fails it.

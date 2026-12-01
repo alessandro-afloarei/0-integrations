@@ -6,10 +6,11 @@ import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, describe, expect, test, vi } from 'vitest';
 import { defineProvider, signInWith, type Entry, type Operation } from '0-integrations/catalogue';
 import { tokenSource } from '0-integrations/oauth';
+import { disconnect, listConnections } from '0-integrations/screen';
 import { fakeDelivery, fakeProvider, kitValues, type RecordedCall } from '0-integrations/testing';
 import { createVault } from '0-integrations/vault';
-import { answerLike, callBack, connectOAuth, GOOD_KEY, KIT_APP_KEY, KIT_FILE, KIT_OWNER, literalPaths, NOT_RUN, openApp, outcome, postStart, sampleArgs, sampled, secretOf,
-  sentFor, startForm, type App } from './support/derive.js';
+import { answerLike, callBack, connectOAuth, GOOD_KEY, keyConnect, KIT_APP_KEY, KIT_FILE, literalPaths, NOT_RUN, openApp, outcome, postStart, sampleArgs, sampled,
+  screened, secretOf, sentFor, startForm, type App } from './support/derive.js';
 import { loopbackFetch, openWorld, type World } from './support/world.js';
 
 /** A signed entry the sweep plays beside the catalogue's: S3's shape, every request signed and every answer XML, with a
@@ -90,13 +91,13 @@ describe.each(signIns)('$label', ({ entry, kind, first, one, label }) => {
   let plant: Operation | undefined;
   let planted = 0;
   const call = (id: string, args: unknown) => app.send('POST', `/calls/${entry.id}/${connection}/${id}`, args);
-  const connectKey = (on: App, given: Readonly<Record<string, string>>, key = GOOD_KEY) =>
-    on.send('POST', `/integrations/connect/${entry.id}`, { secret: secretOf(one, key), values: given });
+  /** A key or token connect through the connect screen: the form's values, the first secret field the key. */
+  const connectKey = (on: App, given: Readonly<Record<string, string>>, key = GOOD_KEY) => keyConnect(on, one, { ...given, ...secretOf(one, key) });
   // Whether the sign-in's templates name the app's own key (a header, a token request's body): then each step takes it.
   const appKeyed = [...Object.values(one.http.headers ?? {}), ...one.auth.flatMap(auth => (auth.kind === 'token' ? Object.values(auth.request.body) : []))]
     .some(template => template.includes('{appKey}'));
   /** A connect through another app, its OAuth 2 consent played by the world: its outcome. */
-  const connectOn = async (other: App) => outcome(kind === 'oauth2' ? (await connectOAuth(other, world, one)).done : await connectKey(other, values));
+  const connectOn = async (other: App) => (kind === 'oauth2' ? outcome((await connectOAuth(other, world, one)).done, one) : connectKey(other, values));
   beforeAll(async () => {
     world = await openWorld();
     world.serve(fakeProvider(one, { key: GOOD_KEY, values, expiresIn: 30 }));
@@ -117,7 +118,7 @@ describe.each(signIns)('$label', ({ entry, kind, first, one, label }) => {
 
   test(kind === 'oauth2' ? 'connects through its authorize redirect, its state and its PKCE challenge'
     : sendsToSignIn ? 'connects with the key, and refuses a bad one' : 'connects, though its sign-in sends nothing to check the key', async () => {
-    let done: Response;
+    let answer: Awaited<ReturnType<typeof connectOn>>;
     if (kind === 'oauth2') {
       const start = await postStart(app, one, await startForm(app, one));
       expect(start.status).toBe(303);
@@ -137,20 +138,22 @@ describe.each(signIns)('$label', ({ entry, kind, first, one, label }) => {
       const other = new URL(back);
       other.searchParams.set('state', 'kit-other-state');
       await mismatch(other);
-      done = await callBack(app, one, back, cookie);
+      const done = await callBack(app, one, back, cookie);
       expect(done.headers.get('set-cookie')).toMatch(/^integrations-connect=; Max-Age=0; /u);
+      answer = await outcome(done, one);
       await mismatch(back);
     } else {
-      if (sendsToSignIn) expect((await connectKey(app, values, 'kit-bad-key')).status).toBe(401);
-      done = await connectKey(app, values);
+      if (sendsToSignIn) expect(await connectKey(app, values, 'kit-bad-key')).toEqual({ status: 401, error: 'rejected' });
+      answer = await connectKey(app, values);
     }
-    const answer = await outcome(done);
     expect(answer).toMatchObject({ status: kind === 'oauth2' ? 303 : 201, connection: expect.any(String) as string });
     connection = answer.connection ?? '';
     // Kept for the person who connected, with its kind; its account read back from the store, the key connect's answer too.
     const row = await app.store.connections.get(connection);
-    expect([row?.tenantId, row?.ownerId, row?.kind, row?.account === null]).toEqual([KIT_OWNER.tenantId, KIT_OWNER.ownerId, kind, one.identify?.id === undefined]);
+    expect([row?.tenantId, row?.ownerId, row?.kind, row?.account === null]).toEqual([app.owner.tenantId, app.owner.ownerId, kind, one.identify?.id === undefined]);
     if (kind !== 'oauth2') expect(answer.account).toEqual(row?.account);
+    // The person's connections, as the connect screen reads them: this one, its account the store's.
+    expect(screened(app, await listConnections(app.base, app.page))).toEqual([200, [{ id: connection, provider: entry.id, kind, account: row?.account }]]);
   });
 
   test('seals the secret in the store', async () => {
@@ -176,15 +179,17 @@ describe.each(signIns)('$label', ({ entry, kind, first, one, label }) => {
       const form = await startForm(app, one);
       expect([...form.keys()]).toEqual(given.map(field => field.name));
       const counts = async () => [world.seen.length, app.added.filter(([key]) => key.startsWith('connect:')).length,
-        (await app.store.connections.list(KIT_OWNER.tenantId, KIT_OWNER.ownerId)).length];
+        (await app.store.connections.list(app.owner.tenantId, app.owner.ownerId)).length];
       const before = await counts();
       const landed = async (changed: URLSearchParams) => (await postStart(app, one, changed)).headers.get('location');
       expect(await landed(new URLSearchParams([...form, ['kit-undeclared', '1']]))).toBe(`${app.url}/done?error=value_undeclared&provider=${entry.id}`);
       for (const field of given) {
         const changed = new URLSearchParams(form);
         changed.set(field.name, '..');
-        expect([field.name, await landed(changed)])
-          .toEqual([field.name, `${app.url}/done?error=${field.choices === undefined ? 'base_value_invalid' : 'connect_field_invalid'}&provider=${entry.id}`]);
+        // A choice refused is a refusal of the field, which the landing names after the entry.
+        const refused = field.choices === undefined ? 'base_value_invalid' : 'connect_field_invalid';
+        const named = field.choices === undefined ? '' : `&field=${field.name}`;
+        expect([field.name, await landed(changed)]).toEqual([field.name, `${app.url}/done?error=${refused}&provider=${entry.id}${named}`]);
       }
       expect(await counts()).toEqual(before);
     });
@@ -201,17 +206,17 @@ describe.each(signIns)('$label', ({ entry, kind, first, one, label }) => {
       const connect = async (host: string) => {
         const given = { ...values, [typed]: host };
         const other = await openApp(own, [one], { values: given });
-        if (kind !== 'oauth2') return { other, done: await connectKey(other, given) };
+        if (kind !== 'oauth2') return { other, answer: await connectKey(other, given), start: null };
         const start = await postStart(other, one, await startForm(other, one));
-        if (!start.headers.has('set-cookie')) return { other, done: start }; // refused: it lands, setting no cookie
+        if (!start.headers.has('set-cookie')) return { other, answer: await outcome(start, one), start }; // refused: it lands, setting no cookie
         const back = new URL((await own.fetch(new URL(start.headers.get('location') ?? ''), { redirect: 'manual' })).headers.get('location') ?? '');
-        return { other, done: await callBack(other, one, back, start.headers.get('set-cookie')?.split(';')[0] ?? '') };
+        return { other, answer: await outcome(await callBack(other, one, back, start.headers.get('set-cookie')?.split(';')[0] ?? ''), one), start };
       };
       const site = `https://kit-${typed}:8443/kit/`;
       try {
-        const { other, done } = await connect(`kit-${typed}:8443/kit`);
+        const { other, answer } = await connect(`kit-${typed}:8443/kit`);
         try {
-          const { status, connection: id = '' } = await outcome(done);
+          const { status, connection: id = '' } = answer;
           expect([status, id === '']).toEqual([kind === 'oauth2' ? 303 : 201, false]);
           if (firstOperation) expect((await other.send('POST', `/calls/${entry.id}/${id}/${firstOperation[0]}`, sampleArgs(firstOperation[1]))).status).toBe(200);
           expect(own.seen.length > 0 && own.seen.every(asked => asked.url.startsWith(site))).toBe(true);
@@ -222,9 +227,10 @@ describe.each(signIns)('$label', ({ entry, kind, first, one, label }) => {
           const before = own.seen.length;
           const refused = await connect(`kit-${typed}:${port}`);
           try {
-            // A key connect's 400; an OAuth 2 start's landing on the app's own page, setting no cookie: the same code either way.
-            expect([await outcome(refused.done), refused.done.headers.get('location'), refused.done.headers.get('set-cookie'), own.seen.length - before]).toEqual([
-              { status: kind === 'oauth2' ? 303 : 400, error: 'base_value_invalid' }, kind === 'oauth2' ? `${refused.other.url}/done?error=base_value_invalid&provider=${entry.id}` : null, null, 0]);
+            // A key connect's refusal; an OAuth 2 start's landing on the app's own page, setting no cookie: the same code either way.
+            expect([refused.answer, refused.start?.headers.get('location') ?? null, refused.start?.headers.get('set-cookie') ?? null, own.seen.length - before]).toEqual([
+              { status: kind === 'oauth2' ? 303 : 400, error: 'base_value_invalid' },
+              kind === 'oauth2' ? `${refused.other.url}/done?error=base_value_invalid&provider=${entry.id}` : null, null, 0]);
           } finally { await refused.other.close(); }
         }
       } finally { await own.close(); }
@@ -328,8 +334,7 @@ describe.each(signIns)('$label', ({ entry, kind, first, one, label }) => {
   for (const name of signs(one) ? unchosen : []) {
     test(`refuses a connect with its host value ${name} given a capital, sending nothing`, async () => {
       const before = world.seen.length;
-      const response = await connectKey(app, { ...values, [name]: `Kit-${name}` });
-      expect([response.status, await response.json(), world.seen.length - before]).toEqual([400, { error: 'base_value_invalid' }, 0]);
+      expect([await connectKey(app, { ...values, [name]: `Kit-${name}` }), world.seen.length - before]).toEqual([{ status: 400, error: 'base_value_invalid' }, 0]);
     });
   }
 
@@ -490,7 +495,7 @@ describe.each(signIns)('$label', ({ entry, kind, first, one, label }) => {
   if (revoke) {
     test('revokes the grant, and deletes the connection', async () => {
       const before = world.seen.length;
-      expect((await app.send('DELETE', `/integrations/connections/${connection}`)).status).toBe(204);
+      expect(screened(app, await disconnect(app.base, connection, app.page))).toEqual([204, { gone: true }]);
       const sent = world.seen.slice(before).filter(asked => !refreshes(asked));
       expect(sent).toHaveLength(1);
       const token = 'url' in revoke ? revoke.token[0] : 'client' in revoke ? revoke.client.token : 'access';

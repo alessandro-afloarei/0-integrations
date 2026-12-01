@@ -1,4 +1,5 @@
 import { readFileSync } from 'node:fs';
+import postgres from 'postgres';
 import { expect, expectTypeOf, test } from 'vitest';
 import { defineProvider, signInWith, type Entry, type Values, type Webhook } from './catalogue.js';
 import { attio } from './catalogue/attio.js';
@@ -30,7 +31,10 @@ import { accessToken, type WithLock } from './credentials.js';
 import { integrations, type Owner } from './handler.js';
 import { fakeHubSpot, type HubSpotFakeData } from './hubspot/fake.js';
 import { refreshGrant, revokeGrant, tokenSource, type OAuthClient } from './oauth.js';
-import { fakeDelivery, fakeFetch, fakeProvider, memoryKeys, memoryStore } from './testing.js';
+import { postgresKeys, postgresStore, type Query } from './postgres.js';
+import { redisKeys, type Command } from './redis.js';
+import { connectKey, connectPath, controlOf, listProviders, readLanding, wordsFor, type ListedProvider } from './screen.js';
+import { fakeDelivery, fakeFetch, fakeProvider } from './testing.js';
 import { keySource, type SecretStore, type Vault } from './vault.js';
 import { challengeAnswer, deliveryId, readCappedBody, verifyWebhook } from './webhooks.js';
 
@@ -47,13 +51,16 @@ async function readmeConnectKey(apiKey: string) {
 }
 
 // README.md › Quickstart, and docs/modules/handler.md › Quickstart (`export` dropped: this is a function body).
-async function handlerQuickstart(env: { LINEAR_CLIENT_ID: string; LINEAR_CLIENT_SECRET: string }, session: (request: Request) => Promise<Owner | null>,
-  report: (error: unknown) => void, connectionId: string, owner: Owner, issueId: string) {
+async function handlerQuickstart(env: { DATABASE_URL: string; LINEAR_CLIENT_ID: string; LINEAR_CLIENT_SECRET: string },
+  session: (request: Request) => Promise<Owner | null>, report: (error: unknown) => void, connectionId: string, owner: Owner, issueId: string) {
+  const sql = postgres(env.DATABASE_URL);
+  const query: Query = (text, params) => sql.unsafe(text, params);
+
   const app = integrations({
     entries: [linear],
     baseUrl: 'https://app.example.com/api/integrations', // where the handler is mounted
-    store: memoryStore(), // in memory, for a first try: your own store in production
-    keys: memoryKeys(),
+    store: postgresStore(query), // the tables of 0-integrations/postgres.sql, applied by your migrations
+    keys: postgresKeys(query),
     keySource: keySource({ 1: process.env.INTEGRATIONS_KEK_1 }), // 32 bytes as base64: openssl rand -base64 32
     oauth: { linear: { client: { clientId: env.LINEAR_CLIENT_ID, clientSecret: env.LINEAR_CLIENT_SECRET } } },
     user: request => session(request), // your own sign-in: { tenantId, ownerId }, or null
@@ -143,7 +150,7 @@ async function clientOwnEntry(token: string, teamId: string, skipped: (string | 
   }
 }
 
-async function connectKey(apiToken: string, apiId: string) {
+async function connectKeyForm(apiToken: string, apiId: string) {
   const { fields } = await startConnect(aircall); // API ID, and API token (secret)
   const { secret, values, account } = await finishConnect(aircall, { secret: { apiToken }, values: { apiId }, fetch });
   // secret: { apiToken } to seal; values: { apiId } to keep; account: { id: apiId, name: the company's name }
@@ -374,11 +381,44 @@ async function testingDerivedOAuth() {
   return account;
 }
 
+// docs/modules/screen.md › A screen with no framework: `location` and `history` are the browser's.
+async function screenNoFramework(location: { href: string }, history: { replaceState(data: null, unused: string, url: string): void }) {
+  const base = '/api/integrations';
+  const text = (value = '') => value.replace(/[&<>"']/gu, char => `&#${String(char.codePointAt(0))};`);
+  const formOf = (provider: ListedProvider) => `<form method="post" action="${text(connectPath(base, provider))}">${provider.fields.map(field => {
+    const control = controlOf(field);
+    const input = control.type === 'select'
+      ? `<select name="${text(control.name)}">${control.options.map(option => `<option${option === control.selected ? ' selected' : ''}>${text(option)}</option>`).join('')}</select>`
+      : `<input name="${text(control.name)}" type="${control.type}" placeholder="${text(control.placeholder)}"${control.required ? ' required' : ''}>`;
+    return `<label>${text(field.title)} ${input}</label><p>${text(field.help)}</p>`;
+  }).join('')}<p>${text(provider.help)}</p><button>Connect ${text(provider.name)}</button></form>`;
+
+  const providers = await listProviders(base);
+  const forms = 'error' in providers ? wordsFor(providers.error) : providers.map(formOf).join('');
+  // A key or token form is sent by script, as JSON; an OAuth 2 form is left to the browser.
+  const sent = async (provider: ListedProvider, data: Record<string, string>) => {
+    const done = await connectKey(base, provider, data);
+    return wordsFor('error' in done ? done.error : 'connected', { provider: provider.name, kind: provider.kind });
+  };
+  const landed = readLanding(location.href);
+  if (landed) history.replaceState(null, '', landed.url);
+  // A landing is always an OAuth 2 sign-in's; its provider is the entry's id, its name the list's.
+  const named = 'error' in providers ? undefined : providers.find(({ id }) => id === landed?.provider)?.name;
+  const shown = landed && wordsFor(landed.error ?? 'connected', { provider: named, kind: 'oauth2' });
+  return [forms, sent, shown];
+}
+// docs/modules/screen.md › Words.
+function screenWords() {
+  const words = { denied: 'Verbindung bei {provider} abgebrochen.', unknown: 'Etwas ist schiefgelaufen.' };
+  const line = wordsFor('denied', { provider: 'Linear', words }); // "Verbindung bei Linear abgebrochen."
+  return line;
+}
+
 test('every docs example compiles', () => {
-  expect([readmeConnectKey, handlerQuickstart, readmeCall, catalogueEntry, clientOAuthToken, clientOwnEntry, clientWalk, connectKey,
-    connectTwoSignIns, connectOwnServer, connectOtherScopes, hubspotFakeConnect, designClient, clientGuarded, oauthTokenSource, oauthWrapper, connectToken, webhooksReceive,
+  expect([readmeConnectKey, handlerQuickstart, readmeCall, catalogueEntry, clientOAuthToken, clientOwnEntry, clientWalk, connectKeyForm,
+    connectTwoSignIns, connectOwnServer, connectOtherScopes, hubspotFakeConnect, designClient, clientGuarded, postgresClients, redisClients, oauthTokenSource, oauthWrapper, connectToken, webhooksReceive,
     webhooksReceiveCalls, webhooksDeclared, webhooksFakeDelivery, testingDerivedFake, testingDerivedOperation,
-    testingDerivedToken, testingDerivedOAuth].every(example => typeof example === 'function')).toBe(true);
+    testingDerivedToken, testingDerivedOAuth, screenNoFramework, screenWords].every(example => typeof example === 'function')).toBe(true);
 });
 
 test("webhooks.md's declarations are the entries' own (Discord's without its challenge)", () => {
@@ -388,6 +428,30 @@ test("webhooks.md's declarations are the entries' own (Discord's without its cha
     front.webhook, toggl.webhook]);
 });
 
+// docs/modules/postgres.md › Your client, as one function. `pool` is a `pg` Pool or Client: pg is not installed here, so
+// it is typed by hand after pg's declared `query(text, values)`, whose values are an array and whose result has `rows`.
+function postgresClients(pool: { query(text: string, values: unknown[]): Promise<{ rows: Record<string, unknown>[] }> }, sql: postgres.Sql) {
+  const viaPg: Query = (text, params) => pool.query(text, params).then(result => result.rows);
+  const viaPostgres: Query = (text, params) => sql.unsafe(text, params);
+  const query = viaPg;
+  const store = postgresStore(query);
+  const keys = postgresKeys(query);
+  return [viaPostgres, store, keys];
+}
+
+// docs/modules/redis.md › Your client, as one function. Neither client is installed here: `redis` is typed by hand after
+// ioredis's `call(...args: [command: string, ...args: (string | Buffer | number)[]])`, `client` after node-redis's
+// `sendCommand(args)`, whose args are an array of strings or buffers; each answers a promise of the reply.
+function redisClients(redis: { call(...args: [command: string, ...args: (string | Buffer | number)[]]): Promise<unknown> },
+  client: { sendCommand(args: readonly (string | Buffer)[]): Promise<unknown> }, query: Query) {
+  const viaIoredis: Command = args => redis.call(...args);
+  const viaRedis: Command = args => client.sendCommand(args);
+  const command = viaIoredis;
+  const store = postgresStore(query);
+  const keys = redisKeys(command);
+  return [viaRedis, store, keys];
+}
+
 // docs/modules/handler.md › The Node bridge: printed from the reference app, which `pnpm e2e` type-checks and runs.
 test("handler.md's Node bridge is the reference app's own, line for line", () => {
   const page = readFileSync(new URL('../docs/modules/handler.md', import.meta.url), 'utf8');
@@ -395,6 +459,16 @@ test("handler.md's Node bridge is the reference app's own, line for line", () =>
   const app = readFileSync(new URL('../examples/reference-app/app.ts', import.meta.url), 'utf8').split('\n');
   const lines = printed.split('\n').filter(line => line.trim() !== '');
   expect([lines.length > 20, lines.filter(line => !app.includes(line))]).toEqual([true, []]);
+});
+
+test("screen.md's words example says what its comment says", () => {
+  expect(screenWords()).toBe('Verbindung bei Linear abgebrochen.');
+});
+
+test("postgres.md prints the shipped postgres.sql whole", () => {
+  const page = readFileSync(new URL('../docs/modules/postgres.md', import.meta.url), 'utf8');
+  const printed = /## The tables[\s\S]*?```sql\n([\s\S]*?)```/u.exec(page)?.[1];
+  expect(printed).toBe(readFileSync(new URL('postgres.sql', import.meta.url), 'utf8'));
 });
 
 test("testing.md's derived-fake examples run", async () => {

@@ -1,4 +1,4 @@
-import { signInWith, type Entry } from './catalogue.js';
+import { signInWith, type Auth, type Category, type Entry, type Field } from './catalogue.js';
 import { client, type Client } from './client.js';
 import { finishConnect, startConnect, type Connected } from './connect.js';
 import { accessToken, lockFrom, readSecret, type Keys } from './credentials.js';
@@ -6,7 +6,7 @@ import { ProviderHttpError, SecretUnavailable } from './errors.js';
 import { readCappedBody } from './http-response.js';
 import { refreshGrant, revokeGrant, tokenSource, type Grant, type OAuthClient } from './oauth.js';
 import { plainFields, plainValue } from './rules.js';
-import { createVault, type ConnectionStore, type KeySource, type Sealed } from './vault.js';
+import { createVault, type Connection, type ConnectionStore, type KeySource, type Sealed } from './vault.js';
 import { challengeAnswer, deliveryId, eventIds, verifyWebhook, type WebhookRequest } from './webhooks.js';
 
 /** The person a request or a job acts for, as the app's own sign-in knows them. */
@@ -37,6 +37,12 @@ export type IntegrationsConfig = {
   /** None in production: the engine's own fetch, the address guard included. */
   fetch?: typeof fetch;
 };
+/** A provider as `GET providers` lists it: the sign-in's kind, the fields a person fills, and an OAuth 2 sign-in's
+ * consent line, left out where it declares none. */
+export type ListedProvider = { id: string; name: string; categories: readonly Category[]; kind: Auth['kind']; fields: readonly Field[];
+  help?: string | undefined };
+/** A connection as `GET connections` lists it: never a value or a secret. */
+export type ListedConnection = Pick<Connection, 'id' | 'provider' | 'kind' | 'account'>;
 /** Function properties, so each can be passed on alone: `export const GET = app.handler`. */
 export type Integrations = {
   handler: (request: Request) => Promise<Response>;
@@ -73,13 +79,18 @@ const formPost = ({ auth: [auth] }: Entry) => auth.kind === 'oauth2' && auth.aut
 /** The library's refusals of what a person typed into a connect form or sent as an operation's arguments: only these are a 400. */
 const REFUSALS = new Set(['connect_field_required', 'connect_field_invalid', 'value_undeclared', 'base_value_invalid', 'base_host_refused',
   'header_value_invalid', 'param_missing', 'param_invalid', 'param_group_missing']);
-/** The code of a `TypeError` whose message begins with one of the refusals, or undefined. The message is read as the
- * string it holds, never through a getter, so reading it never throws. */
+/** A `TypeError`'s message as the value it holds, never read through a getter, so reading it never throws. */
+const messageOf = (error: unknown): unknown => error instanceof TypeError ? Object.getOwnPropertyDescriptor(error, 'message')?.value : undefined;
+/** The code of a `TypeError` whose message begins with one of the refusals, or undefined. */
 const refusalOf = (error: unknown) => {
-  const message: unknown = error instanceof TypeError ? Object.getOwnPropertyDescriptor(error, 'message')?.value : undefined;
+  const message = messageOf(error);
   const code = typeof message === 'string' ? message.split(':')[0] : undefined;
   return code !== undefined && REFUSALS.has(code) ? code : undefined;
 };
+/** The name of the field, of those given, that a refusal of a field is exactly about: the field's own, never read out of
+ * the message. */
+const refusedField = (fields: readonly Field[], error: unknown) => fields.find(({ name }) =>
+  ['connect_field_required', 'connect_field_invalid'].some(code => messageOf(error) === `${code}: ${name}`))?.name;
 
 /** A library refusal as its status and its code alone, never its detail, a provider body or another error's text: a
  * provider error by its code, a `TypeError` whose message begins with one of the refusals a person's input causes by that
@@ -153,11 +164,15 @@ export function integrations(config: IntegrationsConfig): Integrations {
     return row?.tenantId === owner.tenantId && row.ownerId === owner.ownerId ? row : null;
   };
 
-  /** A 303 to `returnTo`, as an absolute URL on the base's origin (never a `//` path), with the outcome and the entry. */
-  const landing = (entry: Entry, outcome: 'connected' | 'error', value: string, headers: Record<string, string> = {}) => {
+  /** A 303 to `returnTo`, as an absolute URL on the base's origin (never a `//` path), with the outcome, the entry and the
+   * field refused; `connected`, `error`, `provider` and `field` in `returnTo`'s own query are the handler's, so a landing
+   * carries one outcome, and no field unless it names one. */
+  const landing = (entry: Entry, outcome: 'connected' | 'error', value: string, headers: Record<string, string> = {}, field?: string) => {
     const to = new URL(returnTo, origin);
     to.searchParams.set(outcome, value);
+    to.searchParams.delete(outcome === 'connected' ? 'error' : 'connected');
     to.searchParams.set('provider', entry.id);
+    if (field === undefined) to.searchParams.delete('field'); else to.searchParams.set('field', field);
     return answer(303, undefined, { location: to.href, ...headers });
   };
 
@@ -184,7 +199,9 @@ export function integrations(config: IntegrationsConfig): Integrations {
     const form = [...new URLSearchParams(new TextDecoder().decode(raw))];
     const names = form.map(([name]) => name);
     if (names.some(name => !personFields(entry).some(field => field.name === name))) return landing(entry, 'error', 'value_undeclared');
-    if (new Set(names).size < names.length || form.some(([, value]) => UNSENDABLE.test(value))) return landing(entry, 'error', 'connect_field_invalid');
+    // Each name is a listed field by now: the first given twice or holding what no value may hold is named.
+    const [invalid] = form.find(([name, value], at) => names.indexOf(name) !== at || UNSENDABLE.test(value)) ?? [];
+    if (invalid !== undefined) return landing(entry, 'error', 'connect_field_invalid', {}, invalid);
     const state = base64url(crypto.getRandomValues(new Uint8Array(32)));
     const { clientId } = clientOf(entry.id);
     let begun: { url: string; codeVerifier?: string; values: Record<string, string> };
@@ -193,7 +210,7 @@ export function integrations(config: IntegrationsConfig): Integrations {
     } catch (error) {
       const code = refusalOf(error);
       if (code === undefined) throw error;
-      return landing(entry, 'error', code);
+      return landing(entry, 'error', code, {}, refusedField(personFields(entry), error));
     }
     const sealed = await vault.seal(owner.tenantId, `connect:${state}`,
       { provider: entry.id, ownerId: owner.ownerId, codeVerifier: begun.codeVerifier, values: begun.values } satisfies Pending);
@@ -294,7 +311,10 @@ export function integrations(config: IntegrationsConfig): Integrations {
     try {
       done = await finishConnect(entry, { secret: isRecord(body.secret) ? body.secret : {}, values: isRecord(body.values) ? body.values : {},
         ...options(entry.id) } as Parameters<typeof finishConnect<Entry>>[1]);
-    } catch (error) { return errorResponse(error); }
+    } catch (error) {
+      const field = refusedField(entry.fields ?? [], error);
+      return field === undefined ? errorResponse(error) : answer(400, { error: refusalOf(error), field });
+    }
     return answer(201, { connection: await save(owner, entry, done), account: done.account });
   }
 
@@ -368,12 +388,12 @@ export function integrations(config: IntegrationsConfig): Integrations {
     const owner = await signedIn(request);
     if (!owner) return answer(401, { error: 'unauthenticated' });
     if (route === 'providers') {
-      return answer(200, [...byId.values()].map(listed => ({ id: listed.id, name: listed.name, categories: listed.categories ?? [],
-        kind: listed.auth[0].kind, fields: personFields(listed) })));
+      return answer(200, [...byId.values()].map((listed): ListedProvider => ({ id: listed.id, name: listed.name, categories: listed.categories ?? [],
+        kind: listed.auth[0].kind, fields: personFields(listed), help: listed.auth[0].help })));
     }
     if (route === 'connect') return entry ? connect(request, owner, entry) : answer(404, { error: 'provider_unknown' });
     if (route === 'disconnect') return await disconnect(id ?? '', owner) ? answer(204) : answer(404, { error: 'connection_unknown' });
-    return answer(200, (await connections.list(owner.tenantId, owner.ownerId)).map(({ id: connection, provider, kind, account }) =>
+    return answer(200, (await connections.list(owner.tenantId, owner.ownerId)).map(({ id: connection, provider, kind, account }): ListedConnection =>
       ({ id: connection, provider, kind, account })));
   }
 

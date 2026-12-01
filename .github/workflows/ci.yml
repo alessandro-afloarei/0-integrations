@@ -20,6 +20,31 @@ jobs:
     # Public repo: pull requests from forks run on GitHub-hosted runners. A fork
     # can still edit this line, so fork approval remains the real gate.
     runs-on: ${{ (github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository) && vars.LINUX_RUNNER || 'ubuntu-latest' }}
+    # The Postgres adapter's real server. Its port is mapped to a free one, since
+    # the runner may run other jobs beside this one; the password is a test value.
+    # The health check asks over TCP: the image's first, temporary server answers
+    # only on its socket.
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: ci-test-password
+        ports: ['5432']
+        options: >-
+          --health-cmd "pg_isready -h 127.0.0.1 -U postgres -d postgres"
+          --health-interval 2s
+          --health-timeout 5s
+          --health-retries 30
+      # The Redis adapter's real server, its port mapped the same way. The health
+      # check pings over TCP, so it passes only once the server answers there.
+      redis:
+        image: redis:7
+        ports: ['6379']
+        options: >-
+          --health-cmd "redis-cli -h 127.0.0.1 -p 6379 ping"
+          --health-interval 2s
+          --health-timeout 5s
+          --health-retries 30
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
@@ -29,4 +54,7 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm e2e
+        env:
+          INTEGRATIONS_TEST_DATABASE_URL: postgres://postgres:ci-test-password@127.0.0.1:${{ job.services.postgres.ports['5432'] }}/postgres
+          INTEGRATIONS_TEST_REDIS_URL: redis://127.0.0.1:${{ job.services.redis.ports['6379'] }}
       - run: pnpm consumer

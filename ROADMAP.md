@@ -11,12 +11,13 @@ afternoon, not a week. For each service it covers, the library provides:
 
 **Today** (0.13.0, with Stage B not yet released) the library is the core (`catalogue`, `connect`, `client`, `oauth`,
 `credentials`, `vault`, `webhooks`, `paginate`, `testing`), the [handler](docs/modules/handler.md) an app mounts once
-for sign-in, webhooks and connections, the entries listed in [`docs/providers.md`](docs/providers.md), which one engine
+for sign-in, webhooks and connections, its store and keys on [Postgres](docs/modules/postgres.md) and its keys on [Redis](docs/modules/redis.md) too, the entries listed in [`docs/providers.md`](docs/providers.md), which one engine
 runs, and a module with a fake for 17 of those providers. Any entry gets a fake derived from it, an end-to-end sweep
 runs every entry through the handler, mounted in a reference app over real sockets, `pnpm new <id>` writes a new
 entry's skeleton, and the recorder records an entry from a test account. What providers need that the engine cannot
-say yet is on the [waiting list](docs/waiting-list.md). The database adapters and the connect screen are planned; the
-rest of this page describes where it is going.
+say yet is on the [waiting list](docs/waiting-list.md). The connect screen's framework-free core,
+[`screen`](docs/modules/screen.md), is done; the React connect screen is next; the rest of
+this page describes where it is going.
 
 ## Goals
 
@@ -42,7 +43,7 @@ rest of this page describes where it is going.
 ## Layers
 
 ```text
-adapters (subpaths of the one package)   handler · postgres · redis · react (connect screen)
+adapters (subpaths of the one package)   handler · screen · postgres · redis · react (connect screen)
 deep modules                             <provider>  typed reads/writes, parsed webhooks, fake, recordings
 catalogue                                catalogue/<provider>  one declared entry each, tiered
 core                                     connect · client · oauth · credentials · vault · paginate · webhooks · sync · errors · testing
@@ -61,8 +62,10 @@ catalogue without the adapters.
 - **Deep modules.** Hand-written clients for the providers that earn them: typed reads and writes, zod-checked
   answers, parsed webhooks, a fake and recordings.
 - **Adapters.** Subpaths of the one package, with no dependency of their own: `0-integrations/handler` now, one Web
-  handler for sign-in, webhooks and connections; `/postgres` and `/redis` next, a Postgres store and keys and a Redis
-  keys store; then an unstyled React connect screen drawn from the catalogue.
+  handler for sign-in, webhooks and connections; `/postgres` now, its store and keys on Postgres through the app's own
+  client; `/redis` now, its keys on Redis through the app's own client; and the connect screen, drawn from the
+  handler's providers list: its framework-free core, `0-integrations/screen`, done, and an unstyled React layer on it
+  next.
 
 ## Tiers
 
@@ -91,8 +94,8 @@ Each phase ends with a release. Breaking changes are listed in the changelog wit
 | 0 | Open-source readiness | Apache 2.0 license, contributor docs, security policy and issue templates; the repository public |
 | 1 | Entry format and generic engine | Stage A, done in 0.13.0: the entry format, its table test, `catalogue.json`, tiers, generic identify and revoke, the paging walker, declared operations with an inferred typed client, and the 17 providers moved onto entries. Stage B, done: keys in the query string, field choices, templated base URLs and a guarded `fetch`; JSON token bodies, a second base, a separate refresh URL; client-credentials and session logins; more webhook schemes and challenge handshakes; 5xx and network retries on reads; a fake derived from an entry, the recorder for an entry with no module, and a scaffolder; 28 entries. Next: the release of Stage B |
 | 2 | Breadth | 300 or more entries, added in category batches with their main operations, 100 or more at `recorded` or above |
-| 3 | Adapters | The handler, done; the Postgres and Redis adapters, as subpaths of the one package |
-| 4 | Connect screen | The React connect screen, drawn from `catalogue.json` |
+| 3 | Adapters | The handler, the Postgres adapter and the Redis adapter, done, as subpaths of the one package |
+| 4 | Connect screen | The connect screen, drawn from the handler's providers list: its framework-free core (`screen`), done; the unstyled React layer next |
 | 5 | Sync helper and deep modules | The `sync` helper, and deep modules up to 20 to 30 |
 | 6 | First public release | A docs site generated from the entries, a comparison page, the npm release and the announcement |
 

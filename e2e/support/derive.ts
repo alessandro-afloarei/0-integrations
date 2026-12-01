@@ -1,40 +1,62 @@
-import { randomBytes } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
 import { once } from 'node:events';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { expect } from 'vitest';
+import postgres from 'postgres';
+import { expect, inject } from 'vitest';
 import type { Entry, Operation, Shape } from '0-integrations/catalogue';
-import { integrations, type Delivery, type IntegrationsConfig } from '0-integrations/handler';
+import { integrations, type Delivery, type IntegrationsConfig, type Owner } from '0-integrations/handler';
+import { postgresKeys, postgresStore } from '0-integrations/postgres';
+import { redisKeys } from '0-integrations/redis';
+import { connectKey, connectPath, controlOf, listProviders, readLanding } from '0-integrations/screen';
 import { kitValues, memoryKeys, memoryStore, type RecordedCall } from '0-integrations/testing';
 import { keySource } from '0-integrations/vault';
 import { referenceApp } from '../../examples/reference-app/app.js';
+import { openRedis, REDIS_URL } from './redis.js';
 import { loopbackFetch, type World } from './world.js';
 
 export const GOOD_KEY = 'kit-good-key';
 /** The app's own key the derived fake expects where an entry names `{appKey}`. */
 export const KIT_APP_KEY = 'kit-app-key';
-/** The header the suite's stand-in session reads, and the person it names unless a request says otherwise. */
+/** The header the suite's stand-in session reads; each app's person (`app.owner`) is one of a tenant of its own. */
 export const KIT_USER = 'x-kit-user';
-export const KIT_OWNER = { tenantId: 'kit-tenant', ownerId: 'kit-owner' };
 
 /** The entries, or sign-ins (`id (kind)`), the sweep cannot run, each with the reason: a finding, never a silent skip. */
 export const NOT_RUN: Readonly<Record<string, string>> = {};
 const OAUTH_CLIENT = { clientId: 'kit-client', clientSecret: 'kit-secret' };
 
-/** The reference app on its own loopback port, the handler at `/integrations` over a memory store and memory keys,
+/** The store and keys an app runs on: the run's Postgres database when it has one (e2e/support/database.ts), else memory.
+ * Two connections an app: no test holds more than two apps open, so the run stays far under a server's 100 however many
+ * workers it has. */
+function storage() {
+  const url = inject('databaseUrl');
+  if (url === '') return { store: memoryStore(), keys: memoryKeys(), end: () => Promise.resolve() };
+  const sql = postgres(url, { max: 2 });
+  const query = (text: string, params: (string | number | null)[]) => sql.unsafe(text, params);
+  return { store: postgresStore(query), keys: postgresKeys(query), end: () => sql.end() };
+}
+
+/** The reference app on its own loopback port, the handler at `/integrations` over the store and keys of `storage()`,
+ * its person of a tenant of its own and its keys under a prefix of its own, so apps sharing a database never meet,
  * calling the providers through the world; `values`, the values each OAuth 2 client is registered for, when not only the
  * kit's host typed whole (every other value the person gives at the start); `appKey`, the app's own key, when not the
- * kit's; `onDelivery`, run after a delivery is recorded. */
+ * kit's; `onDelivery`, run after a delivery is recorded; `keysOnRedis`, its keys on the run's Redis when it has one. */
 export async function openApp(world: World, entries: readonly Entry[], options: { webhookSecrets?: Readonly<Record<string, string>>;
-  values?: Readonly<Record<string, string>>; appKey?: string; onDelivery?: (delivery: Delivery) => Promise<void> } = {}) {
-  const { webhookSecrets = {}, values, appKey = KIT_APP_KEY, onDelivery } = options;
+  values?: Readonly<Record<string, string>>; appKey?: string; onDelivery?: (delivery: Delivery) => Promise<void>; keysOnRedis?: boolean } = {}) {
+  const { webhookSecrets = {}, values, appKey = KIT_APP_KEY, onDelivery, keysOnRedis = false } = options;
   // Each OAuth 2 entry's client, registered on the kit's host where the host is typed whole: a person never gives that one.
   const oauth = Object.fromEntries(entries.filter(entry => entry.auth[0].kind === 'oauth2')
     .map(entry => [entry.id, { client: OAUTH_CLIENT, values: values ?? (entry.http.host === '*' ? kitValues(entry) : {}) }]));
   // Each entry whose templates name the app's own key (a header, a token request's body) is given the kit's.
   const appKeys = Object.fromEntries(entries.filter(entry => [...Object.values(entry.http.headers ?? {}),
     ...entry.auth.flatMap(auth => (auth.kind === 'token' ? Object.values(auth.request.body) : []))].some(template => template.includes('{appKey}'))).map(entry => [entry.id, appKey]));
-  const memory = memoryKeys();
+  const { store, keys: own, end: endOwn } = storage();
+  // With `keysOnRedis` and a run's Redis (e2e/support/redis.ts), the keys are there instead, on a connection of the app's own.
+  const redis = keysOnRedis && REDIS_URL !== '' ? openRedis(REDIS_URL) : undefined;
+  const keys = redis ? redisKeys(redis.command) : own;
+  const end = async () => { await Promise.all([endOwn(), redis?.close()]); };
+  const owner: Owner = { tenantId: `kit-tenant-${randomUUID()}`, ownerId: 'kit-owner' };
+  const prefix = `${randomUUID()}:`;
   // What the app did, as the suite reads it: each key added with its value, each delivery, each failed revoke, each error
   // it logged, and the origin of every request URL the handler was given.
   const added: [key: string, value: string][] = [];
@@ -47,8 +69,8 @@ export async function openApp(world: World, entries: readonly Entry[], options: 
   server.listen(0, '127.0.0.1');
   await once(server, 'listening');
   const url = `http://127.0.0.1:${String((server.address() as AddressInfo).port)}`;
-  const config: IntegrationsConfig = { entries, baseUrl: `${url}/integrations`, store: memoryStore(), oauth, appKeys, returnTo: '/done',
-    keys: { add: (key, value, ttl) => { added.push([key, value]); return memory.add(key, value, ttl); }, take: (key, value) => memory.take(key, value) },
+  const config: IntegrationsConfig = { entries, baseUrl: `${url}/integrations`, store, oauth, appKeys, returnTo: '/done',
+    keys: { add: (key, value, ttl) => { added.push([key, value]); return keys.add(prefix + key, value, ttl); }, take: (key, value) => keys.take(prefix + key, value) },
     keySource: keySource({ 1: randomBytes(32) }),
     // The suite's stand-in for an app's session: a header it sets, `tenant:owner`. A real app reads its own sign-in.
     user: request => {
@@ -60,26 +82,38 @@ export async function openApp(world: World, entries: readonly Entry[], options: 
     webhooks: { secrets: webhookSecrets, onDelivery: async delivery => { deliveries.push(delivery); await onDelivery?.(delivery); } },
     fetch: world.fetch };
   listener = referenceApp(config, error => { errors.push(error); });
-  /** Every answer the app gave the suite, its status, headers and body, for a search of the secrets. */
+  /** Every answer the app gave the suite, its status, headers and body, for a search of the secrets; and each one's
+   * status and body as sent, for a check of what the connect screen read. */
   const answers: string[] = [];
-  const fetch = async (input: string | URL, init?: RequestInit) => {
+  const raw: { status: number; body: string }[] = [];
+  const fetch = async (input: Parameters<typeof loopbackFetch>[0], init?: RequestInit) => {
     const answer = await loopbackFetch(input, init);
     // A body the world cut short is the caller's to read and see fail.
-    answers.push(`${String(answer.status)} ${JSON.stringify([...answer.headers])} ${await answer.clone().text().catch(() => '')}`);
+    const body = await answer.clone().text().catch(() => '');
+    raw.push({ status: answer.status, body });
+    answers.push(`${String(answer.status)} ${JSON.stringify([...answer.headers])} ${body}`);
     return answer;
   };
   /** A request from the app's own page for the kit's person; a header given null is left out. */
   const send = (method: string, path: string, body?: unknown, headers: Readonly<Record<string, string | null>> = {}) => {
-    const sent: Record<string, string | null> = { origin: url, [KIT_USER]: `${KIT_OWNER.tenantId}:${KIT_OWNER.ownerId}`, ...body !== undefined && { 'content-type': 'application/json' }, ...headers };
+    const sent: Record<string, string | null> = { origin: url, [KIT_USER]: `${owner.tenantId}:${owner.ownerId}`, ...body !== undefined && { 'content-type': 'application/json' }, ...headers };
     return fetch(url + path, { method, headers: Object.entries(sent).filter((pair): pair is [string, string] => pair[1] !== null),
       ...body !== undefined && { body: typeof body === 'string' ? body : JSON.stringify(body) } });
   };
-  return { url, store: config.store, keySource: config.keySource, added, deliveries, revokeFailures, errors, origins, answers, fetch, send,
+  /** The app's page's own requests, as a browser on it sends them: its Origin, and the kit's person's session. */
+  const page: typeof globalThis.fetch = (input, init) => {
+    const headers = new Headers(init?.headers);
+    headers.set('origin', url);
+    headers.set(KIT_USER, `${owner.tenantId}:${owner.ownerId}`);
+    return fetch(input, { ...init, headers });
+  };
+  return { url, owner, base: `${url}/integrations`, page, store: config.store, keySource: config.keySource, added, deliveries, revokeFailures, errors, origins, answers, raw, fetch, send,
     /** `open` and `disconnect` of a second handler over the same store and keys, as a background job's would be. */
     jobs: integrations(config),
-    close() {
+    async close() {
       server.closeAllConnections();
-      return new Promise<void>(resolve => { server.close(() => { resolve(); }); });
+      await new Promise<void>(resolve => { server.close(() => { resolve(); }); });
+      await end();
     } };
 }
 export type App = Awaited<ReturnType<typeof openApp>>;
@@ -95,16 +129,46 @@ export function callBack(app: App, entry: Entry, back: URL, cookie: string) {
   return app.fetch(back.origin + back.pathname, { method: 'POST', body: back.search.slice(1), headers: { cookie, 'content-type': 'application/x-www-form-urlencoded' } });
 }
 
-/** An OAuth 2 start's form as a connect screen draws it from the providers list alone: each field listed for the entry,
- * the kit's value. */
-export async function startForm(app: App, entry: Entry): Promise<URLSearchParams> {
-  const listed = await (await app.send('GET', '/integrations/providers')).json() as { id: string; fields: { name: string }[] }[];
-  const values = kitValues(entry);
-  return new URLSearchParams(listed.find(({ id }) => id === entry.id)?.fields.map(({ name }): [string, string] => [name, values[name] ?? '']));
+/** The entry's row in the providers list, read through the connect screen's own `listProviders`. */
+export async function listedRow(app: App, entry: Entry) {
+  const listed = await listProviders(app.base, app.page);
+  const row = 'error' in listed ? undefined : listed.find(({ id }) => id === entry.id);
+  if (row === undefined) throw new Error(`the providers list has no ${entry.id}: ${JSON.stringify(listed)}`);
+  return row;
 }
-/** An OAuth 2 start posting a form, as the browser sends it. */
+
+/** An OAuth 2 start's form as a connect screen draws it from the providers list alone, each field through `controlOf`:
+ * a text field typed with the kit's value, a select left on the value it shows, which must be the kit's (its default,
+ * else its first choice). A secret field is never one of a start's. */
+export async function startForm(app: App, entry: Entry): Promise<URLSearchParams> {
+  const values = kitValues(entry);
+  return new URLSearchParams((await listedRow(app, entry)).fields.map((field): [string, string] => {
+    const control = controlOf(field);
+    const value = control.type === 'select' ? control.selected ?? control.options[0] : values[field.name];
+    expect([field.name, control.type === 'password', value]).toEqual([field.name, false, values[field.name]]);
+    return [field.name, value ?? ''];
+  }));
+}
+/** An OAuth 2 start posting a form to the action the connect screen draws, as the browser sends it. */
 export const postStart = (app: App, entry: Entry, form: URLSearchParams, query = '') =>
-  app.send('POST', `/integrations/connect/${entry.id}${query}`, form.toString(), { 'content-type': 'application/x-www-form-urlencoded' });
+  app.send('POST', `${connectPath('/integrations', entry)}${query}`, form.toString(), { 'content-type': 'application/x-www-form-urlencoded' });
+
+/** What the connect screen answered beside the handler's own answer, the last the app gave: its status, and the screen's
+ * answer, which must be the handler's JSON body exactly, nothing more in it (a refusal's code and field alone); no body
+ * is a delete's, gone. */
+export function screened<T>(app: App, result: T): [status: number, result: T] {
+  const { status, body } = app.raw.at(-1) ?? { status: 0, body: '' };
+  expect(body === '' ? { gone: true } : JSON.parse(body) as unknown).toEqual(result);
+  return [status, result];
+}
+
+/** A key or token connect as the connect screen sends it: the form's values by field name, the entry's row from the
+ * providers list; its status beside the screen's answer. */
+export async function keyConnect(app: App, entry: Entry, data: Readonly<Record<string, string>>):
+  Promise<{ status: number; connection?: string; account?: unknown; error?: string; field?: string }> {
+  const [status, result] = screened(app, await connectKey(app.base, await listedRow(app, entry), data, app.page));
+  return { status, ...result };
+}
 
 /** An OAuth 2 connect as a browser plays it, its consent played by the world: the start posting the form the providers
  * list draws, the provider's redirect back, the start's cookie and the callback's answer. */
@@ -115,12 +179,14 @@ export async function connectOAuth(app: App, world: World, entry: Entry, query =
   return { start, cookie, back, done: await callBack(app, entry, back, cookie) };
 }
 
-/** A connect's outcome, from a key connect's JSON or a callback's landing (`connected` or `error` on `/done`). */
-export async function outcome(done: Response): Promise<{ status: number; connection?: string; error?: string; account?: unknown }> {
+/** A connect's outcome, from a key connect's JSON or a callback's landing read by the connect screen's `readLanding`:
+ * `connected` or `error` on `/done`, naming the entry, the page's URL once read the bare `/done`. */
+export async function outcome(done: Response, entry?: Entry): Promise<{ status: number; connection?: string; error?: string; field?: string; account?: unknown }> {
   if (done.status !== 303) return { status: done.status, ...await done.json() as { connection?: string; error?: string; account?: unknown } };
-  const landed = new URL(done.headers.get('location') ?? '', 'http://kit.test');
-  return { status: 303, ...Object.fromEntries([...landed.searchParams].filter(([name]) => name === 'connected' || name === 'error')
-    .map(([name, value]) => [name === 'connected' ? 'connection' : name, value])) };
+  const location = new URL(done.headers.get('location') ?? '');
+  const { connected, error, field, provider, url } = readLanding(location) ?? {};
+  expect([provider, url]).toEqual([entry?.id ?? provider, `${location.origin}/done`]);
+  return { status: 303, ...connected !== undefined && { connection: connected }, ...error !== undefined && { error }, ...field !== undefined && { field } };
 }
 
 /** The file the sweep uploads: bytes that are no UTF-8, longer than one stream chunk. */
