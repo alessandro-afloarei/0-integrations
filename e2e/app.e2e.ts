@@ -87,10 +87,10 @@ test("a state is one browser's and used once: another browser's cookie spends it
   const [a, b] = [await begin(), await begin()];
   const land = async (url: URL, cookie: string) => landing(await callBack(app, linear, url, cookie));
   // B's state with A's cookie: a mismatch, and B's state is spent, so B's own callback is one too.
-  expect([await land(b.back, a.cookie), await land(b.back, b.cookie), asked('grant_type=authorization_code')]).toEqual(['/done?error=state_mismatch',
-    '/done?error=state_mismatch', 0]);
+  expect([await land(b.back, a.cookie), await land(b.back, b.cookie), asked('grant_type=authorization_code')]).toEqual([`${app.url}/done?error=state_mismatch`,
+    `${app.url}/done?error=state_mismatch`, 0]);
   expect([await land(a.back, a.cookie), await land(a.back, a.cookie), asked('grant_type=authorization_code')]).toEqual([
-    expect.stringMatching(/^\/done\?connected=[\w-]+$/u), '/done?error=state_mismatch', 1]);
+    expect.stringMatching(new RegExp(`^${app.url}/done\\?connected=[\\w-]+$`, 'u')), `${app.url}/done?error=state_mismatch`, 1]);
 });
 
 test("a form-post callback (ShipBob): the start's cookie crosses sites, the posted form connects, and without the cookie it is a mismatch, nothing sent", async () => {
@@ -105,8 +105,8 @@ test("a form-post callback (ShipBob): the start's cookie crosses sites, the post
       'content-type': 'application/x-www-form-urlencoded', ...withCookie && { cookie: start.headers.get('set-cookie')?.split(';')[0] ?? '' } } });
     return [landing(answer), world.seen.length - before];
   };
-  expect(await post(false)).toEqual(['/done?error=state_mismatch', 0]);
-  expect(await post(true)).toEqual([expect.stringMatching(/^\/done\?connected=/u), expect.any(Number)]);
+  expect(await post(false)).toEqual([`${app.url}/done?error=state_mismatch`, 0]);
+  expect(await post(true)).toEqual([expect.stringMatching(new RegExp(`^${app.url}/done\\?connected=`, 'u')), expect.any(Number)]);
 });
 
 test("a callback is the starter's: another person's session is user_mismatch, nothing sent; with no session, it is saved for the starter alone", async () => {
@@ -119,7 +119,7 @@ test("a callback is the starter's: another person's session is user_mismatch, no
     const answer = await app.fetch(back, { headers: { cookie: start.headers.get('set-cookie')?.split(';')[0] ?? '', ...session } });
     return [landing(answer), world.seen.length - before];
   };
-  expect(await callback(as(OTHER))).toEqual(['/done?error=user_mismatch', 0]);
+  expect(await callback(as(OTHER))).toEqual([`${app.url}/done?error=user_mismatch`, 0]);
   const [landed] = await callback({});
   const id = new URL(landed as string, app.url).searchParams.get('connected');
   const listed = async (owner: typeof OTHER) => (await (await app.send('GET', '/integrations/connections', undefined, as(owner))).json() as { id: string }[]).map(row => row.id);
@@ -274,7 +274,7 @@ test('an OAuth 2 connect goes to the host its client was registered on, never on
   world.serve(fakeProvider(oauth, { key: GOOD_KEY, values: kitValues(oauth) }));
   const app = await open([oauth]);
   const { done } = await connectOAuth(app, world, oauth, '?host=attacker.kit.test&returnTo=//evil.test');
-  expect(landing(done)).toMatch(/^\/done\?connected=[\w-]+$/u);
+  expect(landing(done)).toMatch(new RegExp(`^${app.url}/done\\?connected=[\\w-]+$`, 'u'));
   expect(world.seen.filter(call => new URL(call.url).hostname === 'attacker.kit.test')).toEqual([]);
 });
 
@@ -381,6 +381,23 @@ test("a client that goes away mid-body: the handler's read of it fails, nothing 
     await new Promise(resolve => { setTimeout(resolve, 10); });
   }
   expect([app.errors.length, app.deliveries.length]).toEqual([1, 0]);
+});
+
+test('the bridge refuses a target that would read as another authority: 400, nothing forwarded', async () => {
+  const forwarded: string[] = [];
+  const server = createServer(bridge('http://127.0.0.1', request => { forwarded.push(request.url); return Promise.resolve(new Response('kit')); }, () => undefined))
+    .listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  try {
+    const statusOf = async (path: string) => {
+      const outgoing = send({ host: '127.0.0.1', port: (server.address() as AddressInfo).port, path }).end();
+      const [answer] = await once(outgoing, 'response') as [{ statusCode?: number; resume: () => void }];
+      answer.resume();
+      return answer.statusCode;
+    };
+    expect([await statusOf('//evil.test/integrations/providers'), await statusOf('/\\evil.test/integrations/providers'), forwarded]).toEqual([400, 400, []]);
+    expect([await statusOf('/integrations/providers'), forwarded]).toEqual([200, ['http://127.0.0.1/integrations/providers']]);
+  } finally { server.closeAllConnections(); server.close(); }
 });
 
 test('the bridge sends every header of an answer back, each Set-Cookie on its own line', async () => {

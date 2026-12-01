@@ -25,7 +25,8 @@ Nothing here is released yet.
   `checkConnectionStore(store)`, which also checks insert, get, list and remove and needs no seeded row.
 - The reference app is the handler mounted at `/integrations` through a Node bridge, beside its own call route,
   `POST /calls/:provider/:connection/:operation`, which opens the connection for its owner and acts only from the app's
-  own origin. Its `AppConfig` and `stateCookie` are gone.
+  own origin. The bridge refuses a request target that would read as another authority (`//host`). Its `AppConfig` and
+  `stateCookie` are gone.
 - New: `Keys`, a store of keys that expire, each taken once, and `lockFrom(keys)` in `credentials`, the lock built on
   it: a lease under a random token, released by its own holder only, so a lease that expired mid-work never frees the
   next holder's. The same store can keep pending connects and seen webhook deliveries.

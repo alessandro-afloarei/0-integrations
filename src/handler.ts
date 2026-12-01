@@ -163,7 +163,7 @@ export function integrations(config: IntegrationsConfig): Integrations {
     const land = (outcome: 'connected' | 'error', value: string) => {
       const to = new URL(returnTo, origin);
       to.searchParams.set(outcome, value);
-      return answer(303, undefined, { location: to.href.slice(origin.length), 'set-cookie': cookie(entry, '') });
+      return answer(303, undefined, { location: to.href, 'set-cookie': cookie(entry, '') }); // absolute: never a `//` path
     };
     if (pending?.provider !== entry.id || !request.headers.get('cookie')?.split(/;\s*/u).includes(`${cookieName}=${state}`)) return land('error', 'state_mismatch');
     const owner = { tenantId: pending.tenantId, ownerId: pending.ownerId };

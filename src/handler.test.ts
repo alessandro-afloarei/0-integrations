@@ -455,7 +455,7 @@ describe('the OAuth 2 start and callback', () => {
     const value = await t.memory.take(`connect:${a.state}`) ?? '';
     await t.memory.take(`connect:${b.state}`);
     await t.memory.add(`connect:${b.state}`, value, 600);
-    expect(landing(await t.send('GET', b.back, { origin: null, cookie: b.cookie }))).toEqual([303, '/settings?error=state_mismatch', CLEAR]);
+    expect(landing(await t.send('GET', b.back, { origin: null, cookie: b.cookie }))).toEqual([303, `${ORIGIN}/settings?error=state_mismatch`, CLEAR]);
     expect([t.exchanges(), await t.rows()]).toEqual([0, 0]);
   });
 
@@ -464,18 +464,25 @@ describe('the OAuth 2 start and callback', () => {
     const { back, cookie } = await begin(t);
     const done = await t.send('GET', back, { origin: null, cookie });
     const connection = new URL(done.headers.get('location') ?? '', ORIGIN).searchParams.get('connected') ?? '';
-    expect(landing(done)).toEqual([303, `/settings?connected=${connection}`, CLEAR]);
+    expect(landing(done)).toEqual([303, `${ORIGIN}/settings?connected=${connection}`, CLEAR]);
     expect(await t.store.connections.get(connection)).toEqual({ id: connection, ...ALICE, provider: 'linear', kind: 'oauth2',
       account: { id: 'kit-account', name: 'kit-name' }, values: {} });
-    expect(landing(await t.send('GET', back, { origin: null, cookie }))).toEqual([303, '/settings?error=state_mismatch', CLEAR]);
+    expect(landing(await t.send('GET', back, { origin: null, cookie }))).toEqual([303, `${ORIGIN}/settings?error=state_mismatch`, CLEAR]);
     expect(t.exchanges()).toBe(1);
+  });
+
+  test('the landing is the absolute URL on the base\'s origin: a returnTo whose path normalizes to two slashes never yields //', async () => {
+    const t = oauthApp([linear], { returnTo: '/.//evil.test/x' });
+    const { back, cookie } = await begin(t);
+    const location = (await t.send('GET', back, { origin: null, cookie: `${cookie}x` })).headers.get('location') ?? '';
+    expect([location, new URL(location, 'https://elsewhere.test').origin]).toEqual([`${ORIGIN}//evil.test/x?error=state_mismatch`, ORIGIN]);
   });
 
   test('a callback with no session saves the connection for the person who started it, keeping returnTo\'s own query', async () => {
     const t = oauthApp([linear], { returnTo: '/settings?tab=apps' });
     const { back, cookie } = await begin(t);
     const done = await t.send('GET', back, { origin: null, cookie, owner: null });
-    expect(done.headers.get('location')).toMatch(/^\/settings\?tab=apps&connected=[\w-]+$/u);
+    expect(done.headers.get('location')).toMatch(/^https:\/\/app\.example\.test\/settings\?tab=apps&connected=[\w-]+$/u);
     expect((await t.store.connections.list(ALICE.tenantId, ALICE.ownerId)).length).toBe(1);
   });
 
@@ -501,7 +508,7 @@ describe('the OAuth 2 start and callback', () => {
       const t = oauthApp();
       const begun = await begin(t);
       const [path, options] = make(begun);
-      expect(landing(await t.send('GET', path, { origin: null, ...options }))).toEqual([303, `/settings?error=${code}`, CLEAR]);
+      expect(landing(await t.send('GET', path, { origin: null, ...options }))).toEqual([303, `${ORIGIN}/settings?error=${code}`, CLEAR]);
       expect([t.exchanges(), await t.rows()]).toEqual([0, 0]);
       // The right callback afterwards: refused once the state is spent, else it connects.
       await t.send('GET', begun.back, { origin: null, cookie: begun.cookie });
@@ -515,10 +522,10 @@ describe('the OAuth 2 start and callback', () => {
     const take = vi.spyOn(t.memory, 'take');
     for (const state of ['x'.repeat(10 * 1024), '%00', 'a'.repeat(42), 'a'.repeat(44), `${begun.state.slice(1)}.`, '']) {
       const path = begun.back.replace(/state=[^&]*/u, `state=${state}`);
-      expect(landing(await t.send('GET', path, { origin: null, cookie: `${COOKIE}=${state}` }))).toEqual([303, '/settings?error=state_mismatch', CLEAR]);
+      expect(landing(await t.send('GET', path, { origin: null, cookie: `${COOKIE}=${state}` }))).toEqual([303, `${ORIGIN}/settings?error=state_mismatch`, CLEAR]);
     }
     expect(take).not.toHaveBeenCalled();
-    expect((await t.send('GET', begun.back, { origin: null, cookie: begun.cookie })).headers.get('location')).toMatch(/^\/settings\?connected=/u);
+    expect((await t.send('GET', begun.back, { origin: null, cookie: begun.cookie })).headers.get('location')).toMatch(/^https:\/\/app\.example\.test\/settings\?connected=/u);
   });
 
   test('a callback to an entry not configured for OAuth 2 is 404, its state untouched', async () => {
@@ -528,7 +535,7 @@ describe('the OAuth 2 start and callback', () => {
       const refused = await t.send('GET', back.replace('/callback/linear', `/callback/${id}`), { origin: null, cookie });
       expect([refused.status, await refused.json()]).toEqual([404, { error: 'provider_unknown' }]);
     }
-    expect((await t.send('GET', back, { origin: null, cookie })).headers.get('location')).toMatch(/^\/settings\?connected=/u);
+    expect((await t.send('GET', back, { origin: null, cookie })).headers.get('location')).toMatch(/^https:\/\/app\.example\.test\/settings\?connected=/u);
   });
 
   test('a callback after ten minutes is a mismatch, the code never exchanged', async () => {
@@ -537,7 +544,7 @@ describe('the OAuth 2 start and callback', () => {
     vi.useFakeTimers({ toFake: ['Date'] });
     try {
       vi.setSystemTime(Date.now() + 601_000);
-      expect(landing(await t.send('GET', back, { origin: null, cookie }))).toEqual([303, '/settings?error=state_mismatch', CLEAR]);
+      expect(landing(await t.send('GET', back, { origin: null, cookie }))).toEqual([303, `${ORIGIN}/settings?error=state_mismatch`, CLEAR]);
     } finally { vi.useRealTimers(); }
     expect(t.exchanges()).toBe(0);
   });
@@ -547,9 +554,9 @@ describe('the OAuth 2 start and callback', () => {
     const { back, cookie } = await begin(t, 'shipbob');
     const [path = '', query = ''] = back.split('?');
     const json = await t.send('POST', path, { origin: null, cookie, body: Object.fromEntries(new URLSearchParams(query)) });
-    expect(json.headers.get('location')).toBe('/settings?error=state_mismatch');
+    expect(json.headers.get('location')).toBe(`${ORIGIN}/settings?error=state_mismatch`);
     const done = await t.send('POST', path, { origin: null, cookie, body: query, type: 'application/x-www-form-urlencoded' });
-    expect([done.headers.get('location')?.startsWith('/settings?connected='), done.headers.get('set-cookie'), t.exchanges()])
+    expect([done.headers.get('location')?.startsWith(`${ORIGIN}/settings?connected=`), done.headers.get('set-cookie'), t.exchanges()])
       .toEqual([true, `${COOKIE}=; Max-Age=0; Secure; HttpOnly; Path=/; SameSite=None`, 1]);
   });
 
@@ -567,13 +574,13 @@ describe('the OAuth 2 start and callback', () => {
     } });
     const answer = await t.app.handler(new Request(BASE + path, { method: 'POST', body, duplex: 'half',
       headers: { cookie, 'content-type': 'application/x-www-form-urlencoded', 'x-kit-owner': 'tenant-a:alice' } }));
-    expect([answer.headers.get('location'), pulled < total, t.exchanges()]).toEqual(['/settings?error=state_mismatch', true, 0]);
+    expect([answer.headers.get('location'), pulled < total, t.exchanges()]).toEqual([`${ORIGIN}/settings?error=state_mismatch`, true, 0]);
   });
 
   test('a key and an OAuth 2 connection of one account and values are two connections: the sign-in is part of the account', async () => {
     const t = oauthApp([linear]);
     const { back, cookie } = await begin(t);
-    expect((await t.send('GET', back, { origin: null, cookie })).headers.get('location')).toMatch(/^\/settings\?connected=/u);
+    expect((await t.send('GET', back, { origin: null, cookie })).headers.get('location')).toMatch(/^https:\/\/app\.example\.test\/settings\?connected=/u);
     const keyed = integrations({ entries: [linearKey], baseUrl: BASE, store: t.store, keys: t.memory, keySource: t.source, user: t.user, returnTo: '/settings',
       onRevokeFailed: () => undefined, fetch: fakeFetch(fakeProvider(linearKey, { key: 'kit-key-two' })).fetch });
     const connected = await keyed.handler(new Request(`${BASE}/connect/linear`, { method: 'POST', body: JSON.stringify({ secret: { apiKey: 'kit-key-two' } }),
@@ -590,17 +597,17 @@ describe('the OAuth 2 start and callback', () => {
       { method: 'POST', headers: { origin: ORIGIN, 'x-kit-owner': 'tenant-a:alice' } }));
     for (const answer of [start, forged]) expect(new URL(answer.headers.get('location') ?? '').searchParams.get('redirect_uri')).toBe(`${BASE}/callback/linear`);
     const { back, cookie } = await begin(t);
-    expect((await t.send('GET', `${back}&${smuggled}`, { origin: null, cookie })).headers.get('location')).toMatch(/^\/settings\?connected=[\w-]+$/u);
+    expect((await t.send('GET', `${back}&${smuggled}`, { origin: null, cookie })).headers.get('location')).toMatch(/^https:\/\/app\.example\.test\/settings\?connected=[\w-]+$/u);
   });
 
   test('a code the provider refuses lands on error=rejected, keeping nothing; a store failing during the save is thrown', async () => {
     const t = oauthApp();
     const begun = await begin(t);
     const refused = await t.send('GET', begun.back.replace('code=kit-code', 'code=kit-wrong'), { origin: null, cookie: begun.cookie });
-    expect([refused.headers.get('location'), await t.rows()]).toEqual(['/settings?error=rejected', 0]);
+    expect([refused.headers.get('location'), await t.rows()]).toEqual([`${ORIGIN}/settings?error=rejected`, 0]);
     // The state was spent by the refused exchange: the right code sent with it again is a mismatch, never exchanged.
     const retried = await t.send('GET', begun.back, { origin: null, cookie: begun.cookie });
-    expect([retried.headers.get('location'), t.exchanges(), await t.rows()]).toEqual(['/settings?error=state_mismatch', 1, 0]);
+    expect([retried.headers.get('location'), t.exchanges(), await t.rows()]).toEqual([`${ORIGIN}/settings?error=state_mismatch`, 1, 0]);
     const other = oauthApp();
     const again = await begin(other);
     vi.spyOn(other.store.connections, 'insert').mockRejectedValue(new Error('store down'));

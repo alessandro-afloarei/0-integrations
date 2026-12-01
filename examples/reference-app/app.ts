@@ -9,11 +9,13 @@ import { readCappedBody } from '0-integrations/webhooks';
 type Listener = (req: IncomingMessage, res: ServerResponse) => void;
 const refused = (status: number, error: string) => Response.json({ error }, { status, headers: { 'cache-control': 'no-store' } });
 
-/** A Web handler as a Node request listener. The URL is the app's own origin with the request's path, never its `Host`;
- * the body goes on as the stream it is, so a webhook's bytes arrive as sent; the answer streams back, and a body left
- * unread closes the connection, so an upload past a cap stops. A thrown error goes to `onError`, the answer a bare 500. */
+/** A Web handler as a Node request listener. The URL is the app's own origin with the request's path, never its `Host`,
+ * and a target that would read as another authority (`//host`) is refused, 400; the body goes on as the stream it is, so
+ * a webhook's bytes arrive as sent; the answer streams back, and a body left unread closes the connection, so an upload
+ * past a cap stops. A thrown error goes to `onError`, the answer a bare 500. */
 export function bridge(origin: string, handle: (request: Request) => Promise<Response>, onError: (error: unknown) => void): Listener {
   return (req, res) => void (async () => {
+    if (/^[/\\]{2}/u.test(req.url ?? '')) { res.writeHead(400, { connection: 'close' }).end(); return; }
     const { pathname, search } = new URL(req.url ?? '/', origin); // an absolute target keeps its path alone
     const headers = Object.entries(req.headers).flatMap(([name, value]) => (value === undefined ? [] : [[name, String(value)] as [string, string]]));
     const body = req.method === 'GET' || req.method === 'HEAD' ? null : Readable.toWeb(req) as ReadableStream<Uint8Array>;

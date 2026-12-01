@@ -130,7 +130,7 @@ describe.each(signIns)('$label', ({ entry, kind, first, one, label }) => {
       const mismatch = async (url: URL) => {
         const before = world.seen.length;
         const answer = await callBack(app, one, url, cookie);
-        expect([answer.status, answer.headers.get('location'), world.seen.length - before]).toEqual([303, '/done?error=state_mismatch', 0]);
+        expect([answer.status, answer.headers.get('location'), world.seen.length - before]).toEqual([303, `${app.url}/done?error=state_mismatch`, 0]);
       };
       const other = new URL(back);
       other.searchParams.set('state', 'kit-other-state');
