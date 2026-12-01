@@ -219,8 +219,8 @@ test("a region's sign-in host and API host chosen by one value: every request on
   const sent = world.seen.length;
   let reads = 0;
   for (const apiHost of ['app.mech.test', 'app-de.mech.test', 'API-DE.MECH.TEST']) {
-    await expect(apiClient(cronofy, { token: () => { reads += 1; return Promise.resolve('de'); }, values: { apiHost }, fetch: world.fetch }).request('/items'))
-      .rejects.toThrow(new TypeError('base_host_refused: mech'));
+    await expect(Promise.resolve().then(() => apiClient(cronofy, { token: () => { reads += 1; return Promise.resolve('de'); }, values: { apiHost },
+      fetch: world.fetch }).request('/items'))).rejects.toThrow(new TypeError('base_host_refused: mech'));
     await expect(refreshGrant(cronofy, { clientId: 'cid', get clientSecret() { reads += 1; return 'shh'; } }, 'de-r', { values: { apiHost }, fetch: world.fetch }))
       .rejects.toThrow(new TypeError('base_host_refused: mech'));
   }
