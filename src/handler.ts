@@ -44,8 +44,10 @@ export type Integrations = {
 
 const MAX_BODY_BYTES = 1024 * 1024;
 const LOOPBACK = ['127.0.0.1', 'localhost', '[::1]'];
-/** How long a delivery's ids are kept: a provider's retries end well within a week. */
+/** How long a delivery's ids are kept once handled: a provider's retries end well within a week. */
 const WEEK_SECONDS = 7 * 24 * 60 * 60;
+/** How long a delivery's ids are claimed while `onDelivery` runs: a process that dies inside it frees them after this. */
+const LEASE_SECONDS = 5 * 60;
 /** A connect in flight, sealed under its starter's tenant as `connect:<state>`. */
 type Pending = { provider: string; ownerId: string; codeVerifier: string | undefined; values: Record<string, string> };
 
@@ -175,8 +177,10 @@ export function integrations(config: IntegrationsConfig): Integrations {
     return land('connected', await save(owner, entry, done));
   }
 
-  /** A provider's delivery, verified over the bytes received before any id is read; each id is then kept a week (hashed:
-   * a key of one length, whatever the provider sends), and what is new goes to the app. */
+  /** A provider's delivery, verified over the bytes received before any id is read. Each id (hashed: a key of one length,
+   * whatever the provider sends) is claimed under this request's token for the lease; an id another request handled
+   * (kept as `''`) is a duplicate, one it holds makes this request a 503. What is new goes to the app; once it returns
+   * the claims are kept as handled for a week, and if it throws they are freed, so the provider's retry is delivered. */
   async function webhook(request: Request, entry: Entry | undefined): Promise<Response> {
     const hook = entry?.webhook;
     const secret = entry && Object.hasOwn(secrets, entry.id) ? secrets[entry.id] : undefined;
@@ -188,21 +192,33 @@ export function integrations(config: IntegrationsConfig): Integrations {
     const challenge = challengeAnswer(hook, delivery, secret);
     if (challenge) { challenge.headers.set('cache-control', 'no-store'); return challenge; }
     if (!verifyWebhook(hook, delivery, secret)) return answer(401);
-    const kept: string[] = [];
+    const token = crypto.randomUUID();
+    const claimed: string[] = [];
+    // A failed release is dropped: the error thrown stays the one that ended the request, and the lease runs out.
+    const release = () => Promise.allSettled(claimed.map(async key => keys.take(key, token)));
     const events: { id: string | null; duplicate: boolean }[] = [];
-    for (const id of eventIds(hook, delivery) ?? [deliveryId(hook, delivery)]) {
-      const key = id === null ? null : `webhook:${entry.id}:${base64url(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(id))))}`;
-      const duplicate = key !== null && !await keys.add(key, '', WEEK_SECONDS); // an event with no id is never one
-      if (key !== null && !duplicate) kept.push(key);
-      events.push({ id, duplicate });
-    }
+    try {
+      for (const id of eventIds(hook, delivery) ?? [deliveryId(hook, delivery)]) {
+        const key = id === null ? null : `webhook:${entry.id}:${base64url(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(id))))}`;
+        const repeated = key !== null && claimed.includes(key); // an id twice in one delivery: its first is this claim
+        const claim = key !== null && !repeated && await keys.add(key, token, LEASE_SECONDS);
+        if (claim) claimed.push(key);
+        else if (key !== null && !repeated) {
+          // A live key: handled (`''`, kept a week again) or another request's claim, which the provider is to retry.
+          if (await keys.take(key, '') === null) { await release(); return answer(503, { error: 'delivery_in_progress' }); }
+          await keys.add(key, '', WEEK_SECONDS);
+        }
+        events.push({ id, duplicate: key !== null && !claim }); // an event with no id is never one
+      }
+    } catch (error) { await release(); throw error; }
     if (events.every(event => event.duplicate)) return answer(200);
     try {
       await onDelivery({ entry, request: delivery, events });
     } catch (error) {
-      await Promise.all(kept.map(key => keys.take(key))); // this delivery's own ids freed: the provider's retry is delivered
+      await release(); // the provider's retry is delivered
       throw error; // the app's own, for its framework's 500
     }
+    for (const key of claimed) { await keys.take(key, token); await keys.add(key, '', WEEK_SECONDS); }
     return answer(200);
   }
 

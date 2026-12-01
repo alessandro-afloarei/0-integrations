@@ -73,7 +73,7 @@ frameworks are not installed here, so the Next.js line is checked only as TypeSc
 | `POST P/connect/:id`, OAuth 2 | the app's Origin, a person | 403 `origin_refused`; 401; 404 `provider_unknown`; 400 with the library's code when a configured value is refused (nothing kept); 303 to the provider's consent with the state cookie. The body is not read. |
 | `POST P/connect/:id`, key or token | the app's Origin, `application/json`, a person | 403; 415 `json_required`; 401; 404 `provider_unknown`; 413 `body_too_large` past 1 MiB; 400 `invalid_json`; 400 with the library's code (`connect_field_required: apiKey`); a provider's refusal as [below](#errors); 201 `{ connection, account }` |
 | `GET` or `POST P/callback/:id` | the state cookie | 404 `provider_unknown` when `:id` is no configured OAuth 2 entry, nothing read; otherwise always 303 to `returnTo` with `connected=<id>` or `error=<code>`, the cookie cleared |
-| `GET` or `POST P/webhooks/:id` | a signed delivery | 404 `webhook_unknown` (no such entry, no webhook, no secret, or no `webhooks`); 413 `body_too_large`; a challenge's own answer; 401 with no body; 200 with no body |
+| `GET` or `POST P/webhooks/:id` | a signed delivery | 404 `webhook_unknown` (no such entry, no webhook, no secret, or no `webhooks`); 413 `body_too_large`; a challenge's own answer; 401 with no body; 503 `delivery_in_progress` while another request handles one of its ids; 200 with no body |
 | `GET P/connections` | a person | 401; 200 `[{ id, provider, kind, account }]`, that person's, oldest first |
 | `DELETE P/connections/:id` | the app's Origin, a person | 403; 401; 204; 404 `connection_unknown` |
 
@@ -110,8 +110,11 @@ error handling and are never answered as if they were fine.
 - **Addresses from config alone.** The redirect URI is `<baseUrl>/callback/<id>` and the landing is `returnTo`;
   nothing in a request names either, or an OAuth host, a client or a secret.
 - **Webhooks.** The body is read up to 1 MiB and verified over its raw bytes before any id is read. Each delivery id,
-  or each event's id in a delivery of many, is then kept in `keys` for seven days, hashed. An id already kept is a
-  duplicate; an event with no id never is. When every event is a duplicate, the answer is 200 and the app is not called.
+  or each event's id in a delivery of many, is then claimed in `keys`, hashed, under a token of this request for five
+  minutes. An id another request has handled is a duplicate; one another request still holds makes the answer 503
+  `delivery_in_progress`, this request's claims freed. An event with no id is never a duplicate. When every event is a
+  duplicate, the answer is 200 and the app is not called. Once `onDelivery` returns, each id claimed is kept as handled
+  for seven days.
 
 ## `onDelivery`
 
@@ -119,10 +122,14 @@ error handling and are never answered as if they were fine.
 URL on `baseUrl`'s origin, its headers and `rawBody`, the bytes received; and each event's `{ id, duplicate }`. A
 delivery of many events can hold some the app has seen: skip those marked `duplicate`.
 
-Delivery is at least once. When `onDelivery` throws, the handler frees the ids this delivery kept and throws the app's
-own error on. Your framework then answers 500, and the provider sends the delivery again, which reaches `onDelivery`
-again. **An app that catches around the handler must answer a 5xx**, or the delivery is lost. A copy that arrives
-while the first is still being handled is answered as a duplicate.
+Delivery is at least once, on these terms. The ids of a delivery are claimed for five minutes while `onDelivery`
+runs, and kept as handled for seven days once it returns. When `onDelivery` throws, the handler frees this delivery's
+claims and throws the app's own error on: your framework answers 500, and the provider sends the delivery again, which
+reaches `onDelivery` again. **An app that catches around the handler must answer a 5xx**, or the delivery is lost. When
+the process stops inside `onDelivery`, the claims run out after five minutes and the provider's next retry is
+delivered. A copy that arrives while the first is still being handled is answered 503 `delivery_in_progress`, so the
+provider retries it later; a delivery that takes longer than five minutes can therefore be delivered twice. Keep
+`onDelivery` short: it runs inside the provider's request, whose timeout it shares.
 
 ## `open` and `disconnect`
 

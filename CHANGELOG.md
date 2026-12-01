@@ -9,8 +9,9 @@ Nothing here is released yet.
   with `open(entry, connectionId, owner)`, a typed client of a kept connection for its owner, and
   `disconnect(connectionId, owner)`, which revokes and deletes it. The start is a POST behind an Origin check; the
   connect in flight is sealed, used once and kept ten minutes, bound to a `__Host-` cookie and to the person who started
-  it; a delivery is verified over its raw bytes before its ids are kept a week, and an error the app's `onDelivery`
-  throws is thrown on once the delivery's ids are freed, so the provider sends it again. `errorResponse` answers a
+  it; a delivery is verified over its raw bytes before its ids are claimed for five minutes, kept a week once
+  `onDelivery` returns, and freed when it throws, its error thrown on, so the provider sends it again (a copy arriving
+  meanwhile is answered 503 `delivery_in_progress`). `errorResponse` answers a
   library error as its status and code alone. A `keySource` that does not write format 2 is refused
   (`key_format_unsupported`). See [handler](docs/modules/handler.md).
 - New: the `ConnectionStore` seam in `vault`, `{ connections, tenantKeys }`, with `Connection`, `NewConnection` and

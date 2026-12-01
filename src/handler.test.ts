@@ -559,8 +559,13 @@ describe('the webhook route', () => {
       expect(answer.headers.get('cache-control')).toBe('no-store');
       return answer;
     };
-    return { ...t, added, taken, deliveries, deliver };
+    return { ...t, memory, added, taken, deliveries, deliver };
   }
+  /** A delivery that can be sent again: the same bytes and headers each time. */
+  const copies = async (request: Request) => {
+    const bytes = new Uint8Array(await request.clone().arrayBuffer());
+    return () => new Request(request.url, { method: 'POST', headers: request.headers, body: bytes });
+  };
   const signedFor = (secret: string) => (body: string) => new Request(`${BASE}/webhooks/fastspring`,
     { method: 'POST', headers: { 'x-fs-signature': createHmac('sha256', secret).update(body).digest('base64') }, body });
 
@@ -574,9 +579,15 @@ describe('the webhook route', () => {
     const [delivery] = t.deliveries;
     expect([delivery?.entry.id, delivery?.request.url, delivery?.request.method, delivery?.events, Buffer.from(delivery?.request.rawBody ?? []).equals(bytes)])
       .toEqual(['shipbob', `${BASE}/webhooks/shipbob?kit=1`, 'POST', [{ id: 'kit-delivery', duplicate: false }], true]);
-    const again = await t.deliver(request);
-    expect([again.status, await again.text(), t.deliveries.length]).toEqual([200, '', 1]);
-    expect(t.added.map(([key, value, ttl]) => [/^webhook:shipbob:[\w-]{43}$/u.test(key), value, ttl])).toEqual([[true, '', 604_800], [true, '', 604_800]]);
+    for (let time = 0; time < 2; time += 1) {
+      const again = await t.deliver(request.clone());
+      expect([again.status, await again.text(), t.deliveries.length]).toEqual([200, '', 1]);
+    }
+    // Claimed for five minutes under the request's token, then kept as done for a week; a duplicate is kept done again.
+    const claim = [true, 'token', 300];
+    const done = [true, '', 604_800];
+    expect(t.added.map(([key, value, ttl]) => [/^webhook:shipbob:[\w-]{43}$/u.test(key), /^[\w-]{36}$/u.test(value) ? 'token' : value, ttl]))
+      .toEqual([claim, done, claim, done, claim, done]);
     expect(t.calls.length).toBe(0);
   });
 
@@ -585,7 +596,7 @@ describe('the webhook route', () => {
     const { request } = fakeDelivery(shipbob.webhook, { url: `${BASE}/webhooks/shipbob`, body: { kit: true } });
     const bytes = new Uint8Array(await request.clone().arrayBuffer());
     const refused = await t.deliver(new Request(request.url, { method: 'POST', headers: request.headers, body: bytes.map((byte, at) => (at === 1 ? byte ^ 1 : byte)) }));
-    expect([refused.status, await refused.text(), t.added.length, t.deliveries.length]).toEqual([401, '', 0, 0]);
+    expect([refused.status, await refused.text(), t.added.length, t.taken.length, t.deliveries.length]).toEqual([401, '', 0, 0, 0]);
     expect([(await t.deliver(request)).status, t.deliveries.length]).toEqual([200, 1]);
   });
 
@@ -620,7 +631,78 @@ describe('the webhook route', () => {
       .toEqual([[200, ''], [200, ''], [200, '']]);
     expect(seen).toEqual([[{ id: 'a', duplicate: false }], [{ id: 'a', duplicate: true }, { id: 'b', duplicate: false }],
       [{ id: 'a', duplicate: true }, { id: 'b', duplicate: false }]]);
-    expect(t.taken).toHaveLength(1);
+  });
+
+  test('a release that fails never replaces the app\'s own error', async () => {
+    const down = new Error('app down');
+    const t = hooks([shipbob], () => Promise.reject(down));
+    vi.spyOn(t.memory, 'take').mockRejectedValue(new Error('keys down'));
+    await expect(t.deliver(fakeDelivery(shipbob.webhook, { url: `${BASE}/webhooks/shipbob`, body: { kit: true } }).request)).rejects.toBe(down);
+  });
+
+  test('a claim the keys store fails frees the claims already made and throws the store\'s error; the retry delivers every event', async () => {
+    const t = hooks([fastspring]);
+    const signed = signedFor(fakeDelivery(fastspring.webhook, { url: BASE }).secret);
+    const down = new Error('keys down');
+    const real = t.memory.add.bind(t.memory);
+    let adds = 0;
+    const add = vi.spyOn(t.memory, 'add').mockImplementation((key, value, ttl) => { adds += 1; return adds === 2 ? Promise.reject(down) : real(key, value, ttl); });
+    const two = JSON.stringify({ events: [{ id: 'a' }, { id: 'b' }] });
+    await expect(t.deliver(signed(two))).rejects.toBe(down);
+    add.mockRestore();
+    expect((await t.deliver(signed(two))).status).toBe(200);
+    expect(t.deliveries.map(delivery => delivery.events)).toEqual([[{ id: 'a', duplicate: false }, { id: 'b', duplicate: false }]]);
+  });
+
+  test('a copy that comes while the first is in onDelivery is 503 delivery_in_progress, not delivered; once the first returns, a copy is a duplicate', async () => {
+    let finish = () => {};
+    let entered = () => {};
+    const inside = new Promise<void>(resolve => { entered = resolve; });
+    const t = hooks([shipbob], delivery => { t.deliveries.push(delivery); entered(); return new Promise<void>(resolve => { finish = resolve; }); });
+    const copy = await copies(fakeDelivery(shipbob.webhook, { url: `${BASE}/webhooks/shipbob`, body: { kit: true } }).request);
+    const first = t.deliver(copy());
+    await inside;
+    const during = await t.deliver(copy());
+    expect([during.status, await during.json(), t.deliveries.length]).toEqual([503, { error: 'delivery_in_progress' }, 1]);
+    finish();
+    expect([(await first).status, (await t.deliver(copy())).status, t.deliveries.length]).toEqual([200, 200, 1]);
+  });
+
+  test('a process that dies inside onDelivery loses nothing: once the five-minute lease runs out the provider\'s retry is delivered', async () => {
+    let entered = () => {};
+    const inside = new Promise<void>(resolve => { entered = resolve; });
+    // FastSpring signs the body alone, so the same delivery still verifies five minutes later.
+    const t = hooks([fastspring], delivery => {
+      t.deliveries.push(delivery);
+      entered();
+      return t.deliveries.length === 1 ? new Promise<void>(() => undefined) : Promise.resolve(); // the first never ends
+    });
+    const signed = signedFor(fakeDelivery(fastspring.webhook, { url: BASE }).secret);
+    const copy = () => signed(JSON.stringify({ events: [{ id: 'a' }] }));
+    void t.deliver(copy());
+    await inside;
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      vi.setSystemTime(Date.now() + 299_000);
+      expect((await t.deliver(copy())).status).toBe(503);
+      vi.setSystemTime(Date.now() + 2000);
+      expect([(await t.deliver(copy())).status, t.deliveries.length]).toEqual([200, 2]);
+    } finally { vi.useRealTimers(); }
+  });
+
+  test('a delivery with one event done and one new hands the app the new one alone; both are done afterwards', async () => {
+    const t = hooks([fastspring]);
+    const signed = signedFor(fakeDelivery(fastspring.webhook, { url: BASE }).secret);
+    for (const ids of [['a'], ['a', 'b'], ['b'], ['a', 'b']]) expect((await t.deliver(signed(JSON.stringify({ events: ids.map(id => ({ id })) })))).status).toBe(200);
+    expect(t.deliveries.map(delivery => delivery.events)).toEqual([[{ id: 'a', duplicate: false }], [{ id: 'a', duplicate: true }, { id: 'b', duplicate: false }]]);
+  });
+
+  test('an id twice in one delivery is one claim: delivered once, its second a duplicate, and done afterwards', async () => {
+    const t = hooks([fastspring]);
+    const signed = signedFor(fakeDelivery(fastspring.webhook, { url: BASE }).secret);
+    const twice = JSON.stringify({ events: [{ id: 'a' }, { id: 'a' }] });
+    expect([(await t.deliver(signed(twice))).status, (await t.deliver(signed(twice))).status]).toEqual([200, 200]);
+    expect(t.deliveries.map(delivery => delivery.events)).toEqual([[{ id: 'a', duplicate: false }, { id: 'a', duplicate: true }]]);
   });
 
   test('a body past 1 MiB is 413, read no further than the cap, calling nothing', async () => {
