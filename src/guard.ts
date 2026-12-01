@@ -34,7 +34,7 @@ export function blockedHost(hostname: string): boolean {
 const refusals = new WeakSet<object>();
 /** The one refusal for an address the guard blocks: `request_failed`, detail `address_blocked`, never retried. */
 export const refusal = () => {
-  const error = new ProviderHttpError('request_failed', null, 'address_blocked');
+  const error = Object.freeze(new ProviderHttpError('request_failed', null, 'address_blocked'));
   refusals.add(error);
   return error;
 };
