@@ -101,6 +101,14 @@ describe('integrations() refuses its config before answering', () => {
     });
   }
 
+  test('the config is copied: a later change to its OAuth clients changes nothing', async () => {
+    const oauth = { linear: { client: { ...CLIENT } } };
+    const app = integrations({ ...valid(), entries: [linear], user: () => Promise.resolve(ALICE), oauth });
+    oauth.linear.client.clientId = 'kit-changed';
+    const start = await app.handler(new Request(`${BASE}/connect/linear`, { method: 'POST', headers: { origin: ORIGIN } }));
+    expect(new URL(start.headers.get('location') ?? '').searchParams.get('client_id')).toBe(CLIENT.clientId);
+  });
+
   test('a loopback http base and a base at the root are taken; the config is read once', () => {
     expect(() => integrations({ ...valid(), baseUrl: 'http://127.0.0.1:4000/integrations' })).not.toThrow();
     expect(() => integrations({ ...valid(), baseUrl: 'https://app.example.test' })).not.toThrow();
@@ -716,11 +724,63 @@ describe('the webhook route', () => {
       [{ id: 'a', duplicate: true }, { id: 'b', duplicate: false }]]);
   });
 
-  test('a release that fails never replaces the app\'s own error', async () => {
-    const down = new Error('app down');
-    const t = hooks([shipbob], () => Promise.reject(down));
-    vi.spyOn(t.memory, 'take').mockRejectedValue(new Error('keys down'));
-    await expect(t.deliver(fakeDelivery(shipbob.webhook, { url: `${BASE}/webhooks/shipbob`, body: { kit: true } }).request)).rejects.toBe(down);
+  const failures: [string, () => Promise<string | null>][] = [['rejects', () => Promise.reject(new Error('keys down'))],
+    ['throws at once', () => { throw new Error('keys down'); }]];
+  for (const [how, failing] of failures) {
+    test(`a release that ${how} never replaces the app's own error`, async () => {
+      const down = new Error('app down');
+      const t = hooks([shipbob], () => Promise.reject(down));
+      vi.spyOn(t.memory, 'take').mockImplementation(failing);
+      await expect(t.deliver(fakeDelivery(shipbob.webhook, { url: `${BASE}/webhooks/shipbob`, body: { kit: true } }).request)).rejects.toBe(down);
+    });
+  }
+
+  test('a 503 frees its own claims: once the copy in progress returns, the retry delivers the new event alone', async () => {
+    let finish = () => {};
+    let entered = () => {};
+    const inside = new Promise<void>(resolve => { entered = resolve; });
+    const t = hooks([fastspring], delivery => {
+      t.deliveries.push(delivery);
+      if (t.deliveries.length > 1) return Promise.resolve();
+      entered();
+      return new Promise<void>(resolve => { finish = resolve; });
+    });
+    const signed = signedFor(fakeDelivery(fastspring.webhook, { url: BASE }).secret);
+    const first = t.deliver(signed(JSON.stringify({ events: [{ id: 'b' }] })));
+    await inside;
+    const both = JSON.stringify({ events: [{ id: 'a' }, { id: 'b' }] });
+    expect((await t.deliver(signed(both))).status).toBe(503);
+    finish();
+    expect([(await first).status, (await t.deliver(signed(both))).status]).toEqual([200, 200]);
+    expect(t.deliveries.map(delivery => delivery.events)).toEqual([[{ id: 'b', duplicate: false }], [{ id: 'a', duplicate: false }, { id: 'b', duplicate: true }]]);
+  });
+
+  test('a release frees only its own claim: a request whose lease ran out never frees the claim of the one after it', async () => {
+    let fail: (error: Error) => void = () => undefined;
+    let entered = () => {};
+    let inside = new Promise<void>(resolve => { entered = resolve; });
+    // The first throws when told; the second never ends; any later one returns.
+    const t = hooks([fastspring], delivery => {
+      t.deliveries.push(delivery);
+      entered();
+      if (t.deliveries.length === 1) return new Promise<void>((_, reject) => { fail = reject; });
+      return t.deliveries.length === 2 ? new Promise<void>(() => undefined) : Promise.resolve();
+    });
+    const signed = signedFor(fakeDelivery(fastspring.webhook, { url: BASE }).secret);
+    const copy = () => signed(JSON.stringify({ events: [{ id: 'a' }] }));
+    const first = t.deliver(copy()).catch((error: unknown) => error);
+    await inside;
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      vi.setSystemTime(Date.now() + 301_000);
+      inside = new Promise<void>(resolve => { entered = resolve; });
+      void t.deliver(copy()); // claims once the first's lease ran out, and is still in onDelivery
+      await inside;
+      const down = new Error('app down');
+      fail(down);
+      expect(await first).toBe(down);
+      expect([(await t.deliver(copy())).status, t.deliveries.length]).toEqual([503, 2]);
+    } finally { vi.useRealTimers(); }
   });
 
   test('a claim the keys store fails frees the claims already made and throws the store\'s error; the retry delivers every event', async () => {
