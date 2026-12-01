@@ -158,7 +158,7 @@ describe.each(signIns)('$label', ({ entry, kind, first, one, label }) => {
     await expect(open(app.keySource)).resolves.toBeDefined();
     await expect(open({ ...app.keySource, get: () => Promise.resolve(randomBytes(32)) })).rejects.toThrow();
     // The connection as the store shows it holds neither the sealed secret, nor its version, nor the account's key.
-    expect(Object.keys(await app.store.connections.get(connection) ?? {})).toEqual(expect.not.arrayContaining(['sealed', 'version', 'accountKey']) as string[]);
+    expect(Object.keys(await app.store.connections.get(connection) ?? {}).filter(name => ['sealed', 'version', 'accountKey'].includes(name))).toEqual([]);
     // Neither the secret nor a plain encoding of it: each stored value read as base64 and as hex too.
     const stored = Object.values(row.sealed).filter(value => typeof value === 'string');
     const texts = [JSON.stringify(row), ...stored.flatMap(value => ['base64', 'hex'].map(encoding => Buffer.from(value, encoding as BufferEncoding).toString('latin1')))];
