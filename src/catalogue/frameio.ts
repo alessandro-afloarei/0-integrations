@@ -54,5 +54,12 @@ export const frameio = defineProvider({
       records: 'data', params: inFolder, result: { data: [file] } },
     'files.get': { docs: `${ref}/files/show`, path: '/accounts/{account_id}/files/{file_id}',
       params: { ...accountId, file_id: { in: 'path', type: 'string', required: true } }, result: { data: file } },
+    // The same read, the call stating `include=media_links.original`: the original's `download_url` is one of the
+    // "temporary signed URLs" (up to 24 hours, https://developer.frame.io/platform/v4/docs/resources/faq), fetched bare
+    // and never handed over. A person who may not download the file: "this endpoint will respond with a `403 Forbidden`
+    // error". A link the answer sets to null (where watermarking it cannot carry is required) is `link_missing`.
+    'files.download': { docs: `${ref}/files/show`, path: '/accounts/{account_id}/files/{file_id}', result: 'bytes',
+      link: 'data.media_links.original.download_url', params: { ...accountId, file_id: { in: 'path', type: 'string', required: true },
+        include: { in: 'query', type: 'media_links.original', required: true, description: "Adds the original's download link." } } },
   },
 });
