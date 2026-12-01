@@ -175,10 +175,11 @@ export function integrations(config: IntegrationsConfig): Integrations {
 
   /** An OAuth 2 start: the person's values from its form, each a field they fill, given once, with the config's pinned
    * ones; the connect in flight sealed, kept ten minutes under a random state, the state bound to this browser. A refused
-   * value lands on `returnTo`, keeping nothing and setting no cookie. */
-  async function start(request: Request, owner: Owner, entry: Entry): Promise<Response> {
+   * value lands on `returnTo`, keeping nothing and setting no cookie. A body that is not empty must be the form. */
+  async function start(request: Request, owner: Owner, entry: Entry, formType: boolean): Promise<Response> {
     const raw = await readCappedBody(request, START_BODY_BYTES);
     if (raw === null) return answer(413, { error: 'body_too_large' });
+    if (raw.byteLength > 0 && !formType) return answer(415, { error: 'form_required' });
     const form = [...new URLSearchParams(new TextDecoder().decode(raw))];
     const names = form.map(([name]) => name);
     if (names.some(name => !personFields(entry).some(field => field.name === name))) return landing(entry, 'error', 'value_undeclared');
@@ -276,13 +277,11 @@ export function integrations(config: IntegrationsConfig): Integrations {
     }
   }
 
-  /** A connect, once the Origin, the person and the entry are known; then its body's type, before the body is read: a key
-   * connect takes JSON alone, which no other site's form can send; an OAuth 2 start, a form or no body type. */
+  /** A connect, once the Origin, the person and the entry are known; then its body's type: a key connect takes JSON alone,
+   * which no other site's form can send, checked before the body is read; an OAuth 2 start, a form or no body. */
   async function connect(request: Request, owner: Owner, entry: Entry): Promise<Response> {
     const type = request.headers.get('content-type')?.split(';')[0]?.trim().toLowerCase();
-    if (entry.auth[0].kind === 'oauth2') {
-      return type === undefined || type === 'application/x-www-form-urlencoded' ? start(request, owner, entry) : answer(415, { error: 'form_required' });
-    }
+    if (entry.auth[0].kind === 'oauth2') return start(request, owner, entry, type === 'application/x-www-form-urlencoded');
     if (type !== 'application/json') return answer(415, { error: 'json_required' });
     const raw = await readCappedBody(request, MAX_BODY_BYTES);
     if (raw === null) return answer(413, { error: 'body_too_large' });

@@ -74,7 +74,7 @@ not installed here, so the Next.js line is checked only as TypeScript. A plain N
 | Method and path | Needs | Answers |
 |---|---|---|
 | `GET P/providers` | a person | 401 `unauthenticated`; 200 `[{ id, name, categories, kind, fields }]` in config order, `kind` the sign-in's, `fields` the fields a person fills, as the entry declares them: a key or token entry's, an OAuth 2 entry's [values a person gives](#values-a-person-gives) |
-| `POST P/connect/:id`, OAuth 2 | the app's Origin, a person, a form body or none | 403 `origin_refused`; 401; 404 `provider_unknown`; 415 `form_required` for another body type; 413 `body_too_large` past 2 KiB; a value refused (one [below](#errors), the person's or the config's) lands as the callback's do, a 303 to `returnTo` with `error=<code>&provider=<id>`, nothing kept and no cookie set; any other refusal of the config thrown; 303 to the provider's consent with the state cookie |
+| `POST P/connect/:id`, OAuth 2 | the app's Origin, a person, a form or no body | 403 `origin_refused`; 401; 404 `provider_unknown`; 413 `body_too_large` past 2 KiB, whatever its type; 415 `form_required` for a body that is not empty and not a form; a value refused (one [below](#errors), the person's or the config's) lands as the callback's do, a 303 to `returnTo` with `error=<code>&provider=<id>`, nothing kept and no cookie set; any other refusal of the config thrown; 303 to the provider's consent with the state cookie |
 | `POST P/connect/:id`, key or token | the app's Origin, a person, `application/json` | 403; 401; 404 `provider_unknown`; 415 `json_required`; 413 `body_too_large` past 1 MiB; 400 `invalid_json`; 400 with the library's code (`connect_field_required`); a provider's refusal as [below](#errors); 201 `{ connection, account }` |
 | `GET` or `POST P/callback/:id` | the state cookie | 404 `provider_unknown` when `:id` is no configured OAuth 2 entry, nothing read; otherwise every outcome of the sign-in is a 303 to `returnTo` as an absolute URL on `baseUrl`'s origin, with `connected=<id>` or `error=<code>`, then `provider=<entry id>`, the cookie cleared, a person's refusal of a value the callback carries (QuickBooks' `realmId`) included. The app's own store, keys, hook or config failing is thrown, not redirected. |
 | `GET` or `POST P/webhooks/:id` | a signed delivery | 404 `webhook_unknown` (no such entry, no webhook, no secret, or no `webhooks`); 413 `body_too_large`; a challenge's own answer; 401 with no body; 503 `delivery_in_progress` while another request handles one of its ids; 200 with no body |
@@ -82,7 +82,8 @@ not installed here, so the Next.js line is checked only as TypeScript. A plain N
 | `DELETE P/connections/:id` | the app's Origin, a person | 403; 401; 204; 404 `connection_unknown` |
 
 The key connect's body is `{ secret: { <field>: string }, values?: { <field>: string } }`, as `finishConnect` takes it.
-The OAuth 2 start's is a form, `application/x-www-form-urlencoded`, each name a field `GET P/providers` lists, once.
+The OAuth 2 start's is a form, `application/x-www-form-urlencoded`, each name a field `GET P/providers` lists, once, or
+no body: an empty body of any type, or of none, is a start with no values.
 The callback's `error` is one of `state_mismatch`, `user_mismatch`, `denied`, a provider error's code, or a refusal
 [below](#errors) of a value the callback carries, which the person's browser brings and can change (`realmId=..` is
 `base_value_invalid`); never the provider's own text.

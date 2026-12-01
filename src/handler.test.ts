@@ -886,12 +886,22 @@ describe('the OAuth 2 start and callback', () => {
     expect(t.calls.filter(call => call.url.startsWith('https://api.timelyapp.com/1.1/12%2F34/')).length).toBeGreaterThan(0);
   });
 
-  test('a form type with a charset or in capitals is the form; no body and no type is today\'s start', async () => {
+  test('a form type with a charset or in capitals is the form; an empty body of any type or none is a start with no values', async () => {
     const t = oauthApp([shopify], {}, kitValues(shopify));
     for (const type of [`${FORM}; charset=UTF-8`, FORM.toUpperCase()]) {
       expect(new URL((await t.send('POST', '/connect/shopify', { body: 'shop=kit-shop', type })).headers.get('location') ?? '').host).toBe('kit-shop.myshopify.com');
     }
-    expect((await oauthApp().send('POST', '/connect/linear')).status).toBe(303);
+    const linearApp = oauthApp();
+    const empty = [await linearApp.send('POST', '/connect/linear'), await linearApp.send('POST', '/connect/linear', { body: '' }),
+      await linearApp.app.handler(new Request(`${BASE}/connect/linear`, { method: 'POST', body: new Uint8Array(), headers: { origin: ORIGIN, 'x-kit-owner': 'tenant-a:alice' } }))];
+    expect(empty.map(answer => [answer.status, new URL(answer.headers.get('location') ?? '').host])).toEqual(Array(3).fill([303, 'linear.app']));
+  });
+
+  test('a body that is not empty and carries no type is 415 form_required, nothing kept', async () => {
+    const t = oauthApp([shopify], {}, kitValues(shopify));
+    const answer = await t.app.handler(new Request(`${BASE}/connect/shopify`, { method: 'POST', body: new TextEncoder().encode('shop=kit-shop'),
+      headers: { origin: ORIGIN, 'x-kit-owner': 'tenant-a:alice' } }));
+    expect([answer.status, await answer.json(), answer.headers.get('set-cookie'), t.added.length, t.calls.length]).toEqual([415, { error: 'form_required' }, null, 0, 0]);
   });
 
   // Each refused before anything is kept or sent: a 303 to returnTo with the code and the entry alone, no cookie set.
@@ -1002,13 +1012,18 @@ describe('the OAuth 2 start and callback', () => {
     expect([t.added.length, size > 5000 && size < 8192]).toEqual([1, true]);
   });
 
-  test('a body of another type is 415 form_required once the session is read, the body unread', async () => {
+  test('a body of another type is 415 form_required once the session is read, the body read no further than 2 KiB', async () => {
     const t = oauthApp([shopify], {}, kitValues(shopify));
     for (const [type, body] of [['application/json', '{"shop":"kit-shop"}'], ['text/plain', 'shop=kit-shop'], ['multipart/form-data; boundary=x', '--x--']] as const) {
       const answer = await t.send('POST', '/connect/shopify', { body, type });
-      expect([type, answer.status, await answer.json(), answer.request.bodyUsed]).toEqual([type, 415, { error: 'form_required' }, false]);
+      expect([type, answer.status, await answer.json()]).toEqual([type, 415, { error: 'form_required' }]);
     }
-    expect([t.user.mock.calls.length, t.added.length, t.calls.length]).toEqual([3, 0, 0]);
+    let pulled = 0;
+    const body = new ReadableStream<Uint8Array>({ pull(controller) { pulled += 1024; controller.enqueue(new TextEncoder().encode('a'.repeat(1024))); } });
+    const endless = await t.app.handler(new Request(`${BASE}/connect/shopify`, { method: 'POST', body, duplex: 'half',
+      headers: { origin: ORIGIN, 'content-type': 'application/json', 'x-kit-owner': 'tenant-a:alice' } }));
+    expect([endless.status, pulled <= 4096]).toEqual([413, true]);
+    expect([t.user.mock.calls.length, t.added.length, t.calls.length]).toEqual([4, 0, 0]);
   });
 
   test('an id configured for nothing is 404 provider_unknown whatever it is sent, its body unread; with no session, 401', async () => {
