@@ -2,7 +2,7 @@ import { createCipheriv } from 'node:crypto';
 import { afterEach, expect, test, vi } from 'vitest';
 import { SecretUnavailable } from './errors.js';
 import { memoryStores } from './testing.js';
-import { createVault, type KeySource, type Sealed } from './vault.js';
+import { createVault, keySource, type KeySource, type Sealed } from './vault.js';
 
 function keys(current: number, writeFormat: 1 | 2, versions: number[]): KeySource {
   return { current, writeFormat, get(version) {
@@ -154,4 +154,54 @@ test('opens base64 broken into 76-character lines, as Postgres encodes it', asyn
   const lines = (text: string) => text.replace(/(.{76})/g, '$1\n');
   expect(sealed.ciphertext.length).toBeGreaterThan(76);
   expect(await vault.open('t1', 'c1', { ...sealed, ciphertext: lines(sealed.ciphertext) })).toEqual({ accessToken: 'a'.repeat(120) });
+});
+
+test('keySource reads the app\'s keys by version: the highest is current, written in format 2', async () => {
+  const one = Buffer.alloc(32, 1);
+  const two = new Uint8Array(32).fill(2);
+  const source = keySource({ 2: two, 1: one.toString('base64'), 3: undefined });
+  expect([source.current, source.writeFormat]).toEqual([2, 2]);
+  expect(Buffer.from(await source.get(1))).toEqual(one);
+  expect(Buffer.from(await source.get(2))).toEqual(Buffer.from(two));
+  for (const version of [3, 0, 4]) await expect(source.get(version)).rejects.toBeInstanceOf(SecretUnavailable);
+});
+
+test('a vault on keySource opens what it sealed under an older key after a new one is added', async () => {
+  const stores = memoryStores();
+  const one = Buffer.alloc(32, 7).toString('base64');
+  const sealed = await createVault({ tenantKeys: stores.tenantKeys, keys: keySource({ 1: one }) }).seal('t1', 'c1', { apiKey: 'k' });
+  const vault = createVault({ tenantKeys: stores.tenantKeys, keys: keySource({ 1: one, 2: Buffer.alloc(32, 8) }) });
+  expect(await vault.open('t1', 'c1', sealed)).toEqual({ apiKey: 'k' });
+  expect(await vault.rewrapTenantKey('t1')).toBe(true);
+  expect((await stores.tenantKeys.read('t1'))?.wrapped.kekVersion).toBe(2);
+});
+
+test('keySource refuses, when built, no key, a version that is not a positive integer and a key not 32 bytes', () => {
+  const key = Buffer.alloc(32, 9);
+  const secret = key.toString('base64');
+  const refused: [Record<number, string | Uint8Array | undefined>, string][] = [
+    [{}, 'keys_missing'],
+    [{ 1: undefined }, 'keys_missing'],
+    [{ 0: key }, 'key_version_invalid: 0'],
+    [{ [-1]: key }, 'key_version_invalid: -1'],
+    [{ 1.5: key }, 'key_version_invalid: 1.5'],
+    [{ 0: undefined, 1: key }, 'key_version_invalid: 0'],
+    [{ abc: key } as Record<number, Uint8Array>, 'key_version_invalid: abc'],
+    [{ 1: key.subarray(0, 31) }, 'key_invalid: 1'],
+    [{ 1: Buffer.alloc(33) }, 'key_invalid: 1'],
+    [{ 1: key.subarray(0, 31).toString('base64') }, 'key_invalid: 1'],
+    [{ 1: key.toString('hex') }, 'key_invalid: 1'],
+    [{ 1: '' }, 'key_invalid: 1'],
+  ];
+  for (const [keys, code] of refused) {
+    let thrown: unknown;
+    try {
+      keySource(keys);
+    } catch (error) {
+      thrown = error;
+    }
+    expect(thrown).toBeInstanceOf(TypeError);
+    expect((thrown as TypeError).message).toBe(code);
+    expect(String(thrown)).not.toContain(secret.slice(0, 8));
+  }
 });

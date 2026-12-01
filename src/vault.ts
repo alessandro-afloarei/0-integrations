@@ -54,6 +54,25 @@ function decrypt(key: Uint8Array, sealed: Sealed, aad: string): string {
   }
 }
 
+/** The app's key-encryption keys by version, each 32 bytes, as base64 text or bytes; an undefined one is left out. The
+ * highest version is current, written in format 2. No key, a version that is not a positive integer, or a key that is
+ * not 32 bytes is refused here, by a `TypeError` naming the version alone. */
+export function keySource(keys: Readonly<Record<number, string | Uint8Array | undefined>>): KeySource {
+  const known = new Map<number, Uint8Array>();
+  for (const [version, key] of Object.entries(keys)) {
+    if (!/^[1-9]\d*$/u.test(version) || !Number.isSafeInteger(Number(version))) throw new TypeError(`key_version_invalid: ${version}`);
+    if (key === undefined) continue;
+    const bytes = typeof key === 'string' ? base64(key) : key;
+    if (bytes.length !== 32) throw new TypeError(`key_invalid: ${version}`);
+    known.set(Number(version), bytes);
+  }
+  if (known.size === 0) throw new TypeError('keys_missing');
+  return { current: Math.max(...known.keys()), writeFormat: 2, get(version) {
+    const key = known.get(version);
+    return key ? Promise.resolve(key) : Promise.reject(new SecretUnavailable());
+  } };
+}
+
 export function createVault({ tenantKeys, keys }: { tenantKeys: TenantKeyStore; keys: KeySource }): Vault {
   const cache = new Map<string, Dek>();
 
