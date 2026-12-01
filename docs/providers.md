@@ -1,7 +1,7 @@
 # Providers
 
-Generated from `src/catalogue/` by `pnpm providers`: do not edit. 344 providers: 344 declared, 0 recorded;
-1871 typed operations; webhooks: basic 9, ed25519 1, hmac 108, publicKey 4, standard 15, token 16. What waits is in the [waiting list](waiting-list.md).
+Generated from `src/catalogue/` by `pnpm providers`: do not edit. 347 providers: 347 declared, 0 recorded;
+1888 typed operations; webhooks: basic 9, ed25519 1, hmac 109, publicKey 4, standard 15, token 17. What waits is in the [waiting list](waiting-list.md).
 
 | Provider | Categories | Sign-in | Operations | Webhook | Tier |
 |---|---|---|---|---|---|
@@ -113,6 +113,7 @@ Generated from `src/catalogue/` by `pnpm providers`: do not edit. 344 providers:
 | [Files.com](https://developers.files.com/rest/overview/authentication/) | storage | key | files.get, folders.create, files.download | — | declared |
 | [Firecrawl](https://docs.firecrawl.dev/api-reference/v2-introduction) | search | OAuth 2, key | — | — | declared |
 | [Fireflies](https://docs.fireflies.ai/fundamentals/authorization) | meetings | key | user | hmac | declared |
+| [FirstPromoter](https://docs.firstpromoter.com/api-reference-v2/api-admin/authentication) | marketing | key | campaigns.list, promoters.list, promoters.get, referrals.list, commissions.list, payouts.list | token | declared |
 | [Flutterwave](https://developer.flutterwave.com/v4/docs/authentication) | finance | token | customers.list, customers.search, customers.get, customers.create, charges.list, charges.get, refunds.list, refunds.get, settlements.list, settlements.get | hmac | declared |
 | [folk](https://developer.folk.app/api-reference/authentication) | crm | key | people.list, people.search, people.get, people.create, people.update, companies.list, deals.list | standard | declared |
 | [Formstack](https://developers.formstack.com/reference/authentication) | marketing | key | forms.list, forms.get, submissions.list, submissions.get | — | declared |
@@ -225,6 +226,7 @@ Generated from `src/catalogue/` by `pnpm providers`: do not edit. 344 providers:
 | [Outreach](https://developers.outreach.io/api/getting-started) | sales | OAuth 2 | sequences.list, prospects.list, prospects.get, prospects.create, prospects.update, sequenceStates.create | hmac | declared |
 | [Paddle](https://developer.paddle.com/api-reference/about/authentication) | finance | key | customers.list, customers.get, customers.create, customers.update, transactions.list, transactions.get, subscriptions.list, subscriptions.get, products.list | hmac | declared |
 | [PagerDuty](https://docs.pagerduty.com/developer/authentication) | monitoring | OAuth 2, key | incidents.list, incidents.get, incidents.create, incidents.update, services.list | hmac | declared |
+| [PartnerStack](https://docs.partnerstack.com/reference/auth) | marketing | key | groups.list, partnerships.list, partnerships.get, customers.list, rewards.list | — | declared |
 | [Patreon](https://docs.patreon.com/#oauth) | finance | OAuth 2, key | campaigns.list, members.list, members.get | — | declared |
 | [Paychex](https://developer.paychex.com/resources/authentication) | hr | token | companies.list, workers.list, workers.get, organizations.list, locations.list | — | declared |
 | [Payhawk](https://payhawk.com/help/overview-of-the-payhawk-developer-api) | finance | key | accounts.list, accounts.get, expenses.list, expenses.get, cards.list, users.list, suppliers.list, suppliers.get, suppliers.create | — | declared |
@@ -258,6 +260,7 @@ Generated from `src/catalogue/` by `pnpm providers`: do not edit. 344 providers:
 | [Reply.io](https://docs.reply.io/api-reference/authentication) | sales | key | sequences.list, contacts.list, contacts.get, contacts.create, contacts.update, contactLinks.create | — | declared |
 | [Resend](https://resend.com/docs/api-reference/introduction) | mail | OAuth 2, key | emails.list, emails.get, domains.list, emails.create | standard | declared |
 | [RevenueCat](https://www.revenuecat.com/docs/projects/oauth-setup) | finance | OAuth 2 | customers.list, customers.get, subscriptions.list, subscriptions.get, invoices.list, products.list | hmac | declared |
+| [Rewardful](https://developers.rewardful.com/rest-api/overview) | marketing | key | campaigns.list, affiliates.list, affiliates.get, referrals.list, commissions.list, payouts.list | hmac | declared |
 | [RocketReach](https://docs.rocketreach.co/reference/rocketreach-api-account) | sales | key | people.search, people.get, companies.search, companies.get | hmac | declared |
 | [Rollbar](https://docs.rollbar.com/reference/getting-started-1) | monitoring | key | items.list, items.get, items.update | — | declared |
 | [Sage Accounting](https://developer.sage.com/accounting/docs/v1.0.0/guides/learning/authenticating/authentication.md) | finance | OAuth 2 | contacts.list, contacts.get, contacts.create, salesInvoices.list, salesInvoices.get, salesInvoices.create, ledgerAccounts.list, purchaseInvoices.list, purchaseInvoices.get, products.list, taxRates.list | — | declared |
