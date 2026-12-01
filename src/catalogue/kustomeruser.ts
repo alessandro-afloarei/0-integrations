@@ -16,7 +16,7 @@ export const kustomeruser = defineProvider({
   fields: [{ name: 'org', title: 'Kustomer org', help: 'The subdomain you sign in at: acme in acme.kustomerapp.com.' }],
   // "Both endpoints are on your customer's org, not on a global host": https://developer.kustomer.com/docs/get-started/oauth
   auth: [{ kind: 'oauth2', authorizeUrl: 'https://{org}.kustomerapp.com/oauth/authorize', tokenUrl: 'https://{org}.api.kustomerapp.com/oauth/token',
-    help: 'Acts as the Kustomer user who signs in, with what that user may reach in the org, not only the reads this connection makes.' }],
+    help: 'Acts as the Kustomer user who signs in, not only the reads this connection makes.' }],
   scopes: { default: [] },
   http: { baseUrl: 'https://{org}.api.kustomerapp.com/v1', host: '*.kustomerapp.com',
     retry: { onlyStated: true, wait: { header: ['x-ratelimit-object-reset', 'x-ratelimit-reset'], unit: 'epochSeconds' } } },
