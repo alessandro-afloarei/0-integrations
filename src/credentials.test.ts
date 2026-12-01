@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
-import { accessToken, readSecret, type WithLock } from './credentials.js';
+import { accessToken, lockFrom, readSecret, type Keys, type WithLock } from './credentials.js';
 import { GrantRevoked, RefreshBusy, SecretUnavailable } from './errors.js';
 import type { Grant } from './oauth.js';
 import { hubspot } from './catalogue/hubspot.js';
@@ -42,6 +42,71 @@ test('openLock lets both in', async () => {
   expect(await lock('key', 30, () => Promise.resolve('second'))).toBe('second');
   release();
   expect(await first).toBe('first');
+});
+
+/** Keys over a Map, every call recorded; `fail` makes that method throw. */
+function recordedKeys(fail?: 'add' | 'take') {
+  const kept = new Map<string, string>();
+  const calls: unknown[][] = [];
+  const keys: Keys = {
+    add(key, value, ttlSeconds) {
+      calls.push(['add', key, value, ttlSeconds]);
+      if (fail === 'add') return Promise.reject(new Error('add failed'));
+      if (kept.has(key)) return Promise.resolve(false);
+      kept.set(key, value);
+      return Promise.resolve(true);
+    },
+    take(key, value) {
+      calls.push(['take', key, value]);
+      if (fail === 'take') return Promise.reject(new Error('take failed'));
+      const found = kept.get(key);
+      if (found === undefined || (value !== undefined && found !== value)) return Promise.resolve(null);
+      kept.delete(key);
+      return Promise.resolve(found);
+    },
+  };
+  return { keys, kept, calls };
+}
+
+test('lockFrom leases lock:<key> under a token of its own and releases only that token', async () => {
+  const { keys, kept, calls } = recordedKeys();
+  const lock = lockFrom(keys);
+  expect(await lock('k', 30, () => { expect([...kept.keys()]).toEqual(['lock:k']); return Promise.resolve('done'); })).toBe('done');
+  expect(await lock('k', 30, () => Promise.resolve('again'))).toBe('again');
+  expect(kept.size).toBe(0);
+  const [first, second] = [calls.slice(0, 2), calls.slice(2)];
+  for (const pair of [first, second]) {
+    expect(pair).toEqual([['add', 'lock:k', expect.any(String), 30], ['take', 'lock:k', pair[0]?.[2]]]);
+  }
+  expect(first[0]?.[2]).not.toBe(second[0]?.[2]);
+});
+
+test('lockFrom answers busy while a live lease is there, its work not run', async () => {
+  const { keys, kept } = recordedKeys();
+  kept.set('lock:k', 'another holder');
+  const work = vi.fn(() => Promise.resolve('ran'));
+  expect(await lockFrom(keys)('k', 30, work)).toBe('busy');
+  expect(work).not.toHaveBeenCalled();
+  expect(kept.get('lock:k')).toBe('another holder');
+});
+
+test('lockFrom rethrows the work\'s error and releases the lease', async () => {
+  const { keys, kept } = recordedKeys();
+  await expect(lockFrom(keys)('k', 30, () => Promise.reject(new Error('work failed')))).rejects.toThrow('work failed');
+  expect(kept.size).toBe(0);
+});
+
+test('a release that throws keeps the work\'s result and the work\'s error', async () => {
+  const { keys, kept } = recordedKeys('take');
+  expect(await lockFrom(keys)('k', 30, () => Promise.resolve('done'))).toBe('done');
+  kept.clear();
+  await expect(lockFrom(keys)('k', 30, () => Promise.reject(new Error('work failed')))).rejects.toThrow('work failed');
+});
+
+test('an add that throws rejects with its error, the work not run', async () => {
+  const work = vi.fn(() => Promise.resolve('ran'));
+  await expect(lockFrom(recordedKeys('add').keys)('k', 30, work)).rejects.toThrow('add failed');
+  expect(work).not.toHaveBeenCalled();
 });
 
 test('returns a stored token that is good for 15 more minutes', async () => {

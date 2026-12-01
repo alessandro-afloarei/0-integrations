@@ -5,6 +5,15 @@ a refresh function, and the provider's catalogue entry. Refreshes use a 15-minut
 `<entry id>:refresh:<connectionId>`, and compare-and-swap saves. A refused refresh allows a concurrent writer 5 seconds to save, with reads every 500 ms.
 A busy lock can serve a still-valid token; `RefreshBusy` asks the app to retry later.
 
+`lockFrom(keys)` builds the lock from `Keys`, a store of keys that expire, each claimed once: `add(key, value,
+ttlSeconds)` keeps a value unless a live key is there, and `take(key, value?)` removes a key and returns its value, with
+`value` only when the kept value equals it. A key past its time is absent to both. The lock is a lease on
+`lock:<key>` holding a random token of its own, and `'busy'` means another lease on that key is live. The release after
+the work removes only that token, so a holder whose lease expired mid-work never frees the next holder's. An `add` that
+throws rejects with its error and the work does not run; a release that throws is dropped, the work's result or error is
+kept, and the lease ends at its time. The same store can keep an app's pending connects and the webhook deliveries it
+has seen.
+
 An entry whose refresh repeats the redirect URI (`oauth2.repeat` naming `'redirect_uri'`) is refreshed with the app's
 `redirectUri`, passed in the refresh function. A wrong one is answered `invalid_grant`, which the engine reads as a
 revoked grant: `accessToken` re-reads the row for up to those 5 seconds, and throws `GrantRevoked` only when the row's

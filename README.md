@@ -125,7 +125,7 @@ Redis client. `testing` has in-memory versions of the stores and the lock for te
 SecretStore: read a connection secret and replace it only at the expected version.
 TenantKeyStore: read, insert the winning tenant key, and replace at the expected version.
 KeySource: expose current KEK version, write format, and get(version).
-WithLock: run work under a named lock, or return "busy".
+WithLock: run work under a named lock, or return "busy"; lockFrom(keys) builds one from Keys, keys that expire, each taken once.
 ```
 
 ## Roadmap and contributing

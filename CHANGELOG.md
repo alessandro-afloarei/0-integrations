@@ -4,6 +4,9 @@
 
 Nothing here is released yet.
 
+- New: `Keys`, a store of keys that expire, each taken once, and `lockFrom(keys)` in `credentials`, the lock built on
+  it: a lease under a random token, released by its own holder only, so a lease that expired mid-work never frees the
+  next holder's. The same store can keep pending connects and seen webhook deliveries.
 - New: the `marketing` category's links half: a link shortener's links read and created, and its domains and the
   workspaces a link list or create names, read. A link create is a POST and the link is public at once; no link update
   or delete is declared, and no result is a signed, private, internal, download or upload address or a link creator's

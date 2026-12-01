@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import type { Entry } from './catalogue.js';
 import { GrantRevoked, RefreshBusy, SecretUnavailable } from './errors.js';
 import type { Grant } from './oauth.js';
@@ -8,6 +9,31 @@ const REFRESH_REREAD_WINDOW_MS = 5000;
 const REFRESH_MARGIN_MS = 15 * 60_000;
 
 export type WithLock = <T>(key: string, ttlSeconds: number, work: () => Promise<T>) => Promise<T | 'busy'>;
+
+/** Keys that expire, each claimed once (a lock's lease, a pending connect, a delivery seen); one past its time is
+ * absent. */
+export interface Keys {
+  /** Keeps `value` under `key` for `ttlSeconds` unless a live key is there: true when it was kept. */
+  add(key: string, value: string, ttlSeconds: number): Promise<boolean>;
+  /** Removes `key` and returns its value, or null when it is absent; with `value`, only when the kept value equals it.
+   * Of two takes of one key at once, one gets the value. */
+  take(key: string, value?: string): Promise<string | null>;
+}
+
+/** A lease on `lock:<key>` under a token of this call's own, `'busy'` while another is live; the release removes only
+ * that token. A failed `add` rejects before the work; a failed release is dropped, keeping the work's outcome, and the
+ * lease expires. */
+export function lockFrom(keys: Keys): WithLock {
+  return async (key, ttlSeconds, work) => {
+    const token = randomUUID();
+    if (!await keys.add(`lock:${key}`, token, ttlSeconds)) return 'busy';
+    try {
+      return await work();
+    } finally {
+      await keys.take(`lock:${key}`, token).catch(() => null);
+    }
+  };
+}
 
 type SecretInput = { connectionId: string; secrets: SecretStore; vault: Vault };
 
