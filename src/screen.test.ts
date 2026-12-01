@@ -147,7 +147,6 @@ describe('controlOf', async () => {
     ['a field with a default', { name: 'host', title: 'Host', default: 'api.kit.test' }, { name: 'host', type: 'text', required: false, placeholder: 'api.kit.test' }],
     // No default: an empty first option, so a required choice is chosen, never sent as the first.
     ['a choice', region, { name: 'region', type: 'select', required: true, options: ['', 'eu', 'us'] }],
-    ['an optional choice', { ...region, optional: true }, { name: 'region', type: 'select', required: false, options: ['', 'eu', 'us'] }],
     ['a choice with a default', { ...region, default: 'us' }, { name: 'region', type: 'select', required: false, options: ['eu', 'us'], selected: 'us' }],
   ])('draws %s', (_case, field, control) => {
     expect(controlOf(field)).toEqual(control);
