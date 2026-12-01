@@ -422,8 +422,9 @@ Node writes no more of an upload once a whole answer has arrived.
   `--use-env-proxy` is set (Node 22.21 and later) and would hand the name to the proxy unchecked. So the guard never
   sends through a proxy, whatever the environment says.
 - What an app's own `fetch` throws is passed on only where the engine made it: the address guard's refusal, and the
-  engine's own `invalid_response`, each known by identity, never by type or by reading the error; on a call alone, ky's
-  own `HTTPError`, which a fetch built on ky throws for an error answer, is read as that answer. Anything else is
+  engine's own `invalid_response`, each known by identity, never by type or by reading the error; on a call alone (a
+  revoke the entry declares as a `request` is a call), ky's own `HTTPError`, which a fetch built on ky throws for an
+  error answer, is read as that answer. Anything else is
   `unavailable` with no message, name or cause, on calls and on every OAuth request alike: a fetch adapter's error can
   hold the request's headers, and an app logs its errors. A network failure is still retried as before; a caller's
   abort is still decided by the caller's signal. A `status` or `headers` getter of the answer an app's `fetch` returns
@@ -1292,7 +1293,8 @@ type Shape = 'string' | 'integer' | 'number' | 'boolean' | 'unknown' | 'bytes' |
   as such a hop may. Its 2xx is answered as a download's, the platform `Response` with an empty `url`; anything else is
   `request_failed` with its status, detail `redirect_host_answered`. A link that is missing, not a string or not such a
   URL is `invalid_response`, detail `link_missing`; one that holds the credential, or is not `https`, is
-  `request_failed`, detail `redirect_refused`. The link is in no result, no error and no detail. Not such a URL: a
+  `request_failed`, detail `redirect_refused`. The link is in no result, no error and no detail; the file's own
+  response headers are the link host's, handed over as it sent them, as a redirected download's are. Not such a URL: a
   relative one, or one on a scheme other than http and https (`data:`, `file:`); one on http, or with a username or a
   password, is not `https`; one naming a blocked address is the guard's `address_blocked`. The link counts toward the
   five hops: one reached past them is `redirect_refused`. `link` stands only beside `result: 'bytes'` (so on a read

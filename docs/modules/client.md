@@ -101,7 +101,7 @@ rule marks and an `address_blocked` refusal are never retried; an idempotent DEL
 `idempotent` says otherwise. The limit counts per request sent: a redirect hop and the resend after a 401 each get
 their own. An error answer is a `ProviderHttpError` or a `GrantRevoked` ([errors](errors.md)), classified by the
 entry's rules. What the app's own `fetch` throws reaches the caller only where the engine made it (the address
-guard's refusal, the engine's own `invalid_response`), and on a call alone ky's own `HTTPError`, which a fetch built on
+guard's refusal, the engine's own `invalid_response`), and on a call alone (a revoke declared as a `request` is one) ky's own `HTTPError`, which a fetch built on
 ky throws for an error answer, is read as that answer; anything else is `unavailable` with no message, name or cause,
 on calls and on every OAuth request alike, since a fetch adapter's error can hold the request's headers. The library's
 own errors never hold the URL.
@@ -225,7 +225,8 @@ An operation's dotted id is a path on the client: `'pages.markdown'` is `api.pag
   handed over as it is, never read by the entry's `errors` rules; a hop to http, with a username or a password, or a 307 or 308 that would resend a body there, is `request_failed`,
   detail `redirect_refused`, and one to a blocked address literal (`169.254.169.254`) is `address_blocked`, whatever
   fetch sends it. A download declared with `link` reads the file's link from its JSON 2xx (classified first) and
-  fetches it as that hop away, even on the provider's own origin, so the link never reaches the app: one missing, not a
+  fetches it as that hop away, even on the provider's own origin, so the link is in no answer's address and no error
+  (the file's own response headers are the link host's, handed over as sent, as a redirected download's are): one missing, not a
   string or not an http or https URL is `invalid_response`, detail `link_missing`, and one on http, with a username or
   a password, or holding the credential or the app's key as the request sent them (raw, percent-encoded or decoded, in
   any case: the comparison a foreign `Location` meets; an encoding the request did not send, such as a token's base64,
