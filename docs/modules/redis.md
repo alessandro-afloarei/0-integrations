@@ -23,8 +23,7 @@ const command: Command = args => client.sendCommand(args);
 A command whose reply was lost with its connection must reject, never be sent again. Sent again, a take answers
 `null` for the key it already deleted and an add reads its own key as taken: nobody gets a second lock, but a sign-in
 in flight must be started again. `redis` rejects such a command by default. `ioredis` sends it again once it
-reconnects, unless it is created with `autoResendUnfulfilledCommands: false` (the command rejects once the connection
-is back) or `maxRetriesPerRequest: 0` (it rejects as the connection drops); either one is enough.
+reconnects, unless it is created with `maxRetriesPerRequest: 0`, which rejects the command as the connection drops.
 
 Then the handler's `keys`, beside the store on Postgres ([quickstart](handler.md#quickstart)):
 
@@ -74,7 +73,8 @@ goes before its time with the same outcomes when Redis
 `maxmemory-policy` but `noeviction` can do to these keys (each has a time, so the `volatile-*` policies reach them too),
 and when a server without [persistence](https://redis.io/docs/latest/operate/oss_and_stack/management/persistence/)
 restarts. So run it on a Redis whose policy is `noeviction`, where a full server refuses the add with an error, which is
-thrown, and with persistence if a restart must keep these keys. The refresh reads the token again when a provider
+thrown, and with persistence if a restart must keep these keys: how much a crash still loses is the snapshot or
+fsync setting's. The refresh reads the token again when a provider
 refuses a refresh token the winner already spent, which covers a lock lost in any of these ways.
 
 ## Testing your Redis
