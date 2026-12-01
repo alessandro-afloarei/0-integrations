@@ -1,8 +1,8 @@
 import { defineProvider } from '../catalogue.js';
 
-/** Kustomer (user): OAuth 2 on the customer's own org, acting as the Kustomer user who signs in, not as an API key's
- * machine user (the `kustomer` entry); its authorize URL is on the org's sign-in host, its token on the org's API host.
- * A 429 waits until the later of the two resets it can carry (epoch seconds), the record's and the org's:
+/** Kustomer (user): OAuth 2 on the org's own hosts, as the signed-in user, not an API key's machine user (`kustomer`).
+ * The client is an app the org installs; Kustomer lists an app in every org's App Directory after its review:
+ * https://developer.kustomer.com/docs/apps/marketplace. A 429 waits for the later of its two resets (epoch seconds):
  * https://developer.kustomer.com/docs/concepts/rate-limits */
 const ref = 'https://developer.kustomer.com/api/core-resources';
 const conversation = { id: 'string', attributes: { name: 'string', status: 'string', 'priority?': 'integer',
@@ -16,8 +16,11 @@ export const kustomeruser = defineProvider({
   fields: [{ name: 'org', title: 'Kustomer org', help: 'The subdomain you sign in at: acme in acme.kustomerapp.com.' }],
   // "Both endpoints are on your customer's org, not on a global host": https://developer.kustomer.com/docs/get-started/oauth
   auth: [{ kind: 'oauth2', authorizeUrl: 'https://{org}.kustomerapp.com/oauth/authorize', tokenUrl: 'https://{org}.api.kustomerapp.com/oauth/token',
-    help: 'Acts as the Kustomer user who signs in, not only the reads this connection makes.' }],
-  scopes: { default: [] },
+    authorizeParams: { response_type: 'code' },
+    help: "An admin of your Kustomer org first installs the app there (Settings › Apps › App Directory). It then acts as you: what it does appears under your name, and never goes beyond what you may do yourself. Its scopes, Kustomer's customer, conversation and message roles with no action, cover every action on those records: reading, creating, updating and deleting customers, conversations and messages, not only the reads this connection makes. It stays connected with a refresh token." }],
+  // Scopes are roles "written without an action to cover every action on a resource"; `offline_access` adds a refresh
+  // token: https://developer.kustomer.com/docs/get-started/oauth
+  scopes: { default: ['org.permission.conversation', 'org.permission.message', 'org.permission.customer', 'offline_access'] },
   http: { baseUrl: 'https://{org}.api.kustomerapp.com/v1', host: '*.kustomerapp.com',
     retry: { onlyStated: true, wait: { header: ['x-ratelimit-object-reset', 'x-ratelimit-reset'], unit: 'epochSeconds' } } },
   // The current user is the signed-in person for OAuth: https://developer.kustomer.com/docs/get-started/authentication
