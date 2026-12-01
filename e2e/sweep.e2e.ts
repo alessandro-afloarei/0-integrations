@@ -282,8 +282,9 @@ describe.each(signIns)('$label', ({ entry, kind, first, one, label }) => {
   // passes while its first page is handled, so it stops with that page's `next`, stored as JSON; the second, on the entry
   // loaded again, reads on from the value stored to the end: every record once, the first page never asked for again.
   // Once in the sweep, a run of the same key while the first holds it is 'busy' and reads nothing. An operation that
-  // declares `since` ends with the next pass's bound: a second before this one started, to the whole second (the fake
-  // sends no `Date`, so the app's clock), which a third run sends on each of its pages in the declared parameter.
+  // declares `since` ends with the next pass's bound: a second before this one started, to the whole second (the
+  // fake's `Date` less the first request's time, or the app's clock), which a third run sends on each of its pages in the
+  // declared parameter.
   for (const [id, op] of operations.filter(([, op]) => op.paging !== undefined)) {
     test(`syncs ${id} in two runs, the second from the value the first stored, never from the start again`, async () => {
       const again = reloaded.get(entry.id);
@@ -308,7 +309,9 @@ describe.each(signIns)('$label', ({ entry, kind, first, one, label }) => {
       };
       const until = Date.now() + 60_000;
       const began = Date.now();
+      let answered: number | undefined;
       const first = await run(one, null, until, async () => {
+        answered ??= Date.now();
         if (!busyChecked) {
           busyChecked = true;
           const other = await app.jobs.open(one, connection, app.owner);
@@ -328,7 +331,9 @@ describe.each(signIns)('$label', ({ entry, kind, first, one, label }) => {
       if (op.since === undefined) return;
       const { param } = op.since;
       const since = String(last?.since);
-      expect([last, Date.parse(since) >= Math.floor(began / 1000) * 1000 - 1000 && Date.parse(since) <= Date.now() - 1000])
+      // The fake's whole-second `Date` less the first request's time, at most the time to its first page, a second early.
+      const earliest = Math.floor((began - ((answered ?? began) - began)) / 1000) * 1000 - 2000;
+      expect([last, Date.parse(since) >= earliest && Date.parse(since) <= Date.now() - 1000])
         .toEqual([{ page: null, call: expect.any(String) as string, since: expect.stringMatching(/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$/u) as string }, true]);
       const before = world.seen.length;
       const next = await run(one, last, Date.now() + 600_000);

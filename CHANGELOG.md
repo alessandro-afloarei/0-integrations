@@ -32,8 +32,9 @@ Nothing here is released yet.
   (`started`) and sent on every page of the next pass. Nothing is read from the records. `sync` needs no new argument,
   and `from: null` starts a full pass. An app's own value of the parameter is sent on a full pass and refused beside a
   stored bound (`param_invalid`). The table test and `client()` refuse `since` on a `page` or `offset` list and on any
-  other parameter (`since_unplaced`). No catalogue entry declares it yet: each comes with its provider's page stating
-  in a sentence that the parameter limits the list to records modified after a time, as an ISO 8601 UTC instant. See
+  other parameter (`since_unplaced`). Help Scout `customers.list`, 7shifts `timePunches.list`, Harvest `clients.list`,
+  FreeAgent `contacts.list` and Freshchat `users.list` declare it, each where its provider's page states in a sentence
+  that the parameter limits the list to records modified after a time, as an ISO 8601 UTC instant. See
   [client](docs/modules/client.md#a-list-that-reads-only-what-changed).
 - Changed: each page `walk` yields carries `done`, true on a pass's last page, and `sync` reads it: it answers
   `{ next, done: true }` with the last page's `next` (null, or on a `since` list the next pass's start).

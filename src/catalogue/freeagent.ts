@@ -43,6 +43,7 @@ export const freeagent = defineProvider({
       params: { view: { in: 'query', type: 'string', description: 'active (the default), all, clients, suppliers, hidden and others.' },
         sort: { in: 'query', type: 'string', description: 'name (the default), created_at or updated_at; a leading - descends.' },
         ...updatedSince, ...perPage },
+      since: { param: 'updated_since' },
       result: { contacts: [contact] } },
     'contacts.get': { docs: `${ref}/contacts`, path: '/contacts/{id}', params: id, result: { contact } },
     // Creates a contact; nothing is sent to it.

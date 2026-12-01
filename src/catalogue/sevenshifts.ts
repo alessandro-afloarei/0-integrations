@@ -46,6 +46,7 @@ export const sevenshifts = defineProvider({
         ...since, 'clocked_in[gte]': { in: 'query', type: 'string', description: 'Clocked in on or after; ISO 8601, UTC.' },
         'clocked_in[lte]': { in: 'query', type: 'string', description: 'Clocked in on or before; ISO 8601, UTC.' },
         limit: { in: 'query', type: 'integer', description: '20 by default.' } },
+      since: { param: 'modified_since' },
       result: { data: [punch] } },
     'timePunches.get': { docs: `${ref}/gettimepunchbyid`, path: '/company/{company_id}/time_punches/{time_punch_id}',
       params: { ...companyId, time_punch_id: { in: 'path', type: 'integer', required: true } }, result: { data: punch } },
