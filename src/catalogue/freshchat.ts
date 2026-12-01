@@ -34,8 +34,8 @@ export const freshchat = defineProvider({
   // Every delivery's X-Freshchat-Signature is a base64 SHA256withRSA signature of the payload as received. Pass the
   // account's public key from the Webhooks tile of Settings as SPKI PEM: its base64 text alone, between the lines
   // `-----BEGIN PUBLIC KEY-----` and `-----END PUBLIC KEY-----`, in place of any lines shown around it (the page's Java
-  // sample trims them and reads the rest as an X.509 public key). No timestamp and no id: an identical delivery
-  // verifies again.
+  // sample says to trim them, then reads the rest as an X.509 public key). No timestamp and no id: an identical
+  // delivery verifies again.
   webhook: { kind: 'publicKey', header: 'x-freshchat-signature', algorithm: 'rsa-sha256' },
   operations: {
     'conversations.list': { docs: `${ref}/#retrieve_all_conversation_for_a_user`, path: '/users/{user_id}/conversations',
