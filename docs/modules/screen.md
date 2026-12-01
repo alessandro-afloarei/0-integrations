@@ -51,7 +51,10 @@ const sent = async (provider: ListedProvider, data: Record<string, string>) => {
   return wordsFor('error' in done ? done.error : 'connected', { provider: provider.name, kind: provider.kind });
 };
 const landed = readLanding(location.href);
-if (landed) history.replaceState(null, '', landed.url); // then show wordsFor(landed.error ?? 'connected', …)
+if (landed) history.replaceState(null, '', landed.url);
+// A landing is always an OAuth 2 sign-in's; its provider is the entry's id, its name the list's.
+const named = 'error' in providers ? undefined : providers.find(({ id }) => id === landed?.provider)?.name;
+const shown = landed && wordsFor(landed.error ?? 'connected', { provider: named, kind: 'oauth2' });
 ```
 
 A key or token form keeps `method="post"` and its `action`, though a script sends it: a form with no method submits as a
@@ -76,9 +79,11 @@ browser follows the form itself.
 
 `WORDS` holds an English line for every code the handler answers or lands on the screen's routes, and for the screen's
 own two. `wordsFor(code, { provider, kind, words })` reads an app's own table over it, `<code>.<kind>` first (an OAuth 2
-`rejected` reads "Kit refused the sign-in." where a key's reads "Kit refused this key. Check it and try again."), then
-the code, then `unknown`, and fills in `{provider}` with the provider's name, "the service" without one. An unknown
-code answers the generic line, never the code itself.
+`rejected` reads "Kit refused the sign-in.", a key's "Kit refused this key or token. Check it and try again.", any other
+"Kit refused these credentials. Check them and try again."), then the code, then `unknown`, and fills in `{provider}`
+with the provider's name as its entry spells it, "the service" without one ("The service" where it starts the line). An
+unknown code answers the generic line, never the code itself. Pass `kind` wherever the sign-in is known: a landing is
+always an OAuth 2 sign-in's.
 
 ```ts
 const words = { denied: 'Verbindung bei {provider} abgebrochen.', unknown: 'Etwas ist schiefgelaufen.' };

@@ -375,8 +375,11 @@ async function screenNoFramework(location: { href: string }, history: { replaceS
     return wordsFor('error' in done ? done.error : 'connected', { provider: provider.name, kind: provider.kind });
   };
   const landed = readLanding(location.href);
-  if (landed) history.replaceState(null, '', landed.url); // then show wordsFor(landed.error ?? 'connected', …)
-  return [forms, sent];
+  if (landed) history.replaceState(null, '', landed.url);
+  // A landing is always an OAuth 2 sign-in's; its provider is the entry's id, its name the list's.
+  const named = 'error' in providers ? undefined : providers.find(({ id }) => id === landed?.provider)?.name;
+  const shown = landed && wordsFor(landed.error ?? 'connected', { provider: named, kind: 'oauth2' });
+  return [forms, sent, shown];
 }
 // docs/modules/screen.md › Words.
 function screenWords() {

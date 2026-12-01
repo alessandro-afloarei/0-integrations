@@ -212,7 +212,7 @@ test('the connect screen names the field a refusal is about, and answers every o
     await listProviders('http://127.0.0.1:1/integrations', loopbackFetch)];
   expect(failures.map(failure => ('error' in failure ? [failure.error, wordsFor(failure.error)] : failure))).toEqual([
     ['unauthenticated', 'Your session ended. Sign in again.'], ['unauthenticated', 'Your session ended. Sign in again.'],
-    ['origin_refused', 'This request came from another site and was refused.'], ['connection_unknown', 'This connection is already gone.'], ['network_failed', 'Couldn’t reach the server. Check your connection.']]);
+    ['origin_refused', 'This request came from another site and was refused.'], ['connection_unknown', 'This connection is already gone.'], ['network_failed', 'Couldn’t reach the server. Try again in a moment.']]);
   expect([world.seen.length, app.added.length, await rowsOf(app)]).toEqual([0, 0, 0]);
 });
 

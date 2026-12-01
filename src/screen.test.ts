@@ -177,18 +177,34 @@ describe('wordsFor', () => {
     expect(Object.keys(WORDS).filter(key => ![...codes, 'connected', 'unknown'].includes(key)
       && !(kinds.includes(key.split('.')[1] ?? '') && codes.includes(key.split('.')[0] ?? '')))).toEqual([]);
   });
-  test("fills in the provider's name, the service without one, a line's first letter a capital", () => {
-    expect([wordsFor('rate_limited', { provider: 'Kit' }), wordsFor('rate_limited'), wordsFor('denied', { provider: 'K$&t' })])
-      .toEqual(['Kit is busy. Try again in a minute.', 'The service is busy. Try again in a minute.', 'The connection was cancelled at K$&t.']);
+  test("fills in the provider's name, the service without one, its first letter a capital only where it starts the line", () => {
+    expect([wordsFor('rate_limited', { provider: 'Kit' }), wordsFor('rate_limited'), wordsFor('connect_field_invalid'), wordsFor('denied', { provider: 'K$&t' })])
+      .toEqual(['Kit is busy. Try again later.', 'The service is busy. Try again later.', 'This value isn’t one the service accepts.', 'K$&t didn’t grant access.']);
   });
-  test("a kind's own line first, else the code's", () => {
-    expect([wordsFor('rejected', { provider: 'Kit', kind: 'oauth2' }), wordsFor('rejected', { provider: 'Kit', kind: 'key' })])
-      .toEqual(['Kit refused the sign-in.', 'Kit refused this key. Check it and try again.']);
+  test('a provider\'s name is never re-spelled: every line that names one holds it as the catalogue spells it', async () => {
+    const names = (await catalogueEntries()).map(([, entry]) => entry.name);
+    const naming = Object.keys(WORDS).filter(key => WORDS[key]?.includes('{provider}'));
+    const respelled = names.flatMap(name => naming.map(key => [key.split('.')[0] ?? '', key.split('.')[1]] as const)
+      .filter(([code, kind]) => !wordsFor(code, { provider: name, kind }).includes(name)).map(([code]) => `${name}: ${code}`));
+    expect([names.length, naming.length > 10, respelled]).toEqual([362, true, []]);
   });
-  test("an app's own table over the library's", () => {
-    const words = { denied: '{provider}: abgebrochen.', unknown: 'Fehler.' };
-    expect([wordsFor('denied', { provider: 'Kit', words }), wordsFor('rejected', { words }), wordsFor('kit_new_code', { words })])
-      .toEqual(['Kit: abgebrochen.', 'The service refused this key. Check it and try again.', 'Fehler.']);
+  test('the words say what happened, and tell a person only what is right for every case', () => {
+    expect(['base_value_invalid', 'user_mismatch', 'denied', 'network_failed'].map(code => wordsFor(code, { provider: 'Kit' }))).toEqual([
+      'This value can’t be used in Kit’s address.', 'You’re signed in as a different person than when you started. Start again.',
+      'Kit didn’t grant access.', 'Couldn’t reach the server. Try again in a moment.']);
+  });
+  test('a refusal of credentials has a line that fits every sign-in kind of the catalogue, and one that names none', async () => {
+    const kinds = [...new Set((await catalogueEntries()).flatMap(([, entry]) => entry.auth.map(({ kind }) => kind)))].sort();
+    expect([undefined, ...kinds].map(kind => [kind, wordsFor('rejected', { provider: 'Kit', kind })])).toEqual([
+      [undefined, 'Kit refused these credentials. Check them and try again.'],
+      ['key', 'Kit refused this key or token. Check it and try again.'],
+      ['oauth2', 'Kit refused the sign-in.'],
+      ['token', 'Kit refused these credentials. Check them and try again.']]);
+  });
+  test("an app's own table over the library's, its lines as written", () => {
+    const words = { denied: '{provider}: abgebrochen.', unknown: 'Fehler.', rate_limited: 'bitte warten, {provider} ist beschäftigt.' };
+    expect([wordsFor('denied', { provider: 'Kit', words }), wordsFor('rejected', { words }), wordsFor('kit_new_code', { words }), wordsFor('rate_limited', { provider: 'kit', words })])
+      .toEqual(['Kit: abgebrochen.', 'The service refused these credentials. Check them and try again.', 'Fehler.', 'bitte warten, kit ist beschäftigt.']);
   });
   test.each(['kit_new_code', 'constructor', '__proto__', ''])('%j answers the generic line, never the code', code => {
     expect(wordsFor(code)).toBe('Something went wrong. Reload the page and try again.');

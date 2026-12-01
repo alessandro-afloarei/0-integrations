@@ -76,31 +76,33 @@ export const WORDS: Readonly<Record<string, string>> = {
   connect_field_required: 'Fill in this field.',
   connect_field_invalid: 'This value isn’t one {provider} accepts.',
   value_undeclared: 'The form sent a value {provider} doesn’t take. Reload the page and try again.',
-  base_value_invalid: 'This value can’t be used in an address. Enter the host alone, such as example.com.',
+  base_value_invalid: 'This value can’t be used in {provider}’s address.',
   base_host_refused: 'This address isn’t one {provider} allows.',
   header_value_invalid: 'This value has a character {provider} can’t take, such as a line break.',
-  rejected: '{provider} refused this key. Check it and try again.',
+  rejected: '{provider} refused these credentials. Check them and try again.',
+  'rejected.key': '{provider} refused this key or token. Check it and try again.',
   'rejected.oauth2': '{provider} refused the sign-in.',
-  rate_limited: '{provider} is busy. Try again in a minute.',
+  rate_limited: '{provider} is busy. Try again later.',
   not_found: '{provider} couldn’t find the account.',
   unavailable: LATER, request_failed: LATER, invalid_response: LATER,
-  denied: 'The connection was cancelled at {provider}.',
+  denied: '{provider} didn’t grant access.',
   state_mismatch: 'This sign-in expired or was started in another tab. Start again.',
-  user_mismatch: 'You’re signed in as someone else than when you started. Start again.',
+  user_mismatch: 'You’re signed in as a different person than when you started. Start again.',
   unauthenticated: 'Your session ended. Sign in again.',
   origin_refused: 'This request came from another site and was refused.',
   provider_unknown: 'This service isn’t offered here.',
   connection_unknown: 'This connection is already gone.',
-  network_failed: 'Couldn’t reach the server. Check your connection.',
+  network_failed: 'Couldn’t reach the server. Try again in a moment.',
   // The screen's own mistakes, never the person's.
   body_too_large: AGAIN, json_required: AGAIN, form_required: AGAIN, invalid_json: AGAIN, route_unknown: AGAIN, answer_invalid: AGAIN,
   unknown: AGAIN,
 };
 
-/** A code's words, an app's own table over `WORDS`, the provider's name where a line names it ("the service" without one). */
-export function wordsFor(code: string, { provider, kind, words = {} }: { provider?: string; kind?: string; words?: Readonly<Record<string, string>> } = {}) {
+/** A code's words, an app's own table over `WORDS`, the provider's name where a line names it as the entry spells it ("the
+ * service" without one, a capital where it starts the line). */
+export function wordsFor(code: string, { provider, kind, words = {} }: { provider?: string | undefined; kind?: string | undefined; words?: Readonly<Record<string, string>> } = {}) {
   const table = { ...WORDS, ...words };
   const pick = (key: string) => (Object.hasOwn(table, key) ? table[key] : undefined);
-  const line = (pick(`${code}.${kind ?? ''}`) ?? pick(code) ?? pick('unknown') ?? AGAIN).replaceAll('{provider}', () => provider ?? 'the service');
-  return line.charAt(0).toUpperCase() + line.slice(1);
+  return (pick(`${code}.${kind ?? ''}`) ?? pick(code) ?? pick('unknown') ?? AGAIN)
+    .replace(/^\{provider\}/u, () => provider ?? 'The service').replaceAll('{provider}', () => provider ?? 'the service');
 }
