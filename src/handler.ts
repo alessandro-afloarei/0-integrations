@@ -66,9 +66,11 @@ const formPost = ({ auth: [auth] }: Entry) => auth.kind === 'oauth2' && auth.aut
 /** The library's refusals of what a person typed into a connect form or sent as an operation's arguments: only these are a 400. */
 const REFUSALS = new Set(['connect_field_required', 'connect_field_invalid', 'value_undeclared', 'base_value_invalid', 'base_host_refused',
   'header_value_invalid', 'param_missing', 'param_invalid', 'param_group_missing']);
-/** The code of a `TypeError` whose message begins with one of the refusals, or undefined. */
+/** The code of a `TypeError` whose message begins with one of the refusals, or undefined. The message is read as the
+ * string it holds, never through a getter, so reading it never throws. */
 const refusalOf = (error: unknown) => {
-  const code = error instanceof TypeError ? error.message.split(':')[0] : undefined;
+  const message: unknown = error instanceof TypeError ? Object.getOwnPropertyDescriptor(error, 'message')?.value : undefined;
+  const code = typeof message === 'string' ? message.split(':')[0] : undefined;
   return code !== undefined && REFUSALS.has(code) ? code : undefined;
 };
 

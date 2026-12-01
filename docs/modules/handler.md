@@ -88,7 +88,7 @@ The callback's `error` is one of `state_mismatch`, `user_mismatch`, `denied`, a 
 
 `errorResponse(error)`, also exported for the app's own routes, answers a `ProviderHttpError` by its code: `rejected`
 401, `rate_limited` 429 (with `retry-after` in seconds when the provider stated a wait), `not_found` 404, any other 502.
-A `TypeError` whose message begins with one of the refusals below, the ones a person's own input causes, is 400 with
+A `TypeError` whose own message is a string beginning with one of the refusals below, the ones a person's own input causes, is 400 with
 that code alone, never the detail after it (`base_value_invalid`, not `base_value_invalid: gitlab {host}`):
 
 | Code | What the person did |

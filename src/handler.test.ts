@@ -1245,6 +1245,17 @@ describe('errorResponse', () => {
     }
   });
 
+  test('a TypeError whose message is no string, or whose message getter throws, is thrown itself, the same object', () => {
+    const shaped = (message: PropertyDescriptor) => Object.defineProperty(new TypeError('param_invalid: kit'), 'message', message);
+    const errors = [shaped({ value: 7 }), shaped({ value: Symbol('param_invalid') }), shaped({ value: { split: () => ['param_invalid'] } }),
+      shaped({ get() { throw new Error('getter'); } }), shaped({ get: () => 'param_invalid: kit' })];
+    for (const error of errors) {
+      let thrown: unknown;
+      try { errorResponse(error); } catch (caught) { thrown = caught; }
+      expect(thrown).toBe(error);
+    }
+  });
+
   // A code-shaped TypeError of the app's own: answered, its text would reach the browser.
   const theirs: [string, (t: ReturnType<typeof setup>, error: TypeError) => Promise<unknown>][] = [
     ['the store\'s insert', (t, error) => { vi.spyOn(t.store.connections, 'insert').mockRejectedValue(error); return connectKey(t.send); }],
