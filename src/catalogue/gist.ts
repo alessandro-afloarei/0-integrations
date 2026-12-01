@@ -25,9 +25,10 @@ export const gist = defineProvider({
   http: { baseUrl: 'https://api.getgist.com', retry: { defaultWaitMs: 10_000 } },
   identify: { request: { path: '/token/info' }, id: 'workspace_id' },
   paging: { next: { kind: 'nextUrl', next: 'pages.next' } },
-  // The person adds this header, with a secret of their own, when they set up the webhook in Gist ("Choose the topic
-  // and request headers and body"), a Premium feature. A true answer vouches for the sender only: the secret travels
-  // beside the body and signs nothing. No page documents a signature:
+  // Gist leaves a webhook's request headers to the person, so this header's name is this entry's choice: the person
+  // adds it, with a secret of their own, when they set up the webhook in Gist ("Choose the topic and request headers
+  // and body"), a Premium feature. A true answer vouches for the sender only: the secret travels beside the body and
+  // signs nothing. No page documents a signature:
   // https://developers.getgist.com/api/#setup-webhooks
   webhook: { kind: 'token', header: 'x-webhook-token' },
   operations: {
