@@ -22,13 +22,15 @@ export const NOT_RUN: Readonly<Record<string, string>> = {};
 const OAUTH_CLIENT = { clientId: 'kit-client', clientSecret: 'kit-secret' };
 
 /** The reference app on its own loopback port, the handler at `/integrations` over a memory store and memory keys,
- * calling the providers through the world; `values`, the host each OAuth 2 client is registered for, when not the
- * kit's; `appKey`, the app's own key, when not the kit's; `onDelivery`, run after a delivery is recorded. */
+ * calling the providers through the world; `values`, the values each OAuth 2 client is registered for, when not only the
+ * kit's host typed whole (every other value the person gives at the start); `appKey`, the app's own key, when not the
+ * kit's; `onDelivery`, run after a delivery is recorded. */
 export async function openApp(world: World, entries: readonly Entry[], options: { webhookSecrets?: Readonly<Record<string, string>>;
   values?: Readonly<Record<string, string>>; appKey?: string; onDelivery?: (delivery: Delivery) => Promise<void> } = {}) {
   const { webhookSecrets = {}, values, appKey = KIT_APP_KEY, onDelivery } = options;
-  // Each OAuth 2 entry's client registered on the kit's host for it.
-  const oauth = Object.fromEntries(entries.filter(entry => entry.auth[0].kind === 'oauth2').map(entry => [entry.id, { client: OAUTH_CLIENT, values: values ?? kitValues(entry) }]));
+  // Each OAuth 2 entry's client, registered on the kit's host where the host is typed whole: a person never gives that one.
+  const oauth = Object.fromEntries(entries.filter(entry => entry.auth[0].kind === 'oauth2')
+    .map(entry => [entry.id, { client: OAUTH_CLIENT, values: values ?? (entry.http.host === '*' ? kitValues(entry) : {}) }]));
   // Each entry whose templates name the app's own key (a header, a token request's body) is given the kit's.
   const appKeys = Object.fromEntries(entries.filter(entry => [...Object.values(entry.http.headers ?? {}),
     ...entry.auth.flatMap(auth => (auth.kind === 'token' ? Object.values(auth.request.body) : []))].some(template => template.includes('{appKey}'))).map(entry => [entry.id, appKey]));
@@ -93,10 +95,21 @@ export function callBack(app: App, entry: Entry, back: URL, cookie: string) {
   return app.fetch(back.origin + back.pathname, { method: 'POST', body: back.search.slice(1), headers: { cookie, 'content-type': 'application/x-www-form-urlencoded' } });
 }
 
-/** An OAuth 2 connect as a browser plays it, its consent played by the world: the start, the provider's redirect back,
- * the start's cookie and the callback's answer. */
+/** An OAuth 2 start's form as a connect screen draws it from the providers list alone: each field listed for the entry,
+ * the kit's value. */
+export async function startForm(app: App, entry: Entry): Promise<URLSearchParams> {
+  const listed = await (await app.send('GET', '/integrations/providers')).json() as { id: string; fields: { name: string }[] }[];
+  const values = kitValues(entry);
+  return new URLSearchParams(listed.find(({ id }) => id === entry.id)?.fields.map(({ name }): [string, string] => [name, values[name] ?? '']));
+}
+/** An OAuth 2 start posting a form, as the browser sends it. */
+export const postStart = (app: App, entry: Entry, form: URLSearchParams, query = '') =>
+  app.send('POST', `/integrations/connect/${entry.id}${query}`, form.toString(), { 'content-type': 'application/x-www-form-urlencoded' });
+
+/** An OAuth 2 connect as a browser plays it, its consent played by the world: the start posting the form the providers
+ * list draws, the provider's redirect back, the start's cookie and the callback's answer. */
 export async function connectOAuth(app: App, world: World, entry: Entry, query = '') {
-  const start = await app.send('POST', `/integrations/connect/${entry.id}${query}`);
+  const start = await postStart(app, entry, await startForm(app, entry), query);
   const cookie = start.headers.get('set-cookie')?.split(';')[0] ?? '';
   const back = new URL((await world.fetch(start.headers.get('location') ?? '', { redirect: 'manual' })).headers.get('location') ?? '', app.url);
   return { start, cookie, back, done: await callBack(app, entry, back, cookie) };
