@@ -15,6 +15,7 @@ test('package exports name every public source file and nothing else', () => {
   }));
   expected['./catalogue/*'] = target('catalogue/*');
   expected['./catalogue.json'] = './dist/catalogue.json';
+  expected['./postgres.sql'] = './dist/postgres.sql';
   const { exports } = JSON.parse(readFileSync('package.json', 'utf8')) as { exports: unknown };
   expect(exports).toEqual(expected);
 });

@@ -49,6 +49,10 @@
       "types": "./dist/handler.d.ts",
       "default": "./dist/handler.js"
     },
+    "./postgres": {
+      "types": "./dist/postgres.d.ts",
+      "default": "./dist/postgres.js"
+    },
     "./paginate": {
       "types": "./dist/paginate.d.ts",
       "default": "./dist/paginate.js"
@@ -209,10 +213,11 @@
       "types": "./dist/catalogue/*.d.ts",
       "default": "./dist/catalogue/*.js"
     },
-    "./catalogue.json": "./dist/catalogue.json"
+    "./catalogue.json": "./dist/catalogue.json",
+    "./postgres.sql": "./dist/postgres.sql"
   },
   "scripts": {
-    "build": "node -e \"require('node:fs').rmSync('dist', { recursive: true, force: true })\" && tsc -p tsconfig.build.json && node scripts/catalogue.mjs",
+    "build": "node -e \"require('node:fs').rmSync('dist', { recursive: true, force: true })\" && tsc -p tsconfig.build.json && node scripts/catalogue.mjs && node -e \"require('node:fs').copyFileSync('src/postgres.sql', 'dist/postgres.sql')\"",
     "check": "tsc --noEmit && eslint . --max-warnings 0 && knip && vitest run",
     "e2e": "pnpm build && tsc -p e2e && eslint --no-ignore e2e examples --max-warnings 0 && vitest run --config e2e/vitest.config.ts",
     "consumer": "node scripts/consumer.mjs",
@@ -221,9 +226,11 @@
     "prepack": "pnpm build"
   },
   "devDependencies": {
+    "@electric-sql/pglite": "^0.5.16",
     "@types/node": "^22.20.5",
     "eslint": "^9.39.5",
     "knip": "^6.43.0",
+    "postgres": "^4.1.1",
     "typescript": "~5.9.3",
     "typescript-eslint": "^8.72.0",
     "vitest": "^4.1.12"

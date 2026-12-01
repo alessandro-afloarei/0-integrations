@@ -15,9 +15,10 @@ import { shopify } from '0-integrations/catalogue/shopify';
 import { typeform } from '0-integrations/catalogue/typeform';
 import { zoominfo } from '0-integrations/catalogue/zoominfo';
 import { ProviderHttpError } from '0-integrations/errors';
+import type { Owner } from '0-integrations/handler';
 import { fakeDelivery, fakeProvider, kitValues } from '0-integrations/testing';
 import { bridge } from '../examples/reference-app/app.js';
-import { callBack, connectOAuth, GOOD_KEY, KIT_OWNER, KIT_USER, openApp, outcome, postStart, sampleArgs, secretOf, sentFor, type App } from './support/derive.js';
+import { callBack, connectOAuth, GOOD_KEY, KIT_USER, openApp, outcome, postStart, sampleArgs, secretOf, sentFor, type App } from './support/derive.js';
 import { loopbackFetch, openWorld, type World } from './support/world.js';
 
 let world: World;
@@ -41,9 +42,9 @@ const open = async (...args: Parameters<typeof openApp> extends [World, ...infer
   return app;
 };
 const asked = (part: string) => world.seen.filter(call => call.url.includes(part) || call.body.includes(part)).length;
-/** Another person of the same tenant, as the suite's session header names them. */
-const OTHER = { tenantId: KIT_OWNER.tenantId, ownerId: 'kit-other' };
-const as = ({ tenantId, ownerId }: typeof OTHER) => ({ [KIT_USER]: `${tenantId}:${ownerId}` });
+/** Another person of the app's person's tenant, as the suite's session header names them. */
+const other = (app: App): Owner => ({ tenantId: app.owner.tenantId, ownerId: 'kit-other' });
+const as = ({ tenantId, ownerId }: Owner) => ({ [KIT_USER]: `${tenantId}:${ownerId}` });
 const landing = (answer: Response) => answer.headers.get('location');
 const linearKey = signInWith(linear, 'key');
 
@@ -59,14 +60,14 @@ const stored = defineProvider({ id: 'stored', name: 'Stored', fields: [{ name: '
     'objects.download': { path: '/object/authenticated/{bucket}/{path}', result: 'bytes',
       params: { bucket: { in: 'path', type: 'string', required: true }, path: { in: 'path', type: 'string', required: true, segments: true } } },
   } });
-const connectStored = async (app: App, owner = KIT_OWNER) =>
+const connectStored = async (app: App, owner = app.owner) =>
   (await outcome(await app.send('POST', '/integrations/connect/stored', { secret: { apiKey: GOOD_KEY } }, as(owner)))).connection ?? '';
 
 test('a start, a key connect and a delete from any other origin are 403, before the session is read or anything sent, kept or removed', async () => {
   world.serve([...fakeProvider(linear, { key: GOOD_KEY }), ...fakeProvider(stored, { key: GOOD_KEY })]);
   const app = await open([linear, stored]);
   const connection = await connectStored(app);
-  const counts = async () => [world.seen.length, app.added.length, app.origins.length, (await app.store.connections.list(KIT_OWNER.tenantId, KIT_OWNER.ownerId)).length];
+  const counts = async () => [world.seen.length, app.added.length, app.origins.length, (await app.store.connections.list(app.owner.tenantId, app.owner.ownerId)).length];
   const before = await counts();
   const { port } = new URL(app.url);
   for (const origin of [null, 'null', 'https://evil.test', `https://127.0.0.1:${port}`, 'http://127.0.0.1:1', `http://localhost:${port}`, `${app.url}, ${app.url}`]) {
@@ -122,11 +123,11 @@ test("a callback is the starter's: another person's session is user_mismatch, no
     const answer = await app.fetch(back, { headers: { cookie: start.headers.get('set-cookie')?.split(';')[0] ?? '', ...session } });
     return [landing(answer), world.seen.length - before];
   };
-  expect(await callback(as(OTHER))).toEqual([`${app.url}/done?error=user_mismatch&provider=linear`, 0]);
+  expect(await callback(as(other(app)))).toEqual([`${app.url}/done?error=user_mismatch&provider=linear`, 0]);
   const [landed] = await callback({});
   const id = new URL(landed as string, app.url).searchParams.get('connected');
-  const listed = async (owner: typeof OTHER) => (await (await app.send('GET', '/integrations/connections', undefined, as(owner))).json() as { id: string }[]).map(row => row.id);
-  expect([await listed(KIT_OWNER), await listed(OTHER)]).toEqual([[id], []]);
+  const listed = async (owner: Owner) => (await (await app.send('GET', '/integrations/connections', undefined, as(owner))).json() as { id: string }[]).map(row => row.id);
+  expect([await listed(app.owner), await listed(other(app))]).toEqual([[id], []]);
 });
 
 test("another person's delete is 404, sending no revoke and keeping the connection, and their open is null; the owner's delete revokes and removes it", async () => {
@@ -134,10 +135,10 @@ test("another person's delete is 404, sending no revoke and keeping the connecti
   const app = await open([linear]);
   const { connection = '' } = await outcome((await connectOAuth(app, world, linear)).done);
   const before = world.seen.length;
-  const theirs = await app.send('DELETE', `/integrations/connections/${connection}`, undefined, as(OTHER));
-  expect([theirs.status, await theirs.json(), world.seen.length - before, await app.jobs.open(linear, connection, OTHER), await app.jobs.disconnect(connection, OTHER)])
+  const theirs = await app.send('DELETE', `/integrations/connections/${connection}`, undefined, as(other(app)));
+  expect([theirs.status, await theirs.json(), world.seen.length - before, await app.jobs.open(linear, connection, other(app)), await app.jobs.disconnect(connection, other(app))])
     .toEqual([404, { error: 'connection_unknown' }, 0, null, false]);
-  expect((await app.store.connections.get(connection))?.ownerId).toBe(KIT_OWNER.ownerId);
+  expect((await app.store.connections.get(connection))?.ownerId).toBe(app.owner.ownerId);
   const mine = await app.send('DELETE', `/integrations/connections/${connection}`);
   expect([mine.status, asked('/oauth/revoke'), await app.store.connections.get(connection)]).toEqual([204, 1, null]);
 });
@@ -188,7 +189,7 @@ test('the providers are the configured entries, with no value of the config, for
     { id: 'linear', name: linear.name, categories: linear.categories, kind: 'oauth2', fields: [] },
     { id: 'stored', name: 'Stored', categories: [], kind: 'key', fields: stored.fields }], false]);
   expect((await app.send('GET', '/integrations/providers', undefined, { [KIT_USER]: null })).status).toBe(401);
-  const [mine, theirs] = [await connectStored(app), await connectStored(app, OTHER)];
+  const [mine, theirs] = [await connectStored(app), await connectStored(app, other(app))];
   const listed: unknown = await (await app.send('GET', '/integrations/connections')).json();
   expect([listed, mine === theirs]).toEqual([[{ id: mine, provider: 'stored', kind: 'key', account: null }], false]);
   expect((await app.send('GET', '/integrations/connections', undefined, { [KIT_USER]: null })).status).toBe(401);
@@ -199,7 +200,7 @@ test('a second connect of the same account keeps its connection and replaces its
   const app = await open([linearKey]);
   const connect = async () => (await outcome(await app.send('POST', '/integrations/connect/linear', { secret: { apiKey: GOOD_KEY } }))).connection;
   const [first, second] = [await connect(), await connect()];
-  expect([first === second, (await app.store.connections.list(KIT_OWNER.tenantId, KIT_OWNER.ownerId)).length, (await app.store.connections.read(first ?? ''))?.version])
+  expect([first === second, (await app.store.connections.list(app.owner.tenantId, app.owner.ownerId)).length, (await app.store.connections.read(first ?? ''))?.version])
     .toEqual([true, 1, 2]);
 });
 
@@ -216,7 +217,7 @@ test('the same account id on two GitLab hosts is two connections, and neither ho
   }
   expect([ids[0]?.[0] === ids[1]?.[0], ids[0]?.[1]]).toEqual([false, ids[1]?.[1]]);
   // Each connection read afterwards, as the app's own code reads it: on its own host, with its own key.
-  for (const [connection] of ids) await (await app.jobs.open(key, String(connection), KIT_OWNER))?.json('/user');
+  for (const [connection] of ids) await (await app.jobs.open(key, String(connection), app.owner))?.json('/user');
   expect(new Set(world.seen.map(call => new URL(call.url).hostname))).toEqual(new Set(Object.values(hosts)));
   for (const [secret, host] of Object.entries(hosts)) {
     const other = Object.keys(hosts).find(each => each !== secret) ?? '';
@@ -238,7 +239,7 @@ test('ZoomInfo, a token entry opened once: its calls, each a walk of two pages, 
   world.serve(fakeProvider(zoominfo, { key: GOOD_KEY, values }));
   const app = await open([zoominfo]);
   const { connection = '' } = await outcome(await app.send('POST', '/integrations/connect/zoominfo', { secret: secretOf(zoominfo, GOOD_KEY), values }));
-  const api = await app.jobs.open(zoominfo, connection, KIT_OWNER);
+  const api = await app.jobs.open(zoominfo, connection, app.owner);
   /** A search, a read, walked to its end: the records it found. */
   const search = async () => {
     const records = [];
@@ -285,7 +286,7 @@ test('an OAuth 2 connect goes to the host its client was registered on, never on
 });
 
 const FORM = { 'content-type': 'application/x-www-form-urlencoded' };
-const rowsOf = async (app: App) => (await app.store.connections.list(KIT_OWNER.tenantId, KIT_OWNER.ownerId)).length;
+const rowsOf = async (app: App) => (await app.store.connections.list(app.owner.tenantId, app.owner.ownerId)).length;
 
 test('Shopify through a form post: the shop the person typed is the authorize host, and every request goes to it alone', async () => {
   world.serve(fakeProvider(shopify, { key: GOOD_KEY, values: { shop: 'kit-shop' } }));
@@ -321,7 +322,7 @@ test('a start body past 2 KiB is 413, answered before the rest of it is sent, no
   const large = await postStart(app, shopify, new URLSearchParams({ shop: 'a'.repeat(10 * 1024) }));
   expect([large.status, await large.json(), app.added.length]).toEqual([413, { error: 'body_too_large' }, 0]);
   // A body that never ends: the answer comes once 2 KiB is past.
-  const outgoing = send(`${app.url}/integrations/connect/shopify`, { method: 'POST', headers: { origin: app.url, [KIT_USER]: `${KIT_OWNER.tenantId}:${KIT_OWNER.ownerId}`,
+  const outgoing = send(`${app.url}/integrations/connect/shopify`, { method: 'POST', headers: { origin: app.url, [KIT_USER]: `${app.owner.tenantId}:${app.owner.ownerId}`,
     ...FORM } }).on('error', () => undefined);
   outgoing.write(`shop=${'a'.repeat(4096)}`);
   const [answer] = await once(outgoing, 'response') as [{ statusCode?: number; resume: () => void }];
@@ -333,7 +334,7 @@ test('a start body past 2 KiB is 413, answered before the rest of it is sent, no
 /** A POST from the app's own page for the kit's person, written by hand: `fetch` cannot send a header twice. */
 async function rawPost(app: App, path: string, lines: string[], body: string) {
   const socket = connect(Number(new URL(app.url).port), '127.0.0.1').setEncoding('utf8');
-  socket.write([`POST ${path} HTTP/1.1`, 'host: 127.0.0.1', `origin: ${app.url}`, `${KIT_USER}: ${KIT_OWNER.tenantId}:${KIT_OWNER.ownerId}`, ...lines,
+  socket.write([`POST ${path} HTTP/1.1`, 'host: 127.0.0.1', `origin: ${app.url}`, `${KIT_USER}: ${app.owner.tenantId}:${app.owner.ownerId}`, ...lines,
     `content-length: ${String(Buffer.byteLength(body))}`, 'connection: close', '', body].join('\r\n'));
   let answer = '';
   for await (const chunk of socket) answer += chunk as string;
@@ -418,7 +419,7 @@ test('the call route reaches declared operations only, for the connection\'s own
     expect([answer.status, await answer.json()]).toEqual([404, { error: 'operation_unknown' }]);
   }
   const get = linear.operations['issues.get'];
-  const theirs = await app.send('POST', `/calls/linear/${connection}/issues.get`, sampleArgs(get), as(OTHER));
+  const theirs = await app.send('POST', `/calls/linear/${connection}/issues.get`, sampleArgs(get), as(other(app)));
   const nobody = await app.send('POST', `/calls/linear/${connection}/issues.get`, sampleArgs(get), { [KIT_USER]: null });
   expect([theirs.status, await theirs.json(), nobody.status, world.seen.length]).toEqual([404, { error: 'connection_unknown' }, 401, before]);
   const pad = 'x'.repeat(1024 * 1024);
@@ -510,7 +511,7 @@ test('a download forwards its length only while it counts the bytes forwarded: n
 test("the bridge builds each request's URL from the app's own origin, whatever the Host header says", async () => {
   const app = await open([stored]);
   const status = await new Promise<number>((resolve, reject) => {
-    send(`${app.url}/integrations/providers`, { headers: { host: 'evil.test', [KIT_USER]: `${KIT_OWNER.tenantId}:${KIT_OWNER.ownerId}` } },
+    send(`${app.url}/integrations/providers`, { headers: { host: 'evil.test', [KIT_USER]: `${app.owner.tenantId}:${app.owner.ownerId}` } },
       response => { response.resume(); resolve(response.statusCode ?? 0); }).on('error', reject).end();
   });
   expect([status, app.origins]).toEqual([200, [app.url]]);
