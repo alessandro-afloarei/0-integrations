@@ -1,6 +1,6 @@
 import { defineProvider } from '../catalogue.js';
 
-/** Squarespace: OAuth 2 for an Extension, its client issued after Squarespace reviews the app's registration, then a
+/** Squarespace: OAuth 2 for an Extension, its client taken out of Demo Mode once Squarespace reviews the app, then a
  * site's API key for a custom application. Each call sends `User-Agent`, which Squarespace asks to describe the app; an
  * app may set its own. An access token lasts 30 minutes (kept until refused), a refresh token 7 days and one refresh.
  * Orders also carry `customerEmail`, `billingAddress`, `shippingAddress` and `trackingUrl`; none is declared. */
@@ -8,7 +8,8 @@ const product = { id: 'string', 'type?': 'string', 'name?': 'string', 'storePage
   'isVisible?': 'boolean', 'createdOn?': 'string', 'modifiedOn?': 'string' } as const;
 const order = { id: 'string', 'orderNumber?': 'string', 'createdOn?': 'string', 'modifiedOn?': 'string', 'fulfillmentStatus?': 'string',
   'paymentState?': 'string', 'grandTotal?': { 'currency?': 'string', 'value?': 'number' }, 'customerId?': 'string' } as const;
-// Contacts also carry their marketing preferences and further address book entries; neither is declared.
+// Contacts also carry marketing preferences, the default address's recipient name and further address book entries;
+// none is declared.
 const contact = { id: 'string', 'firstName?': 'string', 'lastName?': 'string', 'primaryEmail?': { 'email?': 'string' },
   'defaultShippingAddress?': { 'address?': { 'line1?': 'string', 'line2?': 'string', 'city?': 'string', 'region?': 'string',
     'postalCode?': 'string', countryCode: 'string', 'phoneNumber?': 'string' } }, 'createdOn?': 'string' } as const;
@@ -21,11 +22,12 @@ export const squarespace = defineProvider({
   id: 'squarespace', name: 'Squarespace', docs: `${ref}/authentication-and-permissions`,
   categories: ['ecommerce'],
   fields: [{ name: 'apiKey', title: 'API key', secret: true,
-    help: 'For your own Squarespace site, as a custom application on the Commerce Advanced plan: an app for many sites is a Squarespace Extension, which connects with OAuth 2. Under Settings, Advanced, Developer API Keys, generate a key with Read Only on the Orders, Products and Contacts APIs. Orders Read Only also shows customers\' names, emails and addresses; Contacts Read Only shows contact records, address books and marketing preferences. It is shown once and never expires while the site is active.' }],
+    help: 'For your own Squarespace site, as a custom application on the Commerce Advanced plan; a Squarespace Extension, for sites on any plan, must connect with OAuth 2. Under Settings, Advanced, Developer API Keys, generate a key with Read Only on the Orders, Products and Contacts APIs. Orders Read Only also shows customers\' names, emails and addresses; Contacts Read Only shows contact records, address books and marketing preferences. It is shown once and never expires while the site is active.' }],
+  // https://developers.squarespace.com/changes/self-service-oauth-credential-management
   auth: [{ kind: 'oauth2', authorizeUrl: 'https://login.squarespace.com/api/1/login/oauth/provider/authorize',
     tokenUrl: 'https://login.squarespace.com/api/1/login/oauth/provider/tokens', clientAuth: 'basicRaw', scopeSeparator: ',',
     authorizeParams: { access_type: 'offline' },
-    help: 'Squarespace issues an app its OAuth client after reviewing the app\'s registration. You pick one site on Squarespace\'s page, and the grant reaches that site alone: its public details (name, language, currency, time zone, location), its products, its orders and fulfilments, with each buyer\'s email and billing and shipping addresses, and its contacts with their names, emails, phone numbers, address books and marketing preferences. You can revoke it in Squarespace.' },
+    help: 'Squarespace issues an app its OAuth client at once, in Demo Mode, and takes it live after reviewing the app. You pick one site on Squarespace\'s page, and the grant reaches that site alone: its public details (name, language, currency, time zone, location), its products, its orders and fulfilments, with each buyer\'s name, email, phone and billing and shipping addresses, and its contacts with their names, emails, phone numbers, address books and marketing preferences. The app can also create, change and delete webhook subscriptions with it, order notifications among them. You can revoke it in Squarespace.' },
   { kind: 'key' }],
   // https://developers.squarespace.com/commerce-apis/oauth
   scopes: { default: ['website.products.read', 'website.orders.read', 'website.contacts.read'] },
