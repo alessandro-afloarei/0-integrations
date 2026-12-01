@@ -16,9 +16,10 @@ import { typeform } from '0-integrations/catalogue/typeform';
 import { zoominfo } from '0-integrations/catalogue/zoominfo';
 import { ProviderHttpError } from '0-integrations/errors';
 import type { Owner } from '0-integrations/handler';
+import { connectKey, disconnect, listConnections, listProviders, readLanding, wordsFor } from '0-integrations/screen';
 import { fakeDelivery, fakeProvider, kitValues } from '0-integrations/testing';
 import { bridge } from '../examples/reference-app/app.js';
-import { callBack, connectOAuth, GOOD_KEY, KIT_USER, openApp, outcome, postStart, sampleArgs, secretOf, sentFor, type App } from './support/derive.js';
+import { callBack, connectOAuth, GOOD_KEY, KIT_USER, listedRow, openApp, outcome, postStart, sampleArgs, secretOf, sentFor, type App } from './support/derive.js';
 import { loopbackFetch, openWorld, type World } from './support/world.js';
 
 let world: World;
@@ -193,6 +194,27 @@ test('the providers are the configured entries, with no value of the config, for
   const listed: unknown = await (await app.send('GET', '/integrations/connections')).json();
   expect([listed, mine === theirs]).toEqual([[{ id: mine, provider: 'stored', kind: 'key', account: null }], false]);
   expect((await app.send('GET', '/integrations/connections', undefined, { [KIT_USER]: null })).status).toBe(401);
+});
+
+test('the connect screen names the field a refusal is about, and answers every other failure, a delete of no connection among them, as a code with words, never a throw', async () => {
+  const app = await open([stored, typeform]);
+  // A key left blank: refused before anything is sent, the field named.
+  const blank = await connectKey(app.base, await listedRow(app, stored), { apiKey: ' ' }, app.page);
+  // A choice the person could not have picked, at an OAuth 2 start: the landing names it, and the page's URL is the app's again.
+  const landed = readLanding(new URL((await postStart(app, typeform, new URLSearchParams({ apiHost: 'api.typeform.eu' }))).headers.get('location') ?? ''));
+  expect([blank, wordsFor('error' in blank ? blank.error : ''), landed]).toEqual([{ error: 'connect_field_required', field: 'apiKey' }, 'Fill in this field.',
+    { error: 'connect_field_invalid', provider: 'typeform', field: 'apiHost', url: `${app.url}/done` }]);
+  // No session, a page on another origin, a connection that is no one's, and no server at all.
+  const anonymous: typeof globalThis.fetch = (input, init) => app.fetch(input, init);
+  const elsewhere: typeof globalThis.fetch = (input, init) => app.fetch(input, { ...init,
+    headers: [...new Headers(init?.headers), ['origin', 'https://evil.test'], [KIT_USER, `${app.owner.tenantId}:${app.owner.ownerId}`]] });
+  const failures = [await listProviders(app.base, anonymous), await listConnections(app.base, anonymous),
+    await connectKey(app.base, await listedRow(app, stored), { apiKey: GOOD_KEY }, elsewhere), await disconnect(app.base, 'kit-none', app.page),
+    await listProviders('http://127.0.0.1:1/integrations', loopbackFetch)];
+  expect(failures.map(failure => ('error' in failure ? [failure.error, wordsFor(failure.error)] : failure))).toEqual([
+    ['unauthenticated', 'Your session ended. Sign in again.'], ['unauthenticated', 'Your session ended. Sign in again.'],
+    ['origin_refused', 'This request came from another site and was refused.'], ['connection_unknown', 'This connection is already gone.'], ['network_failed', 'Couldn’t reach the server. Try again in a moment.']]);
+  expect([world.seen.length, app.added.length, await rowsOf(app)]).toEqual([0, 0, 0]);
 });
 
 test('a second connect of the same account keeps its connection and replaces its secret', async () => {

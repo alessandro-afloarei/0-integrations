@@ -42,7 +42,7 @@ Register `https://app.example.com/api/integrations/callback/linear` as the OAuth
 connect with a form that posts to `/api/integrations/connect/linear`, and the person comes back to
 `/settings/integrations?connected=<connection id>&provider=linear`, or `?error=<code>&provider=linear`. An entry whose
 sign-in needs a value the person types or chooses takes it as a field of that form ([values a person
-gives](#values-a-person-gives)).
+gives](#values-a-person-gives)). A connect screen calls these routes through [`screen`](screen.md).
 
 A framework running on Node 22 or later whose routes take a Web `Request` mounts the handler the same way: Next.js on
 its Node runtime (not its Edge runtime), Hono on Node with `c.req.raw`. These mounts are sketches: those frameworks are
@@ -62,7 +62,7 @@ not installed here, so the Next.js line is checked only as TypeScript. A plain N
 | `keys` | `Keys` | yes | Keys that expire, each taken once: the connects in flight, the delivery ids seen and the refresh lock ([credentials](credentials.md)). | |
 | `keySource` | `KeySource` | yes | The key-encryption keys the vault seals with ([vault](vault.md)). Connections sealed in format 1 are still read. | `key_format_unsupported`, unless it writes format 2, which binds a connect in flight to its state |
 | `user` | `(request: Request) => Promise<Owner \| null>` | yes | The app's own session: `{ tenantId, ownerId }`, or null when nobody is signed in. Only those two fields are read, each once, so a session object with more passes as it is. Asked on every request that needs a person, never cached. | |
-| `returnTo` | `string` | yes | The app's page a connect lands on, a path on `baseUrl`'s origin. Its own query is kept. | `return_to_invalid`, unless it starts with `/` and stays on that origin (`//evil.test` and `/\evil.test` are refused) |
+| `returnTo` | `string` | yes | The app's page a connect lands on, a path on `baseUrl`'s origin. Its own query is kept, except the four names a landing owns: `connected`, `error`, `provider` and `field`, each set or removed by every landing. | `return_to_invalid`, unless it starts with `/` and stays on that origin (`//evil.test` and `/\evil.test` are refused) |
 | `onRevokeFailed` | `(error: unknown) => void` | yes | Hears a revoke that failed: the cleanup of a connect that failed after the grant, and `disconnect`'s. | |
 | `oauth` | by entry id: `{ client: OAuthClient; values?: Record<string, string> }` | for each OAuth 2 entry | The app's OAuth client, and the plain values the app pins (the host or region it was registered for): a person cannot send these ([values a person gives](#values-a-person-gives)). | `oauth_client_missing: <id>`; `oauth_value_missing: <id> <field>` for a field with no default that is required and pinned empty or to spaces alone, or a host typed whole (Mattermost's, Pydio Cells') left unset |
 | `appKeys` | by entry id: `string` | where an entry names `{appKey}` | The app's own key a provider issued it, sent on every step; never read from a request. | |

@@ -7,6 +7,7 @@ import { expect, inject } from 'vitest';
 import type { Entry, Operation, Shape } from '0-integrations/catalogue';
 import { integrations, type Delivery, type IntegrationsConfig, type Owner } from '0-integrations/handler';
 import { postgresKeys, postgresStore } from '0-integrations/postgres';
+import { connectKey, connectPath, controlOf, listProviders, readLanding } from '0-integrations/screen';
 import { kitValues, memoryKeys, memoryStore, type RecordedCall } from '0-integrations/testing';
 import { keySource } from '0-integrations/vault';
 import { referenceApp } from '../../examples/reference-app/app.js';
@@ -75,12 +76,16 @@ export async function openApp(world: World, entries: readonly Entry[], options: 
     webhooks: { secrets: webhookSecrets, onDelivery: async delivery => { deliveries.push(delivery); await onDelivery?.(delivery); } },
     fetch: world.fetch };
   listener = referenceApp(config, error => { errors.push(error); });
-  /** Every answer the app gave the suite, its status, headers and body, for a search of the secrets. */
+  /** Every answer the app gave the suite, its status, headers and body, for a search of the secrets; and each one's
+   * status and body as sent, for a check of what the connect screen read. */
   const answers: string[] = [];
-  const fetch = async (input: string | URL, init?: RequestInit) => {
+  const raw: { status: number; body: string }[] = [];
+  const fetch = async (input: Parameters<typeof loopbackFetch>[0], init?: RequestInit) => {
     const answer = await loopbackFetch(input, init);
     // A body the world cut short is the caller's to read and see fail.
-    answers.push(`${String(answer.status)} ${JSON.stringify([...answer.headers])} ${await answer.clone().text().catch(() => '')}`);
+    const body = await answer.clone().text().catch(() => '');
+    raw.push({ status: answer.status, body });
+    answers.push(`${String(answer.status)} ${JSON.stringify([...answer.headers])} ${body}`);
     return answer;
   };
   /** A request from the app's own page for the kit's person; a header given null is left out. */
@@ -89,7 +94,14 @@ export async function openApp(world: World, entries: readonly Entry[], options: 
     return fetch(url + path, { method, headers: Object.entries(sent).filter((pair): pair is [string, string] => pair[1] !== null),
       ...body !== undefined && { body: typeof body === 'string' ? body : JSON.stringify(body) } });
   };
-  return { url, owner, store: config.store, keySource: config.keySource, added, deliveries, revokeFailures, errors, origins, answers, fetch, send,
+  /** The app's page's own requests, as a browser on it sends them: its Origin, and the kit's person's session. */
+  const page: typeof globalThis.fetch = (input, init) => {
+    const headers = new Headers(init?.headers);
+    headers.set('origin', url);
+    headers.set(KIT_USER, `${owner.tenantId}:${owner.ownerId}`);
+    return fetch(input, { ...init, headers });
+  };
+  return { url, owner, base: `${url}/integrations`, page, store: config.store, keySource: config.keySource, added, deliveries, revokeFailures, errors, origins, answers, raw, fetch, send,
     /** `open` and `disconnect` of a second handler over the same store and keys, as a background job's would be. */
     jobs: integrations(config),
     async close() {
@@ -111,16 +123,46 @@ export function callBack(app: App, entry: Entry, back: URL, cookie: string) {
   return app.fetch(back.origin + back.pathname, { method: 'POST', body: back.search.slice(1), headers: { cookie, 'content-type': 'application/x-www-form-urlencoded' } });
 }
 
-/** An OAuth 2 start's form as a connect screen draws it from the providers list alone: each field listed for the entry,
- * the kit's value. */
-export async function startForm(app: App, entry: Entry): Promise<URLSearchParams> {
-  const listed = await (await app.send('GET', '/integrations/providers')).json() as { id: string; fields: { name: string }[] }[];
-  const values = kitValues(entry);
-  return new URLSearchParams(listed.find(({ id }) => id === entry.id)?.fields.map(({ name }): [string, string] => [name, values[name] ?? '']));
+/** The entry's row in the providers list, read through the connect screen's own `listProviders`. */
+export async function listedRow(app: App, entry: Entry) {
+  const listed = await listProviders(app.base, app.page);
+  const row = 'error' in listed ? undefined : listed.find(({ id }) => id === entry.id);
+  if (row === undefined) throw new Error(`the providers list has no ${entry.id}: ${JSON.stringify(listed)}`);
+  return row;
 }
-/** An OAuth 2 start posting a form, as the browser sends it. */
+
+/** An OAuth 2 start's form as a connect screen draws it from the providers list alone, each field through `controlOf`:
+ * a text field typed with the kit's value, a select left on the value it shows, which must be the kit's (its default,
+ * else its first choice). A secret field is never one of a start's. */
+export async function startForm(app: App, entry: Entry): Promise<URLSearchParams> {
+  const values = kitValues(entry);
+  return new URLSearchParams((await listedRow(app, entry)).fields.map((field): [string, string] => {
+    const control = controlOf(field);
+    const value = control.type === 'select' ? control.selected ?? control.options[0] : values[field.name];
+    expect([field.name, control.type === 'password', value]).toEqual([field.name, false, values[field.name]]);
+    return [field.name, value ?? ''];
+  }));
+}
+/** An OAuth 2 start posting a form to the action the connect screen draws, as the browser sends it. */
 export const postStart = (app: App, entry: Entry, form: URLSearchParams, query = '') =>
-  app.send('POST', `/integrations/connect/${entry.id}${query}`, form.toString(), { 'content-type': 'application/x-www-form-urlencoded' });
+  app.send('POST', `${connectPath('/integrations', entry)}${query}`, form.toString(), { 'content-type': 'application/x-www-form-urlencoded' });
+
+/** What the connect screen answered beside the handler's own answer, the last the app gave: its status, and the screen's
+ * answer, which must be the handler's JSON body exactly, nothing more in it (a refusal's code and field alone); no body
+ * is a delete's, gone. */
+export function screened<T>(app: App, result: T): [status: number, result: T] {
+  const { status, body } = app.raw.at(-1) ?? { status: 0, body: '' };
+  expect(body === '' ? { gone: true } : JSON.parse(body) as unknown).toEqual(result);
+  return [status, result];
+}
+
+/** A key or token connect as the connect screen sends it: the form's values by field name, the entry's row from the
+ * providers list; its status beside the screen's answer. */
+export async function keyConnect(app: App, entry: Entry, data: Readonly<Record<string, string>>):
+  Promise<{ status: number; connection?: string; account?: unknown; error?: string; field?: string }> {
+  const [status, result] = screened(app, await connectKey(app.base, await listedRow(app, entry), data, app.page));
+  return { status, ...result };
+}
 
 /** An OAuth 2 connect as a browser plays it, its consent played by the world: the start posting the form the providers
  * list draws, the provider's redirect back, the start's cookie and the callback's answer. */
@@ -131,12 +173,14 @@ export async function connectOAuth(app: App, world: World, entry: Entry, query =
   return { start, cookie, back, done: await callBack(app, entry, back, cookie) };
 }
 
-/** A connect's outcome, from a key connect's JSON or a callback's landing (`connected` or `error` on `/done`). */
-export async function outcome(done: Response): Promise<{ status: number; connection?: string; error?: string; account?: unknown }> {
+/** A connect's outcome, from a key connect's JSON or a callback's landing read by the connect screen's `readLanding`:
+ * `connected` or `error` on `/done`, naming the entry, the page's URL once read the bare `/done`. */
+export async function outcome(done: Response, entry?: Entry): Promise<{ status: number; connection?: string; error?: string; field?: string; account?: unknown }> {
   if (done.status !== 303) return { status: done.status, ...await done.json() as { connection?: string; error?: string; account?: unknown } };
-  const landed = new URL(done.headers.get('location') ?? '', 'http://kit.test');
-  return { status: 303, ...Object.fromEntries([...landed.searchParams].filter(([name]) => name === 'connected' || name === 'error')
-    .map(([name, value]) => [name === 'connected' ? 'connection' : name, value])) };
+  const location = new URL(done.headers.get('location') ?? '');
+  const { connected, error, field, provider, url } = readLanding(location) ?? {};
+  expect([provider, url]).toEqual([entry?.id ?? provider, `${location.origin}/done`]);
+  return { status: 303, ...connected !== undefined && { connection: connected }, ...error !== undefined && { error }, ...field !== undefined && { field } };
 }
 
 /** The file the sweep uploads: bytes that are no UTF-8, longer than one stream chunk. */

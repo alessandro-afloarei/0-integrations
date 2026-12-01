@@ -32,6 +32,7 @@ import { integrations, type Owner } from './handler.js';
 import { fakeHubSpot, type HubSpotFakeData } from './hubspot/fake.js';
 import { refreshGrant, revokeGrant, tokenSource, type OAuthClient } from './oauth.js';
 import { postgresKeys, postgresStore, type Query } from './postgres.js';
+import { connectKey, connectPath, controlOf, listProviders, readLanding, wordsFor, type ListedProvider } from './screen.js';
 import { fakeDelivery, fakeFetch, fakeProvider } from './testing.js';
 import { keySource, type SecretStore, type Vault } from './vault.js';
 import { challengeAnswer, deliveryId, readCappedBody, verifyWebhook } from './webhooks.js';
@@ -128,7 +129,7 @@ async function clientOwnEntry(token: string, teamId: string, skipped: (string | 
   }
 }
 
-async function connectKey(apiToken: string, apiId: string) {
+async function connectKeyForm(apiToken: string, apiId: string) {
   const { fields } = await startConnect(aircall); // API ID, and API token (secret)
   const { secret, values, account } = await finishConnect(aircall, { secret: { apiToken }, values: { apiId }, fetch });
   // secret: { apiToken } to seal; values: { apiId } to keep; account: { id: apiId, name: the company's name }
@@ -359,11 +360,44 @@ async function testingDerivedOAuth() {
   return account;
 }
 
+// docs/modules/screen.md › A screen with no framework: `location` and `history` are the browser's.
+async function screenNoFramework(location: { href: string }, history: { replaceState(data: null, unused: string, url: string): void }) {
+  const base = '/api/integrations';
+  const text = (value = '') => value.replace(/[&<>"']/gu, char => `&#${String(char.codePointAt(0))};`);
+  const formOf = (provider: ListedProvider) => `<form method="post" action="${text(connectPath(base, provider))}">${provider.fields.map(field => {
+    const control = controlOf(field);
+    const input = control.type === 'select'
+      ? `<select name="${text(control.name)}">${control.options.map(option => `<option${option === control.selected ? ' selected' : ''}>${text(option)}</option>`).join('')}</select>`
+      : `<input name="${text(control.name)}" type="${control.type}" placeholder="${text(control.placeholder)}"${control.required ? ' required' : ''}>`;
+    return `<label>${text(field.title)} ${input}</label><p>${text(field.help)}</p>`;
+  }).join('')}<p>${text(provider.help)}</p><button>Connect ${text(provider.name)}</button></form>`;
+
+  const providers = await listProviders(base);
+  const forms = 'error' in providers ? wordsFor(providers.error) : providers.map(formOf).join('');
+  // A key or token form is sent by script, as JSON; an OAuth 2 form is left to the browser.
+  const sent = async (provider: ListedProvider, data: Record<string, string>) => {
+    const done = await connectKey(base, provider, data);
+    return wordsFor('error' in done ? done.error : 'connected', { provider: provider.name, kind: provider.kind });
+  };
+  const landed = readLanding(location.href);
+  if (landed) history.replaceState(null, '', landed.url);
+  // A landing is always an OAuth 2 sign-in's; its provider is the entry's id, its name the list's.
+  const named = 'error' in providers ? undefined : providers.find(({ id }) => id === landed?.provider)?.name;
+  const shown = landed && wordsFor(landed.error ?? 'connected', { provider: named, kind: 'oauth2' });
+  return [forms, sent, shown];
+}
+// docs/modules/screen.md › Words.
+function screenWords() {
+  const words = { denied: 'Verbindung bei {provider} abgebrochen.', unknown: 'Etwas ist schiefgelaufen.' };
+  const line = wordsFor('denied', { provider: 'Linear', words }); // "Verbindung bei Linear abgebrochen."
+  return line;
+}
+
 test('every docs example compiles', () => {
-  expect([readmeConnectKey, handlerQuickstart, readmeCall, catalogueEntry, clientOAuthToken, clientOwnEntry, connectKey,
+  expect([readmeConnectKey, handlerQuickstart, readmeCall, catalogueEntry, clientOAuthToken, clientOwnEntry, connectKeyForm,
     connectTwoSignIns, connectOwnServer, connectOtherScopes, hubspotFakeConnect, designClient, clientGuarded, postgresClients, oauthTokenSource, oauthWrapper, connectToken, webhooksReceive,
     webhooksReceiveCalls, webhooksDeclared, webhooksFakeDelivery, testingDerivedFake, testingDerivedOperation,
-    testingDerivedToken, testingDerivedOAuth].every(example => typeof example === 'function')).toBe(true);
+    testingDerivedToken, testingDerivedOAuth, screenNoFramework, screenWords].every(example => typeof example === 'function')).toBe(true);
 });
 
 test("webhooks.md's declarations are the entries' own (Discord's without its challenge)", () => {
@@ -391,6 +425,10 @@ test("handler.md's Node bridge is the reference app's own, line for line", () =>
   const app = readFileSync(new URL('../examples/reference-app/app.ts', import.meta.url), 'utf8').split('\n');
   const lines = printed.split('\n').filter(line => line.trim() !== '');
   expect([lines.length > 20, lines.filter(line => !app.includes(line))]).toEqual([true, []]);
+});
+
+test("screen.md's words example says what its comment says", () => {
+  expect(screenWords()).toBe('Verbindung bei Linear abgebrochen.');
 });
 
 test("postgres.md prints the shipped postgres.sql whole", () => {
