@@ -1517,6 +1517,17 @@ describe('checkConnectionStore catches a store that breaks the contract', () => 
       const rows = new Map<string, Connection>();
       return { list: async (tenantId, ownerId) => (await connections.list(tenantId, ownerId)).map(row => rows.get(row.id) ?? rows.set(row.id, row).get(row.id) ?? row) };
     }), 'a list answered the stored rows, not copies'],
+    ['reads the very secret it was given', flawed(({ connections }) => {
+      const given = new Map<string, Sealed>();
+      return { insert: async row => { const kept = await connections.insert(row); if (kept.id === row.id) given.set(row.id, row.sealed); return kept; },
+        read: async id => { const row = await connections.read(id); return row && { ...row, sealed: given.get(id) ?? row.sealed }; } };
+    }), 'a read answered the stored row, not a copy'],
+    ['lists the very rows it was given', flawed(({ connections }) => {
+      const given = new Map<string, Connection>();
+      return { insert: async row => { const kept = await connections.insert(row); if (kept.id === row.id) given.set(row.id, row); return kept; },
+        list: async (tenantId, ownerId) => (await connections.list(tenantId, ownerId)).map(row => given.get(row.id) ?? row)
+          .map(({ id, tenantId: tenant, ownerId: owner, provider, kind, account, values }) => ({ id, tenantId: tenant, ownerId: owner, provider, kind, account, values })) };
+    }), 'a list answered the stored rows, not copies'],
     ['replaces in two steps, a read then a write', flawed(({ connections }) => ({ async replace(id, sealed, expected) {
       if ((await connections.read(id))?.version !== expected) return false;
       await new Promise(resolve => { setTimeout(resolve, 0); });

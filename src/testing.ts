@@ -889,18 +889,20 @@ export async function checkConnectionStore(store: ConnectionStore): Promise<void
   const removeAll = () => Promise.all(inserted.map(row => connections.remove(row.id, row.tenantId, row.ownerId)));
   try {
     const first = connection();
+    // Compared against this copy: a store keeping the rows it was given would carry a change made through them into `first`.
+    const firstShown = shown(first);
     const answer = await insert(first);
     ok(answer.id === first.id, 'an insert of a new connection did not answer its own id');
     const read = await connections.read(first.id);
-    ok(read?.tenantId === first.tenantId && read.version === answer.version && isDeepStrictEqual(read.sealed, first.sealed),
+    ok(read?.tenantId === first.tenantId && read.version === answer.version && isDeepStrictEqual(read.sealed, sealed('first')),
       'the secret round trip changed a field');
     read.sealed.ciphertext = 'changed';
-    ok(isDeepStrictEqual((await connections.read(first.id))?.sealed, first.sealed), 'a read answered the stored row, not a copy');
+    ok(isDeepStrictEqual((await connections.read(first.id))?.sealed, sealed('first')), 'a read answered the stored row, not a copy');
     const got = await connections.get(first.id);
     ok(got !== null && hidden(got), 'get answered the sealed secret, the version or the account key');
-    ok(isDeepStrictEqual(got, shown(first)), 'the connection round trip changed a field');
+    ok(isDeepStrictEqual(got, firstShown), 'the connection round trip changed a field');
     (got.values as Record<string, unknown>).host = 'changed';
-    ok(isDeepStrictEqual(await connections.get(first.id), shown(first)), 'a get answered the stored row, not a copy');
+    ok(isDeepStrictEqual(await connections.get(first.id), firstShown), 'a get answered the stored row, not a copy');
 
     ok(await connections.replace(first.id, sealed('second'), answer.version), 'a replace at the current version was refused');
     const moved = await connections.read(first.id);
@@ -913,7 +915,7 @@ export async function checkConnectionStore(store: ConnectionStore): Promise<void
     const kept = await insert(again);
     ok(kept.id === first.id && await connections.get(again.id) === null, 'an insert of a kept account added a row');
     ok(kept.version === moved.version, 'an insert of a kept account answered another version than its row\'s');
-    ok(isDeepStrictEqual(await connections.read(first.id), moved) && isDeepStrictEqual(await connections.get(first.id), shown(first)),
+    ok(isDeepStrictEqual(await connections.read(first.id), moved) && isDeepStrictEqual(await connections.get(first.id), firstShown),
       'an insert of a kept account changed its secret or its row');
     const raced = await Promise.all(['left', 'right'].map(text => connections.replace(first.id, sealed(text), moved.version)));
     const won = await connections.read(first.id);
@@ -937,10 +939,10 @@ export async function checkConnectionStore(store: ConnectionStore): Promise<void
     ok(mine.every(hidden), 'list answered the sealed secret, the version or the account key');
     const expected = [first, ...loose, ...others.slice(4)].map(({ id }) => id).concat([...winners]);
     ok(mine.every(row => expected.includes(row.id)), 'list answered another owner\'s or tenant\'s connection');
-    ok(isDeepStrictEqual(mine.map(({ id }) => id), expected) && isDeepStrictEqual(mine[0], shown(first)),
+    ok(isDeepStrictEqual(mine.map(({ id }) => id), expected) && isDeepStrictEqual(mine[0], firstShown),
       'list did not answer oldest first, or changed or left out a connection');
     (mine[0]?.values as Record<string, unknown>).host = 'changed';
-    ok(isDeepStrictEqual((await connections.list(first.tenantId, first.ownerId))[0], shown(first)), 'a list answered the stored rows, not copies');
+    ok(isDeepStrictEqual((await connections.list(first.tenantId, first.ownerId))[0], firstShown), 'a list answered the stored rows, not copies');
 
     for (const [tenantId, ownerId] of [[`${run}:other-tenant`, first.ownerId], [first.tenantId, `${run}:other-owner`], [`${run}:Tenant`, first.ownerId],
       [first.tenantId, `${run}:Owner`]] as const) {
