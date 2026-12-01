@@ -14,11 +14,12 @@ export const bitly = defineProvider({
   id: 'bitly', name: 'Bitly', docs: 'https://dev.bitly.com/docs/getting-started/authentication/',
   categories: ['marketing'],
   fields: [{ name: 'accessToken', title: 'Access token', secret: true,
-    help: "For your own Bitly account: Bitly asks an app that acts for other Bitly users to sign them in with OAuth 2. Generate the token under Developer settings, API, in Bitly. Bitly names no way to narrow it: it acts as you in every organization and group you belong to, so it can also edit, archive and delete links, move custom back-halves, make and change QR codes, campaigns, channels, custom domains, webhooks and Bitly Sites, and register a domain for an organization." }],
+    help: "For your own Bitly account: Bitly asks an app that acts for other Bitly users to sign them in with OAuth 2. Generate the token under Developer settings, API, in Bitly. Bitly names no way to narrow it: it acts as you in the organizations and groups you belong to, so it can also edit, archive and delete links, move custom back-halves, make and change QR codes, campaigns, channels, custom domains, webhooks and Bitly Sites, register a domain for an organization, change your profile and a group's settings, and start bulk uploads and exports." }],
   // Any Bitly user registers an app under Developer settings. The token answer is a form unless JSON is asked; the
-  // engine's exchange asks for JSON. https://dev.bitly.com/docs/getting-started/troubleshooting-tips/
+  // engine's exchange asks for JSON: https://dev.bitly.com/docs/getting-started/authentication/
+  // A token stops when its user leaves the account: https://dev.bitly.com/docs/getting-started/troubleshooting-tips/
   auth: [{ kind: 'oauth2', authorizeUrl: 'https://bitly.com/oauth/authorize', tokenUrl: 'https://api-ssl.bitly.com/oauth/access_token',
-    help: 'Bitly asks for no scopes: approving lets the app act as you in every organization and group you belong to, so it can also edit and delete your links and change your QR codes, campaigns, domains and webhooks. The token stops working if you leave the account.' },
+    help: 'Bitly asks for no scopes: approving lets the app act as you in your organizations and groups, so it can also edit, archive and delete your links and change your QR codes, campaigns, channels, domains, webhooks and Bitly Sites, register a domain for an organization, change your profile and a group\'s settings, and start bulk uploads. The token stops working if you leave the account.' },
   { kind: 'key' }],
   scopes: { default: [] },
   http: { baseUrl: 'https://api-ssl.bitly.com/v4' },
@@ -44,7 +45,7 @@ export const bitly = defineProvider({
     // The page answers 200 or 201 and says neither whether shortening a long URL again makes another link.
     'bitlinks.create': { docs: `${ref}#createBitlink`, method: 'POST', path: '/shorten', kind: 'write',
       params: { long_url: { in: 'body', type: 'string', required: true },
-        domain: { in: 'body', type: 'string', description: 'bit.ly by default, or a custom domain of the group, from bsds.list.' },
+        domain: { in: 'body', type: 'string', description: 'bit.ly by default, or a custom domain of that group: its bsds in groups.list.' },
         group_guid: { in: 'body', type: 'string', description: "The group, from groups.list; the user's default group when left out." } },
       result: bitlink },
     'bsds.list': { docs: `${ref}#getBSDs`, path: '/bsds', result: { bsds: ['string'] } },
