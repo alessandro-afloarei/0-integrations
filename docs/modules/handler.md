@@ -83,7 +83,8 @@ not installed here, so the Next.js line is checked only as TypeScript. A plain N
 
 The key connect's body is `{ secret: { <field>: string }, values?: { <field>: string } }`, as `finishConnect` takes it.
 The OAuth 2 start's is a form, `application/x-www-form-urlencoded`, each name a field `GET P/providers` lists, once, or
-no body: an empty body of any type, or of none, is a start with no values.
+no body: an empty body of any type, or of none, is a start with no values. Either type is one media type and its
+parameters: a `content-type` holding a second (two headers, which arrive joined by a comma) is neither, a 415.
 The callback's `error` is one of `state_mismatch`, `user_mismatch`, `denied`, a provider error's code, or a refusal
 [below](#errors) of a value the callback carries, which the person's browser brings and can change (`realmId=..` is
 `base_value_invalid`); never the provider's own text.

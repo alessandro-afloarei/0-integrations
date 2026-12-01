@@ -281,7 +281,9 @@ export function integrations(config: IntegrationsConfig): Integrations {
   /** A connect, once the Origin, the person and the entry are known; then its body's type: a key connect takes JSON alone,
    * which no other site's form can send, checked before the body is read; an OAuth 2 start, a form or no body. */
   async function connect(request: Request, owner: Owner, entry: Entry): Promise<Response> {
-    const type = request.headers.get('content-type')?.split(';')[0]?.trim().toLowerCase();
+    // One media type and its parameters: two headers reach here joined by a comma, which neither type ever needs.
+    const header = request.headers.get('content-type') ?? '';
+    const type = header.includes(',') ? undefined : header.split(';')[0]?.trim().toLowerCase();
     if (entry.auth[0].kind === 'oauth2') return start(request, owner, entry, type === 'application/x-www-form-urlencoded');
     if (type !== 'application/json') return answer(415, { error: 'json_required' });
     const raw = await readCappedBody(request, MAX_BODY_BYTES);

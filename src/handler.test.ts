@@ -174,6 +174,9 @@ describe('the key connect', () => {
     ['text/plain', { type: 'text/plain' }, 415, 'json_required'],
     ['a form', { type: 'application/x-www-form-urlencoded' }, 415, 'json_required'],
     ['a JSON patch', { type: 'application/json-patch+json' }, 415, 'json_required'],
+    // Two Content-Type headers reach the handler joined by a comma: one body has one type.
+    ['JSON beside a second type', { type: 'application/json, text/plain' }, 415, 'json_required'],
+    ['JSON with a charset beside a second type', { type: 'application/json; charset=utf-8, text/plain' }, 415, 'json_required'],
     ['no session', { owner: null }, 401, 'unauthenticated'],
     ['an unknown entry', { path: '/connect/kit-unknown' }, 404, 'provider_unknown'],
     ['a prototype key', { path: '/connect/__proto__' }, 404, 'provider_unknown'],
@@ -898,6 +901,18 @@ describe('the OAuth 2 start and callback', () => {
     const empty = [await linearApp.send('POST', '/connect/linear'), await linearApp.send('POST', '/connect/linear', { body: '' }),
       await linearApp.app.handler(new Request(`${BASE}/connect/linear`, { method: 'POST', body: new Uint8Array(), headers: { origin: ORIGIN, 'x-kit-owner': 'tenant-a:alice' } }))];
     expect(empty.map(answer => [answer.status, new URL(answer.headers.get('location') ?? '').host])).toEqual(Array(3).fill([303, 'linear.app']));
+  });
+
+  test('a body\'s type is one media type: the form beside a second type, or a type that only begins or ends like it, is 415 form_required, nothing kept', async () => {
+    const t = oauthApp([shopify], {}, kitValues(shopify));
+    for (const type of [`${FORM}, application/json`, `${FORM}; charset=utf-8, application/json`, `${FORM}-evil`, `text/plain; ${FORM}`]) {
+      const answer = await t.send('POST', '/connect/shopify', { body: 'shop=kit-shop', type });
+      expect([type, answer.status, await answer.json(), answer.headers.get('set-cookie')]).toEqual([type, 415, { error: 'form_required' }, null]);
+    }
+    expect([t.added.length, t.calls.length]).toEqual([0, 0]);
+    for (const type of [`${FORM}; charset=utf-8`, 'Application/X-WWW-Form-URLencoded', `  ${FORM}  ;  charset=utf-8  `]) {
+      expect(new URL((await t.send('POST', '/connect/shopify', { body: 'shop=kit-shop', type })).headers.get('location') ?? '').host).toBe('kit-shop.myshopify.com');
+    }
   });
 
   test('a body that is not empty and carries no type is 415 form_required, nothing kept', async () => {
