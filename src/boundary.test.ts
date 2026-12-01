@@ -1616,57 +1616,69 @@ describe("what an app's own fetch throws reaches the caller only where the engin
     return { seen, fetch };
   };
   const client_ = { clientId: 'c', clientSecret: CLIENT_SECRET };
-  const PATHS: [string, (fetch: typeof globalThis.fetch) => Promise<unknown>][] = [
-    ['a call on a key entry', fetch => client(keyed, { token: TOKEN, values: { region: 'eu' }, fetch }).request('/a', { method: 'POST' })],
-    ['a call on a signed entry', fetch => client(signed, { token: TOKEN, values: signedValues, fetch }).request('/a', { method: 'POST' })],
-    ['exchangeCode', fetch => exchangeCode(hosted, client_, { code: CODE, redirectUri: CB, codeVerifier: 'v', fetch, values: { sub: 'acme' } })],
-    ['refreshGrant', fetch => refreshGrant(hosted, client_, REFRESH, { fetch, values: { sub: 'acme' } })],
-    ['a token request', fetch => requestToken(minted, { secret: { clientSecret: CLIENT_SECRET }, fetch, values: { region: 'eu' } })],
-    ['a client revoke', fetch => revokeGrant(signing, { accessToken: ACCESS, client: client_, fetch, values: { sub: 'acme' } })],
-    ['an RFC 7009 revoke', fetch => revokeGrant(hosted, { refreshToken: REFRESH, client: client_, fetch, values: { sub: 'acme' } })],
+  /** Each path, its credential read through `read`: the token on a call, the code, the client secret where the refresh
+   * token is a plain argument or the request mints one, and the token a revoke sends. */
+  const PATHS: [string, (fetch: typeof globalThis.fetch, read: (value: string) => string) => Promise<unknown>][] = [
+    ['a call on a key entry', (fetch, read) => client(keyed, { get token() { return read(TOKEN); }, values: { region: 'eu' }, fetch }).request('/a', { method: 'POST' })],
+    ['a call on a signed entry', (fetch, read) => client(signed, { get token() { return read(TOKEN); }, values: signedValues, fetch }).request('/a', { method: 'POST' })],
+    ['exchangeCode', (fetch, read) => exchangeCode(hosted, client_, { get code() { return read(CODE); }, redirectUri: CB, codeVerifier: 'v', fetch, values: { sub: 'acme' } })],
+    ['refreshGrant', (fetch, read) => refreshGrant(hosted, { clientId: 'c', get clientSecret() { return read(CLIENT_SECRET); } }, REFRESH, { fetch, values: { sub: 'acme' } })],
+    ['a token request', (fetch, read) => requestToken(minted, { secret: { get clientSecret() { return read(CLIENT_SECRET); } }, fetch, values: { region: 'eu' } })],
+    ['a client revoke', (fetch, read) => revokeGrant(signing, { get accessToken() { return read(ACCESS); }, client: client_, fetch, values: { sub: 'acme' } })],
+    ['an RFC 7009 revoke', (fetch, read) => revokeGrant(hosted, { get refreshToken() { return read(REFRESH); }, client: client_, fetch, values: { sub: 'acme' } })],
   ];
+  /** A credential's reads, counted. */
+  const counting = () => {
+    const reads = { credential: 0 };
+    return { reads, read: (value: string) => { reads.credential += 1; return value; } };
+  };
   /** Everything an error carries: its message, name, code, status, detail, own and hidden properties and cause, deep. */
   const carried = (error: unknown) => inspect(error, { depth: 8, showHidden: true });
 
   describe.each(PATHS)('%s', (_path, run) => {
-    it.each(THROWN)("hostile: an app's fetch throwing %s is unavailable, holding nothing of it: one request", async (_what, thrown) => {
+    it.each(THROWN)("hostile: an app's fetch throwing %s is unavailable, holding nothing of it: one credential read, one request", async (_what, thrown) => {
       const { seen, fetch } = throwing(thrown);
-      const error = await run(fetch).then(() => 'resolved', (caught: unknown) => caught);
+      const { reads, read } = counting();
+      const error = await run(fetch, read).then(() => 'resolved', (caught: unknown) => caught);
       expect(error).toBeInstanceOf(ProviderHttpError);
       expect({ code: (error as ProviderHttpError).code, status: (error as ProviderHttpError).status, detail: (error as ProviderHttpError).detail,
         message: (error as Error).message, name: (error as Error).name, cause: (error as Error).cause, theirs: seen.thrown.includes(error) })
         .toEqual({ code: 'unavailable', status: null, detail: null, message: 'unavailable', name: 'ProviderHttpError', cause: undefined, theirs: false });
-      expect([seen.requests, SECRETS.filter(secret => carried(error).includes(secret))]).toEqual([1, []]);
+      expect([seen.requests, reads.credential, SECRETS.filter(secret => carried(error).includes(secret))]).toEqual([1, 1, []]);
     });
 
-    it("the address guard's own refusal, which an app's fetch passes on, stays address_blocked: one request", async () => {
+    it("the address guard's own refusal, which an app's fetch passes on, stays address_blocked: one credential read, one request", async () => {
       let requests = 0;
+      const { reads, read } = counting();
       const fetch = (async () => { requests += 1; return guardedFetch('https://127.0.0.1/x'); }) as typeof globalThis.fetch;
-      await expect(run(fetch)).rejects.toMatchObject({ code: 'request_failed', detail: 'address_blocked' });
-      expect(requests).toBe(1);
+      await expect(run(fetch, read)).rejects.toMatchObject({ code: 'request_failed', detail: 'address_blocked' });
+      expect([reads.credential, requests]).toEqual([1, 1]);
     });
   });
 
-  it("an app's fetch failing as the network does (`fetch failed`) is still retried once on a read, then unavailable with no cause: two requests", async () => {
+  it("an app's fetch failing as the network does (`fetch failed`) is still retried once on a read, then unavailable with no cause: one token read, two requests", async () => {
     const { seen, fetch } = throwing(sent => new TypeError('fetch failed', { cause: new Error(sent) }));
+    const { reads, read } = counting();
     const retrying = defineProvider({ ...keyed, http: { ...keyed.http, retry: { limit: 1, maxWaitMs: 10 } } });
-    const error = await client(retrying, { token: TOKEN, values: { region: 'eu' }, fetch }).request('/a').catch((caught: unknown) => caught);
-    expect({ code: (error as ProviderHttpError).code, cause: (error as Error).cause, requests: seen.requests, holds: carried(error).includes(TOKEN) })
-      .toEqual({ code: 'unavailable', cause: undefined, requests: 2, holds: false });
+    const error = await client(retrying, { get token() { return read(TOKEN); }, values: { region: 'eu' }, fetch }).request('/a').catch((caught: unknown) => caught);
+    expect({ code: (error as ProviderHttpError).code, cause: (error as Error).cause, reads: reads.credential, requests: seen.requests, holds: carried(error).includes(TOKEN) })
+      .toEqual({ code: 'unavailable', cause: undefined, reads: 1, requests: 2, holds: false });
   });
 
-  it("the caller's own abort is unavailable, as before, whatever the app's fetch then throws: one request", async () => {
+  it("the caller's own abort is unavailable, as before, whatever the app's fetch then throws: one token read, one request", async () => {
     const controller = new AbortController();
     const { seen, fetch } = throwing(sent => { controller.abort(new Error(sent)); return controller.signal.reason; });
-    const error = await client(keyed, { token: TOKEN, values: { region: 'eu' }, fetch }).request('/a', { signal: controller.signal }).catch((caught: unknown) => caught);
-    expect({ code: (error as ProviderHttpError).code, cause: (error as Error).cause, requests: seen.requests, holds: carried(error).includes(TOKEN) })
-      .toEqual({ code: 'unavailable', cause: undefined, requests: 1, holds: false });
+    const { reads, read } = counting();
+    const error = await client(keyed, { get token() { return read(TOKEN); }, values: { region: 'eu' }, fetch }).request('/a', { signal: controller.signal }).catch((caught: unknown) => caught);
+    expect({ code: (error as ProviderHttpError).code, cause: (error as Error).cause, reads: reads.credential, requests: seen.requests, holds: carried(error).includes(TOKEN) })
+      .toEqual({ code: 'unavailable', cause: undefined, reads: 1, requests: 1, holds: false });
   });
 
-  it("the engine's own invalid_response, for an answer that is no Response, still passes: one request", async () => {
+  it("the engine's own invalid_response, for an answer that is no Response, still passes: one token read, one request", async () => {
     let requests = 0;
+    const { reads, read } = counting();
     const fetch = (async () => { requests += 1; return Promise.resolve({ status: 200 }); }) as unknown as typeof globalThis.fetch;
-    await expect(client(keyed, { token: TOKEN, values: { region: 'eu' }, fetch }).request('/a')).rejects.toMatchObject({ code: 'invalid_response', status: null });
-    expect(requests).toBe(1);
+    await expect(client(keyed, { get token() { return read(TOKEN); }, values: { region: 'eu' }, fetch }).request('/a')).rejects.toMatchObject({ code: 'invalid_response', status: null });
+    expect([reads.credential, requests]).toEqual([1, 1]);
   });
 });
