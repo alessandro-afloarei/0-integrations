@@ -426,9 +426,9 @@ const MARKETING = {
     'qrcode', 'qr url', 'qr image'],
   /** On a referral noun, a person's picture or a signed address: an address whose words say one of these. */
   personAddress: ['signed', 'signedurl', 'avatar', 'photo', 'profile image'],
-  /** On a links noun a person's email or phone is no key, and a name or contact word below a key naming a person (these and
-   * `PERSON_WORDS`) is none: a link's creator, a workspace's owner. A domain's own `fullName` stays. */
-  linkContact: ['email', 'phone'],
+  /** On a links noun a person's phone is no key (an email is none by `contactJoined`), and a name or contact word in or below a
+   * key naming a person (these and `PERSON_WORDS`) is none: a link's creator, a workspace's owner. A domain's own `fullName` stays. */
+  linkContact: ['phone'],
   linkPersons: ['creator', 'owner'],
   /** An address no link result names: storage's signed and download words, an upload's, and a private or internal one. */
   hiddenAddress: ['signed', 'signedurl', 'presigned', 'private', 'internal', 'download', 'upload'],
@@ -462,7 +462,7 @@ const marketingNeverKeys = (entry: Entry) => { const links = inLinks(entry); con
 const linkContactKeys = (entry: Entry) => { const links = inLinks(entry);
   return resultKeys(entry, (id, path) => { const keys = keysOf(path); const own = keys.at(-1) ?? [];
     return links(id) && (holds(MARKETING.linkContact, own) || contactJoined(own) || ((holds(CONTACT_WORDS, own) || holds(PERSON_PARTS, own))
-      && keys.slice(0, -1).some(words => holds([...PERSON_WORDS, ...MARKETING.linkPersons], words)))); }); };
+      && keys.some(words => holds([...PERSON_WORDS, ...MARKETING.linkPersons], words)))); }); };
 const hiddenAddressKeys = (entry: Entry) => { const links = inLinks(entry);
   return resultKeys(entry, (id, path) => links(id) && namesLink(keysOf(path).at(-1) ?? []) && keysOf(path).some(words => holds(MARKETING.hiddenAddress, words))); };
 /** The templates a send fills: Basic's pair, the query's values or a header's `value`. */
@@ -554,7 +554,7 @@ const MARKETING_REFERRAL_READS = "on a `marketing` entry in the referral half (a
 const MARKETING_RESULT = "a `result` on every operation of a `marketing` entry in the links or referral half, as on every `ecommerce` operation: an object or a list with no `'unknown'` in it, so no partner's, customer's or link creator's data reaches the caller unread";
 const MARKETING_PARTNER_CONTACT = "no result key on a `marketing` entry's referral nouns whose words name a contact as `ECOMMERCE_CONTACT` reads them, `MARKETING.contact` among them and a partner (`MARKETING.persons`) counting as a person, but on a partners noun's operations (each a GET or HEAD read by `MARKETING_REFERRAL_READS`) a partner's name and email; on a referred person's read (`MARKETING.referred`) the record's own `name` or `username` (below keys of `CONTAINER_WORDS` alone); and on every referral read, a partners read included, no name, place or contact word below a key naming a referred person (`MARKETING.referredKeys`): a partner's name and email sit on the partners reads alone, a partner's phone, address and date of birth nowhere, and a referred person's nothing";
 const MARKETING_NEVER = "no result key on a `marketing` entry's links or referral nouns whose words (`keyWords`), or the last word of the key above with them, name a tax or VAT id or a W-8 or W-9 form, bank details, a payout's PayPal, Wise or payout email or its method, a token, a secret, a password or an API key, a sign-in address, a link's creator, a click's IP or user agent, a webhook address or a QR code's address (`MARKETING.never`, or a credential's joined form), but a page's token; and none on a referral noun naming an address or a picture (`namesLink`, or a last word of `MARKETING.personAddress`) whose key or a key above it says `MARKETING.personAddress`: a signed address, an avatar, a photo or a profile image, a partners read included";
-const MARKETING_LINKS = "on a `marketing` entry in the links half (an operation naming one of `MARKETING.links`), every operation a read (`readOnly`) sent by GET or HEAD but at most one link create (a links noun's `create`, `kind: 'write'`, by POST, its path not ending in a path parameter): a link's update or delete acts on everyone who holds it; and on its links nouns (`MARKETING.links`, and `linksShared` beside them) no result key naming an address (`namesLink`) whose key or a key above it says `MARKETING.hiddenAddress`, none whose words hold `MARKETING.linkContact` (or an email or a phone number joined), and no name or contact word (`CONTACT_WORDS`, `PERSON_PARTS`) below a key naming a person (`PERSON_WORDS`, `MARKETING.linkPersons`): a link's creator and a workspace's owner are people";
+const MARKETING_LINKS = "on a `marketing` entry in the links half (an operation naming one of `MARKETING.links`), every operation a read (`readOnly`) sent by GET or HEAD but at most one link create (a links noun's `create`, `kind: 'write'`, by POST, its path not ending in a path parameter): a link's update or delete acts on everyone who holds it; and on its links nouns (`MARKETING.links`, and `linksShared` beside them) no result key naming an address (`namesLink`) whose key or a key above it says `MARKETING.hiddenAddress`, none whose words hold `MARKETING.linkContact` or an email (or a phone number joined), and no name or contact word (`CONTACT_WORDS`, `PERSON_PARTS`) in or below a key naming a person (`PERSON_WORDS`, `MARKETING.linkPersons`): a link's creator and a workspace's owner are people";
 const runnable = {
   // The host the URL parser reads is then the host part every other rule reads.
   [WELL_FORMED_URLS]: (entry: Entry) => declaredUrls(entry).every(url => hostPart(url) !== undefined && keepsPath(url)),
@@ -2108,6 +2108,11 @@ test.each([
   [MARKETING_NEVER, referralRead({ id: 'string', email: 'string', avatar_info: { url: 'string' } }, 'affiliates.get')],
   [MARKETING_PARTNER_CONTACT, referralRead({ id: 'string', phonenumber: 'string' }, 'affiliates.get')],
   [MARKETING_LINKS, linkRead({ id: 'string', owneremail: 'string' })],
+  ...([{ creator_name: 'string' }, { owner: { address: 'string' } }, { user: { name: 'string' } }] as const)
+    .map((part): [Rule, NonNullable<Entry['operations']>] => [MARKETING_LINKS, linkRead({ id: 'string', ...part })]),
+  [MARKETING_REFERRAL_READS, { ...referralRead([{ id: 'string' }]), 'payouts.pay': { docs: 'https://k.test/docs/o', path: '/payouts/{id}/pay', params: idParam, result: { id: 'string' } } }],
+  [MARKETING_LINKS, { ...linkRead({ id: 'string' }), ...sent('links.archive', 'POST', '/links/archive') }],
+  [MARKETING_LINKS, { ...linkRead({ id: 'string' }), ...sent('links.create', 'PUT', '/links') }],
   // The half is read on every operation, not the first alone: a links entry whose first read is its groups.
   [MARKETING_LINKS, { ...linkRead([{ guid: 'string' }], 'groups.list'), ...sent('bitlinks.update', 'PUT', '/bitlinks/{id}') }],
   [MARKETING_NEVER, linkRead({ id: 'string', access_token: 'string' })],
@@ -2166,7 +2171,7 @@ test.each(Object.entries(MARKETING).flatMap(([list, words]) => words.map(word =>
 // The cases come from the lists themselves, so a word dropped from a list drops its own case: each list's size is pinned.
 test('the marketing lists hold the words their generated cases test', () => {
   expect(Object.fromEntries(Object.entries(MARKETING).map(([list, words]) => [list, words.length]))).toEqual({ links: 3, linksShared: 4, partners: 4,
-    referral: 10, referralShared: 3, referred: 3, persons: 18, contact: 1, referredKeys: 6, never: 50, personAddress: 5, linkContact: 2, linkPersons: 2,
+    referral: 10, referralShared: 3, referred: 3, persons: 18, contact: 1, referredKeys: 6, never: 50, personAddress: 5, linkContact: 1, linkPersons: 2,
     hiddenAddress: 7 });
 });
 
