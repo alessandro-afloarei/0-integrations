@@ -1649,6 +1649,12 @@ describe('a linked download reads its link from the answer and fetches it bare, 
       expect([w.reads.token, w.http.calls.length]).toEqual([1, 1]);
     });
 
+  it("hostile: with the app's own fetch and its own base on a blocked address, a link on that same origin is the guard's address_blocked, never fetched: one token read and one request", async () => {
+    const w = world(null, request => (request.url.endsWith('/download') ? Response.json({ s3_file: 'https://10.0.0.5/files/f.bin' }) : new Response('the bytes')));
+    await expect(call(w, linked, { baseUrl: 'https://10.0.0.5' })).rejects.toMatchObject({ code: 'request_failed', detail: 'address_blocked' });
+    expect([w.reads.token, w.http.calls.map(sent => sent.url)]).toEqual([1, ['https://10.0.0.5/media/a1/download']]);
+  });
+
   it("hostile: a link to a name resolving to a blocked address, with the default fetch, is the guard's address_blocked: one token read, one request and no connection to it", async () => {
     const w = world({ s3_file: 'https://localhost/f.bin' });
     vi.stubGlobal('fetch', w.http.fetch); // the call's own fetch, the global one: the hop away goes through the guard
