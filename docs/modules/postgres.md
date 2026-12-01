@@ -141,4 +141,4 @@ contracts the library's own suite runs against these tables, under random ids, s
 - No `migrate()`: your migration tool applies the file.
 - No schema option: the schema is `integrations`.
 - No sweeper: your scheduler runs the statement above.
-- No Redis yet: a Redis `Keys` comes next.
+- No Redis: `redisKeys(command)` keeps the keys on Redis instead, beside this store ([redis](redis.md)).

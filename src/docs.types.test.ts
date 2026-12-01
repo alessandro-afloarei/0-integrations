@@ -32,6 +32,7 @@ import { integrations, type Owner } from './handler.js';
 import { fakeHubSpot, type HubSpotFakeData } from './hubspot/fake.js';
 import { refreshGrant, revokeGrant, tokenSource, type OAuthClient } from './oauth.js';
 import { postgresKeys, postgresStore, type Query } from './postgres.js';
+import { redisKeys, type Command } from './redis.js';
 import { connectKey, connectPath, controlOf, listProviders, readLanding, wordsFor, type ListedProvider } from './screen.js';
 import { fakeDelivery, fakeFetch, fakeProvider } from './testing.js';
 import { keySource, type SecretStore, type Vault } from './vault.js';
@@ -395,7 +396,7 @@ function screenWords() {
 
 test('every docs example compiles', () => {
   expect([readmeConnectKey, handlerQuickstart, readmeCall, catalogueEntry, clientOAuthToken, clientOwnEntry, connectKeyForm,
-    connectTwoSignIns, connectOwnServer, connectOtherScopes, hubspotFakeConnect, designClient, clientGuarded, postgresClients, oauthTokenSource, oauthWrapper, connectToken, webhooksReceive,
+    connectTwoSignIns, connectOwnServer, connectOtherScopes, hubspotFakeConnect, designClient, clientGuarded, postgresClients, redisClients, oauthTokenSource, oauthWrapper, connectToken, webhooksReceive,
     webhooksReceiveCalls, webhooksDeclared, webhooksFakeDelivery, testingDerivedFake, testingDerivedOperation,
     testingDerivedToken, testingDerivedOAuth, screenNoFramework, screenWords].every(example => typeof example === 'function')).toBe(true);
 });
@@ -416,6 +417,19 @@ function postgresClients(pool: { query(text: string, values: unknown[]): Promise
   const store = postgresStore(query);
   const keys = postgresKeys(query);
   return [viaPostgres, store, keys];
+}
+
+// docs/modules/redis.md › Your client, as one function. Neither client is installed here: `redis` is typed by hand after
+// ioredis's `call(...args: [command: string, ...args: (string | Buffer | number)[]])`, `client` after node-redis's
+// `sendCommand(args)`, whose args are an array of strings or buffers; each answers a promise of the reply.
+function redisClients(redis: { call(...args: [command: string, ...args: (string | Buffer | number)[]]): Promise<unknown> },
+  client: { sendCommand(args: readonly (string | Buffer)[]): Promise<unknown> }, query: Query) {
+  const viaIoredis: Command = args => redis.call(...args);
+  const viaRedis: Command = args => client.sendCommand(args);
+  const command = viaIoredis;
+  const store = postgresStore(query);
+  const keys = redisKeys(command);
+  return [viaRedis, store, keys];
 }
 
 // docs/modules/handler.md › The Node bridge: printed from the reference app, which `pnpm e2e` type-checks and runs.

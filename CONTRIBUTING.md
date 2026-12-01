@@ -19,7 +19,10 @@ server, database or provider account. Run
 `pnpm e2e` builds the package and runs the end-to-end suite in `e2e/` against the build, as an app would use it: it
 imports only the package's own subpaths (`0-integrations/client`), never `src/`, and needs no network. With
 `INTEGRATIONS_TEST_DATABASE_URL` naming a Postgres server it also runs on Postgres, in a database of its own it creates
-there and drops at the end (the role needs `CREATEDB`); CI's e2e job sets it, from a Postgres service. `pnpm consumer`
+there and drops at the end (the role needs `CREATEDB`); CI's e2e job sets it, from a Postgres service. With
+`INTEGRATIONS_TEST_REDIS_URL` naming a Redis server (`redis://127.0.0.1:6379`) it also runs the Redis adapter and the
+handler's own flow on Redis keys there, every key under a prefix of the run's own; CI sets it too, from a Redis
+service. `pnpm consumer`
 packs the package, installs the tarball as a consumer would, from the local store first and fetching only
 what it lacks from the registry, in a scratch folder outside the checkout (the system's
 temporary folder, `TMPDIR` honoured, removed at the end; one inside the checkout is refused), imports every subpath, type-checks a
