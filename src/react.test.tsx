@@ -153,6 +153,18 @@ describe('ConnectionList', () => {
     expect(elements(list(two)).filter(({ tag }) => tag === 'button').map(({ text }) => text)).toEqual(['Disconnect Kit · Acme', 'Disconnect Kit · Beta']);
   });
 
+  test('rows that would read the same show their place among them, oldest first, in their text and their buttons; the rest are unchanged', () => {
+    const row = (id: string, name?: string): ListedConnection => ({ id, provider: 'kit', kind: 'key', account: name === undefined ? null : { id: `a-${id}`, name } });
+    const read = (shown: ListedConnection[]) => {
+      const all = elements(list(shown));
+      return [all.filter(({ tag }) => tag === 'li').map(({ text }) => text), all.filter(({ tag }) => tag === 'button').map(({ text }) => text)];
+    };
+    expect(read([row('c1'), row('c2')])).toEqual([['Kit · 1', 'Kit · 2'], ['Disconnect Kit · 1', 'Disconnect Kit · 2']]);
+    expect(read([row('c1', 'Acme'), row('c2', 'Acme')])).toEqual([['Kit · Acme · 1', 'Kit · Acme · 2'], ['Disconnect Kit · Acme · 1', 'Disconnect Kit · Acme · 2']]);
+    expect(read([row('c1'), row('c2', 'Acme'), row('c3')])).toEqual([['Kit · 1', 'Kit · Acme', 'Kit · 2'],
+      ['Disconnect Kit · 1', 'Disconnect Kit · Acme', 'Disconnect Kit · 2']]);
+  });
+
   test('tells loading, a failed read and nothing connected apart, never saying nothing is connected before the lists are read', () => {
     const line = (html: string) => elements(html).slice(0, 2).map(({ tag, attrs, text }) => [tag, attrs['data-state'], attrs.role, text]);
     expect([line(list(connections, 'loading')), line(list(connections, 'failed', 'unauthenticated')), line(list([]))]).toEqual([

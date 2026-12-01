@@ -143,22 +143,27 @@ export function ConnectionList({ state, className }: { state: Pick<Integrations,
   const own = useRef<Focusable>(null);
   const shown = state.status !== 'ready' ? state.status : state.connections.length === 0 ? 'empty' : 'idle';
   const line = { loading: 'label:loading', failed: state.error ?? 'unknown', empty: 'label:no_connections' };
+  // Each row by its provider's name, then its account's; rows that would still read the same add their place among them.
+  const names = state.connections.map(({ provider, account }) =>
+    [state.providers.find(({ id }) => id === provider)?.name ?? provider, ...account === null ? [] : [account.name]].join(' · '));
+  const placed = names.map((name, index) => names.indexOf(name) === names.lastIndexOf(name) ? name
+    : `${name} · ${String(names.slice(0, index + 1).filter(other => other === name).length)}`);
   return (
     <div ref={own} tabIndex={-1} className={className} data-slot="connections" data-state={shown}>
       {shown === 'idle'
-        ? <ul>{state.connections.map(connection => <Connection key={connection.id} state={state} connection={connection} onGone={() => own.current?.focus()} />)}</ul>
+        ? <ul>{state.connections.map((connection, index) => <Connection key={connection.id} state={state} connection={connection}
+          name={placed[index] ?? connection.provider} onGone={() => own.current?.focus()} />)}</ul>
         : <p role={shown === 'failed' ? 'alert' : 'status'}>{say(state.words, line[shown])}</p>}
     </div>
   );
 }
 
-function Connection({ state, connection, onGone }: { state: Pick<Integrations, 'words' | 'providers' | 'disconnect'>; connection: ListedConnection;
-  onGone: () => void }) {
+function Connection({ state, connection, name, onGone }: { state: Pick<Integrations, 'words' | 'providers' | 'disconnect'>; connection: ListedConnection;
+  name: string; onGone: () => void }) {
   const [step, setStep] = useState<'idle' | 'cancelled' | 'confirming' | 'removing'>('idle');
   const [error, setError] = useState<string>();
   const provider = state.providers.find(({ id }) => id === connection.provider) ?? { name: connection.provider, kind: connection.kind };
-  // The row's name, its account's beside its provider's, so two accounts of one provider are told apart.
-  const named = { ...provider, name: connection.account === null ? provider.name : `${provider.name} · ${connection.account.name}` };
+  const named = { ...provider, name };
   const removing = step === 'removing';
   const remove = async () => {
     setStep('removing');

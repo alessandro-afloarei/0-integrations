@@ -22,7 +22,9 @@ export default function Integrations() {
 `base` is where the handler is mounted, as in [`screen`](screen.md). `<Connect>` draws, in order:
 
 - the landing, when the page is one a connect came back to: "Linear is connected.", or why it is not;
-- the person's connections, each by its provider's name and its account's, with its disconnect;
+- the person's connections, each by its provider's name and its account's, with its disconnect; rows that would still
+  read the same (an entry that names no account, or two accounts of one name) add their place among them, oldest
+  first: "Linear · 1", "Linear · 2";
 - a form for each provider the handler lists, in the config's order.
 
 While the lists load, the connections say "Loading…"; when a list cannot be read they show its words instead (an ended
