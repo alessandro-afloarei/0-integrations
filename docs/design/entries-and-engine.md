@@ -280,13 +280,14 @@ placeholder in its host needs no `http.host`. Jira's is the first: `baseUrl:
   (`https://{host}`): on a person's own server the registration, the sign-in and the calls all belong to that server.
   The hosts of an entry's declared URLs may differ where a host the person types stands among them only when ONE plain
   field fills every typed host, composed as `{field}.<the provider's own domain>` or the whole host, `http.host` names
-  that domain (never `*`), and no token issued by a host that is not typed goes to a typed host: where the token URL
-  (or a `token` request's URL) is fixed, chosen or named, the base, an `http.bases` value, the refresh URL and a revoke
-  URL are not typed. So a typed host may issue a token that goes to the provider's fixed API host (Thinkific), and a
-  fixed authorize host may send the person to a typed token host (Lightspeed X); a cloud's token never goes to a host
-  the person types (Keka's shape stays refused). A typed label reaches every name under the provider's domain, as on
-  every typed host. A cloud's fixed token URL never pairs with a typed base, nor a key on a typed host with a fixed
-  second base, nor a fixed token request with a typed base, nor two typed fields, nor a typed host beside a named one.
+  that domain (never `*`), and no token issued by a host that is not typed, at the token URL or at the refresh URL
+  (which answers a new token), goes to a typed host: where the token URL, the refresh URL or a `token` request's URL is
+  fixed, chosen or named, the base, an `http.bases` value, the refresh URL and a revoke URL are not typed. So a typed
+  host may issue a token that goes to the provider's fixed API host (Thinkific), and a fixed authorize host may send
+  the person to a typed token host (Lightspeed X); a cloud's token never goes to a host the person types (Keka's shape
+  stays refused). A typed label reaches every name under the provider's domain, as on every typed host. A cloud's
+  fixed token URL never pairs with a typed base, nor a key on a typed host with a fixed second base, nor a fixed token
+  request with a typed base, nor two typed fields, nor a typed host beside a named one.
   Kustomer's OAuth 2 is the first: its authorize URL on `{org}.kustomerapp.com`, its token and its calls on
   `{org}.api.kustomerapp.com`. `hostSplit(entry)` is the check: the engine refuses such an entry with `TypeError('host_split: <entry id>')` in
   `authorizeUrl`, before every exchange, refresh, revoke and token request, and where a call chooses a named base,
@@ -365,10 +366,12 @@ placeholder in its host needs no `http.host`. Jira's is the first: `baseUrl:
     (authorize, token, refresh, revoke, API) comes from ONE value, so the hosts it can reach are exactly the triples the
     entry wrote, never their cross product. A named host equal to any choice or any paired value is
     `base_host_refused`.
-  - A kept value switched to another choice is checked again on every send: the token a grant gave is never sent to
-    another region's host (refused before the token is read). Another region's host, or a choice in another case, is
-    no choice; another choice itself moves every host of the connection to that region together, since the engine
-    keeps no state and an app passes its kept `values` back unchanged. Clover's three regions are the first: `apiHost`
+  - A kept value is checked again on every send: one that is not exactly one of the field's choices (another region's
+    sign-in host, a choice in another case) is `base_host_refused` before any secret is read. A kept value changed to
+    another choice moves every host of the connection to that region together, never a mix, since the engine keeps no
+    state and an app passes its kept `values` back unchanged: a token one region issued can then be sent to the same
+    provider's declared host of another region. So every choice and every host paired with it must be the provider's
+    own, which the table cannot check: it cannot tell who runs a host. Clover's three regions are the first: `apiHost`
     chooses `api.eu.clover.com`, and `hosts: { webHost: { … } }` names `www.eu.clover.com` for its authorize URL.
 - **A host the token answer names.** On an OAuth 2 sign-in alone (on a key or token sign-in it is a typed host), a
   placeholder that is the base's whole host (`https://{host}/…`) and names a `save` key whose value is one
