@@ -88,14 +88,17 @@ export function postgresStore(query: Query): ConnectionStore {
 /** `Keys` on the `integrations.keys` table, through the app's own client, judged by the database's clock: a key past
  * its time reads as absent and is replaced by the next add. `lockFrom(postgresKeys(query))` is the refresh lock. */
 export function postgresKeys(query: Query): Keys {
+  // The clock is read as each row is taken (`clock_timestamp()`), never at the start of the statement or of a transaction
+  // the app runs it in (`now()`): an add that waited on the row's lock grants its full time from when it got the row.
   return {
     async add(key, value, ttlSeconds) {
-      return (await query(`insert into integrations.keys (key, value, expires_at) values ($1, $2, now() + $3::integer * interval '1 second')
-        on conflict (key) do update set value = excluded.value, expires_at = excluded.expires_at
-        where integrations.keys.expires_at <= now() returning key`, [key, value, ttlSeconds])).length > 0;
+      return (await query(`insert into integrations.keys (key, value, expires_at)
+        values ($1, $2, clock_timestamp() + $3::integer * interval '1 second')
+        on conflict (key) do update set value = excluded.value, expires_at = clock_timestamp() + $3::integer * interval '1 second'
+        where integrations.keys.expires_at <= clock_timestamp() returning key`, [key, value, ttlSeconds])).length > 0;
     },
     async take(key, value) {
-      const [row] = await query(`delete from integrations.keys where key = $1 and expires_at > now()
+      const [row] = await query(`delete from integrations.keys where key = $1 and expires_at > clock_timestamp()
         and ($2::text is null or value = $2) returning value`, [key, value ?? null]);
       return row ? row.value as string : null;
     },

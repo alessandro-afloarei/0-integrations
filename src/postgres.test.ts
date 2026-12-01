@@ -102,12 +102,29 @@ test('a key of 512 four-byte characters and an 8 KiB value round trip', async ()
   expect([await keys.add(key, 'v'.repeat(8192), 60), await keys.take(key)]).toEqual([true, 'v'.repeat(8192)]);
 });
 
-test('expiry is the database clock\'s, not the app\'s', async () => {
+test('no time is sent: expiry is the database clock\'s, never the app\'s', async () => {
+  const sent: unknown[][] = [];
+  const keys = postgresKeys(async (text, params) => {
+    sent.push(params);
+    return await query(text, params);
+  });
+  await keys.add('sent', 'value', 60);
+  await keys.take('sent', 'value');
+  await keys.take('sent');
+  expect(sent).toEqual([['sent', 'value', 60], ['sent', 'value'], ['sent', null]]);
+});
+
+// PGlite's clock follows the process's Date, so a faked Date moves it, while `now()` stays where a transaction began.
+test('inside a transaction begun before a key expired, the key reads as expired and an add grants its full time', async () => {
   const keys = postgresKeys(query);
   vi.useFakeTimers({ toFake: ['Date'] });
   try {
+    await keys.add('long:old', 'old', 60);
+    await query('begin', []);
     vi.setSystemTime(Date.now() + 3_600_000);
-    expect([await keys.add('clock', 'live', 60), await keys.add('clock', 'other', 60), await keys.take('clock')]).toEqual([true, false, 'live']);
+    const inside = [await keys.take('long:old'), await keys.add('long:old', 'again', 60), await keys.add('long:new', 'new', 60)];
+    await query('commit', []);
+    expect([...inside, await keys.take('long:old'), await keys.take('long:new')]).toEqual([null, true, true, 'again', 'new']);
   } finally {
     vi.useRealTimers();
   }

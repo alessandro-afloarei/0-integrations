@@ -111,8 +111,8 @@ neither, and works through any pool.
 
 ## Expired keys
 
-A key past its time reads as absent, by the database's own clock (`now()`), never the app's, and the next add over it
-replaces it. Removing expired rows only frees their space: run the statement from your own scheduler, as often as
+A key past its time reads as absent, by the database's own clock (`clock_timestamp()`, read as each row is taken), never
+the app's, and the next add over it replaces it. Removing expired rows only frees their space: run the statement from your own scheduler, as often as
 suits you:
 
 ```sql
