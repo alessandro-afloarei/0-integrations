@@ -126,9 +126,9 @@ export function integrations(config: IntegrationsConfig): Integrations {
   for (const entry of entries) {
     if (byId.has(entry.id)) throw new TypeError(`entry_duplicate: ${entry.id}`);
     if (entry.auth[0].kind === 'oauth2' && !Object.hasOwn(oauth, entry.id)) throw new TypeError(`oauth_client_missing: ${entry.id}`);
-    // A host typed whole is the app's alone: one with no default its config leaves unset could never be filled.
+    // A host typed whole is the app's alone: one with no default its config leaves unset, or empty, could never be filled.
     const missing = entry.auth[0].kind === 'oauth2' && entry.http.host === '*'
-      ? plainFields(entry).find(field => field.default === undefined && !field.optional && !Object.hasOwn(pinned(entry.id), field.name)) : undefined;
+      ? plainFields(entry).find(field => field.default === undefined && !field.optional && !(Object.hasOwn(pinned(entry.id), field.name) && pinned(entry.id)[field.name])) : undefined;
     if (missing) throw new TypeError(`oauth_value_missing: ${entry.id} ${missing.name}`);
     byId.set(entry.id, entry);
   }

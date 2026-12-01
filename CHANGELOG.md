@@ -21,7 +21,7 @@ Nothing here is released yet.
   values do not set, none on an entry whose host is typed whole (GitLab's, Mattermost's, Pydio Cells'), each held to the
   entry's host pattern or choices; a body that is not empty and not a form is 415 `form_required`, and a refused value lands on `returnTo`
   with its code, keeping nothing and setting no cookie. Every landing names the entry as `provider`. A host typed whole
-  that the config leaves unset with no default is refused (`oauth_value_missing`). See [handler](docs/modules/handler.md).
+  that the config leaves unset or empty with no default is refused (`oauth_value_missing`). See [handler](docs/modules/handler.md).
 - New: the `ConnectionStore` seam in `vault`, `{ connections, tenantKeys }`, with `Connection`, `NewConnection` and
   `Connections`: a `SecretStore` that also inserts (a reconnect of the same account answers the kept row), gets, lists
   and removes connections, and never answers a secret; its ids are case-sensitive. `memoryStore()` and

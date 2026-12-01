@@ -108,6 +108,7 @@ describe('integrations() refuses its config before answering', () => {
     // A host with no pattern is the app's alone: the person can never give it, so the config must.
     ['Mattermost with no host', { entries: [mattermost], oauth: { mattermost: { client: CLIENT } } }, 'oauth_value_missing: mattermost host'],
     ['Pydio Cells with no host', { entries: [pydio], oauth: { pydio: { client: CLIENT, values: { other: 'x' } } } }, 'oauth_value_missing: pydio host'],
+    ['Mattermost with an empty host', { entries: [mattermost], oauth: { mattermost: { client: CLIENT, values: { host: '' } } } }, 'oauth_value_missing: mattermost host'],
   ];
   for (const [name, change, code] of cases) {
     test(name, () => {

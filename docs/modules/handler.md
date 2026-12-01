@@ -60,7 +60,7 @@ not installed here, so the Next.js line is checked only as TypeScript. A plain N
 | `user` | `(request: Request) => Promise<Owner \| null>` | yes | The app's own session: `{ tenantId, ownerId }`, or null when nobody is signed in. Only those two fields are read, each once, so a session object with more passes as it is. Asked on every request that needs a person, never cached. | |
 | `returnTo` | `string` | yes | The app's page a connect lands on, a path on `baseUrl`'s origin. Its own query is kept. | `return_to_invalid`, unless it starts with `/` and stays on that origin (`//evil.test` and `/\evil.test` are refused) |
 | `onRevokeFailed` | `(error: unknown) => void` | yes | Hears a revoke that failed: the cleanup of a connect that failed after the grant, and `disconnect`'s. | |
-| `oauth` | by entry id: `{ client: OAuthClient; values?: Record<string, string> }` | for each OAuth 2 entry | The app's OAuth client, and the plain values the app pins (the host or region it was registered for): a person cannot send these ([values a person gives](#values-a-person-gives)). | `oauth_client_missing: <id>`; `oauth_value_missing: <id> <field>` for a host typed whole left unset with no default (Mattermost's, Pydio Cells') |
+| `oauth` | by entry id: `{ client: OAuthClient; values?: Record<string, string> }` | for each OAuth 2 entry | The app's OAuth client, and the plain values the app pins (the host or region it was registered for): a person cannot send these ([values a person gives](#values-a-person-gives)). | `oauth_client_missing: <id>`; `oauth_value_missing: <id> <field>` for a host typed whole left unset or empty with no default (Mattermost's, Pydio Cells') |
 | `appKeys` | by entry id: `string` | where an entry names `{appKey}` | The app's own key a provider issued it, sent on every step; never read from a request. | |
 | `webhooks` | `{ secrets: Record<string, string>; onDelivery: (delivery: Delivery) => Promise<void> }` | no | Each entry's webhook secret, and the app's handler of a verified delivery. An entry with no secret here has no webhook route. | |
 | `fetch` | `typeof fetch` | no | Tests only. Without one, the engine's own: the address guard for a host the person types. | |
@@ -175,7 +175,7 @@ Pin in `oauth` what is the app's, not the person's:
 - **A host typed whole** (GitLab's, Mattermost's and Pydio Cells' `host`: the entry's `http.host` is `*`, which allows
   any host). The callback sends the code and the app's client secret to that host, and the OAuth client is registered
   on one server, so such a host is never the person's: none of its fields is listed, and `integrations()` refuses one
-  with no default left unset (`oauth_value_missing`). GitLab without a pinned host is gitlab.com.
+  with no default left unset or empty (`oauth_value_missing`). GitLab without a pinned host is gitlab.com.
 - **A choice that names the app's own registration.** Cronofy's data centre, Nylas's region, Slack's domain (GovSlack
   registers apps apart) and the production or sandbox host of Square, Remote and FreeAgent each need a client
   registered there: pin the one the app's client belongs to, or a person choosing another reaches a provider that
