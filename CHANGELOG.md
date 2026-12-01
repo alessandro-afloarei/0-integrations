@@ -6,7 +6,8 @@ Nothing here is released yet.
 
 - New: `0-integrations/handler`. `integrations(config)` gives an app one Web handler, mounted once at its `baseUrl`, for
   the OAuth 2 start and callback, the key and token connect, webhooks, and a person's connections listed and deleted,
-  with `open(entry, connectionId, owner)`, a typed client of a kept connection for its owner, and
+  with `open(entry, connectionId, owner)`, a typed client of a kept connection for its owner (a `token` entry's token
+  source kept per connection and secret version, so opening per request asks for one token), and
   `disconnect(connectionId, owner)`, which revokes and deletes it. The start is a POST behind an Origin check; the
   connect in flight is sealed, used once and kept ten minutes, bound to a `__Host-` cookie and to the person who started
   it; a delivery is verified over its raw bytes before its ids are claimed for five minutes, kept a week once

@@ -141,8 +141,10 @@ connection is never used with another sign-in's rules (`sign_in_unknown` when th
 under the lock built from `keys`, and saved by compare-and-swap.
 
 A client asks for its token once and keeps it for its life, asking again only when the provider refuses it. **Open per
-request or job, never once for the process**: each `open` reads the connection again. A `token` entry's client asks
-the provider for a new token (for Metabase, a new session), so open it once per job, not once per call.
+request or job, never once for the process**: each `open` reads the connection again. A `token` entry's token source
+is kept for each connection while its secret's version holds, so opening per request asks the provider for one token
+(for Metabase, one session), not one per `open`; a reconnect moves the version and gets a new one. That source holds
+the opened secret in the process's memory while it lives, or until `disconnect` there.
 
 `disconnect(connectionId, owner)` answers false, reading and sending nothing, when the connection is missing or another
 person's. For an OAuth 2 connection whose entry declares a revoke it revokes the grant; a failure goes to

@@ -107,6 +107,9 @@ export function integrations(config: IntegrationsConfig): Integrations {
     if (!Object.hasOwn(oauth, id)) throw new TypeError(`oauth_client_missing: ${id}`);
     return (oauth[id] as NonNullable<typeof oauth[string]>).client;
   };
+  /** A token connection's token source by connection id, kept while its secret's version holds, so an app that opens per
+   * request asks for one token, not one per open; a reconnect moves the version and gets a new one. */
+  const sources = new Map<string, { version: number; token: (rejected?: string) => Promise<string> }>();
   /** The connection, when it is that owner's. */
   const owned = async (id: string, owner: Owner) => {
     const row = await connections.get(id);
@@ -252,21 +255,27 @@ export function integrations(config: IntegrationsConfig): Integrations {
         refresh: refreshToken => refreshGrant(provider, app, refreshToken, { values, redirectUri: redirectUri(entry.id), ...fetch && { fetch } }) });
       return client(provider, { token, values, clientId: app.clientId, ...options(entry.id) }) as unknown as Client<E>;
     }
-    // A token sign-in's secret is opened once, here; a key's on each call, its first secret field by name.
+    if (row.kind === 'token') {
+      const { value, version } = await readSecret(secrets);
+      const kept = sources.get(connectionId);
+      const token = kept?.version === version ? kept.token : tokenSource(provider, { secret: value as Record<string, string>, values, ...options(entry.id) });
+      sources.set(connectionId, { version, token });
+      return client(provider, { token, values, ...options(entry.id) }) as unknown as Client<E>;
+    }
+    // A key's secret is opened on each call, its first secret field by name.
     const field = provider.fields?.find(each => each.secret)?.name ?? '';
-    const token = row.kind === 'token'
-      ? tokenSource(provider, { secret: (await readSecret(secrets)).value as Record<string, string>, values, ...options(entry.id) })
-      : async () => {
-        const key = ((await readSecret(secrets)).value as Record<string, unknown>)[field];
-        if (typeof key !== 'string' || key === '') throw new SecretUnavailable();
-        return key;
-      };
+    const token = async () => {
+      const key = ((await readSecret(secrets)).value as Record<string, unknown>)[field];
+      if (typeof key !== 'string' || key === '') throw new SecretUnavailable();
+      return key;
+    };
     return client(provider, { token, values, ...options(entry.id) }) as unknown as Client<E>;
   }
 
   async function disconnect(connectionId: string, owner: Owner): Promise<boolean> {
     const row = await owned(connectionId, owner);
     if (!row) return false;
+    sources.delete(connectionId);
     if (row.kind === 'oauth2') {
       try {
         const configured = byId.get(row.provider);

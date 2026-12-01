@@ -357,6 +357,25 @@ describe('open and disconnect', () => {
     expect(t.calls.slice(before).filter(call => call.url.endsWith('/oauth/v1/token'))).toHaveLength(1);
   });
 
+  test('a token connection opened three times asks for one token; after a reconnect, for a new one; another owner opens nothing', async () => {
+    const values = kitValues(zoominfo);
+    const t = setup([zoominfo], fakeProvider(zoominfo, { key: KEY, values }));
+    const { connection } = await (await t.send('POST', '/connect/zoominfo', { body: { secret: { clientSecret: KEY }, values } })).json() as { connection: string };
+    const tokens = () => t.calls.filter(call => call.url.endsWith('/oauth/v1/token')).length;
+    const before = tokens();
+    const search = { data: { type: 'CompanySearch', attributes: {} } };
+    const call = async () => { await (await t.app.open(zoominfo, connection, ALICE))?.companies.search(search)[Symbol.asyncIterator]().next(); };
+    for (let time = 0; time < 3; time += 1) await call();
+    expect(tokens() - before).toBe(1);
+    // A reconnect of the same account: its secret replaced, its version moved.
+    const vault = createVault({ tenantKeys: t.store.tenantKeys, keys: t.source });
+    const { version = 0 } = await t.store.connections.read(connection) ?? {};
+    expect(await t.store.connections.replace(connection, await vault.seal(ALICE.tenantId, connection, { clientSecret: KEY }), version)).toBe(true);
+    await call();
+    expect(tokens() - before).toBe(2);
+    expect(await t.app.open(zoominfo, connection, BOB)).toBeNull();
+  });
+
   test('disconnect answers false for another owner, reading and sending nothing', async () => {
     const t = setup([linear], fakeProvider(linear, { key: KEY, client: CLIENT }));
     const connection = await t.keepGrant(ALICE, { accessToken: KEY, refreshToken: 'kit-refresh', expiresAt: null });
