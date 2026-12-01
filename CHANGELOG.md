@@ -7,9 +7,10 @@ Nothing here is released yet.
 - New: `unit: 'httpDate'` for a reset header and a webhook timestamp, read as `Retry-After` is. GoCardless waits for
   its stated reset.
 - New: a base whose path ends in `/` keeps it for a GraphQL call (Saleor's `/graphql/`). Saleor connects.
-- Breaking: an app's own `baseUrl` ending in `/` keeps that `/` on a call with no path (every GraphQL call, a raw
-  `json('')`): `https://test.example/graphql/` is now sent to as written, where its `/` was dropped; pass it without the
-  `/` for the old address. One ending in `//` is `base_host_refused`.
+- Breaking: a base ending in `/` keeps that `/` on a call with no path (every GraphQL call, a raw `json('')`, an
+  operation, identify or revoke with an empty path), whether it is the entry's, a named base or an app's own `baseUrl`:
+  `https://test.example/graphql/` is now sent to as written, where its `/` was dropped; pass an app's own without the `/`
+  for the old address. Any base whose path ends in `//` is `base_host_refused`, before the token is read.
 - Breaking: a cursor walk whose answer names its next page with an object, a list or `true` fails
   (`invalid_response`); it ended quietly after that page. A next value of `0` ends the walk, and beside a truthy
   `more` fails it (`cursor_missing`); it was sent as `0`.
@@ -24,8 +25,13 @@ Nothing here is released yet.
   retried once. Its reads are now also retried once after a 408, 429, 500, 502, 503 or 504, or a network failure.
 - Klaviyo verifies its system webhook (`Klaviyo-Signature`, over the body then the HTTP-date `Klaviyo-Timestamp`);
   each event's `external_id` is read with `eventIds()`.
-- Fixed: the Google and Microsoft calendar modules keep an event whose meeting link the URL parser refuses, with no
-  provider read from it (`provider: 'unknown'`); such a link failed the whole events page.
+- Fixed: the Google and Microsoft calendar modules keep an event whose meeting link the URL parser refuses; in a process
+  that had already parsed many URLs, such a link failed the whole events page. Its `provider` is then read from the event
+  alone (Google's `google_meet` for a `hangoutLink` or a Meet conference, else its conference solution's name lowercased;
+  Microsoft's `teams` for `teamsForBusiness`, else its `onlineMeetingProvider`), and is `unknown` only when the event
+  names none.
+- Fixed: a walk's next link the URL parser refuses is `invalid_response` (`next_link_foreign`); in a long-running
+  process the released version could throw a raw `TypeError` that named the link.
 - New entries: 18 providers, each with the operations of its category's template the engine can say (what waits is
   in the waiting list): sales (smartlead, snovio, woodpecker), crm (streak), mail (mailgun, sparkpost), calendar
   (cronofy, oncehub), meetings (gong, grain, jiminny, tldv), support (drift, gladly, kustomer, userlike), docs

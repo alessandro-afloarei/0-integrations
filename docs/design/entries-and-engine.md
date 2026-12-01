@@ -223,11 +223,11 @@ placeholder in its host needs no `http.host`. Jira's is the first: `baseUrl:
   after the one check below that every URL the library sends to passes; on a typed, chosen or named host it must keep the
   filled base's origin (else `base_host_refused`, before the token is read); on a fixed base it is the app's own
   explicit choice of origin.
-- A call with no path (a GraphQL call) is sent to the base as written, its one trailing `/` kept; a call with a path is
-  joined to the base with one `/`, so a path never makes `//`. An entry's base may end in one `/` only where every call
-  with no path is GraphQL (the table test refuses a base ending in `//`, and one ending in `/` beside a REST call with no
-  path; an app's own base ending in `//` is `base_host_refused`, before the token is read). A named base (`Call.base`)
-  is read without its trailing `/`, as before.
+- A call with no path (a GraphQL call) is sent to its base as written, its one trailing `/` kept, on every base (the
+  entry's, a named one of `Call.base`, an app's own) and whatever makes the call (an operation, identify, a revoke); a
+  call with a path is joined to the base with one `/`, so a path never makes `//`. An entry's base may end in one `/`
+  only where every call with no path is GraphQL (the table test refuses a base ending in `//`, and one ending in `/`
+  beside a REST call with no path); any base whose path ends in `//` is `base_host_refused`, before the token is read.
 - The value is the connection's plain value or saved value, read from the `values` the app passes; none (or a blank
   one) is `template_missing`. Only `startConnect` and `finishConnect` apply a field's `default` (and return it in
   `values`): a client, a refresh and a revoke never do, so they need the connection's `values`. A value in the host
@@ -842,9 +842,9 @@ a shape's `send` writes: the walk sends it.
   (`cursor_missing`). Without `more`, a blank cursor stops. A repeated cursor is `invalid_response`. A next value
   that is an object, a list or `true` is `invalid_response`, the page holding it refused whole (its records are not
   yielded). Absent, `null`, `''`, `false`, `0`, a negative or fractional number, or a number past the safe integers
-  ends the walk, as each marks an end on some provider's page. A string, or a positive safe integer, is the next value,
-  sent as its text (a number as its digits) in the query and in a JSON body alike (Vercel's `pagination.next`). With
-  `more`, the order stays: a falsy `more` ends the walk first; a truthy one with no next value is `cursor_missing`.
+  ends the walk, since a provider may mark its end with any of them. A string, or a positive safe integer, is the next
+  value, sent as its text (a number as its digits) in the query and in a JSON body alike (Vercel's `pagination.next`).
+  With `more`, the order stays: a falsy `more` ends the walk first; a truthy one with no next value is `cursor_missing`.
 - `page`: sends nothing on the first request, then 2, 3 and so on (with `zeroBased`, 1, 2 and so on), in `send`'s
   place; a page number in the body is a number. With `first: 1`, the first request sends 1, then 2, 3, in `send`'s
   place, for a provider whose list is unpaged without it. It stops on a falsy `more` when one is declared, and on a page
@@ -955,16 +955,18 @@ repeated-cursor guard.
 ### `webhook`
 
 ```ts
-type Checked = { unit?: 'epochMs' | 'iso8601' | 'httpDate'; toleranceSeconds?: number; unchecked?: never };
+type Checked = { unit?: 'epochMs' | 'iso8601'; toleranceSeconds?: number; unchecked?: never };
+/** A header's HTTP-date, read as `Retry-After` is: never a body time or a piece of a list. */
+type Dated = { unit: 'httpDate'; toleranceSeconds?: number; unchecked?: never };
 /** Signed as received and read as epoch digits, its age never compared. */
 type Unchecked = { unchecked: true; unit?: never; toleranceSeconds?: never };
 /** Read from the signed body after the signature matches; never `unchecked`. */
 type BodyTime = { path: Path; header?: never; part?: never } & Checked;
-type Timestamp = { header: string } & Checked | BodyTime;
+type Timestamp = { header: string } & (Checked | Dated) | BodyTime;
 type Webhook = (
   | { kind: 'hmac'; header: string; signed?: Template; prefix?: string; encoding?: 'base64'; hash?: 'sha1';
       secret?: 'base64' | 'hex'; part?: string; between?: ',' | ' ' | ';';
-      timestamp?: ({ header: string } | { part: string }) & (Checked | Unchecked) | BodyTime }
+      timestamp?: { header: string } & (Checked | Unchecked | Dated) | { part: string } & (Checked | Unchecked) | BodyTime }
   | { kind: 'ed25519'; header: string; signed?: Template; timestamp?: Timestamp }
   | { kind: 'token'; header: string }
   | { kind: 'standard' }
