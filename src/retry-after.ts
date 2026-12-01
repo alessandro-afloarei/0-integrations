@@ -4,8 +4,9 @@ function delay(value: number | undefined): number | null {
   return Math.min(Math.ceil(value), Number.MAX_SAFE_INTEGER);
 }
 
-/** Normalize only HTTP-date's three wire formats; Date.parse alone also accepts values such as "-1". */
-function httpDate(value: string, nowMs: number): number | null {
+/** An HTTP-date (RFC 9110: IMF-fixdate or either obsolete form, its weekday checked) as epoch milliseconds, else null;
+ * `nowMs` places an RFC 850 two-digit year within 50 years ahead. Date.parse alone also accepts values such as "-1". */
+export function httpDate(value: string, nowMs: number): number | null {
   let canonical = value;
   if (/^(?:Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday), \d{2}-[A-Z][a-z]{2}-\d{2} \d{2}:\d{2}:\d{2} GMT$/u.test(value)) {
     canonical = value.replace(/^([A-Z][a-z]+), (\d{2})-([A-Z][a-z]{2})-(\d{2}) (.+)$/u,

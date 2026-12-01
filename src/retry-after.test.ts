@@ -5,6 +5,7 @@ import { breakcold } from './catalogue/breakcold.js';
 import { hubspot } from './catalogue/hubspot.js';
 import { slack } from './catalogue/slack.js';
 import { createClient } from './http.js';
+import { httpDate } from './retry-after.js';
 import { revokeGrant } from './oauth.js';
 import { firefliesClient } from './fireflies/fireflies.js';
 import { hubspotClient } from './hubspot/hubspot.js';
@@ -160,4 +161,14 @@ describe('Slack retry hints', () => {
       .rejects.toMatchObject({ code: 'request_failed', status: 200, detail: 'ratelimited', retryAfterMs: 2000 });
     expect(fake.calls).toHaveLength(1);
   });
+});
+
+test('httpDate reads the three HTTP-date forms, its weekday checked; anything else is none', () => {
+  const now = Date.parse('2026-11-30T12:00:00Z');
+  const at = Date.parse('2018-05-03T16:00:00Z');
+  expect(['Thu, 03 May 2018 16:00:00 GMT', 'Thursday, 03-May-18 16:00:00 GMT', 'Thu May  3 16:00:00 2018'].map(value => httpDate(value, now))).toEqual([at, at, at]);
+  // A two-digit year more than 50 years ahead is the century before.
+  expect(httpDate('Wednesday, 03-May-78 16:00:00 GMT', now)).toBe(Date.parse('1978-05-03T16:00:00Z'));
+  for (const value of ['Fri, 03 May 2018 16:00:00 GMT', 'Thu, 30 Feb 2018 16:00:00 GMT', 'Thu, 03 may 2018 16:00:00 GMT', 'Thu, 03 May 2018 16:00:00 GMT ',
+    'Thu, 03 May 2018 16:00:00 UTC', '2018-05-03T16:00:00Z', '1525363200', '']) expect(httpDate(value, now), value).toBeNull();
 });

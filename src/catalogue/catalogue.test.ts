@@ -12,7 +12,7 @@ import { callBase, credentialOf, filledBase } from '../http.js';
 import { refreshGrant, revokeGrant } from '../oauth.js';
 import { retryPolicy } from '../http-response.js';
 import { BAD_KEY, catalogueEntries, catalogueRecordings, GOOD_KEY, recordedSignIn, replayProblem, signIn } from '../kit.test-support.js';
-import { appKeyPlaced, argumentShape, bytesPlaced, callbackDerived, multipartPlaced, callbackNames, callbackRefused, clashing, declaredUrls, ENGINE_PARAMS, EXCHANGE_PARAMS, exchangeName, headPlaced, hostPart, hostSplit, isLiteral, isRead, jsonPlaced, optionalIn, optionalRecords, keepsPath, namedHosts, oauthUrls, pagedParam, pagedRecords, pagingPlaced, placed, placeholders, shapeAt } from '../rules.js';
+import { appKeyPlaced, argumentShape, bytesPlaced, callbackDerived, multipartPlaced, callbackNames, callbackRefused, clashing, declaredUrls, ENGINE_PARAMS, EXCHANGE_PARAMS, exchangeName, headPlaced, hostPart, hostSplit, isLiteral, isRead, jsonPlaced, firstPagePlaced, optionalIn, optionalRecords, keepsPath, namedHosts, oauthUrls, pagedParam, pagedRecords, pagingPlaced, placed, placeholders, shapeAt } from '../rules.js';
 import { fakeDelivery, fakeFetch, fakeProvider, kitValues } from '../testing.js';
 import { tierOf } from '../tier.js';
 import { challengeAnswer, verifyWebhook } from '../webhooks.js';
@@ -42,9 +42,11 @@ const condition = <T extends Selects>(schema: z.ZodType<T>) =>
   schema.refine(selectsOne, 'a condition compares one header or one path, and a header only to a string');
 const when = condition(whenObject);
 /** A wait an answer states: one header, or several (the longest present counts), or one body path. */
+const WAIT_UNIT = "a wait's `unit` is 's', 'ms', 'epochSeconds', 'epochMs' or 'iso8601', or on a header 'httpDate'";
 const wait = z.strictObject({ header: z.union([headerName, z.array(headerName).min(1)]).optional(), path: z.string().optional(),
-  unit: z.enum(['s', 'ms', 'epochSeconds', 'epochMs', 'iso8601'], { error: "a wait's `unit` is 's', 'ms', 'epochSeconds', 'epochMs' or 'iso8601'" }) })
-  .refine(item => (item.header === undefined) !== (item.path === undefined), 'a `wait` reads one `header` (or a list of headers) or one `path`');
+  unit: z.enum(['s', 'ms', 'epochSeconds', 'epochMs', 'iso8601', 'httpDate'], { error: WAIT_UNIT }) })
+  .refine(item => (item.header === undefined) !== (item.path === undefined), 'a `wait` reads one `header` (or a list of headers) or one `path`')
+  .refine(item => item.unit !== 'httpDate' || item.path === undefined, WAIT_UNIT);
 /** A credential header's own text: what the transport carries in a header (no code unit past U+00FF), no control character. */
 const SEND_VALUE = 'a header `value` holds no control character and nothing past U+00FF: the transport carries neither';
 const send = z.union([z.strictObject({ header: headerName, value: template.regex(/^[^\p{Cc}\u{100}-\u{10FFFF}]*$/u, SEND_VALUE).optional() }), z.strictObject({ basic: z.tuple([template, template]) }),
@@ -78,16 +80,18 @@ const CATEGORIES: Record<Category, true> = { tasks: true, docs: true, chat: true
 const operationParts = { docs: https.optional(), kind: z.enum(['read', 'write', 'delete']).optional(),
   params: z.record(z.string(), z.strictObject({ in: z.enum(['path', 'query', 'body', 'form', 'variables', 'header']), type: shape,
     required: z.literal(true).optional(), nullable: z.literal(true).optional(), enum: z.array(z.string()).min(2, ONE_VALUE_ENUM).optional(),
-    description: z.string().optional(), segments: z.literal(true).optional() }))
+    description: z.string().optional(), segments: z.literal(true).optional(), firstPage: z.literal(true).optional() }))
     .refine(params => Object.entries(params).every(([name, param]) => param.in !== 'header' || headerName.safeParse(name).success), headerMessage)
     .optional(),
   result: shape.optional(), records: z.string().optional(), paging: z.string().optional(), notFound: z.literal('null').optional(), noContent: z.literal('null').optional(),
   anyOf: z.array(z.array(z.string())).optional(), json: z.literal(true).optional(), base: z.string().optional(), multipart: z.literal(true).optional() };
 const toleranceSeconds = z.number().int().positive().optional();
 /** A refinement, not an enum, so a union of the two timestamp forms names this message rather than its own. */
-const unit = z.string().refine(value => ['epochMs', 'iso8601'].includes(value),
-  "a webhook timestamp's `unit` is 'epochMs' or 'iso8601', or left out (epoch seconds)").optional();
-const timestamp = z.strictObject({ header: headerName, unit, toleranceSeconds });
+const STAMP_UNIT = "a webhook timestamp's `unit` is 'epochMs' or 'iso8601', or on a header 'httpDate', or left out (epoch seconds)";
+const unit = z.string().refine(value => ['epochMs', 'iso8601'].includes(value), STAMP_UNIT).optional();
+/** A header's timestamp may also be an HTTP-date; a piece's (split on `,`) and a body's never. */
+const timestamp = z.strictObject({ header: headerName, unit: z.string().refine(value => ['epochMs', 'iso8601', 'httpDate'].includes(value), STAMP_UNIT).optional(),
+  toleranceSeconds });
 /** A piece's name in a `name=value,…` header: what splits the pieces never sits in it. */
 const partName = z.string().regex(/^[^\s,=]+$/u, 'a `part` names one `name=value` piece: give it a name with no `,`, `=` or space');
 /** A refinement, as `unit` is, so the union of the two timestamp forms names this message. */
@@ -126,7 +130,12 @@ const total = z.strictObject({ pages: countPath.optional(), entries: countPath.o
   .refine(item => (item.pages === undefined) !== (item.entries === undefined), 'a `total` counts `pages` or `entries`: give one of them');
 /** A next link's directory: a whole one (`/me/`), so `/meetings` is not under `/me`. */
 const pathPrefix = z.string().regex(/^\/(?:.*\/)?$/u, '`pathPrefix` is a whole directory: start and end it with `/` (`/me/`)').optional();
+/** Whether an operation declares a `firstPage` parameter. */
+const firstPaged = (op: { params?: Readonly<Record<string, { firstPage?: true }>> }) => Object.values(op.params ?? {}).some(param => param.firstPage);
 const PAGING_PLACED = 'a GraphQL operation paged only on a shape whose `send` is `variables`, and a path operation never on one';
+const FIRST_PAGE_PAGED = 'a `firstPage` parameter only on a paged operation: an unpaged call has no later page to leave it out of';
+const FIRST_PAGE_PLACE = 'a `firstPage` parameter in `query` or `body` only, never named in its path\'s own query: a later page leaves it out of those';
+const FIRST_PAGE_SEND = 'no `firstPage` parameter on a `linkHeader` or `nextUrl` walk: the next link carries the query itself';
 const ONE_OF_EACH = 'at most one sign-in of each kind in `auth`: an app picks one by its kind';
 const DELIVERY_SIGNED = 'no header `deliveryId` on a signed webhook (`hmac`, `ed25519`): its signature does not cover a header, so a replay renames it; read the id from the body';
 const TIMEOUT_MAX = '`http.timeoutMs` is at most 2,147,483,647: the longest wait a timer holds';
@@ -407,6 +416,8 @@ const ANY_HOST = "`http.host: '*'` only on a base whose whole host is one placeh
 const OAUTH_READS = 'every plain field read by an `oauth2` sign-in (in its URLs, the base, a header, or `connection.*`): its connect asks the person for each';
 const OAUTH_PLAIN_URLS = 'an `oauth2` URL that names only plain fields (no secret, and no saved value: none exists before the exchange); a refresh URL may name the host the token answer names, and an authorize URL `{clientId}`';
 const HOST_SPLIT = 'the base, `http.bases`, the OAuth 2 URLs and a token request\'s URL on one host when any of them is typed (`hostSplit`), unless one plain field fills every typed host under the domain `http.host` names (never `*`) and no token a host that is not typed issues reaches a typed one: on a typed host a credential goes only to that host';
+const BASE_SLASHES = 'no base ends in `//`: a call with no path keeps one trailing `/` at most';
+const BASE_SLASH_GRAPHQL = 'a base ending in `/` only where every call with no path is GraphQL: a REST call there would move to the `/`';
 const WELL_FORMED_URLS = 'every URL a well-formed template (`hostPart`): `https://`, then letters, digits, `.`, `-` and `{name}`s with an optional literal port, then `/` or the end, and a path no dot segment changes (`keepsPath`: a `..` would climb out of a typed host\'s prefix)';
 const LITERAL_PORT = "no literal port in a declared URL (`https://api.k.test:8443`), and a whole host's `default` a bare name (`gitlab.com`, no port and no path prefix): a provider's own cloud is reached on 443, and a server's own port and prefix are the person's to type in its host";
 const HEADER_NAMES = "`http.headers` placeholders that name a plain field, a `save` key, `{clientId}` or `{appKey}` (never a secret field or `{token}`: a header's value is no credential, and an error may echo it; the app's own key is kept from every error)";
@@ -449,6 +460,10 @@ const ECOMMERCE_NEVER = "no `ecommerce` result key, at any depth, whose words na
 const runnable = {
   // The host the URL parser reads is then the host part every other rule reads.
   [WELL_FORMED_URLS]: (entry: Entry) => declaredUrls(entry).every(url => hostPart(url) !== undefined && keepsPath(url)),
+  [BASE_SLASHES]: (entry: Entry) => ![entry.http.baseUrl, ...Object.values(entry.http.bases ?? {})].some(url => url.endsWith('//')),
+  [BASE_SLASH_GRAPHQL]: (entry: Entry) => !entry.http.baseUrl.endsWith('/') || [...operations(entry), entry.identify?.request,
+    entry.revoke !== undefined && 'request' in entry.revoke ? entry.revoke.request : undefined]
+    .every(call => { const { graphql, path } = (call ?? { graphql: 'none' }) as { graphql?: string; path?: string }; return Boolean(graphql) || Boolean(path); }),
   [LITERAL_PORT]: (entry: Entry) => declaredUrls(entry).every(url => !/:\d+$/u.test(hostPart(url) ?? '') && (entry.fields ?? [])
     .every(field => field.default === undefined || hostPart(url) !== `https://{${field.name}}` || /^[A-Za-z0-9.-]+$/u.test(field.default))),
   [TODO_RULE]: (entry: Entry) => !stringsIn(entry).some(text => text.includes('TODO')),
@@ -802,6 +817,11 @@ const runnable = {
     const shape = op.paging === undefined ? undefined : entry.paging?.[op.paging];
     return shape === undefined || pagingPlaced(op, shape);
   }),
+  // A later page leaves a first-page parameter out: it needs a later page, a place it can be left out of, and a next value
+  // the walk writes (a next link carries its own query).
+  [FIRST_PAGE_PAGED]: (entry: Entry) => operations(entry).every(op => op.paging !== undefined || !firstPaged(op)),
+  [FIRST_PAGE_PLACE]: (entry: Entry) => operations(entry).every(op => Object.entries(op.params ?? {}).every(([name, param]) => !param.firstPage || (['query', 'body'].includes(param.in) && !('path' in op && new URL(`https://a.test${op.path}`).searchParams.has(name))))),
+  [FIRST_PAGE_SEND]: (entry: Entry) => operations(entry).every(op => !firstPaged(op) || op.paging === undefined || firstPagePlaced(entry, op, { in: 'query', type: 'string', firstPage: true })),
   // The walk sets that parameter itself on every page after the first.
   "no `operations[].params` entry in the place its paging shape's `send` writes (the walk sends it), and no `form` one beside a `send.body`": (entry: Entry) => operations(entry).every(op => {
     const shape = op.paging === undefined ? undefined : entry.paging?.[op.paging];
@@ -1479,6 +1499,23 @@ test.each<[Rule, Entry]>([
     defineProvider({ ...key, auth: [{ kind: 'key' }], fields: [secret], paging: { list: { kind: 'cursor', next: 'next', send: { body: 'pagination.cursor' } } },
       operations: { 'items.list': { docs: 'https://k.test/docs/items', method: 'POST', kind: 'read', path: '/items', paging: 'list',
         params: { pagination: { in: 'body', type: { 'cursor?': 'string', 'page_size?': 'integer' } } } } } })],
+  [FIRST_PAGE_PAGED, defineProvider({ ...key, auth: [{ kind: 'key' }], fields: [secret],
+    operations: { 'items.list': { docs: 'https://k.test/docs/items', path: '/items', params: { q: { in: 'query', type: 'string', firstPage: true } } } } })],
+  ...(['header', 'form'] as const).map((place): [Rule, Entry] => [FIRST_PAGE_PLACE, defineProvider({ ...key,
+    auth: [{ kind: 'key' }], fields: [secret], paging: { list: { kind: 'cursor', next: 'next', send: { query: 'after' } } },
+    operations: { 'items.list': { docs: 'https://k.test/docs/items', method: 'POST', kind: 'read', path: '/items', paging: 'list',
+      params: { q: { in: place, type: 'string', firstPage: true } } } } })]),
+  ...['/items?filter=default', '/items?sort=current?&filter=default'].map((path): [Rule, Entry] => [FIRST_PAGE_PLACE, defineProvider({ ...key, auth: [{ kind: 'key' }], fields: [secret],
+    paging: { list: { kind: 'cursor', next: 'next', send: { query: 'after' } } },
+    operations: { 'items.list': { docs: 'https://k.test/docs/items', path, paging: 'list', params: { filter: { in: 'query', type: 'string', firstPage: true } } } } })]),
+  [FIRST_PAGE_PLACE, defineProvider({ ...key, auth: [{ kind: 'key' }], fields: [secret], paging: { list: { kind: 'cursor', next: 'next', send: { query: 'after' } } },
+    operations: { 'items.get': { docs: 'https://k.test/docs/items', path: '/items/{q}', paging: 'list', params: { q: { in: 'path', type: 'string', required: true, firstPage: true } } } } })],
+  [FIRST_PAGE_PLACE, defineProvider({ ...key, auth: [{ kind: 'key' }], fields: [secret], paging: { list: { kind: 'cursor', next: 'next', send: { variables: 'after' } } },
+    operations: { 'items.list': { docs: 'https://k.test/docs/items', graphql: 'query T($q: String) { t(q: $q) { id } }', paging: 'list',
+      params: { q: { in: 'variables', type: 'string', firstPage: true } } } } })],
+  ...([{ kind: 'linkHeader' }, { kind: 'nextUrl', next: 'next' }] as const).map((shape): [Rule, Entry] => [FIRST_PAGE_SEND, defineProvider({ ...key,
+    auth: [{ kind: 'key' }], fields: [secret], paging: { list: shape },
+    operations: { 'items.list': { docs: 'https://k.test/docs/items', path: '/items', paging: 'list', params: { q: { in: 'query', type: 'string', firstPage: true } } } } })]),
   ...([[{ kind: 'cursor', next: 'next', send: { query: 'after' } }, { graphql: 'query T($after: String) { t(after: $after) { id } }' }],
     [{ kind: 'nextUrl', next: 'next' }, { graphql: 'query T { t { id } }' }],
     [{ kind: 'cursor', next: 'next', send: { variables: 'after' } }, { method: 'POST', path: '/items' }]] as const)
@@ -1496,6 +1533,11 @@ test.each<[Rule, Entry]>([
   ...(['https:///{region}/api', 'https://{region}@k.test', 'HTTPS://api.k.test', 'https://{region}/../api', 'https://{region}/a/./api', 'https://{region}/%2e%2e/api'] as const).map((baseUrl): [Rule, Entry] => [WELL_FORMED_URLS,
     defineProvider({ ...key, auth: [{ kind: 'key' }], fields: [secret, { name: 'region', title: 'Region' }], http: { baseUrl, host: '*' } })]),
   [WELL_FORMED_URLS, defineProvider({ ...oauth2, scopes: { default: [] }, auth: [{ ...oauth2.auth[0], tokenUrl: 'https:///k.test/token' }] })],
+  ...([{ baseUrl: 'https://k.test/graphql//' }, { baseUrl: 'https://k.test/graphql', bases: { admin: 'https://admin.k.test//' } }] as const)
+    .map((http): [Rule, Entry] => [BASE_SLASHES, defineProvider({ ...key, auth: [{ kind: 'key' }], fields: [secret], http })]),
+  ...([{ operations: { 'items.list': { docs: 'https://k.test/docs/items', path: '' } } }, { identify: { request: {}, id: 'id' } },
+    { scopes: { default: [] }, revoke: { request: { method: 'POST' } } }] as const).map((part): [Rule, Entry] => [BASE_SLASH_GRAPHQL,
+    defineProvider({ ...key, auth: [{ kind: 'key' }], fields: [secret], http: { baseUrl: 'https://k.test/graphql/' }, ...part })]),
   ...(['https://api.k.test:8443/v1', 'https://api.k.test:443'] as const).map((baseUrl): [Rule, Entry] => [LITERAL_PORT,
     defineProvider({ ...key, auth: [{ kind: 'key' }], fields: [secret], http: { baseUrl } })]),
   [LITERAL_PORT, defineProvider({ ...oauth2, scopes: { default: [] }, auth: [{ ...oauth2.auth[0], tokenUrl: 'https://k.test:8443/token' }] })],
@@ -2254,10 +2296,12 @@ test.each<[string, Record<string, unknown>]>([
   ['hmac', { header: 'x-signature', signed: '{timestamp}{body}', timestamp: { header: 'x-t', unit: 'ms' } }],
   ['hmac', { header: 'stripe-signature', signed: '{timestamp}.{body}', part: 'v1', timestamp: { part: 't', unit: 'epochSeconds' } }],
   ['ed25519', { header: 'x-signature-ed25519', signed: '{timestamp}{body}', timestamp: { header: 'x-t', unit: 'iso' } }],
+  ['hmac', { header: 'x-signature', signed: '{timestamp}.{body}', part: 'v1', timestamp: { part: 't', unit: 'httpDate' } }],
+  ['hmac', { header: 'x-signature', timestamp: { path: 'sent_at', unit: 'httpDate' } }],
 ])('a `%s` webhook timestamp in a unit the engine does not read (%j) fails the schema, with what to fix', (kind, parts) => {
   const bad = { ...key, auth: [{ kind: 'key' }], fields: [secret], webhook: { kind, ...parts } };
   expect(entrySchema.safeParse(bad).error?.issues.map(issue => issue.message))
-    .toEqual(["a webhook timestamp's `unit` is 'epochMs' or 'iso8601', or left out (epoch seconds)"]);
+    .toEqual([STAMP_UNIT]);
 });
 
 test.each<[string, Record<string, unknown>, string]>([
@@ -2362,7 +2406,8 @@ test.each<[string, Record<string, unknown>, string]>([
     'Unrecognized key: "resetAt"'],
   ['a wait with both a header and a path', { retry: { wait: { header: 'x-reset', path: 'wait', unit: 's' } } },
     'a `wait` reads one `header` (or a list of headers) or one `path`'],
-  ['a wait in minutes', { retry: { wait: { header: 'x-reset', unit: 'min' } } }, "a wait's `unit` is 's', 'ms', 'epochSeconds', 'epochMs' or 'iso8601'"],
+  ['a wait in minutes', { retry: { wait: { header: 'x-reset', unit: 'min' } } }, WAIT_UNIT],
+  ['an HTTP-date wait read from the body', { retry: { wait: { path: 'reset', unit: 'httpDate' } } }, WAIT_UNIT],
   ['an empty `retry.unless`', { retry: { unless: [] } }, RETRY_UNLESS],
   ['an empty `retry.unless` condition', { retry: { unless: [{ status: 429, path: 'policyName', equals: 'DAILY' }, {}] } }, RETRY_UNLESS],
   ['a `retry.unless` condition on two values', { retry: { unless: [{ header: 'x-retry', path: 'retry', equals: 'false' }] } },

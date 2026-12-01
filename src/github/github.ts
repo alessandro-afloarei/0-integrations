@@ -56,7 +56,8 @@ const issueSchema = z.object({
 function nextPage(link: string | null): string | null {
   const next = link === null ? undefined : /<([^>]+)>;\s*rel="next"/u.exec(link)?.[1];
   if (next === undefined) return null;
-  const page = URL.canParse(next) ? new URL(next).searchParams.get('page') : null;
+  let page: string | null = null; // one parse: hot, `URL.canParse` can pass what `new URL` then throws
+  try { page = new URL(next).searchParams.get('page'); } catch { /* no URL, no page */ }
   if (page === null || !PAGE.test(page)) throw new ProviderHttpError('invalid_response', null, 'cursor_missing');
   return page;
 }

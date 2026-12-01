@@ -229,7 +229,7 @@ export function fakeProvider<const E extends Entry>(entry: E, data: { key: strin
     service: sigv4.service, secret: key };
   /** A signed entry's request as the provider checks it, before anything else: refused 403 unless signed right. */
   const unsigned = async (request: Request) => signing !== undefined && !signedRight(signing, request, new Uint8Array(await request.clone().arrayBuffer()));
-  const base = (url?: string) => target(new URL(filledBase(entry, values, url).replace(/\/+$/u, '')));
+  const base = (url?: string) => target(new URL(filledBase(entry, values, url)));
   /** An `xml` entry's answer written as XML (an error as `<Error><Code>`), as its provider writes one. */
   const written = async (response: Response) => (entry.http.xml === true && response.headers.get('content-type')?.startsWith('application/json') === true
     ? xmlAnswer(await response.json(), response) : response);
@@ -255,12 +255,13 @@ export function fakeProvider<const E extends Entry>(entry: E, data: { key: strin
    * specificity; an API route answers 401 to a request without the credential. */
   const route = (method: string, at: string, path: string, answer: (call: FakeCall, sent: Request) => unknown, open = false, operation = false,
     wide: readonly string[] = []): [number[], Route] => {
-    // Compared as `target` reads a URL: `/` on a bare origin is the origin; any other `/` is the path's own.
-    const template = (path.split('?')[0] ?? '').replace(/^\/$/u, at === new URL(at).origin ? '' : '/');
+    // Compared as `target` reads a URL: `/` on a bare origin is the origin; any other `/` is the path's own. A base
+    // ending in `/` keeps it for a call with no path, as the engine sends one, and never makes `//` before a path.
+    const template = (path === '' && at.endsWith('/') ? '/' : path.split('?')[0] ?? '').replace(/^\/$/u, at === new URL(at).origin ? '' : '/');
     const names = placeholders(template);
     // A `segments` value's parts, each `/` sent as itself, never encoded.
     const segment = '(?:(?!%2[fF])[^/])+';
-    const pattern = new RegExp(`^${escaped(at)}${template.split(/\{[^{}]+\}/u).map(literal)
+    const pattern = new RegExp(`^${escaped(at.replace(/\/$/u, ''))}${template.split(/\{[^{}]+\}/u).map(literal)
       .reduce((joined, part, index) => `${joined}(${wide.includes(names[index - 1] ?? '') ? `${segment}(?:/${segment})*` : '[^/]+'})${part}`)}$`, 'u');
     // An answer to a HEAD carries no body, whatever it is, and is never converted: its status and headers as answered.
     return [specificity(template), { method, url: url => pattern.test(target(url)), respond: async request => headless(request, await (async () => {
@@ -308,6 +309,9 @@ export function fakeProvider<const E extends Entry>(entry: E, data: { key: strin
     if (shape === undefined) return sample(op.result ?? {}, 1);
     const send = 'send' in shape ? shape.send : undefined;
     const sent = send === undefined ? undefined : 'query' in send ? call.query[send.query] : readPath(call.body, 'body' in send ? send.body : `variables.${send.variables}`);
+    // A first-page parameter beside a next value (the shape's `first` is none) is refused, as its provider refuses one.
+    if (sent !== undefined && textOf(sent) !== String(shape.first) && Object.entries(op.params ?? {})
+      .some(([name, param]) => param.firstPage && Object.hasOwn(Object(param.in === 'query' ? call.query : call.body) as object, name))) return Response.json({ error: 'invalid_request' }, { status: 400 });
     const next = new URL(call.url);
     const quiet = op.noContent !== undefined;
     const listed = shape.kind === 'page' || shape.kind === 'offset' || shape.kind === 'last';
@@ -697,7 +701,8 @@ export function fakeDelivery(webhook: Webhook, input: { url: string; body?: unkn
     headers.set(`${set}-timestamp`, seconds);
     headers.set(`${set}-signature`, `v1,${createHmac('sha256', KIT_SECRET).update(`kit-delivery.${seconds}.${raw}`).digest('base64')}`);
   } else {
-    const timestamp = stamp === undefined ? '' : stamp.unit === 'epochMs' ? String(at) : stamp.unit === 'iso8601' ? new Date(at).toISOString() : seconds;
+    const timestamp = stamp === undefined ? '' : stamp.unit === 'epochMs' ? String(at) : stamp.unit === 'iso8601' ? new Date(at).toISOString()
+      : stamp.unit === 'httpDate' ? new Date(at).toUTCString() : seconds;
     if (stamp !== undefined && 'header' in stamp) headers.set(stamp.header, timestamp);
     const parts = new Map([['{body}', raw], ['{timestamp}', timestamp], ['{method}', method], ['{url}', url.href]]);
     const content = (webhook.signed ?? '{body}').split(/(\{body\}|\{timestamp\}|\{method\}|\{url\})/u).map(piece => parts.get(piece) ?? piece).join('');

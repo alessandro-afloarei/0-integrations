@@ -1560,3 +1560,33 @@ test("hostile: an app's own checked timestamp with a part of the request on each
   // The request on one side stands.
   expect(counted(checked('{timestamp}.{url}.{body}'), signedAs('1111111111.https://app.test/webhook.a=1', { 'x-t': '1111111111' }, 'a=1'))).toEqual(verifiedOnce);
 });
+
+/** Klaviyo's shape: the hex HMAC of the body followed by its HTTP-date timestamp, checked within the default 300 s. */
+const dated: Webhook = { kind: 'hmac', header: 'x-sig', signed: '{body}{timestamp}', timestamp: { header: 'x-ts', unit: 'httpDate' } };
+const datedRequest = (timestamp: string, rawBody: Uint8Array = body, signedText = `${Buffer.from(rawBody).toString('utf8')}${timestamp}`) =>
+  request({ 'x-ts': timestamp, 'x-sig': createHmac('sha256', secret).update(signedText).digest('hex') }, rawBody);
+
+test('an HTTP-date timestamp is checked against the tolerance as an iso8601 one is: now verifies, six minutes old does not, the obsolete forms read', () => {
+  const at = (offsetSeconds: number) => new Date((now + offsetSeconds) * 1000).toUTCString();
+  expect([at(0), at(-299), at(-360), at(360)].map(value => verifyWebhook(dated, datedRequest(value), secret))).toEqual([true, true, false, false]);
+  const asctime = new Date(now * 1000).toUTCString().replace(/^(\w{3}), (\d{2}) (\w{3}) (\d{4}) (\S+) GMT$/u, (_all, day: string, date: string, month: string, year: string, time: string) =>
+    `${day} ${month} ${date.replace(/^0/u, ' ')} ${time} ${year}`);
+  expect(verifyWebhook(dated, datedRequest(asctime), secret)).toBe(true);
+});
+
+test('hostile: an HTTP-date timestamp with a wrong weekday, an impossible date or a lowercase month is false, though signed', () => {
+  const fresh = new Date(now * 1000).toUTCString();
+  const weekday = fresh.replace(/^\w{3}/u, fresh.startsWith('Mon') ? 'Tue' : 'Mon');
+  for (const value of [weekday, fresh.replace(/^\w{3}, \d{2} \w{3}/u, 'Sat, 31 Nov'), fresh.replace(/ ([A-Z])([a-z]{2}) /u, (_all, first: string, rest: string) => ` ${first.toLowerCase()}${rest} `)]) {
+    expect(verifyWebhook(dated, datedRequest(value), secret), value).toBe(false);
+  }
+});
+
+test('hostile: on `{body}{timestamp}`, a byte moved from the body into the timestamp, or from the timestamp into the body, leaves no HTTP-date: false', () => {
+  const fresh = new Date(now * 1000).toUTCString();
+  const whole = `${body.toString('utf8')}${fresh}`;
+  // The same signed bytes split at another place: the HMAC matches, the timestamp is no HTTP-date.
+  for (const split of [body.length - 1, body.length + 1]) {
+    expect(verifyWebhook(dated, datedRequest(whole.slice(split), Buffer.from(whole.slice(0, split)), whole), secret), String(split)).toBe(false);
+  }
+});

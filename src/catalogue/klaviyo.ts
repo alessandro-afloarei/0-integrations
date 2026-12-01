@@ -3,7 +3,7 @@ import { defineProvider } from '../catalogue.js';
 /** Klaviyo: OAuth 2 with PKCE (an app made at klaviyo.com/manage-apps, installed by its link without a listing), or a
  * private key for your own account. Pinned to revision 2026-10-15: https://developers.klaviyo.com/en/reference; a 429
  * waits `Retry-After`: https://developers.klaviyo.com/en/docs/rate_limits_and_error_handling. Lists are the audience.
- * No call sends a campaign; webhooks are not declared. */
+ * No call sends a campaign. */
 const profile = { 'id?': 'string', attributes: { 'email?': 'string', 'phone_number?': 'string', 'external_id?': 'string',
   'first_name?': 'string', 'last_name?': 'string', 'created?': 'string', 'updated?': 'string' } } as const;
 const written = { 'email?': 'string', 'phone_number?': 'string', 'external_id?': 'string', 'first_name?': 'string',
@@ -33,6 +33,13 @@ export const klaviyo = defineProvider({
   errors: { detail: 'errors.0.code' },
   identify: { request: { path: '/accounts' }, id: 'data.0.id', name: 'data.0.attributes.contact_information.organization_name' },
   paging: { next: { kind: 'nextUrl', next: 'links.next' } },
+  // System webhooks, which "only Advanced KDP customers and Klaviyo app partners can access and manage"; the secret is
+  // the webhook's own secret key, set when it is made. The hex HMAC-SHA256 of the raw body followed by
+  // `Klaviyo-Timestamp`, an HTTP-date; no page states a window. A delivery holds up to 1,000 events, each deduped on
+  // its `external_id`. The page also asks an app to check `meta.klaviyo_webhook_id` against `Klaviyo-Webhook-Id`:
+  // https://developers.klaviyo.com/en/docs/working_with_system_webhooks
+  webhook: { kind: 'hmac', header: 'klaviyo-signature', signed: '{body}{timestamp}',
+    timestamp: { header: 'klaviyo-timestamp', unit: 'httpDate' }, deliveryId: { body: ['external_id'], each: 'data' } },
   operations: {
     'profiles.list': { docs: `${ref}/get_profiles`, path: '/profiles', paging: 'next', records: 'data',
       params: { filter: { in: 'query', type: 'string',

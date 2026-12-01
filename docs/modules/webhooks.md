@@ -33,8 +33,9 @@ default) and a signature header over 8 KiB are
 `false`. `{timestamp}` is signed exactly when a timestamp is declared, and `{body}` is always signed: the catalogue's
 table test refuses an entry that breaks either, and `verifyWebhook` is `false` for an app's own declaration whose
 `signed` lacks `{body}`, or lacks `{timestamp}` beside a declared timestamp. A timestamp is epoch seconds unless its
-`unit` says `epochMs` (whole milliseconds) or `iso8601` (an instant with its zone, as Zendesk's
-`2021-03-25T05:09:27Z`, read as a `Wait` reads one); a value in another unit, a date alone or an instant with no zone
+`unit` says `epochMs` (whole milliseconds), `iso8601` (an instant with its zone, as Zendesk's
+`2021-03-25T05:09:27Z`, read as a `Wait` reads one) or, on a header, `httpDate` (`Thu, 04 Jan 2024 18:05:25 GMT`, read as
+`Retry-After` reads one); a value in another unit, a date alone or an instant with no zone
 is `false`, and so are epoch digits that begin with `0` (other than `0` itself) or run past 15; the header's text as
 sent is what is signed. Zendesk states no window, so the five minutes apply.
 Where a page signs a timestamp and asks no check of it (Qonto's and Dixa's `t`), the entry declares

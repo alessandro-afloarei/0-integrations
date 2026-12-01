@@ -994,6 +994,27 @@ describe('what a step sends is what it read once, and checked, before a secret',
     expect({ ...reads, requests: http.calls.length }).toEqual({ token: 0, requests: 0 });
   });
 
+  it("hostile: a GraphQL call on an app's own base ending in `//` is base_host_refused: zero token reads and zero requests", async () => {
+    const http = fakeFetch([{ url: /./u, respond: () => Response.json({}) }]);
+    const { reads, token } = counting();
+    const graphql = defineProvider({ id: 'graphed', name: 'Graphed', auth: [{ kind: 'key' }], http: { baseUrl: 'https://api.graphed.test/graphql/' },
+      operations: { 'products.list': { graphql: 'query { products { id } }' } } });
+    await expect(client(graphql, { token, baseUrl: 'https://api.graphed.test/graphql//', fetch: http.fetch }).products.list())
+      .rejects.toThrow(new TypeError('base_host_refused: graphed'));
+    expect({ ...reads, requests: http.calls.length }).toEqual({ token: 0, requests: 0 });
+  });
+
+  it('hostile: an operation whose `firstPage` parameter is unpaged, or in its path, is param_first_unplaced when its client is built: zero token reads and zero requests', () => {
+    const http = fakeFetch([{ url: /./u, respond: () => Response.json({}) }]);
+    const { reads, token } = counting();
+    for (const operations of [{ 'items.list': { path: '/items', params: { q: { in: 'query', type: 'string', firstPage: true } } } },
+      { 'items.list': { path: '/items/{q}', paging: 'cursor', params: { q: { in: 'path', type: 'string', firstPage: true } } } }] as const) {
+      expect(() => client(defineProvider({ ...keyed, operations }), { token, values: { region: 'eu' }, fetch: http.fetch }))
+        .toThrow(new TypeError('param_first_unplaced: items.list q'));
+    }
+    expect({ ...reads, requests: http.calls.length }).toEqual({ token: 0, requests: 0 });
+  });
+
   it("a walk sends its JSON body's first serialization, a number no double holds included: on a call, on both pages of a walk with a query cursor and beside a body cursor, one token read and five requests", async () => {
     let page = 0;
     const http = fakeFetch([{ url: /\/list/u, respond: () => Response.json({ next: page++ % 2 === 0 ? 'c2' : null }) }, { url: /./u, respond: () => Response.json({}) }]);
@@ -1425,6 +1446,18 @@ describe('verifyWebhook reads its declaration once, before the secret keys the s
       id: deliveryId(challenged, request) };
     expect({ outcome, secrets: w.verdict().secrets, requests: w.verdict().requests })
       .toEqual({ outcome: { verified: false, answer: null, id: null }, secrets: [], requests: 0 });
+  });
+
+  it('hostile: an HTTP-date timestamp with a wrong weekday, an impossible date or six minutes old is false before the HMAC is compared: zero secret reads and zero requests', () => {
+    const dated = { kind: 'hmac', header: 'x-signature', signed: '{body}{timestamp}', timestamp: { header: 'x-ts', unit: 'httpDate' } } as const;
+    const fresh = new Date().toUTCString();
+    for (const timestamp of [fresh.replace(/^\w{3}/u, fresh.startsWith('Mon') ? 'Tue' : 'Mon'), fresh.replace(/^\w{3}, \d{2} \w{3}/u, 'Sat, 31 Nov'),
+      new Date(Date.now() - 360_000).toUTCString()]) {
+      const w = watcher([]);
+      const request = { method: 'POST', url: 'https://app.test/hook', headers: new Headers({ 'x-ts': timestamp, 'x-signature': 'a'.repeat(64) }), rawBody: new Uint8Array([123, 125]) };
+      expect({ verified: verifyWebhook(dated, request, keyOf(w, 'secret')), ...w.verdict() }, timestamp)
+        .toEqual({ verified: false, twice: [], late: [], secrets: [], requests: 0 });
+    }
   });
 
   it('hostile: a declaration whose getters answer `path` and `unit` differently on a second read is decided by the first: true, one read of each, one secret read and zero requests', async () => {

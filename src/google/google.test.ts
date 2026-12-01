@@ -73,6 +73,17 @@ test('a blank nextPageToken ends the mail and the events', async () => {
   expect(await reader(fake.fetch).events('primary', { start: '2026-11-01T00:00:00Z', end: '2026-11-02T00:00:00Z' })).toMatchObject({ cursor: null });
 });
 
+test('a meeting link the URL parser refuses, read once URL.canParse runs hot, is kept with no provider read from it', async () => {
+  // Hot, Node 22's `URL.canParse` may accept a one-byte string the parser then refuses with an error whose `input` is it.
+  for (let n = 0; n < 200_000; n++) { URL.canParse(`https://warm.test/${String(n)}`); URL.canParse(`/${String(n)}`, 'https://warm.test/'); }
+  const uri = Buffer.from('https://秘密.zoom.us/j/1', 'utf8').toString('latin1');
+  const event = { id: 'e1', created: '2026-11-01T08:00:00.000Z', updated: '2026-11-02T08:00:00.000Z', organizer: { email: 'rui@northstar.test' }, start: { dateTime: '2026-11-09T15:00:00Z' },
+    end: { dateTime: '2026-11-09T15:30:00Z' }, conferenceData: { entryPoints: [{ entryPointType: 'video', uri }] } };
+  const fetchImpl = answering({ [`${CALENDAR}/calendars/lee%40lumen.test/events`]: [() => Response.json({ items: [event] })] });
+  const page = await reader(fetchImpl.fetch).events('lee@lumen.test', { start: '2026-11-01T00:00:00Z', end: '2026-12-01T00:00:00Z' });
+  expect(page.items[0]?.conference).toEqual({ provider: 'unknown', url: uri });
+});
+
 test("reads Google's quota refusal as a rate limit, and a revoked grant as rejected", async () => {
   const quota = () => Response.json({ error: { code: 403, status: 'PERMISSION_DENIED', errors: [{ reason: 'userRateLimitExceeded' }] } }, { status: 403 });
   await expect(reader(answering({ [`${GMAIL}/users/me/profile`]: [quota] }).fetch).identify())

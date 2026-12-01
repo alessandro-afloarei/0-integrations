@@ -223,6 +223,11 @@ placeholder in its host needs no `http.host`. Jira's is the first: `baseUrl:
   after the one check below that every URL the library sends to passes; on a typed, chosen or named host it must keep the
   filled base's origin (else `base_host_refused`, before the token is read); on a fixed base it is the app's own
   explicit choice of origin.
+- A call with no path (a GraphQL call) is sent to its base as written, its one trailing `/` kept, on every base (the
+  entry's, a named one of `Call.base`, an app's own) and whatever makes the call (an operation, identify, a revoke); a
+  call with a path is joined to the base with one `/`, so a path never makes `//`. An entry's base may end in one `/`
+  only where every call with no path is GraphQL (the table test refuses a base ending in `//`, and one ending in `/`
+  beside a REST call with no path); any base whose path ends in `//` is `base_host_refused`, before the token is read.
 - The value is the connection's plain value or saved value, read from the `values` the app passes; none (or a blank
   one) is `template_missing`. Only `startConnect` and `finishConnect` apply a field's `default` (and return it in
   `values`): a client, a refresh and a revoke never do, so they need the connection's `values`. A value in the host
@@ -759,8 +764,8 @@ the same lookup, where `{id}` is the id already found: `'Portal {id}'`.
 ### `http.retry`, `http.rateLimit` and `errors`
 
 ```ts
-type Wait = ({ header: string | readonly string[] } | { path: Path })
-  & { unit: 's' | 'ms' | 'epochSeconds' | 'epochMs' | 'iso8601' };
+type WaitUnit = 's' | 'ms' | 'epochSeconds' | 'epochMs' | 'iso8601';
+type Wait = { header: string | readonly string[]; unit: WaitUnit | 'httpDate' } | { path: Path; unit: WaitUnit };
 type Retry = { limit?: number; maxWaitMs?: number; defaultWaitMs?: number; onlyStated?: true; wait?: Wait;
   unless?: readonly When[] };
 type RateLimit = { when: readonly (When & { wait?: Wait })[]; defaultWaitMs?: number };
@@ -803,6 +808,9 @@ So a failed 2xx can be a revoked grant, match a rule or be a rate limit before i
   minutes 00 to 59; Teamleader's `2021-06-15T10:51:23.035+0100`), a fraction rounded up to a whole millisecond, by its
   own pattern, never `Date.parse`'s wider grammar; a time the calendar lacks (30 February) is none. Anything else states
   no wait. One reader serves the retry and the error.
+- `unit: 'httpDate'` reads an HTTP-date (RFC 9110: IMF-fixdate or either obsolete form, its weekday checked) as an
+  instant, as `Retry-After` is read: the wait is until that instant, none if it is past. It stands on a header wait only
+  (the types and the table refuse it on a body path): GoCardless's `ratelimit-reset`.
 - An answer's **stated wait** is a positive `Retry-After`, else `retry.wait`: a wait declared as a header counts only on
   a 429 (or an answer step 3 decides), since a reset header rides on every answer; one declared as a body path counts on
   any answer that holds it, for the retry on every retried status. A declared wait that is not positive (an instant
@@ -857,9 +865,12 @@ The engine owns the stop rules, and entries hold no stop expressions. An operati
 a shape's `send` writes: the walk sends it.
 
 - `cursor`: with `more`, stop when it is falsy; a truthy `more` with a blank cursor is `invalid_response`
-  (`cursor_missing`). Without `more`, a blank cursor stops. A repeated cursor is `invalid_response`. A cursor is a
-  non-empty string, or a non-negative safe integer sent as a string of its digits, in the query and in a JSON body alike
-  (Vercel's `pagination.next`), as `errors.detail` reads a code; any other value is blank.
+  (`cursor_missing`). Without `more`, a blank cursor stops. A repeated cursor is `invalid_response`. A next value
+  that is an object, a list or `true` is `invalid_response`, the page holding it refused whole (its records are not
+  yielded). Absent, `null`, `''`, `false`, `0`, a negative or fractional number, or a number past the safe integers
+  ends the walk, since a provider may mark its end with any of them. A string, or a positive safe integer, is the next
+  value, sent as its text (a number as its digits) in the query and in a JSON body alike (Vercel's `pagination.next`).
+  With `more`, the order stays: a falsy `more` ends the walk first; a truthy one with no next value is `cursor_missing`.
 - `page`: sends nothing on the first request, then 2, 3 and so on (with `zeroBased`, 1, 2 and so on), in `send`'s
   place; a page number in the body is a number. With `first: 1`, the first request sends 1, then 2, 3, in `send`'s
   place, for a provider whose list is unpaged without it. It stops on a falsy `more` when one is declared, and on a page
@@ -947,6 +958,20 @@ a shape's `send` writes: the walk sends it.
   `cursor_repeated`, through the one `paginate` guard.
 - An operation's `noContent` ends its walk on an empty 204, on any page and on every shape (`operations`). A raw
   `paginate` never reads `noContent`: only an operation's walk does.
+- `firstPage: true` on a paged operation's `query` or `body` parameter: the walk sends it on its first request only;
+  every later request leaves it out and carries the walk's next value (BILL's 'do not set any `filters` and `sort`
+  parameters', Anrok's 'cursor and filter cannot both be provided'). Declare it only where the page refuses the
+  parameter beside the next value, or tells the caller not to send it there, and cite that sentence. Every other
+  parameter is sent on every page (`limit`, `max`).
+- The later request is the first request with those names taken out of its query and its JSON body's top level, never
+  built again from the arguments: an `anyOf` set is checked once, on the call. A first request that is the last (a 204,
+  a page with no next value) is the whole walk.
+- `firstPage` stands only on a `query` or `body` parameter of an operation paged on a shape that writes its next value:
+  never on an unpaged operation, in `path`, `header`, `form` or `variables`, or on a `linkHeader` or `nextUrl` walk, whose
+  link carries its own query (the table test refuses one, and `client()` refuses an app's own with
+  `param_first_unplaced: <id> <name>` when it is built, before the client id, the app's key and the token are
+  read). A body parameter named a body cursor's first segment is `param_paged` when it is `firstPage`: dropping it
+  would drop the cursor's holder.
 
 A module keeps its own public cursor and builds its own requests, and reads its next cursor through its entry's shape,
 so its stop rules are the engine's. A module whose cursor is not a provider's cursor (a page number, a restart point,
@@ -957,15 +982,17 @@ repeated-cursor guard.
 
 ```ts
 type Checked = { unit?: 'epochMs' | 'iso8601'; toleranceSeconds?: number; unchecked?: never };
+/** A header's HTTP-date, read as `Retry-After` is: never a body time or a piece of a list. */
+type Dated = { unit: 'httpDate'; toleranceSeconds?: number; unchecked?: never };
 /** Signed as received and read as epoch digits, its age never compared. */
 type Unchecked = { unchecked: true; unit?: never; toleranceSeconds?: never };
 /** Read from the signed body after the signature matches; never `unchecked`. */
 type BodyTime = { path: Path; header?: never; part?: never } & Checked;
-type Timestamp = { header: string } & Checked | BodyTime;
+type Timestamp = { header: string } & (Checked | Dated) | BodyTime;
 type Webhook = (
   | { kind: 'hmac'; header: string; signed?: Template; prefix?: string; encoding?: 'base64'; hash?: 'sha1';
       secret?: 'base64' | 'hex'; part?: string; between?: ',' | ' ' | ';';
-      timestamp?: ({ header: string } | { part: string }) & (Checked | Unchecked) | BodyTime }
+      timestamp?: { header: string } & (Checked | Unchecked | Dated) | { part: string } & (Checked | Unchecked) | BodyTime }
   | { kind: 'ed25519'; header: string; signed?: Template; timestamp?: Timestamp }
   | { kind: 'token'; header: string }
   | { kind: 'standard' }
@@ -1010,7 +1037,9 @@ is null when the list is missing or is no list. `deliveryId` is null for such a 
 3. A timestamp is plain epoch seconds by default; `unit: 'epochMs'` reads whole epoch milliseconds (either written as
    `0` or at most 15 digits with no leading zero: any other text is `false`), and
    `unit: 'iso8601'` an ISO 8601 instant with its zone, read as a `Wait` reads one (a fraction, `Z` or an offset; a date
-   alone, no zone or a time the calendar lacks is none). Each is checked within `toleranceSeconds` (300 by default) of
+   alone, no zone or a time the calendar lacks is none). A webhook timestamp of unit `'httpDate'` is checked against the
+   tolerance as an `iso8601` one is; it is a header's, never a body's (the table refuses it on a `part` or a `path`).
+   Each is checked within `toleranceSeconds` (300 by default) of
    now, unless it is `unchecked`. The header's text, as received, is what is signed. Seconds are compared in whole
    seconds. `timestamp: { part }` reads the timestamp from the first piece of that name in the same header;
    `{timestamp}` in `signed` is that value. `timestamp.part` needs `part`, and `{timestamp}` is in `signed` exactly when
@@ -1094,8 +1123,9 @@ that keys nothing (one that does not decode exactly, a key of only zero bytes, o
 `false`. The table test also refuses a `challenge.when` with a `status` or `detail`, a body `echo` whose `when` reads no
 body `path`, an `echo` path holding a `.`, an empty query name, a query or header `echo` without `text`, a header `echo`
 that is no lowercase token or that names the webhook's signature or timestamp header, a timestamp `unit` other than
-`epochMs` and `iso8601`, and a header `deliveryId` on an `hmac` or `ed25519` webhook (its signature does not cover a
-header, so a replay renames it) (a body `echo` without a `when` does not compile).
+`epochMs` and `iso8601` (and `httpDate` on a header's timestamp), and a header `deliveryId` on an `hmac` or `ed25519`
+webhook (its signature does not cover a header, so a replay renames it) (a body `echo` without a `when` does not
+compile).
 
 Left as code in a module, not data: Twilio (sorted form parameters), HubSpot v3 (URI decoding), PayPal (a certificate
 chain), SendGrid (ECDSA DER), Microsoft Graph rich notifications and Jira app tokens (JWT). Not declared until a
@@ -1111,7 +1141,7 @@ type Operation = ({ method?: Method; path: Template } | { graphql: string }) & {
   paging?: string; notFound?: 'null'; anyOf?: readonly (readonly Path[])[]; json?: true; base?: string; multipart?: true;
   noContent?: 'null' };
 type Param = { in: 'path' | 'query' | 'body' | 'form' | 'variables' | 'header'; type: Shape; required?: true;
-  nullable?: true; enum?: readonly string[]; description?: string; segments?: true };
+  nullable?: true; enum?: readonly string[]; description?: string; segments?: true; firstPage?: true };
 type Shape = 'string' | 'integer' | 'number' | 'boolean' | 'unknown' | 'bytes' | (string & {}) | boolean
   | readonly [Shape] | { readonly [key: string]: Shape };
 ```
@@ -1278,6 +1308,7 @@ type Shape = 'string' | 'integer' | 'number' | 'boolean' | 'unknown' | 'bytes' |
 - `segments: true` on a `path` parameter fills its placeholder with the value split on `/`, each part encoded, joined by
   `/`; an empty part, `.` or `..` is `param_invalid: <name>` before anything is sent. Only a path value is split and
   encoded: every other argument (a body, a form, a query or a header value) is placed as given.
+- `firstPage: true` on a paged `query` or `body` parameter sends it on a walk's first request only (`paging`).
 - A path's `{name}` must be a declared `path` parameter, and a shape constant is written `as const` (widened, its
   `string` or `boolean` is no type name or literal); the compiler refuses the entry otherwise.
 - An operation id's first dot-separated segment is never `json`, `request` or `paginate` (compared for equality, so

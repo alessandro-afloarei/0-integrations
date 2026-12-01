@@ -131,7 +131,8 @@ export function pagingPlaced(op: Operation, shape: Paging): boolean {
 /** The parameter an operation declares in the place its paging shape's `send` writes, if any: the walk sends that value
  * itself, and a caller's would start the walk there and be overwritten after the first page. A body cursor beside a form
  * parameter is named too: from the second page its JSON would replace the form. So is a body parameter named a body
- * path's first segment whose type declares the rest (with or without `?`), or is no object: the walk writes inside it. */
+ * path's first segment whose type declares the rest (with or without `?`), is no object, or is `firstPage`: the walk
+ * writes inside it. */
 export function pagedParam(op: Operation, shape: Paging): string | undefined {
   const sent = 'send' in shape ? shape.send : undefined;
   // A literal query in the path (`/items?offset=2`) would start the walk there too.
@@ -140,11 +141,16 @@ export function pagedParam(op: Operation, shape: Paging): string | undefined {
     if (Object.values(op.params ?? {}).some(param => param.in === 'form')) return sent.body;
     const [head = ''] = sent.body.split('.');
     const holder = op.params?.[head]; // an inherited `constructor` is no parameter: its `in` is undefined
-    if (holder?.in === 'body' && (argumentShape(op, sent.body) !== undefined || typeof holder.type !== 'object' || Array.isArray(holder.type))) return head;
+    if (holder?.in === 'body' && (holder.firstPage || argumentShape(op, sent.body) !== undefined || typeof holder.type !== 'object' || Array.isArray(holder.type))) return head;
   }
   return sent === undefined ? undefined
     : Object.entries(op.params ?? {}).find(([name, param]) => param.in in sent && sent[param.in as keyof typeof sent] === name)?.[0];
 }
+
+/** Whether a `firstPage` parameter has a place: a `query` or `body` one of an operation paged on a shape that writes its
+ * next value (`send`), so a later page leaves it out and carries that value. */
+export const firstPagePlaced = (entry: Entry, op: Operation, param: Param) => param.firstPage === undefined
+  || (['query', 'body'].includes(param.in) && op.paging !== undefined && 'send' in (entry.paging?.[op.paging] ?? {}));
 
 /** The first operation id a client cannot hold: one with an empty segment, a dotted prefix of another (`pages` beside
  * `pages.markdown`), one whose first segment is the client's own call, or `then`, which would make the client a thenable.
