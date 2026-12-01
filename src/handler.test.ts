@@ -1,16 +1,18 @@
-import { randomBytes, randomUUID } from 'node:crypto';
+import { createHmac, randomBytes, randomUUID } from 'node:crypto';
 import { describe, expect, test, vi } from 'vitest';
 import { signInWith, type Entry } from './catalogue.js';
+import { fastspring } from './catalogue/fastspring.js';
 import { github } from './catalogue/github.js';
 import { gitlab } from './catalogue/gitlab.js';
 import { linear } from './catalogue/linear.js';
 import { shipbob } from './catalogue/shipbob.js';
+import { slack } from './catalogue/slack.js';
 import { zoominfo } from './catalogue/zoominfo.js';
 import type { Keys } from './credentials.js';
 import { ProviderHttpError, SecretUnavailable } from './errors.js';
-import { errorResponse, integrations, type IntegrationsConfig, type Owner } from './handler.js';
+import { errorResponse, integrations, type Delivery, type IntegrationsConfig, type Owner } from './handler.js';
 import type { Grant } from './oauth.js';
-import { fakeFetch, fakeProvider, kitValues, memoryKeys, memoryStore, respondFrom, type RecordedCall, type Route } from './testing.js';
+import { fakeDelivery, fakeFetch, fakeProvider, kitValues, memoryKeys, memoryStore, respondFrom, type RecordedCall, type Route } from './testing.js';
 import { createVault, keySource, type NewConnection, type Sealed } from './vault.js';
 
 const BASE = 'https://app.example.test/api/integrations';
@@ -504,6 +506,118 @@ describe('the OAuth 2 start and callback', () => {
     const again = await begin(other);
     vi.spyOn(other.store.connections, 'insert').mockRejectedValue(new Error('store down'));
     await expect(other.send('GET', again.back, { origin: null, cookie: again.cookie })).rejects.toThrow('store down');
+  });
+});
+
+describe('the webhook route', () => {
+  /** A handler taking the entries' webhooks (a secret for each unless `secrets` says), recording each delivery and key. */
+  function hooks(entries: readonly Entry[], onDelivery?: (delivery: Delivery) => Promise<void>, secrets?: Record<string, string>) {
+    const memory = memoryKeys();
+    const added: [string, string, number][] = [];
+    const taken: string[] = [];
+    const keys: Keys = { add: (key, value, ttl) => { added.push([key, value, ttl]); return memory.add(key, value, ttl); },
+      take: (key, value) => { taken.push(key); return memory.take(key, value); } };
+    const deliveries: Delivery[] = [];
+    const t = setup(entries, [], { keys, oauth: Object.fromEntries(entries.map(({ id }) => [id, { client: CLIENT }])), webhooks: {
+      secrets: secrets ?? Object.fromEntries(entries.flatMap(({ id, webhook }) => (webhook ? [[id, fakeDelivery(webhook, { url: BASE }).secret]] : []))),
+      onDelivery: onDelivery ?? (delivery => { deliveries.push(delivery); return Promise.resolve(); }) } });
+    /** The handler's answer, checked for `no-store`. */
+    const deliver = async (request: Request) => {
+      const answer = await t.app.handler(request);
+      expect(answer.headers.get('cache-control')).toBe('no-store');
+      return answer;
+    };
+    return { ...t, added, taken, deliveries, deliver };
+  }
+  const signedFor = (secret: string) => (body: string) => new Request(`${BASE}/webhooks/fastspring`,
+    { method: 'POST', headers: { 'x-fs-signature': createHmac('sha256', secret).update(body).digest('base64') }, body });
+
+  test('a signed delivery reaches the app once, its raw bytes and its URL on the base, never the request\'s host; replayed, it is not', async () => {
+    const t = hooks([shipbob]);
+    const { request } = fakeDelivery(shipbob.webhook, { url: `${BASE}/webhooks/shipbob`, body: { kit: true } });
+    const bytes = new Uint8Array(await request.clone().arrayBuffer());
+    const elsewhere = new Request('https://evil.test/api/integrations/webhooks/shipbob?kit=1', { method: 'POST', headers: request.headers, body: bytes });
+    const first = await t.deliver(elsewhere);
+    expect([first.status, await first.text()]).toEqual([200, '']);
+    const [delivery] = t.deliveries;
+    expect([delivery?.entry.id, delivery?.request.url, delivery?.request.method, delivery?.events, Buffer.from(delivery?.request.rawBody ?? []).equals(bytes)])
+      .toEqual(['shipbob', `${BASE}/webhooks/shipbob?kit=1`, 'POST', [{ id: 'kit-delivery', duplicate: false }], true]);
+    const again = await t.deliver(request);
+    expect([again.status, await again.text(), t.deliveries.length]).toEqual([200, '', 1]);
+    expect(t.added.map(([key, value, ttl]) => [/^webhook:shipbob:[\w-]{43}$/u.test(key), value, ttl])).toEqual([[true, '', 604_800], [true, '', 604_800]]);
+    expect(t.calls.length).toBe(0);
+  });
+
+  test('a tampered delivery is 401 with no body, keeping nothing and calling nothing; signed right afterwards it is delivered', async () => {
+    const t = hooks([shipbob]);
+    const { request } = fakeDelivery(shipbob.webhook, { url: `${BASE}/webhooks/shipbob`, body: { kit: true } });
+    const bytes = new Uint8Array(await request.clone().arrayBuffer());
+    const refused = await t.deliver(new Request(request.url, { method: 'POST', headers: request.headers, body: bytes.map((byte, at) => (at === 1 ? byte ^ 1 : byte)) }));
+    expect([refused.status, await refused.text(), t.added.length, t.deliveries.length]).toEqual([401, '', 0, 0]);
+    expect([(await t.deliver(request)).status, t.deliveries.length]).toEqual([200, 1]);
+  });
+
+  test('a delivery that declares no id reaches the app each time, keeping nothing', async () => {
+    const t = hooks([linear]);
+    for (let time = 0; time < 2; time += 1) expect((await t.deliver(fakeDelivery(linear.webhook, { url: `${BASE}/webhooks/linear` }).request)).status).toBe(200);
+    expect([t.deliveries.map(delivery => delivery.events), t.added.length]).toEqual([[[{ id: null, duplicate: false }], [{ id: null, duplicate: false }]], 0]);
+  });
+
+  test('a delivery of many events is deduped event by event; an event with no id never is; all duplicates call nothing', async () => {
+    const t = hooks([fastspring]);
+    const signed = signedFor(fakeDelivery(fastspring.webhook, { url: BASE }).secret);
+    const three = JSON.stringify({ events: [{ id: 'e-1' }, { id: 12 }, {}] });
+    for (const body of [three, three, JSON.stringify({ events: [{ id: 'e-1' }, { id: 12 }] })]) expect((await t.deliver(signed(body))).status).toBe(200);
+    expect(t.deliveries.map(delivery => delivery.events)).toEqual([
+      [{ id: 'e-1', duplicate: false }, { id: '12', duplicate: false }, { id: null, duplicate: false }],
+      [{ id: 'e-1', duplicate: true }, { id: '12', duplicate: true }, { id: null, duplicate: false }]]);
+    expect(new Set(t.added.map(([key]) => key)).size).toBe(2);
+  });
+
+  test('an app that throws is 500 delivery_failed and frees only the ids that delivery kept: the retry reaches it, the next does not', async () => {
+    const seen: Delivery['events'][] = [];
+    const t = hooks([fastspring], delivery => { seen.push(delivery.events); return seen.length === 2 ? Promise.reject(new Error('app down')) : Promise.resolve(); });
+    const signed = signedFor(fakeDelivery(fastspring.webhook, { url: BASE }).secret);
+    const a = JSON.stringify({ events: [{ id: 'a' }] });
+    const both = JSON.stringify({ events: [{ id: 'a' }, { id: 'b' }] });
+    const answers = [];
+    for (const body of [a, both, both, both]) answers.push(await t.deliver(signed(body)));
+    expect(await Promise.all(answers.map(async answer => [answer.status, await answer.text()])))
+      .toEqual([[200, ''], [500, '{"error":"delivery_failed"}'], [200, ''], [200, '']]);
+    expect(seen).toEqual([[{ id: 'a', duplicate: false }], [{ id: 'a', duplicate: true }, { id: 'b', duplicate: false }],
+      [{ id: 'a', duplicate: true }, { id: 'b', duplicate: false }]]);
+    expect(t.taken).toHaveLength(1);
+  });
+
+  test('a body past 1 MiB is 413, read no further than the cap, calling nothing', async () => {
+    const t = hooks([shipbob]);
+    const total = 4 * 1024 * 1024;
+    let pulled = 0;
+    const body = new ReadableStream<Uint8Array>({ pull(controller) {
+      if (pulled >= total) { controller.close(); return; }
+      pulled += 64 * 1024;
+      controller.enqueue(new Uint8Array(64 * 1024));
+    } });
+    const answer = await t.deliver(new Request(`${BASE}/webhooks/shipbob`, { method: 'POST', body, duplex: 'half' }));
+    expect([answer.status, await answer.json(), t.deliveries.length, pulled < total]).toEqual([413, { error: 'body_too_large' }, 0, true]);
+  });
+
+  test('a declared challenge is answered as the entry declares, calling nothing and keeping nothing', async () => {
+    const t = hooks([slack]);
+    const answer = await t.deliver(fakeDelivery(slack.webhook, { url: `${BASE}/webhooks/slack`, challenge: true }).request);
+    expect([answer.status, (await answer.text()).includes('kit-challenge'), t.deliveries.length, t.added.length]).toEqual([200, true, 0, 0]);
+  });
+
+  test('an entry with no webhook or no secret, an unknown id or a prototype key is 404 webhook_unknown, its body unread', async () => {
+    const t = hooks([shipbob, fastspring, zoominfo], undefined, { shipbob: fakeDelivery(shipbob.webhook, { url: BASE }).secret });
+    for (const id of ['fastspring', 'zoominfo', 'kit-unknown', '__proto__', 'constructor']) {
+      const request = new Request(`${BASE}/webhooks/${id}`, { method: 'POST', body: '{}' });
+      const answer = await t.deliver(request);
+      expect([id, answer.status, await answer.json(), request.bodyUsed]).toEqual([id, 404, { error: 'webhook_unknown' }, false]);
+    }
+    const none = setup([shipbob], [], { oauth: { shipbob: { client: CLIENT } } });
+    expect((await none.send('POST', '/webhooks/shipbob', { body: {} })).status).toBe(404);
+    expect([t.added.length, t.deliveries.length]).toEqual([0, 0]);
   });
 });
 

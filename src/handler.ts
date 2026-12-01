@@ -6,9 +6,13 @@ import { ProviderHttpError, SecretUnavailable } from './errors.js';
 import { readCappedBody } from './http-response.js';
 import { refreshGrant, revokeGrant, tokenSource, type Grant, type OAuthClient } from './oauth.js';
 import { createVault, type ConnectionStore, type KeySource, type Sealed } from './vault.js';
+import { challengeAnswer, deliveryId, eventIds, verifyWebhook, type WebhookRequest } from './webhooks.js';
 
 /** The person a request or a job acts for, as the app's own sign-in knows them. */
 export type Owner = { tenantId: string; ownerId: string };
+/** A verified delivery: the entry, the request with the bytes received, and each event's id (null when it has none) and
+ * whether an earlier delivery already brought it. */
+export type Delivery = { entry: Entry; request: WebhookRequest; events: readonly { id: string | null; duplicate: boolean }[] };
 export type IntegrationsConfig = {
   entries: readonly Entry[];
   /** Where the handler is mounted: its origin and its path, https (or http on loopback), no query, no trailing `/`. */
@@ -25,6 +29,9 @@ export type IntegrationsConfig = {
   oauth?: Readonly<Record<string, { client: OAuthClient; values?: Readonly<Record<string, string>> }>>;
   /** The app's own key a provider issued it, by entry id, for an entry that names `{appKey}`. */
   appKeys?: Readonly<Record<string, string>>;
+  /** Each entry's webhook secret by entry id (an entry without one has no webhook route), and the app's handler of a
+   * verified delivery: one that throws makes the provider send it again. */
+  webhooks?: { secrets: Readonly<Record<string, string>>; onDelivery: (delivery: Delivery) => Promise<void> };
   /** None in production: the engine's own fetch, the address guard included. */
   fetch?: typeof fetch;
 };
@@ -36,6 +43,8 @@ export type Integrations = {
 
 const MAX_BODY_BYTES = 1024 * 1024;
 const LOOPBACK = ['127.0.0.1', 'localhost', '[::1]'];
+/** How long a delivery's ids are kept: a provider's retries end well within a week. */
+const WEEK_SECONDS = 7 * 24 * 60 * 60;
 /** A connect in flight, sealed under its starter's tenant as `connect:<state>`. */
 type Pending = { provider: string; ownerId: string; codeVerifier: string | undefined; values: Record<string, string> };
 
@@ -44,6 +53,7 @@ const answer = (status: number, body?: unknown, headers: Record<string, string> 
   { status, headers: { 'cache-control': 'no-store', ...body !== undefined && { 'content-type': 'application/json' }, ...headers } });
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
 const decoded = (segment: string) => { try { return decodeURIComponent(segment); } catch { return null; } };
+const base64url = (bytes: Uint8Array) => btoa(String.fromCharCode(...bytes)).replace(/\+/gu, '-').replace(/\//gu, '_').replace(/=+$/u, '');
 /** An entry whose provider posts its callback as a form, which a `SameSite=Lax` cookie does not reach. */
 const formPost = ({ auth: [auth] }: Entry) => auth.kind === 'oauth2' && auth.authorizeParams?.response_mode === 'form_post';
 
@@ -62,7 +72,7 @@ export function errorResponse(error: unknown): Response {
 
 /** One handler an app mounts at `baseUrl`, with `open` and `disconnect` for its own code. The config is read once. */
 export function integrations(config: IntegrationsConfig): Integrations {
-  const { entries, baseUrl, store, keys, keySource, user, returnTo, onRevokeFailed, oauth: clients = {}, appKeys: givenKeys = {}, fetch } = config;
+  const { entries, baseUrl, store, keys, keySource, user, returnTo, onRevokeFailed, oauth: clients = {}, appKeys: givenKeys = {}, webhooks, fetch } = config;
   const base = URL.canParse(baseUrl) ? new URL(baseUrl) : null;
   const path = base?.pathname === '/' ? '' : base?.pathname ?? '';
   if (!base || `${base.origin}${path}` !== baseUrl || path.endsWith('/')
@@ -76,7 +86,8 @@ export function integrations(config: IntegrationsConfig): Integrations {
     + `HttpOnly; Path=/; SameSite=${formPost(entry) ? 'None' : 'Lax'}`;
   /** The one redirect URI per entry: the start, the exchange and a refresh that repeats it send this. */
   const redirectUri = (id: string) => `${baseUrl}/callback/${id}`;
-  const { oauth, appKeys } = structuredClone({ oauth: clients, appKeys: givenKeys }); // checked as kept: own values alone
+  const { oauth, appKeys, secrets } = structuredClone({ oauth: clients, appKeys: givenKeys, secrets: webhooks?.secrets ?? {} }); // checked as kept: own values alone
+  const onDelivery = webhooks?.onDelivery;
   const byId = new Map<string, Entry>();
   for (const entry of entries) {
     if (byId.has(entry.id)) throw new TypeError(`entry_duplicate: ${entry.id}`);
@@ -112,7 +123,7 @@ export function integrations(config: IntegrationsConfig): Integrations {
 
   /** An OAuth 2 start: the connect in flight sealed, kept ten minutes under a random state, the state bound to this browser. */
   async function start(owner: Owner, entry: Entry): Promise<Response> {
-    const state = btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(32)))).replace(/\+/gu, '-').replace(/\//gu, '_').replace(/=+$/u, '');
+    const state = base64url(crypto.getRandomValues(new Uint8Array(32)));
     const begun = await startConnect(entry, { clientId: clientOf(entry.id).clientId, redirectUri: redirectUri(entry.id), state,
       values: oauth[entry.id]?.values ?? {} }) as { url: string; codeVerifier?: string; values: Record<string, string> };
     const sealed = await vault.seal(owner.tenantId, `connect:${state}`,
@@ -154,6 +165,37 @@ export function integrations(config: IntegrationsConfig): Integrations {
       if (error instanceof ProviderHttpError) return land('error', error.code);
       throw error;
     }
+  }
+
+  /** A provider's delivery, verified over the bytes received before any id is read; each id is then kept a week (hashed:
+   * a key of one length, whatever the provider sends), and what is new goes to the app. */
+  async function webhook(request: Request, entry: Entry | undefined): Promise<Response> {
+    const hook = entry?.webhook;
+    const secret = entry && Object.hasOwn(secrets, entry.id) ? secrets[entry.id] : undefined;
+    if (!entry || !hook || secret === undefined || !onDelivery) return answer(404, { error: 'webhook_unknown' });
+    const rawBody = await readCappedBody(request, MAX_BODY_BYTES);
+    if (rawBody === null) return answer(413, { error: 'body_too_large' });
+    const { pathname, search } = new URL(request.url);
+    const delivery: WebhookRequest = { method: request.method, url: `${origin}${pathname}${search}`, headers: request.headers, rawBody };
+    const challenge = challengeAnswer(hook, delivery, secret);
+    if (challenge) { challenge.headers.set('cache-control', 'no-store'); return challenge; }
+    if (!verifyWebhook(hook, delivery, secret)) return answer(401);
+    const kept: string[] = [];
+    const events: { id: string | null; duplicate: boolean }[] = [];
+    for (const id of eventIds(hook, delivery) ?? [deliveryId(hook, delivery)]) {
+      const key = id === null ? null : `webhook:${entry.id}:${base64url(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(id))))}`;
+      const duplicate = key !== null && !await keys.add(key, '', WEEK_SECONDS); // an event with no id is never one
+      if (key !== null && !duplicate) kept.push(key);
+      events.push({ id, duplicate });
+    }
+    if (events.every(event => event.duplicate)) return answer(200);
+    try {
+      await onDelivery({ entry, request: delivery, events });
+    } catch {
+      await Promise.all(kept.map(key => keys.take(key))); // this delivery's own ids freed: the provider's retry is delivered
+      return answer(500, { error: 'delivery_failed' });
+    }
+    return answer(200);
   }
 
   async function connect(request: Request, owner: Owner, entry: Entry): Promise<Response> {
@@ -221,11 +263,12 @@ export function integrations(config: IntegrationsConfig): Integrations {
     const route = segments.includes(null) || rest.length > 0 ? undefined
       : method === 'GET' && id === undefined && (area === 'providers' || area === 'connections') ? area
       : method === 'POST' && area === 'connect' && id !== undefined ? 'connect'
-      : (method === 'GET' || method === 'POST') && area === 'callback' && id !== undefined ? 'callback'
+      : (method === 'GET' || method === 'POST') && (area === 'callback' || area === 'webhooks') && id !== undefined ? area
       : method === 'DELETE' && area === 'connections' && id !== undefined ? 'disconnect' : undefined;
     if (route === undefined) return answer(404, { error: 'route_unknown' });
     const entry = byId.get(id ?? '');
-    // From the provider: no Origin, and the session is the callback's to read.
+    // From the provider: no Origin and no session, which the callback reads itself.
+    if (route === 'webhooks') return webhook(request, entry);
     if (route === 'callback') return entry?.auth[0].kind === 'oauth2' ? callback(request, entry) : answer(404, { error: 'provider_unknown' });
     // A change is acted on only from the app's own page, checked before anything else is read.
     if ((route === 'connect' || route === 'disconnect') && request.headers.get('origin') !== origin) return answer(403, { error: 'origin_refused' });
