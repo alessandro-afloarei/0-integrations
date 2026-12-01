@@ -73,10 +73,10 @@ gives a confirmation's two buttons, its row's name in them; each is overridable 
 `useIntegrations(base, { words })` is the state `<Connect>` draws: `status` (`failed` only when the first read
 fails), `error` when the last read failed, `providers`, `connections`, `landed` (the landing read from the page's URL,
 which is then cleaned of the handler's parameters), and `connect` and `disconnect`, each reading the lists again once
-done; a connect that succeeds adds its connection to `connections` at once (once: a reconnect answers the same id), and
-a disconnect that succeeds takes its connection off at once, both before that read answers, and its row is done
-removing whatever list you then pass. The
-parts take it as `state`; `ConnectionList` says itself when the lists load or failed:
+done; a connect that succeeds adds a new connection to `connections` at once (a reconnect's row, or one disconnected
+while it was sent, is left as it is for that read to settle), and a disconnect that succeeds takes its connection off
+at once, both before that read answers, and its row is done removing whatever list you then pass. The parts take it as
+`state`; `ConnectionList` says itself when the lists load or failed:
 
 ```tsx
 'use client';
@@ -138,7 +138,8 @@ The markup each part draws is read without a DOM (`src/react.test.tsx`); what a 
 whose answers can be slow, refused, failed or out of order (`src/react.dom.test.tsx`). Each step runs in `act`, with no
 timer. A console error, React's `act` warnings among them, fails a test. Those tests show that a key form sends once
 however often it is pressed, its fields frozen until it answers; that a success is said in the status line, which takes
-focus, clears the secret and lists the new connection at once, even when the lists cannot then be read, and once only;
+focus, clears the secret and lists the new connection at once, even when the lists cannot then be read, and once only,
+while a reconnect leaves its row as it was and a connection disconnected meanwhile does not come back;
 that a refusal marks and focuses its field, or the message when it names none; that a failed request leaves the form
 usable; that an OAuth 2 form's submit is left to the browser, sent urlencoded (no `enctype`); that a read answering
 late changes nothing, under `StrictMode` too, where the first mount's read answers after the second's; that lists

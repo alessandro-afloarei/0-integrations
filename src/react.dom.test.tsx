@@ -293,6 +293,36 @@ describe('the lists', () => {
       expect([rowNames(), listAlert()]).toEqual([rows, null]);
     });
 
+  test('a reconnect of a listed connection whose lists cannot be read again leaves its row where it was, with the name it had', async () => {
+    await mount([acme, beta]);
+    await typeAndConnect();
+    await take('POST', '/connect/kit').answer(201, { connection: 'c1', account: { id: 'a1', name: 'Acme Renamed' } });
+    await take('GET', '/providers').answer(200, [key, oauth]);
+    await take('GET', '/connections').fail();
+    expect(rowNames()).toEqual(['Kit · Acme', 'Kit · Beta']);
+  });
+
+  test('a connect answered after its row was disconnected does not bring the row back', async () => {
+    await mount([beta]);
+    await typeAndConnect('beta', 'k-2');
+    await press(buttonNamed('Disconnect Kit · Beta'));
+    await press(buttonNamed('Disconnect Kit · Beta'));
+    await take('DELETE', '/connections/c2').answer(204);
+    await take('POST', '/connect/kit').answer(201, { connection: 'c2', account: beta.account });
+    expect(rowNames()).toEqual([]);
+  });
+
+  test('a new connection a read listed before its connect answered is listed once', async () => {
+    await mount([acme]);
+    await typeAndConnect('beta', 'k-2');
+    await press(buttonNamed('Disconnect Kit · Acme'));
+    await press(buttonNamed('Disconnect Kit · Acme'));
+    await take('DELETE', '/connections/c1').answer(204);
+    await answerLists([key, oauth], [beta]);
+    await take('POST', '/connect/kit').answer(201, { connection: 'c2', account: beta.account });
+    expect(rowNames()).toEqual(['Kit · Beta']);
+  });
+
   test('under StrictMode, the first mount’s lists, answering after the second’s with older rows, never replace them', async () => {
     await render(<StrictMode><Connect base={BASE} /></StrictMode>);
     expect(sent('GET')).toHaveLength(4);
