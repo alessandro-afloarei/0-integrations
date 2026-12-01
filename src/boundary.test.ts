@@ -1487,6 +1487,13 @@ describe('a linked download reads its link from the answer and fetches it bare, 
       .toEqual([1, [['https://api.keyed.test/media/a1/download', ['cookie', 'x-auth', 'x-region']], ['https://api.keyed.test/files/f.bin?sig=1', []]]]);
   });
 
+  it("hostile: a link written `https:` with no slashes is fetched where it reads alone, never as a path on the base's origin: one token read and two requests, the second bare", async () => {
+    const w = world({ s3_file: 'https:files.cdn.test/f.bin?sig=1' });
+    await expect((await call(w)).text()).resolves.toBe('the bytes');
+    expect([w.reads.token, w.http.calls.map(sent => [sent.url, Object.keys(sent.headers).filter(name => name !== 'accept')])])
+      .toEqual([1, [['https://api.keyed.test/media/a1/download', ['cookie', 'x-auth', 'x-region']], [LINK, []]]]);
+  });
+
   it('`link: true` reads the whole answer as the link: one token read and two requests', async () => {
     const w = world(LINK);
     const answer = await (client(whole, { token: w.token, values: { region: 'eu' }, fetch: w.http.fetch }) as unknown as { files: Linked['assets'] }).files.download({ id: 'a1' });

@@ -138,12 +138,12 @@ const RETRIED = [408, 429, 500, 502, 503, 504];
  * `redirect_refused`, and one to an address the guard blocks is refused whatever fetch sends it, since an app's own
  * cannot be seen to dial.
  */
-function redirectTarget(url: URL, method: string, status: number, read: () => string | null, download: boolean): URL | null {
+function redirectTarget(url: URL, method: string, status: number, read: () => URL | string | null, download: boolean): URL | null {
   // A Location is read only for a redirect: no other answer's header is read here, a 2xx handed over included.
   if (![301, 302, 303, 307, 308].includes(status)) return null;
   const keepsRequest = status === 307 || status === 308 || (bodiless(method) && (status === 301 || status === 302 || status === 303));
   const location = read();
-  const next = location === null ? null : parsedUrl(location, url);
+  const next = typeof location === 'string' ? parsedUrl(location, url) : location; // a link comes parsed, alone
   if (next === null) return null;
   const userinfo = next.username !== '' || next.password !== '';
   if (next.origin === url.origin && !userinfo) return keepsRequest ? next : null;
@@ -770,12 +770,12 @@ export function createClient(entry: Entry, input: HttpOptions, beforeSave = fals
       if (refused(reason)) throw reason;
       throw new ProviderHttpError('request_failed', null, 'redirect_host_answered');
     };
-    /** The link a linked download's 2xx names, the answer classified first: an absolute http or https URL, else `link_missing`. */
+    /** The link a linked download's 2xx names, the answer classified first, as written and as parsed alone: http or https, else `link_missing`. */
     const linkIn = (response: ProviderResponse, at: Path | true) => {
-      const data = responseJson(entry, response);
-      const link = at === true ? data : readPath(data, at);
-      if (typeof link !== 'string' || !/^https?:$/u.test(parsedUrl(link)?.protocol ?? '')) throw new ProviderHttpError('invalid_response', response.status, 'link_missing');
-      return link;
+      const text = at === true ? responseJson(entry, response) : readPath(responseJson(entry, response), at);
+      const url = typeof text === 'string' ? parsedUrl(text) : null;
+      if (typeof text !== 'string' || url === null || !/^https?:$/u.test(url.protocol)) throw new ProviderHttpError('invalid_response', response.status, 'link_missing');
+      return { text, url };
     };
     let url = start;
     let left = false;
@@ -788,8 +788,8 @@ export function createClient(entry: Entry, input: HttpOptions, beforeSave = fals
       const response: ProviderResponse = await (left ? foreign(sent) : send(sent, credential, prepared));
       // A linked download's 2xx at home names its link, which is then followed as a GET's 302 away from the origin is, even
       // to the origin's own address.
-      const link: string | undefined = !left && response.status >= 200 && response.status <= 299 && prepared.link !== undefined ? linkIn(sentWith(response, rendered()), prepared.link) : undefined;
-      const location = () => link ?? response.headers.get('location');
+      const link: { text: string; url: URL } | undefined = !left && response.status >= 200 && response.status <= 299 && prepared.link !== undefined ? linkIn(sentWith(response, rendered()), prepared.link) : undefined;
+      const location = () => link?.url ?? response.headers.get('location');
       const next: URL | null = hop < MAX_REDIRECTS ? redirectTarget(url, left || link !== undefined ? 'GET' : prepared.method,
         link === undefined ? response.status : 302, location, left || link !== undefined || prepared.download) : null;
       if (next === null) {
@@ -808,7 +808,7 @@ export function createClient(entry: Entry, input: HttpOptions, beforeSave = fals
       // normalised against normalised, byte for byte (encoded again, decoded, in any case, in any byte form): no hop strips it.
       if (left) {
         forms ??= [...asSent, ...signedForms()].map(form => [[form, form.trim()].filter(raw => raw !== ''), normal(form).filter(bytes => bytes.length > 0)] as const);
-        const texts = [next.href, location() ?? ''];
+        const texts = [next.href, link?.text ?? response.headers.get('location') ?? ''];
         const decoded = texts.flatMap(text => decodings(Buffer.from(text, 'latin1')).map(bytes => bytes.toString('latin1')));
         const folded = texts.flatMap(normal);
         if (forms.some(([raws, readings]) => decoded.some(text => raws.some(raw => text.includes(raw))) || folded.some(bytes => readings.some(form => bytes.includes(form))))) {
