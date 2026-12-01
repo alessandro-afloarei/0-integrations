@@ -7,9 +7,10 @@ Nothing here is released yet.
 - New: `Keys`, a store of keys that expire, each taken once, and `lockFrom(keys)` in `credentials`, the lock built on
   it: a lease under a random token, released by its own holder only, so a lease that expired mid-work never frees the
   next holder's. The same store can keep pending connects and seen webhook deliveries.
-- New: `keySource(keys)` in `vault`: the app's key-encryption keys by version (32 bytes each, base64 text or bytes)
-  as a `KeySource`, the highest version current and format 2 written. No key, a version that is not a positive
-  integer, or a key not 32 bytes is refused when it is built, the message naming the version alone.
+- New: `keySource(keys)` in `vault`: the app's key-encryption keys by version (32 bytes each, as exactly their
+  standard base64 or a `Uint8Array`, copied in and out) as a `KeySource`, the highest version current and format 2
+  written. No key, a version that is not a positive integer, or any other key is refused when it is built, the message
+  holding no key and no invalid label.
 - New: `memoryKeys()` in `testing`, `Keys` in the process's memory, its time read from `Date.now()`; an add whose
   `ttlSeconds` is not a whole number of seconds, 1 or more, rejects with `ttl_invalid`.
 - New: `checkKeys(keys)` in `testing`, the contract an app's own `Keys` keeps (add and take, expiry, adds and takes at

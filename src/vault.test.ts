@@ -177,21 +177,31 @@ test('a vault on keySource opens what it sealed under an older key after a new o
 });
 
 test('keySource refuses, when built, no key, a version that is not a positive integer and a key not 32 bytes', () => {
-  const key = Buffer.alloc(32, 9);
+  const key = Buffer.alloc(32, 0xfb);
   const secret = key.toString('base64');
   const refused: [Record<number, string | Uint8Array | undefined>, string][] = [
     [{}, 'keys_missing'],
     [{ 1: undefined }, 'keys_missing'],
-    [{ 0: key }, 'key_version_invalid: 0'],
-    [{ [-1]: key }, 'key_version_invalid: -1'],
-    [{ 1.5: key }, 'key_version_invalid: 1.5'],
-    [{ 0: undefined, 1: key }, 'key_version_invalid: 0'],
-    [{ abc: key } as Record<number, Uint8Array>, 'key_version_invalid: abc'],
+    [{ 0: key }, 'key_version_invalid'],
+    [{ [-1]: key }, 'key_version_invalid'],
+    [{ 1.5: key }, 'key_version_invalid'],
+    [{ 0: undefined, 1: key }, 'key_version_invalid'],
+    [{ sk_live_label: key } as Record<number, Uint8Array>, 'key_version_invalid'],
+    [{ '9007199254740993': key } as Record<number, Uint8Array>, 'key_version_invalid'],
     [{ 1: key.subarray(0, 31) }, 'key_invalid: 1'],
     [{ 1: Buffer.alloc(33) }, 'key_invalid: 1'],
     [{ 1: key.subarray(0, 31).toString('base64') }, 'key_invalid: 1'],
     [{ 1: key.toString('hex') }, 'key_invalid: 1'],
     [{ 1: '' }, 'key_invalid: 1'],
+    [{ 1: key.toString('base64url') }, 'key_invalid: 1'],
+    [{ 1: secret.replace(/=+$/u, '') }, 'key_invalid: 1'],
+    [{ 1: `${secret}\n` }, 'key_invalid: 1'],
+    [{ 1: `${secret.slice(0, 20)} ${secret.slice(20)}` }, 'key_invalid: 1'],
+    [{ 1: `${secret.slice(0, 20)}!${secret.slice(20)}` }, 'key_invalid: 1'],
+    [{ 1: `${secret}junk` }, 'key_invalid: 1'],
+    [{ 1: { length: 32 } as unknown as Uint8Array }, 'key_invalid: 1'],
+    [{ 1: new ArrayBuffer(32) as unknown as Uint8Array }, 'key_invalid: 1'],
+    [{ 1: Array.from({ length: 32 }, () => 1) as unknown as Uint8Array }, 'key_invalid: 1'],
   ];
   for (const [keys, code] of refused) {
     let thrown: unknown;
@@ -202,6 +212,18 @@ test('keySource refuses, when built, no key, a version that is not a positive in
     }
     expect(thrown).toBeInstanceOf(TypeError);
     expect((thrown as TypeError).message).toBe(code);
-    expect(String(thrown)).not.toContain(secret.slice(0, 8));
+    // Every own property of the error, its stack included: no key text, no version label.
+    const own = Object.getOwnPropertyNames(thrown).map(name => String((thrown as Record<string, unknown>)[name])).join('\n');
+    for (const text of [secret.slice(0, 8), 'sk_live', '9007199254740993']) expect(own).not.toContain(text);
   }
+});
+
+test('keySource copies the bytes it is given and the bytes it returns', async () => {
+  const given = new Uint8Array(32).fill(5);
+  const source = keySource({ 1: given });
+  given.fill(0);
+  const got = await source.get(1);
+  expect(Buffer.from(got)).toEqual(Buffer.alloc(32, 5));
+  got.fill(0);
+  expect(Buffer.from(await source.get(1))).toEqual(Buffer.alloc(32, 5));
 });
