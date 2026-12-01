@@ -1,10 +1,9 @@
 import { defineProvider } from '../catalogue.js';
 
-/** Rewardful (REST API v1), reads only: the API Secret as the Basic user, a blank password, and no read names the
- * account, so its sign-in checks the key on the campaigns list. Affiliates also carry `paypal_email`, `wise_email`,
- * their links' and coupon's `token` and Stripe ids; referrals their customer's name and email; commissions their
- * `sale`, which nests both; none is declared. 45 requests per 30 seconds, a 429 naming no wait.
- * Terms: https://www.rewardful.com/terms */
+/** Rewardful (REST API v1), reads only: the API Secret as the Basic user, a blank password; no read names the account,
+ * so its sign-in checks the key on the campaigns list. Affiliates also carry PayPal and Wise emails, link and coupon
+ * tokens and Stripe ids; referrals, and commissions' `sale`, their customer's name and email; none is declared. 45
+ * requests per 30 seconds; a 429 carries RateLimit header fields. Terms: https://www.rewardful.com/terms */
 const ref = 'https://developers.rewardful.com/rest-api';
 const affiliate = { id: 'string', 'first_name?': 'string', 'last_name?': 'string', 'email?': 'string',
   'state?': 'string', 'created_at?': 'string', 'updated_at?': 'string', 'campaign?': { 'id?': 'string', 'name?': 'string' } } as const;
@@ -15,7 +14,7 @@ export const rewardful = defineProvider({
   id: 'rewardful', name: 'Rewardful', docs: `${ref}/overview`,
   categories: ['marketing'],
   fields: [{ name: 'apiSecret', title: 'API Secret', secret: true,
-    help: "For your own Rewardful account: Rewardful offers no sign-in for an app that other Rewardful accounts use, its pages ask that the API Secret never be shared with third parties, and its terms ask Rewardful's prior written consent before an application that interacts with Rewardful is developed. The API Secret is on your Company Settings page. Rewardful says it grants full access to your account, and there is no narrower or read-only secret: besides reading your campaigns, affiliates (with their names, emails, PayPal and Wise emails and links), referrals (with their customers' names and emails), sales, commissions and payouts, it creates and updates campaigns, affiliates, affiliate links and affiliate coupons, makes a one-time link that signs an affiliate in to their dashboard, turns referrals into leads, creates and updates sales (which commissions are calculated on), updates commissions (marking them paid) and deletes them for good, and marks payouts and all their commissions as paid." }],
+    help: "For your own Rewardful account: Rewardful offers no sign-in for an app that other Rewardful accounts use, and its API page says not to share the API Secret with third parties. Its terms bar developing \"applications that interact with the Rewardful Platform without our prior written consent\", while its developer pages invite your own application to call this API. The API Secret is on your Company Settings page. Rewardful says it grants full access to your account, and there is no narrower or read-only secret: besides reading your campaigns, affiliates (with their names, emails, PayPal and Wise emails and links), affiliate coupons (with their codes), referrals (with their customers' names and emails), sales, commissions and payouts, it creates and updates campaigns, affiliates, affiliate links and affiliate coupons, makes a one-time link that signs an affiliate in to their dashboard, turns referrals into leads, creates and updates sales (which commissions are calculated on), updates commissions (marking them paid) and deletes them for good, and marks payouts and all their commissions as paid." }],
   auth: [{ kind: 'key', send: { basic: ['{apiSecret}', ''] } }],
   http: { baseUrl: 'https://api.getrewardful.com/v1', retry: { defaultWaitMs: 30_000 } },
   identify: { request: { path: '/campaigns' } },
