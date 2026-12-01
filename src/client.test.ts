@@ -372,9 +372,9 @@ test('walk yields each page of an operation: its records, the ids skipped and th
   for await (const page of api.walk('issues.list', { teamId: 'T', limit: 10 })) pages.push(page);
   const call = expect.stringMatching(/^[\da-f]{16}$/u) as string;
   expect(pages).toStrictEqual([
-    { records: [{ id: 'i1', title: 'One' }], skipped: ['bad-1'], next: { page: 'c2', call } },
-    { records: [{ id: 'i2', title: 'Two' }], skipped: [], next: { page: 'c3', call } },
-    { records: [{ id: 'i3', title: 'Three' }], skipped: [null], next: null }]);
+    { records: [{ id: 'i1', title: 'One' }], skipped: ['bad-1'], next: { page: 'c2', call }, done: false },
+    { records: [{ id: 'i2', title: 'Two' }], skipped: [], next: { page: 'c3', call }, done: false },
+    { records: [{ id: 'i3', title: 'Three' }], skipped: [null], next: null, done: true }]);
   // From the value stored after the first page, in a new client: the rest, from the very request the walk sent next.
   const { fake: later, api: again } = answering();
   const rest: unknown[] = [];
@@ -452,7 +452,7 @@ test.each([
   // The same call, its keys in another order (as a database may hand them back), reads on from page two.
   const rest: unknown[] = [];
   for await (const page of walk(id, reordered, stored)) rest.push(page);
-  expect(rest).toStrictEqual([{ records: [{ id: 'b' }], skipped: [], next: null }]);
+  expect(rest).toStrictEqual([{ records: [{ id: 'b' }], skipped: [], next: null, done: true }]);
 });
 
 test('a next link that echoes a query credential is stored without it, and a walk read on from it sends the key once', async () => {
@@ -461,7 +461,7 @@ test('a next link that echoes a query credential is stored without it, and a wal
   expect(stored).toMatchObject({ page: `${BASE}/teams/A/items?page=2` });
   const rest: unknown[] = [];
   for await (const page of walk('items.list', { teamId: 'A' }, stored)) rest.push(page);
-  expect(rest).toStrictEqual([{ records: [{ id: 'b' }], skipped: [], next: null }]);
+  expect(rest).toStrictEqual([{ records: [{ id: 'b' }], skipped: [], next: null, done: true }]);
   const sent = fake.calls.at(-1)?.url ?? '';
   expect([sent.split('SECRET').length - 1, new URL(sent).searchParams.getAll('api_key')]).toEqual([1, ['SECRET']]);
   // A stored link that holds a key is none a walk writes.
@@ -495,7 +495,7 @@ test('a stored value belongs to the entry and the base it read: another host of 
   // The same entry on the same host reads on.
   const rest: unknown[] = [];
   for await (const page of client(hosted, on(hosted, 'one.acme.test')).walk('notes.search', args as never, { from: stored as null })) rest.push(page);
-  expect(rest).toStrictEqual([{ records: [{ id: 'b' }], skipped: [], next: null }]);
+  expect(rest).toStrictEqual([{ records: [{ id: 'b' }], skipped: [], next: null, done: true }]);
 });
 
 /** `keyed` with a tenant header filled from a plain field, and a secret field no request reads. */
@@ -513,7 +513,7 @@ test('a stored value belongs to the connection\'s plain values: another tenant n
   expect([fake.calls.length, token.mock.calls.length]).toEqual(counted);
   const rest: unknown[] = [];
   for await (const page of client(tenanted, on('A')).walk('notes.search', args as never, { from: stored as null })) rest.push(page);
-  expect([rest, fake.calls.map(call => call.headers['x-tenant-id'])]).toStrictEqual([[{ records: [{ id: 'b' }], skipped: [], next: null }], ['A', 'A']]);
+  expect([rest, fake.calls.map(call => call.headers['x-tenant-id'])]).toStrictEqual([[{ records: [{ id: 'b' }], skipped: [], next: null, done: true }], ['A', 'A']]);
 });
 
 test('the known limit: a stored value cannot tell two accounts with the same plain values and other secrets apart, and holds nothing of a secret', async () => {
@@ -525,7 +525,7 @@ test('the known limit: a stored value cannot tell two accounts with the same pla
   expect(JSON.stringify(one)).not.toMatch(/TOKEN|PASSWORD/u);
   const rest: unknown[] = [];
   for await (const page of client(tenanted, account('TWO')).walk('notes.search', args as never, { from: one as null })) rest.push(page);
-  expect(rest).toStrictEqual([{ records: [{ id: 'b' }], skipped: [], next: null }]);
+  expect(rest).toStrictEqual([{ records: [{ id: 'b' }], skipped: [], next: null, done: true }]);
 });
 
 test('a stored value belongs to the paging shape it was read under: page numbers resumed as offsets are from_invalid, sending nothing', async () => {
@@ -541,7 +541,7 @@ test('a stored value belongs to the paging shape it was read under: page numbers
   expect(fake.calls).toHaveLength(1);
   const rest: unknown[] = [];
   for await (const page of client(numbered, { token: 'k', fetch: fake.fetch }).walk('items.list', {}, { from: stored as null })) rest.push(page);
-  expect([rest, fake.calls.at(-1)?.url]).toStrictEqual([[{ records: [], skipped: [], next: null }], `${BASE}/items?at=2`]);
+  expect([rest, fake.calls.at(-1)?.url]).toStrictEqual([[{ records: [], skipped: [], next: null, done: true }], `${BASE}/items?at=2`]);
 });
 
 /** `keyed` as a later version may declare it, its `notes.search` edited. */
@@ -575,7 +575,7 @@ test('a stored value resumes on the same entry loaded again: through JSON, every
   const stored = await firstNext(keyed, { token: 'k', fetch: fake.fetch }, { filter: { team: 'A' } });
   const rest: unknown[] = [];
   for await (const page of client(again, { token: 'k', fetch: fake.fetch }).walk('notes.search', { filter: { team: 'A' } } as never, { from: stored as null })) rest.push(page);
-  expect(rest).toStrictEqual([{ records: [{ id: 'b' }], skipped: [], next: null }]);
+  expect(rest).toStrictEqual([{ records: [{ id: 'b' }], skipped: [], next: null, done: true }]);
 });
 
 test('a stored value resumes on its host in any letter case, a next link stored as the request is sent', async () => {
@@ -592,7 +592,7 @@ test('a stored value resumes on its host in any letter case, a next link stored 
       if (id === 'items.list') expect(next).toMatchObject({ page: 'https://one.acme.test/v1/teams/A/items?page=2' });
       const rest: unknown[] = [];
       for await (const page of on(resumed).walk(id, args as never, { from: next as null })) rest.push(page);
-      expect(rest).toStrictEqual([{ records: [{ id: 'b' }], skipped: [], next: null }]);
+      expect(rest).toStrictEqual([{ records: [{ id: 'b' }], skipped: [], next: null, done: true }]);
     }
   }
 });
@@ -630,7 +630,7 @@ test('an argument is read once, as the paged method reads it, and its first read
   await expect(api.walk('notes.search', { filter: { team: 'A' }, meta: { n: 2 } }, { from: stored as null }).next()).rejects.toEqual(new TypeError('from_invalid'));
   const rest: unknown[] = [];
   for await (const page of api.walk('notes.search', { filter: { team: 'A' }, meta: { n: 1 } }, { from: stored as null })) rest.push(page);
-  expect(rest).toStrictEqual([{ records: [{ id: 'b' }], skipped: [], next: null }]);
+  expect(rest).toStrictEqual([{ records: [{ id: 'b' }], skipped: [], next: null, done: true }]);
 });
 
 test('a stored value resumes its call after the arguments and the value went through JSON: nested objects, lists, undefined members, numbers, dates', async () => {
@@ -640,7 +640,7 @@ test('a stored value resumes its call after the arguments and the value went thr
   const stored = await firstNext(keyed, { token: 'k', fetch: fake.fetch }, args);
   const rest: unknown[] = [];
   for await (const page of client(keyed, { token: 'k', fetch: fake.fetch }).walk('notes.search', JSON.parse(JSON.stringify(args)) as never, { from: stored as null })) rest.push(page);
-  expect(rest).toStrictEqual([{ records: [{ id: 'b' }], skipped: [], next: null }]);
+  expect(rest).toStrictEqual([{ records: [{ id: 'b' }], skipped: [], next: null, done: true }]);
 });
 
 test('a paged operation without records yields each page whole, shaped by its result; a bad page fails', async () => {
@@ -1943,4 +1943,167 @@ test("a `key?` records list behind nested keys has its holder read by the keys i
   const first = ['t', { a: { b: { 'c.items': [{ id: 'a' }] } } }] as const;
   expect(await sparseWalk('a.b.c.items', nested, 'cursor', [first, [undefined, { 'a.b': null, a: { b: {} } }]])).toEqual([[{ id: 'a' }], undefined, 2]);
   expect(await sparseWalk('a.b.c.items', nested, 'cursor', [first, [undefined, { 'a.b': {} }]])).toEqual([[{ id: 'a' }], expect.objectContaining({ code: 'invalid_response' }), 2]);
+});
+
+/** Lists bounded by modification time: a cursor list in the query, a date-only bound, an offset list stated in order,
+ * a list sent by POST with the bound in its body, and one whose times are integers. */
+const changing = defineProvider({ id: 'changing', name: 'Changing', auth: [{ kind: 'key' }], http: { baseUrl: BASE },
+  paging: { cursor: { kind: 'cursor', next: 'next', send: { query: 'cursor' } }, offset: { kind: 'offset', send: { query: 'offset' }, list: 'items' } },
+  operations: {
+    'items.list': { path: '/items', paging: 'cursor', records: 'items', params: { changed: { in: 'query', type: 'string' }, q: { in: 'query', type: 'string' } },
+      result: { items: [{ id: 'string', 'updated?': 'string' }] }, since: { param: 'changed', field: 'updated' } },
+    'days.list': { path: '/days', paging: 'cursor', records: 'items', params: { changed: { in: 'query', type: 'string' } },
+      result: { items: [{ id: 'string', 'updated?': 'string' }] }, since: { param: 'changed', field: 'updated', unit: 'date' } },
+    'ranked.list': { path: '/ranked', paging: 'offset', records: 'items', params: { changed: { in: 'query', type: 'string' } },
+      result: { items: [{ id: 'string', 'updated?': 'string' }] }, since: { param: 'changed', field: 'updated', ordered: true } },
+    'posted.list': { method: 'POST', kind: 'read', path: '/posted', paging: 'cursor', records: 'items', params: { changed: { in: 'body', type: 'string' } },
+      result: { items: [{ id: 'string', 'updated?': 'string' }] }, since: { param: 'changed', field: 'updated' } },
+    'counts.list': { path: '/counts', paging: 'cursor', records: 'items', params: { changed: { in: 'query', type: 'integer' } },
+      result: { items: [{ id: 'string', 'updated?': 'integer' }] }, since: { param: 'changed', field: 'updated' } },
+  } });
+type Changing = keyof typeof changing.operations;
+/** A provider answering each page by its cursor or offset from `pages` (the first under ''), and a client of it. */
+function changes(pages: Record<string, unknown>) {
+  const fake = fakeFetch([{ url: /https:/, respond: request => {
+    const { searchParams } = new URL(request.url);
+    return Response.json(pages[searchParams.get('cursor') ?? searchParams.get('offset') ?? ''] ?? { items: [] });
+  } }]);
+  return { fake, api: client(changing, { token: 'k', fetch: fake.fetch }) };
+}
+/** Every page of a walk from `from`, as JSON, through a new client over `pages`, and the requests it sent. */
+async function pass(pages: Record<string, unknown>, from: unknown = null, id: Changing = 'items.list', args: Record<string, unknown> = {}) {
+  const { fake, api } = changes(pages);
+  const read: { records: { id: string }[]; skipped: unknown[]; next: Record<string, unknown> | null; done: boolean }[] = [];
+  for await (const page of api.walk(id, args, { from: from as null })) read.push(JSON.parse(JSON.stringify(page)) as never);
+  return { read, calls: fake.calls };
+}
+const THREE = { '': { items: [{ id: 'a', updated: '2026-01-03T10:00:00Z' }, { id: 'b', updated: '2026-01-05T08:00:00Z' }], next: 'c2' },
+  c2: { items: [{ id: 'c', updated: '2026-01-04T00:00:00Z' }] } };
+const digested = expect.stringMatching(/^[\da-f]{16}$/u) as string;
+
+test('a `since` pass that reaches the end hands back a value that starts the next pass at its newest record, sent inclusive where the operation declares it', async () => {
+  const first = await pass(THREE);
+  // The newest value read, never the order it came in or the app's clock; each page but the last carries it.
+  expect(first.read.map(page => [page.next, page.done])).toStrictEqual([
+    [{ page: 'c2', call: digested, high: '2026-01-05T08:00:00Z' }, false],
+    [{ page: null, call: digested, since: '2026-01-05T08:00:00Z' }, true]]);
+  expect(first.calls.map(call => call.url)).toEqual([`${BASE}/items`, `${BASE}/items?cursor=c2`]);
+  // The next pass sends that very value on every page: a record changed at it is read again.
+  const second = await pass(THREE, first.read.at(-1)?.next);
+  expect(second.calls.map(call => call.url)).toEqual([`${BASE}/items?changed=2026-01-05T08%3A00%3A00Z`,
+    `${BASE}/items?changed=2026-01-05T08%3A00%3A00Z&cursor=c2`]);
+  expect(second.read.flatMap(page => page.records.map(record => record.id))).toEqual(['a', 'b', 'c']);
+  // The app's own value for the parameter bounds the first pass; with the same arguments, a stored bound takes its place.
+  const args = { changed: '2020-01-01T00:00:00Z' };
+  const own = await pass(THREE, null, 'items.list', args);
+  expect(own.calls[0]?.url).toBe(`${BASE}/items?changed=2020-01-01T00%3A00%3A00Z`);
+  expect((await pass(THREE, own.read.at(-1)?.next, 'items.list', args)).calls[0]?.url).toBe(`${BASE}/items?changed=2026-01-05T08%3A00%3A00Z`);
+});
+
+test('a `since` pass stopped and resumed sends one bound on every page and ends at the newest value of the whole pass', async () => {
+  const start = { page: null, call: (await pass(THREE)).read.at(-1)?.next?.call, since: '2026-01-01T00:00:00Z' };
+  const { api, fake } = changes(THREE);
+  const walk = api.walk('items.list', {}, { from: start as never });
+  const head = (await walk.next()).value;
+  await walk.return(undefined);
+  expect(head?.next).toStrictEqual({ page: 'c2', call: start.call, high: '2026-01-05T08:00:00Z', since: '2026-01-01T00:00:00Z' });
+  const rest = await pass(THREE, JSON.parse(JSON.stringify(head?.next)));
+  expect([...fake.calls, ...rest.calls].map(call => new URL(call.url).searchParams.get('changed'))).toEqual(['2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z']);
+  // Page two's record is older than page one's: the next pass starts at page one's, read before the resume.
+  expect(rest.read.at(-1)?.next).toStrictEqual({ page: null, call: start.call, since: '2026-01-05T08:00:00Z' });
+});
+
+test('a `since` pass that reads nothing starts the next one at the same bound; a first pass that reads nothing, at the first page', async () => {
+  const empty = { '': { items: [] } };
+  const first = await pass(empty);
+  expect(first.read.map(page => [page.next, page.done])).toStrictEqual([[{ page: null, call: digested }, true]]);
+  const again = await pass(empty, first.read[0]?.next);
+  expect([again.calls[0]?.url, again.read[0]?.next]).toStrictEqual([`${BASE}/items`, { page: null, call: first.read[0]?.next?.call }]);
+  const bounded = { ...first.read[0]?.next, since: '2026-01-05T08:00:00Z' };
+  const kept = await pass(empty, bounded);
+  expect([kept.calls[0]?.url, kept.read[0]?.next]).toStrictEqual([`${BASE}/items?changed=2026-01-05T08%3A00%3A00Z`, bounded]);
+});
+
+test("a `since` bound goes in the parameter's own place and unit: a date's first 10 characters, a JSON body's key, an integer as given", async () => {
+  const days = await pass(THREE, null, 'days.list');
+  expect(days.read.at(-1)?.next?.since).toBe('2026-01-05');
+  expect((await pass(THREE, days.read.at(-1)?.next, 'days.list')).calls[0]?.url).toBe(`${BASE}/days?changed=2026-01-05`);
+  const posted = await pass(THREE, null, 'posted.list');
+  const body = (await pass(THREE, posted.read.at(-1)?.next, 'posted.list')).calls.map(call => JSON.parse(call.body) as unknown);
+  expect(body).toEqual([{ changed: '2026-01-05T08:00:00Z' }, { changed: '2026-01-05T08:00:00Z' }]);
+  const counted = { '': { items: [{ id: 'a', updated: 9 }, { id: 'b', updated: 1_700_000_000 }] } };
+  const counts = await pass(counted, null, 'counts.list');
+  expect(counts.read.at(-1)?.next?.since).toBe(1_700_000_000);
+  expect((await pass(counted, counts.read.at(-1)?.next, 'counts.list')).calls[0]?.url).toBe(`${BASE}/counts?changed=1700000000`);
+});
+
+test('a walked record with no modification time the walk may send back is skipped and reported, as a bad record is; the paged method yields it as before', async () => {
+  const bad = { '': { items: [{ id: 'a', updated: '2026-01-02T00:00:00Z' }, { id: 'none' }, { id: 'empty', updated: '' }, { id: 'long', updated: 'x'.repeat(65) },
+    { id: 'control', updated: '2026-01-09T00:00:00Z\n' }, { updated: 7 }] } };
+  const { read } = await pass(bad);
+  expect(read.map(page => [page.records.map(record => record.id), page.skipped, page.next?.since])).toEqual([[['a'], ['none', 'empty', 'long', 'control', null], '2026-01-02T00:00:00Z']]);
+  const { api } = changes(bad);
+  const listed: unknown[] = [];
+  for await (const record of api.items.list()) listed.push((record as { id: string }).id);
+  expect(listed).toEqual(['a', 'none', 'empty', 'long', 'control']);
+});
+
+test('an `ordered` list whose times run backwards, on a page or across pages, is invalid_response; in order, it reads to the end', async () => {
+  const at = (...days: number[]) => days.map((day, index) => ({ id: `r${String(index)}`, updated: `2026-01-0${String(day)}T00:00:00Z` }));
+  const read = async (pages: Record<string, unknown>) => pass(pages, null, 'ranked.list').then(({ read: walked }) => walked.at(-1)?.next?.since, (error: unknown) => error);
+  expect(await read({ '': { items: at(1, 2, 2) }, 3: { items: at(3) } })).toBe('2026-01-03T00:00:00Z');
+  for (const pages of [{ '': { items: at(2, 1) } }, { '': { items: at(1, 3) }, 2: { items: at(2) } }]) {
+    expect(await read(pages)).toEqual(new ProviderHttpError('invalid_response', null, 'since_unordered'));
+  }
+  // A list not stated in order may run any way: its newest is still the bound.
+  expect((await pass({ '': { items: at(3, 1) } })).read.at(-1)?.next?.since).toBe('2026-01-03T00:00:00Z');
+});
+
+test('a stored `since` or `high` that is no bound of the declared type, or that an operation without `since` never wrote, is from_invalid before anything is sent', async () => {
+  const [{ next: mid } = { next: null }] = (await pass(THREE)).read;
+  const end = (await pass(THREE)).read.at(-1)?.next;
+  for (const value of [{}, ['2026'], 'x'.repeat(65), '', '2026-01-01T00:00:00Z\u0000', '2026\n', 1_700_000_000, null, true]) {
+    for (const from of [{ ...end, since: value }, { ...mid, high: value }, { ...mid, since: value }]) {
+      const { fake, api } = changes(THREE);
+      await expect(api.walk('items.list', {}, { from: from as never }).next(), JSON.stringify(from)).rejects.toThrow(new TypeError('from_invalid'));
+      expect(fake.calls).toHaveLength(0);
+    }
+  }
+  // An integer list's bound is a safe integer.
+  for (const value of ['1', 1.5, Number.MAX_SAFE_INTEGER + 1]) {
+    const start = { ...(await pass({}, null, 'counts.list')).read[0]?.next, since: value };
+    await expect(pass({}, start, 'counts.list')).rejects.toThrow(new TypeError('from_invalid'));
+  }
+  // A pass's start holds no `high`; a value of a list without `since` holds neither.
+  await expect(pass(THREE, { ...end, high: '2026-01-01T00:00:00Z' })).rejects.toThrow(new TypeError('from_invalid'));
+  const { fake, api: plain } = setup(json({ data: { items: [{ id: 'i1', title: 'One' }] }, meta: { next: 'c2' } }));
+  const stored = (await plain.walk('issues.list', { teamId: 'T' }).next()).value?.next;
+  for (const key of ['since', 'high']) {
+    await expect(plain.walk('issues.list', { teamId: 'T' }, { from: { ...stored, [key]: '2026-01-01T00:00:00Z' } as never }).next()).rejects.toThrow(new TypeError('from_invalid'));
+  }
+  expect(fake.calls).toHaveLength(1);
+});
+
+test('a value stored before an operation declared `since`, or before its `since` changed, is from_invalid: the digest binds the declaration', async () => {
+  const mid = (await pass(THREE)).read[0]?.next;
+  const end = (await pass(THREE)).read.at(-1)?.next;
+  const { since, ...plain } = changing.operations['items.list'];
+  const without = defineProvider({ ...changing, operations: { 'items.list': plain } });
+  const edited = defineProvider({ ...changing, operations: { 'items.list': { ...plain, since: { ...since, unit: 'date' } } } });
+  const fake = fakeFetch([{ url: /https:/, respond: () => Response.json(THREE['']) }]);
+  const bare = Object.fromEntries(Object.entries(mid ?? {}).filter(([key]) => key !== 'high'));
+  await expect(client(without, { token: 'k', fetch: fake.fetch }).walk('items.list', {}, { from: bare as never }).next()).rejects.toThrow(new TypeError('from_invalid'));
+  for (const from of [mid, end]) await expect(client(edited, { token: 'k', fetch: fake.fetch }).walk('items.list', {}, { from: from as never }).next()).rejects.toThrow(new TypeError('from_invalid'));
+  expect(fake.calls).toHaveLength(0);
+});
+
+test('a `since` the engine cannot run is refused when the client is made: an undeclared or misplaced parameter, a field of no declared key, a page list not stated in order', () => {
+  const item = { id: 'string', 'updated?': 'string' } as const;
+  const make = (since: NonNullable<Operation['since']>, paging: 'cursor' | 'offset' = 'cursor', params: Operation['params'] = { changed: { in: 'query', type: 'string' } }) => () => client(defineProvider({
+    ...changing, operations: { 'x.list': { path: '/x', paging, records: 'items', params, result: { items: [item] }, since } } }), { token: 'k' });
+  expect(make({ param: 'other', field: 'updated' })).toThrow(new TypeError('since_unplaced: x.list'));
+  expect(make({ param: 'changed', field: 'updated' }, 'cursor', { changed: { in: 'header', type: 'string' } })).toThrow(new TypeError('since_unplaced: x.list'));
+  expect(make({ param: 'changed', field: 'modified' })).toThrow(new TypeError('since_unshaped: x.list'));
+  expect(make({ param: 'changed', field: 'updated' }, 'offset')).toThrow(new TypeError('since_unordered: x.list'));
+  expect(make({ param: 'changed', field: 'updated', ordered: true }, 'offset')).not.toThrow();
 });

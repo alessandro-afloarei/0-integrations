@@ -11,7 +11,7 @@ import { disconnect, listConnections } from '0-integrations/screen';
 import { sync } from '0-integrations/sync';
 import { fakeDelivery, fakeProvider, kitValues, type RecordedCall } from '0-integrations/testing';
 import { createVault } from '0-integrations/vault';
-import { answerLike, callBack, connectOAuth, GOOD_KEY, keyConnect, KIT_APP_KEY, KIT_FILE, literalPaths, NOT_RUN, openApp, outcome, postStart, sampleArgs, sampled,
+import { answerLike, sinceTime, callBack, connectOAuth, GOOD_KEY, keyConnect, KIT_APP_KEY, KIT_FILE, literalPaths, NOT_RUN, openApp, outcome, postStart, sampleArgs, sampled,
   screened, secretOf, sentFor, startForm, type App } from './support/derive.js';
 import { loopbackFetch, openWorld, type World } from './support/world.js';
 
@@ -281,14 +281,16 @@ describe.each(signIns)('$label', ({ entry, kind, first, one, label }) => {
   // Each paged operation read through `sync` in two runs on the app's own keys, as a job reads it: the first's deadline
   // passes while its first page is handled, so it stops with that page's `next`, stored as JSON; the second, on the entry
   // loaded again, reads on from the value stored to the end: every record once, the first page never asked for again.
-  // Once in the sweep, a run of the same key while the first holds it is 'busy' and reads nothing.
+  // Once in the sweep, a run of the same key while the first holds it is 'busy' and reads nothing. An operation that
+  // declares `since` ends with the next pass's start, and a third run from it asks its first page for the newest time
+  // the pass read, in the declared parameter and unit.
   for (const [id, op] of operations.filter(([, op]) => op.paging !== undefined)) {
     test(`syncs ${id} in two runs, the second from the value the first stored, never from the start again`, async () => {
       const again = reloaded.get(entry.id);
       expect(again).not.toBe(entry);
       const lock = lockFrom(app.keys);
       const key = `${connection}:${id}`;
-      const pages: { records: unknown[]; next: unknown }[] = [];
+      const pages: { records: unknown[]; next: unknown; done: boolean }[] = [];
       const own = (before: number) => world.seen.slice(before).filter(asked => !credential(asked) && sentFor(op)(asked) && origins.has(new URL(asked.url).origin)).length;
       const run = async (on: Entry, from: unknown, until: number, handled: () => Promise<void> = () => Promise.resolve()) => {
         const api = await app.jobs.open(on, connection, app.owner);
@@ -296,7 +298,7 @@ describe.each(signIns)('$label', ({ entry, kind, first, one, label }) => {
         const before = world.seen.length;
         try {
           const result = await sync({ client: api, operation: id, args: sampleArgs(op), from: from as null, lock, key, until, onPage: async page => {
-            pages.push(JSON.parse(JSON.stringify(page)) as { records: unknown[]; next: unknown });
+            pages.push(JSON.parse(JSON.stringify(page)) as { records: unknown[]; next: unknown; done: boolean });
             await handled();
           } });
           return [result, own(before)];
@@ -317,9 +319,22 @@ describe.each(signIns)('$label', ({ entry, kind, first, one, label }) => {
         vi.spyOn(performance, 'now').mockReturnValue(performance.now() + 60_000);
       });
       const rest = await run(signInWith(again ?? entry, kind), pages[0]?.next, Date.now() + 600_000);
-      expect(pages.map(page => page.next === null)).toEqual(pages.map((_page, at) => at === pages.length - 1));
+      const ended = pages.map((_page, at) => at === pages.length - 1);
+      expect([pages.map(page => page.done), pages.map(page => page.next === null)]).toEqual([ended, op.since === undefined ? ended : ended.map(() => false)]);
       expect(pages.flatMap(page => page.records)).toEqual(answerLike(op));
-      expect([first, rest, pages.length]).toEqual([[{ next: pages[0]?.next, done: false }, 1], [{ next: null, done: true }, (called.get(id) ?? Number.NaN) - 1], called.get(id)]);
+      const last = pages.at(-1)?.next ?? null;
+      expect([first, rest, pages.length]).toEqual([[{ next: pages[0]?.next, done: false }, 1], [{ next: last, done: true }, (called.get(id) ?? Number.NaN) - 1], called.get(id)]);
+      if (op.since === undefined) return;
+      // The newest time is page two's, the last page with records; a date unit sends its first 10 characters.
+      const param = op.params?.[op.since.param];
+      const read = param?.type === 'integer' ? 2 : sinceTime(2);
+      const bound = op.since.unit === 'date' ? String(read).slice(0, 10) : read;
+      expect(last).toEqual(expect.objectContaining({ page: null, since: bound }));
+      const before = world.seen.length;
+      const next = await run(one, last, Date.now() + 600_000);
+      const [asked] = world.seen.slice(before).filter(call => !credential(call) && sentFor(op)(call) && origins.has(new URL(call.url).origin));
+      const sent = param?.in === 'query' ? new URL(asked?.url ?? 'https://unsent.test').searchParams.get(op.since.param) : (JSON.parse(asked?.body ?? '{}') as Record<string, unknown>)[op.since.param];
+      expect([next, sent]).toEqual([[{ next: last, done: true }, called.get(id)], param?.in === 'query' ? String(bound) : bound]);
     });
   }
 

@@ -156,6 +156,12 @@ export type Operation = ({ method?: Method; path: Template } | { graphql: string
   paging?: string; notFound?: 'null'; anyOf?: readonly (readonly Path[])[]; json?: true; base?: string; multipart?: true;
   /** The page answers 204 with no body when there is nothing: `null` unpaged; in a walk, its end. */
   noContent?: 'null';
+  /** A paged list the provider bounds by modification time: `param`, one of its own `query` or `body` parameters (a
+   * `string` or an `integer`), is read as "changed at or after"; `field`, a key of the same type in each record, holds
+   * the record's modification time. A walk that reaches the end hands back a value whose next pass sends the newest
+   * `field` it read in `param` (`unit: 'date'`: its first 10 characters). `ordered`: with `param` sent the list comes
+   * back in ascending `field` order, as the provider's page states; a `page` or `offset` list needs it. */
+  since?: { param: string; field: Path; unit?: 'date'; ordered?: true };
   /** With `result: 'bytes'`: the 2xx is JSON naming the file's link at this path (`true`: the whole answer), which the
    * engine fetches bare, as a download's hop away. The link never reaches the caller. */
   link?: Path | true };

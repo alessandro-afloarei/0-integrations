@@ -92,6 +92,32 @@ test('a deadline that falls between pages stops before the next: the value is th
   expect([again.asked, saved]).toEqual([['c2', 'c3'], kept(pages)]);
 });
 
+test('on a `since` list the end is done with the next pass\'s start, even past the deadline, and a run from it sends the newest time read', async () => {
+  const changed = defineProvider({ ...tasks, operations: { 'issues.list': { ...tasks.operations['issues.list'],
+    params: { ...tasks.operations['issues.list'].params, since: { in: 'query', type: 'string' } },
+    result: { items: [{ id: 'string', 'at?': 'string' }], 'next?': 'string' }, since: { param: 'since', field: 'at' } } } });
+  const times: Record<string, unknown> = { '': { items: [{ id: 'a1', at: '2026-01-02' }], next: 'c2' }, c2: { items: [{ id: 'b1', at: '2026-01-03' }] } };
+  const asked: string[] = [];
+  let slow = 'c2'; // the page that takes 11 minutes
+  const fake = fakeFetch([{ url: /https:/, respond: request => {
+    const url = new URL(request.url);
+    asked.push(url.search);
+    if ((url.searchParams.get('cursor') ?? '') === slow) vi.advanceTimersByTime(11 * MINUTE);
+    return Response.json(times[url.searchParams.get('cursor') ?? '']);
+  } }]);
+  const api = client(changed, { token: 'k', fetch: fake.fetch });
+  const run = { client: api, operation: 'issues.list' as const, args: { teamId: 'T' }, lock: lockFrom(memoryKeys()), key: 'c1:issues', onPage: () => Promise.resolve() };
+  // The deadline passes while the last page is read: the pass has still ended.
+  const ended = await sync({ ...run, from: null, until: T0 + 10 * MINUTE });
+  const call = expect.stringMatching(/^[\da-f]{16}$/u) as string;
+  expect(ended).toEqual({ next: { page: null, call, since: '2026-01-03' }, done: true });
+  // The deadline passes on the first page of the next pass: not done, the page's value carries its bound and newest time.
+  slow = '';
+  const stopped = await sync({ ...run, from: ended === 'busy' ? null : ended.next, until: Date.now() + 10 * MINUTE });
+  expect(stopped).toEqual({ next: { page: 'c2', call, since: '2026-01-03', high: '2026-01-02' }, done: false });
+  expect(asked).toEqual(['', '?cursor=c2', '?since=2026-01-03']);
+});
+
 test('a deadline is read on a clock that never goes back: a wall clock set back mid-run does not stretch the run', async () => {
   // The first page takes 11 minutes, and meanwhile the wall clock is corrected back to where the run began.
   const { asked, api } = provider(cursor => { if (cursor === '') { vi.advanceTimersByTime(11 * MINUTE); vi.setSystemTime(T0); } return undefined; });

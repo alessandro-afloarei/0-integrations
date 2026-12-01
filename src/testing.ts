@@ -321,7 +321,8 @@ export function fakeProvider<const E extends Entry>(entry: E, data: { key: strin
   };
   /** An operation's answer from its `result` (none is `{}`); a paged one's page by its shape: two pages, then the end.
    * With `noContent`, page two names a third, and every page past the second is an empty 204; with a `key?` records list
-   * on a `cursor`, `nextUrl` or `linkHeader` walk, page two names a third that leaves the list out and names none. */
+   * on a `cursor`, `nextUrl` or `linkHeader` walk, page two names a third that leaves the list out and names none. A
+   * `since` list's records hold their page's day, ascending. */
   const derived = (op: Operation): Answer => call => {
     const shape = op.paging === undefined ? undefined : entry.paging?.[op.paging];
     // A download moves to the second origin, as a signed host's does: the bytes its object holds, else those of the last
@@ -360,6 +361,8 @@ export function fakeProvider<const E extends Entry>(entry: E, data: { key: strin
     }
     const records = op.records === undefined ? body : readPath(body, op.records);
     if (shape.kind === 'last' && Array.isArray(records)) for (const record of records) if (readPath(record, shape.next) === undefined) write(record, shape.next, `kit-${String(n)}`);
+    // A `since` list's records change in page order: a string time is the instant of day `n`, a number `n` itself.
+    if (op.since !== undefined && Array.isArray(records)) for (const record of records) if (typeof readPath(record, op.since.field) === 'string') write(record, op.since.field, new Date(Date.UTC(2026, 0, n)).toISOString());
     // XML's last page names none.
     if (shape.kind === 'cursor') write(body, shape.next, goesOn ? (n === 1 ? 'kit-cursor' : 'kit-cursor-3') : entry.http.xml ? undefined : '');
     if ('more' in shape) write(body, shape.more, goesOn);
