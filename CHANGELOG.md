@@ -37,8 +37,9 @@ Nothing here is released yet.
 - New: `0-integrations/screen`, what a connect screen needs to talk to the handler, with no dependency and no DOM:
   `listProviders` and `listConnections`; `connectKey`, a key or token connect that sends each listed field as a secret or
   a plain value by its own mark; `disconnect`; `readLanding`, the outcome on the page a connect lands on and that page's
-  URL without the handler's parameters; `controlOf`, the input a listed field needs; `connectPath`, an OAuth 2 start
-  form's action; and `WORDS` and `wordsFor`, an English line for each code, an app's own table read over it. A refusal
+  URL without the handler's parameters; `controlOf`, the input a listed field needs (a choice with no default opens on
+  an empty option); `connectPath`, an OAuth 2 start form's action; and `WORDS` and `wordsFor`, an English line for each
+  code and for a screen's own labels (`label:…`), an app's own table read over it. A refusal
   is answered as `{ error, field? }`, never thrown, with `network_failed` and `answer_invalid` for no answer and one
   that is not the handler's (a success of the wrong shape, or a redirect, which no request follows). The handler exports the rows it lists as `ListedProvider` and `ListedConnection`. See
   [screen](docs/modules/screen.md).

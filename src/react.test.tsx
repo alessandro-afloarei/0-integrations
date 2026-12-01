@@ -1,7 +1,8 @@
+import { readFileSync } from 'node:fs';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, test } from 'vitest';
 import type { Field } from './catalogue.js';
-import { Connect, ConnectionList, Landing, ProviderForm } from './react.js';
+import { Connect, ConnectionList, Landing, ProviderForm, useIntegrations } from './react.js';
 import { wordsFor, type ListedConnection, type ListedProvider } from './screen.js';
 
 // The markup the parts render with no DOM, read back structurally: each element's tag and attributes, never a snapshot of
@@ -31,6 +32,9 @@ const oauth = provider('oauth2', [
 ], { help: 'Kit asks you to share your contacts.' });
 const key = provider('key', [{ name: 'subdomain', title: 'Subdomain' }, { name: 'apiKey', title: 'API key', secret: true, help: 'Settings › API.' }]);
 const token = provider('token', [{ name: 'clientId', title: 'Client id', secret: true }, { name: 'clientSecret', title: 'Client secret', secret: true }]);
+// Field names an id built from names would collide on: a field's help beside a field of that name, and the consent line's.
+const clashing = provider('key', [{ name: 'region', title: 'Region', help: 'Where the account lives.' }, { name: 'region-help', title: 'Region help' },
+  { name: 'consent', title: 'Consent', secret: true }], { help: 'Kit asks you to share your contacts.' });
 const state = (landed: Record<string, string> | null = null, words = {}) =>
   ({ base: BASE, words, landed: landed && { ...landed, url: 'https://app.test/done' }, connect: () => Promise.resolve({ error: 'unused' }) });
 const form = (shown: ListedProvider, landed?: Record<string, string> | null, words?: Record<string, string>, className?: string) =>
@@ -60,13 +64,23 @@ describe('ProviderForm', () => {
       expect([one(html, 'form').attrs.method, one(html, 'form').attrs.action]).toEqual(['post', `${BASE}/connect/kit`]);
       expect(one(html, 'button').attrs.name).toBeUndefined();
     }
+    // A secret is a new password, which a password manager never fills with the person's saved login for the app; a plain
+    // field is off, so a field named like a login's user name is not filled either.
     expect(controls(form(key)).map(({ attrs: { name, type, required, autocomplete } }) => [name, type, required, autocomplete]))
-      .toEqual([['subdomain', 'text', '', undefined], ['apiKey', 'password', '', 'off']]);
-    expect(controls(form(token)).map(({ attrs: { name, type, required } }) => [name, type, required])).toEqual([['clientId', 'password', ''], ['clientSecret', 'password', '']]);
+      .toEqual([['subdomain', 'text', '', 'off'], ['apiKey', 'password', '', 'new-password']]);
+    expect(controls(form(token)).map(({ attrs: { name, type, required, autocomplete } }) => [name, type, required, autocomplete]))
+      .toEqual([['clientId', 'password', '', 'new-password'], ['clientSecret', 'password', '', 'new-password']]);
+  });
+
+  test('a key or token form holds its message region before it has words, so its outcome is announced; an OAuth 2 form has none', () => {
+    for (const shown of [key, token]) expect(elements(form(shown)).filter(({ attrs }) => attrs['data-slot'] === 'form-message'))
+      .toEqual([{ tag: 'p', text: '', attrs: { 'data-slot': 'form-message', role: 'status', tabindex: '-1' } }]);
+    expect(elements(form(oauth)).filter(({ attrs }) => attrs['data-slot'] === 'form-message')).toEqual([]);
   });
 
   test('every control has its label, its ids unique, and each id it is described by names an element there', () => {
-    for (const html of [form(oauth), form(key), form(token), form(key, { provider: 'kit', error: 'rejected' })]) {
+    for (const html of [form(oauth), form(key), form(token), form(key, { provider: 'kit', error: 'rejected' }), form(clashing),
+      form(clashing, { provider: 'kit', error: 'connect_field_invalid', field: 'region' })]) {
       const all = elements(html);
       const ids = all.flatMap(({ attrs: { id } }) => (id === undefined ? [] : [id]));
       expect(new Set(ids).size).toBe(ids.length);
@@ -105,7 +119,7 @@ describe('ProviderForm', () => {
   });
 
   test('words come from the app’s table over the defaults', () => {
-    const html = form(key, { provider: 'kit', error: 'rejected' }, { connect: 'Verbinden', 'rejected.key': '{provider} lehnt ab.' });
+    const html = form(key, { provider: 'kit', error: 'rejected' }, { 'label:connect': 'Verbinden', 'rejected.key': '{provider} lehnt ab.' });
     expect([one(html, 'button').text, html.includes('Kit lehnt ab.')]).toEqual(['Verbinden', true]);
   });
 
@@ -117,22 +131,35 @@ describe('ProviderForm', () => {
 
 const connections: ListedConnection[] = [{ id: 'c1', provider: 'kit', kind: 'key', account: { id: 'a1', name: 'Acme' } },
   { id: 'c2', provider: 'gone', kind: 'oauth2', account: null }];
-const list = (shown: readonly ListedConnection[]) => renderToStaticMarkup(<ConnectionList state={{ words: {}, providers: [key], connections: shown,
-  disconnect: () => Promise.resolve({ gone: true as const }) }} />);
+const list = (shown: readonly ListedConnection[], status: 'loading' | 'ready' | 'failed' = 'ready', error?: string) => renderToStaticMarkup(
+  <ConnectionList state={{ status, ...error !== undefined && { error }, words: {}, providers: [key], connections: shown,
+    disconnect: () => Promise.resolve({ gone: true as const }) }} />);
+const root = (html: string) => elements(html)[0];
 
 describe('ConnectionList', () => {
   test('lists each connection by its provider’s name and account, with its own disconnect button', () => {
     const html = list(connections);
-    expect(one(html, 'ul').attrs['data-slot']).toBe('connections');
+    expect(root(html)).toEqual({ tag: 'div', text: '', attrs: { 'data-slot': 'connections', 'data-state': 'idle', tabindex: '-1' } });
+    one(html, 'ul');
     expect(elements(html).filter(({ tag }) => tag === 'li').map(({ text, attrs }) => [attrs['data-slot'], attrs['data-provider'], attrs['data-state'], text]))
       .toEqual([['connection', 'kit', 'idle', 'Kit · Acme'], ['connection', 'gone', 'idle', 'gone']]);
     expect(elements(html).filter(({ tag }) => tag === 'button').map(({ attrs: { type }, text }) => [type, text]))
-      .toEqual([['button', 'Disconnect Kit'], ['button', 'Disconnect gone']]);
+      .toEqual([['button', 'Disconnect Kit · Acme'], ['button', 'Disconnect gone']]);
     expect(elements(html).filter(({ attrs }) => 'style' in attrs || 'class' in attrs)).toEqual([]);
   });
 
-  test('says when nothing is connected', () => {
-    expect(one(list([]), 'p')).toMatchObject({ text: 'Nothing is connected yet.', attrs: { 'data-slot': 'connections', 'data-state': 'empty' } });
+  test('two connections of one provider, each button named by its own account', () => {
+    const two = [connections[0] as ListedConnection, { id: 'c3', provider: 'kit', kind: 'key', account: { id: 'a2', name: 'Beta' } } as const];
+    expect(elements(list(two)).filter(({ tag }) => tag === 'button').map(({ text }) => text)).toEqual(['Disconnect Kit · Acme', 'Disconnect Kit · Beta']);
+  });
+
+  test('tells loading, a failed read and nothing connected apart, never saying nothing is connected before the lists are read', () => {
+    const line = (html: string) => elements(html).slice(0, 2).map(({ tag, attrs, text }) => [tag, attrs['data-state'], attrs.role, text]);
+    expect([line(list(connections, 'loading')), line(list(connections, 'failed', 'unauthenticated')), line(list([]))]).toEqual([
+      [['div', 'loading', undefined, ''], ['p', undefined, 'status', 'Loading…']],
+      [['div', 'failed', undefined, ''], ['p', undefined, 'alert', 'Your session ended. Sign in again.']],
+      [['div', 'empty', undefined, ''], ['p', undefined, 'status', 'Nothing is connected yet.']]]);
+    expect(elements(list(connections, 'failed')).map(({ text }) => text)).toEqual(['', wordsFor('unknown')]);
   });
 });
 
@@ -159,5 +186,23 @@ test('the screen renders on a server, before any effect, touching no browser glo
   expect(['window', 'document', 'location', 'history'].filter(name => name in globalThis)).toEqual([]);
   const html = renderToStaticMarkup(<Connect base={BASE} />);
   expect(elements(html).map(({ tag, attrs, text }) => [tag, attrs, text])).toEqual([['div', { 'data-slot': 'connect', 'data-state': 'loading' }, ''],
-    ['p', { role: 'status' }, 'Loading…']]);
+    ['div', { 'data-slot': 'connections', 'data-state': 'loading', tabindex: '-1' }, ''], ['p', { role: 'status' }, 'Loading…']]);
+});
+
+test('the hook gives the parts their state, and nothing more', () => {
+  let state = {};
+  function Probe() {
+    state = useIntegrations(BASE);
+    return null;
+  }
+  renderToStaticMarkup(<Probe />);
+  expect(Object.keys(state).sort()).toEqual(['base', 'connect', 'connections', 'disconnect', 'landed', 'providers', 'status', 'words']);
+});
+
+test('the docs name every data-slot the parts draw, and no other', () => {
+  const read = (file: string) => readFileSync(new URL(file, import.meta.url), 'utf8');
+  const row = /^\| `data-slot` \|[^|]*\| (.*) \|$/mu.exec(read('../docs/modules/react.md'))?.[1] ?? '';
+  const documented = [...row.matchAll(/`([a-z-]+)`/gu)].map(([, slot = '']) => slot);
+  const drawn = [...new Set([...read('./react.tsx').matchAll(/data-slot="([a-z-]+)"/gu)].map(([, slot = '']) => slot))];
+  expect(documented.toSorted()).toEqual(drawn.toSorted());
 });

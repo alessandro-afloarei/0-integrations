@@ -1,5 +1,5 @@
 'use client';
-import { useCallback, useEffect, useId, useRef, useState, type SyntheticEvent } from 'react';
+import { useCallback, useEffect, useId, useRef, useState, type ReactElement, type SyntheticEvent } from 'react';
 import { connectKey, connectPath, controlOf, disconnect as removeConnection, listConnections, listProviders, readLanding, wordsFor,
   type ListedConnection, type ListedProvider } from './screen.js';
 
@@ -12,18 +12,8 @@ type Form = { elements: { namedItem(name: string): { value: string } | null }; r
 
 type Words = Readonly<Record<string, string>>;
 type Refused = { error: string; field?: string };
-/** The parts' own lines, read through `wordsFor` like every code's, so an app's `words` table replaces them too. */
-const LABELS: Words = {
-  loading: 'Loading…',
-  connect: 'Connect {provider}',
-  no_connections: 'Nothing is connected yet.',
-  disconnect: 'Disconnect {provider}',
-  disconnect_confirm: 'Disconnect {provider}? This app loses its access.',
-  disconnect_yes: 'Disconnect',
-  disconnect_keep: 'Keep',
-};
 const say = (words: Words, code: string, provider: { name?: string | undefined; kind?: string } = {}) =>
-  wordsFor(code, { provider: provider.name, kind: provider.kind, words: { ...LABELS, ...words } });
+  wordsFor(code, { provider: provider.name, kind: provider.kind, words });
 
 /** The connect screen's state: the providers the app offers and the person's connections, read from the handler at
  * `base` once mounted; the landing read once from the page's URL, which is then cleaned; and the key or token connect and
@@ -32,8 +22,15 @@ export function useIntegrations(base: string, { words = {} }: { words?: Words } 
   const [lists, setLists] = useState<{ status: 'loading' | 'ready' | 'failed'; error?: string; providers: readonly ListedProvider[];
     connections: readonly ListedConnection[] }>({ status: 'loading', providers: [], connections: [] });
   const [landed, setLanded] = useState<ReturnType<typeof readLanding>>(null);
+  // This mount's reads, counted: none starts once unmounted, and an answer older than the last read, or to an earlier
+  // mount, is dropped.
+  const mounted = useRef<{ reads: number } | null>(null);
   const refresh = useCallback(async () => {
+    const own = mounted.current;
+    if (own === null) return;
+    const read = (own.reads += 1);
     const [providers, connections] = await Promise.all([listProviders(base), listConnections(base)]);
+    if (mounted.current !== own || read !== own.reads) return;
     if ('error' in providers || 'error' in connections) {
       const { error } = 'error' in providers ? providers : connections as Refused;
       setLists(previous => ({ ...previous, status: 'failed', error }));
@@ -45,8 +42,12 @@ export function useIntegrations(base: string, { words = {} }: { words?: Words } 
     history.replaceState(history.state, '', landing.url);
     setLanded(landing);
   }, []);
-  useEffect(() => { void refresh(); }, [refresh]);
-  return { ...lists, base, words, landed, refresh,
+  useEffect(() => {
+    mounted.current = { reads: 0 };
+    void refresh();
+    return () => { mounted.current = null; };
+  }, [refresh]);
+  return { ...lists, base, words, landed,
     async connect(provider: ListedProvider, data: Readonly<Record<string, string>>) {
       const done = await connectKey(base, provider, data);
       if (!('error' in done)) void refresh();
@@ -63,7 +64,7 @@ type Integrations = ReturnType<typeof useIntegrations>;
 /** One provider's form. An OAuth 2 start is left to the browser: it posts the form to the handler, which sends the person
  * on to the provider, with script or without. A key or token form is sent by script, as JSON, and shows its outcome. */
 export function ProviderForm({ state, provider, className }: { state: Pick<Integrations, 'base' | 'words' | 'landed' | 'connect'>;
-  provider: ListedProvider; className?: string }) {
+  provider: ListedProvider; className?: string }): ReactElement {
   const id = useId();
   const form = useRef<Form>(null);
   const sending = useRef(false);
@@ -78,15 +79,16 @@ export function ProviderForm({ state, provider, className }: { state: Pick<Integ
   const message = outcome.state === 'connected' ? say(state.words, 'connected', provider)
     : outcome.state === 'refused' && invalid === undefined ? say(state.words, outcome.error, provider) : undefined;
   useEffect(() => {
-    if (outcome.state === 'refused') form.current?.querySelector('[aria-invalid="true"], [data-slot="form-message"]')?.focus();
+    if (outcome.state === 'refused' || outcome.state === 'connected') form.current?.querySelector('[aria-invalid="true"], [data-slot="form-message"]')?.focus();
   }, [outcome]);
   async function submit(event: SyntheticEvent) {
     event.preventDefault();
     const sent = form.current;
     if (sending.current || sent === null) return;
     sending.current = true;
-    setOutcome({ state: 'submitting' });
     const data = Object.fromEntries(provider.fields.map(({ name }) => [name, sent.elements.namedItem(name)?.value ?? '']));
+    // The fields stay as sent until the answer is shown: nothing typed meanwhile is cleared or marked by it.
+    setOutcome({ state: 'submitting' });
     const done = await state.connect(provider, data);
     sending.current = false;
     if ('error' in done) setOutcome({ state: 'refused', ...done });
@@ -97,11 +99,11 @@ export function ProviderForm({ state, provider, className }: { state: Pick<Integ
   return (
     <form ref={form} method="post" action={connectPath(state.base, provider)} className={className} data-slot="provider-form" data-state={status}
       data-provider={provider.id} aria-busy={outcome.state === 'submitting' || undefined} onSubmit={provider.kind === 'oauth2' ? undefined : event => void submit(event)}>
-      <fieldset>
+      <fieldset disabled={outcome.state === 'submitting'}>
         <legend>{provider.name}</legend>
-        {provider.fields.map(field => {
+        {provider.fields.map((field, index) => {
           const control = controlOf(field);
-          const at = `${id}-${field.name}`;
+          const at = `${id}-${String(index)}`;
           const help = field.help === undefined ? undefined : `${at}-help`;
           const error = field === invalid ? `${at}-error` : undefined;
           const shared = { id: at, name: control.name, required: control.required, 'aria-invalid': error !== undefined || undefined,
@@ -111,8 +113,8 @@ export function ProviderForm({ state, provider, className }: { state: Pick<Integ
               <label htmlFor={at}>{field.title}</label>
               {control.type === 'select'
                 ? <select {...shared} defaultValue={control.selected}>{control.options.map(option => <option key={option} value={option}>{option}</option>)}</select>
-                : <input {...shared} type={control.type} placeholder={control.placeholder}
-                  {...control.type === 'password' && { autoComplete: 'off', spellCheck: false }} />}
+                // A secret is a new password, never filled with a login the browser saved for the app; the rest are off.
+                : <input {...shared} type={control.type} placeholder={control.placeholder} autoComplete={control.type === 'password' ? 'new-password' : 'off'} />}
               {help !== undefined && <p id={help} data-slot="field-help">{field.help}</p>}
               {error !== undefined && refused && <p id={error} data-slot="field-error">{say(state.words, refused.error, provider)}</p>}
             </div>
@@ -120,51 +122,62 @@ export function ProviderForm({ state, provider, className }: { state: Pick<Integ
         })}
       </fieldset>
       {consent !== undefined && <p id={consent} data-slot="consent">{provider.help}</p>}
-      {message !== undefined && <p data-slot="form-message" role={outcome.state === 'connected' ? 'status' : 'alert'} tabIndex={-1}>{message}</p>}
-      <button type="submit" aria-describedby={consent}>{say(state.words, 'connect', provider)}</button>
+      {provider.kind !== 'oauth2' && <p data-slot="form-message" role="status" tabIndex={-1}>{message}</p>}
+      <button type="submit" aria-describedby={consent}>{say(state.words, 'label:connect', provider)}</button>
     </form>
   );
 }
 
-/** The person's connections, each with its disconnect: a second button confirms it, and Keep or Escape cancels. */
-export function ConnectionList({ state, className }: { state: Pick<Integrations, 'words' | 'providers' | 'connections' | 'disconnect'>; className?: string }) {
-  if (state.connections.length === 0) return <p className={className} data-slot="connections" data-state="empty">{say(state.words, 'no_connections')}</p>;
+/** The person's connections, each with its disconnect: a second button confirms it, and Keep or Escape cancels. While the
+ * lists load, or when they could not be read, it says so instead. */
+export function ConnectionList({ state, className }: { state: Pick<Integrations, 'status' | 'error' | 'words' | 'providers' | 'connections' | 'disconnect'>;
+  className?: string }): ReactElement {
+  const own = useRef<Focusable>(null);
+  const shown = state.status !== 'ready' ? state.status : state.connections.length === 0 ? 'empty' : 'idle';
+  const line = { loading: 'label:loading', failed: state.error ?? 'unknown', empty: 'label:no_connections' };
   return (
-    <ul className={className} data-slot="connections" data-state="idle">
-      {state.connections.map(connection => <Connection key={connection.id} state={state} connection={connection} />)}
-    </ul>
+    <div ref={own} tabIndex={-1} className={className} data-slot="connections" data-state={shown}>
+      {shown === 'idle'
+        ? <ul>{state.connections.map(connection => <Connection key={connection.id} state={state} connection={connection} onGone={() => own.current?.focus()} />)}</ul>
+        : <p role={shown === 'failed' ? 'alert' : 'status'}>{say(state.words, line[shown])}</p>}
+    </div>
   );
 }
 
-function Connection({ state, connection }: { state: Pick<Integrations, 'words' | 'providers' | 'disconnect'>; connection: ListedConnection }) {
+function Connection({ state, connection, onGone }: { state: Pick<Integrations, 'words' | 'providers' | 'disconnect'>; connection: ListedConnection;
+  onGone: () => void }) {
   const [step, setStep] = useState<'idle' | 'cancelled' | 'confirming' | 'removing'>('idle');
   const [error, setError] = useState<string>();
   const provider = state.providers.find(({ id }) => id === connection.provider) ?? { name: connection.provider, kind: connection.kind };
+  // The row's name, its account's beside its provider's, so two accounts of one provider are told apart.
+  const named = { ...provider, name: connection.account === null ? provider.name : `${provider.name} · ${connection.account.name}` };
+  const removing = step === 'removing';
   const remove = async () => {
     setStep('removing');
     const done = await state.disconnect(connection.id);
-    setError('error' in done && done.error !== 'connection_unknown' ? done.error : undefined);
-    setStep('cancelled');
+    // Gone, the row leaves once the lists are read again: focus waits on the list. Refused, the row's action comes back.
+    if (!('error' in done) || done.error === 'connection_unknown') onGone();
+    else { setError(done.error); setStep('cancelled'); }
   };
   return (
-    <li data-slot="connection" data-state={step === 'cancelled' ? 'idle' : step} data-provider={connection.provider} aria-busy={step === 'removing' || undefined}
+    <li data-slot="connection" data-state={step === 'cancelled' ? 'idle' : step} data-provider={connection.provider} aria-busy={removing || undefined}
       onKeyDown={event => { if (event.key === 'Escape' && step === 'confirming') setStep('cancelled'); }}>
-      {provider.name}{connection.account === null ? '' : ` · ${connection.account.name}`}
-      {step === 'confirming' || step === 'removing'
+      {named.name}
+      {step === 'confirming' || removing
         ? <>
-          <p>{say(state.words, 'disconnect_confirm', provider)}</p>
-          <button type="button" autoFocus onClick={() => { if (step === 'confirming') void remove(); }}>{say(state.words, 'disconnect_yes', provider)}</button>
-          <button type="button" onClick={() => { setStep('cancelled'); }}>{say(state.words, 'disconnect_keep', provider)}</button>
+          <p data-slot="confirm">{say(state.words, 'label:disconnect_confirm', named)}</p>
+          <button type="button" autoFocus disabled={removing} onClick={() => void remove()}>{say(state.words, 'label:disconnect_yes', named)}</button>
+          <button type="button" disabled={removing} onClick={() => { setStep('cancelled'); }}>{say(state.words, 'label:disconnect_keep', named)}</button>
         </>
         : <button type="button" autoFocus={step === 'cancelled'} onClick={() => { setError(undefined); setStep('confirming'); }}>
-          {say(state.words, 'disconnect', provider)}</button>}
-      {error !== undefined && <p role="alert">{say(state.words, error, provider)}</p>}
+          {say(state.words, 'label:disconnect', named)}</button>}
+      {error !== undefined && <p data-slot="connection-error" role="alert">{say(state.words, error, provider)}</p>}
     </li>
   );
 }
 
 /** What a connect that came back to this page says: that the provider is connected, or why not. It takes focus. */
-export function Landing({ state, className }: { state: Pick<Integrations, 'words' | 'providers' | 'landed' | 'status'>; className?: string }) {
+export function Landing({ state, className }: { state: Pick<Integrations, 'words' | 'providers' | 'landed' | 'status'>; className?: string }): ReactElement | null {
   const own = useRef<Focusable>(null);
   const { landed } = state;
   const shown = landed !== null && state.status !== 'loading';
@@ -180,17 +193,13 @@ export function Landing({ state, className }: { state: Pick<Integrations, 'words
 }
 
 /** The whole connect screen for the handler at `base`: the landing, the person's connections, and a form for each provider. */
-export function Connect({ base, words, className }: { base: string; words?: Words; className?: string }) {
+export function Connect({ base, words, className }: { base: string; words?: Words; className?: string }): ReactElement {
   const state = useIntegrations(base, words === undefined ? {} : { words });
   return (
     <div className={className} data-slot="connect" data-state={state.status}>
       <Landing state={state} />
-      {state.status === 'loading' && <p role="status">{say(state.words, 'loading')}</p>}
-      {state.status === 'failed' && <p role="alert">{say(state.words, state.error ?? 'unknown')}</p>}
-      {state.status === 'ready' && <>
-        <ConnectionList state={state} />
-        {state.providers.map(provider => <ProviderForm key={provider.id} state={state} provider={provider} />)}
-      </>}
+      <ConnectionList state={state} />
+      {state.status === 'ready' && state.providers.map(provider => <ProviderForm key={provider.id} state={state} provider={provider} />)}
     </div>
   );
 }
