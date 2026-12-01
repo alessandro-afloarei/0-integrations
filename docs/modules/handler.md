@@ -99,7 +99,7 @@ that code alone, never the detail after it (`base_value_invalid`, not `base_valu
 | Code | What the person did |
 |---|---|
 | `connect_field_required` | Left a required field of the connect form blank. |
-| `connect_field_invalid` | Sent a field that is no text, or not one of its choices; at the OAuth 2 start, also a field twice, or a value holding a control character or a byte no UTF-8 holds. |
+| `connect_field_invalid` | Sent a field that is no text, or not one of its choices; at the OAuth 2 start, also a field twice, or a value holding a C0 control character (U+0000 to U+001F), DEL (U+007F) or U+FFFD, what a byte no UTF-8 holds decodes to. |
 | `value_undeclared` | Sent a value no field of the entry declares. |
 | `base_value_invalid` | Typed a host or path value that is not one (a host with a port the library never dials, a `/` in a bucket). |
 | `base_host_refused` | Chose or typed a host the entry does not allow. |
@@ -171,8 +171,10 @@ The fields a person may send are the ones `GET P/providers` lists for the entry:
 that the app's `oauth` values do not set, even to an empty value or to spaces alone, which leave the field to its
 default. The start takes them as a form, or no body. Anything
 else is refused before anything is kept or sent: a name not listed (a field the config sets, a secret field, a value the
-provider's answer gives, `redirect_uri`, `state`) is `value_undeclared`; a name given twice, or a value holding a control
-character or a byte no UTF-8 holds, `connect_field_invalid`. Then each value is held to the entry's own rules, as a
+provider's answer gives, `redirect_uri`, `state`) is `value_undeclared`; a name given twice, or a value holding a C0
+control character (U+0000 to U+001F), DEL (U+007F) or U+FFFD (the replacement character, what a byte no UTF-8 holds
+decodes to), `connect_field_invalid`. Any other character, a C1 control (U+0080 to U+009F) or another invisible one
+included, goes on to the entry's own host and path rules. Then each value is held to the entry's own rules, as a
 configured one is: a typed host to its host pattern, a path value to one segment, a chosen value to its choices. A field
 left blank takes its default. A typed host value may hold dots and is held to the provider's own domain, so `a.b` under
 `*.example.com` is `a.b.example.com`, a name the provider's own DNS answers for.
