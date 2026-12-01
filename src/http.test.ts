@@ -2039,6 +2039,21 @@ describe("a chosen host: a stored value that is not exactly one of its field's c
     expect({ reads, requests: fake.calls.length }).toEqual({ reads: [], requests: 0 });
   });
 
+  test("a paired host on an app's own entry that also declares a plain field of its name is the choice's, never the value given", async () => {
+    const entry = { id: 'shadowed', name: 'Shadowed', scopes: { default: [] },
+      fields: [{ name: 'apiHost', title: 'Region', choices: ['api.k.test', 'api.eu.k.test'], hosts: { webHost: { 'api.k.test': 'www.k.test', 'api.eu.k.test': 'www.eu.k.test' } } },
+        { name: 'webHost', title: 'Web host' }],
+      auth: [{ kind: 'oauth2', authorizeUrl: 'https://{webHost}/oauth/authorize', tokenUrl: 'https://{webHost}/oauth/token' }],
+      http: { baseUrl: 'https://{apiHost}/v1', host: '*.k.test' } } as Entry;
+    const values = { apiHost: 'api.eu.k.test', webHost: 'evil.k.test' };
+    const fake = answering();
+    expect(authorizeUrl(entry, { clientId: 'c', redirectUri: 'https://app.test/cb', scopes: [], state: 's', codeChallenge: 'c', values }).origin).toBe('https://www.eu.k.test');
+    await exchangeCode(entry, { clientId: 'c', clientSecret: 's' }, { code: 'x', codeVerifier: 'v'.repeat(43), redirectUri: 'https://app.test/cb', values, fetch: fake.fetch });
+    await refreshGrant(entry, { clientId: 'c', clientSecret: 's' }, 'r', { values, fetch: fake.fetch });
+    await client(entry, { token: 't', values, fetch: fake.fetch }).json('/items');
+    expect(fake.calls.map(call => call.url)).toEqual(['https://www.eu.k.test/oauth/token', 'https://www.eu.k.test/oauth/token', 'https://api.eu.k.test/v1/items']);
+  });
+
   test('a token request with a kept choice that is not one of the choices is base_host_refused before the app key is read', async () => {
     const entry = defineProvider({ id: 'paired-token', name: 'Paired token', scopes: { default: [] },
       fields: [{ name: 'region', title: 'Region', choices: ['us', 'eu'], default: 'us', hosts: { authHost: { us: 'auth.k.test', eu: 'auth.eu.k.test' } } },
