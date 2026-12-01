@@ -264,6 +264,36 @@ describe.each(signIns)('$label', ({ entry, kind, first, one, label }) => {
     });
   }
 
+  // Each paged operation read page by page through `walk` in a client a job opens, each page's `next` stored as a sync
+  // stores it; then, as after a crash once the first page was handled, read on in a new client from the value stored.
+  /** A walk's pages as stored (JSON) and the operation's own requests it sent. */
+  const walked = async (id: string, op: Operation, from: unknown = null) => {
+    const before = world.seen.length;
+    const pages: { records: unknown[]; next: unknown }[] = [];
+    const api = await app.jobs.open(one, connection, KIT_OWNER);
+    for await (const page of api?.walk(id, sampleArgs(op) as Record<string, never>, { from: from as null }) ?? []) {
+      pages.push(JSON.parse(JSON.stringify(page)) as { records: unknown[]; next: unknown });
+    }
+    return { pages, sent: world.seen.slice(before).filter(asked => !credential(asked) && sentFor(op)(asked) && origins.has(new URL(asked.url).origin)).length };
+  };
+  const wholeWalks = new Map<string, Awaited<ReturnType<typeof walked>>>();
+  for (const [id, op] of operations.filter(([, op]) => op.paging !== undefined)) {
+    test(`walks ${id} page by page, each page naming the value that reads on after it`, async () => {
+      const whole = await walked(id, op);
+      wholeWalks.set(id, whole);
+      expect(whole.pages.map(page => page.next === null)).toEqual(whole.pages.map((_page, at) => at === whole.pages.length - 1));
+      expect(whole.pages.flatMap(page => page.records)).toEqual(answerLike(op));
+    });
+    test(`resumes ${id} in a new client from the value stored after its first page, never from the start again`, async () => {
+      const whole = wholeWalks.get(id) ?? await walked(id, op);
+      const [first] = whole.pages;
+      const rest = await walked(id, op, first?.next);
+      // Every record at least once, and the same records at the end; the first page is never asked for again.
+      expect([...first?.records ?? [], ...rest.pages.flatMap(page => page.records)]).toEqual(whole.pages.flatMap(page => page.records));
+      expect(rest.sent).toBe(whole.sent - 1);
+    });
+  }
+
   // Each fixed value changed in turn, its parameter filled whole: the client refuses the call, and nothing is sent.
   for (const [id, op] of operations) {
     for (const [name, param] of Object.entries(op.params ?? {})) {
