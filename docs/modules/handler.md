@@ -114,11 +114,13 @@ were fine.
 - **Addresses from config alone.** The redirect URI is `<baseUrl>/callback/<id>` and the landing is `returnTo`;
   nothing in a request names either, or an OAuth host, a client or a secret.
 - **Webhooks.** The body is read up to 1 MiB and verified over its raw bytes before any id is read. Each delivery id,
-  or each event's id in a delivery of many, is then claimed in `keys`, hashed, under a token of this request for five
-  minutes. An id another request has handled is a duplicate; one another request still holds makes the answer 503
-  `delivery_in_progress`, this request's claims freed. An event with no id is never a duplicate. When every event is a
-  duplicate, the answer is 200 and the app is not called. Once `onDelivery` returns, each id claimed is kept as handled
-  for seven days.
+  or each event's id in a delivery of many, has two keys in `keys`, named from the SHA-256 of the entry id and the id
+  serialized as a pair, so any id gives keys of one length: `webhook:claim:<hash>`, which holds a token of this request
+  for five minutes, and `webhook:done:<hash>`, kept seven days once the id is handled. An id another request has
+  claimed makes the answer 503 `delivery_in_progress`. Holding its claim, an id with a done key is a duplicate. An event
+  with no id is never a duplicate, and an id listed twice in one delivery is one. When every event is a duplicate, the
+  answer is 200 and the app is not called. Once `onDelivery` returns, each new id gets its done key, and only then are
+  the claims freed; every other way out frees them too.
 
 ## `onDelivery`
 
@@ -126,14 +128,15 @@ were fine.
 URL on `baseUrl`'s origin, its headers and `rawBody`, the bytes received; and each event's `{ id, duplicate }`. A
 delivery of many events can hold some the app has seen: skip those marked `duplicate`.
 
-Delivery is at least once, on these terms. The ids of a delivery are claimed for five minutes while `onDelivery`
-runs, and kept as handled for seven days once it returns. When `onDelivery` throws, the handler frees this delivery's
-claims and throws the app's own error on: your framework answers 500, and the provider sends the delivery again, which
-reaches `onDelivery` again. **An app that catches around the handler must answer a 5xx**, or the delivery is lost. When
-the process stops inside `onDelivery`, the claims run out after five minutes and the provider's next retry is
-delivered. A copy that arrives while the first is still being handled is answered 503 `delivery_in_progress`, so the
-provider retries it later; a delivery that takes longer than five minutes can therefore be delivered twice. Keep
-`onDelivery` short: it runs inside the provider's request, whose timeout it shares.
+Delivery is at least once, on these terms. A delivery's ids are claimed for five minutes while your `onDelivery`
+runs; a copy that arrives meanwhile is answered 503 `delivery_in_progress`, so the provider tries it again later. Once
+`onDelivery` returns, the ids are remembered as handled for seven days, and a copy within them is a duplicate. When
+`onDelivery` throws, the handler frees the claims and throws your own error on: your framework answers 500, and the
+provider sends the delivery again, which reaches `onDelivery` again. **An app that catches around the handler must
+answer a 5xx**, or the delivery is lost. When the process stops inside `onDelivery`, the claims run out after five
+minutes and the provider's next retry is delivered. A delivery slower than five minutes can be delivered twice, and so
+can one whose handled mark the keys store failed to write (that error is thrown on, as a 500). Keep `onDelivery`
+short: it runs inside the provider's request, whose timeout it shares.
 
 ## `open` and `disconnect`
 

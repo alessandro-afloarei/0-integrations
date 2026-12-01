@@ -1,4 +1,4 @@
-import { createHmac, randomBytes, randomUUID } from 'node:crypto';
+import { createHash, createHmac, randomBytes, randomUUID } from 'node:crypto';
 import { describe, expect, test, vi } from 'vitest';
 import { signInWith, type Entry } from './catalogue.js';
 import { fastspring } from './catalogue/fastspring.js';
@@ -713,6 +713,15 @@ describe('the webhook route', () => {
   };
   const signedFor = (secret: string) => (body: string) => new Request(`${BASE}/webhooks/fastspring`,
     { method: 'POST', headers: { 'x-fs-signature': createHmac('sha256', secret).update(body).digest('base64') }, body });
+  /** A FastSpring delivery of these event ids, signed: the same request each time it is asked for. */
+  const fastspringOf = () => {
+    const signed = signedFor(fakeDelivery(fastspring.webhook, { url: BASE }).secret);
+    return (...ids: string[]) => signed(JSON.stringify({ events: ids.map(id => ({ id })) }));
+  };
+  /** A delivery id's claim or done key, as the handler derives it. */
+  const keyOf = (kind: 'claim' | 'done', entry: string, id: string) => `webhook:${kind}:${createHash('sha256').update(JSON.stringify([entry, id])).digest('base64url')}`;
+  /** A promise and its resolve, for a step a test holds open. */
+  const held = () => { let open = () => {}; const until = new Promise<void>(resolve => { open = resolve; }); return { until, open }; };
 
   test('a signed delivery reaches the app once, its raw bytes and its URL on the base, never the request\'s host; replayed, it is not', async () => {
     const t = hooks([shipbob]);
@@ -728,11 +737,11 @@ describe('the webhook route', () => {
       const again = await t.deliver(request.clone());
       expect([again.status, await again.text(), t.deliveries.length]).toEqual([200, '', 1]);
     }
-    // Claimed for five minutes under the request's token, then kept as done for a week; a duplicate is kept done again.
-    const claim = [true, 'token', 300];
-    const done = [true, '', 604_800];
-    expect(t.added.map(([key, value, ttl]) => [/^webhook:shipbob:[\w-]{43}$/u.test(key), /^[\w-]{36}$/u.test(value) ? 'token' : value, ttl]))
-      .toEqual([claim, done, claim, done, claim, done]);
+    // Claimed for five minutes under the request's token, then marked done for a week; a duplicate's mark is kept again.
+    const claim = [keyOf('claim', 'shipbob', 'kit-delivery'), 'token', 300];
+    const done = [keyOf('done', 'shipbob', 'kit-delivery'), '', 604_800];
+    expect(t.added.map(([key, value, ttl]) => [key, /^[\w-]{36}$/u.test(value) ? 'token' : value, ttl])).toEqual([claim, done, claim, done, claim, done]);
+    expect(await t.memory.take(done[0] as string)).toBe('');
     expect(t.calls.length).toBe(0);
   });
 
@@ -759,7 +768,7 @@ describe('the webhook route', () => {
     expect(t.deliveries.map(delivery => delivery.events)).toEqual([
       [{ id: 'e-1', duplicate: false }, { id: '12', duplicate: false }, { id: null, duplicate: false }],
       [{ id: 'e-1', duplicate: true }, { id: '12', duplicate: true }, { id: null, duplicate: false }]]);
-    expect(new Set(t.added.map(([key]) => key)).size).toBe(2);
+    expect(new Set(t.added.map(([key]) => key)).size).toBe(4);
   });
 
   test("an app that throws has its own error thrown, after the ids that delivery kept are freed: the retry reaches it, the next does not", async () => {
@@ -784,7 +793,8 @@ describe('the webhook route', () => {
     test(`a release that ${how} never replaces the app's own error`, async () => {
       const down = new Error('app down');
       const t = hooks([shipbob], () => Promise.reject(down));
-      vi.spyOn(t.memory, 'take').mockImplementation(failing);
+      const take = t.memory.take.bind(t.memory);
+      vi.spyOn(t.memory, 'take').mockImplementation((key, value) => (key.startsWith('webhook:claim:') ? failing() : take(key, value)));
       await expect(t.deliver(fakeDelivery(shipbob.webhook, { url: `${BASE}/webhooks/shipbob`, body: { kit: true } }).request)).rejects.toBe(down);
     });
   }
@@ -900,6 +910,132 @@ describe('the webhook route', () => {
     const twice = JSON.stringify({ events: [{ id: 'a' }, { id: 'a' }] });
     expect([(await t.deliver(signed(twice))).status, (await t.deliver(signed(twice))).status]).toEqual([200, 200]);
     expect(t.deliveries.map(delivery => delivery.events)).toEqual([[{ id: 'a', duplicate: false }, { id: 'a', duplicate: true }]]);
+  });
+
+  test('a key is the hash of the entry and id serialized as a pair: one length for any id, two ids never one key', async () => {
+    const t = hooks([fastspring]);
+    const ids = ['kit', 'x'.repeat(10_000), String.fromCharCode(0xd800), String.fromCharCode(0xfffd)];
+    expect((await t.deliver(fastspringOf()(...ids))).status).toBe(200);
+    expect(t.added.filter(([, value]) => value === '').map(([key]) => key)).toEqual(ids.map(id => keyOf('done', 'fastspring', id)));
+    expect(new Set(t.added.map(([key]) => key.length))).toEqual(new Set([57, 56]));
+    expect(t.deliveries[0]?.events.map(event => event.duplicate)).toEqual([false, false, false, false]);
+    expect(keyOf('done', 'a:b', 'c')).not.toBe(keyOf('done', 'a', 'b:c'));
+  });
+
+  test('two copies at once: one reaches the app, the other is 503; a copy after the first returned is a duplicate, its mark kept', async () => {
+    const t = hooks([fastspring], async delivery => { t.deliveries.push(delivery); await new Promise(resolve => { setTimeout(resolve, 5); }); });
+    const copy = fastspringOf();
+    const statuses = (await Promise.all([t.deliver(copy('a')), t.deliver(copy('a'))])).map(answer => answer.status);
+    expect([statuses.toSorted(), t.deliveries.length]).toEqual([[200, 503], 1]);
+    expect([(await t.deliver(copy('a'))).status, t.deliveries.length]).toEqual([200, 1]);
+    expect([await t.memory.take(keyOf('claim', 'fastspring', 'a')), await t.memory.take(keyOf('done', 'fastspring', 'a'))]).toEqual([null, '']);
+  });
+
+  // Where a copy could slip between two store calls: holding the claim, it is 503 at each of them, never delivered.
+  const pauses: [string, (key: string, value: string | undefined, found?: string | null) => boolean, boolean][] = [
+    ['after the done mark is taken to be kept again', (key, _, found) => key.startsWith('webhook:done:') && found === '', true],
+    ['after the done mark is added, before the claim is freed', (key, _, found) => key.startsWith('webhook:claim:') && found === undefined, false],
+  ];
+  for (const [when, pausesAt, seenBefore] of pauses) {
+    test(`a copy that arrives ${when} is 503`, async () => {
+      const t = hooks([fastspring]);
+      const copy = fastspringOf();
+      if (seenBefore) await t.deliver(copy('a'));
+      const pause = held();
+      const resume = held();
+      let armed = true;
+      const take = t.memory.take.bind(t.memory);
+      const hold = async () => { armed = false; pause.open(); await resume.until; };
+      vi.spyOn(t.memory, 'take').mockImplementation(async (key, value) => {
+        if (armed && pausesAt(key, value)) await hold(); // before the take
+        const found = await take(key, value);
+        if (armed && pausesAt(key, value, found)) await hold(); // after it
+        return found;
+      });
+      const first = t.deliver(copy('a'));
+      await pause.until;
+      const during = await t.deliver(copy('a'));
+      resume.open();
+      expect([during.status, (await first).status, (await t.deliver(copy('a'))).status, t.deliveries.length]).toEqual([503, 200, 200, 1]);
+    });
+  }
+
+  test('an app that throws frees the claim: its own error out, the retry delivered', async () => {
+    const down = new Error('app down');
+    let calls = 0;
+    const t = hooks([fastspring], () => { calls += 1; return calls === 1 ? Promise.reject(down) : Promise.resolve(); });
+    const copy = fastspringOf();
+    await expect(t.deliver(copy('a'))).rejects.toBe(down);
+    expect([await t.memory.add(keyOf('claim', 'fastspring', 'a'), 'probe', 1), await t.memory.take(keyOf('claim', 'fastspring', 'a'))]).toEqual([true, 'probe']);
+    expect([(await t.deliver(copy('a'))).status, calls]).toEqual([200, 2]);
+  });
+
+  test('a first copy that ends after its lease frees nothing of the next holder\'s, and its mark makes later copies duplicates', async () => {
+    const gates = [held(), held()];
+    const inside = [held(), held()];
+    const t = hooks([fastspring], async delivery => {
+      const at = t.deliveries.push(delivery) - 1;
+      inside[at]?.open();
+      await gates[at]?.until;
+    });
+    const copy = fastspringOf();
+    const first = t.deliver(copy('a'));
+    await inside[0]?.until;
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      vi.setSystemTime(Date.now() + 301_000);
+      const second = t.deliver(copy('a'));
+      await inside[1]?.until;
+      gates[0]?.open();
+      expect((await first).status).toBe(200);
+      expect((await t.deliver(copy('a'))).status).toBe(503); // the second still holds its claim
+      gates[1]?.open();
+      expect([(await second).status, (await t.deliver(copy('a'))).status, t.deliveries.length]).toEqual([200, 200, 2]);
+    } finally { vi.useRealTimers(); }
+  });
+
+  test('a delivery with one id done, one new and one another request holds is 503: the new one\'s claim freed, the done one still done', async () => {
+    const gate = held();
+    const inside = held();
+    const t = hooks([fastspring], async delivery => {
+      t.deliveries.push(delivery);
+      if (delivery.events[0]?.id === 'c') { inside.open(); await gate.until; }
+    });
+    const copy = fastspringOf();
+    await t.deliver(copy('a'));
+    const holding = t.deliver(copy('c'));
+    await inside.until;
+    expect((await t.deliver(copy('a', 'b', 'c'))).status).toBe(503);
+    expect([await t.memory.take(keyOf('claim', 'fastspring', 'b')), await t.memory.take(keyOf('claim', 'fastspring', 'a'))]).toEqual([null, null]);
+    expect(await t.memory.take(keyOf('done', 'fastspring', 'a'))).toBe('');
+    gate.open();
+    expect((await holding).status).toBe(200);
+  });
+
+  test('the 500th of 1,000 claims failing frees the 499 made and throws the store\'s error; the retry delivers all 1,000', async () => {
+    const t = hooks([fastspring]);
+    const down = new Error('keys down');
+    const add = t.memory.add.bind(t.memory);
+    let claims = 0;
+    const spy = vi.spyOn(t.memory, 'add').mockImplementation((key, value, ttl) =>
+      (key.startsWith('webhook:claim:') && (claims += 1) === 500 ? Promise.reject(down) : add(key, value, ttl)));
+    const ids = Array.from({ length: 1000 }, (_, at) => String(at));
+    await expect(t.deliver(fastspringOf()(...ids))).rejects.toBe(down);
+    expect(t.taken.filter(key => key.startsWith('webhook:claim:'))).toHaveLength(499);
+    spy.mockRestore();
+    expect((await t.deliver(fastspringOf()(...ids))).status).toBe(200);
+    expect(t.deliveries.map(delivery => delivery.events.filter(event => !event.duplicate).length)).toEqual([1000]);
+  });
+
+  test('a done mark the store fails to add after the app returned throws the store\'s error, the claim freed: a later copy is delivered again', async () => {
+    const t = hooks([fastspring]);
+    const down = new Error('keys down');
+    const add = t.memory.add.bind(t.memory);
+    const spy = vi.spyOn(t.memory, 'add').mockImplementation((key, value, ttl) => (key.startsWith('webhook:done:') ? Promise.reject(down) : add(key, value, ttl)));
+    const copy = fastspringOf();
+    await expect(t.deliver(copy('a'))).rejects.toBe(down);
+    spy.mockRestore();
+    expect([(await t.deliver(copy('a'))).status, t.deliveries.length]).toEqual([200, 2]);
   });
 
   test('a body past 1 MiB is 413, read no further than the cap, calling nothing', async () => {
