@@ -18,7 +18,8 @@ Nothing here is released yet.
   stores'.
 - Breaking: `memoryLock()` is now `lockFrom(memoryKeys())`, and its lease ends after its `ttlSeconds`, as a shared
   lock's does: a holder still working past it no longer keeps a second caller out. `accessToken`'s refresh lease is
-  now the entry's request timeout plus 30 seconds (60 by default, was 30), so it outlasts the token request.
+  now the entry's request timeout plus 30 seconds for the read inside the lock and the save (60 by default, was 30);
+  past it the lock is a lease like any other.
 - New: the `marketing` category's links half: a link shortener's links read and created, and its domains and the
   workspaces a link list or create names, read. A link create is a POST and the link is public at once; no link update
   or delete is declared, and no result is a signed, private, internal, download or upload address or a link creator's
