@@ -4,6 +4,32 @@
 
 Nothing here is released yet.
 
+- New entries: 13 providers, each with the operations of its category's template the engine can say (what waits is
+  in the waiting list): hr (certn, hibob, lattice, oysterhr, teachable, thinkific), finance (mercury, wise), crm (keap),
+  marketing (encharge, flodesk), code (netlify) and analytics (metabasekey). Every entry is `declared`. Each signs in
+  with a key or token kept to the account's own use, its help opening "For your own …"; Flodesk connects with OAuth 2
+  first, its client issued once Flodesk accepts the partner's application. Wise reads its profiles and balances; Keap
+  creates a contact, Flodesk adds a subscriber with nothing sent to them, and Netlify starts a draft build that is
+  never published. Metabase (API key) is a Metabase group's API key in `X-API-Key`, beside `metabase`'s password
+  session, and declares its sign-in and no operation.
+- ShipBob connects with OAuth 2 first: its code is posted to the app's callback (`response_mode=form_post`), with
+  PKCE, six read scopes and `offline_access`; the personal access token stays second.
+- Shippo and Easyship take their own API key as a second sign-in ("For your own … account"), beside their partner
+  OAuth 2; Shippo's is sent as `ShippoToken`.
+- Squarespace connects with OAuth 2 first (its client taken live after Squarespace's review), the key second, for your
+  own site. Its entry now lists OAuth 2 first: an app that used `squarespace` for its key names that sign-in,
+  `signInWith(squarespace, 'key')`. It reads customers from its Contacts API (`customers.list`, `customers.get`; the
+  OAuth 2 sign-in asks `website.contacts.read` of every connection) and verifies its webhook (HMAC-SHA256 under the
+  subscription's hex secret).
+- Wix reads customers from its Contacts API (`customers.list`, `customers.get`; the key needs Read Contacts).
+  commercetools reads inventory entries and reviews (`inventory.list`, `reviews.list`, `reviews.get`) under the scope
+  it already asks.
+- BigCommerce and Gist verify their webhooks by a header the subscriber sets with a secret of its own
+  (`x-webhook-token`; Gist's webhooks are on its Premium plans): a true answer vouches for the sender only.
+- Tiendanube's `orders.list` takes `created_at_min` and `created_at_max`.
+- Visma e-conomic's `accounts.get`, `customers.get` and `invoices.get` answer `null` for a number that does not exist.
+- Azure DevOps still asks `.default`: its help now says the app's registration decides what a connection is granted,
+  and names the three permissions an app registers (`vso.code_write`, `vso.profile`, `vso.project`).
 - New: `publicKey` webhooks, signed with the provider's RSA key (SHA-256 or SHA-512); the app passes the key, or the
   key set it fetched with `keyId` choosing the key; the engine fetches none. Lexware Office verifies its webhooks.
 - Breaking: `verifyWebhook` refuses a webhook whose `kind` it does not know (`false`); until now a kind it did not
