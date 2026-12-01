@@ -410,6 +410,11 @@ const MARKETING = {
   referred: ['referrals', 'conversions', 'customers'],
   /** A partner is a person: a name or a place below one of these is a contact too. */
   persons: [...PERSON_WORDS, 'partner', 'affiliate', 'promoter'],
+  /** A contact word on a referral noun, beside `CONTACT_WORDS`. */
+  contact: ['contact'],
+  /** A referred person: a name, a place or a contact below one of these is refused on every referral read, a partners read
+   * included (its ids, states, amounts and times are the key's own words, never below it). */
+  referredKeys: ['customer', 'lead', 'visitor', 'referral', 'conversion', 'partnership'],
   /** Tax ids and W-8 or W-9 forms (`w8` is the words `w 8`), bank details, a payout's address or method, a credential, a
    * link's creator, a click's IP and user agent, and an endpoint's webhook address, with their named one-word aliases. */
   never: ['tax id', 'taxid', 'tax number', 'vat number', 'vat id', 'vatid', 'w 8', 'w 9', 'bank', 'bankaccount', 'iban', 'routing', 'routingnumber',
@@ -434,11 +439,18 @@ const inHalf = (entry: Entry, own: readonly string[], shared: readonly string[])
 };
 const inLinks = (entry: Entry) => inHalf(entry, MARKETING.links, MARKETING.linksShared);
 const inReferral = (entry: Entry) => inHalf(entry, MARKETING.referral, MARKETING.referralShared);
-/** A partners noun's operation, a read by `MARKETING_REFERRAL_READS`: the one place a partner's contact is declared. */
+/** On a partners read a partner's name and email stay: every other contact word (a phone, an address, a birth date) is
+ * refused there too, but the tax and VAT numbers the never-list reads. */
+const PARTNER_REFUSED = [...CONTACT_WORDS, ...MARKETING.contact].filter(word => !/name|mail/u.test(word) && !MARKETING.never.includes(word));
+/** A partners noun's operation, a read by `MARKETING_REFERRAL_READS`: the one place a partner's name and email are declared. */
 const partnerContactKeys = (entry: Entry) => { const referral = inReferral(entry);
-  return resultKeys(entry, (id, path) => { const keys = keysOf(path);
-    const ownName = ['name', 'username'].includes(keys.at(-1)?.join('') ?? '') && keys.slice(0, -1).every(words => words.every(word => holds(CONTAINER_WORDS, [word])));
-    return referral(id) && !MARKETING.partners.includes(nounOf(id)) && (namesContact(path, MARKETING.persons) || (MARKETING.referred.includes(nounOf(id)) && ownName)); }); };
+  return resultKeys(entry, (id, path) => { const keys = keysOf(path); const own = keys.at(-1) ?? [];
+    const ownName = ['name', 'username'].includes(own.join('')) && keys.slice(0, -1).every(words => words.every(word => holds(CONTAINER_WORDS, [word])));
+    const contact = holds(MARKETING.contact, own) || namesContact(path, MARKETING.persons);
+    const referred = (contact || holds(PERSON_PARTS, own)) && keys.slice(0, -1).some(words => holds(MARKETING.referredKeys, words));
+    const partner = MARKETING.partners.includes(nounOf(id)) ? holds(PARTNER_REFUSED, own) || own.some(word => word.endsWith('phonenumber'))
+      : contact || (MARKETING.referred.includes(nounOf(id)) && ownName);
+    return referral(id) && (referred || partner); }); };
 const marketingNeverKeys = (entry: Entry) => { const links = inLinks(entry); const referral = inReferral(entry);
   return resultKeys(entry, (id, path) => { const keys = keysOf(path); const own = keys.at(-1) ?? [];
     const personAddress = (namesLink(own) || holds(MARKETING.personAddress, own.slice(-1))) && keys.some(words => holds(MARKETING.personAddress, words));
@@ -535,7 +547,7 @@ const ECOMMERCE_CONTACT = "no `ecommerce` result key outside `customers.list` an
 const ECOMMERCE_NEVER = "no `ecommerce` result key, at any depth, whose words name a card, a PIN, a place or an access link or token (`NEVER_WORDS`, or in the words joined `cardnumber`, `ccnumber`, `accesstoken`, `refreshtoken`, `authtoken`, `apitoken` or `sessiontoken`, but a page's token: a key of `PAGING_WORDS` and `token` alone, a paging word in it or in the key above), that is exactly `hash`, or whose last word is a link (`LINK_WORDS`, or the words joined end `url` or `uri`), but a product's own page: in a products read (its id a products noun and its verb alone), a link whose other words are `PAGE_WORDS`, below keys of `CONTAINER_WORDS` alone, in a list's declared records (any list without them), a get's record or directly under `shop`";
 const MARKETING_REFERRAL_READS = "on a `marketing` entry in the referral half (an operation naming one of `MARKETING.referral`), every operation a read as `ecommerce` decides one (`readOnly`), sent by GET or HEAD: a commission or a payout moves money, and a referral or conversion create can pay one";
 const MARKETING_RESULT = "a `result` on every operation of a `marketing` entry in the links or referral half, as on every `ecommerce` operation: an object or a list with no `'unknown'` in it, so no partner's, customer's or link creator's data reaches the caller unread";
-const MARKETING_PARTNER_CONTACT = "no result key on a `marketing` entry's referral nouns, outside a partners noun's operations (each a `list`, `search` or `get` by `MARKETING_REFERRAL_READS`), whose words name a contact as `ECOMMERCE_CONTACT` reads them, a partner (`MARKETING.persons`) counting as a person, and on a referred person's read (`MARKETING.referred`) the record's own `name` or `username` (below keys of `CONTAINER_WORDS` alone): a partner's name and email sit on the partners reads alone, and a referred customer's nowhere";
+const MARKETING_PARTNER_CONTACT = "no result key on a `marketing` entry's referral nouns whose words name a contact as `ECOMMERCE_CONTACT` reads them, `MARKETING.contact` among them and a partner (`MARKETING.persons`) counting as a person, but on a partners noun's operations (each a GET or HEAD read by `MARKETING_REFERRAL_READS`) a partner's name and email; on a referred person's read (`MARKETING.referred`) the record's own `name` or `username` (below keys of `CONTAINER_WORDS` alone); and on every referral read, a partners read included, no name, place or contact word below a key naming a referred person (`MARKETING.referredKeys`): a partner's name and email sit on the partners reads alone, a partner's phone, address and date of birth nowhere, and a referred person's nothing";
 const MARKETING_NEVER = "no result key on a `marketing` entry's links or referral nouns whose words (`keyWords`) name a tax or VAT id or a W-8 or W-9 form, bank details, a payout's PayPal, Wise or payout email or its method, a token, a secret or a password, a link's creator, a click's IP or user agent, or a webhook address (`MARKETING.never`, or a credential's joined form), but a page's token; and none on a referral noun naming an address or a picture (`namesLink`, or a last word of `MARKETING.personAddress`) whose key or a key above it says `MARKETING.personAddress`: a signed address, an avatar or a photo, a partners read included";
 const MARKETING_LINKS = "on a `marketing` entry in the links half (an operation naming one of `MARKETING.links`), every operation a read (`readOnly`) sent by GET or HEAD but at most one link create (a links noun's `create`, `kind: 'write'`, by POST, its path not ending in a path parameter): a link's update or delete acts on everyone who holds it; and on its links nouns (`MARKETING.links`, and `linksShared` beside them) no result key naming an address (`namesLink`) whose key or a key above it says `MARKETING.hiddenAddress`, none whose words hold `MARKETING.linkContact` (or an email or a phone number joined), and no name or contact word (`CONTACT_WORDS`, `PERSON_PARTS`) below a key naming a person (`PERSON_WORDS`, `MARKETING.linkPersons`): a link's creator and a workspace's owner are people";
 const runnable = {
@@ -2011,11 +2023,11 @@ test("a referral program read whole, its partners' contacts on the partners read
     'affiliates.list': { docs: 'https://k.test/docs/a', path: '/affiliates', result: { data: [{ id: 'string', 'email?': 'string', 'first_name?': 'string',
       'last_name?': 'string', 'state?': 'string', 'links?': [{ 'url?': 'string' }] }], 'pagination?': { 'next_page?': 'integer' } } },
     'partnerships.get': { docs: 'https://k.test/docs/p', path: '/partnerships/{id}', params: idParam, result: { key: 'string', 'email?': 'string', 'name?': 'string' } },
-    'referrals.list': { docs: 'https://k.test/docs/r', path: '/referrals', result: { data: [{ id: 'string', 'state?': 'string', 'customer?': { id: 'string' },
+    'referrals.list': { docs: 'https://k.test/docs/r', path: '/referrals', result: { data: [{ id: 'string', 'state?': 'string', 'conversion_state?': 'string', 'customer?': { id: 'string' },
       'affiliate?': { id: 'string' }, 'created_at?': 'string', 'campaign?': { 'name?': 'string' } }] } },
     'customers.list': { docs: 'https://k.test/docs/u', path: '/customers', result: { items: [{ key: 'string', 'partnership_key?': 'string' }] } },
     'commissions.list': { docs: 'https://k.test/docs/m', path: '/commissions', result: { data: [{ id: 'string', 'amount?': 'integer', 'currency?': 'string',
-      'campaign?': { id: 'string', 'name?': 'string' } }] } },
+      'campaign?': { id: 'string', 'name?': 'string' }, 'referral?': { id: 'string' }, 'partnership?': { key: 'string' } }] } },
     'payouts.list': { docs: 'https://k.test/docs/o', path: '/payouts', result: { data: [{ id: 'string', 'amount?': 'integer', 'paid_at?': 'string', 'signed_up_at?': 'string' }] } },
   } });
   expect(broken(good)).toEqual([]);
@@ -2048,6 +2060,17 @@ test.each([
   [MARKETING_PARTNER_CONTACT, referralRead({ data: [{ id: 'string', customer_email: 'string' }] }, 'referrals.list')],
   [MARKETING_PARTNER_CONTACT, { ...referralRead({ data: [{ id: 'string' }] }, 'affiliates.list'), ...referralRead({ items: [{ key: 'string', email: 'string' }] }, 'customers.list') }],
   [MARKETING_PARTNER_CONTACT, referralRead({ id: 'string', owner_email: 'string' }, 'programs.get')],
+  // A partner's phone, address or date of birth, on the partners reads too.
+  ...([['affiliates.get', { id: 'string', phone: 'string' }], ['affiliates.get', { id: 'string', phone_number: 'string' }],
+    ['affiliates.get', { id: 'string', address: { street: 'string' } }], ['promoters.get', { id: 'string', profile: { phone_number: 'string' } }],
+    ['partnerships.list', [{ key: 'string', date_of_birth: 'string' }]]] as const)
+    .map(([id, result]): [Rule, NonNullable<Entry['operations']>] => [MARKETING_PARTNER_CONTACT, referralRead(result, id)]),
+  // A referred person below its key on every referral read, a partners read included, and a contact by that word.
+  ...([['affiliates.list', { data: [{ id: 'string', customer: { name: 'string', email: 'string' } }] }], ['payouts.list', [{ id: 'string', partnership: { name: 'string' } }]],
+    ['referrals.list', [{ id: 'string', lead: { name: 'string' } }]], ['referrals.list', [{ id: 'string', visitor: { name: 'string' } }]],
+    ['commissions.list', [{ id: 'string', referral: { name: 'string' } }]], ['commissions.list', [{ id: 'string', referral: { username: 'string' } }]],
+    ['commissions.list', [{ id: 'string', contact: 'string' }]]] as const)
+    .map(([id, result]): [Rule, NonNullable<Entry['operations']>] => [MARKETING_PARTNER_CONTACT, referralRead(result, id)]),
   // A referred person's own name or username, on the record itself.
   [MARKETING_PARTNER_CONTACT, referralRead([{ id: 'string', username: 'string' }], 'referrals.list')],
   [MARKETING_PARTNER_CONTACT, { ...referralRead({ data: [{ id: 'string' }] }, 'affiliates.list'), ...referralRead({ data: { items: [{ key: 'string', name: 'string' }] } }, 'customers.list') }],
