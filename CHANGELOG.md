@@ -6,13 +6,12 @@ Nothing here is released yet.
 
 - New: `link` on a download: the engine reads the file's link from the answer and fetches it bare; the link never
   reaches the app. Bynder downloads an asset.
+- Seafile and Frame.io download a file (`files.download`).
 - Breaking: an error an app's own `fetch` throws is passed on only where the engine made it (the address guard's
   refusal, `invalid_response`); anything else is `unavailable` with no message or cause, so no request header reaches
   an app's logs. An app that caught its own `fetch`'s error through a client, by its message or its type, now gets
   `unavailable`, or `redirect_host_answered` on a hop away, and reads its error inside its `fetch`, where it throws
   it. Through a client, the test kit's `fakeFetch` "no route" error now reads `unavailable` too.
-- Fixed: a download's `Location` that the URL parser refuses is the redirect answer it is, never Node's own error,
-  which named it.
 - New: `unit: 'httpDate'` for a reset header and a webhook timestamp, read as `Retry-After` is. GoCardless waits for
   its stated reset.
 - New: a base whose path ends in `/` keeps it for a GraphQL call (Saleor's `/graphql/`). Saleor connects.
@@ -41,6 +40,8 @@ Nothing here is released yet.
   names none.
 - Fixed: a walk's next link the URL parser refuses is `invalid_response` (`next_link_foreign`); in a long-running
   process the released version could throw a raw `TypeError` that named the link.
+- Fixed: a download's `Location` the URL parser refuses is the redirect answer it is, never followed; in a long-running
+  process the released version could throw a raw `TypeError` that named the `Location`.
 - New entries: 18 providers, each with the operations of its category's template the engine can say (what waits is
   in the waiting list): sales (smartlead, snovio, woodpecker), crm (streak), mail (mailgun, sparkpost), calendar
   (cronofy, oncehub), meetings (gong, grain, jiminny, tldv), support (drift, gladly, kustomer, userlike), docs
