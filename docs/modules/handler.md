@@ -165,9 +165,9 @@ gives it at the start, as a field of the form that posts there:
 The fields a person may send are the ones `GET P/providers` lists for the entry: its plain fields (never a secret one)
 that the app's `oauth` values do not set. Anything else is refused before anything is kept or sent: a name not listed
 (a field the config sets, a secret field, a value the provider's answer gives, `redirect_uri`, `state`) is
-`value_undeclared`, a name given twice `connect_field_invalid`. Then each value is held to the entry's own rules, as a
-configured one is: a typed host to its host pattern, a path value to one segment, a chosen value to its choices. A
-field left blank takes its default.
+`value_undeclared`; a name given twice, or a value holding a control character or a byte no UTF-8 holds,
+`connect_field_invalid`. Then each value is held to the entry's own rules, as a configured one is: a typed host to its
+host pattern, a path value to one segment, a chosen value to its choices. A field left blank takes its default.
 
 Pin in `oauth` what is the app's, not the person's:
 

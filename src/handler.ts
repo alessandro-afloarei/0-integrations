@@ -45,9 +45,12 @@ export type Integrations = {
 };
 
 const MAX_BODY_BYTES = 1024 * 1024;
-/** An OAuth 2 start's form: a host name is at most 253 bytes, and this keeps a connect in flight, sealed, far under the
- * keys store's 8 KiB a value. */
+/** An OAuth 2 start's form: a host name is at most 253 bytes, and this keeps a connect in flight, sealed, under the keys
+ * store's 8 KiB a value, once `UNSENDABLE` is refused. */
 const START_BODY_BYTES = 2048;
+/** What no host, path segment or choice holds: a control character, six bytes in JSON, and a byte no UTF-8 holds, read as
+ * U+FFFD, three. */
+const UNSENDABLE = /[\u0000-\u001f\u007f�]/u;
 const LOOPBACK = ['127.0.0.1', 'localhost', '[::1]'];
 /** How long a delivery's ids are kept once handled: a provider's retries end well within a week. */
 const WEEK_SECONDS = 7 * 24 * 60 * 60;
@@ -179,7 +182,7 @@ export function integrations(config: IntegrationsConfig): Integrations {
     const form = [...new URLSearchParams(new TextDecoder().decode(raw))];
     const names = form.map(([name]) => name);
     if (names.some(name => !personFields(entry).some(field => field.name === name))) return landing(entry, 'error', 'value_undeclared');
-    if (new Set(names).size < names.length) return landing(entry, 'error', 'connect_field_invalid');
+    if (new Set(names).size < names.length || form.some(([, value]) => UNSENDABLE.test(value))) return landing(entry, 'error', 'connect_field_invalid');
     const state = base64url(crypto.getRandomValues(new Uint8Array(32)));
     const { clientId } = clientOf(entry.id);
     let begun: { url: string; codeVerifier?: string; values: Record<string, string> };

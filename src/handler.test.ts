@@ -917,6 +917,11 @@ describe('the OAuth 2 start and callback', () => {
     ['a host with no pattern', gitlab, 'host=attacker.kit.test', 'value_undeclared'],
     ['a field the config pins', cronofy, 'apiHost=api.cronofy.com', 'value_undeclared', pinnedCronofy],
     ['a value on an entry with no field', linear, 'kit=kit-evil-value', 'value_undeclared'],
+    // No host, path segment or choice holds a control character: refused before the engine sees it.
+    ['a value with U+0001', timely, 'accountId=kit-acct%01id', 'connect_field_invalid'],
+    ['a value with a tab', timely, 'accountId=kit-acct%09id', 'connect_field_invalid'],
+    ['a value with CR/LF', timely, 'accountId=kit-acct%0D%0Aid', 'connect_field_invalid'],
+    ['a value with U+007F', timely, 'accountId=kit-acct%7Fid', 'connect_field_invalid'],
   ];
   for (const [name, entry, form, code, extra = {}] of refusedStarts) {
     test(`${entry.id}, ${name}: error=${code}, nothing kept, sent or set`, async () => {
@@ -980,6 +985,21 @@ describe('the OAuth 2 start and callback', () => {
     expect([streamed.status, pulled <= 4096, t.added.length]).toEqual([413, true, 0]);
     const kept = await t.send('POST', '/connect/shopify', { body: shop(2048), type: FORM });
     expect([kept.status, t.added.length, (t.added[0]?.[1] ?? '').length < 8192]).toEqual([303, 1, true]);
+  });
+
+  test('a 2 KiB form keeps its connect in flight under 8 KiB, whatever its bytes: one a value JSON would escape or no UTF-8 would hold is refused', async () => {
+    const t = oauthApp([timely], {}, kitValues(timely));
+    const post = (byte: number) => t.app.handler(new Request(`${BASE}/connect/timely`, { method: 'POST',
+      body: new Uint8Array([...new TextEncoder().encode('accountId='), ...new Array<number>(2048 - 'accountId='.length).fill(byte)]),
+      headers: { origin: ORIGIN, 'content-type': FORM, 'x-kit-owner': 'tenant-a:alice' } }));
+    for (const byte of [0x01, 0x1f, 0xff]) {
+      expect(landing(await post(byte))).toEqual([303, `${ORIGIN}/settings?error=connect_field_invalid&provider=timely`, null]);
+    }
+    expect([t.added.length, t.calls.length]).toEqual([0, 0]);
+    // A quote is the most a kept value grows by now: two bytes in JSON for one in the form.
+    expect((await post(0x22)).status).toBe(303);
+    const size = new TextEncoder().encode(t.added[0]?.[1] ?? '').length;
+    expect([t.added.length, size > 5000 && size < 8192]).toEqual([1, true]);
   });
 
   test('a body of another type is 415 form_required before the session is read, the body unread', async () => {
