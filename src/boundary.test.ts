@@ -1492,6 +1492,11 @@ describe('verifyWebhook, a `publicKey` webhook: the key is the secret the app pa
     expect([run(keyIdLike, delivery('k'), set), ...cases.map(([request, key]) => run(keyIdLike, request, key))]).toEqual([taken, ...cases.map(() => keyRefused)]);
   });
 
+  it('hostile: a kind the engine does not know, signed with an HMAC keyed by the public key: false with zero secret reads, zero verifies and zero requests', () => {
+    const forged: WebhookRequest = { ...delivery(), headers: new Headers({ 'x-sig': createHmac('sha256', pem).update(raw).digest('hex') }) };
+    expect(run({ kind: 'publickey', header: 'x-sig' }, forged, pem)).toEqual(unread);
+  });
+
   it('`algorithm` and `keyId` read once: a getter that answers differently on a second read, its first answer decides', () => {
     const shifting = (name: 'algorithm' | 'keyId', first: string, then: string, base: object) => {
       let reads = 0;
