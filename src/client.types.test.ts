@@ -9,7 +9,9 @@ import { paypal } from './catalogue/paypal.js';
 import { zoom } from './catalogue/zoom.js';
 import { client, type Client, type ProviderResponse, type RequestOptions } from './client.js';
 import { finishConnect } from './connect.js';
+import type { WithLock } from './credentials.js';
 import { refreshGrant, revokeGrant, tokenSource } from './oauth.js';
+import { sync } from './sync.js';
 
 // A fake provider, pure data: its client's types are inferred from this literal.
 const acme = defineProvider({
@@ -69,6 +71,8 @@ const acme = defineProvider({
 type Issue = { id: string; title: string; labels?: string[] };
 type Yielded<G> = G extends AsyncGenerator<infer I, unknown> ? I : never;
 declare const api: Client<typeof acme>;
+declare const withLock: WithLock;
+declare const anyApi: Client<Entry>;
 
 // Never called: the types are the test. `branded` compares a shape's two halves (required and optional keys) as one type.
 function typed() {
@@ -158,6 +162,36 @@ function typed() {
   void api.walk('issues.list', { teamId: 'T1' }, { from: 'c2' });
   // @ts-expect-error onSkipped is the records method's: a walk's pages hold their skipped ids
   void api.walk('issues.list', { teamId: 'T1' }, { onSkipped: () => undefined });
+
+  // `sync` takes a paged operation of the client's entry, its arguments as the walk takes them, and hands `onPage` the
+  // operation's own records.
+  const run = { client: api, from: null, lock: withLock, key: 'c1:issues', until: 0 };
+  void sync({ ...run, operation: 'issues.list', args: { teamId: 'T1' }, onPage: async page => {
+    expectTypeOf(page.records[0]).branded.toEqualTypeOf<Issue | undefined>();
+    expectTypeOf(page.next).toEqualTypeOf<Page['next']>();
+    await Promise.resolve();
+  } });
+  void sync({ ...run, operation: 'builds.list', onPage: async ({ records: [build] }) => {
+    expectTypeOf(build).branded.toEqualTypeOf<{ id: string; number?: number } | undefined>();
+    await Promise.resolve();
+  } });
+  expectTypeOf(sync({ ...run, operation: 'builds.list', onPage: () => Promise.resolve() }))
+    .toEqualTypeOf<Promise<{ next: Page['next']; done: boolean } | 'busy'>>();
+  // @ts-expect-error issues.get pages nothing
+  void sync({ ...run, operation: 'issues.get', args: { id: 'I1' }, onPage: () => Promise.resolve() });
+  // @ts-expect-error the entry has no such operation
+  void sync({ ...run, operation: 'issues.delete', onPage: () => Promise.resolve() });
+  // @ts-expect-error teamId is a required path parameter, so the arguments are too
+  void sync({ ...run, operation: 'issues.list', onPage: () => Promise.resolve() });
+  // @ts-expect-error state is an enum
+  void sync({ ...run, operation: 'issues.list', args: { teamId: 'T1', state: 'merged' }, onPage: () => Promise.resolve() });
+  // @ts-expect-error a page's records are the operation's own
+  void sync({ ...run, operation: 'builds.list', onPage: async (page: { records: Issue[] }) => { await Promise.resolve(page); } });
+  // On a client of an entry typed `Entry`, any id, arguments optional, records unknown.
+  void sync({ ...run, client: anyApi, operation: 'any.list', onPage: async ({ records }) => {
+    expectTypeOf(records).toEqualTypeOf<unknown[]>();
+    await Promise.resolve();
+  } });
 
   const base = { name: 'Bad', auth: [{ kind: 'key' }], http: { baseUrl: 'https://bad.test' } } as const;
   defineProvider({ ...base, id: 'bad', paging: { cursor: { kind: 'cursor', next: 'next', send: { query: 'cursor' } } }, operations: {
