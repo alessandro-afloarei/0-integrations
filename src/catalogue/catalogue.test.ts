@@ -2060,6 +2060,11 @@ const sent = (id: string, method: 'POST' | 'PUT' | 'DELETE', path: string, kind:
 test.each(['/links', '/shorten', '/workspaces/{id}/links', '/links?workspace={id}', '/links/'])('a link create by POST on %s passes every rule', path => {
   expect(broken(defineProvider({ ...marketed, operations: { ...linkRead({ id: 'string' }), ...sent('links.create', 'POST', path) } }))).toEqual([]);
 });
+test("an entry in both halves declares no create: the referral half's rule reads its every operation", () => {
+  const both = { ...referralRead([{ id: 'string' }], 'links.list'), ...referralRead([{ id: 'string' }], 'referrals.list') };
+  expect(broken(defineProvider({ ...marketed, operations: { ...both, ...sent('links.create', 'POST', '/links') } }))).toEqual([`${MARKETING_REFERRAL_READS} (key)`]);
+  expect(broken(defineProvider({ ...marketed, operations: both }))).toEqual([]);
+});
 test.each([
   // A write on a referral noun, however named: a create, a write named a read, a payout paid, a shared noun's write.
   [MARKETING_REFERRAL_READS, { 'referrals.create': { docs: 'https://k.test/docs/r', method: 'POST', path: '/referrals', kind: 'read', json: true, result: { id: 'string' } } }],

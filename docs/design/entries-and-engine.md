@@ -1614,7 +1614,8 @@ or a QR code's address; a page's token is no token.
 The table holds these for every entry whose first category is `marketing` and whose operations name a half's own noun
 (links, bitlinks or short links; programs, partners, affiliates, promoters, partnerships, referrals, conversions,
 commissions, rewards or payouts). Every operation of such an entry, whatever its noun, is a read as `ecommerce` decides
-one, sent by GET or HEAD, but a links entry's one link create, a POST on a path that names no link; and every one
+one, sent by GET or HEAD, but a links entry's one link create, a POST on a path that names no link (an entry in both
+halves declares no create: the referral half's rule holds for every operation of the entry); and every one
 declares its result, with no part left unread, as in `ecommerce`. Only in such an entry are a link tool's domains and
 workspaces, and a program's campaigns, groups and customers, read as that half's, so an audience entry's campaigns and
 customers keep their meaning. Each result key is read by its words, as `ecommerce` reads them, with the joined forms
