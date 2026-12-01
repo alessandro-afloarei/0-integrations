@@ -21,8 +21,9 @@ Nothing here is released yet.
   once `onPage` returned, and no page started after `until` (counted on a clock that never goes back). It answers
   `{ next, done }`, or `'busy'` while another run holds `key`'s lease, which it takes through `lockFrom(keys)` for the
   time left to `until` and four minutes of slack. Requests are sent as a plain walk sends them, retries included. It
-  saves nothing: the app writes a page's records and its `next` in one write that succeeds only while the stored value
-  is still the page's `from`, so a run that lost a race stops. `Checkpoint` is the stored value's type. See
+  saves nothing: the app writes a page's records and its `next` in one write that advances a revision kept beside the
+  stored value and succeeds only while that revision is the one the run read, so a run that lost a race stops.
+  `Checkpoint` is the stored value's type. See
   [sync](docs/modules/sync.md).
 - New: `walk(id, args, { from })` on a client reads a paged operation page by page: `{ records, skipped, next }`, where
   `next` is plain JSON to store and hand back as `from`, with the same operation and arguments, to read on after that

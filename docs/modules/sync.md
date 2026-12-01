@@ -10,58 +10,82 @@ field to a shared model. Records arrive as the provider names them, and the valu
 import { lockFrom } from '0-integrations/credentials';
 import { sync } from '0-integrations/sync';
 
+const issues = await db.issues(connectionId); // your row's stored value and revision, read as the run starts
 const run = await sync({
   client: api,                       // from the handler's open(entry, connectionId, owner), or client(entry, …)
   operation: 'issues.list',          // a paged operation of the entry
   args: { teamId },                  // its arguments, the same on every run
-  from: await db.issuesNext(connectionId), // read from your row as the run starts; null on the first run
+  from: issues.next,                 // the value stored last; null on the first run
   lock: lockFrom(keys),              // the keys the handler already uses
   key: `${connectionId}:issues.list`, // your name for this sync
   until: Date.now() + 4 * 60_000,    // no page starts after it
-  onPage: page => db.saveIssues(connectionId, page), // one write, only while your row still holds page.from
+  onPage: issues.save,               // one write, only while your row still holds this run's revision
 });
 // 'busy', or { next, done }: done is true once the list has ended, and next is then null.
 ```
 
 ## The one rule
 
-Inside `onPage`, save the page's records and its `next` in one write that succeeds only while the stored value is
-still the page's `from`, and let a failed write throw out of `onPage`. Each page carries `from`, the value it was read
-from: the run's `from` for its first page, the previous page's `next` after that.
+Keep a revision beside the stored value: an integer in the same row, 0 at first. A run reads both as it starts. Inside
+`onPage`, save the page's records and its `next` in one write that also advances the revision by one and succeeds only
+where the revision is still the one the run holds; the run then holds the new one for its next page. No row back means
+another run wrote since: throw out of `onPage`, and the run stops. The last page's write advances the revision too, and
+a reset after `from_invalid` is the same conditional write.
+
+Comparing the stored value itself is not enough: a run that reaches the end stores null, and null is also where a run
+from the start begins. A run overtaken by a whole other run would find its value again, write over newer records and
+move the stored value back.
 
 - A run that stops anywhere (a crash, the deadline, a deploy) then reads a page again and never skips one.
 - A run that lost a race to another fails its write, throws out of `onPage` and stops, so the stored value never
   moves back.
-- An `onPage` that catches its own write error and returns tells `sync` the page is saved: the next page's write then
-  stores a `next` past it, and that page is lost without an error.
+- An `onPage` that catches its own failed write and returns leaves the row's revision behind: the run holds none that
+  matches, so the next page's write matches no row and throws. On the last page there is no next write, and the run
+  reports `done` with that page unsaved. Let a failed write throw.
 
 Delivery is at least once: write records so that one written twice is the same record (an upsert by the provider's
-id). The examples here keep the stored value in a `jsonb` column of the app's own row, `'null'` until a first page,
-and write through the [`Query`](postgres.md) function the app already passes to `postgresKeys`:
+id). The examples keep the stored value (`'null'` until a first page) and its revision in the app's own row, made with
+the connection, and write through the [`Query`](postgres.md) function the app already passes to `postgresKeys`. The
+tables and the store below are checked against Postgres in this repository's tests.
+
+```sql
+create table linear_syncs (connection_id text primary key, issues_next jsonb not null default 'null',
+  revision integer not null default 0);
+create table issues (connection_id text, id text, data jsonb not null, primary key (connection_id, id));
+```
 
 ```ts
 import type { Query } from '0-integrations/postgres';
 import type { Checkpoint } from '0-integrations/sync';
 
-type Page = { records: unknown[]; from: Checkpoint | null; next: Checkpoint | null };
+type Page = { records: unknown[]; next: Checkpoint | null };
 
-// linear_syncs (connection_id text primary key, issues_next jsonb not null default 'null'), a row made with the connection.
 const issuesDb = (query: Query) => ({
-  async issuesNext(connectionId: string) {
-    const [row] = await query('select issues_next::text as next from linear_syncs where connection_id = $1', [connectionId]);
-    return JSON.parse(typeof row?.next === 'string' ? row.next : 'null') as Checkpoint | null;
-  },
-  async saveIssues(connectionId: string, { records, from, next }: Page) {
-    const moved = await query(`with moved as (update linear_syncs set issues_next = $3::text::jsonb
-        where connection_id = $1 and issues_next = $2::text::jsonb returning connection_id),
-      kept as (insert into issues (connection_id, id, data)
-        select $1, issue->>'id', issue from moved, jsonb_array_elements($4::text::jsonb) issue
-        on conflict (connection_id, id) do update set data = excluded.data)
-      select connection_id from moved`, [connectionId, JSON.stringify(from), JSON.stringify(next), JSON.stringify(records)]);
-    if (moved.length === 0) throw new Error('sync_overtaken'); // another run moved the value on: this one stops
-  },
-  async resetIssues(connectionId: string) { // the next run reads from the start
-    await query(`update linear_syncs set issues_next = 'null' where connection_id = $1`, [connectionId]);
+  /** One run's view of a connection's row, read as the run starts: the value to read from, and the run's writes. */
+  async issues(connectionId: string) {
+    const [row] = await query('select issues_next::text as next, revision from linear_syncs where connection_id = $1', [connectionId]);
+    if (typeof row?.next !== 'string') throw new Error('sync_row_missing');
+    let revision = Number(row.revision);
+    /** Runs a write that holds this run's revision as $2. Until it is known to have landed the run holds -1, which no
+     * row has: a run whose write failed writes nothing more. */
+    const write = async (text: string, params: string[]) => {
+      const held = revision;
+      revision = -1;
+      const written = await query(text, [connectionId, held, ...params]);
+      if (written.length === 0) throw new Error('sync_overtaken'); // another run wrote since: this one stops
+      revision = held + 1;
+    };
+    return {
+      next: JSON.parse(row.next) as Checkpoint | null,
+      save: ({ records, next }: Page) => write(`with moved as (update linear_syncs set issues_next = $3::text::jsonb,
+          revision = revision + 1 where connection_id = $1 and revision = $2 returning connection_id),
+        kept as (insert into issues (connection_id, id, data)
+          select $1, issue->>'id', issue from moved, jsonb_array_elements($4::text::jsonb) issue
+          on conflict (connection_id, id) do update set data = excluded.data)
+        select connection_id from moved`, [JSON.stringify(next), JSON.stringify(records)]),
+      reset: () => write(`update linear_syncs set issues_next = 'null', revision = revision + 1
+        where connection_id = $1 and revision = $2 returning connection_id`, []), // the next run reads from the start
+    };
   },
 });
 ```
@@ -99,14 +123,15 @@ passed is read only by a later run from the start, so keep a periodic run as wel
 
 ## Where the stored value lives
 
-In your own row, beside the connection it was read from: a `next` belongs to one connection, one operation and its
-arguments. `Checkpoint`, from `0-integrations/sync`, is its type: plain JSON.
+In your own row, beside the connection it was read from, with its revision: a `next` belongs to one connection, one
+operation and its arguments. `Checkpoint`, from `0-integrations/sync`, is its type: plain JSON.
 
 ## Three runners
 
-Each reads `from` from your row as its run starts, and saves through the conditional write above.
+Each reads your row as its run starts, and saves and resets through the conditional writes above.
 
-A cron script, once a night, each connection read to the end; one connection's error leaves the others to run:
+A cron script, once a night, each connection read to the end; one connection's error, a reset another run made
+needless included, is logged and leaves the others to run:
 
 ```ts
 const lock = lockFrom(keys);
@@ -115,14 +140,19 @@ for (const row of await db.connections('linear')) {
     const api = await app.open(linear, row.id, row.owner);
     if (!api) continue;
     for (;;) {
-      const run = await sync({ client: api, operation: 'issues.list', args: { teamId: row.teamId },
-        from: await db.issuesNext(row.id), lock, key: `${row.id}:issues.list`, until: Date.now() + 10 * 60_000,
-        onPage: page => db.saveIssues(row.id, page) });
-      if (run === 'busy' || run.done) break; // 'busy': another run has it
+      const issues = await db.issues(row.id); // read as each run starts
+      try {
+        const run = await sync({ client: api, operation: 'issues.list', args: { teamId: row.teamId }, from: issues.next,
+          lock, key: `${row.id}:issues.list`, until: Date.now() + 10 * 60_000, onPage: issues.save });
+        if (run === 'busy' || run.done) break; // 'busy': another run has it
+      } catch (error) {
+        if (!(error instanceof TypeError && error.message === 'from_invalid')) throw error;
+        await issues.reset(); // the next night reads from the start; sync_overtaken if another run has moved on
+        break;
+      }
     }
   } catch (error) {
-    if (error instanceof TypeError && error.message === 'from_invalid') await db.resetIssues(row.id);
-    else log(row.id, error); // a rate limit or an outage: this connection waits for the next night
+    log(row.id, error); // a rate limit, an outage, a needless reset: this connection waits for the next night
   }
 }
 ```
@@ -135,16 +165,16 @@ queue.process('sync', async job => {
   const { connectionId, owner, teamId } = job.data;
   const api = await app.open(linear, connectionId, owner);
   if (!api) return;
+  const issues = await db.issues(connectionId); // read as the run starts
   try {
-    const run = await sync({ client: api, operation: 'issues.list', args: { teamId },
-      from: await db.issuesNext(connectionId), lock, key: `${connectionId}:issues.list`, until: Date.now() + 4 * 60_000,
-      onPage: page => db.saveIssues(connectionId, page) });
+    const run = await sync({ client: api, operation: 'issues.list', args: { teamId }, from: issues.next, lock,
+      key: `${connectionId}:issues.list`, until: Date.now() + 4 * 60_000, onPage: issues.save });
     if (run === 'busy') await queue.add('sync', job.data, { delay: 60_000 }); // another run has it: look again later
     else if (!run.done) await queue.add('sync', job.data); // a new job reads on
   } catch (error) {
-    if (error instanceof TypeError && error.message === 'from_invalid') await db.resetIssues(connectionId);
+    if (error instanceof TypeError && error.message === 'from_invalid') await issues.reset(); // the next run reads from the start
     else if (error instanceof ProviderHttpError && error.retryAfterMs !== null) await queue.add('sync', job.data, { delay: error.retryAfterMs });
-    else throw error; // the queue's own retries
+    else throw error; // the queue's own retries, a needless reset's included
   }
 });
 ```
@@ -162,14 +192,14 @@ export async function POST(request: Request) {
   const { connectionId, teamId } = await request.json() as { connectionId: string; teamId: string };
   const api = await app.open(linear, connectionId, await ownerOf(connectionId));
   if (!api) return new Response(null, { status: 404 });
+  const issues = await db.issues(connectionId); // read as the run starts
   try {
-    const run = await sync({ client: api, operation: 'issues.list', args: { teamId },
-      from: await db.issuesNext(connectionId), lock, key: `${connectionId}:issues.list`,
-      until: started + 300_000 - 240_000, // a 300 s limit
-      onPage: page => db.saveIssues(connectionId, page) });
+    const run = await sync({ client: api, operation: 'issues.list', args: { teamId }, from: issues.next, lock,
+      key: `${connectionId}:issues.list`, until: started + 300_000 - 240_000, // a 300 s limit
+      onPage: issues.save });
     if (run !== 'busy' && !run.done) await callSelf({ connectionId, teamId }); // 'busy': the run holding it goes on
   } catch (error) {
-    if (error instanceof TypeError && error.message === 'from_invalid') await db.resetIssues(connectionId);
+    if (error instanceof TypeError && error.message === 'from_invalid') await issues.reset(); // the next run reads from the start
     else if (error instanceof ProviderHttpError && error.retryAfterMs !== null) await callSelf({ connectionId, teamId }, error.retryAfterMs);
     else throw error;
   }
