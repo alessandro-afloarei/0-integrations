@@ -2,7 +2,7 @@ import type { AppKeyOption, Entry, Operation, Shape, TypeOf } from './catalogue.
 import { ProviderHttpError } from './errors.js';
 import { appKeyOf, callBase, callRequest, createClient, defaultFetch, type CallOptions, type HttpOptions, type ProviderResponse, type RequestOptions, signsEach } from './http.js';
 import { classify, emptyAnswers, responseJson } from './http-response.js';
-import { walk } from './paging.js';
+import { pages, walk, type Checkpoint } from './paging.js';
 import { parseAnswer, parseEntries } from './parse.js';
 import { argumentShape, bytesPlaced, clashing, fill, firstPagePlaced, headPlaced, isLiteral, isRead, jsonPlaced, linkPlaced, listOf, multipartPlaced, optionalRecords, pagedParam, pagedRecords, pagingPlaced, placed, placeholders, readPath, readValues, shapeAt } from './rules.js';
 
@@ -19,8 +19,13 @@ type Args<O> = O extends { params: infer Ps }
   : Record<string, never>;
 /** A paged operation's own option: called once for each page that skipped a record, with what it skipped. */
 type Paged = { onSkipped?: (ids: (string | null)[]) => void };
-/** A call's arguments and options; the arguments may be left out when none is required. */
-type CallArgs<O> = [args: Args<O>, options?: Pick<RequestOptions, 'signal'> & (O extends { paging: string } ? Paged : unknown)];
+/** `walk`'s own option: a page's `next`, as it was yielded, to read on after that page. */
+type Resume = { from?: Checkpoint | null };
+/** A page as `walk` yields it: its records, the ids of those skipped, and the value that resumes after it. */
+type Walked<R> = { records: R[]; skipped: (string | null)[]; next: Checkpoint | null };
+/** A call's arguments and options (with `Own`, a paged operation's own), the arguments left out when none is required. */
+type CallArgs<O, Own = O extends { paging: string } ? Paged : unknown> = Record<string, never> extends Args<O>
+  ? [args?: Args<O>, options?: Pick<RequestOptions, 'signal'> & Own] : [args: Args<O>, options?: Pick<RequestOptions, 'signal'> & Own];
 /** Whether a segment is a canonical list index (`0`, `12`; never `01`, `-1`, `1e0`), as `shapeAt` reads one. */
 type Index<H> = H extends `-${string}` ? false : H extends `${infer N extends bigint}` ? `${N}` extends H ? true : false : false;
 /** The type at a dotted path: a list's element by a canonical index, the path's last segment too; else an object's key
@@ -36,14 +41,19 @@ type Result<O> = O extends { result: 'bytes' } ? Response : O extends { result: 
 type Item<O> = O extends { records: infer P } ? Get<Result<O>, P> extends readonly (infer E)[] ? E : unknown
   : O extends { result: readonly [infer S] } ? TypeOf<S> : Result<O>;
 /** An operation as a method: a paged one yields its records. */
-type MethodOf<O> = (...call: Record<string, never> extends Args<O> ? Partial<CallArgs<O>> : CallArgs<O>) => O extends { paging: string }
+type MethodOf<O> = (...call: CallArgs<O>) => O extends { paging: string }
   ? AsyncGenerator<Item<O>, void, undefined> : Promise<Result<O> | (O extends { notFound: 'null' } | { noContent: 'null' } ? null : never)>;
 /** Dotted ids as nested objects, by each id's first segment: `'issues.list'` is `issues.list`. */
 type Nest<T> = { [K in keyof T as K extends `${infer H}.${string}` ? H : K]: K extends `${infer H}.${string}`
   ? Nest<{ [J in keyof T as J extends `${H}.${infer R}` ? R : never]: T[J] }> : T[K] };
 
-/** The typed client of an entry: its operations, nested by id, and the raw calls. */
+/** The ids of an entry's paged operations; any id on an entry typed `Entry`. */
+type PagedId<Ops> = string extends keyof Ops ? string : { [K in keyof Ops]: Ops[K] extends { paging: string } ? K : never }[keyof Ops] & string;
+
+/** The typed client of an entry: its operations, nested by id, `walk` page by page, and the raw calls. */
 export type Client<E extends Entry> = Nest<{ [K in keyof E['operations']]: MethodOf<E['operations'][K]> }> & {
+  walk<K extends PagedId<NonNullable<E['operations']>>>(id: K, ...call: CallArgs<NonNullable<E['operations']>[K], Resume>):
+    AsyncGenerator<Walked<Item<NonNullable<E['operations']>[K]>>, void, undefined>;
   json(path: string, options?: RequestOptions): Promise<unknown>;
   request(path: string, options?: RequestOptions): Promise<ProviderResponse>;
   paginate(paging: keyof NonNullable<E['paging']> & string, path: string, options?: RequestOptions): AsyncGenerator<unknown, void, undefined> };
@@ -162,7 +172,7 @@ function operationRequest(id: string, op: Operation, args: Given, signal: AbortS
     variables: at.variables, idempotent: isRead(op), ...(signal ? { signal } : {}) });
 }
 
-/** The client of an entry: its operations, nested by id, and `json`, `request` and `paginate` for raw calls. A wrong
+/** The client of an entry: its operations, nested by id, `walk`, and `json`, `request` and `paginate` for raw calls. A wrong
  * entry throws here, as the table test refuses one of this library's; a wrong argument throws when it is called. */
 export function client<const E extends Entry>(entry: E, options: ClientOptions & ClientIdOption<E> & AppKeyOption<E>): Client<E> {
   const { values: given, baseUrl, headers, minIntervalMs, beforeRequest, fetch, timeoutMs } = options; // each option read once
@@ -203,6 +213,7 @@ export function client<const E extends Entry>(entry: E, options: ClientOptions &
     token: (...rejected) => { const [token] = read ??= [options.token]; return typeof token === 'function' ? token(...rejected) : Promise.resolve(token ?? ''); } });
   const xml = entry.http.xml === true;
   const signed = signsEach(entry);
+  const walkers = new Map<string, (args?: Given, options?: Pick<RequestOptions, 'signal'> & Resume) => AsyncGenerator<Walked<unknown>>>();
   const pagingOf = (name: string) => (entry.paging !== undefined && Object.hasOwn(entry.paging, name) ? entry.paging[name] : undefined)
     ?? refuse(`paging_unknown: ${name}`);
 
@@ -247,19 +258,32 @@ export function client<const E extends Entry>(entry: E, options: ClientOptions &
     const item = Array.isArray(list) ? (list as readonly [Shape])[0] : records === undefined ? undefined : refuse(`records_unshaped: ${id}`);
     const counted = (shape.kind === 'page' || shape.kind === 'offset') && shape.total !== undefined;
     const firstNames = Object.keys(op.params ?? {}).filter(name => op.params?.[name]?.firstPage);
-    // Each page's records, a bad one skipped and reported; with none, each page's whole answer.
+    // Each page's records, a bad one skipped; with none, each page's whole answer; and the value that resumes after it.
+    const walked = async function* (args: Given = {}, { signal, from }: { signal?: AbortSignal | undefined } & Resume = {}) {
+      const [path, request] = operationRequest(id, op, args, undefined, signed);
+      for await (const { items, next } of pages(on, shape, path, { ...request, ...(signal ? { signal } : {}) }, op.noContent && entry, firstNames, from, [entry.id, id, op])) {
+        const page: Walked<unknown> = { records: [], skipped: [], next };
+        for (const answer of items) {
+          if (item === undefined) { page.records.push(result === undefined ? answer : parseAnswer(schemaOf(result, xml), answer)); continue; }
+          const read = records === undefined ? answer : readPath(answer, records);
+          const found = xml && (read !== undefined || holder === undefined) ? [read ?? []].flat() : read; // XML's records: none, one or several
+          // An empty page the walk ended on, or, on a walk an empty list never ends, a `key?` list left out beside its holder
+          // (the walk has read the page's next value, or refused it).
+          if ((found === undefined || found === null) && (counted || (holder !== undefined && shaped({}, holder.reduce<unknown>((value, key) => readPath(value, key), answer), xml) !== INVALID))) continue;
+          if (!Array.isArray(found)) throw new ProviderHttpError('invalid_response', null);
+          const parsed = parseEntries(schemaOf(item, xml), found);
+          page.records = page.records.concat(parsed.items);
+          page.skipped = page.skipped.concat(parsed.skipped);
+        }
+        yield page;
+      }
+    };
+    walkers.set(id, walked);
+    // Each page's records, its skipped ones reported.
     return async function* (args: Given = {}, { signal, onSkipped }: Pick<RequestOptions, 'signal'> & Paged = {}) {
-      for await (const answer of walk(on, shape, ...operationRequest(id, op, args, signal, signed), op.noContent && entry, firstNames)) {
-        if (item === undefined) { yield result === undefined ? answer : parseAnswer(schemaOf(result, xml), answer); continue; }
-        const read = records === undefined ? answer : readPath(answer, records);
-        const found = xml && (read !== undefined || holder === undefined) ? [read ?? []].flat() : read; // XML's records: none, one or several
-        // An empty page the walk ended on, or, on a walk an empty list never ends, a `key?` list left out beside its holder
-        // (the walk has read the page's next value, or refused it).
-        if ((found === undefined || found === null) && (counted || (holder !== undefined && shaped({}, holder.reduce<unknown>((value, key) => readPath(value, key), answer), xml) !== INVALID))) continue;
-        if (!Array.isArray(found)) throw new ProviderHttpError('invalid_response', null);
-        const page = parseEntries(schemaOf(item, xml), found);
-        if (page.skipped.length > 0) onSkipped?.(page.skipped);
-        yield* page.items;
+      for await (const { records, skipped } of walked(args, { signal })) {
+        if (skipped.length > 0) onSkipped?.(skipped);
+        yield* records;
       }
     };
   }
@@ -273,7 +297,8 @@ export function client<const E extends Entry>(entry: E, options: ClientOptions &
     for (const segment of segments) at = (at[segment] ??= bare()) as Record<string, unknown>;
     at[last] = operation(id, op);
   }
-  return Object.assign(api, { json: (path: string, options?: RequestOptions) => http.json(path, options),
+  return Object.assign(api, { walk: (id: string, args?: Given, options?: Pick<RequestOptions, 'signal'> & Resume) =>
+    (walkers.get(id) ?? refuse(`operation_unpaged: ${id}`))(args, options), json: (path: string, options?: RequestOptions) => http.json(path, options),
     request: (path: string, options?: RequestOptions) => http.request(path, options),
     paginate: (name: string, path: string, options?: RequestOptions) => walk(http, pagingOf(name), path, options) }) as unknown as Client<E>;
 }
