@@ -20,7 +20,8 @@ never a header (the table refuses a header id there): its signature covers no he
 Read it only after `verifyWebhook` accepted the request: a
 body id such as Stripe's event `id` is no secret, so deduplicating before verifying lets a forged post that copies it
 suppress the real delivery.
-Routing, replay protection, dedupe and the inbox remain in the app.
+Routing, replay protection, dedupe and the inbox remain in the app, unless it mounts the [handler](handler.md), which
+routes, verifies and dedupes each delivery before handing it to the app.
 
 An entry's `webhook` declares the scheme: the header, what is signed, SHA-256 or SHA-1 (`hash: 'sha1'`, Intercom), and
 for a header of `name=value` pieces such as Stripe's `t=…,v1=…` the piece that holds a signature (`part`) and the one

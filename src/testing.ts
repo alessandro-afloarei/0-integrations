@@ -8,24 +8,50 @@ import { callBase, credentialOf, crlf, filledBase, filledHeaders } from './http.
 import { requestToken, revokeGrant, type OAuthClient } from './oauth.js';
 import { callbackNames, echoable, fill, isLiteral, namedHosts, oauthUrls, optionalRecords, parseJson, placeholders, readPath, textOf } from './rules.js';
 import { canonicalize, canonicalRequest, sha256, signatureOf, type Signing } from './sigv4.js';
-import type { Sealed, SecretStore, TenantKeyStore } from './vault.js';
+import type { Connection, ConnectionStore, NewConnection, Sealed } from './vault.js';
 
-export function memoryStores(): {
-  secrets: SecretStore & { put(connectionId: string, tenantId: string, sealed: Sealed): void };
-  tenantKeys: TenantKeyStore;
-} {
-  const secrets = new Map<string, { tenantId: string; sealed: Sealed; version: number }>();
+/** A connection as `get` and `list` answer it: no sealed secret, version or account key. */
+const shown = ({ id, tenantId, ownerId, provider, kind, account, values }: Connection): Connection =>
+  structuredClone({ id, tenantId, ownerId, provider, kind, account, values });
+
+/** A `ConnectionStore` in this process's memory: every row read or written is a copy. */
+export function memoryStore(): ConnectionStore {
+  const rows = new Map<string, NewConnection & { version: number }>();
+  const accounts = new Map<string, string>(); // an account's key to its connection's id
+  const accountOf = (row: NewConnection) => (row.accountKey === null ? null : JSON.stringify([row.tenantId, row.ownerId, row.provider, row.accountKey]));
   const tenantKeys = new Map<string, { wrapped: Sealed; version: number }>();
   return {
-    secrets: {
-      read: id => Promise.resolve(structuredClone(secrets.get(id) ?? null)),
-      put(id, tenantId, sealed) {
-        secrets.set(id, { tenantId, sealed: structuredClone(sealed), version: (secrets.get(id)?.version ?? 0) + 1 });
+    connections: {
+      read(id) {
+        const row = rows.get(id);
+        return Promise.resolve(row ? structuredClone({ tenantId: row.tenantId, sealed: row.sealed, version: row.version }) : null);
       },
       replace(id, sealed, expected) {
-        const row = secrets.get(id);
+        const row = rows.get(id);
         if (!row || row.version !== expected) return Promise.resolve(false);
-        secrets.set(id, { ...row, sealed: structuredClone(sealed), version: row.version + 1 });
+        rows.set(id, { ...row, sealed: structuredClone(sealed), version: row.version + 1 });
+        return Promise.resolve(true);
+      },
+      insert(row) {
+        const account = accountOf(row);
+        const keptId = account === null ? undefined : accounts.get(account);
+        const kept = keptId === undefined ? undefined : rows.get(keptId);
+        if (kept) return Promise.resolve({ id: kept.id, version: kept.version });
+        rows.set(row.id, { ...structuredClone(row), version: 1 });
+        if (account !== null) accounts.set(account, row.id);
+        return Promise.resolve({ id: row.id, version: 1 });
+      },
+      get(id) {
+        const row = rows.get(id);
+        return Promise.resolve(row ? shown(row) : null);
+      },
+      list: (tenantId, ownerId) => Promise.resolve([...rows.values()].filter(row => row.tenantId === tenantId && row.ownerId === ownerId).map(shown)),
+      remove(id, tenantId, ownerId) {
+        const row = rows.get(id);
+        if (!row || row.tenantId !== tenantId || row.ownerId !== ownerId) return Promise.resolve(false);
+        rows.delete(id);
+        const account = accountOf(row);
+        if (account !== null) accounts.delete(account);
         return Promise.resolve(true);
       },
     },
@@ -783,6 +809,7 @@ export async function checkKeys(keys: Keys): Promise<void> {
   ok(await keys.add(key('a'), 'first', 60), 'an add of a new key was refused');
   ok(!await keys.add(key('a'), 'second', 60), 'an add over a live key was kept');
   ok(await keys.take(key('a'), 'second') === null, 'a take with another value got the key');
+  ok(await keys.take(key('a'), '') === null, 'a take of the empty value got another value'); // a webhook's handled mark
   ok(await keys.take(key('a'), 'first') === 'first', 'a take with the kept value did not get it');
   ok(await keys.take(key('a')) === null, 'a key was taken twice');
   ok(await keys.add(key('b'), 'b', 60) && await keys.add(key('c'), 'c', 60), 'an add of a new key was refused');
@@ -842,53 +869,110 @@ export async function checkKeys(keys: Keys): Promise<void> {
   await keys.take(key('old'));
 }
 
-function check(passed: unknown, message: string): asserts passed {
-  if (!passed) throw new Error(`checkCredentialStore: ${message}`);
-}
-
-export async function checkCredentialStore(input: {
-  secrets: SecretStore; tenantKeys: TenantKeyStore; connectionId: string; freshTenantId: string;
-}): Promise<void> {
-  const { secrets, tenantKeys, connectionId, freshTenantId } = input;
-  const original = await secrets.read(connectionId);
-  check(original, 'the connection row is missing');
-  const sample: Sealed = { ciphertext: 'Y2hlY2stY2lwaGVydGV4dA==', iv: 'AQEBAQEBAQEBAQEB', authTag: 'AgICAgICAgICAgICAgICAg==',
-    kekVersion: 2, dekVersion: 3, format: 2 };
-  const restore = async () => {
-    const current = await secrets.read(connectionId);
-    check(current, 'the connection row is missing during restore');
-    check(await secrets.replace(connectionId, original.sealed, current.version), 'the original secret could not be restored');
+/** Checks an app's `ConnectionStore` against what the handler and `accessToken` rely on, under random ids, tenants and
+ * owners, removing every connection it inserted, so a shared database will do. A failure throws
+ * `checkConnectionStore: <what broke>`. */
+export async function checkConnectionStore(store: ConnectionStore): Promise<void> {
+  const { connections, tenantKeys } = store;
+  const ok: (passed: unknown, message: string) => asserts passed = (passed, message) => {
+    if (!passed) throw new Error(`checkConnectionStore: ${message}`);
   };
+  const run = randomUUID();
+  const sealed = (text: string): Sealed => ({ ciphertext: Buffer.from(text).toString('base64'), iv: 'AQEBAQEBAQEBAQEB',
+    authTag: 'AgICAgICAgICAgICAgICAg==', kekVersion: 2, dekVersion: 3, format: 2 });
+  const connection = (change: Partial<NewConnection> = {}): NewConnection => ({ id: randomUUID(), tenantId: `${run}:tenant`,
+    ownerId: `${run}:owner`, provider: 'check', kind: 'key', account: { id: 'account', name: 'Account' }, values: { host: 'check.example' },
+    accountKey: `${run}:account`, sealed: sealed('first'), ...change });
+  const inserted: NewConnection[] = [];
+  const insert = (row: NewConnection) => { inserted.push(row); return connections.insert(row); };
+  const hidden = (row: object) => !['sealed', 'version', 'accountKey'].some(name => name in row);
+  const removeAll = () => Promise.all(inserted.map(row => connections.remove(row.id, row.tenantId, row.ownerId)));
   try {
-    check(await secrets.replace(connectionId, sample, original.version), 'a replace at the current version was refused');
-    const changed = await secrets.read(connectionId);
-    check(changed, 'the connection row disappeared');
-    check(changed.version > original.version, 'a replace did not move the version');
-    check(changed.tenantId === original.tenantId && isDeepStrictEqual(changed.sealed, sample), 'the secret round trip changed a field');
-    check(!await secrets.replace(connectionId, original.sealed, original.version), 'a replace at an old version was accepted');
-    check(isDeepStrictEqual(await secrets.read(connectionId), changed), 'a stale replace changed the secret');
+    const first = connection();
+    // Compared against this copy: a store keeping the rows it was given would carry a change made through them into `first`.
+    const firstShown = shown(first);
+    const answer = await insert(first);
+    ok(answer.id === first.id, 'an insert of a new connection did not answer its own id');
+    const read = await connections.read(first.id);
+    ok(read?.tenantId === first.tenantId && read.version === answer.version && isDeepStrictEqual(read.sealed, sealed('first')),
+      'the secret round trip changed a field');
+    read.sealed.ciphertext = 'changed';
+    ok(isDeepStrictEqual((await connections.read(first.id))?.sealed, sealed('first')), 'a read answered the stored row, not a copy');
+    const got = await connections.get(first.id);
+    ok(got !== null && hidden(got), 'get answered the sealed secret, the version or the account key');
+    ok(isDeepStrictEqual(got, firstShown), 'the connection round trip changed a field');
+    (got.values as Record<string, unknown>).host = 'changed';
+    ok(isDeepStrictEqual(await connections.get(first.id), firstShown), 'a get answered the stored row, not a copy');
+
+    ok(await connections.replace(first.id, sealed('second'), answer.version), 'a replace at the current version was refused');
+    const moved = await connections.read(first.id);
+    ok(moved && moved.version > answer.version, 'a replace did not move the version');
+    ok(moved.tenantId === first.tenantId && isDeepStrictEqual(moved.sealed, sealed('second')), 'the replaced secret round trip changed a field');
+    ok(!await connections.replace(first.id, sealed('stale'), answer.version), 'a replace at an old version was accepted');
+    ok(isDeepStrictEqual(await connections.read(first.id), moved), 'a stale replace changed the secret');
+
+    const again = connection({ sealed: sealed('again'), account: { id: 'account', name: 'Renamed' } });
+    const kept = await insert(again);
+    ok(kept.id === first.id && await connections.get(again.id) === null, 'an insert of a kept account added a row');
+    ok(kept.version === moved.version, 'an insert of a kept account answered another version than its row\'s');
+    ok(isDeepStrictEqual(await connections.read(first.id), moved) && isDeepStrictEqual(await connections.get(first.id), firstShown),
+      'an insert of a kept account changed its secret or its row');
+    const raced = await Promise.all(['left', 'right'].map(text => connections.replace(first.id, sealed(text), moved.version)));
+    const won = await connections.read(first.id);
+    ok(raced.filter(Boolean).length === 1 && won !== null && won.version > moved.version && isDeepStrictEqual(won.sealed, sealed(raced[0] ? 'left' : 'right')),
+      'two replaces at one version both won, or the version or the secret is not the winner\'s');
+    const loose = [connection({ accountKey: null, kind: 'oauth2', account: null }), connection({ accountKey: null, kind: 'token', account: null })];
+    for (const row of loose) {
+      ok((await insert(row)).id === row.id, 'an insert with no account key matched a kept connection');
+      ok(isDeepStrictEqual(await connections.get(row.id), shown(row)), 'a kind or a null account did not round trip');
+    }
+    // Ids are case-sensitive: a tenant, an owner or an account key differing in case alone is another.
+    const others = [connection({ tenantId: `${run}:other-tenant` }), connection({ ownerId: `${run}:other-owner` }), connection({ tenantId: `${run}:Tenant` }),
+      connection({ ownerId: `${run}:Owner` }), connection({ provider: 'check-other' }), connection({ accountKey: `${run}:other-account` }),
+      connection({ accountKey: `${run}:Account` })];
+    for (const row of others) ok((await insert(row)).id === row.id, 'an insert matched another tenant\'s, owner\'s, provider\'s or account\'s connection');
+    const racing = Array.from({ length: 8 }, () => connection({ accountKey: `${run}:race` }));
+    const winners = new Set((await Promise.all(racing.map(insert))).map(({ id }) => id));
+    ok(winners.size === 1, 'inserts at once of one account answered more than one connection');
+
+    const mine = await connections.list(first.tenantId, first.ownerId);
+    ok(mine.every(hidden), 'list answered the sealed secret, the version or the account key');
+    const expected = [first, ...loose, ...others.slice(4)].map(({ id }) => id).concat([...winners]);
+    ok(mine.every(row => expected.includes(row.id)), 'list answered another owner\'s or tenant\'s connection');
+    ok(isDeepStrictEqual(mine.map(({ id }) => id), expected) && isDeepStrictEqual(mine[0], firstShown),
+      'list did not answer oldest first, or changed or left out a connection');
+    (mine[0]?.values as Record<string, unknown>).host = 'changed';
+    ok(isDeepStrictEqual((await connections.list(first.tenantId, first.ownerId))[0], firstShown), 'a list answered the stored rows, not copies');
+
+    for (const [tenantId, ownerId] of [[`${run}:other-tenant`, first.ownerId], [first.tenantId, `${run}:other-owner`], [`${run}:Tenant`, first.ownerId],
+      [first.tenantId, `${run}:Owner`]] as const) {
+      ok(!await connections.remove(first.id, tenantId, ownerId) && await connections.get(first.id) !== null,
+        `a remove by another tenant or owner deleted connection ${first.id}`);
+    }
+    ok(await connections.remove(first.id, first.tenantId, first.ownerId), 'a remove of the owner\'s connection was refused');
+    ok(await connections.get(first.id) === null && await connections.read(first.id) === null, 'a removed connection was still there');
+    ok(!await connections.remove(first.id, first.tenantId, first.ownerId), 'a connection was removed twice');
+    const after = connection();
+    ok((await insert(after)).id === after.id, 'an insert of a removed account matched it');
   } catch (error) {
-    // The scenario that failed is the one to report; a restore failing after it would hide it.
-    await restore().catch(() => undefined);
+    // The rule broken is the one to report; a cleanup failing after it would hide it.
+    await removeAll().catch(() => undefined);
     throw error;
   }
-  await restore();
-  check(isDeepStrictEqual((await secrets.read(connectionId))?.sealed, original.sealed), 'the restored secret round trip changed a field');
-  check(await tenantKeys.read(freshTenantId) === null, 'the fresh tenant already has a key');
-  const alternative = { ...sample, ciphertext: 'b3RoZXItY2lwaGVydGV4dA==' };
-  const [first, second] = await Promise.all([
-    tenantKeys.insert(freshTenantId, sample), tenantKeys.insert(freshTenantId, alternative),
-  ]);
-  check(isDeepStrictEqual(first, second), 'two inserts returned different keys');
-  check([sample, alternative].some(candidate => isDeepStrictEqual(first.wrapped, candidate)),
+  await removeAll();
+
+  const tenantId = `${run}:tenant-key`;
+  ok(await tenantKeys.read(tenantId) === null, 'a fresh tenant already has a key');
+  const [one, two] = await Promise.all([tenantKeys.insert(tenantId, sealed('key')), tenantKeys.insert(tenantId, sealed('other key'))]);
+  ok(isDeepStrictEqual(one, two), 'two inserts returned different keys');
+  ok([sealed('key'), sealed('other key')].some(candidate => isDeepStrictEqual(one.wrapped, candidate)),
     'the winning tenant key did not match an inserted candidate');
-  check(isDeepStrictEqual(await tenantKeys.read(freshTenantId), first), 'the inserted tenant-key round trip changed a field');
-  const replacement = { ...sample, ciphertext: 'cmV3cmFwcGVkLWNpcGhlcnRleHQ=', kekVersion: 4 };
-  check(await tenantKeys.replace(freshTenantId, replacement, first.version), 'a tenant-key replace at the current version was refused');
-  const changed = await tenantKeys.read(freshTenantId);
-  check(changed, 'the tenant key disappeared');
-  check(changed.version > first.version, 'a tenant-key replace did not move the version');
-  check(isDeepStrictEqual(changed.wrapped, replacement), 'the replaced tenant-key round trip changed a field');
-  check(!await tenantKeys.replace(freshTenantId, sample, first.version), 'a tenant-key replace at an old version was accepted');
-  check(isDeepStrictEqual(await tenantKeys.read(freshTenantId), changed), 'a stale replace changed the tenant key');
+  ok(isDeepStrictEqual(await tenantKeys.read(tenantId), one), 'the inserted tenant-key round trip changed a field');
+  const rewrapped = { ...sealed('rewrapped'), kekVersion: 4 };
+  ok(await tenantKeys.replace(tenantId, rewrapped, one.version), 'a tenant-key replace at the current version was refused');
+  const changed = await tenantKeys.read(tenantId);
+  ok(changed && changed.version > one.version, 'a tenant-key replace did not move the version');
+  ok(isDeepStrictEqual(changed.wrapped, rewrapped), 'the replaced tenant-key round trip changed a field');
+  ok(!await tenantKeys.replace(tenantId, sealed('key'), one.version), 'a tenant-key replace at an old version was accepted');
+  ok(isDeepStrictEqual(await tenantKeys.read(tenantId), changed), 'a stale replace changed the tenant key');
 }

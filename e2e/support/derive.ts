@@ -1,57 +1,113 @@
 import { randomBytes } from 'node:crypto';
 import { once } from 'node:events';
+import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { expect } from 'vitest';
 import type { Entry, Operation, Shape } from '0-integrations/catalogue';
-import { kitValues, memoryLock, memoryStores, type RecordedCall } from '0-integrations/testing';
+import { integrations, type Delivery, type IntegrationsConfig } from '0-integrations/handler';
+import { kitValues, memoryKeys, memoryStore, type RecordedCall } from '0-integrations/testing';
 import { keySource } from '0-integrations/vault';
-import { referenceApp, type AppConfig } from '../../examples/reference-app/app.js';
+import { referenceApp } from '../../examples/reference-app/app.js';
 import { loopbackFetch, type World } from './world.js';
 
 export const GOOD_KEY = 'kit-good-key';
 /** The app's own key the derived fake expects where an entry names `{appKey}`. */
 export const KIT_APP_KEY = 'kit-app-key';
+/** The header the suite's stand-in session reads, and the person it names unless a request says otherwise. */
+export const KIT_USER = 'x-kit-user';
+export const KIT_OWNER = { tenantId: 'kit-tenant', ownerId: 'kit-owner' };
 
 /** The entries, or sign-ins (`id (kind)`), the sweep cannot run, each with the reason: a finding, never a silent skip. */
 export const NOT_RUN: Readonly<Record<string, string>> = {};
 const OAUTH_CLIENT = { clientId: 'kit-client', clientSecret: 'kit-secret' };
 
-/** The reference app on its own loopback port, calling the providers through the world; `values`, the host each OAuth 2
- * client is registered for, when not the kit's; `appKey`, the app's own key, when not the kit's. */
-export async function openApp(world: World, entries: readonly Entry[], webhookSecrets: Readonly<Record<string, string>> = {}, values?: Readonly<Record<string, string>>, appKey = KIT_APP_KEY) {
+/** The reference app on its own loopback port, the handler at `/integrations` over a memory store and memory keys,
+ * calling the providers through the world; `values`, the host each OAuth 2 client is registered for, when not the
+ * kit's; `appKey`, the app's own key, when not the kit's; `onDelivery`, run after a delivery is recorded. */
+export async function openApp(world: World, entries: readonly Entry[], options: { webhookSecrets?: Readonly<Record<string, string>>;
+  values?: Readonly<Record<string, string>>; appKey?: string; onDelivery?: (delivery: Delivery) => Promise<void> } = {}) {
+  const { webhookSecrets = {}, values, appKey = KIT_APP_KEY, onDelivery } = options;
   // Each OAuth 2 entry's client registered on the kit's host for it.
   const oauth = Object.fromEntries(entries.filter(entry => entry.auth[0].kind === 'oauth2').map(entry => [entry.id, { client: OAUTH_CLIENT, values: values ?? kitValues(entry) }]));
   // Each entry whose templates name the app's own key (a header, a token request's body) is given the kit's.
   const appKeys = Object.fromEntries(entries.filter(entry => [...Object.values(entry.http.headers ?? {}),
     ...entry.auth.flatMap(auth => (auth.kind === 'token' ? Object.values(auth.request.body) : []))].some(template => template.includes('{appKey}'))).map(entry => [entry.id, appKey]));
-  const config: AppConfig = { entries, baseUrl: '', oauth, ...memoryStores(), withLock: memoryLock(), webhookSecrets, appKeys,
-    keys: keySource({ 1: randomBytes(32) }), fetch: world.fetch };
-  const server = referenceApp(config);
+  const memory = memoryKeys();
+  // What the app did, as the suite reads it: each key added with its value, each delivery, each failed revoke, each error
+  // it logged, and the origin of every request URL the handler was given.
+  const added: [key: string, value: string][] = [];
+  const deliveries: Delivery[] = [];
+  const revokeFailures: unknown[] = [];
+  const errors: unknown[] = [];
+  const origins: string[] = [];
+  let listener: ReturnType<typeof referenceApp> = () => undefined;
+  const server = createServer((req, res) => { listener(req, res); });
   server.listen(0, '127.0.0.1');
   await once(server, 'listening');
-  config.baseUrl = `http://127.0.0.1:${String((server.address() as AddressInfo).port)}`;
-  const send = (method: string, path: string, body?: unknown) => loopbackFetch(config.baseUrl + path,
-    { method, ...(body === undefined ? {} : { headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }) });
-  return { url: config.baseUrl, config, send, close() {
-    server.closeAllConnections();
-    return new Promise<void>(resolve => { server.close(() => { resolve(); }); });
-  } };
+  const url = `http://127.0.0.1:${String((server.address() as AddressInfo).port)}`;
+  const config: IntegrationsConfig = { entries, baseUrl: `${url}/integrations`, store: memoryStore(), oauth, appKeys, returnTo: '/done',
+    keys: { add: (key, value, ttl) => { added.push([key, value]); return memory.add(key, value, ttl); }, take: (key, value) => memory.take(key, value) },
+    keySource: keySource({ 1: randomBytes(32) }),
+    // The suite's stand-in for an app's session: a header it sets, `tenant:owner`. A real app reads its own sign-in.
+    user: request => {
+      origins.push(new URL(request.url).origin);
+      const [tenantId, ownerId] = (request.headers.get(KIT_USER) ?? '').split(':');
+      return Promise.resolve(tenantId && ownerId ? { tenantId, ownerId } : null);
+    },
+    onRevokeFailed: error => { revokeFailures.push(error); },
+    webhooks: { secrets: webhookSecrets, onDelivery: async delivery => { deliveries.push(delivery); await onDelivery?.(delivery); } },
+    fetch: world.fetch };
+  listener = referenceApp(config, error => { errors.push(error); });
+  /** Every answer the app gave the suite, its status, headers and body, for a search of the secrets. */
+  const answers: string[] = [];
+  const fetch = async (input: string | URL, init?: RequestInit) => {
+    const answer = await loopbackFetch(input, init);
+    // A body the world cut short is the caller's to read and see fail.
+    answers.push(`${String(answer.status)} ${JSON.stringify([...answer.headers])} ${await answer.clone().text().catch(() => '')}`);
+    return answer;
+  };
+  /** A request from the app's own page for the kit's person; a header given null is left out. */
+  const send = (method: string, path: string, body?: unknown, headers: Readonly<Record<string, string | null>> = {}) => {
+    const sent: Record<string, string | null> = { origin: url, [KIT_USER]: `${KIT_OWNER.tenantId}:${KIT_OWNER.ownerId}`, ...body !== undefined && { 'content-type': 'application/json' }, ...headers };
+    return fetch(url + path, { method, headers: Object.entries(sent).filter((pair): pair is [string, string] => pair[1] !== null),
+      ...body !== undefined && { body: typeof body === 'string' ? body : JSON.stringify(body) } });
+  };
+  return { url, store: config.store, keySource: config.keySource, added, deliveries, revokeFailures, errors, origins, answers, fetch, send,
+    /** `open` and `disconnect` of a second handler over the same store and keys, as a background job's would be. */
+    jobs: integrations(config),
+    close() {
+      server.closeAllConnections();
+      return new Promise<void>(resolve => { server.close(() => { resolve(); }); });
+    } };
+}
+export type App = Awaited<ReturnType<typeof openApp>>;
+
+/** The secret fields of a key or token sign-in, each `value`: what its connect sends as `secret`. */
+export const secretOf = (entry: Entry, value: string) => Object.fromEntries((entry.fields ?? []).filter(field => field.secret === true).slice(0, 1).map(field => [field.name, value]));
+
+/** The provider's redirect back, as the browser sends it: a GET with the start's cookie, or, where the entry's callback
+ * is a form post (read from the entry), its parameters posted as a form. */
+export function callBack(app: App, entry: Entry, back: URL, cookie: string) {
+  const [auth] = entry.auth;
+  if (auth.kind !== 'oauth2' || auth.authorizeParams?.response_mode !== 'form_post') return app.fetch(back, { headers: { cookie } });
+  return app.fetch(back.origin + back.pathname, { method: 'POST', body: back.search.slice(1), headers: { cookie, 'content-type': 'application/x-www-form-urlencoded' } });
 }
 
-/** A browser: follows each redirect by hand, through the world's fetch, carrying the cookie a page set back to that
- * page's origin alone. */
-export async function browse(fetch: typeof globalThis.fetch, start: string): Promise<Response> {
-  let url = start;
-  let cookie: { origin: string; value: string } | undefined;
-  for (;;) {
-    const { origin } = new URL(url);
-    const response = await fetch(url, { redirect: 'manual', headers: cookie?.origin === origin ? { cookie: cookie.value } : {} });
-    const set = response.headers.get('set-cookie')?.split(';')[0];
-    if (set !== undefined) cookie = { origin, value: set };
-    const location = response.headers.get('location');
-    if (location === null) return response;
-    url = new URL(location, url).href;
-  }
+/** An OAuth 2 connect as a browser plays it, its consent played by the world: the start, the provider's redirect back,
+ * the start's cookie and the callback's answer. */
+export async function connectOAuth(app: App, world: World, entry: Entry, query = '') {
+  const start = await app.send('POST', `/integrations/connect/${entry.id}${query}`);
+  const cookie = start.headers.get('set-cookie')?.split(';')[0] ?? '';
+  const back = new URL((await world.fetch(start.headers.get('location') ?? '', { redirect: 'manual' })).headers.get('location') ?? '', app.url);
+  return { start, cookie, back, done: await callBack(app, entry, back, cookie) };
+}
+
+/** A connect's outcome, from a key connect's JSON or a callback's landing (`connected` or `error` on `/done`). */
+export async function outcome(done: Response): Promise<{ status: number; connection?: string; error?: string; account?: unknown }> {
+  if (done.status !== 303) return { status: done.status, ...await done.json() as { connection?: string; error?: string; account?: unknown } };
+  const landed = new URL(done.headers.get('location') ?? '', 'http://kit.test');
+  return { status: 303, ...Object.fromEntries([...landed.searchParams].filter(([name]) => name === 'connected' || name === 'error')
+    .map(([name, value]) => [name === 'connected' ? 'connection' : name, value])) };
 }
 
 /** The file the sweep uploads: bytes that are no UTF-8, longer than one stream chunk. */

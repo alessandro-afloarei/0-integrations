@@ -45,6 +45,10 @@
       "types": "./dist/webhooks.d.ts",
       "default": "./dist/webhooks.js"
     },
+    "./handler": {
+      "types": "./dist/handler.d.ts",
+      "default": "./dist/handler.js"
+    },
     "./paginate": {
       "types": "./dist/paginate.d.ts",
       "default": "./dist/paginate.js"

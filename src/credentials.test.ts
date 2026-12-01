@@ -3,7 +3,7 @@ import { accessToken, lockFrom, readSecret, type Keys, type WithLock } from './c
 import { GrantRevoked, RefreshBusy, SecretUnavailable } from './errors.js';
 import type { Grant } from './oauth.js';
 import { hubspot } from './catalogue/hubspot.js';
-import { memoryLock, memoryStores, openLock } from './testing.js';
+import { memoryLock, memoryStore, openLock } from './testing.js';
 import { createVault } from './vault.js';
 
 const fresh: Grant = { accessToken: 'fresh', refreshToken: 'next-refresh', expiresAt: '2026-10-24T13:00:00Z' };
@@ -13,12 +13,16 @@ beforeEach(() => { vi.useFakeTimers(); vi.setSystemTime(new Date('2026-10-24T12:
 afterEach(() => vi.useRealTimers());
 
 async function setup(value: unknown = old, withLock: WithLock = memoryLock()) {
-  const stores = memoryStores();
-  const vault = createVault({ tenantKeys: stores.tenantKeys,
+  const { connections: secrets, tenantKeys } = memoryStore();
+  const vault = createVault({ tenantKeys,
     keys: { current: 1, writeFormat: 2, get: () => Promise.resolve(Buffer.alloc(32, 1)) } });
-  stores.secrets.put('c1', 't1', await vault.seal('t1', 'c1', value));
+  await secrets.insert({ id: 'c1', tenantId: 't1', ownerId: 'o1', provider: hubspot.id, kind: 'oauth2', account: null, values: {},
+    accountKey: null, sealed: await vault.seal('t1', 'c1', value) });
+  const replace = secrets.replace.bind(secrets);
+  /** Another writer's save of the grant, whatever the test made of `replace`. */
+  const overwrite = async (grant: Grant) => replace('c1', await vault.seal('t1', 'c1', grant), (await secrets.read('c1'))?.version ?? 0);
   const refresh = vi.fn<(token: string) => Promise<Grant>>().mockResolvedValue(fresh);
-  return { ...stores, vault, provider: hubspot, connectionId: 'c1', withLock, refresh };
+  return { secrets, tenantKeys, vault, provider: hubspot, connectionId: 'c1', withLock, refresh, overwrite };
 }
 
 test('memoryLock answers busy to a second holder and frees the key after', async () => {
@@ -190,7 +194,7 @@ test('a token the provider refused is spent', async () => {
 test("a lost compare-and-swap returns the winner's grant", async () => {
   const input = await setup();
   vi.spyOn(input.secrets, 'replace').mockImplementation(async () => {
-    input.secrets.put('c1', 't1', await input.vault.seal('t1', 'c1', { ...fresh, accessToken: 'winner' }));
+    await input.overwrite({ ...fresh, accessToken: 'winner' });
     return false;
   });
   expect(await accessToken(input)).toBe('winner');
@@ -199,7 +203,7 @@ test("a lost compare-and-swap returns the winner's grant", async () => {
 test('invalid_grant after another writer refreshed is not a revoked grant', async () => {
   const input = await setup();
   input.refresh.mockImplementation(async () => {
-    input.secrets.put('c1', 't1', await input.vault.seal('t1', 'c1', fresh));
+    await input.overwrite(fresh);
     throw new GrantRevoked();
   });
   expect(await accessToken(input)).toBe('fresh');
@@ -273,7 +277,7 @@ test('the revocation window uses a moved grant with margin zero or reports Refre
     input.refresh.mockRejectedValue(new GrantRevoked());
     const result = accessToken(input).catch((error: unknown) => error);
     await vi.advanceTimersByTimeAsync(0);
-    input.secrets.put('c1', 't1', await input.vault.seal('t1', 'c1', { ...fresh, expiresAt }));
+    await input.overwrite({ ...fresh, expiresAt });
     await vi.advanceTimersByTimeAsync(500);
     if (expiresAt === '2026-10-24T12:05:00Z') expect(await result).toBe('fresh');
     else expect(await result).toBeInstanceOf(RefreshBusy);

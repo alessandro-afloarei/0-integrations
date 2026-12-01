@@ -15,3 +15,15 @@ is built, by a `TypeError` whose message holds no key and no invalid label. To r
 tenant's data key is wrapped under it, while an existing tenant's seals stay on the version its data key was wrapped
 under until `rewrapTenantKey` moves that key to the new one. Keep the old version until every tenant is rewrapped: once
 it is removed, a tenant still on it is refused, even for what was sealed after the rotation.
+
+The [handler](handler.md) keeps its connections in a `ConnectionStore`, `{ connections, tenantKeys }`: `tenantKeys` is the vault's
+`TenantKeyStore`, and `connections` is a `SecretStore` (so `accessToken({ secrets: store.connections, … })` reads and
+refreshes it) that also inserts, gets, lists and removes connections. A `Connection` is a row as `get` and `list` answer
+it: its id, tenant, owner, provider (the entry id), the sign-in `kind` it was made with, its `account` (null where the
+entry's identify names no id) and its plain `values`, never a secret. A `NewConnection` adds the sealed secret and the
+`accountKey` that `insert` matches on: an insert of a row whose tenant, owner, provider and non-null account key a kept
+row shares answers that row's id and version and stores nothing, so a reconnect keeps its connection id. `get` and
+`list` never answer the sealed secret, the version or the account key; `list` answers one owner's connections, oldest
+first, and `remove` deletes only that owner's row. Ids are case-sensitive: `Bob` and `bob` are two owners, so a store
+compares them exactly (not under a case-insensitive collation). Check an implementation with `checkConnectionStore` from
+`testing`.

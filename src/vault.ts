@@ -1,4 +1,6 @@
 import { createCipheriv, createDecipheriv, randomBytes } from 'node:crypto';
+import type { Account } from './account.js';
+import type { Entry } from './catalogue.js';
 import { SecretUnavailable } from './errors.js';
 
 export type Sealed = {
@@ -14,6 +16,28 @@ export interface TenantKeyStore {
   insert(tenantId: string, wrapped: Sealed): Promise<{ wrapped: Sealed; version: number }>;
   replace(tenantId: string, wrapped: Sealed, expected: number): Promise<boolean>;
 }
+/** A kept connection: whose it is, the entry and the sign-in it was made with, its account (null where the entry's
+ * identify names no id) and the plain values it keeps, never a secret. */
+export type Connection = {
+  id: string; tenantId: string; ownerId: string; provider: string; kind: Entry['auth'][number]['kind'];
+  account: Account | null; values: Readonly<Record<string, unknown>>;
+};
+/** A connection to insert: its sealed secret, and its account's key (null for none), held only for matching. */
+export type NewConnection = Connection & { accountKey: string | null; sealed: Sealed };
+/** The connections an app keeps: a `SecretStore` that also inserts, gets, lists and removes them. `get` and `list` never
+ * answer the sealed secret, the version or the account key, and every row read is a copy. */
+export interface Connections extends SecretStore {
+  /** Stores the row and answers its id and version; where a row of the same tenant, owner, provider and non-null
+   * `accountKey` exists, answers that row's and stores nothing, inserts at once of one account included. A null
+   * `accountKey` is never matched. */
+  insert(row: NewConnection): Promise<{ id: string; version: number }>;
+  get(id: string): Promise<Connection | null>;
+  /** That owner's connections, oldest first. */
+  list(tenantId: string, ownerId: string): Promise<readonly Connection[]>;
+  /** Deletes the row only when it is that owner's: whether one was deleted. */
+  remove(id: string, tenantId: string, ownerId: string): Promise<boolean>;
+}
+export type ConnectionStore = { connections: Connections; tenantKeys: TenantKeyStore };
 export type Vault = {
   seal(tenantId: string, connectionId: string, value: unknown): Promise<Sealed>;
   open(tenantId: string, connectionId: string, sealed: Sealed): Promise<unknown>;

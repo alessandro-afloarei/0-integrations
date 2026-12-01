@@ -67,15 +67,17 @@ the key's name.
 ([client](client.md#the-address-guard)); with an app's own `fetch`, a host that is a blocked address literal is refused
 before anything is sent, a token entry's password included. An account id of a provider whose host is typed is local to
 that host (user 1 on gitlab.com is not user 1 on a company's GitLab, and a Metabase email names a person on one
-Metabase), so an app keys such a connection by host and account id.
+Metabase), so an app keys such a connection by host and account id, as the [handler](handler.md) does.
 
 The result is `{ secret, values, account }`, typed from the entry: the secret to seal (the grant, or the secret fields by
 name), the plain values to keep (the plain fields by name, and what the entry's `save` keeps when the provider answers
 it), and the account `{ id, name }`, which is `null` only for an entry whose `identify` names no id. The app owns nonce
-validation, the registered redirect URI, verifier storage and sealing the secret. **Never send the start's
+validation, the registered redirect URI, verifier storage and sealing the secret, unless it mounts the
+[handler](handler.md), which does all four. **Never send the start's
 `codeVerifier` to the browser:** keep it on the server and redirect with `url` alone. Blank OAuth states and missing
 required verifiers are refused. A callback that arrives as a POST (`authorizeParams: { response_mode: 'form_post' }`)
-is a cross-site POST: a `SameSite=Lax` cookie is not sent on it, so the app keeps its `state` where such a POST can read it.
+is a cross-site POST: a `SameSite=Lax` cookie is not sent on it, so the app keeps its `state` where such a POST can read it (the handler's cookie for such an entry is
+`SameSite=None`).
 
 A key provider's connect is a form, then one call:
 
@@ -121,7 +123,8 @@ Linear and ClickUp offer OAuth 2 and a key. Used whole, such an entry is its fir
 that connects other people's accounts uses, as both providers ask. To connect with a person's own key instead, narrow
 it with `signInWith(entry, 'key')` from `0-integrations/catalogue`: the narrowed entry has that sign-in alone, keeps
 the key's field, and has no `scopes` or `revoke`, which belong to OAuth 2. Keep the kind with the connection and narrow
-again for every later `client`, `refreshGrant` or `revokeGrant`. `signInWith` refuses a kind the entry does not
+again for every later `client`, `refreshGrant` or `revokeGrant`; the [handler](handler.md) keeps it on the connection
+and narrows to it in `open` and `disconnect`. `signInWith` refuses a kind the entry does not
 declare: `TypeError('sign_in_unknown: <entry id> <kind>')`.
 
 ```ts

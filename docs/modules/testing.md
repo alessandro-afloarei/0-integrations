@@ -1,7 +1,8 @@
 # `testing`
 
-`testing` provides scripted `fakeFetch` routes, repeating `sequence` responses, `memoryStores`, `memoryKeys`,
-`memoryLock` and `openLock`. `memoryKeys()` is `Keys` in the process's memory, its time read from `Date.now()`, so fake
+`testing` provides scripted `fakeFetch` routes, repeating `sequence` responses, `memoryStore`, `memoryKeys`,
+`memoryLock` and `openLock`. `memoryStore()` is a `ConnectionStore` (`{ connections, tenantKeys }`) in the process's
+memory, every row read or written a copy. `memoryKeys()` is `Keys` in the process's memory, its time read from `Date.now()`, so fake
 timers move it. As a test double it keeps an expired key until that key is read again, and an add whose `ttlSeconds` is
 not a whole number of seconds, 1 or more, rejects with a `TypeError` (`ttl_invalid`). `memoryLock()` is
 `lockFrom(memoryKeys())`, the code path a shared store runs, its lease ending after its `ttlSeconds`. Each provider
@@ -172,12 +173,22 @@ const { account } = await finishConnect(linear, { client: { clientId: 'kit-clien
   code, redirectUri, codeVerifier: start.codeVerifier, fetch, onRevokeFailed: () => undefined });
 ```
 
-Run `checkCredentialStore` against each real store adapter in the app's database test tier, using an
-isolated existing connection fixture and a tenant with no key; it restores the connection's original sealed secret.
+Run `checkConnectionStore(store)` against each real store in the app's database test tier. It needs no seeded row:
+under random ids, tenants and owners, so a shared database will do, it checks that `insert` stores a new connection and
+answers its own id, and for a kept account (the same tenant, owner, provider and account key) answers that row's id and
+its current version, changing nothing, while a null account key never matches and eight inserts of one account at once
+answer one connection; that a tenant, an owner or an account key differing in case alone is another, in `insert`,
+`list` and `remove`; that each sign-in kind and a null account round trip; that `get` and `list` never answer the
+sealed secret, the version or the account key; that `list` answers that owner's connections alone, oldest first; that
+`remove` deletes only the owner's row; that `replace` succeeds only at the current version and moves it, and of two
+replaces at one version at once exactly one wins, its secret kept and the version moved past the one both expected; that every row read or
+listed is a copy; and that two tenant-key inserts at once keep one key and a tenant-key `replace` is a
+compare-and-swap. It removes every connection it inserted (a tenant key it made stays,
+as the seam has no delete). A failure throws `checkConnectionStore: <what broke>`.
 
 Run `checkKeys(keys)` against an app's own `Keys` (a database's or Redis's) the same way. Under keys of a random prefix,
 so a shared database will do, it checks that `add` keeps a new key and refuses a live one, the first value staying; that
-`take` returns the value once, with `value` only when it is the kept one; that keys are independent and that keys and
+`take` returns the value once, with `value` only when it is the kept one (an empty `value` included); that keys are independent and that keys and
 values holding `:`, `/`, Unicode text, or an empty value round trip, an add over a live empty value being refused; that
 a 512-character key and an 8 KiB value round trip, and two keys differing only in case are two keys; that of eight adds,
 of eight takes and of eight takes with the kept value of one key at once exactly one succeeds; and, through
@@ -206,7 +217,8 @@ reads only the first piece is refused.
 ## End to end
 
 `pnpm e2e` runs the end-to-end suite in `e2e/` against the built package, imported by its own name
-(`0-integrations/client`) as an app imports it, never from `src/`, with no network. `pnpm consumer` packs the package,
+(`0-integrations/client`) as an app imports it, never from `src/`, with no network. The sweep runs every sign-in through the
+[handler](handler.md), mounted in the reference app through its Node bridge. `pnpm consumer` packs the package,
 installs the tarball as a consumer would (from the local store first, fetching only what it lacks from the registry) in a scratch folder outside the checkout, so nothing resolves from the checkout's own
 `node_modules`, imports every subpath and type-checks a consumer file that names
 every subpath's types, so a declaration naming a package the tarball does not install fails it.
