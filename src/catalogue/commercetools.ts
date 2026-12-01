@@ -11,6 +11,10 @@ const customer = { id: 'string', email: 'string', 'firstName?': 'string', 'lastN
   isEmailVerified: 'boolean', createdAt: 'string', lastModifiedAt: 'string' } as const;
 const product = { id: 'string', 'key?': 'string', productType: { id: 'string' }, masterData: { published: 'boolean', hasStagedChanges: 'boolean' },
   createdAt: 'string', lastModifiedAt: 'string' } as const;
+const inventoryEntry = { id: 'string', 'key?': 'string', sku: 'string', 'supplyChannel?': { id: 'string' }, quantityOnStock: 'integer',
+  availableQuantity: 'integer', createdAt: 'string', lastModifiedAt: 'string' } as const;
+const review = { id: 'string', 'rating?': 'integer', 'target?': { typeId: 'string', id: 'string' }, includedInStatistics: 'boolean',
+  'state?': { id: 'string' }, 'customer?': { id: 'string' }, createdAt: 'string', lastModifiedAt: 'string' } as const;
 const limit = { limit: { in: 'query', type: 'integer', description: 'How many records a page holds, 0 to 500 (20 by default).' } } as const;
 const id = { id: { in: 'path', type: 'string', required: true } } as const;
 const page = (name: string) => `https://docs.commercetools.com/api/projects/${name}`;
@@ -47,5 +51,13 @@ export const commercetools = defineProvider({
       result: { results: [customer] } },
     // Customer: returns personal data (an email, a name), read with the view_customers scope.
     'customers.get': { docs: page('customers'), path: '/customers/{id}', notFound: 'null', params: id, result: customer },
+    // Inventory entries and reviews are read with the view_products scope.
+    'inventory.list': { docs: page('inventory'), path: '/inventory', paging: 'offset', records: 'results', params: limit,
+      result: { results: [inventoryEntry] } },
+    // A review's target is a product or a channel. Reviews also carry `authorName`, `title`, `text` and `custom`; none is
+    // declared.
+    'reviews.list': { docs: page('reviews'), path: '/reviews', paging: 'offset', records: 'results', params: limit,
+      result: { results: [review] } },
+    'reviews.get': { docs: page('reviews'), path: '/reviews/{id}', notFound: 'null', params: id, result: review },
   },
 });

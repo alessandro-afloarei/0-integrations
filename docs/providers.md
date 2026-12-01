@@ -1,7 +1,7 @@
 # Providers
 
 Generated from `src/catalogue/` by `pnpm providers`: do not edit. 350 providers: 350 declared, 0 recorded;
-1904 typed operations; webhooks: basic 9, ed25519 1, hmac 109, standard 15, token 17. What waits is in the [waiting list](waiting-list.md).
+1907 typed operations; webhooks: basic 9, ed25519 1, hmac 109, standard 15, token 17. What waits is in the [waiting list](waiting-list.md).
 
 | Provider | Categories | Sign-in | Operations | Webhook | Tier |
 |---|---|---|---|---|---|
@@ -73,7 +73,7 @@ Generated from `src/catalogue/` by `pnpm providers`: do not edit. 350 providers:
 | [Clover](https://docs.clover.com/dev/docs/high-trust-app-auth-flow) | ecommerce | OAuth 2 | items.list, items.get, orders.list, orders.get, customers.list, customers.get | token | declared |
 | [Superhuman Docs (formerly Coda)](https://docs.superhuman.com/developers/apis/v1#operation/whoami) | docs | key | pages.list, pages.get, pages.create, pages.update, docs.list | — | declared |
 | [Cognism](https://developers.cognism.com/#authentication) | sales | key | contacts.search, contacts.get, accounts.search, accounts.get | — | declared |
-| [commercetools](https://docs.commercetools.com/api/authorization) | ecommerce | token | products.list, products.get, orders.list, orders.get, customers.list, customers.get | — | declared |
+| [commercetools](https://docs.commercetools.com/api/authorization) | ecommerce | token | products.list, products.get, orders.list, orders.get, customers.list, customers.get, inventory.list, reviews.list, reviews.get | — | declared |
 | [Confluence](https://developer.atlassian.com/cloud/confluence/oauth-2-3lo-apps/) | docs | OAuth 2 | pages.list, pages.get, pages.create, pages.update, spaces.list | — | declared |
 | [Connecteam](https://developer.connecteam.com/docs/authentication-1) | hr | key, token | users.list, timeClocks.list, timeActivities.list, timeOffRequests.list, policyTypes.list, schedulers.list, shifts.list | token | declared |
 | [Constant Contact](https://v3.developer.constantcontact.com/api_guide/oauth2-authorization/server-flow) | marketing | OAuth 2 | contactLists.list, contacts.list, contacts.get, contacts.create, emailCampaigns.list, emailCampaigns.get | — | declared |
