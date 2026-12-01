@@ -8,9 +8,9 @@ export type Query = (text: string, params: Param[]) => Promise<readonly Record<s
 type Param = string | number | null;
 type Row = Record<string, unknown>;
 
-// A JSON value goes in as text and is cast by the statement, so every client sends it alike (one writing a value for a
-// jsonb parameter would encode a string twice); a bigint comes back as a number, whichever form the client reads it in.
-const json = (value: unknown) => JSON.stringify(value);
+// A JSON value goes in as its JSON.stringify text and is cast by the statement, so every client sends it alike (one
+// writing a value for a jsonb parameter would encode a string twice); a bigint comes back as a number, whichever form the
+// client reads it in.
 const SHOWN = 'id, tenant_id, owner_id, provider, kind, account_id, account_name, "values"';
 
 function shown(row: Row): Connection {
@@ -40,7 +40,7 @@ export function postgresStore(query: Query): ConnectionStore {
       },
       async replace(id, sealed, expected) {
         return await first(`update integrations.connections set sealed = $2::text::jsonb, version = version + 1, updated_at = now()
-          where id = $1 and version = $3::bigint returning id`, [id, json(sealed), expected]) !== undefined;
+          where id = $1 and version = $3::bigint returning id`, [id, JSON.stringify(sealed), expected]) !== undefined;
       },
       async insert(row) {
         // A row of the same account answers itself, changed in nothing; the update waits for one being inserted at once.
@@ -50,7 +50,7 @@ export function postgresStore(query: Query): ConnectionStore {
           on conflict (tenant_id, owner_id, provider, account_key) where account_key is not null
           do update set tenant_id = excluded.tenant_id returning id, version`,
         [row.id, row.tenantId, row.ownerId, row.provider, row.kind, row.account?.id ?? null, row.account?.name ?? null,
-          json(row.values), row.accountKey, json(row.sealed)]);
+          JSON.stringify(row.values), row.accountKey, JSON.stringify(row.sealed)]);
         return { id: id as string, version: Number(version) };
       },
       async get(id) {
@@ -74,12 +74,12 @@ export function postgresStore(query: Query): ConnectionStore {
       async insert(tenantId, wrapped) {
         // `do nothing` and a read would miss a winner committed after the statement began; the update waits for it.
         const row = await kept(`insert into integrations.tenant_keys (tenant_id, wrapped) values ($1, $2::text::jsonb)
-          on conflict (tenant_id) do update set tenant_id = excluded.tenant_id returning wrapped, version`, [tenantId, json(wrapped)]);
+          on conflict (tenant_id) do update set tenant_id = excluded.tenant_id returning wrapped, version`, [tenantId, JSON.stringify(wrapped)]);
         return { wrapped: row.wrapped as Sealed, version: Number(row.version) };
       },
       async replace(tenantId, wrapped, expected) {
         return await first(`update integrations.tenant_keys set wrapped = $2::text::jsonb, version = version + 1, updated_at = now()
-          where tenant_id = $1 and version = $3::bigint returning tenant_id`, [tenantId, json(wrapped), expected]) !== undefined;
+          where tenant_id = $1 and version = $3::bigint returning tenant_id`, [tenantId, JSON.stringify(wrapped), expected]) !== undefined;
       },
     },
   };
