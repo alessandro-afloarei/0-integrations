@@ -1,6 +1,6 @@
 // Packs the package and checks it as a consumer installs it, React beside it for `0-integrations/react`: every subpath
 // imports (a SQL file reads), a consumer file naming every module subpath's types type-checks under nodenext, and no
-// declaration file names zod, which stays private to the library.
+// declaration file names zod, which stays private to the library, or React's JSX namespace, which React 18.2 lacks.
 import { execFileSync } from 'node:child_process';
 import { globSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -56,7 +56,7 @@ import { createElement } from 'react';
 
 export const connected = finishConnect(signInWith(attio, 'key'), { secret: { apiKey: 'a-key' } });
 export const page: Promise<{ markdown: string; truncated: boolean }> = client(notion, { token: 'a-key' }).pages.markdown({ pageId: 'p1' });
-export const screen = createElement(Connect, { base: '/api/integrations', words: { connect: 'Connect {provider}' } });
+export const screen = createElement(Connect, { base: '/api/integrations', words: { 'label:connect': 'Connect {provider}' } });
 `);
   write('tsconfig.json', JSON.stringify({ compilerOptions: { strict: true, module: 'nodenext', moduleResolution: 'nodenext',
     target: 'es2023', types: ['node'], noEmit: true, resolveJsonModule: true }, include: ['consumer.ts'] }));
@@ -69,7 +69,11 @@ export const screen = createElement(Connect, { base: '/api/integrations', words:
   if (outside.length > 0) throw new Error(`these files are not in the tarball's install: ${outside.join(', ')}`);
   const zod = globSync('dist/**/*.d.ts', { cwd: installed }).filter(file => /["']zod(\/[^"']*)?["']/u.test(readFileSync(join(installed, file), 'utf8')));
   if (zod.length > 0) throw new Error(`these declaration files name zod: ${zod.join(', ')}`);
-  console.log(`consumer: ${subpaths.length} subpaths resolve (each module imports, each SQL file reads), a consumer file naming the modules type-checks, no declaration names zod`);
+  // `@types/react` before 18.2.7 has no `JSX` namespace, and the peer range starts at 18.2.0: a component's declared
+  // return type is one every version has (`ReactElement`).
+  const jsx = globSync('dist/**/*.d.ts', { cwd: installed }).filter(file => /\bJSX\./u.test(readFileSync(join(installed, file), 'utf8')));
+  if (jsx.length > 0) throw new Error(`these declaration files name React's JSX namespace, which React 18.2's types lack: ${jsx.join(', ')}`);
+  console.log(`consumer: ${subpaths.length} subpaths resolve (each module imports, each SQL file reads), a consumer file naming the modules type-checks, no declaration names zod or React's JSX namespace`);
 } finally {
   rmSync(dir, { recursive: true, force: true });
 }
