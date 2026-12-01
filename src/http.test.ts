@@ -1922,7 +1922,7 @@ describe("a chosen host: a stored value that is not exactly one of its field's c
     ['2130706433', 'base_host_refused'], ['API.EU.K.TEST', 'base_host_refused'], ['login.k.test', 'base_host_refused'], ['login.eu.k.test', 'base_host_refused'],
     ['api.k.test:443', shapeless], ['api.k.test/x', shapeless], ['x@api.k.test', shapeless],
     ['api.k.test.', shapeless], ['\u0430pi.k.test', shapeless], ['[::1]', shapeless],
-    ['', 'template_missing']];
+    ['', 'base_host_refused']];
   /** A fetch that answers every request as a provider would, and counts it. */
   const answering = () => fakeFetch([{ url: /./u, respond: () => Response.json({ access_token: 'a', refresh_token: 'r', token_type: 'bearer', id: '1' }) }]);
   /** The client secret, a code, its verifier and a token, each counted when read. */
