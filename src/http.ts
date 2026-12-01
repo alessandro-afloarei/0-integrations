@@ -781,8 +781,7 @@ export function createClient(entry: Entry, input: HttpOptions, beforeSave = fals
       const response: ProviderResponse = await (left ? foreign(sent) : send(sent, credential, prepared));
       // A linked download's 2xx at home names its link, which is then followed as a GET's 302 away from the origin is, even
       // to the origin's own address.
-      const at: Path | true | undefined = !left && response.status >= 200 && response.status <= 299 ? prepared.link : undefined;
-      const link: string | undefined = at === undefined ? undefined : linkIn(sentWith(response, rendered()), at);
+      const link: string | undefined = !left && response.status >= 200 && response.status <= 299 && prepared.link !== undefined ? linkIn(sentWith(response, rendered()), prepared.link) : undefined;
       const location = () => link ?? response.headers.get('location');
       const next: URL | null = hop < MAX_REDIRECTS ? redirectTarget(url, left || link !== undefined ? 'GET' : prepared.method,
         link === undefined ? response.status : 302, location, left || link !== undefined || prepared.download) : null;
