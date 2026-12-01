@@ -1,7 +1,7 @@
 # Providers
 
-Generated from `src/catalogue/` by `pnpm providers`: do not edit. 340 providers: 340 declared, 0 recorded;
-1854 typed operations; webhooks: basic 9, ed25519 1, hmac 107, standard 15, token 16. What waits is in the [waiting list](waiting-list.md).
+Generated from `src/catalogue/` by `pnpm providers`: do not edit. 341 providers: 341 declared, 0 recorded;
+1859 typed operations; webhooks: basic 9, ed25519 1, hmac 107, standard 15, token 16. What waits is in the [waiting list](waiting-list.md).
 
 | Provider | Categories | Sign-in | Operations | Webhook | Tier |
 |---|---|---|---|---|---|
@@ -36,6 +36,7 @@ Generated from `src/catalogue/` by `pnpm providers`: do not edit. 340 providers:
 | [BigCommerce](https://docs.bigcommerce.com/developer/docs/overview/api-fundamentals/api-accounts) | ecommerce | key | products.list, products.get, orders.list, orders.get, customers.list, customers.get | — | declared |
 | [BILL](https://developer.bill.com/docs/token-based-sign-in) | finance | token | customers.list, customers.get, invoices.list, invoices.get, chartOfAccounts.list, bills.list, bills.get, items.list | — | declared |
 | [Bitbucket](https://developer.atlassian.com/cloud/bitbucket/rest/intro/#authentication) | code | OAuth 2, key | repositories.list, repositories.get, pullRequests.list, pullRequests.get, pullRequests.create | hmac | declared |
+| [Bitly](https://dev.bitly.com/docs/getting-started/authentication/) | marketing | OAuth 2, key | groups.list, bitlinks.list, bitlinks.get, bitlinks.create, bsds.list | — | declared |
 | [Bonusly](https://docs.bonus.ly/docs/authentication.md) | hr | key | users.list, users.get, bonuses.list | — | declared |
 | [Box](https://developer.box.com/guides/authentication/oauth2/without-sdk) | storage | OAuth 2 | items.list, files.get, versions.list | hmac | declared |
 | [Braintree](https://developer.paypal.com/braintree/graphql/guides/making_api_calls/) | finance | key | customers.search, customers.get, customers.create, customers.update, transactions.search, transactions.get, subscriptions.search, subscriptions.get, plans.list | — | declared |
