@@ -13,6 +13,33 @@ Nothing here is released yet.
   app's logs. An app that caught its own `fetch`'s error through a client, by its message or its type, now gets
   `unavailable`, or `redirect_host_answered` on a hop away, and reads its error inside its `fetch`, where it throws
   it. Through a client, the test kit's `fakeFetch` "no route" error now reads `unavailable` too.
+- New entries: 13 providers, each with the operations of its category's template the engine can say (what waits is
+  in the waiting list): hr (certn, hibob, lattice, oysterhr, teachable, thinkific), finance (mercury, wise), crm (keap),
+  marketing (encharge, flodesk), code (netlify) and analytics (metabasekey). Every entry is `declared`. Each signs in
+  with a key or token kept to the account's own use, its help opening "For your own …"; Flodesk connects with OAuth 2
+  first, its client issued once Flodesk accepts the partner's application. Wise reads its profiles and balances; Keap
+  creates a contact, Flodesk adds or updates a subscriber with nothing sent to them, and Netlify starts a draft build
+  that is never published. Metabase (API key) is a Metabase group's API key in `X-API-Key`, beside `metabase`'s
+  password session, and declares its sign-in and no operation.
+- ShipBob connects with OAuth 2 first: its code is posted to the app's callback (`response_mode=form_post`), with
+  PKCE, six read scopes and `offline_access`; the personal access token stays second. Its entry now lists OAuth 2
+  first: an app that used `shipbob` for its token names that sign-in, `signInWith(shipbob, 'key')`.
+- Shippo and Easyship take their own API key as a second sign-in ("For your own … account"), beside their partner
+  OAuth 2; Shippo's is sent as `ShippoToken`.
+- Squarespace connects with OAuth 2 first (its client taken live after Squarespace's review), the key second, for your
+  own site. Its entry now lists OAuth 2 first: an app that used `squarespace` for its key names that sign-in,
+  `signInWith(squarespace, 'key')`. It reads customers from its Contacts API (`customers.list`, `customers.get`; the
+  OAuth 2 sign-in asks `website.contacts.read` of every connection) and verifies its webhook (HMAC-SHA256 under the
+  subscription's hex secret).
+- Wix reads customers from its Contacts API (`customers.list`, `customers.get`; the key needs Read Contacts).
+  commercetools reads inventory entries and reviews (`inventory.list`, `reviews.list`, `reviews.get`) under the scope
+  it already asks.
+- BigCommerce and Gist verify their webhooks by a header the subscriber sets with a secret of its own
+  (`x-webhook-token`; Gist's webhooks are on its Premium plans): a true answer vouches for the sender only.
+- Tiendanube's `orders.list` takes `created_at_min` and `created_at_max`.
+- Visma e-conomic's `accounts.get`, `customers.get` and `invoices.get` answer `null` for a number that does not exist.
+- Azure DevOps still asks `.default`: its help now says the app's registration decides what a connection is granted,
+  and names the three permissions an app registers (`vso.code_write`, `vso.profile`, `vso.project`).
 - New: `publicKey` webhooks, signed with the provider's RSA key (SHA-256 or SHA-512); the app passes the key, or the
   key set it fetched with `keyId` choosing the key; the engine fetches none. Lexware Office verifies its webhooks.
 - Breaking: `verifyWebhook` refuses a webhook whose `kind` it does not know (`false`); until now a kind it did not
@@ -62,6 +89,24 @@ Nothing here is released yet.
   (helpscoutdocs) and marketing (simpletexting). Every entry is `declared`. Smartlead declares its sign-in and its
   signed webhook, and no operation.
 - New: `client(entry, { timeoutMs })` sets each attempt's timeout for that client.
+- New: `hosts` on a chosen field: a region's sign-in host and API host chosen together by one value, never mixed.
+  Clover connects in Europe and Latin America, commercetools in all five Regions and Cronofy in all six data centres
+  (the app sets the data centre its Cronofy client was registered in).
+- Breaking: an app's own entry with two fields that each choose a host is `host_split`: keep one choosing field and
+  name the other host it fills in that field's `hosts`.
+- Breaking: a Clover, commercetools or Cronofy connection kept before its regions came (none of the three is released
+  yet) has no `apiHost`, and no default is applied at a call: without it a call, a refresh or a token request is
+  `template_missing` and sends nothing (a blank or `null` one is `base_host_refused`). An app sets `apiHost` on each
+  kept connection to the host it used, its field's default: `api.clover.com` for Clover,
+  `api.us-central1.gcp.commercetools.com` for commercetools, `api.cronofy.com` for Cronofy.
+- New: a typed host under the provider's own domain may stand beside a fixed sign-in host or API host, or beside
+  another host the same value fills, when the one typed value fills every typed host and no token a host that is not
+  typed issues, at the token URL or at the refresh URL, reaches a typed one. Kustomer's OAuth 2 connects as its own
+  entry, its two hosts typed from one value with no fixed host.
+- New entries: kustomeruser (support), Kustomer's OAuth 2 as its own entry, acting as the person who signs in:
+  conversations, their messages and customers, read, asking Kustomer's customer, conversation and message roles and
+  `offline_access`, with no revoke; lightspeedx (ecommerce), Lightspeed Retail (X-Series)'s OAuth 2 on Lightspeed's
+  sign-in host and the store's own token host: products, sales, customers and outlets, read. Every entry is `declared`.
 - Breaking: every answer but a download is read once and bounded: 256 MiB for a JSON 2xx, 10 MiB for an XML 2xx and
   every error body; past it a 2xx is `invalid_response` and an error is classified by its status and headers alone. An
   error body a retry reads is the one the answer reads, within one timeout.
@@ -75,7 +120,9 @@ Nothing here is released yet.
   calls do not use. When built, it checks the entry and the names of the values, and throws what those checks refuse (a
   value it does not declare, hosts that split, an entry it refuses) synchronously, as `client()` does: build the source
   where the app catches a throw. What a value holds (a typed host's port, a blank value) is checked at the first request,
-  which rejects (`base_value_invalid` for a host), as a call on the base does.
+  which rejects (`base_value_invalid` for a host), as a call on the base does; a value that chooses a region's hosts
+  is checked when built, by `tokenSource()` and by `client()` alike (`base_host_refused` unless it is exactly one of the
+  field's choices, a blank or `null` one included).
 - New: a signed entry may declare a download (`result: 'bytes'`); DigitalOcean Spaces, Amazon S3, Backblaze B2,
   Scaleway Object Storage and Tigris download an object (`objects.download`, GetObject). A missing object is
   `not_found`.

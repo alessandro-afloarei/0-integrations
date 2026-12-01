@@ -2,7 +2,8 @@ import { defineProvider } from '../catalogue.js';
 
 /** The three regional API hosts: https://developers.intercom.com/docs/build-an-integration/learn-more/rest-apis */
 const hosts = ['api.intercom.io', 'api.eu.intercom.io', 'api.au.intercom.io'] as const;
-/** The three regional authorize hosts: https://developers.intercom.com/docs/build-an-integration/learn-more/authentication/setting-up-oauth */
+/** The three regional authorize hosts:
+ * https://developers.intercom.com/docs/build-an-integration/learn-more/authentication/setting-up-oauth */
 const appHosts = ['app.intercom.com', 'app.eu.intercom.com', 'app.au.intercom.com'] as const;
 
 /** Intercom: OAuth 2 per region, or the access token on one of three regional hosts (the US by default); `GET /me`

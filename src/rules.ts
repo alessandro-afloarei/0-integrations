@@ -217,10 +217,35 @@ export function hostSplit(entry: Entry): boolean {
   // One not well formed is kept whole: never equal to a host part, so it counts as another host.
   const hosts = declaredUrls(entry).map(url => hostPart(url) ?? url);
   const named = namedHosts(entry);
-  const chosen = (name: string) => Array.isArray(entry.fields?.find(field => field.name === name)?.choices); // the field filledBase reads
-  const typed = hosts.some(host => placeholders(host).some(name => !(Object.hasOwn(named, name) || chosen(name)) || host !== `https://{${name}}`));
-  return (typed && (new Set(hosts).size > 1 || Object.keys(named).length > 0))
-    || (Object.keys(entry.http.bases ?? {}).length > 0 && hosts.some(host => placeholders(host).some(chosen)));
+  // The field whose choice fills a host placeholder: the one pairing it, else the first of its name, with `choices`.
+  const chooser = (name: string) => pairing(entry, name) ?? [entry.fields?.find(field => field.name === name)].find(field => Array.isArray(field?.choices));
+  const isTyped = (host = '') => placeholders(host).some(name => !(Object.hasOwn(named, name) || chooser(name)) || host !== `https://{${name}}`);
+  // Beside fixed hosts, every typed one is one plain field, whole or a name's first label, under the domain `http.host`
+  // names, and every token's issuer (the token URL, the refresh URL) is typed, or no token reaches a typed host; never beside a host the token answer names.
+  const [auth] = entry.auth;
+  const issuer = auth.kind === 'oauth2' ? auth.tokenUrl : auth.kind === 'token' ? auth.request.url : undefined;
+  const sites = new Set(hosts.filter(host => isTyped(host)).map(host => /^https:\/\/\{(\w+)\}(?:\.[a-z0-9-]+)*$/u.exec(host)?.[1]));
+  const receivers = [entry.http.baseUrl, ...Object.values(entry.http.bases ?? {}), oauthUrls(entry)?.refresh, oauthUrls(entry)?.revoke,
+    entry.revoke && 'client' in entry.revoke ? entry.revoke.client.url : undefined].map(url => hostPart(url ?? '') ?? url);
+  const besideFixed = sites.size === 1 && plainFields(entry).some(field => sites.has(field.name) && !Object.hasOwn(entry.save ?? {}, field.name))
+    && ![entry.http.host ?? '*'].flat().includes('*') && ([issuer, oauthUrls(entry)?.refresh ?? issuer].every(url => isTyped(hostPart(url ?? '') ?? url)) || !receivers.some(isTyped));
+  return (hosts.some(host => isTyped(host)) && (Object.keys(named).length > 0 || (new Set(hosts).size > 1 && !besideFixed)))
+    || (Object.keys(entry.http.bases ?? {}).length > 0 && hosts.some(host => placeholders(host).some(chooser)))
+    // Two fields choosing hosts would let one connection hold two regions' hosts.
+    || new Set(hosts.flatMap(host => placeholders(host).flatMap(name => chooser(name) ?? []))).size > 1;
+}
+
+/** The field with `choices` whose `hosts` pairs a placeholder with its choice. */
+const pairing = (entry: Entry, name: string) => entry.fields?.find(field => Array.isArray(field.choices) && Object.hasOwn(field.hosts ?? {}, name));
+/** A host placeholder's value: a paired host's, the record's entry for its field's value once that value is exactly one of
+ * the choices (else `base_host_refused`), never a value of its own name; any other's, the plain value. */
+export function hostValue(entry: Entry, name: string, values: Values): string | number | undefined {
+  const field = pairing(entry, name);
+  const value = plainValue(values, field?.name ?? name);
+  if (field === undefined || value === undefined) return value;
+  const record = field.hosts?.[name] ?? {};
+  if (typeof value !== 'string' || !field.choices?.includes(value) || !Object.hasOwn(record, value)) throw new TypeError(`base_host_refused: ${entry.id}`);
+  return record[value];
 }
 
 /** Every URL an entry declares: the base, `http.bases`, the OAuth 2 URLs (a revoke's too, RFC 7009's or the client's)
@@ -328,11 +353,16 @@ export function checkHosts(entry: Entry, values: Values = {}): void {
 }
 
 /** A step's one read of the values it is given, at its top: `checkHosts` over their names, then each plain field and
- * `save` key given read once, never a secret field's name. The step checks this copy and sends it. */
+ * `save` key given read once, never a secret field's name, then each paired host looked up, so a kept choice is checked
+ * on every send, whether or not it fills a host the send uses; one given that a template reads as none (blank, `null`,
+ * not a string) is no choice either. The step checks this copy and sends it. */
 export function readValues(entry: Entry, given: Values = {}): Values {
   checkHosts(entry, given);
-  return Object.fromEntries([...plainFields(entry).map(({ name }) => name), ...Object.keys(entry.save ?? {})]
+  const values = Object.fromEntries([...plainFields(entry).map(({ name }) => name), ...Object.keys(entry.save ?? {})]
     .filter(name => Object.hasOwn(given, name)).map(name => [name, given[name]]));
+  for (const field of entry.fields ?? []) for (const name of Object.keys(field.hosts ?? {}))
+    if (hostValue(entry, name, values) === undefined && Object.hasOwn(values, field.name) && values[field.name] !== undefined) throw new TypeError(`base_host_refused: ${entry.id}`);
+  return values;
 }
 
 /** A caller's list read once: its length, then each item (an iterator reads the length again at every step). */

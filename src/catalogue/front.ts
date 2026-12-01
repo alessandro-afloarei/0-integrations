@@ -36,8 +36,8 @@ export const front = defineProvider({
   // Front's Connectors security page recommends for the same two headers: https://dev.frontapp.com/docs/security-1.
   // Saving the URL sends a signed `type: 'sync'` request, answered with `x-front-challenge` as text:
   // https://dev.frontapp.com/docs/application-webhooks
-  // Deduped on the signed body's `payload.id`, the event's "Unique identifier", which Front never reuses (the sync request
-  // has none): https://dev.frontapp.com/reference/get-event, https://dev.frontapp.com/reference/events
+  // Deduped on the signed body's `payload.id`, the event's "Unique identifier", which Front never reuses (the sync
+  // request has none): https://dev.frontapp.com/reference/get-event, https://dev.frontapp.com/reference/events
   webhook: { kind: 'hmac', header: 'x-front-signature', signed: '{timestamp}:{body}', encoding: 'base64',
     timestamp: { header: 'x-front-request-timestamp', unit: 'epochMs' }, deliveryId: { body: ['payload.id'] },
     challenge: { when: { path: 'type', equals: 'sync' }, echo: { header: 'x-front-challenge' }, text: true } },

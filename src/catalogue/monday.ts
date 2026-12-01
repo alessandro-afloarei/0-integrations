@@ -1,7 +1,8 @@
 import { defineProvider } from '../catalogue.js';
 
-/** monday.com: OAuth 2.1 or a personal API token, bare. API version 2026-10 (https://developer.monday.com/api-reference/docs/api-versioning),
- * schema https://api.monday.com/v2/get_schema?format=sdl&version=2026-10. Errors: `errors[].extensions.code`, often in a
+/** monday.com: OAuth 2.1 or a personal API token, bare. API version 2026-10
+ * (https://developer.monday.com/api-reference/docs/api-versioning), schema
+ * https://api.monday.com/v2/get_schema?format=sdl&version=2026-10. Errors: `errors[].extensions.code`, often in a
  * 200; a 429 with `Retry-After` (https://developer.monday.com/api-reference/docs/error-handling). Webhooks are signed
  * as a JWT, not declared (https://developer.monday.com/api-reference/reference/webhooks). */
 const fields = 'id name state board { id } url created_at updated_at';

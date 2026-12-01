@@ -45,7 +45,10 @@ one takes five steps:
    design's [`auth` section](docs/design/entries-and-engine.md#auth) gives every sign-in rule. Declare every sign-in
    the provider documents in one pass: its OAuth 2 grant first, then its key or token, which may declare its own
    `fields`, `http.baseUrl` and `host`, `identify` and `save` when they differ from OAuth 2's (Outline's key on a host the
-   person types; [sign-in alternatives](docs/design/entries-and-engine.md#sign-in-alternatives)). An OAuth 2 whose
+   person types; [sign-in alternatives](docs/design/entries-and-engine.md#sign-in-alternatives)). An entry declares
+   one OAuth 2 app. Where a provider's later consent replaces the scopes an earlier consent gave the same app, as
+   Atlassian's does, each of its entries (Jira, Confluence, Jira Service Management) says in its leading comment that
+   an app connecting several of them for a person registers an OAuth 2 app for each. An OAuth 2 whose
    client the provider issues only after a partner review is declared when its public pages document the whole flow
    (authorize and token URLs, scopes, refresh), its leading comment naming the review (its `help`, a line the person
    reads before consenting, says what the grant reaches beyond the entry or who may authorize, never the developer's
@@ -233,7 +236,9 @@ entry:
   takes, and a secret field has neither; an `optional` field is plain, has neither, and is named only as a whole
   `http.headers` value (`'{orgId}'`), declared where the page says some accounts need the header and others do not; a
   host chosen from `choices` needs a domain in `http.host`, never `'*'`, and
-  at most one such field fills a host on each sign-in (an environment that moves two hosts declares its live ones), and
+  at most one such field fills a host on each sign-in (an environment that moves two hosts declares its live ones; a
+  region's sign-in host beside its API host is the field's `hosts`, a record keyed by exactly its choices, each a bare
+  host name, named only as a declared URL's whole host), and
   may stand beside the API host the token answer names (Zoho's data centre), never beside an `http.bases` value; an
   OAuth 2 sign-in's `send` is a header or Basic, never `query`, and names no secret field, and its `repeat` names
   `scope` (beside a non-empty `scopes.default` and `scopes.requireGranted`) and `redirect_uri`, each once, where the

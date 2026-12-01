@@ -191,7 +191,7 @@ Only `id`, `name`, `auth` and `http.baseUrl` are required. Everything else has a
 | `id`, `name` | Identity. | — |
 | `categories` | What the provider is for: one or two of a closed list, the first the main one. Every library entry has them. The list: `tasks`, `docs`, `chat`, `code`, `monitoring`, `crm`, `sales`, `mail`, `calendar`, `meetings`, `support`, `marketing`, `finance`, `hr`, `storage`, `ecommerce`, `phone`, `design`, `analytics`, `search`: a closed list of 20; a new value arrives with the first entry that needs it. | — |
 | `docs` | The provider's own page that states what the entry declares, https. Every library entry has one. | — |
-| `fields` | What the user enters to connect: `{ name, title, secret?, default?, help?, choices?, optional? }`. A connect screen is drawn from these. A plain field left out or blank takes its `default` in `startConnect` (an OAuth 2 start) and `finishConnect`, the only places a default is applied; `choices` lists every value it accepts, the `default` among them. A secret field has neither. An `optional` plain field (never beside a `default` or `choices`) left out or blank is kept as `''`, and its whole-value header is not sent. | none |
+| `fields` | What the user enters to connect: `{ name, title, secret?, default?, help?, choices?, optional?, hosts? }` (`hosts`: the other hosts a choice fills, below). A connect screen is drawn from these. A plain field left out or blank takes its `default` in `startConnect` (an OAuth 2 start) and `finishConnect`, the only places a default is applied; `choices` lists every value it accepts, the `default` among them. A secret field has neither. An `optional` plain field (never beside a `default` or `choices`) left out or blank is kept as `''`, and its whole-value header is not sent. | none |
 | `auth` | A list of sign-in alternatives (below). | — |
 | `scopes` | `{ default, requireGranted? }`. `requireGranted` refuses a grant that lacks a requested scope. | none |
 | `identify` | How to learn the account, and so also the credential check (below). | no check |
@@ -282,16 +282,28 @@ placeholder in its host needs no `http.host`. Jira's is the first: `baseUrl:
   checked with the plain values alone, as it is sent, since no value its answer saves exists before it.
 - **On a typed host, a credential goes only to that host.** When the base, an `http.bases` value, an OAuth 2 URL or a
   token request's URL takes its host from a value the person types, every one of them has exactly the same host part
-  (`https://{host}`): on a person's own server the registration, the sign-in and the calls all belong to that server. So
-  a cloud's fixed token URL never pairs with a typed base (a cloud token would go to any host), nor a typed token URL
-  with a fixed base, nor a key on a typed host with a fixed second base, nor a fixed token request with a typed base.
-  `hostSplit(entry)` is the check: the engine refuses such an entry with `TypeError('host_split: <entry id>')` in
+  (`https://{host}`), but for the one exception below, where no token issued by a host that is not typed, at the token
+  URL or the refresh URL, goes to a typed host: on a person's own server the registration, the sign-in and the calls
+  all belong to that server.
+  The hosts of an entry's declared URLs may differ where a host the person types stands among them only when ONE plain
+  field fills every typed host, composed as `{field}.<the provider's own domain>` or the whole host, `http.host` names
+  that domain (never `*`), and no token issued by a host that is not typed, at the token URL or at the refresh URL
+  (which answers a new token), goes to a typed host: where the token URL, the refresh URL or a `token` request's URL is
+  fixed, chosen or named, the base, an `http.bases` value, the refresh URL and a revoke URL are not typed. So a typed
+  host may issue a token that goes to the provider's fixed API host, and a fixed authorize host may send the person to
+  a typed token host (`lightspeedx`); a cloud's token never goes to a host the person types (Keka's shape stays
+  refused). A typed label reaches every name under the provider's domain, as on every typed host. A cloud's
+  fixed token URL never pairs with a typed base, nor a key on a typed host with a fixed second base, nor a fixed token
+  request with a typed base, nor two typed fields, nor a typed host beside a named one.
+  Kustomer's OAuth 2 is the first: its authorize URL on `{org}.kustomerapp.com`, its token and its calls on
+  `{org}.api.kustomerapp.com`. `hostSplit(entry)` is the check: the engine refuses such an entry with `TypeError('host_split: <entry id>')` in
   `authorizeUrl`, before every exchange, refresh, revoke and token request, and where a call chooses a named base,
   before anything is built or sent, and the table runs it as a rule on every sign-in. An entry whose hosts are all fixed
   (a value only in the base's path) is unaffected. No host is ever read from the callback's query: the callback is the
   person's browser. A value the callback carries is read only as one path segment of the base, where the entry's `save`
-  names it `callback.<parameter>`. An app's OAuth 2 client belongs to the host it was registered on: its secret goes
-  only to that host, so an app never takes an OAuth 2 host from a request without finding the client registered there.
+  names it `callback.<parameter>`. An app's OAuth 2 client belongs to where it was registered: its secret goes only to
+  the hosts the entry declares for it, a typed one included, so an app never takes an OAuth 2 host from a request
+  without finding the client registered there.
 - **A step reads what it is given once, at its top.** A client's call, `authorizeUrl`, `exchangeCode`, `refreshGrant`,
   a revoke, a token request, `startConnect` and `finishConnect` each read every option they use once into their own
   copy (a body as the bytes sent), check that copy whole as it will be sent (every URL, every header under its own name,
@@ -331,10 +343,12 @@ placeholder in its host needs no `http.host`. Jira's is the first: `baseUrl:
 - **A host chosen from a field's own list.** A placeholder that is a URL's whole host (`https://{name}`) and names a
   plain field with a list of `choices` is a *chosen* host: the entry wrote every host it may take. It is no typed host:
   beside fixed OAuth 2 URLs and a fixed token request URL, and beside the other URLs the same field fills, it is no
-  split (`hostSplit`); two different chosen fields are no split either. On each sign-in, at most one plain field with
-  `choices` fills a host, which the table checks: two would let a live sign-in pair with a sandbox base. An environment
-  that moves two hosts (a sign-in host and an API host) waits; the entry declares its live hosts. Beside an
-  `http.bases` value, or composed into another host (`https://api.{region}.example.com`), it splits. Beside a host the
+  split (`hostSplit`). On each sign-in, at most one plain field with `choices` fills a host: two would let a live
+  sign-in pair with a sandbox base, or one connection hold two regions' hosts, so two are `host_split`, on an app's own
+  entry too, and the table checks it. Beside an
+  `http.bases` value it splits. Composed into another host it is a typed host, still held to its choices, under the
+  rule above: beside other hosts only as the first label of a name under the domain `http.host` names
+  (`https://{region}.example.com`, never `https://api.{region}.example.com`), where that rule allows. Beside a host the
   token answer names it is no split: the token endpoint on the chosen host names the API host, and each is checked
   where it is used (Zoho's data centre: `tokenUrl: 'https://{accountsHost}/oauth/v2/token'`, `baseUrl:
   'https://{apiDomain}/books/v3'`, `save: { apiDomain: 'tokenAnswer.api_domain' }`). The refresh posts to the token URL
@@ -348,10 +362,31 @@ placeholder in its host needs no `http.host`. Jira's is the first: `baseUrl:
     an OAuth 2 URL, a token request's URL. `filledBase` checks it on every send whose URL it fills (a call, identify,
     an authorize URL, an exchange, a refresh, a revoke, a token request), not only when the person connects. A value
     outside them is `base_host_refused` before a credential is read or anything is sent; one that is no host part is
-    `base_value_invalid` first. A fixed URL reads no value. As for a named host, the engine cannot tell which choice a
-    connection was issued on: an app stores the choice with the connection and passes its kept `values` back unchanged.
+    `base_value_invalid` first, unless the field pairs hosts (below). A fixed URL reads no value. As for a named host,
+    the engine cannot tell which choice a connection was issued on: an app stores the choice with the connection and
+    passes its kept `values` back unchanged.
   - Its `http.host` holds a domain (a name, `*.` and a domain, or a list of those), never `'*'`, and each choice matches
     it; the table checks both.
+  - A chosen field may name, under `hosts`, other placeholders its choice fills: a paired host. Each is a record whose
+    keys are exactly the field's `choices`, each value a host name the entry wrote (lowercase, no port, no path, a
+    letter in its last label) that matches `http.host`.
+  - A paired name is no field and no `save` key; it fills only a URL's whole host (`https://{name}`), never a path, a
+    header, identify or a composed host. Its value is the record's entry for the field's value, read after that value
+    is checked to be exactly one of the choices; a `values` key of its name is `value_undeclared`.
+  - A paired host is a chosen host for the host-split rule, and its field still counts once: a connection's every host
+    (authorize, token, refresh, revoke, API) comes from ONE value, so the hosts it can reach are exactly the triples the
+    entry wrote, never their cross product. A named host equal to any choice or any paired value is
+    `base_host_refused`.
+  - A kept value is checked again on every send, at the step's top as its values are read, whether or not the send
+    fills a host the field gives: one that is not exactly one of the field's choices (another region's sign-in host, a
+    choice in another case, a value that is no host part) is `base_host_refused` before any secret is read or anything
+    is sent, so a call to a fixed base and a token request refuse it before the token or the app's key is read, and a
+    client refuses it when it is built. A kept value changed to
+    another choice moves every host of the connection to that region together, never a mix, since the engine keeps no
+    state and an app passes its kept `values` back unchanged: a token one region issued can then be sent to the same
+    provider's declared host of another region. So every choice and every host paired with it must be the provider's
+    own, which the table cannot check: it cannot tell who runs a host. Clover's three regions are the first: `apiHost`
+    chooses `api.eu.clover.com`, and `hosts: { webHost: { … } }` names `www.eu.clover.com` for its authorize URL.
 - **A host the token answer names.** On an OAuth 2 sign-in alone (on a key or token sign-in it is a typed host), a
   placeholder that is the base's whole host (`https://{host}/…`) and names a `save` key whose value is one
   `tokenAnswer.*` path, and no field, is a *named* host: the token endpoint that issued the grant chose it (Wrike's
@@ -524,8 +559,11 @@ type TokenRequest = { url: Template; body: Record<string, Template>; json?: true
   that does not mention PKCE is no reason: an authorization server "MUST ignore unrecognized request parameters" at
   its authorization and token endpoints (RFC 6749 sections 3.1 and 3.2), so a server that does not know the PKCE
   parameters ignores them, and one that does checks the verifier against the challenge, which protects the code;
-  RFC 9700 (section 2.1.1) recommends PKCE for confidential clients too. `failed` marks
-  a token answer that is an error inside a 200. `reusesGrant` means a failed identify must not revoke the grant. The
+  RFC 9700 (section 2.1.1) recommends PKCE for confidential clients too. The engine reads no code and no `state` from
+  the callback (only a value the entry keeps from it, `callback.<parameter>`): the app passes it the code, and checks
+  `state` itself before it calls `finishConnect`. Its own binding of a code to the browser that asked for it is PKCE; on
+  an entry that declares `pkce: false`, a code nobody started is exchanged unless the app's `state` check refuses it.
+  `failed` marks a token answer that is an error inside a 200. `reusesGrant` means a failed identify must not revoke the grant. The
   authorize URL carries only what the entry and the call state; `authorizeParams` holds `response_type` where a
   provider is sent it today, and never replaces a parameter the engine sends (`client_id`, `scope`, `redirect_uri`,
   `state`, `code_challenge`, `code_challenge_method`), which the table also refuses there. `exchangeParams` are fixed
@@ -989,12 +1027,13 @@ type Webhook = (
 
 `verifyWebhook(entry.webhook, request, secret)` is a boolean over the raw body bytes: it never throws on a hostile
 request. Every comparison is constant time over buffers of equal length, a timestamp is inside its tolerance (item 3),
-and a signature header longer than 8 KiB is `false` before it is parsed.
+and a signature header longer than 8 KiB is `false` before it is parsed. Under `token` and `basic`, a true answer
+vouches for the sender only, not for the content: the secret travels beside the body and signs nothing.
 `deliveryId` is what an app dedupes on; several body paths are joined with `:`. A body id is a non-empty string, or a
 non-negative safe integer as its digits; any other value (a number past 2^53, a fraction, a negative) is none, so the
 delivery id is null and the app decides, as for a missing id. A catalogue entry's `deliveryId` is
 signed content where the scheme signs anything: a body path for `hmac`, `ed25519` and `publicKey`, the signed id header for
-`standard`. `basic` and `token` sign nothing, so a header is no weaker than the body there. A catalogue entry
+`standard`. Under `basic` and `token` a header is no weaker than the body. A catalogue entry
 declares a delivery id only where the provider's page describes that value as the id of one delivery or one event;
 where a page says several deliveries share it, the entry declares none.
 With `each`, one delivery holds a list of events, at that path of the body or the body itself with `true`, and `body`

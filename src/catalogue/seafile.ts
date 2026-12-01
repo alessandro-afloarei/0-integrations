@@ -48,7 +48,8 @@ export const seafile = defineProvider({
       params: { ...repo, path: { in: 'query', type: 'string', required: true, description: "The file's path." } },
       result: { data: [{ commit_id: 'string', 'rev_file_id?': 'string', 'path?': 'string', 'size?': 'integer', 'ctime?': 'string',
         'creator_email?': 'string', 'rev_renamed_old_path?': 'string' }] } },
-    // `usage` and `total` are left out: the page shows each as a string (`"22020651,"`), and no page settles their type.
+    // `usage` and `total` are left out: the page shows each as a string (`"22020651,"`), and no page settles their
+    // type.
     'usage.get': { docs: `${ref}get_api2-account-info`, path: '/api2/account/info/',
       result: { 'space_usage?': 'string' } },
     // The answer is the link itself, a JSON string ("Return a download link for this file"), in the sample on the

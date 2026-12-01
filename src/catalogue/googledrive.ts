@@ -50,9 +50,9 @@ export const googledrive = defineProvider({
       params: { ignoreDefaultVisibility: { in: 'query', type: 'true', required: true }, fields: { in: 'query', type: 'id,name,mimeType', required: true },
         name: { in: 'body', type: 'string', required: true }, mimeType: { in: 'body', type: 'application/vnd.google-apps.folder', required: true } },
       result: { id: 'string', 'name?': 'string', 'mimeType?': 'string' } },
-    // The simple upload, of a small file (5 MB or less): a create, so a new file each time ("To update an existing file,
-    // use PATCH"), in My Drive, named by the answer's `id`. A domain's rule that shows every new file to the domain is
-    // not applied.
+    // The simple upload, of a small file (5 MB or less): a create, so a new file each time ("To update an existing
+    // file, use PATCH"), in My Drive, named by the answer's `id`. A domain's rule that shows every new file to the
+    // domain is not applied.
     'files.create': { docs: 'https://developers.google.com/workspace/drive/api/guides/manage-uploads', base: 'upload', method: 'POST', kind: 'write',
       path: '/files', params: { uploadType: { in: 'query', type: 'media', required: true }, ignoreDefaultVisibility: { in: 'query', type: 'true', required: true },
         fields: { in: 'query', type: 'id,name,mimeType,size,createdTime,modifiedTime,md5Checksum,parents', required: true },

@@ -21,7 +21,7 @@ export const kustomer = defineProvider({
   fields: [{ name: 'org', title: 'Kustomer org',
     help: 'The subdomain you sign in at: acme in acme.kustomerapp.com.' },
   { name: 'apiKey', title: 'API key', secret: true,
-    help: 'An admin makes it under Settings > Security > API Keys. Give it only the roles these calls need: org.permission.conversation.read, .create and .update, org.permission.message.read, org.permission.note.create and org.permission.customer.read. Its roles cannot be changed later.' }],
+    help: 'An admin makes it under Settings > Security > API Keys. Give it only the roles these calls need: org.permission.conversation.read, .create and .update, org.permission.message.read, org.permission.note.create and org.permission.customer.read. Its roles cannot be changed later. To act as the person who signs in instead, connect Kustomer (user).' }],
   auth: [{ kind: 'key' }],
   http: { baseUrl: 'https://{org}.api.kustomerapp.com/v1', host: '*.api.kustomerapp.com',
     retry: { onlyStated: true, wait: { header: ['x-ratelimit-object-reset', 'x-ratelimit-reset'], unit: 'epochSeconds' } } },

@@ -39,8 +39,11 @@ takes `Entry` and `Values` and passes the app's redirect URI on every refresh, a
 refreshGrant(entry, client, refreshToken, { values, redirectUri })`. An entry that repeats it (`repeat:
 ['redirect_uri']`) needs it, and the type of `Entry` cannot say so; an entry that does not ignores it. The values are
 checked at run time. An entry whose OAuth 2 URLs, base or
-`http.bases` mix a typed host with any other host is refused with `TypeError('host_split: <entry id>')` before
-anything is built or sent: on a typed host a credential goes only to that host. A host chosen from a field's
+`http.bases` mix a typed host with another host is refused with `TypeError('host_split: <entry id>')` before anything
+is built or sent, unless one plain field fills every typed host under the domain `http.host` names (never `*`), no host
+the token answer names stands beside it, and no token a host that is not typed issues, at the token URL or the refresh
+URL, reaches a typed one: Kustomer (user)'s two hosts typed from one value, and Lightspeed Retail (X-Series)'s typed
+token host beside its fixed authorize host. A host chosen from a field's
 `choices` (Intercom's `appHost`, its authorize host per region) is no typed host and may sit beside fixed URLs; a
 refresh and a revoke read it wherever an OAuth 2 URL names it (every OAuth 2 URL is filled, the authorize URL too), so Intercom's
 `refreshGrant` and `revokeGrant` take `values: { appHost }`; wherever such a value fills a URL, one that is not exactly
