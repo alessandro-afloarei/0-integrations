@@ -89,7 +89,8 @@ export function CrmIntegrations() {
 ```
 
 `connect(provider, data)` is the key or token connect, the form's values by field name. The OAuth 2 start is no
-function: it is the form itself.
+function: it is the form itself. A `connect` or `disconnect` of your own that rejects is read as the generic failure
+(`unknown`), so the form or the row it froze always comes back.
 
 ## Where it runs
 

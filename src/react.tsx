@@ -14,6 +14,11 @@ type Words = Readonly<Record<string, string>>;
 type Refused = { error: string; field?: string };
 const say = (words: Words, code: string, provider: { name?: string | undefined; kind?: string } = {}) =>
   wordsFor(code, { provider: provider.name, kind: provider.kind, words });
+/** A request's answer, a rejection read as the generic failure: an app composing the parts may pass a `connect` or a
+ * `disconnect` of its own that throws, and a form or a row waiting on it must still settle. */
+async function answered<T>(request: () => Promise<T>): Promise<T | Refused> {
+  try { return await request(); } catch { return { error: 'unknown' }; }
+}
 
 /** The connect screen's state: the providers the app offers and the person's connections, read from the handler at
  * `base` once mounted; the landing read once from the page's URL, which is then cleaned; and the key or token connect and
@@ -89,7 +94,7 @@ export function ProviderForm({ state, provider, className }: { state: Pick<Integ
     const data = Object.fromEntries(provider.fields.map(({ name }) => [name, sent.elements.namedItem(name)?.value ?? '']));
     // The fields stay as sent until the answer is shown: nothing typed meanwhile is cleared or marked by it.
     setOutcome({ state: 'submitting' });
-    const done = await state.connect(provider, data);
+    const done = await answered(() => state.connect(provider, data));
     sending.current = false;
     if ('error' in done) setOutcome({ state: 'refused', ...done });
     else { sent.reset(); setOutcome({ state: 'connected' }); }
@@ -154,7 +159,7 @@ function Connection({ state, connection, onGone }: { state: Pick<Integrations, '
   const removing = step === 'removing';
   const remove = async () => {
     setStep('removing');
-    const done = await state.disconnect(connection.id);
+    const done = await answered(() => state.disconnect(connection.id));
     // Gone, the row leaves once the lists are read again: focus waits on the list. Refused, the row's action comes back.
     if (!('error' in done) || done.error === 'connection_unknown') onGone();
     else { setError(done.error); setStep('cancelled'); }
