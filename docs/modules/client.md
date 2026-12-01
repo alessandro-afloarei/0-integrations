@@ -100,7 +100,8 @@ rule marks and an `address_blocked` refusal are never retried; an idempotent DEL
 `idempotent` says otherwise. The limit counts per request sent: a redirect hop and the resend after a 401 each get
 their own. An error answer is a `ProviderHttpError` or a `GrantRevoked` ([errors](errors.md)), classified by the
 entry's rules. What the app's own `fetch` throws reaches the caller only where the engine made it (the address
-guard's refusal, the engine's own `invalid_response`); anything else is `unavailable` with no message, name or cause,
+guard's refusal, the engine's own `invalid_response`), and on a call alone ky's own `HTTPError`, which a fetch built on
+ky throws for an error answer, is read as that answer; anything else is `unavailable` with no message, name or cause,
 on calls and on every OAuth request alike, since a fetch adapter's error can hold the request's headers. The library's
 own errors never hold the URL.
 
@@ -225,7 +226,9 @@ An operation's dotted id is a path on the client: `'pages.markdown'` is `api.pag
   fetch sends it. A download declared with `link` reads the file's link from its JSON 2xx (classified first) and
   fetches it as that hop away, even on the provider's own origin, so the link never reaches the app: one missing, not a
   string or not an http or https URL is `invalid_response`, detail `link_missing`, and one on http, with a username or
-  a password, or holding the credential or the app's key in any form is `redirect_refused`, nothing sent to it. A `path` parameter declared `segments` takes a value of several `/`-separated segments (an object
+  a password, or holding the credential or the app's key as the request sent them (raw, percent-encoded or decoded, in
+  any case: the comparison a foreign `Location` meets; an encoding the request did not send, such as a token's base64,
+  is not compared) is `redirect_refused`, nothing sent to it. A `path` parameter declared `segments` takes a value of several `/`-separated segments (an object
   key), each encoded; an empty segment, `.` or `..` is `param_invalid` before anything is sent.
 - A paged operation is read with `for await`. It yields the records at `records`, or, with no `records`, the elements of
   a list `result` (an answer that is a list), page by page; a record that does not fit is skipped, and the `onSkipped(ids)` option hears once from each page that skipped any.
