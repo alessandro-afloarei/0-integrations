@@ -8,8 +8,8 @@ import { defineProvider, signInWith, type Entry, type Operation } from '0-integr
 import { tokenSource } from '0-integrations/oauth';
 import { fakeDelivery, fakeProvider, kitValues, type RecordedCall } from '0-integrations/testing';
 import { createVault } from '0-integrations/vault';
-import { answerLike, callBack, connectOAuth, GOOD_KEY, KIT_APP_KEY, KIT_FILE, KIT_OWNER, literalPaths, NOT_RUN, openApp, outcome, sampleArgs, sampled, secretOf, sentFor,
-  type App } from './support/derive.js';
+import { answerLike, callBack, connectOAuth, GOOD_KEY, KIT_APP_KEY, KIT_FILE, KIT_OWNER, literalPaths, NOT_RUN, openApp, outcome, postStart, sampleArgs, sampled, secretOf,
+  sentFor, startForm, type App } from './support/derive.js';
 import { loopbackFetch, openWorld, type World } from './support/world.js';
 
 /** A signed entry the sweep plays beside the catalogue's: S3's shape, every request signed and every answer XML, with a
@@ -117,7 +117,7 @@ describe.each(signIns)('$label', ({ entry, kind, first, one, label }) => {
     : sendsToSignIn ? 'connects with the key, and refuses a bad one' : 'connects, though its sign-in sends nothing to check the key', async () => {
     let done: Response;
     if (kind === 'oauth2') {
-      const start = await app.send('POST', `/integrations/connect/${entry.id}`);
+      const start = await postStart(app, one, await startForm(app, one));
       expect(start.status).toBe(303);
       const authorize = new URL(start.headers.get('location') ?? '');
       expect(authorize.searchParams.get('code_challenge_method')).toBe((one.auth[0] as { pkce?: false }).pkce === false ? null : 'S256');
@@ -130,7 +130,7 @@ describe.each(signIns)('$label', ({ entry, kind, first, one, label }) => {
       const mismatch = async (url: URL) => {
         const before = world.seen.length;
         const answer = await callBack(app, one, url, cookie);
-        expect([answer.status, answer.headers.get('location'), world.seen.length - before]).toEqual([303, `${app.url}/done?error=state_mismatch`, 0]);
+        expect([answer.status, answer.headers.get('location'), world.seen.length - before]).toEqual([303, `${app.url}/done?error=state_mismatch&provider=${entry.id}`, 0]);
       };
       const other = new URL(back);
       other.searchParams.set('state', 'kit-other-state');
@@ -165,6 +165,29 @@ describe.each(signIns)('$label', ({ entry, kind, first, one, label }) => {
     expect(texts.join('\n')).not.toMatch(/kit-good-key|kit-token|kit-refresh/u);
   });
 
+  // The fields a person gives at an OAuth 2 start, from the entry's data: its plain fields, none where its host is typed
+  // whole (the suite's app pins those alone). The providers list must name exactly these; a name it does not list, and each
+  // listed one set to `..`, land on their refusal, nothing sent, kept or saved.
+  if (kind === 'oauth2') {
+    const given = one.http.host === '*' ? [] : (one.fields ?? []).filter(field => field.secret !== true);
+    test('lists the fields a person gives, and refuses at the start a name not listed and each listed one set to ..', async () => {
+      const form = await startForm(app, one);
+      expect([...form.keys()]).toEqual(given.map(field => field.name));
+      const counts = async () => [world.seen.length, app.added.filter(([key]) => key.startsWith('connect:')).length,
+        (await app.store.connections.list(KIT_OWNER.tenantId, KIT_OWNER.ownerId)).length];
+      const before = await counts();
+      const landed = async (changed: URLSearchParams) => (await postStart(app, one, changed)).headers.get('location');
+      expect(await landed(new URLSearchParams([...form, ['kit-undeclared', '1']]))).toBe(`${app.url}/done?error=value_undeclared&provider=${entry.id}`);
+      for (const field of given) {
+        const changed = new URLSearchParams(form);
+        changed.set(field.name, '..');
+        expect([field.name, await landed(changed)])
+          .toEqual([field.name, `${app.url}/done?error=${field.choices === undefined ? 'base_value_invalid' : 'connect_field_invalid'}&provider=${entry.id}`]);
+      }
+      expect(await counts()).toEqual(before);
+    });
+  }
+
   const [firstOperation] = operations;
   // A typed host given a port and a path prefix: the connect, identify and a call go to that origin under that prefix;
   // given port 443 or a port the Fetch standard blocks (25), the connect is refused and nothing is sent.
@@ -177,8 +200,8 @@ describe.each(signIns)('$label', ({ entry, kind, first, one, label }) => {
         const given = { ...values, [typed]: host };
         const other = await openApp(own, [one], { values: given });
         if (kind !== 'oauth2') return { other, done: await connectKey(other, given) };
-        const start = await other.send('POST', `/integrations/connect/${entry.id}`);
-        if (start.status !== 303) return { other, done: start };
+        const start = await postStart(other, one, await startForm(other, one));
+        if (!start.headers.has('set-cookie')) return { other, done: start }; // refused: it lands, setting no cookie
         const back = new URL((await own.fetch(new URL(start.headers.get('location') ?? ''), { redirect: 'manual' })).headers.get('location') ?? '');
         return { other, done: await callBack(other, one, back, start.headers.get('set-cookie')?.split(';')[0] ?? '') };
       };
@@ -197,7 +220,9 @@ describe.each(signIns)('$label', ({ entry, kind, first, one, label }) => {
           const before = own.seen.length;
           const refused = await connect(`kit-${typed}:${port}`);
           try {
-            expect([refused.done.status, await refused.done.json(), own.seen.length - before]).toEqual([400, { error: 'base_value_invalid' }, 0]);
+            // A key connect's 400; an OAuth 2 start's landing on the app's own page, setting no cookie: the same code either way.
+            expect([await outcome(refused.done), refused.done.headers.get('location'), refused.done.headers.get('set-cookie'), own.seen.length - before]).toEqual([
+              { status: kind === 'oauth2' ? 303 : 400, error: 'base_value_invalid' }, kind === 'oauth2' ? `${refused.other.url}/done?error=base_value_invalid&provider=${entry.id}` : null, null, 0]);
           } finally { await refused.other.close(); }
         }
       } finally { await own.close(); }

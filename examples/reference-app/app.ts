@@ -23,7 +23,7 @@ export function bridge(origin: string, handle: (request: Request) => Promise<Res
   return (req, res) => void (async () => {
     if (/^[/\\]{2}/u.test(req.url ?? '')) { res.writeHead(400, { connection: 'close' }).end(); return; }
     const { pathname, search } = new URL(req.url ?? '/', origin); // an absolute target keeps its path alone
-    const headers = Object.entries(req.headers).flatMap(([name, value]) => (value === undefined ? [] : [[name, String(value)] as [string, string]]));
+    const headers = Object.entries({ ...req.headers, 'content-type': req.headersDistinct['content-type']?.join(', ') }).flatMap(([name, value]) => (value === undefined ? [] : [[name, String(value)] as [string, string]]));
     const body = req.method === 'GET' || req.method === 'HEAD' ? null : Readable.toWeb(req) as ReadableStream<Uint8Array>;
     const response = await handle(new Request(origin + pathname + search, { method: req.method ?? 'GET', headers, body, duplex: 'half' }));
     res.writeHead(response.status, [...response.headers, ...req.complete ? [] : [['connection', 'close']]].flat());

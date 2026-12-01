@@ -3,18 +3,21 @@
 // three refreshes at once, and the bridge. No answer of any case, and no value it keeps, holds a secret.
 import { once } from 'node:events';
 import { createServer, request as send, type ServerResponse } from 'node:http';
-import type { AddressInfo } from 'node:net';
+import { connect, type AddressInfo } from 'node:net';
 import { gzipSync } from 'node:zlib';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { defineProvider, signInWith } from '0-integrations/catalogue';
+import { cronofy } from '0-integrations/catalogue/cronofy';
 import { gitlab } from '0-integrations/catalogue/gitlab';
 import { linear } from '0-integrations/catalogue/linear';
 import { shipbob } from '0-integrations/catalogue/shipbob';
+import { shopify } from '0-integrations/catalogue/shopify';
+import { typeform } from '0-integrations/catalogue/typeform';
 import { zoominfo } from '0-integrations/catalogue/zoominfo';
 import { ProviderHttpError } from '0-integrations/errors';
 import { fakeDelivery, fakeProvider, kitValues } from '0-integrations/testing';
 import { bridge } from '../examples/reference-app/app.js';
-import { callBack, connectOAuth, GOOD_KEY, KIT_OWNER, KIT_USER, openApp, outcome, sampleArgs, secretOf, sentFor, type App } from './support/derive.js';
+import { callBack, connectOAuth, GOOD_KEY, KIT_OWNER, KIT_USER, openApp, outcome, postStart, sampleArgs, secretOf, sentFor, type App } from './support/derive.js';
 import { loopbackFetch, openWorld, type World } from './support/world.js';
 
 let world: World;
@@ -87,10 +90,10 @@ test("a state is one browser's and used once: another browser's cookie spends it
   const [a, b] = [await begin(), await begin()];
   const land = async (url: URL, cookie: string) => landing(await callBack(app, linear, url, cookie));
   // B's state with A's cookie: a mismatch, and B's state is spent, so B's own callback is one too.
-  expect([await land(b.back, a.cookie), await land(b.back, b.cookie), asked('grant_type=authorization_code')]).toEqual([`${app.url}/done?error=state_mismatch`,
-    `${app.url}/done?error=state_mismatch`, 0]);
+  expect([await land(b.back, a.cookie), await land(b.back, b.cookie), asked('grant_type=authorization_code')]).toEqual([`${app.url}/done?error=state_mismatch&provider=linear`,
+    `${app.url}/done?error=state_mismatch&provider=linear`, 0]);
   expect([await land(a.back, a.cookie), await land(a.back, a.cookie), asked('grant_type=authorization_code')]).toEqual([
-    expect.stringMatching(new RegExp(`^${app.url}/done\\?connected=[\\w-]+$`, 'u')), `${app.url}/done?error=state_mismatch`, 1]);
+    expect.stringMatching(new RegExp(`^${app.url}/done\\?connected=[\\w-]+&provider=linear$`, 'u')), `${app.url}/done?error=state_mismatch&provider=linear`, 1]);
 });
 
 test("a form-post callback (ShipBob): the start's cookie crosses sites, the posted form connects, and without the cookie it is a mismatch, nothing sent", async () => {
@@ -105,7 +108,7 @@ test("a form-post callback (ShipBob): the start's cookie crosses sites, the post
       'content-type': 'application/x-www-form-urlencoded', ...withCookie && { cookie: start.headers.get('set-cookie')?.split(';')[0] ?? '' } } });
     return [landing(answer), world.seen.length - before];
   };
-  expect(await post(false)).toEqual([`${app.url}/done?error=state_mismatch`, 0]);
+  expect(await post(false)).toEqual([`${app.url}/done?error=state_mismatch&provider=shipbob`, 0]);
   expect(await post(true)).toEqual([expect.stringMatching(new RegExp(`^${app.url}/done\\?connected=`, 'u')), expect.any(Number)]);
 });
 
@@ -119,7 +122,7 @@ test("a callback is the starter's: another person's session is user_mismatch, no
     const answer = await app.fetch(back, { headers: { cookie: start.headers.get('set-cookie')?.split(';')[0] ?? '', ...session } });
     return [landing(answer), world.seen.length - before];
   };
-  expect(await callback(as(OTHER))).toEqual([`${app.url}/done?error=user_mismatch`, 0]);
+  expect(await callback(as(OTHER))).toEqual([`${app.url}/done?error=user_mismatch&provider=linear`, 0]);
   const [landed] = await callback({});
   const id = new URL(landed as string, app.url).searchParams.get('connected');
   const listed = async (owner: typeof OTHER) => (await (await app.send('GET', '/integrations/connections', undefined, as(owner))).json() as { id: string }[]).map(row => row.id);
@@ -274,8 +277,118 @@ test('an OAuth 2 connect goes to the host its client was registered on, never on
   world.serve(fakeProvider(oauth, { key: GOOD_KEY, values: kitValues(oauth) }));
   const app = await open([oauth]);
   const { done } = await connectOAuth(app, world, oauth, '?host=attacker.kit.test&returnTo=//evil.test');
-  expect(landing(done)).toMatch(new RegExp(`^${app.url}/done\\?connected=[\\w-]+$`, 'u'));
-  expect(world.seen.filter(call => new URL(call.url).hostname === 'attacker.kit.test')).toEqual([]);
+  expect(landing(done)).toMatch(new RegExp(`^${app.url}/done\\?connected=[\\w-]+&provider=gitlab$`, 'u'));
+  // In the start's body the host is no field a person gives: refused, nothing kept.
+  const kept = app.added.length;
+  expect(landing(await postStart(app, oauth, new URLSearchParams({ host: 'attacker.kit.test' })))).toBe(`${app.url}/done?error=value_undeclared&provider=gitlab`);
+  expect([app.added.length, world.seen.filter(call => new URL(call.url).hostname === 'attacker.kit.test')]).toEqual([kept, []]);
+});
+
+const FORM = { 'content-type': 'application/x-www-form-urlencoded' };
+const rowsOf = async (app: App) => (await app.store.connections.list(KIT_OWNER.tenantId, KIT_OWNER.ownerId)).length;
+
+test('Shopify through a form post: the shop the person typed is the authorize host, and every request goes to it alone', async () => {
+  world.serve(fakeProvider(shopify, { key: GOOD_KEY, values: { shop: 'kit-shop' } }));
+  const app = await open([shopify]);
+  const { start, done } = await connectOAuth(app, world, shopify);
+  const { connection = '' } = await outcome(done);
+  expect([new URL(start.headers.get('location') ?? '').host, (await app.store.connections.get(connection))?.values, [...new Set(world.seen.map(call => new URL(call.url).hostname))]])
+    .toEqual(['kit-shop.myshopify.com', { shop: 'kit-shop' }, ['kit-shop.myshopify.com']]);
+});
+
+test('a start refuses what a person may not send: a shop with a path, a redirect_uri, a secret field, a choice not listed; each lands, nothing sent or kept', async () => {
+  const app = await open([shopify, typeform]);
+  const cases = [[shopify, 'shop=evil.test%2Fx', 'base_value_invalid'], [shopify, 'shop=kit-shop&redirect_uri=https%3A%2F%2Fevil.test%2Fcb', 'value_undeclared'],
+    [typeform, 'accessToken=kit-token', 'value_undeclared'], [typeform, 'apiHost=api.typeform.eu', 'connect_field_invalid']] as const;
+  for (const [entry, form, code] of cases) {
+    const answer = await postStart(app, entry, new URLSearchParams(form));
+    expect([landing(answer), answer.headers.get('set-cookie')]).toEqual([`${app.url}/done?error=${code}&provider=${entry.id}`, null]);
+  }
+  expect([world.seen.length, app.added.length, await rowsOf(app)]).toEqual([0, 0, 0]);
+});
+
+test('Cronofy pinned to its German data centre: a posted data centre is refused, and the consent is the German one', async () => {
+  world.serve(fakeProvider(cronofy, { key: GOOD_KEY, values: { apiHost: 'api-de.cronofy.com' } }));
+  const app = await open([cronofy], { values: { apiHost: 'api-de.cronofy.com' } });
+  expect(landing(await postStart(app, cronofy, new URLSearchParams({ apiHost: 'api.cronofy.com' })))).toBe(`${app.url}/done?error=value_undeclared&provider=cronofy`);
+  expect([world.seen.length, app.added.length]).toEqual([0, 0]);
+  const { start, done } = await connectOAuth(app, world, cronofy);
+  expect([new URL(start.headers.get('location') ?? '').host, (await outcome(done)).connection === undefined]).toEqual(['app-de.cronofy.com', false]);
+});
+
+test('a start body past 2 KiB is 413, answered before the rest of it is sent, nothing kept', async () => {
+  const app = await open([shopify]);
+  const large = await postStart(app, shopify, new URLSearchParams({ shop: 'a'.repeat(10 * 1024) }));
+  expect([large.status, await large.json(), app.added.length]).toEqual([413, { error: 'body_too_large' }, 0]);
+  // A body that never ends: the answer comes once 2 KiB is past.
+  const outgoing = send(`${app.url}/integrations/connect/shopify`, { method: 'POST', headers: { origin: app.url, [KIT_USER]: `${KIT_OWNER.tenantId}:${KIT_OWNER.ownerId}`,
+    ...FORM } }).on('error', () => undefined);
+  outgoing.write(`shop=${'a'.repeat(4096)}`);
+  const [answer] = await once(outgoing, 'response') as [{ statusCode?: number; resume: () => void }];
+  answer.resume();
+  outgoing.destroy();
+  expect([answer.statusCode, app.added.length, world.seen.length]).toEqual([413, 0, 0]);
+});
+
+/** A POST from the app's own page for the kit's person, written by hand: `fetch` cannot send a header twice. */
+async function rawPost(app: App, path: string, lines: string[], body: string) {
+  const socket = connect(Number(new URL(app.url).port), '127.0.0.1').setEncoding('utf8');
+  socket.write([`POST ${path} HTTP/1.1`, 'host: 127.0.0.1', `origin: ${app.url}`, `${KIT_USER}: ${KIT_OWNER.tenantId}:${KIT_OWNER.ownerId}`, ...lines,
+    `content-length: ${String(Buffer.byteLength(body))}`, 'connection: close', '', body].join('\r\n'));
+  let answer = '';
+  for await (const chunk of socket) answer += chunk as string;
+  return [Number(answer.split(' ')[1]), /^set-cookie:/imu.test(answer)] as const;
+}
+
+test('through the bridge, a start whose Content-Type comes twice is 415, no cookie or pending start; with the form type once it starts', async () => {
+  const app = await open([shopify]);
+  const form = 'content-type: application/x-www-form-urlencoded; charset=utf-8';
+  expect([await rawPost(app, '/integrations/connect/shopify', [form, 'content-type: application/json'], 'shop=kit-shop'), app.added.length]).toEqual([[415, false], 0]);
+  expect([await rawPost(app, '/integrations/connect/shopify', [form], 'shop=kit-shop'), app.added.length, world.seen.length]).toEqual([[303, true], 1, 0]);
+});
+
+test('through the bridge, a key connect whose Content-Type comes twice is 415, nothing sent or saved; with JSON once it connects', async () => {
+  world.serve(fakeProvider(stored, { key: GOOD_KEY }));
+  const app = await open([stored]);
+  const json = 'content-type: application/json; charset=utf-8';
+  const body = JSON.stringify({ secret: { apiKey: GOOD_KEY } });
+  expect([await rawPost(app, '/integrations/connect/stored', [json, 'content-type: text/plain'], body), world.seen.length, await rowsOf(app)]).toEqual([[415, false], 0, 0]);
+  expect([await rawPost(app, '/integrations/connect/stored', [json], body), await rowsOf(app)]).toEqual([[201, false], 1]);
+});
+
+test('a form from another origin is 403 before the session is read, and a start posting JSON 415 form_required after it, nothing kept', async () => {
+  const app = await open([shopify]);
+  const foreign = await app.send('POST', '/integrations/connect/shopify', 'shop=kit-shop', { ...FORM, origin: 'https://evil.test' });
+  expect([foreign.status, await foreign.json(), app.origins.length]).toEqual([403, { error: 'origin_refused' }, 0]);
+  const json = await app.send('POST', '/integrations/connect/shopify', { shop: 'kit-shop' });
+  expect([json.status, await json.json(), app.origins.length, app.added.length, world.seen.length]).toEqual([415, { error: 'form_required' }, 1, 0, 0]);
+});
+
+test('the callback finishes on the shop sealed at the start, whatever shop its request carries', async () => {
+  world.serve([...fakeProvider(shopify, { key: GOOD_KEY, values: { shop: 'kit-shop' } }), ...fakeProvider(shopify, { key: GOOD_KEY, values: { shop: 'kit-other' } })]);
+  const app = await open([shopify]);
+  const start = await postStart(app, shopify, new URLSearchParams({ shop: 'kit-shop' }));
+  const back = new URL((await world.fetch(start.headers.get('location') ?? '', { redirect: 'manual' })).headers.get('location') ?? '');
+  back.searchParams.set('shop', 'kit-other');
+  const { connection = '' } = await outcome(await callBack(app, shopify, back, start.headers.get('set-cookie')?.split(';')[0] ?? ''));
+  expect([(await app.store.connections.get(connection))?.values, [...new Set(world.seen.map(call => new URL(call.url).hostname))]])
+    .toEqual([{ shop: 'kit-shop' }, ['kit-shop.myshopify.com']]);
+});
+
+test('GitLab with no host pinned starts on gitlab.com; a host the person posts is refused, nothing sent to it', async () => {
+  const oauth = signInWith(gitlab, 'oauth2');
+  const app = await open([oauth], { values: {} });
+  const own = await postStart(app, oauth, new URLSearchParams());
+  const posted = await postStart(app, oauth, new URLSearchParams({ host: 'attacker.kit.test' }));
+  expect([new URL(own.headers.get('location') ?? '').host, landing(posted), app.added.length, world.seen.length])
+    .toEqual(['gitlab.com', `${app.url}/done?error=value_undeclared&provider=gitlab`, 1, 0]);
+});
+
+test('the providers list names the fields a person gives: none for Linear, the shop for Shopify, none for GitLab, whose host the app pins', async () => {
+  const app = await open([linear, shopify, signInWith(gitlab, 'oauth2')]);
+  const text = await (await app.send('GET', '/integrations/providers')).text();
+  expect([(JSON.parse(text) as { fields: { name: string }[] }[]).map(({ fields }) => fields.map(({ name }) => name)), text.includes('gitlab.com'), text.includes('kit-client')])
+    .toEqual([[[], ['shop'], []], false, false]);
 });
 
 test("a disconnect revokes with the entry's own app key: the revoke carries it, and the connection is deleted", async () => {

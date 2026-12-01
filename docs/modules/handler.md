@@ -36,7 +36,9 @@ const issue = await api?.issues.get({ id: issueId });
 
 Register `https://app.example.com/api/integrations/callback/linear` as the OAuth app's redirect URI. Your page starts a
 connect with a form that posts to `/api/integrations/connect/linear`, and the person comes back to
-`/settings/integrations?connected=<connection id>`, or `?error=<code>`.
+`/settings/integrations?connected=<connection id>&provider=linear`, or `?error=<code>&provider=linear`. An entry whose
+sign-in needs a value the person types or chooses takes it as a field of that form ([values a person
+gives](#values-a-person-gives)).
 
 A framework running on Node 22 or later whose routes take a Web `Request` mounts the handler the same way: Next.js on
 its Node runtime (not its Edge runtime), Hono on Node with `c.req.raw`. These mounts are sketches: those frameworks are
@@ -58,7 +60,7 @@ not installed here, so the Next.js line is checked only as TypeScript. A plain N
 | `user` | `(request: Request) => Promise<Owner \| null>` | yes | The app's own session: `{ tenantId, ownerId }`, or null when nobody is signed in. Only those two fields are read, each once, so a session object with more passes as it is. Asked on every request that needs a person, never cached. | |
 | `returnTo` | `string` | yes | The app's page a connect lands on, a path on `baseUrl`'s origin. Its own query is kept. | `return_to_invalid`, unless it starts with `/` and stays on that origin (`//evil.test` and `/\evil.test` are refused) |
 | `onRevokeFailed` | `(error: unknown) => void` | yes | Hears a revoke that failed: the cleanup of a connect that failed after the grant, and `disconnect`'s. | |
-| `oauth` | by entry id: `{ client: OAuthClient; values?: Record<string, string> }` | for each OAuth 2 entry | The app's OAuth client, and the plain values it was registered for (a host). | `oauth_client_missing: <id>` |
+| `oauth` | by entry id: `{ client: OAuthClient; values?: Record<string, string> }` | for each OAuth 2 entry | The app's OAuth client, and the plain values the app pins (the host or region it was registered for): a person cannot send these ([values a person gives](#values-a-person-gives)). | `oauth_client_missing: <id>`; `oauth_value_missing: <id> <field>` for a field with no default that is required and pinned empty or to spaces alone, or a host typed whole (Mattermost's, Pydio Cells') left unset |
 | `appKeys` | by entry id: `string` | where an entry names `{appKey}` | The app's own key a provider issued it, sent on every step; never read from a request. | |
 | `webhooks` | `{ secrets: Record<string, string>; onDelivery: (delivery: Delivery) => Promise<void> }` | no | Each entry's webhook secret, and the app's handler of a verified delivery. An entry with no secret here has no webhook route. | |
 | `fetch` | `typeof fetch` | no | Tests only. Without one, the engine's own: the address guard for a host the person types. | |
@@ -71,15 +73,18 @@ not installed here, so the Next.js line is checked only as TypeScript. A plain N
 
 | Method and path | Needs | Answers |
 |---|---|---|
-| `GET P/providers` | a person | 401 `unauthenticated`; 200 `[{ id, name, categories, kind, fields }]` in config order, `kind` the sign-in's, `fields` `[]` for OAuth 2 |
-| `POST P/connect/:id`, OAuth 2 | the app's Origin, a person | 403 `origin_refused`; 401; 404 `provider_unknown`; 400 with the code when a configured value is one [below](#errors) refuses, any other refusal of the config thrown (nothing kept); 303 to the provider's consent with the state cookie. The body is not read. |
-| `POST P/connect/:id`, key or token | the app's Origin, `application/json`, a person | 403; 415 `json_required`; 401; 404 `provider_unknown`; 413 `body_too_large` past 1 MiB; 400 `invalid_json`; 400 with the library's code (`connect_field_required`); a provider's refusal as [below](#errors); 201 `{ connection, account }` |
-| `GET` or `POST P/callback/:id` | the state cookie | 404 `provider_unknown` when `:id` is no configured OAuth 2 entry, nothing read; otherwise every outcome of the sign-in is a 303 to `returnTo` as an absolute URL on `baseUrl`'s origin, with `connected=<id>` or `error=<code>`, the cookie cleared, a person's refusal of a value the callback carries (QuickBooks' `realmId`) included. The app's own store, keys, hook or config failing is thrown, not redirected. |
+| `GET P/providers` | a person | 401 `unauthenticated`; 200 `[{ id, name, categories, kind, fields }]` in config order, `kind` the sign-in's, `fields` the fields a person fills, as the entry declares them: a key or token entry's, an OAuth 2 entry's [values a person gives](#values-a-person-gives) |
+| `POST P/connect/:id`, OAuth 2 | the app's Origin, a person, a form or no body | 403 `origin_refused`; 401; 404 `provider_unknown`; 413 `body_too_large` past 2 KiB, whatever its type; 415 `form_required` for a body that is not empty and not a form; a value refused (one [below](#errors), the person's or the config's) lands as the callback's do, a 303 to `returnTo` with `error=<code>&provider=<id>`, nothing kept and no cookie set; any other refusal of the config thrown; 303 to the provider's consent with the state cookie |
+| `POST P/connect/:id`, key or token | the app's Origin, a person, `application/json` | 403; 401; 404 `provider_unknown`; 415 `json_required`; 413 `body_too_large` past 1 MiB; 400 `invalid_json`; 400 with the library's code (`connect_field_required`); a provider's refusal as [below](#errors); 201 `{ connection, account }` |
+| `GET` or `POST P/callback/:id` | the state cookie | 404 `provider_unknown` when `:id` is no configured OAuth 2 entry, nothing read; otherwise every outcome of the sign-in is a 303 to `returnTo` as an absolute URL on `baseUrl`'s origin, with `connected=<id>` or `error=<code>`, then `provider=<entry id>`, the cookie cleared, a person's refusal of a value the callback carries (QuickBooks' `realmId`) included. The app's own store, keys, hook or config failing is thrown, not redirected. |
 | `GET` or `POST P/webhooks/:id` | a signed delivery | 404 `webhook_unknown` (no such entry, no webhook, no secret, or no `webhooks`); 413 `body_too_large`; a challenge's own answer; 401 with no body; 503 `delivery_in_progress` while another request handles one of its ids; 200 with no body |
 | `GET P/connections` | a person | 401; 200 `[{ id, provider, kind, account }]`, that person's, oldest first |
 | `DELETE P/connections/:id` | the app's Origin, a person | 403; 401; 204; 404 `connection_unknown` |
 
 The key connect's body is `{ secret: { <field>: string }, values?: { <field>: string } }`, as `finishConnect` takes it.
+The OAuth 2 start's is a form, `application/x-www-form-urlencoded`, each name a field `GET P/providers` lists, once, or
+no body: an empty body of any type, or of none, is a start with no values. Either type is one media type and its
+parameters: a `content-type` holding a second (two headers, which arrive joined by a comma) is neither, a 415.
 The callback's `error` is one of `state_mismatch`, `user_mismatch`, `denied`, a provider error's code, or a refusal
 [below](#errors) of a value the callback carries, which the person's browser brings and can change (`realmId=..` is
 `base_value_invalid`); never the provider's own text.
@@ -94,7 +99,7 @@ that code alone, never the detail after it (`base_value_invalid`, not `base_valu
 | Code | What the person did |
 |---|---|
 | `connect_field_required` | Left a required field of the connect form blank. |
-| `connect_field_invalid` | Sent a field that is no text, or not one of its choices. |
+| `connect_field_invalid` | Sent a field that is no text, or not one of its choices; at the OAuth 2 start, also a field twice, or a value holding a C0 control character (U+0000 to U+001F), DEL (U+007F) or U+FFFD, what a byte no UTF-8 holds decodes to. |
 | `value_undeclared` | Sent a value no field of the entry declares. |
 | `base_value_invalid` | Typed a host or path value that is not one (a host with a port the library never dials, a `/` in a bucket). |
 | `base_host_refused` | Chose or typed a host the entry does not allow. |
@@ -104,10 +109,14 @@ that code alone, never the detail after it (`base_value_invalid`, not `base_valu
 | `param_group_missing` | Gave none of the sets of arguments an operation needs one of. |
 
 `base_value_invalid`, `base_host_refused` and `header_value_invalid` also refuse a value of the app's own config (its
-`oauth` values, a client secret), and are answered the same way. Any other error is thrown, whatever its message: a
+`oauth` values, a client secret), and are answered the same way; at the OAuth 2 start every one of these refusals lands
+on `returnTo` instead, as the callback's do. At the start an app's bad pin can also land on every person, shown to
+them and not thrown: `value_undeclared` (a pinned name the entry lets no person give, such as Clover's `webHost`)
+or `connect_field_invalid` (a pinned value off its choices). Pin values you have tested. Any other error is thrown,
+whatever its message: a
 refusal of the app's config or code (`oauth_client_missing`, `provider_unknown`, `sign_in_unknown`, `template_missing`,
 …) is the app's bug, for its log as a 500, and another error's text is never answered. It is meant for the catch around
-one library call. The handler answers only
+one library call. The handler answers or lands only
 the refusal of the one library call a route makes (the OAuth 2 start, the key connect's sign-in, the callback's
 exchange, the revoke); an error of the app's store, its keys, the vault, `user`, `onDelivery` or `onRevokeFailed`,
 whatever its message, and a bug, reach the app's error handling as the same object and are never answered as if they
@@ -116,8 +125,9 @@ were fine.
 ## What keeps a connect safe
 
 - **The app's own page.** `POST P/connect/:id` and `DELETE P/connections/:id` act only when `Origin` is exactly
-  `baseUrl`'s origin, checked before the session, the body or anything else is read. The key connect also takes
-  `application/json` alone, which another site's form cannot send.
+  `baseUrl`'s origin, checked before the session, the body or anything else is read. Then the person, then the entry:
+  an id configured for nothing is 404 whatever the request carries. Only then is the body's type checked: the key
+  connect takes `application/json` alone, which another site's form cannot send; the OAuth 2 start, a form or no body.
 - **The connect in flight.** The OAuth 2 start draws a state of 32 random bytes. It seals the entry id, the person, the
   PKCE verifier and the plain values with the vault under the person's tenant, and keeps them in `keys` as
   `connect:<state>` for ten minutes. The verifier never reaches the browser.
@@ -132,7 +142,11 @@ were fine.
   For an entry whose provider posts its callback as a form (ShipBob), it is `SameSite=None; Secure`, on loopback too,
   since a `Lax` cookie is not sent on a cross-site POST. Every callback outcome clears it with `Max-Age=0`.
 - **Addresses from config alone.** The redirect URI is `<baseUrl>/callback/<id>` and the landing is `returnTo`;
-  nothing in a request names either, or an OAuth host, a client or a secret.
+  nothing in a request names either, or a client or a secret. An OAuth host comes from the config, or from a value a
+  person gives at the start, which only the fields the providers list names can carry, each held to the entry's own
+  host pattern or choices; never on an entry whose host is typed whole, and never at the callback, which finishes with
+  the values sealed at the start. A refused start keeps nothing and sets no cookie, so a connect in flight in another
+  tab goes on.
 - **Webhooks.** The body is read up to 1 MiB and verified over its raw bytes before any id is read. Each delivery id,
   or each event's id in a delivery of many, has two keys in `keys`, named from the SHA-256 of the entry id and the id
   serialized as a pair, so any id gives keys of one length: `webhook:claim:<hash>`, which holds a token of this request
@@ -141,6 +155,44 @@ were fine.
   with no id is never a duplicate, and an id listed twice in one delivery is one. When every event is a duplicate, the
   answer is 200 and the app is not called. Once `onDelivery` returns, each new id gets its done key, and only then are
   the claims freed; every other way out frees them too.
+
+## Values a person gives
+
+Some OAuth 2 sign-ins need a value in their URLs: Shopify's shop, Zendesk's subdomain, a Zoho data centre. A person
+gives it at the start, as a field of the form that posts there:
+
+```html
+<form method="post" action="/api/integrations/connect/shopify">
+  <input name="shop" required> <button>Connect Shopify</button>
+</form>
+```
+
+The fields a person may send are the ones `GET P/providers` lists for the entry: its plain fields (never a secret one)
+that the app's `oauth` values do not set, even to an empty value or to spaces alone, which leave the field to its
+default. The start takes them as a form, or no body. Anything
+else is refused before anything is kept or sent: a name not listed (a field the config sets, a secret field, a value the
+provider's answer gives, `redirect_uri`, `state`) is `value_undeclared`; a name given twice, or a value holding a C0
+control character (U+0000 to U+001F), DEL (U+007F) or U+FFFD (the replacement character, what a byte no UTF-8 holds
+decodes to), `connect_field_invalid`. Any other character, a C1 control (U+0080 to U+009F) or another invisible one
+included, goes on to the entry's own host and path rules. Then each value is held to the entry's own rules, as a
+configured one is: a typed host to its host pattern, a path value to one segment, a chosen value to its choices. A field
+left blank takes its default. A typed host value may hold dots and is held to the provider's own domain, so `a.b` under
+`*.example.com` is `a.b.example.com`, a name the provider's own DNS answers for.
+
+Pin in `oauth` what is the app's, not the person's:
+
+- **A host typed whole** (GitLab's, Mattermost's and Pydio Cells' `host`: the entry's `http.host` is `*`, which allows
+  any host). The callback sends the code and the app's client secret to that host, and the OAuth client is registered
+  on one server, so such a host is never the person's: none of its fields is listed, and `integrations()` refuses one
+  with no default left unset, empty or of spaces alone (`oauth_value_missing`). GitLab without a pinned host is gitlab.com.
+- **A choice that names the app's own registration.** Cronofy's data centre, Nylas's region, Slack's domain (GovSlack
+  registers apps apart) and the production or sandbox host of Square, Remote and FreeAgent each need a client
+  registered there: pin the one the app's client belongs to, or a person choosing another reaches a provider that
+  refuses the client. Clover's region is the merchant's; an app whose Clover client is registered for one region pins
+  it.
+- **A value the app's client belongs to.** An app whose OAuth client is valid for one organisation (one Okta org, one
+  Zendesk account) pins it: a person who types another organisation has the app's client secret and the code posted to
+  that organisation's token URL, on the provider's own host, which refuses them.
 
 ## `onDelivery`
 
@@ -209,7 +261,7 @@ export function bridge(origin: string, handle: (request: Request) => Promise<Res
   return (req, res) => void (async () => {
     if (/^[/\\]{2}/u.test(req.url ?? '')) { res.writeHead(400, { connection: 'close' }).end(); return; }
     const { pathname, search } = new URL(req.url ?? '/', origin); // an absolute target keeps its path alone
-    const headers = Object.entries(req.headers).flatMap(([name, value]) => (value === undefined ? [] : [[name, String(value)] as [string, string]]));
+    const headers = Object.entries({ ...req.headers, 'content-type': req.headersDistinct['content-type']?.join(', ') }).flatMap(([name, value]) => (value === undefined ? [] : [[name, String(value)] as [string, string]]));
     const body = req.method === 'GET' || req.method === 'HEAD' ? null : Readable.toWeb(req) as ReadableStream<Uint8Array>;
     const response = await handle(new Request(origin + pathname + search, { method: req.method ?? 'GET', headers, body, duplex: 'half' }));
     res.writeHead(response.status, [...response.headers, ...req.complete ? [] : [['connection', 'close']]].flat());
@@ -223,6 +275,8 @@ export function bridge(origin: string, handle: (request: Request) => Promise<Res
 }
 ```
 
+A bridge must pass a repeated `Content-Type` on, joined, since Node keeps only the first, and the handler refuses a
+body sent under two.
 Mount it with `createServer(bridge('https://app.example.com', app.handler, report))` from
 `node:http`. The [reference app](../../examples/reference-app) adds its own call route beside the handler.
 
@@ -246,5 +300,7 @@ and `checkKeys(keys)` against them ([testing](testing.md)). The library contains
 - One state cookie per handler: a connect started in a second tab replaces the first's, whose callback then lands on
   `state_mismatch`.
 - One sign-in per entry id: an app offers either the entry's first sign-in or the one it narrows to.
+- One OAuth client per entry id, so one server per entry whose host is typed whole: an app connects one self-hosted
+  GitLab, not each person's own.
 - A reconnect keeps the account's first name.
 - The stores in `testing` are in memory, for tests. Database adapters come next.
