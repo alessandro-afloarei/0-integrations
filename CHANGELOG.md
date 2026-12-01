@@ -16,7 +16,12 @@ Nothing here is released yet.
   provider's refusal, or one of the library's refusals of a person's own input, as its status and code alone, never its
   detail or another error's text; any other error, a refusal of the app's config among them, is thrown. `handler`, `open` and `disconnect` are function properties, so
   `export const GET = app.handler` mounts it. A `keySource` that does not write format 2 is refused
-  (`key_format_unsupported`). See [handler](docs/modules/handler.md).
+  (`key_format_unsupported`). The OAuth 2 start takes, as a form of at most 2 KiB, the plain values a person types or
+  chooses (a Shopify shop, a Zoho data centre): only the fields `GET providers` lists for the entry, those its `oauth`
+  values do not set, none on an entry whose host is typed whole (GitLab's, Mattermost's, Pydio Cells'), each held to the
+  entry's host pattern or choices; another body type is 415 `form_required`, and a refused value lands on `returnTo`
+  with its code, keeping nothing and setting no cookie. Every landing names the entry as `provider`. A host typed whole
+  that the config leaves unset with no default is refused (`oauth_value_missing`). See [handler](docs/modules/handler.md).
 - New: the `ConnectionStore` seam in `vault`, `{ connections, tenantKeys }`, with `Connection`, `NewConnection` and
   `Connections`: a `SecretStore` that also inserts (a reconnect of the same account answers the kept row), gets, lists
   and removes connections, and never answers a secret; its ids are case-sensitive. `memoryStore()` and

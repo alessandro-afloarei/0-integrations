@@ -57,8 +57,17 @@ const issue = await api?.issues.get({ id: issueId });
 ```
 
 Register `https://app.example.com/api/integrations/callback/linear` as the OAuth app's redirect URI, and start a connect
-with a form that posts to `/api/integrations/connect/linear`. The [handler page](docs/modules/handler.md) has its
-routes, its security rules, a bridge for a plain Node server and how to bring your own store.
+with a form that posts to `/api/integrations/connect/linear`. A sign-in that needs a value the person types or chooses,
+as Shopify needs the shop, takes it as a field of that form, one of those `GET /api/integrations/providers` lists:
+
+```html
+<form method="post" action="/api/integrations/connect/shopify">
+  <input name="shop" required> <button>Connect Shopify</button>
+</form>
+```
+
+The [handler page](docs/modules/handler.md) has its routes, its security rules, which values an app pins and a person
+cannot send, a bridge for a plain Node server and how to bring your own store.
 
 ## Connect a key provider
 
