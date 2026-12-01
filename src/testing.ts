@@ -229,7 +229,7 @@ export function fakeProvider<const E extends Entry>(entry: E, data: { key: strin
     service: sigv4.service, secret: key };
   /** A signed entry's request as the provider checks it, before anything else: refused 403 unless signed right. */
   const unsigned = async (request: Request) => signing !== undefined && !signedRight(signing, request, new Uint8Array(await request.clone().arrayBuffer()));
-  const base = (url?: string) => target(new URL(filledBase(entry, values, url).replace(/\/+$/u, '')));
+  const base = (url?: string) => target(new URL(filledBase(entry, values, url)));
   /** An `xml` entry's answer written as XML (an error as `<Error><Code>`), as its provider writes one. */
   const written = async (response: Response) => (entry.http.xml === true && response.headers.get('content-type')?.startsWith('application/json') === true
     ? xmlAnswer(await response.json(), response) : response);
@@ -255,12 +255,13 @@ export function fakeProvider<const E extends Entry>(entry: E, data: { key: strin
    * specificity; an API route answers 401 to a request without the credential. */
   const route = (method: string, at: string, path: string, answer: (call: FakeCall, sent: Request) => unknown, open = false, operation = false,
     wide: readonly string[] = []): [number[], Route] => {
-    // Compared as `target` reads a URL: `/` on a bare origin is the origin; any other `/` is the path's own.
-    const template = (path.split('?')[0] ?? '').replace(/^\/$/u, at === new URL(at).origin ? '' : '/');
+    // Compared as `target` reads a URL: `/` on a bare origin is the origin; any other `/` is the path's own. A base
+    // ending in `/` keeps it for a call with no path, as the engine sends one, and never makes `//` before a path.
+    const template = (path === '' && at.endsWith('/') ? '/' : path.split('?')[0] ?? '').replace(/^\/$/u, at === new URL(at).origin ? '' : '/');
     const names = placeholders(template);
     // A `segments` value's parts, each `/` sent as itself, never encoded.
     const segment = '(?:(?!%2[fF])[^/])+';
-    const pattern = new RegExp(`^${escaped(at)}${template.split(/\{[^{}]+\}/u).map(literal)
+    const pattern = new RegExp(`^${escaped(at.replace(/\/$/u, ''))}${template.split(/\{[^{}]+\}/u).map(literal)
       .reduce((joined, part, index) => `${joined}(${wide.includes(names[index - 1] ?? '') ? `${segment}(?:/${segment})*` : '[^/]+'})${part}`)}$`, 'u');
     // An answer to a HEAD carries no body, whatever it is, and is never converted: its status and headers as answered.
     return [specificity(template), { method, url: url => pattern.test(target(url)), respond: async request => headless(request, await (async () => {
@@ -452,8 +453,7 @@ export function fakeProvider<const E extends Entry>(entry: E, data: { key: strin
   const revoke = entry.revoke !== undefined && 'request' in entry.revoke ? entry.revoke.request : undefined;
   if (revoke !== undefined) routes.push(route(revoke.method ?? 'GET', base(callBase(entry, revoke).baseUrl), revoke.path ?? '', bodied(revoke.json, () => ({}))));
   for (const at of new Set(graphql.map(([at]) => at))) {
-    // At the base as written: one ending in `/` keeps it for a call with no path.
-    routes.push(route('POST', at, at === base() && /[^/]\/$/u.test(entry.http.baseUrl) ? '/' : '', call => {
+    routes.push(route('POST', at, '', call => {
       const found = graphql.find(([where, text]) => where === at && text === readPath(call.body, 'query'));
       if (found === undefined) throw new Error(`fakeProvider: no answer for this GraphQL query at POST ${at}`);
       // Identify's query at identify's own base.

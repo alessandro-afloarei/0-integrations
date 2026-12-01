@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'vitest';
+import { identifyAccount } from './account.js';
 import { defineProvider, signInWith, type Entry, type Paging, type Webhook } from './catalogue.js';
 import { aircall } from './catalogue/aircall.js';
 import { aweber } from './catalogue/aweber.js';
@@ -55,6 +56,21 @@ describe('fakeProvider', () => {
       await expect(fetch(`https://${host}/graphql`, { method: 'POST', headers: { authorization: 'Bearer k', 'content-type': 'application/json' },
         body: JSON.stringify({ query: 'query { products { id } }', variables: {} }) })).rejects.toThrow(/no route/u);
     }
+  });
+
+  test('a named base whose path ends in `/` is answered at the base as written for every call with no path: a GraphQL and a REST operation, identify, a revoke', async () => {
+    const entry = defineProvider({ id: 'slashed', name: 'Slashed', auth: [{ kind: 'key' }],
+      http: { baseUrl: 'https://api.slashed.test/v1', bases: { admin: 'https://admin.slashed.test/v1/' } },
+      identify: { request: { base: 'admin' }, id: 'id' }, revoke: { request: { method: 'DELETE', base: 'admin' } },
+      operations: { 'products.list': { graphql: 'query { products { id } }', base: 'admin' }, 'items.put': { method: 'PUT', path: '', base: 'admin' } } });
+    const { fetch, calls } = fakeFetch(fakeProvider(entry, { key: 'k' }));
+    const api = client(entry, { token: 'k', fetch });
+    const answered = [];
+    for (const call of [() => identifyAccount(entry, { fetch, token: 'k' }), api.products.list, api.items.put, () => revokeGrant(entry, { accessToken: 'k', fetch })]) {
+      answered.push(await call().then(() => 'answered', (error: unknown) => String(error)));
+    }
+    expect(answered).toEqual(['answered', 'answered', 'answered', 'answered']);
+    expect(calls.map(call => `${call.method} ${call.url}`)).toEqual(['GET', 'POST', 'PUT', 'DELETE'].map(method => `${method} https://admin.slashed.test/v1/`));
   });
 
   test('a first-page parameter beside the next value is 400, as its provider refuses it: a walk that sends it again fails, the operation\'s walks to its end', async () => {
