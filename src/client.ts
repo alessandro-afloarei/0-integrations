@@ -261,7 +261,7 @@ export function client<const E extends Entry>(entry: E, options: ClientOptions &
     // Each page's records, a bad one skipped; with none, each page's whole answer; and the value that resumes after it.
     const walked = async function* (args: Given = {}, { signal, from }: { signal?: AbortSignal | undefined } & Resume = {}) {
       const [path, request] = operationRequest(id, op, args, undefined, signed);
-      for await (const { items, next } of pages(on, shape, path, { ...request, ...(signal ? { signal } : {}) }, op.noContent && entry, firstNames, from, [entry.id, id])) {
+      for await (const { items, next } of pages(on, shape, path, { ...request, ...(signal ? { signal } : {}) }, op.noContent && entry, firstNames, from, [entry.id, id, op])) {
         const page: Walked<unknown> = { records: [], skipped: [], next };
         for (const answer of items) {
           if (item === undefined) { page.records.push(result === undefined ? answer : parseAnswer(schemaOf(result, xml), answer)); continue; }

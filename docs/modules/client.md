@@ -304,9 +304,11 @@ for await (const { records, next } of api.walk('issues.list', { teamId }, { from
 ```
 
 A resumed page is a later page, sent as the walk would have sent it: a `firstPage` parameter stays off it. A `next`
-belongs to the entry, the operation, its paging shape and the first request it built without a credential: its
-arguments, in any key order, the base as the request is sent to it (a host in any letter case is the same one), and the
-entry's headers as the connection's plain values fill them (another tenant named in one is another call). It cannot
+belongs to the entry, the operation as the entry declares it (its id, everything its object says, and the paging shape
+it names), the call's arguments in any key order, and where the request is sent without a credential: the base as sent
+(a host in any letter case is the same one) and the entry's headers as the connection's plain values fill them (another
+tenant named in one is another call). A `next` stored before an upgrade that edited the operation, even only its
+description or its answer's shape, is `from_invalid`, and that walk starts again from its first page. It cannot
 tell two accounts of one provider with the same plain values apart, so keep each `next` with the connection it was
 read from. A next value equal to the one the
 walk started from is `invalid_response` (`cursor_repeated`), and on a page-number, offset or last-record list a page

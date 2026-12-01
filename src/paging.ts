@@ -1,4 +1,4 @@
-import type { Entry, Paging, Where } from './catalogue.js';
+import type { Entry, Operation, Paging, Where } from './catalogue.js';
 import { ProviderHttpError } from './errors.js';
 import type { HttpClient, RequestOptions } from './http.js';
 import { classify, emptyAnswers, responseJson } from './http-response.js';
@@ -150,12 +150,12 @@ function restored(shape: Paging, from: Checkpoint | null | undefined, bound: boo
  * key: an empty 204 its rules read as no error is a page with no records that names no next value, whatever the shape
  * would read. `firstPage`: names every page after the first leaves out of its query and its JSON body's top level.
  * `from`, a value a walk gave (`restored`), starts at its page as a later one; `call`, the entry and the operation the
- * walk reads for: the digest of those, the base and the first page's request goes in each value it gives and must be
+ * walk reads for, by id and as declared: the digest of those, the base and the first page's request goes in each value it gives and must be
  * the one `from` holds. A next link stored is the very one a walk writes, else `from_invalid` (a base that moved
  * since, or a link no walk gave); a next value equal to `from`'s is `cursor_repeated` before its page is handed out,
  * so a run of one page never stores the same value again. */
 export async function* pages(client: HttpClient, shape: Paging, path: string, given: RequestOptions = {}, noContent?: Pick<Entry, 'http' | 'errors'>,
-  firstPage: readonly string[] = [], from?: Checkpoint | null, call?: readonly [entry: string, operation: string]): AsyncGenerator<{ items: unknown[]; next: Checkpoint | null }, void, undefined> {
+  firstPage: readonly string[] = [], from?: Checkpoint | null, call?: readonly [entry: string, operation: string, declared: Operation]): AsyncGenerator<{ items: unknown[]; next: Checkpoint | null }, void, undefined> {
   const resume = restored(shape, from, call !== undefined);
   // A walk is one call: the app's values and headers and the caller's options read once, before the first page, and
   // every page built from this copy, its JSON body as a call serializes it, as the root value, read back with each
@@ -169,7 +169,7 @@ export async function* pages(client: HttpClient, shape: Paging, path: string, gi
   const options = { method, query: query && { ...query }, headers: headers && { ...headers }, idempotent, signal,
     json: text === undefined ? json && Symbol('nothing') : JSON.parse(text, kept) as unknown, form: form && { ...form } } as RequestOptions;
   if ('send' in shape) withCursor(shape.send, options, 0); // a request no next value can be written into fails before the first
-  // The call a stored value belongs to: the entry, the operation, the shape and the first request from this copy, no credential
+  // The call a stored value belongs to: the entry, the operation by id and as declared, the shape it names and the first request from this copy, no credential
   // or app's header, its base as sent (`/` kept only with no path), each object's keys in order. A next link is stored on it.
   const { headers: sent, url } = http.route;
   const base = url.replace(/\/$/u, '');

@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { HTTPError } from 'ky';
 import { afterEach, expect, test, vi } from 'vitest';
-import { defineProvider, type Entry, type Paging } from './catalogue.js';
+import { defineProvider, type Entry, type Operation, type Paging } from './catalogue.js';
 import { helpscout } from './catalogue/helpscout.js';
 import { shopify } from './catalogue/shopify.js';
 import { client, type ClientOptions } from './client.js';
@@ -542,6 +542,40 @@ test('a stored value belongs to the paging shape it was read under: page numbers
   const rest: unknown[] = [];
   for await (const page of client(numbered, { token: 'k', fetch: fake.fetch }).walk('items.list', {}, { from: stored as null })) rest.push(page);
   expect([rest, fake.calls.at(-1)?.url]).toStrictEqual([[{ records: [], skipped: [], next: null }], `${BASE}/items?at=2`]);
+});
+
+/** `keyed` as a later version may declare it, its `notes.search` edited. */
+const search = keyed.operations['notes.search'];
+const edited = (op: Operation) => ({ ...keyed, operations: { ...keyed.operations, 'notes.search': op } }) as Entry;
+
+test.each([
+  ['a parameter marked as sent on the first page only', { ...search, params: { ...search.params, meta: { ...search.params.meta, firstPage: true } } }],
+  ['a parameter moved between the query and the body', { ...search, params: { ...search.params, meta: { in: 'query', type: 'unknown' } } }],
+  // Neither changes a request; any edit of the operation starts its walks again, as an upgrade that made it would.
+  ['a parameter\'s description', { ...search, params: { ...search.params, meta: { ...search.params.meta, description: 'Anything.' } } }],
+  ['the answer\'s declared shape', { ...search, result: { data: [{ id: 'string', 'title?': 'string' }], 'next?': 'string' } }],
+] as const)('a stored value belongs to the operation as the entry declares it: %s, either way, is from_invalid, sending nothing', async (_name, op) => {
+  const fake = twoNotes();
+  const token = vi.fn(() => Promise.resolve('k'));
+  const args = { filter: { team: 'A' } }; // the same first request under both versions
+  for (const [before, after] of [[keyed, edited(op)], [edited(op), keyed]] as const) {
+    const stored = await firstNext(before, { token, fetch: fake.fetch }, args);
+    const counted = [fake.calls.length, token.mock.calls.length];
+    await expect(client(after, { token, fetch: fake.fetch }).walk('notes.search', args as never, { from: stored as null }).next()).rejects.toEqual(new TypeError('from_invalid'));
+    expect([fake.calls.length, token.mock.calls.length]).toEqual(counted);
+  }
+  expect(new Set(fake.calls.map(call => `${call.url} ${call.body}`)).size).toBe(1);
+});
+
+test('a stored value resumes on the same entry loaded again: through JSON, every object\'s keys in reverse order', async () => {
+  const reversed = (_key: string, value: unknown) => (value !== null && typeof value === 'object' && !Array.isArray(value) ? Object.fromEntries(Object.entries(value).reverse()) : value);
+  const again = JSON.parse(JSON.stringify(keyed), reversed) as Entry;
+  expect(Object.keys(again.operations?.['notes.search'] ?? {})).toEqual(Object.keys(search).reverse());
+  const fake = twoNotes();
+  const stored = await firstNext(keyed, { token: 'k', fetch: fake.fetch }, { filter: { team: 'A' } });
+  const rest: unknown[] = [];
+  for await (const page of client(again, { token: 'k', fetch: fake.fetch }).walk('notes.search', { filter: { team: 'A' } } as never, { from: stored as null })) rest.push(page);
+  expect(rest).toStrictEqual([{ records: [{ id: 'b' }], skipped: [], next: null }]);
 });
 
 test('a stored value resumes on its host in any letter case, a next link stored as the request is sent', async () => {

@@ -1000,8 +1000,9 @@ a query) keeps its own loop. The walker is built on `paginate`: the library has 
 repeated-cursor guard. It yields pages, each with the value that reads on after it (`{ page, read?, seen?, first?, call? }`:
 the next value, a next link whole without a query credential, on a `total` list the count read so far, on a
 page-number, offset or last-record list digests of the page just read and of the walk's first page, and a digest of
-the entry, the operation, the paging shape and the first request without a credential: its base as sent, its path,
-options and arguments, and the entry's headers filled from plain values); an operation's method flattens them into
+the entry, the operation as declared (its id, its whole object and the paging shape it names, so a value stored
+before an edit of any of them is `from_invalid`), and the first request without a credential: its base as sent, its
+path, options and arguments, and the entry's headers filled from plain values); an operation's method flattens them into
 records and the client's `walk` hands them out whole. A walk started from such a value takes only what a walk of the
 same call writes (`from_invalid` otherwise, before anything is sent), treats its first page as a later one, and
 refuses a next value equal to the one it started from, or a page equal to a stored one, before that page is handed out.
