@@ -42,6 +42,14 @@ Nothing here is released yet.
   is answered as `{ error, field? }`, never thrown, with `network_failed` and `answer_invalid` for no answer and one
   that is not the handler's (a success of the wrong shape, or a redirect, which no request follows). The handler exports the rows it lists as `ListedProvider` and `ListedConnection`. See
   [screen](docs/modules/screen.md).
+- New: `0-integrations/react`, the connect screen for React, unstyled, on `screen`: `<Connect base>` draws the landing,
+  the person's connections with a confirmed disconnect, and a form for each provider the handler lists; the hook
+  `useIntegrations` and the parts `ProviderForm`, `ConnectionList` and `Landing` draw a layout of the app's own. An
+  OAuth 2 form is a plain POST to the start, so it works before the script runs; a key or token form posts too, and is
+  sent as JSON by script. Each part takes `className` and marks itself with `data-slot`, `data-state` and
+  `data-provider`; the words are `wordsFor`'s, an app's own table passed as `words`. The module is a client module
+  (`'use client'`) and renders on a server as its loading state. React (`^18.2.0 || ^19.0.0`) is an optional peer
+  dependency; the package's runtime dependencies are unchanged. See [react](docs/modules/react.md).
 - New: the `ConnectionStore` seam in `vault`, `{ connections, tenantKeys }`, with `Connection`, `NewConnection` and
   `Connections`: a `SecretStore` that also inserts (a reconnect of the same account answers the kept row), gets, lists
   and removes connections, and never answers a secret; its ids are case-sensitive. `memoryStore()` and

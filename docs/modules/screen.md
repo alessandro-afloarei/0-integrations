@@ -93,3 +93,5 @@ const line = wordsFor('denied', { provider: 'Linear', words }); // "Verbindung b
 ```
 
 The handler holds no words: they are the app's, in its own language.
+
+A React app draws the whole screen from these with [`react`](react.md).
