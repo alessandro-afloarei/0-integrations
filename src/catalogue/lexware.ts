@@ -44,7 +44,9 @@ export const lexware = defineProvider({
   identify: { request: { path: '/v1/profile' }, id: 'organizationId', name: 'companyName' },
   // Contacts and vouchers answer the legacy `IssueList`; the other endpoints the regular error with `details`.
   errors: { detail: ['IssueList.0.i18nKey', 'details.0.violation'] },
-  // Pages count from 0; `totalPages` is the number of pages for the search.
+  // Pages count from 0; `totalPages` is the number of pages for the search. Every list here stops at 10,000 entries
+  // ("For paged resources such as the voucher list, there is a technical limit"): past it, "Maximum search window size
+  // exceeded"; the page's way round it is narrower criteria.
   paging: { page: { kind: 'page', send: { query: 'page' }, list: 'content', zeroBased: true, total: { pages: 'totalPages' } } },
   // "an RSA-SHA512 encrypted signature of the JSON request body … in a base64 encoded header called X-Lxo-Signature"
   // ("Verify Authenticity"), checked with the public key the docs link for the sign-in. OAuth 2: the partner docs'
@@ -52,8 +54,8 @@ export const lexware = defineProvider({
   // own, partner/public_key_sandbox.pub). The private API key, as https://developers.lexware.io/docs/ links it:
   // https://developers.lexware.io/webhookSignature/public/public_key.pub
   // Neither page shows the file's form: pass it as SPKI PEM, converting a file that begins BEGIN RSA PUBLIC KEY first.
-  // A delivery carries no timestamp and no id, so an identical delivery verifies again, as a signature of the body
-  // alone does.
+  // A delivery's headers carry no timestamp and no id, and no page asks a check of the body's `eventDate` (when the
+  // event was triggered), so an identical delivery verifies again, as a signature of the body alone does.
   webhook: { kind: 'publicKey', header: 'x-lxo-signature', algorithm: 'rsa-sha512' },
   operations: {
     'contacts.list': { docs: `${docs}#contacts-endpoint-filtering-contacts`, path: '/v1/contacts', paging: 'page', records: 'content',
@@ -76,8 +78,6 @@ export const lexware = defineProvider({
         note: { in: 'body', type: 'string' } },
       anyOf: [['company', 'roles.customer'], ['company', 'roles.vendor'], ['person', 'roles.customer'], ['person', 'roles.vendor']],
       result: created },
-    // The voucher list (here and bills.list) reads at most 10,000 entries: "If this limit is exceeded, you will
-    // encounter the error message Maximum search window size exceeded"; the page's way round it is narrower criteria.
     'invoices.list': { docs: `${docs}#voucherlist-endpoint`, path: '/v1/voucherlist', paging: 'page', records: 'content',
       params: { voucherType: { in: 'query', type: 'invoice', required: true }, ...status, ...size }, result: { content: [listed] } },
     'invoices.get': { docs: `${docs}#invoices-endpoint-retrieve-an-invoice`, path: '/v1/invoices/{id}', notFound: 'null', params: id,
