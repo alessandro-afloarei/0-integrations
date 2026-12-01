@@ -273,7 +273,12 @@ export function integrations(config: IntegrationsConfig): Integrations {
     const row = await owned(connectionId, owner);
     if (!row) return false;
     sources.delete(connectionId);
-    const provider: Entry | null = row.kind === 'oauth2' ? signInWith(configuredEntry(row.provider), 'oauth2') : null;
+    const configured = row.kind === 'oauth2' ? byId.get(row.provider) : undefined;
+    const provider: Entry | null = configured?.auth.some(auth => auth.kind === 'oauth2') ? signInWith(configured, 'oauth2') : null;
+    if (row.kind === 'oauth2' && !provider) {
+      // No configured sign-in to revoke with: reported outside any try, so what the hook throws is thrown, the row kept.
+      onRevokeFailed(new TypeError(configured ? `sign_in_unknown: ${row.provider} oauth2` : `provider_unknown: ${row.provider}`));
+    }
     if (provider?.revoke !== undefined) {
       // Read before the revoke: a failed read throws, revoking and removing nothing. Only the revoke's own failure is
       // reported, by the app's hook called outside the try, and never stops the delete.

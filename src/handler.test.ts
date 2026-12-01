@@ -307,13 +307,29 @@ describe('the providers and connections routes', () => {
     expect([t.calls.length, t.revokeFailures.length, (await t.store.connections.get(connection))?.id]).toEqual([0, 0, connection]);
   });
 
-  test('a DELETE of an OAuth 2 connection whose entry is no longer configured for it throws as open does, nothing sent or removed', async () => {
+  test('a DELETE of an OAuth 2 connection whose entry or sign-in is no longer configured removes it for its owner alone, the revoke reported, nothing sent', async () => {
     for (const [entries, code] of [[[github], 'provider_unknown: linear'], [[linearKey], 'sign_in_unknown: linear oauth2']] as const) {
-      const t = setup(entries, [], { oauth: { github: { client: CLIENT } } });
-      const connection = await t.keepGrant(ALICE, { accessToken: KEY, refreshToken: 'kit-refresh', expiresAt: null });
-      await expect(t.send('DELETE', `/connections/${connection}`)).rejects.toThrow(new TypeError(code));
-      expect([t.calls.length, t.revokeFailures.length, (await t.store.connections.get(connection))?.id]).toEqual([0, 0, connection]);
+      const saved = setup([linear], fakeProvider(linear, { key: KEY, client: CLIENT }));
+      const connection = await saved.keepGrant(ALICE, { accessToken: KEY, refreshToken: 'kit-refresh', expiresAt: null });
+      // The same stores under a config that no longer has linear's OAuth 2 sign-in.
+      const reported: unknown[] = [];
+      const later = integrations({ entries, baseUrl: BASE, store: saved.store, keys: saved.keys, keySource: saved.source, user: saved.user,
+        returnTo: '/settings', onRevokeFailed: error => { reported.push(error); }, oauth: { github: { client: CLIENT } }, fetch: saved.fetch });
+      const remove = (owner: Owner) => later.handler(new Request(`${BASE}/connections/${connection}`,
+        { method: 'DELETE', headers: { origin: ORIGIN, 'x-kit-owner': `${owner.tenantId}:${owner.ownerId}` } }));
+      const theirs = await remove(BOB);
+      expect([theirs.status, await theirs.json(), reported.length, (await saved.store.connections.get(connection))?.id]).toEqual([404, { error: 'connection_unknown' }, 0, connection]);
+      expect([(await remove(ALICE)).status, await saved.store.connections.get(connection), saved.calls.length]).toEqual([204, null, 0]);
+      expect([reported, reported[0] instanceof TypeError]).toEqual([[new TypeError(code)], true]);
     }
+  });
+
+  test('a hook that throws as an unconfigured connection is deleted has its own error thrown, the row kept', async () => {
+    const hook = new Error('report_failed');
+    const t = setup([linearKey], [], { onRevokeFailed: () => { throw hook; } });
+    const connection = await t.keepGrant(ALICE, { accessToken: KEY, refreshToken: 'kit-refresh', expiresAt: null });
+    await expect(t.app.disconnect(connection, ALICE)).rejects.toBe(hook);
+    expect([t.calls.length, (await t.store.connections.get(connection))?.id]).toEqual([0, connection]);
   });
 
   test('a hook that throws as a revoke fails has its own error thrown, the row kept', async () => {
