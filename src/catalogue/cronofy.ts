@@ -22,7 +22,7 @@ export const cronofy = defineProvider({
     hosts: { appHost: appHosts } }],
   auth: [{ kind: 'oauth2', authorizeUrl: 'https://{appHost}/oauth/authorize', tokenUrl: 'https://{apiHost}/oauth/token',
     authorizeParams: { response_type: 'code' },
-    help: "Connects calendars through the Cronofy data centre the app uses: its six data centres operate as entirely separate instances, and no personal data flows between them. The app reads the events of every connected calendar, creates events and changes the events it created; whatever the app asks, Cronofy asks the calendar provider for full access to the calendar account." }],
+    help: "Connects calendars through the Cronofy data centre the app uses: its six data centres operate as entirely separate instances, and no personally identifiable information flows between them. The app reads the events of every connected calendar, creates events and changes the events it created; whatever the app asks, Cronofy asks the calendar provider for full access to the calendar account." }],
   // A refresh token is advised: revoking either token ends the authorization and all its access tokens.
   revoke: { url: 'https://{apiHost}/oauth/token/revoke', token: ['refresh', 'access'] },
   scopes: { default: ['read_events', 'create_event'] },
