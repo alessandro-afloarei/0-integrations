@@ -159,12 +159,12 @@ export function integrations(config: IntegrationsConfig): Integrations {
   };
 
   /** A 303 to `returnTo`, as an absolute URL on the base's origin (never a `//` path), with the outcome, the entry and the
-   * field refused. */
+   * field refused; a `field` of `returnTo`'s own is the handler's, so a landing naming none carries none. */
   const landing = (entry: Entry, outcome: 'connected' | 'error', value: string, headers: Record<string, string> = {}, field?: string) => {
     const to = new URL(returnTo, origin);
     to.searchParams.set(outcome, value);
     to.searchParams.set('provider', entry.id);
-    if (field !== undefined) to.searchParams.set('field', field);
+    if (field === undefined) to.searchParams.delete('field'); else to.searchParams.set('field', field);
     return answer(303, undefined, { location: to.href, ...headers });
   };
 
@@ -202,7 +202,7 @@ export function integrations(config: IntegrationsConfig): Integrations {
     } catch (error) {
       const code = refusalOf(error);
       if (code === undefined) throw error;
-      return landing(entry, 'error', code, {}, refusedField(plainFields(entry), error));
+      return landing(entry, 'error', code, {}, refusedField(personFields(entry), error));
     }
     const sealed = await vault.seal(owner.tenantId, `connect:${state}`,
       { provider: entry.id, ownerId: owner.ownerId, codeVerifier: begun.codeVerifier, values: begun.values } satisfies Pending);

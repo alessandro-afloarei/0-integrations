@@ -955,6 +955,8 @@ describe('the OAuth 2 start and callback', () => {
 
   // Each refused before anything is kept or sent: a 303 to returnTo with the code and the entry alone, no cookie set.
   const pinnedCronofy = { oauth: { cronofy: { client: CLIENT, values: { apiHost: 'api-de.cronofy.com' } } } };
+  const offChoiceCronofy = { oauth: { cronofy: { client: CLIENT, values: { apiHost: 'api.kit.test' } } } };
+  const twoChoices = { ...linear, fields: ['alpha', 'beta'].map(name => ({ name, title: name, choices: ['kit-a'] })) } as unknown as Entry;
   // A refusal of a field the sign-in declares names it, after the entry: the entry's own name, never the request's text.
   const refusedStarts: [string, Entry, string, string, (string | undefined)?, Partial<IntegrationsConfig>?][] = [
     ['a shop with a path', shopify, 'shop=kit-evil.test%2Fx', 'base_value_invalid'],
@@ -976,6 +978,11 @@ describe('the OAuth 2 start and callback', () => {
     ['a path value of ..', timely, 'accountId=..', 'base_value_invalid'],
     ['a host with no pattern', gitlab, 'host=attacker.kit.test', 'value_undeclared'],
     ['a field the config pins', cronofy, 'apiHost=api.cronofy.com', 'value_undeclared', undefined, pinnedCronofy],
+    // The app's pin off its choices names no field: the screen never drew it. The person's own choice off them is named.
+    ['a pin off its choices', cronofy, '', 'connect_field_invalid', undefined, offChoiceCronofy],
+    ['a choice off the list', cronofy, 'apiHost=api.kit.test', 'connect_field_invalid', 'apiHost'],
+    // Two fields refused by the start's own check: the first in the order the form sent them.
+    ['two fields refused', twoChoices, 'alpha=kit-a&beta=kit-a%01&alpha=kit-a', 'connect_field_invalid', 'beta'],
     ['a value on an entry with no field', linear, 'kit=kit-evil-value', 'value_undeclared'],
     // No host, path segment or choice holds a control character: refused before the engine sees it.
     ['a value with U+0001', timely, 'accountId=kit-acct%01id', 'connect_field_invalid', 'accountId'],
@@ -1010,10 +1017,19 @@ describe('the OAuth 2 start and callback', () => {
     expect([t.added.length, t.calls.length]).toEqual([0, 0]);
   });
 
-  test('a landing keeps returnTo\'s own query, a field it names replaced by the refusal\'s, never two', async () => {
-    const t = oauthApp([shopify], { returnTo: '/settings?tab=apps&field=kit-own' }, kitValues(shopify));
-    const location = (await t.send('POST', '/connect/shopify', { body: '', type: FORM })).headers.get('location');
-    expect(location).toBe(`${ORIGIN}/settings?tab=apps&field=shop&error=connect_field_required&provider=shopify`);
+  test('a landing keeps returnTo\'s own query, but its field is the handler\'s: the one refused, else none', async () => {
+    const t = oauthApp([shopify], { returnTo: '/settings?field=unrelated&keep=1' }, { shop: 'kit-shop' });
+    const location = async (answer: Promise<Response>) => (await answer).headers.get('location');
+    expect(await location(t.send('POST', '/connect/shopify', { body: '', type: FORM })))
+      .toBe(`${ORIGIN}/settings?field=shop&keep=1&error=connect_field_required&provider=shopify`);
+    expect(await location(t.send('POST', '/connect/shopify', { body: 'kit=kit-x', type: FORM })))
+      .toBe(`${ORIGIN}/settings?keep=1&error=value_undeclared&provider=shopify`);
+    const refused = await begin(t, 'shopify', 'shop=kit-shop');
+    expect(await location(t.send('GET', refused.back, { origin: null, cookie: `${refused.cookie}x` })))
+      .toBe(`${ORIGIN}/settings?keep=1&error=state_mismatch&provider=shopify`);
+    const done = await begin(t, 'shopify', 'shop=kit-shop');
+    expect(await location(t.send('GET', done.back, { origin: null, cookie: done.cookie })))
+      .toMatch(/^https:\/\/app\.example\.test\/settings\?keep=1&connected=[\w-]+&provider=shopify$/u);
   });
 
   for (const pin of ['', ' ']) {

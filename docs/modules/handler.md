@@ -74,7 +74,7 @@ not installed here, so the Next.js line is checked only as TypeScript. A plain N
 | Method and path | Needs | Answers |
 |---|---|---|
 | `GET P/providers` | a person | 401 `unauthenticated`; 200 `[{ id, name, categories, kind, fields, help? }]` in config order, `kind` the sign-in's, `fields` the fields a person fills, as the entry declares them: a key or token entry's, an OAuth 2 entry's [values a person gives](#values-a-person-gives); `help` an OAuth 2 sign-in's line for a person to read before consenting, as the entry declares it, left out where it declares none and on a key or token sign-in |
-| `POST P/connect/:id`, OAuth 2 | the app's Origin, a person, a form or no body | 403 `origin_refused`; 401; 404 `provider_unknown`; 413 `body_too_large` past 2 KiB, whatever its type; 415 `form_required` for a body that is not empty and not a form; a value refused (one [below](#errors), the person's or the config's) lands as the callback's do, a 303 to `returnTo` with `error=<code>&provider=<id>`, then `&field=<name>` for [a field refused](#errors), nothing kept and no cookie set; any other refusal of the config thrown; 303 to the provider's consent with the state cookie |
+| `POST P/connect/:id`, OAuth 2 | the app's Origin, a person, a form or no body | 403 `origin_refused`; 401; 404 `provider_unknown`; 413 `body_too_large` past 2 KiB, whatever its type; 415 `form_required` for a body that is not empty and not a form; a value refused (one [below](#errors), the person's or the config's) lands as the callback's do, a 303 to `returnTo` with `error=<code>&provider=<id>`, and `field=<name>` for [a field refused](#errors), nothing kept and no cookie set; any other refusal of the config thrown; 303 to the provider's consent with the state cookie |
 | `POST P/connect/:id`, key or token | the app's Origin, a person, `application/json` | 403; 401; 404 `provider_unknown`; 415 `json_required`; 413 `body_too_large` past 1 MiB; 400 `invalid_json`; 400 with the library's code (`connect_field_required`), `{ error, field }` for [a field refused](#errors); a provider's refusal as [below](#errors); 201 `{ connection, account }` |
 | `GET` or `POST P/callback/:id` | the state cookie | 404 `provider_unknown` when `:id` is no configured OAuth 2 entry, nothing read; otherwise every outcome of the sign-in is a 303 to `returnTo` as an absolute URL on `baseUrl`'s origin, with `connected=<id>` or `error=<code>`, then `provider=<entry id>`, the cookie cleared, a person's refusal of a value the callback carries (QuickBooks' `realmId`) included, never naming a field. The app's own store, keys, hook or config failing is thrown, not redirected. |
 | `GET` or `POST P/webhooks/:id` | a signed delivery | 404 `webhook_unknown` (no such entry, no webhook, no secret, or no `webhooks`); 413 `body_too_large`; a challenge's own answer; 401 with no body; 503 `delivery_in_progress` while another request handles one of its ids; 200 with no body |
@@ -110,12 +110,13 @@ that code alone, never the detail after it (`base_value_invalid`, not `base_valu
 
 **A field refused.** The connect routes name the field of `connect_field_required` and `connect_field_invalid`, and of
 these two codes alone, so a form can mark it: the key connect answers `{ "error": "<code>", "field": "<name>" }`, and the
-OAuth 2 start lands with `&field=<name>` after the entry, encoded and set once. The name is the one the sign-in itself
-declares: a key or token sign-in's field, or an OAuth 2 sign-in's plain field. It is named only when the refusal is
-exactly of that declared field, the name compared whole with the entry's own names and never read out of the error's
-message, so another error's words, whatever they look like, are answered as the code alone. At the OAuth 2 start a
-field given twice, or holding a character no value may hold, is named too. Every other code stays the code alone,
-whatever field its detail names, and so does `errorResponse` itself: it knows no entry.
+OAuth 2 start's landing carries `field=<name>`, encoded and set once; a `field` in the app's own `returnTo` is replaced,
+or removed from every landing that names none. The name is compared whole with the names of the fields this sign-in
+declares and a person fills, those `GET P/providers` lists (never a value the app pins), and never read out of the
+error's message: at most such a name is answered, never any other text of an error. At the OAuth 2 start a field given
+twice, or holding a character no value may hold, is named too. When more than one field is refused, one of them is
+named. Every other code stays the code alone, whatever field its detail names, and so does `errorResponse` itself: it
+knows no entry.
 
 `base_value_invalid`, `base_host_refused` and `header_value_invalid` also refuse a value of the app's own config (its
 `oauth` values, a client secret), and are answered the same way; at the OAuth 2 start every one of these refusals lands
