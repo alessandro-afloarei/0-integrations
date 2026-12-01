@@ -21,7 +21,7 @@ export const frameio = defineProvider({
   // https://developer.adobe.com/developer-console/docs/guides/authentication/UserAuthentication/ims
   auth: [{ kind: 'oauth2', authorizeUrl: `${ims}/authorize/v2`, tokenUrl: `${ims}/token/v3`, clientAuth: 'basicRaw',
     authorizeParams: { response_type: 'code' },
-    help: 'Only an account administered in the Adobe Admin Console, or a Frame.io account switched to Adobe authentication, can connect. It acts as you, with everything your Frame.io roles and permissions allow, deleting and sharing included.' }],
+    help: 'Only an account administered in the Adobe Admin Console, or a Frame.io account switched to Adobe authentication, can connect. It acts as you, with everything your Frame.io roles and permissions allow, deleting and sharing included. Downloading a file also needs your permission to download it.' }],
   scopes: { default: ['openid', 'email', 'profile', 'offline_access', 'additional_info.roles'] },
   revoke: { url: `${ims}/revoke`, token: ['refresh', 'access'] },
   // A 429 is answered after at least a second's pause. Of a 5xx: "Clients should be wait a minimum of 30 seconds before
@@ -57,9 +57,10 @@ export const frameio = defineProvider({
     // The same read, the call stating `include=media_links.original`: the original's `download_url` is one of the
     // "temporary signed URLs" (up to 24 hours, https://developer.frame.io/platform/v4/docs/resources/faq), fetched bare
     // and never handed over. A person who may not download the file: "this endpoint will respond with a `403 Forbidden`
-    // error". A link the answer sets to null (where watermarking it cannot carry is required) is `link_missing`.
+    // error". A link set to null, as where watermarking is required for this user and the original's link does not
+    // support it, is `link_missing`.
     'files.download': { docs: `${ref}/files/show`, path: '/accounts/{account_id}/files/{file_id}', result: 'bytes',
       link: 'data.media_links.original.download_url', params: { ...accountId, file_id: { in: 'path', type: 'string', required: true },
-        include: { in: 'query', type: 'media_links.original', required: true, description: "Adds the original's download link." } } },
+        include: { in: 'query', type: 'media_links.original', required: true, description: "Always `media_links.original`: it adds the original's download link." } } },
   },
 });
