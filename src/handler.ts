@@ -5,6 +5,7 @@ import { accessToken, lockFrom, readSecret, type Keys } from './credentials.js';
 import { ProviderHttpError, SecretUnavailable } from './errors.js';
 import { readCappedBody } from './http-response.js';
 import { refreshGrant, revokeGrant, tokenSource, type Grant, type OAuthClient } from './oauth.js';
+import { plainFields } from './rules.js';
 import { createVault, type ConnectionStore, type KeySource, type Sealed } from './vault.js';
 import { challengeAnswer, deliveryId, eventIds, verifyWebhook, type WebhookRequest } from './webhooks.js';
 
@@ -44,6 +45,9 @@ export type Integrations = {
 };
 
 const MAX_BODY_BYTES = 1024 * 1024;
+/** An OAuth 2 start's form: a host name is at most 253 bytes, and this keeps a connect in flight, sealed, far under the
+ * keys store's 8 KiB a value. */
+const START_BODY_BYTES = 2048;
 const LOOPBACK = ['127.0.0.1', 'localhost', '[::1]'];
 /** How long a delivery's ids are kept once handled: a provider's retries end well within a week. */
 const WEEK_SECONDS = 7 * 24 * 60 * 60;
@@ -110,9 +114,19 @@ export function integrations(config: IntegrationsConfig): Integrations {
   const { oauth = {}, appKeys = {}, secrets = {} } = structuredClone({ oauth: config.oauth, appKeys: config.appKeys, secrets: webhooks?.secrets }); // checked as kept: own values alone
   const onDelivery = webhooks?.onDelivery;
   const byId = new Map<string, Entry>();
+  /** The values the app's config pins for an OAuth 2 entry: the person never sends these. */
+  const pinned = (id: string) => oauth[id]?.values ?? {};
+  /** The fields a person fills: a key or token entry's; an OAuth 2 entry's plain fields its config does not pin, and none
+   * where its host is typed whole (`http.host: '*'`), since the code and the client secret go to that host. */
+  const personFields = (entry: Entry) => entry.auth[0].kind !== 'oauth2' ? entry.fields ?? []
+    : entry.http.host === '*' ? [] : plainFields(entry).filter(field => !Object.hasOwn(pinned(entry.id), field.name));
   for (const entry of entries) {
     if (byId.has(entry.id)) throw new TypeError(`entry_duplicate: ${entry.id}`);
     if (entry.auth[0].kind === 'oauth2' && !Object.hasOwn(oauth, entry.id)) throw new TypeError(`oauth_client_missing: ${entry.id}`);
+    // A host typed whole is the app's alone: one with no default its config leaves unset could never be filled.
+    const missing = entry.auth[0].kind === 'oauth2' && entry.http.host === '*'
+      ? plainFields(entry).find(field => field.default === undefined && !field.optional && !Object.hasOwn(pinned(entry.id), field.name)) : undefined;
+    if (missing) throw new TypeError(`oauth_value_missing: ${entry.id} ${missing.name}`);
     byId.set(entry.id, entry);
   }
   const { connections } = store;
@@ -135,6 +149,14 @@ export function integrations(config: IntegrationsConfig): Integrations {
     return row?.tenantId === owner.tenantId && row.ownerId === owner.ownerId ? row : null;
   };
 
+  /** A 303 to `returnTo`, as an absolute URL on the base's origin (never a `//` path), with the outcome and the entry. */
+  const landing = (entry: Entry, outcome: 'connected' | 'error', value: string, headers: Record<string, string> = {}) => {
+    const to = new URL(returnTo, origin);
+    to.searchParams.set(outcome, value);
+    to.searchParams.set('provider', entry.id);
+    return answer(303, undefined, { location: to.href, ...headers });
+  };
+
   /** Keeps a finished sign-in for its owner; a second connect of the same account, kind and values keeps the first id. */
   async function save(owner: Owner, entry: Entry, done: Connected, retry = true): Promise<string> {
     const { secret, values, account } = done;
@@ -148,14 +170,26 @@ export function integrations(config: IntegrationsConfig): Integrations {
     return save(owner, entry, done, false);
   }
 
-  /** An OAuth 2 start: the connect in flight sealed, kept ten minutes under a random state, the state bound to this browser. */
-  async function start(owner: Owner, entry: Entry): Promise<Response> {
+  /** An OAuth 2 start: the person's values from its form, each a field they fill, given once, with the config's pinned
+   * ones; the connect in flight sealed, kept ten minutes under a random state, the state bound to this browser. A refused
+   * value lands on `returnTo`, keeping nothing and setting no cookie. */
+  async function start(request: Request, owner: Owner, entry: Entry): Promise<Response> {
+    const raw = await readCappedBody(request, START_BODY_BYTES);
+    if (raw === null) return answer(413, { error: 'body_too_large' });
+    const form = [...new URLSearchParams(new TextDecoder().decode(raw))];
+    const names = form.map(([name]) => name);
+    if (names.some(name => !personFields(entry).some(field => field.name === name))) return landing(entry, 'error', 'value_undeclared');
+    if (new Set(names).size < names.length) return landing(entry, 'error', 'connect_field_invalid');
     const state = base64url(crypto.getRandomValues(new Uint8Array(32)));
     const { clientId } = clientOf(entry.id);
     let begun: { url: string; codeVerifier?: string; values: Record<string, string> };
     try {
-      begun = await startConnect(entry, { clientId, redirectUri: redirectUri(entry.id), state, values: oauth[entry.id]?.values ?? {} }) as typeof begun;
-    } catch (error) { return errorResponse(error); }
+      begun = await startConnect(entry, { clientId, redirectUri: redirectUri(entry.id), state, values: { ...Object.fromEntries(form), ...pinned(entry.id) } }) as typeof begun;
+    } catch (error) {
+      const code = refusalOf(error);
+      if (code === undefined) throw error;
+      return landing(entry, 'error', code);
+    }
     const sealed = await vault.seal(owner.tenantId, `connect:${state}`,
       { provider: entry.id, ownerId: owner.ownerId, codeVerifier: begun.codeVerifier, values: begun.values } satisfies Pending);
     await keys.add(`connect:${state}`, JSON.stringify({ tenantId: owner.tenantId, sealed }), 600);
@@ -176,11 +210,7 @@ export function integrations(config: IntegrationsConfig): Integrations {
     try { record = JSON.parse(kept ?? 'null') as Kept | null; } catch { /* not the start's record: a mismatch */ }
     const pending = record?.tenantId === undefined || record.sealed === undefined ? null
       : { ...await vault.open(record.tenantId, `connect:${state}`, record.sealed) as Pending, tenantId: record.tenantId };
-    const land = (outcome: 'connected' | 'error', value: string) => {
-      const to = new URL(returnTo, origin);
-      to.searchParams.set(outcome, value);
-      return answer(303, undefined, { location: to.href, 'set-cookie': cookie(entry, '') }); // absolute: never a `//` path
-    };
+    const land = (outcome: 'connected' | 'error', value: string) => landing(entry, outcome, value, { 'set-cookie': cookie(entry, '') });
     if (pending?.provider !== entry.id || !request.headers.get('cookie')?.split(/;\s*/u).includes(`${cookieName}=${state}`)) return land('error', 'state_mismatch');
     const owner = { tenantId: pending.tenantId, ownerId: pending.ownerId };
     const session = await signedIn(request); // none on a form post's cross-site request: the cookie and the state bind it
@@ -244,7 +274,7 @@ export function integrations(config: IntegrationsConfig): Integrations {
   }
 
   async function connect(request: Request, owner: Owner, entry: Entry): Promise<Response> {
-    if (entry.auth[0].kind === 'oauth2') return start(owner, entry);
+    if (entry.auth[0].kind === 'oauth2') return start(request, owner, entry);
     const raw = await readCappedBody(request, MAX_BODY_BYTES);
     if (raw === null) return answer(413, { error: 'body_too_large' });
     const body: unknown = await new Response(raw).json().catch(() => null);
@@ -324,14 +354,15 @@ export function integrations(config: IntegrationsConfig): Integrations {
     if (route === 'callback') return entry?.auth[0].kind === 'oauth2' ? callback(request, entry) : answer(404, { error: 'provider_unknown' });
     // A change is acted on only from the app's own page, checked before anything else is read.
     if ((route === 'connect' || route === 'disconnect') && request.headers.get('origin') !== origin) return answer(403, { error: 'origin_refused' });
-    // A key connect takes JSON alone, which no other site's form can send.
-    if (route === 'connect' && entry?.auth[0].kind !== 'oauth2'
-      && request.headers.get('content-type')?.split(';')[0]?.trim().toLowerCase() !== 'application/json') return answer(415, { error: 'json_required' });
+    // A key connect takes JSON alone, which no other site's form can send; an OAuth 2 start, a form or no body type.
+    const type = request.headers.get('content-type')?.split(';')[0]?.trim().toLowerCase();
+    if (route === 'connect' && entry?.auth[0].kind !== 'oauth2' && type !== 'application/json') return answer(415, { error: 'json_required' });
+    if (route === 'connect' && entry?.auth[0].kind === 'oauth2' && type !== undefined && type !== 'application/x-www-form-urlencoded') return answer(415, { error: 'form_required' });
     const owner = await signedIn(request);
     if (!owner) return answer(401, { error: 'unauthenticated' });
     if (route === 'providers') {
-      return answer(200, [...byId.values()].map(({ id: provider, name, categories = [], fields = [], auth: [{ kind }] }) =>
-        ({ id: provider, name, categories, kind, fields: kind === 'oauth2' ? [] : fields })));
+      return answer(200, [...byId.values()].map(listed => ({ id: listed.id, name: listed.name, categories: listed.categories ?? [],
+        kind: listed.auth[0].kind, fields: personFields(listed) })));
     }
     if (route === 'connect') return entry ? connect(request, owner, entry) : answer(404, { error: 'provider_unknown' });
     if (route === 'disconnect') return await disconnect(id ?? '', owner) ? answer(204) : answer(404, { error: 'connection_unknown' });
