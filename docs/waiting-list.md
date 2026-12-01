@@ -134,7 +134,7 @@ A mechanism is built once three providers wait for it, with one of them as its f
 | A refresh signed by the app with no refresh token | SHOPLINE ("you must refresh the access token by calling the following API before it expires", [App authorization](https://developer.shopline.com/docs/apps/api-instructions-for-use/app-authorization)) |
 | An authorize request whose parameters have other names | Walmart, SHOPLINE (`appKey`, `responseType`, `redirectUri`) |
 | A token request header filled from a callback value | Walmart (its callback's `sellerId`, [Marketplace APIs](https://developer.walmart.com/us-marketplace/)) |
-| A request header the client makes for each request | Walmart (a per-request GUID header), Amazon Selling Partner API (`x-amz-date`; not read: no page opened states it) |
+| A request header the client makes for each request | Walmart (a per-request GUID header), Amazon Selling Partner API (`x-amz-date`; not read) |
 | An authorize request whose redirect parameter has another name | Printful (`redirect_url`, [Docs](https://developers.printful.com/docs/)), Printify (`accept_url` and `decline_url`, [API](https://developers.printify.com/)) |
 | A webhook key fetched by id | eBay (the public key read from `/public_key/{public_key_id}`) |
 | A hashed endpoint challenge | eBay (a challenge code answered on subscribe) |
@@ -1097,6 +1097,7 @@ entry's comment, not here.
 | Saleor | An installed app's token, which Saleor POSTs to the app ("To obtain an auth token, you must either install a third-party app or create a local app", [Authentication](https://docs.saleor.io/api-usage/authentication.md)) | A credential the store POSTs to a URL the app names (no code the app exchanges) |
 | Teachable | Users past the 10,000th: "you will need to switch to using search_after to retrieve any results past 10,000" ([Pagination](https://docs.teachable.com/docs/pagination.md)) | A list that stops at 10,000 records |
 | Teachable | The user create, update, enroll, unenroll and lecture complete: each acts on a person ([reference](https://docs.teachable.com/llms.txt)) | — |
+| Teachable | Paging of `enrollments.list`: one page; its answer says how many pages there are (`meta.number_of_pages`), and its page states no page parameter ([reference](https://docs.teachable.com/reference/showcourseenrollments.md)) | — |
 | Thinkific | OAuth 2: its authorize and token URLs on the site's own host beside the fixed API host ([OAuth](https://support.thinkific.dev/hc/en-us/articles/4422658129175)) | A typed host under the provider's own domain beside a fixed sign-in host or base |
 | Thinkific | The API Key with the site's subdomain (`X-Auth-API-Key`, `X-Auth-Subdomain`, [API Key](https://support.thinkific.dev/hc/en-us/articles/4422657425431-Authorization-using-API-Key)): an entry holds one key sign-in, and "Thinkific API Key integration will be sunset at some point in the future" ([Apps and integrations](https://support.thinkific.dev/hc/en-us/articles/5024505629591-What-is-the-difference-between-a-public-app-a-private-app-and-an-API-Key-integration)) | — |
 | Thinkific | User, enrollment and group writes, external orders and refunds: each acts on a person or pays ([Admin API](https://developers.thinkific.com/openapi/thinkific-admin-api-v1.yaml)) | — |
