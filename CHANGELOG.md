@@ -4,6 +4,14 @@
 
 Nothing here is released yet.
 
+- New: `walk(id, args, { from })` on a client reads a paged operation page by page: `{ records, skipped, next }`, where
+  `next` is plain JSON to store and hand back as `from`, to read on after that page in another run. It carries what a
+  list that stops at a count has read, so a resumed walk stops there too; a value the provider answers again is
+  `cursor_repeated` on the resumed walk's first page; a `from` no walk gave is `from_invalid`, and a next link in it
+  off the base `next_link_foreign`, before anything is sent. `paginate(load, from)` starts at a cursor a page named.
+  See [client](docs/modules/client.md#a-walk-that-resumes).
+- Breaking: `walk` is the client's own call: an app's own entry with an operation id whose first segment is `walk` is
+  refused (by the types, and by `client()` as `operation_clash`). No catalogue entry has one.
 - New: `0-integrations/handler`. `integrations(config)` gives an app one Web handler, mounted once at its `baseUrl`, for
   the OAuth 2 start and callback, the key and token connect, webhooks, and a person's connections listed and deleted,
   with `open(entry, connectionId, owner)`, a typed client of a kept connection for its owner (a `token` entry's token

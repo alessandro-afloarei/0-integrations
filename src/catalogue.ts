@@ -183,9 +183,9 @@ export type TypeOf<S> = S extends keyof Scalars ? Scalars[S] : S extends string 
   : { -readonly [K in keyof S as Exclude<K, `${string}?`>]: TypeOf<S[K]> } & { -readonly [K in keyof S as OptionalKey<K>]?: TypeOf<S[K]> };
 /** The client's own calls: an operation id whose first segment EQUALS one is refused (`'requests.create'` is fine), and
  * so is `then` itself, which would make the client a thenable. `clashing` in rules.ts is the run time's copy. */
-type Reserved = 'json' | 'request' | 'paginate';
+type Reserved = 'json' | 'request' | 'paginate' | 'walk';
 type Unreserved<Ops> = { [K in keyof Ops]: K extends Reserved | `${Reserved}.${string}` | 'then'
-  ? "json, request, paginate and then are the client's own: rename this operation" : Ops[K] };
+  ? "json, request, paginate, walk and then are the client's own: rename this operation" : Ops[K] };
 /** The `{name}`s of a path template. */
 type PathParams<P> = P extends `${string}{${infer N}}${infer R}` ? N | PathParams<R> : never;
 /** Whether a shape (each member of a union) holds a widened `string` or `boolean`: a constant written without `as const`. */

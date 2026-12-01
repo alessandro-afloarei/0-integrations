@@ -357,6 +357,54 @@ test('a paged operation yields its records page by page and reports each page th
   await expect(broken.issues.list({ teamId: 'T' }).next()).rejects.toEqual(new ProviderHttpError('invalid_response', null));
 });
 
+test('walk yields each page of an operation: its records, the ids skipped and the value that resumes after it', async () => {
+  const answers: Record<string, unknown> = {
+    '': { data: { items: [{ id: 'i1', title: 'One', extra: 1 }, { id: 'bad-1' }] }, meta: { next: 'c2' } },
+    c2: { data: { items: [{ id: 'i2', title: 'Two' }] }, meta: { next: 'c3' } },
+    c3: { data: { items: [{ id: 'i3', title: 'Three' }, 'junk'] }, meta: {} } };
+  /** A new client over a provider answering the page its cursor names. */
+  const answering = () => {
+    const fake = fakeFetch([{ url: /https:/, respond: request => Response.json(answers[new URL(request.url).searchParams.get('cursor') ?? '']) }]);
+    return { fake, api: client(acme, { token: 'k', fetch: fake.fetch }) };
+  };
+  const { fake, api } = answering();
+  const pages: unknown[] = [];
+  for await (const page of api.walk('issues.list', { teamId: 'T', limit: 10 })) pages.push(page);
+  expect(pages).toStrictEqual([
+    { records: [{ id: 'i1', title: 'One' }], skipped: ['bad-1'], next: { page: 'c2' } },
+    { records: [{ id: 'i2', title: 'Two' }], skipped: [], next: { page: 'c3' } },
+    { records: [{ id: 'i3', title: 'Three' }], skipped: [null], next: null }]);
+  // From the value stored after the first page, in a new client: the rest, from the very request the walk sent next.
+  const { fake: later, api: again } = answering();
+  const rest: unknown[] = [];
+  for await (const page of again.walk('issues.list', { teamId: 'T', limit: 10 }, { from: JSON.parse(JSON.stringify({ page: 'c2' })) as { page: string } })) rest.push(page);
+  expect(rest).toStrictEqual(pages.slice(1));
+  expect(wire(later)).toEqual(wire(fake).slice(1));
+  // The records method reads the same pages.
+  const records: unknown[] = [];
+  for await (const record of answering().api.issues.list({ teamId: 'T', limit: 10 })) records.push(record);
+  expect(records).toStrictEqual([{ id: 'i1', title: 'One' }, { id: 'i2', title: 'Two' }, { id: 'i3', title: 'Three' }]);
+});
+
+test('walk refuses an operation that pages nothing, or none of the entry, when called, sending nothing', () => {
+  const { fake, api } = setup(json({}));
+  for (const id of ['issues.get', 'issues', 'nope', 'json', 'constructor', '__proto__']) {
+    expect(() => api.walk(id as 'feed')).toThrow(new TypeError(`operation_unpaged: ${id}`));
+  }
+  expect(fake.calls).toEqual([]);
+});
+
+test('walk takes a wrong from as a refusal, before anything is read or sent', async () => {
+  const token = vi.fn(() => Promise.resolve('k'));
+  const { fake, api } = setup(json({}), { token });
+  for (const from of ['c2', { page: 'c2', extra: true }, { page: 'c2\nx' }]) {
+    await expect(api.walk('issues.list', { teamId: 'T' }, { from: from as { page: string } }).next()).rejects.toEqual(new TypeError('from_invalid'));
+  }
+  await expect(api.walk('feed', {}, { from: { page: 'https://elsewhere.test/v1/feed?page=2' } }).next())
+    .rejects.toMatchObject({ code: 'invalid_response', detail: 'next_link_foreign' });
+  expect([fake.calls.length, token.mock.calls.length]).toEqual([0, 0]);
+});
+
 test('a paged operation without records yields each page whole, shaped by its result; a bad page fails', async () => {
   const { api } = setup(sequence(json({ next: `${BASE}/feed?page=2`, n: 1, extra: true }), json({ n: 2, next: null }), json({ n: 'three' })));
   const pages: unknown[] = [];
@@ -457,12 +505,12 @@ test('an operation id is nested by its dots beside the raw calls', () => {
 test("an app's operation ids that would clash are refused before anything is built", () => {
   const entry = (operations: Record<string, unknown>) => ({ id: 'w', name: 'W', auth: [{ kind: 'key' }], http: { baseUrl: BASE }, operations }) as Entry;
   for (const [ids, clash] of [[['a', 'a.__proto__.__proto__.__proto__.polluted'], 'a'], [['a.b', 'a'], 'a'], [['a..b'], 'a..b'],
-    [['.a'], '.a'], [['json'], 'json'], [['request.create'], 'request.create'], [['paginate'], 'paginate'], [['then'], 'then']] as const) {
+    [['.a'], '.a'], [['json'], 'json'], [['request.create'], 'request.create'], [['paginate'], 'paginate'], [['walk'], 'walk'], [['walk.all'], 'walk.all'], [['then'], 'then']] as const) {
     expect(() => client(entry(Object.fromEntries(ids.map(id => [id, { path: '/x' }]))), { token: 'k' }))
       .toThrow(new TypeError(`operation_clash: ${clash}`));
   }
   expect(({} as Record<string, unknown>).polluted).toBeUndefined();
-  expect(Object.keys(client(entry({ thenable: { path: '/x' }, 'then.x': { path: '/y' } }), { token: 'k' }))).toContain('then');
+  expect(Object.keys(client(entry({ thenable: { path: '/x' }, 'then.x': { path: '/y' }, 'walks.list': { path: '/z' } }), { token: 'k' }))).toEqual(expect.arrayContaining(['then', 'walks']));
 });
 
 test("an app's entry that would send a wrong request is refused when its client is built", () => {

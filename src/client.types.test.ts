@@ -95,6 +95,15 @@ function typed() {
   expectTypeOf(api.request('/self')).toEqualTypeOf<Promise<ProviderResponse>>();
   expectTypeOf<Parameters<typeof api.paginate>[0]>().toEqualTypeOf<'cursor'>();
   expectTypeOf<Parameters<Client<Entry>['paginate']>[0]>().toEqualTypeOf<string>();
+  // `walk` takes a paged operation's id and yields its pages: the operation's own records, and what resumes after each.
+  type Page = Yielded<ReturnType<typeof api.walk<'issues.list'>>>;
+  expectTypeOf<Page['records'][number]>().branded.toEqualTypeOf<Issue>();
+  expectTypeOf<Page['skipped']>().toEqualTypeOf<(string | null)[]>();
+  expectTypeOf<Page['next']>().toEqualTypeOf<{ page: string | null; read?: number } | null>();
+  expectTypeOf<Yielded<ReturnType<typeof api.walk<'builds.list'>>>['records'][number]>().branded.toEqualTypeOf<{ id: string; number?: number }>();
+  expectTypeOf<Parameters<typeof api.walk>[0]>().toEqualTypeOf<'issues.list' | 'events.list' | 'pages.all' | 'members.list' | 'items.list'
+    | 'nested.list' | 'padded.list' | 'builds.list'>();
+  expectTypeOf<Parameters<Client<Entry>['walk']>[0]>().toEqualTypeOf<string>();
   // The README's example: an environment variable is a token as it is (a missing one is refused when a call needs it).
   expectTypeOf(client(attio, { token: process.env.ATTIO_KEY }).json('/self')).toEqualTypeOf<Promise<unknown>>();
 
@@ -132,6 +141,23 @@ function typed() {
   expectTypeOf<Awaited<ReturnType<typeof api.issues.create>>>().not.toHaveProperty('number');
   // @ts-expect-error a paging shape the entry does not declare
   void api.paginate('offset', '/issues');
+  // A walk starts at the first page, or at a page's stored `next`; with no required argument, the argument may be left out.
+  void api.walk('issues.list', { teamId: 'T1' }, { from: null, signal: AbortSignal.timeout(1000) });
+  void api.walk('issues.list', { teamId: 'T1', state: 'open' }, { from: { page: 'c2' } });
+  void api.walk('builds.list');
+  void api.walk('pages.all', {}, { from: { page: '3', read: 40 } });
+  // @ts-expect-error issues.get pages nothing
+  void api.walk('issues.get', { id: 'I1' });
+  // @ts-expect-error the entry has no such operation
+  void api.walk('issues.delete');
+  // @ts-expect-error teamId is a required path parameter
+  void api.walk('issues.list', { state: 'open' });
+  // @ts-expect-error state is an enum
+  void api.walk('issues.list', { teamId: 'T1', state: 'merged' });
+  // @ts-expect-error a stored value is the object a page yielded, never a bare cursor
+  void api.walk('issues.list', { teamId: 'T1' }, { from: 'c2' });
+  // @ts-expect-error onSkipped is the records method's: a walk's pages hold their skipped ids
+  void api.walk('issues.list', { teamId: 'T1' }, { onSkipped: () => undefined });
 
   const base = { name: 'Bad', auth: [{ kind: 'key' }], http: { baseUrl: 'https://bad.test' } } as const;
   defineProvider({ ...base, id: 'bad', paging: { cursor: { kind: 'cursor', next: 'next', send: { query: 'cursor' } } }, operations: {
@@ -151,11 +177,15 @@ function typed() {
     'request.create': { method: 'POST', path: '/requests' },
     // @ts-expect-error paginate is the client's own call
     'paginate.all': { path: '/all' },
+    // @ts-expect-error walk is the client's own call
+    walk: { path: '/walk' },
+    // @ts-expect-error walk is the client's own call
+    'walk.all': { path: '/all' },
     // @ts-expect-error an object with a `then` is a thenable: `await client(...)` would call it
     then: { path: '/then' },
   } });
   defineProvider({ ...base, id: 'prefixed', operations: {
-    'requests.create': { method: 'POST', path: '/requests' }, 'pages.markdown': { path: '/pages' }, jsonish: { path: '/jsonish' },
+    'requests.create': { method: 'POST', path: '/requests' }, 'pages.markdown': { path: '/pages' }, jsonish: { path: '/jsonish' }, 'walks.list': { path: '/walks' },
     'then.later': { path: '/later' },
   } });
 }

@@ -997,7 +997,10 @@ a shape's `send` writes: the walk sends it.
 A module keeps its own public cursor and builds its own requests, and reads its next cursor through its entry's shape,
 so its stop rules are the engine's. A module whose cursor is not a provider's cursor (a page number, a restart point,
 a query) keeps its own loop. The walker is built on `paginate`: the library has one paging loop and one
-repeated-cursor guard.
+repeated-cursor guard. It yields pages, each with the value that reads on after it (`{ page, read? }`: the next value,
+a next link whole, and on a `total` list the count read so far); an operation's method flattens them into records and
+the client's `walk` hands them out whole. A walk started from such a value treats it as seen and its first page as a
+later one, and checks it before anything is read or sent: its shape, and a next link by the rule a provider's meets.
 
 ### `webhook`
 
@@ -1375,8 +1378,8 @@ type Shape = 'string' | 'integer' | 'number' | 'boolean' | 'unknown' | 'bytes' |
 - `firstPage: true` on a paged `query` or `body` parameter sends it on a walk's first request only (`paging`).
 - A path's `{name}` must be a declared `path` parameter, and a shape constant is written `as const` (widened, its
   `string` or `boolean` is no type name or literal); the compiler refuses the entry otherwise.
-- An operation id's first dot-separated segment is never `json`, `request` or `paginate` (compared for equality, so
-  `requests.list` is fine): those are the client's own calls. Nor is an id `then`, which would make the client a
+- An operation id's first dot-separated segment is never `json`, `request`, `paginate` or `walk` (compared for
+  equality, so `requests.list` and `walks.list` are fine): those are the client's own calls. Nor is an id `then`, which would make the client a
   thenable. No id has an empty segment or is a dotted prefix of another (`pages` beside `pages.markdown`). The
   compiler refuses a reserved first segment and `then`; the table test and `client()` refuse every one of these, and
   `client()` refuses an app's own with `operation_clash: <id>`.

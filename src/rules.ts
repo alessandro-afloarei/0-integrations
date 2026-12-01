@@ -162,7 +162,7 @@ export const firstPagePlaced = (entry: Entry, op: Operation, param: Param) => pa
  * `Reserved` in catalogue.ts is the compiler's copy of these names. */
 export function clashing(ids: readonly string[]): string | undefined {
   return ids.find(id => id.split('.').includes('') || ids.some(other => other.startsWith(`${id}.`))
-    || ['json', 'request', 'paginate'].includes(id.split('.')[0] ?? '') || id === 'then');
+    || ['json', 'request', 'paginate', 'walk'].includes(id.split('.')[0] ?? '') || id === 'then');
 }
 
 /** A `{name}`: no braces inside, never empty. */

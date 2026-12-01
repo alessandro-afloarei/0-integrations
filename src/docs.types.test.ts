@@ -107,6 +107,26 @@ function clientOAuthToken(oauthClient: OAuthClient, connectionId: string, secret
   return gmail;
 }
 
+// docs/modules/client.md › A walk that resumes, on the own entry's `tasks`.
+async function clientWalk(token: string, teamId: string, stored: () => Promise<{ page: string | null; read?: number } | null>,
+  save: (records: { id: string; title: string }[], next: { page: string | null; read?: number } | null) => Promise<void>, deadline: number) {
+  const tasks = defineProvider({
+    id: 'tasks', name: 'Tasks', auth: [{ kind: 'key' }], http: { baseUrl: 'https://api.tasks.example/v1' },
+    paging: { cursor: { kind: 'cursor', next: 'next', send: { query: 'cursor' } } },
+    operations: {
+      'issues.list': { path: '/teams/{teamId}/issues', paging: 'cursor', records: 'items',
+        params: { teamId: { in: 'path', type: 'string', required: true } },
+        result: { items: [{ id: 'string', title: 'string' }], 'next?': 'string' } },
+    },
+  });
+
+  const api = client(tasks, { token });
+  for await (const { records, next } of api.walk('issues.list', { teamId }, { from: await stored() })) {
+    await save(records, next); // one write: the page's records and the value that reads on after it
+    if (Date.now() > deadline) break;
+  }
+}
+
 async function clientOwnEntry(token: string, teamId: string, skipped: (string | null)[], titles: string[]) {
   const tasks = defineProvider({
     id: 'tasks', name: 'Tasks', auth: [{ kind: 'key' }], http: { baseUrl: 'https://api.tasks.example/v1' },
@@ -355,7 +375,7 @@ async function testingDerivedOAuth() {
 }
 
 test('every docs example compiles', () => {
-  expect([readmeConnectKey, handlerQuickstart, readmeCall, catalogueEntry, clientOAuthToken, clientOwnEntry, connectKey,
+  expect([readmeConnectKey, handlerQuickstart, readmeCall, catalogueEntry, clientOAuthToken, clientOwnEntry, clientWalk, connectKey,
     connectTwoSignIns, connectOwnServer, connectOtherScopes, hubspotFakeConnect, designClient, clientGuarded, oauthTokenSource, oauthWrapper, connectToken, webhooksReceive,
     webhooksReceiveCalls, webhooksDeclared, webhooksFakeDelivery, testingDerivedFake, testingDerivedOperation,
     testingDerivedToken, testingDerivedOAuth].every(example => typeof example === 'function')).toBe(true);
