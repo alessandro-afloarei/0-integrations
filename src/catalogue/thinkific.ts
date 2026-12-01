@@ -21,11 +21,13 @@ export const thinkific = defineProvider({
   // The authorize, token and refresh requests go to the site's own host, which the subdomain typed decides; the token
   // it issues goes to the fixed API host. The callback's `subdomain` and the token answer's `gid` are never read. The
   // token request is JSON, the client by Basic of base64(client_id:client_secret); each refresh token works once. Its
-  // revoke ends the access token alone and is not declared. The app sets its scopes in the Partner Portal: these reads
-  // need the Courses, Enrollments, Groups and Users [General] read scopes, identify's the Courses one:
+  // revoke names the access token ("Revoke access token"), and no page says the refresh token ends with it: it is not
+  // declared. An App Partner creates the app and sets its scopes in the Partner Portal: these reads need the Courses,
+  // Enrollments, Groups and Users [General] read scopes, identify's the Courses one:
   // https://support.thinkific.dev/hc/en-us/articles/4422658129175-OAuth-Authorization
   // https://developers.thinkific.com/openapi/thinkific-oauth.yaml
   // https://support.thinkific.dev/hc/en-us/articles/4422685833751-REST-Permissions-and-Scopes
+  // https://support.thinkific.dev/hc/en-us/articles/5024505629591-What-is-the-difference-between-a-public-app-a-private-app-and-an-API-Key-integration
   auth: [{ kind: 'oauth2', authorizeUrl: 'https://{subdomain}.thinkific.com/oauth2/authorize',
     tokenUrl: 'https://{subdomain}.thinkific.com/oauth2/token', clientAuth: 'basicRaw', json: true,
     authorizeParams: { response_type: 'code', response_mode: 'query' },
@@ -33,7 +35,7 @@ export const thinkific = defineProvider({
       + 'Partner Portal. Once it is installed, whoever signs in through it gets a token for their own role: a student\'s '
       + 'is refused by the reads this connection makes. These reads need the Courses, Enrollments, Groups and Users '
       + '[General] read scopes, which also reach bundle enrollments, a group\'s analysts and the course and enrollment '
-      + 'webhooks. Users [General] gives each user\'s id and dates only; names and emails need Users [Profile], which also '
+      + 'webhooks. Users [General] leaves out each user\'s name and email, which need Users [Profile]; that scope also '
       + 'shows custom profile field definitions and the user sign-in, sign-up and update webhooks. Any other scope the app '
       + 'set reaches what Thinkific\'s scope list gives it, among them writes to users, enrollments, coupons, groups and '
       + 'site scripts, and external orders and refunds. Access lasts 24 hours and is renewed with a refresh token that '
