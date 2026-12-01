@@ -324,6 +324,18 @@ describe('the providers and connections routes', () => {
     }
   });
 
+  test('a DELETE of an OAuth 2 connection whose sign-in is configured but its client is not removes it, the revoke reported, nothing sent', async () => {
+    // An app's own entry whose first sign-in is a key: its OAuth 2 client is not required, and here not given.
+    const keyFirst: Entry = { ...linear, auth: [linear.auth[1], linear.auth[0]] };
+    const t = setup([keyFirst], [], { oauth: {} });
+    const grant = { accessToken: KEY, refreshToken: 'kit-refresh', expiresAt: null };
+    const [routed, called] = [await t.keepGrant(ALICE, grant), await t.keepGrant(ALICE, grant)];
+    expect((await t.send('DELETE', `/connections/${routed}`)).status).toBe(204);
+    expect(await t.app.disconnect(called, ALICE)).toBe(true);
+    expect([await t.store.connections.get(routed), await t.store.connections.get(called), t.calls.length, t.revokeFailures])
+      .toEqual([null, null, 0, [new TypeError('oauth_client_missing: linear'), new TypeError('oauth_client_missing: linear')]]);
+  });
+
   test('a key connection has no revoke: deleted, configured or not, it reports nothing and sends nothing', async () => {
     const t = setup([linearKey], fakeProvider(linearKey, { key: KEY }));
     const { connection } = await (await connectKey(t.send)).json() as { connection: string };

@@ -279,10 +279,12 @@ export function integrations(config: IntegrationsConfig): Integrations {
     if (!row) return false;
     sources.delete(connectionId);
     const configured = row.kind === 'oauth2' ? byId.get(row.provider) : undefined;
-    const provider: Entry | null = configured?.auth.some(auth => auth.kind === 'oauth2') ? signInWith(configured, 'oauth2') : null;
+    const offered = configured?.auth.some(auth => auth.kind === 'oauth2') === true;
+    const provider: Entry | null = configured && offered && Object.hasOwn(oauth, row.provider) ? signInWith(configured, 'oauth2') : null;
     if (row.kind === 'oauth2' && !provider) {
-      // No configured sign-in to revoke with: reported outside any try, so what the hook throws is thrown, the row kept.
-      onRevokeFailed(new TypeError(configured ? `sign_in_unknown: ${row.provider} oauth2` : `provider_unknown: ${row.provider}`));
+      // No configured sign-in or client to revoke with: reported outside any try, so what the hook throws is thrown, the row kept.
+      onRevokeFailed(new TypeError(!configured ? `provider_unknown: ${row.provider}`
+        : offered ? `oauth_client_missing: ${row.provider}` : `sign_in_unknown: ${row.provider} oauth2`));
     }
     if (provider?.revoke !== undefined) {
       // Read before the revoke: a failed read throws, revoking and removing nothing. Only the revoke's own failure is

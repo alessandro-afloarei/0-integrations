@@ -177,9 +177,9 @@ the opened secret in the process's memory while it lives, or until `disconnect` 
 person's. For an OAuth 2 connection whose entry declares a revoke it reads the grant, then revokes it: a failed read is
 thrown, revoking and deleting nothing; the revoke's own failure goes to `onRevokeFailed` and never stops the delete, and
 what `onRevokeFailed` throws is thrown. It then deletes the connection and answers whether it did. An OAuth 2
-connection whose entry, or whose sign-in, the app no longer configures has nothing to revoke with: `onRevokeFailed`
-hears a `provider_unknown` or `sign_in_unknown` error, and the connection is deleted all the same (`open` of it still
-throws that code). A delete the store fails is thrown to the app; `disconnect` again finishes it, a second revoke's failure going
+connection whose entry, sign-in or OAuth client the app no longer configures has nothing to revoke with:
+`onRevokeFailed` hears a `provider_unknown`, `sign_in_unknown` or `oauth_client_missing` error, and the connection is
+deleted all the same (`open` of it still throws that code). A delete the store fails is thrown to the app; `disconnect` again finishes it, a second revoke's failure going
 to `onRevokeFailed`. A provider that returns
 one grant for every connect to the same account (an entry marked `reusesGrant`, HubSpot among them) ends every
 connection to that account when one is disconnected: the person who disconnects expects the grant gone.
