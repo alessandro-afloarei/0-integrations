@@ -1569,24 +1569,30 @@ only inside a container, `<workspaces>.list` reads the containers whose id the l
 URL is its public address and its long URL is where it points: both may be result keys, and so may the link's own click
 total; click reports (by day, country, referrer or device) are outside the row. No result key is a signed, private or
 internal address, a download or upload address, or a token. `<links>.create` is `kind: 'write'`, a POST: making a short
-link tells no one anything, but the link is public at once, which its leading comment says, with what it counts against
+link tells no one anything, but the link is public at once, which the comment above it says, with what it counts against
 (a plan's links a month) where the page says so. A link's update and delete are never declared: changing where a shared
 link points, or breaking it, acts on everyone who holds it.
 
 The referral half declares reads only: a commission or a payout moves money, and a referral or conversion create can pay
-one. A partner is a person: their name, email, phone and address are declared only on `<partners>.list` (or `.search`)
-and `<partners>.get`, the comment above each saying it returns personal data. A program, a referral, a conversion, a
-commission and a payout hold ids, states, amounts, currencies and times, the partner's id and the referred customer's id:
+one. A partner is a person: their name and email are declared only on `<partners>.list` (or `.search`) and
+`<partners>.get`, the comment above each saying it returns personal data; their phone, address and date of birth never.
+A program, a referral, a conversion, a commission and a payout hold ids, states, amounts, currencies and times, the
+partner's id and the referred customer's id:
 as an `ecommerce` order holds no buyer's name, email, phone or address, they hold none of the partner's or the
 customer's. In neither half, a partners read included, is a result key a payout or PayPal email, a tax id, bank details
-(a bank account, an IBAN, a routing, account or sort code number), a token or a secret; a page's token is no token.
+(a bank account, an IBAN, a routing, account or sort code number), a token, an API key or a secret, a sign-in address
+or a QR code's address; a page's token is no token.
 
 The table holds these for every entry whose first category is `marketing` and whose operations name a half's own noun
 (links, bitlinks or short links; programs, partners, affiliates, promoters, partnerships, referrals, conversions,
-commissions, rewards or payouts). Only in such an entry are a link tool's domains and workspaces, and a program's
-campaigns, groups and customers, read as that half's, so an audience entry's campaigns and customers keep their meaning.
-On a referral noun every operation is a read as `ecommerce` decides one; on a link noun the one write is a link create;
-each result key is read by its words, as `ecommerce` reads them, with the joined forms its rules name.
+commissions, rewards or payouts). Every operation of such an entry, whatever its noun, is a read as `ecommerce` decides
+one, sent by GET or HEAD, but a links entry's one link create, a POST on a path that names no link; and every one
+declares its result, with no part left unread, as in `ecommerce`. Only in such an entry are a link tool's domains and
+workspaces, and a program's campaigns, groups and customers, read as that half's, so an audience entry's campaigns and
+customers keep their meaning. Each result key is read by its words, as `ecommerce` reads them, with the joined forms
+its rules name: on a link noun no email or phone, and no name or contact below a creator, an owner or a user; on a
+referral noun, a partners read included, no name, place or contact below a customer, lead, visitor, referral,
+conversion or partnership.
 
 `finance` has three halves: a billing or payments product declares the billing half, an accounting or invoicing product
 the accounting half, a bank or a spend product the banking and spend half; one half unless its pages hold two. A
