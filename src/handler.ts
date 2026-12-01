@@ -50,7 +50,7 @@ const MAX_BODY_BYTES = 1024 * 1024;
 const START_BODY_BYTES = 2048;
 /** What no host, path segment or choice holds: a control character, six bytes in JSON, and a byte no UTF-8 holds, read as
  * U+FFFD, three. */
-const UNSENDABLE = /[\u0000-\u001f\u007f�]/u;
+const UNSENDABLE = /[\u0000-\u001f\u007f\ufffd]/u;
 const LOOPBACK = ['127.0.0.1', 'localhost', '[::1]'];
 /** How long a delivery's ids are kept once handled: a provider's retries end well within a week. */
 const WEEK_SECONDS = 7 * 24 * 60 * 60;
