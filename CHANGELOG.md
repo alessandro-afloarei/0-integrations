@@ -5,10 +5,12 @@
 Nothing here is released yet.
 
 - New: `walk(id, args, { from })` on a client reads a paged operation page by page: `{ records, skipped, next }`, where
-  `next` is plain JSON to store and hand back as `from`, to read on after that page in another run. It carries what a
-  list that stops at a count has read, so a resumed walk stops there too; a value the provider answers again is
-  `cursor_repeated` on the resumed walk's first page; a `from` no walk gave is `from_invalid`, and a next link in it
-  off the base `next_link_foreign`, before anything is sent. `paginate(load, from)` starts at a cursor a page named.
+  `next` is plain JSON to store and hand back as `from`, with the same operation and arguments, to read on after that
+  page in another run. It carries what a list that stops at a count has read, so a resumed walk stops there too, and a
+  next link in it never holds a query credential. A next value equal to the one the walk started from, or a page equal
+  to the one before it, is refused (`cursor_repeated`, `page_repeated`) before that page is handed out. A `from` that
+  is not what a walk of the same call wrote, or a next link the walk would no longer write, is `from_invalid` before
+  anything is sent: start again from null. `paginate(load, from)` starts at a cursor a page named.
   See [client](docs/modules/client.md#a-walk-that-resumes).
 - Breaking: `walk` is the client's own call: an app's own entry with an operation id whose first segment is `walk` is
   refused (by the types, and by `client()` as `operation_clash`). No catalogue entry has one.

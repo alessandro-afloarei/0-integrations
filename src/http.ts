@@ -44,6 +44,8 @@ export type HttpClient = {
   /** `request` for a file's bytes: a 2xx answers the platform `Response` as its `data`, its body unread; with `link`, the
    * 2xx is JSON naming the file's link there, fetched bare. */
   download(path: string, options?: CallOptions, link?: Path | true): Promise<ProviderResponse>;
+  /** The query parameters the credential travels in, which no URL keeps from a link (`callUrl`). */
+  readonly credentialQuery: readonly string[];
   /** This client with the app's values and headers read now, once, for every call it makes: a walk's pages. */
   once(): HttpClient;
   /** This client on a fixed URL in place of the base, whatever base the app gave: an operation's named base. */
@@ -462,6 +464,9 @@ function baseOf(entry: Entry, values: Values, appBase?: string): ReturnType<type
   return home;
 }
 
+/** The query parameters an entry's credential travels in. */
+const credentialQuery = (entry: Entry) => { const [auth] = entry.auth; return 'send' in auth && 'query' in auth.send ? Object.keys(auth.send.query) : []; };
+
 /** A call's URL as it is sent: its path after the base, on the base's origin and never run into its last segment, the
  * call's query set, a query credential's names left out, and on a signed entry one that can be signed (`signable`). The
  * one assembly of a dispatched call and of identify's URL at a connect's preflight: each refusal before anything is read. */
@@ -473,8 +478,7 @@ function callUrl(entry: Entry, { url: baseUrl, origin }: { url: string; origin: 
   if (path !== '' && !path.startsWith('/') && !path.startsWith('?')) throw new TypeError('url_path_relative');
   for (const [key, value] of Object.entries(query)) url.searchParams.set(key, value);
   // A next link may echo a query credential: `beforeRequest` never sees one.
-  const [auth] = entry.auth;
-  if ('send' in auth && 'query' in auth.send) for (const name of Object.keys(auth.send.query)) url.searchParams.delete(name);
+  for (const name of credentialQuery(entry)) url.searchParams.delete(name);
   if (signsEach(entry) && !signable(url)) throw new ProviderHttpError('request_failed', null);
   return url;
 }
@@ -879,8 +883,10 @@ export function createClient(entry: Entry, input: HttpOptions, beforeSave = fals
     const response = await request(path, options, app, named);
     return { data: responseJson(entry, response), headers: response.headers };
   };
+  const hidden = credentialQuery(entry);
   const view = (app?: ReturnType<typeof appSide>, named?: string): HttpClient => ({
     get baseUrl() { return (named === undefined ? based((app ?? appSide()).values) : homeOf(entry, named)).url; },
+    credentialQuery: hidden,
     request: (path, options) => request(path, options, app, named),
     download: (path, options, link) => request(path, options, app, named, true, link),
     answer: (path, options) => answer(path, options, app, named),

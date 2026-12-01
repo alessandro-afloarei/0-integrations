@@ -997,10 +997,13 @@ a shape's `send` writes: the walk sends it.
 A module keeps its own public cursor and builds its own requests, and reads its next cursor through its entry's shape,
 so its stop rules are the engine's. A module whose cursor is not a provider's cursor (a page number, a restart point,
 a query) keeps its own loop. The walker is built on `paginate`: the library has one paging loop and one
-repeated-cursor guard. It yields pages, each with the value that reads on after it (`{ page, read? }`: the next value,
-a next link whole, and on a `total` list the count read so far); an operation's method flattens them into records and
-the client's `walk` hands them out whole. A walk started from such a value treats it as seen and its first page as a
-later one, and checks it before anything is read or sent: its shape, and a next link by the rule a provider's meets.
+repeated-cursor guard. It yields pages, each with the value that reads on after it (`{ page, read?, seen?, call? }`:
+the next value, a next link whole without a query credential, on a `total` list the count read so far, on a
+page-number, offset or last-record list a digest of the page just read, and a digest of the operation and the request
+its arguments build); an operation's method flattens them into records and the client's `walk` hands them out whole. A
+walk started from such a value takes only what a walk of the same call writes (`from_invalid` otherwise, before
+anything is sent), treats its first page as a later one, and refuses a next value equal to the one it started from,
+or a page equal to the stored one, before that page is handed out.
 
 ### `webhook`
 

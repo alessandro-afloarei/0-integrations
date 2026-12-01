@@ -2,7 +2,7 @@ import type { AppKeyOption, Entry, Operation, Shape, TypeOf } from './catalogue.
 import { ProviderHttpError } from './errors.js';
 import { appKeyOf, callBase, callRequest, createClient, defaultFetch, type CallOptions, type HttpOptions, type ProviderResponse, type RequestOptions, signsEach } from './http.js';
 import { classify, emptyAnswers, responseJson } from './http-response.js';
-import { pages, walk, type Checkpoint } from './paging.js';
+import { digest, pages, walk, type Checkpoint } from './paging.js';
 import { parseAnswer, parseEntries } from './parse.js';
 import { argumentShape, bytesPlaced, clashing, fill, firstPagePlaced, headPlaced, isLiteral, isRead, jsonPlaced, linkPlaced, listOf, multipartPlaced, optionalRecords, pagedParam, pagedRecords, pagingPlaced, placed, placeholders, readPath, readValues, shapeAt } from './rules.js';
 
@@ -260,7 +260,11 @@ export function client<const E extends Entry>(entry: E, options: ClientOptions &
     const firstNames = Object.keys(op.params ?? {}).filter(name => op.params?.[name]?.firstPage);
     // Each page's records, a bad one skipped; with none, each page's whole answer; and the value that resumes after it.
     const walked = async function* (args: Given = {}, { signal, from }: { signal?: AbortSignal | undefined } & Resume = {}) {
-      for await (const { items, next } of pages(on, shape, ...operationRequest(id, op, args, signal, signed), op.noContent && entry, firstNames, from)) {
+      const [path, request] = operationRequest(id, op, args, undefined, signed);
+      // The call a stored value belongs to: the operation and the request its arguments build, each object's keys in order.
+      const call = digest(JSON.stringify([id, path, request], (_key, value: unknown) => (value !== null && typeof value === 'object' && !Array.isArray(value)
+        ? Object.fromEntries(Object.entries(value).sort(([a], [b]) => (a < b ? -1 : 1))) : value)));
+      for await (const { items, next } of pages(on, shape, path, { ...request, ...(signal ? { signal } : {}) }, op.noContent && entry, firstNames, from, call)) {
         const page: Walked<unknown> = { records: [], skipped: [], next };
         for (const answer of items) {
           if (item === undefined) { page.records.push(result === undefined ? answer : parseAnswer(schemaOf(result, xml), answer)); continue; }

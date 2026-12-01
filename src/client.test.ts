@@ -370,14 +370,16 @@ test('walk yields each page of an operation: its records, the ids skipped and th
   const { fake, api } = answering();
   const pages: unknown[] = [];
   for await (const page of api.walk('issues.list', { teamId: 'T', limit: 10 })) pages.push(page);
+  const call = expect.stringMatching(/^[\da-f]{16}$/u) as string;
   expect(pages).toStrictEqual([
-    { records: [{ id: 'i1', title: 'One' }], skipped: ['bad-1'], next: { page: 'c2' } },
-    { records: [{ id: 'i2', title: 'Two' }], skipped: [], next: { page: 'c3' } },
+    { records: [{ id: 'i1', title: 'One' }], skipped: ['bad-1'], next: { page: 'c2', call } },
+    { records: [{ id: 'i2', title: 'Two' }], skipped: [], next: { page: 'c3', call } },
     { records: [{ id: 'i3', title: 'Three' }], skipped: [null], next: null }]);
   // From the value stored after the first page, in a new client: the rest, from the very request the walk sent next.
   const { fake: later, api: again } = answering();
   const rest: unknown[] = [];
-  for await (const page of again.walk('issues.list', { teamId: 'T', limit: 10 }, { from: JSON.parse(JSON.stringify({ page: 'c2' })) as { page: string } })) rest.push(page);
+  const stored = JSON.parse(JSON.stringify((pages[0] as { next: unknown }).next)) as { page: string };
+  for await (const page of again.walk('issues.list', { teamId: 'T', limit: 10 }, { from: stored })) rest.push(page);
   expect(rest).toStrictEqual(pages.slice(1));
   expect(wire(later)).toEqual(wire(fake).slice(1));
   // The records method reads the same pages.
@@ -400,9 +402,69 @@ test('walk takes a wrong from as a refusal, before anything is read or sent', as
   for (const from of ['c2', { page: 'c2', extra: true }, { page: 'c2\nx' }]) {
     await expect(api.walk('issues.list', { teamId: 'T' }, { from: from as { page: string } }).next()).rejects.toEqual(new TypeError('from_invalid'));
   }
-  await expect(api.walk('feed', {}, { from: { page: 'https://elsewhere.test/v1/feed?page=2' } }).next())
-    .rejects.toMatchObject({ code: 'invalid_response', detail: 'next_link_foreign' });
+  await expect(api.walk('feed', {}, { from: { page: 'https://elsewhere.test/v1/feed?page=2' } }).next()).rejects.toEqual(new TypeError('from_invalid'));
   expect([fake.calls.length, token.mock.calls.length]).toEqual([0, 0]);
+});
+
+/** An entry whose key travels in the query, with a next-link list and a cursor list read by a JSON body. */
+const keyed = defineProvider({
+  id: 'keyed', name: 'Keyed', auth: [{ kind: 'key', send: { query: { api_key: '{token}' } } }], http: { baseUrl: BASE },
+  paging: { link: { kind: 'nextUrl', next: 'next' }, cursor: { kind: 'cursor', next: 'next', send: { body: 'page.after' } } },
+  operations: {
+    'items.list': { path: '/teams/{teamId}/items', paging: 'link', records: 'data',
+      params: { teamId: { in: 'path', type: 'string', required: true }, state: { in: 'query', type: 'string' } }, result: { data: [{ id: 'string' }], 'next?': 'string' } },
+    'items.archived': { path: '/teams/{teamId}/items', paging: 'link', records: 'data',
+      params: { teamId: { in: 'path', type: 'string', required: true }, state: { in: 'query', type: 'string' } }, result: { data: [{ id: 'string' }], 'next?': 'string' } },
+    'notes.search': { method: 'POST', kind: 'read', path: '/notes/search', paging: 'cursor', records: 'data',
+      params: { filter: { in: 'body', type: { team: 'string', 'state?': 'string' }, required: true } }, result: { data: [{ id: 'string' }], 'next?': 'string' } },
+    'notes.find': { method: 'POST', kind: 'read', path: '/notes/search', paging: 'cursor', records: 'data',
+      params: { filter: { in: 'body', type: { team: 'string', 'state?': 'string' }, required: true } }, result: { data: [{ id: 'string' }], 'next?': 'string' } },
+  },
+});
+type KeyedId = 'items.list' | 'items.archived' | 'notes.search' | 'notes.find';
+/** A client of `keyed` whose provider answers two pages, each next link echoing the key, and the value stored after a
+ * walk of `id` with `args` read one page. */
+async function keyedWalk(id: KeyedId, args: Record<string, unknown>) {
+  const fake = fakeFetch([{ url: /https:/, respond: async request => {
+    const second = new URL(request.url).searchParams.get('page') === '2' || (await request.clone().text()).includes('c2');
+    return Response.json(second ? { data: [{ id: 'b' }] } : { data: [{ id: 'a' }], next: id.startsWith('items') ? `${request.url.split('?')[0] ?? ''}?page=2&api_key=SECRET` : 'c2' });
+  } }]);
+  const token = vi.fn(() => Promise.resolve('SECRET'));
+  const api = client(keyed, { token, fetch: fake.fetch });
+  const walk = (key: KeyedId, given: Record<string, unknown>, from: unknown = null) => api.walk(key, given as never, { from: from as null });
+  for await (const page of walk(id, args)) return { fake, token, walk, stored: JSON.parse(JSON.stringify(page.next)) as unknown };
+  throw new Error('no page');
+}
+
+test.each([
+  ['a next-link list', 'items.list', 'items.archived', { teamId: 'A', state: 'open' }, { teamId: 'B', state: 'open' }, { teamId: 'A' }, { state: 'open', teamId: 'A' }],
+  ['a cursor list', 'notes.search', 'notes.find', { filter: { team: 'A', state: 'open' } }, { filter: { team: 'A', state: 'closed' } }, { filter: { team: 'A' } },
+    { filter: { state: 'open', team: 'A' } }],
+] as const)('%s: a stored value belongs to the operation and arguments that read it; another is from_invalid, sending nothing', async (_name, id, other, args, changed, fewer, reordered) => {
+  const { fake, token, walk, stored } = await keyedWalk(id, args);
+  const before = [fake.calls.length, token.mock.calls.length];
+  for (const [key, given] of [[id, changed], [id, fewer], [other, args]] as const) {
+    await expect(walk(key, given, stored).next()).rejects.toEqual(new TypeError('from_invalid'));
+  }
+  expect([fake.calls.length, token.mock.calls.length]).toEqual(before);
+  // The same call, its keys in another order (as a database may hand them back), reads on from page two.
+  const rest: unknown[] = [];
+  for await (const page of walk(id, reordered, stored)) rest.push(page);
+  expect(rest).toStrictEqual([{ records: [{ id: 'b' }], skipped: [], next: null }]);
+});
+
+test('a next link that echoes a query credential is stored without it, and a walk read on from it sends the key once', async () => {
+  const { fake, walk, stored } = await keyedWalk('items.list', { teamId: 'A' });
+  expect(JSON.stringify(stored)).not.toContain('SECRET');
+  expect(stored).toMatchObject({ page: `${BASE}/teams/A/items?page=2` });
+  const rest: unknown[] = [];
+  for await (const page of walk('items.list', { teamId: 'A' }, stored)) rest.push(page);
+  expect(rest).toStrictEqual([{ records: [{ id: 'b' }], skipped: [], next: null }]);
+  const sent = fake.calls.at(-1)?.url ?? '';
+  expect([sent.split('SECRET').length - 1, new URL(sent).searchParams.getAll('api_key')]).toEqual([1, ['SECRET']]);
+  // A stored link that holds a key is none a walk writes.
+  await expect(walk('items.list', { teamId: 'A' }, { ...stored as object, page: `${BASE}/teams/A/items?page=2&api_key=evil` }).next())
+    .rejects.toEqual(new TypeError('from_invalid'));
 });
 
 test('a paged operation without records yields each page whole, shaped by its result; a bad page fails', async () => {

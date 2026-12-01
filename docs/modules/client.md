@@ -287,9 +287,10 @@ for await (const issue of client(tasks, { token }).issues.list({ teamId }, { onS
 `walk(id, args, { from })` reads a paged operation one page at a time, and can start after any page it read before, in
 this process or another. Each page is `{ records, skipped, next }`: the page's records, as the operation's own method
 yields them and typed the same; the ids of the records it skipped; and `next`, the value that reads on after the page
-(null after the last). `next` is plain JSON for the app to store as it is and never read: `{ page, read? }`, the next
-page's value (a next link whole) and, on a list that stops at a count its answers name (`total`), the pages or entries
-read so far, so a resumed walk still stops at that count. `from` null, or left out, starts at the first page.
+(null after the last). `next` is plain JSON for the app to store as it is and never read: the next page's value (a
+next link whole, without a query credential), on a list that stops at a count its answers name (`total`) the pages or
+entries read so far, so a resumed walk still stops there, a digest of the page just read, and a digest of the call.
+`from` null, or left out, starts at the first page.
 
 Store each page's records and its `next` together, after the page is handled, in one write: a walk that stops anywhere
 (a crash, a deadline, a deploy) then reads a page again and never skips one. Delivery is at least once.
@@ -302,11 +303,14 @@ for await (const { records, next } of api.walk('issues.list', { teamId }, { from
 }
 ```
 
-A resumed page is a later page, sent as the walk would have sent it: a `firstPage` parameter stays off it. A value the
-provider answers again, the one the walk started from included, is `invalid_response` (`cursor_repeated`), so a cursor
-that never moves fails on the first page of every run instead of running forever. A `from` that no walk gave is refused
-before anything is read or sent: one that is no object of `page` and `read` alone, a `page` that is no string or null
-or holds a control character, a page-number or offset `page` that is no whole number, or a `read` that is no whole
-number is `TypeError('from_invalid')`, and a next link off the base (another origin, scheme or host, or a path outside
-the base and its `pathPrefix`) is `next_link_foreign`, as a provider's own link is. An id that names no paged operation
-is `TypeError('operation_unpaged: <id>')` when `walk` is called.
+A resumed page is a later page, sent as the walk would have sent it: a `firstPage` parameter stays off it. A `next`
+belongs to the operation and the arguments that read it, compared as the request they build, in any key order. A next
+value equal to the one the walk started from is `invalid_response` (`cursor_repeated`), and on a page-number, offset or
+last-record list a page with the same records as the page before, the one the stored value was written after included,
+is `page_repeated`: each before the page is handed out, so a job that reads one page a run fails instead of storing
+the same value forever. A value named earlier in the same run is `cursor_repeated` when the next page is asked for.
+
+A `from` that is not exactly what a walk of this operation with these arguments wrote is `TypeError('from_invalid')`,
+before anything is sent or a token read: another call's value, another shape's, an edited one, or a next link the walk
+would no longer write (the base moved since, or the link leaves it). `from_invalid` means start again from null. An id
+that names no paged operation is `TypeError('operation_unpaged: <id>')` when `walk` is called.
