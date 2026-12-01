@@ -27,6 +27,7 @@ import { zendesk } from './catalogue/zendesk.js';
 import { zoom } from './catalogue/zoom.js';
 import { client, type Client } from './client.js';
 import { finishConnect, startConnect } from './connect.js';
+import { ProviderHttpError } from './errors.js';
 import { accessToken, lockFrom, type Keys, type WithLock } from './credentials.js';
 import { integrations, type Integrations, type Owner } from './handler.js';
 import { fakeHubSpot, type HubSpotFakeData } from './hubspot/fake.js';
@@ -135,9 +136,30 @@ async function clientWalk(token: string, teamId: string, stored: () => Promise<{
   }
 }
 
-/** What the sync examples' app keeps: each connection's issues, and the value its sync resumes from, in one write. */
-type IssuesDb = { issuesNext(connectionId: string): Promise<Checkpoint | null>; saveIssues(connectionId: string, records: unknown[], next: Checkpoint | null): Promise<void>;
-  connections(entryId: string): Promise<{ id: string; owner: Owner; teamId: string; issuesNext: Checkpoint | null }[]> };
+// docs/modules/sync.md › The one rule: the store the examples write through.
+type Page = { records: unknown[]; from: Checkpoint | null; next: Checkpoint | null };
+
+// linear_syncs (connection_id text primary key, issues_next jsonb not null default 'null'), a row made with the connection.
+const issuesDb = (query: Query) => ({
+  async issuesNext(connectionId: string) {
+    const [row] = await query('select issues_next::text as next from linear_syncs where connection_id = $1', [connectionId]);
+    return JSON.parse(typeof row?.next === 'string' ? row.next : 'null') as Checkpoint | null;
+  },
+  async saveIssues(connectionId: string, { records, from, next }: Page) {
+    const moved = await query(`with moved as (update linear_syncs set issues_next = $3::text::jsonb
+        where connection_id = $1 and issues_next = $2::text::jsonb returning connection_id),
+      kept as (insert into issues (connection_id, id, data)
+        select $1, issue->>'id', issue from moved, jsonb_array_elements($4::text::jsonb) issue
+        on conflict (connection_id, id) do update set data = excluded.data)
+      select connection_id from moved`, [connectionId, JSON.stringify(from), JSON.stringify(next), JSON.stringify(records)]);
+    if (moved.length === 0) throw new Error('sync_overtaken'); // another run moved the value on: this one stops
+  },
+  async resetIssues(connectionId: string) { // the next run reads from the start
+    await query(`update linear_syncs set issues_next = 'null' where connection_id = $1`, [connectionId]);
+  },
+});
+/** The examples' store, and the connections a cron script reads. */
+type IssuesDb = ReturnType<typeof issuesDb> & { connections(entryId: string): Promise<{ id: string; owner: Owner; teamId: string }[]> };
 type SyncJob = { connectionId: string; owner: Owner; teamId: string };
 
 // docs/modules/sync.md, its first example, on a connection's client.
@@ -146,58 +168,78 @@ async function syncFirst(api: Client<typeof linear>, db: IssuesDb, keys: Keys, c
     client: api,                       // from the handler's open(entry, connectionId, owner), or client(entry, …)
     operation: 'issues.list',          // a paged operation of the entry
     args: { teamId },                  // its arguments, the same on every run
-    from: await db.issuesNext(connectionId), // what onPage saved last; null on the first run
+    from: await db.issuesNext(connectionId), // read from your row as the run starts; null on the first run
     lock: lockFrom(keys),              // the keys the handler already uses
     key: `${connectionId}:issues.list`, // your name for this sync
     until: Date.now() + 4 * 60_000,    // no page starts after it
-    onPage: ({ records, next }) => db.saveIssues(connectionId, records, next), // one write
+    onPage: page => db.saveIssues(connectionId, page), // one write, only while your row still holds page.from
   });
   return run;
 }
 
 // docs/modules/sync.md › Three runners: a cron script.
-async function syncCron(app: Integrations, db: IssuesDb, keys: Keys) {
+async function syncCron(app: Integrations, db: IssuesDb, keys: Keys, log: (connectionId: string, error: unknown) => void) {
   const lock = lockFrom(keys);
   for (const row of await db.connections('linear')) {
-    const api = await app.open(linear, row.id, row.owner);
-    if (!api) continue;
-    let from = row.issuesNext, done = false;
-    while (!done) {
-      const run = await sync({ client: api, operation: 'issues.list', args: { teamId: row.teamId }, from, lock,
-        key: `${row.id}:issues.list`, until: Date.now() + 10 * 60_000,
-        onPage: ({ records, next }) => db.saveIssues(row.id, records, next) });
-      if (run === 'busy') break; // another run has it
-      ({ next: from, done } = run);
+    try {
+      const api = await app.open(linear, row.id, row.owner);
+      if (!api) continue;
+      for (;;) {
+        const run = await sync({ client: api, operation: 'issues.list', args: { teamId: row.teamId },
+          from: await db.issuesNext(row.id), lock, key: `${row.id}:issues.list`, until: Date.now() + 10 * 60_000,
+          onPage: page => db.saveIssues(row.id, page) });
+        if (run === 'busy' || run.done) break; // 'busy': another run has it
+      }
+    } catch (error) {
+      if (error instanceof TypeError && error.message === 'from_invalid') await db.resetIssues(row.id);
+      else log(row.id, error); // a rate limit or an outage: this connection waits for the next night
     }
   }
 }
 
 // docs/modules/sync.md › Three runners: a queue worker.
-function syncWorker(app: Integrations, db: IssuesDb, lock: WithLock,
-  queue: { process(name: string, handle: (job: { data: SyncJob }) => Promise<void>): void; add(name: string, data: SyncJob): Promise<unknown> }) {
+function syncWorker(app: Integrations, db: IssuesDb, keys: Keys, queue: { process(name: string, handle: (job: { data: SyncJob }) => Promise<void>): void;
+  add(name: string, data: SyncJob, options?: { delay: number }): Promise<unknown> }) {
+  const lock = lockFrom(keys);
   queue.process('sync', async job => {
     const { connectionId, owner, teamId } = job.data;
     const api = await app.open(linear, connectionId, owner);
     if (!api) return;
-    const run = await sync({ client: api, operation: 'issues.list', args: { teamId }, from: await db.issuesNext(connectionId),
-      lock, key: `${connectionId}:issues.list`, until: Date.now() + 4 * 60_000,
-      onPage: ({ records, next }) => db.saveIssues(connectionId, records, next) });
-    if (run !== 'busy' && !run.done) await queue.add('sync', job.data); // a new job reads on
-    // A thrown rate_limited fails the job: run it again after error.retryAfterMs.
+    try {
+      const run = await sync({ client: api, operation: 'issues.list', args: { teamId },
+        from: await db.issuesNext(connectionId), lock, key: `${connectionId}:issues.list`, until: Date.now() + 4 * 60_000,
+        onPage: page => db.saveIssues(connectionId, page) });
+      if (run === 'busy') await queue.add('sync', job.data, { delay: 60_000 }); // another run has it: look again later
+      else if (!run.done) await queue.add('sync', job.data); // a new job reads on
+    } catch (error) {
+      if (error instanceof TypeError && error.message === 'from_invalid') await db.resetIssues(connectionId);
+      else if (error instanceof ProviderHttpError && error.retryAfterMs !== null) await queue.add('sync', job.data, { delay: error.retryAfterMs });
+      else throw error; // the queue's own retries
+    }
   });
 }
 
 // docs/modules/sync.md › Three runners: a serverless function with a time limit.
-function syncServerless(app: Integrations, db: IssuesDb, lock: WithLock, ownerOf: (connectionId: string) => Promise<Owner>,
-  callSelf: (job: { connectionId: string; teamId: string }) => Promise<void>) {
+function syncServerless(app: Integrations, db: IssuesDb, keys: Keys, secret: string, ownerOf: (connectionId: string) => Promise<Owner>,
+  callSelf: (job: { connectionId: string; teamId: string }, delayMs?: number) => Promise<void>) {
+  const lock = lockFrom(keys);
   async function POST(request: Request) {
+    const started = Date.now();
+    if (request.headers.get('authorization') !== `Bearer ${secret}`) return new Response(null, { status: 401 });
     const { connectionId, teamId } = await request.json() as { connectionId: string; teamId: string };
     const api = await app.open(linear, connectionId, await ownerOf(connectionId));
     if (!api) return new Response(null, { status: 404 });
-    const run = await sync({ client: api, operation: 'issues.list', args: { teamId }, from: await db.issuesNext(connectionId),
-      lock, key: `${connectionId}:issues.list`, until: Date.now() + 120_000, // a 300 s limit, less 3 minutes
-      onPage: ({ records, next }) => db.saveIssues(connectionId, records, next) });
-    if (run !== 'busy' && !run.done) await callSelf({ connectionId, teamId });
+    try {
+      const run = await sync({ client: api, operation: 'issues.list', args: { teamId },
+        from: await db.issuesNext(connectionId), lock, key: `${connectionId}:issues.list`,
+        until: started + 300_000 - 240_000, // a 300 s limit
+        onPage: page => db.saveIssues(connectionId, page) });
+      if (run !== 'busy' && !run.done) await callSelf({ connectionId, teamId }); // 'busy': the run holding it goes on
+    } catch (error) {
+      if (error instanceof TypeError && error.message === 'from_invalid') await db.resetIssues(connectionId);
+      else if (error instanceof ProviderHttpError && error.retryAfterMs !== null) await callSelf({ connectionId, teamId }, error.retryAfterMs);
+      else throw error;
+    }
     return new Response(null, { status: 204 });
   }
   return POST;
@@ -484,7 +526,7 @@ function screenWords() {
 }
 
 test('every docs example compiles', () => {
-  expect([readmeConnectKey, handlerQuickstart, readmeCall, catalogueEntry, clientOAuthToken, clientOwnEntry, clientWalk, syncFirst, syncCron, syncWorker, syncServerless, connectKeyForm,
+  expect([readmeConnectKey, handlerQuickstart, readmeCall, catalogueEntry, clientOAuthToken, clientOwnEntry, clientWalk, issuesDb, syncFirst, syncCron, syncWorker, syncServerless, connectKeyForm,
     connectTwoSignIns, connectOwnServer, connectOtherScopes, hubspotFakeConnect, designClient, clientGuarded, postgresClients, redisClients, oauthTokenSource, oauthWrapper, connectToken, webhooksReceive,
     webhooksReceiveCalls, webhooksDeclared, webhooksFakeDelivery, testingDerivedFake, testingDerivedOperation,
     testingDerivedToken, testingDerivedOAuth, screenNoFramework, screenWords].every(example => typeof example === 'function')).toBe(true);

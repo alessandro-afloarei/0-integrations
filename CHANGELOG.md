@@ -17,11 +17,13 @@ Nothing here is released yet.
   Connections stay on Postgres. See [redis](docs/modules/redis.md).
 - New: `0-integrations/sync`. `sync({ client, operation, args, from, lock, key, until, onPage })` reads a paged
   operation inside the app's own job (a cron script, a queue worker, a serverless function): from the value the app
-  stored, each page handed to `onPage` with its `next`, the next page asked for only once `onPage` returned, and no
-  page started after `until`. It answers `{ next, done }`, or `'busy'` while another run holds `key`'s lease, which
-  it takes through `lockFrom(keys)` for the time left to `until` and four minutes more; a request still going three
-  minutes after `until` is aborted. It saves nothing: the app writes a page's records and its `next` in one write.
-  `Checkpoint` is the stored value's type. See [sync](docs/modules/sync.md).
+  stored, each page handed to `onPage` with its `next` and the `from` it was read from, the next page asked for only
+  once `onPage` returned, and no page started after `until` (counted on a clock that never goes back). It answers
+  `{ next, done }`, or `'busy'` while another run holds `key`'s lease, which it takes through `lockFrom(keys)` for the
+  time left to `until` and four minutes of slack. Requests are sent as a plain walk sends them, retries included. It
+  saves nothing: the app writes a page's records and its `next` in one write that succeeds only while the stored value
+  is still the page's `from`, so a run that lost a race stops. `Checkpoint` is the stored value's type. See
+  [sync](docs/modules/sync.md).
 - New: `walk(id, args, { from })` on a client reads a paged operation page by page: `{ records, skipped, next }`, where
   `next` is plain JSON to store and hand back as `from`, with the same operation and arguments, to read on after that
   page in another run. It carries what a list that stops at a count has read, so a resumed walk stops there too, and a

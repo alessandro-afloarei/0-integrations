@@ -303,7 +303,8 @@ for await (const { records, next } of api.walk('issues.list', { teamId }, { from
 }
 ```
 
-Inside a job, [`sync`](sync.md) runs this loop for you: the deadline, and a lease so two runs never read one list at once.
+Inside a job, [`sync`](sync.md) runs this loop for you, with the deadline and a lease that keeps a second run of one
+list from starting in the ordinary case.
 
 A resumed page is a later page, sent as the walk would have sent it: a `firstPage` parameter stays off it. A `next`
 belongs to the entry, the operation as the entry declares it (its id, everything its object says, and the paging shape
