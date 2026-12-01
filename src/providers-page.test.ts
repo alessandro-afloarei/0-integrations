@@ -55,7 +55,7 @@ test('a key entry and an OAuth entry with a webhook render to these rows, sorted
     .toBe(`# Providers
 
 Generated from \`src/catalogue/\` by \`pnpm providers\`: do not edit. 2 providers: 1 declared, 1 recorded;
-3 typed operations, `(since)` on one that [reads only what changed](modules/client.md#a-list-that-reads-only-what-changed); webhooks: hmac 1. What waits is in the [waiting list](waiting-list.md).
+3 typed operations, \`(since)\` on one that [reads only what changed](modules/client.md#a-list-that-reads-only-what-changed); webhooks: hmac 1. What waits is in the [waiting list](waiting-list.md).
 
 | Provider | Categories | Sign-in | Operations | Webhook | Tier |
 |---|---|---|---|---|---|
