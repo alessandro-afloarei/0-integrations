@@ -54,9 +54,9 @@ Nothing here is released yet.
   name the other host it fills in that field's `hosts`.
 - Breaking: a Clover, commercetools or Cronofy connection kept before its regions came (none of the three is released
   yet) has no `apiHost`, and no default is applied at a call: without it a call, a refresh or a token request is
-  `template_missing` and sends nothing (a blank or `null` one is `base_host_refused`). An app sets `apiHost` on each kept connection to the host it used, its field's
-  default: `api.clover.com` for Clover, `api.us-central1.gcp.commercetools.com` for commercetools, `api.cronofy.com` for
-  Cronofy.
+  `template_missing` and sends nothing (a blank or `null` one is `base_host_refused`). An app sets `apiHost` on each
+  kept connection to the host it used, its field's default: `api.clover.com` for Clover,
+  `api.us-central1.gcp.commercetools.com` for commercetools, `api.cronofy.com` for Cronofy.
 - New: a typed host under the provider's own domain may stand beside a fixed sign-in host or API host, or beside
   another host the same value fills, when the one typed value fills every typed host and no token a host that is not
   typed issues, at the token URL or at the refresh URL, reaches a typed one. Kustomer's OAuth 2 connects as its own
