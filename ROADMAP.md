@@ -9,7 +9,7 @@ afternoon, not a week. For each service it covers, the library provides:
 - authenticated reads and writes;
 - incoming webhooks.
 
-**Today** (0.13.0, with Stage B not yet released) the library is the core (`catalogue`, `connect`, `client`, `oauth`,
+**Today** (0.14.0, on npm) the library is the core (`catalogue`, `connect`, `client`, `oauth`,
 `credentials`, `vault`, `webhooks`, `paginate`, `testing`, and [`sync`](docs/modules/sync.md), which reads a list in an app's own job on a walk that resumes, and reads only what changed where an entry declares how its provider says so), the [handler](docs/modules/handler.md) an app mounts once
 for sign-in, webhooks and connections, its store and keys on [Postgres](docs/modules/postgres.md) and its keys on [Redis](docs/modules/redis.md) too, the entries listed in [`docs/providers.md`](docs/providers.md), which one engine
 runs, and a module with a fake for 17 of those providers. Any entry gets a fake derived from it, an end-to-end sweep
@@ -92,12 +92,12 @@ Each phase ends with a release. Breaking changes are listed in the changelog wit
 | # | Phase | Done when |
 |---|---|---|
 | 0 | Open-source readiness | Apache 2.0 license, contributor docs, security policy and issue templates; the repository public |
-| 1 | Entry format and generic engine | Stage A, done in 0.13.0: the entry format, its table test, `catalogue.json`, tiers, generic identify and revoke, the paging walker, declared operations with an inferred typed client, and the 17 providers moved onto entries. Stage B, done: keys in the query string, field choices, templated base URLs and a guarded `fetch`; JSON token bodies, a second base, a separate refresh URL; client-credentials and session logins; more webhook schemes and challenge handshakes; 5xx and network retries on reads; a fake derived from an entry, the recorder for an entry with no module, and a scaffolder; 28 entries. Next: the release of Stage B |
+| 1 | Entry format and generic engine | Stage A, done: the entry format, its table test, `catalogue.json`, tiers, generic identify and revoke, the paging walker, declared operations with an inferred typed client, and the 17 providers moved onto entries. Stage B, done: keys in the query string, field choices, templated base URLs and a guarded `fetch`; JSON token bodies, a second base, a separate refresh URL; client-credentials and session logins; more webhook schemes and challenge handshakes; 5xx and network retries on reads; a fake derived from an entry, the recorder for an entry with no module, and a scaffolder; 28 entries. Both released in 0.14.0 |
 | 2 | Breadth | 300 or more entries, added in category batches with their main operations, 100 or more at `recorded` or above |
 | 3 | Adapters | The handler, the Postgres adapter and the Redis adapter, done, as subpaths of the one package |
 | 4 | Connect screen | The connect screen, drawn from the handler's providers list: its framework-free core (`screen`) and the unstyled React layer (`react`), with interaction tests of its forms, focus and keys, done |
 | 5 | Sync helper and deep modules | The resumable walk and the `sync` function, done; a declared "changed since" parameter (`since`, a pass bounded by the provider's clock as the last one started, on lists the engine pages with a cursor or the last record), done in the engine and declared on one list, more entry by entry, each on its provider's page; deep modules up to 20 to 30 |
-| 6 | First public release | A page per provider, generated from its entry, done (a docs site from the entries is a possible later step); the npm release and the announcement |
+| 6 | First public release | A page per provider, generated from its entry, done (a docs site from the entries is a possible later step); the npm release, done in 0.14.0; the announcement |
 
 After the first release, the catalogue keeps growing toward 1,000 entries or more, deep modules are added where users
 ask for them, and the nightly verified tier widens.
