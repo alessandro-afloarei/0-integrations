@@ -124,8 +124,9 @@ an OAuth connection, `token` is a function that renews the token: [client](docs/
 
 Every provider's entry is a file in [`src/catalogue/`](src/catalogue), published at `0-integrations/catalogue/<id>`.
 [`docs/providers.md`](docs/providers.md) lists them all, with their categories, sign-ins, operations, webhooks and
-tiers; it is generated from the entries, so an entry needs no line here. The build writes them too, each with its tier,
-to `0-integrations/catalogue.json`, the list for code to read. What providers need that the engine cannot say yet is on
+tiers, and links each provider to a page of its own, under [`docs/providers/`](docs/providers): its sign-ins, operations
+and webhook. Both are generated from the entries, so an entry needs no line here. The build writes the entries too, each
+with its tier, to `0-integrations/catalogue.json`, the list for code to read. What providers need that the engine cannot say yet is on
 the [waiting list](docs/waiting-list.md). The providers below also have a module and a fake at `<id>/fake`.
 
 | Module | Auth | Reads | Writes | Webhooks |

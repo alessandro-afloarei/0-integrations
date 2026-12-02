@@ -5,7 +5,7 @@ import { accessToken, lockFrom, readSecret, type Keys } from './credentials.js';
 import { ProviderHttpError, SecretUnavailable } from './errors.js';
 import { readCappedBody } from './http-response.js';
 import { refreshGrant, revokeGrant, tokenSource, type Grant, type OAuthClient } from './oauth.js';
-import { appPlaced, plainFields, plainValue } from './rules.js';
+import { appPlaced, personFields, plainFields, plainValue } from './rules.js';
 import { createVault, type Connection, type ConnectionStore, type KeySource, type Sealed } from './vault.js';
 import { challengeAnswer, deliveryId, eventIds, verifyWebhook, type WebhookRequest } from './webhooks.js';
 
@@ -130,11 +130,8 @@ export function integrations(config: IntegrationsConfig): Integrations {
   const byId = new Map<string, Entry>();
   /** The values the app's config pins for an OAuth 2 entry: the person never sends these. */
   const pinned = (id: string) => oauth[id]?.values ?? {};
-  /** The fields a person fills: a key or token entry's; an OAuth 2 entry's plain fields its config does not pin and that
-   * are not the app's own (`app`), and none where its host is typed whole (`http.host: '*'`), since the code and the
-   * client secret go to that host. */
-  const personFields = (entry: Entry) => entry.auth[0].kind !== 'oauth2' ? entry.fields ?? []
-    : entry.http.host === '*' ? [] : plainFields(entry).filter(field => !field.app && !Object.hasOwn(pinned(entry.id), field.name));
+  /** The fields a person fills, by `personFields`' rule under this config's pins. */
+  const fieldsOf = (entry: Entry) => personFields(entry, pinned(entry.id));
   for (const entry of entries) {
     if (byId.has(entry.id)) throw new TypeError(`entry_duplicate: ${entry.id}`);
     if (entry.auth[0].kind === 'oauth2' && !Object.hasOwn(oauth, entry.id)) throw new TypeError(`oauth_client_missing: ${entry.id}`);
@@ -200,7 +197,7 @@ export function integrations(config: IntegrationsConfig): Integrations {
     if (raw.byteLength > 0 && !formType) return answer(415, { error: 'form_required' });
     const form = [...new URLSearchParams(new TextDecoder().decode(raw))];
     const names = form.map(([name]) => name);
-    if (names.some(name => !personFields(entry).some(field => field.name === name))) return landing(entry, 'error', 'value_undeclared');
+    if (names.some(name => !fieldsOf(entry).some(field => field.name === name))) return landing(entry, 'error', 'value_undeclared');
     // Each name is a listed field by now: the first given twice or holding what no value may hold is named.
     const [invalid] = form.find(([name, value], at) => names.indexOf(name) !== at || UNSENDABLE.test(value)) ?? [];
     if (invalid !== undefined) return landing(entry, 'error', 'connect_field_invalid', {}, invalid);
@@ -212,7 +209,7 @@ export function integrations(config: IntegrationsConfig): Integrations {
     } catch (error) {
       const code = refusalOf(error);
       if (code === undefined) throw error;
-      return landing(entry, 'error', code, {}, refusedField(personFields(entry), error));
+      return landing(entry, 'error', code, {}, refusedField(fieldsOf(entry), error));
     }
     const sealed = await vault.seal(owner.tenantId, `connect:${state}`,
       { provider: entry.id, ownerId: owner.ownerId, codeVerifier: begun.codeVerifier, values: begun.values } satisfies Pending);
@@ -391,7 +388,7 @@ export function integrations(config: IntegrationsConfig): Integrations {
     if (!owner) return answer(401, { error: 'unauthenticated' });
     if (route === 'providers') {
       return answer(200, [...byId.values()].map((listed): ListedProvider => ({ id: listed.id, name: listed.name, categories: listed.categories ?? [],
-        kind: listed.auth[0].kind, fields: personFields(listed), help: listed.auth[0].help })));
+        kind: listed.auth[0].kind, fields: fieldsOf(listed), help: listed.auth[0].help })));
     }
     if (route === 'connect') return entry ? connect(request, owner, entry) : answer(404, { error: 'provider_unknown' });
     if (route === 'disconnect') return await disconnect(id ?? '', owner) ? answer(204) : answer(404, { error: 'connection_unknown' });

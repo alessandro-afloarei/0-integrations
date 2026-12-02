@@ -1,0 +1,105 @@
+# Everhour
+
+Generated from [`src/catalogue/everhour.ts`](../../src/catalogue/everhour.ts) by `pnpm providers`: do not edit. Every provider: [providers](../providers.md).
+
+- Docs: <https://developers.everhour.com/oauth-reference.md>
+- Id: `everhour`, imported from `0-integrations/catalogue/everhour`
+- Categories: hr
+- Tier: declared, the entry passes the schema and the lints ([tiers](../../ROADMAP.md#tiers))
+- Base URL: `https://api.everhour.com`
+- Connect: [the handler](../modules/handler.md#the-config): `entries` takes it; `oauth.everhour` holds the app's OAuth client and the `values` it pins.
+- Call: [the client](../modules/client.md#operations): each operation below is a method of the client, `api`; a paged one is read with `for await`.
+
+## Sign-in
+
+### OAuth 2
+
+The person consents at `https://api.everhour.com/oauth/authorize`; the code is exchanged at `https://api.everhour.com/oauth/token`; the access token is sent on every call as a Bearer token in `authorization`.
+
+Before consenting, the person reads: “It acts as you, bound by your Everhour role, and can read what you can there, members' hourly costs (with the costs permission) and projects' billing rates included.”
+
+- Redirect URI to register: the handler's `baseUrl` followed by `/callback/everhour`.
+- Scopes asked: none.
+- Refresh: a grant with a refresh token is refreshed at `https://api.everhour.com/oauth/token`.
+- Revoke: none declared.
+
+### Key
+
+Offered in place of the first sign-in by `signInWith(everhour, 'key')` in `entries`.
+
+The person enters a key, sent on every call in the `x-api-key` header: nothing to refresh or revoke.
+
+| Field | Title | Entered by | Default | Choices | Help |
+|---|---|---|---|---|---|
+| `apiKey` | API key | the person, secret |  |  | For your own Everhour account: the API key at the bottom of your profile page. An app that acts for other people connects with the OAuth sign-in. The key acts as you, with your role. |
+
+## Operations
+
+A key ending in `?` is optional: when the provider leaves it out or sends null, the result has no such key.
+
+### `api.users.list(…)`
+
+`GET /team/users` · [docs](<https://developers.everhour.com/api-reference/users/get-all-users>)
+
+| Parameter | In | Type | Required | Description |
+|---|---|---|---|---|
+| `query` | query | a string | no | A name or an email. |
+| `limit` | query | an integer | no | Items per page. |
+
+Returns a list, each an object with `id` (a number), `name` (a string), `email` (a string), `role` (a string), `status` (a string), `type` (a string), `createdAt` (a string).
+
+### `api.projects.list(…)`
+
+`GET /projects` · [docs](<https://developers.everhour.com/api-reference/projects/get-all-projects>)
+
+| Parameter | In | Type | Required | Description |
+|---|---|---|---|---|
+| `query` | query | a string | no | A name. |
+| `limit` | query | an integer | no | Items per page. |
+
+Yields each record: an object with `id` (a string), `name` (a string), `client?` (a number), `type?` (a string), `workspaceName?` (a string).
+
+Paged (`page`), read with `for await`.
+
+### `api.clients.list(…)`
+
+`GET /clients` · [docs](<https://developers.everhour.com/api-reference/clients/get-all-clients>)
+
+| Parameter | In | Type | Required | Description |
+|---|---|---|---|---|
+| `query` | query | a string | no | A name. |
+
+Returns a list, each an object with `id` (a number), `name` (a string).
+
+### `api.timeRecords.list(…)`
+
+`GET /team/time` · [docs](<https://developers.everhour.com/api-reference/time-records/get-all-time-records>)
+
+| Parameter | In | Type | Required | Description |
+|---|---|---|---|---|
+| `from` | query | a string | no | The first date; only the current day when from and to are left out. |
+| `to` | query | a string | no | The last date. |
+| `limit` | query | an integer | no | Items per page, at most 50000. |
+
+Yields each record: an object with `id` (a number), `time` (a number), `user` (a number), `date` (a string), `task?` (an object with `id` (a string), `name` (a string)), `comment?` (a string), `isLocked?` (a boolean), `createdAt?` (a string).
+
+Paged (`page`), read with `for await`.
+
+### `api.assignments.list(…)`
+
+`GET /resource-planner/assignments` · [docs](<https://developers.everhour.com/api-reference/schedule/get-all-assignments>)
+
+| Parameter | In | Type | Required | Description |
+|---|---|---|---|---|
+| `type` | query | a string, one of `time-off`, `assignment` | no | time-off lists time off. |
+| `from` | query | a string | no |  |
+| `to` | query | a string | no |  |
+| `project` | query | a string | no | A project id. |
+
+Returns a list, each an object with `id` (a number), `user?` (a number), `project?` (a string), `type?` (a string), `startDate?` (a string), `endDate?` (a string), `time?` (a number), `days?` (a number).
+
+### `api.timeOffTypes.list(…)`
+
+`GET /resource-planner/time-off-types` · [docs](<https://developers.everhour.com/api-reference/time-off/get-time-off-types>)
+
+Returns a list, each an object with `id` (a number), `name?` (a string), `color?` (a string).
