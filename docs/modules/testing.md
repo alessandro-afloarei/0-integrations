@@ -302,18 +302,26 @@ token request with the engine's own functions, so a defect in those is for their
 
 `e2e/emulate.e2e.ts` cross-checks the entries the `emulate` dev dependency has a stand-in for (GitHub, Linear,
 Stripe, Slack, Okta, Vercel, Resend, Google's, Microsoft's and S3) against that emulator on loopback, started on a port
-the system picks for each entry and seeded with the row's data: a cross-check against an independent emulator, written
-by other people from the providers' documentation, never a provider. An entry that passes keeps the tier it has. Each
-row maps the provider URLs the entry sends to onto the emulator, and the same cases read every row: the sign-in played
-on the emulator's own sign-in page and token URL (its user picked by posting the form its page draws) or with a seeded
-key, identify's account, each operation called through the reference app (a paged one walked page by page), a delivery
-the emulator signs after a write verified by the handler with the entry's declared scheme, and the revoke, the token
-refused after it unless the row says why the emulator keeps it. Every declared operation is called or named with the
-reason the emulator cannot answer it; where the emulator serves no identify, the sign-in still reaches its token URL and
+the system picks for each entry and seeded with the row's data: a cross-check against an independently written
+emulator, never a provider. An entry that passes keeps the tier it has. A pass is the emulator's reading, and each row
+names what the emulator does not check for that entry (a key it takes whatever it is, an S3 request's SigV4 signature,
+the scopes its sign-in page grants) and each sign-in or operation not played, each a skipped case with its reason.
+Each row maps the entry's provider URLs to paths on the emulator, and the same cases read every row, each asserting what
+reached the emulator and what came back: the sign-in played on the emulator's own sign-in page and token URL (its user
+picked by posting the form its page draws) or with a seeded key; identify's request and the account it stores; each
+operation called through the reference app and its result read against the seed (a paged one's records in order across
+two pages at least, a download's bytes); a delivery the emulator signs after a write, verified by the handler with the
+entry's declared scheme; and the revoke, whose token is the one issued, after which the access token is refused unless
+the row says why the emulator keeps it, and a refresh token the grant holds no longer exchanges. Where the emulator
+serves no identify, the case asserts identify's request reached it and was answered as a path it does not serve, and
 the calls go through the client.
-A disagreement is a case that expects the failure, its row naming what the entry sends, what the emulator does and what
-the provider's page says, so a change on either side fails it. The emulator needs nothing outside the package: it runs
-wherever `pnpm e2e` runs.
+A disagreement is a case that names the emulator's own answer (each request's status, and the text or the repeated
+cursor it answers), its row naming what the entry sends, what the emulator does and what the provider's page says, so a
+change on either side fails it; where the two disagree, one of them is wrong, or the provider's page leaves it open. A
+case that needs a connection or a record makes it itself, so it holds when run alone. The emulator needs nothing outside
+the package: it runs wherever `pnpm e2e` runs, skips with the reason only where the host refuses it a loopback port, and
+refuses to run while `EMULATE_BASE_URL` or `PORTLESS_URL` is set, since either sends its requests elsewhere. `emulate`
+is pinned to one version, and an upgrade is reviewed explicitly, with the layer's run.
 
 ## The provider kit
 
