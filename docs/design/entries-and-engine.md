@@ -2023,7 +2023,7 @@ removed in the step that replaces it; nothing is kept for 0.12 callers.
 9. The paging walker; modules read their next cursors through their entries.
 10. Recordings beside their entries, and the table test's replay of identify.
 11. Declared operations and the inferred client; `./http` becomes internal.
-12. Release 0.13.0 with a migration list.
+12. Release with a migration list (0.13.0 was never published; it first shipped in 0.14.0).
 
 **Stage B: expansion. Done.** Four pull requests. Each item arrived with a first provider that needs it, an entry citing
 its docs, and engine tests as proof:
