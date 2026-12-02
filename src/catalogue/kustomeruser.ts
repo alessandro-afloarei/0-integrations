@@ -22,6 +22,9 @@ export const kustomeruser = defineProvider({
   // Scopes are roles "written without an action to cover every action on a resource"; `offline_access` adds a refresh
   // token: https://developer.kustomer.com/docs/get-started/oauth
   scopes: { default: ['org.permission.conversation', 'org.permission.message', 'org.permission.customer', 'offline_access'] },
+  // "Revoke the token you're using, such as on sign-out" ("any valid credential works"):
+  // https://developer.kustomer.com/api/access-management/delete-current-auth-token
+  revoke: { request: { method: 'DELETE', path: '/auth/tokens/current' } },
   http: { baseUrl: 'https://{org}.api.kustomerapp.com/v1', host: '*.kustomerapp.com',
     retry: { onlyStated: true, wait: { header: ['x-ratelimit-object-reset', 'x-ratelimit-reset'], unit: 'epochSeconds' } } },
   // The current user is the signed-in person for OAuth: https://developer.kustomer.com/docs/get-started/authentication

@@ -30,6 +30,7 @@ export const fattureincloud = defineProvider({
   // https://developers.fattureincloud.it/docs/basics/scopes/
   scopes: { default: ['entity.clients:r', 'entity.clients:a', 'issued_documents.invoices:r', 'received_documents:r', 'products:r',
     'settings:r'] },
+  // No revoke: its OAuth page documents none an app can call: https://developers.fattureincloud.it/docs/authentication/code-flow/vanilla-code/
   http: { baseUrl: 'https://api-v2.fattureincloud.it/c/{companyId}', headers: { accept: 'application/json', 'content-type': 'application/json' },
     retry: {} },
   identify: { request: { path: '/company/info' }, id: 'data.id', name: 'data.name' },

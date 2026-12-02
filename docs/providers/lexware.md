@@ -19,7 +19,7 @@ The person consents at `https://app.lexware.de/oauth2/authorize`; the code is ex
 - Redirect URI to register: the handler's `baseUrl` followed by `/callback/lexware`.
 - Scopes asked: `profile.read`, `contacts.read`, `contacts.write`, `invoices.read`, `invoices.write`, `voucherlist.read`, `vouchers.read`, `articles.read`.
 - Refresh: a grant with a refresh token is refreshed at `https://app.lexware.de/oauth2/token`.
-- Revoke: RFC 7009 at `https://app.lexware.de/oauth2/revoke`, sending the refresh token.
+- Revoke: RFC 7009 at `https://app.lexware.de/oauth2/revoke`, sending the refresh token, else the access token.
 
 ### Key
 

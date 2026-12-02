@@ -16,6 +16,10 @@ export const savvycal = defineProvider({
   auth: [{ kind: 'oauth2', authorizeUrl: 'https://savvycal.com/oauth/authorize', tokenUrl: 'https://savvycal.com/oauth/token',
     authorizeParams: { response_type: 'code' } }, { kind: 'key' }],
   scopes: { default: [] },
+  // No revoke: the developer page documents none for this grant ("Make a POST request to https://savvycal.com/oauth/token",
+  // https://docs.savvycal.com/developers/authentication). The one `revocation_endpoint` belongs to another server, its
+  // metadata's `"token_endpoint":"https://savvycal.com/oauth2/token"`, `"scopes_supported":["mcp:read","mcp:write"]` and
+  // `none` auth: https://savvycal.com/.well-known/oauth-authorization-server
   http: { baseUrl: 'https://api.savvycal.com' },
   identify: { request: { path: '/v1/me' }, id: 'id', name: ['display_name', 'email'] },
   paging: { after: { kind: 'cursor', next: 'metadata.after', send: { query: 'after' } } },

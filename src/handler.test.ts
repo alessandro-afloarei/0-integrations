@@ -7,6 +7,7 @@ import { cronofy } from './catalogue/cronofy.js';
 import { fastspring } from './catalogue/fastspring.js';
 import { github } from './catalogue/github.js';
 import { gitlab } from './catalogue/gitlab.js';
+import { kustomeruser } from './catalogue/kustomeruser.js';
 import { linear } from './catalogue/linear.js';
 import { mattermost } from './catalogue/mattermost.js';
 import { pydio } from './catalogue/pydio.js';
@@ -18,6 +19,8 @@ import { slack } from './catalogue/slack.js';
 import { square } from './catalogue/square.js';
 import { timely } from './catalogue/timely.js';
 import { typeform } from './catalogue/typeform.js';
+import { zendesk } from './catalogue/zendesk.js';
+import { zettle } from './catalogue/zettle.js';
 import { zohobooks } from './catalogue/zohobooks.js';
 import { zoominfo } from './catalogue/zoominfo.js';
 import type { Keys } from './credentials.js';
@@ -469,21 +472,121 @@ describe('the providers and connections routes', () => {
     expect([t.calls.length - before, t.revokeFailures, await t.store.connections.get(connection), await t.store.connections.get(other)]).toEqual([0, [], null, null]);
   });
 
-  test('a hook that throws as an unconfigured connection is deleted has its own error thrown, the row kept', async () => {
+  test('a hook that throws as an unconfigured connection is deleted has its own error thrown once the row is removed', async () => {
     const hook = new Error('report_failed');
     const t = setup([linearKey], [], { onRevokeFailed: () => { throw hook; } });
     const connection = await t.keepGrant(ALICE, { accessToken: KEY, refreshToken: 'kit-refresh', expiresAt: null });
     await expect(t.app.disconnect(connection, ALICE)).rejects.toBe(hook);
-    expect([t.calls.length, (await t.store.connections.get(connection))?.id]).toEqual([0, connection]);
+    expect([t.calls.length, await t.store.connections.get(connection)]).toEqual([0, null]);
   });
 
-  test('a hook that throws as a revoke fails has its own error thrown, the row kept', async () => {
+  test('a hook that throws as a revoke fails has its own error thrown once the row is removed', async () => {
     const hook = new TypeError('report_failed');
     const t = setup([linear], [{ url: /\/oauth\/revoke$/u, respond: () => new Response(null, { status: 500 }) }, ...fakeProvider(linear, { key: KEY, client: CLIENT })],
       { onRevokeFailed: () => { throw hook; } });
     const connection = await t.keepGrant(ALICE, { accessToken: KEY, refreshToken: 'kit-refresh', expiresAt: null });
     await expect(t.send('DELETE', `/connections/${connection}`)).rejects.toBe(hook);
-    expect((await t.store.connections.get(connection))?.id).toBe(connection);
+    expect(await t.store.connections.get(connection)).toBeNull();
+  });
+
+  test.each([['zendesk', zendesk, { subdomain: 'acme' }], ['kustomeruser', kustomeruser, { org: 'acme' }], ['zettle', zettle, {}]] as const)(
+    'a DELETE of a %s connection whose revoke answers 204 No Content deletes it, nothing reported', async (id, entry, values) => {
+      const t = setup([entry], [{ method: 'DELETE', url: /https:/u, respond: () => new Response(null, { status: 204 }) }], { oauth: { [id]: { client: CLIENT } } });
+      const connection = randomUUID();
+      const vault = createVault({ tenantKeys: t.store.tenantKeys, keys: t.source });
+      await t.store.connections.insert({ id: connection, ...ALICE, provider: id, kind: 'oauth2', account: { id: 'kit-account', name: 'kit-name' },
+        values, accountKey: null, sealed: await vault.seal(ALICE.tenantId, connection, { accessToken: 'kit-token', refreshToken: 'kit-refresh', expiresAt: null }) });
+      expect((await t.send('DELETE', `/connections/${connection}`)).status).toBe(204);
+      expect([t.calls.map(call => [call.method, call.headers.authorization]), t.revokeFailures, await t.store.connections.get(connection)])
+        .toEqual([[['DELETE', 'Bearer kit-token']], [], null]);
+    });
+
+  /** A connection whose sealed grant the vault cannot open: sealed for another connection's id. */
+  async function keepUnreadable(t: ReturnType<typeof setup>): Promise<string> {
+    const id = randomUUID();
+    const vault = createVault({ tenantKeys: t.store.tenantKeys, keys: t.source });
+    await t.store.connections.insert({ id, ...ALICE, provider: 'linear', kind: 'oauth2', account: { id: 'kit-account', name: 'kit-name' }, values: {},
+      accountKey: null, sealed: await vault.seal(ALICE.tenantId, randomUUID(), { accessToken: KEY, refreshToken: 'kit-refresh', expiresAt: null }) });
+    return id;
+  }
+
+  test('a DELETE whose grant the vault cannot open reports `SecretUnavailable` and deletes the connection, nothing sent', async () => {
+    const t = setup([linear], fakeProvider(linear, { key: KEY, client: CLIENT }));
+    const connection = await keepUnreadable(t);
+    expect((await t.send('DELETE', `/connections/${connection}`)).status).toBe(204);
+    expect([t.calls.length, t.revokeFailures.length, t.revokeFailures[0] instanceof SecretUnavailable, await t.store.connections.get(connection)])
+      .toEqual([0, 1, true, null]);
+  });
+
+  test('a hook that throws as an unreadable grant is reported has its own error thrown once the row is removed', async () => {
+    const hook = new Error('report_failed');
+    const t = setup([linear], fakeProvider(linear, { key: KEY, client: CLIENT }), { onRevokeFailed: () => { throw hook; } });
+    const connection = await keepUnreadable(t);
+    await expect(t.app.disconnect(connection, ALICE)).rejects.toBe(hook);
+    expect([t.calls.length, await t.store.connections.get(connection)]).toEqual([0, null]);
+  });
+
+  test('a grant read slower than the budget counts against it: at 10 s `unavailable` reported and the connection deleted, nothing sent after', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      // An app's own fetch that answers whatever its signal says: nothing reaches it once the budget is spent.
+      const sent = vi.fn<typeof fetch>(() => Promise.resolve(new Response(null, { status: 200 })));
+      const t = setup([linear], [], { fetch: sent });
+      const connection = await t.keepGrant(ALICE, { accessToken: KEY, refreshToken: 'kit-refresh', expiresAt: null });
+      const read = t.store.connections.read.bind(t.store.connections);
+      // The store's read answers at 20 s, with the row as it was when asked.
+      vi.spyOn(t.store.connections, 'read').mockImplementation(id => { const row = read(id);
+        return new Promise(resolve => { setTimeout(() => { resolve(row); }, 20_000); }); });
+      const done = t.app.disconnect(connection, ALICE);
+      await vi.advanceTimersByTimeAsync(9_999);
+      expect([t.revokeFailures.length, (await t.store.connections.get(connection))?.id]).toEqual([0, connection]);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(await done).toBe(true);
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect([sent.mock.calls.length, t.revokeFailures, await t.store.connections.get(connection)]).toEqual([0, [new ProviderHttpError('unavailable', null)], null]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  test('a revoke the provider never answers holds a DELETE 10 s at most: the request aborted, `unavailable` reported, the connection deleted', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      const seen: AbortSignal[] = [];
+      const hang = { url: /\/oauth\/revoke$/u, respond: (request: Request) => new Promise<Response>((_, reject) => {
+        seen.push(request.signal);
+        request.signal.addEventListener('abort', () => { reject(new Error('aborted')); }, { once: true });
+      }) };
+      const t = setup([linear], [hang, ...fakeProvider(linear, { key: KEY, client: CLIENT })]);
+      const connection = await t.keepGrant(ALICE, { accessToken: KEY, refreshToken: 'kit-refresh', expiresAt: null });
+      const done = t.app.disconnect(connection, ALICE);
+      await vi.advanceTimersByTimeAsync(9_999);
+      expect([seen.length, seen[0]?.aborted, t.revokeFailures.length, (await t.store.connections.get(connection))?.id]).toEqual([1, false, 0, connection]);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(await done).toBe(true);
+      expect([seen[0]?.aborted, t.revokeFailures, await t.store.connections.get(connection)])
+        .toEqual([true, [new ProviderHttpError('unavailable', null)], null]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  test("a revoke is sent once, never again after a wait (Slack's GET `auth.revoke` answering 429, `Retry-After: 50`): its limit reported at once", async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      const busy = { url: /https:/u, respond: () => new Response(null, { status: 429, headers: { 'retry-after': '50' } }) };
+      const t = setup([slack], [busy], { oauth: { slack: { client: CLIENT } } });
+      const connection = randomUUID();
+      const vault = createVault({ tenantKeys: t.store.tenantKeys, keys: t.source });
+      await t.store.connections.insert({ id: connection, ...ALICE, provider: 'slack', kind: 'oauth2', account: { id: 'kit-account', name: 'kit-name' },
+        values: { domain: 'slack.com' }, accountKey: null, sealed: await vault.seal(ALICE.tenantId, connection, { accessToken: 'kit-token', refreshToken: null, expiresAt: null }) });
+      expect(await t.app.disconnect(connection, ALICE)).toBe(true);
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect([t.calls.length, t.revokeFailures, await t.store.connections.get(connection)])
+        .toEqual([1, [expect.objectContaining({ code: 'rate_limited', status: 429 })], null]);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   test('a disconnect whose remove failed is resumable: the second removes the row, its failed revoke reported and never blocking', async () => {

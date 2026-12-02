@@ -24,6 +24,7 @@ export const typeform = defineProvider({
     authorizeParams: { response_type: 'code' } }, { kind: 'key' }],
   // `offline` is what returns a refresh token; each refresh replaces it.
   scopes: { default: ['offline', 'accounts:read', 'forms:read', 'responses:read'] },
+  // No revoke: its OAuth page documents none an app can call: https://www.typeform.com/developers/get-started/applications/
   http: { baseUrl: 'https://{apiHost}', host: hosts },
   errors: { detail: 'code' },
   identify: { request: { path: '/me' } },

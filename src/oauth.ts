@@ -4,7 +4,7 @@ import type { AppKeyOption, Entry, Kept, Plain, Values, ValuesOption, When } fro
 import { GrantRevoked, ProviderHttpError } from './errors.js';
 import { refused } from './guard.js';
 import { appKeyOf, callBase, callRequest, checkSigned, createClient, defaultFetch, filledBase, filledHeaders, keyForms, preflight, type ProviderResponse } from './http.js';
-import { classify, codeOf, readCappedBody, responseJson, safeDetail, sentWith } from './http-response.js';
+import { classify, codeOf, emptyAnswers, readCappedBody, responseJson, safeDetail, sentWith } from './http-response.js';
 import { ENGINE_PARAMS, exchangeParamsOf, fill, holds, listOf, namedHosts, oauthUrls, parseJson, placeholders, plainFields, plainValue, readPath, readValues } from './rules.js';
 
 export type Grant = { accessToken: string; refreshToken: string | null; expiresAt: string | null };
@@ -162,10 +162,28 @@ function basicValues(entry: Entry, clientId: string, secret: string | undefined)
     if (!secret.isWellFormed()) throw new TypeError(`header_value_invalid: ${entry.id} {clientSecret}`);
     return [basic(clientId, secret)];
   }
+  return [basic(clientId, secret), formBasic(clientId, secret)];
+}
+
+/** RFC 6749 §2.3.1's Basic value of the client, its id and secret each form-encoded first, as oauth4webapi sends it for
+ * `clientAuth: 'basic'`. */
+function formBasic(clientId: string, secret: string): string {
   const sent = new Headers();
   void oauth.ClientSecretBasic(secret)({ issuer: 'https://client.invalid' }, { client_id: clientId }, new URLSearchParams(), sent);
-  return [basic(clientId, secret), sent.get('authorization')?.slice('Basic '.length) ?? ''];
+  return sent.get('authorization')?.slice('Basic '.length) ?? '';
 }
+
+/** The first of a revoke's kinds the grant holds, refresh before access as the entry lists them, read once each: an
+ * RFC 7009 revoke's list and a `client` revoke's alike. */
+const firstToken = (kinds: readonly ('refresh' | 'access')[], grant: { accessToken?: string; refreshToken?: string | null }) =>
+  kinds.map(kind => (kind === 'refresh' ? grant.refreshToken : grant.accessToken)).find((value): value is string => typeof value === 'string' && value !== '');
+
+/** `send`, each request also ended by `signal`, its own signals (the call's, a `Request`'s) kept. A request asked for
+ * once a signal has ended is never handed to `send`: a `fetch` that ignores the signal still gets no credential. */
+const within = (signal: AbortSignal, send: typeof globalThis.fetch): typeof globalThis.fetch => (input, init) => {
+  const ended = AbortSignal.any([signal, init?.signal, input instanceof Request ? input.signal : null].filter(each => each instanceof AbortSignal));
+  return ended.aborted ? Promise.reject(ended.reason as Error) : send(input, { ...init, signal: ended });
+};
 
 /** A limit or an outage, read by its status and headers alone, as a call's answer with no body and no error rules is (the
  * wait `retry.wait` or a rate limit rule reads from a header, and `Retry-After`): whatever the body says, no refusal of
@@ -303,14 +321,18 @@ async function revokeToken(c: Context, entry: Entry, token: string): Promise<voi
 }
 
 /** Revokes what the entry's `revoke` names. Done also when the entry declares none, when the grant lacks the token it
- * names once its URLs pass (each filled and checked before a token is read), and when the grant is already gone: a 2xx,
+ * names once its URLs pass (each filled and checked before a token is read), on a 2xx (an empty one, a 204 among them,
+ * included; a request revoke's other 2xx must be JSON), and when the grant is already gone:
  * `invalid_grant`, a revoked code, a `goneErrors` detail, and an RFC 7009 revoke's 404 (a request or `client` revoke's
  * 404 is a missing route, not a gone token); never a 3xx, a 429 or a 5xx, read by their status alone.
- * `client` is the OAuth app, sent by an RFC 7009 revoke and a `client` revoke, each refusing to start without it. */
+ * `client` is the OAuth app, sent by an RFC 7009 revoke and a `client` revoke, each refusing to start without it.
+ * `signal` ends every request it sends; a request revoke's call then carries it, so, as any call with a caller's
+ * signal, it is sent once, never again after a wait. */
 export async function revokeGrant<const E extends Entry>(entry: E, input: { accessToken?: string; refreshToken?: string | null;
-  client?: OAuthClient<E>; fetch?: typeof globalThis.fetch } & ValuesOption<Kept<E>> & AppKeyOption<E>): Promise<void> {
+  client?: OAuthClient<E>; fetch?: typeof globalThis.fetch; signal?: AbortSignal } & ValuesOption<Kept<E>> & AppKeyOption<E>): Promise<void> {
   const { revoke } = entry;
-  const { client, fetch } = input; // each input read once; the tokens and the client's own once the URLs pass
+  const { client, fetch: given, signal } = input; // each input read once; the tokens and the client's own once the URLs pass
+  const fetch = signal === undefined ? given : within(signal, given ?? defaultFetch(entry));
   const values = readValues(entry, input.values);
   if (revoke === undefined) return;
   let refusedElsewhere = false;
@@ -319,8 +341,7 @@ export async function revokeGrant<const E extends Entry>(entry: E, input: { acce
       if (client === undefined) throw new TypeError('oauth_client_required');
       const urls = endpoints(entry, values); // every URL filled and checked once, before a token is read
       const app = idFirst(entry, client); // the public id before the token, the client secret last
-      const token = revoke.token.map(kind => (kind === 'refresh' ? input.refreshToken : input.accessToken))
-        .find((value): value is string => typeof value === 'string' && value !== '');
+      const token = firstToken(revoke.token, input);
       if (token !== undefined) await revokeToken(context(entry, app, fetch, false, urls), entry, token);
       return;
     }
@@ -336,13 +357,15 @@ export async function revokeGrant<const E extends Entry>(entry: E, input: { acce
       const url = endpoints(entry, values, clientId).clientRevoke?.href ?? '';
       const appKey = appKeyOf(entry, input);
       const headers = filledHeaders(entry, values, false, clientId, appKey); // checked, as a call's are, before the token is read
-      const token = signed.token === 'refresh' ? input.refreshToken : input.accessToken;
-      if (typeof token !== 'string' || token === '') return;
+      const token = firstToken(typeof signed.token === 'string' ? [signed.token] : signed.token, input);
+      if (token === undefined) return;
       const clientSecret = config.clientAuth === 'none' ? undefined : (client as AnyClient).clientSecret; // read once; a public client has none
       const named: Values = { token, clientId, clientSecret };
       const read = (name: string) => (Object.hasOwn(named, name) ? named[name] : plainValue(values, name));
+      const pair = signed.clientAuth === 'basic' ? formBasic(clientId, clientSecret ?? '') : undefined;
+      if (pair !== undefined) headers.set('authorization', `Basic ${pair}`);
       const { response, secrets } = await sendSigned(entry, url, signed, headers, read, name => name === 'token' || name === 'clientSecret',
-        statusFirst(fetch ?? defaultFetch(entry)), [token, clientSecret ?? '', ...basicValues(entry, clientId, clientSecret), ...keyForms(appKey)]);
+        statusFirst(fetch ?? defaultFetch(entry)), [token, clientSecret ?? '', pair ?? '', ...basicValues(entry, clientId, clientSecret), ...keyForms(appKey)]);
       // A limit, an outage or a redirect by its status alone, as an RFC 7009 revoke reads it: never a gone grant.
       const decided = unanswered(entry, response);
       if (decided) throw decided;
@@ -367,9 +390,11 @@ export async function revokeGrant<const E extends Entry>(entry: E, input: { acce
     const http = createClient(entry, { token: () => (accessToken ??= Promise.resolve(input.accessToken).then(token => token ?? Promise.reject(UNSENT))),
       fetch: statusFirst(fetch ?? defaultFetch(entry)), values, get clientId() { return client && clientIdOf(entry, client.clientId); },
       get appKey() { return appKeyOf(entry, input); }, ...callBase(entry, revoke.request) });
-    const response = await http.request(...callRequest(revoke.request));
+    const response = await http.request(...callRequest(revoke.request, signal === undefined ? {} : { signal }));
     const decided = unanswered(entry, response);
     if (decided) throw decided;
+    // An empty 2xx is done (Zendesk, Kustomer and Zettle answer 204 No Content); any other answer is read as a call's is.
+    if (emptyAnswers.has(response) && classify(entry, response) === null) return;
     responseJson(entry, response);
   } catch (error) {
     const gone = error === UNSENT || (!refusedElsewhere && (error instanceof GrantRevoked || (error instanceof ProviderHttpError && error.detail !== null

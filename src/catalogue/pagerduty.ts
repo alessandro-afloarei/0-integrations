@@ -20,6 +20,8 @@ export const pagerduty = defineProvider({
   auth: [{ kind: 'oauth2', authorizeUrl: 'https://identity.pagerduty.com/oauth/authorize', tokenUrl: 'https://identity.pagerduty.com/oauth/token',
     authorizeParams: { response_type: 'code' } }, { kind: 'key', send: { header: 'authorization', value: 'Token token={token}' } }],
   scopes: { default: ['write'], requireGranted: true },
+  // No revoke: the one way is the app's settings, where "Revoke All Tokens" "will invalidate all OAuth tokens for the
+  // current application": https://docs.pagerduty.com/developer/oauth-functionality.md
   // 960 requests a minute per key: https://docs.pagerduty.com/developer/rest-api-rate-limits/
   http: { baseUrl: 'https://api.pagerduty.com', headers: { accept: 'application/vnd.pagerduty+json;version=2' }, minIntervalMs: 63,
     retry: { defaultWaitMs: 60_000, wait: { header: 'ratelimit-reset', unit: 's' } } },

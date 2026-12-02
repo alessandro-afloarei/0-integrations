@@ -31,6 +31,7 @@ export const remote = defineProvider({
   { kind: 'key', fields: [host, { name: 'apiToken', title: 'API token', secret: true,
     help: 'For your own Remote company: a Customer API token a company admin or owner generates under Company Settings, then Integrations & APIs, with read access to employments, departments and time off. It acts as that admin. ra_live_ tokens are for production, ra_test_ for the sandbox. A product for other companies uses the OAuth 2 sign-in.' }] }],
   scopes: { default: ['employment:read', 'company_department:read', 'timeoff:read'] },
+  // No revoke: its OAuth page documents none an app can call: https://developer.remote.com/docs/authorization-code-flow
   // Limits per company (per client id for partners): https://developer.remote.com/docs/rate-limit
   http: { baseUrl: 'https://{host}', host: hosts, retry: { wait: { header: 'x-ratelimit-reset', unit: 'ms' } } },
   identify: { request: { path: '/v1/identity/current' }, id: 'data.company.id', name: 'data.company.name' },

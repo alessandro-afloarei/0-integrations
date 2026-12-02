@@ -40,6 +40,11 @@ export const zohoworkdrive = defineProvider({
   save: { apiDomain: 'tokenAnswer.api_domain' },
   // The API hosts first, so the kit's named host is one. Every request names the JSON:API media type (415 without it):
   // https://www.zoho.com/workdrive/developer/docs/api/v1/getting-started-request-header.html
+  // No revoke: WorkDrive's pages document none, and Zoho's disagree on host and path. Its products' pages put the token
+  // in the URL's query on the person's Accounts host ("{Accounts_URL}/oauth/v2/token/revoke?token={refresh_token}",
+  // https://www.zoho.com/crm/developer/docs/api/v8/revoke-tokens.html); the Accounts page a form to
+  // "{accounts-server-url}/oauth/v2/revoke/token", the host "where your app is registered":
+  // https://www.zoho.com/accounts/protocol/oauth/revoke-refresh-token.html
   http: { baseUrl: 'https://{apiDomain}/workdrive/api/v1', host: [...apis, ...accounts],
     headers: { accept: 'application/vnd.api+json', 'content-type': 'application/vnd.api+json' }, retry: {} },
   identify: { request: { path: '/users/me' }, id: 'data.id', name: ['data.attributes.display_name', 'data.attributes.email_id'] },

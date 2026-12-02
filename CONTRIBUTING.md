@@ -188,8 +188,12 @@ one takes five steps:
    - when the provider says an app for other people must use OAuth, the key's `help` opens "For your own <provider>
      account" (or the provider's own noun) and names that sign-in, and the key is declared alone while the OAuth 2
      cannot be declared yet;
-   - `revoke` holds only what the docs state; when either token is accepted and the docs do not say which ends the
-     authorization, the refresh token goes first;
+   - `revoke` follows RFC 7009 §2.1 (docs/design/entries-and-engine.md, "Revoke: one standard"): declared wherever the
+     provider documents a way to end the grant or a token, `token: ['refresh', 'access']` unless the provider's page
+     names the token to send (its comment quotes it), its client authentication the page's, else the metadata's
+     `revocation_endpoint_auth_methods_supported`, else HTTP Basic (RFC 8414 §2) form-encoded as RFC 6749 §2.3.1 says
+     (a `client` revoke's `clientAuth: 'basic'`; its raw `basic` only where the page asks for it), and left out only
+     with a comment quoting why;
    - an OAuth 2 sign-in sends PKCE: an entry turns PKCE off (`pkce: false`) only where the provider's page states that
      the server refuses it (Slack's `pkce_not_allowed`), or where a real sign-in fails with it on (the entry's comment
      then says what was seen); a stated refusal is cited in the entry's comment. A page that does not mention PKCE is

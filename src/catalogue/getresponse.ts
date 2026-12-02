@@ -22,6 +22,7 @@ export const getresponse = defineProvider({
     clientAuth: 'basic', authorizeParams: { response_type: 'code' } },
   { kind: 'key', send: { header: 'x-auth-token', value: 'api-key {apiKey}' } }],
   scopes: { default: [] },
+  // No revoke: its OAuth page documents none an app can call: https://apidocs.getresponse.com/v3/authentication/oauth2
   // Limits and errors: https://apidocs.getresponse.com/v3/limits https://apidocs.getresponse.com/v3/errors
   http: { baseUrl: 'https://api.getresponse.com/v3', headers: { 'content-type': 'application/json' },
     retry: { onlyStated: true, wait: { header: 'x-ratelimit-reset', unit: 's' } } },

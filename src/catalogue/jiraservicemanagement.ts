@@ -18,6 +18,10 @@ export const jiraservicemanagement = defineProvider({
     json: true, authorizeParams: { audience: 'api.atlassian.com', prompt: 'consent', response_type: 'code' },
     help: 'Reads the customer requests you can see on each site you grant, with their approvals, attachments and their files, comments, participants, status, feedback, your notification setting and the transitions you can make; the service desks and request types, with their fields, properties and groups, and which request types a person may submit or administer; the knowledge base\'s articles across every service desk; and the IDs of the site\'s Assets (formerly Insight) workspaces.' }],
   scopes: { default: ['read:servicedesk-request', 'offline_access'] },
+  // No revoke, though Atlassian's metadata names an RFC 7009 endpoint: one grant spans the person's sites ("Only one grant
+  // exists per app for a given Atlassian account. If a user grants access to more than one Atlassian site for this app,
+  // then the additional sites are added to the same grant."), so revoking it would end the app's connections to their
+  // other sites too: https://developer.atlassian.com/cloud/jira/service-desk/oauth-2-authorization-code-grants-3lo-for-apps/
   http: { baseUrl: 'https://api.atlassian.com/ex/jira/{cloudId}/rest/servicedeskapi', bases: { api: 'https://api.atlassian.com' } },
   identify: { request: { base: 'api', path: '/oauth/token/accessible-resources' }, id: '0.id', name: '0.name' },
   save: { cloudId: '0.id' },

@@ -18,6 +18,7 @@ export const webex = defineProvider({
     authorizeParams: { response_type: 'code' },
     help: 'It needs a Webex Meetings subscription on an account backed by Cisco Webex Common Identity. Its scheduling permission also lets it change and delete your meetings, add, change and remove their invitees, which emails them unless the app says not to, and register people for them and change their registration status.' }],
   scopes: { default: ['spark:people_read', 'meeting:schedules_read', 'meeting:schedules_write', 'meeting:recordings_read'] },
+  // No revoke: the one revoke, the Authorizations API, needs an admin ("This is an admin API."): https://developer.webex.com/docs/api/v1/authorizations
   http: { baseUrl: 'https://webexapis.com/v1', retry: {} },
   identify: { request: { path: '/people/me' }, id: 'id', name: ['displayName', 'emails.0'] },
   webhook: { kind: 'hmac', header: 'x-webex-signature', part: 'SHA-256' },

@@ -14,7 +14,8 @@ export const firecrawl = defineProvider({
   identify: { id: 'tokenAnswer.team_id' },
   // `offline_access` tells the person the app stays connected until they revoke it.
   scopes: { default: ['firecrawl:global', 'offline_access'] },
-  // The refresh token ends the whole connection; an access token ends only itself.
+  // "Send the refresh token: that revokes the whole connection"; an access token ends only itself:
+  // https://docs.firecrawl.dev/oauth.md
   revoke: { url: 'https://www.firecrawl.dev/api/oauth/revoke', token: ['refresh'] },
   http: { baseUrl: 'https://api.firecrawl.dev', timeoutMs: 120_000, retry: { defaultWaitMs: 60_000 } },
 });

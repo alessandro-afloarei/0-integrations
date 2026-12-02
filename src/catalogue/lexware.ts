@@ -37,8 +37,9 @@ export const lexware = defineProvider({
   // One connection per Lexware user and client: a new authorization code revokes the earlier connection.
   scopes: { default: ['profile.read', 'contacts.read', 'contacts.write', 'invoices.read', 'invoices.write', 'voucherlist.read',
     'vouchers.read', 'articles.read'] },
-  // A revoke with the refresh token deletes the access token too and ends the connection.
-  revoke: { url: 'https://app.lexware.de/oauth2/revoke', token: ['refresh'] },
+  // "When calling revoke with a refresh token, the current access token will be deleted in Lexware along with the
+  // refresh token." The page names no token to send: the refresh token first (RFC 7009 §2.1).
+  revoke: { url: 'https://app.lexware.de/oauth2/revoke', token: ['refresh', 'access'] },
   // A 429 is retried later, "possibly using exponential backoff"; the per-second limits differ by sign-in: no pacing.
   http: { baseUrl: 'https://api.lexware.io', retry: {} },
   identify: { request: { path: '/v1/profile' }, id: 'organizationId', name: 'companyName' },

@@ -18,6 +18,7 @@ export const outreach = defineProvider({
   auth: [{ kind: 'oauth2', authorizeUrl: 'https://api.outreach.io/oauth/authorize', tokenUrl: 'https://api.outreach.io/oauth/token',
     authorizeParams: { response_type: 'code' } }],
   scopes: { default: ['prospects.read', 'prospects.write', 'sequences.read', 'sequenceStates.write'] },
+  // No revoke: only the customer ends it ("Tokens are also revoked when the customer revokes their authorization grant."): https://developers.outreach.io/api/getting-started
   http: { baseUrl: 'https://api.outreach.io/api/v2', headers: { 'content-type': 'application/vnd.api+json' }, retry: {} },
   identify: { request: {} },
   errors: { detail: 'errors.0.id' },

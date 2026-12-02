@@ -24,7 +24,8 @@ export const cafe24 = defineProvider({
   // `mall.read_{scope}` is Cafe24's form of a read scope, `mall.read_privacy` among them:
   // https://developers.cafe24.com/app/front/app/develop/api/scope
   scopes: { default: ['mall.read_store', 'mall.read_product', 'mall.read_order', 'mall.read_privacy'] },
-  // Revoking the access token also revokes its refresh token.
+  // "Revoking an Access Token also revokes the associated Refresh Token":
+  // https://apidocs.cafe24.com/en/docs/guide/oauth2-authentication
   revoke: { client: { url: 'https://{mallId}.cafe24api.com/api/v2/oauth/revoke', token: 'access',
     body: { token: '{token}', token_hint: 'access_token' }, basic: ['{clientId}', '{clientSecret}'] } },
   // 429s and backing off: https://apidocs.cafe24.com/en/docs/guide/api-quota

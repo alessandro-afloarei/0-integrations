@@ -21,6 +21,7 @@ export const mattermost = defineProvider({
   auth: [{ kind: 'oauth2', authorizeUrl: 'https://{host}/oauth/authorize',
     tokenUrl: 'https://{host}/oauth/access_token', authorizeParams: { response_type: 'code' } }, { kind: 'key' }],
   scopes: { default: [] },
+  // No revoke: its OAuth page documents none an app can call (only a person or an admin revokes a personal access token): https://docs.mattermost.com/api/reference/mattermost-api
   http: { baseUrl: 'https://{host}/api/v4', host: '*', retry: {} },
   identify: { request: { path: '/users/me' }, id: 'id', name: ['username', 'email'] },
   errors: { detail: 'id' },

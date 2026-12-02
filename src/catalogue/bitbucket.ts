@@ -22,6 +22,7 @@ export const bitbucket = defineProvider({
     tokenUrl: 'https://bitbucket.org/site/oauth2/access_token', clientAuth: 'basic',
     authorizeParams: { response_type: 'code' } }, { kind: 'key' }],
   scopes: { default: [] },
+  // No revoke: its OAuth page documents none an app can call (only an access token "revoked when transferring the repository"): https://developer.atlassian.com/cloud/bitbucket/rest/intro/#authentication
   http: { baseUrl: 'https://api.bitbucket.org/2.0', retry: {} },
   identify: { request: { path: '/user' }, id: 'uuid', name: ['display_name', 'nickname'] },
   paging: { next: { kind: 'nextUrl', next: 'next' } },

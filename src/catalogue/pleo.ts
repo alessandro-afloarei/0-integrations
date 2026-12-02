@@ -21,6 +21,7 @@ export const pleo = defineProvider({
     clientAuth: 'basic', authorizeParams: { response_type: 'code' } }],
   // Each refresh returns a new pair; the old one is discarded.
   scopes: { default: ['users:read', 'vendors:read', 'accounting-entries:read', 'company-balance:read'] },
+  // No revoke: its OAuth page documents none an app can call (only how to handle a revoked token): https://developers.pleo.io/docs/current/integration-design/auth/oauth/getting-set-up/oauth-client-configuration
   http: { baseUrl: 'https://external.pleo.io', retry: {} },
   // A credential check: introspect names the client and its scope, and no page says what its subject is.
   identify: { request: { path: '/v1/introspect' } },

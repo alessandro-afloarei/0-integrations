@@ -26,7 +26,8 @@ export const klaviyo = defineProvider({
   { kind: 'key', send: { header: 'authorization', value: 'Klaviyo-API-Key {apiKey}' } }],
   scopes: { default: ['accounts:read', 'profiles:read', 'profiles:write', 'lists:read', 'lists:write', 'campaigns:read',
     'subscriptions:write', 'events:write'] },
-  // Revoking the refresh token revokes the install: the access tokens issued to it stop working too.
+  // "The revoke endpoint only accepts refresh tokens." Revoking it revokes the install, its access tokens with it:
+  // https://developers.klaviyo.com/en/docs/set_up_oauth.md
   revoke: { url: 'https://a.klaviyo.com/oauth/revoke', token: ['refresh'] },
   http: { baseUrl: 'https://a.klaviyo.com/api', headers: { revision: '2026-10-15', 'content-type': 'application/vnd.api+json' },
     retry: { onlyStated: true } },

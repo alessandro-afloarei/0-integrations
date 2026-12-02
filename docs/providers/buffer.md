@@ -19,7 +19,7 @@ The person consents at `https://auth.buffer.com/auth`; the code is exchanged at 
 - Redirect URI to register: the handler's `baseUrl` followed by `/callback/buffer`.
 - Scopes asked: `account:read`, `posts:read`, `offline_access`.
 - Refresh: a grant with a refresh token is refreshed at `https://auth.buffer.com/token`.
-- Revoke: none declared.
+- Revoke: a request the app's OAuth client signs, `POST https://auth.buffer.com/token/revocation`, with the refresh token, else the access token.
 
 ### Key
 

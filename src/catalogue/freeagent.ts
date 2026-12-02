@@ -32,6 +32,7 @@ export const freeagent = defineProvider({
     help: 'It can read and change whatever your FreeAgent user permissions allow.' }],
   // No scope is named on any page.
   scopes: { default: [] },
+  // No revoke: its OAuth page documents none an app can call: https://dev.freeagent.com/docs/oauth
   http: { baseUrl: 'https://{apiHost}/v2', host: hosts,
     headers: { accept: 'application/json', 'content-type': 'application/json',
       'user-agent': '0-integrations (https://www.npmjs.com/package/0-integrations)' },

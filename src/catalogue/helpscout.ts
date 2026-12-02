@@ -21,6 +21,7 @@ export const helpscout = defineProvider({
     tokenUrl: 'https://api.helpscout.net/v2/oauth2/token', authorizeParams: { response_type: 'code' },
     help: "An account on Help Scout's Free plan cannot connect: that plan does not include API access." }],
   scopes: { default: [] },
+  // No revoke: its OAuth page documents none an app can call: https://developer.helpscout.com/mailbox-api/overview/authentication/
   http: { baseUrl: 'https://api.helpscout.net', retry: { wait: { header: 'x-ratelimit-retry-after', unit: 's' } } },
   identify: { request: { path: '/v2/users/me' }, id: 'id', name: 'email' },
   webhook: { kind: 'hmac', header: 'x-helpscout-signature', hash: 'sha1', encoding: 'base64' },

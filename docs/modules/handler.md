@@ -240,14 +240,18 @@ that ends late never replaces it. That source holds
 the opened secret in the process's memory while it lives, or until `disconnect` there.
 
 `disconnect(connectionId, owner)` answers false, reading and sending nothing, when the connection is missing or another
-person's. For an OAuth 2 connection whose entry declares a revoke it reads the grant, then revokes it: a failed read is
-thrown, revoking and deleting nothing; the revoke's own failure goes to `onRevokeFailed` and never stops the delete, and
-what `onRevokeFailed` throws is thrown. It then deletes the connection and answers whether it did. An OAuth 2
-connection whose entry, sign-in or OAuth client the app no longer configures has nothing to revoke with:
-`onRevokeFailed` hears a `provider_unknown`, `sign_in_unknown` or `oauth_client_missing` error, and the connection is
-deleted all the same once the hook returns (`open` of it still throws that code); if the hook throws, the connection is
-kept and the hook's error thrown. A delete the store fails is thrown to the app; `disconnect` again finishes it, a second revoke's failure going
-to `onRevokeFailed`. A provider that returns
+person's. For an OAuth 2 connection whose entry declares a revoke it reads the grant, then revokes it, waiting 10 seconds
+at most, counted from before the grant is read: the person is waiting on the answer, and the revoke is best effort.
+The revoke is sent once: a request revoke's call carries the budget's signal, and the engine never sends a call with a
+signal again (a 429 is reported as it is, never waited for). Past 10 seconds its request is aborted, a grant read late
+is not revoked, and `unavailable` is reported. A grant the vault cannot open (`SecretUnavailable`) and the revoke's own
+failure go to `onRevokeFailed` and never stop the delete. Any other failed read (the store, the keys) is thrown,
+revoking and deleting nothing. It then deletes the connection, and only then calls `onRevokeFailed`: what the hook
+throws is thrown after the delete, so a hook that throws never keeps the connection. It answers whether it deleted
+one. An OAuth 2 connection whose entry, sign-in or OAuth client the app no longer configures has nothing to revoke
+with: it is deleted all the same, then `onRevokeFailed` hears a `provider_unknown`, `sign_in_unknown` or
+`oauth_client_missing` error (`open` of it still throws that code). A delete the store fails is thrown to the app,
+nothing reported; `disconnect` again finishes it, a second revoke's failure going to `onRevokeFailed`. A provider that returns
 one grant for every connect to the same account (an entry marked `reusesGrant`, HubSpot among them) ends every
 connection to that account when one is disconnected: the person who disconnects expects the grant gone.
 

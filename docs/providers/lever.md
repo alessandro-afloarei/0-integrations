@@ -21,7 +21,7 @@ Before consenting, the person reads: “A Lever Super Admin authorizes it, for t
 - Redirect URI to register: the handler's `baseUrl` followed by `/callback/lever`.
 - Scopes asked: `opportunities:read:admin`, `postings:read:admin`, `stages:read:admin`, `users:read:admin`, `notes:write:admin`, `offline_access`.
 - Refresh: a grant with a refresh token is refreshed at `https://auth.lever.co/oauth/token`.
-- Revoke: none declared.
+- Revoke: a request the app's OAuth client signs, `POST https://auth.lever.co/oauth/revoke`, with the refresh token, else the access token.
 
 ### Key
 

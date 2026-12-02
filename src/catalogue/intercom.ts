@@ -35,6 +35,9 @@ export const intercom = defineProvider({
   // No scope is sent: the app also ticks Read conversations, Write conversations and Read and list users and companies:
   // https://developers.intercom.com/docs/build-an-integration/learn-more/authentication/oauth-scopes
   scopes: { default: [] },
+  // No revoke: Intercom's call ("uninstall an app and revoke access") uninstalls the app from the whole workspace, "The
+  // app will no longer have access to data or be able to take actions on the workspace when uninstalled.":
+  // https://developers.intercom.com/docs/build-an-integration/learn-more/authentication/installing-uninstalling-apps
   // `api.intercom.io` attempts to route a call to the workspace's region; every request names the API version the entry
   // reads, which overrides the app's: https://developers.intercom.com/docs/build-an-integration/learn-more/rest-apis
   // https://developers.intercom.com/docs/build-an-integration/learn-more/rest-apis/update-your-api-version

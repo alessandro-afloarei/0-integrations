@@ -27,6 +27,8 @@ export const sage = defineProvider({
   // The entry declares no release, nor anything else the OAuth 2 help names:
   // https://developer.sage.com/accounting/docs/v1.0.0/guides/learning/key-concepts/artefact-statuses.md
   scopes: { default: ['full_access'] },
+  // "you cannot revoke access tokens"; `token` is "The refresh token you wish to revoke.":
+  // https://developer.sage.com/accounting/docs/v1.0.0/guides/learning/authenticating/authentication.md
   revoke: { url: 'https://oauth.accounting.sage.com/revoke', token: ['refresh'] },
   // A 429 may hold for up to 24 hours: a read is retried only on a stated wait.
   // https://developer.sage.com/accounting/docs/v1.0.0/guides/learning/key-concepts/response-codes.md

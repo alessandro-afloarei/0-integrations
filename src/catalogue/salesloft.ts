@@ -23,6 +23,7 @@ export const salesloft = defineProvider({
     help: 'Its cadence permission also lets it create and import cadences, activate draft ones, archive cadences in bulk, add many people to a cadence at once (its steps may email them) and record ongoing actions; its people permission also creates and changes person stages.' }, { kind: 'key' }],
   // The key with these scopes reaches what the OAuth 2 help names; the entry declares none of it.
   scopes: { default: ['people:read', 'people:write', 'cadences:read', 'cadences:write'] },
+  // No revoke: its OAuth page documents none an app can call: https://developers.salesloft.com/docs/platform/api-basics/oauth-authentication/
   http: { baseUrl: 'https://api.salesloft.com', retry: { defaultWaitMs: 60_000 } },
   identify: { request: { path: '/v2/me' }, id: 'data.id', name: ['data.name', 'data.email'] },
   webhook: { kind: 'hmac', header: 'x-salesloft-signature', hash: 'sha1' },

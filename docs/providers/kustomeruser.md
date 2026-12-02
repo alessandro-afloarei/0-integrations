@@ -25,7 +25,7 @@ Before consenting, the person reads: “An admin of your Kustomer org first inst
 - Redirect URI to register: the handler's `baseUrl` followed by `/callback/kustomeruser`.
 - Scopes asked: `org.permission.conversation`, `org.permission.message`, `org.permission.customer`, `offline_access`.
 - Refresh: a grant with a refresh token is refreshed at `https://{org}.api.kustomerapp.com/oauth/token`.
-- Revoke: none declared.
+- Revoke: a call carrying the access token, `DELETE /auth/tokens/current`.
 
 ## Operations
 

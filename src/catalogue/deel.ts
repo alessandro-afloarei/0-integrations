@@ -21,6 +21,7 @@ export const deel = defineProvider({
       help: 'For your own organization: an organization token, from All Settings, Developer, Tokens, acts for the whole organization. Give it the read scopes organizations:read, people:read, worker:read and time-off:read. Its Hide personally identifiable information and Hide compensation data switches redact those fields.' }] }],
   // The organization and its working locations, people and org structures, each person's time off and policies.
   scopes: { default: ['organizations:read', 'people:read', 'worker:read', 'time-off:read'] },
+  // No revoke: the page asks an app to "Revoke tokens when users disconnect or log out" and names no endpoint: https://developer.deel.com/api/oauth
   http: { baseUrl: 'https://api.letsdeel.com/rest', headers: { 'x-client-id': '{clientId}' },
     // 5 requests a second per organization, a rolling one-second window, no rate-limit headers:
     // https://developer.deel.com/api/stable/rate-limits

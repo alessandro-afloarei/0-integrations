@@ -22,6 +22,7 @@ export const dub = defineProvider({
   { kind: 'key', identify: { request: { path: '/links/count' } } }],
   // links.write is "Read and write access to links": the reads need nothing more, and user.read comes by default.
   scopes: { default: ['links.write'] },
+  // No revoke: its OAuth page documents none an app can call: https://dub.co/docs/api-reference/authentication.md
   http: { baseUrl: 'https://api.dub.co', retry: {} },
   identify: { request: { path: '/oauth/userinfo' }, id: 'workspace.id', name: 'workspace.name' },
   errors: { detail: 'error.code' },

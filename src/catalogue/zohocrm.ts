@@ -29,6 +29,10 @@ export const zohocrm = defineProvider({
     'ZohoCRM.modules.deals.READ'] },
   save: { apiDomain: 'tokenAnswer.api_domain' },
   // The API hosts first, so the kit's named host is one.
+  // No revoke: CRM's own page puts the token in the URL's query ("{Accounts_URL}/oauth/v2/token/revoke?token={refresh_token}":
+  // https://www.zoho.com/crm/developer/docs/api/v8/revoke-tokens.html), which no revoke an entry declares sends,
+  // and Zoho Accounts' page disagrees on host and path: a form to "{accounts-server-url}/oauth/v2/revoke/token", the
+  // host "where your app is registered": https://www.zoho.com/accounts/protocol/oauth/revoke-refresh-token.html
   http: { baseUrl: 'https://{apiDomain}/crm/v8', host: ['www.zohoapis.com', 'www.zohoapis.eu', ...accounts] },
   identify: { request: { path: '/users', query: { type: 'CurrentUser' } }, id: 'users.0.id',
     name: ['users.0.full_name', 'users.0.email'] },

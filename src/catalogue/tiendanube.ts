@@ -24,6 +24,7 @@ export const tiendanube = defineProvider({
     help: 'The store owner approves the scopes the app set in Tiendanube\'s Partners Portal: read_products, read_orders and read_customers for these reads. Orders show buyers\' names, emails, phones, identification numbers and addresses; customers their names, emails, phones, identification numbers and addresses. The token does not expire: a new connection of the same app to the store, or uninstalling the app, ends it. A public app is listed after Tiendanube\'s homologation.' }],
   scopes: { default: [] },
   save: { userId: ['tokenAnswer.user_id', 'tokenAnswer.store_id'] },
+  // No revoke: a token ends only by a new one or the merchant's uninstall ("They become invalid only after you get a new one for the same app and store, or if the user uninstalls that app."): https://nuvemshop.dev/en-US/api/authentication
   http: { baseUrl: 'https://api.tiendanube.com/2026-11/{userId}', headers: { 'user-agent': '0-integrations (https://www.npmjs.com/package/0-integrations)' },
     // The reset is the milliseconds until the bucket empties.
     retry: { wait: { header: 'x-rate-limit-reset', unit: 'ms' } } },

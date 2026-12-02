@@ -25,6 +25,7 @@ export const loyverse = defineProvider({
     help: 'The grant only reads: the merchant\'s details, stores, items (with their categories, discounts and modifiers), inventory levels, receipts (with each card payment\'s masked card number) and customers, with each customer\'s name, email, phone and address.' },
   { kind: 'key' }],
   scopes: { default: ['MERCHANT_READ', 'STORES_READ', 'ITEMS_READ', 'INVENTORY_READ', 'RECEIPTS_READ', 'CUSTOMERS_READ'] },
+  // No revoke: its OAuth page documents none an app can call: https://developer.loyverse.com/docs/
   http: { baseUrl: 'https://api.loyverse.com/v1.0', retry: {} },
   errors: { detail: 'errors.0.code' },
   identify: { request: { path: '/merchant/' }, id: 'id', name: 'business_name' },

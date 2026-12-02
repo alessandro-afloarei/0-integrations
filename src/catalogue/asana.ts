@@ -19,6 +19,8 @@ export const asana = defineProvider({
   auth: [{ kind: 'oauth2', authorizeUrl: 'https://app.asana.com/-/oauth_authorize', tokenUrl: 'https://app.asana.com/-/oauth_token',
     authorizeParams: { response_type: 'code' } }, { kind: 'key' }],
   scopes: { default: ['users:read', 'tasks:read', 'tasks:write', 'projects:read'] },
+  // `token`, "The refresh token that should be deauthorized. Access tokens (i.e., bearer tokens) will be rejected":
+  // https://developers.asana.com/docs/oauth
   revoke: { url: 'https://app.asana.com/-/oauth_revoke', token: ['refresh'] },
   http: { baseUrl: 'https://app.asana.com/api/1.0', retry: {} },
   identify: { request: { path: '/users/me' }, id: 'data.gid', name: ['data.name', 'data.email'] },

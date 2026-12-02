@@ -21,8 +21,8 @@ export const thinkific = defineProvider({
   // The authorize, token and refresh requests go to the site's own host, which the subdomain typed decides; the token
   // it issues goes to the fixed API host. The callback's `subdomain` and the token answer's `gid` are never read. The
   // token request is JSON, the client by Basic of base64(client_id:client_secret); each refresh token works once. Its
-  // revoke names the access token ("Revoke access token"), and no page says the refresh token ends with it: it is not
-  // declared. An App Partner creates the app and sets its scopes in the Partner Portal: these reads need the Courses,
+  // revoke ("Revoke access token") is a form, the client by Basic. An App Partner creates the app and sets its scopes
+  // in the Partner Portal: these reads need the Courses,
   // Enrollments, Groups and Users [General] read scopes, identify's the Courses one:
   // https://support.thinkific.dev/hc/en-us/articles/4422658129175-OAuth-Authorization
   // https://developers.thinkific.com/openapi/thinkific-oauth.yaml
@@ -49,6 +49,8 @@ export const thinkific = defineProvider({
       + 'sign-in link, and record external orders and refunds.' }],
   http: { baseUrl } }],
   scopes: { default: [] },
+  revoke: { client: { url: 'https://{subdomain}.thinkific.com/oauth2/revoke', token: 'access', body: { token: '{token}' },
+    basic: ['{clientId}', '{clientSecret}'] } },
   // 120 requests a minute per site, more on Plus, and at most 10 at once; a 429's `RateLimit-Reset` is not read (the
   // page calls it an epoch time and a number of milliseconds). Every request sends a JSON content type:
   // https://support.thinkific.dev/hc/en-us/articles/4422684774935-REST-API-Rate-Limits

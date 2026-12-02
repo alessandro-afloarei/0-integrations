@@ -20,6 +20,7 @@ export const allegro = defineProvider({
     clientAuth: 'basicRaw', authorizeParams: { response_type: 'code' },
     help: 'Sign in with the Allegro account that sells. The grant reads the account\'s profile (login, name, company, extra email addresses, ratings and their statistics); its offers with their events and listing statistics, promotions, offer bundles and forecast fees, and Allegro\'s product catalogue; and its orders and their event log, with buyers\' names, emails, phone numbers, addresses and PESEL numbers, its transaction discount claims, and its shipments\' details, protocols and labels. It changes nothing. A connection unused for 3 months ends.' }],
   scopes: { default: ['allegro:api:profile:read', 'allegro:api:orders:read', 'allegro:api:sale:offers:read'] },
+  // No revoke: its OAuth page documents none an app can call: https://developer.allegro.pl/tutorials/uwierzytelnianie-i-autoryzacja-zlq9e75GdIR
   // Over 9,000 requests a minute an app's Client ID is blocked for a minute, with a 429; the 429 states no wait.
   http: { baseUrl: 'https://api.allegro.pl', headers: { accept: 'application/vnd.allegro.public.v1+json' }, retry: { defaultWaitMs: 60_000 } },
   identify: { request: { path: '/me' }, id: 'id', name: 'login' },

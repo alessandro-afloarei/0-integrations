@@ -33,6 +33,9 @@ export const zendesk = defineProvider({
       help: 'For your own Zendesk instance: an app for other Zendesk customers connects with the OAuth 2 sign-in, as Zendesk requires. An admin makes it in Admin Center under Apps and integrations, APIs, Zendesk API. Zendesk has deprecated API tokens.' }] }],
   scopes: { default: ['tickets:read', 'tickets:write', 'users:read'], requireGranted: true },
   // A 429 waits `Retry-After`: https://developer.zendesk.com/api-reference/introduction/rate-limits/
+  // "Revoking a known access token", the one the request carries:
+  // https://developer.zendesk.com/documentation/authentication/revoking-oauth-token/
+  revoke: { request: { method: 'DELETE', path: '/oauth/tokens/current.json' } },
   http: { baseUrl: 'https://{subdomain}.zendesk.com/api/v2', host: '*.zendesk.com', headers: { accept: 'application/json' }, retry: {} },
   identify: { request: { path: '/users/me' }, id: 'user.id', name: ['user.name', 'user.email'] },
   // https://developer.zendesk.com/api-reference/introduction/requests/

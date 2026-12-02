@@ -23,7 +23,7 @@ The person consents at `https://{subdomain}.zendesk.com/oauth/authorizations/new
 - Redirect URI to register: the handler's `baseUrl` followed by `/callback/zendesk`.
 - Scopes asked: `tickets:read`, `tickets:write`, `users:read`; each must be granted.
 - Refresh: a grant with a refresh token is refreshed at `https://{subdomain}.zendesk.com/oauth/tokens`.
-- Revoke: none declared.
+- Revoke: a call carrying the access token, `DELETE /oauth/tokens/current.json`.
 
 ### Key
 

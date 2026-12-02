@@ -39,6 +39,7 @@ export const azuredevops = defineProvider({
   // for"); a request cannot name others beside it. And `offline_access`, a refresh token:
   // https://learn.microsoft.com/en-us/azure/devops/integrate/get-started/authentication/entra-oauth?view=azure-devops
   scopes: { default: [`${devops}/.default`, 'offline_access'] },
+  // No revoke: it signs in through Microsoft Entra, where deleting one app's grant (DELETE /oAuth2PermissionGrants/{id}) needs a Microsoft Entra role, as the `microsoft` entry says: https://learn.microsoft.com/en-us/azure/devops/integrate/get-started/authentication/entra-oauth?view=azure-devops
   // A 429 may send Retry-After: https://learn.microsoft.com/en-us/azure/devops/integrate/concepts/rate-limits
   http: { baseUrl: 'https://dev.azure.com/{organization}', bases: { profile: 'https://app.vssps.visualstudio.com' },
     retry: { wait: { header: 'x-ratelimit-reset', unit: 'epochSeconds' } } },

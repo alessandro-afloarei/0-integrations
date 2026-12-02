@@ -17,6 +17,8 @@ export const linodeobjects = defineProvider({
   { kind: 'key', fields: [{ name: 'personalAccessToken', title: 'Personal access token', secret: true,
     help: 'A personal access token for your own account, with Read Only access to Object Storage, made in Cloud Manager under your profile, then API Tokens.' }] }],
   scopes: { default: ['object_storage:read_only'] },
+  // No revoke: "Revoke app access" needs the `account:read_write` scope, which the grant does not ask:
+  // https://techdocs.akamai.com/linode-api/reference/delete-profile-app
   http: { baseUrl: 'https://api.linode.com/v4', retry: { onlyStated: true } },
   // `uid` "will never change, and can safely be used to identify your user".
   identify: { request: { path: '/profile' }, id: 'uid', name: 'username' },

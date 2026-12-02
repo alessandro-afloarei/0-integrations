@@ -21,6 +21,13 @@ export const calendly = defineProvider({
   auth: [{ kind: 'oauth2', authorizeUrl: 'https://auth.calendly.com/oauth/authorize', tokenUrl: 'https://auth.calendly.com/oauth/token',
     clientAuth: 'basic', authorizeParams: { response_type: 'code' } }, { kind: 'key' }],
   scopes: { default: ['users:read', 'event_types:read', 'scheduled_events:write'] },
+  // "Use this endpoint to revoke an access/refresh token": a form holding the client's id and secret, where the token
+  // requests take Basic; the refresh token, as RFC 7009 §2.1 reads a page that names neither. Every grant holds one:
+  // the token answer's "`refresh_token` (string, required)", so the access token is never needed instead:
+  // https://developer.calendly.com/api-docs/calendly-o-auth/o-auth/post-oauth-revoke,
+  // https://developer.calendly.com/api-docs/calendly-o-auth/o-auth/post-oauth-refresh-token
+  revoke: { client: { url: 'https://auth.calendly.com/oauth/revoke', token: 'refresh',
+    body: { client_id: '{clientId}', client_secret: '{clientSecret}', token: '{token}' } } },
   http: { baseUrl: 'https://api.calendly.com', retry: { onlyStated: true, wait: { header: 'x-ratelimit-reset', unit: 's' } } },
   identify: { request: { path: '/users/me' }, id: 'resource.uri', name: ['resource.name', 'resource.email'] },
   webhook: { kind: 'hmac', header: 'calendly-webhook-signature', signed: '{timestamp}.{body}', part: 'v1',

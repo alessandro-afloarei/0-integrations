@@ -25,7 +25,7 @@ Before consenting, the person reads: “Timely gives an app one permission, whic
 - Redirect URI to register: the handler's `baseUrl` followed by `/callback/timely`.
 - Scopes asked: `manage`.
 - Refresh: a grant with a refresh token is refreshed at `https://api.timelyapp.com/1.1/oauth/token`.
-- Revoke: none declared.
+- Revoke: RFC 7009 at `https://api.timelyapp.com/1.1/oauth/revoke`, sending the refresh token, else the access token.
 
 ## Operations
 

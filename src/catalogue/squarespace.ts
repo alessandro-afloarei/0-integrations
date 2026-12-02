@@ -31,6 +31,7 @@ export const squarespace = defineProvider({
   { kind: 'key' }],
   // https://developers.squarespace.com/commerce-apis/oauth
   scopes: { default: ['website.products.read', 'website.orders.read', 'website.contacts.read'] },
+  // No revoke: only the person ends it ("the user revokes client access from the Squarespace UI"): https://developers.squarespace.com/commerce-apis/oauth
   // 429s: https://developers.squarespace.com/commerce-apis/rate-limits
   http: { baseUrl: 'https://api.squarespace.com', headers: { 'user-agent': '0-integrations (https://www.npmjs.com/package/0-integrations)' },
     retry: { defaultWaitMs: 60_000 } },

@@ -18,6 +18,7 @@ export const wrike = defineProvider({
     refreshUrl: 'https://{host}/oauth2/token', scopeSeparator: ',', authorizeParams: { response_type: 'code' } }],
   scopes: { default: ['wsReadWrite'] },
   save: { host: 'tokenAnswer.host' },
+  // No revoke: a person revokes the token by hand ("User manually revokes the token in API app settings"): https://developers.wrike.com/docs/oauth-20-authorization/
   http: { baseUrl: 'https://{host}/api/v4', host: ['www.wrike.com', 'app-eu.wrike.com', 'app-us2.wrike.com', 'app-ap.wrike.com'], retry: {} },
   identify: { request: { path: '/contacts', query: { me: 'true' } }, id: 'data.0.id', name: ['data.0.primaryEmail', 'data.0.profiles.0.email'] },
   errors: { detail: 'error' },

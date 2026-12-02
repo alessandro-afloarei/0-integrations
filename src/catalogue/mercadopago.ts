@@ -27,6 +27,7 @@ export const mercadopago = defineProvider({
   { kind: 'key', identify: { request: { path: '/v1/payment_methods' } } }],
   // The authorize request names no scope: an application's scopes are set when it is created and configured.
   scopes: { default: [] },
+  // No revoke: the seller ends it ("revoking an authorization between the seller and the application triggers the deletion of all tokens"): https://www.mercadopago.com.ar/developers/en/docs/checkout-api-payments/additional-content/security/oauth/management
   http: { baseUrl: 'https://api.mercadopago.com' },
   identify: { id: 'tokenAnswer.user_id' },
   paging: { offset: { kind: 'offset', send: { query: 'offset' }, list: 'results', total: { entries: 'paging.total' } } },

@@ -19,7 +19,7 @@ The person consents at `https://auth.calendly.com/oauth/authorize`; the code is 
 - Redirect URI to register: the handler's `baseUrl` followed by `/callback/calendly`.
 - Scopes asked: `users:read`, `event_types:read`, `scheduled_events:write`.
 - Refresh: a grant with a refresh token is refreshed at `https://auth.calendly.com/oauth/token`.
-- Revoke: none declared.
+- Revoke: a request the app's OAuth client signs, `POST https://auth.calendly.com/oauth/revoke`, with the refresh token; `{clientId}` is the app's OAuth client id.
 
 ### Key
 

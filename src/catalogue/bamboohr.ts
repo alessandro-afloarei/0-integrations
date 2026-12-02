@@ -24,6 +24,7 @@ export const bamboohr = defineProvider({
   // `employee`: the narrower scopes the list also takes, employee:name ("Includes Any Employee Name Details") and
   // employee:job ("Employee Job Information"), name no work email, and no page maps a field to a scope.
   scopes: { default: ['company:info', 'employee', 'time_off', 'time_off:requests', 'time_off:requests.write', 'offline_access'] },
+  // No revoke: its OAuth page documents none an app can call: https://documentation.bamboohr.com/docs/getting-started.md
   // A 429 carries `Retry-After`: https://documentation.bamboohr.com/docs/api-details.md
   http: { baseUrl: 'https://{companyDomain}.bamboohr.com/api/v1', host: '*.bamboohr.com', retry: {} },
   errors: { detail: ['error.code', 'type'] },

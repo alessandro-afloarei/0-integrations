@@ -21,6 +21,7 @@ export const attentive = defineProvider({
   // Scopes are set on the app and none is sent: subscriptions:write, events:write, attributes:write:
   // https://docs.attentive.com/docs/authentication
   scopes: { default: [] },
+  // No revoke: its OAuth page documents none an app can call: https://docs.attentive.com/docs/authentication
   // 150 requests a second for most endpoints, fewer on some: https://docs.attentive.com/docs/api-rate-limits
   http: { baseUrl: 'https://api.attentivemobile.com', retry: {} },
   identify: { request: { path: '/v1/me' }, id: 'companyId', name: 'companyName' },

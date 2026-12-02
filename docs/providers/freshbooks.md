@@ -24,7 +24,7 @@ Before consenting, the person reads: “Its client and invoice permissions let i
 - Redirect URI to register: the handler's `baseUrl` followed by `/callback/freshbooks`.
 - Scopes asked: `user:profile:read`, `user:clients:read`, `user:clients:write`, `user:invoices:read`, `user:invoices:write`, `user:bills:read`, `user:billable_items:read`, `user:taxes:read`.
 - Refresh: a grant with a refresh token is refreshed at `https://api.freshbooks.com/auth/oauth/token`.
-- Revoke: none declared.
+- Revoke: RFC 7009 at `https://api.freshbooks.com/auth/oauth/revoke`, sending the refresh token, else the access token.
 
 ## Operations
 

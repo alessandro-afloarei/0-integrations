@@ -22,6 +22,7 @@ export const sumup = defineProvider({
     help: 'The grant only reads: the merchant\'s transactions and transaction history (with each card\'s network and last 4 digits, an ELV card account\'s IBAN, and where a card reader took the payment), and the user\'s profile details and memberships.' },
   { kind: 'key' }],
   scopes: { default: ['transactions.history', 'user.profile_readonly'] },
+  // No revoke: its OAuth page documents none an app can call: https://developer.sumup.com/tools/authorization/oauth/
   http: { baseUrl: 'https://api.sumup.com' },
   errors: { detail: 'error_code' },
   identify: { request: { path: '/v0.1/memberships', query: { limit: '1' } } },

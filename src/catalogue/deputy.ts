@@ -31,6 +31,7 @@ export const deputy = defineProvider({
   http: { baseUrl: 'https://{host}/api/v1', host: installs }, save: {} }],
   scopes: { default: ['longlife_refresh_token'], requireGranted: true },
   save: { endpoint: 'tokenAnswer.endpoint' },
+  // No revoke: its OAuth page documents none an app can call: https://developer.deputy.com/docs/using-oauth-20
   http: { baseUrl: 'https://{endpoint}/api/v1', host: installs },
   // "Who am i": no page documents its answer's keys, so it checks the token alone.
   identify: { request: { path: '/me' } },

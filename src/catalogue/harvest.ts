@@ -30,6 +30,7 @@ export const harvest = defineProvider({
   identify: { request: { path: '/company' }, id: '{connection.accountId}', name: 'name' }, save: {} }],
   // The app's access (Harvest, one account or several) is chosen when it is registered; the request names no scope.
   scopes: { default: [] },
+  // No revoke: its OAuth page documents none an app can call (only a person revokes a Personal Access Token): https://help.getharvest.com/api-v2/authentication-api/authentication/authentication/
   http: { baseUrl: 'https://api.harvestapp.com/v2', bases: { id: 'https://id.getharvest.com' },
     headers: { 'harvest-account-id': '{accountId}', 'user-agent': '0-integrations (https://www.npmjs.com/package/0-integrations)' },
     retry: {} },

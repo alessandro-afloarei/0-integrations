@@ -22,7 +22,7 @@ export const shipbob = defineProvider({
     help: 'For your own ShipBob account: ShipBob requires OAuth 2, the first way to connect, for an app many accounts use. Generate it as the account\'s root user under Integrations > API Tokens. It never expires and has full access to the account: it can also create and cancel orders that ShipBob then fulfils and ships, change where a shipment goes, change products and inventory, create warehouse receiving orders and returns, read billing, and manage webhooks. A sandbox account cannot connect: this connects to production.' }],
   // "response_mode … form_post": ShipBob posts `code`, `state`, `scope`, `session_state` and an `id_token` (never
   // read) to the callback. Every read takes the OAuth token; `shipbob_channel_id` is optional on each that names it.
-  // Access tokens last an hour; a refresh token 30 days, a new one issued at each refresh. No revoke is documented.
+  // Access tokens last an hour; a refresh token 30 days, a new one issued at each refresh.
   auth: [{ kind: 'oauth2', authorizeUrl: 'https://auth.shipbob.com/connect/authorize', tokenUrl: 'https://auth.shipbob.com/connect/token',
     authorizeParams: { response_type: 'code', response_mode: 'form_post' },
     help: 'Install the app as your ShipBob account\'s root user; ShipBob may ask you to name the integration. ShipBob returns your approval as a POST to the app\'s own redirect address, not in the address bar. Approving lets the app read your channels, orders, products, inventory, fulfillment locations and returns, including each order\'s recipient name, email, phone and address, gift message and shipments with tracking links, and what ShipBob charges for each return. It keeps that access while you are away (offline access: its refresh lasts 30 days and is renewed each time it is used). A sandbox account cannot connect: this connects to production.' },
@@ -30,6 +30,12 @@ export const shipbob = defineProvider({
   scopes: { default: ['channels_read', 'orders_read', 'products_read', 'inventory_read', 'locations_read', 'returns_read', 'offline_access'] },
   // Production only: a sandbox account is on another API host. Its version is in the path:
   // https://developer.shipbob.com/2026-07/versioning.md
+  // RFC 7009 at the server's `revocation_endpoint`, the refresh token first (§2.1; `offline_access` brings one), else
+  // the access token. Its metadata lists no `revocation_endpoint_auth_methods_supported`, so HTTP Basic, RFC 8414 §2's
+  // default, form-encoded as RFC 6749 §2.3.1 says:
+  // https://auth.shipbob.com/.well-known/openid-configuration
+  revoke: { client: { url: 'https://auth.shipbob.com/connect/revocation', token: ['refresh', 'access'],
+    body: { token: '{token}' }, clientAuth: 'basic' } },
   http: { baseUrl: 'https://api.shipbob.com/2026-07', retry: { wait: { header: 'x-retry-after', unit: 's' } } },
   identify: { request: { path: '/channel' } },
   // A version removed answers 410 with `error`: https://developer.shipbob.com/errors.md

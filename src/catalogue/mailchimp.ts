@@ -27,6 +27,7 @@ export const mailchimp = defineProvider({
   auth: [{ kind: 'oauth2', authorizeUrl: 'https://login.mailchimp.com/oauth2/authorize', tokenUrl: 'https://login.mailchimp.com/oauth2/token',
     authorizeParams: { response_type: 'code' } }, { kind: 'key' }],
   scopes: { default: [] },
+  // No revoke: only removing the user ends a token ("If that user is removed from the account, the token is revoked"): https://mailchimp.com/developer/marketing/api-concepts/authentication/
   http: { baseUrl: 'https://api.mailchimp.com/3.0' },
   identify: { request: { path: '/' }, id: 'account_id', name: ['account_name', 'email'] },
   // `signing_secret` keys a hex HMAC-SHA256 of `{timestamp}.{raw_body}` (`t=…,v1=…`); no delivery id is named:

@@ -21,7 +21,7 @@ Before consenting, the person reads: “Its list calls work only when a Site Adm
 - Redirect URI to register: the handler's `baseUrl` followed by `/callback/greenhouse`.
 - Scopes asked: `harvest:jobs:list`, `harvest:candidates:list`, `harvest:applications:list`, `harvest:job_interview_stages:list`, `harvest:users:list`, `harvest:notes:create`.
 - Refresh: a grant with a refresh token is refreshed at `https://auth.greenhouse.io/token`.
-- Revoke: none declared.
+- Revoke: RFC 7009 at `https://auth.greenhouse.io/revoke`, sending the refresh token, else the access token.
 
 ### Token
 

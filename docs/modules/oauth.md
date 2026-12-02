@@ -57,7 +57,10 @@ refresh and an RFC 7009 revoke never carry it. `exchangeCode`, `refreshGrant` an
 refresh and an RFC 7009 revoke never follow a redirect (a 3xx is `request_failed`); a revoke by request is an ordinary
 call, which follows a redirect only on the same origin, never to another host. A `client` revoke (GitHub's
 `DELETE /applications/{clientId}/token`, Basic, the access token in a JSON body) is one request the app's client signs:
-its templates name `{token}`, `{clientId}`, `{clientSecret}` and the plain fields, `{clientId}` is one encoded segment
+its templates name `{token}` (the grant's token its `token` names; a list, `['refresh', 'access']`, is read as an RFC 7009
+revoke's is, the first kind the grant holds), `{clientId}`, `{clientSecret}` and the plain fields; `basic` sends two of
+them by HTTP Basic as given, and `clientAuth: 'basic'` the client's id and secret, each form-encoded first (RFC 6749
+section 2.3.1, Buffer's, Lever's, ShipBob's, Factorial's and Trello's), as the token requests' `'basic'` does; `{clientId}` is one encoded segment
 of its URL (as of an authorize URL's path: Checkr's `/authorize/{clientId}`, filled from `authorizeUrl`'s `clientId`), it is sent once with the entry's `http.headers` and never redirected, and no error detail holds the secret,
 the token or the client's Basic value, raw or form-encoded, whether it is sent or not; `revokeGrant` needs `client` for
 it.
@@ -90,17 +93,20 @@ client by the entry, `OAuthClient<typeof firecrawl>` being `{ clientId }`, so a 
 typed `Entry`, has one too). A public client needs PKCE: an entry that declares `'none'` beside `pkce: false` is refused
 before anything is built or sent, a revoke by request included (`TypeError('pkce_required: <entry id>')`).
 
-`revokeGrant(entry, { accessToken?, refreshToken?, client?, values, fetch? })` is the one revoke: an RFC 7009 revoke of the
+`revokeGrant(entry, { accessToken?, refreshToken?, client?, values, fetch?, signal? })` is the one revoke: an RFC 7009 revoke of the
 first token the entry's `revoke.token` names (it needs `client`, else `oauth_client_required`), or the entry's
 `revoke.request` sent with the access token, to the `http.bases` entry its `base` names, if any. A 2xx,
 `invalid_grant`, a revoked code and the entry's `goneErrors` are done, and so is an RFC 7009 revoke's 404, an entry
 with no `revoke` or a grant without the token it names once its URLs pass: the revoke's URLs (an RFC 7009 revoke's, a
 request revoke's base) are filled from `values` and checked before a token is read, so one given no token is
 `template_missing`, `base_value_invalid` or `base_host_refused` when its `values` are missing or refused. A request revoke's answer is read as any JSON call's: its 404
-is `not_found` (a missing route, not a gone token), and a 2xx without JSON is `invalid_response`; a 3xx it does not
+is `not_found` (a missing route, not a gone token), an empty 2xx (Zendesk's, Kustomer's and Zettle's 204 No Content) is
+done, and any other 2xx without JSON is `invalid_response`; a 3xx it does not
 follow, a 429 and a 5xx are read by their status alone, before the body, as a `client` revoke's are. A `client` revoke
 counts `invalid_grant` (its `error` or the entry's own code) as done only on a 400 or a 401, and a 2xx naming an RFC
-6749 error is `request_failed` with that code, never done, whatever the entry's `errors` rules make of it.
+6749 error is `request_failed` with that code, never done, whatever the entry's `errors` rules make of it. A `signal`
+ends every request the revoke sends, as `unavailable`; a request revoke's call carries it, so, as any call with a
+caller's signal, it is sent once and never again after a wait (`disconnect` passes its 10-second budget this way).
 
 ## A `token` entry: `tokenSource`
 

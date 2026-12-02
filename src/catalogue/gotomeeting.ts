@@ -21,6 +21,9 @@ export const gotomeeting = defineProvider({
   auth: [{ kind: 'oauth2', authorizeUrl: 'https://authentication.logmeininc.com/oauth/authorize',
     tokenUrl: 'https://authentication.logmeininc.com/oauth/token', clientAuth: 'basic', authorizeParams: { response_type: 'code' } }],
   scopes: { default: [] },
+  // No revoke: the one revocation endpoint is in metadata served at authentication.logmeininc.com whose `issuer` is
+  // https://identity.goto.com, and RFC 8414 §3.3 says such metadata "MUST NOT be used":
+  // https://authentication.logmeininc.com/.well-known/oauth-authorization-server
   http: { baseUrl: 'https://api.getgo.com', retry: { defaultWaitMs: 1_000 } },
   identify: { request: { path: '/identity/v1/Users/me' }, id: 'id', name: ['displayName', 'userName'] },
   operations: {

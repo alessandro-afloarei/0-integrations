@@ -28,6 +28,12 @@ export const brevo = defineProvider({
   // does not include `:read`: https://developers.brevo.com/docs/oauth-scopes
   scopes: { default: ['account:read', 'transactional.email:read', 'transactional.email:write'] },
   // A 429's reset header counts in the limit's own unit: https://developers.brevo.com/docs/limit-headers
+  // RFC 7009, the refresh token first (§2.1), at the server's `revocation_endpoint`; the metadata lists no
+  // `revocation_endpoint_auth_methods_supported`, and RFC 8414 §2's default, Basic, needs a secret: "A public app has no
+  // client secret", its refresh sending "`client_id` and `refresh_token` … with no `client_secret`", so the revoke
+  // sends `client_id` alone: https://developers.brevo.com/docs/apps-public-apps,
+  // https://oauth.brevo.com/realms/partner/.well-known/oauth-authorization-server
+  revoke: { url: 'https://oauth.brevo.com/realms/partner/oauth/revoke', token: ['refresh', 'access'] },
   http: { baseUrl: 'https://api.brevo.com/v3', retry: { onlyStated: true } },
   errors: { detail: 'code' },
   identify: { request: { path: '/account' }, id: 'organization_id', name: ['companyName', 'email'] },

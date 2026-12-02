@@ -20,6 +20,7 @@ export const grain = defineProvider({
   { kind: 'key' }],
   // No scope is sent: Grain then grants `personal`, the person's own access.
   scopes: { default: [] },
+  // No revoke: its OAuth page documents none an app can call (only its manual tokens "can be revoked at any time"): https://developers.grain.com/authentication.html
   http: { baseUrl: 'https://api.grain.com/_/public-api/v2', headers: { 'public-api-version': '2026-10-01' }, retry: {} },
   identify: { request: { path: '/token-info' }, id: 'user_id', name: 'name' },
   paging: { cursor: { kind: 'cursor', next: 'cursor', send: { body: 'cursor' } } },

@@ -22,6 +22,10 @@ export const confluence = defineProvider({
   auth: [{ kind: 'oauth2', authorizeUrl: 'https://auth.atlassian.com/authorize', tokenUrl: 'https://auth.atlassian.com/oauth/token',
     json: true, authorizeParams: { audience: 'api.atlassian.com', prompt: 'consent', response_type: 'code' } }],
   scopes: { default: ['read:page:confluence', 'write:page:confluence', 'read:space:confluence', 'offline_access'] },
+  // No revoke, though Atlassian's metadata names an RFC 7009 endpoint: one grant spans the person's sites ("Only one grant
+  // exists per app for a given Atlassian account. If a user grants access to more than one Atlassian site for this app,
+  // then the additional sites are added to the same grant."), so revoking it would end the app's connections to their
+  // other sites too: https://developer.atlassian.com/cloud/confluence/oauth-2-3lo-apps/
   http: { baseUrl: 'https://api.atlassian.com/ex/confluence/{cloudId}', bases: { api: 'https://api.atlassian.com' },
     retry: { onlyStated: true }, rateLimit: { when: [{ status: 429, wait: { header: 'x-ratelimit-reset', unit: 'iso8601' } }] } },
   identify: { request: { base: 'api', path: '/oauth/token/accessible-resources' }, id: '0.id', name: '0.name' },

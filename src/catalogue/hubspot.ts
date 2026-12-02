@@ -9,7 +9,8 @@ export const hubspot = defineProvider({
   auth: [{ kind: 'oauth2', authorizeUrl: 'https://app.hubspot.com/oauth/authorize', tokenUrl: 'https://api.hubapi.com/oauth/2026-03/token',
     reusesGrant: true }, { kind: 'key' }],
   scopes: { default: ['oauth', 'crm.objects.companies.read', 'crm.objects.contacts.read', 'crm.objects.deals.read', 'crm.objects.owners.read'] },
-  // Only a refresh token is revoked: a grant with an access token alone expires on its own.
+  // "Deletes/Revokes provided Refresh Token"; a grant with an access token alone expires on its own:
+  // https://developers.hubspot.com/docs/api-reference/2026-03/authentication/oauth-tokens/revoke-token.md
   revoke: { url: 'https://api.hubapi.com/oauth/2026-03/token/revoke', token: ['refresh'] },
   // A daily 429 cannot have reset before a retry: reported at once. The secondly one waits out its 10-second window:
   // https://developers.hubspot.com/docs/developer-tooling/platform/usage-guidelines
