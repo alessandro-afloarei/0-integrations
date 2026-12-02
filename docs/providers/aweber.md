@@ -22,7 +22,7 @@ The person consents at `https://auth.aweber.com/oauth2/authorize`; the code is e
 - Redirect URI to register: the handler's `baseUrl` followed by `/callback/aweber`.
 - Scopes asked: `account.read`, `list.read`, `subscriber.read`, `subscriber.write`, `email.read`.
 - Refresh: a grant with a refresh token is refreshed at `https://auth.aweber.com/oauth2/token`.
-- Revoke: none declared.
+- Revoke: RFC 7009 at `https://auth.aweber.com/oauth2/revoke`, sending the refresh token, else the access token.
 
 ## Operations
 

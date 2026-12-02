@@ -19,7 +19,7 @@ The person consents at `https://zernio.com/oauth/authorize`; the code is exchang
 - Redirect URI to register: the handler's `baseUrl` followed by `/callback/zernio`.
 - Scopes asked: `accounts:read`, `posts:write`.
 - Refresh: a grant with a refresh token is refreshed at `https://zernio.com/api/oauth/token`.
-- Revoke: RFC 7009 at `https://zernio.com/api/oauth/revoke`, sending the refresh token.
+- Revoke: RFC 7009 at `https://zernio.com/api/oauth/revoke`, sending the refresh token, else the access token.
 
 ### Key
 

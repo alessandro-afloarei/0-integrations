@@ -16,6 +16,9 @@ export const savvycal = defineProvider({
   auth: [{ kind: 'oauth2', authorizeUrl: 'https://savvycal.com/oauth/authorize', tokenUrl: 'https://savvycal.com/oauth/token',
     authorizeParams: { response_type: 'code' } }, { kind: 'key' }],
   scopes: { default: [] },
+  // RFC 7009, the refresh token first (§2.1), at the server's `revocation_endpoint`:
+  // https://savvycal.com/.well-known/oauth-authorization-server
+  revoke: { url: 'https://savvycal.com/oauth2/revoke', token: ['refresh', 'access'] },
   http: { baseUrl: 'https://api.savvycal.com' },
   identify: { request: { path: '/v1/me' }, id: 'id', name: ['display_name', 'email'] },
   paging: { after: { kind: 'cursor', next: 'metadata.after', send: { query: 'after' } } },

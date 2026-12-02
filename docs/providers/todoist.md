@@ -19,7 +19,7 @@ The person consents at `https://app.todoist.com/oauth/authorize`; the code is ex
 - Redirect URI to register: the handler's `baseUrl` followed by `/callback/todoist`.
 - Scopes asked: `data:read_write`; each must be granted.
 - Refresh: a grant with a refresh token is refreshed at `https://api.todoist.com/oauth/access_token`.
-- Revoke: none declared.
+- Revoke: a request the app's OAuth client signs, `POST https://api.todoist.com/api/v1/revoke`, with the access token; `{clientId}` is the app's OAuth client id.
 
 ### Key
 

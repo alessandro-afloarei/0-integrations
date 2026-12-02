@@ -12,6 +12,11 @@ export const trello = defineProvider({
   { kind: 'key', fields: [{ name: 'apiKey', title: 'API key' }, { name: 'apiToken', title: 'Token', secret: true }],
     send: { header: 'authorization', value: 'OAuth oauth_consumer_key="{apiKey}", oauth_token="{apiToken}"' } }],
   scopes: { default: ['read:member:trello', 'offline_access'] },
+  // RFC 7009, the refresh token first (§2.1), at the server's `revocation_endpoint`: a form with the client in it
+  // (`client_secret_post`), where the token requests are JSON:
+  // https://auth.atlassian.com/.well-known/oauth-authorization-server
+  revoke: { client: { url: 'https://auth.atlassian.com/oauth/revoke', token: 'refresh',
+    body: { token: '{token}', client_id: '{clientId}', client_secret: '{clientSecret}' } } },
   http: { baseUrl: 'https://api.trello.com/1', retry: { defaultWaitMs: 10_000 } },
   identify: { request: { path: '/members/me' }, id: 'id', name: ['fullName', 'username'] },
 });

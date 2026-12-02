@@ -19,7 +19,7 @@ The person consents at `https://app.getoutline.com/oauth/authorize`; the code is
 - Redirect URI to register: the handler's `baseUrl` followed by `/callback/outline`.
 - Scopes asked: `read`, `write`.
 - Refresh: a grant with a refresh token is refreshed at `https://app.getoutline.com/oauth/token`.
-- Revoke: RFC 7009 at `https://app.getoutline.com/oauth/revoke`, sending the refresh token.
+- Revoke: RFC 7009 at `https://app.getoutline.com/oauth/revoke`, sending the refresh token, else the access token.
 
 ### Key
 

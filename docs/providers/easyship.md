@@ -21,7 +21,7 @@ Before consenting, the person reads: “Easyship gives an app its OAuth client o
 - Redirect URI to register: the handler's `baseUrl` followed by `/callback/easyship`.
 - Scopes asked: `public.shipment:read`, `public.courier:read`.
 - Refresh: a grant with a refresh token is refreshed at `https://api.easyship.com/oauth2/token`.
-- Revoke: none declared.
+- Revoke: a request the app's OAuth client signs, `POST https://api.easyship.com/oauth2/revoke`, with the access token; `{clientId}` is the app's OAuth client id.
 
 ### Key
 

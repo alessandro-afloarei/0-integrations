@@ -18,6 +18,9 @@ export const wistia = defineProvider({
   { kind: 'key', fields: [{ name: 'apiToken', title: 'API token', secret: true,
     help: 'An API token the Account Owner makes in Account Settings > API, with the Read all folder and media data permission. It reaches every folder and media of the account.' }] }],
   scopes: { default: [] },
+  // RFC 7009, the refresh token first (§2.1), at the server's `revocation_endpoint`:
+  // https://api.wistia.com/.well-known/oauth-authorization-server
+  revoke: { url: 'https://api.wistia.com/oauth/revoke', token: ['refresh', 'access'] },
   // Every call names the API version it reads: https://docs.wistia.com/docs/making-api-requests
   http: { baseUrl: 'https://api.wistia.com/modern', headers: { 'x-wistia-api-version': '2026-09' }, retry: {} },
   identify: { request: { path: '/folders', query: { per_page: '1' } } },

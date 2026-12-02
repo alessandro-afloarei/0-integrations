@@ -20,6 +20,10 @@ export const todoist = defineProvider({
   auth: [{ kind: 'oauth2', authorizeUrl: 'https://app.todoist.com/oauth/authorize',
     tokenUrl: 'https://api.todoist.com/oauth/access_token', scopeSeparator: ',' }, { kind: 'key' }],
   scopes: { default: ['data:read_write'], requireGranted: true },
+  // "Revoke an access token according to RFC 7009": a form, the client by Basic, where the token request posts the
+  // secret; its token is "The token to be revoked (access token).": https://developer.todoist.com/api/v1/authorization.md
+  revoke: { client: { url: 'https://api.todoist.com/api/v1/revoke', token: 'access', body: { token: '{token}' },
+    basic: ['{clientId}', '{clientSecret}'] } },
   http: { baseUrl: 'https://api.todoist.com/api/v1', retry: { wait: { path: 'error_extra.retry_after', unit: 's' } } },
   identify: { request: { path: '/user' }, id: 'id', name: ['full_name', 'email'] },
   errors: { detail: 'error_tag' },

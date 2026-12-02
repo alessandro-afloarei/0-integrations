@@ -13,8 +13,7 @@ const markets = 'Only a merchant in a market Zettle\'s APIs support can connect:
 export const zettle = defineProvider({
   id: 'zettle', name: 'Zettle', docs: 'https://developer.zettle.com/docs/api/oauth/api-reference',
   categories: ['ecommerce'],
-  // A refresh answers a new refresh token, which lasts 180 days. No revoke: disconnecting the app removes the
-  // merchant from it, and the merchant's webhooks with it.
+  // A refresh answers a new refresh token, which lasts 180 days.
   auth: [{ kind: 'oauth2', authorizeUrl: 'https://oauth.zettle.com/authorize', tokenUrl: 'https://oauth.zettle.com/token',
     authorizeParams: { response_type: 'code' },
     help: `The grant only reads the merchant's purchases (READ:PURCHASE): their amounts, products and payments (a masked card number), the staff member who took each and where it was made. A connection unused for 180 days ends. ${markets}` },
@@ -27,6 +26,9 @@ export const zettle = defineProvider({
     { name: 'apiKey', title: 'API key', secret: true,
       help: `For your own Zettle account (Zettle's self-hosted app: one you run, or a developer you hire runs for you): an API key the Zettle merchant account owner creates at my.zettle.com (Integrations, then API Keys under Integration tools) with the READ:PURCHASE scope alone, which reads purchases with their payments (a masked card number), the staff member who took each and where it was made: a key reaches all the scopes chosen when it was made. It stays valid until the merchant revokes it there. ${markets}` }] }],
   scopes: { default: ['READ:PURCHASE'] },
+  // "Remove a Zettle merchant from your app by disconnecting them from the app. This can be useful to clean up
+  // registered webhooks and remove access.": https://developer.zettle.com/docs/api/oauth/api-reference
+  revoke: { request: { base: 'oauth', method: 'DELETE', path: '/application-connections/self' } },
   http: { baseUrl: 'https://purchase.izettle.com', bases: { oauth: 'https://oauth.zettle.com' }, retry: {} },
   identify: { request: { path: '/users/self', base: 'oauth' }, id: 'organizationUuid' },
   operations: {

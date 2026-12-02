@@ -23,8 +23,9 @@ export const buffer = defineProvider({
     authorizeParams: { response_type: 'code' } }, { kind: 'key' }],
   // `offline_access` brings the refresh token; each refresh returns a new one.
   scopes: { default: ['account:read', 'posts:read', 'offline_access'] },
-  // No revoke: the server's metadata names a revocation endpoint, and no page states what revoking ends:
+  // RFC 7009, the refresh token first (§2.1), at the server's `revocation_endpoint`:
   // https://auth.buffer.com/.well-known/openid-configuration
+  revoke: { url: 'https://auth.buffer.com/token/revocation', token: ['refresh', 'access'] },
   http: { baseUrl: 'https://api.buffer.com', retry: {} },
   identify: { request: { graphql: 'query Account { account { id name email } }' }, id: 'data.account.id',
     name: ['data.account.name', 'data.account.email'] },

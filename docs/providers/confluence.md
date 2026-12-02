@@ -22,7 +22,7 @@ The person consents at `https://auth.atlassian.com/authorize`; the code is excha
 - Redirect URI to register: the handler's `baseUrl` followed by `/callback/confluence`.
 - Scopes asked: `read:page:confluence`, `write:page:confluence`, `read:space:confluence`, `offline_access`.
 - Refresh: a grant with a refresh token is refreshed at `https://auth.atlassian.com/oauth/token`.
-- Revoke: none declared.
+- Revoke: a request the app's OAuth client signs, `POST https://auth.atlassian.com/oauth/revoke`, with the refresh token; `{clientId}` is the app's OAuth client id.
 
 ## Operations
 

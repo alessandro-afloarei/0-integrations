@@ -28,6 +28,7 @@ export const gocardless = defineProvider({
   identify: { request: { path: '/creditors' } } }],
   // `read_only` "can't create anything"; the access token is permanent and the revoke ends it.
   scopes: { default: ['read_only'] },
+  // `token`, "The access token to revoke.": https://docs.gocardless.com/docs/api-reference/oauth-reference.md
   revoke: { url: 'https://connect.gocardless.com/oauth/revoke', token: ['access'] },
   http: { baseUrl: 'https://api.gocardless.com', headers: { 'gocardless-version': '2015-07-06', accept: 'application/json' },
     // "ratelimit-reset: Thu, 03 May 2018 16:00:00 GMT": the 429 waits until it; with none, the minute window.

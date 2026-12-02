@@ -29,6 +29,9 @@ export const front = defineProvider({
   auth: [{ kind: 'oauth2', authorizeUrl: 'https://app.frontapp.com/oauth/authorize', tokenUrl: 'https://app.frontapp.com/oauth/token',
     clientAuth: 'basic', authorizeParams: { response_type: 'code' }, help: 'Only a Front admin can authorize it.' }, { kind: 'key' }],
   scopes: { default: [] },
+  // RFC 7009, the refresh token first (§2.1), at the server's `revocation_endpoint`:
+  // https://app.frontapp.com/.well-known/oauth-authorization-server
+  revoke: { url: 'https://app.frontapp.com/oauth/revoke', token: ['refresh', 'access'] },
   http: { baseUrl: 'https://api2.frontapp.com', retry: {} },
   identify: { request: { path: '/me' }, id: 'id', name: 'name' },
   // An application webhook: the base64 HMAC-SHA256 of the millisecond timestamp, a `:` and the raw body, keyed with the

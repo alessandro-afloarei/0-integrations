@@ -36,6 +36,9 @@ export const zohorecruit = defineProvider({
     'ZohoRecruit.settings.stage.READ'] },
   save: { apiDomain: 'tokenAnswer.api_domain' },
   // The API hosts first, so the kit's named host is one.
+  // No revoke: Zoho Accounts' revoke goes to the app's own data centre ("The accounts-server-url is specific to the
+  // location (i.e., datacenter) where your app is registered."), a host no entry value holds:
+  // https://www.zoho.com/accounts/protocol/oauth/revoke-refresh-token.html
   http: { baseUrl: 'https://{apiDomain}/recruit/v2', host: ['www.zohoapis.com', 'www.zohoapis.eu', ...accounts] },
   identify: { request: { path: '/users', query: { type: 'CurrentUser' } }, id: 'users.0.id',
     name: ['users.0.full_name', 'users.0.email'] },

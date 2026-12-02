@@ -25,7 +25,7 @@ Before consenting, the person reads: “Only the Site Owner can install the app 
 - Redirect URI to register: the handler's `baseUrl` followed by `/callback/thinkific`.
 - Scopes asked: none.
 - Refresh: a grant with a refresh token is refreshed at `https://{subdomain}.thinkific.com/oauth2/token`.
-- Revoke: none declared.
+- Revoke: a request the app's OAuth client signs, `POST https://{subdomain}.thinkific.com/oauth2/revoke`, with the access token; `{clientId}` is the app's OAuth client id.
 
 ### Key
 

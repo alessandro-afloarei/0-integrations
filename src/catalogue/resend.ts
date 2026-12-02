@@ -16,6 +16,8 @@ export const resend = defineProvider({
   auth: [{ kind: 'oauth2', authorizeUrl: 'https://api.resend.com/oauth/authorize', tokenUrl: 'https://api.resend.com/oauth/token',
     clientAuth: 'basic', authorizeParams: { response_type: 'code' } }, { kind: 'key' }],
   scopes: { default: ['full_access'] },
+  // "Access tokens can't be revoked individually. Revoke the grant's refresh token instead.":
+  // https://resend.com/docs/api-reference/oauth/revoke.md
   revoke: { url: 'https://api.resend.com/oauth/revoke', token: ['refresh'] },
   http: { baseUrl: 'https://api.resend.com', headers: { 'user-agent': '0-integrations' }, retry: {} },
   errors: { detail: 'name' },

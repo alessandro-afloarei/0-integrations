@@ -33,6 +33,8 @@ export const lightspeedx = defineProvider({
     'payment_types:read'] },
   // Version 2026-10, the current release (2027-01 is in Beta):
   // https://x-series-api.lightspeedhq.com/docs/versioning-strategy
+  // No revoke: "Delete user sessions" "Deletes all sessions and personal tokens of the given user" and needs
+  // `users:write`, which the grant does not ask: https://x-series-api.lightspeedhq.com/llms.txt
   http: { baseUrl: 'https://{domainPrefix}.retail.lightspeed.app/api/2026-10', host: '*.retail.lightspeed.app',
     headers: { accept: 'application/json' }, retry: {} },
   identify: { request: { path: '/retailer' }, id: 'data.id', name: 'data.name' },

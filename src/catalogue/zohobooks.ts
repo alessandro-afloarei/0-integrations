@@ -2,7 +2,7 @@ import { defineProvider } from '../catalogue.js';
 
 /** Zoho Books on OAuth 2, per data centre: the consent on accounts.zoho.com, the token requests on the person's Zoho
  * Accounts host, calls on the token answer's `api_domain`. Left out: the UAE, China and UK centres (no page pair names
- * both hosts), and the revoke (which token ends what is unstated). Every call names its organization
+ * both hosts), and the revoke. Every call names its organization
  * (`organization_id`, from `GET /organizations`). Nothing here sends, issues or pays anything. */
 const ref = 'https://www.zoho.com/books/api/v3';
 /** US, EU, IN, AU, JP, CA and SA: the accounts hosts the Zoho Accounts page lists, and Books' API host of each. */
@@ -42,6 +42,9 @@ export const zohobooks = defineProvider({
     'ZohoBooks.accountants.READ', 'ZohoBooks.bills.READ'] },
   save: { apiDomain: 'tokenAnswer.api_domain' },
   // The API hosts first, so the kit's named host is one.
+  // No revoke: Zoho Accounts' revoke goes to the app's own data centre ("The accounts-server-url is specific to the
+  // location (i.e., datacenter) where your app is registered."), a host no entry value holds:
+  // https://www.zoho.com/accounts/protocol/oauth/revoke-refresh-token.html
   http: { baseUrl: 'https://{apiDomain}/books/v3', host: [...apis, ...accounts] },
   errors: { detail: 'code' },
   // One login reaches every organization it belongs to: a credential check, no account id.

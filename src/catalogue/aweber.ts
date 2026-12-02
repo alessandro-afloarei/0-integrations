@@ -20,6 +20,9 @@ export const aweber = defineProvider({
   auth: [{ kind: 'oauth2', authorizeUrl: 'https://auth.aweber.com/oauth2/authorize', tokenUrl: 'https://auth.aweber.com/oauth2/token',
     pkce: false, clientAuth: 'basic', authorizeParams: { response_type: 'code' } }],
   scopes: { default: ['account.read', 'list.read', 'subscriber.read', 'subscriber.write', 'email.read'] },
+  // RFC 7009, the refresh token first (§2.1): "This endpoint is used to revoke an access or refresh token.":
+  // https://api.aweber.com/#tag/OAuth-2.0-Reference
+  revoke: { url: 'https://auth.aweber.com/oauth2/revoke', token: ['refresh', 'access'] },
   http: { baseUrl: 'https://api.aweber.com/1.0/accounts/{accountId}', bases: { api: 'https://api.aweber.com/1.0' },
     retry: { defaultWaitMs: 60_000 },
     rateLimit: { when: [{ status: 403, path: 'error.message', equals: 'Rate Limit Error' }], defaultWaitMs: 60_000 } },

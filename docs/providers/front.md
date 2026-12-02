@@ -21,7 +21,7 @@ Before consenting, the person reads: “Only a Front admin can authorize it.”
 - Redirect URI to register: the handler's `baseUrl` followed by `/callback/front`.
 - Scopes asked: none.
 - Refresh: a grant with a refresh token is refreshed at `https://app.frontapp.com/oauth/token`.
-- Revoke: none declared.
+- Revoke: RFC 7009 at `https://app.frontapp.com/oauth/revoke`, sending the refresh token, else the access token.
 
 ### Key
 

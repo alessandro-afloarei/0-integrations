@@ -24,6 +24,9 @@ export const lever = defineProvider({
   { kind: 'key', send: { basic: ['{apiKey}', ''] } }],
   scopes: { default: ['opportunities:read:admin', 'postings:read:admin', 'stages:read:admin', 'users:read:admin',
     'notes:write:admin', 'offline_access'] },
+  // RFC 7009, the refresh token first (§2.1), at the server's `revocation_endpoint`:
+  // https://auth.lever.co/.well-known/openid-configuration
+  revoke: { url: 'https://auth.lever.co/oauth/revoke', token: ['refresh', 'access'] },
   http: { baseUrl: 'https://api.lever.co/v1', retry: {} },
   errors: { detail: 'code' },
   // No endpoint names the account: a credential check on the smallest stages read.

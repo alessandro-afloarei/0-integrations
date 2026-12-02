@@ -24,6 +24,10 @@ export const easyship = defineProvider({
   // https://www.easyship.com/legal/terms-global
   { kind: 'key' }],
   scopes: { default: ['public.shipment:read', 'public.courier:read'] },
+  // "Revoke an OAuth 2 Access Token using your Client Credentials": JSON, `grant_type` among its required keys:
+  // https://developers.easyship.com/reference/oauth2_token_revoke-1.md
+  revoke: { client: { url: 'https://api.easyship.com/oauth2/revoke', token: 'access', json: true,
+    body: { token: '{token}', grant_type: 'client_credentials', client_id: '{clientId}', client_secret: '{clientSecret}' } } },
   // 60 requests a minute and 10 a second; past them a 429 "until the next time window begins", no wait stated:
   // https://developers.easyship.com/reference/rate-limit.md
   http: { baseUrl: 'https://public-api.easyship.com/2024-09', retry: { defaultWaitMs: 60000 } },

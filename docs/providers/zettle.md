@@ -22,7 +22,7 @@ Before consenting, the person reads: “The grant only reads the merchant's purc
 - Redirect URI to register: the handler's `baseUrl` followed by `/callback/zettle`.
 - Scopes asked: `READ:PURCHASE`.
 - Refresh: a grant with a refresh token is refreshed at `https://oauth.zettle.com/token`.
-- Revoke: none declared.
+- Revoke: a call carrying the access token, `DELETE /application-connections/self` on the `oauth` base (`https://oauth.zettle.com`).
 
 ### Token
 

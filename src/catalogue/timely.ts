@@ -1,8 +1,8 @@
 import { defineProvider } from '../catalogue.js';
 
 /** Timely (API 1.1) on OAuth 2, an app an account's admin creates at app.timelyapp.com/{account_id}/oauth_applications;
- * the token is the person's, in the account typed. The entry declares no rate. No page says what the revoke ends, and
- * the webhook's `X-Signature` encoding is not stated: https://developer.timely.com/ */
+ * the token is the person's, in the account typed. The entry declares no rate. The webhook's `X-Signature` encoding
+ * is not stated: https://developer.timely.com/ */
 const ref = 'https://developer.timely.com/';
 const offset = { limit: { in: 'query', type: 'integer', description: 'How many to return.' } } as const;
 const hour = { id: 'integer', day: 'string', 'note?': 'string', user: { id: 'integer', name: 'string' },
@@ -21,6 +21,9 @@ export const timely = defineProvider({
     tokenUrl: 'https://api.timelyapp.com/1.1/oauth/token', json: true, authorizeParams: { response_type: 'code' },
     help: "Timely gives an app one permission, which every API call needs: with it the app can do whatever your Timely role allows, such as creating, changing and deleting time entries, projects, teams and users, and reading users' hourly and internal hourly rates." }],
   scopes: { default: ['manage'] },
+  // "Revoke an access token or refresh token.": the token requests' JSON, the client in it; the refresh token first
+  // (RFC 7009 §2.1): https://developer.timely.com/
+  revoke: { url: 'https://api.timelyapp.com/1.1/oauth/revoke', token: ['refresh', 'access'] },
   http: { baseUrl: 'https://api.timelyapp.com/1.1/{accountId}' },
   identify: { request: { path: '/users/current' }, id: 'id', name: ['name', 'email'] },
   paging: { offset: { kind: 'offset', send: { query: 'offset' } }, page: { kind: 'page', send: { query: 'page' } } },

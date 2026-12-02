@@ -3,7 +3,7 @@ import { defineProvider } from '../catalogue.js';
 /** FreshBooks on OAuth 2, a self-serve app (an App Store listing is reviewed). The account is the first business
  * membership's accounting account: its id is saved and fills the base. Token requests are sent as JSON, as FreshBooks'
  * samples send them. An invoice create is a draft (the entry offers no status): it sends and charges nothing. The
- * webhook signs re-serialised parameters and its revoke states no end, so neither is declared. */
+ * webhook signs re-serialised parameters, so it is not declared. */
 const ref = 'https://www.freshbooks.com/api';
 const money = { 'amount?': 'string', 'code?': 'string' } as const;
 const client = { id: 'integer', 'fname?': 'string', 'lname?': 'string', 'organization?': 'string', 'email?': 'string',
@@ -30,6 +30,9 @@ export const freshbooks = defineProvider({
   // https://www.freshbooks.com/api/scopes. The entry declares none of what the OAuth 2 help names.
   scopes: { default: ['user:profile:read', 'user:clients:read', 'user:clients:write', 'user:invoices:read', 'user:invoices:write',
     'user:bills:read', 'user:billable_items:read', 'user:taxes:read'] },
+  // "Revoking a Bearer/Refresh Token": the token requests' JSON, the client in it; the refresh token first (RFC 7009
+  // §2.1): https://www.freshbooks.com/api/authentication
+  revoke: { url: 'https://api.freshbooks.com/auth/oauth/revoke', token: ['refresh', 'access'] },
   http: { baseUrl: 'https://api.freshbooks.com/accounting/account/{accountId}', bases: { api: 'https://api.freshbooks.com' } },
   // https://www.freshbooks.com/api/identity_model
   identify: { request: { base: 'api', path: '/auth/api/v1/users/me' }, id: 'response.business_memberships.0.business.account_id',

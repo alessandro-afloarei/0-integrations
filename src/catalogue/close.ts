@@ -21,6 +21,7 @@ export const close = defineProvider({
   auth: [{ kind: 'oauth2', authorizeUrl: 'https://app.close.com/oauth2/authorize/', tokenUrl: 'https://api.close.com/oauth2/token/',
     authorizeParams: { response_type: 'code' } }, { kind: 'key', send: { basic: ['{apiKey}', ''] } }],
   scopes: { default: ['all.full_access'] },
+  // The page's revoke sends `token=REFRESH_TOKEN`: https://developer.close.com/api/overview/oauth-authentication.md
   revoke: { url: 'https://api.close.com/oauth2/revoke/', token: ['refresh'] },
   http: { baseUrl: 'https://api.close.com/api/v1', retry: {} },
   identify: { request: { path: '/me/' }, id: 'id', name: 'email' },

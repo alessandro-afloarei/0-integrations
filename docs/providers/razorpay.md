@@ -19,7 +19,7 @@ The person consents at `https://auth.razorpay.com/authorize`; the code is exchan
 - Redirect URI to register: the handler's `baseUrl` followed by `/callback/razorpay`.
 - Scopes asked: `read_only`.
 - Refresh: a grant with a refresh token is refreshed at `https://auth.razorpay.com/token`.
-- Revoke: none declared.
+- Revoke: a request the app's OAuth client signs, `POST https://auth.razorpay.com/revoke`, with the refresh token; `{clientId}` is the app's OAuth client id.
 
 ### Key
 

@@ -23,6 +23,9 @@ export const drift = defineProvider({
   { kind: 'key', identify: { request: { base: 'list', path: '/conversations/list', query: { limit: '1' } } } }],
   // The app's scopes are chosen on its OAuth & Permissions page, not in the authorize request.
   scopes: { default: [] },
+  // No revoke: the uninstall takes the client secret in its URL, "POST
+  // https://driftapi.com/app/uninstall?clientId={clientId}&clientSecret={clientSecret}", which no entry may send:
+  // https://devdocs.drift.com/docs/app-uninstall.md
   http: { baseUrl: 'https://driftapi.com', bases: { list: 'https://api.drift.com' }, retry: {} },
   identify: { id: 'tokenAnswer.orgId' },
   errors: { detail: 'error.type' },

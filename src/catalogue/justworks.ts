@@ -15,6 +15,9 @@ export const justworks = defineProvider({
   auth: [{ kind: 'oauth2', authorizeUrl: 'https://payroll.justworks.com/oauth/authorize',
     tokenUrl: 'https://public-api.justworks.com/oauth/token', authorizeParams: { response_type: 'code' } }],
   scopes: { default: ['company.basic:read', 'member.basic:read', 'time_off:read'] },
+  // "revoke both its access token and refresh token": a disconnect sends one request, the refresh token, which RFC
+  // 7009 §2.1 says SHOULD also end the grant's access tokens: https://developer.justworks.com/docs/authentication/oauth
+  revoke: { url: 'https://public-api.justworks.com/v1/oauth/revoke', token: ['refresh', 'access'] },
   http: { baseUrl: 'https://public-api.justworks.com', retry: {} },
   identify: { request: { path: '/v1/company' }, id: 'id', name: 'display_name' },
   // Comma-separated lowercase hex HMAC-SHA256 over `{timestamp}.{body}`, the Unix seconds checked as the page asks

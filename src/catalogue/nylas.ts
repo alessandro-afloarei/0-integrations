@@ -35,6 +35,9 @@ export const nylas = defineProvider({
   // No scope is sent: the connector's default scopes in the Nylas Dashboard must include the mail and calendar scopes.
   // https://developer.nylas.com/docs/dev-guide/scopes/
   scopes: { default: [] },
+  // No revoke: Nylas takes the token in the URL's query ("`token` | string | Yes | The token to revoke" under "Query
+  // parameters"), which no entry sends:
+  // https://developer.nylas.com/docs/reference/api/authentication-apis/revoke_oauth2_token_and_grant/
   http: { baseUrl: 'https://{apiHost}/v3/grants/me', host: hosts, retry: { defaultWaitMs: 1_000 } },
   identify: { id: 'tokenAnswer.grant_id', name: 'tokenAnswer.email' },
   errors: { detail: 'error.type' },

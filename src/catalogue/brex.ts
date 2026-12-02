@@ -26,8 +26,12 @@ export const brex = defineProvider({
   // what the OAuth 2 help names; the entry declares none of it.
   scopes: { default: ['offline_access', 'companies.readonly', 'accounts.cash.readonly', 'transactions.cash.readonly',
     'cards.readonly', 'users.readonly', 'vendors.readonly', 'vendors'] },
-  // No revoke: its endpoint revokes the refresh token, and no page says the access token ends with it:
-  // https://developer.brex.com/guides/partner_authentication
+  // "you may want to revoke your refresh token. In order to do so, hit the refresh token revocation endpoint", the
+  // page's "{staging or production base URL}/v1/revoke" with `token`, `client_id` and `client_secret`, which the
+  // server's metadata ("the source of truth for the base URL") names its RFC 7009 `revocation_endpoint`:
+  // https://developer.brex.com/guides/partner_authentication,
+  // https://accounts-api.brex.com/oauth2/default/.well-known/oauth-authorization-server
+  revoke: { url: 'https://accounts-api.brex.com/oauth2/default/v1/revoke', token: ['refresh'] },
   // The user token and the one production host: https://developer.brex.com/guides/authentication
   http: { baseUrl: 'https://api.brex.com', retry: { defaultWaitMs: 60_000 } },
   identify: { request: { path: '/v2/company' }, id: 'id', name: 'legal_name' },

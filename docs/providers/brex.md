@@ -21,7 +21,7 @@ Before consenting, the person reads: “Its vendor permission also lets it chang
 - Redirect URI to register: the handler's `baseUrl` followed by `/callback/brex`.
 - Scopes asked: `offline_access`, `companies.readonly`, `accounts.cash.readonly`, `transactions.cash.readonly`, `cards.readonly`, `users.readonly`, `vendors.readonly`, `vendors`.
 - Refresh: a grant with a refresh token is refreshed at `https://accounts-api.brex.com/oauth2/default/v1/token`.
-- Revoke: none declared.
+- Revoke: RFC 7009 at `https://accounts-api.brex.com/oauth2/default/v1/revoke`, sending the refresh token.
 
 ### Key
 

@@ -28,6 +28,11 @@ export const razorpay = defineProvider({
     identify: { request: { path: '/customers', query: { count: '1' } } } }],
   // `read_only` gives every GET; `read_write` would also create payments and refunds.
   scopes: { default: ['read_only'] },
+  // "Use the following endpoint to revoke a token.": JSON, the client in it, `token_type_hint` mandatory; the refresh
+  // token, as RFC 7009 §2.1 reads a page that names neither:
+  // https://razorpay.com/docs/partners/technology-partners/onboard-businesses/integrate-oauth/integration-steps.md
+  revoke: { client: { url: 'https://auth.razorpay.com/revoke', token: 'refresh', json: true,
+    body: { client_id: '{clientId}', client_secret: '{clientSecret}', token_type_hint: 'refresh_token', token: '{token}' } } },
   http: { baseUrl: 'https://api.razorpay.com/v1', retry: {} },
   identify: { id: 'tokenAnswer.razorpay_account_id' },
   errors: { detail: 'error.code' },

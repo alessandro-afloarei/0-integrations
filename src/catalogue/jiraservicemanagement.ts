@@ -18,6 +18,11 @@ export const jiraservicemanagement = defineProvider({
     json: true, authorizeParams: { audience: 'api.atlassian.com', prompt: 'consent', response_type: 'code' },
     help: 'Reads the customer requests you can see on each site you grant, with their approvals, attachments and their files, comments, participants, status, feedback, your notification setting and the transitions you can make; the service desks and request types, with their fields, properties and groups, and which request types a person may submit or administer; the knowledge base\'s articles across every service desk; and the IDs of the site\'s Assets (formerly Insight) workspaces.' }],
   scopes: { default: ['read:servicedesk-request', 'offline_access'] },
+  // RFC 7009, the refresh token first (§2.1), at the server's `revocation_endpoint`: a form with the client in it
+  // (`client_secret_post`), where the token requests are JSON:
+  // https://auth.atlassian.com/.well-known/oauth-authorization-server
+  revoke: { client: { url: 'https://auth.atlassian.com/oauth/revoke', token: 'refresh',
+    body: { token: '{token}', client_id: '{clientId}', client_secret: '{clientSecret}' } } },
   http: { baseUrl: 'https://api.atlassian.com/ex/jira/{cloudId}/rest/servicedeskapi', bases: { api: 'https://api.atlassian.com' } },
   identify: { request: { base: 'api', path: '/oauth/token/accessible-resources' }, id: '0.id', name: '0.name' },
   save: { cloudId: '0.id' },

@@ -28,6 +28,9 @@ export const brevo = defineProvider({
   // does not include `:read`: https://developers.brevo.com/docs/oauth-scopes
   scopes: { default: ['account:read', 'transactional.email:read', 'transactional.email:write'] },
   // A 429's reset header counts in the limit's own unit: https://developers.brevo.com/docs/limit-headers
+  // RFC 7009, the refresh token first (§2.1), at the server's `revocation_endpoint`:
+  // https://oauth.brevo.com/realms/partner/.well-known/oauth-authorization-server
+  revoke: { url: 'https://oauth.brevo.com/realms/partner/oauth/revoke', token: ['refresh', 'access'] },
   http: { baseUrl: 'https://api.brevo.com/v3', retry: { onlyStated: true } },
   errors: { detail: 'code' },
   identify: { request: { path: '/account' }, id: 'organization_id', name: ['companyName', 'email'] },

@@ -24,6 +24,9 @@ export const greenhouse = defineProvider({
   { name: 'userId', title: 'User ID',
     help: 'The numeric id of the Greenhouse user the token acts as, from that user\'s page URL. List calls need a Site Admin.' }] }],
   scopes: { default: scopes },
+  // RFC 7009, the refresh token first (§2.1), at the server's `revocation_endpoint`:
+  // https://auth.greenhouse.io/.well-known/oauth-authorization-server
+  revoke: { url: 'https://auth.greenhouse.io/revoke', token: ['refresh', 'access'] },
   http: { baseUrl: 'https://harvest.greenhouse.io/v3', retry: { onlyStated: true } },
   // No endpoint names the organization: a credential check on the smallest jobs read.
   identify: { request: { path: '/jobs', query: { per_page: '1' } } },

@@ -25,7 +25,7 @@ Before consenting, the person reads: “It reaches all you may do on your Pydio 
 - Redirect URI to register: the handler's `baseUrl` followed by `/callback/pydio`.
 - Scopes asked: `openid`, `email`, `profile`, `pydio`, `offline`.
 - Refresh: a grant with a refresh token is refreshed at `https://{host}/oidc/oauth2/token`.
-- Revoke: none declared.
+- Revoke: a call carrying the access token, `POST /auth/token/revoke`.
 
 ## Operations
 

@@ -10,6 +10,7 @@ export const attio = defineProvider({
   auth: [{ kind: 'oauth2', authorizeUrl: 'https://app.attio.com/authorize', tokenUrl: 'https://app.attio.com/oauth/token',
     authorizeParams: { response_type: 'code' } }, { kind: 'key' }],
   scopes: { default: [] },
+  // "Revoke an access token, so that it can no longer be used": https://docs.attio.com/docs/oauth/revoke.md
   revoke: { url: 'https://app.attio.com/oauth/revoke', token: ['access'] },
   http: { baseUrl: 'https://api.attio.com/v2', retry: {} },
   identify: { request: { path: '/self' }, id: 'workspace_id', name: 'workspace_name',

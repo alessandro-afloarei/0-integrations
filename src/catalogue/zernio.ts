@@ -30,8 +30,8 @@ export const zernio = defineProvider({
   // Each declared read of posts takes `posts:read` or `posts:write`, and `posts.create` `posts:write`; accounts and
   // `/users/me` take `accounts:read` (`x-oauth-scopes`): https://zernio.com/openapi.json
   scopes: { default: ['accounts:read', 'posts:write'] },
-  // RFC 7009, "to end the grant": the refresh token, which ends the whole connection.
-  revoke: { url: 'https://zernio.com/api/oauth/revoke', token: ['refresh'] },
+  // RFC 7009, "to end the grant", no token named: the refresh token first (§2.1): https://zernio.com/auth.md
+  revoke: { url: 'https://zernio.com/api/oauth/revoke', token: ['refresh', 'access'] },
   http: { baseUrl: 'https://zernio.com/api/v1', retry: {} },
   identify: { request: { path: '/users/me' }, id: '_id', name: ['workspaceName', 'name'] },
   // A stable machine code at the root: https://docs.zernio.com/guides/error-handling

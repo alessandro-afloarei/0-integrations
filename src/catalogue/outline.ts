@@ -23,7 +23,8 @@ export const outline = defineProvider({
     help: 'Create it under Settings, then API & Apps. If you limit its scopes, give it this space-separated list of endpoints: auth.info documents.list documents.info documents.create documents.update collections.list.' }],
   http: { baseUrl: 'https://{host}/api', host: '*' } }],
   scopes: { default: ['read', 'write'] },
-  revoke: { url: 'https://app.getoutline.com/oauth/revoke', token: ['refresh'] },
+  // RFC 7009, the refresh token first (§2.1): the metadata names the endpoint and no token to send.
+  revoke: { url: 'https://app.getoutline.com/oauth/revoke', token: ['refresh', 'access'] },
   http: { baseUrl: 'https://app.getoutline.com/api', headers: { 'content-type': 'application/json' }, retry: {} },
   identify: { request: { method: 'POST', path: '/auth.info' }, id: 'data.user.id', name: ['data.user.name', 'data.user.email'] },
   errors: { detail: 'error' },

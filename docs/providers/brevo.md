@@ -19,7 +19,7 @@ The person consents at `https://oauth.brevo.com/realms/partner/oauth/authorize`;
 - Redirect URI to register: the handler's `baseUrl` followed by `/callback/brevo`.
 - Scopes asked: `account:read`, `transactional.email:read`, `transactional.email:write`.
 - Refresh: a grant with a refresh token is refreshed at `https://oauth.brevo.com/realms/partner/oauth/token`.
-- Revoke: none declared.
+- Revoke: RFC 7009 at `https://oauth.brevo.com/realms/partner/oauth/revoke`, sending the refresh token, else the access token.
 
 ### Key
 

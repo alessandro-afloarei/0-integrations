@@ -2,7 +2,7 @@ import { defineProvider } from '../catalogue.js';
 
 /** Pydio Cells (REST API v4) on the person's own server, by OAuth 2, the app's client registered there by its admin,
  * with its one documented scope set; the entry only reads. Answers also carry `MetaStore` (a free map), `Commits` and
- * `AppearsIn`; none is declared. No revoke, upload or download. */
+ * `AppearsIn`; none is declared. No upload or download. */
 const ref = 'https://docs.pydio.com/latest/developer-guide/rest-api/tree-service';
 // A node is a file or a folder, its path its key: "slash-separated segments", the workspace's slug first. Contents go
 // only through the server's S3 API: https://docs.pydio.com/latest/developer-guide/introduction/main-apis-presentation/
@@ -25,6 +25,9 @@ export const pydio = defineProvider({
   // A refresh token "can be used only once":
   // https://docs.pydio.com/latest/knowledge-base/access-control/changing-token-lifespan/
   scopes: { default: ['openid', 'email', 'profile', 'pydio', 'offline'] },
+  // "Revoke a JWT token": "If empty, request will use current JWT", the access token it is sent with:
+  // https://docs.pydio.com/latest/developer-guide/rest-api/token-service/post-a-auth-token-revoke/
+  revoke: { request: { method: 'POST', path: '/auth/token/revoke', json: true } },
   http: { baseUrl: 'https://{host}/a', host: '*' },
   // No call names the signed-in user without an argument: a credential check on the user meta namespaces.
   identify: { request: { path: '/user-meta/namespace' } },
