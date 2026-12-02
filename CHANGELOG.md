@@ -28,7 +28,7 @@ Nothing here is released yet.
   "modified after" (or since, or at or after) an ISO 8601 UTC instant. A walk of it that reaches the end can hand back
   a `next` that is not null, `{ page: null, since, call }`, which starts the next pass with that parameter set to a
   bound taken from the pass's first answer: a second before the earlier of the provider's `Date` less the time the
-  request took and the app's clock as it was sent, floored to the second. With no `Date` the bound does not move: the
+  request took and the app's clock as it was sent, floored to the second. With no `Date` that is an HTTP date the bound does not move: the
   next pass sends this one's, or reads the whole list. The bound is carried across a resume (`started`) and sent on
   every page of the next pass. Nothing is read from the records. `sync` needs no new argument, and `from: null` starts
   a full pass. An app's own value of the parameter is sent on a full pass and refused beside a stored bound
