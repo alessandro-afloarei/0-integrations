@@ -1,8 +1,6 @@
 # Changelog
 
-## Unreleased
-
-Nothing here is released yet.
+## 0.14.0
 
 - New: a page per provider, `docs/providers/<id>.md`, generated from its entry by `pnpm providers` and linked from
   `docs/providers.md`: its tier and docs, each sign-in's fields and who fills each, its consent line, scopes, refresh
@@ -1204,8 +1202,8 @@ Nothing here is released yet.
 - The 28 entries written before every value had to be cited from the provider's documentation are checked against
   their providers' pages.
 - Exa's and Firecrawl's `docs` links point to their current pages.
-- Attio lists OAuth 2 first; its API key is `signInWith(attio, 'key')`.
-- GitHub lists OAuth 2 first; its personal access token is `signInWith(github, 'key')`.
+- Breaking: Attio lists OAuth 2 first; its API key is `signInWith(attio, 'key')`.
+- Breaking: GitHub lists OAuth 2 first; its personal access token is `signInWith(github, 'key')`.
 - GitLab lists OAuth 2 first, on the host the person types; its personal access token is `signInWith(gitlab, 'key')`.
   `client(gitlab, …)` on the whole entry now sends `Authorization: Bearer`; it sent `private-token`, as the key still
   does.
@@ -1236,7 +1234,7 @@ Nothing here is released yet.
   Slack and Stripe 1 second), and after any other, at most one second; never more than 60 seconds.
 - `finishConnect` over a union of key or token entries takes each member's own secret fields; it asked for every
   member's at once (HubSpot's `accessToken` beside Attio's `apiKey`). An OAuth 2 member adds no form input.
-- `FirefliesUser`'s `email` and `name` are `string | null` (they were `string`): a Fireflies user without one no longer
+- Breaking: `FirefliesUser`'s `email` and `name` are `string | null` (they were `string`): a Fireflies user without one no longer
   fails `user()` with `invalid_response`. The entry's `client(fireflies).user()` leaves out a null `email` or `name`.
 - For contributors: a key sign-in may name a `tokenAnswer.*` path in an identify `id` or `name` list ending on a path
   of identify's requested answer, beside an OAuth 2 or token sign-in (HubSpot's `['tokenAnswer.hub_id', 'portalId']`);
@@ -1341,6 +1339,8 @@ Nothing here is released yet.
 - New for contributors: `pnpm new <id>` writes an entry skeleton.
 
 ## 0.13.0
+
+Never tagged or published: these changes first ship in 0.14.0.
 
 Every line below breaks 0.12 unless it says otherwise.
 
