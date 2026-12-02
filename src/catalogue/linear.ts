@@ -21,6 +21,11 @@ export const linear = defineProvider({
   auth: [{ kind: 'oauth2', authorizeUrl: 'https://linear.app/oauth/authorize', tokenUrl: 'https://api.linear.app/oauth/token',
     scopeSeparator: ',', authorizeParams: { response_type: 'code' } }, { kind: 'key', send: { header: 'authorization' } }],
   scopes: { default: ['read', 'issues:create'] },
+  // The refresh token first: Linear's OAuth page names the endpoint and its `token` field, not which token to send nor
+  // what revoking one ends (https://linear.app/developers/oauth-2-0-authentication). RFC 7009 does: "If the particular
+  // token is a refresh token and the authorization server supports the revocation of access tokens, then the
+  // authorization server SHOULD also invalidate all access tokens based on the same authorization grant"
+  // (https://www.rfc-editor.org/rfc/rfc7009#section-2.1).
   revoke: { url: 'https://api.linear.app/oauth/revoke', token: ['refresh', 'access'] },
   http: { baseUrl: 'https://api.linear.app/graphql', retry: {} },
   paging: { issues: { kind: 'cursor', next: 'data.issues.pageInfo.endCursor', more: 'data.issues.pageInfo.hasNextPage', send: { variables: 'after' } },
