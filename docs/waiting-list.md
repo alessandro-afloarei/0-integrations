@@ -144,7 +144,6 @@ A mechanism is built once three providers wait for it, with one of them as its f
 | A 200 holding a message where a list is documented (a result with nothing in it answers { "message": … }, not an empty list) | Woodpecker ("There are no prospects matching your criteria. Please review the request parameters and your prospect database.", [Get a list of prospects](https://developers.woodpecker.co/docs/prospects/get-prospects.md), [Search for prospects](https://developers.woodpecker.co/docs/prospects/get-search-prospects.md)) |
 | A list that answers 404 where nothing matches (a walk reads it as `not_found`) | Gong ("No calls match the request.", on `calls.list` and `transcripts.list`, [List calls by date range](https://help.gong.io/apidocs/list-all-calls)) |
 | A multipart part named outside an HTTP token (a part's name holding `:`, which the engine refuses) | Mailgun (`o:testmode`: "Mailgun will accept the message but will not send it", [Sending in Test Mode](https://documentation.mailgun.com/docs/mailgun/user-manual/sending-messages/test-mode)) |
-| One field the app sets for its OAuth 2 sign-in and the person for a key or token sign-in of the same entry (`app` stands only on a field no key or token sign-in reads) | Remote (its environment, one field both sign-ins read; its help says each environment "has its own credentials and data") |
 
 ## Declared in part
 

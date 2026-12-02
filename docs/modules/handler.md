@@ -57,7 +57,7 @@ not installed here, so the Next.js line is checked only as TypeScript. A plain N
 
 | Field | Type | Required | What it is for | Refused |
 |---|---|---|---|---|
-| `entries` | `readonly Entry[]` | yes | The providers offered. Each is used by its first sign-in; to offer an entry's key instead, pass `signInWith(entry, 'key')`. | `entry_duplicate: <id>` |
+| `entries` | `readonly Entry[]` | yes | The providers offered. Each is used by its first sign-in; to offer an entry's key instead, pass `signInWith(entry, 'key')`. | `entry_duplicate: <id>`; `app_field_unplaced: <id>` for a field marked `app` that is secret or optional or that a key or token sign-in reads |
 | `baseUrl` | `string` | yes | Where the handler is mounted, origin and path. Redirect URIs, the webhook URL a signature covers and the Origin check are built from it. | `base_url_invalid`, unless it is https (or http on `127.0.0.1`, `localhost` or `[::1]`) and exactly its own origin and path: no query, fragment, trailing `/`, credentials or default port |
 | `store` | `ConnectionStore` | yes | The connections and the vault's tenant keys ([your own store](#your-own-store)). | |
 | `keys` | `Keys` | yes | Keys that expire, each taken once: the connects in flight, the delivery ids seen and the refresh lock ([credentials](credentials.md)). | |
@@ -200,14 +200,9 @@ Pin in `oauth` what is the app's, not the person's:
   any host). The callback sends the code and the app's client secret to that host, and the OAuth client is registered
   on one server, so such a host is never the person's: none of its fields is listed, and `integrations()` refuses one
   with no default left unset, empty or of spaces alone (`oauth_value_missing`). GitLab without a pinned host is gitlab.com.
-- **A field only the app sets.** A field marked `app: true` in its entry is a value of the app's own client
-  registration, such as a data centre or a production or sandbox host: a person choosing another reaches a provider
-  that refuses the client. Set it in `oauth` to the one the app's client belongs to. `GET P/providers` never lists it,
-  a person who posts it lands on `value_undeclared`, and `integrations()` refuses one with no default left unset, empty
-  or of spaces alone (`oauth_value_missing`); one with a default and no value set starts on that default. Remote's
-  environment is not marked, since its key sign-in reads the same field as the person's, nor is FreeAgent's: an app
-  whose client is registered for one of them pins it. Clover's region is the merchant's; an app whose Clover client is
-  registered for one region pins it.
+- **A field only the app sets** (`app: true`: the data centre or the production or sandbox host the app's client is
+  registered for). Set it in `oauth`, or it takes its default; `GET P/providers` never lists it. Remote's and
+  FreeAgent's environments and Clover's region are not marked: an app whose client is registered for one value pins it.
 - **A value the app's client belongs to.** An app whose OAuth client is valid for one organisation (one Okta org, one
   Zendesk account) pins it: a person who types another organisation has the app's client secret and the code posted to
   that organisation's token URL, on the provider's own host, which refuses them.
