@@ -36,6 +36,11 @@ const CLIENT = { clientId: 'kit-client', clientSecret: 'kit-secret' };
 const linearKey = signInWith(linear, 'key');
 /** Cronofy's data centre, the app's own, as an entry that declared no default for it. */
 const cronofyNoDefault = { ...cronofy, fields: cronofy.fields.map(field => ({ ...field, default: undefined })) } as unknown as Entry;
+/** Cronofy's data centre as an app's own entry might declare it, `optional` beside `app`. */
+const cronofyOptional = { ...cronofy, fields: cronofy.fields.map(field => ({ ...field, default: undefined, choices: undefined, optional: true })) } as unknown as Entry;
+/** An app's own entry, key sign-in first, whose key reads a field marked `app`. */
+const keyReadsApp: Entry = { id: 'k', name: 'K', http: { baseUrl: 'https://api.k.test' }, auth: [{ kind: 'key' }],
+  fields: [{ name: 'apiKey', title: 'Key', secret: true }, { name: 'region', title: 'Region', app: true }] };
 const gitlabKey = signInWith(gitlab, 'key');
 /** Every secret of these tests, each searched for in every answer, raw, base64 and hex. */
 const SECRETS = [KEY, 'kit-key-two', 'kit-secret', 'kit-refresh', 'kit-token', 'kit-code'];
@@ -121,6 +126,11 @@ describe('integrations() refuses its config before answering', () => {
     ...([['no', undefined], ['an empty', ''], ['a blank', '  ']] as const).map(([what, apiHost]): [string, Partial<IntegrationsConfig>, string] => [
       `Cronofy without its default and with ${what} data centre`, { entries: [cronofyNoDefault],
         oauth: { cronofy: { client: CLIENT, ...apiHost !== undefined && { values: { apiHost } } } } }, 'oauth_value_missing: cronofy apiHost']),
+    // The app's own entry with a field only the app sets in the wrong place: refused here, before a person is offered it.
+    ...([['unset', undefined], ['empty', ''], ['blank', ' '], ['pinned', 'api.cronofy.com']] as const).map(([how, apiHost]): [string, Partial<IntegrationsConfig>, string] => [
+      `an own entry whose field only the app sets is optional, ${how}`, { entries: [cronofyOptional],
+        oauth: { cronofy: { client: CLIENT, ...apiHost !== undefined && { values: { apiHost } } } } }, 'app_field_unplaced: cronofy']),
+    ['an own entry whose key sign-in reads a field only the app sets', { entries: [keyReadsApp] }, 'app_field_unplaced: k'],
   ];
   for (const [name, change, code] of cases) {
     test(name, () => {

@@ -537,7 +537,7 @@ const BYTES_PLACED = "`'bytes'` only as a read's whole `result` (a download: a G
 const LINK_PLACED = "`link` only beside `result: 'bytes'` (a download whose answer names its file's link), on an entry with no `http.xml`, beside no `notFound`, at a path through no list index (`true`: the whole answer is the link)";
 const NO_CONTENT_READ = "`noContent` only on a read (a GET, or `kind: 'read'`)";
 const NO_CONTENT_RESULT = "`noContent` only beside a `result` that is no `'bytes'` (an operation without one already answers an empty 2xx with null, and a download hands its 2xx over unread)";
-const APP_FIELD = "`app` only on a plain field an OAuth 2 sign-in alone reads (the entry's own `fields`, which a later key or token sign-in reads too unless it declares its own): its value is the app's client registration, and a key or token sign-in has no client, so there it is the person's";
+const APP_FIELD = "`app` only on a plain, required field an OAuth 2 sign-in alone reads (the entry's own `fields`, which a later key or token sign-in reads too unless it declares its own): its value is the app's client registration, which the app must set, and a key or token sign-in has no client, so there it is the person's";
 const OPTIONAL_PLAIN = '`optional` only on a plain field: a secret is the credential, never left blank';
 const OPTIONAL_ALONE = '`optional` never beside `default` or `choices`: a blank optional field sends nothing, which a default or a choice would fill';
 const OPTIONAL_HEADER = 'an `optional` field named only as a whole `http.headers` value (`\'{orgId}\'`): never in a URL, `send`, a body, a query or `connection.*`, so a host, a path or a credential never depends on whether it was typed';
@@ -1941,13 +1941,14 @@ test.each<[Rule, Entry]>([
     result: { id: 'string', url: 'string' } } } })],
   ...(['orders.list', 'shipments.list', 'locations.list', 'productReviews.list'] as const).map((id): [Rule, Entry] => [ECOMMERCE_NEVER, defineProvider({ ...sold,
     operations: { [id]: { docs: 'https://k.test/docs/o', path: '/o', result: { data: [{ id: 'string', items: [{ url: 'string' }] }] } } } })]),
-  // A value of the app's client registration: never a secret, nor a field a key or token sign-in reads.
+  // A value of the app's client registration: never a secret, nor optional, nor a field a key or token sign-in reads.
   [APP_FIELD, defineProvider({ ...oauth2, scopes: { default: [] }, fields: [{ ...secret, app: true }] })],
   [APP_FIELD, defineProvider({ ...key, auth: [{ kind: 'key' }], fields: [secret, { name: 'region', title: 'Region', app: true }] })],
   [APP_FIELD, defineProvider({ ...key, scopes: { default: [] }, fields: [secret, { name: 'region', title: 'Region', app: true }],
     auth: [oauth2.auth[0], { kind: 'key' }] })],
   [APP_FIELD, defineProvider({ ...key, scopes: { default: [] }, auth: [oauth2.auth[0],
     { kind: 'key', fields: [secret, { name: 'region', title: 'Region', app: true }] }] })],
+  [APP_FIELD, defineProvider({ ...oauth2, scopes: { default: [] }, fields: [{ name: 'region', title: 'Region', optional: true, app: true }] })],
 ])('an entry without %s is refused', (rule, bad) => { expect(runnable[rule](bad)).toBe(false); });
 
 test('a storage entry whose reads answer names, ids, sizes, times, hashes and content types, and whose writes are guarded, passes every rule', () => {
