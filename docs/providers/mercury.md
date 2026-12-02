@@ -2,40 +2,31 @@
 
 Generated from [`src/catalogue/mercury.ts`](../../src/catalogue/mercury.ts) by `pnpm providers`: do not edit. Every provider: [providers](../providers.md).
 
+- Docs: <https://docs.mercury.com/docs/getting-started>
 - Id: `mercury`, imported from `0-integrations/catalogue/mercury`
 - Categories: finance
 - Tier: declared, the entry passes the schema and the lints ([tiers](../../ROADMAP.md#tiers))
-- Docs: https://docs.mercury.com/docs/getting-started
 - Base URL: `https://api.mercury.com/api/v1`
+- Connect: [the handler](../modules/handler.md#the-config): `entries` takes it; `webhooks` its `secrets` and `onDelivery`.
+- Call: [the client](../modules/client.md#operations): each operation below is a method of the client, `api`; a paged one is read with `for await`.
 
 ## Sign-in
 
 ### Key
 
-The person enters a key, sent on every call as entered: nothing to refresh or revoke.
+The person enters a key, sent on every call as a Bearer token in `authorization`: nothing to refresh or revoke.
 
 | Field | Title | Entered by | Default | Choices | Help |
 |---|---|---|---|---|---|
 | `apiToken` | API token | the person, secret |  |  | For your own Mercury account: an app that connects other Mercury customers uses Mercury's OAuth2 sign-in, which needs Mercury's prior approval and which this connection does not offer. In Mercury, under Settings, then Tokens, create a Read Only token and paste it whole, with its secret-token: prefix. A Read Only token fetches all the account's data, its account and routing numbers, its EIN and its recipients' bank details included, and needs no IP allowlist; no Mercury page says whether it is kept from the Vault, which reveals an agent card's full number, expiration date and CVC. A Custom token limited to the reads your app makes is narrower, but no Mercury page names its scopes. A Read and Write token also sends money without admin approval and manages recipients, which this entry never does. A token unused for 45 days is deleted, and one with more permissions than it uses in 45 days is downgraded. |
 
-```ts
-import { mercury } from '0-integrations/catalogue/mercury';
-
-// In integrations({ ... }):
-entries: [mercury],
-
-// The person's form posts { secret: { apiToken } } to https://app.example.com/api/integrations/connect/mercury.
-const api = await app.open(mercury, connectionId, owner);
-const answer = await api?.accounts.list();
-```
-
 ## Operations
 
 A key ending in `?` may be missing or null.
 
-### `accounts.list`
+### `api.accounts.list(…)`
 
-`GET /accounts` · [docs](https://docs.mercury.com/reference/getaccounts)
+`GET /accounts` · [docs](<https://docs.mercury.com/reference/getaccounts>)
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
@@ -45,19 +36,19 @@ A key ending in `?` may be missing or null.
 
 Returns an object with `accounts` (a list, each an object with `id` (a string), `name` (a string), `status` (a string), `type` (a string), `kind` (a string), `availableBalance` (a number), `currentBalance` (a number), `nickname?` (a string)), `page` (an object with `nextPage?` (a string), `previousPage?` (a string)).
 
-### `accounts.get`
+### `api.accounts.get(…)`
 
-`GET /account/{accountId}` · [docs](https://docs.mercury.com/reference/getaccount)
+`GET /account/{accountId}` · [docs](<https://docs.mercury.com/reference/getaccount>)
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
 | `accountId` | path | a string | yes |  |
 
-Returns an object with `id` (a string), `name` (a string), `status` (a string), `type` (a string), `kind` (a string), `availableBalance` (a number), `currentBalance` (a number), `nickname?` (a string), or null when it is not found.
+Returns an object with `id` (a string), `name` (a string), `status` (a string), `type` (a string), `kind` (a string), `availableBalance` (a number), `currentBalance` (a number), `nickname?` (a string), or `null` when it is not found.
 
-### `transactions.list`
+### `api.transactions.list(…)`
 
-`GET /account/{accountId}/transactions` · [docs](https://docs.mercury.com/reference/listaccounttransactions)
+`GET /account/{accountId}/transactions` · [docs](<https://docs.mercury.com/reference/listaccounttransactions>)
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
@@ -69,23 +60,23 @@ Returns an object with `id` (a string), `name` (a string), `status` (a string), 
 | `limit` | query | an integer | no | From 1 to 1000; 1000 by default. |
 | `order` | query | a string, one of `asc`, `desc` | no | 'desc' by default. |
 
-Returns an object with `transactions` (a list, each an object with `id` (a string), `accountId` (a string), `amount` (a number), `status` (a string), `kind` (a string), `counterpartyName` (a string), `createdAt` (a string), `postedAt?` (a string)).
+Yields each record: an object with `id` (a string), `accountId` (a string), `amount` (a number), `status` (a string), `kind` (a string), `counterpartyName` (a string), `createdAt` (a string), `postedAt?` (a string).
 
-Paged (`offset`): a walk reads the records at `transactions`.
+Paged (`offset`), read with `for await`.
 
-### `transactions.get`
+### `api.transactions.get(…)`
 
-`GET /transaction/{transactionId}` · [docs](https://docs.mercury.com/reference/gettransactionbyid)
+`GET /transaction/{transactionId}` · [docs](<https://docs.mercury.com/reference/gettransactionbyid>)
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
 | `transactionId` | path | a string | yes |  |
 
-Returns an object with `id` (a string), `accountId` (a string), `amount` (a number), `status` (a string), `kind` (a string), `counterpartyName` (a string), `createdAt` (a string), `postedAt?` (a string), or null when it is not found.
+Returns an object with `id` (a string), `accountId` (a string), `amount` (a number), `status` (a string), `kind` (a string), `counterpartyName` (a string), `createdAt` (a string), `postedAt?` (a string), or `null` when it is not found.
 
-### `cards.list`
+### `api.cards.list(…)`
 
-`GET /cards` · [docs](https://docs.mercury.com/reference/listcards)
+`GET /cards` · [docs](<https://docs.mercury.com/reference/listcards>)
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
@@ -96,9 +87,9 @@ Returns an object with `id` (a string), `accountId` (a string), `amount` (a numb
 
 Returns an object with `cards` (a list, each an object with `id` (a string), `accountId` (a string), `userId` (a string), `lastFour` (a string), `status` (a string), `type` (a string), `kind` (a string), `nickname?` (a string)), `page` (an object with `nextPage?` (a string), `previousPage?` (a string)).
 
-### `users.list`
+### `api.users.list(…)`
 
-`GET /users` · [docs](https://docs.mercury.com/reference/getusers)
+`GET /users` · [docs](<https://docs.mercury.com/reference/getusers>)
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
@@ -108,9 +99,9 @@ Returns an object with `cards` (a list, each an object with `id` (a string), `ac
 
 Returns an object with `users` (a list, each an object with `userId` (a string), `firstName` (a string), `lastName` (a string), `email` (a string), `organizationRole` (a string)), `page` (an object with `nextPage?` (a string), `previousPage?` (a string)).
 
-### `vendors.list`
+### `api.vendors.list(…)`
 
-`GET /recipients` · [docs](https://docs.mercury.com/reference/getrecipients)
+`GET /recipients` · [docs](<https://docs.mercury.com/reference/getrecipients>)
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
@@ -120,20 +111,20 @@ Returns an object with `users` (a list, each an object with `userId` (a string),
 
 Returns an object with `recipients` (a list, each an object with `id` (a string), `name` (a string), `status` (a string), `emails` (a list, each a string), `defaultPaymentMethod` (a string), `nickname?` (a string), `dateLastPaid?` (a string), `isBusiness?` (a boolean)), `page` (an object with `nextPage?` (a string), `previousPage?` (a string)).
 
-### `vendors.get`
+### `api.vendors.get(…)`
 
-`GET /recipient/{recipientId}` · [docs](https://docs.mercury.com/reference/getrecipient)
+`GET /recipient/{recipientId}` · [docs](<https://docs.mercury.com/reference/getrecipient>)
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
 | `recipientId` | path | a string | yes |  |
 
-Returns an object with `id` (a string), `name` (a string), `status` (a string), `emails` (a list, each a string), `defaultPaymentMethod` (a string), `nickname?` (a string), `dateLastPaid?` (a string), `isBusiness?` (a boolean), or null when it is not found.
+Returns an object with `id` (a string), `name` (a string), `status` (a string), `emails` (a list, each a string), `defaultPaymentMethod` (a string), `nickname?` (a string), `dateLastPaid?` (a string), `isBusiness?` (a boolean), or `null` when it is not found.
 
 ## Webhook
 
 HMAC-SHA256 of `{timestamp}.{body}`, hex, in the `mercury-signature` header, any of its `v1` pieces.
 The timestamp, in the `t` piece, is checked for age.
-Each delivery is deduped on `id`.
+Each delivery is deduped on the body's `id`.
 
-The handler checks deliveries at `https://app.example.com/api/integrations/webhooks/mercury` once `webhooks: { secrets: { mercury: secret } }` holds the secret.
+The handler checks deliveries at its `baseUrl` followed by `/webhooks/mercury`.

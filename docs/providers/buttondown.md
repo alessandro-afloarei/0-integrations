@@ -2,52 +2,43 @@
 
 Generated from [`src/catalogue/buttondown.ts`](../../src/catalogue/buttondown.ts) by `pnpm providers`: do not edit. Every provider: [providers](../providers.md).
 
+- Docs: <https://docs.buttondown.com/api-authentication>
 - Id: `buttondown`, imported from `0-integrations/catalogue/buttondown`
 - Categories: marketing
 - Tier: declared, the entry passes the schema and the lints ([tiers](../../ROADMAP.md#tiers))
-- Docs: https://docs.buttondown.com/api-authentication
 - Base URL: `https://api.buttondown.com/v1`
+- Connect: [the handler](../modules/handler.md#the-config): `entries` takes it; `webhooks` its `secrets` and `onDelivery`.
+- Call: [the client](../modules/client.md#operations): each operation below is a method of the client, `api`; a paged one is read with `for await`.
 
 ## Sign-in
 
 ### Key
 
-The person enters a key, sent on every call as entered: nothing to refresh or revoke.
+The person enters a key, sent on every call in the `authorization` header as `Token {apiKey}`: nothing to refresh or revoke.
 
 | Field | Title | Entered by | Default | Choices | Help |
 |---|---|---|---|---|---|
-| `apiKey` | API key | the person, secret |  |  | Manage your keys under API, Keys. A key other than the primary one needs subscriber_access and email_access set to write; no call here needs sending_access. |
-
-```ts
-import { buttondown } from '0-integrations/catalogue/buttondown';
-
-// In integrations({ ... }):
-entries: [buttondown],
-
-// The person's form posts { secret: { apiKey } } to https://app.example.com/api/integrations/connect/buttondown.
-const api = await app.open(buttondown, connectionId, owner);
-const answer = await api?.tags.list();
-```
+| `apiKey` | API key | the person, secret |  |  | Manage your keys under API, Keys. A key other than the primary one needs subscriber\_access and email\_access set to write; no call here needs sending\_access. |
 
 ## Operations
 
 A key ending in `?` may be missing or null.
 
-### `tags.list`
+### `api.tags.list(…)`
 
-`GET /tags` · [docs](https://docs.buttondown.com/api-tags-list)
+`GET /tags` · [docs](<https://docs.buttondown.com/api-tags-list>)
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
 | `page_size` | query | an integer | no | Results a page, 100 by default. |
 
-Returns an object with `results` (a list, each an object with `id` (a string), `name` (a string), `color` (a string), `creation_date` (a string), `description?` (a string)).
+Yields each record: an object with `id` (a string), `name` (a string), `color` (a string), `creation_date` (a string), `description?` (a string).
 
-Paged (`nextUrl`): a walk reads the records at `results`.
+Paged (`nextUrl`), read with `for await`.
 
-### `subscribers.list`
+### `api.subscribers.list(…)`
 
-`GET /subscribers` · [docs](https://docs.buttondown.com/api-subscribers-list)
+`GET /subscribers` · [docs](<https://docs.buttondown.com/api-subscribers-list>)
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
@@ -55,23 +46,23 @@ Paged (`nextUrl`): a walk reads the records at `results`.
 | `tag` | query | a string | no | Subscribers with this tag. |
 | `type` | query | a string | no | Subscribers of this type (regular, unsubscribed, unactivated, …). |
 
-Returns an object with `results` (a list, each an object with `id` (a string), `email_address` (a string), `type` (a string), `tags` (a list, each a string), `creation_date` (a string), `notes?` (a string), `metadata?` (any JSON value), `unsubscription_date?` (a string)).
+Yields each record: an object with `id` (a string), `email_address` (a string), `type` (a string), `tags` (a list, each a string), `creation_date` (a string), `notes?` (a string), `metadata?` (any JSON value), `unsubscription_date?` (a string).
 
-Paged (`nextUrl`): a walk reads the records at `results`.
+Paged (`nextUrl`), read with `for await`.
 
-### `subscribers.get`
+### `api.subscribers.get(…)`
 
-`GET /subscribers/{id_or_email}` · [docs](https://docs.buttondown.com/api-subscribers-retrieve)
+`GET /subscribers/{id_or_email}` · [docs](<https://docs.buttondown.com/api-subscribers-retrieve>)
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
 | `id_or_email` | path | a string | yes | The ID or email address of the subscriber. |
 
-Returns an object with `id` (a string), `email_address` (a string), `type` (a string), `tags` (a list, each a string), `creation_date` (a string), `notes?` (a string), `metadata?` (any JSON value), `unsubscription_date?` (a string), or null when it is not found.
+Returns an object with `id` (a string), `email_address` (a string), `type` (a string), `tags` (a list, each a string), `creation_date` (a string), `notes?` (a string), `metadata?` (any JSON value), `unsubscription_date?` (a string), or `null` when it is not found.
 
-### `subscribers.create`
+### `api.subscribers.create(…)`
 
-`POST /subscribers` · [docs](https://docs.buttondown.com/api-subscribers-create)
+`POST /subscribers` · [docs](<https://docs.buttondown.com/api-subscribers-create>)
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
@@ -83,9 +74,9 @@ Returns an object with `id` (a string), `email_address` (a string), `type` (a st
 
 Returns an object with `id` (a string), `email_address` (a string), `type` (a string), `tags` (a list, each a string), `creation_date` (a string), `notes?` (a string), `metadata?` (any JSON value), `unsubscription_date?` (a string).
 
-### `subscribers.update`
+### `api.subscribers.update(…)`
 
-`PATCH /subscribers/{id_or_email}` · [docs](https://docs.buttondown.com/api-subscribers-update)
+`PATCH /subscribers/{id_or_email}` · [docs](<https://docs.buttondown.com/api-subscribers-update>)
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
@@ -98,31 +89,31 @@ Returns an object with `id` (a string), `email_address` (a string), `type` (a st
 
 Returns an object with `id` (a string), `email_address` (a string), `type` (a string), `tags` (a list, each a string), `creation_date` (a string), `notes?` (a string), `metadata?` (any JSON value), `unsubscription_date?` (a string).
 
-### `emails.list`
+### `api.emails.list(…)`
 
-`GET /emails` · [docs](https://docs.buttondown.com/api-emails-list)
+`GET /emails` · [docs](<https://docs.buttondown.com/api-emails-list>)
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
 | `status` | query | a string | no | Emails with this status (draft, scheduled, sent, …). |
 
-Returns an object with `results` (a list, each an object with `id` (a string), `subject` (a string), `status` (a string), `creation_date` (a string), `modification_date` (a string), `absolute_url` (a string), `publish_date?` (a string), `slug?` (a string)).
+Yields each record: an object with `id` (a string), `subject` (a string), `status` (a string), `creation_date` (a string), `modification_date` (a string), `absolute_url` (a string), `publish_date?` (a string), `slug?` (a string).
 
-Paged (`nextUrl`): a walk reads the records at `results`.
+Paged (`nextUrl`), read with `for await`.
 
-### `emails.get`
+### `api.emails.get(…)`
 
-`GET /emails/{id}` · [docs](https://docs.buttondown.com/api-emails-retrieve)
+`GET /emails/{id}` · [docs](<https://docs.buttondown.com/api-emails-retrieve>)
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
 | `id` | path | a string | yes |  |
 
-Returns an object with `id` (a string), `subject` (a string), `status` (a string), `creation_date` (a string), `modification_date` (a string), `absolute_url` (a string), `publish_date?` (a string), `slug?` (a string), or null when it is not found.
+Returns an object with `id` (a string), `subject` (a string), `status` (a string), `creation_date` (a string), `modification_date` (a string), `absolute_url` (a string), `publish_date?` (a string), `slug?` (a string), or `null` when it is not found.
 
-### `emails.create`
+### `api.emails.create(…)`
 
-`POST /emails` · [docs](https://docs.buttondown.com/api-emails-create)
+`POST /emails` · [docs](<https://docs.buttondown.com/api-emails-create>)
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
@@ -135,6 +126,6 @@ Returns an object with `id` (a string), `subject` (a string), `status` (a string
 ## Webhook
 
 HMAC-SHA256 of the raw body, hex, in the `x-buttondown-signature` header after `sha256=`.
-Each delivery is deduped on `id`.
+Each delivery is deduped on the body's `id`.
 
-The handler checks deliveries at `https://app.example.com/api/integrations/webhooks/buttondown` once `webhooks: { secrets: { buttondown: secret } }` holds the secret.
+The handler checks deliveries at its `baseUrl` followed by `/webhooks/buttondown`.

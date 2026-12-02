@@ -2,41 +2,32 @@
 
 Generated from [`src/catalogue/demio.ts`](../../src/catalogue/demio.ts) by `pnpm providers`: do not edit. Every provider: [providers](../providers.md).
 
+- Docs: <https://api-docs.demio.com/>
 - Id: `demio`, imported from `0-integrations/catalogue/demio`
 - Categories: meetings
 - Tier: declared, the entry passes the schema and the lints ([tiers](../../ROADMAP.md#tiers))
-- Docs: https://api-docs.demio.com/
 - Base URL: `https://my.demio.com/api/v1`
+- Connect: [the handler](../modules/handler.md#the-config): `entries` takes it.
+- Call: [the client](../modules/client.md#operations): each operation below is a method of the client, `api`.
 
 ## Sign-in
 
 ### Key
 
-The person enters a key, sent on every call as entered: nothing to refresh or revoke.
+The person enters a key, sent on every call in the `api-secret` header: nothing to refresh or revoke.
 
 | Field | Title | Entered by | Default | Choices | Help |
 |---|---|---|---|---|---|
 | `apiKey` | API key | the person |  |  | From Account Settings, API (an account Owner makes it). Kept as a plain value: it is no use without the API secret. |
 | `apiSecret` | API secret | the person, secret |  |  | From Account Settings, API, beside the API key. |
 
-```ts
-import { demio } from '0-integrations/catalogue/demio';
-
-// In integrations({ ... }):
-entries: [demio],
-
-// The person's form posts { secret: { apiSecret }, values: { apiKey } } to https://app.example.com/api/integrations/connect/demio.
-const api = await app.open(demio, connectionId, owner);
-const answer = await api?.events.list();
-```
-
 ## Operations
 
 A key ending in `?` may be missing or null.
 
-### `events.list`
+### `api.events.list(…)`
 
-`GET /events` · [docs](https://api-docs.demio.com/)
+`GET /events` · [docs](<https://api-docs.demio.com/>)
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
@@ -44,9 +35,9 @@ A key ending in `?` may be missing or null.
 
 Returns a list, each an object with `id` (an integer), `name` (a string), `description?` (a string), `date_id` (an integer), `status` (a string), `timestamp` (an integer), `zone?` (a string), `registration_url` (a string).
 
-### `events.get`
+### `api.events.get(…)`
 
-`GET /event/{id}` · [docs](https://api-docs.demio.com/)
+`GET /event/{id}` · [docs](<https://api-docs.demio.com/>)
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|

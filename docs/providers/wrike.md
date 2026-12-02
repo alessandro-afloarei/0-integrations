@@ -2,64 +2,57 @@
 
 Generated from [`src/catalogue/wrike.ts`](../../src/catalogue/wrike.ts) by `pnpm providers`: do not edit. Every provider: [providers](../providers.md).
 
+- Docs: <https://developers.wrike.com/docs/oauth-20-authorization>
 - Id: `wrike`, imported from `0-integrations/catalogue/wrike`
 - Categories: tasks
 - Tier: declared, the entry passes the schema and the lints ([tiers](../../ROADMAP.md#tiers))
-- Docs: https://developers.wrike.com/docs/oauth-20-authorization
 - Base URL: `https://{host}/api/v4`
+- Connect: [the handler](../modules/handler.md#the-config): `entries` takes it; `oauth.wrike` holds the app's OAuth client and the `values` it pins.
+- Call: [the client](../modules/client.md#operations): each operation below is a method of the client, `api`; a paged one is read with `for await`.
 
 ## Sign-in
 
 ### OAuth 2
 
-The person consents at `https://login.wrike.com/oauth2/authorize/v4`; the code is exchanged at `https://login.wrike.com/oauth2/token`.
+The person consents at `https://login.wrike.com/oauth2/authorize/v4`; the code is exchanged at `https://login.wrike.com/oauth2/token`; the access token is sent on every call as a Bearer token in `authorization`.
 
+- `{host}`: kept at sign-in from the token answer's `host`.
+
+- Redirect URI to register: the handler's `baseUrl` followed by `/callback/wrike`.
 - Scopes asked: `wsReadWrite`.
 - Refresh: a grant with a refresh token is refreshed at `https://{host}/oauth2/token`.
 - Revoke: none declared.
-
-```ts
-import { wrike } from '0-integrations/catalogue/wrike';
-
-// In integrations({ ... }):
-entries: [wrike],
-oauth: { wrike: { client: { clientId, clientSecret } } },
-
-// Redirect URI: https://app.example.com/api/integrations/callback/wrike; the person starts with a form posted to https://app.example.com/api/integrations/connect/wrike.
-const api = await app.open(wrike, connectionId, owner);
-const answer = await api?.tasks.list({ folderId: …, pageSize: … });
-```
 
 ## Operations
 
 A key ending in `?` may be missing or null.
 
-### `tasks.list`
+### `api.tasks.list(…)`
 
-`GET /folders/{folderId}/tasks` · [docs](https://developers.wrike.com/reference/getfolderssingletasks)
+`GET /folders/{folderId}/tasks` · [docs](<https://developers.wrike.com/reference/getfolderssingletasks>)
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
 | `folderId` | path | a string | yes |  |
 | `pageSize` | query | a number | yes |  |
 
-Returns an object with `data` (a list, each an object with `id` (a string), `title?` (a string), `status?` (a string), `importance?` (a string), `permalink?` (a string), `createdDate?` (a string), `updatedDate?` (a string)).
+Yields each record: an object with `id` (a string), `title?` (a string), `status?` (a string), `importance?` (a string), `permalink?` (a string), `createdDate?` (a string), `updatedDate?` (a string).
 
-Paged (`cursor`): a walk reads the records at `data`.
+Paged (`cursor`), read with `for await`.
 
-### `tasks.get`
+### `api.tasks.get(…)`
 
-`GET /tasks/{taskIds}` · [docs](https://developers.wrike.com/reference/gettasksmulti)
+`GET /tasks/{taskIds}` · [docs](<https://developers.wrike.com/reference/gettasksmulti>)
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
 | `taskIds` | path | a string | yes |  |
 
-Returns an object with `data` (a list, each an object with `id` (a string), `title?` (a string), `status?` (a string), `importance?` (a string), `permalink?` (a string), `createdDate?` (a string), `updatedDate?` (a string)), or null when it is not found.
+Returns an object with `data` (a list, each an object with `id` (a string), `title?` (a string), `status?` (a string), `importance?` (a string), `permalink?` (a string), `createdDate?` (a string), `updatedDate?` (a string)), or `null` when it is not found.
 
-### `tasks.create`
+### `api.tasks.create(…)`
 
-`POST /folders/{folderId}/tasks` · [docs](https://developers.wrike.com/reference/postfolderssingletasks)
+`POST /folders/{folderId}/tasks` · [docs](<https://developers.wrike.com/reference/postfolderssingletasks>)
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
@@ -71,9 +64,9 @@ Returns an object with `data` (a list, each an object with `id` (a string), `tit
 
 Returns an object with `data` (a list, each an object with `id` (a string), `title?` (a string), `status?` (a string), `importance?` (a string), `permalink?` (a string), `createdDate?` (a string), `updatedDate?` (a string)).
 
-### `tasks.update`
+### `api.tasks.update(…)`
 
-`PUT /tasks/{taskId}` · [docs](https://developers.wrike.com/reference/puttaskssingle)
+`PUT /tasks/{taskId}` · [docs](<https://developers.wrike.com/reference/puttaskssingle>)
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
@@ -85,8 +78,8 @@ Returns an object with `data` (a list, each an object with `id` (a string), `tit
 
 Returns an object with `data` (a list, each an object with `id` (a string), `title?` (a string), `status?` (a string), `importance?` (a string), `permalink?` (a string), `createdDate?` (a string), `updatedDate?` (a string)).
 
-### `folders.list`
+### `api.folders.list(…)`
 
-`GET /folders` · [docs](https://developers.wrike.com/reference/getfoldersempty)
+`GET /folders` · [docs](<https://developers.wrike.com/reference/getfoldersempty>)
 
 Returns an object with `data` (a list, each an object with `id` (a string), `title?` (a string), `childIds?` (a list, each a string)).

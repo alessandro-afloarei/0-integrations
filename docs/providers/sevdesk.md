@@ -2,40 +2,31 @@
 
 Generated from [`src/catalogue/sevdesk.ts`](../../src/catalogue/sevdesk.ts) by `pnpm providers`: do not edit. Every provider: [providers](../providers.md).
 
+- Docs: <https://api.sevdesk.de/#section/Authentication-and-Authorization>
 - Id: `sevdesk`, imported from `0-integrations/catalogue/sevdesk`
 - Categories: finance
 - Tier: declared, the entry passes the schema and the lints ([tiers](../../ROADMAP.md#tiers))
-- Docs: https://api.sevdesk.de/#section/Authentication-and-Authorization
 - Base URL: `https://my.sevdesk.de/api/v1`
+- Connect: [the handler](../modules/handler.md#the-config): `entries` takes it.
+- Call: [the client](../modules/client.md#operations): each operation below is a method of the client, `api`; a paged one is read with `for await`.
 
 ## Sign-in
 
 ### Key
 
-The person enters a key, sent on every call as entered: nothing to refresh or revoke.
+The person enters a key, sent on every call in the `authorization` header: nothing to refresh or revoke.
 
 | Field | Title | Entered by | Default | Choices | Help |
 |---|---|---|---|---|---|
 | `apiToken` | API token | the person, secret |  |  | The API token of a sevdesk administrator: 32 hexadecimal characters, valid as long as that user exists. |
 
-```ts
-import { sevdesk } from '0-integrations/catalogue/sevdesk';
-
-// In integrations({ ... }):
-entries: [sevdesk],
-
-// The person's form posts { secret: { apiToken } } to https://app.example.com/api/integrations/connect/sevdesk.
-const api = await app.open(sevdesk, connectionId, owner);
-const answer = await api?.contacts.list();
-```
-
 ## Operations
 
 A key ending in `?` may be missing or null.
 
-### `contacts.list`
+### `api.contacts.list(…)`
 
-`GET /Contact` · [docs](https://api.sevdesk.de/#tag/Contact/operation/getContacts)
+`GET /Contact` · [docs](<https://api.sevdesk.de/#tag/Contact/operation/getContacts>)
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
@@ -43,13 +34,13 @@ A key ending in `?` may be missing or null.
 | `customerNumber` | query | a string | no |  |
 | `limit` | query | an integer | no | 1 to 1000. |
 
-Returns an object with `objects` (a list, each an object with `id` (a string), `name?` (a string), `surename?` (a string), `familyname?` (a string), `customerNumber?` (a string), `status?` (a string), `create?` (a string), `update?` (a string)).
+Yields each record: an object with `id` (a string), `name?` (a string), `surename?` (a string), `familyname?` (a string), `customerNumber?` (a string), `status?` (a string), `create?` (a string), `update?` (a string).
 
-Paged (`offset`): a walk reads the records at `objects`.
+Paged (`offset`), read with `for await`.
 
-### `contacts.get`
+### `api.contacts.get(…)`
 
-`GET /Contact/{contactId}` · [docs](https://api.sevdesk.de/#tag/Contact/operation/getContactById)
+`GET /Contact/{contactId}` · [docs](<https://api.sevdesk.de/#tag/Contact/operation/getContactById>)
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
@@ -57,9 +48,9 @@ Paged (`offset`): a walk reads the records at `objects`.
 
 Returns an object with `objects` (a list, each an object with `id` (a string), `name?` (a string), `surename?` (a string), `familyname?` (a string), `customerNumber?` (a string), `status?` (a string), `create?` (a string), `update?` (a string)).
 
-### `contacts.create`
+### `api.contacts.create(…)`
 
-`POST /Contact` · [docs](https://api.sevdesk.de/#tag/Contact/operation/createContact)
+`POST /Contact` · [docs](<https://api.sevdesk.de/#tag/Contact/operation/createContact>)
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
@@ -78,9 +69,9 @@ Returns an object with `objects` (a list, each an object with `id` (a string), `
 
 Returns an object with `objects` (a list, each an object with `id` (a string), `name?` (a string), `surename?` (a string), `familyname?` (a string), `customerNumber?` (a string), `status?` (a string), `create?` (a string), `update?` (a string)).
 
-### `invoices.list`
+### `api.invoices.list(…)`
 
-`GET /Invoice` · [docs](https://api.sevdesk.de/#tag/Invoice/operation/getInvoices)
+`GET /Invoice` · [docs](<https://api.sevdesk.de/#tag/Invoice/operation/getInvoices>)
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
@@ -88,17 +79,17 @@ Returns an object with `objects` (a list, each an object with `id` (a string), `
 | `invoiceNumber` | query | a string | no |  |
 | `startDate` | query | an integer | no | A timestamp: dated on or after it. |
 | `endDate` | query | an integer | no | A timestamp: dated on or before it. |
-| `contact[id]` | query | an integer | no | A contact's id; contact[objectName] must be sent with it. |
-| `contact[objectName]` | query | a string | no | Contact, when contact[id] is sent. |
+| `contact[id]` | query | an integer | no | A contact's id; contact\[objectName\] must be sent with it. |
+| `contact[objectName]` | query | a string | no | Contact, when contact\[id\] is sent. |
 | `limit` | query | an integer | no | 1 to 1000. |
 
-Returns an object with `objects` (a list, each an object with `id` (a string), `invoiceNumber?` (a string), `contact?` (an object with `id?` (a string), `objectName?` (a string)), `status?` (a string), `invoiceDate?` (a string), `sumGross?` (a string), `currency?` (a string), `update?` (a string)).
+Yields each record: an object with `id` (a string), `invoiceNumber?` (a string), `contact?` (an object with `id?` (a string), `objectName?` (a string)), `status?` (a string), `invoiceDate?` (a string), `sumGross?` (a string), `currency?` (a string), `update?` (a string).
 
-Paged (`offset`): a walk reads the records at `objects`.
+Paged (`offset`), read with `for await`.
 
-### `invoices.get`
+### `api.invoices.get(…)`
 
-`GET /Invoice/{invoiceId}` · [docs](https://api.sevdesk.de/#tag/Invoice/operation/getInvoiceById)
+`GET /Invoice/{invoiceId}` · [docs](<https://api.sevdesk.de/#tag/Invoice/operation/getInvoiceById>)
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
@@ -106,15 +97,15 @@ Paged (`offset`): a walk reads the records at `objects`.
 
 Returns an object with `objects` (a list, each an object with `id` (a string), `invoiceNumber?` (a string), `contact?` (an object with `id?` (a string), `objectName?` (a string)), `status?` (a string), `invoiceDate?` (a string), `sumGross?` (a string), `currency?` (a string), `update?` (a string)).
 
-### `accounts.list`
+### `api.accounts.list(…)`
 
-`GET /ReceiptGuidance/forAllAccounts` · [docs](https://api.sevdesk.de/#tag/Voucher/operation/forAllAccounts)
+`GET /ReceiptGuidance/forAllAccounts` · [docs](<https://api.sevdesk.de/#tag/Voucher/operation/forAllAccounts>)
 
 Returns an object with `objects` (a list, each an object with `accountDatevId` (an integer), `accountNumber?` (a string), `accountName?` (a string), `description?` (a string)).
 
-### `vouchers.list`
+### `api.vouchers.list(…)`
 
-`GET /Voucher` · [docs](https://api.sevdesk.de/#tag/Voucher/operation/getVouchers)
+`GET /Voucher` · [docs](<https://api.sevdesk.de/#tag/Voucher/operation/getVouchers>)
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
@@ -123,17 +114,17 @@ Returns an object with `objects` (a list, each an object with `accountDatevId` (
 | `descriptionLike` | query | a string | no |  |
 | `startDate` | query | an integer | no | A timestamp: dated on or after it. |
 | `endDate` | query | an integer | no | A timestamp: dated on or before it. |
-| `contact[id]` | query | an integer | no | A contact's id; contact[objectName] must be sent with it. |
-| `contact[objectName]` | query | a string | no | Contact, when contact[id] is sent. |
+| `contact[id]` | query | an integer | no | A contact's id; contact\[objectName\] must be sent with it. |
+| `contact[objectName]` | query | a string | no | Contact, when contact\[id\] is sent. |
 | `limit` | query | an integer | no | 1 to 1000. |
 
-Returns an object with `objects` (a list, each an object with `id` (a string), `description?` (a string), `voucherDate?` (a string), `status?` (a string), `creditDebit?` (a string), `sumGross?` (a string), `supplierName?` (a string), `update?` (a string)).
+Yields each record: an object with `id` (a string), `description?` (a string), `voucherDate?` (a string), `status?` (a string), `creditDebit?` (a string), `sumGross?` (a string), `supplierName?` (a string), `update?` (a string).
 
-Paged (`offset`): a walk reads the records at `objects`.
+Paged (`offset`), read with `for await`.
 
-### `vouchers.get`
+### `api.vouchers.get(…)`
 
-`GET /Voucher/{voucherId}` · [docs](https://api.sevdesk.de/#tag/Voucher/operation/getVoucherById)
+`GET /Voucher/{voucherId}` · [docs](<https://api.sevdesk.de/#tag/Voucher/operation/getVoucherById>)
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
@@ -141,9 +132,9 @@ Paged (`offset`): a walk reads the records at `objects`.
 
 Returns an object with `objects` (a list, each an object with `id` (a string), `description?` (a string), `voucherDate?` (a string), `status?` (a string), `creditDebit?` (a string), `sumGross?` (a string), `supplierName?` (a string), `update?` (a string)).
 
-### `parts.list`
+### `api.parts.list(…)`
 
-`GET /Part` · [docs](https://api.sevdesk.de/#tag/Part/operation/getParts)
+`GET /Part` · [docs](<https://api.sevdesk.de/#tag/Part/operation/getParts>)
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
@@ -151,6 +142,6 @@ Returns an object with `objects` (a list, each an object with `id` (a string), `
 | `name` | query | a string | no |  |
 | `limit` | query | an integer | no | 1 to 1000. |
 
-Returns an object with `objects` (a list, each an object with `id` (an integer), `name?` (a string), `partNumber?` (a string), `priceNet?` (a number), `taxRate?` (a number), `status?` (an integer), `update?` (a string)).
+Yields each record: an object with `id` (an integer), `name?` (a string), `partNumber?` (a string), `priceNet?` (a number), `taxRate?` (a number), `status?` (an integer), `update?` (a string).
 
-Paged (`offset`): a walk reads the records at `objects`.
+Paged (`offset`), read with `for await`.

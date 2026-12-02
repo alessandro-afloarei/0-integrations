@@ -2,41 +2,32 @@
 
 Generated from [`src/catalogue/fastspring.ts`](../../src/catalogue/fastspring.ts) by `pnpm providers`: do not edit. Every provider: [providers](../providers.md).
 
+- Docs: <https://developer.fastspring.com/reference/api-overview>
 - Id: `fastspring`, imported from `0-integrations/catalogue/fastspring`
 - Categories: finance
 - Tier: declared, the entry passes the schema and the lints ([tiers](../../ROADMAP.md#tiers))
-- Docs: https://developer.fastspring.com/reference/api-overview
 - Base URL: `https://api.fastspring.com`
+- Connect: [the handler](../modules/handler.md#the-config): `entries` takes it; `webhooks` its `secrets` and `onDelivery`.
+- Call: [the client](../modules/client.md#operations): each operation below is a method of the client, `api`; a paged one is read with `for await`.
 
 ## Sign-in
 
 ### Key
 
-The person enters a key, sent on every call as entered: nothing to refresh or revoke.
+The person enters a key, sent on every call by HTTP Basic, user `{username}` and password `{password}`: nothing to refresh or revoke.
 
 | Field | Title | Entered by | Default | Choices | Help |
 |---|---|---|---|---|---|
 | `username` | API username | the person |  |  |  |
 | `password` | API password | the person, secret |  |  | From Developer Tools, APIs, API Credentials, where Create generates a username and password; the password is shown once. |
 
-```ts
-import { fastspring } from '0-integrations/catalogue/fastspring';
-
-// In integrations({ ... }):
-entries: [fastspring],
-
-// The person's form posts { secret: { password }, values: { username } } to https://app.example.com/api/integrations/connect/fastspring.
-const api = await app.open(fastspring, connectionId, owner);
-const answer = await api?.accounts.list();
-```
-
 ## Operations
 
 A key ending in `?` may be missing or null.
 
-### `accounts.list`
+### `api.accounts.list(…)`
 
-`GET /accounts` · [docs](https://developer.fastspring.com/reference/list-all-accounts)
+`GET /accounts` · [docs](<https://developer.fastspring.com/reference/list-all-accounts>)
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
@@ -46,9 +37,9 @@ A key ending in `?` may be missing or null.
 
 Returns an object with `page?` (an integer), `nextPage?` (an integer), `total?` (an integer), `accounts` (a list, each a string).
 
-### `accounts.get`
+### `api.accounts.get(…)`
 
-`GET /accounts/{account_id}` · [docs](https://developer.fastspring.com/reference/retrieve-an-account)
+`GET /accounts/{account_id}` · [docs](<https://developer.fastspring.com/reference/retrieve-an-account>)
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
@@ -56,9 +47,9 @@ Returns an object with `page?` (an integer), `nextPage?` (an integer), `total?` 
 
 Returns an object with `id` (a string), `contact?` (an object with `first?` (a string), `last?` (a string), `email?` (a string), `company?` (a string), `phone?` (a string)), `country?` (a string), `language?` (a string), `url?` (a string).
 
-### `accounts.create`
+### `api.accounts.create(…)`
 
-`POST /accounts` · [docs](https://developer.fastspring.com/reference/create-an-account)
+`POST /accounts` · [docs](<https://developer.fastspring.com/reference/create-an-account>)
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
@@ -68,9 +59,9 @@ Returns an object with `id` (a string), `contact?` (an object with `first?` (a s
 
 Returns an object with `id` (a string), `account?` (a string), `result?` (a string).
 
-### `accounts.update`
+### `api.accounts.update(…)`
 
-`POST /accounts/{account_id}` · [docs](https://developer.fastspring.com/reference/update-an-account)
+`POST /accounts/{account_id}` · [docs](<https://developer.fastspring.com/reference/update-an-account>)
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
@@ -82,22 +73,22 @@ Returns an object with `id` (a string), `account?` (a string), `result?` (a stri
 
 Returns an object with `id` (a string), `account?` (a string), `result?` (a string).
 
-### `orders.list`
+### `api.orders.list(…)`
 
-`GET /orders` · [docs](https://developer.fastspring.com/reference/list-all-orders)
+`GET /orders` · [docs](<https://developer.fastspring.com/reference/list-all-orders>)
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
 | `scope` | query | a string, one of `all`, `live`, `test` | no |  |
 | `limit` | query | an integer | no | 50 by default. |
 
-Returns an object with `orders` (a list, each a string).
+Yields each record: a string.
 
-Paged (`page`): a walk reads the records at `orders`.
+Paged (`page`), read with `for await`.
 
-### `orders.get`
+### `api.orders.get(…)`
 
-`GET /orders/{order_id}` · [docs](https://developer.fastspring.com/reference/retrieve-an-order)
+`GET /orders/{order_id}` · [docs](<https://developer.fastspring.com/reference/retrieve-an-order>)
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
@@ -105,22 +96,22 @@ Paged (`page`): a walk reads the records at `orders`.
 
 Returns an object with `id` (a string), `reference?` (a string), `completed?` (a boolean), `live?` (a boolean), `account?` (a string), `currency?` (a string), `total?` (a number), `changedInSeconds?` (an integer).
 
-### `subscriptions.list`
+### `api.subscriptions.list(…)`
 
-`GET /subscriptions` · [docs](https://developer.fastspring.com/reference/list-all-subscriptions)
+`GET /subscriptions` · [docs](<https://developer.fastspring.com/reference/list-all-subscriptions>)
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
 | `accountId` | query | a string | no |  |
 | `limit` | query | an integer | no | 50 by default. |
 
-Returns an object with `subscriptions` (a list, each an object with `id` (a string), `state?` (a string), `active?` (a boolean), `account?` (a string), `product?` (a string), `currency?` (a string), `autoRenew?` (a boolean), `changedInSeconds?` (an integer)).
+Yields each record: an object with `id` (a string), `state?` (a string), `active?` (a boolean), `account?` (a string), `product?` (a string), `currency?` (a string), `autoRenew?` (a boolean), `changedInSeconds?` (an integer).
 
-Paged (`page`): a walk reads the records at `subscriptions`.
+Paged (`page`), read with `for await`.
 
-### `subscriptions.get`
+### `api.subscriptions.get(…)`
 
-`GET /subscriptions/{subscription_id}` · [docs](https://developer.fastspring.com/reference/retrieve-a-subscription)
+`GET /subscriptions/{subscription_id}` · [docs](<https://developer.fastspring.com/reference/retrieve-a-subscription>)
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
@@ -128,15 +119,15 @@ Paged (`page`): a walk reads the records at `subscriptions`.
 
 Returns an object with `id` (a string), `state?` (a string), `active?` (a boolean), `account?` (a string), `product?` (a string), `currency?` (a string), `autoRenew?` (a boolean), `changedInSeconds?` (an integer).
 
-### `products.list`
+### `api.products.list(…)`
 
-`GET /products` · [docs](https://developer.fastspring.com/reference/list-all-product-paths)
+`GET /products` · [docs](<https://developer.fastspring.com/reference/list-all-product-paths>)
 
 Returns an object with `page?` (an integer), `nextPage?` (an integer), `total?` (an integer), `products` (a list, each a string).
 
-### `invoices.get`
+### `api.invoices.get(…)`
 
-`GET /invoices/{invoiceId}` · [docs](https://developer.fastspring.com/reference/getinvoicebyid)
+`GET /invoices/{invoiceId}` · [docs](<https://developer.fastspring.com/reference/getinvoicebyid>)
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
@@ -147,6 +138,6 @@ Returns an object with `id` (a string), `status?` (a string), `orderReference?` 
 ## Webhook
 
 HMAC-SHA256 of the raw body, base64, in the `x-fs-signature` header.
-Each delivery is deduped on `id`, each event of `events` on its own.
+Each delivery is deduped on the body's `id`, each event of `events` on its own.
 
-The handler checks deliveries at `https://app.example.com/api/integrations/webhooks/fastspring` once `webhooks: { secrets: { fastspring: secret } }` holds the secret.
+The handler checks deliveries at its `baseUrl` followed by `/webhooks/fastspring`.

@@ -2,40 +2,31 @@
 
 Generated from [`src/catalogue/givebutter.ts`](../../src/catalogue/givebutter.ts) by `pnpm providers`: do not edit. Every provider: [providers](../providers.md).
 
+- Docs: <https://docs.givebutter.com/api-reference/authentication>
 - Id: `givebutter`, imported from `0-integrations/catalogue/givebutter`
 - Categories: finance
 - Tier: declared, the entry passes the schema and the lints ([tiers](../../ROADMAP.md#tiers))
-- Docs: https://docs.givebutter.com/api-reference/authentication
 - Base URL: `https://api.givebutter.com/v1`
+- Connect: [the handler](../modules/handler.md#the-config): `entries` takes it.
+- Call: [the client](../modules/client.md#operations): each operation below is a method of the client, `api`; a paged one is read with `for await`.
 
 ## Sign-in
 
 ### Key
 
-The person enters a key, sent on every call as entered: nothing to refresh or revoke.
+The person enters a key, sent on every call as a Bearer token in `authorization`: nothing to refresh or revoke.
 
 | Field | Title | Entered by | Default | Choices | Help |
 |---|---|---|---|---|---|
 | `apiKey` | API key | the person, secret |  |  | Under Settings, then Integrations, then API Keys; it is shown once. Sign-in reads your campaigns with it. |
 
-```ts
-import { givebutter } from '0-integrations/catalogue/givebutter';
-
-// In integrations({ ... }):
-entries: [givebutter],
-
-// The person's form posts { secret: { apiKey } } to https://app.example.com/api/integrations/connect/givebutter.
-const api = await app.open(givebutter, connectionId, owner);
-const answer = await api?.contacts.list();
-```
-
 ## Operations
 
 A key ending in `?` may be missing or null.
 
-### `contacts.list`
+### `api.contacts.list(…)`
 
-`GET /contacts` · [docs](https://docs.givebutter.com/api-reference/contacts/list-all-contacts)
+`GET /contacts` · [docs](<https://docs.givebutter.com/api-reference/contacts/list-all-contacts>)
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
@@ -43,13 +34,13 @@ A key ending in `?` may be missing or null.
 | `type` | query | a string, one of `individual`, `company` | no |  |
 | `per_page` | query | an integer | no | 20 by default; more than 100 is an error. |
 
-Returns an object with `data` (a list, each an object with `id` (any JSON value), `type?` (a string), `first_name?` (a string), `last_name?` (a string), `company_name?` (a string), `primary_email?` (a string), `primary_phone?` (a string), `created_at?` (a string)).
+Yields each record: an object with `id` (any JSON value), `type?` (a string), `first_name?` (a string), `last_name?` (a string), `company_name?` (a string), `primary_email?` (a string), `primary_phone?` (a string), `created_at?` (a string).
 
-Paged (`page`): a walk reads the records at `data`.
+Paged (`page`), read with `for await`.
 
-### `contacts.get`
+### `api.contacts.get(…)`
 
-`GET /contacts/{contact}` · [docs](https://docs.givebutter.com/api-reference/contacts/get-a-contact)
+`GET /contacts/{contact}` · [docs](<https://docs.givebutter.com/api-reference/contacts/get-a-contact>)
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
@@ -57,9 +48,9 @@ Paged (`page`): a walk reads the records at `data`.
 
 Returns an object with `id` (any JSON value), `type?` (a string), `first_name?` (a string), `last_name?` (a string), `company_name?` (a string), `primary_email?` (a string), `primary_phone?` (a string), `created_at?` (a string).
 
-### `contacts.create`
+### `api.contacts.create(…)`
 
-`POST /contacts` · [docs](https://docs.givebutter.com/api-reference/contacts/create-a-contact)
+`POST /contacts` · [docs](<https://docs.givebutter.com/api-reference/contacts/create-a-contact>)
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
@@ -78,9 +69,9 @@ Returns an object with `id` (any JSON value), `type?` (a string), `first_name?` 
 
 Returns an object with `id` (any JSON value), `type?` (a string), `first_name?` (a string), `last_name?` (a string), `company_name?` (a string), `primary_email?` (a string), `primary_phone?` (a string), `created_at?` (a string).
 
-### `transactions.list`
+### `api.transactions.list(…)`
 
-`GET /transactions` · [docs](https://docs.givebutter.com/api-reference/transactions/list-all-transactions)
+`GET /transactions` · [docs](<https://docs.givebutter.com/api-reference/transactions/list-all-transactions>)
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
@@ -88,13 +79,13 @@ Returns an object with `id` (any JSON value), `type?` (a string), `first_name?` 
 | `transactedBefore` | query | a string | no | An ISO 8601 date and time. |
 | `per_page` | query | an integer | no | 20 by default; more than 100 is an error. |
 
-Returns an object with `data` (a list, each an object with `id` (a string), `contact_id?` (a string), `campaign_id?` (a string), `status?` (a string), `amount?` (a number), `currency?` (a string), `transacted_at?` (a string), `created_at?` (a string)).
+Yields each record: an object with `id` (a string), `contact_id?` (a string), `campaign_id?` (a string), `status?` (a string), `amount?` (a number), `currency?` (a string), `transacted_at?` (a string), `created_at?` (a string).
 
-Paged (`page`): a walk reads the records at `data`.
+Paged (`page`), read with `for await`.
 
-### `transactions.get`
+### `api.transactions.get(…)`
 
-`GET /transactions/{transaction}` · [docs](https://docs.givebutter.com/api-reference/transactions/get-a-transaction)
+`GET /transactions/{transaction}` · [docs](<https://docs.givebutter.com/api-reference/transactions/get-a-transaction>)
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
@@ -102,21 +93,21 @@ Paged (`page`): a walk reads the records at `data`.
 
 Returns an object with `id` (a string), `contact_id?` (a string), `campaign_id?` (a string), `status?` (a string), `amount?` (a number), `currency?` (a string), `transacted_at?` (a string), `created_at?` (a string).
 
-### `plans.list`
+### `api.plans.list(…)`
 
-`GET /plans` · [docs](https://docs.givebutter.com/api-reference/recurring-plans/list-all-recurring-plans)
+`GET /plans` · [docs](<https://docs.givebutter.com/api-reference/recurring-plans/list-all-recurring-plans>)
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
 | `per_page` | query | an integer | no | 20 by default; more than 100 is an error. |
 
-Returns an object with `data` (a list, each an object with `id` (a string), `contact_id?` (a string), `frequency?` (a string), `status?` (a string), `amount?` (a string), `start_at?` (a string), `next_bill_date?` (a string), `created_at?` (a string)).
+Yields each record: an object with `id` (a string), `contact_id?` (a string), `frequency?` (a string), `status?` (a string), `amount?` (a string), `start_at?` (a string), `next_bill_date?` (a string), `created_at?` (a string).
 
-Paged (`page`): a walk reads the records at `data`.
+Paged (`page`), read with `for await`.
 
-### `plans.get`
+### `api.plans.get(…)`
 
-`GET /plans/{plan}` · [docs](https://docs.givebutter.com/api-reference/recurring-plans/get-a-recurring-plan)
+`GET /plans/{plan}` · [docs](<https://docs.givebutter.com/api-reference/recurring-plans/get-a-recurring-plan>)
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
@@ -124,21 +115,21 @@ Paged (`page`): a walk reads the records at `data`.
 
 Returns an object with `id` (a string), `contact_id?` (a string), `frequency?` (a string), `status?` (a string), `amount?` (a string), `start_at?` (a string), `next_bill_date?` (a string), `created_at?` (a string).
 
-### `payouts.list`
+### `api.payouts.list(…)`
 
-`GET /payouts` · [docs](https://docs.givebutter.com/api-reference/payouts/list-all-payouts)
+`GET /payouts` · [docs](<https://docs.givebutter.com/api-reference/payouts/list-all-payouts>)
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
 | `per_page` | query | an integer | no | 20 by default; more than 100 is an error. |
 
-Returns an object with `data` (a list, each an object with `id` (a string), `campaign_id?` (a string), `status?` (a string), `amount?` (a number), `payout?` (a number), `currency?` (a string), `paid_at?` (a string), `created_at?` (a string)).
+Yields each record: an object with `id` (a string), `campaign_id?` (a string), `status?` (a string), `amount?` (a number), `payout?` (a number), `currency?` (a string), `paid_at?` (a string), `created_at?` (a string).
 
-Paged (`page`): a walk reads the records at `data`.
+Paged (`page`), read with `for await`.
 
-### `payouts.get`
+### `api.payouts.get(…)`
 
-`GET /payouts/{payout}` · [docs](https://docs.givebutter.com/api-reference/payouts/get-a-payout)
+`GET /payouts/{payout}` · [docs](<https://docs.givebutter.com/api-reference/payouts/get-a-payout>)
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|

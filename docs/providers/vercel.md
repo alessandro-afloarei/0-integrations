@@ -2,40 +2,31 @@
 
 Generated from [`src/catalogue/vercel.ts`](../../src/catalogue/vercel.ts) by `pnpm providers`: do not edit. Every provider: [providers](../providers.md).
 
+- Docs: <https://vercel.com/docs/rest-api#authentication>
 - Id: `vercel`, imported from `0-integrations/catalogue/vercel`
 - Categories: code
 - Tier: declared, the entry passes the schema and the lints ([tiers](../../ROADMAP.md#tiers))
-- Docs: https://vercel.com/docs/rest-api#authentication
 - Base URL: `https://api.vercel.com`
+- Connect: [the handler](../modules/handler.md#the-config): `entries` takes it; `webhooks` its `secrets` and `onDelivery`.
+- Call: [the client](../modules/client.md#operations): each operation below is a method of the client, `api`; a paged one is read with `for await`.
 
 ## Sign-in
 
 ### Key
 
-The person enters a key, sent on every call as entered: nothing to refresh or revoke.
+The person enters a key, sent on every call as a Bearer token in `authorization`: nothing to refresh or revoke.
 
 | Field | Title | Entered by | Default | Choices | Help |
 |---|---|---|---|---|---|
 | `accessToken` | Access token | the person, secret |  |  | Create it on the Account Tokens page with the Full Account scope: a project-scoped token cannot read your user, so sign-in fails. It expires on the date you choose when you create it. |
 
-```ts
-import { vercel } from '0-integrations/catalogue/vercel';
-
-// In integrations({ ... }):
-entries: [vercel],
-
-// The person's form posts { secret: { accessToken } } to https://app.example.com/api/integrations/connect/vercel.
-const api = await app.open(vercel, connectionId, owner);
-const answer = await api?.deployments.list();
-```
-
 ## Operations
 
 A key ending in `?` may be missing or null.
 
-### `deployments.list`
+### `api.deployments.list(…)`
 
-`GET /v7/deployments` · [docs](https://vercel.com/docs/rest-api/deployments/list-deployments)
+`GET /v7/deployments` · [docs](<https://vercel.com/docs/rest-api/deployments/list-deployments>)
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
@@ -43,13 +34,13 @@ A key ending in `?` may be missing or null.
 | `limit` | query | a number | no |  |
 | `teamId` | query | a string | no | The team to act on. By default, a request with a full-account token targets your default team. |
 
-Returns an object with `deployments` (a list, each an object with `uid` (a string), `name` (a string), `readyState` (a string), `projectId` (a string), `url?` (a string), `inspectorUrl?` (a string), `createdAt` (a number)), `pagination` (an object with `count` (a number), `next?` (a number), `prev?` (a number)).
+Yields each record: an object with `uid` (a string), `name` (a string), `readyState` (a string), `projectId` (a string), `url?` (a string), `inspectorUrl?` (a string), `createdAt` (a number).
 
-Paged (`cursor`): a walk reads the records at `deployments`.
+Paged (`cursor`), read with `for await`.
 
-### `deployments.get`
+### `api.deployments.get(…)`
 
-`GET /v13/deployments/{idOrUrl}` · [docs](https://vercel.com/docs/rest-api/deployments/get-a-deployment-by-id-or-url)
+`GET /v13/deployments/{idOrUrl}` · [docs](<https://vercel.com/docs/rest-api/deployments/get-a-deployment-by-id-or-url>)
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
@@ -58,9 +49,9 @@ Paged (`cursor`): a walk reads the records at `deployments`.
 
 Returns an object with `id` (a string), `readyState` (a string), `name?` (a string), `projectId?` (a string), `url?` (a string), `inspectorUrl?` (a string), `createdAt?` (a number).
 
-### `deployments.create`
+### `api.deployments.create(…)`
 
-`POST /v13/deployments` · [docs](https://vercel.com/docs/rest-api/deployments/create-a-new-deployment)
+`POST /v13/deployments` · [docs](<https://vercel.com/docs/rest-api/deployments/create-a-new-deployment>)
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
@@ -73,20 +64,20 @@ Returns an object with `id` (a string), `readyState` (a string), `name?` (a stri
 
 Returns an object with `id` (a string), `readyState` (a string), `name?` (a string), `projectId?` (a string), `url?` (a string), `inspectorUrl?` (a string), `createdAt?` (a number).
 
-### `projects.list`
+### `api.projects.list(…)`
 
-`GET /v10/projects` · [docs](https://vercel.com/docs/rest-api/projects/retrieve-a-list-of-projects)
+`GET /v10/projects` · [docs](<https://vercel.com/docs/rest-api/projects/retrieve-a-list-of-projects>)
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
 | `limit` | query | a string | no |  |
 | `teamId` | query | a string | no | The team to act on. By default, a request with a full-account token targets your default team. |
 
-Returns the answer as the provider sends it: the entry declares no shape.
+Returns the answer as the provider sends it, or `null` when it is empty.
 
 ## Webhook
 
 HMAC-SHA1 of the raw body, hex, in the `x-vercel-signature` header.
-Each delivery is deduped on `id`.
+Each delivery is deduped on the body's `id`.
 
-The handler checks deliveries at `https://app.example.com/api/integrations/webhooks/vercel` once `webhooks: { secrets: { vercel: secret } }` holds the secret.
+The handler checks deliveries at its `baseUrl` followed by `/webhooks/vercel`.

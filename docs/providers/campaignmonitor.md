@@ -2,65 +2,42 @@
 
 Generated from [`src/catalogue/campaignmonitor.ts`](../../src/catalogue/campaignmonitor.ts) by `pnpm providers`: do not edit. Every provider: [providers](../providers.md).
 
+- Docs: <https://www.campaignmonitor.com/api/v3-3/getting-started/>
 - Id: `campaignmonitor`, imported from `0-integrations/catalogue/campaignmonitor`
 - Categories: marketing
 - Tier: declared, the entry passes the schema and the lints ([tiers](../../ROADMAP.md#tiers))
-- Docs: https://www.campaignmonitor.com/api/v3-3/getting-started/
 - Base URL: `https://api.createsend.com/api/v3.3`
+- Connect: [the handler](../modules/handler.md#the-config): `entries` takes it; `oauth.campaignmonitor` holds the app's OAuth client and the `values` it pins.
+- Call: [the client](../modules/client.md#operations): each operation below is a method of the client, `api`; a paged one is read with `for await`.
 
 ## Sign-in
 
 ### OAuth 2
 
-The person consents at `https://api.createsend.com/oauth`; the code is exchanged at `https://api.createsend.com/oauth/token`.
+The person consents at `https://api.createsend.com/oauth`; the code is exchanged at `https://api.createsend.com/oauth/token`; the access token is sent on every call as a Bearer token in `authorization`.
 
-| Field | Title | Entered by | Default | Choices | Help |
-|---|---|---|---|---|---|
-| `apiKey` | API key | the person, secret |  |  | From Account settings, API keys. Campaign Monitor prefers OAuth for an integration used by others, which connects with the OAuth 2 sign-in. |
-
+- Redirect URI to register: the handler's `baseUrl` followed by `/callback/campaignmonitor`.
 - Scopes asked: `ManageLists`, `ImportSubscribers`, `ViewReports`, `CreateCampaigns`.
 - Refresh: a grant with a refresh token is refreshed at `https://api.createsend.com/oauth/token`.
 - Revoke: none declared.
 
-```ts
-import { campaignmonitor } from '0-integrations/catalogue/campaignmonitor';
-
-// In integrations({ ... }):
-entries: [campaignmonitor],
-oauth: { campaignmonitor: { client: { clientId, clientSecret } } },
-
-// Redirect URI: https://app.example.com/api/integrations/callback/campaignmonitor; the person starts with a form posted to https://app.example.com/api/integrations/connect/campaignmonitor.
-const api = await app.open(campaignmonitor, connectionId, owner);
-const answer = await api?.lists.list({ clientid: … });
-```
-
 ### Key
 
-The person enters a key, sent on every call as entered: nothing to refresh or revoke.
+Offered in place of the first sign-in by `signInWith(campaignmonitor, 'key')` in `entries`.
+
+The person enters a key, sent on every call by HTTP Basic, user `{apiKey}` and password `x`: nothing to refresh or revoke.
 
 | Field | Title | Entered by | Default | Choices | Help |
 |---|---|---|---|---|---|
 | `apiKey` | API key | the person, secret |  |  | From Account settings, API keys. Campaign Monitor prefers OAuth for an integration used by others, which connects with the OAuth 2 sign-in. |
-
-```ts
-import { campaignmonitor } from '0-integrations/catalogue/campaignmonitor';
-import { signInWith } from '0-integrations/catalogue';
-
-// In integrations({ ... }):
-entries: [signInWith(campaignmonitor, 'key')],
-
-// The person's form posts { secret: { apiKey } } to https://app.example.com/api/integrations/connect/campaignmonitor.
-const api = await app.open(campaignmonitor, connectionId, owner);
-const answer = await api?.lists.list({ clientid: … });
-```
 
 ## Operations
 
 A key ending in `?` may be missing or null.
 
-### `lists.list`
+### `api.lists.list(…)`
 
-`GET /clients/{clientid}/lists.json` · [docs](https://www.campaignmonitor.com/api/v3-3/clients/#getting-subscriber-lists)
+`GET /clients/{clientid}/lists.json` · [docs](<https://www.campaignmonitor.com/api/v3-3/clients/#getting-subscriber-lists>)
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
@@ -68,22 +45,22 @@ A key ending in `?` may be missing or null.
 
 Returns a list, each an object with `ListID` (a string), `Name?` (a string).
 
-### `subscribers.list`
+### `api.subscribers.list(…)`
 
-`GET /lists/{listid}/active.json` · [docs](https://www.campaignmonitor.com/api/v3-3/lists/#active-subscribers-2)
+`GET /lists/{listid}/active.json` · [docs](<https://www.campaignmonitor.com/api/v3-3/lists/#active-subscribers-2>)
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
 | `listid` | path | a string | yes |  |
 | `pagesize` | query | an integer | no | 1000 by default. |
 
-Returns an object with `Results` (a list, each an object with `EmailAddress` (a string), `Name?` (a string), `Date?` (a string), `ListJoinedDate?` (a string), `State?` (a string), `CustomFields?` (any JSON value)).
+Yields each record: an object with `EmailAddress` (a string), `Name?` (a string), `Date?` (a string), `ListJoinedDate?` (a string), `State?` (a string), `CustomFields?` (any JSON value).
 
-Paged (`page`): a walk reads the records at `Results`.
+Paged (`page`), read with `for await`.
 
-### `subscribers.get`
+### `api.subscribers.get(…)`
 
-`GET /subscribers/{listid}.json` · [docs](https://www.campaignmonitor.com/api/v3-3/subscribers/#getting-a-subscribers-details)
+`GET /subscribers/{listid}.json` · [docs](<https://www.campaignmonitor.com/api/v3-3/subscribers/#getting-a-subscribers-details>)
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
@@ -92,9 +69,9 @@ Paged (`page`): a walk reads the records at `Results`.
 
 Returns an object with `EmailAddress` (a string), `Name?` (a string), `Date?` (a string), `ListJoinedDate?` (a string), `State?` (a string), `CustomFields?` (any JSON value).
 
-### `subscribers.create`
+### `api.subscribers.create(…)`
 
-`POST /subscribers/{listid}.json` · [docs](https://www.campaignmonitor.com/api/v3-3/subscribers/#adding-a-subscriber)
+`POST /subscribers/{listid}.json` · [docs](<https://www.campaignmonitor.com/api/v3-3/subscribers/#adding-a-subscriber>)
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
@@ -107,9 +84,9 @@ Returns an object with `EmailAddress` (a string), `Name?` (a string), `Date?` (a
 
 Returns a string.
 
-### `subscribers.update`
+### `api.subscribers.update(…)`
 
-`PUT /subscribers/{listid}.json` · [docs](https://www.campaignmonitor.com/api/v3-3/subscribers/#updating-a-subscriber)
+`PUT /subscribers/{listid}.json` · [docs](<https://www.campaignmonitor.com/api/v3-3/subscribers/#updating-a-subscriber>)
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
@@ -121,24 +98,24 @@ Returns a string.
 | `CustomFields` | body | a list, each an object with `Key` (a string), `Value` (a string) | no |  |
 | `ConsentToTrack` | body | a string | yes | Yes, No or Unchanged: whether opens and clicks may be tracked (a call without it is refused, code 214). |
 
-Returns the answer as the provider sends it: the entry declares no shape.
+Returns the answer as the provider sends it, or `null` when it is empty.
 
-### `campaigns.list`
+### `api.campaigns.list(…)`
 
-`GET /clients/{clientid}/campaigns.json` · [docs](https://www.campaignmonitor.com/api/v3-3/clients/#getting-sent-campaigns-2)
+`GET /clients/{clientid}/campaigns.json` · [docs](<https://www.campaignmonitor.com/api/v3-3/clients/#getting-sent-campaigns-2>)
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
 | `clientid` | path | a string | yes | A client's ClientID, from GET /clients.json. |
 | `pagesize` | query | an integer | no | 1000 by default. |
 
-Returns an object with `Results` (a list, each an object with `CampaignID` (a string), `Name?` (a string), `Subject?` (a string), `SentDate?` (a string), `TotalRecipients?` (an integer), `WebVersionURL?` (a string)).
+Yields each record: an object with `CampaignID` (a string), `Name?` (a string), `Subject?` (a string), `SentDate?` (a string), `TotalRecipients?` (an integer), `WebVersionURL?` (a string).
 
-Paged (`page`): a walk reads the records at `Results`.
+Paged (`page`), read with `for await`.
 
-### `campaigns.create`
+### `api.campaigns.create(…)`
 
-`POST /campaigns/{clientid}.json` · [docs](https://www.campaignmonitor.com/api/v3-3/campaigns/#creating-draft-campaign)
+`POST /campaigns/{clientid}.json` · [docs](<https://www.campaignmonitor.com/api/v3-3/campaigns/#creating-draft-campaign>)
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|

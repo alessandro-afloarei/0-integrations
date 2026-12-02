@@ -2,40 +2,31 @@
 
 Generated from [`src/catalogue/calcom.ts`](../../src/catalogue/calcom.ts) by `pnpm providers`: do not edit. Every provider: [providers](../providers.md).
 
+- Docs: <https://cal.com/docs/api-reference/v2/introduction>
 - Id: `calcom`, imported from `0-integrations/catalogue/calcom`
 - Categories: calendar
 - Tier: declared, the entry passes the schema and the lints ([tiers](../../ROADMAP.md#tiers))
-- Docs: https://cal.com/docs/api-reference/v2/introduction
 - Base URL: `https://api.cal.com`
+- Connect: [the handler](../modules/handler.md#the-config): `entries` takes it; `webhooks` its `secrets` and `onDelivery`.
+- Call: [the client](../modules/client.md#operations): each operation below is a method of the client, `api`; a paged one is read with `for await`.
 
 ## Sign-in
 
 ### Key
 
-The person enters a key, sent on every call as entered: nothing to refresh or revoke.
+The person enters a key, sent on every call as a Bearer token in `authorization`: nothing to refresh or revoke.
 
 | Field | Title | Entered by | Default | Choices | Help |
 |---|---|---|---|---|---|
-| `apiKey` | API key | the person, secret |  |  | Under Settings, then Security (cal_live_… for live data, cal_… in test mode). Cal.com recommends OAuth for an app other people use; its OAuth clients wait for Cal.com's review. |
-
-```ts
-import { calcom } from '0-integrations/catalogue/calcom';
-
-// In integrations({ ... }):
-entries: [calcom],
-
-// The person's form posts { secret: { apiKey } } to https://app.example.com/api/integrations/connect/calcom.
-const api = await app.open(calcom, connectionId, owner);
-const answer = await api?.eventTypes.list({ "cal-api-version": … });
-```
+| `apiKey` | API key | the person, secret |  |  | Under Settings, then Security (cal\_live\_… for live data, cal\_… in test mode). Cal.com recommends OAuth for an app other people use; its OAuth clients wait for Cal.com's review. |
 
 ## Operations
 
 A key ending in `?` may be missing or null.
 
-### `eventTypes.list`
+### `api.eventTypes.list(…)`
 
-`GET /v2/event-types` · [docs](https://cal.com/docs/api-reference/v2/event-types/list-event-types)
+`GET /v2/event-types` · [docs](<https://cal.com/docs/api-reference/v2/event-types/list-event-types>)
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
@@ -44,9 +35,9 @@ A key ending in `?` may be missing or null.
 
 Returns an object with `status` (a string), `data` (a list, each an object with `id` (a number), `title` (a string), `slug` (a string), `lengthInMinutes` (a number), `hidden` (a boolean), `ownerId` (a number), `bookingUrl` (a string)).
 
-### `bookings.list`
+### `api.bookings.list(…)`
 
-`GET /v2/bookings` · [docs](https://cal.com/docs/api-reference/v2/bookings/get-all-bookings)
+`GET /v2/bookings` · [docs](<https://cal.com/docs/api-reference/v2/bookings/get-all-bookings>)
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
@@ -54,13 +45,13 @@ Returns an object with `status` (a string), `data` (a list, each an object with 
 | `eventTypeId` | query | a string | no | An event type's id. |
 | `limit` | query | a number | no | 50 by default, at most 100. |
 
-Returns an object with `data` (a list, each an object with `uid` (a string), `title` (a string), `status` (a string), `start` (a string), `end` (a string), `eventType` (an object with `id` (a number)), `createdAt` (a string), `updatedAt?` (a string)).
+Yields each record: an object with `uid` (a string), `title` (a string), `status` (a string), `start` (a string), `end` (a string), `eventType` (an object with `id` (a number)), `createdAt` (a string), `updatedAt?` (a string).
 
-Paged (`cursor`): a walk reads the records at `data`.
+Paged (`cursor`), read with `for await`.
 
-### `bookings.get`
+### `api.bookings.get(…)`
 
-`GET /v2/bookings/{bookingUid}` · [docs](https://cal.com/docs/api-reference/v2/bookings/get-a-booking)
+`GET /v2/bookings/{bookingUid}` · [docs](<https://cal.com/docs/api-reference/v2/bookings/get-a-booking>)
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
@@ -68,9 +59,9 @@ Paged (`cursor`): a walk reads the records at `data`.
 
 Returns an object with `status` (a string), `data` (any JSON value).
 
-### `bookings.create`
+### `api.bookings.create(…)`
 
-`POST /v2/bookings` · [docs](https://cal.com/docs/api-reference/v2/bookings/create-a-booking)
+`POST /v2/bookings` · [docs](<https://cal.com/docs/api-reference/v2/bookings/create-a-booking>)
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
@@ -96,4 +87,4 @@ Returns an object with `status` (a string), `data` (any JSON value).
 
 HMAC-SHA256 of the raw body, hex, in the `x-cal-signature-256` header.
 
-The handler checks deliveries at `https://app.example.com/api/integrations/webhooks/calcom` once `webhooks: { secrets: { calcom: secret } }` holds the secret.
+The handler checks deliveries at its `baseUrl` followed by `/webhooks/calcom`.

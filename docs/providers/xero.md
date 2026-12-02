@@ -2,43 +2,37 @@
 
 Generated from [`src/catalogue/xero.ts`](../../src/catalogue/xero.ts) by `pnpm providers`: do not edit. Every provider: [providers](../providers.md).
 
+- Docs: <https://developer.xero.com/documentation/guides/oauth2/auth-flow>
 - Id: `xero`, imported from `0-integrations/catalogue/xero`
 - Categories: finance
 - Tier: declared, the entry passes the schema and the lints ([tiers](../../ROADMAP.md#tiers))
-- Docs: https://developer.xero.com/documentation/guides/oauth2/auth-flow
 - Base URL: `https://api.xero.com/api.xro/2.0`
+- The `api` base: `https://api.xero.com`
+- Connect: [the handler](../modules/handler.md#the-config): `entries` takes it; `oauth.xero` holds the app's OAuth client and the `values` it pins; `webhooks` its `secrets` and `onDelivery`.
+- Call: [the client](../modules/client.md#operations): each operation below is a method of the client, `api`; a paged one is read with `for await`.
 
 ## Sign-in
 
 ### OAuth 2
 
-The person consents at `https://login.xero.com/identity/connect/authorize`; the code is exchanged at `https://identity.xero.com/connect/token`.
+The person consents at `https://login.xero.com/identity/connect/authorize`; the code is exchanged at `https://identity.xero.com/connect/token`; the access token is sent on every call as a Bearer token in `authorization`.
+
+- `{tenantId}`: kept at sign-in from the account lookup's answer at `0.tenantId`.
 
 Before consenting, the person reads: “Its invoice permission also lets it change, delete and void invoices and bills, email sales invoices out of Xero, and manage credit notes, quotes, purchase orders and repeating invoices; its contact permission also manages contact groups.”
 
+- Redirect URI to register: the handler's `baseUrl` followed by `/callback/xero`.
 - Scopes asked: `offline_access`, `accounting.contacts`, `accounting.invoices`, `accounting.settings.read`.
 - Refresh: a grant with a refresh token is refreshed at `https://identity.xero.com/connect/token`.
-- Revoke: RFC 7009 at `https://identity.xero.com/connect/revocation`, the refresh token.
-
-```ts
-import { xero } from '0-integrations/catalogue/xero';
-
-// In integrations({ ... }):
-entries: [xero],
-oauth: { xero: { client: { clientId, clientSecret } } },
-
-// Redirect URI: https://app.example.com/api/integrations/callback/xero; the person starts with a form posted to https://app.example.com/api/integrations/connect/xero.
-const api = await app.open(xero, connectionId, owner);
-const answer = await api?.contacts.list();
-```
+- Revoke: RFC 7009 at `https://identity.xero.com/connect/revocation`, sending the refresh token.
 
 ## Operations
 
 A key ending in `?` may be missing or null.
 
-### `contacts.list`
+### `api.contacts.list(…)`
 
-`GET /Contacts` · [docs](https://developer.xero.com/documentation/api/accounting/contacts)
+`GET /Contacts` · [docs](<https://developer.xero.com/documentation/api/accounting/contacts>)
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
@@ -47,23 +41,23 @@ A key ending in `?` may be missing or null.
 | `pageSize` | query | an integer | no | 100 by default, at most 1000. |
 | `where` | query | a string | no | A filter on an element, such as Status=="ACTIVE". |
 
-Returns an object with `Contacts` (a list, each an object with `ContactID` (a string), `Name?` (a string), `FirstName?` (a string), `LastName?` (a string), `EmailAddress?` (a string), `ContactNumber?` (a string), `ContactStatus?` (a string), `UpdatedDateUTC?` (a string)).
+Yields each record: an object with `ContactID` (a string), `Name?` (a string), `FirstName?` (a string), `LastName?` (a string), `EmailAddress?` (a string), `ContactNumber?` (a string), `ContactStatus?` (a string), `UpdatedDateUTC?` (a string).
 
-Paged (`page`): a walk reads the records at `Contacts`.
+Paged (`page`), read with `for await`.
 
-### `contacts.get`
+### `api.contacts.get(…)`
 
-`GET /Contacts/{ContactID}` · [docs](https://developer.xero.com/documentation/api/accounting/contacts)
+`GET /Contacts/{ContactID}` · [docs](<https://developer.xero.com/documentation/api/accounting/contacts>)
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
 | `ContactID` | path | a string | yes |  |
 
-Returns an object with `Contacts` (a list, each an object with `ContactID` (a string), `Name?` (a string), `FirstName?` (a string), `LastName?` (a string), `EmailAddress?` (a string), `ContactNumber?` (a string), `ContactStatus?` (a string), `UpdatedDateUTC?` (a string)), or null when it is not found.
+Returns an object with `Contacts` (a list, each an object with `ContactID` (a string), `Name?` (a string), `FirstName?` (a string), `LastName?` (a string), `EmailAddress?` (a string), `ContactNumber?` (a string), `ContactStatus?` (a string), `UpdatedDateUTC?` (a string)), or `null` when it is not found.
 
-### `contacts.create`
+### `api.contacts.create(…)`
 
-`PUT /Contacts` · [docs](https://developer.xero.com/documentation/api/accounting/contacts)
+`PUT /Contacts` · [docs](<https://developer.xero.com/documentation/api/accounting/contacts>)
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
@@ -79,9 +73,9 @@ Returns an object with `Contacts` (a list, each an object with `ContactID` (a st
 
 Returns an object with `Contacts` (a list, each an object with `ContactID` (a string), `Name?` (a string), `FirstName?` (a string), `LastName?` (a string), `EmailAddress?` (a string), `ContactNumber?` (a string), `ContactStatus?` (a string), `UpdatedDateUTC?` (a string)).
 
-### `contacts.update`
+### `api.contacts.update(…)`
 
-`POST /Contacts/{ContactID}` · [docs](https://developer.xero.com/documentation/api/accounting/contacts)
+`POST /Contacts/{ContactID}` · [docs](<https://developer.xero.com/documentation/api/accounting/contacts>)
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
@@ -98,9 +92,9 @@ Returns an object with `Contacts` (a list, each an object with `ContactID` (a st
 
 Returns an object with `Contacts` (a list, each an object with `ContactID` (a string), `Name?` (a string), `FirstName?` (a string), `LastName?` (a string), `EmailAddress?` (a string), `ContactNumber?` (a string), `ContactStatus?` (a string), `UpdatedDateUTC?` (a string)).
 
-### `invoices.list`
+### `api.invoices.list(…)`
 
-`GET /Invoices` · [docs](https://developer.xero.com/documentation/api/accounting/invoices)
+`GET /Invoices` · [docs](<https://developer.xero.com/documentation/api/accounting/invoices>)
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
@@ -110,23 +104,23 @@ Returns an object with `Contacts` (a list, each an object with `ContactID` (a st
 | `pageSize` | query | an integer | no | 100 by default, at most 1000. |
 | `where` | query | a string | no | A filter on an element: Type=="ACCPAY" lists bills, Type=="ACCREC" sales invoices. |
 
-Returns an object with `Invoices` (a list, each an object with `InvoiceID` (a string), `InvoiceNumber?` (a string), `Type?` (a string), `Status?` (a string), `Reference?` (a string), `Contact?` (an object with `ContactID?` (a string), `Name?` (a string)), `DueDateString?` (a string), `UpdatedDateUTC?` (a string)).
+Yields each record: an object with `InvoiceID` (a string), `InvoiceNumber?` (a string), `Type?` (a string), `Status?` (a string), `Reference?` (a string), `Contact?` (an object with `ContactID?` (a string), `Name?` (a string)), `DueDateString?` (a string), `UpdatedDateUTC?` (a string).
 
-Paged (`page`): a walk reads the records at `Invoices`.
+Paged (`page`), read with `for await`.
 
-### `invoices.get`
+### `api.invoices.get(…)`
 
-`GET /Invoices/{InvoiceID}` · [docs](https://developer.xero.com/documentation/api/accounting/invoices)
+`GET /Invoices/{InvoiceID}` · [docs](<https://developer.xero.com/documentation/api/accounting/invoices>)
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
 | `InvoiceID` | path | a string | yes |  |
 
-Returns an object with `Invoices` (a list, each an object with `InvoiceID` (a string), `InvoiceNumber?` (a string), `Type?` (a string), `Status?` (a string), `Reference?` (a string), `Contact?` (an object with `ContactID?` (a string), `Name?` (a string)), `DueDateString?` (a string), `UpdatedDateUTC?` (a string)), or null when it is not found.
+Returns an object with `Invoices` (a list, each an object with `InvoiceID` (a string), `InvoiceNumber?` (a string), `Type?` (a string), `Status?` (a string), `Reference?` (a string), `Contact?` (an object with `ContactID?` (a string), `Name?` (a string)), `DueDateString?` (a string), `UpdatedDateUTC?` (a string)), or `null` when it is not found.
 
-### `invoices.create`
+### `api.invoices.create(…)`
 
-`PUT /Invoices` · [docs](https://developer.xero.com/documentation/api/accounting/invoices)
+`PUT /Invoices` · [docs](<https://developer.xero.com/documentation/api/accounting/invoices>)
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
@@ -143,9 +137,9 @@ Returns an object with `Invoices` (a list, each an object with `InvoiceID` (a st
 
 Returns an object with `Invoices` (a list, each an object with `InvoiceID` (a string), `InvoiceNumber?` (a string), `Type?` (a string), `Status?` (a string), `Reference?` (a string), `Contact?` (an object with `ContactID?` (a string), `Name?` (a string)), `DueDateString?` (a string), `UpdatedDateUTC?` (a string)).
 
-### `accounts.list`
+### `api.accounts.list(…)`
 
-`GET /Accounts` · [docs](https://developer.xero.com/documentation/api/accounting/accounts)
+`GET /Accounts` · [docs](<https://developer.xero.com/documentation/api/accounting/accounts>)
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
@@ -153,9 +147,9 @@ Returns an object with `Invoices` (a list, each an object with `InvoiceID` (a st
 
 Returns an object with `Accounts` (a list, each an object with `AccountID` (a string), `Code?` (a string), `Name?` (a string), `Type?` (a string), `Status?` (a string), `Class?` (a string), `TaxType?` (a string), `UpdatedDateUTC?` (a string)).
 
-### `items.list`
+### `api.items.list(…)`
 
-`GET /Items` · [docs](https://developer.xero.com/documentation/api/accounting/items)
+`GET /Items` · [docs](<https://developer.xero.com/documentation/api/accounting/items>)
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
@@ -163,9 +157,9 @@ Returns an object with `Accounts` (a list, each an object with `AccountID` (a st
 
 Returns an object with `Items` (a list, each an object with `ItemID` (a string), `Code?` (a string), `Name?` (a string), `Description?` (a string), `IsSold?` (a boolean), `IsPurchased?` (a boolean), `UpdatedDateUTC?` (a string)).
 
-### `taxRates.list`
+### `api.taxRates.list(…)`
 
-`GET /TaxRates` · [docs](https://developer.xero.com/documentation/api/accounting/taxrates)
+`GET /TaxRates` · [docs](<https://developer.xero.com/documentation/api/accounting/taxrates>)
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
@@ -177,4 +171,4 @@ Returns an object with `TaxRates` (a list, each an object with `TaxType` (a stri
 
 HMAC-SHA256 of the raw body, base64, in the `x-xero-signature` header.
 
-The handler checks deliveries at `https://app.example.com/api/integrations/webhooks/xero` once `webhooks: { secrets: { xero: secret } }` holds the secret.
+The handler checks deliveries at its `baseUrl` followed by `/webhooks/xero`.

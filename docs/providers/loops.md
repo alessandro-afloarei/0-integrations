@@ -2,46 +2,37 @@
 
 Generated from [`src/catalogue/loops.ts`](../../src/catalogue/loops.ts) by `pnpm providers`: do not edit. Every provider: [providers](../providers.md).
 
+- Docs: <https://loops.so/docs/api-reference/intro>
 - Id: `loops`, imported from `0-integrations/catalogue/loops`
 - Categories: marketing
 - Tier: declared, the entry passes the schema and the lints ([tiers](../../ROADMAP.md#tiers))
-- Docs: https://loops.so/docs/api-reference/intro
 - Base URL: `https://app.loops.so/api`
+- Connect: [the handler](../modules/handler.md#the-config): `entries` takes it; `webhooks` its `secrets` and `onDelivery`.
+- Call: [the client](../modules/client.md#operations): each operation below is a method of the client, `api`; a paged one is read with `for await`.
 
 ## Sign-in
 
 ### Key
 
-The person enters a key, sent on every call as entered: nothing to refresh or revoke.
+The person enters a key, sent on every call as a Bearer token in `authorization`: nothing to refresh or revoke.
 
 | Field | Title | Entered by | Default | Choices | Help |
 |---|---|---|---|---|---|
 | `apiKey` | API key | the person, secret |  |  | From Settings, API in Loops; it is shown once. |
 
-```ts
-import { loops } from '0-integrations/catalogue/loops';
-
-// In integrations({ ... }):
-entries: [loops],
-
-// The person's form posts { secret: { apiKey } } to https://app.example.com/api/integrations/connect/loops.
-const api = await app.open(loops, connectionId, owner);
-const answer = await api?.lists.list();
-```
-
 ## Operations
 
 A key ending in `?` may be missing or null.
 
-### `lists.list`
+### `api.lists.list(…)`
 
-`GET /v1/lists` · [docs](https://loops.so/docs/api-reference/list-mailing-lists)
+`GET /v1/lists` · [docs](<https://loops.so/docs/api-reference/list-mailing-lists>)
 
 Returns a list, each an object with `id` (a string), `name` (a string), `description?` (a string), `isPublic` (a boolean).
 
-### `contacts.get`
+### `api.contacts.get(…)`
 
-`GET /v1/contacts/find` · [docs](https://loops.so/docs/api-reference/find-contact)
+`GET /v1/contacts/find` · [docs](<https://loops.so/docs/api-reference/find-contact>)
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
@@ -52,9 +43,9 @@ Give every argument of at least one set: `email`; or `userId`.
 
 Returns a list, each an object with `id` (a string), `email?` (a string), `firstName?` (a string), `lastName?` (a string), `subscribed?` (a boolean), `userGroup?` (a string), `userId?` (a string), `optInStatus?` (a string).
 
-### `contacts.create`
+### `api.contacts.create(…)`
 
-`POST /v1/contacts/create` · [docs](https://loops.so/docs/api-reference/create-contact)
+`POST /v1/contacts/create` · [docs](<https://loops.so/docs/api-reference/create-contact>)
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
@@ -69,9 +60,9 @@ Returns a list, each an object with `id` (a string), `email?` (a string), `first
 
 Returns an object with `success` (a boolean), `id` (a string).
 
-### `contacts.update`
+### `api.contacts.update(…)`
 
-`PUT /v1/contacts/update` · [docs](https://loops.so/docs/api-reference/update-contact)
+`PUT /v1/contacts/update` · [docs](<https://loops.so/docs/api-reference/update-contact>)
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
@@ -88,32 +79,32 @@ Give every argument of at least one set: `email`; or `userId`.
 
 Returns an object with `success` (a boolean), `id` (a string).
 
-### `campaigns.list`
+### `api.campaigns.list(…)`
 
-`GET /v1/campaigns` · [docs](https://loops.so/docs/api-reference/list-campaigns)
+`GET /v1/campaigns` · [docs](<https://loops.so/docs/api-reference/list-campaigns>)
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
 | `perPage` | query | a string | no | 10 to 50, 20 by default. |
 | `campaignGroupId` | query | a string | no |  |
 
-Returns an object with `data` (a list, each an object with `id` (a string), `url` (a string), `name` (a string), `status` (a string), `createdAt` (a string), `updatedAt` (a string), `emailMessageId?` (a string), `mailingListId?` (a string)).
+Yields each record: an object with `id` (a string), `url` (a string), `name` (a string), `status` (a string), `createdAt` (a string), `updatedAt` (a string), `emailMessageId?` (a string), `mailingListId?` (a string).
 
-Paged (`cursor`): a walk reads the records at `data`.
+Paged (`cursor`), read with `for await`.
 
-### `campaigns.get`
+### `api.campaigns.get(…)`
 
-`GET /v1/campaigns/{campaignId}` · [docs](https://loops.so/docs/api-reference/get-campaign)
+`GET /v1/campaigns/{campaignId}` · [docs](<https://loops.so/docs/api-reference/get-campaign>)
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
 | `campaignId` | path | a string | yes |  |
 
-Returns an object with `id` (a string), `url` (a string), `name` (a string), `status` (a string), `createdAt` (a string), `updatedAt` (a string), `emailMessageId?` (a string), `mailingListId?` (a string), or null when it is not found.
+Returns an object with `id` (a string), `url` (a string), `name` (a string), `status` (a string), `createdAt` (a string), `updatedAt` (a string), `emailMessageId?` (a string), `mailingListId?` (a string), or `null` when it is not found.
 
-### `campaigns.create`
+### `api.campaigns.create(…)`
 
-`POST /v1/campaigns` · [docs](https://loops.so/docs/api-reference/create-campaign)
+`POST /v1/campaigns` · [docs](<https://loops.so/docs/api-reference/create-campaign>)
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
@@ -124,9 +115,9 @@ Returns an object with `id` (a string), `url` (a string), `name` (a string), `st
 
 Returns an object with `id` (a string), `url` (a string), `name` (a string), `status` (a string), `createdAt` (a string), `updatedAt` (a string), `emailMessageId?` (a string), `mailingListId?` (a string).
 
-### `events.create`
+### `api.events.create(…)`
 
-`POST /v1/events/send` · [docs](https://loops.so/docs/api-reference/send-event)
+`POST /v1/events/send` · [docs](<https://loops.so/docs/api-reference/send-event>)
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
@@ -146,4 +137,4 @@ Returns an object with `success` (a boolean).
 Standard Webhooks: the secret base64, after an optional `whsec_`.
 Each delivery is deduped on the `webhook-id` header.
 
-The handler checks deliveries at `https://app.example.com/api/integrations/webhooks/loops` once `webhooks: { secrets: { loops: secret } }` holds the secret.
+The handler checks deliveries at its `baseUrl` followed by `/webhooks/loops`.

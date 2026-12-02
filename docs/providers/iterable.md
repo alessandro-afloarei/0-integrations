@@ -2,47 +2,38 @@
 
 Generated from [`src/catalogue/iterable.ts`](../../src/catalogue/iterable.ts) by `pnpm providers`: do not edit. Every provider: [providers](../providers.md).
 
+- Docs: <https://api.iterable.com/api/docs>
 - Id: `iterable`, imported from `0-integrations/catalogue/iterable`
 - Categories: marketing
 - Tier: declared, the entry passes the schema and the lints ([tiers](../../ROADMAP.md#tiers))
-- Docs: https://api.iterable.com/api/docs
 - Base URL: `https://{apiHost}`
+- Connect: [the handler](../modules/handler.md#the-config): `entries` takes it; `webhooks` its `secrets` and `onDelivery`.
+- Call: [the client](../modules/client.md#operations): each operation below is a method of the client, `api`; a paged one is read with `for await`.
 
 ## Sign-in
 
 ### Key
 
-The person enters a key, sent on every call as entered: nothing to refresh or revoke.
+The person enters a key, sent on every call in the `api-key` header: nothing to refresh or revoke.
 
 | Field | Title | Entered by | Default | Choices | Help |
 |---|---|---|---|---|---|
 | `apiHost` | Data center | the person | `api.iterable.com` | `api.iterable.com`, `api.eu.iterable.com` | Where the project is hosted: api.iterable.com in the US, api.eu.iterable.com in the EU. |
 | `apiKey` | API key | the person, secret |  |  | A Server-side API key of the project (a Read-only key reads lists and campaigns but cannot get or write users), not a key that requires a JWT Authorization header. The key reads the project's lists to sign in. |
 
-```ts
-import { iterable } from '0-integrations/catalogue/iterable';
-
-// In integrations({ ... }):
-entries: [iterable],
-
-// The person's form posts { secret: { apiKey }, values: { apiHost } } to https://app.example.com/api/integrations/connect/iterable.
-const api = await app.open(iterable, connectionId, owner);
-const answer = await api?.lists.list();
-```
-
 ## Operations
 
 A key ending in `?` may be missing or null.
 
-### `lists.list`
+### `api.lists.list(…)`
 
-`GET /api/lists` · [docs](https://api.iterable.com/api-docs)
+`GET /api/lists` · [docs](<https://api.iterable.com/api-docs>)
 
 Returns an object with `lists` (a list, each an object with `id` (an integer), `name?` (a string), `listType?` (a string), `description?` (a string), `createdAt?` (an integer)).
 
-### `users.get`
+### `api.users.get(…)`
 
-`GET /api/users/{email}` · [docs](https://api.iterable.com/api-docs)
+`GET /api/users/{email}` · [docs](<https://api.iterable.com/api-docs>)
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
@@ -50,9 +41,9 @@ Returns an object with `lists` (a list, each an object with `id` (an integer), `
 
 Returns an object with `user?` (an object with `email` (a string), `userId?` (a string), `dataFields?` (any JSON value)).
 
-### `users.create`
+### `api.users.create(…)`
 
-`POST /api/users/update` · [docs](https://api.iterable.com/api-docs)
+`POST /api/users/update` · [docs](<https://api.iterable.com/api-docs>)
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
@@ -66,9 +57,9 @@ Give every argument of at least one set: `email`; or `userId`.
 
 Returns an object with `code` (a string), `msg` (a string).
 
-### `subscriptions.create`
+### `api.subscriptions.create(…)`
 
-`POST /api/lists/subscribe` · [docs](https://api.iterable.com/api-docs)
+`POST /api/lists/subscribe` · [docs](<https://api.iterable.com/api-docs>)
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
@@ -78,9 +69,9 @@ Returns an object with `code` (a string), `msg` (a string).
 
 Returns an object with `successCount` (an integer), `failCount` (an integer).
 
-### `events.create`
+### `api.events.create(…)`
 
-`POST /api/events/track` · [docs](https://api.iterable.com/api-docs)
+`POST /api/events/track` · [docs](<https://api.iterable.com/api-docs>)
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
@@ -95,32 +86,32 @@ Give every argument of at least one set: `email`; or `userId`.
 
 Returns an object with `code` (a string), `msg` (a string).
 
-### `campaigns.list`
+### `api.campaigns.list(…)`
 
-`GET /api/campaigns` · [docs](https://api.iterable.com/api-docs)
+`GET /api/campaigns` · [docs](<https://api.iterable.com/api-docs>)
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
 | `pageSize` | query | an integer | yes | Campaigns a page, at most 1000. It turns paging on: a project may answer every campaign without it. |
 | `sort` | query | a string | no | id, name, createdAt, updatedAt or startAt, - first for descending. |
 
-Returns an object with `campaigns` (a list, each an object with `id` (a number), `name?` (a string), `campaignState?` (a string), `type?` (a string), `messageMedium?` (a string), `createdAt?` (an integer), `updatedAt?` (an integer), `startAt?` (an integer)).
+Yields each record: an object with `id` (a number), `name?` (a string), `campaignState?` (a string), `type?` (a string), `messageMedium?` (a string), `createdAt?` (an integer), `updatedAt?` (an integer), `startAt?` (an integer).
 
-Paged (`page`): a walk reads the records at `campaigns`.
+Paged (`page`), read with `for await`.
 
-### `campaigns.get`
+### `api.campaigns.get(…)`
 
-`GET /api/campaigns/{id}` · [docs](https://api.iterable.com/api-docs)
+`GET /api/campaigns/{id}` · [docs](<https://api.iterable.com/api-docs>)
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
 | `id` | path | an integer | yes |  |
 
-Returns an object with `id` (a number), `name?` (a string), `campaignState?` (a string), `type?` (a string), `messageMedium?` (a string), `createdAt?` (an integer), `updatedAt?` (an integer), `startAt?` (an integer), or null when it is not found.
+Returns an object with `id` (a number), `name?` (a string), `campaignState?` (a string), `type?` (a string), `messageMedium?` (a string), `createdAt?` (an integer), `updatedAt?` (an integer), `startAt?` (an integer), or `null` when it is not found.
 
-### `campaigns.create`
+### `api.campaigns.create(…)`
 
-`POST /api/campaigns/create` · [docs](https://api.iterable.com/api-docs)
+`POST /api/campaigns/create` · [docs](<https://api.iterable.com/api-docs>)
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
@@ -136,4 +127,4 @@ Returns an object with `campaignId` (a number).
 
 The `authorization` header is the secret itself.
 
-The handler checks deliveries at `https://app.example.com/api/integrations/webhooks/iterable` once `webhooks: { secrets: { iterable: secret } }` holds the secret.
+The handler checks deliveries at its `baseUrl` followed by `/webhooks/iterable`.

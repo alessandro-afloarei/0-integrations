@@ -2,40 +2,31 @@
 
 Generated from [`src/catalogue/fireflies.ts`](../../src/catalogue/fireflies.ts) by `pnpm providers`: do not edit. Every provider: [providers](../providers.md).
 
+- Docs: <https://docs.fireflies.ai/fundamentals/authorization>
 - Id: `fireflies`, imported from `0-integrations/catalogue/fireflies`
 - Categories: meetings
 - Tier: declared, the entry passes the schema and the lints ([tiers](../../ROADMAP.md#tiers))
-- Docs: https://docs.fireflies.ai/fundamentals/authorization
 - Base URL: `https://api.fireflies.ai/graphql`
+- Connect: [the handler](../modules/handler.md#the-config): `entries` takes it; `webhooks` its `secrets` and `onDelivery`.
+- Call: [the client](../modules/client.md#operations): each operation below is a method of the client, `api`.
 
 ## Sign-in
 
 ### Key
 
-The person enters a key, sent on every call as entered: nothing to refresh or revoke.
+The person enters a key, sent on every call as a Bearer token in `authorization`: nothing to refresh or revoke.
 
 | Field | Title | Entered by | Default | Choices | Help |
 |---|---|---|---|---|---|
 | `apiKey` | API key | the person, secret |  |  |  |
 
-```ts
-import { fireflies } from '0-integrations/catalogue/fireflies';
-
-// In integrations({ ... }):
-entries: [fireflies],
-
-// The person's form posts { secret: { apiKey } } to https://app.example.com/api/integrations/connect/fireflies.
-const api = await app.open(fireflies, connectionId, owner);
-const answer = await api?.user();
-```
-
 ## Operations
 
 A key ending in `?` may be missing or null.
 
-### `user`
+### `api.user(…)`
 
-GraphQL, `POST` to the base · [docs](https://docs.fireflies.ai/graphql-api/query/user)
+GraphQL, `POST` to the base · [docs](<https://docs.fireflies.ai/graphql-api/query/user>)
 
 ```graphql
 query FirefliesUser { user { user_id email name } }
@@ -47,4 +38,4 @@ Returns an object with `data` (an object with `user` (an object with `user_id` (
 
 HMAC-SHA256 of the raw body, hex, in the `x-hub-signature` header after `sha256=`.
 
-The handler checks deliveries at `https://app.example.com/api/integrations/webhooks/fireflies` once `webhooks: { secrets: { fireflies: secret } }` holds the secret.
+The handler checks deliveries at its `baseUrl` followed by `/webhooks/fireflies`.

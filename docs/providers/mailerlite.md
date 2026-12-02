@@ -2,53 +2,44 @@
 
 Generated from [`src/catalogue/mailerlite.ts`](../../src/catalogue/mailerlite.ts) by `pnpm providers`: do not edit. Every provider: [providers](../providers.md).
 
+- Docs: <https://developers.mailerlite.com/getting-started>
 - Id: `mailerlite`, imported from `0-integrations/catalogue/mailerlite`
 - Categories: marketing
 - Tier: declared, the entry passes the schema and the lints ([tiers](../../ROADMAP.md#tiers))
-- Docs: https://developers.mailerlite.com/getting-started
 - Base URL: `https://connect.mailerlite.com/api`
+- Connect: [the handler](../modules/handler.md#the-config): `entries` takes it; `webhooks` its `secrets` and `onDelivery`.
+- Call: [the client](../modules/client.md#operations): each operation below is a method of the client, `api`; a paged one is read with `for await`.
 
 ## Sign-in
 
 ### Key
 
-The person enters a key, sent on every call as entered: nothing to refresh or revoke.
+The person enters a key, sent on every call as a Bearer token in `authorization`: nothing to refresh or revoke.
 
 | Field | Title | Entered by | Default | Choices | Help |
 |---|---|---|---|---|---|
 | `apiKey` | API key | the person, secret |  |  | Generate it in MailerLite under Integrations, MailerLite API. A key is bound to the user who created it and stops working if that user is removed. |
 
-```ts
-import { mailerlite } from '0-integrations/catalogue/mailerlite';
-
-// In integrations({ ... }):
-entries: [mailerlite],
-
-// The person's form posts { secret: { apiKey } } to https://app.example.com/api/integrations/connect/mailerlite.
-const api = await app.open(mailerlite, connectionId, owner);
-const answer = await api?.groups.list();
-```
-
 ## Operations
 
 A key ending in `?` may be missing or null.
 
-### `groups.list`
+### `api.groups.list(…)`
 
-`GET /groups` · [docs](https://developers.mailerlite.com/api/groups#list-all-groups)
+`GET /groups` · [docs](<https://developers.mailerlite.com/api/groups#list-all-groups>)
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
 | `filter[name]` | query | a string | no |  |
 | `limit` | query | an integer | no | 1000 by default, the most groups an account can have. |
 
-Returns an object with `data` (a list, each an object with `id` (a string), `name?` (a string), `active_count?` (an integer), `created_at?` (a string)).
+Yields each record: an object with `id` (a string), `name?` (a string), `active_count?` (an integer), `created_at?` (a string).
 
-Paged (`page`): a walk reads the records at `data`.
+Paged (`page`), read with `for await`.
 
-### `subscribers.list`
+### `api.subscribers.list(…)`
 
-`GET /subscribers` · [docs](https://developers.mailerlite.com/api/subscribers#list-all-subscribers)
+`GET /subscribers` · [docs](<https://developers.mailerlite.com/api/subscribers#list-all-subscribers>)
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
@@ -56,23 +47,23 @@ Paged (`page`): a walk reads the records at `data`.
 | `filter[group]` | query | a string | no | A group id or name. |
 | `limit` | query | an integer | no | 25 by default, at most 1000. |
 
-Returns an object with `data` (a list, each an object with `id` (a string), `email?` (a string), `status?` (a string), `source?` (a string), `subscribed_at?` (a string), `created_at?` (a string), `updated_at?` (a string), `fields?` (any JSON value)).
+Yields each record: an object with `id` (a string), `email?` (a string), `status?` (a string), `source?` (a string), `subscribed_at?` (a string), `created_at?` (a string), `updated_at?` (a string), `fields?` (any JSON value).
 
-Paged (`cursor`): a walk reads the records at `data`.
+Paged (`cursor`), read with `for await`.
 
-### `subscribers.get`
+### `api.subscribers.get(…)`
 
-`GET /subscribers/{id}` · [docs](https://developers.mailerlite.com/api/subscribers#fetch-a-subscriber)
+`GET /subscribers/{id}` · [docs](<https://developers.mailerlite.com/api/subscribers#fetch-a-subscriber>)
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
 | `id` | path | a string | yes | A subscriber id or an email address. |
 
-Returns an object with `data` (an object with `id` (a string), `email?` (a string), `status?` (a string), `source?` (a string), `subscribed_at?` (a string), `created_at?` (a string), `updated_at?` (a string), `fields?` (any JSON value)), or null when it is not found.
+Returns an object with `data` (an object with `id` (a string), `email?` (a string), `status?` (a string), `source?` (a string), `subscribed_at?` (a string), `created_at?` (a string), `updated_at?` (a string), `fields?` (any JSON value)), or `null` when it is not found.
 
-### `subscribers.create`
+### `api.subscribers.create(…)`
 
-`POST /subscribers` · [docs](https://developers.mailerlite.com/api/subscribers#createupsert-subscriber)
+`POST /subscribers` · [docs](<https://developers.mailerlite.com/api/subscribers#createupsert-subscriber>)
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
@@ -83,9 +74,9 @@ Returns an object with `data` (an object with `id` (a string), `email?` (a strin
 
 Returns an object with `data` (an object with `id` (a string), `email?` (a string), `status?` (a string), `source?` (a string), `subscribed_at?` (a string), `created_at?` (a string), `updated_at?` (a string), `fields?` (any JSON value)).
 
-### `subscribers.update`
+### `api.subscribers.update(…)`
 
-`PUT /subscribers/{id}` · [docs](https://developers.mailerlite.com/api/subscribers#update-a-subscriber)
+`PUT /subscribers/{id}` · [docs](<https://developers.mailerlite.com/api/subscribers#update-a-subscriber>)
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
@@ -97,32 +88,32 @@ Returns an object with `data` (an object with `id` (a string), `email?` (a strin
 
 Returns an object with `data` (an object with `id` (a string), `email?` (a string), `status?` (a string), `source?` (a string), `subscribed_at?` (a string), `created_at?` (a string), `updated_at?` (a string), `fields?` (any JSON value)).
 
-### `campaigns.list`
+### `api.campaigns.list(…)`
 
-`GET /campaigns` · [docs](https://developers.mailerlite.com/api/campaigns#campaign-list)
+`GET /campaigns` · [docs](<https://developers.mailerlite.com/api/campaigns#campaign-list>)
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
 | `filter[status]` | query | a string, one of `sent`, `draft`, `ready` | no | Without it every status is returned (unless another filter is set, which then returns ready ones). |
 | `limit` | query | an integer | no | 25 by default, at most 100. |
 
-Returns an object with `data` (a list, each an object with `id` (a string), `name?` (a string), `type?` (a string), `status?` (a string), `created_at?` (a string), `updated_at?` (a string), `scheduled_for?` (a string), `finished_at?` (a string)).
+Yields each record: an object with `id` (a string), `name?` (a string), `type?` (a string), `status?` (a string), `created_at?` (a string), `updated_at?` (a string), `scheduled_for?` (a string), `finished_at?` (a string).
 
-Paged (`page`): a walk reads the records at `data`.
+Paged (`page`), read with `for await`.
 
-### `campaigns.get`
+### `api.campaigns.get(…)`
 
-`GET /campaigns/{campaign_id}` · [docs](https://developers.mailerlite.com/api/campaigns#get-a-campaign)
+`GET /campaigns/{campaign_id}` · [docs](<https://developers.mailerlite.com/api/campaigns#get-a-campaign>)
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
 | `campaign_id` | path | a string | yes |  |
 
-Returns an object with `data` (an object with `id` (a string), `name?` (a string), `type?` (a string), `status?` (a string), `created_at?` (a string), `updated_at?` (a string), `scheduled_for?` (a string), `finished_at?` (a string)), or null when it is not found.
+Returns an object with `data` (an object with `id` (a string), `name?` (a string), `type?` (a string), `status?` (a string), `created_at?` (a string), `updated_at?` (a string), `scheduled_for?` (a string), `finished_at?` (a string)), or `null` when it is not found.
 
-### `campaigns.create`
+### `api.campaigns.create(…)`
 
-`POST /campaigns` · [docs](https://developers.mailerlite.com/api/campaigns#create-a-campaign)
+`POST /campaigns` · [docs](<https://developers.mailerlite.com/api/campaigns#create-a-campaign>)
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
@@ -138,4 +129,4 @@ Returns an object with `data` (an object with `id` (a string), `name?` (a string
 
 HMAC-SHA256 of the raw body, hex, in the `signature` header.
 
-The handler checks deliveries at `https://app.example.com/api/integrations/webhooks/mailerlite` once `webhooks: { secrets: { mailerlite: secret } }` holds the secret.
+The handler checks deliveries at its `baseUrl` followed by `/webhooks/mailerlite`.

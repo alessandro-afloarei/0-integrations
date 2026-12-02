@@ -2,52 +2,43 @@
 
 Generated from [`src/catalogue/omnisend.ts`](../../src/catalogue/omnisend.ts) by `pnpm providers`: do not edit. Every provider: [providers](../providers.md).
 
+- Docs: <https://api-docs.omnisend.com/reference/authentication>
 - Id: `omnisend`, imported from `0-integrations/catalogue/omnisend`
 - Categories: marketing
 - Tier: declared, the entry passes the schema and the lints ([tiers](../../ROADMAP.md#tiers))
-- Docs: https://api-docs.omnisend.com/reference/authentication
 - Base URL: `https://api.omnisend.com/api`
+- Connect: [the handler](../modules/handler.md#the-config): `entries` takes it.
+- Call: [the client](../modules/client.md#operations): each operation below is a method of the client, `api`; a paged one is read with `for await`.
 
 ## Sign-in
 
 ### Key
 
-The person enters a key, sent on every call as entered: nothing to refresh or revoke.
+The person enters a key, sent on every call in the `authorization` header as `Omnisend-API-Key {apiKey}`: nothing to refresh or revoke.
 
 | Field | Title | Entered by | Default | Choices | Help |
 |---|---|---|---|---|---|
 | `apiKey` | API key | the person, secret |  |  | From the API keys section of your Omnisend brand. Every key, token and integration of the brand shares its rate limit. |
 
-```ts
-import { omnisend } from '0-integrations/catalogue/omnisend';
-
-// In integrations({ ... }):
-entries: [omnisend],
-
-// The person's form posts { secret: { apiKey } } to https://app.example.com/api/integrations/connect/omnisend.
-const api = await app.open(omnisend, connectionId, owner);
-const answer = await api?.segments.list();
-```
-
 ## Operations
 
 A key ending in `?` may be missing or null.
 
-### `segments.list`
+### `api.segments.list(…)`
 
-`GET /segments` · [docs](https://api-docs.omnisend.com/reference/get_segments)
+`GET /segments` · [docs](<https://api-docs.omnisend.com/reference/get_segments>)
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
 | `limit` | query | an integer | no | 50 by default, 1 to 250. |
 
-Returns an object with `segments` (a list, each an object with `segmentID` (a string), `name?` (a string), `status?` (a string), `url?` (a string), `createdAt?` (a string), `updatedAt?` (a string)).
+Yields each record: an object with `segmentID` (a string), `name?` (a string), `status?` (a string), `url?` (a string), `createdAt?` (a string), `updatedAt?` (a string).
 
-Paged (`cursor`): a walk reads the records at `segments`.
+Paged (`cursor`), read with `for await`.
 
-### `contacts.list`
+### `api.contacts.list(…)`
 
-`GET /contacts` · [docs](https://api-docs.omnisend.com/reference/get_contacts)
+`GET /contacts` · [docs](<https://api-docs.omnisend.com/reference/get_contacts>)
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
@@ -57,23 +48,23 @@ Paged (`cursor`): a walk reads the records at `segments`.
 | `status` | query | a string, one of `subscribed`, `unsubscribed`, `nonSubscribed` | no | Not with tag. |
 | `tag` | query | a string | no | Not with status. |
 
-Returns an object with `contacts` (a list, each an object with `id` (a string), `email?` (a string), `firstName?` (a string), `lastName?` (a string), `status?` (a string), `tags?` (a list, each a string), `createdAt?` (a string), `updatedAt?` (a string)).
+Yields each record: an object with `id` (a string), `email?` (a string), `firstName?` (a string), `lastName?` (a string), `status?` (a string), `tags?` (a list, each a string), `createdAt?` (a string), `updatedAt?` (a string).
 
-Paged (`cursor`): a walk reads the records at `contacts`.
+Paged (`cursor`), read with `for await`.
 
-### `contacts.get`
+### `api.contacts.get(…)`
 
-`GET /contacts/{id}` · [docs](https://api-docs.omnisend.com/reference/get_contacts-id)
+`GET /contacts/{id}` · [docs](<https://api-docs.omnisend.com/reference/get_contacts-id>)
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
 | `id` | path | a string | yes |  |
 
-Returns an object with `id` (a string), `email?` (a string), `firstName?` (a string), `lastName?` (a string), `status?` (a string), `tags?` (a list, each a string), `createdAt?` (a string), `updatedAt?` (a string), or null when it is not found.
+Returns an object with `id` (a string), `email?` (a string), `firstName?` (a string), `lastName?` (a string), `status?` (a string), `tags?` (a list, each a string), `createdAt?` (a string), `updatedAt?` (a string), or `null` when it is not found.
 
-### `contacts.create`
+### `api.contacts.create(…)`
 
-`POST /contacts` · [docs](https://api-docs.omnisend.com/reference/post_contacts)
+`POST /contacts` · [docs](<https://api-docs.omnisend.com/reference/post_contacts>)
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
@@ -84,9 +75,9 @@ Returns an object with `id` (a string), `email?` (a string), `firstName?` (a str
 
 Returns an object with `id` (a string), `email?` (a string), `firstName?` (a string), `lastName?` (a string), `status?` (a string), `tags?` (a list, each a string), `createdAt?` (a string), `updatedAt?` (a string).
 
-### `contacts.update`
+### `api.contacts.update(…)`
 
-`PATCH /contacts/{id}` · [docs](https://api-docs.omnisend.com/reference/patch_contacts-id)
+`PATCH /contacts/{id}` · [docs](<https://api-docs.omnisend.com/reference/patch_contacts-id>)
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
@@ -98,32 +89,32 @@ Returns an object with `id` (a string), `email?` (a string), `firstName?` (a str
 
 Returns an object with `id` (a string), `email?` (a string), `firstName?` (a string), `lastName?` (a string), `status?` (a string), `tags?` (a list, each a string), `createdAt?` (a string), `updatedAt?` (a string).
 
-### `campaigns.list`
+### `api.campaigns.list(…)`
 
-`GET /campaigns` · [docs](https://api-docs.omnisend.com/reference/get_campaigns)
+`GET /campaigns` · [docs](<https://api-docs.omnisend.com/reference/get_campaigns>)
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
 | `limit` | query | an integer | no | 100 by default, 1 to 250. |
 | `view` | query | `summary` | no | summary leaves out each campaign's content and A/B test sections. |
 
-Returns an object with `campaigns` (a list, each an object with `id` (a string), `name?` (a string), `status?` (a string), `channel?` (a string), `type?` (a string), `createdAt?` (a string), `updatedAt?` (a string)).
+Yields each record: an object with `id` (a string), `name?` (a string), `status?` (a string), `channel?` (a string), `type?` (a string), `createdAt?` (a string), `updatedAt?` (a string).
 
-Paged (`cursor`): a walk reads the records at `campaigns`.
+Paged (`cursor`), read with `for await`.
 
-### `campaigns.get`
+### `api.campaigns.get(…)`
 
-`GET /campaigns/{id}` · [docs](https://api-docs.omnisend.com/reference/get_campaigns-id)
+`GET /campaigns/{id}` · [docs](<https://api-docs.omnisend.com/reference/get_campaigns-id>)
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
 | `id` | path | a string | yes |  |
 
-Returns an object with `id` (a string), `name?` (a string), `status?` (a string), `channel?` (a string), `type?` (a string), `createdAt?` (a string), `updatedAt?` (a string), or null when it is not found.
+Returns an object with `id` (a string), `name?` (a string), `status?` (a string), `channel?` (a string), `type?` (a string), `createdAt?` (a string), `updatedAt?` (a string), or `null` when it is not found.
 
-### `events.create`
+### `api.events.create(…)`
 
-`POST /events` · [docs](https://api-docs.omnisend.com/reference/post_events)
+`POST /events` · [docs](<https://api-docs.omnisend.com/reference/post_events>)
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
@@ -137,4 +128,4 @@ Returns an object with `id` (a string), `name?` (a string), `status?` (a string)
 
 Give every argument of at least one set: `contact.id`; or `contact.email`; or `contact.phone`.
 
-Returns the answer as the provider sends it: the entry declares no shape.
+Returns the answer as the provider sends it, or `null` when it is empty.

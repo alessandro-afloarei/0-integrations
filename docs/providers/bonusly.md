@@ -2,40 +2,31 @@
 
 Generated from [`src/catalogue/bonusly.ts`](../../src/catalogue/bonusly.ts) by `pnpm providers`: do not edit. Every provider: [providers](../providers.md).
 
+- Docs: <https://docs.bonus.ly/docs/authentication.md>
 - Id: `bonusly`, imported from `0-integrations/catalogue/bonusly`
 - Categories: hr
 - Tier: declared, the entry passes the schema and the lints ([tiers](../../ROADMAP.md#tiers))
-- Docs: https://docs.bonus.ly/docs/authentication.md
 - Base URL: `https://bonus.ly/api`
+- Connect: [the handler](../modules/handler.md#the-config): `entries` takes it.
+- Call: [the client](../modules/client.md#operations): each operation below is a method of the client, `api`; a paged one is read with `for await`.
 
 ## Sign-in
 
 ### Key
 
-The person enters a key, sent on every call as entered: nothing to refresh or revoke.
+The person enters a key, sent on every call as a Bearer token in `authorization`: nothing to refresh or revoke.
 
 | Field | Title | Entered by | Default | Choices | Help |
 |---|---|---|---|---|---|
-| `accessToken` | Personal access token | the person, secret |  |  | A Global or Tech admin creates it under Company, Integrations, API & Tokens, with user:read and read access to recognitions; it expires within 365 days. The API needs a paid plan. |
-
-```ts
-import { bonusly } from '0-integrations/catalogue/bonusly';
-
-// In integrations({ ... }):
-entries: [bonusly],
-
-// The person's form posts { secret: { accessToken } } to https://app.example.com/api/integrations/connect/bonusly.
-const api = await app.open(bonusly, connectionId, owner);
-const answer = await api?.users.list();
-```
+| `accessToken` | Personal access token | the person, secret |  |  | A Global or Tech admin creates it under Company, Integrations, API \& Tokens, with user:read and read access to recognitions; it expires within 365 days. The API needs a paid plan. |
 
 ## Operations
 
 A key ending in `?` may be missing or null.
 
-### `users.list`
+### `api.users.list(…)`
 
-`GET /v1/users` · [docs](https://docs.bonus.ly/reference/list_users.md)
+`GET /v1/users` · [docs](<https://docs.bonus.ly/reference/list_users.md>)
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
@@ -43,23 +34,23 @@ A key ending in `?` may be missing or null.
 | `include_archived` | query | a boolean | no | Deactivated users too. |
 | `limit` | query | an integer | no | 1 to 100, 100 by default. |
 
-Returns an object with `result` (a list, each an object with `id` (a string), `full_name` (a string), `display_name` (a string), `email` (a string), `user_mode` (a string), `status` (a string), `last_active_at?` (a string), `created_at?` (a string)).
+Yields each record: an object with `id` (a string), `full_name` (a string), `display_name` (a string), `email` (a string), `user_mode` (a string), `status` (a string), `last_active_at?` (a string), `created_at?` (a string).
 
-Paged (`offset`): a walk reads the records at `result`.
+Paged (`offset`), read with `for await`.
 
-### `users.get`
+### `api.users.get(…)`
 
-`GET /v1/users/{id}` · [docs](https://docs.bonus.ly/reference/get_user.md)
+`GET /v1/users/{id}` · [docs](<https://docs.bonus.ly/reference/get_user.md>)
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
 | `id` | path | a string | yes |  |
 
-Returns an object with `result` (an object with `id` (a string), `full_name` (a string), `display_name` (a string), `email` (a string), `user_mode` (a string), `status` (a string), `last_active_at?` (a string), `created_at?` (a string)), or null when it is not found.
+Returns an object with `result` (an object with `id` (a string), `full_name` (a string), `display_name` (a string), `email` (a string), `user_mode` (a string), `status` (a string), `last_active_at?` (a string), `created_at?` (a string)), or `null` when it is not found.
 
-### `bonuses.list`
+### `api.bonuses.list(…)`
 
-`GET /v1/bonuses` · [docs](https://docs.bonus.ly/reference/list_bonuses.md)
+`GET /v1/bonuses` · [docs](<https://docs.bonus.ly/reference/list_bonuses.md>)
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
@@ -70,6 +61,6 @@ Returns an object with `result` (an object with `id` (a string), `full_name` (a 
 | `hashtag` | query | a string | no |  |
 | `limit` | query | an integer | no | 1 to 100, 20 by default. |
 
-Returns an object with `result` (a list, each an object with `id` (a string), `parent_bonus_id?` (a string), `created_at?` (a string), `hashtag?` (a string), `giver` (an object with `id` (a string)), `receivers` (a list, each an object with `id` (a string))).
+Yields each record: an object with `id` (a string), `parent_bonus_id?` (a string), `created_at?` (a string), `hashtag?` (a string), `giver` (an object with `id` (a string)), `receivers` (a list, each an object with `id` (a string)).
 
-Paged (`offset`): a walk reads the records at `result`.
+Paged (`offset`), read with `for await`.

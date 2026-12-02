@@ -2,17 +2,19 @@
 
 Generated from [`src/catalogue/happyfox.ts`](../../src/catalogue/happyfox.ts) by `pnpm providers`: do not edit. Every provider: [providers](../providers.md).
 
+- Docs: <https://support.happyfox.com/kb/article/1039-happyfox-api-documentation/>
 - Id: `happyfox`, imported from `0-integrations/catalogue/happyfox`
 - Categories: support
 - Tier: declared, the entry passes the schema and the lints ([tiers](../../ROADMAP.md#tiers))
-- Docs: https://support.happyfox.com/kb/article/1039-happyfox-api-documentation/
 - Base URL: `https://{host}/api/1.1/json`
+- Connect: [the handler](../modules/handler.md#the-config): `entries` takes it.
+- Call: [the client](../modules/client.md#operations): each operation below is a method of the client, `api`; a paged one is read with `for await`.
 
 ## Sign-in
 
 ### Key
 
-The person enters a key, sent on every call as entered: nothing to refresh or revoke.
+The person enters a key, sent on every call by HTTP Basic, user `{apiKey}` and password `{token}`: nothing to refresh or revoke.
 
 | Field | Title | Entered by | Default | Choices | Help |
 |---|---|---|---|---|---|
@@ -20,40 +22,29 @@ The person enters a key, sent on every call as entered: nothing to refresh or re
 | `apiKey` | API key | the person |  |  | Made under Apps, Goodies, API, with its auth code; an account signed up recently may need HappyFox support to open the API settings. |
 | `authCode` | Auth code | the person, secret |  |  |  |
 
-```ts
-import { happyfox } from '0-integrations/catalogue/happyfox';
-
-// In integrations({ ... }):
-entries: [happyfox],
-
-// The person's form posts { secret: { authCode }, values: { host, apiKey } } to https://app.example.com/api/integrations/connect/happyfox.
-const api = await app.open(happyfox, connectionId, owner);
-const answer = await api?.tickets.list();
-```
-
 ## Operations
 
 A key ending in `?` may be missing or null.
 
-### `tickets.list`
+### `api.tickets.list(…)`
 
-`GET /tickets/` · [docs](https://support.happyfox.com/kb/article/1039-happyfox-api-documentation/)
+`GET /tickets/` · [docs](<https://support.happyfox.com/kb/article/1039-happyfox-api-documentation/>)
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `size` | query | an integer | no | 10 by default, at most 50; `page_info.page_count` counts pages of this size. |
-| `status` | query | a string | no | _all (the default), or a status ID. |
+| `size` | query | an integer | no | 10 by default, at most 50; \`page\_info.page\_count\` counts pages of this size. |
+| `status` | query | a string | no | \_all (the default), or a status ID. |
 | `category` | query | an integer | no |  |
 | `q` | query | a string | no | A search, such as contact:"james@example.com" or status:"New". |
 | `sort` | query | a string | no |  |
 
-Returns an object with `page_info?` (an object with `count?` (an integer), `page_count?` (an integer), `start_index?` (an integer), `end_index?` (an integer)), `data` (a list, each an object with `id` (an integer), `display_id?` (a string), `subject?` (a string), `status?` (an object with `id?` (an integer), `name?` (a string)), `priority?` (an object with `id?` (an integer), `name?` (a string)), `user?` (an object with `id?` (an integer), `email?` (a string)), `created_at?` (a string), `last_updated_at?` (a string)).
+Yields each record: an object with `id` (an integer), `display_id?` (a string), `subject?` (a string), `status?` (an object with `id?` (an integer), `name?` (a string)), `priority?` (an object with `id?` (an integer), `name?` (a string)), `user?` (an object with `id?` (an integer), `email?` (a string)), `created_at?` (a string), `last_updated_at?` (a string).
 
-Paged (`page`): a walk reads the records at `data`.
+Paged (`page`), read with `for await`.
 
-### `tickets.get`
+### `api.tickets.get(…)`
 
-`GET /ticket/{ticket_number}/` · [docs](https://support.happyfox.com/kb/article/1039-happyfox-api-documentation/)
+`GET /ticket/{ticket_number}/` · [docs](<https://support.happyfox.com/kb/article/1039-happyfox-api-documentation/>)
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
@@ -61,9 +52,9 @@ Paged (`page`): a walk reads the records at `data`.
 
 Returns an object with `id` (an integer), `display_id?` (a string), `subject?` (a string), `status?` (an object with `id?` (an integer), `name?` (a string)), `priority?` (an object with `id?` (an integer), `name?` (a string)), `user?` (an object with `id?` (an integer), `email?` (a string)), `created_at?` (a string), `last_updated_at?` (a string).
 
-### `tickets.create`
+### `api.tickets.create(…)`
 
-`POST /tickets/` · [docs](https://support.happyfox.com/kb/article/1039-happyfox-api-documentation/)
+`POST /tickets/` · [docs](<https://support.happyfox.com/kb/article/1039-happyfox-api-documentation/>)
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
@@ -86,9 +77,9 @@ Give every argument of at least one set: `text`; or `html`.
 
 Returns an object with `id` (an integer), `display_id?` (a string), `subject?` (a string), `status?` (an object with `id?` (an integer), `name?` (a string)), `priority?` (an object with `id?` (an integer), `name?` (a string)), `user?` (an object with `id?` (an integer), `email?` (a string)), `created_at?` (a string), `last_updated_at?` (a string).
 
-### `tickets.update`
+### `api.tickets.update(…)`
 
-`POST /ticket/{ticket_number}/staff_update/` · [docs](https://support.happyfox.com/kb/article/1039-happyfox-api-documentation/)
+`POST /ticket/{ticket_number}/staff_update/` · [docs](<https://support.happyfox.com/kb/article/1039-happyfox-api-documentation/>)
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
@@ -109,9 +100,9 @@ Returns an object with `id` (an integer), `display_id?` (a string), `subject?` (
 
 Returns an object with `id` (an integer), `display_id?` (a string), `subject?` (a string), `status?` (an object with `id?` (an integer), `name?` (a string)), `priority?` (an object with `id?` (an integer), `name?` (a string)), `user?` (an object with `id?` (an integer), `email?` (a string)), `created_at?` (a string), `last_updated_at?` (a string).
 
-### `notes.create`
+### `api.notes.create(…)`
 
-`POST /ticket/{ticket_number}/staff_pvtnote/` · [docs](https://support.happyfox.com/kb/article/1039-happyfox-api-documentation/)
+`POST /ticket/{ticket_number}/staff_pvtnote/` · [docs](<https://support.happyfox.com/kb/article/1039-happyfox-api-documentation/>)
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
@@ -127,17 +118,17 @@ Returns an object with `id` (an integer), `display_id?` (a string), `subject?` (
 | `plaintext` | body | a string | no |  |
 | `alert` | body | a string | no | s alerts all subscribers, c the category's agents, or an agent ID. |
 
-Returns the answer as the provider sends it: the entry declares no shape.
+Returns the answer as the provider sends it, or `null` when it is empty.
 
-### `users.list`
+### `api.users.list(…)`
 
-`GET /users/` · [docs](https://support.happyfox.com/kb/article/1092-contacts-and-contact-groups-api-endpoints/)
+`GET /users/` · [docs](<https://support.happyfox.com/kb/article/1092-contacts-and-contact-groups-api-endpoints/>)
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `size` | query | an integer | no | 10 by default, at most 50; `page_info.page_count` counts pages of this size. |
+| `size` | query | an integer | no | 10 by default, at most 50; \`page\_info.page\_count\` counts pages of this size. |
 | `q` | query | a string | no | A search, such as email:adam@example.com. |
 
-Returns an object with `page_info?` (an object with `count?` (an integer), `page_count?` (an integer), `start_index?` (an integer), `end_index?` (an integer)), `data` (a list, each an object with `id` (an integer), `name?` (a string), `email?` (a string), `tickets_count?` (an integer), `created_at?` (a string), `updated_at?` (a string)).
+Yields each record: an object with `id` (an integer), `name?` (a string), `email?` (a string), `tickets_count?` (an integer), `created_at?` (a string), `updated_at?` (a string).
 
-Paged (`page`): a walk reads the records at `data`.
+Paged (`page`), read with `for await`.

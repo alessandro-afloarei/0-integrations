@@ -2,17 +2,19 @@
 
 Generated from [`src/catalogue/zuora.ts`](../../src/catalogue/zuora.ts) by `pnpm providers`: do not edit. Every provider: [providers](../providers.md).
 
+- Docs: <https://developer.zuora.com/v1-api-reference/api/oauth/createtoken>
 - Id: `zuora`, imported from `0-integrations/catalogue/zuora`
 - Categories: finance
 - Tier: declared, the entry passes the schema and the lints ([tiers](../../ROADMAP.md#tiers))
-- Docs: https://developer.zuora.com/v1-api-reference/api/oauth/createtoken
 - Base URL: `https://{restHost}`
+- Connect: [the handler](../modules/handler.md#the-config): `entries` takes it.
+- Call: [the client](../modules/client.md#operations): each operation below is a method of the client, `api`; a paged one is read with `for await`.
 
 ## Sign-in
 
 ### Token
 
-What the person enters is posted to `https://{restHost}/oauth/token` for a short-lived token, asked again when it expires or is refused; nothing is revoked.
+What the person enters is posted to `https://{restHost}/oauth/token` for a short-lived token, sent on every call as a Bearer token in `authorization` and asked for again when it expires or is refused; nothing is revoked.
 
 | Field | Title | Entered by | Default | Choices | Help |
 |---|---|---|---|---|---|
@@ -20,36 +22,25 @@ What the person enters is posted to `https://{restHost}/oauth/token` for a short
 | `clientId` | Client ID | the person |  |  |  |
 | `clientSecret` | Client secret | the person, secret |  |  | An OAuth client your Zuora administrator creates for a user under Settings, Administration, Manage Users. It acts with that user's permissions: creating a standalone invoice needs Modify Invoice and Create Standalone Invoice. |
 
-```ts
-import { zuora } from '0-integrations/catalogue/zuora';
-
-// In integrations({ ... }):
-entries: [zuora],
-
-// The person's form posts { secret: { clientSecret }, values: { restHost, clientId } } to https://app.example.com/api/integrations/connect/zuora.
-const api = await app.open(zuora, connectionId, owner);
-const answer = await api?.accounts.list();
-```
-
 ## Operations
 
 A key ending in `?` may be missing or null.
 
-### `accounts.list`
+### `api.accounts.list(…)`
 
-`GET /object-query/accounts` · [docs](https://developer.zuora.com/v1-api-reference/api/object-queries/queryaccounts)
+`GET /object-query/accounts` · [docs](<https://developer.zuora.com/v1-api-reference/api/object-queries/queryaccounts>)
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
 | `pageSize` | query | an integer | no | 1 to 99; 10 by default. |
 
-Returns an object with `data` (a list, each an object with `id` (a string), `accountNumber?` (a string), `name?` (a string), `status?` (a string), `currency?` (a string), `balance?` (a number), `createdDate?` (a string), `updatedDate?` (a string)).
+Yields each record: an object with `id` (a string), `accountNumber?` (a string), `name?` (a string), `status?` (a string), `currency?` (a string), `balance?` (a number), `createdDate?` (a string), `updatedDate?` (a string).
 
-Paged (`cursor`): a walk reads the records at `data`.
+Paged (`cursor`), read with `for await`.
 
-### `accounts.get`
+### `api.accounts.get(…)`
 
-`GET /object-query/accounts/{key}` · [docs](https://developer.zuora.com/v1-api-reference/api/object-queries/queryaccountbykey)
+`GET /object-query/accounts/{key}` · [docs](<https://developer.zuora.com/v1-api-reference/api/object-queries/queryaccountbykey>)
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
@@ -57,9 +48,9 @@ Paged (`cursor`): a walk reads the records at `data`.
 
 Returns an object with `id` (a string), `accountNumber?` (a string), `name?` (a string), `status?` (a string), `currency?` (a string), `balance?` (a number), `createdDate?` (a string), `updatedDate?` (a string).
 
-### `accounts.create`
+### `api.accounts.create(…)`
 
-`POST /v1/accounts` · [docs](https://developer.zuora.com/v1-api-reference/api/accounts/post_account)
+`POST /v1/accounts` · [docs](<https://developer.zuora.com/v1-api-reference/api/accounts/post_account>)
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
@@ -72,9 +63,9 @@ Returns an object with `id` (a string), `accountNumber?` (a string), `name?` (a 
 
 Returns an object with `success?` (a boolean), `accountId?` (a string), `accountNumber?` (a string).
 
-### `accounts.update`
+### `api.accounts.update(…)`
 
-`PUT /v1/accounts/{account_key}` · [docs](https://developer.zuora.com/v1-api-reference/api/accounts/put_account)
+`PUT /v1/accounts/{account_key}` · [docs](<https://developer.zuora.com/v1-api-reference/api/accounts/put_account>)
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
@@ -84,21 +75,21 @@ Returns an object with `success?` (a boolean), `accountId?` (a string), `account
 
 Returns an object with `success?` (a boolean).
 
-### `invoices.list`
+### `api.invoices.list(…)`
 
-`GET /object-query/invoices` · [docs](https://developer.zuora.com/v1-api-reference/api/object-queries/queryinvoices)
+`GET /object-query/invoices` · [docs](<https://developer.zuora.com/v1-api-reference/api/object-queries/queryinvoices>)
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
 | `pageSize` | query | an integer | no | 1 to 99; 10 by default. |
 
-Returns an object with `data` (a list, each an object with `id` (a string), `invoiceNumber?` (a string), `status?` (a string), `accountId?` (a string), `amount?` (a number), `balance?` (a number), `currency?` (a string), `invoiceDate?` (a string)).
+Yields each record: an object with `id` (a string), `invoiceNumber?` (a string), `status?` (a string), `accountId?` (a string), `amount?` (a number), `balance?` (a number), `currency?` (a string), `invoiceDate?` (a string).
 
-Paged (`cursor`): a walk reads the records at `data`.
+Paged (`cursor`), read with `for await`.
 
-### `invoices.get`
+### `api.invoices.get(…)`
 
-`GET /object-query/invoices/{key}` · [docs](https://developer.zuora.com/v1-api-reference/api/object-queries/queryinvoicebykey)
+`GET /object-query/invoices/{key}` · [docs](<https://developer.zuora.com/v1-api-reference/api/object-queries/queryinvoicebykey>)
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
@@ -106,9 +97,9 @@ Paged (`cursor`): a walk reads the records at `data`.
 
 Returns an object with `id` (a string), `invoiceNumber?` (a string), `status?` (a string), `accountId?` (a string), `amount?` (a number), `balance?` (a number), `currency?` (a string), `invoiceDate?` (a string).
 
-### `invoices.create`
+### `api.invoices.create(…)`
 
-`POST /v1/invoices` · [docs](https://developer.zuora.com/v1-api-reference/api/invoices/post_standaloneinvoice)
+`POST /v1/invoices` · [docs](<https://developer.zuora.com/v1-api-reference/api/invoices/post_standaloneinvoice>)
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
@@ -123,21 +114,21 @@ Give every argument of at least one set: `accountId`; or `accountNumber`.
 
 Returns an object with `id` (a string), `invoiceNumber?` (a string), `status?` (a string), `accountId?` (a string), `amount?` (a number), `balance?` (a number), `currency?` (a string), `invoiceDate?` (a string).
 
-### `payments.list`
+### `api.payments.list(…)`
 
-`GET /object-query/payments` · [docs](https://developer.zuora.com/v1-api-reference/api/object-queries/querypayments)
+`GET /object-query/payments` · [docs](<https://developer.zuora.com/v1-api-reference/api/object-queries/querypayments>)
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
 | `pageSize` | query | an integer | no | 1 to 99; 10 by default. |
 
-Returns an object with `data` (a list, each an object with `id` (a string), `paymentNumber?` (a string), `status?` (a string), `accountId?` (a string), `amount?` (a number), `currency?` (a string), `effectiveDate?` (a string), `createdDate?` (a string)).
+Yields each record: an object with `id` (a string), `paymentNumber?` (a string), `status?` (a string), `accountId?` (a string), `amount?` (a number), `currency?` (a string), `effectiveDate?` (a string), `createdDate?` (a string).
 
-Paged (`cursor`): a walk reads the records at `data`.
+Paged (`cursor`), read with `for await`.
 
-### `payments.get`
+### `api.payments.get(…)`
 
-`GET /object-query/payments/{key}` · [docs](https://developer.zuora.com/v1-api-reference/api/object-queries/querypaymentbykey)
+`GET /object-query/payments/{key}` · [docs](<https://developer.zuora.com/v1-api-reference/api/object-queries/querypaymentbykey>)
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
@@ -145,21 +136,21 @@ Paged (`cursor`): a walk reads the records at `data`.
 
 Returns an object with `id` (a string), `paymentNumber?` (a string), `status?` (a string), `accountId?` (a string), `amount?` (a number), `currency?` (a string), `effectiveDate?` (a string), `createdDate?` (a string).
 
-### `subscriptions.list`
+### `api.subscriptions.list(…)`
 
-`GET /object-query/subscriptions` · [docs](https://developer.zuora.com/v1-api-reference/api/object-queries/querysubscriptions)
+`GET /object-query/subscriptions` · [docs](<https://developer.zuora.com/v1-api-reference/api/object-queries/querysubscriptions>)
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
 | `pageSize` | query | an integer | no | 1 to 99; 10 by default. |
 
-Returns an object with `data` (a list, each an object with `id` (a string), `name?` (a string), `status?` (a string), `accountId?` (a string), `termType?` (a string), `termEndDate?` (a string), `currency?` (a string), `createdDate?` (a string)).
+Yields each record: an object with `id` (a string), `name?` (a string), `status?` (a string), `accountId?` (a string), `termType?` (a string), `termEndDate?` (a string), `currency?` (a string), `createdDate?` (a string).
 
-Paged (`cursor`): a walk reads the records at `data`.
+Paged (`cursor`), read with `for await`.
 
-### `subscriptions.get`
+### `api.subscriptions.get(…)`
 
-`GET /object-query/subscriptions/{key}` · [docs](https://developer.zuora.com/v1-api-reference/api/object-queries/querysubscriptionbykey)
+`GET /object-query/subscriptions/{key}` · [docs](<https://developer.zuora.com/v1-api-reference/api/object-queries/querysubscriptionbykey>)
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
@@ -167,14 +158,14 @@ Paged (`cursor`): a walk reads the records at `data`.
 
 Returns an object with `id` (a string), `name?` (a string), `status?` (a string), `accountId?` (a string), `termType?` (a string), `termEndDate?` (a string), `currency?` (a string), `createdDate?` (a string).
 
-### `products.list`
+### `api.products.list(…)`
 
-`GET /object-query/products` · [docs](https://developer.zuora.com/v1-api-reference/api/object-queries/queryproducts)
+`GET /object-query/products` · [docs](<https://developer.zuora.com/v1-api-reference/api/object-queries/queryproducts>)
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
 | `pageSize` | query | an integer | no | 1 to 99; 10 by default. |
 
-Returns an object with `data` (a list, each an object with `id` (a string), `name?` (a string), `description?` (a string), `effectiveStartDate?` (a string), `effectiveEndDate?` (a string), `createdDate?` (a string), `updatedDate?` (a string)).
+Yields each record: an object with `id` (a string), `name?` (a string), `description?` (a string), `effectiveStartDate?` (a string), `effectiveEndDate?` (a string), `createdDate?` (a string), `updatedDate?` (a string).
 
-Paged (`cursor`): a walk reads the records at `data`.
+Paged (`cursor`), read with `for await`.

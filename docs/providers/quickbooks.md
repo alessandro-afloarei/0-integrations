@@ -2,41 +2,34 @@
 
 Generated from [`src/catalogue/quickbooks.ts`](../../src/catalogue/quickbooks.ts) by `pnpm providers`: do not edit. Every provider: [providers](../providers.md).
 
+- Docs: <https://developer.intuit.com/app/developer/qbo/docs/develop/authentication-and-authorization/oauth-2.0>
 - Id: `quickbooks`, imported from `0-integrations/catalogue/quickbooks`
 - Categories: finance
 - Tier: declared, the entry passes the schema and the lints ([tiers](../../ROADMAP.md#tiers))
-- Docs: https://developer.intuit.com/app/developer/qbo/docs/develop/authentication-and-authorization/oauth-2.0
 - Base URL: `https://quickbooks.api.intuit.com/v3/company/{realmId}`
+- Connect: [the handler](../modules/handler.md#the-config): `entries` takes it; `oauth.quickbooks` holds the app's OAuth client and the `values` it pins.
+- Call: [the client](../modules/client.md#operations): each operation below is a method of the client, `api`.
 
 ## Sign-in
 
 ### OAuth 2
 
-The person consents at `https://appcenter.intuit.com/connect/oauth2`; the code is exchanged at `https://oauth.platform.intuit.com/oauth2/v1/tokens/bearer`.
+The person consents at `https://appcenter.intuit.com/connect/oauth2`; the code is exchanged at `https://oauth.platform.intuit.com/oauth2/v1/tokens/bearer`; the access token is sent on every call as a Bearer token in `authorization`.
 
+- `{realmId}`: kept at sign-in from the callback's `realmId`.
+
+- Redirect URI to register: the handler's `baseUrl` followed by `/callback/quickbooks`.
 - Scopes asked: `com.intuit.quickbooks.accounting`.
 - Refresh: a grant with a refresh token is refreshed at `https://oauth.platform.intuit.com/oauth2/v1/tokens/bearer`.
-- Revoke: RFC 7009 at `https://developer.api.intuit.com/v2/oauth2/tokens/revoke`, the refresh token.
-
-```ts
-import { quickbooks } from '0-integrations/catalogue/quickbooks';
-
-// In integrations({ ... }):
-entries: [quickbooks],
-oauth: { quickbooks: { client: { clientId, clientSecret } } },
-
-// Redirect URI: https://app.example.com/api/integrations/callback/quickbooks; the person starts with a form posted to https://app.example.com/api/integrations/connect/quickbooks.
-const api = await app.open(quickbooks, connectionId, owner);
-const answer = await api?.customers.list({ query: … });
-```
+- Revoke: RFC 7009 at `https://developer.api.intuit.com/v2/oauth2/tokens/revoke`, sending the refresh token.
 
 ## Operations
 
 A key ending in `?` may be missing or null.
 
-### `customers.list`
+### `api.customers.list(…)`
 
-`GET /query` · [docs](https://developer.intuit.com/app/developer/qbo/docs/learn/explore-the-quickbooks-online-api/data-queries)
+`GET /query` · [docs](<https://developer.intuit.com/app/developer/qbo/docs/learn/explore-the-quickbooks-online-api/data-queries>)
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
@@ -44,9 +37,9 @@ A key ending in `?` may be missing or null.
 
 Returns an object with `QueryResponse` (an object with `Customer?` (a list, each an object with `Id` (a string), `SyncToken?` (a string), `DisplayName?` (a string), `GivenName?` (a string), `FamilyName?` (a string), `CompanyName?` (a string), `Active?` (a boolean), `MetaData?` (an object with `CreateTime?` (a string), `LastUpdatedTime?` (a string)))).
 
-### `customers.get`
+### `api.customers.get(…)`
 
-`GET /customer/{id}` · [docs](https://developer.intuit.com/app/developer/qbo/docs/learn/learn-basic-field-definitions)
+`GET /customer/{id}` · [docs](<https://developer.intuit.com/app/developer/qbo/docs/learn/learn-basic-field-definitions>)
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
@@ -54,9 +47,9 @@ Returns an object with `QueryResponse` (an object with `Customer?` (a list, each
 
 Returns an object with `Customer` (an object with `Id` (a string), `SyncToken?` (a string), `DisplayName?` (a string), `GivenName?` (a string), `FamilyName?` (a string), `CompanyName?` (a string), `Active?` (a boolean), `MetaData?` (an object with `CreateTime?` (a string), `LastUpdatedTime?` (a string))).
 
-### `customers.create`
+### `api.customers.create(…)`
 
-`POST /customer` · [docs](https://developer.intuit.com/app/developer/qbo/docs/learn/rest-api-features)
+`POST /customer` · [docs](<https://developer.intuit.com/app/developer/qbo/docs/learn/rest-api-features>)
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
@@ -70,9 +63,9 @@ Give every argument of at least one set: `DisplayName`; or `GivenName`; or `Fami
 
 Returns an object with `Customer` (an object with `Id` (a string), `SyncToken?` (a string), `DisplayName?` (a string), `GivenName?` (a string), `FamilyName?` (a string), `CompanyName?` (a string), `Active?` (a boolean), `MetaData?` (an object with `CreateTime?` (a string), `LastUpdatedTime?` (a string))).
 
-### `customers.update`
+### `api.customers.update(…)`
 
-`POST /customer` · [docs](https://developer.intuit.com/app/developer/qbo/docs/learn/explore-the-quickbooks-online-api)
+`POST /customer` · [docs](<https://developer.intuit.com/app/developer/qbo/docs/learn/explore-the-quickbooks-online-api>)
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
@@ -87,9 +80,9 @@ Returns an object with `Customer` (an object with `Id` (a string), `SyncToken?` 
 
 Returns an object with `Customer` (an object with `Id` (a string), `SyncToken?` (a string), `DisplayName?` (a string), `GivenName?` (a string), `FamilyName?` (a string), `CompanyName?` (a string), `Active?` (a boolean), `MetaData?` (an object with `CreateTime?` (a string), `LastUpdatedTime?` (a string))).
 
-### `invoices.list`
+### `api.invoices.list(…)`
 
-`GET /query` · [docs](https://developer.intuit.com/app/developer/qbo/docs/learn/explore-the-quickbooks-online-api/data-queries)
+`GET /query` · [docs](<https://developer.intuit.com/app/developer/qbo/docs/learn/explore-the-quickbooks-online-api/data-queries>)
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
@@ -97,9 +90,9 @@ Returns an object with `Customer` (an object with `Id` (a string), `SyncToken?` 
 
 Returns an object with `QueryResponse` (an object with `Invoice?` (a list, each an object with `Id` (a string), `SyncToken?` (a string), `DocNumber?` (a string), `TxnDate?` (a string), `DueDate?` (a string), `CustomerRef?` (an object with `value?` (a string), `name?` (a string)), `TotalAmt?` (a number), `MetaData?` (an object with `CreateTime?` (a string), `LastUpdatedTime?` (a string)))).
 
-### `invoices.get`
+### `api.invoices.get(…)`
 
-`GET /invoice/{id}` · [docs](https://developer.intuit.com/app/developer/qbo/docs/learn/rest-api-features)
+`GET /invoice/{id}` · [docs](<https://developer.intuit.com/app/developer/qbo/docs/learn/rest-api-features>)
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
@@ -107,9 +100,9 @@ Returns an object with `QueryResponse` (an object with `Invoice?` (a list, each 
 
 Returns an object with `Invoice` (an object with `Id` (a string), `SyncToken?` (a string), `DocNumber?` (a string), `TxnDate?` (a string), `DueDate?` (a string), `CustomerRef?` (an object with `value?` (a string), `name?` (a string)), `TotalAmt?` (a number), `MetaData?` (an object with `CreateTime?` (a string), `LastUpdatedTime?` (a string))).
 
-### `accounts.list`
+### `api.accounts.list(…)`
 
-`GET /query` · [docs](https://developer.intuit.com/app/developer/qbo/docs/learn/explore-the-quickbooks-online-api/data-queries)
+`GET /query` · [docs](<https://developer.intuit.com/app/developer/qbo/docs/learn/explore-the-quickbooks-online-api/data-queries>)
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
@@ -117,9 +110,9 @@ Returns an object with `Invoice` (an object with `Id` (a string), `SyncToken?` (
 
 Returns an object with `QueryResponse` (an object with `Account?` (a list, each an object with `Id` (a string), `Name?` (a string), `AccountType?` (a string), `AccountSubType?` (a string), `Classification?` (a string), `Active?` (a boolean), `MetaData?` (an object with `CreateTime?` (a string), `LastUpdatedTime?` (a string)))).
 
-### `bills.list`
+### `api.bills.list(…)`
 
-`GET /query` · [docs](https://developer.intuit.com/app/developer/qbo/docs/learn/explore-the-quickbooks-online-api/data-queries)
+`GET /query` · [docs](<https://developer.intuit.com/app/developer/qbo/docs/learn/explore-the-quickbooks-online-api/data-queries>)
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
@@ -127,9 +120,9 @@ Returns an object with `QueryResponse` (an object with `Account?` (a list, each 
 
 Returns an object with `QueryResponse` (an object with `Bill?` (a list, each an object with `Id` (a string), `DocNumber?` (a string), `TxnDate?` (a string), `DueDate?` (a string), `VendorRef?` (an object with `value?` (a string), `name?` (a string)), `TotalAmt?` (a number), `MetaData?` (an object with `CreateTime?` (a string), `LastUpdatedTime?` (a string)))).
 
-### `bills.get`
+### `api.bills.get(…)`
 
-`GET /bill/{id}` · [docs](https://developer.intuit.com/app/developer/qbo/docs/learn/rest-api-features)
+`GET /bill/{id}` · [docs](<https://developer.intuit.com/app/developer/qbo/docs/learn/rest-api-features>)
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
@@ -137,9 +130,9 @@ Returns an object with `QueryResponse` (an object with `Bill?` (a list, each an 
 
 Returns an object with `Bill` (an object with `Id` (a string), `DocNumber?` (a string), `TxnDate?` (a string), `DueDate?` (a string), `VendorRef?` (an object with `value?` (a string), `name?` (a string)), `TotalAmt?` (a number), `MetaData?` (an object with `CreateTime?` (a string), `LastUpdatedTime?` (a string))).
 
-### `items.list`
+### `api.items.list(…)`
 
-`GET /query` · [docs](https://developer.intuit.com/app/developer/qbo/docs/learn/explore-the-quickbooks-online-api/data-queries)
+`GET /query` · [docs](<https://developer.intuit.com/app/developer/qbo/docs/learn/explore-the-quickbooks-online-api/data-queries>)
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
@@ -147,9 +140,9 @@ Returns an object with `Bill` (an object with `Id` (a string), `DocNumber?` (a s
 
 Returns an object with `QueryResponse` (an object with `Item?` (a list, each an object with `Id` (a string), `Name?` (a string), `Description?` (a string), `Type?` (a string), `UnitPrice?` (a number), `Active?` (a boolean), `MetaData?` (an object with `CreateTime?` (a string), `LastUpdatedTime?` (a string)))).
 
-### `taxRates.list`
+### `api.taxRates.list(…)`
 
-`GET /query` · [docs](https://developer.intuit.com/app/developer/qbo/docs/learn/explore-the-quickbooks-online-api/data-queries)
+`GET /query` · [docs](<https://developer.intuit.com/app/developer/qbo/docs/learn/explore-the-quickbooks-online-api/data-queries>)
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|

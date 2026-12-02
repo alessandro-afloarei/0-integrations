@@ -2,75 +2,66 @@
 
 Generated from [`src/catalogue/whereby.ts`](../../src/catalogue/whereby.ts) by `pnpm providers`: do not edit. Every provider: [providers](../providers.md).
 
+- Docs: <https://docs.whereby.com/getting-started/overview-of-whereby-embedded/initial-setup>
 - Id: `whereby`, imported from `0-integrations/catalogue/whereby`
 - Categories: meetings
 - Tier: declared, the entry passes the schema and the lints ([tiers](../../ROADMAP.md#tiers))
-- Docs: https://docs.whereby.com/getting-started/overview-of-whereby-embedded/initial-setup
 - Base URL: `https://api.whereby.dev/v1`
+- Connect: [the handler](../modules/handler.md#the-config): `entries` takes it; `webhooks` its `secrets` and `onDelivery`.
+- Call: [the client](../modules/client.md#operations): each operation below is a method of the client, `api`; a paged one is read with `for await`.
 
 ## Sign-in
 
 ### Key
 
-The person enters a key, sent on every call as entered: nothing to refresh or revoke.
+The person enters a key, sent on every call as a Bearer token in `authorization`: nothing to refresh or revoke.
 
 | Field | Title | Entered by | Default | Choices | Help |
 |---|---|---|---|---|---|
 | `apiKey` | API key | the person, secret |  |  | A Whereby Embedded key (Configure, API, Generate key; it may expire after 7, 30 or 90 days): Whereby Meetings has no API. |
 
-```ts
-import { whereby } from '0-integrations/catalogue/whereby';
-
-// In integrations({ ... }):
-entries: [whereby],
-
-// The person's form posts { secret: { apiKey } } to https://app.example.com/api/integrations/connect/whereby.
-const api = await app.open(whereby, connectionId, owner);
-const answer = await api?.meetings.list();
-```
-
 ## Operations
 
 A key ending in `?` may be missing or null.
 
-### `meetings.list`
+### `api.meetings.list(…)`
 
-`GET /meetings` · [docs](https://docs.whereby.com/reference/whereby-rest-api-reference/meetings)
+`GET /meetings` · [docs](<https://docs.whereby.com/reference/whereby-rest-api-reference/meetings>)
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
 | `limit` | query | an integer | no | 50 by default, 1 to 100. |
 
-Returns an object with `results` (a list, each an object with `meetingId` (a string), `roomName?` (a string), `roomUrl` (a string), `startDate?` (a string), `endDate` (a string), `hostRoomUrl?` (a string), `viewerRoomUrl?` (a string)).
+Yields each record: an object with `meetingId` (a string), `roomName?` (a string), `roomUrl` (a string), `startDate?` (a string), `endDate` (a string), `hostRoomUrl?` (a string), `viewerRoomUrl?` (a string).
 
-Paged (`cursor`): a walk reads the records at `results`.
+Paged (`cursor`), read with `for await`.
 
-### `meetings.get`
+### `api.meetings.get(…)`
 
-`GET /meetings/{meetingId}` · [docs](https://docs.whereby.com/reference/whereby-rest-api-reference/meetings)
+`GET /meetings/{meetingId}` · [docs](<https://docs.whereby.com/reference/whereby-rest-api-reference/meetings>)
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
 | `meetingId` | path | a string | yes |  |
 
-Returns an object with `meetingId` (a string), `roomName?` (a string), `roomUrl` (a string), `startDate?` (a string), `endDate` (a string), `hostRoomUrl?` (a string), `viewerRoomUrl?` (a string), or null when it is not found.
+Returns an object with `meetingId` (a string), `roomName?` (a string), `roomUrl` (a string), `startDate?` (a string), `endDate` (a string), `hostRoomUrl?` (a string), `viewerRoomUrl?` (a string), or `null` when it is not found.
 
-### `recordings.list`
+### `api.recordings.list(…)`
 
-`GET /recordings` · [docs](https://docs.whereby.com/reference/whereby-rest-api-reference/recordings)
+`GET /recordings` · [docs](<https://docs.whereby.com/reference/whereby-rest-api-reference/recordings>)
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
 | `roomName` | query | a string | no |  |
 | `limit` | query | an integer | no | 50 by default, 1 to 100. |
 
-Returns an object with `results` (a list, each an object with `recordingId` (a string), `roomSessionId` (a string), `filename` (a string), `startDate` (a string), `endDate` (a string), `sizeInMegaBytes` (a number)).
+Yields each record: an object with `recordingId` (a string), `roomSessionId` (a string), `filename` (a string), `startDate` (a string), `endDate` (a string), `sizeInMegaBytes` (a number).
 
-Paged (`cursor`): a walk reads the records at `results`.
+Paged (`cursor`), read with `for await`.
 
-### `meetings.create`
+### `api.meetings.create(…)`
 
-`POST /meetings` · [docs](https://docs.whereby.com/reference/whereby-rest-api-reference/meetings)
+`POST /meetings` · [docs](<https://docs.whereby.com/reference/whereby-rest-api-reference/meetings>)
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
@@ -87,6 +78,6 @@ Returns an object with `meetingId` (a string), `roomName?` (a string), `roomUrl`
 
 HMAC-SHA256 of `{timestamp}.{body}`, hex, in the `whereby-signature` header, any of its `v1` pieces.
 The timestamp, in the `t` piece, is checked for age.
-Each delivery is deduped on `id`.
+Each delivery is deduped on the body's `id`.
 
-The handler checks deliveries at `https://app.example.com/api/integrations/webhooks/whereby` once `webhooks: { secrets: { whereby: secret } }` holds the secret.
+The handler checks deliveries at its `baseUrl` followed by `/webhooks/whereby`.

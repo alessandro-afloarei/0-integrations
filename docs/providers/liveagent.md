@@ -2,65 +2,56 @@
 
 Generated from [`src/catalogue/liveagent.ts`](../../src/catalogue/liveagent.ts) by `pnpm providers`: do not edit. Every provider: [providers](../providers.md).
 
+- Docs: <https://support.liveagent.com/741982-API-key>
 - Id: `liveagent`, imported from `0-integrations/catalogue/liveagent`
 - Categories: support
 - Tier: declared, the entry passes the schema and the lints ([tiers](../../ROADMAP.md#tiers))
-- Docs: https://support.liveagent.com/741982-API-key
 - Base URL: `https://{account}.ladesk.com/api/v3`
+- Connect: [the handler](../modules/handler.md#the-config): `entries` takes it.
+- Call: [the client](../modules/client.md#operations): each operation below is a method of the client, `api`; a paged one is read with `for await`.
 
 ## Sign-in
 
 ### Key
 
-The person enters a key, sent on every call as entered: nothing to refresh or revoke.
+The person enters a key, sent on every call in the `apikey` header: nothing to refresh or revoke.
 
 | Field | Title | Entered by | Default | Choices | Help |
 |---|---|---|---|---|---|
 | `account` | LiveAgent account | the person |  |  | The part before .ladesk.com in your LiveAgent address. |
 | `apiKey` | API key | the person, secret |  |  | An admin makes it under Configuration, System, API (v3). The API definition lists the privileges ticket.read, ticket.create and ticket.answer for tickets, and contact.read for contacts. |
 
-```ts
-import { liveagent } from '0-integrations/catalogue/liveagent';
-
-// In integrations({ ... }):
-entries: [liveagent],
-
-// The person's form posts { secret: { apiKey }, values: { account } } to https://app.example.com/api/integrations/connect/liveagent.
-const api = await app.open(liveagent, connectionId, owner);
-const answer = await api?.tickets.list();
-```
-
 ## Operations
 
 A key ending in `?` may be missing or null.
 
-### `tickets.list`
+### `api.tickets.list(…)`
 
-`GET /tickets` · [docs](https://support.ladesk.com/docs/api/v3/#/tickets/getTicketsList)
+`GET /tickets` · [docs](<https://support.ladesk.com/docs/api/v3/#/tickets/getTicketsList>)
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
 | `_sortDir` | query | a string, one of `ASC`, `DESC` | no |  |
-| `_filters` | query | a string | no | A JSON object {"column":"value"} or a JSON list [["column","operator","value"]]. |
+| `_filters` | query | a string | no | A JSON object {"column":"value"} or a JSON list \[\["column","operator","value"\]\]. |
 | `_sortField` | query | a string, one of `importance`, `date_created`, `date_changed` | no |  |
 
-Returns a list, each an object with `id` (a string), `subject?` (a string), `status?` (a string), `owner_contactid?` (a string), `owner_email?` (a string), `agentid?` (a string), `date_created?` (a string), `date_changed?` (a string).
+Yields each record: an object with `id` (a string), `subject?` (a string), `status?` (a string), `owner_contactid?` (a string), `owner_email?` (a string), `agentid?` (a string), `date_created?` (a string), `date_changed?` (a string).
 
-Paged (`page`): a walk reads each answer.
+Paged (`page`), read with `for await`.
 
-### `tickets.get`
+### `api.tickets.get(…)`
 
-`GET /tickets/{ticketId}` · [docs](https://support.ladesk.com/docs/api/v3/#/tickets/getTicket)
+`GET /tickets/{ticketId}` · [docs](<https://support.ladesk.com/docs/api/v3/#/tickets/getTicket>)
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
 | `ticketId` | path | a string | yes |  |
 
-Returns an object with `id` (a string), `subject?` (a string), `status?` (a string), `owner_contactid?` (a string), `owner_email?` (a string), `agentid?` (a string), `date_created?` (a string), `date_changed?` (a string), or null when it is not found.
+Returns an object with `id` (a string), `subject?` (a string), `status?` (a string), `owner_contactid?` (a string), `owner_email?` (a string), `agentid?` (a string), `date_created?` (a string), `date_changed?` (a string), or `null` when it is not found.
 
-### `tickets.create`
+### `api.tickets.create(…)`
 
-`POST /tickets` · [docs](https://support.ladesk.com/docs/api/v3/#/tickets/createTicket)
+`POST /tickets` · [docs](<https://support.ladesk.com/docs/api/v3/#/tickets/createTicket>)
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
@@ -79,30 +70,30 @@ Returns an object with `id` (a string), `subject?` (a string), `status?` (a stri
 
 Returns an object with `id` (a string), `subject?` (a string), `status?` (a string), `owner_contactid?` (a string), `departmentid?` (a string), `agentid?` (a string), `code?` (a string), `date_created?` (a string).
 
-### `messages.list`
+### `api.messages.list(…)`
 
-`GET /tickets/{ticketId}/messages` · [docs](https://support.ladesk.com/docs/api/v3/#/tickets/getTicketMessageGroups)
+`GET /tickets/{ticketId}/messages` · [docs](<https://support.ladesk.com/docs/api/v3/#/tickets/getTicketMessageGroups>)
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
 | `ticketId` | path | a string | yes |  |
 | `_sortDir` | query | a string, one of `ASC`, `DESC` | no |  |
-| `_filters` | query | a string | no | A JSON object {"column":"value"} or a JSON list [["column","operator","value"]]. |
+| `_filters` | query | a string | no | A JSON object {"column":"value"} or a JSON list \[\["column","operator","value"\]\]. |
 | `includeQuotedMessages` | query | a boolean | no |  |
 
-Returns a list, each an object with `id` (a string), `parent_id?` (a string), `userid?` (a string), `user_full_name?` (a string), `type?` (a string), `status?` (a string), `datecreated?` (a string), `messages?` (any JSON value).
+Yields each record: an object with `id` (a string), `parent_id?` (a string), `userid?` (a string), `user_full_name?` (a string), `type?` (a string), `status?` (a string), `datecreated?` (a string), `messages?` (any JSON value).
 
-Paged (`page`): a walk reads each answer.
+Paged (`page`), read with `for await`.
 
-### `contacts.list`
+### `api.contacts.list(…)`
 
-`GET /contacts` · [docs](https://support.ladesk.com/docs/api/v3/#/contacts/getContactsList)
+`GET /contacts` · [docs](<https://support.ladesk.com/docs/api/v3/#/contacts/getContactsList>)
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
 | `_sortDir` | query | a string, one of `ASC`, `DESC` | no |  |
-| `_filters` | query | a string | no | A JSON object {"column":"value"} or a JSON list [["column","operator","value"]]. |
+| `_filters` | query | a string | no | A JSON object {"column":"value"} or a JSON list \[\["column","operator","value"\]\]. |
 
-Returns a list, each an object with `id` (a string), `firstname?` (a string), `lastname?` (a string), `system_name?` (a string), `emails?` (any JSON value), `company_id?` (a string), `date_created?` (a string), `date_changed?` (a string).
+Yields each record: an object with `id` (a string), `firstname?` (a string), `lastname?` (a string), `system_name?` (a string), `emails?` (any JSON value), `company_id?` (a string), `date_created?` (a string), `date_changed?` (a string).
 
-Paged (`page`): a walk reads each answer.
+Paged (`page`), read with `for await`.

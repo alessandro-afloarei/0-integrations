@@ -2,62 +2,43 @@
 
 Generated from [`src/catalogue/acuity.ts`](../../src/catalogue/acuity.ts) by `pnpm providers`: do not edit. Every provider: [providers](../providers.md).
 
+- Docs: <https://developers.acuityscheduling.com/docs/oauth2>
 - Id: `acuity`, imported from `0-integrations/catalogue/acuity`
 - Categories: calendar
 - Tier: declared, the entry passes the schema and the lints ([tiers](../../ROADMAP.md#tiers))
-- Docs: https://developers.acuityscheduling.com/docs/oauth2
 - Base URL: `https://acuityscheduling.com/api/v1`
+- Connect: [the handler](../modules/handler.md#the-config): `entries` takes it; `oauth.acuity` holds the app's OAuth client and the `values` it pins; `webhooks` its `secrets` and `onDelivery`.
+- Call: [the client](../modules/client.md#operations): each operation below is a method of the client, `api`.
 
 ## Sign-in
 
 ### OAuth 2
 
-The person consents at `https://acuityscheduling.com/oauth2/authorize`; the code is exchanged at `https://acuityscheduling.com/oauth2/token`.
+The person consents at `https://acuityscheduling.com/oauth2/authorize`; the code is exchanged at `https://acuityscheduling.com/oauth2/token`; the access token is sent on every call as a Bearer token in `authorization`.
 
+- Redirect URI to register: the handler's `baseUrl` followed by `/callback/acuity`.
 - Scopes asked: `api-v1`.
 - Refresh: a grant with a refresh token is refreshed at `https://acuityscheduling.com/oauth2/token`.
-- Revoke: a request the app's OAuth client signs, `POST https://acuityscheduling.com/oauth2/disconnect`, with the access token.
-
-```ts
-import { acuity } from '0-integrations/catalogue/acuity';
-
-// In integrations({ ... }):
-entries: [acuity],
-oauth: { acuity: { client: { clientId, clientSecret } } },
-
-// Redirect URI: https://app.example.com/api/integrations/callback/acuity; the person starts with a form posted to https://app.example.com/api/integrations/connect/acuity.
-const api = await app.open(acuity, connectionId, owner);
-const answer = await api?.appointmentTypes.list();
-```
+- Revoke: a request the app's OAuth client signs, `POST https://acuityscheduling.com/oauth2/disconnect`, with the access token; `{clientId}` is the app's OAuth client id.
 
 ### Key
 
-The person enters a key, sent on every call as entered: nothing to refresh or revoke.
+Offered in place of the first sign-in by `signInWith(acuity, 'key')` in `entries`.
+
+The person enters a key, sent on every call by HTTP Basic, user `{userId}` and password `{apiKey}`: nothing to refresh or revoke.
 
 | Field | Title | Entered by | Default | Choices | Help |
 |---|---|---|---|---|---|
 | `userId` | User ID | the person |  |  | Your numeric User ID, under Integrations in Acuity. |
 | `apiKey` | API key | the person, secret |  |  | Under Integrations in Acuity: for one Acuity account. An app that many Acuity users connect to uses the OAuth 2 sign-in, as Acuity recommends. |
 
-```ts
-import { acuity } from '0-integrations/catalogue/acuity';
-import { signInWith } from '0-integrations/catalogue';
-
-// In integrations({ ... }):
-entries: [signInWith(acuity, 'key')],
-
-// The person's form posts { secret: { apiKey }, values: { userId } } to https://app.example.com/api/integrations/connect/acuity.
-const api = await app.open(acuity, connectionId, owner);
-const answer = await api?.appointmentTypes.list();
-```
-
 ## Operations
 
 A key ending in `?` may be missing or null.
 
-### `appointmentTypes.list`
+### `api.appointmentTypes.list(…)`
 
-`GET /appointment-types` · [docs](https://developers.acuityscheduling.com/reference/appointment-types)
+`GET /appointment-types` · [docs](<https://developers.acuityscheduling.com/reference/appointment-types>)
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
@@ -65,9 +46,9 @@ A key ending in `?` may be missing or null.
 
 Returns a list, each an object with `id` (an integer), `name?` (a string), `active?` (a string), `duration?` (an integer), `type?` (a string), `private?` (a boolean), `category?` (a string), `calendarIDs?` (a list, each an integer).
 
-### `appointments.list`
+### `api.appointments.list(…)`
 
-`GET /appointments` · [docs](https://developers.acuityscheduling.com/reference/get-appointments)
+`GET /appointments` · [docs](<https://developers.acuityscheduling.com/reference/get-appointments>)
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
@@ -80,19 +61,19 @@ Returns a list, each an object with `id` (an integer), `name?` (a string), `acti
 
 Returns a list, each an object with `id` (an integer), `datetime?` (a string), `endTime?` (a string), `type?` (a string), `appointmentTypeID?` (an integer), `calendarID?` (an integer), `email?` (a string), `confirmationPage?` (a string).
 
-### `appointments.get`
+### `api.appointments.get(…)`
 
-`GET /appointments/{id}` · [docs](https://developers.acuityscheduling.com/reference/get-appointments-id)
+`GET /appointments/{id}` · [docs](<https://developers.acuityscheduling.com/reference/get-appointments-id>)
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
 | `id` | path | an integer | yes |  |
 
-Returns an object with `id` (an integer), `datetime?` (a string), `endTime?` (a string), `type?` (a string), `appointmentTypeID?` (an integer), `calendarID?` (an integer), `email?` (a string), `confirmationPage?` (a string), or null when it is not found.
+Returns an object with `id` (an integer), `datetime?` (a string), `endTime?` (a string), `type?` (a string), `appointmentTypeID?` (an integer), `calendarID?` (an integer), `email?` (a string), `confirmationPage?` (a string), or `null` when it is not found.
 
-### `appointments.create`
+### `api.appointments.create(…)`
 
-`POST /appointments` · [docs](https://developers.acuityscheduling.com/reference/post-appointments)
+`POST /appointments` · [docs](<https://developers.acuityscheduling.com/reference/post-appointments>)
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
@@ -114,4 +95,4 @@ Returns an object with `id` (an integer), `datetime?` (a string), `endTime?` (a 
 
 HMAC-SHA256 of the raw body, base64, in the `x-acuity-signature` header.
 
-The handler checks deliveries at `https://app.example.com/api/integrations/webhooks/acuity` once `webhooks: { secrets: { acuity: secret } }` holds the secret.
+The handler checks deliveries at its `baseUrl` followed by `/webhooks/acuity`.

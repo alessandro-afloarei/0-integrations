@@ -2,67 +2,44 @@
 
 Generated from [`src/catalogue/dub.ts`](../../src/catalogue/dub.ts) by `pnpm providers`: do not edit. Every provider: [providers](../providers.md).
 
+- Docs: <https://dub.co/docs/api-reference/authentication.md>
 - Id: `dub`, imported from `0-integrations/catalogue/dub`
 - Categories: marketing
 - Tier: declared, the entry passes the schema and the lints ([tiers](../../ROADMAP.md#tiers))
-- Docs: https://dub.co/docs/api-reference/authentication.md
 - Base URL: `https://api.dub.co`
+- Connect: [the handler](../modules/handler.md#the-config): `entries` takes it; `oauth.dub` holds the app's OAuth client and the `values` it pins; `webhooks` its `secrets` and `onDelivery`.
+- Call: [the client](../modules/client.md#operations): each operation below is a method of the client, `api`.
 
 ## Sign-in
 
 ### OAuth 2
 
-The person consents at `https://app.dub.co/oauth/authorize`; the code is exchanged at `https://api.dub.co/oauth/token`.
-
-| Field | Title | Entered by | Default | Choices | Help |
-|---|---|---|---|---|---|
-| `apiKey` | API key | the person, secret |  |  | For your own Dub workspace: Dub keeps API keys for internal integrations and personal projects, and asks an app other workspaces use to sign in with OAuth 2. Make one under Settings, API Keys, in the workspace; a key reaches that workspace alone. By default a key has All permissions: it can also update and delete links, domains, folders and tags, and in Dub Partners create partners and commissions, message partners, approve or reject their applications (Dub emails the partner), create discount codes and track leads and sales. Choose Restricted and give it Links (a Read only key cannot create links); Dub names no key that creates links but cannot also update and delete them. A Machine user, which holds a key instead of you, has the owner role's permissions. |
+The person consents at `https://app.dub.co/oauth/authorize`; the code is exchanged at `https://api.dub.co/oauth/token`; the access token is sent on every call as a Bearer token in `authorization`.
 
 Before consenting, the person reads: “Approving gives the app read and write access to the workspace's links (links.write), and your name and picture (user.read, which Dub always includes): it can also update and delete every link there.”
 
+- Redirect URI to register: the handler's `baseUrl` followed by `/callback/dub`.
 - Scopes asked: `links.write`.
 - Refresh: a grant with a refresh token is refreshed at `https://api.dub.co/oauth/token`.
 - Revoke: none declared.
 
-```ts
-import { dub } from '0-integrations/catalogue/dub';
-
-// In integrations({ ... }):
-entries: [dub],
-oauth: { dub: { client: { clientId, clientSecret } } },
-
-// Redirect URI: https://app.example.com/api/integrations/callback/dub; the person starts with a form posted to https://app.example.com/api/integrations/connect/dub.
-const api = await app.open(dub, connectionId, owner);
-const answer = await api?.links.list();
-```
-
 ### Key
 
-The person enters a key, sent on every call as entered: nothing to refresh or revoke.
+Offered in place of the first sign-in by `signInWith(dub, 'key')` in `entries`.
+
+The person enters a key, sent on every call as a Bearer token in `authorization`: nothing to refresh or revoke.
 
 | Field | Title | Entered by | Default | Choices | Help |
 |---|---|---|---|---|---|
 | `apiKey` | API key | the person, secret |  |  | For your own Dub workspace: Dub keeps API keys for internal integrations and personal projects, and asks an app other workspaces use to sign in with OAuth 2. Make one under Settings, API Keys, in the workspace; a key reaches that workspace alone. By default a key has All permissions: it can also update and delete links, domains, folders and tags, and in Dub Partners create partners and commissions, message partners, approve or reject their applications (Dub emails the partner), create discount codes and track leads and sales. Choose Restricted and give it Links (a Read only key cannot create links); Dub names no key that creates links but cannot also update and delete them. A Machine user, which holds a key instead of you, has the owner role's permissions. |
-
-```ts
-import { dub } from '0-integrations/catalogue/dub';
-import { signInWith } from '0-integrations/catalogue';
-
-// In integrations({ ... }):
-entries: [signInWith(dub, 'key')],
-
-// The person's form posts { secret: { apiKey } } to https://app.example.com/api/integrations/connect/dub.
-const api = await app.open(dub, connectionId, owner);
-const answer = await api?.links.list();
-```
 
 ## Operations
 
 A key ending in `?` may be missing or null.
 
-### `links.list`
+### `api.links.list(…)`
 
-`GET /links` · [docs](https://dub.co/docs/api-reference/links/list.md)
+`GET /links` · [docs](<https://dub.co/docs/api-reference/links/list.md>)
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
@@ -74,9 +51,9 @@ A key ending in `?` may be missing or null.
 
 Returns a list, each an object with `id` (a string), `domain` (a string), `url` (a string), `shortLink` (a string), `title?` (a string), `archived` (a boolean), `clicks` (a number), `createdAt` (a string).
 
-### `links.get`
+### `api.links.get(…)`
 
-`GET /links/info` · [docs](https://dub.co/docs/api-reference/links/retrieve.md)
+`GET /links/info` · [docs](<https://dub.co/docs/api-reference/links/retrieve.md>)
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
@@ -87,11 +64,11 @@ Returns a list, each an object with `id` (a string), `domain` (a string), `url` 
 
 Give every argument of at least one set: `domain` and `key`; or `linkId`; or `externalId`.
 
-Returns an object with `id` (a string), `domain` (a string), `url` (a string), `shortLink` (a string), `title?` (a string), `archived` (a boolean), `clicks` (a number), `createdAt` (a string), or null when it is not found.
+Returns an object with `id` (a string), `domain` (a string), `url` (a string), `shortLink` (a string), `title?` (a string), `archived` (a boolean), `clicks` (a number), `createdAt` (a string), or `null` when it is not found.
 
-### `links.create`
+### `api.links.create(…)`
 
-`POST /links` · [docs](https://dub.co/docs/api-reference/links/create.md)
+`POST /links` · [docs](<https://dub.co/docs/api-reference/links/create.md>)
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
@@ -105,6 +82,6 @@ Returns an object with `id` (a string), `domain` (a string), `url` (a string), `
 ## Webhook
 
 HMAC-SHA256 of the raw body, hex, in the `dub-signature` header.
-Each delivery is deduped on `id`.
+Each delivery is deduped on the body's `id`.
 
-The handler checks deliveries at `https://app.example.com/api/integrations/webhooks/dub` once `webhooks: { secrets: { dub: secret } }` holds the secret.
+The handler checks deliveries at its `baseUrl` followed by `/webhooks/dub`.

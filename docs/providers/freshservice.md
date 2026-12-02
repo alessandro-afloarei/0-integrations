@@ -2,41 +2,32 @@
 
 Generated from [`src/catalogue/freshservice.ts`](../../src/catalogue/freshservice.ts) by `pnpm providers`: do not edit. Every provider: [providers](../providers.md).
 
+- Docs: <https://api.freshservice.com/#authentication>
 - Id: `freshservice`, imported from `0-integrations/catalogue/freshservice`
 - Categories: support
 - Tier: declared, the entry passes the schema and the lints ([tiers](../../ROADMAP.md#tiers))
-- Docs: https://api.freshservice.com/#authentication
 - Base URL: `https://{domain}.freshservice.com/api/v2`
+- Connect: [the handler](../modules/handler.md#the-config): `entries` takes it.
+- Call: [the client](../modules/client.md#operations): each operation below is a method of the client, `api`; a paged one is read with `for await`.
 
 ## Sign-in
 
 ### Key
 
-The person enters a key, sent on every call as entered: nothing to refresh or revoke.
+The person enters a key, sent on every call by HTTP Basic, user `{token}` and password `X`: nothing to refresh or revoke.
 
 | Field | Title | Entered by | Default | Choices | Help |
 |---|---|---|---|---|---|
 | `domain` | Freshservice domain | the person |  |  | The part before .freshservice.com in your service desk's address; a custom domain (CNAME) does not reach the API. |
 | `apiKey` | API key | the person, secret |  |  | Your API key, under Profile settings, below the change password section. What it can do follows your agent role. |
 
-```ts
-import { freshservice } from '0-integrations/catalogue/freshservice';
-
-// In integrations({ ... }):
-entries: [freshservice],
-
-// The person's form posts { secret: { apiKey }, values: { domain } } to https://app.example.com/api/integrations/connect/freshservice.
-const api = await app.open(freshservice, connectionId, owner);
-const answer = await api?.tickets.list();
-```
-
 ## Operations
 
 A key ending in `?` may be missing or null.
 
-### `tickets.list`
+### `api.tickets.list(…)`
 
-`GET /tickets` · [docs](https://api.freshservice.com/#view_all_ticket)
+`GET /tickets` · [docs](<https://api.freshservice.com/#view_all_ticket>)
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
@@ -49,42 +40,42 @@ A key ending in `?` may be missing or null.
 | `order_type` | query | a string, one of `asc`, `desc` | no |  |
 | `per_page` | query | an integer | no | 30 by default, at most 100. |
 
-Returns an object with `tickets` (a list, each an object with `id` (a number), `subject?` (a string), `status?` (a number), `priority?` (a number), `requester_id?` (a number), `responder_id?` (a number), `created_at?` (a string), `updated_at?` (a string)).
+Yields each record: an object with `id` (a number), `subject?` (a string), `status?` (a number), `priority?` (a number), `requester_id?` (a number), `responder_id?` (a number), `created_at?` (a string), `updated_at?` (a string).
 
-Paged (`linkHeader`): a walk reads the records at `tickets`.
+Paged (`linkHeader`), read with `for await`.
 
-### `tickets.search`
+### `api.tickets.search(…)`
 
-`GET /tickets/filter` · [docs](https://api.freshservice.com/#filter_tickets)
+`GET /tickets/filter` · [docs](<https://api.freshservice.com/#filter_tickets>)
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
 | `query` | query | a string | yes | Ticket fields in double quotes, up to 512 characters: "priority:3 AND status:2". |
 
-Returns an object with `total?` (a number), `tickets` (a list, each an object with `id` (a number), `subject?` (a string), `status?` (a number), `priority?` (a number), `requester_id?` (a number), `responder_id?` (a number), `created_at?` (a string), `updated_at?` (a string)).
+Yields each record: an object with `id` (a number), `subject?` (a string), `status?` (a number), `priority?` (a number), `requester_id?` (a number), `responder_id?` (a number), `created_at?` (a string), `updated_at?` (a string).
 
-Paged (`page`): a walk reads the records at `tickets`.
+Paged (`page`), read with `for await`.
 
-### `tickets.get`
+### `api.tickets.get(…)`
 
-`GET /tickets/{id}` · [docs](https://api.freshservice.com/#view_a_ticket)
+`GET /tickets/{id}` · [docs](<https://api.freshservice.com/#view_a_ticket>)
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
 | `id` | path | a number | yes |  |
 
-Returns an object with `ticket` (an object with `id` (a number), `subject?` (a string), `status?` (a number), `priority?` (a number), `requester_id?` (a number), `responder_id?` (a number), `created_at?` (a string), `updated_at?` (a string)), or null when it is not found.
+Returns an object with `ticket` (an object with `id` (a number), `subject?` (a string), `status?` (a number), `priority?` (a number), `requester_id?` (a number), `responder_id?` (a number), `created_at?` (a string), `updated_at?` (a string)), or `null` when it is not found.
 
-### `tickets.create`
+### `api.tickets.create(…)`
 
-`POST /tickets` · [docs](https://api.freshservice.com/#create_ticket)
+`POST /tickets` · [docs](<https://api.freshservice.com/#create_ticket>)
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
 | `description` | body | a string | yes | The ticket's HTML content. |
 | `requester_id` | body | a number | no |  |
 | `email` | body | a string | no | The requester's email address; a new one is added as a contact. |
-| `phone` | body | a string | no | With a phone and no email, `name` is required. |
+| `phone` | body | a string | no | With a phone and no email, \`name\` is required. |
 | `name` | body | a string | no | The requester's name. |
 | `subject` | body | a string | no |  |
 | `status` | body | a number | no | 2 open, 3 pending, 4 resolved, 5 closed. |
@@ -99,9 +90,9 @@ Give every argument of at least one set: `requester_id`; or `email`; or `phone`.
 
 Returns an object with `ticket` (an object with `id` (a number), `subject?` (a string), `status?` (a number), `priority?` (a number), `requester_id?` (a number), `responder_id?` (a number), `created_at?` (a string), `updated_at?` (a string)).
 
-### `tickets.update`
+### `api.tickets.update(…)`
 
-`PUT /tickets/{id}` · [docs](https://api.freshservice.com/#update_a_ticket)
+`PUT /tickets/{id}` · [docs](<https://api.freshservice.com/#update_a_ticket>)
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
@@ -109,7 +100,7 @@ Returns an object with `ticket` (an object with `id` (a number), `subject?` (a s
 | `description` | body | a string | no |  |
 | `requester_id` | body | a number | no |  |
 | `email` | body | a string | no | The requester's email address; a new one is added as a contact. |
-| `phone` | body | a string | no | With a phone and no email, `name` is required. |
+| `phone` | body | a string | no | With a phone and no email, \`name\` is required. |
 | `name` | body | a string | no | The requester's name. |
 | `subject` | body | a string | no |  |
 | `status` | body | a number | no | 2 open, 3 pending, 4 resolved, 5 closed. |
@@ -122,22 +113,22 @@ Returns an object with `ticket` (an object with `id` (a number), `subject?` (a s
 
 Returns an object with `ticket` (an object with `id` (a number), `subject?` (a string), `status?` (a number), `priority?` (a number), `requester_id?` (a number), `responder_id?` (a number), `created_at?` (a string), `updated_at?` (a string)).
 
-### `conversations.list`
+### `api.conversations.list(…)`
 
-`GET /tickets/{id}/conversations` · [docs](https://api.freshservice.com/#list_all_conversations)
+`GET /tickets/{id}/conversations` · [docs](<https://api.freshservice.com/#list_all_conversations>)
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
 | `id` | path | a number | yes |  |
 | `per_page` | query | an integer | no | 30 by default, at most 100. |
 
-Returns an object with `conversations` (a list, each an object with `id` (a number), `ticket_id?` (a number), `user_id?` (a number), `body?` (any JSON value), `private?` (a boolean), `incoming?` (a boolean), `created_at?` (a string), `updated_at?` (a string)).
+Yields each record: an object with `id` (a number), `ticket_id?` (a number), `user_id?` (a number), `body?` (any JSON value), `private?` (a boolean), `incoming?` (a boolean), `created_at?` (a string), `updated_at?` (a string).
 
-Paged (`linkHeader`): a walk reads the records at `conversations`.
+Paged (`linkHeader`), read with `for await`.
 
-### `conversations.create`
+### `api.conversations.create(…)`
 
-`POST /tickets/{id}/reply` · [docs](https://api.freshservice.com/#create_a_reply)
+`POST /tickets/{id}/reply` · [docs](<https://api.freshservice.com/#create_a_reply>)
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
@@ -149,9 +140,9 @@ Paged (`linkHeader`): a walk reads the records at `conversations`.
 
 Returns an object with `conversation` (an object with `id` (a number), `ticket_id?` (a number), `user_id?` (a number), `body?` (any JSON value), `private?` (a boolean), `incoming?` (a boolean), `created_at?` (a string), `updated_at?` (a string)).
 
-### `notes.create`
+### `api.notes.create(…)`
 
-`POST /tickets/{ticket_id}/notes` · [docs](https://api.freshservice.com/#create_a_note)
+`POST /tickets/{ticket_id}/notes` · [docs](<https://api.freshservice.com/#create_a_note>)
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
@@ -162,9 +153,9 @@ Returns an object with `conversation` (an object with `id` (a number), `ticket_i
 
 Returns an object with `conversation` (an object with `id` (a number), `ticket_id?` (a number), `user_id?` (a number), `body?` (any JSON value), `private?` (a boolean), `incoming?` (a boolean), `created_at?` (a string), `updated_at?` (a string)).
 
-### `requesters.list`
+### `api.requesters.list(…)`
 
-`GET /requesters` · [docs](https://api.freshservice.com/#list_all_requesters)
+`GET /requesters` · [docs](<https://api.freshservice.com/#list_all_requesters>)
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
@@ -174,6 +165,6 @@ Returns an object with `conversation` (an object with `id` (a number), `ticket_i
 | `include_agents` | query | a boolean | no | True lists agents too. |
 | `per_page` | query | an integer | no | 30 by default, at most 100. |
 
-Returns an object with `requesters` (a list, each an object with `id` (a number), `first_name?` (a string), `last_name?` (a string), `primary_email?` (a string), `job_title?` (a string), `active?` (a boolean), `created_at?` (a string), `updated_at?` (a string)).
+Yields each record: an object with `id` (a number), `first_name?` (a string), `last_name?` (a string), `primary_email?` (a string), `job_title?` (a string), `active?` (a boolean), `created_at?` (a string), `updated_at?` (a string).
 
-Paged (`linkHeader`): a walk reads the records at `requesters`.
+Paged (`linkHeader`), read with `for await`.

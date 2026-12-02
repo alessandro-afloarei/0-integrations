@@ -2,53 +2,44 @@
 
 Generated from [`src/catalogue/snovio.ts`](../../src/catalogue/snovio.ts) by `pnpm providers`: do not edit. Every provider: [providers](../providers.md).
 
+- Docs: <https://snov.io/api#Authentification>
 - Id: `snovio`, imported from `0-integrations/catalogue/snovio`
 - Categories: sales
 - Tier: declared, the entry passes the schema and the lints ([tiers](../../ROADMAP.md#tiers))
-- Docs: https://snov.io/api#Authentification
 - Base URL: `https://api.snov.io`
+- Connect: [the handler](../modules/handler.md#the-config): `entries` takes it.
+- Call: [the client](../modules/client.md#operations): each operation below is a method of the client, `api`.
 
 ## Sign-in
 
 ### Token
 
-What the person enters is posted to `https://api.snov.io/v1/oauth/access_token` for a short-lived token, asked again when it expires or is refused; nothing is revoked.
+What the person enters is posted to `https://api.snov.io/v1/oauth/access_token` for a short-lived token, sent on every call as a Bearer token in `authorization` and asked for again when it expires or is refused; nothing is revoked.
 
 | Field | Title | Entered by | Default | Choices | Help |
 |---|---|---|---|---|---|
 | `clientId` | Client ID | the person |  |  | Your id, in your account settings under API. |
 | `clientSecret` | Client secret | the person, secret |  |  | Your secret key, in your account settings under API. The API is on paid plans; a free plan asks Snov.io for test access. The pair has no scopes: it can also spend the account's credits, create, start, pause and delete campaigns, set a recipient's status in a campaign, connect, warm up and delete sender accounts, and add to and change prospect lists and do-not-email lists. |
 
-```ts
-import { snovio } from '0-integrations/catalogue/snovio';
-
-// In integrations({ ... }):
-entries: [snovio],
-
-// The person's form posts { secret: { clientSecret }, values: { clientId } } to https://app.example.com/api/integrations/connect/snovio.
-const api = await app.open(snovio, connectionId, owner);
-const answer = await api?.campaigns.list();
-```
-
 ## Operations
 
 A key ending in `?` may be missing or null.
 
-### `campaigns.list`
+### `api.campaigns.list(…)`
 
-`GET /v1/get-user-campaigns` · [docs](https://snov.io/api#UserCampaigns)
+`GET /v1/get-user-campaigns` · [docs](<https://snov.io/api#UserCampaigns>)
 
 Returns a list, each an object with `id` (an integer), `campaign?` (a string), `list_id?` (an integer), `status?` (a string), `created_at?` (an integer), `updated_at?` (an integer), `started_at?` (an integer).
 
-### `lists.list`
+### `api.lists.list(…)`
 
-`GET /v1/get-user-lists` · [docs](https://snov.io/api#UserLists)
+`GET /v1/get-user-lists` · [docs](<https://snov.io/api#UserLists>)
 
 Returns a list, each an object with `id` (an integer), `name?` (a string), `contacts?` (an integer), `isDeleted?` (a boolean).
 
-### `prospects.list`
+### `api.prospects.list(…)`
 
-`POST /v1/prospect-list` · [docs](https://snov.io/api#ViewProspectsInList)
+`POST /v1/prospect-list` · [docs](<https://snov.io/api#ViewProspectsInList>)
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
@@ -58,9 +49,9 @@ Returns a list, each an object with `id` (an integer), `name?` (a string), `cont
 
 Returns an object with `prospects` (a list, each an object with `id` (a string), `name?` (a string), `firstName?` (a string), `lastName?` (a string), `emails?` (a list, each an object with `email?` (a string))).
 
-### `prospects.get`
+### `api.prospects.get(…)`
 
-`POST /v1/get-prospect-by-id` · [docs](https://snov.io/api#FindProspectbyID)
+`POST /v1/get-prospect-by-id` · [docs](<https://snov.io/api#FindProspectbyID>)
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
@@ -68,9 +59,9 @@ Returns an object with `prospects` (a list, each an object with `id` (a string),
 
 Returns an object with `data` (an object with `id` (a string), `name?` (a string), `firstName?` (a string), `lastName?` (a string), `industry?` (a string), `country?` (a string), `locality?` (a string)).
 
-### `prospects.create`
+### `api.prospects.create(…)`
 
-`POST /v1/add-prospect-to-list` · [docs](https://snov.io/api#AddProspectToList)
+`POST /v1/add-prospect-to-list` · [docs](<https://snov.io/api#AddProspectToList>)
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
@@ -89,9 +80,9 @@ Give every argument of at least one set: `email`; or `socialLinks.linkedIn`.
 
 Returns an object with `success?` (a boolean), `id?` (a string), `added?` (a boolean), `updated?` (a boolean).
 
-### `people.get`
+### `api.people.get(…)`
 
-`POST /v1/get-profile-by-email` · [docs](https://snov.io/api#GetProfileByEmail)
+`POST /v1/get-profile-by-email` · [docs](<https://snov.io/api#GetProfileByEmail>)
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|

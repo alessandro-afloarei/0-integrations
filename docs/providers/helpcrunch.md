@@ -2,40 +2,31 @@
 
 Generated from [`src/catalogue/helpcrunch.ts`](../../src/catalogue/helpcrunch.ts) by `pnpm providers`: do not edit. Every provider: [providers](../providers.md).
 
+- Docs: <https://docs.helpcrunch.com/en/rest-api-v1/api-setup-v1>
 - Id: `helpcrunch`, imported from `0-integrations/catalogue/helpcrunch`
 - Categories: support
 - Tier: declared, the entry passes the schema and the lints ([tiers](../../ROADMAP.md#tiers))
-- Docs: https://docs.helpcrunch.com/en/rest-api-v1/api-setup-v1
 - Base URL: `https://api.helpcrunch.com/v1`
+- Connect: [the handler](../modules/handler.md#the-config): `entries` takes it; `webhooks` its `secrets` and `onDelivery`.
+- Call: [the client](../modules/client.md#operations): each operation below is a method of the client, `api`; a paged one is read with `for await`.
 
 ## Sign-in
 
 ### Key
 
-The person enters a key, sent on every call as entered: nothing to refresh or revoke.
+The person enters a key, sent on every call as a Bearer token in `authorization`: nothing to refresh or revoke.
 
 | Field | Title | Entered by | Default | Choices | Help |
 |---|---|---|---|---|---|
 | `apiKey` | API key | the person, secret |  |  | Your API key from Settings, Developers, Public API (not the Legacy API Key). It never expires. |
 
-```ts
-import { helpcrunch } from '0-integrations/catalogue/helpcrunch';
-
-// In integrations({ ... }):
-entries: [helpcrunch],
-
-// The person's form posts { secret: { apiKey } } to https://app.example.com/api/integrations/connect/helpcrunch.
-const api = await app.open(helpcrunch, connectionId, owner);
-const answer = await api?.chats.list();
-```
-
 ## Operations
 
 A key ending in `?` may be missing or null.
 
-### `chats.list`
+### `api.chats.list(…)`
 
-`GET /chats` · [docs](https://docs.helpcrunch.com/en/rest-api-v1/get-chats-v1)
+`GET /chats` · [docs](<https://docs.helpcrunch.com/en/rest-api-v1/get-chats-v1>)
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
@@ -43,13 +34,13 @@ A key ending in `?` may be missing or null.
 | `order` | query | a string, one of `asc`, `desc` | no |  |
 | `limit` | query | an integer | no | 100 by default, at most 100. |
 
-Returns an object with `data` (a list, each an object with `id` (an integer), `status?` (a string), `createdAt?` (a string), `closedAt?` (a string), `lastMessageAt?` (a string), `customer?` (an object with `id?` (an integer), `name?` (a string), `email?` (a string)), `assignee?` (an object with `id?` (an integer), `name?` (a string)), `department?` (an object with `id?` (an integer), `name?` (a string))).
+Yields each record: an object with `id` (an integer), `status?` (a string), `createdAt?` (a string), `closedAt?` (a string), `lastMessageAt?` (a string), `customer?` (an object with `id?` (an integer), `name?` (a string), `email?` (a string)), `assignee?` (an object with `id?` (an integer), `name?` (a string)), `department?` (an object with `id?` (an integer), `name?` (a string)).
 
-Paged (`offset`): a walk reads the records at `data`.
+Paged (`offset`), read with `for await`.
 
-### `chats.search`
+### `api.chats.search(…)`
 
-`POST /chats/search` · [docs](https://docs.helpcrunch.com/en/rest-api-v1/search-chats-v1)
+`POST /chats/search` · [docs](<https://docs.helpcrunch.com/en/rest-api-v1/search-chats-v1>)
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
@@ -59,23 +50,23 @@ Paged (`offset`): a walk reads the records at `data`.
 | `order` | body | a string | no | ASC or DESC; the examples use either case. |
 | `limit` | body | an integer | no | 100 by default. |
 
-Returns an object with `data` (a list, each an object with `id` (an integer), `status?` (a string), `createdAt?` (a string), `closedAt?` (a string), `lastMessageAt?` (a string), `customer?` (an object with `id?` (an integer), `name?` (a string), `email?` (a string)), `assignee?` (an object with `id?` (an integer), `name?` (a string)), `department?` (an object with `id?` (an integer), `name?` (a string))).
+Yields each record: an object with `id` (an integer), `status?` (a string), `createdAt?` (a string), `closedAt?` (a string), `lastMessageAt?` (a string), `customer?` (an object with `id?` (an integer), `name?` (a string), `email?` (a string)), `assignee?` (an object with `id?` (an integer), `name?` (a string)), `department?` (an object with `id?` (an integer), `name?` (a string)).
 
-Paged (`offset`): a walk reads the records at `data`.
+Paged (`offset`), read with `for await`.
 
-### `chats.get`
+### `api.chats.get(…)`
 
-`GET /chats/{chat_id}` · [docs](https://docs.helpcrunch.com/en/rest-api-v1/get-chat-v1)
+`GET /chats/{chat_id}` · [docs](<https://docs.helpcrunch.com/en/rest-api-v1/get-chat-v1>)
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
 | `chat_id` | path | an integer | yes |  |
 
-Returns an object with `id` (an integer), `status?` (a string), `createdAt?` (a string), `closedAt?` (a string), `lastMessageAt?` (a string), `customer?` (an object with `id?` (an integer), `name?` (a string), `email?` (a string)), `assignee?` (an object with `id?` (an integer), `name?` (a string)), `department?` (an object with `id?` (an integer), `name?` (a string)), or null when it is not found.
+Returns an object with `id` (an integer), `status?` (a string), `createdAt?` (a string), `closedAt?` (a string), `lastMessageAt?` (a string), `customer?` (an object with `id?` (an integer), `name?` (a string), `email?` (a string)), `assignee?` (an object with `id?` (an integer), `name?` (a string)), `department?` (an object with `id?` (an integer), `name?` (a string)), or `null` when it is not found.
 
-### `chats.create`
+### `api.chats.create(…)`
 
-`POST /chats` · [docs](https://docs.helpcrunch.com/en/rest-api-v1/create-chat-v1)
+`POST /chats` · [docs](<https://docs.helpcrunch.com/en/rest-api-v1/create-chat-v1>)
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
@@ -86,9 +77,9 @@ Returns an object with `id` (an integer), `status?` (a string), `createdAt?` (a 
 
 Returns an object with `id` (an integer), `status?` (a string), `createdAt?` (a string), `closedAt?` (a string), `lastMessageAt?` (a string), `customer?` (an object with `id?` (an integer), `name?` (a string), `email?` (a string)), `assignee?` (an object with `id?` (an integer), `name?` (a string)), `department?` (an object with `id?` (an integer), `name?` (a string)).
 
-### `chats.update`
+### `api.chats.update(…)`
 
-`PUT /chats/status` · [docs](https://docs.helpcrunch.com/en/rest-api-v1/update-chat-status-v1)
+`PUT /chats/status` · [docs](<https://docs.helpcrunch.com/en/rest-api-v1/update-chat-status-v1>)
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
@@ -97,22 +88,22 @@ Returns an object with `id` (an integer), `status?` (a string), `createdAt?` (a 
 
 Returns an object with `id` (an integer), `status?` (a string), `createdAt?` (a string), `closedAt?` (a string), `lastMessageAt?` (a string), `customer?` (an object with `id?` (an integer), `name?` (a string), `email?` (a string)), `assignee?` (an object with `id?` (an integer), `name?` (a string)), `department?` (an object with `id?` (an integer), `name?` (a string)).
 
-### `messages.list`
+### `api.messages.list(…)`
 
-`GET /chats/{chat_id}/messages` · [docs](https://docs.helpcrunch.com/en/rest-api-v1/get-messages-v1)
+`GET /chats/{chat_id}/messages` · [docs](<https://docs.helpcrunch.com/en/rest-api-v1/get-messages-v1>)
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
 | `chat_id` | path | an integer | yes |  |
 | `limit` | query | an integer | no | 100 by default, at most 100. |
 
-Returns an object with `data` (a list, each an object with `id` (an integer), `type?` (a string), `text?` (a string), `from?` (a string), `chat?` (an integer), `read?` (a boolean), `createdAt?` (a string), `agent?` (an object with `id?` (an integer), `name?` (a string))).
+Yields each record: an object with `id` (an integer), `type?` (a string), `text?` (a string), `from?` (a string), `chat?` (an integer), `read?` (a boolean), `createdAt?` (a string), `agent?` (an object with `id?` (an integer), `name?` (a string)).
 
-Paged (`offset`): a walk reads the records at `data`.
+Paged (`offset`), read with `for await`.
 
-### `messages.create`
+### `api.messages.create(…)`
 
-`POST /messages` · [docs](https://docs.helpcrunch.com/en/rest-api-v1/create-message-v1)
+`POST /messages` · [docs](<https://docs.helpcrunch.com/en/rest-api-v1/create-message-v1>)
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
@@ -120,19 +111,19 @@ Paged (`offset`): a walk reads the records at `data`.
 | `text` | body | a string | yes |  |
 | `markdownText` | body | a string | no |  |
 | `agent` | body | an integer | yes | The agent who sends it. |
-| `type` | body | a string, one of `message`, `private` | yes | `private` keeps the message an internal note, visible to agents only. |
+| `type` | body | a string, one of `message`, `private` | yes | \`private\` keeps the message an internal note, visible to agents only. |
 
 Returns an object with `id` (an integer), `type?` (a string), `text?` (a string), `from?` (a string), `chat?` (an integer), `read?` (a boolean), `createdAt?` (a string), `agent?` (an object with `id?` (an integer), `name?` (a string)).
 
-### `applications.list`
+### `api.applications.list(…)`
 
-`GET /applications` · [docs](https://docs.helpcrunch.com/en/rest-api-v1/get-applications-v1)
+`GET /applications` · [docs](<https://docs.helpcrunch.com/en/rest-api-v1/get-applications-v1>)
 
 Returns an object with `data` (a list, each an object with `id` (an integer), `name?` (a string), `type?` (a string), `active?` (a boolean)).
 
-### `customers.list`
+### `api.customers.list(…)`
 
-`GET /customers` · [docs](https://docs.helpcrunch.com/en/rest-api-v1/get-customers-v1)
+`GET /customers` · [docs](<https://docs.helpcrunch.com/en/rest-api-v1/get-customers-v1>)
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
@@ -140,13 +131,13 @@ Returns an object with `data` (a list, each an object with `id` (an integer), `n
 | `order` | query | a string, one of `asc`, `desc` | no |  |
 | `limit` | query | an integer | no | 100 by default, at most 100. |
 
-Returns an object with `data` (a list, each an object with `id` (an integer), `name?` (a string), `email?` (a string), `userId?` (a string), `company?` (a string), `phone?` (a string), `firstSeen?` (a string), `lastSeen?` (a string)).
+Yields each record: an object with `id` (an integer), `name?` (a string), `email?` (a string), `userId?` (a string), `company?` (a string), `phone?` (a string), `firstSeen?` (a string), `lastSeen?` (a string).
 
-Paged (`offset`): a walk reads the records at `data`.
+Paged (`offset`), read with `for await`.
 
-### `customers.search`
+### `api.customers.search(…)`
 
-`POST /customers/search` · [docs](https://docs.helpcrunch.com/en/rest-api-v1/search-customers-v1)
+`POST /customers/search` · [docs](<https://docs.helpcrunch.com/en/rest-api-v1/search-customers-v1>)
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
@@ -156,12 +147,12 @@ Paged (`offset`): a walk reads the records at `data`.
 | `order` | body | a string | no | ASC or DESC; the examples use either case. |
 | `limit` | body | an integer | no | 100 by default. |
 
-Returns an object with `data` (a list, each an object with `id` (an integer), `name?` (a string), `email?` (a string), `userId?` (a string), `company?` (a string), `phone?` (a string), `firstSeen?` (a string), `lastSeen?` (a string)).
+Yields each record: an object with `id` (an integer), `name?` (a string), `email?` (a string), `userId?` (a string), `company?` (a string), `phone?` (a string), `firstSeen?` (a string), `lastSeen?` (a string).
 
-Paged (`offset`): a walk reads the records at `data`.
+Paged (`offset`), read with `for await`.
 
 ## Webhook
 
 HMAC-SHA1 of the raw body, hex, in the `x-helpcrunch-signature` header.
 
-The handler checks deliveries at `https://app.example.com/api/integrations/webhooks/helpcrunch` once `webhooks: { secrets: { helpcrunch: secret } }` holds the secret.
+The handler checks deliveries at its `baseUrl` followed by `/webhooks/helpcrunch`.

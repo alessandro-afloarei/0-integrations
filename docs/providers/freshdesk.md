@@ -2,41 +2,32 @@
 
 Generated from [`src/catalogue/freshdesk.ts`](../../src/catalogue/freshdesk.ts) by `pnpm providers`: do not edit. Every provider: [providers](../providers.md).
 
+- Docs: <https://developers.freshdesk.com/api/#authentication>
 - Id: `freshdesk`, imported from `0-integrations/catalogue/freshdesk`
 - Categories: support
 - Tier: declared, the entry passes the schema and the lints ([tiers](../../ROADMAP.md#tiers))
-- Docs: https://developers.freshdesk.com/api/#authentication
 - Base URL: `https://{domain}.freshdesk.com/api/v2`
+- Connect: [the handler](../modules/handler.md#the-config): `entries` takes it.
+- Call: [the client](../modules/client.md#operations): each operation below is a method of the client, `api`; a paged one is read with `for await`.
 
 ## Sign-in
 
 ### Key
 
-The person enters a key, sent on every call as entered: nothing to refresh or revoke.
+The person enters a key, sent on every call by HTTP Basic, user `{token}` and password `X`: nothing to refresh or revoke.
 
 | Field | Title | Entered by | Default | Choices | Help |
 |---|---|---|---|---|---|
 | `domain` | Freshdesk domain | the person |  |  | The part before .freshdesk.com in your helpdesk's address; a custom domain (CNAME) does not reach the API. |
 | `apiKey` | API key | the person, secret |  |  | Your API key, under Profile settings, below the change password section. What it can do follows your agent role. |
 
-```ts
-import { freshdesk } from '0-integrations/catalogue/freshdesk';
-
-// In integrations({ ... }):
-entries: [freshdesk],
-
-// The person's form posts { secret: { apiKey }, values: { domain } } to https://app.example.com/api/integrations/connect/freshdesk.
-const api = await app.open(freshdesk, connectionId, owner);
-const answer = await api?.tickets.list();
-```
-
 ## Operations
 
 A key ending in `?` may be missing or null.
 
-### `tickets.list`
+### `api.tickets.list(…)`
 
-`GET /tickets` · [docs](https://developers.freshdesk.com/api/#list_all_tickets)
+`GET /tickets` · [docs](<https://developers.freshdesk.com/api/#list_all_tickets>)
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
@@ -49,42 +40,42 @@ A key ending in `?` may be missing or null.
 | `order_type` | query | a string, one of `asc`, `desc` | no |  |
 | `per_page` | query | an integer | no | 30 by default, at most 100. |
 
-Returns a list, each an object with `id` (a number), `subject?` (a string), `status?` (a number), `priority?` (a number), `requester_id?` (a number), `responder_id?` (a number), `created_at?` (a string), `updated_at?` (a string).
+Yields each record: an object with `id` (a number), `subject?` (a string), `status?` (a number), `priority?` (a number), `requester_id?` (a number), `responder_id?` (a number), `created_at?` (a string), `updated_at?` (a string).
 
-Paged (`linkHeader`): a walk reads each answer.
+Paged (`linkHeader`), read with `for await`.
 
-### `tickets.search`
+### `api.tickets.search(…)`
 
-`GET /search/tickets` · [docs](https://developers.freshdesk.com/api/#filter_tickets)
+`GET /search/tickets` · [docs](<https://developers.freshdesk.com/api/#filter_tickets>)
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
 | `query` | query | a string | yes | Ticket fields in double quotes, up to 512 characters: "priority:3 AND status:2". |
 
-Returns an object with `total?` (a number), `results` (a list, each an object with `id` (a number), `subject?` (a string), `status?` (a number), `priority?` (a number), `requester_id?` (a number), `responder_id?` (a number), `created_at?` (a string), `updated_at?` (a string)).
+Yields each record: an object with `id` (a number), `subject?` (a string), `status?` (a number), `priority?` (a number), `requester_id?` (a number), `responder_id?` (a number), `created_at?` (a string), `updated_at?` (a string).
 
-Paged (`page`): a walk reads the records at `results`.
+Paged (`page`), read with `for await`.
 
-### `tickets.get`
+### `api.tickets.get(…)`
 
-`GET /tickets/{id}` · [docs](https://developers.freshdesk.com/api/#view_a_ticket)
+`GET /tickets/{id}` · [docs](<https://developers.freshdesk.com/api/#view_a_ticket>)
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
 | `id` | path | a number | yes |  |
 
-Returns an object with `id` (a number), `subject?` (a string), `status?` (a number), `priority?` (a number), `requester_id?` (a number), `responder_id?` (a number), `created_at?` (a string), `updated_at?` (a string), or null when it is not found.
+Returns an object with `id` (a number), `subject?` (a string), `status?` (a number), `priority?` (a number), `requester_id?` (a number), `responder_id?` (a number), `created_at?` (a string), `updated_at?` (a string), or `null` when it is not found.
 
-### `tickets.create`
+### `api.tickets.create(…)`
 
-`POST /tickets` · [docs](https://developers.freshdesk.com/api/#create_ticket)
+`POST /tickets` · [docs](<https://developers.freshdesk.com/api/#create_ticket>)
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
 | `requester_id` | body | a number | no |  |
 | `email` | body | a string | no | The requester's email address; a new one is added as a contact. |
 | `facebook_id` | body | a string | no |  |
-| `phone` | body | a string | no | With a phone and no email, `name` is required. |
+| `phone` | body | a string | no | With a phone and no email, \`name\` is required. |
 | `twitter_id` | body | a string | no |  |
 | `unique_external_id` | body | a string | no |  |
 | `name` | body | a string | no | The requester's name. |
@@ -102,9 +93,9 @@ Give every argument of at least one set: `requester_id`; or `email`; or `faceboo
 
 Returns an object with `id` (a number), `subject?` (a string), `status?` (a number), `priority?` (a number), `requester_id?` (a number), `responder_id?` (a number), `created_at?` (a string), `updated_at?` (a string).
 
-### `tickets.update`
+### `api.tickets.update(…)`
 
-`PUT /tickets/{id}` · [docs](https://developers.freshdesk.com/api/#update_ticket)
+`PUT /tickets/{id}` · [docs](<https://developers.freshdesk.com/api/#update_ticket>)
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
@@ -112,7 +103,7 @@ Returns an object with `id` (a number), `subject?` (a string), `status?` (a numb
 | `requester_id` | body | a number | no |  |
 | `email` | body | a string | no | The requester's email address; a new one is added as a contact. |
 | `facebook_id` | body | a string | no |  |
-| `phone` | body | a string | no | With a phone and no email, `name` is required. |
+| `phone` | body | a string | no | With a phone and no email, \`name\` is required. |
 | `twitter_id` | body | a string | no |  |
 | `unique_external_id` | body | a string | no |  |
 | `name` | body | a string | no | The requester's name. |
@@ -128,28 +119,28 @@ Returns an object with `id` (a number), `subject?` (a string), `status?` (a numb
 
 Returns an object with `id` (a number), `subject?` (a string), `status?` (a number), `priority?` (a number), `requester_id?` (a number), `responder_id?` (a number), `created_at?` (a string), `updated_at?` (a string).
 
-### `conversations.list`
+### `api.conversations.list(…)`
 
-`GET /tickets/{id}/conversations` · [docs](https://developers.freshdesk.com/api/#list_all_ticket_notes)
+`GET /tickets/{id}/conversations` · [docs](<https://developers.freshdesk.com/api/#list_all_ticket_notes>)
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
 | `id` | path | a number | yes |  |
 | `per_page` | query | an integer | no | 30 by default, at most 100. |
 
-Returns a list, each an object with `id` (a number), `ticket_id?` (a number), `user_id?` (a number), `body?` (any JSON value), `private?` (a boolean), `incoming?` (a boolean), `created_at?` (a string), `updated_at?` (a string).
+Yields each record: an object with `id` (a number), `ticket_id?` (a number), `user_id?` (a number), `body?` (any JSON value), `private?` (a boolean), `incoming?` (a boolean), `created_at?` (a string), `updated_at?` (a string).
 
-Paged (`linkHeader`): a walk reads each answer.
+Paged (`linkHeader`), read with `for await`.
 
-### `conversations.create`
+### `api.conversations.create(…)`
 
-`POST /tickets/{id}/reply` · [docs](https://developers.freshdesk.com/api/#reply_ticket)
+`POST /tickets/{id}/reply` · [docs](<https://developers.freshdesk.com/api/#reply_ticket>)
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
 | `id` | path | a number | yes |  |
 | `body` | body | a string | no | The content, in HTML. |
-| `structured_body` | body | any JSON value | no | For a web chat or mobile SDK ticket, in place of `body`: { body_contents: [...] }. |
+| `structured_body` | body | any JSON value | no | For a web chat or mobile SDK ticket, in place of \`body\`: { body\_contents: \[...\] }. |
 | `from_email` | body | a string | no | The support address it is sent from. |
 | `cc_emails` | body | a list, each a string | no |  |
 | `bcc_emails` | body | a list, each a string | no |  |
@@ -158,15 +149,15 @@ Give every argument of at least one set: `body`; or `structured_body`.
 
 Returns an object with `id` (a number), `ticket_id?` (a number), `user_id?` (a number), `body?` (any JSON value), `private?` (a boolean), `incoming?` (a boolean), `created_at?` (a string), `updated_at?` (a string).
 
-### `notes.create`
+### `api.notes.create(…)`
 
-`POST /tickets/{ticket_id}/notes` · [docs](https://developers.freshdesk.com/api/#add_note_to_a_ticket)
+`POST /tickets/{ticket_id}/notes` · [docs](<https://developers.freshdesk.com/api/#add_note_to_a_ticket>)
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
 | `ticket_id` | path | a number | yes |  |
 | `body` | body | a string | no | The content, in HTML. |
-| `structured_body` | body | any JSON value | no | For a web chat or mobile SDK ticket, in place of `body`: { body_contents: [...] }. |
+| `structured_body` | body | any JSON value | no | For a web chat or mobile SDK ticket, in place of \`body\`: { body\_contents: \[...\] }. |
 | `private` | body | a boolean | no | True by default; false makes a public note the requester sees. |
 | `notify_emails` | body | a list, each a string | no | Agents or users to notify about the note. |
 
@@ -174,9 +165,9 @@ Give every argument of at least one set: `body`; or `structured_body`.
 
 Returns an object with `id` (a number), `ticket_id?` (a number), `user_id?` (a number), `body?` (any JSON value), `private?` (a boolean), `incoming?` (a boolean), `created_at?` (a string), `updated_at?` (a string).
 
-### `contacts.list`
+### `api.contacts.list(…)`
 
-`GET /contacts` · [docs](https://developers.freshdesk.com/api/#list_all_contacts)
+`GET /contacts` · [docs](<https://developers.freshdesk.com/api/#list_all_contacts>)
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
@@ -188,13 +179,13 @@ Returns an object with `id` (a number), `ticket_id?` (a number), `user_id?` (a n
 | `updated_since` | query | a string | no |  |
 | `per_page` | query | an integer | no | 30 by default, at most 100. |
 
-Returns a list, each an object with `id` (a number), `name?` (a string), `email?` (a string), `phone?` (a string), `mobile?` (a string), `company_id?` (a number), `created_at?` (a string), `updated_at?` (a string).
+Yields each record: an object with `id` (a number), `name?` (a string), `email?` (a string), `phone?` (a string), `mobile?` (a string), `company_id?` (a number), `created_at?` (a string), `updated_at?` (a string).
 
-Paged (`linkHeader`): a walk reads each answer.
+Paged (`linkHeader`), read with `for await`.
 
-### `contacts.search`
+### `api.contacts.search(…)`
 
-`GET /contacts/autocomplete` · [docs](https://developers.freshdesk.com/api/#search_contacts)
+`GET /contacts/autocomplete` · [docs](<https://developers.freshdesk.com/api/#search_contacts>)
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|

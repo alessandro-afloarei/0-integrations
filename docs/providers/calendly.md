@@ -2,65 +2,42 @@
 
 Generated from [`src/catalogue/calendly.ts`](../../src/catalogue/calendly.ts) by `pnpm providers`: do not edit. Every provider: [providers](../providers.md).
 
+- Docs: <https://developer.calendly.com/docs/authentication/creating-an-oauth-app>
 - Id: `calendly`, imported from `0-integrations/catalogue/calendly`
 - Categories: calendar
 - Tier: declared, the entry passes the schema and the lints ([tiers](../../ROADMAP.md#tiers))
-- Docs: https://developer.calendly.com/docs/authentication/creating-an-oauth-app
 - Base URL: `https://api.calendly.com`
+- Connect: [the handler](../modules/handler.md#the-config): `entries` takes it; `oauth.calendly` holds the app's OAuth client and the `values` it pins; `webhooks` its `secrets` and `onDelivery`.
+- Call: [the client](../modules/client.md#operations): each operation below is a method of the client, `api`; a paged one is read with `for await`.
 
 ## Sign-in
 
 ### OAuth 2
 
-The person consents at `https://auth.calendly.com/oauth/authorize`; the code is exchanged at `https://auth.calendly.com/oauth/token`.
+The person consents at `https://auth.calendly.com/oauth/authorize`; the code is exchanged at `https://auth.calendly.com/oauth/token`; the access token is sent on every call as a Bearer token in `authorization`.
 
-| Field | Title | Entered by | Default | Choices | Help |
-|---|---|---|---|---|---|
-| `accessToken` | Personal access token | the person, secret |  |  | For your own or your company's Calendly account: an app for other Calendly users connects with the OAuth 2 sign-in, as Calendly asks. Give it the scopes users:read, event_types:read and scheduled_events:write. An organization admin's token reaches everyone in the organization. |
-
+- Redirect URI to register: the handler's `baseUrl` followed by `/callback/calendly`.
 - Scopes asked: `users:read`, `event_types:read`, `scheduled_events:write`.
 - Refresh: a grant with a refresh token is refreshed at `https://auth.calendly.com/oauth/token`.
 - Revoke: none declared.
 
-```ts
-import { calendly } from '0-integrations/catalogue/calendly';
-
-// In integrations({ ... }):
-entries: [calendly],
-oauth: { calendly: { client: { clientId, clientSecret } } },
-
-// Redirect URI: https://app.example.com/api/integrations/callback/calendly; the person starts with a form posted to https://app.example.com/api/integrations/connect/calendly.
-const api = await app.open(calendly, connectionId, owner);
-const answer = await api?.eventTypes.list();
-```
-
 ### Key
 
-The person enters a key, sent on every call as entered: nothing to refresh or revoke.
+Offered in place of the first sign-in by `signInWith(calendly, 'key')` in `entries`.
+
+The person enters a key, sent on every call as a Bearer token in `authorization`: nothing to refresh or revoke.
 
 | Field | Title | Entered by | Default | Choices | Help |
 |---|---|---|---|---|---|
-| `accessToken` | Personal access token | the person, secret |  |  | For your own or your company's Calendly account: an app for other Calendly users connects with the OAuth 2 sign-in, as Calendly asks. Give it the scopes users:read, event_types:read and scheduled_events:write. An organization admin's token reaches everyone in the organization. |
-
-```ts
-import { calendly } from '0-integrations/catalogue/calendly';
-import { signInWith } from '0-integrations/catalogue';
-
-// In integrations({ ... }):
-entries: [signInWith(calendly, 'key')],
-
-// The person's form posts { secret: { accessToken } } to https://app.example.com/api/integrations/connect/calendly.
-const api = await app.open(calendly, connectionId, owner);
-const answer = await api?.eventTypes.list();
-```
+| `accessToken` | Personal access token | the person, secret |  |  | For your own or your company's Calendly account: an app for other Calendly users connects with the OAuth 2 sign-in, as Calendly asks. Give it the scopes users:read, event\_types:read and scheduled\_events:write. An organization admin's token reaches everyone in the organization. |
 
 ## Operations
 
 A key ending in `?` may be missing or null.
 
-### `eventTypes.list`
+### `api.eventTypes.list(…)`
 
-`GET /event_types` · [docs](https://developer.calendly.com/api-docs/calendly-api/event-types/list-event-types)
+`GET /event_types` · [docs](<https://developer.calendly.com/api-docs/calendly-api/event-types/list-event-types>)
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
@@ -71,13 +48,13 @@ A key ending in `?` may be missing or null.
 
 Give every argument of at least one set: `organization`; or `user`.
 
-Returns an object with `collection` (a list, each an object with `uri` (a string), `name?` (a string), `active` (a boolean), `slug?` (a string), `scheduling_url` (a string), `duration` (a number), `created_at` (a string), `updated_at` (a string)).
+Yields each record: an object with `uri` (a string), `name?` (a string), `active` (a boolean), `slug?` (a string), `scheduling_url` (a string), `duration` (a number), `created_at` (a string), `updated_at` (a string).
 
-Paged (`nextUrl`): a walk reads the records at `collection`.
+Paged (`nextUrl`), read with `for await`.
 
-### `scheduledEvents.list`
+### `api.scheduledEvents.list(…)`
 
-`GET /scheduled_events` · [docs](https://developer.calendly.com/api-docs/calendly-api/scheduled-events/list-scheduled-events)
+`GET /scheduled_events` · [docs](<https://developer.calendly.com/api-docs/calendly-api/scheduled-events/list-scheduled-events>)
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
@@ -89,23 +66,23 @@ Paged (`nextUrl`): a walk reads the records at `collection`.
 | `max_start_time` | query | a string | no |  |
 | `count` | query | an integer | no | 20 by default, at most 100. |
 
-Returns an object with `collection` (a list, each an object with `uri` (a string), `name?` (a string), `status` (a string), `start_time` (a string), `end_time` (a string), `event_type` (a string), `created_at` (a string), `updated_at` (a string)).
+Yields each record: an object with `uri` (a string), `name?` (a string), `status` (a string), `start_time` (a string), `end_time` (a string), `event_type` (a string), `created_at` (a string), `updated_at` (a string).
 
-Paged (`nextUrl`): a walk reads the records at `collection`.
+Paged (`nextUrl`), read with `for await`.
 
-### `scheduledEvents.get`
+### `api.scheduledEvents.get(…)`
 
-`GET /scheduled_events/{uuid}` · [docs](https://developer.calendly.com/api-docs/calendly-api/scheduled-events/get-scheduled-event)
+`GET /scheduled_events/{uuid}` · [docs](<https://developer.calendly.com/api-docs/calendly-api/scheduled-events/get-scheduled-event>)
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
 | `uuid` | path | a string | yes |  |
 
-Returns an object with `resource` (an object with `uri` (a string), `name?` (a string), `status` (a string), `start_time` (a string), `end_time` (a string), `event_type` (a string), `created_at` (a string), `updated_at` (a string)), or null when it is not found.
+Returns an object with `resource` (an object with `uri` (a string), `name?` (a string), `status` (a string), `start_time` (a string), `end_time` (a string), `event_type` (a string), `created_at` (a string), `updated_at` (a string)), or `null` when it is not found.
 
-### `invitees.create`
+### `api.invitees.create(…)`
 
-`POST /invitees` · [docs](https://developer.calendly.com/api-docs/calendly-api/scheduled-events/create-event-invitee)
+`POST /invitees` · [docs](<https://developer.calendly.com/api-docs/calendly-api/scheduled-events/create-event-invitee>)
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
@@ -125,4 +102,4 @@ Returns an object with `resource` (an object with `uri` (a string), `email` (a s
 HMAC-SHA256 of `{timestamp}.{body}`, hex, in the `calendly-webhook-signature` header, any of its `v1` pieces.
 The timestamp, in the `t` piece, is checked for age.
 
-The handler checks deliveries at `https://app.example.com/api/integrations/webhooks/calendly` once `webhooks: { secrets: { calendly: secret } }` holds the secret.
+The handler checks deliveries at its `baseUrl` followed by `/webhooks/calendly`.

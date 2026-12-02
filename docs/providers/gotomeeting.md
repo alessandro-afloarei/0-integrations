@@ -2,57 +2,48 @@
 
 Generated from [`src/catalogue/gotomeeting.ts`](../../src/catalogue/gotomeeting.ts) by `pnpm providers`: do not edit. Every provider: [providers](../providers.md).
 
+- Docs: <https://developer.goto.com/guides/Authentication/03_HOW_accessToken/>
 - Id: `gotomeeting`, imported from `0-integrations/catalogue/gotomeeting`
 - Categories: meetings
 - Tier: declared, the entry passes the schema and the lints ([tiers](../../ROADMAP.md#tiers))
-- Docs: https://developer.goto.com/guides/Authentication/03_HOW_accessToken/
 - Base URL: `https://api.getgo.com`
+- Connect: [the handler](../modules/handler.md#the-config): `entries` takes it; `oauth.gotomeeting` holds the app's OAuth client and the `values` it pins.
+- Call: [the client](../modules/client.md#operations): each operation below is a method of the client, `api`.
 
 ## Sign-in
 
 ### OAuth 2
 
-The person consents at `https://authentication.logmeininc.com/oauth/authorize`; the code is exchanged at `https://authentication.logmeininc.com/oauth/token`.
+The person consents at `https://authentication.logmeininc.com/oauth/authorize`; the code is exchanged at `https://authentication.logmeininc.com/oauth/token`; the access token is sent on every call as a Bearer token in `authorization`.
 
-- Scopes asked: —.
+- Redirect URI to register: the handler's `baseUrl` followed by `/callback/gotomeeting`.
+- Scopes asked: none.
 - Refresh: a grant with a refresh token is refreshed at `https://authentication.logmeininc.com/oauth/token`.
 - Revoke: none declared.
-
-```ts
-import { gotomeeting } from '0-integrations/catalogue/gotomeeting';
-
-// In integrations({ ... }):
-entries: [gotomeeting],
-oauth: { gotomeeting: { client: { clientId, clientSecret } } },
-
-// Redirect URI: https://app.example.com/api/integrations/callback/gotomeeting; the person starts with a form posted to https://app.example.com/api/integrations/connect/gotomeeting.
-const api = await app.open(gotomeeting, connectionId, owner);
-const answer = await api?.meetings.list();
-```
 
 ## Operations
 
 A key ending in `?` may be missing or null.
 
-### `meetings.list`
+### `api.meetings.list(…)`
 
-`GET /G2M/rest/upcomingMeetings` · [docs](https://developer.goto.com/GoToMeetingV1#operation/getUpcomingMeetings)
+`GET /G2M/rest/upcomingMeetings` · [docs](<https://developer.goto.com/GoToMeetingV1#operation/getUpcomingMeetings>)
 
 Returns a list, each an object with `meetingId` (a string), `subject` (a string), `status` (a string), `meetingType?` (a string), `startTime` (a string), `endTime` (a string), `joinURL` (a string), `organizerKey` (a string).
 
-### `meetings.get`
+### `api.meetings.get(…)`
 
-`GET /G2M/rest/meetings/{meetingId}` · [docs](https://developer.goto.com/GoToMeetingV1#operation/getMeeting)
+`GET /G2M/rest/meetings/{meetingId}` · [docs](<https://developer.goto.com/GoToMeetingV1#operation/getMeeting>)
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
 | `meetingId` | path | an integer | yes |  |
 
-Returns a list, each an object with `meetingId` (an integer), `subject` (a string), `status` (a string), `meetingType` (a string), `startTime` (a string), `endTime` (a string), `joinURL` (a string), or null when it is not found.
+Returns a list, each an object with `meetingId` (an integer), `subject` (a string), `status` (a string), `meetingType` (a string), `startTime` (a string), `endTime` (a string), `joinURL` (a string), or `null` when it is not found.
 
-### `meetings.create`
+### `api.meetings.create(…)`
 
-`POST /G2M/rest/meetings` · [docs](https://developer.goto.com/GoToMeetingV1#operation/createMeeting)
+`POST /G2M/rest/meetings` · [docs](<https://developer.goto.com/GoToMeetingV1#operation/createMeeting>)
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
@@ -67,9 +58,9 @@ Returns a list, each an object with `meetingId` (an integer), `subject` (a strin
 
 Returns a list, each an object with `meetingid` (an integer), `joinURL` (a string), `maxParticipants` (an integer), `conferenceCallInfo` (a string).
 
-### `meetings.update`
+### `api.meetings.update(…)`
 
-`PUT /G2M/rest/meetings/{meetingId}` · [docs](https://developer.goto.com/GoToMeetingV1#operation/updateMeeting)
+`PUT /G2M/rest/meetings/{meetingId}` · [docs](<https://developer.goto.com/GoToMeetingV1#operation/updateMeeting>)
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
@@ -83,4 +74,4 @@ Returns a list, each an object with `meetingid` (an integer), `joinURL` (a strin
 | `timezonekey` | body | a string | yes | Deprecated: send an empty string. |
 | `coorganizerKeys` | body | a list, each a string | no |  |
 
-Returns the answer as the provider sends it: the entry declares no shape.
+Returns the answer as the provider sends it, or `null` when it is empty.

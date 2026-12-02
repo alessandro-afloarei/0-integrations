@@ -5,9 +5,9 @@
 Nothing here is released yet.
 
 - New: a page per provider, `docs/providers/<id>.md`, generated from its entry by `pnpm providers` and linked from
-  `docs/providers.md`: its tier, docs, each sign-in's fields, consent line, scopes, refresh, revoke and connect lines,
-  each operation's request, parameters, result and paging, and its webhook. `pnpm check` fails while one differs from
-  its entry, and for a page whose entry is gone.
+  `docs/providers.md`: its tier and docs, each sign-in's fields and who fills each, its consent line, scopes, refresh
+  and revoke, each operation's request, parameters, what it returns or yields and its paging, and its webhook.
+  `pnpm check` fails while a page is missing or differs from its entry, and for a page whose entry is gone.
 - Breaking: Cronofy's data centre, Nylas's region, Slack's domain and the production or sandbox host of Square's OAuth 2
   sign-in are fields only the app sets (`app`, below): the handler no longer lists them in `GET providers` or takes them
   from a person, and a start that posts one lands on `value_undeclared`. An app that let its users choose one sets it in

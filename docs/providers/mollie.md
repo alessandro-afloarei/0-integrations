@@ -2,87 +2,68 @@
 
 Generated from [`src/catalogue/mollie.ts`](../../src/catalogue/mollie.ts) by `pnpm providers`: do not edit. Every provider: [providers](../providers.md).
 
+- Docs: <https://docs.mollie.com/reference/authentication>
 - Id: `mollie`, imported from `0-integrations/catalogue/mollie`
 - Categories: finance
 - Tier: declared, the entry passes the schema and the lints ([tiers](../../ROADMAP.md#tiers))
-- Docs: https://docs.mollie.com/reference/authentication
 - Base URL: `https://api.mollie.com/v2`
+- Connect: [the handler](../modules/handler.md#the-config): `entries` takes it; `oauth.mollie` holds the app's OAuth client and the `values` it pins.
+- Call: [the client](../modules/client.md#operations): each operation below is a method of the client, `api`; a paged one is read with `for await`.
 
 ## Sign-in
 
 ### OAuth 2
 
-The person consents at `https://my.mollie.com/oauth2/authorize`; the code is exchanged at `https://api.mollie.com/oauth2/tokens`.
+The person consents at `https://my.mollie.com/oauth2/authorize`; the code is exchanged at `https://api.mollie.com/oauth2/tokens`; the access token is sent on every call as a Bearer token in `authorization`.
 
 Before consenting, the person reads: “Its customer permission also lets it change and delete customers, which cancels their mandates and subscriptions; its sales invoice permission lets it change and delete draft invoices, and issue an invoice by email or mark it paid.”
 
+- Redirect URI to register: the handler's `baseUrl` followed by `/callback/mollie`.
 - Scopes asked: `organizations.read`, `customers.read`, `customers.write`, `payments.read`, `subscriptions.read`, `sales-invoices.read`, `sales-invoices.write`.
 - Refresh: a grant with a refresh token is refreshed at `https://api.mollie.com/oauth2/tokens`.
-- Revoke: a request the app's OAuth client signs, `DELETE https://api.mollie.com/oauth2/tokens`, with the refresh token.
-
-```ts
-import { mollie } from '0-integrations/catalogue/mollie';
-
-// In integrations({ ... }):
-entries: [mollie],
-oauth: { mollie: { client: { clientId, clientSecret } } },
-
-// Redirect URI: https://app.example.com/api/integrations/callback/mollie; the person starts with a form posted to https://app.example.com/api/integrations/connect/mollie.
-const api = await app.open(mollie, connectionId, owner);
-const answer = await api?.customers.list();
-```
+- Revoke: a request the app's OAuth client signs, `DELETE https://api.mollie.com/oauth2/tokens`, with the refresh token; `{clientId}` is the app's OAuth client id.
 
 ### Key
 
-The person enters a key, sent on every call as entered: nothing to refresh or revoke.
+Offered in place of the first sign-in by `signInWith(mollie, 'key')` in `entries`.
+
+The person enters a key, sent on every call as a Bearer token in `authorization`: nothing to refresh or revoke.
 
 | Field | Title | Entered by | Default | Choices | Help |
 |---|---|---|---|---|---|
-| `accessToken` | Advanced access token | the person, secret |  |  | For your own Mollie organization: an advanced access token (access_…) made under Developers > API access tokens in the Web app (only an Admin can make one), with the permissions organizations.read, which sign-in reads, and customers.read, customers.write, payments.read, subscriptions.read, sales-invoices.read and sales-invoices.write. An app that talks to the Mollie API on behalf of other users connects with the OAuth 2 sign-in. |
-
-```ts
-import { mollie } from '0-integrations/catalogue/mollie';
-import { signInWith } from '0-integrations/catalogue';
-
-// In integrations({ ... }):
-entries: [signInWith(mollie, 'key')],
-
-// The person's form posts { secret: { accessToken } } to https://app.example.com/api/integrations/connect/mollie.
-const api = await app.open(mollie, connectionId, owner);
-const answer = await api?.customers.list();
-```
+| `accessToken` | Advanced access token | the person, secret |  |  | For your own Mollie organization: an advanced access token (access\_…) made under Developers \> API access tokens in the Web app (only an Admin can make one), with the permissions organizations.read, which sign-in reads, and customers.read, customers.write, payments.read, subscriptions.read, sales-invoices.read and sales-invoices.write. An app that talks to the Mollie API on behalf of other users connects with the OAuth 2 sign-in. |
 
 ## Operations
 
 A key ending in `?` may be missing or null.
 
-### `customers.list`
+### `api.customers.list(…)`
 
-`GET /customers` · [docs](https://docs.mollie.com/reference/list-customers)
+`GET /customers` · [docs](<https://docs.mollie.com/reference/list-customers>)
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
 | `limit` | query | an integer | no | 50 by default, at most 250. |
 | `testmode` | query | a boolean | no | true reads test mode. |
 
-Returns an object with `_embedded` (an object with `customers` (a list, each an object with `id` (a string), `name?` (a string), `email?` (a string), `mode?` (a string), `createdAt?` (a string))).
+Yields each record: an object with `id` (a string), `name?` (a string), `email?` (a string), `mode?` (a string), `createdAt?` (a string).
 
-Paged (`nextUrl`): a walk reads the records at `_embedded.customers`.
+Paged (`nextUrl`), read with `for await`.
 
-### `customers.get`
+### `api.customers.get(…)`
 
-`GET /customers/{customerId}` · [docs](https://docs.mollie.com/reference/get-customer)
+`GET /customers/{customerId}` · [docs](<https://docs.mollie.com/reference/get-customer>)
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
 | `customerId` | path | a string | yes |  |
 | `testmode` | query | a boolean | no | true reads test mode. |
 
-Returns an object with `id` (a string), `name?` (a string), `email?` (a string), `mode?` (a string), `createdAt?` (a string), or null when it is not found.
+Returns an object with `id` (a string), `name?` (a string), `email?` (a string), `mode?` (a string), `createdAt?` (a string), or `null` when it is not found.
 
-### `customers.create`
+### `api.customers.create(…)`
 
-`POST /customers` · [docs](https://docs.mollie.com/reference/create-customer)
+`POST /customers` · [docs](<https://docs.mollie.com/reference/create-customer>)
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
@@ -92,33 +73,33 @@ Returns an object with `id` (a string), `name?` (a string), `email?` (a string),
 
 Returns an object with `id` (a string), `name?` (a string), `email?` (a string), `mode?` (a string), `createdAt?` (a string).
 
-### `salesInvoices.list`
+### `api.salesInvoices.list(…)`
 
-`GET /sales-invoices` · [docs](https://docs.mollie.com/reference/list-sales-invoices)
+`GET /sales-invoices` · [docs](<https://docs.mollie.com/reference/list-sales-invoices>)
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
 | `limit` | query | an integer | no | 50 by default, at most 250. |
 | `testmode` | query | a boolean | no | true reads test mode. |
 
-Returns an object with `_embedded` (an object with `invoices` (a list, each an object with `id` (a string), `invoiceNumber?` (a string), `status?` (a string), `recipientIdentifier?` (a string), `totalAmount?` (an object with `currency?` (a string), `value?` (a string)), `profileId?` (a string), `createdAt?` (a string), `issuedAt?` (a string))).
+Yields each record: an object with `id` (a string), `invoiceNumber?` (a string), `status?` (a string), `recipientIdentifier?` (a string), `totalAmount?` (an object with `currency?` (a string), `value?` (a string)), `profileId?` (a string), `createdAt?` (a string), `issuedAt?` (a string).
 
-Paged (`nextUrl`): a walk reads the records at `_embedded.invoices`.
+Paged (`nextUrl`), read with `for await`.
 
-### `salesInvoices.get`
+### `api.salesInvoices.get(…)`
 
-`GET /sales-invoices/{salesInvoiceId}` · [docs](https://docs.mollie.com/reference/get-sales-invoice)
+`GET /sales-invoices/{salesInvoiceId}` · [docs](<https://docs.mollie.com/reference/get-sales-invoice>)
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
 | `salesInvoiceId` | path | a string | yes |  |
 | `testmode` | query | a boolean | no | true reads test mode. |
 
-Returns an object with `id` (a string), `invoiceNumber?` (a string), `status?` (a string), `recipientIdentifier?` (a string), `totalAmount?` (an object with `currency?` (a string), `value?` (a string)), `profileId?` (a string), `createdAt?` (a string), `issuedAt?` (a string), or null when it is not found.
+Returns an object with `id` (a string), `invoiceNumber?` (a string), `status?` (a string), `recipientIdentifier?` (a string), `totalAmount?` (an object with `currency?` (a string), `value?` (a string)), `profileId?` (a string), `createdAt?` (a string), `issuedAt?` (a string), or `null` when it is not found.
 
-### `salesInvoices.create`
+### `api.salesInvoices.create(…)`
 
-`POST /sales-invoices` · [docs](https://docs.mollie.com/reference/create-sales-invoice)
+`POST /sales-invoices` · [docs](<https://docs.mollie.com/reference/create-sales-invoice>)
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
@@ -129,39 +110,39 @@ Returns an object with `id` (a string), `invoiceNumber?` (a string), `status?` (
 | `paymentTerm` | body | a string, one of `7 days`, `14 days`, `30 days`, `45 days`, `60 days`, `90 days`, `120 days` | no |  |
 | `vatMode` | body | a string, one of `exclusive`, `inclusive` | no |  |
 | `memo` | body | a string | no | Shown on the invoice PDF. |
-| `profileId` | body | a string | yes | The profile (pfl_…) it belongs to. |
+| `profileId` | body | a string | yes | The profile (pfl\_…) it belongs to. |
 | `testmode` | body | a boolean | no | true creates it in test mode. |
 
 Returns an object with `id` (a string), `invoiceNumber?` (a string), `status?` (a string), `recipientIdentifier?` (a string), `totalAmount?` (an object with `currency?` (a string), `value?` (a string)), `profileId?` (a string), `createdAt?` (a string), `issuedAt?` (a string).
 
-### `payments.list`
+### `api.payments.list(…)`
 
-`GET /payments` · [docs](https://docs.mollie.com/reference/list-payments)
+`GET /payments` · [docs](<https://docs.mollie.com/reference/list-payments>)
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
 | `limit` | query | an integer | no | 50 by default, at most 250. |
-| `profileId` | query | a string | yes | The profile (pfl_…) it belongs to. |
+| `profileId` | query | a string | yes | The profile (pfl\_…) it belongs to. |
 | `testmode` | query | a boolean | no | true reads test mode. |
 
-Returns an object with `_embedded` (an object with `payments` (a list, each an object with `id` (a string), `status?` (a string), `description?` (a string), `amount?` (an object with `currency?` (a string), `value?` (a string)), `customerId?` (a string), `subscriptionId?` (a string), `profileId?` (a string), `createdAt?` (a string))).
+Yields each record: an object with `id` (a string), `status?` (a string), `description?` (a string), `amount?` (an object with `currency?` (a string), `value?` (a string)), `customerId?` (a string), `subscriptionId?` (a string), `profileId?` (a string), `createdAt?` (a string).
 
-Paged (`nextUrl`): a walk reads the records at `_embedded.payments`.
+Paged (`nextUrl`), read with `for await`.
 
-### `payments.get`
+### `api.payments.get(…)`
 
-`GET /payments/{paymentId}` · [docs](https://docs.mollie.com/reference/get-payment)
+`GET /payments/{paymentId}` · [docs](<https://docs.mollie.com/reference/get-payment>)
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
 | `paymentId` | path | a string | yes |  |
 | `testmode` | query | a boolean | no | true reads test mode. |
 
-Returns an object with `id` (a string), `status?` (a string), `description?` (a string), `amount?` (an object with `currency?` (a string), `value?` (a string)), `customerId?` (a string), `subscriptionId?` (a string), `profileId?` (a string), `createdAt?` (a string), or null when it is not found.
+Returns an object with `id` (a string), `status?` (a string), `description?` (a string), `amount?` (an object with `currency?` (a string), `value?` (a string)), `customerId?` (a string), `subscriptionId?` (a string), `profileId?` (a string), `createdAt?` (a string), or `null` when it is not found.
 
-### `subscriptions.list`
+### `api.subscriptions.list(…)`
 
-`GET /subscriptions` · [docs](https://docs.mollie.com/reference/list-all-subscriptions)
+`GET /subscriptions` · [docs](<https://docs.mollie.com/reference/list-all-subscriptions>)
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
@@ -169,13 +150,13 @@ Returns an object with `id` (a string), `status?` (a string), `description?` (a 
 | `profileId` | query | a string | no | With OAuth, one profile; left out, every profile. |
 | `testmode` | query | a boolean | no | true reads test mode. |
 
-Returns an object with `_embedded` (an object with `subscriptions` (a list, each an object with `id` (a string), `status` (a string), `amount` (an object with `currency?` (a string), `value?` (a string)), `interval` (a string), `startDate` (a string), `nextPaymentDate?` (a string), `customerId` (a string), `createdAt` (a string))).
+Yields each record: an object with `id` (a string), `status` (a string), `amount` (an object with `currency?` (a string), `value?` (a string)), `interval` (a string), `startDate` (a string), `nextPaymentDate?` (a string), `customerId` (a string), `createdAt` (a string).
 
-Paged (`nextUrl`): a walk reads the records at `_embedded.subscriptions`.
+Paged (`nextUrl`), read with `for await`.
 
-### `subscriptions.get`
+### `api.subscriptions.get(…)`
 
-`GET /customers/{customerId}/subscriptions/{subscriptionId}` · [docs](https://docs.mollie.com/reference/get-subscription)
+`GET /customers/{customerId}/subscriptions/{subscriptionId}` · [docs](<https://docs.mollie.com/reference/get-subscription>)
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
@@ -183,4 +164,4 @@ Paged (`nextUrl`): a walk reads the records at `_embedded.subscriptions`.
 | `subscriptionId` | path | a string | yes |  |
 | `testmode` | query | a boolean | no | true reads test mode. |
 
-Returns an object with `id` (a string), `status` (a string), `amount` (an object with `currency?` (a string), `value?` (a string)), `interval` (a string), `startDate` (a string), `nextPaymentDate?` (a string), `customerId` (a string), `createdAt` (a string), or null when it is not found.
+Returns an object with `id` (a string), `status` (a string), `amount` (an object with `currency?` (a string), `value?` (a string)), `interval` (a string), `startDate` (a string), `nextPaymentDate?` (a string), `customerId` (a string), `createdAt` (a string), or `null` when it is not found.

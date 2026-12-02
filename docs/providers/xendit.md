@@ -2,40 +2,31 @@
 
 Generated from [`src/catalogue/xendit.ts`](../../src/catalogue/xendit.ts) by `pnpm providers`: do not edit. Every provider: [providers](../providers.md).
 
+- Docs: <https://docs.xendit.co/apidocs/quick-setup>
 - Id: `xendit`, imported from `0-integrations/catalogue/xendit`
 - Categories: finance
 - Tier: declared, the entry passes the schema and the lints ([tiers](../../ROADMAP.md#tiers))
-- Docs: https://docs.xendit.co/apidocs/quick-setup
 - Base URL: `https://api.xendit.co`
+- Connect: [the handler](../modules/handler.md#the-config): `entries` takes it; `webhooks` its `secrets` and `onDelivery`.
+- Call: [the client](../modules/client.md#operations): each operation below is a method of the client, `api`; a paged one is read with `for await`.
 
 ## Sign-in
 
 ### Key
 
-The person enters a key, sent on every call as entered: nothing to refresh or revoke.
+The person enters a key, sent on every call by HTTP Basic, user `{secretKey}` and password ``: nothing to refresh or revoke.
 
 | Field | Title | Entered by | Default | Choices | Help |
 |---|---|---|---|---|---|
 | `secretKey` | Secret API key | the person, secret |  |  | A secret key from Settings, then API Keys, in test or live mode, with the Transaction Read permission, which sign-in reads, and Write where your calls create or update customers. |
 
-```ts
-import { xendit } from '0-integrations/catalogue/xendit';
-
-// In integrations({ ... }):
-entries: [xendit],
-
-// The person's form posts { secret: { secretKey } } to https://app.example.com/api/integrations/connect/xendit.
-const api = await app.open(xendit, connectionId, owner);
-const answer = await api?.customers.search({ reference_id: … });
-```
-
 ## Operations
 
 A key ending in `?` may be missing or null.
 
-### `customers.search`
+### `api.customers.search(…)`
 
-`GET /customers` · [docs](https://docs.xendit.co/apidocs/get-customers-list)
+`GET /customers` · [docs](<https://docs.xendit.co/apidocs/get-customers-list>)
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
@@ -43,9 +34,9 @@ A key ending in `?` may be missing or null.
 
 Returns an object with `data` (a list, each an object with `id` (a string), `reference_id?` (a string), `type?` (a string), `email?` (a string), `individual_detail?` (an object with `given_names?` (a string), `surname?` (a string)), `business_detail?` (an object with `business_name?` (a string)), `created?` (a string), `updated?` (a string)).
 
-### `customers.get`
+### `api.customers.get(…)`
 
-`GET /customers/{customer_id}` · [docs](https://docs.xendit.co/apidocs/get-customer-id)
+`GET /customers/{customer_id}` · [docs](<https://docs.xendit.co/apidocs/get-customer-id>)
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
@@ -53,9 +44,9 @@ Returns an object with `data` (a list, each an object with `id` (a string), `ref
 
 Returns an object with `id` (a string), `reference_id?` (a string), `type?` (a string), `email?` (a string), `individual_detail?` (an object with `given_names?` (a string), `surname?` (a string)), `business_detail?` (an object with `business_name?` (a string)), `created?` (a string), `updated?` (a string).
 
-### `customers.create`
+### `api.customers.create(…)`
 
-`POST /customers` · [docs](https://docs.xendit.co/apidocs/create-customer-request)
+`POST /customers` · [docs](<https://docs.xendit.co/apidocs/create-customer-request>)
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
@@ -70,9 +61,9 @@ Returns an object with `id` (a string), `reference_id?` (a string), `type?` (a s
 
 Returns an object with `id` (a string), `reference_id?` (a string), `type?` (a string), `email?` (a string), `individual_detail?` (an object with `given_names?` (a string), `surname?` (a string)), `business_detail?` (an object with `business_name?` (a string)), `created?` (a string), `updated?` (a string).
 
-### `customers.update`
+### `api.customers.update(…)`
 
-`PATCH /customers/{customer_id}` · [docs](https://docs.xendit.co/apidocs/update-customer)
+`PATCH /customers/{customer_id}` · [docs](<https://docs.xendit.co/apidocs/update-customer>)
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
@@ -86,9 +77,9 @@ Returns an object with `id` (a string), `reference_id?` (a string), `type?` (a s
 
 Returns an object with `id` (a string), `reference_id?` (a string), `type?` (a string), `email?` (a string), `individual_detail?` (an object with `given_names?` (a string), `surname?` (a string)), `business_detail?` (an object with `business_name?` (a string)), `created?` (a string), `updated?` (a string).
 
-### `transactions.list`
+### `api.transactions.list(…)`
 
-`GET /transactions` · [docs](https://docs.xendit.co/apidocs/list-transactions)
+`GET /transactions` · [docs](<https://docs.xendit.co/apidocs/list-transactions>)
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
@@ -100,13 +91,13 @@ Returns an object with `id` (a string), `reference_id?` (a string), `type?` (a s
 | `created[lte]` | query | a string | no |  |
 | `limit` | query | a number | no | 10 by default. |
 
-Returns an object with `data` (a list, each an object with `id` (a string), `type?` (a string), `status?` (a string), `reference_id?` (a string), `currency?` (a string), `amount?` (a number), `created?` (a string), `updated?` (a string)).
+Yields each record: an object with `id` (a string), `type?` (a string), `status?` (a string), `reference_id?` (a string), `currency?` (a string), `amount?` (a number), `created?` (a string), `updated?` (a string).
 
-Paged (`last`): a walk reads the records at `data`.
+Paged (`last`), read with `for await`.
 
-### `transactions.get`
+### `api.transactions.get(…)`
 
-`GET /transactions/{transaction_id}` · [docs](https://docs.xendit.co/apidocs/get-transaction)
+`GET /transactions/{transaction_id}` · [docs](<https://docs.xendit.co/apidocs/get-transaction>)
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
@@ -118,4 +109,4 @@ Returns an object with `id` (a string), `type?` (a string), `status?` (a string)
 
 The `x-callback-token` header is the secret itself.
 
-The handler checks deliveries at `https://app.example.com/api/integrations/webhooks/xendit` once `webhooks: { secrets: { xendit: secret } }` holds the secret.
+The handler checks deliveries at its `baseUrl` followed by `/webhooks/xendit`.

@@ -2,47 +2,38 @@
 
 Generated from [`src/catalogue/clockify.ts`](../../src/catalogue/clockify.ts) by `pnpm providers`: do not edit. Every provider: [providers](../providers.md).
 
+- Docs: <https://docs.clockify.me/#section/Authentication>
 - Id: `clockify`, imported from `0-integrations/catalogue/clockify`
 - Categories: hr
 - Tier: declared, the entry passes the schema and the lints ([tiers](../../ROADMAP.md#tiers))
-- Docs: https://docs.clockify.me/#section/Authentication
 - Base URL: `https://{apiHost}/api/v1`
+- Connect: [the handler](../modules/handler.md#the-config): `entries` takes it.
+- Call: [the client](../modules/client.md#operations): each operation below is a method of the client, `api`; a paged one is read with `for await`.
 
 ## Sign-in
 
 ### Key
 
-The person enters a key, sent on every call as entered: nothing to refresh or revoke.
+The person enters a key, sent on every call in the `x-api-key` header: nothing to refresh or revoke.
 
 | Field | Title | Entered by | Default | Choices | Help |
 |---|---|---|---|---|---|
 | `apiHost` | Region | the person | `api.clockify.me` | `api.clockify.me`, `euc1.clockify.me`, `use2.clockify.me`, `euw2.clockify.me`, `apse2.clockify.me` | Where the workspace's data is: the global host, or the EU (Germany), USA, UK or AU regional host. |
 | `apiKey` | API key | the person, secret |  |  | A key from Manage API keys in the Advanced tab of your Profile settings; a workspace on a subdomain needs a key generated for that workspace. It acts as you, with your role in each workspace. A Free workspace is limited to 30 requests an hour. |
 
-```ts
-import { clockify } from '0-integrations/catalogue/clockify';
-
-// In integrations({ ... }):
-entries: [clockify],
-
-// The person's form posts { secret: { apiKey }, values: { apiHost } } to https://app.example.com/api/integrations/connect/clockify.
-const api = await app.open(clockify, connectionId, owner);
-const answer = await api?.workspaces.list();
-```
-
 ## Operations
 
 A key ending in `?` may be missing or null.
 
-### `workspaces.list`
+### `api.workspaces.list(…)`
 
-`GET /workspaces` · [docs](https://docs.clockify.me/#tag/Workspace/operation/getWorkspacesOfUser)
+`GET /workspaces` · [docs](<https://docs.clockify.me/#tag/Workspace/operation/getWorkspacesOfUser>)
 
 Returns a list, each an object with `id` (a string), `name?` (a string).
 
-### `users.list`
+### `api.users.list(…)`
 
-`GET /workspaces/{workspaceId}/users` · [docs](https://docs.clockify.me/#tag/User/operation/getUsersOfWorkspace)
+`GET /workspaces/{workspaceId}/users` · [docs](<https://docs.clockify.me/#tag/User/operation/getUsersOfWorkspace>)
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
@@ -53,13 +44,13 @@ Returns a list, each an object with `id` (a string), `name?` (a string).
 | `status` | query | a string, one of `PENDING`, `ACTIVE`, `DECLINED`, `INACTIVE`, `ALL` | no |  |
 | `page-size` | query | an integer | no | Page size; 50 by default. |
 
-Returns a list, each an object with `id` (a string), `name?` (a string), `email?` (a string), `status?` (a string), `activeWorkspace?` (a string), `defaultWorkspace?` (a string).
+Yields each record: an object with `id` (a string), `name?` (a string), `email?` (a string), `status?` (a string), `activeWorkspace?` (a string), `defaultWorkspace?` (a string).
 
-Paged (`page`): a walk reads each answer.
+Paged (`page`), read with `for await`.
 
-### `projects.list`
+### `api.projects.list(…)`
 
-`GET /workspaces/{workspaceId}/projects` · [docs](https://docs.clockify.me/#tag/Project/operation/getProjects)
+`GET /workspaces/{workspaceId}/projects` · [docs](<https://docs.clockify.me/#tag/Project/operation/getProjects>)
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
@@ -68,13 +59,13 @@ Paged (`page`): a walk reads each answer.
 | `archived` | query | a boolean | no | true lists archived projects only; left out, both. |
 | `page-size` | query | an integer | no | Page size; 50 by default. |
 
-Returns a list, each an object with `id` (a string), `name?` (a string), `archived?` (a boolean), `billable?` (a boolean), `public?` (a boolean), `workspaceId?` (a string).
+Yields each record: an object with `id` (a string), `name?` (a string), `archived?` (a boolean), `billable?` (a boolean), `public?` (a boolean), `workspaceId?` (a string).
 
-Paged (`page`): a walk reads each answer.
+Paged (`page`), read with `for await`.
 
-### `clients.list`
+### `api.clients.list(…)`
 
-`GET /workspaces/{workspaceId}/clients` · [docs](https://docs.clockify.me/#tag/Client/operation/getClients)
+`GET /workspaces/{workspaceId}/clients` · [docs](<https://docs.clockify.me/#tag/Client/operation/getClients>)
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
@@ -83,13 +74,13 @@ Paged (`page`): a walk reads each answer.
 | `archived` | query | a string | no | Whether to include archived clients. |
 | `page-size` | query | an integer | no | Page size; 50 by default. |
 
-Returns a list, each an object with `id` (a string), `name?` (a string), `archived?` (a boolean), `workspaceId?` (a string).
+Yields each record: an object with `id` (a string), `name?` (a string), `archived?` (a boolean), `workspaceId?` (a string).
 
-Paged (`page`): a walk reads each answer.
+Paged (`page`), read with `for await`.
 
-### `timeEntries.list`
+### `api.timeEntries.list(…)`
 
-`GET /workspaces/{workspaceId}/user/{userId}/time-entries` · [docs](https://docs.clockify.me/#tag/Time-entry/operation/getTimeEntries)
+`GET /workspaces/{workspaceId}/user/{userId}/time-entries` · [docs](<https://docs.clockify.me/#tag/Time-entry/operation/getTimeEntries>)
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
@@ -101,13 +92,13 @@ Paged (`page`): a walk reads each answer.
 | `description` | query | a string | no | A term searched in the descriptions. |
 | `page-size` | query | an integer | no | Page size; 50 by default. |
 
-Returns a list, each an object with `id` (a string), `description?` (a string), `projectId?` (a string), `taskId?` (a string), `userId?` (a string), `billable?` (a boolean), `type?` (a string), `timeInterval?` (an object with `start?` (a string), `end?` (a string), `duration?` (a string)).
+Yields each record: an object with `id` (a string), `description?` (a string), `projectId?` (a string), `taskId?` (a string), `userId?` (a string), `billable?` (a boolean), `type?` (a string), `timeInterval?` (an object with `start?` (a string), `end?` (a string), `duration?` (a string)).
 
-Paged (`page`): a walk reads each answer.
+Paged (`page`), read with `for await`.
 
-### `timeEntries.get`
+### `api.timeEntries.get(…)`
 
-`GET /workspaces/{workspaceId}/time-entries/{id}` · [docs](https://docs.clockify.me/#tag/Time-entry/operation/getTimeEntry)
+`GET /workspaces/{workspaceId}/time-entries/{id}` · [docs](<https://docs.clockify.me/#tag/Time-entry/operation/getTimeEntry>)
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
@@ -116,9 +107,9 @@ Paged (`page`): a walk reads each answer.
 
 Returns an object with `id` (a string), `description?` (a string), `projectId?` (a string), `taskId?` (a string), `userId?` (a string), `billable?` (a boolean), `type?` (a string), `timeInterval?` (an object with `start?` (a string), `end?` (a string), `duration?` (a string)).
 
-### `timeEntries.create`
+### `api.timeEntries.create(…)`
 
-`POST /workspaces/{workspaceId}/time-entries` · [docs](https://docs.clockify.me/#tag/Time-entry/operation/createTimeEntry)
+`POST /workspaces/{workspaceId}/time-entries` · [docs](<https://docs.clockify.me/#tag/Time-entry/operation/createTimeEntry>)
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
@@ -134,9 +125,9 @@ Returns an object with `id` (a string), `description?` (a string), `projectId?` 
 
 Returns an object with `id` (a string), `description?` (a string), `projectId?` (a string), `taskId?` (a string), `userId?` (a string), `billable?` (a boolean), `type?` (a string), `timeInterval?` (an object with `start?` (a string), `end?` (a string), `duration?` (a string)).
 
-### `timeOffRequests.list`
+### `api.timeOffRequests.list(…)`
 
-`POST /workspaces/{workspaceId}/time-off/requests` · [docs](https://docs.clockify.me/#tag/Time-Off/operation/getTimeOffRequest)
+`POST /workspaces/{workspaceId}/time-off/requests` · [docs](<https://docs.clockify.me/#tag/Time-Off/operation/getTimeOffRequest>)
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
@@ -147,13 +138,13 @@ Returns an object with `id` (a string), `description?` (a string), `projectId?` 
 | `users` | body | a list, each a string | no | User ids; none lists every user's requests. |
 | `pageSize` | body | an integer | no | Page size; 50 by default. |
 
-Returns an object with `count?` (an integer), `requests` (a list, each an object with `id` (a string), `userId?` (a string), `policyId?` (a string), `status?` (an object with `statusType?` (a string)), `timeOffPeriod?` (an object with `period?` (an object with `start?` (a string), `end?` (a string))), `timeUnit?` (a string), `createdAt?` (a string)).
+Yields each record: an object with `id` (a string), `userId?` (a string), `policyId?` (a string), `status?` (an object with `statusType?` (a string)), `timeOffPeriod?` (an object with `period?` (an object with `start?` (a string), `end?` (a string))), `timeUnit?` (a string), `createdAt?` (a string).
 
-Paged (`page`): a walk reads the records at `requests`.
+Paged (`page`), read with `for await`.
 
-### `timeOffPolicies.list`
+### `api.timeOffPolicies.list(…)`
 
-`GET /workspaces/{workspaceId}/time-off/policies` · [docs](https://docs.clockify.me/#tag/Policy/operation/findPoliciesForWorkspace)
+`GET /workspaces/{workspaceId}/time-off/policies` · [docs](<https://docs.clockify.me/#tag/Policy/operation/findPoliciesForWorkspace>)
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
@@ -162,13 +153,13 @@ Paged (`page`): a walk reads the records at `requests`.
 | `status` | query | a string, one of `ACTIVE`, `ARCHIVED`, `ALL` | no |  |
 | `page-size` | query | an integer | no | Page size; 50 by default. |
 
-Returns a list, each an object with `id` (a string), `name?` (a string), `archived?` (a boolean), `timeUnit?` (a string), `approve?` (an object with `requiresApproval?` (a boolean)).
+Yields each record: an object with `id` (a string), `name?` (a string), `archived?` (a boolean), `timeUnit?` (a string), `approve?` (an object with `requiresApproval?` (a boolean)).
 
-Paged (`page`): a walk reads each answer.
+Paged (`page`), read with `for await`.
 
-### `assignments.list`
+### `api.assignments.list(…)`
 
-`GET /workspaces/{workspaceId}/scheduling/assignments/all` · [docs](https://docs.clockify.me/#tag/Scheduling/operation/getAllAssignments)
+`GET /workspaces/{workspaceId}/scheduling/assignments/all` · [docs](<https://docs.clockify.me/#tag/Scheduling/operation/getAllAssignments>)
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
@@ -177,6 +168,6 @@ Paged (`page`): a walk reads each answer.
 | `end` | query | a string | yes | yyyy-MM-ddThh:mm:ssZ. |
 | `page-size` | query | an integer | no | Page size; 50 by default. |
 
-Returns a list, each an object with `id` (a string), `userId?` (a string), `projectId?` (a string), `period?` (an object with `start?` (a string), `end?` (a string)), `startTime?` (a string), `hoursPerDay?` (a number), `billable?` (a boolean).
+Yields each record: an object with `id` (a string), `userId?` (a string), `projectId?` (a string), `period?` (an object with `start?` (a string), `end?` (a string)), `startTime?` (a string), `hoursPerDay?` (a number), `billable?` (a boolean).
 
-Paged (`page`): a walk reads each answer.
+Paged (`page`), read with `for await`.

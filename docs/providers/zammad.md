@@ -2,53 +2,44 @@
 
 Generated from [`src/catalogue/zammad.ts`](../../src/catalogue/zammad.ts) by `pnpm providers`: do not edit. Every provider: [providers](../providers.md).
 
+- Docs: <https://docs.zammad.org/en/latest/api/intro.html>
 - Id: `zammad`, imported from `0-integrations/catalogue/zammad`
 - Categories: support
 - Tier: declared, the entry passes the schema and the lints ([tiers](../../ROADMAP.md#tiers))
-- Docs: https://docs.zammad.org/en/latest/api/intro.html
 - Base URL: `https://{host}/api/v1`
+- Connect: [the handler](../modules/handler.md#the-config): `entries` takes it; `webhooks` its `secrets` and `onDelivery`.
+- Call: [the client](../modules/client.md#operations): each operation below is a method of the client, `api`; a paged one is read with `for await`.
 
 ## Sign-in
 
 ### Key
 
-The person enters a key, sent on every call as entered: nothing to refresh or revoke.
+The person enters a key, sent on every call in the `authorization` header as `Token token={token}`: nothing to refresh or revoke.
 
 | Field | Title | Entered by | Default | Choices | Help |
 |---|---|---|---|---|---|
 | `host` | Zammad host | the person |  |  | The host name of your Zammad, without https://, with its port if it is not 443 (zammad.example.com:8443). A Zammad on plain HTTP (the zammad.conf a package installs, for local testing only), or with a certificate that is not publicly trusted, cannot connect. |
 | `accessToken` | Personal access token | the person, secret |  |  | Create it in your profile (Avatar, Profile, Token Access) with the ticket.agent permission. An admin can switch token access off. |
 
-```ts
-import { zammad } from '0-integrations/catalogue/zammad';
-
-// In integrations({ ... }):
-entries: [zammad],
-
-// The person's form posts { secret: { accessToken }, values: { host } } to https://app.example.com/api/integrations/connect/zammad.
-const api = await app.open(zammad, connectionId, owner);
-const answer = await api?.tickets.list({ per_page: … });
-```
-
 ## Operations
 
 A key ending in `?` may be missing or null.
 
-### `tickets.list`
+### `api.tickets.list(…)`
 
-`GET /tickets` · [docs](https://docs.zammad.org/en/latest/api/ticket/index.html)
+`GET /tickets` · [docs](<https://docs.zammad.org/en/latest/api/ticket/index.html>)
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
 | `per_page` | query | an integer | yes | Objects per page; paging needs it, and Zammad caps it at a limit of its own. |
 
-Returns a list, each an object with `id` (an integer), `number?` (a string), `title?` (a string), `state_id?` (an integer), `group_id?` (an integer), `customer_id?` (an integer), `created_at?` (a string), `updated_at?` (a string).
+Yields each record: an object with `id` (an integer), `number?` (a string), `title?` (a string), `state_id?` (an integer), `group_id?` (an integer), `customer_id?` (an integer), `created_at?` (a string), `updated_at?` (a string).
 
-Paged (`page`): a walk reads each answer.
+Paged (`page`), read with `for await`.
 
-### `tickets.search`
+### `api.tickets.search(…)`
 
-`GET /tickets/search` · [docs](https://docs.zammad.org/en/latest/api/intro.html)
+`GET /tickets/search` · [docs](<https://docs.zammad.org/en/latest/api/intro.html>)
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
@@ -57,13 +48,13 @@ Paged (`page`): a walk reads each answer.
 | `order_by` | query | a string, one of `asc`, `desc` | no |  |
 | `per_page` | query | an integer | yes | Objects per page; paging needs it, and Zammad caps it at a limit of its own. |
 
-Returns a list, each an object with `id` (an integer), `number?` (a string), `title?` (a string), `state_id?` (an integer), `group_id?` (an integer), `customer_id?` (an integer), `created_at?` (a string), `updated_at?` (a string).
+Yields each record: an object with `id` (an integer), `number?` (a string), `title?` (a string), `state_id?` (an integer), `group_id?` (an integer), `customer_id?` (an integer), `created_at?` (a string), `updated_at?` (a string).
 
-Paged (`page`): a walk reads each answer.
+Paged (`page`), read with `for await`.
 
-### `tickets.get`
+### `api.tickets.get(…)`
 
-`GET /tickets/{id}` · [docs](https://docs.zammad.org/en/latest/api/ticket/index.html)
+`GET /tickets/{id}` · [docs](<https://docs.zammad.org/en/latest/api/ticket/index.html>)
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
@@ -71,9 +62,9 @@ Paged (`page`): a walk reads each answer.
 
 Returns an object with `id` (an integer), `number?` (a string), `title?` (a string), `state_id?` (an integer), `group_id?` (an integer), `customer_id?` (an integer), `created_at?` (a string), `updated_at?` (a string).
 
-### `tickets.create`
+### `api.tickets.create(…)`
 
-`POST /tickets` · [docs](https://docs.zammad.org/en/latest/api/ticket/index.html)
+`POST /tickets` · [docs](<https://docs.zammad.org/en/latest/api/ticket/index.html>)
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
@@ -87,9 +78,9 @@ Returns an object with `id` (an integer), `number?` (a string), `title?` (a stri
 
 Returns an object with `id` (an integer), `number?` (a string), `title?` (a string), `state_id?` (an integer), `group_id?` (an integer), `customer_id?` (an integer), `created_at?` (a string), `updated_at?` (a string).
 
-### `tickets.update`
+### `api.tickets.update(…)`
 
-`PUT /tickets/{id}` · [docs](https://docs.zammad.org/en/latest/api/ticket/index.html)
+`PUT /tickets/{id}` · [docs](<https://docs.zammad.org/en/latest/api/ticket/index.html>)
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
@@ -103,9 +94,9 @@ Returns an object with `id` (an integer), `number?` (a string), `title?` (a stri
 
 Returns an object with `id` (an integer), `number?` (a string), `title?` (a string), `state_id?` (an integer), `group_id?` (an integer), `customer_id?` (an integer), `created_at?` (a string), `updated_at?` (a string).
 
-### `articles.list`
+### `api.articles.list(…)`
 
-`GET /ticket_articles/by_ticket/{ticket_id}` · [docs](https://docs.zammad.org/en/latest/api/ticket/articles.html)
+`GET /ticket_articles/by_ticket/{ticket_id}` · [docs](<https://docs.zammad.org/en/latest/api/ticket/articles.html>)
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
@@ -113,9 +104,9 @@ Returns an object with `id` (an integer), `number?` (a string), `title?` (a stri
 
 Returns a list, each an object with `id` (an integer), `ticket_id?` (an integer), `type?` (a string), `sender?` (a string), `from?` (a string), `internal?` (a boolean), `body?` (any JSON value), `created_at?` (a string).
 
-### `articles.create`
+### `api.articles.create(…)`
 
-`POST /ticket_articles` · [docs](https://docs.zammad.org/en/latest/api/ticket/articles.html)
+`POST /ticket_articles` · [docs](<https://docs.zammad.org/en/latest/api/ticket/articles.html>)
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
@@ -124,25 +115,25 @@ Returns a list, each an object with `id` (an integer), `ticket_id?` (an integer)
 | `subject` | body | a string | no |  |
 | `body` | body | a string | no |  |
 | `content_type` | body | a string, one of `text/html`, `text/plain` | no |  |
-| `type` | body | a string | no | email: sent to `to`, or recorded as incoming, depending on the sender; note: an internal note; phone, web and more. |
+| `type` | body | a string | no | email: sent to \`to\`, or recorded as incoming, depending on the sender; note: an internal note; phone, web and more. |
 | `internal` | body | a boolean | no | true keeps the article to agents; an outgoing email article is still sent. |
 
 Returns an object with `id` (an integer), `ticket_id?` (an integer), `type?` (a string), `sender?` (a string), `from?` (a string), `internal?` (a boolean), `body?` (any JSON value), `created_at?` (a string).
 
-### `users.list`
+### `api.users.list(…)`
 
-`GET /users` · [docs](https://docs.zammad.org/en/latest/api/user.html)
+`GET /users` · [docs](<https://docs.zammad.org/en/latest/api/user.html>)
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
 | `per_page` | query | an integer | yes | Objects per page; paging needs it, and Zammad caps it at a limit of its own. |
 
-Returns a list, each an object with `id` (an integer), `login?` (a string), `firstname?` (a string), `lastname?` (a string), `email?` (a string), `organization_id?` (an integer), `created_at?` (a string), `updated_at?` (a string).
+Yields each record: an object with `id` (an integer), `login?` (a string), `firstname?` (a string), `lastname?` (a string), `email?` (a string), `organization_id?` (an integer), `created_at?` (a string), `updated_at?` (a string).
 
-Paged (`page`): a walk reads each answer.
+Paged (`page`), read with `for await`.
 
 ## Webhook
 
 HMAC-SHA256 of the raw body, hex, in the `x-hub-signature-256` header after `sha256=`.
 
-The handler checks deliveries at `https://app.example.com/api/integrations/webhooks/zammad` once `webhooks: { secrets: { zammad: secret } }` holds the secret.
+The handler checks deliveries at its `baseUrl` followed by `/webhooks/zammad`.

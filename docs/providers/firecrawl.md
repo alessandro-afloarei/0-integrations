@@ -2,57 +2,34 @@
 
 Generated from [`src/catalogue/firecrawl.ts`](../../src/catalogue/firecrawl.ts) by `pnpm providers`: do not edit. Every provider: [providers](../providers.md).
 
+- Docs: <https://docs.firecrawl.dev/api-reference/v2-introduction>
 - Id: `firecrawl`, imported from `0-integrations/catalogue/firecrawl`
 - Categories: search
 - Tier: declared, the entry passes the schema and the lints ([tiers](../../ROADMAP.md#tiers))
-- Docs: https://docs.firecrawl.dev/api-reference/v2-introduction
 - Base URL: `https://api.firecrawl.dev`
+- Connect: [the handler](../modules/handler.md#the-config): `entries` takes it; `oauth.firecrawl` holds the app's OAuth client and the `values` it pins.
+- Call: [the client](../modules/client.md#operations): each operation below is a method of the client, `api`.
 
 ## Sign-in
 
 ### OAuth 2
 
-The person consents at `https://www.firecrawl.dev/api/oauth/authorize`; the code is exchanged at `https://www.firecrawl.dev/api/oauth/token`.
+The person consents at `https://www.firecrawl.dev/api/oauth/authorize`; the code is exchanged at `https://www.firecrawl.dev/api/oauth/token`; the access token is sent on every call as a Bearer token in `authorization`.
 
-| Field | Title | Entered by | Default | Choices | Help |
-|---|---|---|---|---|---|
-| `apiKey` | API key | the person, secret |  |  | For your own Firecrawl team, from the dashboard: Firecrawl asks an app where each person connects their own account to use OAuth. |
-
+- Redirect URI to register: the handler's `baseUrl` followed by `/callback/firecrawl`.
 - Scopes asked: `firecrawl:global`, `offline_access`.
 - Refresh: a grant with a refresh token is refreshed at `https://www.firecrawl.dev/api/oauth/token`.
-- Revoke: RFC 7009 at `https://www.firecrawl.dev/api/oauth/revoke`, the refresh token.
-
-```ts
-import { firecrawl } from '0-integrations/catalogue/firecrawl';
-
-// In integrations({ ... }):
-entries: [firecrawl],
-oauth: { firecrawl: { client: { clientId, clientSecret } } },
-
-// Redirect URI: https://app.example.com/api/integrations/callback/firecrawl; the person starts with a form posted to https://app.example.com/api/integrations/connect/firecrawl.
-const api = await app.open(firecrawl, connectionId, owner);
-// No operation declared: api?.json(path) calls the provider.
-```
+- Revoke: RFC 7009 at `https://www.firecrawl.dev/api/oauth/revoke`, sending the refresh token.
 
 ### Key
 
-The person enters a key, sent on every call as entered: nothing to refresh or revoke.
+Offered in place of the first sign-in by `signInWith(firecrawl, 'key')` in `entries`.
+
+The person enters a key, sent on every call as a Bearer token in `authorization`: nothing to refresh or revoke.
 
 | Field | Title | Entered by | Default | Choices | Help |
 |---|---|---|---|---|---|
 | `apiKey` | API key | the person, secret |  |  | For your own Firecrawl team, from the dashboard: Firecrawl asks an app where each person connects their own account to use OAuth. |
-
-```ts
-import { firecrawl } from '0-integrations/catalogue/firecrawl';
-import { signInWith } from '0-integrations/catalogue';
-
-// In integrations({ ... }):
-entries: [signInWith(firecrawl, 'key')],
-
-// The person's form posts { secret: { apiKey } } to https://app.example.com/api/integrations/connect/firecrawl.
-const api = await app.open(firecrawl, connectionId, owner);
-// No operation declared: api?.json(path) calls the provider.
-```
 
 ## Operations
 

@@ -2,17 +2,19 @@
 
 Generated from [`src/catalogue/cafe24.ts`](../../src/catalogue/cafe24.ts) by `pnpm providers`: do not edit. Every provider: [providers](../providers.md).
 
+- Docs: <https://apidocs.cafe24.com/en/docs/guide/oauth2-authentication>
 - Id: `cafe24`, imported from `0-integrations/catalogue/cafe24`
 - Categories: ecommerce
 - Tier: declared, the entry passes the schema and the lints ([tiers](../../ROADMAP.md#tiers))
-- Docs: https://apidocs.cafe24.com/en/docs/guide/oauth2-authentication
 - Base URL: `https://{mallId}.cafe24api.com/api/v2/admin`
+- Connect: [the handler](../modules/handler.md#the-config): `entries` takes it; `oauth.cafe24` holds the app's OAuth client and the `values` it pins.
+- Call: [the client](../modules/client.md#operations): each operation below is a method of the client, `api`; a paged one is read with `for await`.
 
 ## Sign-in
 
 ### OAuth 2
 
-The person consents at `https://{mallId}.cafe24api.com/api/v2/oauth/authorize`; the code is exchanged at `https://{mallId}.cafe24api.com/api/v2/oauth/token`.
+The person consents at `https://{mallId}.cafe24api.com/api/v2/oauth/authorize`; the code is exchanged at `https://{mallId}.cafe24api.com/api/v2/oauth/token`; the access token is sent on every call as a Bearer token in `authorization`.
 
 | Field | Title | Entered by | Default | Choices | Help |
 |---|---|---|---|---|---|
@@ -20,41 +22,30 @@ The person consents at `https://{mallId}.cafe24api.com/api/v2/oauth/authorize`; 
 
 Before consenting, the person reads: “Cafe24 reviews an app before more than five malls can install it. The grant reads the mall's store settings, its products, its orders, and its customers' personal information: names, emails, phones, addresses, birthdays, refund bank accounts and more.”
 
+- Redirect URI to register: the handler's `baseUrl` followed by `/callback/cafe24`.
 - Scopes asked: `mall.read_store`, `mall.read_product`, `mall.read_order`, `mall.read_privacy`.
 - Refresh: a grant with a refresh token is refreshed at `https://{mallId}.cafe24api.com/api/v2/oauth/token`.
-- Revoke: a request the app's OAuth client signs, `POST https://{mallId}.cafe24api.com/api/v2/oauth/revoke`, with the access token.
-
-```ts
-import { cafe24 } from '0-integrations/catalogue/cafe24';
-
-// In integrations({ ... }):
-entries: [cafe24],
-oauth: { cafe24: { client: { clientId, clientSecret } } },
-
-// Redirect URI: https://app.example.com/api/integrations/callback/cafe24; the person starts with a form posted to https://app.example.com/api/integrations/connect/cafe24.
-const api = await app.open(cafe24, connectionId, owner);
-const answer = await api?.products.list();
-```
+- Revoke: a request the app's OAuth client signs, `POST https://{mallId}.cafe24api.com/api/v2/oauth/revoke`, with the access token; `{clientId}` is the app's OAuth client id.
 
 ## Operations
 
 A key ending in `?` may be missing or null.
 
-### `products.list`
+### `api.products.list(…)`
 
-`GET /products` · [docs](https://apidocs.cafe24.com/en/docs/admin/get-products)
+`GET /products` · [docs](<https://apidocs.cafe24.com/en/docs/admin/get-products>)
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
 | `limit` | query | an integer | no | How many records a page holds, at most 100. |
 
-Returns an object with `products` (a list, each an object with `product_no` (an integer), `product_code?` (a string), `product_name?` (a string), `display?` (a string), `selling?` (a string), `created_date?` (a string), `updated_date?` (a string)).
+Yields each record: an object with `product_no` (an integer), `product_code?` (a string), `product_name?` (a string), `display?` (a string), `selling?` (a string), `created_date?` (a string), `updated_date?` (a string).
 
-Paged (`offset`): a walk reads the records at `products`.
+Paged (`offset`), read with `for await`.
 
-### `products.get`
+### `api.products.get(…)`
 
-`GET /products/{product_no}` · [docs](https://apidocs.cafe24.com/en/docs/admin/get-products-by-product-no)
+`GET /products/{product_no}` · [docs](<https://apidocs.cafe24.com/en/docs/admin/get-products-by-product-no>)
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
@@ -62,21 +53,21 @@ Paged (`offset`): a walk reads the records at `products`.
 
 Returns an object with `product` (an object with `product_no` (an integer), `product_code?` (a string), `product_name?` (a string), `display?` (a string), `selling?` (a string), `created_date?` (a string), `updated_date?` (a string)).
 
-### `orders.list`
+### `api.orders.list(…)`
 
-`GET /orders` · [docs](https://apidocs.cafe24.com/en/docs/admin/get-orders)
+`GET /orders` · [docs](<https://apidocs.cafe24.com/en/docs/admin/get-orders>)
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
 | `limit` | query | an integer | no | How many records a page holds, at most 1,000. |
 
-Returns an object with `orders` (a list, each an object with `order_id` (a string), `currency?` (a string), `order_date?` (a string), `payment_date?` (a string), `paid?` (a string), `canceled?` (a string), `member_id?` (a string)).
+Yields each record: an object with `order_id` (a string), `currency?` (a string), `order_date?` (a string), `payment_date?` (a string), `paid?` (a string), `canceled?` (a string), `member_id?` (a string).
 
-Paged (`offset`): a walk reads the records at `orders`.
+Paged (`offset`), read with `for await`.
 
-### `orders.get`
+### `api.orders.get(…)`
 
-`GET /orders/{order_id}` · [docs](https://apidocs.cafe24.com/en/docs/admin/get-orders-by-order-id)
+`GET /orders/{order_id}` · [docs](<https://apidocs.cafe24.com/en/docs/admin/get-orders-by-order-id>)
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
@@ -84,21 +75,21 @@ Paged (`offset`): a walk reads the records at `orders`.
 
 Returns an object with `order` (an object with `order_id` (a string), `currency?` (a string), `order_date?` (a string), `payment_date?` (a string), `paid?` (a string), `canceled?` (a string), `member_id?` (a string)).
 
-### `customers.list`
+### `api.customers.list(…)`
 
-`GET /customersprivacy` · [docs](https://apidocs.cafe24.com/en/docs/admin/get-customersprivacy)
+`GET /customersprivacy` · [docs](<https://apidocs.cafe24.com/en/docs/admin/get-customersprivacy>)
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
 | `limit` | query | an integer | no | How many records a page holds, at most 1,000. |
 
-Returns an object with `customersprivacy` (a list, each an object with `member_id` (a string), `name?` (a string), `email?` (a string), `cellphone?` (a string), `phone?` (a string), `address1?` (a string), `zipcode?` (a string), `created_date?` (a string)).
+Yields each record: an object with `member_id` (a string), `name?` (a string), `email?` (a string), `cellphone?` (a string), `phone?` (a string), `address1?` (a string), `zipcode?` (a string), `created_date?` (a string).
 
-Paged (`offset`): a walk reads the records at `customersprivacy`.
+Paged (`offset`), read with `for await`.
 
-### `customers.get`
+### `api.customers.get(…)`
 
-`GET /customersprivacy/{member_id}` · [docs](https://apidocs.cafe24.com/en/docs/admin/get-customersprivacy-by-member-id)
+`GET /customersprivacy/{member_id}` · [docs](<https://apidocs.cafe24.com/en/docs/admin/get-customersprivacy-by-member-id>)
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|

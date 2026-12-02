@@ -2,41 +2,32 @@
 
 Generated from [`src/catalogue/pleo.ts`](../../src/catalogue/pleo.ts) by `pnpm providers`: do not edit. Every provider: [providers](../providers.md).
 
+- Docs: <https://developers.pleo.io/docs/current/integration-design/auth/oauth/getting-set-up/oauth-client-configuration>
 - Id: `pleo`, imported from `0-integrations/catalogue/pleo`
 - Categories: finance
 - Tier: declared, the entry passes the schema and the lints ([tiers](../../ROADMAP.md#tiers))
-- Docs: https://developers.pleo.io/docs/current/integration-design/auth/oauth/getting-set-up/oauth-client-configuration
 - Base URL: `https://external.pleo.io`
+- Connect: [the handler](../modules/handler.md#the-config): `entries` takes it; `oauth.pleo` holds the app's OAuth client and the `values` it pins.
+- Call: [the client](../modules/client.md#operations): each operation below is a method of the client, `api`; a paged one is read with `for await`.
 
 ## Sign-in
 
 ### OAuth 2
 
-The person consents at `https://auth.pleo.io/oauth/authorize`; the code is exchanged at `https://auth.pleo.io/oauth/token`.
+The person consents at `https://auth.pleo.io/oauth/authorize`; the code is exchanged at `https://auth.pleo.io/oauth/token`; the access token is sent on every call as a Bearer token in `authorization`.
 
+- Redirect URI to register: the handler's `baseUrl` followed by `/callback/pleo`.
 - Scopes asked: `users:read`, `vendors:read`, `accounting-entries:read`, `company-balance:read`.
 - Refresh: a grant with a refresh token is refreshed at `https://auth.pleo.io/oauth/token`.
 - Revoke: none declared.
-
-```ts
-import { pleo } from '0-integrations/catalogue/pleo';
-
-// In integrations({ ... }):
-entries: [pleo],
-oauth: { pleo: { client: { clientId, clientSecret } } },
-
-// Redirect URI: https://app.example.com/api/integrations/callback/pleo; the person starts with a form posted to https://app.example.com/api/integrations/connect/pleo.
-const api = await app.open(pleo, connectionId, owner);
-const answer = await api?.accounts.list({ companyId: … });
-```
 
 ## Operations
 
 A key ending in `?` may be missing or null.
 
-### `accounts.list`
+### `api.accounts.list(…)`
 
-`GET /v1/companies/{companyId}/balance` · [docs](https://developers.pleo.io/reference/company-balance/get-the-balance-for-a-company)
+`GET /v1/companies/{companyId}/balance` · [docs](<https://developers.pleo.io/reference/company-balance/get-the-balance-for-a-company>)
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
@@ -44,9 +35,9 @@ A key ending in `?` may be missing or null.
 
 Returns an object with `data` (an object with `companyId` (a string), `accounts` (a list, each an object with `id` (a string), `isPrimary` (a boolean), `balance` (any JSON value))).
 
-### `transactions.list`
+### `api.transactions.list(…)`
 
-`POST /v1/accounting-entries:search` · [docs](https://developers.pleo.io/reference/accounting-entries/v1/search-accounting-entries)
+`POST /v1/accounting-entries:search` · [docs](<https://developers.pleo.io/reference/accounting-entries/v1/search-accounting-entries>)
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
@@ -54,23 +45,23 @@ Returns an object with `data` (an object with `companyId` (a string), `accounts`
 | `limit` | query | an integer | no | The most records a page returns. |
 | `includeDeleted` | body | a boolean | yes |  |
 
-Returns an object with `data` (a list, each an object with `id` (a string), `companyId` (a string), `status` (a string), `family` (a string), `performedAt` (a string), `transactionValue` (any JSON value), `employeeId?` (a string), `merchant?` (any JSON value)).
+Yields each record: an object with `id` (a string), `companyId` (a string), `status` (a string), `family` (a string), `performedAt` (a string), `transactionValue` (any JSON value), `employeeId?` (a string), `merchant?` (any JSON value).
 
-Paged (`cursor`): a walk reads the records at `data`.
+Paged (`cursor`), read with `for await`.
 
-### `transactions.get`
+### `api.transactions.get(…)`
 
-`GET /v1/accounting-entries/{accountingEntryId}` · [docs](https://developers.pleo.io/reference/accounting-entries/v1/get-accounting-entry-by-id)
+`GET /v1/accounting-entries/{accountingEntryId}` · [docs](<https://developers.pleo.io/reference/accounting-entries/v1/get-accounting-entry-by-id>)
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
 | `accountingEntryId` | path | a string | yes |  |
 
-Returns an object with `data` (an object with `id` (a string), `companyId` (a string), `status` (a string), `family` (a string), `performedAt` (a string), `transactionValue` (any JSON value), `employeeId?` (a string), `merchant?` (any JSON value)), or null when it is not found.
+Returns an object with `data` (an object with `id` (a string), `companyId` (a string), `status` (a string), `family` (a string), `performedAt` (a string), `transactionValue` (any JSON value), `employeeId?` (a string), `merchant?` (any JSON value)), or `null` when it is not found.
 
-### `users.list`
+### `api.users.list(…)`
 
-`GET /v2/employees` · [docs](https://developers.pleo.io/reference/employees/search-for-employees)
+`GET /v2/employees` · [docs](<https://developers.pleo.io/reference/employees/search-for-employees>)
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
@@ -78,13 +69,13 @@ Returns an object with `data` (an object with `id` (a string), `companyId` (a st
 | `companyId` | query | a string | no |  |
 | `email` | query | a string | no |  |
 
-Returns an object with `data` (a list, each an object with `id` (a string), `companyId` (a string), `email` (a string), `firstName` (a string), `lastName` (a string), `isDeleted` (a boolean), `jobTitle?` (a string), `role?` (a string)).
+Yields each record: an object with `id` (a string), `companyId` (a string), `email` (a string), `firstName` (a string), `lastName` (a string), `isDeleted` (a boolean), `jobTitle?` (a string), `role?` (a string).
 
-Paged (`cursor`): a walk reads the records at `data`.
+Paged (`cursor`), read with `for await`.
 
-### `vendors.list`
+### `api.vendors.list(…)`
 
-`POST /v1/vendors:search` · [docs](https://developers.pleo.io/reference/external-vendors/fetches-vendors-by-search-criteria)
+`POST /v1/vendors:search` · [docs](<https://developers.pleo.io/reference/external-vendors/fetches-vendors-by-search-criteria>)
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
@@ -92,16 +83,16 @@ Paged (`cursor`): a walk reads the records at `data`.
 | `limit` | query | an integer | no | The most records a page returns. |
 | `name` | body | a string | no |  |
 
-Returns an object with `data` (a list, each an object with `id` (a string), `companyId` (a string), `name` (a string), `state` (a string), `defaultCurrency` (a string), `country?` (a string), `taxRegistrationNumber?` (a string), `createdAt?` (a string)).
+Yields each record: an object with `id` (a string), `companyId` (a string), `name` (a string), `state` (a string), `defaultCurrency` (a string), `country?` (a string), `taxRegistrationNumber?` (a string), `createdAt?` (a string).
 
-Paged (`cursor`): a walk reads the records at `data`.
+Paged (`cursor`), read with `for await`.
 
-### `vendors.get`
+### `api.vendors.get(…)`
 
-`GET /v1/vendors/{id}` · [docs](https://developers.pleo.io/reference/external-vendors/retrieves-a-vendor-in-pleo-by-its-id)
+`GET /v1/vendors/{id}` · [docs](<https://developers.pleo.io/reference/external-vendors/retrieves-a-vendor-in-pleo-by-its-id>)
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
 | `id` | path | a string | yes |  |
 
-Returns an object with `data` (an object with `id` (a string), `companyId` (a string), `name` (a string), `state` (a string), `defaultCurrency` (a string), `country?` (a string), `taxRegistrationNumber?` (a string), `createdAt?` (a string)), or null when it is not found.
+Returns an object with `data` (an object with `id` (a string), `companyId` (a string), `name` (a string), `state` (a string), `defaultCurrency` (a string), `country?` (a string), `taxRegistrationNumber?` (a string), `createdAt?` (a string)), or `null` when it is not found.

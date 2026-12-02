@@ -2,78 +2,55 @@
 
 Generated from [`src/catalogue/savvycal.ts`](../../src/catalogue/savvycal.ts) by `pnpm providers`: do not edit. Every provider: [providers](../providers.md).
 
+- Docs: <https://docs.savvycal.com/developers/authentication>
 - Id: `savvycal`, imported from `0-integrations/catalogue/savvycal`
 - Categories: calendar
 - Tier: declared, the entry passes the schema and the lints ([tiers](../../ROADMAP.md#tiers))
-- Docs: https://docs.savvycal.com/developers/authentication
 - Base URL: `https://api.savvycal.com`
+- Connect: [the handler](../modules/handler.md#the-config): `entries` takes it; `oauth.savvycal` holds the app's OAuth client and the `values` it pins.
+- Call: [the client](../modules/client.md#operations): each operation below is a method of the client, `api`; a paged one is read with `for await`.
 
 ## Sign-in
 
 ### OAuth 2
 
-The person consents at `https://savvycal.com/oauth/authorize`; the code is exchanged at `https://savvycal.com/oauth/token`.
+The person consents at `https://savvycal.com/oauth/authorize`; the code is exchanged at `https://savvycal.com/oauth/token`; the access token is sent on every call as a Bearer token in `authorization`.
 
-| Field | Title | Entered by | Default | Choices | Help |
-|---|---|---|---|---|---|
-| `accessToken` | Personal access token | the person, secret |  |  | For testing and controlling your own SavvyCal account (pt_secret_…, from Developer Settings): an app acting for other people connects with the OAuth 2 sign-in. |
-
-- Scopes asked: —.
+- Redirect URI to register: the handler's `baseUrl` followed by `/callback/savvycal`.
+- Scopes asked: none.
 - Refresh: a grant with a refresh token is refreshed at `https://savvycal.com/oauth/token`.
 - Revoke: none declared.
 
-```ts
-import { savvycal } from '0-integrations/catalogue/savvycal';
-
-// In integrations({ ... }):
-entries: [savvycal],
-oauth: { savvycal: { client: { clientId, clientSecret } } },
-
-// Redirect URI: https://app.example.com/api/integrations/callback/savvycal; the person starts with a form posted to https://app.example.com/api/integrations/connect/savvycal.
-const api = await app.open(savvycal, connectionId, owner);
-const answer = await api?.links.list();
-```
-
 ### Key
 
-The person enters a key, sent on every call as entered: nothing to refresh or revoke.
+Offered in place of the first sign-in by `signInWith(savvycal, 'key')` in `entries`.
+
+The person enters a key, sent on every call as a Bearer token in `authorization`: nothing to refresh or revoke.
 
 | Field | Title | Entered by | Default | Choices | Help |
 |---|---|---|---|---|---|
-| `accessToken` | Personal access token | the person, secret |  |  | For testing and controlling your own SavvyCal account (pt_secret_…, from Developer Settings): an app acting for other people connects with the OAuth 2 sign-in. |
-
-```ts
-import { savvycal } from '0-integrations/catalogue/savvycal';
-import { signInWith } from '0-integrations/catalogue';
-
-// In integrations({ ... }):
-entries: [signInWith(savvycal, 'key')],
-
-// The person's form posts { secret: { accessToken } } to https://app.example.com/api/integrations/connect/savvycal.
-const api = await app.open(savvycal, connectionId, owner);
-const answer = await api?.links.list();
-```
+| `accessToken` | Personal access token | the person, secret |  |  | For testing and controlling your own SavvyCal account (pt\_secret\_…, from Developer Settings): an app acting for other people connects with the OAuth 2 sign-in. |
 
 ## Operations
 
 A key ending in `?` may be missing or null.
 
-### `links.list`
+### `api.links.list(…)`
 
-`GET /v1/links` · [docs](https://docs.savvycal.com/developers/v1/api/list-scheduling-links)
+`GET /v1/links` · [docs](<https://docs.savvycal.com/developers/v1/api/list-scheduling-links>)
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
 | `state` | query | a string, one of `active`, `pending`, `disabled`, `archived` | no | Active, pending and disabled links when left out. |
 | `limit` | query | an integer | no | 20 by default, at most 100. |
 
-Returns an object with `entries` (a list, each an object with `id` (a string), `name` (a string), `slug` (a string), `state` (a string), `default_duration` (an integer), `private_name?` (a string), `description?` (a string)).
+Yields each record: an object with `id` (a string), `name` (a string), `slug` (a string), `state` (a string), `default_duration` (an integer), `private_name?` (a string), `description?` (a string).
 
-Paged (`cursor`): a walk reads the records at `entries`.
+Paged (`cursor`), read with `for await`.
 
-### `events.list`
+### `api.events.list(…)`
 
-`GET /v1/events` · [docs](https://docs.savvycal.com/developers/v1/api/list-events)
+`GET /v1/events` · [docs](<https://docs.savvycal.com/developers/v1/api/list-events>)
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
@@ -85,23 +62,23 @@ Paged (`cursor`): a walk reads the records at `entries`.
 | `state` | query | a string, one of `all`, `any`, `confirmed`, `canceled`, `awaiting_reschedule`, `awaiting_checkout`, `checkout_expired`, `awaiting_approval`, `declined`, `tentative` | no |  |
 | `limit` | query | an integer | no | 20 by default, at most 100. |
 
-Returns an object with `entries` (a list, each an object with `id` (a string), `summary` (a string), `state` (a string), `start_at` (a string), `end_at` (a string), `url` (a string), `created_at` (a string), `link?` (an object with `id?` (a string))).
+Yields each record: an object with `id` (a string), `summary` (a string), `state` (a string), `start_at` (a string), `end_at` (a string), `url` (a string), `created_at` (a string), `link?` (an object with `id?` (a string)).
 
-Paged (`cursor`): a walk reads the records at `entries`.
+Paged (`cursor`), read with `for await`.
 
-### `events.get`
+### `api.events.get(…)`
 
-`GET /v1/events/{event_id}` · [docs](https://docs.savvycal.com/developers/v1/api/get-event)
+`GET /v1/events/{event_id}` · [docs](<https://docs.savvycal.com/developers/v1/api/get-event>)
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
 | `event_id` | path | a string | yes | The event's ID or UUID. |
 
-Returns an object with `id` (a string), `summary` (a string), `state` (a string), `start_at` (a string), `end_at` (a string), `url` (a string), `created_at` (a string), `link?` (an object with `id?` (a string)), or null when it is not found.
+Returns an object with `id` (a string), `summary` (a string), `state` (a string), `start_at` (a string), `end_at` (a string), `url` (a string), `created_at` (a string), `link?` (an object with `id?` (a string)), or `null` when it is not found.
 
-### `events.create`
+### `api.events.create(…)`
 
-`POST /v1/links/{link_id}/events` · [docs](https://docs.savvycal.com/developers/v1/api/create-event)
+`POST /v1/links/{link_id}/events` · [docs](<https://docs.savvycal.com/developers/v1/api/create-event>)
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|

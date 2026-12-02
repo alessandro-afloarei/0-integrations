@@ -2,17 +2,19 @@
 
 Generated from [`src/catalogue/chargeover.ts`](../../src/catalogue/chargeover.ts) by `pnpm providers`: do not edit. Every provider: [providers](../providers.md).
 
+- Docs: <https://developer.chargeover.com/docs/api-information/authentication/curl/>
 - Id: `chargeover`, imported from `0-integrations/catalogue/chargeover`
 - Categories: finance
 - Tier: declared, the entry passes the schema and the lints ([tiers](../../ROADMAP.md#tiers))
-- Docs: https://developer.chargeover.com/docs/api-information/authentication/curl/
 - Base URL: `https://{instance}.chargeover.com/api/v3`
+- Connect: [the handler](../modules/handler.md#the-config): `entries` takes it; `webhooks` its `secrets` and `onDelivery`.
+- Call: [the client](../modules/client.md#operations): each operation below is a method of the client, `api`; a paged one is read with `for await`.
 
 ## Sign-in
 
 ### Key
 
-The person enters a key, sent on every call as entered: nothing to refresh or revoke.
+The person enters a key, sent on every call by HTTP Basic, user `{username}` and password `{password}`: nothing to refresh or revoke.
 
 | Field | Title | Entered by | Default | Choices | Help |
 |---|---|---|---|---|---|
@@ -20,47 +22,36 @@ The person enters a key, sent on every call as entered: nothing to refresh or re
 | `username` | API username | the person |  |  |  |
 | `password` | API password | the person, secret |  |  | The password of your REST API credentials. |
 
-```ts
-import { chargeover } from '0-integrations/catalogue/chargeover';
-
-// In integrations({ ... }):
-entries: [chargeover],
-
-// The person's form posts { secret: { password }, values: { instance, username } } to https://app.example.com/api/integrations/connect/chargeover.
-const api = await app.open(chargeover, connectionId, owner);
-const answer = await api?.customers.list();
-```
-
 ## Operations
 
 A key ending in `?` may be missing or null.
 
-### `customers.list`
+### `api.customers.list(…)`
 
-`GET /customer` · [docs](https://developer.chargeover.com/docs/api/query-for-customers)
+`GET /customer` · [docs](<https://developer.chargeover.com/docs/api/query-for-customers>)
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `where` | query | a string | no | Filters as field:OPERATOR:value, such as superuser_email:EQUALS:a@b.test. |
+| `where` | query | a string | no | Filters as field:OPERATOR:value, such as superuser\_email:EQUALS:a@b.test. |
 | `limit` | query | an integer | no | 10 by default, at most 500. |
 
-Returns an object with `response` (a list, each an object with `customer_id` (an integer), `company?` (a string), `superuser_name?` (a string), `superuser_email?` (a string), `external_key?` (a string), `customer_status_state?` (a string), `write_datetime?` (a string), `mod_datetime?` (a string)).
+Yields each record: an object with `customer_id` (an integer), `company?` (a string), `superuser_name?` (a string), `superuser_email?` (a string), `external_key?` (a string), `customer_status_state?` (a string), `write_datetime?` (a string), `mod_datetime?` (a string).
 
-Paged (`offset`): a walk reads the records at `response`.
+Paged (`offset`), read with `for await`.
 
-### `customers.get`
+### `api.customers.get(…)`
 
-`GET /customer/{customer_id}` · [docs](https://developer.chargeover.com/docs/api/get-a-specific-customer)
+`GET /customer/{customer_id}` · [docs](<https://developer.chargeover.com/docs/api/get-a-specific-customer>)
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
 | `customer_id` | path | an integer | yes |  |
 
-Returns an object with `response` (an object with `customer_id` (an integer), `company?` (a string), `superuser_name?` (a string), `superuser_email?` (a string), `external_key?` (a string), `customer_status_state?` (a string), `write_datetime?` (a string), `mod_datetime?` (a string)), or null when it is not found.
+Returns an object with `response` (an object with `customer_id` (an integer), `company?` (a string), `superuser_name?` (a string), `superuser_email?` (a string), `external_key?` (a string), `customer_status_state?` (a string), `write_datetime?` (a string), `mod_datetime?` (a string)), or `null` when it is not found.
 
-### `customers.create`
+### `api.customers.create(…)`
 
-`POST /customer` · [docs](https://developer.chargeover.com/docs/api/create-a-customer)
+`POST /customer` · [docs](<https://developer.chargeover.com/docs/api/create-a-customer>)
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
@@ -80,68 +71,68 @@ Returns an object with `response` (an object with `customer_id` (an integer), `c
 
 Returns an object with `response` (an object with `id` (an integer)).
 
-### `invoices.list`
+### `api.invoices.list(…)`
 
-`GET /invoice` · [docs](https://developer.chargeover.com/docs/api/query-for-invoices)
+`GET /invoice` · [docs](<https://developer.chargeover.com/docs/api/query-for-invoices>)
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `where` | query | a string | no | Filters as field:OPERATOR:value, such as superuser_email:EQUALS:a@b.test. |
+| `where` | query | a string | no | Filters as field:OPERATOR:value, such as superuser\_email:EQUALS:a@b.test. |
 | `limit` | query | an integer | no | 10 by default, at most 500. |
 
-Returns an object with `response` (a list, each an object with `invoice_id` (an integer), `customer_id?` (an integer), `package_id?` (an integer), `date?` (a string), `due_date?` (a string), `total?` (a number), `balance?` (a number), `invoice_status_state?` (a string)).
+Yields each record: an object with `invoice_id` (an integer), `customer_id?` (an integer), `package_id?` (an integer), `date?` (a string), `due_date?` (a string), `total?` (a number), `balance?` (a number), `invoice_status_state?` (a string).
 
-Paged (`offset`): a walk reads the records at `response`.
+Paged (`offset`), read with `for await`.
 
-### `invoices.get`
+### `api.invoices.get(…)`
 
-`GET /invoice/{invoice_id}` · [docs](https://developer.chargeover.com/docs/api/get-a-specific-invoice)
+`GET /invoice/{invoice_id}` · [docs](<https://developer.chargeover.com/docs/api/get-a-specific-invoice>)
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
 | `invoice_id` | path | an integer | yes |  |
 
-Returns an object with `response` (an object with `invoice_id` (an integer), `customer_id?` (an integer), `package_id?` (an integer), `date?` (a string), `due_date?` (a string), `total?` (a number), `balance?` (a number), `invoice_status_state?` (a string)), or null when it is not found.
+Returns an object with `response` (an object with `invoice_id` (an integer), `customer_id?` (an integer), `package_id?` (an integer), `date?` (a string), `due_date?` (a string), `total?` (a number), `balance?` (a number), `invoice_status_state?` (a string)), or `null` when it is not found.
 
-### `transactions.list`
+### `api.transactions.list(…)`
 
-`GET /transaction` · [docs](https://developer.chargeover.com/docs/api/query-for-transactions)
+`GET /transaction` · [docs](<https://developer.chargeover.com/docs/api/query-for-transactions>)
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `where` | query | a string | no | Filters as field:OPERATOR:value, such as superuser_email:EQUALS:a@b.test. |
+| `where` | query | a string | no | Filters as field:OPERATOR:value, such as superuser\_email:EQUALS:a@b.test. |
 | `limit` | query | an integer | no | 10 by default, at most 500. |
 
-Returns an object with `response` (a list, each an object with `transaction_id` (an integer), `customer_id?` (an integer), `transaction_type?` (a string), `amount?` (a number), `currency_iso4217?` (a string), `transaction_date?` (a string), `transaction_status_state?` (a string)).
+Yields each record: an object with `transaction_id` (an integer), `customer_id?` (an integer), `transaction_type?` (a string), `amount?` (a number), `currency_iso4217?` (a string), `transaction_date?` (a string), `transaction_status_state?` (a string).
 
-Paged (`offset`): a walk reads the records at `response`.
+Paged (`offset`), read with `for await`.
 
-### `transactions.get`
+### `api.transactions.get(…)`
 
-`GET /transaction/{transaction_id}` · [docs](https://developer.chargeover.com/docs/api/get-a-specific-transaction)
+`GET /transaction/{transaction_id}` · [docs](<https://developer.chargeover.com/docs/api/get-a-specific-transaction>)
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
 | `transaction_id` | path | an integer | yes |  |
 
-Returns an object with `response` (an object with `transaction_id` (an integer), `customer_id?` (an integer), `transaction_type?` (a string), `amount?` (a number), `currency_iso4217?` (a string), `transaction_date?` (a string), `transaction_status_state?` (a string)), or null when it is not found.
+Returns an object with `response` (an object with `transaction_id` (an integer), `customer_id?` (an integer), `transaction_type?` (a string), `amount?` (a number), `currency_iso4217?` (a string), `transaction_date?` (a string), `transaction_status_state?` (a string)), or `null` when it is not found.
 
-### `subscriptions.list`
+### `api.subscriptions.list(…)`
 
-`GET /package` · [docs](https://developer.chargeover.com/docs/api/querying-for-subscriptions)
+`GET /package` · [docs](<https://developer.chargeover.com/docs/api/querying-for-subscriptions>)
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `where` | query | a string | no | Filters as field:OPERATOR:value, such as superuser_email:EQUALS:a@b.test. |
+| `where` | query | a string | no | Filters as field:OPERATOR:value, such as superuser\_email:EQUALS:a@b.test. |
 | `limit` | query | an integer | no | 10 by default, at most 500. |
 
-Returns an object with `response` (a list, each an object with `package_id` (an integer), `customer_id?` (an integer), `nickname?` (a string), `package_status_state?` (a string), `currency_iso4217?` (a string), `next_invoice_datetime?` (a string), `start_datetime?` (a string), `write_datetime?` (a string)).
+Yields each record: an object with `package_id` (an integer), `customer_id?` (an integer), `nickname?` (a string), `package_status_state?` (a string), `currency_iso4217?` (a string), `next_invoice_datetime?` (a string), `start_datetime?` (a string), `write_datetime?` (a string).
 
-Paged (`offset`): a walk reads the records at `response`.
+Paged (`offset`), read with `for await`.
 
-### `subscriptions.get`
+### `api.subscriptions.get(…)`
 
-`GET /package/{package_id}` · [docs](https://developer.chargeover.com/docs/api/get-a-specific-subscription)
+`GET /package/{package_id}` · [docs](<https://developer.chargeover.com/docs/api/get-a-specific-subscription>)
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
@@ -149,21 +140,21 @@ Paged (`offset`): a walk reads the records at `response`.
 
 Returns an object with `response` (an object with `package_id` (an integer), `customer_id?` (an integer), `nickname?` (a string), `package_status_state?` (a string), `currency_iso4217?` (a string), `next_invoice_datetime?` (a string), `start_datetime?` (a string), `write_datetime?` (a string)).
 
-### `items.list`
+### `api.items.list(…)`
 
-`GET /item` · [docs](https://developer.chargeover.com/docs/api/querying-for-items)
+`GET /item` · [docs](<https://developer.chargeover.com/docs/api/querying-for-items>)
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `where` | query | a string | no | Filters as field:OPERATOR:value, such as superuser_email:EQUALS:a@b.test. |
+| `where` | query | a string | no | Filters as field:OPERATOR:value, such as superuser\_email:EQUALS:a@b.test. |
 | `limit` | query | an integer | no | 10 by default, at most 500. |
 
-Returns an object with `response` (a list, each an object with `item_id` (an integer), `name?` (a string), `item_type?` (a string), `description?` (a string), `accounting_sku?` (a string), `write_datetime?` (a string), `mod_datetime?` (a string)).
+Yields each record: an object with `item_id` (an integer), `name?` (a string), `item_type?` (a string), `description?` (a string), `accounting_sku?` (a string), `write_datetime?` (a string), `mod_datetime?` (a string).
 
-Paged (`offset`): a walk reads the records at `response`.
+Paged (`offset`), read with `for await`.
 
 ## Webhook
 
 The `x-chargeover-key` header is the secret itself.
 
-The handler checks deliveries at `https://app.example.com/api/integrations/webhooks/chargeover` once `webhooks: { secrets: { chargeover: secret } }` holds the secret.
+The handler checks deliveries at its `baseUrl` followed by `/webhooks/chargeover`.

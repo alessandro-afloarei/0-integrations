@@ -2,41 +2,32 @@
 
 Generated from [`src/catalogue/paddle.ts`](../../src/catalogue/paddle.ts) by `pnpm providers`: do not edit. Every provider: [providers](../providers.md).
 
+- Docs: <https://developer.paddle.com/api-reference/about/authentication>
 - Id: `paddle`, imported from `0-integrations/catalogue/paddle`
 - Categories: finance
 - Tier: declared, the entry passes the schema and the lints ([tiers](../../ROADMAP.md#tiers))
-- Docs: https://developer.paddle.com/api-reference/about/authentication
 - Base URL: `https://{apiHost}`
+- Connect: [the handler](../modules/handler.md#the-config): `entries` takes it; `webhooks` its `secrets` and `onDelivery`.
+- Call: [the client](../modules/client.md#operations): each operation below is a method of the client, `api`; a paged one is read with `for await`.
 
 ## Sign-in
 
 ### Key
 
-The person enters a key, sent on every call as entered: nothing to refresh or revoke.
+The person enters a key, sent on every call as a Bearer token in `authorization`: nothing to refresh or revoke.
 
 | Field | Title | Entered by | Default | Choices | Help |
 |---|---|---|---|---|---|
 | `apiHost` | Environment | the person | `api.paddle.com` | `api.paddle.com`, `sandbox-api.paddle.com` | Live, or the sandbox, a separate account with its own keys. |
-| `apiKey` | API key | the person, secret |  |  | An API key from Paddle > My account > Settings > Authentication (pdl_live_… or pdl_sdbx_…), with customer.read, which sign-in reads, and what your calls need: customer.write, transaction.read, subscription.read, product.read. A key expires on the date set when it is made: 90 days later by default, at most a year. |
-
-```ts
-import { paddle } from '0-integrations/catalogue/paddle';
-
-// In integrations({ ... }):
-entries: [paddle],
-
-// The person's form posts { secret: { apiKey }, values: { apiHost } } to https://app.example.com/api/integrations/connect/paddle.
-const api = await app.open(paddle, connectionId, owner);
-const answer = await api?.customers.list();
-```
+| `apiKey` | API key | the person, secret |  |  | An API key from Paddle \> My account \> Settings \> Authentication (pdl\_live\_… or pdl\_sdbx\_…), with customer.read, which sign-in reads, and what your calls need: customer.write, transaction.read, subscription.read, product.read. A key expires on the date set when it is made: 90 days later by default, at most a year. |
 
 ## Operations
 
 A key ending in `?` may be missing or null.
 
-### `customers.list`
+### `api.customers.list(…)`
 
-`GET /customers` · [docs](https://developer.paddle.com/api-reference/customers/list-customers)
+`GET /customers` · [docs](<https://developer.paddle.com/api-reference/customers/list-customers>)
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
@@ -45,23 +36,23 @@ A key ending in `?` may be missing or null.
 | `status` | query | a string | no | active (the default) or archived, comma-separated. |
 | `per_page` | query | an integer | no | 50 by default, at most 200. |
 
-Returns an object with `data` (a list, each an object with `id` (a string), `name?` (a string), `email` (a string), `status` (a string), `locale?` (a string), `created_at` (a string), `updated_at` (a string)).
+Yields each record: an object with `id` (a string), `name?` (a string), `email` (a string), `status` (a string), `locale?` (a string), `created_at` (a string), `updated_at` (a string).
 
-Paged (`last`): a walk reads the records at `data`.
+Paged (`last`), read with `for await`.
 
-### `customers.get`
+### `api.customers.get(…)`
 
-`GET /customers/{customer_id}` · [docs](https://developer.paddle.com/api-reference/customers/get-customer)
+`GET /customers/{customer_id}` · [docs](<https://developer.paddle.com/api-reference/customers/get-customer>)
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
 | `customer_id` | path | a string | yes |  |
 
-Returns an object with `data` (an object with `id` (a string), `name?` (a string), `email` (a string), `status` (a string), `locale?` (a string), `created_at` (a string), `updated_at` (a string)), or null when it is not found.
+Returns an object with `data` (an object with `id` (a string), `name?` (a string), `email` (a string), `status` (a string), `locale?` (a string), `created_at` (a string), `updated_at` (a string)), or `null` when it is not found.
 
-### `customers.create`
+### `api.customers.create(…)`
 
-`POST /customers` · [docs](https://developer.paddle.com/api-reference/customers/create-customer)
+`POST /customers` · [docs](<https://developer.paddle.com/api-reference/customers/create-customer>)
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
@@ -70,9 +61,9 @@ Returns an object with `data` (an object with `id` (a string), `name?` (a string
 
 Returns an object with `data` (an object with `id` (a string), `name?` (a string), `email` (a string), `status` (a string), `locale?` (a string), `created_at` (a string), `updated_at` (a string)).
 
-### `customers.update`
+### `api.customers.update(…)`
 
-`PATCH /customers/{customer_id}` · [docs](https://developer.paddle.com/api-reference/customers/update-customer)
+`PATCH /customers/{customer_id}` · [docs](<https://developer.paddle.com/api-reference/customers/update-customer>)
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
@@ -82,9 +73,9 @@ Returns an object with `data` (an object with `id` (a string), `name?` (a string
 
 Returns an object with `data` (an object with `id` (a string), `name?` (a string), `email` (a string), `status` (a string), `locale?` (a string), `created_at` (a string), `updated_at` (a string)).
 
-### `transactions.list`
+### `api.transactions.list(…)`
 
-`GET /transactions` · [docs](https://developer.paddle.com/api-reference/transactions/list-transactions)
+`GET /transactions` · [docs](<https://developer.paddle.com/api-reference/transactions/list-transactions>)
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
@@ -93,23 +84,23 @@ Returns an object with `data` (an object with `id` (a string), `name?` (a string
 | `status` | query | a string | no | Statuses, comma-separated. |
 | `per_page` | query | an integer | no | 30, the default and the maximum. |
 
-Returns an object with `data` (a list, each an object with `id` (a string), `status` (a string), `customer_id?` (a string), `subscription_id?` (a string), `currency_code` (a string), `invoice_number?` (a string), `created_at` (a string), `billed_at?` (a string)).
+Yields each record: an object with `id` (a string), `status` (a string), `customer_id?` (a string), `subscription_id?` (a string), `currency_code` (a string), `invoice_number?` (a string), `created_at` (a string), `billed_at?` (a string).
 
-Paged (`last`): a walk reads the records at `data`.
+Paged (`last`), read with `for await`.
 
-### `transactions.get`
+### `api.transactions.get(…)`
 
-`GET /transactions/{transaction_id}` · [docs](https://developer.paddle.com/api-reference/transactions/get-transaction)
+`GET /transactions/{transaction_id}` · [docs](<https://developer.paddle.com/api-reference/transactions/get-transaction>)
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
 | `transaction_id` | path | a string | yes |  |
 
-Returns an object with `data` (an object with `id` (a string), `status` (a string), `customer_id?` (a string), `subscription_id?` (a string), `currency_code` (a string), `invoice_number?` (a string), `created_at` (a string), `billed_at?` (a string)), or null when it is not found.
+Returns an object with `data` (an object with `id` (a string), `status` (a string), `customer_id?` (a string), `subscription_id?` (a string), `currency_code` (a string), `invoice_number?` (a string), `created_at` (a string), `billed_at?` (a string)), or `null` when it is not found.
 
-### `subscriptions.list`
+### `api.subscriptions.list(…)`
 
-`GET /subscriptions` · [docs](https://developer.paddle.com/api-reference/subscriptions/list-subscriptions)
+`GET /subscriptions` · [docs](<https://developer.paddle.com/api-reference/subscriptions/list-subscriptions>)
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
@@ -117,37 +108,37 @@ Returns an object with `data` (an object with `id` (a string), `status` (a strin
 | `status` | query | a string | no | Statuses, comma-separated. |
 | `per_page` | query | an integer | no | 50 by default, at most 200. |
 
-Returns an object with `data` (a list, each an object with `id` (a string), `status` (a string), `customer_id` (a string), `currency_code` (a string), `started_at?` (a string), `next_billed_at?` (a string), `created_at` (a string), `updated_at` (a string)).
+Yields each record: an object with `id` (a string), `status` (a string), `customer_id` (a string), `currency_code` (a string), `started_at?` (a string), `next_billed_at?` (a string), `created_at` (a string), `updated_at` (a string).
 
-Paged (`last`): a walk reads the records at `data`.
+Paged (`last`), read with `for await`.
 
-### `subscriptions.get`
+### `api.subscriptions.get(…)`
 
-`GET /subscriptions/{subscription_id}` · [docs](https://developer.paddle.com/api-reference/subscriptions/get-subscription)
+`GET /subscriptions/{subscription_id}` · [docs](<https://developer.paddle.com/api-reference/subscriptions/get-subscription>)
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
 | `subscription_id` | path | a string | yes |  |
 
-Returns an object with `data` (an object with `id` (a string), `status` (a string), `customer_id` (a string), `currency_code` (a string), `started_at?` (a string), `next_billed_at?` (a string), `created_at` (a string), `updated_at` (a string)), or null when it is not found.
+Returns an object with `data` (an object with `id` (a string), `status` (a string), `customer_id` (a string), `currency_code` (a string), `started_at?` (a string), `next_billed_at?` (a string), `created_at` (a string), `updated_at` (a string)), or `null` when it is not found.
 
-### `products.list`
+### `api.products.list(…)`
 
-`GET /products` · [docs](https://developer.paddle.com/api-reference/products/list-products)
+`GET /products` · [docs](<https://developer.paddle.com/api-reference/products/list-products>)
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
 | `status` | query | a string | no | active (the default) or archived, comma-separated. |
 | `per_page` | query | an integer | no | 50 by default, at most 200. |
 
-Returns an object with `data` (a list, each an object with `id` (a string), `name` (a string), `description?` (a string), `type` (a string), `status` (a string), `created_at` (a string), `updated_at` (a string)).
+Yields each record: an object with `id` (a string), `name` (a string), `description?` (a string), `type` (a string), `status` (a string), `created_at` (a string), `updated_at` (a string).
 
-Paged (`last`): a walk reads the records at `data`.
+Paged (`last`), read with `for await`.
 
 ## Webhook
 
 HMAC-SHA256 of `{timestamp}:{body}`, hex, in the `paddle-signature` header, any of its `h1` pieces.
 The timestamp, in the `ts` piece, is checked for age.
-Each delivery is deduped on `event_id`.
+Each delivery is deduped on the body's `event_id`.
 
-The handler checks deliveries at `https://app.example.com/api/integrations/webhooks/paddle` once `webhooks: { secrets: { paddle: secret } }` holds the secret.
+The handler checks deliveries at its `baseUrl` followed by `/webhooks/paddle`.

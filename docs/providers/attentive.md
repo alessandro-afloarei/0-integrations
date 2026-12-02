@@ -2,65 +2,42 @@
 
 Generated from [`src/catalogue/attentive.ts`](../../src/catalogue/attentive.ts) by `pnpm providers`: do not edit. Every provider: [providers](../providers.md).
 
+- Docs: <https://docs.attentive.com/docs/authentication>
 - Id: `attentive`, imported from `0-integrations/catalogue/attentive`
 - Categories: marketing
 - Tier: declared, the entry passes the schema and the lints ([tiers](../../ROADMAP.md#tiers))
-- Docs: https://docs.attentive.com/docs/authentication
 - Base URL: `https://api.attentivemobile.com`
+- Connect: [the handler](../modules/handler.md#the-config): `entries` takes it; `oauth.attentive` holds the app's OAuth client and the `values` it pins; `webhooks` its `secrets` and `onDelivery`.
+- Call: [the client](../modules/client.md#operations): each operation below is a method of the client, `api`.
 
 ## Sign-in
 
 ### OAuth 2
 
-The person consents at `https://ui.attentivemobile.com/integrations/oauth-install`; the code is exchanged at `https://api.attentivemobile.com/v1/authorization-codes/tokens`.
+The person consents at `https://ui.attentivemobile.com/integrations/oauth-install`; the code is exchanged at `https://api.attentivemobile.com/v1/authorization-codes/tokens`; the access token is sent on every call as a Bearer token in `authorization`.
 
-| Field | Title | Entered by | Default | Choices | Help |
-|---|---|---|---|---|---|
-| `apiKey` | API key | the person, secret |  |  | For your own Attentive account: the API key of a custom app you create in Attentive, with Write on Subscribers, Custom Events and Custom Attributes. An app for other Attentive accounts connects with the OAuth 2 sign-in, as Attentive requires of public apps. |
-
-- Scopes asked: —.
+- Redirect URI to register: the handler's `baseUrl` followed by `/callback/attentive`.
+- Scopes asked: none.
 - Refresh: a grant with a refresh token is refreshed at `https://api.attentivemobile.com/v1/authorization-codes/tokens`.
 - Revoke: none declared.
 
-```ts
-import { attentive } from '0-integrations/catalogue/attentive';
-
-// In integrations({ ... }):
-entries: [attentive],
-oauth: { attentive: { client: { clientId, clientSecret } } },
-
-// Redirect URI: https://app.example.com/api/integrations/callback/attentive; the person starts with a form posted to https://app.example.com/api/integrations/connect/attentive.
-const api = await app.open(attentive, connectionId, owner);
-const answer = await api?.subscriptions.create({ user: … });
-```
-
 ### Key
 
-The person enters a key, sent on every call as entered: nothing to refresh or revoke.
+Offered in place of the first sign-in by `signInWith(attentive, 'key')` in `entries`.
+
+The person enters a key, sent on every call as a Bearer token in `authorization`: nothing to refresh or revoke.
 
 | Field | Title | Entered by | Default | Choices | Help |
 |---|---|---|---|---|---|
 | `apiKey` | API key | the person, secret |  |  | For your own Attentive account: the API key of a custom app you create in Attentive, with Write on Subscribers, Custom Events and Custom Attributes. An app for other Attentive accounts connects with the OAuth 2 sign-in, as Attentive requires of public apps. |
-
-```ts
-import { attentive } from '0-integrations/catalogue/attentive';
-import { signInWith } from '0-integrations/catalogue';
-
-// In integrations({ ... }):
-entries: [signInWith(attentive, 'key')],
-
-// The person's form posts { secret: { apiKey } } to https://app.example.com/api/integrations/connect/attentive.
-const api = await app.open(attentive, connectionId, owner);
-const answer = await api?.subscriptions.create({ user: … });
-```
 
 ## Operations
 
 A key ending in `?` may be missing or null.
 
-### `subscriptions.create`
+### `api.subscriptions.create(…)`
 
-`POST /v1/subscriptions` · [docs](https://docs.attentive.com/reference/addsubscriptions)
+`POST /v1/subscriptions` · [docs](<https://docs.attentive.com/reference/addsubscriptions>)
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
@@ -74,9 +51,9 @@ Give every argument of at least one set: `signUpSourceId` and `user.phone`; or `
 
 Returns an object with `subscriptionResponses?` (a list, each an object with `subscription?` (an object with `type?` (a string), `channel?` (a string)), `subscriptionCreationStatus?` (a string)).
 
-### `users.create`
+### `api.users.create(…)`
 
-`POST /v2/user/attributes` · [docs](https://docs.attentive.com/reference/postuserattributes)
+`POST /v2/user/attributes` · [docs](<https://docs.attentive.com/reference/postuserattributes>)
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
@@ -87,9 +64,9 @@ Give every argument of at least one set: `identifiers.email`; or `identifiers.ph
 
 Returns an object with `success?` (a boolean), `message?` (a string).
 
-### `events.create`
+### `api.events.create(…)`
 
-`POST /v1/events/custom` · [docs](https://docs.attentive.com/reference/postcustomevents)
+`POST /v1/events/custom` · [docs](<https://docs.attentive.com/reference/postcustomevents>)
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
@@ -101,10 +78,10 @@ Returns an object with `success?` (a boolean), `message?` (a string).
 
 Give every argument of at least one set: `user.phone`; or `user.email`; or `user.externalIdentifiers.clientUserId`.
 
-Returns the answer as the provider sends it: the entry declares no shape.
+Returns the answer as the provider sends it, or `null` when it is empty.
 
 ## Webhook
 
 HMAC-SHA256 of the raw body, hex, in the `x-attentive-hmac-sha256` header.
 
-The handler checks deliveries at `https://app.example.com/api/integrations/webhooks/attentive` once `webhooks: { secrets: { attentive: secret } }` holds the secret.
+The handler checks deliveries at its `baseUrl` followed by `/webhooks/attentive`.

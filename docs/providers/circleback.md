@@ -2,40 +2,31 @@
 
 Generated from [`src/catalogue/circleback.ts`](../../src/catalogue/circleback.ts) by `pnpm providers`: do not edit. Every provider: [providers](../providers.md).
 
+- Docs: <https://circleback.ai/docs/api>
 - Id: `circleback`, imported from `0-integrations/catalogue/circleback`
 - Categories: meetings
 - Tier: declared, the entry passes the schema and the lints ([tiers](../../ROADMAP.md#tiers))
-- Docs: https://circleback.ai/docs/api
 - Base URL: `https://circleback.ai/api`
+- Connect: [the handler](../modules/handler.md#the-config): `entries` takes it; `webhooks` its `secrets` and `onDelivery`.
+- Call: [the client](../modules/client.md#operations): each operation below is a method of the client, `api`; a paged one is read with `for await`.
 
 ## Sign-in
 
 ### Key
 
-The person enters a key, sent on every call as entered: nothing to refresh or revoke.
+The person enters a key, sent on every call as a Bearer token in `authorization`: nothing to refresh or revoke.
 
 | Field | Title | Entered by | Default | Choices | Help |
 |---|---|---|---|---|---|
-| `apiKey` | API key | the person, secret |  |  | From Settings, API keys (cb_…), shown once; it reads your Circleback account. |
-
-```ts
-import { circleback } from '0-integrations/catalogue/circleback';
-
-// In integrations({ ... }):
-entries: [circleback],
-
-// The person's form posts { secret: { apiKey } } to https://app.example.com/api/integrations/connect/circleback.
-const api = await app.open(circleback, connectionId, owner);
-const answer = await api?.meetings.list();
-```
+| `apiKey` | API key | the person, secret |  |  | From Settings, API keys (cb\_…), shown once; it reads your Circleback account. |
 
 ## Operations
 
 A key ending in `?` may be missing or null.
 
-### `meetings.list`
+### `api.meetings.list(…)`
 
-`GET /meetings` · [docs](https://circleback.ai/docs/api/meetings/list-meetings)
+`GET /meetings` · [docs](<https://circleback.ai/docs/api/meetings/list-meetings>)
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
@@ -44,25 +35,25 @@ A key ending in `?` may be missing or null.
 | `createdAtLte` | query | a string | no |  |
 | `folderId` | query | a string | no |  |
 
-Returns a list, each an object with `id` (a string), `name?` (a string), `createdAt` (a string), `updatedAt` (a string), `duration?` (a number), `url?` (a string), `recordingUrl?` (a string), `notes?` (any JSON value).
+Yields each record: an object with `id` (a string), `name?` (a string), `createdAt` (a string), `updatedAt` (a string), `duration?` (a number), `url?` (a string), `recordingUrl?` (a string), `notes?` (any JSON value).
 
-Paged (`linkHeader`): a walk reads each answer.
+Paged (`linkHeader`), read with `for await`.
 
-### `meetings.search`
+### `api.meetings.search(…)`
 
-`GET /search` · [docs](https://circleback.ai/docs/api/meetings/search-meetings)
+`GET /search` · [docs](<https://circleback.ai/docs/api/meetings/search-meetings>)
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
 | `searchTerm` | query | a string | no | Searched in meeting names and content. |
 
-Returns a list, each an object with `id` (a string), `name?` (a string), `createdAt` (a string), `updatedAt` (a string), `duration?` (a number), `url?` (a string), `recordingUrl?` (a string), `notes?` (any JSON value).
+Yields each record: an object with `id` (a string), `name?` (a string), `createdAt` (a string), `updatedAt` (a string), `duration?` (a number), `url?` (a string), `recordingUrl?` (a string), `notes?` (any JSON value).
 
-Paged (`linkHeader`): a walk reads each answer.
+Paged (`linkHeader`), read with `for await`.
 
-### `meetings.get`
+### `api.meetings.get(…)`
 
-`GET /meeting/{meetingId}` · [docs](https://circleback.ai/docs/api/meetings/get-meeting)
+`GET /meeting/{meetingId}` · [docs](<https://circleback.ai/docs/api/meetings/get-meeting>)
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
@@ -70,9 +61,9 @@ Paged (`linkHeader`): a walk reads each answer.
 
 Returns an object with `id` (a string), `name?` (a string), `createdAt` (a string), `updatedAt` (a string), `duration?` (a number), `url?` (a string), `recordingUrl?` (a string), `notes?` (any JSON value).
 
-### `transcripts.get`
+### `api.transcripts.get(…)`
 
-`GET /meeting/{meetingId}/transcript` · [docs](https://circleback.ai/docs/api/meetings/get-meeting-transcript)
+`GET /meeting/{meetingId}/transcript` · [docs](<https://circleback.ai/docs/api/meetings/get-meeting-transcript>)
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
@@ -83,6 +74,6 @@ Returns a list, each an object with `speaker?` (a string), `text` (a string), `t
 ## Webhook
 
 HMAC-SHA256 of the raw body, hex, in the `x-signature` header.
-Each delivery is deduped on `id`.
+Each delivery is deduped on the body's `id`.
 
-The handler checks deliveries at `https://app.example.com/api/integrations/webhooks/circleback` once `webhooks: { secrets: { circleback: secret } }` holds the secret.
+The handler checks deliveries at its `baseUrl` followed by `/webhooks/circleback`.

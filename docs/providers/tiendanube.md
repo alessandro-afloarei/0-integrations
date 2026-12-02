@@ -2,55 +2,48 @@
 
 Generated from [`src/catalogue/tiendanube.ts`](../../src/catalogue/tiendanube.ts) by `pnpm providers`: do not edit. Every provider: [providers](../providers.md).
 
+- Docs: <https://nuvemshop.dev/en-US/api/authentication>
 - Id: `tiendanube`, imported from `0-integrations/catalogue/tiendanube`
 - Categories: ecommerce
 - Tier: declared, the entry passes the schema and the lints ([tiers](../../ROADMAP.md#tiers))
-- Docs: https://nuvemshop.dev/en-US/api/authentication
 - Base URL: `https://api.tiendanube.com/2026-11/{userId}`
+- Connect: [the handler](../modules/handler.md#the-config): `entries` takes it; `oauth.tiendanube` holds the app's OAuth client and the `values` it pins; `webhooks` its `secrets` and `onDelivery`.
+- Call: [the client](../modules/client.md#operations): each operation below is a method of the client, `api`; a paged one is read with `for await`.
 
 ## Sign-in
 
 ### OAuth 2
 
-The person consents at `https://www.tiendanube.com/apps/{clientId}/authorize`; the code is exchanged at `https://www.tiendanube.com/apps/authorize/token`.
+The person consents at `https://www.tiendanube.com/apps/{clientId}/authorize`; the code is exchanged at `https://www.tiendanube.com/apps/authorize/token`; the access token is sent on every call as a Bearer token in `authorization`.
 
-Before consenting, the person reads: “The store owner approves the scopes the app set in Tiendanube's Partners Portal: read_products, read_orders and read_customers for these reads. Orders show buyers' names, emails, phones, identification numbers and addresses; customers their names, emails, phones, identification numbers and addresses. The token does not expire: a new connection of the same app to the store, or uninstalling the app, ends it. A public app is listed after Tiendanube's homologation.”
+- `{userId}`: kept at sign-in from the token answer's `user_id`, else the token answer's `store_id`.
 
-- Scopes asked: —.
+Before consenting, the person reads: “The store owner approves the scopes the app set in Tiendanube's Partners Portal: read\_products, read\_orders and read\_customers for these reads. Orders show buyers' names, emails, phones, identification numbers and addresses; customers their names, emails, phones, identification numbers and addresses. The token does not expire: a new connection of the same app to the store, or uninstalling the app, ends it. A public app is listed after Tiendanube's homologation.”
+
+- Redirect URI to register: the handler's `baseUrl` followed by `/callback/tiendanube`.
+- Scopes asked: none.
 - Refresh: a grant with a refresh token is refreshed at `https://www.tiendanube.com/apps/authorize/token`.
 - Revoke: none declared.
-
-```ts
-import { tiendanube } from '0-integrations/catalogue/tiendanube';
-
-// In integrations({ ... }):
-entries: [tiendanube],
-oauth: { tiendanube: { client: { clientId, clientSecret } } },
-
-// Redirect URI: https://app.example.com/api/integrations/callback/tiendanube; the person starts with a form posted to https://app.example.com/api/integrations/connect/tiendanube.
-const api = await app.open(tiendanube, connectionId, owner);
-const answer = await api?.products.list();
-```
 
 ## Operations
 
 A key ending in `?` may be missing or null.
 
-### `products.list`
+### `api.products.list(…)`
 
-`GET /products` · [docs](https://nuvemshop.dev/en-US/api/resources/2026-11/product)
+`GET /products` · [docs](<https://nuvemshop.dev/en-US/api/resources/2026-11/product>)
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
 | `per_page` | query | an integer | no | How many records a page holds, 30 by default, at most 200. |
 
-Returns a list, each an object with `id` (an integer), `brand?` (a string), `published?` (a boolean), `visibility?` (a string), `requires_shipping?` (a boolean), `created_at?` (a string), `updated_at?` (a string).
+Yields each record: an object with `id` (an integer), `brand?` (a string), `published?` (a boolean), `visibility?` (a string), `requires_shipping?` (a boolean), `created_at?` (a string), `updated_at?` (a string).
 
-Paged (`linkHeader`): a walk reads each answer.
+Paged (`linkHeader`), read with `for await`.
 
-### `products.get`
+### `api.products.get(…)`
 
-`GET /products/{id}` · [docs](https://nuvemshop.dev/en-US/api/resources/2026-11/product)
+`GET /products/{id}` · [docs](<https://nuvemshop.dev/en-US/api/resources/2026-11/product>)
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
@@ -58,9 +51,9 @@ Paged (`linkHeader`): a walk reads each answer.
 
 Returns an object with `id` (an integer), `brand?` (a string), `published?` (a boolean), `visibility?` (a string), `requires_shipping?` (a boolean), `created_at?` (a string), `updated_at?` (a string).
 
-### `orders.list`
+### `api.orders.list(…)`
 
-`GET /orders` · [docs](https://nuvemshop.dev/en-US/api/resources/2026-11/order)
+`GET /orders` · [docs](<https://nuvemshop.dev/en-US/api/resources/2026-11/order>)
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
@@ -68,13 +61,13 @@ Returns an object with `id` (an integer), `brand?` (a string), `published?` (a b
 | `created_at_max` | query | a string | no | Orders created before this ISO 8601 date. |
 | `per_page` | query | an integer | no | How many records a page holds, 30 by default, at most 200. |
 
-Returns a list, each an object with `id` (an integer), `status?` (a string), `payment_status?` (a string), `total?` (a string), `currency?` (a string), `created_at?` (a string), `updated_at?` (a string), `customer?` (an object with `id?` (an integer)).
+Yields each record: an object with `id` (an integer), `status?` (a string), `payment_status?` (a string), `total?` (a string), `currency?` (a string), `created_at?` (a string), `updated_at?` (a string), `customer?` (an object with `id?` (an integer)).
 
-Paged (`linkHeader`): a walk reads each answer.
+Paged (`linkHeader`), read with `for await`.
 
-### `orders.get`
+### `api.orders.get(…)`
 
-`GET /orders/{id}` · [docs](https://nuvemshop.dev/en-US/api/resources/2026-11/order)
+`GET /orders/{id}` · [docs](<https://nuvemshop.dev/en-US/api/resources/2026-11/order>)
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
@@ -82,21 +75,21 @@ Paged (`linkHeader`): a walk reads each answer.
 
 Returns an object with `id` (an integer), `status?` (a string), `payment_status?` (a string), `total?` (a string), `currency?` (a string), `created_at?` (a string), `updated_at?` (a string), `customer?` (an object with `id?` (an integer)).
 
-### `customers.list`
+### `api.customers.list(…)`
 
-`GET /customers` · [docs](https://nuvemshop.dev/en-US/api/resources/2026-11/customer)
+`GET /customers` · [docs](<https://nuvemshop.dev/en-US/api/resources/2026-11/customer>)
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
 | `per_page` | query | an integer | no | How many records a page holds, 30 by default, at most 200. |
 
-Returns a list, each an object with `id` (an integer), `name?` (a string), `email?` (a string), `phone?` (a string), `created_at?` (a string), `updated_at?` (a string).
+Yields each record: an object with `id` (an integer), `name?` (a string), `email?` (a string), `phone?` (a string), `created_at?` (a string), `updated_at?` (a string).
 
-Paged (`linkHeader`): a walk reads each answer.
+Paged (`linkHeader`), read with `for await`.
 
-### `customers.get`
+### `api.customers.get(…)`
 
-`GET /customers/{id}` · [docs](https://nuvemshop.dev/en-US/api/resources/2026-11/customer)
+`GET /customers/{id}` · [docs](<https://nuvemshop.dev/en-US/api/resources/2026-11/customer>)
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
@@ -108,4 +101,4 @@ Returns an object with `id` (an integer), `name?` (a string), `email?` (a string
 
 HMAC-SHA256 of the raw body, hex, in the `x-linkedstore-hmac-sha256` header.
 
-The handler checks deliveries at `https://app.example.com/api/integrations/webhooks/tiendanube` once `webhooks: { secrets: { tiendanube: secret } }` holds the secret.
+The handler checks deliveries at its `baseUrl` followed by `/webhooks/tiendanube`.

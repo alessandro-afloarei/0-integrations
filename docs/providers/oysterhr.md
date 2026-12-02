@@ -2,49 +2,42 @@
 
 Generated from [`src/catalogue/oysterhr.ts`](../../src/catalogue/oysterhr.ts) by `pnpm providers`: do not edit. Every provider: [providers](../providers.md).
 
+- Docs: <https://docs.oysterhr.com/docs/client-credentials-authorization.md>
 - Id: `oysterhr`, imported from `0-integrations/catalogue/oysterhr`
 - Categories: hr
 - Tier: declared, the entry passes the schema and the lints ([tiers](../../ROADMAP.md#tiers))
-- Docs: https://docs.oysterhr.com/docs/client-credentials-authorization.md
 - Base URL: `https://api.oysterhr.com`
+- Connect: [the handler](../modules/handler.md#the-config): `entries` takes it; `webhooks` its `secrets` and `onDelivery`.
+- Call: [the client](../modules/client.md#operations): each operation below is a method of the client, `api`; a paged one is read with `for await`.
 
 ## Sign-in
 
 ### Token
 
-What the person enters is posted to `https://api.oysterhr.com/oauth2/token` for a short-lived token, asked again when it expires or is refused; nothing is revoked.
+What the person enters is posted to `https://api.oysterhr.com/oauth2/token` for a short-lived token, sent on every call as a Bearer token in `authorization` and asked for again when it expires or is refused; nothing is revoked.
 
 | Field | Title | Entered by | Default | Choices | Help |
 |---|---|---|---|---|---|
 | `clientId` | Client ID | the person |  |  | For your own Oyster company: Oyster offers client credentials for internal company use; an app other companies authorize uses its authorization code grant, which this connection does not offer. Oyster restricts client credentials: ask api-support@oysterhr.com for access, then create a Developer App in the Developer tab with the read scope. The read scope reads the company's data, engagements' salaries, dates of birth and home addresses included. |
 | `clientSecret` | Client secret | the person, secret |  |  |  |
 
-```ts
-import { oysterhr } from '0-integrations/catalogue/oysterhr';
-
-// In integrations({ ... }):
-entries: [oysterhr],
-
-// The person's form posts { secret: { clientSecret }, values: { clientId } } to https://app.example.com/api/integrations/connect/oysterhr.
-const api = await app.open(oysterhr, connectionId, owner);
-const answer = await api?.engagements.list();
-```
+- Scopes asked: `read`.
 
 ## Operations
 
 A key ending in `?` may be missing or null.
 
-### `engagements.list`
+### `api.engagements.list(…)`
 
-`GET /v1/engagements` · [docs](https://docs.oysterhr.com/reference/get_v1-engagements.md)
+`GET /v1/engagements` · [docs](<https://docs.oysterhr.com/reference/get_v1-engagements.md>)
 
-Returns an object with `data` (a list, each an object with `engagementId` (a string), `engagementType` (a string), `state?` (a string), `role` (a string), `startDate` (a string), `countryCode` (a string), `personalDetails` (an object with `name?` (a string)), `department?` (an object with `departmentId?` (a string), `name?` (a string))).
+Yields each record: an object with `engagementId` (a string), `engagementType` (a string), `state?` (a string), `role` (a string), `startDate` (a string), `countryCode` (a string), `personalDetails` (an object with `name?` (a string)), `department?` (an object with `departmentId?` (a string), `name?` (a string)).
 
-Paged (`page`): a walk reads the records at `data`.
+Paged (`page`), read with `for await`.
 
-### `engagements.get`
+### `api.engagements.get(…)`
 
-`GET /v1/engagements/{id}` · [docs](https://docs.oysterhr.com/reference/get_v1-engagements-id.md)
+`GET /v1/engagements/{id}` · [docs](<https://docs.oysterhr.com/reference/get_v1-engagements-id.md>)
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
@@ -52,25 +45,25 @@ Paged (`page`): a walk reads the records at `data`.
 
 Returns an object with `data` (an object with `engagementId` (a string), `engagementType` (a string), `state?` (a string), `role` (a string), `startDate` (a string), `countryCode` (a string), `personalDetails` (an object with `name?` (a string)), `department?` (an object with `departmentId?` (a string), `name?` (a string))).
 
-### `departments.list`
+### `api.departments.list(…)`
 
-`GET /v1/departments` · [docs](https://docs.oysterhr.com/reference/get_v1-departments.md)
+`GET /v1/departments` · [docs](<https://docs.oysterhr.com/reference/get_v1-departments.md>)
 
-Returns an object with `data` (a list, each an object with `departmentId` (a string), `name` (a string), `description?` (a string), `engagementsCount` (an integer)).
+Yields each record: an object with `departmentId` (a string), `name` (a string), `description?` (a string), `engagementsCount` (an integer).
 
-Paged (`page`): a walk reads the records at `data`.
+Paged (`page`), read with `for await`.
 
-### `timeOffRequests.list`
+### `api.timeOffRequests.list(…)`
 
-`GET /v1/time_off/requests` · [docs](https://docs.oysterhr.com/reference/get_v1-time-off-requests.md)
+`GET /v1/time_off/requests` · [docs](<https://docs.oysterhr.com/reference/get_v1-time-off-requests.md>)
 
-Returns an object with `data` (a list, each an object with `timeOffRequestId` (a string), `engagement` (an object with `engagementId` (a string)), `startDate` (a string), `endDate` (a string), `state` (a string), `submittedAt?` (a string), `approvedAt?` (a string)).
+Yields each record: an object with `timeOffRequestId` (a string), `engagement` (an object with `engagementId` (a string)), `startDate` (a string), `endDate` (a string), `state` (a string), `submittedAt?` (a string), `approvedAt?` (a string).
 
-Paged (`page`): a walk reads the records at `data`.
+Paged (`page`), read with `for await`.
 
-### `timeOffRequests.get`
+### `api.timeOffRequests.get(…)`
 
-`GET /v1/time_off/requests/{id}` · [docs](https://docs.oysterhr.com/reference/get_v1-time-off-requests-id.md)
+`GET /v1/time_off/requests/{id}` · [docs](<https://docs.oysterhr.com/reference/get_v1-time-off-requests-id.md>)
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
@@ -81,6 +74,6 @@ Returns an object with `data` (an object with `timeOffRequestId` (a string), `en
 ## Webhook
 
 The `authorization` header is the secret itself.
-Each delivery is deduped on `id`.
+Each delivery is deduped on the body's `id`.
 
-The handler checks deliveries at `https://app.example.com/api/integrations/webhooks/oysterhr` once `webhooks: { secrets: { oysterhr: secret } }` holds the secret.
+The handler checks deliveries at its `baseUrl` followed by `/webhooks/oysterhr`.

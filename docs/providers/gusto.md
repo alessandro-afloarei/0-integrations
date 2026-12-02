@@ -2,43 +2,34 @@
 
 Generated from [`src/catalogue/gusto.ts`](../../src/catalogue/gusto.ts) by `pnpm providers`: do not edit. Every provider: [providers](../providers.md).
 
+- Docs: <https://docs.gusto.com/app-integrations/docs/oauth2>
 - Id: `gusto`, imported from `0-integrations/catalogue/gusto`
 - Categories: hr
 - Tier: declared, the entry passes the schema and the lints ([tiers](../../ROADMAP.md#tiers))
-- Docs: https://docs.gusto.com/app-integrations/docs/oauth2
 - Base URL: `https://api.gusto.com`
+- Connect: [the handler](../modules/handler.md#the-config): `entries` takes it; `oauth.gusto` holds the app's OAuth client and the `values` it pins.
+- Call: [the client](../modules/client.md#operations): each operation below is a method of the client, `api`; a paged one is read with `for await`.
 
 ## Sign-in
 
 ### OAuth 2
 
-The person consents at `https://api.gusto.com/oauth/authorize`; the code is exchanged at `https://api.gusto.com/oauth/token`.
+The person consents at `https://api.gusto.com/oauth/authorize`; the code is exchanged at `https://api.gusto.com/oauth/token`; the access token is sent on every call as a Bearer token in `authorization`.
 
 Before consenting, the person reads: “It can read employees' dates of birth and home addresses, and their wage garnishments, such as court-ordered payments for child support or back taxes.”
 
-- Scopes asked: —.
+- Redirect URI to register: the handler's `baseUrl` followed by `/callback/gusto`.
+- Scopes asked: none.
 - Refresh: a grant with a refresh token is refreshed at `https://api.gusto.com/oauth/token`.
-- Revoke: a request the app's OAuth client signs, `POST https://api.gusto.com/oauth/revoke`, with the access token.
-
-```ts
-import { gusto } from '0-integrations/catalogue/gusto';
-
-// In integrations({ ... }):
-entries: [gusto],
-oauth: { gusto: { client: { clientId, clientSecret } } },
-
-// Redirect URI: https://app.example.com/api/integrations/callback/gusto; the person starts with a form posted to https://app.example.com/api/integrations/connect/gusto.
-const api = await app.open(gusto, connectionId, owner);
-const answer = await api?.employees.list({ company_id: … });
-```
+- Revoke: a request the app's OAuth client signs, `POST https://api.gusto.com/oauth/revoke`, with the access token; `{clientId}` is the app's OAuth client id.
 
 ## Operations
 
 A key ending in `?` may be missing or null.
 
-### `employees.list`
+### `api.employees.list(…)`
 
-`GET /v1/companies/{company_id}/employees` · [docs](https://docs.gusto.com/app-integrations/reference/get-v1-companies-company_id-employees)
+`GET /v1/companies/{company_id}/employees` · [docs](<https://docs.gusto.com/app-integrations/reference/get-v1-companies-company_id-employees>)
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
@@ -49,23 +40,23 @@ A key ending in `?` may be missing or null.
 | `location_uuid` | query | a string | no | A primary work location's UUID. |
 | `per` | query | an integer | no | 25 by default. |
 
-Returns a list, each an object with `uuid` (a string), `first_name` (a string), `last_name` (a string), `work_email?` (a string), `title?` (a string), `department_uuid?` (a string), `manager_uuid?` (a string), `terminated?` (a boolean).
+Yields each record: an object with `uuid` (a string), `first_name` (a string), `last_name` (a string), `work_email?` (a string), `title?` (a string), `department_uuid?` (a string), `manager_uuid?` (a string), `terminated?` (a boolean).
 
-Paged (`page`): a walk reads each answer.
+Paged (`page`), read with `for await`.
 
-### `employees.get`
+### `api.employees.get(…)`
 
-`GET /v1/employees/{employee_id}` · [docs](https://docs.gusto.com/app-integrations/reference/get-v1-employees)
+`GET /v1/employees/{employee_id}` · [docs](<https://docs.gusto.com/app-integrations/reference/get-v1-employees>)
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
 | `employee_id` | path | a string | yes |  |
 
-Returns an object with `uuid` (a string), `first_name` (a string), `last_name` (a string), `work_email?` (a string), `title?` (a string), `department_uuid?` (a string), `manager_uuid?` (a string), `terminated?` (a boolean), or null when it is not found.
+Returns an object with `uuid` (a string), `first_name` (a string), `last_name` (a string), `work_email?` (a string), `title?` (a string), `department_uuid?` (a string), `manager_uuid?` (a string), `terminated?` (a boolean), or `null` when it is not found.
 
-### `departments.list`
+### `api.departments.list(…)`
 
-`GET /v1/companies/{company_uuid}/departments` · [docs](https://docs.gusto.com/app-integrations/reference/get-companies-departments)
+`GET /v1/companies/{company_uuid}/departments` · [docs](<https://docs.gusto.com/app-integrations/reference/get-companies-departments>)
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
@@ -73,22 +64,22 @@ Returns an object with `uuid` (a string), `first_name` (a string), `last_name` (
 
 Returns a list, each an object with `uuid` (a string), `title?` (a string), `company_uuid?` (a string).
 
-### `locations.list`
+### `api.locations.list(…)`
 
-`GET /v1/companies/{company_id}/locations` · [docs](https://docs.gusto.com/app-integrations/reference/get-v1-companies-company_id-locations)
+`GET /v1/companies/{company_id}/locations` · [docs](<https://docs.gusto.com/app-integrations/reference/get-v1-companies-company_id-locations>)
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
 | `company_id` | path | a string | yes | The company's UUID. |
 | `per` | query | an integer | no | 25 by default. |
 
-Returns a list, each an object with `uuid` (a string), `city?` (a string), `state?` (a string), `country?` (a string), `active?` (a boolean).
+Yields each record: an object with `uuid` (a string), `city?` (a string), `state?` (a string), `country?` (a string), `active?` (a boolean).
 
-Paged (`page`): a walk reads each answer.
+Paged (`page`), read with `for await`.
 
-### `timeOffRequests.list`
+### `api.timeOffRequests.list(…)`
 
-`GET /v1/companies/{company_id}/time_off_requests` · [docs](https://docs.gusto.com/app-integrations/reference/get-v1-companies-company_id-time_off_requests)
+`GET /v1/companies/{company_id}/time_off_requests` · [docs](<https://docs.gusto.com/app-integrations/reference/get-v1-companies-company_id-time_off_requests>)
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
@@ -98,9 +89,9 @@ Paged (`page`): a walk reads each answer.
 
 Returns a list, each an object with `uuid` (a string), `status?` (a string), `policy_uuid?` (a string), `employee?` (an object with `uuid?` (a string)), `days?` (any JSON value).
 
-### `timeOffPolicies.list`
+### `api.timeOffPolicies.list(…)`
 
-`GET /v1/companies/{company_uuid}/time_off_policies` · [docs](https://docs.gusto.com/app-integrations/reference/get-v1-companies-company_uuid-time_off_policies)
+`GET /v1/companies/{company_uuid}/time_off_policies` · [docs](<https://docs.gusto.com/app-integrations/reference/get-v1-companies-company_uuid-time_off_policies>)
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|

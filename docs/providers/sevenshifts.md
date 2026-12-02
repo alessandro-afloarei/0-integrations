@@ -2,65 +2,56 @@
 
 Generated from [`src/catalogue/sevenshifts.ts`](../../src/catalogue/sevenshifts.ts) by `pnpm providers`: do not edit. Every provider: [providers](../providers.md).
 
+- Docs: <https://developers.7shifts.com/reference/authentication>
 - Id: `sevenshifts`, imported from `0-integrations/catalogue/sevenshifts`
 - Categories: hr
 - Tier: declared, the entry passes the schema and the lints ([tiers](../../ROADMAP.md#tiers))
-- Docs: https://developers.7shifts.com/reference/authentication
 - Base URL: `https://api.7shifts.com/v2`
+- Connect: [the handler](../modules/handler.md#the-config): `entries` takes it.
+- Call: [the client](../modules/client.md#operations): each operation below is a method of the client, `api`; a paged one is read with `for await`.
 
 ## Sign-in
 
 ### Key
 
-The person enters a key, sent on every call as entered: nothing to refresh or revoke.
+The person enters a key, sent on every call as a Bearer token in `authorization`: nothing to refresh or revoke.
 
 | Field | Title | Entered by | Default | Choices | Help |
 |---|---|---|---|---|---|
 | `accessToken` | Access token | the person, secret |  |  | For one company's own use (a product that other 7shifts customers connect needs an OAuth client, which 7shifts issues only to vetted partners): an access token from Company Settings, Developer Tools, Access Tokens, made by a company admin. It has admin-level access to that company; 7shifts deletes a token unused for 6 months. Its shifts and time off need 7shifts' The Works plan (users and time punches alone need Entrée). |
 
-```ts
-import { sevenshifts } from '0-integrations/catalogue/sevenshifts';
-
-// In integrations({ ... }):
-entries: [sevenshifts],
-
-// The person's form posts { secret: { accessToken } } to https://app.example.com/api/integrations/connect/sevenshifts.
-const api = await app.open(sevenshifts, connectionId, owner);
-const answer = await api?.companies.list();
-```
-
 ## Operations
 
 A key ending in `?` may be missing or null.
 
-### `companies.list`
+### `api.companies.list(…)`
 
-`GET /companies` · [docs](https://developers.7shifts.com/reference/listcompanies)
+`GET /companies` · [docs](<https://developers.7shifts.com/reference/listcompanies>)
 
 Returns an object with `data` (a list, each an object with `id` (a number), `name?` (a string), `status?` (a string), `created?` (a string), `modified?` (a string)).
 
-### `users.list`
+### `api.users.list(…)`
 
-`GET /company/{company_id}/users` · [docs](https://developers.7shifts.com/reference/listuserslist)
+`GET /company/{company_id}/users` · [docs](<https://developers.7shifts.com/reference/listuserslist>)
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
 | `company_id` | path | an integer | yes |  |
-| `location_id` | query | an integer | no | Not with department_id or role_id. |
-| `department_id` | query | an integer | no | Not with location_id or role_id. |
-| `role_id` | query | an integer | no | Not with location_id or department_id. |
+| `location_id` | query | an integer | no | Not with department\_id or role\_id. |
+| `department_id` | query | an integer | no | Not with location\_id or role\_id. |
+| `role_id` | query | an integer | no | Not with location\_id or department\_id. |
 | `status` | query | a string, one of `active`, `inactive` | no |  |
 | `name` | query | a string | no | A partial or full name. |
 | `modified_since` | query | a string | no | YYYY-MM-DD. |
 | `limit` | query | an integer | no | 100 by default, at most 500. |
 
-Returns an object with `data` (a list, each an object with `id` (an integer), `first_name?` (a string), `last_name?` (a string), `email?` (a string), `active?` (a boolean), `employee_id?` (a string), `created?` (a string), `modified?` (a string)).
+Yields each record: an object with `id` (an integer), `first_name?` (a string), `last_name?` (a string), `email?` (a string), `active?` (a boolean), `employee_id?` (a string), `created?` (a string), `modified?` (a string).
 
-Paged (`cursor`): a walk reads the records at `data`.
+Paged (`cursor`), read with `for await`.
 
-### `timePunches.list`
+### `api.timePunches.list(…)`
 
-`GET /company/{company_id}/time_punches` · [docs](https://developers.7shifts.com/reference/gettimepunches)
+`GET /company/{company_id}/time_punches` · [docs](<https://developers.7shifts.com/reference/gettimepunches>)
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
@@ -73,13 +64,13 @@ Paged (`cursor`): a walk reads the records at `data`.
 | `clocked_in[lte]` | query | a string | no | Clocked in on or before; ISO 8601, UTC. |
 | `limit` | query | an integer | no | 20 by default. |
 
-Returns an object with `data` (a list, each an object with `id` (an integer), `user_id?` (an integer), `shift_id?` (an integer), `location_id?` (an integer), `role_id?` (an integer), `approved?` (a boolean), `clocked_in?` (a string), `clocked_out?` (a string)).
+Yields each record: an object with `id` (an integer), `user_id?` (an integer), `shift_id?` (an integer), `location_id?` (an integer), `role_id?` (an integer), `approved?` (a boolean), `clocked_in?` (a string), `clocked_out?` (a string).
 
-Paged (`cursor`): a walk reads the records at `data`. It [reads only what changed](../modules/client.md#a-list-that-reads-only-what-changed) through `modified_since`.
+Paged (`cursor`), read with `for await`. It [reads only what changed](../modules/client.md#a-list-that-reads-only-what-changed) through `modified_since`.
 
-### `timePunches.get`
+### `api.timePunches.get(…)`
 
-`GET /company/{company_id}/time_punches/{time_punch_id}` · [docs](https://developers.7shifts.com/reference/gettimepunchbyid)
+`GET /company/{company_id}/time_punches/{time_punch_id}` · [docs](<https://developers.7shifts.com/reference/gettimepunchbyid>)
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
@@ -88,9 +79,9 @@ Paged (`cursor`): a walk reads the records at `data`. It [reads only what change
 
 Returns an object with `data` (an object with `id` (an integer), `user_id?` (an integer), `shift_id?` (an integer), `location_id?` (an integer), `role_id?` (an integer), `approved?` (a boolean), `clocked_in?` (a string), `clocked_out?` (a string)).
 
-### `shifts.list`
+### `api.shifts.list(…)`
 
-`GET /company/{company_id}/shifts` · [docs](https://developers.7shifts.com/reference/listshift)
+`GET /company/{company_id}/shifts` · [docs](<https://developers.7shifts.com/reference/listshift>)
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
@@ -102,13 +93,13 @@ Returns an object with `data` (an object with `id` (an integer), `user_id?` (an 
 | `modified_since` | query | a string | no | Only records modified after this date time. |
 | `limit` | query | an integer | no | 100 by default, at most 500. |
 
-Returns an object with `data` (a list, each an object with `id` (an integer), `user_id?` (an integer), `location_id?` (an integer), `department_id?` (an integer), `role_id?` (an integer), `start?` (a string), `end?` (a string), `publish_status?` (a string)).
+Yields each record: an object with `id` (an integer), `user_id?` (an integer), `location_id?` (an integer), `department_id?` (an integer), `role_id?` (an integer), `start?` (a string), `end?` (a string), `publish_status?` (a string).
 
-Paged (`cursor`): a walk reads the records at `data`.
+Paged (`cursor`), read with `for await`.
 
-### `timeOff.list`
+### `api.timeOff.list(…)`
 
-`GET /time_off` · [docs](https://developers.7shifts.com/reference/gettimeofflist)
+`GET /time_off` · [docs](<https://developers.7shifts.com/reference/gettimeofflist>)
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
@@ -120,13 +111,13 @@ Paged (`cursor`): a walk reads the records at `data`.
 | `sort_dir` | query | a string, one of `asc`, `desc` | no |  |
 | `limit` | query | an integer | no |  |
 
-Returns an object with `data` (a list, each an object with `id` (an integer), `user_id?` (an integer), `company_id?` (an integer), `from_date?` (a string), `to_date?` (a string), `partial?` (a boolean), `amount_of_hours?` (a number), `created?` (a string)).
+Yields each record: an object with `id` (an integer), `user_id?` (an integer), `company_id?` (an integer), `from_date?` (a string), `to_date?` (a string), `partial?` (a boolean), `amount_of_hours?` (a number), `created?` (a string).
 
-Paged (`cursor`): a walk reads the records at `data`.
+Paged (`cursor`), read with `for await`.
 
-### `timeOff.get`
+### `api.timeOff.get(…)`
 
-`GET /time_off/{time_off_id}` · [docs](https://developers.7shifts.com/reference/findbyid)
+`GET /time_off/{time_off_id}` · [docs](<https://developers.7shifts.com/reference/findbyid>)
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|

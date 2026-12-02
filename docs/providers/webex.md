@@ -2,43 +2,34 @@
 
 Generated from [`src/catalogue/webex.ts`](../../src/catalogue/webex.ts) by `pnpm providers`: do not edit. Every provider: [providers](../providers.md).
 
+- Docs: <https://developer.webex.com/docs/authentication>
 - Id: `webex`, imported from `0-integrations/catalogue/webex`
 - Categories: meetings
 - Tier: declared, the entry passes the schema and the lints ([tiers](../../ROADMAP.md#tiers))
-- Docs: https://developer.webex.com/docs/authentication
 - Base URL: `https://webexapis.com/v1`
+- Connect: [the handler](../modules/handler.md#the-config): `entries` takes it; `oauth.webex` holds the app's OAuth client and the `values` it pins; `webhooks` its `secrets` and `onDelivery`.
+- Call: [the client](../modules/client.md#operations): each operation below is a method of the client, `api`; a paged one is read with `for await`.
 
 ## Sign-in
 
 ### OAuth 2
 
-The person consents at `https://webexapis.com/v1/authorize`; the code is exchanged at `https://webexapis.com/v1/access_token`.
+The person consents at `https://webexapis.com/v1/authorize`; the code is exchanged at `https://webexapis.com/v1/access_token`; the access token is sent on every call as a Bearer token in `authorization`.
 
 Before consenting, the person reads: “It needs a Webex Meetings subscription on an account backed by Cisco Webex Common Identity. Its scheduling permission also lets it change and delete your meetings, add, change and remove their invitees, which emails them unless the app says not to, and register people for them and change their registration status.”
 
+- Redirect URI to register: the handler's `baseUrl` followed by `/callback/webex`.
 - Scopes asked: `spark:people_read`, `meeting:schedules_read`, `meeting:schedules_write`, `meeting:recordings_read`.
 - Refresh: a grant with a refresh token is refreshed at `https://webexapis.com/v1/access_token`.
 - Revoke: none declared.
-
-```ts
-import { webex } from '0-integrations/catalogue/webex';
-
-// In integrations({ ... }):
-entries: [webex],
-oauth: { webex: { client: { clientId, clientSecret } } },
-
-// Redirect URI: https://app.example.com/api/integrations/callback/webex; the person starts with a form posted to https://app.example.com/api/integrations/connect/webex.
-const api = await app.open(webex, connectionId, owner);
-const answer = await api?.meetings.list();
-```
 
 ## Operations
 
 A key ending in `?` may be missing or null.
 
-### `meetings.list`
+### `api.meetings.list(…)`
 
-`GET /meetings` · [docs](https://developer.webex.com/meeting/docs/api/v1/meetings/list-meetings)
+`GET /meetings` · [docs](<https://developer.webex.com/meeting/docs/api/v1/meetings/list-meetings>)
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
@@ -49,23 +40,23 @@ A key ending in `?` may be missing or null.
 | `to` | query | a string | no | ISO 8601, exclusive. |
 | `max` | query | a number | no | 10 by default, at most 100. |
 
-Returns an object with `items` (a list, each an object with `id` (a string), `meetingSeriesId?` (a string), `title` (a string), `meetingType` (a string), `state` (a string), `start` (a string), `end?` (a string), `webLink` (a string)).
+Yields each record: an object with `id` (a string), `meetingSeriesId?` (a string), `title` (a string), `meetingType` (a string), `state` (a string), `start` (a string), `end?` (a string), `webLink` (a string).
 
-Paged (`linkHeader`): a walk reads the records at `items`.
+Paged (`linkHeader`), read with `for await`.
 
-### `meetings.get`
+### `api.meetings.get(…)`
 
-`GET /meetings/{meetingId}` · [docs](https://developer.webex.com/meeting/docs/api/v1/meetings/get-a-meeting)
+`GET /meetings/{meetingId}` · [docs](<https://developer.webex.com/meeting/docs/api/v1/meetings/get-a-meeting>)
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
 | `meetingId` | path | a string | yes |  |
 
-Returns an object with `id` (a string), `meetingSeriesId?` (a string), `title` (a string), `meetingType` (a string), `state` (a string), `start` (a string), `end?` (a string), `webLink` (a string), or null when it is not found.
+Returns an object with `id` (a string), `meetingSeriesId?` (a string), `title` (a string), `meetingType` (a string), `state` (a string), `start` (a string), `end?` (a string), `webLink` (a string), or `null` when it is not found.
 
-### `recordings.list`
+### `api.recordings.list(…)`
 
-`GET /recordings` · [docs](https://developer.webex.com/meeting/docs/api/v1/recordings/list-recordings)
+`GET /recordings` · [docs](<https://developer.webex.com/meeting/docs/api/v1/recordings/list-recordings>)
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
@@ -74,13 +65,13 @@ Returns an object with `id` (a string), `meetingSeriesId?` (a string), `title` (
 | `to` | query | a string | no | ISO 8601, exclusive. |
 | `max` | query | a number | no | From 1 to 100. |
 
-Returns an object with `items` (a list, each an object with `id` (a string), `meetingId` (a string), `topic` (a string), `createTime` (a string), `timeRecorded` (a string), `playbackUrl` (a string), `durationSeconds` (a number), `status` (a string)).
+Yields each record: an object with `id` (a string), `meetingId` (a string), `topic` (a string), `createTime` (a string), `timeRecorded` (a string), `playbackUrl` (a string), `durationSeconds` (a number), `status` (a string).
 
-Paged (`linkHeader`): a walk reads the records at `items`.
+Paged (`linkHeader`), read with `for await`.
 
-### `meetings.create`
+### `api.meetings.create(…)`
 
-`POST /meetings` · [docs](https://developer.webex.com/meeting/docs/api/v1/meetings/create-a-meeting)
+`POST /meetings` · [docs](<https://developer.webex.com/meeting/docs/api/v1/meetings/create-a-meeting>)
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
@@ -99,4 +90,4 @@ Returns an object with `id` (a string), `meetingSeriesId?` (a string), `title` (
 
 HMAC-SHA256 of the raw body, hex, in the `x-webex-signature` header, any of its `SHA-256` pieces.
 
-The handler checks deliveries at `https://app.example.com/api/integrations/webhooks/webex` once `webhooks: { secrets: { webex: secret } }` holds the secret.
+The handler checks deliveries at its `baseUrl` followed by `/webhooks/webex`.

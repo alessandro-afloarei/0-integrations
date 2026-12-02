@@ -2,53 +2,44 @@
 
 Generated from [`src/catalogue/stripe.ts`](../../src/catalogue/stripe.ts) by `pnpm providers`: do not edit. Every provider: [providers](../providers.md).
 
+- Docs: <https://docs.stripe.com/api/authentication>
 - Id: `stripe`, imported from `0-integrations/catalogue/stripe`
 - Categories: finance
 - Tier: declared, the entry passes the schema and the lints ([tiers](../../ROADMAP.md#tiers))
-- Docs: https://docs.stripe.com/api/authentication
 - Base URL: `https://api.stripe.com/v1`
+- Connect: [the handler](../modules/handler.md#the-config): `entries` takes it; `webhooks` its `secrets` and `onDelivery`.
+- Call: [the client](../modules/client.md#operations): each operation below is a method of the client, `api`; a paged one is read with `for await`.
 
 ## Sign-in
 
 ### Key
 
-The person enters a key, sent on every call as entered: nothing to refresh or revoke.
+The person enters a key, sent on every call as a Bearer token in `authorization`: nothing to refresh or revoke.
 
 | Field | Title | Entered by | Default | Choices | Help |
 |---|---|---|---|---|---|
-| `secretKey` | Secret key | the person, secret |  |  | A restricted key (rk_…) with Read on Balance, which sign-in reads; Write on Customers and Invoices and Read on Charges and Refunds, Subscriptions and Products for the declared calls. Write on Invoices also lets the key finalize, send and pay an invoice, which the entry does not declare. Stripe recommends it over a secret key (sk_…). |
-
-```ts
-import { stripe } from '0-integrations/catalogue/stripe';
-
-// In integrations({ ... }):
-entries: [stripe],
-
-// The person's form posts { secret: { secretKey } } to https://app.example.com/api/integrations/connect/stripe.
-const api = await app.open(stripe, connectionId, owner);
-const answer = await api?.customers.list();
-```
+| `secretKey` | Secret key | the person, secret |  |  | A restricted key (rk\_…) with Read on Balance, which sign-in reads; Write on Customers and Invoices and Read on Charges and Refunds, Subscriptions and Products for the declared calls. Write on Invoices also lets the key finalize, send and pay an invoice, which the entry does not declare. Stripe recommends it over a secret key (sk\_…). |
 
 ## Operations
 
 A key ending in `?` may be missing or null.
 
-### `customers.list`
+### `api.customers.list(…)`
 
-`GET /customers` · [docs](https://docs.stripe.com/api/customers/list)
+`GET /customers` · [docs](<https://docs.stripe.com/api/customers/list>)
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
 | `email` | query | a string | no | Only the customers with this exact email (case-sensitive). |
 | `limit` | query | an integer | no | 1 to 100, 10 by default. |
 
-Returns an object with `data` (a list, each an object with `id` (a string), `name?` (a string), `email?` (a string), `phone?` (a string), `description?` (a string), `address?` (an object with `line1?` (a string), `line2?` (a string), `city?` (a string), `state?` (a string), `postal_code?` (a string), `country?` (a string)), `created?` (an integer)).
+Yields each record: an object with `id` (a string), `name?` (a string), `email?` (a string), `phone?` (a string), `description?` (a string), `address?` (an object with `line1?` (a string), `line2?` (a string), `city?` (a string), `state?` (a string), `postal_code?` (a string), `country?` (a string)), `created?` (an integer).
 
-Paged (`last`): a walk reads the records at `data`.
+Paged (`last`), read with `for await`.
 
-### `customers.get`
+### `api.customers.get(…)`
 
-`GET /customers/{id}` · [docs](https://docs.stripe.com/api/customers/retrieve)
+`GET /customers/{id}` · [docs](<https://docs.stripe.com/api/customers/retrieve>)
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
@@ -56,9 +47,9 @@ Paged (`last`): a walk reads the records at `data`.
 
 Returns an object with `id` (a string), `name?` (a string), `email?` (a string), `phone?` (a string), `description?` (a string), `address?` (an object with `line1?` (a string), `line2?` (a string), `city?` (a string), `state?` (a string), `postal_code?` (a string), `country?` (a string)), `created?` (an integer).
 
-### `customers.create`
+### `api.customers.create(…)`
 
-`POST /customers` · [docs](https://docs.stripe.com/api/customers/create)
+`POST /customers` · [docs](<https://docs.stripe.com/api/customers/create>)
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
@@ -75,9 +66,9 @@ Returns an object with `id` (a string), `name?` (a string), `email?` (a string),
 
 Returns an object with `id` (a string), `name?` (a string), `email?` (a string), `phone?` (a string), `description?` (a string), `address?` (an object with `line1?` (a string), `line2?` (a string), `city?` (a string), `state?` (a string), `postal_code?` (a string), `country?` (a string)), `created?` (an integer).
 
-### `customers.update`
+### `api.customers.update(…)`
 
-`POST /customers/{id}` · [docs](https://docs.stripe.com/api/customers/update)
+`POST /customers/{id}` · [docs](<https://docs.stripe.com/api/customers/update>)
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
@@ -95,9 +86,9 @@ Returns an object with `id` (a string), `name?` (a string), `email?` (a string),
 
 Returns an object with `id` (a string), `name?` (a string), `email?` (a string), `phone?` (a string), `description?` (a string), `address?` (an object with `line1?` (a string), `line2?` (a string), `city?` (a string), `state?` (a string), `postal_code?` (a string), `country?` (a string)), `created?` (an integer).
 
-### `invoices.list`
+### `api.invoices.list(…)`
 
-`GET /invoices` · [docs](https://docs.stripe.com/api/invoices/list)
+`GET /invoices` · [docs](<https://docs.stripe.com/api/invoices/list>)
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
@@ -105,13 +96,13 @@ Returns an object with `id` (a string), `name?` (a string), `email?` (a string),
 | `status` | query | a string, one of `draft`, `open`, `paid`, `uncollectible`, `void` | no |  |
 | `limit` | query | an integer | no | 1 to 100, 10 by default. |
 
-Returns an object with `data` (a list, each an object with `id` (a string), `customer?` (a string), `status?` (a string), `number?` (a string), `currency?` (a string), `total?` (an integer), `hosted_invoice_url?` (a string), `created?` (an integer)).
+Yields each record: an object with `id` (a string), `customer?` (a string), `status?` (a string), `number?` (a string), `currency?` (a string), `total?` (an integer), `hosted_invoice_url?` (a string), `created?` (an integer).
 
-Paged (`last`): a walk reads the records at `data`.
+Paged (`last`), read with `for await`.
 
-### `invoices.get`
+### `api.invoices.get(…)`
 
-`GET /invoices/{id}` · [docs](https://docs.stripe.com/api/invoices/retrieve)
+`GET /invoices/{id}` · [docs](<https://docs.stripe.com/api/invoices/retrieve>)
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
@@ -119,9 +110,9 @@ Paged (`last`): a walk reads the records at `data`.
 
 Returns an object with `id` (a string), `customer?` (a string), `status?` (a string), `number?` (a string), `currency?` (a string), `total?` (an integer), `hosted_invoice_url?` (a string), `created?` (an integer).
 
-### `invoices.create`
+### `api.invoices.create(…)`
 
-`POST /invoices` · [docs](https://docs.stripe.com/api/invoices/create)
+`POST /invoices` · [docs](<https://docs.stripe.com/api/invoices/create>)
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
@@ -132,22 +123,22 @@ Returns an object with `id` (a string), `customer?` (a string), `status?` (a str
 
 Returns an object with `id` (a string), `customer?` (a string), `status?` (a string), `number?` (a string), `currency?` (a string), `total?` (an integer), `hosted_invoice_url?` (a string), `created?` (an integer).
 
-### `charges.list`
+### `api.charges.list(…)`
 
-`GET /charges` · [docs](https://docs.stripe.com/api/charges/list)
+`GET /charges` · [docs](<https://docs.stripe.com/api/charges/list>)
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
 | `customer` | query | a string | no | Only those of this customer ID. |
 | `limit` | query | an integer | no | 1 to 100, 10 by default. |
 
-Returns an object with `data` (a list, each an object with `id` (a string), `amount?` (an integer), `currency?` (a string), `status?` (a string), `paid?` (a boolean), `customer?` (a string), `description?` (a string), `created?` (an integer)).
+Yields each record: an object with `id` (a string), `amount?` (an integer), `currency?` (a string), `status?` (a string), `paid?` (a boolean), `customer?` (a string), `description?` (a string), `created?` (an integer).
 
-Paged (`last`): a walk reads the records at `data`.
+Paged (`last`), read with `for await`.
 
-### `charges.get`
+### `api.charges.get(…)`
 
-`GET /charges/{id}` · [docs](https://docs.stripe.com/api/charges/retrieve)
+`GET /charges/{id}` · [docs](<https://docs.stripe.com/api/charges/retrieve>)
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
@@ -155,9 +146,9 @@ Paged (`last`): a walk reads the records at `data`.
 
 Returns an object with `id` (a string), `amount?` (an integer), `currency?` (a string), `status?` (a string), `paid?` (a boolean), `customer?` (a string), `description?` (a string), `created?` (an integer).
 
-### `subscriptions.list`
+### `api.subscriptions.list(…)`
 
-`GET /subscriptions` · [docs](https://docs.stripe.com/api/subscriptions/list)
+`GET /subscriptions` · [docs](<https://docs.stripe.com/api/subscriptions/list>)
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
@@ -165,13 +156,13 @@ Returns an object with `id` (a string), `amount?` (an integer), `currency?` (a s
 | `limit` | query | an integer | no | 1 to 100, 10 by default. |
 | `status` | query | a string, one of `active`, `all`, `canceled`, `ended`, `incomplete`, `incomplete_expired`, `past_due`, `paused`, `trialing`, `unpaid` | no | Those not canceled by default. |
 
-Returns an object with `data` (a list, each an object with `id` (a string), `customer?` (a string), `status?` (a string), `currency?` (a string), `cancel_at_period_end?` (a boolean), `start_date?` (an integer), `created?` (an integer)).
+Yields each record: an object with `id` (a string), `customer?` (a string), `status?` (a string), `currency?` (a string), `cancel_at_period_end?` (a boolean), `start_date?` (an integer), `created?` (an integer).
 
-Paged (`last`): a walk reads the records at `data`.
+Paged (`last`), read with `for await`.
 
-### `subscriptions.get`
+### `api.subscriptions.get(…)`
 
-`GET /subscriptions/{id}` · [docs](https://docs.stripe.com/api/subscriptions/retrieve)
+`GET /subscriptions/{id}` · [docs](<https://docs.stripe.com/api/subscriptions/retrieve>)
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
@@ -179,23 +170,23 @@ Paged (`last`): a walk reads the records at `data`.
 
 Returns an object with `id` (a string), `customer?` (a string), `status?` (a string), `currency?` (a string), `cancel_at_period_end?` (a boolean), `start_date?` (an integer), `created?` (an integer).
 
-### `products.list`
+### `api.products.list(…)`
 
-`GET /products` · [docs](https://docs.stripe.com/api/products/list)
+`GET /products` · [docs](<https://docs.stripe.com/api/products/list>)
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
 | `active` | query | a boolean | no |  |
 | `limit` | query | an integer | no | 1 to 100, 10 by default. |
 
-Returns an object with `data` (a list, each an object with `id` (a string), `name?` (a string), `active?` (a boolean), `description?` (a string), `default_price?` (a string), `created?` (an integer), `updated?` (an integer)).
+Yields each record: an object with `id` (a string), `name?` (a string), `active?` (a boolean), `description?` (a string), `default_price?` (a string), `created?` (an integer), `updated?` (an integer).
 
-Paged (`last`): a walk reads the records at `data`.
+Paged (`last`), read with `for await`.
 
 ## Webhook
 
 HMAC-SHA256 of `{timestamp}.{body}`, hex, in the `stripe-signature` header, any of its `v1` pieces.
 The timestamp, in the `t` piece, is checked for age.
-Each delivery is deduped on `id`.
+Each delivery is deduped on the body's `id`.
 
-The handler checks deliveries at `https://app.example.com/api/integrations/webhooks/stripe` once `webhooks: { secrets: { stripe: secret } }` holds the secret.
+The handler checks deliveries at its `baseUrl` followed by `/webhooks/stripe`.

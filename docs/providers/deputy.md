@@ -2,88 +2,73 @@
 
 Generated from [`src/catalogue/deputy.ts`](../../src/catalogue/deputy.ts) by `pnpm providers`: do not edit. Every provider: [providers](../providers.md).
 
+- Docs: <https://developer.deputy.com/docs/using-oauth-20>
 - Id: `deputy`, imported from `0-integrations/catalogue/deputy`
 - Categories: hr
 - Tier: declared, the entry passes the schema and the lints ([tiers](../../ROADMAP.md#tiers))
-- Docs: https://developer.deputy.com/docs/using-oauth-20
 - Base URL: `https://{endpoint}/api/v1`
+- Connect: [the handler](../modules/handler.md#the-config): `entries` takes it; `oauth.deputy` holds the app's OAuth client and the `values` it pins.
+- Call: [the client](../modules/client.md#operations): each operation below is a method of the client, `api`; a paged one is read with `for await`.
 
 ## Sign-in
 
 ### OAuth 2
 
-The person consents at `https://once.deputy.com/my/oauth/login`; the code is exchanged at `https://once.deputy.com/my/oauth/access_token`.
+The person consents at `https://once.deputy.com/my/oauth/login`; the code is exchanged at `https://once.deputy.com/my/oauth/access_token`; the access token is sent on every call as a Bearer token in `authorization`.
+
+- `{endpoint}`: kept at sign-in from the token answer's `endpoint`.
 
 Before consenting, the person reads: “It acts in your Deputy install with your user's access, reading and posting data, which can include employees' dates of birth, genders, home addresses, pay rates and labor costs.”
 
+- Redirect URI to register: the handler's `baseUrl` followed by `/callback/deputy`.
 - Scopes asked: `longlife_refresh_token`; each must be granted.
 - Refresh: a grant with a refresh token is refreshed at `https://{endpoint}/oauth/access_token`.
 - Revoke: none declared.
 
-```ts
-import { deputy } from '0-integrations/catalogue/deputy';
-
-// In integrations({ ... }):
-entries: [deputy],
-oauth: { deputy: { client: { clientId, clientSecret } } },
-
-// Redirect URI: https://app.example.com/api/integrations/callback/deputy; the person starts with a form posted to https://app.example.com/api/integrations/connect/deputy.
-const api = await app.open(deputy, connectionId, owner);
-const answer = await api?.employees.list();
-```
-
 ### Key
 
-The person enters a key, sent on every call as entered: nothing to refresh or revoke.
+Offered in place of the first sign-in by `signInWith(deputy, 'key')` in `entries`.
+
+The person enters a key, sent on every call as a Bearer token in `authorization`: nothing to refresh or revoke.
+
+This sign-in calls `https://{host}/api/v1`.
 
 | Field | Title | Entered by | Default | Choices | Help |
 |---|---|---|---|---|---|
 | `host` | Install address | the person |  |  | Your Deputy install's address, such as acme.au.deputy.com: the name and the region in the address you sign in at. |
-| `accessToken` | Permanent token | the person, secret |  |  | For your own Deputy install: an admin adds an OAuth client in the admin area of the install, at https://{install}.{geo}.deputy.com/exec/devapp/oauth_clients, then Get an Access Token on its page (shown once). It reads as the user who made it. |
-
-```ts
-import { deputy } from '0-integrations/catalogue/deputy';
-import { signInWith } from '0-integrations/catalogue';
-
-// In integrations({ ... }):
-entries: [signInWith(deputy, 'key')],
-
-// The person's form posts { secret: { accessToken }, values: { host } } to https://app.example.com/api/integrations/connect/deputy.
-const api = await app.open(deputy, connectionId, owner);
-const answer = await api?.employees.list();
-```
+| `accessToken` | Permanent token | the person, secret |  |  | For your own Deputy install: an admin adds an OAuth client in the admin area of the install, at https://{install}.{geo}.deputy.com/exec/devapp/oauth\_clients, then Get an Access Token on its page (shown once). It reads as the user who made it. |
 
 ## Operations
 
 A key ending in `?` may be missing or null.
 
-### `employees.list`
+### `api.employees.list(…)`
 
-`POST /resource/Employee/QUERY` · [docs](https://developer.deputy.com/reference/searchemployee-1)
-
-| Parameter | In | Type | Required | Description |
-|---|---|---|---|---|
-| `max` | body | an integer | no | 100 by default, at most 500. |
-
-Returns a list, each an object with `Id` (an integer), `FirstName?` (a string), `LastName?` (a string), `DisplayName?` (a string), `Active?` (a boolean), `Company?` (an integer), `UserId?` (an integer), `Modified?` (a string).
-
-Paged (`offset`): a walk reads each answer.
-
-### `timesheets.list`
-
-`POST /resource/Timesheet/QUERY` · [docs](https://developer.deputy.com/reference/searchtimesheet-1)
+`POST /resource/Employee/QUERY` · [docs](<https://developer.deputy.com/reference/searchemployee-1>)
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
 | `max` | body | an integer | no | 100 by default, at most 500. |
 
-Returns a list, each an object with `Id` (an integer), `Employee?` (an integer), `Date?` (a string), `StartTime?` (an integer), `EndTime?` (an integer), `TotalTime?` (a number), `OperationalUnit?` (an integer), `TimeApproved?` (a boolean).
+Yields each record: an object with `Id` (an integer), `FirstName?` (a string), `LastName?` (a string), `DisplayName?` (a string), `Active?` (a boolean), `Company?` (an integer), `UserId?` (an integer), `Modified?` (a string).
 
-Paged (`offset`): a walk reads each answer.
+Paged (`offset`), read with `for await`.
 
-### `timesheets.get`
+### `api.timesheets.list(…)`
 
-`GET /resource/Timesheet/{id}` · [docs](https://developer.deputy.com/reference/gettimesheetbyid-1)
+`POST /resource/Timesheet/QUERY` · [docs](<https://developer.deputy.com/reference/searchtimesheet-1>)
+
+| Parameter | In | Type | Required | Description |
+|---|---|---|---|---|
+| `max` | body | an integer | no | 100 by default, at most 500. |
+
+Yields each record: an object with `Id` (an integer), `Employee?` (an integer), `Date?` (a string), `StartTime?` (an integer), `EndTime?` (an integer), `TotalTime?` (a number), `OperationalUnit?` (an integer), `TimeApproved?` (a boolean).
+
+Paged (`offset`), read with `for await`.
+
+### `api.timesheets.get(…)`
+
+`GET /resource/Timesheet/{id}` · [docs](<https://developer.deputy.com/reference/gettimesheetbyid-1>)
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
@@ -91,33 +76,33 @@ Paged (`offset`): a walk reads each answer.
 
 Returns an object with `Id` (an integer), `Employee?` (an integer), `Date?` (a string), `StartTime?` (an integer), `EndTime?` (an integer), `TotalTime?` (a number), `OperationalUnit?` (an integer), `TimeApproved?` (a boolean).
 
-### `rosters.list`
+### `api.rosters.list(…)`
 
-`POST /resource/Roster/QUERY` · [docs](https://developer.deputy.com/reference/searchroster-1)
-
-| Parameter | In | Type | Required | Description |
-|---|---|---|---|---|
-| `max` | body | an integer | no | 100 by default, at most 500. |
-
-Returns a list, each an object with `Id` (an integer), `Employee?` (an integer), `Date?` (a string), `StartTime?` (an integer), `EndTime?` (an integer), `OperationalUnit?` (an integer), `Published?` (a boolean), `Open?` (a boolean).
-
-Paged (`offset`): a walk reads each answer.
-
-### `leaveRequests.list`
-
-`POST /resource/Leave/QUERY` · [docs](https://developer.deputy.com/reference/searchleave-1)
+`POST /resource/Roster/QUERY` · [docs](<https://developer.deputy.com/reference/searchroster-1>)
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
 | `max` | body | an integer | no | 100 by default, at most 500. |
 
-Returns a list, each an object with `Id` (an integer), `Employee?` (an integer), `Company?` (an integer), `LeaveRule?` (an integer), `Start?` (an integer), `End?` (an integer), `Status?` (an integer), `Modified?` (a string).
+Yields each record: an object with `Id` (an integer), `Employee?` (an integer), `Date?` (a string), `StartTime?` (an integer), `EndTime?` (an integer), `OperationalUnit?` (an integer), `Published?` (a boolean), `Open?` (a boolean).
 
-Paged (`offset`): a walk reads each answer.
+Paged (`offset`), read with `for await`.
 
-### `leaveRequests.get`
+### `api.leaveRequests.list(…)`
 
-`GET /resource/Leave/{id}` · [docs](https://developer.deputy.com/reference/getleavebyid-1)
+`POST /resource/Leave/QUERY` · [docs](<https://developer.deputy.com/reference/searchleave-1>)
+
+| Parameter | In | Type | Required | Description |
+|---|---|---|---|---|
+| `max` | body | an integer | no | 100 by default, at most 500. |
+
+Yields each record: an object with `Id` (an integer), `Employee?` (an integer), `Company?` (an integer), `LeaveRule?` (an integer), `Start?` (an integer), `End?` (an integer), `Status?` (an integer), `Modified?` (a string).
+
+Paged (`offset`), read with `for await`.
+
+### `api.leaveRequests.get(…)`
+
+`GET /resource/Leave/{id}` · [docs](<https://developer.deputy.com/reference/getleavebyid-1>)
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
@@ -125,9 +110,9 @@ Paged (`offset`): a walk reads each answer.
 
 Returns an object with `Id` (an integer), `Employee?` (an integer), `Company?` (an integer), `LeaveRule?` (an integer), `Start?` (an integer), `End?` (an integer), `Status?` (an integer), `Modified?` (a string).
 
-### `leaveRequests.create`
+### `api.leaveRequests.create(…)`
 
-`POST /resource/Leave` · [docs](https://developer.deputy.com/docs/adding-a-leave-request-for-an-employee)
+`POST /resource/Leave` · [docs](<https://developer.deputy.com/docs/adding-a-leave-request-for-an-employee>)
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
@@ -142,14 +127,14 @@ Returns an object with `Id` (an integer), `Employee?` (an integer), `Company?` (
 
 Returns an object with `Id` (an integer), `Employee?` (an integer), `Company?` (an integer), `LeaveRule?` (an integer), `Start?` (an integer), `End?` (an integer), `Status?` (an integer), `Modified?` (a string).
 
-### `leaveRules.list`
+### `api.leaveRules.list(…)`
 
-`GET /resource/LeaveRules` · [docs](https://developer.deputy.com/reference/listleaverules-1)
+`GET /resource/LeaveRules` · [docs](<https://developer.deputy.com/reference/listleaverules-1>)
 
 Returns a list, each an object with `Id` (an integer), `Name?` (a string), `Visible?` (a boolean), `Modified?` (a string).
 
-### `locations.list`
+### `api.locations.list(…)`
 
-`GET /resource/Company` · [docs](https://developer.deputy.com/reference/listcompany-1)
+`GET /resource/Company` · [docs](<https://developer.deputy.com/reference/listcompany-1>)
 
 Returns a list, each an object with `Id` (an integer), `Code?` (a string), `CompanyName?` (a string), `Active?` (a boolean), `Modified?` (a string).

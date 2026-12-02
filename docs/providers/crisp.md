@@ -2,17 +2,19 @@
 
 Generated from [`src/catalogue/crisp.ts`](../../src/catalogue/crisp.ts) by `pnpm providers`: do not edit. Every provider: [providers](../providers.md).
 
+- Docs: <https://docs.crisp.chat/guides/rest-api/authentication/website-token/>
 - Id: `crisp`, imported from `0-integrations/catalogue/crisp`
 - Categories: support
 - Tier: declared, the entry passes the schema and the lints ([tiers](../../ROADMAP.md#tiers))
-- Docs: https://docs.crisp.chat/guides/rest-api/authentication/website-token/
 - Base URL: `https://api.crisp.chat/v1/website/{websiteId}`
+- Connect: [the handler](../modules/handler.md#the-config): `entries` takes it.
+- Call: [the client](../modules/client.md#operations): each operation below is a method of the client, `api`.
 
 ## Sign-in
 
 ### Key
 
-The person enters a key, sent on every call as entered: nothing to refresh or revoke.
+The person enters a key, sent on every call by HTTP Basic, user `{tokenIdentifier}` and password `{tokenKey}`: nothing to refresh or revoke.
 
 | Field | Title | Entered by | Default | Choices | Help |
 |---|---|---|---|---|---|
@@ -20,24 +22,13 @@ The person enters a key, sent on every call as entered: nothing to refresh or re
 | `tokenIdentifier` | Token identifier | the person |  |  |  |
 | `tokenKey` | Token key | the person, secret |  |  | For your own Crisp workspace: a workspace owner generates the website token in Settings, Workspace Settings, Advanced configuration; it is shown once. |
 
-```ts
-import { crisp } from '0-integrations/catalogue/crisp';
-
-// In integrations({ ... }):
-entries: [crisp],
-
-// The person's form posts { secret: { tokenKey }, values: { websiteId, tokenIdentifier } } to https://app.example.com/api/integrations/connect/crisp.
-const api = await app.open(crisp, connectionId, owner);
-const answer = await api?.conversations.list({ page_number: … });
-```
-
 ## Operations
 
 A key ending in `?` may be missing or null.
 
-### `conversations.list`
+### `api.conversations.list(…)`
 
-`GET /conversations/{page_number}` · [docs](https://docs.crisp.chat/references/rest-api/v1/#list-conversations)
+`GET /conversations/{page_number}` · [docs](<https://docs.crisp.chat/references/rest-api/v1/#list-conversations>)
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
@@ -51,36 +42,36 @@ A key ending in `?` may be missing or null.
 
 Returns an object with `data` (a list, each an object with `session_id` (a string), `state?` (a string), `people_id?` (a string), `inbox_id?` (a string), `created_at?` (a number), `updated_at?` (a number), `meta?` (an object with `nickname?` (a string), `email?` (a string), `subject?` (a string)), `assigned?` (an object with `user_id?` (a string))).
 
-### `conversations.get`
+### `api.conversations.get(…)`
 
-`GET /conversation/{session_id}` · [docs](https://docs.crisp.chat/references/rest-api/v1/#get-a-conversation)
+`GET /conversation/{session_id}` · [docs](<https://docs.crisp.chat/references/rest-api/v1/#get-a-conversation>)
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
 | `session_id` | path | a string | yes |  |
 
-Returns an object with `data` (an object with `session_id` (a string), `state?` (a string), `people_id?` (a string), `inbox_id?` (a string), `created_at?` (a number), `updated_at?` (a number), `meta?` (an object with `nickname?` (a string), `email?` (a string), `subject?` (a string)), `assigned?` (an object with `user_id?` (a string))), or null when it is not found.
+Returns an object with `data` (an object with `session_id` (a string), `state?` (a string), `people_id?` (a string), `inbox_id?` (a string), `created_at?` (a number), `updated_at?` (a number), `meta?` (an object with `nickname?` (a string), `email?` (a string), `subject?` (a string)), `assigned?` (an object with `user_id?` (a string))), or `null` when it is not found.
 
-### `conversations.create`
+### `api.conversations.create(…)`
 
-`POST /conversation` · [docs](https://docs.crisp.chat/references/rest-api/v1/#create-a-new-conversation)
+`POST /conversation` · [docs](<https://docs.crisp.chat/references/rest-api/v1/#create-a-new-conversation>)
 
 Returns an object with `data` (an object with `session_id` (a string)).
 
-### `conversations.update`
+### `api.conversations.update(…)`
 
-`PATCH /conversation/{session_id}/state` · [docs](https://docs.crisp.chat/references/rest-api/v1/#change-conversation-state)
+`PATCH /conversation/{session_id}/state` · [docs](<https://docs.crisp.chat/references/rest-api/v1/#change-conversation-state>)
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
 | `session_id` | path | a string | yes |  |
 | `state` | body | a string, one of `pending`, `unresolved`, `resolved` | yes |  |
 
-Returns the answer as the provider sends it: the entry declares no shape.
+Returns the answer as the provider sends it, or `null` when it is empty.
 
-### `messages.list`
+### `api.messages.list(…)`
 
-`GET /conversation/{session_id}/messages` · [docs](https://docs.crisp.chat/references/rest-api/v1/#get-messages-in-conversation)
+`GET /conversation/{session_id}/messages` · [docs](<https://docs.crisp.chat/references/rest-api/v1/#get-messages-in-conversation>)
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
@@ -89,24 +80,24 @@ Returns the answer as the provider sends it: the entry declares no shape.
 
 Returns an object with `data` (a list, each an object with `fingerprint` (a number), `type?` (a string), `from?` (a string), `origin?` (a string), `content?` (any JSON value), `timestamp?` (a number), `session_id?` (a string), `user?` (an object with `nickname?` (a string))).
 
-### `messages.create`
+### `api.messages.create(…)`
 
-`POST /conversation/{session_id}/message` · [docs](https://docs.crisp.chat/references/rest-api/v1/#send-a-message-in-conversation)
+`POST /conversation/{session_id}/message` · [docs](<https://docs.crisp.chat/references/rest-api/v1/#send-a-message-in-conversation>)
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
 | `session_id` | path | a string | yes |  |
-| `type` | body | a string, one of `text`, `note` | yes | `note` is a private note: visible to the team, never to the customer. |
+| `type` | body | a string, one of `text`, `note` | yes | \`note\` is a private note: visible to the team, never to the customer. |
 | `from` | body | `operator` | yes | operator: your team sends it. |
-| `origin` | body | a string | yes | `chat`, `email` or `urn:` and a channel. |
+| `origin` | body | a string | yes | \`chat\`, \`email\` or \`urn:\` and a channel. |
 | `content` | body | a string | yes |  |
 | `stealth` | body | a boolean | no | true does not send the message to the other party. |
 
 Returns an object with `data` (an object with `fingerprint?` (a number)).
 
-### `people.list`
+### `api.people.list(…)`
 
-`GET /people/profiles/{page_number}` · [docs](https://docs.crisp.chat/references/rest-api/v1/#list-people-profiles)
+`GET /people/profiles/{page_number}` · [docs](<https://docs.crisp.chat/references/rest-api/v1/#list-people-profiles>)
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|

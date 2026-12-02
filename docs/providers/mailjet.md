@@ -2,17 +2,19 @@
 
 Generated from [`src/catalogue/mailjet.ts`](../../src/catalogue/mailjet.ts) by `pnpm providers`: do not edit. Every provider: [providers](../providers.md).
 
+- Docs: <https://dev.mailjet.com/openapi/openapi-mailjet/settings/get_v3_user>
 - Id: `mailjet`, imported from `0-integrations/catalogue/mailjet`
 - Categories: marketing, mail
 - Tier: declared, the entry passes the schema and the lints ([tiers](../../ROADMAP.md#tiers))
-- Docs: https://dev.mailjet.com/openapi/openapi-mailjet/settings/get_v3_user
 - Base URL: `https://{apiHost}`
+- Connect: [the handler](../modules/handler.md#the-config): `entries` takes it; `webhooks` its `secrets` and `onDelivery`.
+- Call: [the client](../modules/client.md#operations): each operation below is a method of the client, `api`; a paged one is read with `for await`.
 
 ## Sign-in
 
 ### Key
 
-The person enters a key, sent on every call as entered: nothing to refresh or revoke.
+The person enters a key, sent on every call by HTTP Basic, user `{publicKey}` and password `{privateKey}`: nothing to refresh or revoke.
 
 | Field | Title | Entered by | Default | Choices | Help |
 |---|---|---|---|---|---|
@@ -20,24 +22,13 @@ The person enters a key, sent on every call as entered: nothing to refresh or re
 | `publicKey` | Public API key | the person |  |  |  |
 | `privateKey` | Private API key | the person, secret |  |  | For your own Mailjet account: both keys are under Account Settings, then API Keys. A send must come from an active sender, and every email counts toward the plan (Free: 6,000 a month, 200 a day). |
 
-```ts
-import { mailjet } from '0-integrations/catalogue/mailjet';
-
-// In integrations({ ... }):
-entries: [mailjet],
-
-// The person's form posts { secret: { privateKey }, values: { apiHost, publicKey } } to https://app.example.com/api/integrations/connect/mailjet.
-const api = await app.open(mailjet, connectionId, owner);
-const answer = await api?.messages.list();
-```
-
 ## Operations
 
 A key ending in `?` may be missing or null.
 
-### `messages.list`
+### `api.messages.list(…)`
 
-`GET /v3/REST/message` · [docs](https://dev.mailjet.com/openapi/openapi-mailjet/messages/get_v3_message)
+`GET /v3/REST/message` · [docs](<https://dev.mailjet.com/openapi/openapi-mailjet/messages/get_v3_message>)
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
@@ -45,35 +36,35 @@ A key ending in `?` may be missing or null.
 | `ShowSubject` | query | a boolean | no | True to read each message's Subject. |
 | `ShowContactAlt` | query | a boolean | no | True to read each recipient's address as ContactAlt. |
 
-Returns an object with `Data` (a list, each an object with `ID` (an integer), `UUID?` (a string), `Status?` (a string), `ArrivedAt?` (a string), `Subject?` (a string), `ContactAlt?` (a string), `SenderID?` (an integer), `ContactID?` (an integer)).
+Yields each record: an object with `ID` (an integer), `UUID?` (a string), `Status?` (a string), `ArrivedAt?` (a string), `Subject?` (a string), `ContactAlt?` (a string), `SenderID?` (an integer), `ContactID?` (an integer).
 
-Paged (`offset`): a walk reads the records at `Data`.
+Paged (`offset`), read with `for await`.
 
-### `messages.get`
+### `api.messages.get(…)`
 
-`GET /v3/REST/message/{message_ID}` · [docs](https://dev.mailjet.com/openapi/openapi-mailjet/messages/get_v3_message_id)
+`GET /v3/REST/message/{message_ID}` · [docs](<https://dev.mailjet.com/openapi/openapi-mailjet/messages/get_v3_message_id>)
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
 | `message_ID` | path | an integer | yes |  |
 
-Returns an object with `Data` (a list, each an object with `ID` (an integer), `UUID?` (a string), `Status?` (a string), `ArrivedAt?` (a string), `Subject?` (a string), `ContactAlt?` (a string), `SenderID?` (an integer), `ContactID?` (an integer)), or null when it is not found.
+Returns an object with `Data` (a list, each an object with `ID` (an integer), `UUID?` (a string), `Status?` (a string), `ArrivedAt?` (a string), `Subject?` (a string), `ContactAlt?` (a string), `SenderID?` (an integer), `ContactID?` (an integer)), or `null` when it is not found.
 
-### `dns.list`
+### `api.dns.list(…)`
 
-`GET /v3/REST/dns` · [docs](https://dev.mailjet.com/openapi/openapi-mailjet/sender-addresses-and-domains/get_v3_dns)
+`GET /v3/REST/dns` · [docs](<https://dev.mailjet.com/openapi/openapi-mailjet/sender-addresses-and-domains/get_v3_dns>)
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
 | `Limit` | query | an integer | no | 10 by default, at most 1000. |
 
-Returns an object with `Data` (a list, each an object with `ID` (an integer), `Domain?` (a string), `DKIMStatus?` (a string), `SPFStatus?` (a string), `LastCheckAt?` (a string), `IsCheckInProgress?` (a boolean)).
+Yields each record: an object with `ID` (an integer), `Domain?` (a string), `DKIMStatus?` (a string), `SPFStatus?` (a string), `LastCheckAt?` (a string), `IsCheckInProgress?` (a boolean).
 
-Paged (`offset`): a walk reads the records at `Data`.
+Paged (`offset`), read with `for await`.
 
-### `messages.create`
+### `api.messages.create(…)`
 
-`POST /v3.1/send` · [docs](https://dev.mailjet.com/openapi/openapi-mailjet/send-emails/postsendv31)
+`POST /v3.1/send` · [docs](<https://dev.mailjet.com/openapi/openapi-mailjet/send-emails/postsendv31>)
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
@@ -81,9 +72,9 @@ Paged (`offset`): a walk reads the records at `Data`.
 
 Returns an object with `Messages?` (a list, each an object with `Status?` (a string), `To?` (a list, each an object with `Email?` (a string), `MessageUUID?` (a string), `MessageID?` (an integer))).
 
-### `contactLists.list`
+### `api.contactLists.list(…)`
 
-`GET /v3/REST/contactslist` · [docs](https://dev.mailjet.com/openapi/openapi-mailjet/contacts/get_v3_contactslist)
+`GET /v3/REST/contactslist` · [docs](<https://dev.mailjet.com/openapi/openapi-mailjet/contacts/get_v3_contactslist>)
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
@@ -91,13 +82,13 @@ Returns an object with `Messages?` (a list, each an object with `Status?` (a str
 | `Name` | query | a string | no |  |
 | `IsDeleted` | query | a boolean | no |  |
 
-Returns an object with `Data` (a list, each an object with `ID` (an integer), `Name?` (a string), `SubscriberCount?` (an integer), `IsDeleted?` (a boolean), `CreatedAt?` (a string), `Address?` (a string)).
+Yields each record: an object with `ID` (an integer), `Name?` (a string), `SubscriberCount?` (an integer), `IsDeleted?` (a boolean), `CreatedAt?` (a string), `Address?` (a string).
 
-Paged (`offset`): a walk reads the records at `Data`.
+Paged (`offset`), read with `for await`.
 
-### `contacts.list`
+### `api.contacts.list(…)`
 
-`GET /v3/REST/contact` · [docs](https://dev.mailjet.com/openapi/openapi-mailjet/contacts/get_v3_contact)
+`GET /v3/REST/contact` · [docs](<https://dev.mailjet.com/openapi/openapi-mailjet/contacts/get_v3_contact>)
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
@@ -105,23 +96,23 @@ Paged (`offset`): a walk reads the records at `Data`.
 | `ContactsList` | query | an integer | no | Only the contacts of this contact list. |
 | `IsExcludedFromCampaigns` | query | a boolean | no |  |
 
-Returns an object with `Data` (a list, each an object with `ID` (an integer), `Email?` (a string), `Name?` (a string), `IsExcludedFromCampaigns?` (a boolean), `IsOptInPending?` (a boolean), `CreatedAt?` (a string), `LastUpdateAt?` (a string), `UnsubscribedAt?` (a string)).
+Yields each record: an object with `ID` (an integer), `Email?` (a string), `Name?` (a string), `IsExcludedFromCampaigns?` (a boolean), `IsOptInPending?` (a boolean), `CreatedAt?` (a string), `LastUpdateAt?` (a string), `UnsubscribedAt?` (a string).
 
-Paged (`offset`): a walk reads the records at `Data`.
+Paged (`offset`), read with `for await`.
 
-### `contacts.get`
+### `api.contacts.get(…)`
 
-`GET /v3/REST/contact/{contact_ID}` · [docs](https://dev.mailjet.com/openapi/openapi-mailjet/contacts/get_v3_contact_id)
+`GET /v3/REST/contact/{contact_ID}` · [docs](<https://dev.mailjet.com/openapi/openapi-mailjet/contacts/get_v3_contact_id>)
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
 | `contact_ID` | path | a string | yes | The contact's ID (as text) or its email address. |
 
-Returns an object with `Data` (a list, each an object with `ID` (an integer), `Email?` (a string), `Name?` (a string), `IsExcludedFromCampaigns?` (a boolean), `IsOptInPending?` (a boolean), `CreatedAt?` (a string), `LastUpdateAt?` (a string), `UnsubscribedAt?` (a string)), or null when it is not found.
+Returns an object with `Data` (a list, each an object with `ID` (an integer), `Email?` (a string), `Name?` (a string), `IsExcludedFromCampaigns?` (a boolean), `IsOptInPending?` (a boolean), `CreatedAt?` (a string), `LastUpdateAt?` (a string), `UnsubscribedAt?` (a string)), or `null` when it is not found.
 
-### `contacts.create`
+### `api.contacts.create(…)`
 
-`POST /v3/REST/contact` · [docs](https://dev.mailjet.com/openapi/openapi-mailjet/contacts/post_v3_contact)
+`POST /v3/REST/contact` · [docs](<https://dev.mailjet.com/openapi/openapi-mailjet/contacts/post_v3_contact>)
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
@@ -131,9 +122,9 @@ Returns an object with `Data` (a list, each an object with `ID` (an integer), `E
 
 Returns an object with `Data` (a list, each an object with `ID` (an integer), `Email?` (a string), `Name?` (a string), `IsExcludedFromCampaigns?` (a boolean), `IsOptInPending?` (a boolean), `CreatedAt?` (a string), `LastUpdateAt?` (a string), `UnsubscribedAt?` (a string)).
 
-### `contacts.update`
+### `api.contacts.update(…)`
 
-`PUT /v3/REST/contact/{contact_ID}` · [docs](https://dev.mailjet.com/openapi/openapi-mailjet/contacts/put_v3_contact_id)
+`PUT /v3/REST/contact/{contact_ID}` · [docs](<https://dev.mailjet.com/openapi/openapi-mailjet/contacts/put_v3_contact_id>)
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
@@ -143,9 +134,9 @@ Returns an object with `Data` (a list, each an object with `ID` (an integer), `E
 
 Returns an object with `Data` (a list, each an object with `ID` (an integer), `Email?` (a string), `Name?` (a string), `IsExcludedFromCampaigns?` (a boolean), `IsOptInPending?` (a boolean), `CreatedAt?` (a string), `LastUpdateAt?` (a string), `UnsubscribedAt?` (a string)).
 
-### `campaigns.list`
+### `api.campaigns.list(…)`
 
-`GET /v3/REST/campaign` · [docs](https://dev.mailjet.com/openapi/openapi-mailjet/campaigns/get_v3_campaign)
+`GET /v3/REST/campaign` · [docs](<https://dev.mailjet.com/openapi/openapi-mailjet/campaigns/get_v3_campaign>)
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
@@ -157,18 +148,18 @@ Returns an object with `Data` (a list, each an object with `ID` (an integer), `E
 
 Returns an object with `Data` (a list, each an object with `ID` (an integer), `Subject?` (a string), `Status?` (an integer), `CampaignType?` (an integer), `ListID?` (an integer), `FromEmail?` (a string), `CreatedAt?` (a string), `SendStartAt?` (a string)).
 
-### `campaigns.get`
+### `api.campaigns.get(…)`
 
-`GET /v3/REST/campaign/{campaign_ID}` · [docs](https://dev.mailjet.com/openapi/openapi-mailjet/campaigns/get_v3_campaign_id)
+`GET /v3/REST/campaign/{campaign_ID}` · [docs](<https://dev.mailjet.com/openapi/openapi-mailjet/campaigns/get_v3_campaign_id>)
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
 | `campaign_ID` | path | an integer | yes |  |
 
-Returns an object with `Data` (a list, each an object with `ID` (an integer), `Subject?` (a string), `Status?` (an integer), `CampaignType?` (an integer), `ListID?` (an integer), `FromEmail?` (a string), `CreatedAt?` (a string), `SendStartAt?` (a string)), or null when it is not found.
+Returns an object with `Data` (a list, each an object with `ID` (an integer), `Subject?` (a string), `Status?` (an integer), `CampaignType?` (an integer), `ListID?` (an integer), `FromEmail?` (a string), `CreatedAt?` (a string), `SendStartAt?` (a string)), or `null` when it is not found.
 
 ## Webhook
 
-HTTP Basic: `authorization` holds the secret, `user:password`.
+HTTP Basic: the `authorization` header is `Basic ` and the base64 of the secret, `user:password`.
 
-The handler checks deliveries at `https://app.example.com/api/integrations/webhooks/mailjet` once `webhooks: { secrets: { mailjet: secret } }` holds the secret.
+The handler checks deliveries at its `baseUrl` followed by `/webhooks/mailjet`.

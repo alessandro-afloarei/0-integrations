@@ -2,65 +2,42 @@
 
 Generated from [`src/catalogue/linear.ts`](../../src/catalogue/linear.ts) by `pnpm providers`: do not edit. Every provider: [providers](../providers.md).
 
+- Docs: <https://linear.app/developers/graphql#authentication>
 - Id: `linear`, imported from `0-integrations/catalogue/linear`
 - Categories: tasks
 - Tier: declared, the entry passes the schema and the lints ([tiers](../../ROADMAP.md#tiers))
-- Docs: https://linear.app/developers/graphql#authentication
 - Base URL: `https://api.linear.app/graphql`
+- Connect: [the handler](../modules/handler.md#the-config): `entries` takes it; `oauth.linear` holds the app's OAuth client and the `values` it pins; `webhooks` its `secrets` and `onDelivery`.
+- Call: [the client](../modules/client.md#operations): each operation below is a method of the client, `api`; a paged one is read with `for await`.
 
 ## Sign-in
 
 ### OAuth 2
 
-The person consents at `https://linear.app/oauth/authorize`; the code is exchanged at `https://api.linear.app/oauth/token`.
+The person consents at `https://linear.app/oauth/authorize`; the code is exchanged at `https://api.linear.app/oauth/token`; the access token is sent on every call as a Bearer token in `authorization`.
 
-| Field | Title | Entered by | Default | Choices | Help |
-|---|---|---|---|---|---|
-| `apiKey` | Personal API key | the person, secret |  |  | Create it in your account settings, under Security & Access, with Write access to the teams the app works on: a key can be limited to some permissions and teams, and admins can stop members creating keys. |
-
+- Redirect URI to register: the handler's `baseUrl` followed by `/callback/linear`.
 - Scopes asked: `read`, `issues:create`.
 - Refresh: a grant with a refresh token is refreshed at `https://api.linear.app/oauth/token`.
-- Revoke: RFC 7009 at `https://api.linear.app/oauth/revoke`, the refresh and access token.
-
-```ts
-import { linear } from '0-integrations/catalogue/linear';
-
-// In integrations({ ... }):
-entries: [linear],
-oauth: { linear: { client: { clientId, clientSecret } } },
-
-// Redirect URI: https://app.example.com/api/integrations/callback/linear; the person starts with a form posted to https://app.example.com/api/integrations/connect/linear.
-const api = await app.open(linear, connectionId, owner);
-const answer = await api?.issues.list({ teamId: … });
-```
+- Revoke: RFC 7009 at `https://api.linear.app/oauth/revoke`, sending the refresh token, else the access token.
 
 ### Key
 
-The person enters a key, sent on every call as entered: nothing to refresh or revoke.
+Offered in place of the first sign-in by `signInWith(linear, 'key')` in `entries`.
+
+The person enters a key, sent on every call in the `authorization` header: nothing to refresh or revoke.
 
 | Field | Title | Entered by | Default | Choices | Help |
 |---|---|---|---|---|---|
-| `apiKey` | Personal API key | the person, secret |  |  | Create it in your account settings, under Security & Access, with Write access to the teams the app works on: a key can be limited to some permissions and teams, and admins can stop members creating keys. |
-
-```ts
-import { linear } from '0-integrations/catalogue/linear';
-import { signInWith } from '0-integrations/catalogue';
-
-// In integrations({ ... }):
-entries: [signInWith(linear, 'key')],
-
-// The person's form posts { secret: { apiKey } } to https://app.example.com/api/integrations/connect/linear.
-const api = await app.open(linear, connectionId, owner);
-const answer = await api?.issues.list({ teamId: … });
-```
+| `apiKey` | Personal API key | the person, secret |  |  | Create it in your account settings, under Security \& Access, with Write access to the teams the app works on: a key can be limited to some permissions and teams, and admins can stop members creating keys. |
 
 ## Operations
 
 A key ending in `?` may be missing or null.
 
-### `issues.list`
+### `api.issues.list(…)`
 
-GraphQL, `POST` to the base · [docs](https://linear.app/developers/pagination)
+GraphQL, `POST` to the base · [docs](<https://linear.app/developers/pagination>)
 
 ```graphql
 query Issues($teamId: ID!, $first: Int, $after: String) { issues(filter: { team: { id: { eq: $teamId } } }, first: $first, after: $after) { nodes { id title url state { id name } team { id } createdAt updatedAt } pageInfo { hasNextPage endCursor } } }
@@ -71,13 +48,13 @@ query Issues($teamId: ID!, $first: Int, $after: String) { issues(filter: { team:
 | `teamId` | variables | a string | yes |  |
 | `first` | variables | an integer | no |  |
 
-Returns an object with `data` (an object with `issues` (an object with `nodes` (a list, each an object with `id` (a string), `title` (a string), `url` (a string), `state` (an object with `id` (a string), `name` (a string)), `team` (an object with `id` (a string)), `createdAt` (a string), `updatedAt` (a string)), `pageInfo` (an object with `hasNextPage` (a boolean), `endCursor?` (a string)))).
+Yields each record: an object with `id` (a string), `title` (a string), `url` (a string), `state` (an object with `id` (a string), `name` (a string)), `team` (an object with `id` (a string)), `createdAt` (a string), `updatedAt` (a string).
 
-Paged (`cursor`): a walk reads the records at `data.issues.nodes`.
+Paged (`cursor`), read with `for await`.
 
-### `issues.get`
+### `api.issues.get(…)`
 
-GraphQL, `POST` to the base · [docs](https://linear.app/developers/graphql#queries-and-mutations)
+GraphQL, `POST` to the base · [docs](<https://linear.app/developers/graphql#queries-and-mutations>)
 
 ```graphql
 query Issue($id: String!) { issue(id: $id) { id title url state { id name } team { id } createdAt updatedAt } }
@@ -89,9 +66,9 @@ query Issue($id: String!) { issue(id: $id) { id title url state { id name } team
 
 Returns an object with `data` (an object with `issue` (an object with `id` (a string), `title` (a string), `url` (a string), `state` (an object with `id` (a string), `name` (a string)), `team` (an object with `id` (a string)), `createdAt` (a string), `updatedAt` (a string))).
 
-### `issues.create`
+### `api.issues.create(…)`
 
-GraphQL, `POST` to the base · [docs](https://linear.app/developers/graphql#creating-and-editing-issues)
+GraphQL, `POST` to the base · [docs](<https://linear.app/developers/graphql#creating-and-editing-issues>)
 
 ```graphql
 mutation IssueCreate($input: IssueCreateInput!) { issueCreate(input: $input) { success issue { id title url state { id name } team { id } createdAt updatedAt } } }
@@ -103,9 +80,9 @@ mutation IssueCreate($input: IssueCreateInput!) { issueCreate(input: $input) { s
 
 Returns an object with `data` (an object with `issueCreate` (an object with `issue?` (an object with `id` (a string), `title` (a string), `url` (a string), `state` (an object with `id` (a string), `name` (a string)), `team` (an object with `id` (a string)), `createdAt` (a string), `updatedAt` (a string)), `success` (a boolean))).
 
-### `issues.update`
+### `api.issues.update(…)`
 
-GraphQL, `POST` to the base · [docs](https://linear.app/developers/graphql#creating-and-editing-issues)
+GraphQL, `POST` to the base · [docs](<https://linear.app/developers/graphql#creating-and-editing-issues>)
 
 ```graphql
 mutation IssueUpdate($id: String!, $input: IssueUpdateInput!) { issueUpdate(id: $id, input: $input) { success issue { id title url state { id name } team { id } createdAt updatedAt } } }
@@ -118,9 +95,9 @@ mutation IssueUpdate($id: String!, $input: IssueUpdateInput!) { issueUpdate(id: 
 
 Returns an object with `data` (an object with `issueUpdate` (an object with `issue?` (an object with `id` (a string), `title` (a string), `url` (a string), `state` (an object with `id` (a string), `name` (a string)), `team` (an object with `id` (a string)), `createdAt` (a string), `updatedAt` (a string)), `success` (a boolean))).
 
-### `teams.list`
+### `api.teams.list(…)`
 
-GraphQL, `POST` to the base · [docs](https://linear.app/developers/graphql#queries-and-mutations)
+GraphQL, `POST` to the base · [docs](<https://linear.app/developers/graphql#queries-and-mutations>)
 
 ```graphql
 query Teams($first: Int, $after: String) { teams(first: $first, after: $after) { nodes { id name createdAt updatedAt } pageInfo { hasNextPage endCursor } } }
@@ -130,13 +107,13 @@ query Teams($first: Int, $after: String) { teams(first: $first, after: $after) {
 |---|---|---|---|---|
 | `first` | variables | an integer | no |  |
 
-Returns an object with `data` (an object with `teams` (an object with `nodes` (a list, each an object with `id` (a string), `name` (a string), `createdAt` (a string), `updatedAt` (a string)), `pageInfo` (an object with `hasNextPage` (a boolean), `endCursor?` (a string)))).
+Yields each record: an object with `id` (a string), `name` (a string), `createdAt` (a string), `updatedAt` (a string).
 
-Paged (`cursor`): a walk reads the records at `data.teams.nodes`.
+Paged (`cursor`), read with `for await`.
 
 ## Webhook
 
 HMAC-SHA256 of the raw body, hex, in the `linear-signature` header.
 The timestamp, in the body's `webhookTimestamp`, is checked for age.
 
-The handler checks deliveries at `https://app.example.com/api/integrations/webhooks/linear` once `webhooks: { secrets: { linear: secret } }` holds the secret.
+The handler checks deliveries at its `baseUrl` followed by `/webhooks/linear`.

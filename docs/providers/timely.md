@@ -2,17 +2,19 @@
 
 Generated from [`src/catalogue/timely.ts`](../../src/catalogue/timely.ts) by `pnpm providers`: do not edit. Every provider: [providers](../providers.md).
 
+- Docs: <https://developer.timely.com/>
 - Id: `timely`, imported from `0-integrations/catalogue/timely`
 - Categories: hr
 - Tier: declared, the entry passes the schema and the lints ([tiers](../../ROADMAP.md#tiers))
-- Docs: https://developer.timely.com/
 - Base URL: `https://api.timelyapp.com/1.1/{accountId}`
+- Connect: [the handler](../modules/handler.md#the-config): `entries` takes it; `oauth.timely` holds the app's OAuth client and the `values` it pins.
+- Call: [the client](../modules/client.md#operations): each operation below is a method of the client, `api`; a paged one is read with `for await`.
 
 ## Sign-in
 
 ### OAuth 2
 
-The person consents at `https://api.timelyapp.com/1.1/oauth/authorize`; the code is exchanged at `https://api.timelyapp.com/1.1/oauth/token`.
+The person consents at `https://api.timelyapp.com/1.1/oauth/authorize`; the code is exchanged at `https://api.timelyapp.com/1.1/oauth/token`; the access token is sent on every call as a Bearer token in `authorization`.
 
 | Field | Title | Entered by | Default | Choices | Help |
 |---|---|---|---|---|---|
@@ -20,67 +22,56 @@ The person consents at `https://api.timelyapp.com/1.1/oauth/authorize`; the code
 
 Before consenting, the person reads: “Timely gives an app one permission, which every API call needs: with it the app can do whatever your Timely role allows, such as creating, changing and deleting time entries, projects, teams and users, and reading users' hourly and internal hourly rates.”
 
+- Redirect URI to register: the handler's `baseUrl` followed by `/callback/timely`.
 - Scopes asked: `manage`.
 - Refresh: a grant with a refresh token is refreshed at `https://api.timelyapp.com/1.1/oauth/token`.
 - Revoke: none declared.
-
-```ts
-import { timely } from '0-integrations/catalogue/timely';
-
-// In integrations({ ... }):
-entries: [timely],
-oauth: { timely: { client: { clientId, clientSecret } } },
-
-// Redirect URI: https://app.example.com/api/integrations/callback/timely; the person starts with a form posted to https://app.example.com/api/integrations/connect/timely.
-const api = await app.open(timely, connectionId, owner);
-const answer = await api?.users.list();
-```
 
 ## Operations
 
 A key ending in `?` may be missing or null.
 
-### `users.list`
+### `api.users.list(…)`
 
-`GET /users` · [docs](https://developer.timely.com/)
+`GET /users` · [docs](<https://developer.timely.com/>)
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
 | `limit` | query | an integer | no | How many to return. |
 
-Returns a list, each an object with `id` (an integer), `name` (a string), `email` (a string), `active` (a boolean), `user_level?` (a string), `created_at` (an integer), `updated_at` (an integer).
+Yields each record: an object with `id` (an integer), `name` (a string), `email` (a string), `active` (a boolean), `user_level?` (a string), `created_at` (an integer), `updated_at` (an integer).
 
-Paged (`offset`): a walk reads each answer.
+Paged (`offset`), read with `for await`.
 
-### `projects.list`
+### `api.projects.list(…)`
 
-`GET /projects` · [docs](https://developer.timely.com/)
+`GET /projects` · [docs](<https://developer.timely.com/>)
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
 | `limit` | query | an integer | no | How many to return. |
 | `state` | query | a string, one of `all`, `active`, `archived` | no |  |
 
-Returns a list, each an object with `id` (an integer), `name` (a string), `active` (a boolean), `account_id` (an integer), `billable` (a boolean), `color?` (a string), `created_at` (an integer), `updated_at` (an integer).
+Yields each record: an object with `id` (an integer), `name` (a string), `active` (a boolean), `account_id` (an integer), `billable` (a boolean), `color?` (a string), `created_at` (an integer), `updated_at` (an integer).
 
-Paged (`offset`): a walk reads each answer.
+Paged (`offset`), read with `for await`.
 
-### `clients.list`
+### `api.clients.list(…)`
 
-`GET /clients` · [docs](https://developer.timely.com/)
+`GET /clients` · [docs](<https://developer.timely.com/>)
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
 | `limit` | query | an integer | no | How many to return. |
 | `show` | query | a string, one of `all`, `active`, `archived` | no |  |
 
-Returns a list, each an object with `id` (an integer), `name` (a string), `active` (a boolean), `updated_at` (a string).
+Yields each record: an object with `id` (an integer), `name` (a string), `active` (a boolean), `updated_at` (a string).
 
-Paged (`offset`): a walk reads each answer.
+Paged (`offset`), read with `for await`.
 
-### `hours.list`
+### `api.hours.list(…)`
 
-`GET /hours` · [docs](https://developer.timely.com/)
+`GET /hours` · [docs](<https://developer.timely.com/>)
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
@@ -91,13 +82,13 @@ Paged (`offset`): a walk reads each answer.
 | `user_id` | query | an integer | no |  |
 | `per_page` | query | an integer | no |  |
 
-Returns a list, each an object with `id` (an integer), `day` (a string), `note?` (a string), `user` (an object with `id` (an integer), `name` (a string)), `project` (an object with `id` (an integer), `name` (a string)), `duration` (an object with `total_seconds` (an integer), `formatted` (a string)), `billable` (a boolean), `updated_at` (an integer).
+Yields each record: an object with `id` (an integer), `day` (a string), `note?` (a string), `user` (an object with `id` (an integer), `name` (a string)), `project` (an object with `id` (an integer), `name` (a string)), `duration` (an object with `total_seconds` (an integer), `formatted` (a string)), `billable` (a boolean), `updated_at` (an integer).
 
-Paged (`page`): a walk reads each answer.
+Paged (`page`), read with `for await`.
 
-### `hours.get`
+### `api.hours.get(…)`
 
-`GET /hours/{id}` · [docs](https://developer.timely.com/)
+`GET /hours/{id}` · [docs](<https://developer.timely.com/>)
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
@@ -105,9 +96,9 @@ Paged (`page`): a walk reads each answer.
 
 Returns an object with `id` (an integer), `day` (a string), `note?` (a string), `user` (an object with `id` (an integer), `name` (a string)), `project` (an object with `id` (an integer), `name` (a string)), `duration` (an object with `total_seconds` (an integer), `formatted` (a string)), `billable` (a boolean), `updated_at` (an integer).
 
-### `hours.create`
+### `api.hours.create(…)`
 
-`POST /hours` · [docs](https://developer.timely.com/)
+`POST /hours` · [docs](<https://developer.timely.com/>)
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|

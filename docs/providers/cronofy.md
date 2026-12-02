@@ -2,53 +2,46 @@
 
 Generated from [`src/catalogue/cronofy.ts`](../../src/catalogue/cronofy.ts) by `pnpm providers`: do not edit. Every provider: [providers](../providers.md).
 
+- Docs: <https://docs.cronofy.com/api-reference/authorization/individual-connect/request-authorization/>
 - Id: `cronofy`, imported from `0-integrations/catalogue/cronofy`
 - Categories: calendar
 - Tier: declared, the entry passes the schema and the lints ([tiers](../../ROADMAP.md#tiers))
-- Docs: https://docs.cronofy.com/api-reference/authorization/individual-connect/request-authorization/
 - Base URL: `https://{apiHost}`
+- Connect: [the handler](../modules/handler.md#the-config): `entries` takes it; `oauth.cronofy` holds the app's OAuth client and the `values` it pins; `webhooks` its `secrets` and `onDelivery`.
+- Call: [the client](../modules/client.md#operations): each operation below is a method of the client, `api`; a paged one is read with `for await`.
 
 ## Sign-in
 
 ### OAuth 2
 
-The person consents at `https://{appHost}/oauth/authorize`; the code is exchanged at `https://{apiHost}/oauth/token`.
+The person consents at `https://{appHost}/oauth/authorize`; the code is exchanged at `https://{apiHost}/oauth/token`; the access token is sent on every call as a Bearer token in `authorization`.
 
 | Field | Title | Entered by | Default | Choices | Help |
 |---|---|---|---|---|---|
-| `apiHost` | Data centre | the app | `api.cronofy.com` | `api-au.cronofy.com`, `api-ca.cronofy.com`, `api-de.cronofy.com`, `api-sg.cronofy.com`, `api-uk.cronofy.com`, `api.cronofy.com` | The data centre of the app's Cronofy developer account, which the app sets: Australia api-au.cronofy.com, Canada api-ca.cronofy.com, Germany api-de.cronofy.com, Singapore api-sg.cronofy.com, United Kingdom api-uk.cronofy.com or United States api.cronofy.com. Cronofy's data centres operate as entirely separate instances, and developer accounts need to be created for each data centre an app uses: the app registers a client in each one and passes the client of the data centre set here. |
+| `apiHost` | Data centre | the app (pin it in `oauth.cronofy.values`) | `api.cronofy.com` | `api-au.cronofy.com`, `api-ca.cronofy.com`, `api-de.cronofy.com`, `api-sg.cronofy.com`, `api-uk.cronofy.com`, `api.cronofy.com` | The data centre of the app's Cronofy developer account, which the app sets: Australia api-au.cronofy.com, Canada api-ca.cronofy.com, Germany api-de.cronofy.com, Singapore api-sg.cronofy.com, United Kingdom api-uk.cronofy.com or United States api.cronofy.com. Cronofy's data centres operate as entirely separate instances, and developer accounts need to be created for each data centre an app uses: the app registers a client in each one and passes the client of the data centre set here. |
+
+- `{appHost}`: the host the `apiHost` choice gives: `api-au.cronofy.com` gives `app-au.cronofy.com`, `api-ca.cronofy.com` gives `app-ca.cronofy.com`, `api-de.cronofy.com` gives `app-de.cronofy.com`, `api-sg.cronofy.com` gives `app-sg.cronofy.com`, `api-uk.cronofy.com` gives `app-uk.cronofy.com`, `api.cronofy.com` gives `app.cronofy.com`.
 
 Before consenting, the person reads: “Connects calendars through the Cronofy data centre the app uses: its six data centres operate as entirely separate instances, and no personally identifiable information flows between them. The app reads the events of every connected calendar, creates events and changes the events it created; whatever the app asks, Cronofy asks the calendar provider for full access to the calendar account.”
 
+- Redirect URI to register: the handler's `baseUrl` followed by `/callback/cronofy`.
 - Scopes asked: `read_events`, `create_event`.
 - Refresh: a grant with a refresh token is refreshed at `https://{apiHost}/oauth/token`.
-- Revoke: RFC 7009 at `https://{apiHost}/oauth/token/revoke`, the refresh and access token.
-
-```ts
-import { cronofy } from '0-integrations/catalogue/cronofy';
-
-// In integrations({ ... }):
-entries: [cronofy],
-oauth: { cronofy: { client: { clientId, clientSecret }, values: { apiHost: "api.cronofy.com" } } },
-
-// Redirect URI: https://app.example.com/api/integrations/callback/cronofy; the person starts with a form posted to https://app.example.com/api/integrations/connect/cronofy.
-const api = await app.open(cronofy, connectionId, owner);
-const answer = await api?.calendars.list();
-```
+- Revoke: RFC 7009 at `https://{apiHost}/oauth/token/revoke`, sending the refresh token, else the access token.
 
 ## Operations
 
 A key ending in `?` may be missing or null.
 
-### `calendars.list`
+### `api.calendars.list(…)`
 
-`GET /v1/calendars` · [docs](https://docs.cronofy.com/api-reference/calendar-control/calendars/list-calendars/)
+`GET /v1/calendars` · [docs](<https://docs.cronofy.com/api-reference/calendar-control/calendars/list-calendars/>)
 
 Returns an object with `calendars` (a list, each an object with `calendar_id` (a string), `calendar_name?` (a string), `profile_id?` (a string), `profile_name?` (a string), `provider_name?` (a string), `calendar_readonly?` (a boolean), `calendar_deleted?` (a boolean), `calendar_primary?` (a boolean)).
 
-### `events.list`
+### `api.events.list(…)`
 
-`GET /v1/events` · [docs](https://docs.cronofy.com/api-reference/calendar-control/calendar-events/read-events/)
+`GET /v1/events` · [docs](<https://docs.cronofy.com/api-reference/calendar-control/calendar-events/read-events/>)
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
@@ -61,13 +54,13 @@ Returns an object with `calendars` (a list, each an object with `calendar_id` (a
 | `last_modified` | query | a string | no | Only events changed in the calendar since this time. |
 | `include_deleted` | query | a boolean | no |  |
 
-Returns an object with `events` (a list, each an object with `event_uid` (a string), `calendar_id?` (a string), `summary?` (a string), `start?` (a string), `end?` (a string), `status?` (a string), `event_id?` (a string), `updated?` (a string)).
+Yields each record: an object with `event_uid` (a string), `calendar_id?` (a string), `summary?` (a string), `start?` (a string), `end?` (a string), `status?` (a string), `event_id?` (a string), `updated?` (a string).
 
-Paged (`nextUrl`): a walk reads the records at `events`.
+Paged (`nextUrl`), read with `for await`.
 
-### `events.create`
+### `api.events.create(…)`
 
-`POST /v1/calendars/{calendar_id}/events` · [docs](https://docs.cronofy.com/api-reference/calendar-control/calendar-events/upsert-event/)
+`POST /v1/calendars/{calendar_id}/events` · [docs](<https://docs.cronofy.com/api-reference/calendar-control/calendar-events/upsert-event/>)
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
@@ -81,10 +74,10 @@ Paged (`nextUrl`): a walk reads the records at `events`.
 | `location` | body | an object with `description` (a string) | no |  |
 | `transparency` | body | a string, one of `opaque`, `transparent` | no |  |
 
-Returns the answer as the provider sends it: the entry declares no shape.
+Returns the answer as the provider sends it, or `null` when it is empty.
 
 ## Webhook
 
 HMAC-SHA256 of the raw body, base64, in the `cronofy-hmac-sha256` header, any of its `,`-separated pieces.
 
-The handler checks deliveries at `https://app.example.com/api/integrations/webhooks/cronofy` once `webhooks: { secrets: { cronofy: secret } }` holds the secret.
+The handler checks deliveries at its `baseUrl` followed by `/webhooks/cronofy`.

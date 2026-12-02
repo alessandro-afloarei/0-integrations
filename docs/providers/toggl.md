@@ -2,46 +2,37 @@
 
 Generated from [`src/catalogue/toggl.ts`](../../src/catalogue/toggl.ts) by `pnpm providers`: do not edit. Every provider: [providers](../providers.md).
 
+- Docs: <https://engineering.toggl.com/docs/track/authentication/>
 - Id: `toggl`, imported from `0-integrations/catalogue/toggl`
 - Categories: hr
 - Tier: declared, the entry passes the schema and the lints ([tiers](../../ROADMAP.md#tiers))
-- Docs: https://engineering.toggl.com/docs/track/authentication/
 - Base URL: `https://api.track.toggl.com/api/v9`
+- Connect: [the handler](../modules/handler.md#the-config): `entries` takes it; `webhooks` its `secrets` and `onDelivery`.
+- Call: [the client](../modules/client.md#operations): each operation below is a method of the client, `api`.
 
 ## Sign-in
 
 ### Key
 
-The person enters a key, sent on every call as entered: nothing to refresh or revoke.
+The person enters a key, sent on every call by HTTP Basic, user `{apiToken}` and password `api_token`: nothing to refresh or revoke.
 
 | Field | Title | Entered by | Default | Choices | Help |
 |---|---|---|---|---|---|
 | `apiToken` | API token | the person, secret |  |  | Your personal Toggl Track API token. It acts as you in every workspace you belong to; requests about your own user are limited to 30 an hour. |
 
-```ts
-import { toggl } from '0-integrations/catalogue/toggl';
-
-// In integrations({ ... }):
-entries: [toggl],
-
-// The person's form posts { secret: { apiToken } } to https://app.example.com/api/integrations/connect/toggl.
-const api = await app.open(toggl, connectionId, owner);
-const answer = await api?.workspaces.list();
-```
-
 ## Operations
 
 A key ending in `?` may be missing or null.
 
-### `workspaces.list`
+### `api.workspaces.list(…)`
 
-`GET /me/workspaces` · [docs](https://engineering.toggl.com/docs/track/api/me/)
+`GET /me/workspaces` · [docs](<https://engineering.toggl.com/docs/track/api/me/>)
 
 Returns a list, each an object with `id` (an integer), `name?` (a string), `organization_id?` (an integer), `role?` (a string).
 
-### `users.list`
+### `api.users.list(…)`
 
-`GET /workspaces/{workspaceId}/users` · [docs](https://engineering.toggl.com/docs/track/api/workspaces/)
+`GET /workspaces/{workspaceId}/users` · [docs](<https://engineering.toggl.com/docs/track/api/workspaces/>)
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
@@ -50,9 +41,9 @@ Returns a list, each an object with `id` (an integer), `name?` (a string), `orga
 
 Returns a list, each an object with `id` (an integer), `fullname?` (a string), `email?` (a string), `role?` (a string), `is_active?` (a boolean), `inactive?` (a boolean).
 
-### `projects.list`
+### `api.projects.list(…)`
 
-`GET /workspaces/{workspaceId}/projects` · [docs](https://engineering.toggl.com/docs/track/api/projects/)
+`GET /workspaces/{workspaceId}/projects` · [docs](<https://engineering.toggl.com/docs/track/api/projects/>)
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
@@ -65,9 +56,9 @@ Returns a list, each an object with `id` (an integer), `fullname?` (a string), `
 
 Returns a list, each an object with `id` (an integer), `name?` (a string), `client_id?` (an integer), `active?` (a boolean), `is_private?` (a boolean), `workspace_id?` (an integer), `created_at?` (a string), `at?` (a string).
 
-### `clients.list`
+### `api.clients.list(…)`
 
-`GET /workspaces/{workspaceId}/clients` · [docs](https://engineering.toggl.com/docs/track/api/clients/)
+`GET /workspaces/{workspaceId}/clients` · [docs](<https://engineering.toggl.com/docs/track/api/clients/>)
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
@@ -77,22 +68,22 @@ Returns a list, each an object with `id` (an integer), `name?` (a string), `clie
 
 Returns a list, each an object with `id` (an integer), `name?` (a string), `archived?` (a boolean), `wid?` (an integer), `at?` (a string).
 
-### `timeEntries.list`
+### `api.timeEntries.list(…)`
 
-`GET /me/time_entries` · [docs](https://engineering.toggl.com/docs/track/api/time_entries/)
+`GET /me/time_entries` · [docs](<https://engineering.toggl.com/docs/track/api/time_entries/>)
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `start_date` | query | a string | no | YYYY-MM-DD or RFC 3339; with end_date. |
-| `end_date` | query | a string | no | YYYY-MM-DD or RFC 3339; with start_date. |
+| `start_date` | query | a string | no | YYYY-MM-DD or RFC 3339; with end\_date. |
+| `end_date` | query | a string | no | YYYY-MM-DD or RFC 3339; with start\_date. |
 | `since` | query | an integer | no | A UNIX timestamp: entries modified since, deleted ones included. |
 | `before` | query | a string | no | YYYY-MM-DD or RFC 3339. |
 
 Returns a list, each an object with `id` (an integer), `description?` (a string), `start?` (a string), `stop?` (a string), `duration?` (an integer), `project_id?` (an integer), `user_id?` (an integer), `workspace_id?` (an integer).
 
-### `timeEntries.get`
+### `api.timeEntries.get(…)`
 
-`GET /me/time_entries/{time_entry_id}` · [docs](https://engineering.toggl.com/docs/track/api/time_entries/)
+`GET /me/time_entries/{time_entry_id}` · [docs](<https://engineering.toggl.com/docs/track/api/time_entries/>)
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
@@ -100,9 +91,9 @@ Returns a list, each an object with `id` (an integer), `description?` (a string)
 
 Returns an object with `id` (an integer), `description?` (a string), `start?` (a string), `stop?` (a string), `duration?` (an integer), `project_id?` (an integer), `user_id?` (an integer), `workspace_id?` (an integer).
 
-### `timeEntries.create`
+### `api.timeEntries.create(…)`
 
-`POST /workspaces/{workspaceId}/time_entries` · [docs](https://engineering.toggl.com/docs/track/api/time_entries/)
+`POST /workspaces/{workspaceId}/time_entries` · [docs](<https://engineering.toggl.com/docs/track/api/time_entries/>)
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
@@ -125,4 +116,4 @@ Returns an object with `id` (an integer), `description?` (a string), `start?` (a
 HMAC-SHA256 of the raw body, hex, in the `x-webhook-signature-256` header after `sha256=`.
 The timestamp, in the body's `timestamp`, is checked for age.
 
-The handler checks deliveries at `https://app.example.com/api/integrations/webhooks/toggl` once `webhooks: { secrets: { toggl: secret } }` holds the secret.
+The handler checks deliveries at its `baseUrl` followed by `/webhooks/toggl`.

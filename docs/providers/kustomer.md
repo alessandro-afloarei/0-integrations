@@ -2,63 +2,54 @@
 
 Generated from [`src/catalogue/kustomer.ts`](../../src/catalogue/kustomer.ts) by `pnpm providers`: do not edit. Every provider: [providers](../providers.md).
 
+- Docs: <https://developer.kustomer.com/docs/get-started/api-keys-and-roles>
 - Id: `kustomer`, imported from `0-integrations/catalogue/kustomer`
 - Categories: support
 - Tier: declared, the entry passes the schema and the lints ([tiers](../../ROADMAP.md#tiers))
-- Docs: https://developer.kustomer.com/docs/get-started/api-keys-and-roles
 - Base URL: `https://{org}.api.kustomerapp.com/v1`
+- Connect: [the handler](../modules/handler.md#the-config): `entries` takes it; `webhooks` its `secrets` and `onDelivery`.
+- Call: [the client](../modules/client.md#operations): each operation below is a method of the client, `api`; a paged one is read with `for await`.
 
 ## Sign-in
 
 ### Key
 
-The person enters a key, sent on every call as entered: nothing to refresh or revoke.
+The person enters a key, sent on every call as a Bearer token in `authorization`: nothing to refresh or revoke.
 
 | Field | Title | Entered by | Default | Choices | Help |
 |---|---|---|---|---|---|
 | `org` | Kustomer org | the person |  |  | The subdomain you sign in at: acme in acme.kustomerapp.com. |
-| `apiKey` | API key | the person, secret |  |  | An admin makes it under Settings > Security > API Keys. Give it only the roles these calls need: org.permission.conversation.read, .create and .update, org.permission.message.read, org.permission.note.create and org.permission.customer.read. Its roles cannot be changed later. To act as the person who signs in instead, connect Kustomer (user). |
-
-```ts
-import { kustomer } from '0-integrations/catalogue/kustomer';
-
-// In integrations({ ... }):
-entries: [kustomer],
-
-// The person's form posts { secret: { apiKey }, values: { org } } to https://app.example.com/api/integrations/connect/kustomer.
-const api = await app.open(kustomer, connectionId, owner);
-const answer = await api?.conversations.list();
-```
+| `apiKey` | API key | the person, secret |  |  | An admin makes it under Settings \> Security \> API Keys. Give it only the roles these calls need: org.permission.conversation.read, .create and .update, org.permission.message.read, org.permission.note.create and org.permission.customer.read. Its roles cannot be changed later. To act as the person who signs in instead, connect Kustomer (user). |
 
 ## Operations
 
 A key ending in `?` may be missing or null.
 
-### `conversations.list`
+### `api.conversations.list(…)`
 
-`GET /conversations` · [docs](https://developer.kustomer.com/api/core-resources/get-conversations)
+`GET /conversations` · [docs](<https://developer.kustomer.com/api/core-resources/get-conversations>)
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
 | `pageSize` | query | an integer | no | At most 100 on most lists. |
 
-Returns an object with `data` (a list, each an object with `id` (a string), `attributes` (an object with `name` (a string), `status` (a string), `priority?` (an integer), `createdAt` (a string), `updatedAt` (a string))).
+Yields each record: an object with `id` (a string), `attributes` (an object with `name` (a string), `status` (a string), `priority?` (an integer), `createdAt` (a string), `updatedAt` (a string)).
 
-Paged (`nextUrl`): a walk reads the records at `data`.
+Paged (`nextUrl`), read with `for await`.
 
-### `conversations.get`
+### `api.conversations.get(…)`
 
-`GET /conversations/{id}` · [docs](https://developer.kustomer.com/api/core-resources/get-conversation-by-id)
+`GET /conversations/{id}` · [docs](<https://developer.kustomer.com/api/core-resources/get-conversation-by-id>)
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
 | `id` | path | a string | yes |  |
 
-Returns an object with `data` (an object with `id` (a string), `attributes` (an object with `name` (a string), `status` (a string), `priority?` (an integer), `createdAt` (a string), `updatedAt` (a string))), or null when it is not found.
+Returns an object with `data` (an object with `id` (a string), `attributes` (an object with `name` (a string), `status` (a string), `priority?` (an integer), `createdAt` (a string), `updatedAt` (a string))), or `null` when it is not found.
 
-### `conversations.create`
+### `api.conversations.create(…)`
 
-`POST /conversations` · [docs](https://developer.kustomer.com/api/core-resources/create-conversation)
+`POST /conversations` · [docs](<https://developer.kustomer.com/api/core-resources/create-conversation>)
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
@@ -71,9 +62,9 @@ Returns an object with `data` (an object with `id` (a string), `attributes` (an 
 
 Returns an object with `data` (an object with `id` (a string), `attributes` (an object with `name` (a string), `status` (a string), `priority?` (an integer), `createdAt` (a string), `updatedAt` (a string))).
 
-### `conversations.update`
+### `api.conversations.update(…)`
 
-`PUT /conversations/{id}` · [docs](https://developer.kustomer.com/api/core-resources/update-conversation)
+`PUT /conversations/{id}` · [docs](<https://developer.kustomer.com/api/core-resources/update-conversation>)
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
@@ -86,22 +77,22 @@ Returns an object with `data` (an object with `id` (a string), `attributes` (an 
 
 Returns an object with `data` (an object with `id` (a string), `attributes` (an object with `name` (a string), `status` (a string), `priority?` (an integer), `createdAt` (a string), `updatedAt` (a string))).
 
-### `messages.list`
+### `api.messages.list(…)`
 
-`GET /conversations/{id}/messages` · [docs](https://developer.kustomer.com/api/core-resources/get-messages-by-conversation)
+`GET /conversations/{id}/messages` · [docs](<https://developer.kustomer.com/api/core-resources/get-messages-by-conversation>)
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
 | `id` | path | a string | yes |  |
 | `pageSize` | query | an integer | no | At most 100 on most lists. |
 
-Returns an object with `data` (a list, each an object with `id` (a string), `attributes` (an object with `channel` (a string), `direction` (a string), `preview` (a string), `status?` (a string), `sentAt` (a string), `createdAt` (a string))).
+Yields each record: an object with `id` (a string), `attributes` (an object with `channel` (a string), `direction` (a string), `preview` (a string), `status?` (a string), `sentAt` (a string), `createdAt` (a string)).
 
-Paged (`nextUrl`): a walk reads the records at `data`.
+Paged (`nextUrl`), read with `for await`.
 
-### `notes.create`
+### `api.notes.create(…)`
 
-`POST /conversations/{id}/notes` · [docs](https://developer.kustomer.com/api/core-resources/create-note-within-conversation)
+`POST /conversations/{id}/notes` · [docs](<https://developer.kustomer.com/api/core-resources/create-note-within-conversation>)
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
@@ -110,21 +101,21 @@ Paged (`nextUrl`): a walk reads the records at `data`.
 
 Returns an object with `data` (an object with `id` (a string), `attributes` (an object with `body` (a string), `createdAt` (a string))).
 
-### `customers.list`
+### `api.customers.list(…)`
 
-`GET /customers` · [docs](https://developer.kustomer.com/api/core-resources/get-customers)
+`GET /customers` · [docs](<https://developer.kustomer.com/api/core-resources/get-customers>)
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
 | `pageSize` | query | an integer | no | At most 1,000, 100 by default; 100, 250 or 500 reach all of the first 10,000. |
 
-Returns an object with `data` (a list, each an object with `id` (a string), `attributes` (an object with `name` (a string), `emails?` (a list, each an object with `email?` (a string)), `phones?` (a list, each an object with `phone?` (a string)), `createdAt` (a string), `updatedAt` (a string))).
+Yields each record: an object with `id` (a string), `attributes` (an object with `name` (a string), `emails?` (a list, each an object with `email?` (a string)), `phones?` (a list, each an object with `phone?` (a string)), `createdAt` (a string), `updatedAt` (a string)).
 
-Paged (`nextUrl`): a walk reads the records at `data`.
+Paged (`nextUrl`), read with `for await`.
 
 ## Webhook
 
 HMAC-SHA256 of the raw body, hex, in the `x-kustomer-webhook-signature` header.
-Each delivery is deduped on `id`.
+Each delivery is deduped on the body's `id`.
 
-The handler checks deliveries at `https://app.example.com/api/integrations/webhooks/kustomer` once `webhooks: { secrets: { kustomer: secret } }` holds the secret.
+The handler checks deliveries at its `baseUrl` followed by `/webhooks/kustomer`.
