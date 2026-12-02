@@ -40,6 +40,7 @@ export const sevenshifts = defineProvider({
         limit: { in: 'query', type: 'integer', description: '100 by default, at most 500.' } },
       result: { data: [{ id: 'integer', 'first_name?': 'string', 'last_name?': 'string', 'email?': 'string', 'active?': 'boolean',
         'employee_id?': 'string', 'created?': 'string', 'modified?': 'string' }] } },
+    // `localize_search_time` stays undeclared: it would read `since`'s bound in the punches' local zone.
     'timePunches.list': { docs: `${ref}/gettimepunches`, path: '/company/{company_id}/time_punches', paging: 'cursor',
       records: 'data', params: { ...companyId, location_id: { in: 'query', type: 'integer' }, user_id: { in: 'query', type: 'integer' },
         approved: { in: 'query', type: 'boolean', description: 'true lists approved punches only, false unapproved; both by default.' },

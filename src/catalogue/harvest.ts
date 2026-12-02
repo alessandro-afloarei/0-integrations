@@ -39,7 +39,6 @@ export const harvest = defineProvider({
   paging: { next: { kind: 'nextUrl', next: 'links.next' } },
   operations: {
     'clients.list': { docs: `${ref}/clients-api/clients/clients/`, path: '/clients', paging: 'next', records: 'clients',
-      since: { param: 'updated_since' },
       params: { is_active: { in: 'query', type: 'boolean' }, updated_since: range.updated_since, ...perPage }, result: { clients: [client] } },
     'clients.get': { docs: `${ref}/clients-api/clients/clients/`, path: '/clients/{clientId}', notFound: 'null',
       params: { clientId: { in: 'path', type: 'integer', required: true } }, result: client },

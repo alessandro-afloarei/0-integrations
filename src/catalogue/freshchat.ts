@@ -67,7 +67,6 @@ export const freshchat = defineProvider({
         created_to: filter, updated_from: filter, updated_to: filter, ...perPage },
       anyOf: [['first_name'], ['last_name'], ['email'], ['reference_id'], ['phone_no'], ['created_from'], ['created_to'],
         ['updated_from'], ['updated_to']],
-      since: { param: 'updated_from' },
       result: { users: [{ id: 'string', 'first_name?': 'string', 'last_name?': 'string', 'email?': 'string', 'phone?': 'string',
         'reference_id?': 'string', 'created_time?': 'string', 'updated_time?': 'string' }] } },
     'channels.list': { docs: `${ref}/#list_all_channels`, path: '/channels', paging: 'next', records: 'channels',

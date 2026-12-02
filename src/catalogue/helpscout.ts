@@ -79,7 +79,6 @@ export const helpscout = defineProvider({
       params: { firstName: { in: 'query', type: 'string' }, lastName: { in: 'query', type: 'string' }, email: { in: 'query', type: 'string' },
         createdSince: { in: 'query', type: 'string', description: 'A date: customers created after it.' },
         modifiedSince: { in: 'query', type: 'string', description: 'A date: customers modified after it.' } },
-      since: { param: 'modifiedSince' },
       result: { _embedded: { customers: [{ id: 'integer', 'firstName?': 'string', 'lastName?': 'string', 'organizationId?': 'integer',
         'createdAt?': 'string', 'updatedAt?': 'string' }] } } },
   },
