@@ -10,6 +10,11 @@
   Razorpay, SavvyCal, ShipBob, Thinkific, Timely, Todoist, Trello, Wistia, Zendesk and Zettle.
 - Changed: Lexware Office, Outline and Zernio revoke the access token when a grant holds no refresh token (before,
   they revoked nothing then).
+- Fixed: a revoke sent as a request is done on an empty 2xx, as Zendesk, Kustomer and Zettle answer (204 No Content);
+  before, it was `invalid_response`, reported to `onRevokeFailed`.
+- Changed: `disconnect` waits on its revoke 10 seconds at most: a revoke still unanswered then has its request aborted
+  and is reported to `onRevokeFailed` as `unavailable`, and the connection is deleted. A grant the vault cannot open
+  (`SecretUnavailable`) is reported there too and the connection deleted; before, it was thrown and the connection kept.
 
 ## 0.14.0
 

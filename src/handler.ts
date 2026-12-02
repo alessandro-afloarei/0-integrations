@@ -4,6 +4,7 @@ import { finishConnect, startConnect, type Connected } from './connect.js';
 import { accessToken, lockFrom, readSecret, type Keys } from './credentials.js';
 import { ProviderHttpError, SecretUnavailable } from './errors.js';
 import { readCappedBody } from './http-response.js';
+import { defaultFetch } from './http.js';
 import { refreshGrant, revokeGrant, tokenSource, type Grant, type OAuthClient } from './oauth.js';
 import { appPlaced, personFields, plainFields, plainValue } from './rules.js';
 import { createVault, type Connection, type ConnectionStore, type KeySource, type Sealed } from './vault.js';
@@ -62,6 +63,12 @@ const LOOPBACK = ['127.0.0.1', 'localhost', '[::1]'];
 const WEEK_SECONDS = 7 * 24 * 60 * 60;
 /** How long a delivery's ids are claimed while `onDelivery` runs: a process that dies inside it frees them after this. */
 const LEASE_SECONDS = 5 * 60;
+/** How long `disconnect` waits on its revoke: a person waits on the answer and the revoke is best effort. A third of a
+ * provider request's own 30 s timeout leaves a slow provider time to answer. */
+const REVOKE_BUDGET_MS = 10_000;
+/** `send`, each request also ended by `signal`, its own signals (the call's, a `Request`'s) kept. */
+const within = (signal: AbortSignal, send: typeof fetch): typeof fetch => (input, init) => send(input, { ...init,
+  signal: AbortSignal.any([signal, init?.signal, input instanceof Request ? input.signal : null].filter(each => each instanceof AbortSignal)) });
 /** A connect in flight, sealed under its starter's tenant as `connect:<state>`. */
 type Pending = { provider: string; ownerId: string; codeVerifier: string | undefined; values: Record<string, string> };
 /** What `connect:<state>` holds: the tenant it is sealed under, and the sealed connect. */
@@ -356,15 +363,38 @@ export function integrations(config: IntegrationsConfig): Integrations {
         : offered ? `oauth_client_missing: ${row.provider}` : `sign_in_unknown: ${row.provider} oauth2`));
     }
     if (provider?.revoke !== undefined) {
-      // Read before the revoke: a failed read throws, revoking and removing nothing. Only the revoke's own failure is
-      // reported, by the app's hook called outside the try, and never stops the delete.
-      const grant = (await readSecret({ connectionId, secrets: connections, vault })).value as Grant;
-      const client = clientOf(row.provider);
-      let failed: { error: unknown } | null = null;
-      try { await revokeGrant(provider, { ...grant, client, values: row.values, ...options(row.provider) }); } catch (error) { failed = { error }; }
+      // Reported by the app's hook, called outside the try, and never stopping the delete: a grant the vault cannot open
+      // and the revoke's own failure. Any other failed read (the store, the keys) is thrown, revoking and removing nothing.
+      const failed = await revokeStored(provider, row);
       if (failed) onRevokeFailed(failed.error);
     }
     return connections.remove(connectionId, owner.tenantId, owner.ownerId);
+  }
+
+  /** A disconnect's revoke, or what failed: `SecretUnavailable` for a grant the vault cannot open, else the revoke's
+   * error, `unavailable` once `REVOKE_BUDGET_MS` passes (its request aborted, its retries' waits not waited). */
+  async function revokeStored(provider: Entry, { id, provider: providerId, values }: Connection): Promise<{ error: unknown } | null> {
+    let grant: Grant;
+    try {
+      grant = (await readSecret({ connectionId: id, secrets: connections, vault })).value as Grant;
+    } catch (error) {
+      if (error instanceof SecretUnavailable) return { error };
+      throw error;
+    }
+    const budget = new AbortController();
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const ended = new Promise<never>((_, reject) => {
+      timer = setTimeout(() => { const late = new ProviderHttpError('unavailable', null); budget.abort(late); reject(late); }, REVOKE_BUDGET_MS);
+    });
+    try {
+      await Promise.race([ended, revokeGrant(provider, { ...grant, client: clientOf(providerId), values, ...options(providerId),
+        fetch: within(budget.signal, fetch ?? defaultFetch(provider)) })]);
+      return null;
+    } catch (error) {
+      return { error };
+    } finally {
+      clearTimeout(timer);
+    }
   }
 
   async function handler(request: Request): Promise<Response> {

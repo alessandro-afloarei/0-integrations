@@ -7,8 +7,11 @@ import { figma } from './catalogue/figma.js';
 import { getresponse } from './catalogue/getresponse.js';
 import { github } from './catalogue/github.js';
 import { hubspot } from './catalogue/hubspot.js';
+import { kustomeruser } from './catalogue/kustomeruser.js';
 import { microsoft } from './catalogue/microsoft.js';
 import { slack } from './catalogue/slack.js';
+import { zendesk } from './catalogue/zendesk.js';
+import { zettle } from './catalogue/zettle.js';
 import { zoom } from './catalogue/zoom.js';
 import { client as apiClient } from './client.js';
 import { finishConnect } from './connect.js';
@@ -603,6 +606,19 @@ test('revokeGrant: a request revoke reads its answer as any JSON call does: a 40
   await expect(revokeGrant(slack, { accessToken: 'a', fetch: missing.fetch, values: { domain: 'slack.com' } })).rejects.toMatchObject({ code: 'not_found', status: 404 });
   const plain = fakeFetch([{ url: 'https://slack.com/api/auth.revoke', respond: () => new Response('ok') }]);
   await expect(revokeGrant(slack, { accessToken: 'a', fetch: plain.fetch, values: { domain: 'slack.com' } })).rejects.toMatchObject({ code: 'invalid_response', status: 200 });
+});
+
+test.each([
+  ['Zendesk', zendesk, { subdomain: 'acme' }, 'DELETE https://acme.zendesk.com/api/v2/oauth/tokens/current.json'],
+  ['Kustomer', kustomeruser, { org: 'acme' }, 'DELETE https://acme.api.kustomerapp.com/v1/auth/tokens/current'],
+  ['Zettle', zettle, {}, 'DELETE https://oauth.zettle.com/application-connections/self'],
+] as const)('revokeGrant: %s answers its request revoke with an empty 204, a revoke done', async (_, entry, values, sent) => {
+  for (const answer of [() => new Response(null, { status: 204 }), () => new Response('  ', { status: 200 })]) {
+    const fake = fakeFetch([{ url: /https:/u, respond: answer }]);
+    await expect(revokeGrant(entry as Entry, { accessToken: 'private-access', refreshToken: 'private-refresh', client, fetch: fake.fetch, values }))
+      .resolves.toBeUndefined();
+    expect(fake.calls.map(call => [`${call.method} ${call.url}`, call.headers.authorization])).toEqual([[sent, 'Bearer private-access']]);
+  }
 });
 
 test("revokeGrant: a `goneErrors` code that is a number is compared as its digits", async () => {

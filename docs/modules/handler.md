@@ -240,9 +240,12 @@ that ends late never replaces it. That source holds
 the opened secret in the process's memory while it lives, or until `disconnect` there.
 
 `disconnect(connectionId, owner)` answers false, reading and sending nothing, when the connection is missing or another
-person's. For an OAuth 2 connection whose entry declares a revoke it reads the grant, then revokes it: a failed read is
-thrown, revoking and deleting nothing; the revoke's own failure goes to `onRevokeFailed` and never stops the delete, and
-what `onRevokeFailed` throws is thrown. It then deletes the connection and answers whether it did. An OAuth 2
+person's. For an OAuth 2 connection whose entry declares a revoke it reads the grant, then revokes it, waiting 10 seconds
+at most: the person is waiting on the answer, and the revoke is best effort. A grant the vault cannot open
+(`SecretUnavailable`) and the revoke's own failure go to `onRevokeFailed` and never stop the delete; a revoke still
+unanswered after 10 seconds has its request aborted and is reported as `unavailable`, its retries' waits not waited.
+Any other failed read (the store, the keys) is thrown, revoking and deleting nothing. What `onRevokeFailed` throws is
+thrown, the connection kept. It then deletes the connection and answers whether it did. An OAuth 2
 connection whose entry, sign-in or OAuth client the app no longer configures has nothing to revoke with:
 `onRevokeFailed` hears a `provider_unknown`, `sign_in_unknown` or `oauth_client_missing` error, and the connection is
 deleted all the same once the hook returns (`open` of it still throws that code); if the hook throws, the connection is

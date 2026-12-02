@@ -4,7 +4,7 @@ import type { AppKeyOption, Entry, Kept, Plain, Values, ValuesOption, When } fro
 import { GrantRevoked, ProviderHttpError } from './errors.js';
 import { refused } from './guard.js';
 import { appKeyOf, callBase, callRequest, checkSigned, createClient, defaultFetch, filledBase, filledHeaders, keyForms, preflight, type ProviderResponse } from './http.js';
-import { classify, codeOf, readCappedBody, responseJson, safeDetail, sentWith } from './http-response.js';
+import { classify, codeOf, emptyAnswers, readCappedBody, responseJson, safeDetail, sentWith } from './http-response.js';
 import { ENGINE_PARAMS, exchangeParamsOf, fill, holds, listOf, namedHosts, oauthUrls, parseJson, placeholders, plainFields, plainValue, readPath, readValues } from './rules.js';
 
 export type Grant = { accessToken: string; refreshToken: string | null; expiresAt: string | null };
@@ -303,7 +303,8 @@ async function revokeToken(c: Context, entry: Entry, token: string): Promise<voi
 }
 
 /** Revokes what the entry's `revoke` names. Done also when the entry declares none, when the grant lacks the token it
- * names once its URLs pass (each filled and checked before a token is read), and when the grant is already gone: a 2xx,
+ * names once its URLs pass (each filled and checked before a token is read), on a 2xx (an empty one, a 204 among them,
+ * included; a request revoke's other 2xx must be JSON), and when the grant is already gone:
  * `invalid_grant`, a revoked code, a `goneErrors` detail, and an RFC 7009 revoke's 404 (a request or `client` revoke's
  * 404 is a missing route, not a gone token); never a 3xx, a 429 or a 5xx, read by their status alone.
  * `client` is the OAuth app, sent by an RFC 7009 revoke and a `client` revoke, each refusing to start without it. */
@@ -370,6 +371,8 @@ export async function revokeGrant<const E extends Entry>(entry: E, input: { acce
     const response = await http.request(...callRequest(revoke.request));
     const decided = unanswered(entry, response);
     if (decided) throw decided;
+    // An empty 2xx is done (Zendesk, Kustomer and Zettle answer 204 No Content); any other answer is read as a call's is.
+    if (emptyAnswers.has(response) && classify(entry, response) === null) return;
     responseJson(entry, response);
   } catch (error) {
     const gone = error === UNSENT || (!refusedElsewhere && (error instanceof GrantRevoked || (error instanceof ProviderHttpError && error.detail !== null
