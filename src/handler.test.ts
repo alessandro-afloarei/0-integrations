@@ -11,6 +11,7 @@ import { linear } from './catalogue/linear.js';
 import { mattermost } from './catalogue/mattermost.js';
 import { pydio } from './catalogue/pydio.js';
 import { quickbooks } from './catalogue/quickbooks.js';
+import { remote } from './catalogue/remote.js';
 import { shipbob } from './catalogue/shipbob.js';
 import { shopify } from './catalogue/shopify.js';
 import { slack } from './catalogue/slack.js';
@@ -352,6 +353,21 @@ describe('the providers and connections routes', () => {
     expect((await (await t.send('GET', '/providers')).json() as { fields: unknown[] }[]).map(listed => listed.fields)).toEqual([square.auth[1].fields]);
     const oauth = setup([square], [], { oauth: { square: { client: CLIENT } } });
     expect((await (await oauth.send('GET', '/providers')).json() as { fields: unknown[] }[]).map(listed => listed.fields)).toEqual([[]]);
+    // Remote's environment: the person's for the API token, the app's for the OAuth 2 sign-in.
+    const remoteKey = setup([signInWith(remote, 'key')]);
+    expect((await (await remoteKey.send('GET', '/providers')).json() as { fields: unknown[] }[]).map(listed => listed.fields)).toEqual([remote.auth[1].fields]);
+    const remoteOauth = setup([remote], [], { oauth: { remote: { client: CLIENT } } });
+    expect((await (await remoteOauth.send('GET', '/providers')).json() as { fields: unknown[] }[]).map(listed => listed.fields)).toEqual([[]]);
+  });
+
+  test('a key sign-in takes the environment its OAuth 2 sign-in leaves to the app: Remote\'s sandbox token is kept with the sandbox host', async () => {
+    const remoteKey = signInWith(remote, 'key');
+    const sandbox = { host: 'gateway.remote-sandbox.com' };
+    const t = setup([remoteKey], fakeProvider(remoteKey, { key: KEY, values: sandbox }));
+    const answer = await t.send('POST', '/connect/remote', { body: { secret: { apiToken: KEY }, values: sandbox } });
+    expect(answer.status).toBe(201);
+    expect((await t.store.connections.list(ALICE.tenantId, ALICE.ownerId)).map(row => row.values)).toEqual([sandbox]);
+    expect(t.calls.map(call => new URL(call.url).host)).toEqual(['gateway.remote-sandbox.com']);
   });
 
   test('the providers list: an OAuth 2 sign-in\'s consent line as the entry declares it; none where it declares none, nor on a key or token sign-in', async () => {
@@ -1009,6 +1025,7 @@ describe('the OAuth 2 start and callback', () => {
     // A field only the app sets is never the person's, unpinned too, a choice it lists included.
     ['a field only the app sets', cronofy, 'apiHost=api.cronofy.com', 'value_undeclared'],
     ['Slack\'s domain, a field only the app sets', slack, 'domain=slack-gov.com', 'value_undeclared'],
+    ['Remote\'s environment, a field only the app sets', remote, 'host=gateway.remote-sandbox.com', 'value_undeclared'],
     // Two fields refused by the start's own check: the first in the order the form sent them.
     ['two fields refused', twoChoices, 'alpha=kit-a&beta=kit-a%01&alpha=kit-a', 'connect_field_invalid', 'beta'],
     ['a value on an entry with no field', linear, 'kit=kit-evil-value', 'value_undeclared'],
@@ -1089,7 +1106,9 @@ describe('the OAuth 2 start and callback', () => {
     const own = await oauthApp([gitlab], {}, kitValues(gitlab)).send('POST', '/connect/gitlab');
     const unpinned = await oauthApp([cronofy], {}, kitValues(cronofy)).send('POST', '/connect/cronofy');
     const pinned = await oauthApp([cronofy], pinnedCronofy, kitValues(cronofy)).send('POST', '/connect/cronofy');
-    expect([own, unpinned, pinned].map(answer => new URL(answer.headers.get('location') ?? '').host)).toEqual(['gitlab.com', 'app.cronofy.com', 'app-de.cronofy.com']);
+    const environment = await oauthApp([remote], {}, kitValues(remote)).send('POST', '/connect/remote');
+    expect([own, unpinned, pinned, environment].map(answer => new URL(answer.headers.get('location') ?? '').host))
+      .toEqual(['gitlab.com', 'app.cronofy.com', 'app-de.cronofy.com', 'gateway.remote.com']);
   });
 
   test('a field only the app sets, pinned: the start, the code exchange and the connection kept all use the pin', async () => {

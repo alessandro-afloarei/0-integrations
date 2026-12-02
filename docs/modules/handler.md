@@ -201,8 +201,8 @@ Pin in `oauth` what is the app's, not the person's:
   on one server, so such a host is never the person's: none of its fields is listed, and `integrations()` refuses one
   with no default left unset, empty or of spaces alone (`oauth_value_missing`). GitLab without a pinned host is gitlab.com.
 - **A field only the app sets** (`app: true`: the data centre or the production or sandbox host the app's client is
-  registered for). Set it in `oauth`, or it takes its default; `GET P/providers` never lists it. Remote's and
-  FreeAgent's environments and Clover's region are not marked: an app whose client is registered for one value pins it.
+  registered for). Set it in `oauth`, or it takes its default; `GET P/providers` never lists it. FreeAgent's
+  environment and Clover's region are not marked: an app whose client is registered for one value pins it.
 - **A value the app's client belongs to.** An app whose OAuth client is valid for one organisation (one Okta org, one
   Zendesk account) pins it: a person who types another organisation has the app's client secret and the code posted to
   that organisation's token URL, on the provider's own host, which refuses them.
