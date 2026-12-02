@@ -271,7 +271,7 @@ const ROWS: Readonly<Record<string, Row>> = {
     seed: () => ({ aws: { region: 'us-east-2', s3: { buckets: [{ name: 'kit-bucket' }] } } }),
     before: async make => {
       // Each object its own length, so a read of the wrong key fails.
-      for (const [name, body] of [['one', 'one'], ['two', 'second']]) {
+      for (const [name, body] of [['one', 'one'], ['two', 'second']] as const) {
         await make('PUT', `https://kit-bucket.s3.us-east-2.amazonaws.com/kit/${name}.txt`, { body });
       }
     },
