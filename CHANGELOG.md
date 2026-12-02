@@ -52,7 +52,8 @@ Nothing here is released yet.
   request took and the app's clock as it was sent, floored to the second. With no `Date` that is an HTTP date the
   bound does not move: the next pass sends this one's, or reads the whole list. The bound is carried across a resume
   (`started`) and sent on
-  every page of the next pass. Nothing is read from the records. `sync` needs no new argument, and `from: null` starts
+  every page the engine builds in the next pass; on a list that follows the provider's link, a query bound goes on
+  the first request and later pages use the link as given. Nothing is read from the records. `sync` needs no new argument, and `from: null` starts
   a full pass. An app's own value of the parameter is sent on a full pass and refused beside a stored bound
   (`param_invalid`). The table test and `client()` accept `since` only on a `cursor` or `last` list (or a link
   list marked `linkCursor: true`, below), never on a required or any other parameter (`since_unplaced`). 7shifts `timePunches.list` declares it. See

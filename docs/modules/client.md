@@ -333,8 +333,8 @@ that names no paged operation is `TypeError('operation_unpaged: <id>')` when `wa
 An operation whose entry declares [`since`](../design/entries-and-engine.md#since-a-list-bounded-by-modification-time)
 names the parameter its provider reads as "modified after" (or since, or at or after) a time. A walk of it can end its
 last page (`done`) with a `next` that is not null: `{ page: null, since, call }`, which starts the next pass at the
-first page with that parameter set. Store it as any other `next`: the run after the end then reads only what changed
-since, and some records again (delivery is at least once). A list with no `since` still ends with null and reads the
+first page with that parameter set. Store it as any other `next`: the run after the end then reads what changed
+since (on a list that follows the provider's link, what that link returns: below), and some records again (delivery is at least once). A list with no `since` still ends with null and reads the
 whole list each pass.
 
 - The bound moves only when the provider's answer carries its clock. With a `Date` on a pass's first answer, the next
@@ -343,7 +343,7 @@ whole list each pass.
   date, the next pass sends the bound this one sent, and a full pass is followed by another. The second earlier lets a
   filter that is strictly "after", or keeps whole seconds, still return a record changed as the pass started.
 - The bound is fixed by the pass's first answer and carried in each page's `next` (`started`), so a pass stopped and
-  resumed, hours later or in another process, ends with it. Each page of the pass sends the same bound. On a list that
+  resumed, hours later or in another process, ends with it. Each page the engine builds sends the same bound. On a list that
   follows the provider's next link, a `query` bound goes on the first page only, then the link is followed as the
   provider gave it; a `body` bound is sent on every page. A link that leaves the filter out makes the later pages
   unfiltered: where the provider keeps the cursor's position without it, the pass reads more, never less.
