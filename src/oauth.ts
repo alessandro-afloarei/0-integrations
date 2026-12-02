@@ -178,9 +178,12 @@ function formBasic(clientId: string, secret: string): string {
 const firstToken = (kinds: readonly ('refresh' | 'access')[], grant: { accessToken?: string; refreshToken?: string | null }) =>
   kinds.map(kind => (kind === 'refresh' ? grant.refreshToken : grant.accessToken)).find((value): value is string => typeof value === 'string' && value !== '');
 
-/** `send`, each request also ended by `signal`, its own signals (the call's, a `Request`'s) kept. */
-const within = (signal: AbortSignal, send: typeof globalThis.fetch): typeof globalThis.fetch => (input, init) => send(input, { ...init,
-  signal: AbortSignal.any([signal, init?.signal, input instanceof Request ? input.signal : null].filter(each => each instanceof AbortSignal)) });
+/** `send`, each request also ended by `signal`, its own signals (the call's, a `Request`'s) kept. A request asked for
+ * once a signal has ended is never handed to `send`: a `fetch` that ignores the signal still gets no credential. */
+const within = (signal: AbortSignal, send: typeof globalThis.fetch): typeof globalThis.fetch => (input, init) => {
+  const ended = AbortSignal.any([signal, init?.signal, input instanceof Request ? input.signal : null].filter(each => each instanceof AbortSignal));
+  return ended.aborted ? Promise.reject(ended.reason as Error) : send(input, { ...init, signal: ended });
+};
 
 /** A limit or an outage, read by its status and headers alone, as a call's answer with no body and no error rules is (the
  * wait `retry.wait` or a rate limit rule reads from a header, and `Retry-After`): whatever the body says, no refusal of

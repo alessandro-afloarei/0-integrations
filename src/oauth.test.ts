@@ -662,6 +662,20 @@ test("revokeGrant: a request revoke given a signal is sent once, never again aft
   }
 });
 
+test('revokeGrant: once its signal has ended, an RFC 7009 or client revoke hands no request to a `fetch` that ignores signals', async () => {
+  const rfc = defineProvider({ id: 'rfc', name: 'RFC', auth: [{ kind: 'oauth2', authorizeUrl: 'https://auth.test/authorize',
+    tokenUrl: 'https://auth.test/token' }], http: { baseUrl: 'https://api.auth.test' },
+    revoke: { url: 'https://auth.test/revoke', token: ['refresh', 'access'] } });
+  for (const entry of [rfc, buffer]) {
+    let sent = 0;
+    const deaf: typeof fetch = () => { sent += 1; return Promise.resolve(new Response(null, { status: 200 })); };
+    const ended = AbortSignal.abort();
+    const result = await revokeGrant(entry as Entry, { accessToken: 'private-access', refreshToken: 'private-refresh', client, fetch: deaf,
+      signal: ended }).then(() => 'revoked', () => 'refused');
+    expect([entry.id, result, sent]).toEqual([entry.id, 'refused', 0]);
+  }
+});
+
 test("revokeGrant: a `goneErrors` code that is a number is compared as its digits", async () => {
   const numbered = defineProvider({ id: 'numbered', name: 'Numbered', auth: [{ kind: 'oauth2', authorizeUrl: 'https://auth.test/authorize',
     tokenUrl: 'https://auth.test/token' }], http: { baseUrl: 'https://api.auth.test' }, errors: { detail: 'error.code' },
