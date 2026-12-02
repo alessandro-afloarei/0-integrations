@@ -11,6 +11,12 @@ Nothing here is released yet.
   left unset, the field's default is used (`api.cronofy.com`, `api.us.nylas.com`, `slack.com`, `connect.squareup.com`),
   and a client registered for another value is refused by the provider at consent, not by `integrations()`. Connections
   already made keep their stored value. Square's personal access token still asks the person for its environment.
+- Breaking: Remote's production or sandbox host is a field only its OAuth 2 sign-in's app sets (`app`): Remote sets a
+  partner's environment by the host called and the credentials provisioned. The handler no longer lists it for that
+  sign-in or takes it from a person (a start that posts one lands on `value_undeclared`). An app that offers Remote's
+  OAuth 2 sign-in sets it in `oauth` (`oauth: { remote: { client, values: { host: 'gateway.remote-sandbox.com' } } }`)
+  or gets the default, `gateway.remote.com`. Connections already made keep their stored value. The API token sign-in
+  declares its own fields and still asks the person for the environment. Every request the entry sends is unchanged.
 - New: `app: true` on a field: a plain field whose value is the app's own OAuth 2 client registration, never the
   person's. The handler never lists it or takes it at the start, and `integrations()` refuses one with no default that
   the config leaves unset, empty or blank (`oauth_value_missing`). It stands only on a plain, required field no key or
