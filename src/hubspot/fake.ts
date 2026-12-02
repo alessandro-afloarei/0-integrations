@@ -18,7 +18,7 @@ export type HubSpotFakeData = {
   dealContacts?: Readonly<Record<string, readonly string[]>>;
   dealStageHistory?: Readonly<Record<string, readonly HubSpotStageRevision[]>>;
   pipelines: readonly { id: string; label: string; stages: readonly { id: string; label: string }[] }[];
-  owners: readonly { email: string; firstName: string; lastName: string }[];
+  owners: readonly { id: string; email: string; firstName: string; lastName: string }[];
   cohort?: { deals: readonly HubSpotRecord[]; companies: readonly HubSpotRecord[]; contacts: readonly HubSpotRecord[];
     dealCompanies: DealCompanies; dealContacts: Readonly<Record<string, readonly string[]>> };
 };

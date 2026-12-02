@@ -17,7 +17,7 @@ const portal: HubSpotFakeData = {
   deals: [record('3', { dealname: 'Annual' })],
   dealCompanies: { '3': '1' },
   pipelines: [{ id: 'default', label: 'Sales', stages: [{ id: 'won', label: 'Closed won' }] }],
-  owners: [{ email: 'ALICE@example.test', firstName: 'Alice', lastName: 'Reed' }],
+  owners: [{ id: '9001', email: 'ALICE@example.test', firstName: 'Alice', lastName: 'Reed' }],
   cohort: { deals: [record('30', { closedate: date })], companies: [record('10', { name: 'Cohort' })],
     contacts: [record('20', { jobtitle: 'CTO' })], dealCompanies: { '30': '10' }, dealContacts: { '30': ['20'] } },
 };
@@ -38,7 +38,7 @@ describe('fakeHubSpot', () => {
     expect(await client.companyNames(['1', '10'])).toEqual(new Map([['1', 'Northstar'], ['10', 'Cohort']]));
     expect(await client.portalId()).toBe('42');
     expect(await client.stageLabels()).toEqual(new Map([['won', 'Closed won']]));
-    expect(await client.owners()).toEqual({ items: [{ email: 'alice@example.test', name: 'Alice Reed' }], skipped: [] });
+    expect(await client.owners()).toEqual({ items: [{ id: '9001', email: 'alice@example.test', name: 'Alice Reed' }], skipped: [] });
   });
 
   it('search honours the date filter, the id filter, the sort and the limit, and pages past 200', async () => {

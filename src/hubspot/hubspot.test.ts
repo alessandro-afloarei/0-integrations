@@ -222,14 +222,16 @@ describe("the HubSpot client", () => {
     expect(calls[0]).toMatchObject({ url: "https://api.hubapi.com/crm/pipelines/2026-09/deals", method: "GET" });
   });
 
-  it("lists the owners who have an email, across pages, leaving out one with none and reporting a malformed one", async () => {
+  it("lists the owners who have an email with their ids, across pages, leaving out one with none and reporting a malformed one", async () => {
     const { calls, fetch } = scripted(
-      json({ results: [{ email: "Alice@Acme.test", firstName: "Alice", lastName: "Reed" }, { firstName: "No", lastName: "Email" },
-        { id: "8", email: null }, { id: "7", email: 42 }], paging: { next: { after: "a+b=" } } }),
-      json({ results: [{ email: "bob@acme.test", firstName: "", lastName: "" }, "junk"] }),
+      json({ results: [{ id: "41", email: "Alice@Acme.test", firstName: "Alice", lastName: "Reed" }, { id: "9", firstName: "No", lastName: "Email" },
+        { id: "8", email: null }, { id: "7", email: 42 }, { email: "noid@acme.test" }, { id: 6, email: "numeric@acme.test" }],
+        paging: { next: { after: "a+b=" } } }),
+      json({ results: [{ id: "42", email: "bob@acme.test", firstName: "", lastName: "" }, "junk"] }),
     );
     expect(await hubspotClient({ token: () => Promise.resolve("t"), fetch, ...noWait }).owners()).toEqual({
-      items: [{ email: "alice@acme.test", name: "Alice Reed" }, { email: "bob@acme.test", name: "bob@acme.test" }], skipped: ["7", null] });
+      items: [{ id: "41", email: "alice@acme.test", name: "Alice Reed" }, { id: "42", email: "bob@acme.test", name: "bob@acme.test" }],
+      skipped: ["7", null, "6", null] });
     expect(calls.map(call => call.url)).toEqual(["https://api.hubapi.com/crm/owners/2026-09?limit=100",
       "https://api.hubapi.com/crm/owners/2026-09?limit=100&after=a%2Bb%3D"]);
   });

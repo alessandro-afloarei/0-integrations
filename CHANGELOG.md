@@ -4,6 +4,9 @@
 
 Nothing here is released yet.
 
+- Breaking: `hubspotClient(...).owners()` returns each owner's HubSpot `id` (`HubSpotOwner` is `{ id, email, name }`),
+  the value a deal's `hubspot_owner_id` property holds. An owner whose `id` is not a string is now malformed: skipped and
+  reported. `fakeHubSpot`'s `owners` take an `id` each; migrate by adding one to every fake owner.
 - New: `0-integrations/postgres`. `postgresStore(query)` and `postgresKeys(query)` are the handler's `ConnectionStore`
   and `Keys` on Postgres, through the app's own client passed as one function, `Query` (one line for `pg` or
   `postgres`): no driver, pool or dependency of the library's. Each method is one statement, every write answered by its
