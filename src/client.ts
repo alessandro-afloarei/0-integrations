@@ -21,8 +21,7 @@ type Args<O> = O extends { params: infer Ps }
 type Paged = { onSkipped?: (ids: (string | null)[]) => void };
 /** `walk`'s own option: a page's `next`, as it was yielded, to read on after that page. */
 type Resume = { from?: Checkpoint | null };
-/** A page as `walk` yields it: its records, the ids of those skipped, the value that resumes after it, and whether it
- * is the pass's last. */
+/** A page as `walk` yields it: its records, the ids skipped, the value that resumes after it, and whether it ends a pass. */
 type Walked<R> = { records: R[]; skipped: (string | null)[]; next: Checkpoint | null; done: boolean };
 /** A call's arguments and options (with `Own`, a paged operation's own), the arguments left out when none is required. */
 type CallArgs<O, Own = O extends { paging: string } ? Paged : unknown> = Record<string, never> extends Args<O>

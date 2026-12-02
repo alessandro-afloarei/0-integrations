@@ -1946,17 +1946,17 @@ test("a `key?` records list behind nested keys has its holder read by the keys i
 });
 
 /** Lists bounded by their provider's record of each change: a cursor list with the bound in its query, one POSTed with
- * it in its body, and one paged by next links. */
+ * it in its body, and one paged by its last record's id. */
 const changing = defineProvider({ id: 'changing', name: 'Changing', auth: [{ kind: 'key' }], http: { baseUrl: BASE },
   paging: { cursor: { kind: 'cursor', next: 'next', send: { query: 'cursor' } }, posted: { kind: 'cursor', next: 'next', send: { body: 'cursor' } },
-    linked: { kind: 'nextUrl', next: 'next' } },
+    last: { kind: 'last', next: 'id', send: { query: 'after' }, list: 'items' } },
   operations: {
     'items.list': { path: '/items', paging: 'cursor', records: 'items', params: { changed: { in: 'query', type: 'string' }, q: { in: 'query', type: 'string' } },
       result: { items: [{ id: 'string', at: 'string' }], 'next?': 'string' }, since: { param: 'changed' } },
     'posted.list': { method: 'POST', kind: 'read', path: '/posted', paging: 'posted', records: 'items', params: { changed: { in: 'body', type: 'string' } },
       result: { items: [{ id: 'string', at: 'string' }], 'next?': 'string' }, since: { param: 'changed' } },
-    'linked.list': { path: '/linked', paging: 'linked', records: 'items', params: { changed: { in: 'query', type: 'string' } },
-      result: { items: [{ id: 'string', at: 'string' }], 'next?': 'string' }, since: { param: 'changed' } },
+    'last.list': { path: '/last', paging: 'last', records: 'items', params: { changed: { in: 'query', type: 'string' } },
+      result: { items: [{ id: 'string', at: 'string' }] }, since: { param: 'changed' } },
   } });
 type Changing = keyof typeof changing.operations;
 type Stored = Record<string, unknown> | null;
@@ -1964,17 +1964,17 @@ type Stored = Record<string, unknown> | null;
 const ms = (text: string) => Date.parse(text);
 /** A live provider holding `records` (each with the time it recorded its last change), answering one record a page in
  * id order, those changed at or after the bound only, each answer carrying `date()` as its `Date` header (none when it
- * gives undefined); `between(n)` runs after page `n` is answered, before the next is asked for. */
-function live(records: { id: string; at: string }[], date: () => string | undefined = () => undefined, between: (page: number) => void = () => undefined) {
+ * gives undefined; the app's clock by default); `between(n)` runs after page `n` is answered, before the next is asked
+ * for. */
+function live(records: { id: string; at: string }[], date: () => string | undefined = () => new Date(Date.now()).toUTCString(), between: (page: number) => void = () => undefined) {
   const fake = fakeFetch([{ url: /https:/, respond: async request => {
     const url = new URL(request.url);
     const body = request.method === 'POST' ? JSON.parse(await request.text()) as Record<string, string> : {};
     const bound = url.searchParams.get('changed') ?? body.changed ?? null;
-    const index = Number(url.searchParams.get('cursor') ?? body.cursor ?? url.searchParams.get('at') ?? 0);
     const shown = records.filter(record => bound === null || ms(record.at) >= ms(bound)).sort((a, b) => (a.id < b.id ? -1 : 1));
-    const link = new URL(url);
-    link.searchParams.set('at', String(index + 1));
-    const next = index + 1 >= shown.length ? undefined : url.pathname.endsWith('/linked') ? link.href : String(index + 1);
+    const after = url.searchParams.get('after');
+    const index = after === null ? Number(url.searchParams.get('cursor') ?? body.cursor ?? 0) : shown.findIndex(record => record.id === after) + 1;
+    const next = index + 1 >= shown.length ? undefined : String(index + 1);
     const answered = Response.json({ items: shown.slice(index, index + 1), ...next !== undefined && { next } }, { headers: date() === undefined ? {} : { date: date() ?? '' } });
     between(index + 1);
     return answered;
@@ -2021,8 +2021,6 @@ test.each([
   ['the provider\'s Date less the time a slow first answer took, never the Date itself', 'Thu, 15 Jan 2026 10:00:05 GMT', '2026-01-15T10:00:02.300Z', 5000, '2026-01-15T09:59:59Z'],
   ['the provider\'s clock at the send, when the app\'s runs ahead', 'Thu, 15 Jan 2026 10:00:02 GMT', '2026-01-15T10:00:05.700Z', 500, '2026-01-15T10:00:00Z'],
   ['the app\'s clock, when the provider\'s runs ahead', 'Thu, 15 Jan 2026 10:00:05 GMT', '2026-01-15T10:00:01.900Z', 500, '2026-01-15T10:00:00Z'],
-  ['the app\'s clock, with no Date', undefined, '2026-01-15T10:00:01.900Z', 500, '2026-01-15T10:00:00Z'],
-  ['the app\'s clock, with a Date no clock reads', 'soon', '2026-01-15T10:00:01.900Z', 500, '2026-01-15T10:00:00Z'],
   ['the app\'s clock, with a Date far in the future', 'Fri, 01 Jan 2099 00:00:00 GMT', '2026-01-15T10:00:01.900Z', 500, '2026-01-15T10:00:00Z'],
   ['the provider\'s clock, with a Date far in the past', 'Mon, 01 Jan 1990 00:00:00 GMT', '2026-01-15T10:00:01.900Z', 500, '1989-12-31T23:59:58Z'],
   ['the epoch, with a Date at the epoch: never an instant before it', 'Thu, 01 Jan 1970 00:00:00 GMT', '2026-01-15T10:00:01.900Z', 500, '1970-01-01T00:00:00Z'],
@@ -2034,6 +2032,36 @@ test.each([
     [{ page: '1', call: digested, started }, { page: null, call: digested, since: started }]]);
   const second = await pass(provider, first.end);
   expect([second.sent, second.read.flatMap(page => page.records.map(record => record.id))]).toEqual([[started, started], ['a', 'b']]);
+});
+
+test.each([['no Date', undefined], ['a Date no clock reads', 'soon']])('with %s on its first answer a pass leaves the bound where it was: a full pass is followed by another, a bounded one sends its own bound again', async (_, none) => {
+  const at = clock('2026-01-15T10:00:00Z');
+  let date = none;
+  // A later page carries a Date: read after the pass started, it never bounds it, in one run or resumed from its value.
+  const provider = live([{ id: 'a', at: '2026-01-15T11:00:00Z' }, { id: 'b', at: '2026-01-15T11:00:00Z' }], () => date, page => {
+    if (page === 1) date = 'Thu, 15 Jan 2026 10:00:00 GMT';
+  });
+  const full = await pass(provider);
+  date = 'Thu, 15 Jan 2026 10:00:00 GMT';
+  const resumed = await pass(provider, full.read[0]?.next ?? null);
+  date = none;
+  const again = await pass(provider, full.end);
+  expect([full.sent, full.read.map(page => page.next), resumed.sent, resumed.end, again.sent, again.end]).toStrictEqual([[null, null],
+    [{ page: '1', call: digested }, null], [null], null, [null, null], null]);
+  // A provider's Date bounds the next pass; then a pass with none sends that bound and hands it on, until one has a Date.
+  at('2026-01-15T10:10:00Z');
+  date = 'Thu, 15 Jan 2026 10:05:00 GMT';
+  const dated = await pass(provider);
+  at('2026-01-15T11:00:00Z');
+  date = none;
+  const kept = await pass(provider, dated.end);
+  at('2026-01-15T12:00:00Z');
+  date = 'Thu, 15 Jan 2026 11:30:00 GMT';
+  const moved = await pass(provider, kept.end);
+  expect([dated.end, kept.sent, kept.read.map(page => page.next), moved.sent, moved.end]).toStrictEqual([{ page: null, call: digested, since: '2026-01-15T10:04:59Z' },
+    ['2026-01-15T10:04:59Z', '2026-01-15T10:04:59Z'],
+    [{ page: '1', call: digested, since: '2026-01-15T10:04:59Z', started: '2026-01-15T10:04:59Z' }, { page: null, call: digested, since: '2026-01-15T10:04:59Z' }],
+    ['2026-01-15T10:04:59Z', '2026-01-15T10:04:59Z'], { page: null, call: digested, since: '2026-01-15T11:29:59Z' }]);
 });
 
 test('a pass\'s bound and start are fixed when it starts, carried across a resume after every page, and its start bounds the next pass', async () => {
@@ -2061,7 +2089,7 @@ test('a pass\'s bound and start are fixed when it starts, carried across a resum
     { page: null, call: digested, since: '2026-01-15T09:59:59Z' }]);
 });
 
-test('the bound goes in the parameter\'s own place on every page: a JSON body\'s key, and a next link the provider gives', async () => {
+test('the bound goes in the parameter\'s own place on every page: a JSON body\'s key, and beside a last record\'s value', async () => {
   clock('2026-01-15T10:00:00Z');
   const records = [{ id: 'a', at: '2026-01-15T11:00:00Z' }, { id: 'b', at: '2026-01-15T11:00:00Z' }];
   const posted = live(records);
@@ -2069,11 +2097,10 @@ test('the bound goes in the parameter\'s own place on every page: a JSON body\'s
   const second = await pass(posted, first.end, 'posted.list');
   expect(posted.fake.calls.slice(2).map(call => JSON.parse(call.body) as unknown)).toEqual([{ changed: '2026-01-15T09:59:59Z' }, { changed: '2026-01-15T09:59:59Z', cursor: '1' }]);
   expect(second.end).toStrictEqual({ page: null, call: first.end?.call, since: '2026-01-15T09:59:59Z' });
-  // A next-link list sends it on its first page; each later page is the link the provider gave, which carries it here.
-  const linked = live(records);
-  const again = await pass(linked, (await pass(linked, null, 'linked.list')).end, 'linked.list');
-  expect([again.sent, linked.fake.calls.at(-1)?.url]).toEqual([['2026-01-15T09:59:59Z', '2026-01-15T09:59:59Z'],
-    `${BASE}/linked?changed=2026-01-15T09%3A59%3A59Z&at=1`]);
+  const last = live(records);
+  const again = await pass(last, (await pass(last, null, 'last.list')).end, 'last.list');
+  expect([again.sent, last.fake.calls.at(-1)?.url]).toEqual([['2026-01-15T09:59:59Z', '2026-01-15T09:59:59Z', '2026-01-15T09:59:59Z'],
+    `${BASE}/last?changed=2026-01-15T09%3A59%3A59Z&after=b`]);
 });
 
 test('a pass that reads nothing still moves the bound to its own start; a list with no `since` ends with null', async () => {
@@ -2105,9 +2132,10 @@ test('the app\'s own value of the parameter is sent on a full pass, and refused 
 
 test('a stored bound or start not in the form the walk writes, or where the walk writes none, is from_invalid before anything is sent', async () => {
   clock('2026-01-15T10:00:00Z');
-  const provider = live([{ id: 'a', at: '2026-01-15T09:00:00Z' }, { id: 'b', at: '2026-01-15T09:00:00Z' }]);
+  const provider = live([{ id: 'a', at: '2026-01-15T11:00:00Z' }, { id: 'b', at: '2026-01-15T11:00:00Z' }]);
   const { read, end } = await pass(provider);
   const mid = read[0]?.next;
+  const bounded = (await pass(provider, end)).read[0]?.next;
   const before = provider.fake.calls.length;
   for (const value of ['2026-01-15', '2026-01-15T10:00:00.000Z', '2026-01-15T10:00:00+00:00', '2026-01-15 10:00:00Z', '2026-02-30T00:00:00Z', ' 2026-01-15T10:00:00Z',
     'Thu, 15 Jan 2026 10:00:00 GMT', 1_768_471_200, 1_768_471_200_000, {}, ['2026-01-15T10:00:00Z'], null, true]) {
@@ -2115,9 +2143,9 @@ test('a stored bound or start not in the form the walk writes, or where the walk
       await expect(provider.api.walk('items.list', {}, { from: from as never }).next(), JSON.stringify(from)).rejects.toThrow(new TypeError('from_invalid'));
     }
   }
-  // A pass's start holds its bound and no start; a later page's value holds its start.
+  // A pass's start holds its bound and no start; a later page's value of a bounded pass holds its start.
   const { since, ...unbounded } = end ?? {};
-  const { started, ...unstarted } = mid ?? {};
+  const { started, ...unstarted } = bounded ?? {};
   for (const from of [unbounded, { ...end, started: since }, unstarted, { ...end, page: '1' }]) {
     await expect(provider.api.walk('items.list', {}, { from: from as never }).next(), JSON.stringify(from)).rejects.toThrow(new TypeError('from_invalid'));
   }
@@ -2155,10 +2183,14 @@ test.each<[string, Record<string, unknown>]>([
   ['a dotted body name', { method: 'POST', kind: 'read', paging: 'posted', since: { param: 'a.b' }, params: { 'a.b': { in: 'body', type: 'string' } } }],
   ['an offset list', { paging: 'offset' }],
   ['a page-number list', { paging: 'page' }],
+  ['a next-link list', { paging: 'linked' }],
+  ['a link-header list', { paging: 'header' }],
+  ['a required parameter', { params: { changed: { in: 'query', type: 'string', required: true } } }],
   ['no list', { paging: undefined }],
 ])('a `since` on %s is refused when the client is made', (_, part) => {
   const op = { path: '/x', paging: 'cursor', records: 'items', params: { changed: { in: 'query', type: 'string' } }, result: { items: [{ id: 'string' }] },
     since: { param: 'changed' }, ...part } as Operation;
-  const paging = { ...changing.paging, offset: { kind: 'offset', send: { query: 'offset' }, list: 'items' }, page: { kind: 'page', send: { query: 'page' }, list: 'items' } } as const;
+  const paging = { ...changing.paging, offset: { kind: 'offset', send: { query: 'offset' }, list: 'items' }, page: { kind: 'page', send: { query: 'page' }, list: 'items' },
+    linked: { kind: 'nextUrl', next: 'next' }, header: { kind: 'linkHeader' } } as const;
   expect(() => client(defineProvider({ ...changing, paging, operations: { 'x.list': op } }), { token: 'k' })).toThrow(new TypeError('since_unplaced: x.list'));
 });

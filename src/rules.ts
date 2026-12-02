@@ -152,13 +152,14 @@ export function pagedParam(op: Operation, shape: Paging): string | undefined {
     : Object.entries(op.params ?? {}).find(([name, param]) => param.in in sent && sent[param.in as keyof typeof sent] === name)?.[0];
 }
 
-/** Whether an operation's `since` cannot run: its `param` names no `string` `query` or `body` parameter of the paged
- * operation's own, with no `enum`, sent on every page (no `firstPage`; a `body` one never a dotted name, which the walk
- * would write as a path); or its list is a `page` or `offset` one, where a record changed during a pass moves and those
- * behind it shift past the reader. */
+/** Whether an operation's `since` cannot run: its `param` names no optional `string` `query` or `body` parameter of the
+ * paged operation's own, with no `enum`, sent on every page (no `firstPage`; a `body` one never a dotted name, which the
+ * walk would write as a path); or its list is not a `cursor` or `last` one, whose next page the walk asks for with a
+ * value it sends itself: by page number, by offset or behind a provider's link (which may page by number), a record
+ * changed during a pass moves and those behind it shift past the reader. */
 export function sinceRefused(op: Operation, shape: Paging | undefined): boolean {
   const param = op.since && Object.hasOwn(op.params ?? {}, op.since.param) ? op.params?.[op.since.param] : undefined;
-  return op.since !== undefined && (shape === undefined || shape.kind === 'page' || shape.kind === 'offset' || param === undefined
+  return op.since !== undefined && (shape === undefined || (shape.kind !== 'cursor' && shape.kind !== 'last') || param === undefined || param.required === true
     || (param.in !== 'query' && param.in !== 'body') || param.type !== 'string' || param.enum !== undefined || param.firstPage === true
     || (param.in === 'body' && op.since.param.includes('.')));
 }

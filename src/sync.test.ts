@@ -103,7 +103,8 @@ test('on a `since` list the end is done with the next pass\'s start, even past t
     const { searchParams } = new URL(request.url);
     asked.push(searchParams.get('since'));
     if ((searchParams.get('cursor') ?? '') === slow) vi.advanceTimersByTime(11 * MINUTE);
-    return Response.json({ '': { items: [{ id: 'a1' }], next: 'c2' }, c2: { items: [{ id: 'b1' }] } }[searchParams.get('cursor') ?? '']);
+    return Response.json({ '': { items: [{ id: 'a1' }], next: 'c2' }, c2: { items: [{ id: 'b1' }] } }[searchParams.get('cursor') ?? ''],
+      { headers: { date: new Date(Date.now()).toUTCString() } });
   } }]);
   const api = client(changed, { token: 'k', fetch: fake.fetch });
   const run = { client: api, operation: 'issues.list' as const, args: { teamId: 'T' }, lock: lockFrom(memoryKeys()), key: 'c1:issues', onPage: () => Promise.resolve() };
@@ -120,7 +121,13 @@ test('on a `since` list the end is done with the next pass\'s start, even past t
 
 test('the derived fake reads a `since` list through `sync` to its end, and a second pass sends the first one\'s bound on every page', async () => {
   const fake = fakeFetch(fakeProvider(changed, { key: 'k' }));
-  const api = client(changed, { token: 'k', fetch: fake.fetch });
+  // The provider's clock, which the derived fake leaves out, on each answer.
+  const dated: typeof fetch = async (input, init) => {
+    const answer = await fake.fetch(input, init);
+    answer.headers.set('date', new Date(Date.now()).toUTCString());
+    return answer;
+  };
+  const api = client(changed, { token: 'k', fetch: dated });
   const run = { client: api, operation: 'issues.list' as const, args: { teamId: 'T' }, lock: lockFrom(memoryKeys()), key: 'c1:issues', onPage: () => Promise.resolve() };
   vi.setSystemTime(T0 + 1234);
   const first = await sync({ ...run, from: null, until: T0 + 10 * MINUTE });

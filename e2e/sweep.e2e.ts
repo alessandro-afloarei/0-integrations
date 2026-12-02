@@ -283,8 +283,8 @@ describe.each(signIns)('$label', ({ entry, kind, first, one, label }) => {
   // loaded again, reads on from the value stored to the end: every record once, the first page never asked for again.
   // Once in the sweep, a run of the same key while the first holds it is 'busy' and reads nothing. An operation that
   // declares `since` ends with the next pass's bound: a second before this one started, to the whole second (the
-  // fake's `Date` less the first request's time, or the app's clock), which a third run sends on each of its pages in the
-  // declared parameter.
+  // fake's `Date` less the first request's time, capped by the app's clock), which a third run sends on each of its
+  // pages in the declared parameter.
   for (const [id, op] of operations.filter(([, op]) => op.paging !== undefined)) {
     test(`syncs ${id} in two runs, the second from the value the first stored, never from the start again`, async () => {
       const again = reloaded.get(entry.id);

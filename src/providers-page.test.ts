@@ -65,7 +65,7 @@ Generated from \`src/catalogue/\` by \`pnpm providers\`: do not edit. 2 provider
 });
 
 test('an operation that reads only what changed is marked', () => {
-  const since = { param: 'changed', field: 'updated' } as const;
+  const since = { param: 'changed' } as const;
   expect(row({ ...acme, operations: { ...acme.operations, 'tasks.list': { ...acme.operations['tasks.list'], since } } }, [])).toContain('| tasks.list (since), tasks.get |');
 });
 

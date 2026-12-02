@@ -19,9 +19,9 @@ const END = { items: [], skipped: [], cursor: null };
 /** What a walk resumes from, JSON an app stores as it is: the next page's value (a next link whole, without a query
  * credential), on a list with `total` the pages or entries read so far, on a page-number, offset or last-record list
  * the digests of the page just read (`seen`) and of the walk's first page (`first`), and the digest of the call that
- * read it (`call`). A `page` of null alone starts at the first page. On an operation that declares `since`: the pass's
- * start, the next pass's bound (`started`), and the bound it sends (`since`), if any; a pass that reached the end gives a
- * `page` of null with its call and the next pass's bound, its own start. */
+ * read it (`call`). A `page` of null alone starts at the first page. On an operation that declares `since`: the bound
+ * the pass sends (`since`) and the next pass's (`started`), each if any; a pass that reached the end with a next bound
+ * gives a `page` of null with its call and that bound. */
 export type Checkpoint = { page: string | null; read?: number; seen?: string; first?: string; call?: string; since?: string; started?: string };
 /** A short digest of a text, as a stored value holds a page or a call. */
 const digest = (text: string) => sha256(text).slice(0, 16);
@@ -136,8 +136,8 @@ function listed(pageOf: Reader, shape: Listed, path: string, options: RequestOpt
  * (null, left out or `{ page: null }` alone); any other value is `from_invalid`: its keys are exactly those the walk
  * writes, a page-number or offset value is canonical digits, `read` a whole number, and `seen` and `first` digests;
  * `call` is compared once the walk has its own (`pages`). `timed`, on an operation that declares `since`: a value also
- * holds `started`, and `since` where its pass sends one, each an instant as the walk writes it; a pass's start is a
- * `page` of null with its `call` and its `since` alone. */
+ * holds `since` where its pass sends one and `started` where it has a next bound (always beside `since`), each an
+ * instant as the walk writes it; a pass's start is a `page` of null with its `call` and its `since` alone. */
 function restored(shape: Paging, from: Checkpoint | null | undefined, bound: boolean, timed: boolean) {
   if (from === undefined || from === null) return undefined;
   const numbered = shape.kind === 'page' || shape.kind === 'offset';
@@ -146,7 +146,7 @@ function restored(shape: Paging, from: Checkpoint | null | undefined, bound: boo
   if (keys === '["page"]' && page === null) return undefined;
   const start = timed && page === null;
   const written = ['call', 'first', 'page', 'read', 'seen', 'since', 'started'].filter(key => key === 'page' || (key === 'call' ? bound
-    : key === 'since' ? timed && (start || since !== undefined) : key === 'started' ? timed && !start
+    : key === 'since' ? timed && (start || since !== undefined) : key === 'started' ? timed && !start && (since !== undefined || started !== undefined)
     : !start && (key === 'read' ? numbered && shape.total !== undefined : numbered || shape.kind === 'last')));
   if (keys !== JSON.stringify(written) || (typeof page === 'string' ? numbered && !/^(0|[1-9]\d{0,15})$/u.test(page) : !start) || !(Number.isSafeInteger(read) && read >= 0)
     || ![since, started].every(value => value === undefined || (typeof value === 'string' && instant(Date.parse(value) || 0) === value))
@@ -163,10 +163,10 @@ function restored(shape: Paging, from: Checkpoint | null | undefined, bound: boo
  * the one `from` holds. A next link stored is the very one a walk writes, else `from_invalid` (a base that moved
  * since, or a link no walk gave); a next value equal to `from`'s is `cursor_repeated` before its page is handed out,
  * so a run of one page never stores the same value again. The last page's value is null, but on an operation that
- * declares `since`, whose pass starts a second before the earlier of the app's clock and the provider's (its `Date`
- * less the time the request took) as its first request is sent: there the pass's stored bound is sent in its parameter's place on every page the walk writes,
- * after the call's digest is taken (an app's own value of that parameter beside one is `param_invalid`), and the last
- * page's value starts the next pass, bounded a second before this pass's start. */
+ * declares `since`: there the pass's stored bound is sent in its parameter's place on every page, after the call's
+ * digest is taken (an app's own value of that parameter beside one is `param_invalid`), and the last page's value
+ * starts the next pass, bounded by the pass's first answer: a second before the earlier of the app's clock and the
+ * provider's (its `Date` less the time the request took) as the request was sent; with no `Date`, this pass's bound. */
 export async function* pages(client: HttpClient, shape: Paging, path: string, given: RequestOptions = {}, noContent?: Pick<Entry, 'http' | 'errors'>,
   firstPage: readonly string[] = [], from?: Checkpoint | null, call?: readonly [entry: string, operation: string, declared: Operation]): AsyncGenerator<{ items: unknown[]; next: Checkpoint | null; done: boolean }, void, undefined> {
   const since = call?.[2].since;
@@ -189,12 +189,9 @@ export async function* pages(client: HttpClient, shape: Paging, path: string, gi
   const base = url.replace(/\/$/u, '');
   const bound = call && digest(JSON.stringify([...call, shape, sent, path === '' ? url : base, path, { ...asked, signal: undefined }], (_key, value: unknown) => (value !== null
     && typeof value === 'object' && !Array.isArray(value) && !isRawJSON(value) ? Object.fromEntries(Object.entries(value).sort(([a], [b]) => (a < b ? -1 : 1))) : value)));
-  let options = asked;
-  if (since !== undefined && resume?.since !== undefined) {
-    const where = call?.[2].params?.[since.param]?.in === 'body' ? { body: since.param } : { query: since.param };
-    if (Object.hasOwn(('body' in where ? asked.json : asked.query) as object | undefined ?? {}, since.param)) throw new TypeError(`param_invalid: ${since.param}`);
-    options = withCursor(where, asked, resume.since);
-  }
+  const param = resume?.since === undefined ? undefined : since?.param; // a stored bound, sent in the parameter's place
+  if (param !== undefined && Object.hasOwn({ ...asked.query, ...asked.json as object }, param)) throw new TypeError(`param_invalid: ${param}`);
+  const options = param === undefined ? asked : withCursor(call?.[2].params?.[param]?.in === 'body' ? { body: param } : { query: param }, asked, resume?.since ?? '');
   const without = (record: object | undefined) => record && Object.fromEntries(Object.entries(record).filter(([key]) => !firstPage.includes(key)));
   const later = firstPage.length === 0 ? options : { ...options, query: without(options.query), json: without(options.json as object | undefined) } as RequestOptions;
   const progress = { read: resume?.read ?? 0, seen: resume?.seen, first: resume?.first };
@@ -203,13 +200,14 @@ export async function* pages(client: HttpClient, shape: Paging, path: string, gi
     return response.status === 204 && emptyAnswers.has(response) && classify(noContent, response) === null ? null
       : { data: responseJson(noContent, response), headers: response.headers };
   };
-  let { started } = resume ?? {};
+  let started = typeof resume?.page === 'string' ? resume.started ?? '' : undefined; // the next pass's bound ('' none)
   const read: Reader = since === undefined ? answered : async (at, sent) => {
     const before = Date.now(), sending = performance.now();
     const page = await answered(at, sent);
-    // The provider's Date is stamped after it read: less the time the request took, it is at or before its clock at the
-    // send (none, or one no clock reads, is NaN). A second earlier, an "after" or whole-second filter still has that second.
-    started ??= instant(Math.max(0, Math.min(before, Date.parse(page?.headers.get('date') ?? '') - (performance.now() - sending) || before) - 1000));
+    // Set by the pass's first answer alone. Its Date is stamped after the provider read: less the time the request took,
+    // at or before its clock at the send, a second earlier for an "after" filter. With none (NaN) the bound stays.
+    const date = Date.parse(page?.headers.get('date') ?? '') - (performance.now() - sending);
+    started ??= Number.isNaN(date) ? resume?.since ?? '' : instant(Math.max(0, Math.min(before, date) - 1000));
     return page;
   };
   const load = shape.kind === 'cursor'
@@ -232,8 +230,8 @@ export async function* pages(client: HttpClient, shape: Paging, path: string, gi
   const numbered = shape.kind === 'page' || shape.kind === 'offset';
   for await (const { items, cursor } of paginate(load, start)) {
     if (cursor !== null && cursor === start) throw new ProviderHttpError('invalid_response', null, 'cursor_repeated');
-    const timed = { ...resume?.since !== undefined && { since: resume.since }, ...started !== undefined && { started } };
-    yield { items, done: cursor === null, next: cursor === null ? since === undefined ? null : { page: null, ...bound !== undefined && { call: bound }, ...started !== undefined && { since: started } }
+    const timed = { ...resume?.since !== undefined && { since: resume.since }, ...started && { started } };
+    yield { items, done: cursor === null, next: cursor === null ? started ? { page: null, ...bound !== undefined && { call: bound }, since: started } : null
       : { page: linked ? base + cursor : cursor, ...numbered && shape.total !== undefined && { read: progress.read },
         ...progress.seen !== undefined && { seen: progress.seen }, ...progress.first !== undefined && { first: progress.first }, ...bound !== undefined && { call: bound }, ...timed } };
   }
