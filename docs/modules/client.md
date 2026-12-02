@@ -342,7 +342,9 @@ whole list each pass.
   date, the next pass sends the bound this one sent, and a full pass is followed by another. The second earlier lets a
   filter that is strictly "after", or keeps whole seconds, still return a record changed as the pass started.
 - The bound is fixed by the pass's first answer and carried in each page's `next` (`started`), so a pass stopped and
-  resumed, hours later or in another process, ends with it. Each page of the pass sends the same bound.
+  resumed, hours later or in another process, ends with it. Each page of the pass sends the same bound; on a list that
+  follows the provider's next link, the first page sends it and each later page is the link as the provider gave it,
+  which reads more, never less, if the link leaves the filter out.
 - The app's own value for that parameter is sent on a pass with no stored bound, and refused beside one:
   `TypeError('param_invalid: <param>')`, before anything is sent.
 - `from: null` starts a full pass. Run one now and then: an incremental pass never sees a change the provider records

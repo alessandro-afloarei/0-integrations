@@ -132,10 +132,12 @@ const total = z.strictObject({ pages: countPath.optional(), entries: countPath.o
   .refine(item => (item.pages === undefined) !== (item.entries === undefined), 'a `total` counts `pages` or `entries`: give one of them');
 /** A next link's directory: a whole one (`/me/`), so `/meetings` is not under `/me`. */
 const pathPrefix = z.string().regex(/^\/(?:.*\/)?$/u, '`pathPrefix` is a whole directory: start and end it with `/` (`/me/`)').optional();
+/** A link list's mark that its provider's link carries a cursor, never a page number or an offset. */
+const linkCursor = z.literal(true, "`cursor` is `true` or left out: only where the provider's page shows the link carries a cursor").optional();
 /** Whether an operation declares a `firstPage` parameter. */
 const firstPaged = (op: { params?: Readonly<Record<string, { firstPage?: true }>> }) => Object.values(op.params ?? {}).some(param => param.firstPage);
 const PAGING_PLACED = 'a GraphQL operation paged only on a shape whose `send` is `variables`, and a path operation never on one';
-const SINCE_PLACED = "an `operations[].since` only on a `cursor` or `last` list, whose next page the walk asks for with the value it sends itself (on a page number, an offset or a provider's link, which may page by number underneath, a record changed during a pass moves, and those behind it shift past the reader), its `param` one of the operation's own optional `string` `query` or `body` parameters, with no `enum` or `firstPage` (a `body` one with no `.` in its name): the walk sends the bound there on every page and leaves it out of a full pass";
+const SINCE_PLACED = "an `operations[].since` only on a `cursor` or `last` list, whose next page the walk asks for with the value it sends itself, or on a link list marked `cursor` (on a page number, an offset or a provider's link with no such mark, which may page by number underneath, a record changed during a pass moves, and those behind it shift past the reader), its `param` one of the operation's own optional `string` `query` or `body` parameters, with no `enum` or `firstPage` (a `body` one with no `.` in its name): the walk sends the bound there on every page (on a link list, the first page, then the link as given) and leaves it out of a full pass";
 const FIRST_PAGE_PAGED = 'a `firstPage` parameter only on a paged operation: an unpaged call has no later page to leave it out of';
 const FIRST_PAGE_PLACE = 'a `firstPage` parameter in `query` or `body` only, never named in its path\'s own query: a later page leaves it out of those';
 const FIRST_PAGE_SEND = 'no `firstPage` parameter on a `linkHeader` or `nextUrl` walk: the next link carries the query itself';
@@ -250,8 +252,8 @@ const entrySchema = z.strictObject({
       first: z.literal([0, 1], "an `offset` shape's `first` is `0` or `1`, the value its page names first").optional(), total: total.optional() }),
     z.strictObject({ kind: z.literal('last'), next: z.string().min(1, "a `last` shape's `next` is the key of the last record that holds the next value: give it one"),
       send: where, list: z.string().optional(), more: z.string().optional() }),
-    z.strictObject({ kind: z.literal('linkHeader'), pathPrefix }),
-    z.strictObject({ kind: z.literal('nextUrl'), next: z.string(), more: z.string().optional(), pathPrefix }),
+    z.strictObject({ kind: z.literal('linkHeader'), pathPrefix, cursor: linkCursor }),
+    z.strictObject({ kind: z.literal('nextUrl'), next: z.string(), more: z.string().optional(), pathPrefix, cursor: linkCursor }),
   ])).optional(),
   operations: z.record(z.string(), z.union([z.strictObject({ method: operationMethod.optional(), path: template, ...operationParts }),
     z.strictObject({ graphql: z.string(), ...operationParts })])).optional(),
@@ -2618,6 +2620,11 @@ test.each<[string, Entry]>([
       paging: { cursor: { kind: 'cursor', next: 'next', send: place === 'query' ? { query: 'after' } : { body: 'after' } } },
       operations: { 'items.list': { docs: 'https://k.test/docs/items', method, kind: 'read', path: '/items', paging: 'cursor', records: 'items',
         since: { param: 'changed' }, params: { changed: { in: place, type: 'string' } }, result: { items: [{ id: 'string' }], 'next?': 'string' } } } })]),
+  ...([['a `since` bound on a next-link list marked `cursor`', { kind: 'nextUrl', next: 'next', cursor: true }],
+    ['a `since` bound on a link-header list marked `cursor`', { kind: 'linkHeader', cursor: true }]] as const).map(([label, shape]): [string, Entry] => [label,
+    defineProvider({ ...key, auth: [{ kind: 'key' }], fields: [secret], paging: { linked: shape },
+      operations: { 'items.list': { docs: 'https://k.test/docs/items', path: '/items', paging: 'linked', records: 'items', since: { param: 'changed' },
+        params: { changed: { in: 'query', type: 'string' } }, result: { items: [{ id: 'string' }] } } } })]),
   ['a `since` bound beside a last record\'s value', defineProvider({ ...key, auth: [{ kind: 'key' }], fields: [secret],
     paging: { last: { kind: 'last', next: 'id', send: { query: 'after' }, list: 'items' } },
     operations: { 'items.list': { docs: 'https://k.test/docs/items', path: '/items', paging: 'last', records: 'items', since: { param: 'changed' },
@@ -2838,6 +2845,10 @@ test.each<[Record<string, unknown>, string]>([
   [{ kind: 'page', send: { query: 'page' }, zeroBased: false }, '`zeroBased` is `true` or left out (the first page is 1)'],
   [{ kind: 'offset', send: { query: 'offset' }, zeroBased: true }, 'Unrecognized key: "zeroBased"'],
   [{ kind: 'linkHeader', zeroBased: true }, 'Unrecognized key: "zeroBased"'],
+  ...[{ kind: 'cursor', next: 'next', send: { query: 'cursor' } }, { kind: 'page', send: { query: 'page' } }, { kind: 'offset', send: { query: 'offset' } },
+    { kind: 'last', next: 'id', send: { query: 'after' } }].map((shape): [Record<string, unknown>, string] => [{ ...shape, cursor: true }, 'Unrecognized key: "cursor"']),
+  ...[{ kind: 'linkHeader' }, { kind: 'nextUrl', next: 'next' }].map((shape): [Record<string, unknown>, string] => [{ ...shape, cursor: false },
+    "`cursor` is `true` or left out: only where the provider's page shows the link carries a cursor"]),
   [{ kind: 'page', send: { query: 'page' }, first: 1, zeroBased: true }, '`first` and `zeroBased` are never together: `first: 1` counts from 1'],
   [{ kind: 'page', send: { query: 'page' }, first: 0 }, "a `page` shape's `first` is `1`: a walk counted from 0 sends nothing first"],
   [{ kind: 'offset', send: { query: 'offset' }, first: 2 }, "an `offset` shape's `first` is `0` or `1`, the value its page names first"],
