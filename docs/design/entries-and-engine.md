@@ -1018,9 +1018,11 @@ list with no `since` ends with null, as before. Nothing is read from the records
 - Declare it only on a `cursor` or `last` list, one the engine pages with the provider's cursor or the last record's
   value, which it sends itself. Never on a `page`, `offset`, `nextUrl` or `linkHeader` list: by page number or offset,
   a record changed during a pass moves, and those behind it shift past the reader, whatever order the list is in; a
-  provider's link may page by number underneath, and the engine cannot see it. This assumes the provider's cursor is a
-  position in a stable order; where it is not, an incremental pass can miss a change, one more reason for the periodic
-  full pass.
+  provider's link may page by number underneath, and the engine cannot see it. This assumes the continuation (the
+  provider's cursor, or the last record's value) keeps a unique position while records change; where it does not, an
+  incremental pass can miss a change, one more reason for the periodic full pass. A last record's value that is itself
+  the modification time, or that changes when a record changes, is no such position: never declare `since` there.
+  The bound also assumes the provider's `Date` header is the clock it stamps changes with.
 - Declare it only where the provider's page states, in a sentence (a heading or the parameter's name alone is no
   statement), that `param` limits the list to records modified or updated after, since, or at or after a time
   (modification, not creation), and its format: an ISO 8601 UTC instant, stated or shown with a `Z`, on the
@@ -1036,8 +1038,9 @@ list with no `since` ends with null, as before. Nothing is read from the records
   less the time the request took on the app's monotonic clock (the header is stamped after the provider read, so the
   difference is at or before its clock at the send) and the app's clock read just before the request, which only caps
   it; floored to the whole second and set one second earlier, so a filter that is strictly "after", or keeps times to
-  the second, still returns a record changed in the second the pass started. With no `Date`, or one no clock reads,
-  the provider's clock is unknown: the next pass sends the bound this one sent, and a full pass is followed by another.
+  the second, still returns a record changed in the second the pass started. With no `Date`, or one that is no HTTP
+  date, the provider's clock is unknown: the next pass sends the bound this one sent, and a full pass is followed by
+  another.
 - The stored value carries `started`, the next pass's bound, on every page of a pass that has one, and `since`, the
   bound the pass sends, where it has one; a pass resumed in another process keeps both. A pass's last page gives
   `{ page: null, since, call }` with the next pass's bound, even when the pass read nothing, or null when there is

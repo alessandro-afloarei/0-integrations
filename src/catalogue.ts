@@ -159,7 +159,9 @@ export type Operation = ({ method?: Method; path: Template } | { graphql: string
   /** A paged list the provider bounds by its own record of each change: `param`, one of the operation's optional
    * `string` `query` or `body` parameters, limits the list to records modified after (or since, or at or after) an ISO
    * 8601 UTC instant. A walk that reaches the end hands back a value whose next pass sends, there, a second before the
-   * provider's clock as this pass started, so an "after" filter misses nothing. Only on a `cursor` or `last` list. */
+   * provider's clock as this pass started. Only on a `cursor` or `last` list whose continuation (the engine's cursor, or
+   * the last record's value) keeps a unique position while records change; the bound relies on the provider's `Date`
+   * header being the clock it stamps changes with. */
   since?: { param: string };
   /** With `result: 'bytes'`: the 2xx is JSON naming the file's link at this path (`true`: the whole answer), which the
    * engine fetches bare, as a download's hop away. The link never reaches the caller. */

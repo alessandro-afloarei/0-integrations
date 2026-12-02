@@ -338,8 +338,8 @@ whole list each pass.
 
 - The bound moves only when the provider's answer carries its clock. With a `Date` on a pass's first answer, the next
   pass's bound is a second before the earlier of that `Date`, less the time the request took, and the app's clock as
-  the request was sent, floored to the whole second: the app's clock only caps it. With none, or one no clock reads,
-  the next pass sends the bound this one sent, and a full pass is followed by another. The second earlier lets a
+  the request was sent, floored to the whole second: the app's clock only caps it. With none, or one that is no HTTP
+  date, the next pass sends the bound this one sent, and a full pass is followed by another. The second earlier lets a
   filter that is strictly "after", or keeps whole seconds, still return a record changed as the pass started.
 - The bound is fixed by the pass's first answer and carried in each page's `next` (`started`), so a pass stopped and
   resumed, hours later or in another process, ends with it. Each page of the pass sends the same bound.
