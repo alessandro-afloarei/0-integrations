@@ -3,11 +3,14 @@
 ## Unreleased
 
 - Changed: revoke follows one standard, OAuth 2.0 Token Revocation (RFC 7009 §2.1), written in CONTRIBUTING.md and the
-  design: an entry declares a revoke wherever the provider documents one, refresh token first. The table test refuses
-  an RFC 7009 revoke whose `token` lists `access` before `refresh`, or a kind twice.
-- New: a disconnect now revokes the grant on AWeber, Brevo, Brex, Buffer, Calendly, Confluence, Easyship, Factorial,
-  FreshBooks, Front, Greenhouse, Jira, Jira Service Management, Justworks, Kustomer (user), Lever, Pydio Cells,
-  Razorpay, SavvyCal, ShipBob, Thinkific, Timely, Todoist, Trello, Wistia, Zendesk and Zettle.
+  design: an entry declares a revoke wherever the provider documents one, refresh token first, with the client
+  authentication its page or metadata names, else HTTP Basic (RFC 8414 §2). The table test refuses an RFC 7009 revoke
+  whose `token` lists `access` before `refresh`, a kind twice, or no `refresh` where the entry asks `offline_access`
+  or `offline`.
+- New: a disconnect now revokes the grant on AWeber, Brevo, Brex, Buffer, Calendly, Factorial, FreshBooks, Front,
+  Greenhouse, Lever, Razorpay, ShipBob, Timely, Trello, Wistia and Zettle, and revokes the access token on Easyship,
+  Kustomer (user), Thinkific, Todoist and Zendesk, whose endpoints take only that token (the waiting list records the
+  refresh token each may leave live).
 - Changed: Lexware Office, Outline and Zernio revoke the access token when a grant holds no refresh token (before,
   they revoked nothing then).
 - Fixed: a revoke sent as a request is done on an empty 2xx, as Zendesk, Kustomer and Zettle answer (204 No Content);

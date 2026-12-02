@@ -26,6 +26,7 @@ export const campaignmonitor = defineProvider({
   auth: [{ kind: 'oauth2', authorizeUrl: 'https://api.createsend.com/oauth', tokenUrl: 'https://api.createsend.com/oauth/token',
     scopeSeparator: ',', authorizeParams: { type: 'web_server' } }, { kind: 'key', send: { basic: ['{apiKey}', 'x'] } }],
   scopes: { default: ['ManageLists', 'ImportSubscribers', 'ViewReports', 'CreateCampaigns'] },
+  // No revoke: its OAuth page documents none an app can call (only the error "Revoked OAuth Token"): https://www.campaignmonitor.com/api/v3-3/getting-started/
   http: { baseUrl: 'https://api.createsend.com/api/v3.3' },
   errors: { detail: 'Code' },
   identify: { request: { path: '/clients.json' } },

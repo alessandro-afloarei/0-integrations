@@ -25,6 +25,7 @@ export const shippo = defineProvider({
   // https://privacy.goshippo.com/policies?name=terms-of-use
   { kind: 'key', send: { header: 'authorization', value: 'ShippoToken {apiKey}' } }],
   scopes: { default: ['*'] },
+  // No revoke: its OAuth page documents none an app can call: https://docs.goshippo.com/o-auth-integrations/o-auth
   // "All API requests made on behalf of another Shippo user require API version 2018-02-08 or higher". Limits are per
   // minute and a 429 says no wait: https://docs.goshippo.com/api-concepts/rate-limits
   http: { baseUrl: 'https://api.goshippo.com', headers: { 'shippo-api-version': '2018-02-08' }, retry: { defaultWaitMs: 60000 } },

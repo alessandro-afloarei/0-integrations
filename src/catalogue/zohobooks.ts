@@ -42,9 +42,10 @@ export const zohobooks = defineProvider({
     'ZohoBooks.accountants.READ', 'ZohoBooks.bills.READ'] },
   save: { apiDomain: 'tokenAnswer.api_domain' },
   // The API hosts first, so the kit's named host is one.
-  // No revoke: Zoho Accounts' revoke goes to the app's own data centre ("The accounts-server-url is specific to the
-  // location (i.e., datacenter) where your app is registered."), a host no entry value holds:
-  // https://www.zoho.com/accounts/protocol/oauth/revoke-refresh-token.html
+  // No revoke: Books' own page puts the token in the URL's query ("{Accounts_URL}/oauth/v2/token/revoke", its example
+  // `…/token/revoke?token=…`: https://www.zoho.com/books/api/v3/oauth/), which no revoke an entry declares sends,
+  // and Zoho Accounts' page disagrees on host and path: a form to "{accounts-server-url}/oauth/v2/revoke/token", the
+  // host "where your app is registered": https://www.zoho.com/accounts/protocol/oauth/revoke-refresh-token.html
   http: { baseUrl: 'https://{apiDomain}/books/v3', host: [...apis, ...accounts] },
   errors: { detail: 'code' },
   // One login reaches every organization it belongs to: a credential check, no account id.

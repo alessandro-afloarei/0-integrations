@@ -24,6 +24,7 @@ export const revenuecat = defineProvider({
   // Developer-level tokens, limited to these scopes; refreshing rotates both tokens.
   scopes: { default: ['project_configuration:projects:read', 'customer_information:customers:read',
     'customer_information:subscriptions:read', 'customer_information:invoices:read', 'project_configuration:products:read'] },
+  // No revoke: a person revokes in the dashboard; no endpoint is documented: https://www.revenuecat.com/docs/projects/oauth-overview
   http: { baseUrl: 'https://api.revenuecat.com/v2', retry: {} },
   // A credential check: a token is the developer's, limited to the projects and scopes granted at consent, and no
   // endpoint names the developer.

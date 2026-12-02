@@ -36,6 +36,7 @@ export const clover = defineProvider({
   // The redirect carries the merchant (`merchant_id`) beside the code; identify proves it on the base:
   // https://docs.clover.com/dev/docs/high-trust-app-auth-flow
   save: { merchant_id: 'callback.merchant_id' },
+  // No revoke: its OAuth page documents none an app can call: https://docs.clover.com/dev/docs/high-trust-app-auth-flow
   // `User-Agent` is required on every call, to identify the application: the library sends its own; an app may send
   // its own on its calls.
   http: { baseUrl: 'https://{apiHost}/v3/merchants/{merchant_id}', host: ['api.clover.com', 'api.eu.clover.com', 'api.la.clover.com', 'www.clover.com', 'www.eu.clover.com', 'www.la.clover.com'],

@@ -21,7 +21,7 @@ Before consenting, the person reads: “Install the app as your ShipBob account'
 - Redirect URI to register: the handler's `baseUrl` followed by `/callback/shipbob`.
 - Scopes asked: `channels_read`, `orders_read`, `products_read`, `inventory_read`, `locations_read`, `returns_read`, `offline_access`.
 - Refresh: a grant with a refresh token is refreshed at `https://auth.shipbob.com/connect/token`.
-- Revoke: RFC 7009 at `https://auth.shipbob.com/connect/revocation`, sending the refresh token, else the access token.
+- Revoke: a request the app's OAuth client signs, `POST https://auth.shipbob.com/connect/revocation`, with the refresh token; `{clientId}` is the app's OAuth client id.
 
 ### Key
 

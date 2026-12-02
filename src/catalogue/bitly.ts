@@ -22,6 +22,7 @@ export const bitly = defineProvider({
     help: 'Bitly asks for no scopes: approving lets the app act as you in your organizations and groups, so it can also edit, archive and delete your links and change your QR codes, campaigns, channels, domains, webhooks and Bitly Sites, register a domain for an organization, change your profile and a group\'s settings, and start bulk uploads. The token stops working if you leave the account.' },
   { kind: 'key' }],
   scopes: { default: [] },
+  // No revoke: its OAuth page documents none an app can call: https://dev.bitly.com/docs/getting-started/authentication/
   http: { baseUrl: 'https://api-ssl.bitly.com/v4' },
   identify: { request: { path: '/user' }, id: 'login', name: 'name' },
   errors: { detail: 'message' },

@@ -16,6 +16,7 @@ export const teamleader = defineProvider({
   auth: [{ kind: 'oauth2', authorizeUrl: 'https://focus.teamleader.eu/oauth2/authorize',
     tokenUrl: 'https://focus.teamleader.eu/oauth2/access_token', authorizeParams: { response_type: 'code' } }],
   scopes: { default: [] },
+  // No revoke: its OAuth page documents none an app can call: https://developer.focus.teamleader.eu/docs/authentication
   // A 429 waits its `x-ratelimit-reset`, else the sliding minute.
   http: { baseUrl: 'https://api.focus.teamleader.eu',
     retry: { defaultWaitMs: 60_000, wait: { header: 'x-ratelimit-reset', unit: 'iso8601' } } },

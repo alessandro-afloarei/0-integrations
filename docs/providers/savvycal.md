@@ -19,7 +19,7 @@ The person consents at `https://savvycal.com/oauth/authorize`; the code is excha
 - Redirect URI to register: the handler's `baseUrl` followed by `/callback/savvycal`.
 - Scopes asked: none.
 - Refresh: a grant with a refresh token is refreshed at `https://savvycal.com/oauth/token`.
-- Revoke: RFC 7009 at `https://savvycal.com/oauth2/revoke`, sending the refresh token, else the access token.
+- Revoke: none declared.
 
 ### Key
 

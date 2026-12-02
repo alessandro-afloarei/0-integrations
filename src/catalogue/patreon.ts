@@ -20,6 +20,7 @@ export const patreon = defineProvider({
     authorizeParams: { response_type: 'code' } }, { kind: 'key' }],
   // Patreon adds new scopes to the ones a person approved before, never fewer: https://docs.patreon.com/#apiv2-oauth
   scopes: { default: ['identity', 'campaigns', 'campaigns.members'] },
+  // No revoke: its OAuth page documents none an app can call: https://docs.patreon.com/#oauth
   // A call without a User-Agent "may be dropped with a 403 response"; an app may send its own on its calls.
   http: { baseUrl: 'https://www.patreon.com/api/oauth2/v2',
     headers: { 'user-agent': '0-integrations (https://www.npmjs.com/package/0-integrations)' },

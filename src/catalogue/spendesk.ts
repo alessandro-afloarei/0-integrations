@@ -20,6 +20,7 @@ export const spendesk = defineProvider({
   fields: [{ name: 'clientId', title: 'Client ID' }, { name: 'clientSecret', title: 'Client secret', secret: true,
     help: 'For your own company: an API key from Settings, Integrations, Manage API access (an Account Owner or Admin), with the wallet-summary:read, user:read and supplier:read scopes. An integration used by many Spendesk customers is an OAuth 2 app instead.' }] }],
   scopes: { default: ['wallet-summary:read', 'user:read', 'supplier:read'] },
+  // No revoke: its OAuth page documents none an app can call: https://developer.spendesk.com/reference/how-to-authenticate
   // `retry-after` and `x-ratelimit-reset` give the seconds to wait; every request is refused until the reset.
   http: { baseUrl: 'https://public-api.spendesk.com', retry: { onlyStated: true, wait: { header: 'x-ratelimit-reset', unit: 's' } } },
   // The wallet is the company the connection reaches; an organisation-level connection, which names a company on each

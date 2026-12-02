@@ -21,6 +21,7 @@ export const flodesk = defineProvider({
     identify: { request: { path: '/segments', query: { per_page: '1' } } } }],
   // No scope is sent, as in the page's authorize request. A refresh token is single use: a refresh returns a new one.
   scopes: { default: [] },
+  // No revoke: its OAuth page documents none an app can call: https://developers.flodesk.com/#section/Authentication
   http: { baseUrl: 'https://api.flodesk.com/v1', bases: { oauth2: 'https://api.flodesk.com/oauth2' }, retry: { defaultWaitMs: 60_000 } },
   identify: { request: { path: '/userinfo', base: 'oauth2' }, id: 'id', name: ['full_name', 'email'] },
   paging: { page: { kind: 'page', send: { query: 'page' }, list: 'data' } },

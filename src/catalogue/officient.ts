@@ -14,6 +14,7 @@ export const officient = defineProvider({
   auth: [{ kind: 'oauth2', authorizeUrl: 'https://app.officient.io/authorize', tokenUrl: 'https://api.officient.io/1.0/token', json: true,
     authorizeParams: { response_type: 'code' } }, { kind: 'key' }],
   scopes: { default: [] },
+  // No revoke: its OAuth page documents none an app can call: https://apidocs.officient.io/docs/getting-started
   http: { baseUrl: 'https://api.officient.io/1.0', retry: { defaultWaitMs: 5_000 } },
   identify: { request: { path: '/account' }, id: 'data.company_id', name: 'data.company_name' },
   // Pages count from 0, the first sent as none: https://apidocs.officient.io/docs/input-parameters

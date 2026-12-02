@@ -695,8 +695,10 @@ RFC 6749:
 
 1. An entry declares `revoke` wherever the provider documents a way for an app to end the grant or a token: an RFC 7009
    endpoint (on a page, or as `revocation_endpoint` in its authorization server's metadata), or another documented call
-   the entry can say. A page that does not say whether revoking one token ends the other is no reason to leave it out:
-   RFC 7009 §2.1 answers it.
+   the entry can say. A page that does not say whether revoking the refresh token ends the access tokens is no reason to
+   leave it out: RFC 7009 §2.1 answers it. Where the endpoint takes the access token alone, §2.1 says only that the
+   server "MAY" revoke the refresh token as well: the entry still declares the revoke, and the waiting list records the
+   refresh token it may leave live.
 2. The refresh token goes first, then the access token (`token: ['refresh', 'access']`). RFC 7009 §2.1: revoking a
    refresh token "SHOULD also invalidate all access tokens based on the same authorization grant"; revoking an access
    token only "MAY" revoke the refresh token. An entry sends another token, or one kind alone, only where the
@@ -704,11 +706,15 @@ RFC 6749:
 3. An entry declares no revoke only when the provider documents no way an app can call, or the only way needs what the
    entry cannot hold or should not (an admin role, a scope the grant does not need, a secret in a URL, a host only the
    app's registration knows), or ends more than this connection (every grant the person gave the app's project, an
-   uninstall for a whole workspace). Its comment says which, quoting the provider.
+   uninstall for a whole workspace, an account-level grant that reaches other sites). Its comment says which, quoting
+   the provider.
 
 An RFC 7009 revoke sends the client authentication and the encoding of the entry's token requests. Where the endpoint
-takes another (a form beside JSON token requests, Basic beside a secret in the body), the entry declares a `client`
-revoke that sends what the page or RFC 7009 states.
+takes another, the entry declares a `client` revoke that sends what the page or RFC 7009 states: a form beside JSON
+token requests, and the client authentication the endpoint takes. That is the method the provider's page names, else
+one its authorization server's metadata lists in `revocation_endpoint_auth_methods_supported`; where the metadata lists
+none, HTTP Basic, as RFC 8414 §2 says ("If omitted, the default is "client_secret_basic""). A public client has no
+secret, and sends its `client_id` alone.
 
 #### Sign-in alternatives
 

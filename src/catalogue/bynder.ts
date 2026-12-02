@@ -21,6 +21,7 @@ export const bynder = defineProvider({
   // https://developers.bynder.com/apis/o-auth-20-1/versions/09a25bc1-038b-40be-a677-10c314a6ec04
   // The others are the read scopes of https://developers.bynder.com/integrate
   scopes: { default: ['offline', 'current.user:read', 'asset:read', 'collection:read'] },
+  // No revoke: its OAuth page documents none an app can call: https://developers.bynder.com/apis/o-auth-20-1/versions/09a25bc1-038b-40be-a677-10c314a6ec04
   // A 429 pauses the caller's address for five minutes, past any wait the engine takes: no retry.
   // https://developers.bynder.com/integrate
   http: { baseUrl: 'https://{portal}.bynder.com/api/v4', host: '*.bynder.com' },

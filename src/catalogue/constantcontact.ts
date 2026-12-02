@@ -20,6 +20,7 @@ export const constantcontact = defineProvider({
   // `offline_access` returns the refresh token; each route's scope:
   // https://v3.developer.constantcontact.com/api_guide/user-authorization-and-api-access/scopes
   scopes: { default: ['account_read', 'contact_data', 'campaign_data', 'offline_access'] },
+  // No revoke: its OAuth page documents none an app can call: https://v3.developer.constantcontact.com/api_guide/oauth2-authorization/server-flow
   // Base, paging and the error body:
   // https://v3.developer.constantcontact.com/api_guide/getting-started/v3-technical-overview
   // A 429 of the 4 requests a second waits a second; the day's quota (`quota_exceeded`, reset at 00:00 UTC) cannot

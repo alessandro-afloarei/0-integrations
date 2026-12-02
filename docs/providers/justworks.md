@@ -19,7 +19,7 @@ The person consents at `https://payroll.justworks.com/oauth/authorize`; the code
 - Redirect URI to register: the handler's `baseUrl` followed by `/callback/justworks`.
 - Scopes asked: `company.basic:read`, `member.basic:read`, `time_off:read`.
 - Refresh: a grant with a refresh token is refreshed at `https://public-api.justworks.com/oauth/token`.
-- Revoke: RFC 7009 at `https://public-api.justworks.com/v1/oauth/revoke`, sending the refresh token, else the access token.
+- Revoke: none declared.
 
 ## Operations
 

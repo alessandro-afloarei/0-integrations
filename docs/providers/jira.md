@@ -22,7 +22,7 @@ The person consents at `https://auth.atlassian.com/authorize`; the code is excha
 - Redirect URI to register: the handler's `baseUrl` followed by `/callback/jira`.
 - Scopes asked: `read:jira-work`, `read:jira-user`, `offline_access`.
 - Refresh: a grant with a refresh token is refreshed at `https://auth.atlassian.com/oauth/token`.
-- Revoke: a request the app's OAuth client signs, `POST https://auth.atlassian.com/oauth/revoke`, with the refresh token; `{clientId}` is the app's OAuth client id.
+- Revoke: none declared.
 
 ## Operations
 

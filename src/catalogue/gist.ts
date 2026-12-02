@@ -22,6 +22,7 @@ export const gist = defineProvider({
     authorizeParams: { response_type: 'code' },
     help: 'Webhooks are on Gist\'s Premium plans: to receive them, in Settings, API, Webhooks, add an x-webhook-token request header holding a secret of your own, and give this app the same secret. The header shows only that the sender knows the secret: nothing signs the body.' }, { kind: 'key' }],
   scopes: { default: ['read_conversations', 'write_conversations', 'read_bulk_contacts'] },
+  // No revoke: its OAuth page documents none an app can call: https://developers.getgist.com/docs/working-with-oauth
   http: { baseUrl: 'https://api.getgist.com', retry: { defaultWaitMs: 10_000 } },
   identify: { request: { path: '/token/info' }, id: 'workspace_id' },
   paging: { next: { kind: 'nextUrl', next: 'pages.next' } },

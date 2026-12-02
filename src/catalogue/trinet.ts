@@ -21,6 +21,7 @@ export const trinet = defineProvider({
   // `platform` is required on every request: https://developers.zenefits.com/reference/permissions
   scopes: { default: ['platform', 'companies', 'people', 'people.status', 'people.work_email', 'departments', 'locations',
     'time_off.vacation_requests', 'time_off.vacation_types'] },
+  // No revoke: its OAuth page documents none an app can call: https://developers.zenefits.com/reference/auth
   http: { baseUrl: 'https://api.trinet.com' },
   // One company per token, expanded inline: https://developers.zenefits.com/reference/inline-expansion
   identify: { request: { path: '/core/me', query: { includes: 'company' } }, id: 'data.company.id', name: 'data.company.name',

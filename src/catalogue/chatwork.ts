@@ -16,6 +16,7 @@ export const chatwork = defineProvider({
   { kind: 'key', send: { header: 'x-chatworktoken' } }],
   scopes: { default: ['users.profile.me:read', 'rooms.info:read', 'rooms.messages:read', 'contacts.all:read', 'rooms.messages:write',
     'offline_access'] },
+  // No revoke: its OAuth page documents none an app can call: https://developer.chatwork.com/docs/oauth
   http: { baseUrl: 'https://api.chatwork.com/v2', retry: { wait: { header: 'x-ratelimit-reset', unit: 'epochSeconds' } } },
   identify: { request: { path: '/me' }, id: 'account_id', name: ['name', 'login_mail'] },
   webhook: { kind: 'hmac', header: 'x-chatworkwebhooksignature', encoding: 'base64', secret: 'base64' },

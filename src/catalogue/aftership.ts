@@ -24,6 +24,7 @@ export const aftership = defineProvider({
   { kind: 'key', send: { header: 'as-api-key' } }],
   // https://www.aftership.com/docs/tracking/quickstart/authentication/oauth/available-scopes
   scopes: { default: ['aftership:tracking:read', 'aftership:courier:read'] },
+  // No revoke: its OAuth page documents none an app can call: https://www.aftership.com/docs/tracking/quickstart/authentication/oauth/getting-started
   // The version is in the path (2026-07, supported until 2029-07-12):
   // https://www.aftership.com/docs/tracking/quickstart/versioning
   http: { baseUrl: 'https://api.aftership.com/tracking/2026-07', headers: { 'content-type': 'application/json' },

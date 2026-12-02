@@ -17,6 +17,7 @@ export const airtable = defineProvider({
   auth: [{ kind: 'oauth2', authorizeUrl: 'https://airtable.com/oauth2/v1/authorize', tokenUrl: 'https://airtable.com/oauth2/v1/token',
     clientAuth: 'basic', authorizeParams: { response_type: 'code' }, tokenTypes: ['Bearer '] }, { kind: 'key' }],
   scopes: { default: ['data.records:read', 'data.records:write', 'schema.bases:read', 'user.email:read'] },
+  // No revoke: its OAuth page documents none an app can call: https://airtable.com/developers/web/api/authentication.md
   http: { baseUrl: 'https://api.airtable.com/v0', retry: { defaultWaitMs: 30_000 } },
   identify: { request: { path: '/meta/whoami' }, id: 'id', name: 'email' },
   errors: { detail: ['error.type', 'error'] },

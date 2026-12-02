@@ -27,6 +27,9 @@ export const mercadolibre = defineProvider({
   // The authorize request names no scope: an application's scopes are set when it is created, and these reads need
   // only read and offline_access: https://developers.mercadolibre.com.ar/en_us/register-your-application
   scopes: { default: [] },
+  // No revoke yet, though one is documented: "Revoke user authorization" is a DELETE to
+  // `/users/$USER_ID/applications/$APP_ID` with the access token, and the entry neither saves the user id nor has
+  // the app id in a revoke's path (the waiting list): https://developers.mercadolibre.com.ar/en_us/manage-your-applications
   http: { baseUrl: 'https://api.mercadolibre.com', host: authHosts, retry: {} },
   identify: { id: 'tokenAnswer.user_id' },
   // `paging.total` counts the seller's items; an offset walk reads 1,000 at most (`search_type=scan` goes past it).

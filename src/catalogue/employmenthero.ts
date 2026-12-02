@@ -22,6 +22,7 @@ export const employmenthero = defineProvider({
     help: "It reaches what your Employment Hero roles allow, within the permissions the app was registered with, which can include employees' dates of birth, addresses, bank accounts, pay and payslips, and UK national insurance numbers and taxpayer references." }],
   // No scope is sent: the app's scopes are picked once, when it is made in the Developer Portal.
   scopes: { default: [] },
+  // No revoke: its OAuth page documents none an app can call: https://developer.employmenthero.com/api-references/authentication/obtain-access-token.md
   http: { baseUrl: 'https://api.employmenthero.com/api', retry: { defaultWaitMs: 60_000 } },
   identify: { request: { path: '/v1/user_info' }, id: 'data.id', name: ['data.memberships.0.name', 'data.memberships.0.email'] },
   paging: { pages: { kind: 'page', send: { query: 'page_index' }, list: 'data.items', total: { pages: 'data.total_pages' } } },

@@ -16,6 +16,7 @@ export const onedrive = defineProvider({
     tokenUrl: 'https://login.microsoftonline.com/common/oauth2/v2.0/token', authorizeParams: { response_type: 'code', response_mode: 'query' },
     help: 'It can read all your OneDrive files, their contents included, and on a personal Microsoft account the files shared with you too.' }],
   scopes: { default: ['offline_access', 'User.Read', 'Files.Read'] },
+  // No revoke: it signs in through Microsoft Entra, where deleting one app's grant (DELETE /oAuth2PermissionGrants/{id}) needs a Microsoft Entra role, as the `microsoft` entry says: https://learn.microsoft.com/en-us/onedrive/developer/rest-api/concepts/permissions_reference
   http: { baseUrl: 'https://graph.microsoft.com/v1.0' },
   // The address names the account; only the immutable id says who it is.
   identify: { request: { path: '/me', query: { $select: 'id,mail,userPrincipalName' } }, id: 'id',

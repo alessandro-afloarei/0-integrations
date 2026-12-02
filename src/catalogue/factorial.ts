@@ -24,9 +24,12 @@ export const factorial = defineProvider({
     help: "A Factorial admin must be signed in to authorize it. It gets a company token, like an API key, limited to employees, locations and time off: across the whole company it can read and change them, employees' social security numbers, national ids, bank details, birthdays, home addresses and certified disability levels included." },
   { kind: 'key', send: { header: 'x-api-key' } }],
   scopes: { default: ['employees', 'company_locations', 'time_off'] },
-  // Factorial ID's "Revoke" endpoint, its server's RFC 7009 `revocation_endpoint`; the refresh token first (§2.1):
-  // https://apidoc.factorialhr.com/docs/oauth-2, https://id.factorialhr.com/.well-known/oauth-authorization-server
-  revoke: { url: 'https://id.factorialhr.com/api/oauth/revoke', token: ['refresh', 'access'] },
+  // Factorial ID's "Revoke" endpoint, its server's RFC 7009 `revocation_endpoint`; the refresh token (§2.1), which a
+  // company token always has ("Lifetime 1 hour (requires refresh token to renew)"). The page states no client
+  // authentication and the metadata lists no `revocation_endpoint_auth_methods_supported`, so HTTP Basic, RFC 8414 §2's
+  // default: https://apidoc.factorialhr.com/docs/oauth-2, https://id.factorialhr.com/.well-known/oauth-authorization-server
+  revoke: { client: { url: 'https://id.factorialhr.com/api/oauth/revoke', token: 'refresh', body: { token: '{token}' },
+    basic: ['{clientId}', '{clientSecret}'] } },
   http: { baseUrl: 'https://api.factorialhr.com/api/2026-10-01/resources', retry: {} },
   identify: { request: { path: '/api_public/credentials' }, id: 'data.0.company_id', name: 'data.0.name' },
   // The secret is the `challenge` the app sets on its subscription (sent only when one is set); no delivery id:

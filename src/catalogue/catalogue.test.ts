@@ -719,6 +719,10 @@ const runnable = {
   "an RFC 7009 `revoke`'s `token` naming each kind once, `refresh` before `access`": (entry: Entry) =>
     entry.revoke === undefined || !('url' in entry.revoke)
     || ['refresh,access', 'refresh', 'access'].includes(entry.revoke.token.join()),
+  // A grant that asks `offline_access` (`offline` on Pydio's kind of server) holds a refresh token: RFC 7009 §2.1 revokes it first.
+  "an RFC 7009 `revoke`'s `token` naming `refresh` where the entry asks `offline_access` or `offline`": (entry: Entry) =>
+    entry.revoke === undefined || !('url' in entry.revoke) || entry.revoke.token.includes('refresh')
+    || !(entry.scopes?.default ?? []).some(scope => scope === 'offline_access' || scope === 'offline'),
   '`scopes` on an oauth2 entry': (entry: Entry) => entry.auth[0].kind !== 'oauth2' || entry.scopes !== undefined,
   'an `operations[].paging` name declared in `paging`': (entry: Entry) =>
     operations(entry).every(op => op.paging === undefined || Object.hasOwn(entry.paging ?? {}, op.paging)),
@@ -1354,6 +1358,9 @@ test.each<[Rule, Entry]>([
   ...([['access', 'refresh'], [], ['refresh', 'refresh']] as const).map((token): [Rule, Entry] => [
     "an RFC 7009 `revoke`'s `token` naming each kind once, `refresh` before `access`",
     defineProvider({ ...oauth2, scopes: { default: [] }, revoke: { url: 'https://k.test/revoke', token } })]),
+  ...(['offline_access', 'offline'] as const).map((scope): [Rule, Entry] => [
+    "an RFC 7009 `revoke`'s `token` naming `refresh` where the entry asks `offline_access` or `offline`",
+    defineProvider({ ...oauth2, scopes: { default: [scope] }, revoke: { url: 'https://k.test/revoke', token: ['access'] } })]),
   ['no `scopes` or RFC 7009 `revoke` on a key or token entry', defineProvider({ ...tokened, scopes: { default: ['read'] } })],
   ['no `scopes` or RFC 7009 `revoke` on a key or token entry', defineProvider({ ...tokened,
     revoke: { url: 'https://k.test/revoke', token: ['access'] } })],

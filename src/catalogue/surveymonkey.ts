@@ -17,6 +17,7 @@ export const surveymonkey = defineProvider({
     authorizeParams: { response_type: 'code' } }],
   scopes: { default: [] },
   save: { accessUrl: 'tokenAnswer.access_url' },
+  // No revoke: only the person ends it ("Access tokens can be revoked by the user."; "To unauthorize an app: Log into the linked SurveyMonkey account"): https://api.surveymonkey.com/v3/docs
   http: { baseUrl: 'https://{accessUrl}/v3', host: hosts, retry: {},
     rateLimit: { when: [
       { status: 429, header: 'x-ratelimit-app-global-day-remaining', equals: '0', wait: { header: 'x-ratelimit-app-global-day-reset', unit: 's' } },

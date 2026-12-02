@@ -22,8 +22,10 @@ export const calendly = defineProvider({
     clientAuth: 'basic', authorizeParams: { response_type: 'code' } }, { kind: 'key' }],
   scopes: { default: ['users:read', 'event_types:read', 'scheduled_events:write'] },
   // "Use this endpoint to revoke an access/refresh token": a form holding the client's id and secret, where the token
-  // requests take Basic; the refresh token, as RFC 7009 §2.1 reads a page that names neither:
-  // https://developer.calendly.com/api-docs/calendly-o-auth/o-auth/post-oauth-revoke
+  // requests take Basic; the refresh token, as RFC 7009 §2.1 reads a page that names neither. Every grant holds one:
+  // the token answer's "`refresh_token` (string, required)", so the access token is never needed instead:
+  // https://developer.calendly.com/api-docs/calendly-o-auth/o-auth/post-oauth-revoke,
+  // https://developer.calendly.com/api-docs/calendly-o-auth/o-auth/post-oauth-refresh-token
   revoke: { client: { url: 'https://auth.calendly.com/oauth/revoke', token: 'refresh',
     body: { client_id: '{clientId}', client_secret: '{clientSecret}', token: '{token}' } } },
   http: { baseUrl: 'https://api.calendly.com', retry: { onlyStated: true, wait: { header: 'x-ratelimit-reset', unit: 's' } } },

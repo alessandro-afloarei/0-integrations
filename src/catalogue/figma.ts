@@ -12,6 +12,7 @@ export const figma = defineProvider({
     refreshUrl: 'https://api.figma.com/v1/oauth/refresh', clientAuth: 'basic', authorizeParams: { response_type: 'code' } },
   { kind: 'key', send: { header: 'x-figma-token' } }],
   scopes: { default: ['current_user:read'] },
+  // No revoke: its OAuth page documents none an app can call: https://developers.figma.com/docs/rest-api/oauth-apps/
   http: { baseUrl: 'https://api.figma.com/v1', retry: {} },
   identify: { request: { path: '/me' }, id: 'id' },
 });

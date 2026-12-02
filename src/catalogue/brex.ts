@@ -28,7 +28,8 @@ export const brex = defineProvider({
     'cards.readonly', 'users.readonly', 'vendors.readonly', 'vendors'] },
   // "you may want to revoke your refresh token. In order to do so, hit the refresh token revocation endpoint", the
   // page's "{staging or production base URL}/v1/revoke" with `token`, `client_id` and `client_secret`, which the
-  // server's metadata ("the source of truth for the base URL") names its RFC 7009 `revocation_endpoint`:
+  // server's metadata ("the source of truth for the base URL") names its RFC 7009 `revocation_endpoint`. The page writes
+  // that body as JSON; RFC 7009 takes a form, so the entry sends a form:
   // https://developer.brex.com/guides/partner_authentication,
   // https://accounts-api.brex.com/oauth2/default/.well-known/oauth-authorization-server
   revoke: { url: 'https://accounts-api.brex.com/oauth2/default/v1/revoke', token: ['refresh'] },
