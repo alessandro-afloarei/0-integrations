@@ -3,7 +3,9 @@
 `hubspot` provides `hubspotClient` for object searches, batch reads, deal associations, portal identity, stages and
 owners. `changedRecords` walks changed records in ascending object-id order, resuming from `afterId` instead of a
 search offset, so no query pages past HubSpot's 10,000-result cap. The app supplies the access-token function and
-fetch, and can stop when its scan budget is spent.
+fetch, and can stop when its scan budget is spent. `owners()` lists each owner that has an email as
+`{ id, email, name }`; its `id` is the value a record's `hubspot_owner_id` property holds, which `search`, `records` and
+`closedDeals` return when asked for in `properties`.
 
 Sign in with `startConnect(hubspot, …)` and `finishConnect(hubspot, …)`, with the entry from
 `0-integrations/catalogue/hubspot`, asking for OAuth and read access to companies, contacts, deals and owners
