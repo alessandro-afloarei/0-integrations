@@ -113,8 +113,8 @@ const ROWS: Readonly<Record<string, Row>> = {
       'issues.update': { args: { id: 'issue-two', input: { title: 'Two again' } }, statuses: [400], says: 'Missing required Linear scope: write', app: { status: 502, error: 'request_failed' },
         reason: 'the emulator’s strict scopes ask `write` for `issueUpdate`, where the entry asks `read,issues:create`; Linear’s OAuth page says '
           + '`issues:create` “Allows creating and updating issues”' } },
-    revoke: { keeps: 'the entry revokes the refresh token, which the emulator accepts, keeping the access token; Linear’s OAuth page does not '
-      + 'say whether revoking one token revokes the other' },
+    revoke: { keeps: 'the emulator keeps the access token; Linear’s OAuth page does not say which token to revoke, and RFC 7009 says revoking '
+      + 'a refresh token SHOULD also invalidate all access tokens of the same grant (https://www.rfc-editor.org/rfc/rfc7009#section-2.1)' },
   },
   stripe: {
     service: 'stripe', kind: 'key', user: 'sk_test_kit',
