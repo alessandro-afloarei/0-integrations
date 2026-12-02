@@ -21,7 +21,8 @@ const run = await sync({
   until: Date.now() + 4 * 60_000,    // no page starts after it
   onPage: issues.save,               // one write, only while your row still holds this run's revision
 });
-// 'busy', or { next, done }: done is true once the list has ended, and next is then null.
+// 'busy', or { next, done }: done is true once the list has ended, and next is then null, or where the operation
+// declares `since`, the value that starts the next pass at what changed since.
 ```
 
 ## The one rule
@@ -32,8 +33,9 @@ where the revision is still the one the run holds; the run then holds the new on
 another run wrote since: throw out of `onPage`, and the run stops. The last page's write advances the revision too, and
 a reset after `from_invalid` is the same conditional write.
 
-Comparing the stored value itself is not enough: a run that reaches the end stores null, and null is also where a run
-from the start begins. A run overtaken by a whole other run would find its value again, write over newer records and
+Comparing the stored value itself is not enough: a run that reaches the end of a list stores null, and null is also
+where a run from the start begins (and a list that reads only what changed stores the same start of a pass again when
+its provider's answers carry no clock). A run overtaken by a whole other run would find its value again, write over newer records and
 move the stored value back.
 
 - A run that stops anywhere (a crash, the deadline, a deploy) then reads a page again and never skips one.
@@ -97,7 +99,8 @@ const issuesDb = (query: Query) => ({
 - **No page starts after `until`** (epoch milliseconds). The time left to it is read once, as the run starts, and
   counted on a clock that never goes back, so a system clock corrected mid-run does not stretch the run. The run then
   returns `{ next, done: false }`: the `next` of the last page handed to `onPage`, or `from` when it read none. A run
-  that reaches the end returns `{ next: null, done: true }`.
+  that reaches the end returns `{ next, done: true }` with the last page's `next`: null, or on an operation that
+  declares `since`, the start of the next pass. A run whose deadline passes on the last page has still ended.
 - **A lease keeps a second run of `key` from doing the same work, in the ordinary case.** The run takes it through
   `lockFrom(keys)` for the time left to `until`, rounded up to a second, and four minutes of slack for the last page's
   request and its `onPage`. The slack is not a bound: a page or an `onPage` slower than that (an entry with a longer
@@ -116,10 +119,19 @@ Everything a walk refuses, `sync` refuses too: it is a loop over the client's `w
 
 ## What it does not do
 
-A run after `done` reads the whole list again: nothing reads only what changed since the last run yet. It reports no
-deletions: a record deleted at the provider stays in your copy. A webhook delivery can ask for a run (the handler's
+A run after `done` reads the whole list again, unless the operation's entry declares
+[`since`](client.md#a-list-that-reads-only-what-changed): then the `next` stored after `done` starts a pass that reads
+only the records changed since a bound taken from the provider's clock as the last pass started (a second before its
+`Date`, capped by your clock), those changed in that second again. The bound moves only when the provider's answer
+carries its clock: with none, the next pass sends the same bound, or reads the whole list again. `sync` takes no
+argument for it: the stored value carries it, and `from: null` (a reset) starts a full pass. Run a full pass now and
+then: an incremental pass never sees a change the provider records with a time before the bound (its own clocks
+disagreeing, or a back-dated write), or a record that shows in the list only after a later pass's bound was taken. The
+stored value is your own row: on resume its shape and the call it belongs to are checked, not its contents.
+No run reports deletions: a record deleted at the provider stays in your copy until a full pass lets you notice it is
+gone. A webhook delivery can ask for a run (the handler's
 [`onDelivery`](handler.md#ondelivery) puts one on your queue), but a change on a page an unfinished run has already
-passed is read only by a later run from the start, so keep a periodic run as well.
+passed is read only by a later pass, so keep a periodic run as well.
 
 ## Where the stored value lives
 

@@ -1,7 +1,7 @@
 # Providers
 
 Generated from `src/catalogue/` by `pnpm providers`: do not edit. 362 providers: 362 declared, 0 recorded;
-1966 typed operations; webhooks: basic 9, ed25519 1, hmac 113, publicKey 4, standard 15, token 20. What waits is in the [waiting list](waiting-list.md).
+1966 typed operations, `(since)` on one that [reads only what changed](modules/client.md#a-list-that-reads-only-what-changed); webhooks: basic 9, ed25519 1, hmac 113, publicKey 4, standard 15, token 20. What waits is in the [waiting list](waiting-list.md).
 
 | Provider | Categories | Sign-in | Operations | Webhook | Tier |
 |---|---|---|---|---|---|
@@ -288,7 +288,7 @@ Generated from `src/catalogue/` by `pnpm providers`: do not edit. 362 providers:
 | [Sentry](https://docs.sentry.io/api/auth/) | monitoring | key | issues.list, issues.get, issues.update, projects.list | hmac | declared |
 | [SerpApi](https://serpapi.com/account-api) | search | key | — | — | declared |
 | [sevdesk](https://api.sevdesk.de/#section/Authentication-and-Authorization) | finance | key | contacts.list, contacts.get, contacts.create, invoices.list, invoices.get, accounts.list, vouchers.list, vouchers.get, parts.list | — | declared |
-| [7shifts](https://developers.7shifts.com/reference/authentication) | hr | key | companies.list, users.list, timePunches.list, timePunches.get, shifts.list, timeOff.list, timeOff.get | — | declared |
+| [7shifts](https://developers.7shifts.com/reference/authentication) | hr | key | companies.list, users.list, timePunches.list (since), timePunches.get, shifts.list, timeOff.list, timeOff.get | — | declared |
 | [ShipBob](https://developer.shipbob.com/auth.md) | ecommerce | OAuth 2, key | orders.list, orders.get, products.list, products.get, inventory.list, locations.list, returns.list, returns.get | standard | declared |
 | [ShipStation API (ShipEngine)](https://docs.shipstation.com/apis/shipengine/docs/guides/auth) | ecommerce | key | shipments.list, shipments.get, carriers.list, warehouses.list | publicKey | declared |
 | [Shippo](https://docs.goshippo.com/o-auth-integrations/o-auth) | ecommerce | OAuth 2, key | orders.list, orders.get, shipments.list, shipments.get, carrierAccounts.list | hmac | declared |

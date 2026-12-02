@@ -2,7 +2,7 @@ import { closeSync, mkdtempSync, openAsBlob, openSync, rmSync, writeSync } from 
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { HTTPError } from 'ky';
-import { afterEach, expect, test, vi } from 'vitest';
+import { afterEach, expect, onTestFinished, test, vi } from 'vitest';
 import { defineProvider, type Entry, type Operation, type Paging } from './catalogue.js';
 import { helpscout } from './catalogue/helpscout.js';
 import { shopify } from './catalogue/shopify.js';
@@ -372,9 +372,9 @@ test('walk yields each page of an operation: its records, the ids skipped and th
   for await (const page of api.walk('issues.list', { teamId: 'T', limit: 10 })) pages.push(page);
   const call = expect.stringMatching(/^[\da-f]{16}$/u) as string;
   expect(pages).toStrictEqual([
-    { records: [{ id: 'i1', title: 'One' }], skipped: ['bad-1'], next: { page: 'c2', call } },
-    { records: [{ id: 'i2', title: 'Two' }], skipped: [], next: { page: 'c3', call } },
-    { records: [{ id: 'i3', title: 'Three' }], skipped: [null], next: null }]);
+    { records: [{ id: 'i1', title: 'One' }], skipped: ['bad-1'], next: { page: 'c2', call }, done: false },
+    { records: [{ id: 'i2', title: 'Two' }], skipped: [], next: { page: 'c3', call }, done: false },
+    { records: [{ id: 'i3', title: 'Three' }], skipped: [null], next: null, done: true }]);
   // From the value stored after the first page, in a new client: the rest, from the very request the walk sent next.
   const { fake: later, api: again } = answering();
   const rest: unknown[] = [];
@@ -452,7 +452,7 @@ test.each([
   // The same call, its keys in another order (as a database may hand them back), reads on from page two.
   const rest: unknown[] = [];
   for await (const page of walk(id, reordered, stored)) rest.push(page);
-  expect(rest).toStrictEqual([{ records: [{ id: 'b' }], skipped: [], next: null }]);
+  expect(rest).toStrictEqual([{ records: [{ id: 'b' }], skipped: [], next: null, done: true }]);
 });
 
 test('a next link that echoes a query credential is stored without it, and a walk read on from it sends the key once', async () => {
@@ -461,7 +461,7 @@ test('a next link that echoes a query credential is stored without it, and a wal
   expect(stored).toMatchObject({ page: `${BASE}/teams/A/items?page=2` });
   const rest: unknown[] = [];
   for await (const page of walk('items.list', { teamId: 'A' }, stored)) rest.push(page);
-  expect(rest).toStrictEqual([{ records: [{ id: 'b' }], skipped: [], next: null }]);
+  expect(rest).toStrictEqual([{ records: [{ id: 'b' }], skipped: [], next: null, done: true }]);
   const sent = fake.calls.at(-1)?.url ?? '';
   expect([sent.split('SECRET').length - 1, new URL(sent).searchParams.getAll('api_key')]).toEqual([1, ['SECRET']]);
   // A stored link that holds a key is none a walk writes.
@@ -495,7 +495,7 @@ test('a stored value belongs to the entry and the base it read: another host of 
   // The same entry on the same host reads on.
   const rest: unknown[] = [];
   for await (const page of client(hosted, on(hosted, 'one.acme.test')).walk('notes.search', args as never, { from: stored as null })) rest.push(page);
-  expect(rest).toStrictEqual([{ records: [{ id: 'b' }], skipped: [], next: null }]);
+  expect(rest).toStrictEqual([{ records: [{ id: 'b' }], skipped: [], next: null, done: true }]);
 });
 
 /** `keyed` with a tenant header filled from a plain field, and a secret field no request reads. */
@@ -513,7 +513,7 @@ test('a stored value belongs to the connection\'s plain values: another tenant n
   expect([fake.calls.length, token.mock.calls.length]).toEqual(counted);
   const rest: unknown[] = [];
   for await (const page of client(tenanted, on('A')).walk('notes.search', args as never, { from: stored as null })) rest.push(page);
-  expect([rest, fake.calls.map(call => call.headers['x-tenant-id'])]).toStrictEqual([[{ records: [{ id: 'b' }], skipped: [], next: null }], ['A', 'A']]);
+  expect([rest, fake.calls.map(call => call.headers['x-tenant-id'])]).toStrictEqual([[{ records: [{ id: 'b' }], skipped: [], next: null, done: true }], ['A', 'A']]);
 });
 
 test('the known limit: a stored value cannot tell two accounts with the same plain values and other secrets apart, and holds nothing of a secret', async () => {
@@ -525,7 +525,7 @@ test('the known limit: a stored value cannot tell two accounts with the same pla
   expect(JSON.stringify(one)).not.toMatch(/TOKEN|PASSWORD/u);
   const rest: unknown[] = [];
   for await (const page of client(tenanted, account('TWO')).walk('notes.search', args as never, { from: one as null })) rest.push(page);
-  expect(rest).toStrictEqual([{ records: [{ id: 'b' }], skipped: [], next: null }]);
+  expect(rest).toStrictEqual([{ records: [{ id: 'b' }], skipped: [], next: null, done: true }]);
 });
 
 test('a stored value belongs to the paging shape it was read under: page numbers resumed as offsets are from_invalid, sending nothing', async () => {
@@ -541,7 +541,7 @@ test('a stored value belongs to the paging shape it was read under: page numbers
   expect(fake.calls).toHaveLength(1);
   const rest: unknown[] = [];
   for await (const page of client(numbered, { token: 'k', fetch: fake.fetch }).walk('items.list', {}, { from: stored as null })) rest.push(page);
-  expect([rest, fake.calls.at(-1)?.url]).toStrictEqual([[{ records: [], skipped: [], next: null }], `${BASE}/items?at=2`]);
+  expect([rest, fake.calls.at(-1)?.url]).toStrictEqual([[{ records: [], skipped: [], next: null, done: true }], `${BASE}/items?at=2`]);
 });
 
 /** `keyed` as a later version may declare it, its `notes.search` edited. */
@@ -575,7 +575,7 @@ test('a stored value resumes on the same entry loaded again: through JSON, every
   const stored = await firstNext(keyed, { token: 'k', fetch: fake.fetch }, { filter: { team: 'A' } });
   const rest: unknown[] = [];
   for await (const page of client(again, { token: 'k', fetch: fake.fetch }).walk('notes.search', { filter: { team: 'A' } } as never, { from: stored as null })) rest.push(page);
-  expect(rest).toStrictEqual([{ records: [{ id: 'b' }], skipped: [], next: null }]);
+  expect(rest).toStrictEqual([{ records: [{ id: 'b' }], skipped: [], next: null, done: true }]);
 });
 
 test('a stored value resumes on its host in any letter case, a next link stored as the request is sent', async () => {
@@ -592,7 +592,7 @@ test('a stored value resumes on its host in any letter case, a next link stored 
       if (id === 'items.list') expect(next).toMatchObject({ page: 'https://one.acme.test/v1/teams/A/items?page=2' });
       const rest: unknown[] = [];
       for await (const page of on(resumed).walk(id, args as never, { from: next as null })) rest.push(page);
-      expect(rest).toStrictEqual([{ records: [{ id: 'b' }], skipped: [], next: null }]);
+      expect(rest).toStrictEqual([{ records: [{ id: 'b' }], skipped: [], next: null, done: true }]);
     }
   }
 });
@@ -630,7 +630,7 @@ test('an argument is read once, as the paged method reads it, and its first read
   await expect(api.walk('notes.search', { filter: { team: 'A' }, meta: { n: 2 } }, { from: stored as null }).next()).rejects.toEqual(new TypeError('from_invalid'));
   const rest: unknown[] = [];
   for await (const page of api.walk('notes.search', { filter: { team: 'A' }, meta: { n: 1 } }, { from: stored as null })) rest.push(page);
-  expect(rest).toStrictEqual([{ records: [{ id: 'b' }], skipped: [], next: null }]);
+  expect(rest).toStrictEqual([{ records: [{ id: 'b' }], skipped: [], next: null, done: true }]);
 });
 
 test('a stored value resumes its call after the arguments and the value went through JSON: nested objects, lists, undefined members, numbers, dates', async () => {
@@ -640,7 +640,7 @@ test('a stored value resumes its call after the arguments and the value went thr
   const stored = await firstNext(keyed, { token: 'k', fetch: fake.fetch }, args);
   const rest: unknown[] = [];
   for await (const page of client(keyed, { token: 'k', fetch: fake.fetch }).walk('notes.search', JSON.parse(JSON.stringify(args)) as never, { from: stored as null })) rest.push(page);
-  expect(rest).toStrictEqual([{ records: [{ id: 'b' }], skipped: [], next: null }]);
+  expect(rest).toStrictEqual([{ records: [{ id: 'b' }], skipped: [], next: null, done: true }]);
 });
 
 test('a paged operation without records yields each page whole, shaped by its result; a bad page fails', async () => {
@@ -1943,4 +1943,256 @@ test("a `key?` records list behind nested keys has its holder read by the keys i
   const first = ['t', { a: { b: { 'c.items': [{ id: 'a' }] } } }] as const;
   expect(await sparseWalk('a.b.c.items', nested, 'cursor', [first, [undefined, { 'a.b': null, a: { b: {} } }]])).toEqual([[{ id: 'a' }], undefined, 2]);
   expect(await sparseWalk('a.b.c.items', nested, 'cursor', [first, [undefined, { 'a.b': {} }]])).toEqual([[{ id: 'a' }], expect.objectContaining({ code: 'invalid_response' }), 2]);
+});
+
+/** Lists bounded by their provider's record of each change: a cursor list with the bound in its query, one POSTed with
+ * it in its body, and one paged by its last record's id. */
+const changing = defineProvider({ id: 'changing', name: 'Changing', auth: [{ kind: 'key' }], http: { baseUrl: BASE },
+  paging: { cursor: { kind: 'cursor', next: 'next', send: { query: 'cursor' } }, posted: { kind: 'cursor', next: 'next', send: { body: 'cursor' } },
+    last: { kind: 'last', next: 'id', send: { query: 'after' }, list: 'items' } },
+  operations: {
+    'items.list': { path: '/items', paging: 'cursor', records: 'items', params: { changed: { in: 'query', type: 'string' }, q: { in: 'query', type: 'string' } },
+      result: { items: [{ id: 'string', at: 'string' }], 'next?': 'string' }, since: { param: 'changed' } },
+    'posted.list': { method: 'POST', kind: 'read', path: '/posted', paging: 'posted', records: 'items', params: { changed: { in: 'body', type: 'string' } },
+      result: { items: [{ id: 'string', at: 'string' }], 'next?': 'string' }, since: { param: 'changed' } },
+    'last.list': { path: '/last', paging: 'last', records: 'items', params: { changed: { in: 'query', type: 'string' } },
+      result: { items: [{ id: 'string', at: 'string' }] }, since: { param: 'changed' } },
+  } });
+type Changing = keyof typeof changing.operations;
+type Stored = Record<string, unknown> | null;
+/** The instant `text` names, in epoch milliseconds. */
+const ms = (text: string) => Date.parse(text);
+/** A live provider holding `records` (each with the time it recorded its last change), answering one record a page in
+ * id order, those changed at or after the bound only, each answer carrying `date()` as its `Date` header (none when it
+ * gives undefined; the app's clock by default); `between(n)` runs after page `n` is answered, before the next is asked
+ * for. */
+function live(records: { id: string; at: string }[], date: () => string | undefined = () => new Date(Date.now()).toUTCString(), between: (page: number) => void = () => undefined) {
+  const fake = fakeFetch([{ url: /https:/, respond: async request => {
+    const url = new URL(request.url);
+    const body = request.method === 'POST' ? JSON.parse(await request.text()) as Record<string, string> : {};
+    const bound = url.searchParams.get('changed') ?? body.changed ?? null;
+    const shown = records.filter(record => bound === null || ms(record.at) >= ms(bound)).sort((a, b) => (a.id < b.id ? -1 : 1));
+    const after = url.searchParams.get('after');
+    const index = after === null ? Number(url.searchParams.get('cursor') ?? body.cursor ?? 0) : shown.findIndex(record => record.id === after) + 1;
+    const next = index + 1 >= shown.length ? undefined : String(index + 1);
+    const answered = Response.json({ items: shown.slice(index, index + 1), ...next !== undefined && { next } }, { headers: date() === undefined ? {} : { date: date() ?? '' } });
+    between(index + 1);
+    return answered;
+  } }]);
+  return { fake, api: client(changing, { token: 'k', fetch: fake.fetch }) };
+}
+/** Every page of one pass from `from`, as JSON, and the bound each request sent. */
+async function pass(provider: ReturnType<typeof live>, from: Stored = null, id: Changing = 'items.list', args: Record<string, unknown> = {}) {
+  const before = provider.fake.calls.length;
+  const read: { records: { id: string; at: string }[]; next: Stored; done: boolean }[] = [];
+  for await (const page of provider.api.walk(id, args, { from: from as null })) read.push(JSON.parse(JSON.stringify(page)) as never);
+  const sent = provider.fake.calls.slice(before).map(call => new URL(call.url).searchParams.get('changed') ?? (call.body === '' ? null : (JSON.parse(call.body) as { changed?: string }).changed ?? null));
+  return { read, sent, end: read.at(-1)?.next ?? null };
+}
+/** The app's clocks until the test ends: the wall clock reads `at` and the monotonic one stands still, each moving only
+ * as the test moves it (the setter returned, and its `elapse`). */
+function clock(at: string) {
+  let monotonic = 1000;
+  const now = vi.spyOn(Date, 'now').mockReturnValue(ms(at));
+  const tick = vi.spyOn(performance, 'now').mockImplementation(() => monotonic);
+  onTestFinished(() => { now.mockRestore(); tick.mockRestore(); });
+  return Object.assign((later: string) => { now.mockReturnValue(ms(later)); }, { elapse: (by: number) => { monotonic += by; } });
+}
+const digested = expect.stringMatching(/^[\da-f]{16}$/u) as string;
+
+test('a record changed during a pass, behind the reader, while one read later is newer, is read by the next pass', async () => {
+  clock('2026-01-15T10:00:00Z');
+  const records = [{ id: 'a', at: '2026-01-15T09:00:00Z' }, { id: 'b', at: '2026-01-15T09:30:00Z' }];
+  // After page one has read `a`, `a` changes, then `b`, which page two reads with the newer time.
+  const provider = live(records, undefined, page => {
+    if (page === 1) Object.assign(records, [{ id: 'a', at: '2026-01-15T10:05:00Z' }, { id: 'b', at: '2026-01-15T10:10:00Z' }]);
+  });
+  const first = await pass(provider);
+  expect(first.read.map(page => page.records)).toEqual([[{ id: 'a', at: '2026-01-15T09:00:00Z' }], [{ id: 'b', at: '2026-01-15T10:10:00Z' }]]);
+  expect(first.end).toStrictEqual({ page: null, call: digested, since: '2026-01-15T09:59:59Z' });
+  const second = await pass(provider, first.end);
+  expect(second.read.flatMap(page => page.records)).toEqual([{ id: 'a', at: '2026-01-15T10:05:00Z' }, { id: 'b', at: '2026-01-15T10:10:00Z' }]);
+});
+
+// Each row: the provider's `Date` on the first answer, the app's clock as the first request is sent, the milliseconds
+// until its answer is in hand, and the bound of the next pass.
+test.each([
+  ['the app\'s send time, when the provider\'s Date is later by exactly the time the request took', 'Thu, 15 Jan 2026 10:00:04 GMT', '2026-01-15T10:00:01Z', 3000, '2026-01-15T10:00:00Z'],
+  ['the provider\'s Date less the time a slow first answer took, never the Date itself', 'Thu, 15 Jan 2026 10:00:05 GMT', '2026-01-15T10:00:02.300Z', 5000, '2026-01-15T09:59:59Z'],
+  ['the provider\'s clock at the send, when the app\'s runs ahead', 'Thu, 15 Jan 2026 10:00:02 GMT', '2026-01-15T10:00:05.700Z', 500, '2026-01-15T10:00:00Z'],
+  ['the app\'s clock, when the provider\'s runs ahead', 'Thu, 15 Jan 2026 10:00:05 GMT', '2026-01-15T10:00:01.900Z', 500, '2026-01-15T10:00:00Z'],
+  ['the app\'s clock, with a Date far in the future', 'Thu, 01 Jan 2099 00:00:00 GMT', '2026-01-15T10:00:01.900Z', 500, '2026-01-15T10:00:00Z'],
+  ['the provider\'s clock, with a Date far in the past', 'Mon, 01 Jan 1990 00:00:00 GMT', '2026-01-15T10:00:01.900Z', 500, '1989-12-31T23:59:58Z'],
+  ['the epoch, with a Date at the epoch: never an instant before it', 'Thu, 01 Jan 1970 00:00:00 GMT', '2026-01-15T10:00:01.900Z', 500, '1970-01-01T00:00:00Z'],
+])('a pass\'s bound is %s, floored to the whole second and one second earlier, and the next pass sends it on every page', async (_, date, now, elapsed, started) => {
+  const { elapse } = clock(now);
+  const provider = live([{ id: 'a', at: '2026-01-15T11:00:00Z' }, { id: 'b', at: '2026-01-15T11:00:00Z' }], () => date, page => { if (page === 1) elapse(elapsed); });
+  const first = await pass(provider);
+  expect([first.sent, first.read.map(page => page.next)]).toStrictEqual([[null, null],
+    [{ page: '1', call: digested, started }, { page: null, call: digested, since: started }]]);
+  const second = await pass(provider, first.end);
+  expect([second.sent, second.read.flatMap(page => page.records.map(record => record.id))]).toEqual([[started, started], ['a', 'b']]);
+});
+
+// A Date header is the provider's clock only as an HTTP date: a value `Date.parse` alone reads is none.
+test.each([['no Date', undefined], ['a Date no clock reads', 'soon'], ['a bare year as its Date', '2999'], ['a word as its Date', 'tomorrow'],
+  ['an ISO 8601 instant as its Date', '2026-01-15T09:00:00Z'], ['an empty Date', '']])('with %s on its first answer a pass leaves the bound where it was: a full pass is followed by another, a bounded one sends its own bound again', async (_, none) => {
+  const at = clock('2026-01-15T10:00:00Z');
+  let date = none;
+  // A later page carries a Date: read after the pass started, it never bounds it, in one run or resumed from its value.
+  const provider = live([{ id: 'a', at: '2026-01-15T11:00:00Z' }, { id: 'b', at: '2026-01-15T11:00:00Z' }], () => date, page => {
+    if (page === 1) date = 'Thu, 15 Jan 2026 10:00:00 GMT';
+  });
+  const full = await pass(provider);
+  date = 'Thu, 15 Jan 2026 10:00:00 GMT';
+  const resumed = await pass(provider, full.read[0]?.next ?? null);
+  date = none;
+  const again = await pass(provider, full.end);
+  expect([full.sent, full.read.map(page => page.next), resumed.sent, resumed.end, again.sent, again.end]).toStrictEqual([[null, null],
+    [{ page: '1', call: digested }, null], [null], null, [null, null], null]);
+  // A provider's Date bounds the next pass; then a pass with none sends that bound and hands it on, until one has a Date.
+  at('2026-01-15T10:10:00Z');
+  date = 'Thu, 15 Jan 2026 10:05:00 GMT';
+  const dated = await pass(provider);
+  at('2026-01-15T11:00:00Z');
+  date = none;
+  const kept = await pass(provider, dated.end);
+  at('2026-01-15T12:00:00Z');
+  date = 'Thu, 15 Jan 2026 11:30:00 GMT';
+  const moved = await pass(provider, kept.end);
+  expect([dated.end, kept.sent, kept.read.map(page => page.next), moved.sent, moved.end]).toStrictEqual([{ page: null, call: digested, since: '2026-01-15T10:04:59Z' },
+    ['2026-01-15T10:04:59Z', '2026-01-15T10:04:59Z'],
+    [{ page: '1', call: digested, since: '2026-01-15T10:04:59Z', started: '2026-01-15T10:04:59Z' }, { page: null, call: digested, since: '2026-01-15T10:04:59Z' }],
+    ['2026-01-15T10:04:59Z', '2026-01-15T10:04:59Z'], { page: null, call: digested, since: '2026-01-15T11:29:59Z' }]);
+});
+
+test('a pass\'s bound and start are fixed when it starts, carried across a resume after every page, and its start bounds the next pass', async () => {
+  const at = clock('2026-01-15T10:00:00.250Z');
+  let provider = '2026-01-15T10:00:03Z';
+  const records = ['a', 'b', 'c'].map(id => ({ id, at: '2026-01-15T10:00:00Z' }));
+  // Each page in a process of its own, hours apart on both clocks: the stored value is all that goes from one to the next.
+  let from: Stored = { page: null, call: (await pass(live(records))).end?.call, since: '2026-01-14T00:00:00Z' };
+  const sent: unknown[] = [];
+  const nexts: Stored[] = [];
+  for (let page = 0; page < 3; page++) {
+    const { api, fake } = live(records, () => new Date(ms(provider)).toUTCString());
+    const walk = api.walk('items.list', {}, { from: from as null });
+    const read = (await walk.next()).value;
+    await walk.return(undefined);
+    sent.push(...fake.calls.map(call => new URL(call.url).searchParams.get('changed')));
+    from = JSON.parse(JSON.stringify(read?.next)) as Stored;
+    nexts.push(from);
+    at(`2026-01-15T1${String(page + 2)}:00:00Z`);
+    provider = `2026-01-15T1${String(page + 2)}:00:00Z`;
+  }
+  expect(sent).toEqual(['2026-01-14T00:00:00Z', '2026-01-14T00:00:00Z', '2026-01-14T00:00:00Z']);
+  expect(nexts).toStrictEqual([{ page: '1', call: digested, since: '2026-01-14T00:00:00Z', started: '2026-01-15T09:59:59Z' },
+    { page: '2', call: digested, since: '2026-01-14T00:00:00Z', started: '2026-01-15T09:59:59Z' },
+    { page: null, call: digested, since: '2026-01-15T09:59:59Z' }]);
+});
+
+test('the bound goes in the parameter\'s own place on every page: a JSON body\'s key, and beside a last record\'s value', async () => {
+  clock('2026-01-15T10:00:00Z');
+  const records = [{ id: 'a', at: '2026-01-15T11:00:00Z' }, { id: 'b', at: '2026-01-15T11:00:00Z' }];
+  const posted = live(records);
+  const first = await pass(posted, null, 'posted.list');
+  const second = await pass(posted, first.end, 'posted.list');
+  expect(posted.fake.calls.slice(2).map(call => JSON.parse(call.body) as unknown)).toEqual([{ changed: '2026-01-15T09:59:59Z' }, { changed: '2026-01-15T09:59:59Z', cursor: '1' }]);
+  expect(second.end).toStrictEqual({ page: null, call: first.end?.call, since: '2026-01-15T09:59:59Z' });
+  const last = live(records);
+  const again = await pass(last, (await pass(last, null, 'last.list')).end, 'last.list');
+  expect([again.sent, last.fake.calls.at(-1)?.url]).toEqual([['2026-01-15T09:59:59Z', '2026-01-15T09:59:59Z', '2026-01-15T09:59:59Z'],
+    `${BASE}/last?changed=2026-01-15T09%3A59%3A59Z&after=b`]);
+});
+
+test('a pass that reads nothing still moves the bound to its own start; a list with no `since` ends with null', async () => {
+  const at = clock('2026-01-15T10:00:00Z');
+  const provider = live([]);
+  const first = await pass(provider);
+  at('2026-01-16T08:30:00Z');
+  const second = await pass(provider, first.end);
+  expect([first.read, second.sent, second.end]).toStrictEqual([[{ records: [], skipped: [], next: { page: null, call: digested, since: '2026-01-15T09:59:59Z' }, done: true }],
+    ['2026-01-15T09:59:59Z'], { page: null, call: first.end?.call, since: '2026-01-16T08:29:59Z' }]);
+  const { api } = setup(json({ data: { items: [{ id: 'i1', title: 'One' }] } }));
+  const pages = [];
+  for await (const page of api.walk('issues.list', { teamId: 'T' })) pages.push(page);
+  expect(pages.map(({ next, done }) => [next, done])).toEqual([[null, true]]);
+});
+
+test('the app\'s own value of the parameter is sent on a full pass, and refused beside a stored bound before anything is sent', async () => {
+  clock('2026-01-15T10:00:00Z');
+  const provider = live([{ id: 'a', at: '2026-01-15T11:00:00Z' }]);
+  const args = { changed: '2026-01-01T00:00:00Z' };
+  const own = await pass(provider, null, 'items.list', args);
+  expect([own.sent, own.end]).toStrictEqual([['2026-01-01T00:00:00Z'], { page: null, call: digested, since: '2026-01-15T09:59:59Z' }]);
+  const before = provider.fake.calls.length;
+  await expect(pass(provider, own.end, 'items.list', args)).rejects.toThrow(new TypeError('param_invalid: changed'));
+  const posted = live([]);
+  await expect(pass(posted, (await pass(posted, null, 'posted.list', args)).end, 'posted.list', args)).rejects.toThrow(new TypeError('param_invalid: changed'));
+  expect([provider.fake.calls.length, posted.fake.calls.length]).toEqual([before, 1]);
+});
+
+test('a stored bound or start not in the form the walk writes, or where the walk writes none, is from_invalid before anything is sent', async () => {
+  clock('2026-01-15T10:00:00Z');
+  const provider = live([{ id: 'a', at: '2026-01-15T11:00:00Z' }, { id: 'b', at: '2026-01-15T11:00:00Z' }]);
+  const { read, end } = await pass(provider);
+  const mid = read[0]?.next;
+  const bounded = (await pass(provider, end)).read[0]?.next;
+  const before = provider.fake.calls.length;
+  for (const value of ['2026-01-15', '2026-01-15T10:00:00.000Z', '2026-01-15T10:00:00+00:00', '2026-01-15 10:00:00Z', '2026-02-30T00:00:00Z', ' 2026-01-15T10:00:00Z',
+    'Thu, 15 Jan 2026 10:00:00 GMT', 1_768_471_200, 1_768_471_200_000, {}, ['2026-01-15T10:00:00Z'], null, true]) {
+    for (const from of [{ ...end, since: value }, { ...mid, started: value }, { ...mid, since: value }]) {
+      await expect(provider.api.walk('items.list', {}, { from: from as never }).next(), JSON.stringify(from)).rejects.toThrow(new TypeError('from_invalid'));
+    }
+  }
+  // A pass's start holds its bound and no start; a later page's value of a bounded pass holds its start.
+  const { since, ...unbounded } = end ?? {};
+  const { started, ...unstarted } = bounded ?? {};
+  for (const from of [unbounded, { ...end, started: since }, unstarted, { ...end, page: '1' }]) {
+    await expect(provider.api.walk('items.list', {}, { from: from as never }).next(), JSON.stringify(from)).rejects.toThrow(new TypeError('from_invalid'));
+  }
+  // A list with no `since` holds neither.
+  const { fake, api: plain } = setup(json({ data: { items: [{ id: 'i1', title: 'One' }] }, meta: { next: 'c2' } }));
+  const stored = (await plain.walk('issues.list', { teamId: 'T' }).next()).value?.next;
+  for (const key of ['since', 'started']) {
+    await expect(plain.walk('issues.list', { teamId: 'T' }, { from: { ...stored, [key]: started } as never }).next()).rejects.toThrow(new TypeError('from_invalid'));
+  }
+  expect([provider.fake.calls.length - before, fake.calls.length]).toEqual([0, 1]);
+});
+
+test('a value stored before an operation declared `since`, or before its `since` changed, is from_invalid: the digest binds the declaration', async () => {
+  clock('2026-01-15T10:00:00Z');
+  const records = [{ id: 'a', at: '2026-01-15T09:00:00Z' }, { id: 'b', at: '2026-01-15T09:00:00Z' }];
+  const { read, end } = await pass(live(records));
+  const listed = changing.operations['items.list'];
+  const plain = { path: listed.path, paging: listed.paging, records: listed.records, params: listed.params, result: listed.result };
+  const without = defineProvider({ ...changing, operations: { 'items.list': plain } });
+  const edited = defineProvider({ ...changing, operations: { 'items.list': { ...plain, since: { param: 'q' } } } });
+  const fake = fakeFetch([{ url: /https:/, respond: () => Response.json({ items: [] }) }]);
+  const bare = Object.fromEntries(Object.entries(read[0]?.next ?? {}).filter(([key]) => key !== 'started'));
+  await expect(client(without, { token: 'k', fetch: fake.fetch }).walk('items.list', {}, { from: bare as never }).next()).rejects.toThrow(new TypeError('from_invalid'));
+  for (const from of [read[0]?.next, end]) await expect(client(edited, { token: 'k', fetch: fake.fetch }).walk('items.list', {}, { from: from as never }).next()).rejects.toThrow(new TypeError('from_invalid'));
+  expect(fake.calls).toHaveLength(0);
+});
+
+test.each<[string, Record<string, unknown>]>([
+  ['a parameter the operation does not declare', { since: { param: 'other' } }],
+  ['a path parameter', { path: '/x/{changed}', params: { changed: { in: 'path', type: 'string', required: true } } }],
+  ['a header', { params: { changed: { in: 'header', type: 'string' } } }],
+  ['an integer', { params: { changed: { in: 'query', type: 'integer' } } }],
+  ['a closed list of values', { params: { changed: { in: 'query', type: 'string', enum: ['old', 'new'] } } }],
+  ['a first page\'s only', { params: { changed: { in: 'query', type: 'string', firstPage: true } } }],
+  ['a dotted body name', { method: 'POST', kind: 'read', paging: 'posted', since: { param: 'a.b' }, params: { 'a.b': { in: 'body', type: 'string' } } }],
+  ['an offset list', { paging: 'offset' }],
+  ['a page-number list', { paging: 'page' }],
+  ['a next-link list', { paging: 'linked' }],
+  ['a link-header list', { paging: 'header' }],
+  ['a required parameter', { params: { changed: { in: 'query', type: 'string', required: true } } }],
+  ['no list', { paging: undefined }],
+])('a `since` on %s is refused when the client is made', (_, part) => {
+  const op = { path: '/x', paging: 'cursor', records: 'items', params: { changed: { in: 'query', type: 'string' } }, result: { items: [{ id: 'string' }] },
+    since: { param: 'changed' }, ...part } as Operation;
+  const paging = { ...changing.paging, offset: { kind: 'offset', send: { query: 'offset' }, list: 'items' }, page: { kind: 'page', send: { query: 'page' }, list: 'items' },
+    linked: { kind: 'nextUrl', next: 'next' }, header: { kind: 'linkHeader' } } as const;
+  expect(() => client(defineProvider({ ...changing, paging, operations: { 'x.list': op } }), { token: 'k' })).toThrow(new TypeError('since_unplaced: x.list'));
 });

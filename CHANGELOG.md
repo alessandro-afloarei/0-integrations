@@ -27,6 +27,20 @@ Nothing here is released yet.
   records and its `next` in one write that advances a revision kept beside the stored value and succeeds only while that
   revision is the one the run read, so a run that lost a race stops. `Checkpoint` is the stored value's type. See
   [sync](docs/modules/sync.md).
+- New: `since` on an operation: `{ param }`, the optional `string` `query` or `body` parameter its provider reads as
+  "modified after" (or since, or at or after) an ISO 8601 UTC instant. A walk of it that reaches the end can hand back
+  a `next` that is not null, `{ page: null, since, call }`, which starts the next pass with that parameter set to a
+  bound taken from the pass's first answer: a second before the earlier of the provider's `Date` less the time the
+  request took and the app's clock as it was sent, floored to the second. With no `Date` that is an HTTP date the
+  bound does not move: the next pass sends this one's, or reads the whole list. The bound is carried across a resume
+  (`started`) and sent on
+  every page of the next pass. Nothing is read from the records. `sync` needs no new argument, and `from: null` starts
+  a full pass. An app's own value of the parameter is sent on a full pass and refused beside a stored bound
+  (`param_invalid`). The table test and `client()` accept `since` only on a `cursor` or `last` list, never on a
+  required or any other parameter (`since_unplaced`). 7shifts `timePunches.list` declares it. See
+  [client](docs/modules/client.md#a-list-that-reads-only-what-changed).
+- Changed: each page `walk` yields carries `done`, true on a pass's last page, and `sync` reads it: it answers
+  `{ next, done: true }` with the last page's `next` (null, or on a `since` list the next pass's start).
 - New: `walk(id, args, { from })` on a client reads a paged operation page by page: `{ records, skipped, next }`, where
   `next` is plain JSON to store and hand back as `from`, with the same operation and arguments, to read on after that
   page in another run. It carries what a list that stops at a count has read, so a resumed walk stops there too, and a

@@ -4,7 +4,7 @@ import { appKeyOf, callBase, callRequest, createClient, defaultFetch, type CallO
 import { classify, emptyAnswers, responseJson } from './http-response.js';
 import { pages, walk, type Checkpoint } from './paging.js';
 import { parseAnswer, parseEntries } from './parse.js';
-import { argumentShape, bytesPlaced, clashing, fill, firstPagePlaced, headPlaced, isLiteral, isRead, jsonPlaced, linkPlaced, listOf, multipartPlaced, optionalRecords, pagedParam, pagedRecords, pagingPlaced, placed, placeholders, readPath, readValues, shapeAt } from './rules.js';
+import { argumentShape, bytesPlaced, clashing, fill, firstPagePlaced, headPlaced, isLiteral, isRead, jsonPlaced, linkPlaced, listOf, multipartPlaced, optionalRecords, pagedParam, pagedRecords, pagingPlaced, placed, placeholders, readPath, readValues, shapeAt, sinceRefused } from './rules.js';
 
 export type { ProviderResponse, RequestOptions };
 export { guardedFetch } from './guard.js';
@@ -21,8 +21,8 @@ type Args<O> = O extends { params: infer Ps }
 type Paged = { onSkipped?: (ids: (string | null)[]) => void };
 /** `walk`'s own option: a page's `next`, as it was yielded, to read on after that page. */
 type Resume = { from?: Checkpoint | null };
-/** A page as `walk` yields it: its records, the ids of those skipped, and the value that resumes after it. */
-type Walked<R> = { records: R[]; skipped: (string | null)[]; next: Checkpoint | null };
+/** A page as `walk` yields it: its records, the ids skipped, the value that resumes after it, and whether it ends a pass. */
+type Walked<R> = { records: R[]; skipped: (string | null)[]; next: Checkpoint | null; done: boolean };
 /** A call's arguments and options (with `Own`, a paged operation's own), the arguments left out when none is required. */
 type CallArgs<O, Own = O extends { paging: string } ? Paged : unknown> = Record<string, never> extends Args<O>
   ? [args?: Args<O>, options?: Pick<RequestOptions, 'signal'> & Own] : [args: Args<O>, options?: Pick<RequestOptions, 'signal'> & Own];
@@ -201,6 +201,7 @@ export function client<const E extends Entry>(entry: E, options: ClientOptions &
     if ('path' in op && placeholders(op.path).includes('appKey')) refuse(`app_key_unplaced: ${entry.id}`); // a path value is the caller's, never the app's key
     // A download hands its 2xx over unread, so it has no empty 204 to read.
     if (op.noContent !== undefined && (!isRead(op) || op.result === undefined || op.result === 'bytes')) refuse(`no_content_unplaced: ${id}`);
+    if (sinceRefused(op, op.paging === undefined ? undefined : entry.paging?.[op.paging])) refuse(`since_unplaced: ${id}`);
   }
   const { clientId } = options;
   // The app's key and the token option are each read once, where a call first needs them, after every check: a refusal
@@ -261,8 +262,8 @@ export function client<const E extends Entry>(entry: E, options: ClientOptions &
     // Each page's records, a bad one skipped; with none, each page's whole answer; and the value that resumes after it.
     const walked = async function* (args: Given = {}, { signal, from }: { signal?: AbortSignal | undefined } & Resume = {}) {
       const [path, request] = operationRequest(id, op, args, undefined, signed);
-      for await (const { items, next } of pages(on, shape, path, { ...request, ...(signal ? { signal } : {}) }, op.noContent && entry, firstNames, from, [entry.id, id, op])) {
-        const page: Walked<unknown> = { records: [], skipped: [], next };
+      for await (const { items, next, done } of pages(on, shape, path, { ...request, ...(signal ? { signal } : {}) }, op.noContent && entry, firstNames, from, [entry.id, id, op])) {
+        const page: Walked<unknown> = { records: [], skipped: [], next, done };
         for (const answer of items) {
           if (item === undefined) { page.records.push(result === undefined ? answer : parseAnswer(schemaOf(result, xml), answer)); continue; }
           const read = records === undefined ? answer : readPath(answer, records);

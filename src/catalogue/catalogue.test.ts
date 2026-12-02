@@ -12,7 +12,7 @@ import { callBase, credentialOf, filledBase } from '../http.js';
 import { refreshGrant, revokeGrant } from '../oauth.js';
 import { retryPolicy } from '../http-response.js';
 import { BAD_KEY, catalogueEntries, catalogueRecordings, GOOD_KEY, recordedSignIn, replayProblem, signIn } from '../kit.test-support.js';
-import { appKeyPlaced, argumentShape, bytesPlaced, linkPlaced, callbackDerived, multipartPlaced, callbackNames, callbackRefused, clashing, declaredUrls, ENGINE_PARAMS, EXCHANGE_PARAMS, exchangeName, headPlaced, hostPart, hostSplit, isLiteral, isRead, jsonPlaced, firstPagePlaced, optionalIn, optionalRecords, keepsPath, namedHosts, oauthUrls, pagedParam, pagedRecords, pagingPlaced, placed, placeholders, shapeAt } from '../rules.js';
+import { appKeyPlaced, argumentShape, bytesPlaced, linkPlaced, callbackDerived, multipartPlaced, callbackNames, callbackRefused, clashing, declaredUrls, ENGINE_PARAMS, EXCHANGE_PARAMS, exchangeName, headPlaced, hostPart, hostSplit, isLiteral, isRead, jsonPlaced, firstPagePlaced, optionalIn, optionalRecords, keepsPath, namedHosts, oauthUrls, pagedParam, pagedRecords, pagingPlaced, placed, placeholders, shapeAt, sinceRefused } from '../rules.js';
 import { fakeDelivery, fakeFetch, fakeProvider, kitValues } from '../testing.js';
 import { tierOf } from '../tier.js';
 import { challengeAnswer, verifyWebhook } from '../webhooks.js';
@@ -85,7 +85,8 @@ const operationParts = { docs: https.optional(), kind: z.enum(['read', 'write', 
     .optional(),
   result: shape.optional(), records: z.string().optional(), paging: z.string().optional(), notFound: z.literal('null').optional(), noContent: z.literal('null').optional(),
   anyOf: z.array(z.array(z.string())).optional(), json: z.literal(true).optional(), base: z.string().optional(), multipart: z.literal(true).optional(),
-  link: z.union([z.string(), z.literal(true)]).optional() };
+  link: z.union([z.string(), z.literal(true)]).optional(),
+  since: z.strictObject({ param: z.string() }).optional() };
 const toleranceSeconds = z.number().int().positive().optional();
 /** A refinement, not an enum, so a union of the two timestamp forms names this message rather than its own. */
 const STAMP_UNIT = "a webhook timestamp's `unit` is 'epochMs' or 'iso8601', or on a header 'httpDate', or left out (epoch seconds)";
@@ -134,6 +135,7 @@ const pathPrefix = z.string().regex(/^\/(?:.*\/)?$/u, '`pathPrefix` is a whole d
 /** Whether an operation declares a `firstPage` parameter. */
 const firstPaged = (op: { params?: Readonly<Record<string, { firstPage?: true }>> }) => Object.values(op.params ?? {}).some(param => param.firstPage);
 const PAGING_PLACED = 'a GraphQL operation paged only on a shape whose `send` is `variables`, and a path operation never on one';
+const SINCE_PLACED = "an `operations[].since` only on a `cursor` or `last` list, whose next page the walk asks for with the value it sends itself (on a page number, an offset or a provider's link, which may page by number underneath, a record changed during a pass moves, and those behind it shift past the reader), its `param` one of the operation's own optional `string` `query` or `body` parameters, with no `enum` or `firstPage` (a `body` one with no `.` in its name): the walk sends the bound there on every page and leaves it out of a full pass";
 const FIRST_PAGE_PAGED = 'a `firstPage` parameter only on a paged operation: an unpaged call has no later page to leave it out of';
 const FIRST_PAGE_PLACE = 'a `firstPage` parameter in `query` or `body` only, never named in its path\'s own query: a later page leaves it out of those';
 const FIRST_PAGE_SEND = 'no `firstPage` parameter on a `linkHeader` or `nextUrl` walk: the next link carries the query itself';
@@ -922,6 +924,7 @@ const runnable = {
       return !(shape?.kind === 'page' || shape?.kind === 'offset' || shape?.kind === 'last') || (shape.kind !== 'last' && shape.total !== undefined)
         || optionalRecords(op) === undefined; }),
   // A GraphQL request has room only in its variables, and a path request has none there.
+  [SINCE_PLACED]: (entry: Entry) => operations(entry).every(op => !sinceRefused(op, op.paging === undefined ? undefined : entry.paging?.[op.paging])),
   [PAGING_PLACED]: (entry: Entry) => operations(entry).every(op => {
     const shape = op.paging === undefined ? undefined : entry.paging?.[op.paging];
     return shape === undefined || pagingPlaced(op, shape);
@@ -1648,6 +1651,23 @@ test.each<[Rule, Entry]>([
   ...([{ kind: 'linkHeader' }, { kind: 'nextUrl', next: 'next' }] as const).map((shape): [Rule, Entry] => [FIRST_PAGE_SEND, defineProvider({ ...key,
     auth: [{ kind: 'key' }], fields: [secret], paging: { list: shape },
     operations: { 'items.list': { docs: 'https://k.test/docs/items', path: '/items', paging: 'list', params: { q: { in: 'query', type: 'string', firstPage: true } } } } })]),
+  // A bound with no place on every page: a parameter the operation lacks, one in its path, a header, another type, an
+  // `enum`, a first page's only, a dotted body name; one a full pass cannot leave out; a list a change shifts, by page
+  // number, by offset or behind a link; no list at all.
+  ...([['cursor', 'changed_since'], ['cursor', 'id'], ['cursor', 'token'], ['cursor', 'version'], ['cursor', 'order'], ['cursor', 'first'],
+    ['posted', 'a.b'], ['cursor', 'needed'], ['offset', 'updated_since'], ['page', 'updated_since'], ['next', 'updated_since'], ['link', 'updated_since']] as const)
+    .map(([paging, param]): [Rule, Entry] => [SINCE_PLACED, defineProvider({ ...key, auth: [{ kind: 'key' }], fields: [secret],
+      paging: { cursor: { kind: 'cursor', next: 'next', send: { query: 'after' } }, posted: { kind: 'cursor', next: 'next', send: { body: 'after' } },
+        offset: { kind: 'offset', send: { query: 'offset' }, list: 'items' }, page: { kind: 'page', send: { query: 'page' }, list: 'items' },
+        next: { kind: 'nextUrl', next: 'next' }, link: { kind: 'linkHeader' } },
+      operations: { 'items.list': { docs: 'https://k.test/docs/items', method: paging === 'posted' ? 'POST' : 'GET', kind: 'read', path: '/items/{id}', paging, records: 'items',
+        since: { param }, params: { id: { in: 'path', type: 'string', required: true }, token: { in: 'header', type: 'string' }, version: { in: 'query', type: 'integer' },
+          order: { in: 'query', type: 'string', enum: ['asc', 'desc'] }, first: { in: 'query', type: 'string', firstPage: true },
+          needed: { in: 'query', type: 'string', required: true },
+          updated_since: { in: 'query', type: 'string' }, ...paging === 'posted' && { 'a.b': { in: 'body', type: 'string' } } },
+        result: { items: [{ id: 'string' }] } } } })]),
+  [SINCE_PLACED, defineProvider({ ...key, auth: [{ kind: 'key' }], fields: [secret], operations: { 'items.list': { docs: 'https://k.test/docs/items', path: '/items',
+    records: 'items', since: { param: 'updated_since' }, params: { updated_since: { in: 'query', type: 'string' } }, result: { items: [{ id: 'string' }] } } } })],
   ...([[{ kind: 'cursor', next: 'next', send: { query: 'after' } }, { graphql: 'query T($after: String) { t(after: $after) { id } }' }],
     [{ kind: 'nextUrl', next: 'next' }, { graphql: 'query T { t { id } }' }],
     [{ kind: 'cursor', next: 'next', send: { variables: 'after' } }, { method: 'POST', path: '/items' }]] as const)
@@ -2583,6 +2603,15 @@ test.each<[string, Entry]>([
     auth: [{ kind: 'token', request: { url: 'https://k.test/login', json: true, body: { username: '{user}', password: '{apiKey}', devKey: '{appKey}' }, token: 'sessionId' },
       send: { header: 'sessionid' } }], http: { ...key.http, headers: { devkey: '{appKey}' } } })],
   ['an OAuth 2 entry whose calls carry the app\'s own key', defineProvider({ ...oauth2, scopes: { default: [] }, http: { ...key.http, headers: { 'x-app-key': '{appKey}' } } })],
+  ...([['a `since` bound in a cursor list\'s query', 'GET', 'query'], ['a `since` bound in a POSTed cursor list\'s body', 'POST', 'body']] as const)
+    .map(([label, method, place]): [string, Entry] => [label, defineProvider({ ...key, auth: [{ kind: 'key' }], fields: [secret],
+      paging: { cursor: { kind: 'cursor', next: 'next', send: place === 'query' ? { query: 'after' } : { body: 'after' } } },
+      operations: { 'items.list': { docs: 'https://k.test/docs/items', method, kind: 'read', path: '/items', paging: 'cursor', records: 'items',
+        since: { param: 'changed' }, params: { changed: { in: place, type: 'string' } }, result: { items: [{ id: 'string' }], 'next?': 'string' } } } })]),
+  ['a `since` bound beside a last record\'s value', defineProvider({ ...key, auth: [{ kind: 'key' }], fields: [secret],
+    paging: { last: { kind: 'last', next: 'id', send: { query: 'after' }, list: 'items' } },
+    operations: { 'items.list': { docs: 'https://k.test/docs/items', path: '/items', paging: 'last', records: 'items', since: { param: 'changed' },
+      params: { changed: { in: 'query', type: 'string' } }, result: { items: [{ id: 'string' }] } } } })],
 ])('%s breaks no rule', (_, entry) => { expect(broken(entry)).toEqual([]); });
 
 test("a later sign-in's own host may list several patterns, as `http.host` may", () => {

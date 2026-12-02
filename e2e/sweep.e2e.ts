@@ -281,14 +281,17 @@ describe.each(signIns)('$label', ({ entry, kind, first, one, label }) => {
   // Each paged operation read through `sync` in two runs on the app's own keys, as a job reads it: the first's deadline
   // passes while its first page is handled, so it stops with that page's `next`, stored as JSON; the second, on the entry
   // loaded again, reads on from the value stored to the end: every record once, the first page never asked for again.
-  // Once in the sweep, a run of the same key while the first holds it is 'busy' and reads nothing.
+  // Once in the sweep, a run of the same key while the first holds it is 'busy' and reads nothing. An operation that
+  // declares `since` ends with the next pass's bound: a second before this one started, to the whole second (the
+  // fake's `Date` less the first request's time, capped by the app's clock), which a third run sends on each of its
+  // pages in the declared parameter.
   for (const [id, op] of operations.filter(([, op]) => op.paging !== undefined)) {
     test(`syncs ${id} in two runs, the second from the value the first stored, never from the start again`, async () => {
       const again = reloaded.get(entry.id);
       expect(again).not.toBe(entry);
       const lock = lockFrom(app.keys);
       const key = `${connection}:${id}`;
-      const pages: { records: unknown[]; next: unknown }[] = [];
+      const pages: { records: unknown[]; next: Record<string, unknown> | null; done: boolean }[] = [];
       const own = (before: number) => world.seen.slice(before).filter(asked => !credential(asked) && sentFor(op)(asked) && origins.has(new URL(asked.url).origin)).length;
       const run = async (on: Entry, from: unknown, until: number, handled: () => Promise<void> = () => Promise.resolve()) => {
         const api = await app.jobs.open(on, connection, app.owner);
@@ -296,7 +299,7 @@ describe.each(signIns)('$label', ({ entry, kind, first, one, label }) => {
         const before = world.seen.length;
         try {
           const result = await sync({ client: api, operation: id, args: sampleArgs(op), from: from as null, lock, key, until, onPage: async page => {
-            pages.push(JSON.parse(JSON.stringify(page)) as { records: unknown[]; next: unknown });
+            pages.push(JSON.parse(JSON.stringify(page)) as { records: unknown[]; next: Record<string, unknown> | null; done: boolean });
             await handled();
           } });
           return [result, own(before)];
@@ -305,7 +308,10 @@ describe.each(signIns)('$label', ({ entry, kind, first, one, label }) => {
         }
       };
       const until = Date.now() + 60_000;
+      const began = Date.now();
+      let answered: number | undefined;
       const first = await run(one, null, until, async () => {
+        answered ??= Date.now();
         if (!busyChecked) {
           busyChecked = true;
           const other = await app.jobs.open(one, connection, app.owner);
@@ -317,9 +323,23 @@ describe.each(signIns)('$label', ({ entry, kind, first, one, label }) => {
         vi.spyOn(performance, 'now').mockReturnValue(performance.now() + 60_000);
       });
       const rest = await run(signInWith(again ?? entry, kind), pages[0]?.next, Date.now() + 600_000);
-      expect(pages.map(page => page.next === null)).toEqual(pages.map((_page, at) => at === pages.length - 1));
+      const ended = pages.map((_page, at) => at === pages.length - 1);
+      expect([pages.map(page => page.done), pages.map(page => page.next === null)]).toEqual([ended, op.since === undefined ? ended : ended.map(() => false)]);
       expect(pages.flatMap(page => page.records)).toEqual(answerLike(op));
-      expect([first, rest, pages.length]).toEqual([[{ next: pages[0]?.next, done: false }, 1], [{ next: null, done: true }, (called.get(id) ?? Number.NaN) - 1], called.get(id)]);
+      const last = pages.at(-1)?.next ?? null;
+      expect([first, rest, pages.length]).toEqual([[{ next: pages[0]?.next, done: false }, 1], [{ next: last, done: true }, (called.get(id) ?? Number.NaN) - 1], called.get(id)]);
+      if (op.since === undefined) return;
+      const { param } = op.since;
+      const since = String(last?.since);
+      // The fake's whole-second `Date` less the first request's time, at most the time to its first page, a second early.
+      const earliest = Math.floor((began - ((answered ?? began) - began)) / 1000) * 1000 - 2000;
+      expect([last, Date.parse(since) >= earliest && Date.parse(since) <= Date.now() - 1000])
+        .toEqual([{ page: null, call: expect.any(String) as string, since: expect.stringMatching(/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$/u) as string }, true]);
+      const before = world.seen.length;
+      const next = await run(one, last, Date.now() + 600_000);
+      const sent = world.seen.slice(before).filter(call => !credential(call) && sentFor(op)(call) && origins.has(new URL(call.url).origin))
+        .map(call => (op.params?.[param]?.in === 'query' ? new URL(call.url).searchParams.get(param) : (JSON.parse(call.body) as Record<string, unknown>)[param]));
+      expect([next, sent]).toEqual([[{ next: expect.objectContaining({ page: null }) as unknown, done: true }, called.get(id)], sent.map(() => since)]);
     });
   }
 

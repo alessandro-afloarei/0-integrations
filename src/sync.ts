@@ -13,9 +13,10 @@ type MethodAt<T, K> = K extends `${infer H}.${infer R}` ? H extends keyof T ? Me
 /** The method `sync` reads: on a client of an entry typed `Entry`, whose ids are any string, one with optional arguments
  * that yields unknown records. */
 type Method<C extends Walking, K> = string extends Parameters<C['walk']>[0] ? (args?: Readonly<Record<string, unknown>>) => AsyncGenerator : MethodAt<C, K>;
-/** A page of the operation: its records, typed as its own method yields them, the ids skipped and the value to store
- * after it. */
-type Page<M> = { records: (M extends (...call: never) => AsyncGenerator<infer R, unknown> ? R : unknown)[]; skipped: (string | null)[]; next: Checkpoint | null };
+/** A page of the operation: its records, typed as its own method yields them, the ids skipped, the value to store
+ * after it and whether it ends the pass. */
+type Page<M> = { records: (M extends (...call: never) => AsyncGenerator<infer R, unknown> ? R : unknown)[]; skipped: (string | null)[]; next: Checkpoint | null;
+  done: boolean };
 /** The operation, its arguments (required when its method requires them) and `onPage`, each id with its own. */
 type Operation<C extends Walking, K> = K extends unknown ? { operation: K; onPage: (page: Page<Method<C, K>>) => Promise<unknown> }
   & (Method<C, K> extends (...call: infer A extends unknown[]) => unknown ? [] extends A ? { args?: A[0] } : { args: A[0] } : never) : never;
@@ -23,7 +24,8 @@ type Read = { client: { walk: (id: string, args: unknown, options: { from: Check
   operation: string; args?: unknown; from: Checkpoint | null; lock: WithLock; key: string; until: number; onPage: (page: Page<unknown>) => Promise<unknown> };
 
 /** Reads a paged operation from `from` under a lease on `key`, handing each page to `onPage` and asking for the next one
- * only once it returned; no page starts after `until` (epoch milliseconds). `'busy'` while another run holds `key`. */
+ * only once it returned; no page starts after `until` (epoch milliseconds). `done` once a pass has ended, with the
+ * value its last page gave (null, or on a `since` list the next pass's start). `'busy'` while another run holds `key`. */
 export async function sync<C extends Walking, K extends Parameters<C['walk']>[0] & string>(input: {
   client: C; from: Checkpoint | null; lock: WithLock; key: string; until: number;
 } & Operation<C, K>): Promise<{ next: Checkpoint | null; done: boolean } | 'busy'> {
@@ -37,8 +39,9 @@ export async function sync<C extends Walking, K extends Parameters<C['walk']>[0]
     for await (const page of client.walk(operation, args, { from })) {
       await onPage(page);
       next = page.next;
-      if (next !== null && past()) return { next, done: false };
+      if (page.done) break;
+      if (past()) return { next, done: false };
     }
-    return { next: null, done: true };
+    return { next, done: true };
   });
 }

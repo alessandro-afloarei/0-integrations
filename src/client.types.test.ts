@@ -103,7 +103,9 @@ function typed() {
   type Page = Yielded<ReturnType<typeof api.walk<'issues.list'>>>;
   expectTypeOf<Page['records'][number]>().branded.toEqualTypeOf<Issue>();
   expectTypeOf<Page['skipped']>().toEqualTypeOf<(string | null)[]>();
-  expectTypeOf<Page['next']>().toEqualTypeOf<{ page: string | null; read?: number; seen?: string; first?: string; call?: string } | null>();
+  expectTypeOf<Page['next']>().toEqualTypeOf<{ page: string | null; read?: number; seen?: string; first?: string; call?: string; since?: string;
+    started?: string } | null>();
+  expectTypeOf<Page['done']>().toEqualTypeOf<boolean>();
   expectTypeOf<Yielded<ReturnType<typeof api.walk<'builds.list'>>>['records'][number]>().branded.toEqualTypeOf<{ id: string; number?: number }>();
   expectTypeOf<Parameters<typeof api.walk>[0]>().toEqualTypeOf<'issues.list' | 'events.list' | 'pages.all' | 'members.list' | 'items.list'
     | 'nested.list' | 'padded.list' | 'builds.list'>();
@@ -169,6 +171,7 @@ function typed() {
   void sync({ ...run, operation: 'issues.list', args: { teamId: 'T1' }, onPage: async page => {
     expectTypeOf(page.records[0]).branded.toEqualTypeOf<Issue | undefined>();
     expectTypeOf(page.next).toEqualTypeOf<Page['next']>();
+    expectTypeOf(page.done).toEqualTypeOf<boolean>();
     await Promise.resolve();
   } });
   void sync({ ...run, operation: 'builds.list', onPage: async ({ records: [build] }) => {

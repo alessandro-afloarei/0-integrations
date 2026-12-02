@@ -1008,6 +1008,53 @@ records and the client's `walk` hands them out whole. A walk started from such a
 same call writes (`from_invalid` otherwise, before anything is sent), treats its first page as a later one, and
 refuses a next value equal to the one it started from, or a page equal to a stored one, before that page is handed out.
 
+#### `since`: a list bounded by modification time
+
+An operation may declare how its provider reads only what changed, as one line of data: `since: { param }`. With it, a
+walk that reaches the end of the list can hand back a value that is not null: it starts the next pass at the first
+page with `param` set to a bound taken as this pass started, so a run after the end reads only what changed since. A
+list with no `since` ends with null, as before. Nothing is read from the records.
+
+- Declare it only on a `cursor` or `last` list, one the engine pages with the provider's cursor or the last record's
+  value, which it sends itself. Never on a `page`, `offset`, `nextUrl` or `linkHeader` list: by page number or offset,
+  a record changed during a pass moves, and those behind it shift past the reader, whatever order the list is in; a
+  provider's link may page by number underneath, and the engine cannot see it. This assumes the continuation (the
+  provider's cursor, or the last record's value) keeps a unique position while records change; where it does not, an
+  incremental pass can miss a change, one more reason for the periodic full pass. A last record's value that is itself
+  the modification time, or that changes when a record changes, is no such position: never declare `since` there.
+  The bound also assumes the provider's `Date` header is the clock it stamps changes with.
+- Declare it only where the provider's page states, in a sentence (a heading or the parameter's name alone is no
+  statement), that `param` limits the list to records modified or updated after, since, or at or after a time
+  (modification, not creation), and its format: an ISO 8601 UTC instant, stated or shown with a `Z`, on the
+  operation's page or on the reference's own page for that type (the engine sends `2026-01-15T03:00:00Z`). The filter
+  may be strictly "after": the bound is a second early (below). Never where the time comes from another system than
+  the provider's own record of the change (when an event changed in an external calendar, the date a document's author
+  set), where the parameter cannot be sent together with the list's paging, where another parameter decides the zone
+  its dates are read in (keep that one undeclared, or leave `since` out), or where the parameter is required.
+- `param` names one of the operation's own optional `string` `query` or `body` parameters, with no `enum` and no
+  `firstPage` (a `body` one with no `.` in its name), so the walk can send the bound on every page and leave it out of
+  a full pass. The table test refuses any other, and `client()` refuses an app's own with `since_unplaced: <id>`.
+- The next pass's bound is taken from this pass's first answer. With a `Date` header, it is the earlier of that `Date`
+  less the time the request took on the app's monotonic clock (the header is stamped after the provider read, so the
+  difference is at or before its clock at the send) and the app's clock read just before the request, which only caps
+  it; floored to the whole second and set one second earlier, so a filter that is strictly "after", or keeps times to
+  the second, still returns a record changed in the second the pass started. With no `Date`, or one that is no HTTP
+  date, the provider's clock is unknown: the next pass sends the bound this one sent, and a full pass is followed by
+  another.
+- The stored value carries `started`, the next pass's bound, on every page of a pass that has one, and `since`, the
+  bound the pass sends, where it has one; a pass resumed in another process keeps both. A pass's last page gives
+  `{ page: null, since, call }` with the next pass's bound, even when the pass read nothing, or null when there is
+  none. The first pass ever (`from: null`) sends no bound: it reads the whole list. Each is an instant in the form the
+  engine writes, and any other stored value is `from_invalid` before anything is sent. Neither is a secret, and the
+  value still holds no credential. The call's digest is taken before the bound is set, and binds the operation's
+  declaration: a value stored before a `since` was added or edited is `from_invalid`.
+- The bound goes in `param`'s place on every page of the pass. An app's own value of `param` is sent on a pass with no
+  stored bound, and refused (`param_invalid: <param>`) beside one.
+- Records changed between the bound and the pass's start are read again: delivery is at least once. What an
+  incremental pass cannot see: a change the provider records with a time before the bound (its own clocks disagreeing,
+  or a back-dated write), a record that shows in the list only after a later pass's bound was taken, and a deletion. A
+  full pass from `from: null`, run now and then, reads them: a full read is what lets an app notice a record is gone.
+
 ### `webhook`
 
 ```ts

@@ -12,10 +12,11 @@ type Recorded = readonly { file: string; synthetic: boolean }[];
 const SIGN_IN: Record<Auth['kind'], string> = { key: 'key', oauth2: 'OAuth 2', token: 'token' };
 const listed = (items: readonly string[]) => (items.length > 0 ? items.join(', ') : '—');
 
-/** One table row: the entry's link, categories, every sign-in, operation ids in declared order, webhook and tier. */
+/** One table row: the entry's link, categories, every sign-in, operation ids in declared order (one that reads only
+ * what changed marked `(since)`), webhook and tier. */
 function row(entry: Entry, recordings: Recorded): string {
   return `| ${entry.docs === undefined ? entry.name : `[${entry.name}](${entry.docs})`} | ${listed(entry.categories ?? [])} | ${
-    listed(entry.auth.map(auth => SIGN_IN[auth.kind]))} | ${listed(Object.keys(entry.operations ?? {}))} | ${
+    listed(entry.auth.map(auth => SIGN_IN[auth.kind]))} | ${listed(Object.entries(entry.operations ?? {}).map(([id, op]) => (op.since ? `${id} (since)` : id)))} | ${
     entry.webhook?.kind ?? '—'} | ${tierOf(entry.id, recordings)} |`;
 }
 
@@ -30,7 +31,7 @@ function providersPage(entries: readonly Entry[], recordings: Recorded): string 
   return ['# Providers', '',
     `Generated from \`src/catalogue/\` by \`pnpm providers\`: do not edit. ${String(sorted.length)} providers: ${
       String(sorted.length - recorded)} declared, ${String(recorded)} recorded;`,
-    `${String(operations)} typed operations; webhooks: ${webhooks}. What waits is in the [waiting list](waiting-list.md).`, '',
+    `${String(operations)} typed operations, \`(since)\` on one that [reads only what changed](modules/client.md#a-list-that-reads-only-what-changed); webhooks: ${webhooks}. What waits is in the [waiting list](waiting-list.md).`, '',
     '| Provider | Categories | Sign-in | Operations | Webhook | Tier |', '|---|---|---|---|---|---|',
     ...sorted.map(entry => row(entry, recordings)), ''].join('\n');
 }
@@ -54,13 +55,18 @@ test('a key entry and an OAuth entry with a webhook render to these rows, sorted
     .toBe(`# Providers
 
 Generated from \`src/catalogue/\` by \`pnpm providers\`: do not edit. 2 providers: 1 declared, 1 recorded;
-3 typed operations; webhooks: hmac 1. What waits is in the [waiting list](waiting-list.md).
+3 typed operations, \`(since)\` on one that [reads only what changed](modules/client.md#a-list-that-reads-only-what-changed); webhooks: hmac 1. What waits is in the [waiting list](waiting-list.md).
 
 | Provider | Categories | Sign-in | Operations | Webhook | Tier |
 |---|---|---|---|---|---|
 | [Acme](https://acme.test/docs) | tasks, docs | key | tasks.list, tasks.get | — | declared |
 | [Zeta](https://zeta.test/docs) | chat | OAuth 2 | channels.list | hmac | recorded |
 `);
+});
+
+test('an operation that reads only what changed is marked', () => {
+  const since = { param: 'changed' } as const;
+  expect(row({ ...acme, operations: { ...acme.operations, 'tasks.list': { ...acme.operations['tasks.list'], since } } }, [])).toContain('| tasks.list (since), tasks.get |');
 });
 
 test('an entry that declares a key and OAuth 2 shows both sign-ins', () => {

@@ -3,7 +3,7 @@ import { defineProvider } from './catalogue.js';
 import { client } from './client.js';
 import { lockFrom, type Keys } from './credentials.js';
 import { sync } from './sync.js';
-import { fakeFetch, memoryKeys } from './testing.js';
+import { fakeFetch, fakeProvider, memoryKeys } from './testing.js';
 
 const BASE = 'https://api.tasks.test/v1';
 const tasks = defineProvider({
@@ -90,6 +90,52 @@ test('a deadline that falls between pages stops before the next: the value is th
   const ended = await sync({ ...runOf(again.api, keys, saved), from: stopped === 'busy' ? null : stopped.next, until: T0 + 20 * MINUTE });
   expect(ended).toEqual({ next: null, done: true });
   expect([again.asked, saved]).toEqual([['c2', 'c3'], kept(pages)]);
+});
+
+/** `tasks` with its list bounded by the provider's record of each change, in `since`. */
+const changed = defineProvider({ ...tasks, operations: { 'issues.list': { ...tasks.operations['issues.list'],
+  params: { ...tasks.operations['issues.list'].params, since: { in: 'query', type: 'string' } }, since: { param: 'since' } } } });
+
+test('on a `since` list the end is done with the next pass\'s start, even past the deadline; a stop mid-pass keeps the pass\'s bound and start', async () => {
+  const asked: (string | null)[] = [];
+  let slow = 'c2'; // the page that takes 11 minutes
+  const fake = fakeFetch([{ url: /https:/, respond: request => {
+    const { searchParams } = new URL(request.url);
+    asked.push(searchParams.get('since'));
+    if ((searchParams.get('cursor') ?? '') === slow) vi.advanceTimersByTime(11 * MINUTE);
+    return Response.json({ '': { items: [{ id: 'a1' }], next: 'c2' }, c2: { items: [{ id: 'b1' }] } }[searchParams.get('cursor') ?? ''],
+      { headers: { date: new Date(Date.now()).toUTCString() } });
+  } }]);
+  const api = client(changed, { token: 'k', fetch: fake.fetch });
+  const run = { client: api, operation: 'issues.list' as const, args: { teamId: 'T' }, lock: lockFrom(memoryKeys()), key: 'c1:issues', onPage: () => Promise.resolve() };
+  // The deadline passes while the last page is read: the pass has still ended, and the next starts at this one's start.
+  const ended = await sync({ ...run, from: null, until: T0 + 10 * MINUTE });
+  const call = expect.stringMatching(/^[\da-f]{16}$/u) as string;
+  expect(ended).toEqual({ next: { page: null, call, since: '2025-12-31T23:59:59Z' }, done: true });
+  // The deadline passes on the next pass's first page: not done, its value carries its bound and its own start.
+  slow = '';
+  const stopped = await sync({ ...run, from: ended === 'busy' ? null : ended.next, until: Date.now() + 10 * MINUTE });
+  expect(stopped).toEqual({ next: { page: 'c2', call, since: '2025-12-31T23:59:59Z', started: '2026-01-01T00:10:59Z' }, done: false });
+  expect(asked).toEqual([null, null, '2025-12-31T23:59:59Z']);
+});
+
+test('the derived fake reads a `since` list through `sync` to its end, and a second pass sends the first one\'s bound on every page', async () => {
+  const fake = fakeFetch(fakeProvider(changed, { key: 'k' }));
+  // The provider's clock, which the derived fake leaves out, on each answer.
+  const dated: typeof fetch = async (input, init) => {
+    const answer = await fake.fetch(input, init);
+    answer.headers.set('date', new Date(Date.now()).toUTCString());
+    return answer;
+  };
+  const api = client(changed, { token: 'k', fetch: dated });
+  const run = { client: api, operation: 'issues.list' as const, args: { teamId: 'T' }, lock: lockFrom(memoryKeys()), key: 'c1:issues', onPage: () => Promise.resolve() };
+  vi.setSystemTime(T0 + 1234);
+  const first = await sync({ ...run, from: null, until: T0 + 10 * MINUTE });
+  expect(first).toEqual({ next: { page: null, call: expect.stringMatching(/^[\da-f]{16}$/u) as string, since: '2026-01-01T00:00:00Z' }, done: true });
+  const before = fake.calls.length;
+  const second = await sync({ ...run, from: first === 'busy' ? null : first.next, until: T0 + 10 * MINUTE });
+  const sent = fake.calls.slice(before).map(asked => new URL(asked.url).searchParams.get('since'));
+  expect([second, sent]).toEqual([first, ['2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z']]);
 });
 
 test('a deadline is read on a clock that never goes back: a wall clock set back mid-run does not stretch the run', async () => {
