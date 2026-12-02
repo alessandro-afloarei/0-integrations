@@ -57,7 +57,7 @@ not installed here, so the Next.js line is checked only as TypeScript. A plain N
 
 | Field | Type | Required | What it is for | Refused |
 |---|---|---|---|---|
-| `entries` | `readonly Entry[]` | yes | The providers offered. Each is used by its first sign-in; to offer an entry's key instead, pass `signInWith(entry, 'key')`. | `entry_duplicate: <id>` |
+| `entries` | `readonly Entry[]` | yes | The providers offered. Each is used by its first sign-in; to offer an entry's key instead, pass `signInWith(entry, 'key')`. | `entry_duplicate: <id>`; `app_field_unplaced: <id>` for a field marked `app` that is secret or optional or that a key or token sign-in reads |
 | `baseUrl` | `string` | yes | Where the handler is mounted, origin and path. Redirect URIs, the webhook URL a signature covers and the Origin check are built from it. | `base_url_invalid`, unless it is https (or http on `127.0.0.1`, `localhost` or `[::1]`) and exactly its own origin and path: no query, fragment, trailing `/`, credentials or default port |
 | `store` | `ConnectionStore` | yes | The connections and the vault's tenant keys ([your own store](#your-own-store)). | |
 | `keys` | `Keys` | yes | Keys that expire, each taken once: the connects in flight, the delivery ids seen and the refresh lock ([credentials](credentials.md)). | |
@@ -65,7 +65,7 @@ not installed here, so the Next.js line is checked only as TypeScript. A plain N
 | `user` | `(request: Request) => Promise<Owner \| null>` | yes | The app's own session: `{ tenantId, ownerId }`, or null when nobody is signed in. Only those two fields are read, each once, so a session object with more passes as it is. Asked on every request that needs a person, never cached. | |
 | `returnTo` | `string` | yes | The app's page a connect lands on, a path on `baseUrl`'s origin. Its own query is kept, except the four names a landing owns: `connected`, `error`, `provider` and `field`, each set or removed by every landing. | `return_to_invalid`, unless it starts with `/` and stays on that origin (`//evil.test` and `/\evil.test` are refused) |
 | `onRevokeFailed` | `(error: unknown) => void` | yes | Hears a revoke that failed: the cleanup of a connect that failed after the grant, and `disconnect`'s. | |
-| `oauth` | by entry id: `{ client: OAuthClient; values?: Record<string, string> }` | for each OAuth 2 entry | The app's OAuth client, and the plain values the app pins (the host or region it was registered for): a person cannot send these ([values a person gives](#values-a-person-gives)). | `oauth_client_missing: <id>`; `oauth_value_missing: <id> <field>` for a field with no default that is required and pinned empty or to spaces alone, or a host typed whole (Mattermost's, Pydio Cells') left unset |
+| `oauth` | by entry id: `{ client: OAuthClient; values?: Record<string, string> }` | for each OAuth 2 entry | The app's OAuth client, and the plain values the app pins (the host or region it was registered for): a person cannot send these ([values a person gives](#values-a-person-gives)). | `oauth_client_missing: <id>`; `oauth_value_missing: <id> <field>` for a field with no default that is required and pinned empty or to spaces alone, or a host typed whole (Mattermost's, Pydio Cells') or a field only the app sets (`app`) left unset |
 | `appKeys` | by entry id: `string` | where an entry names `{appKey}` | The app's own key a provider issued it, sent on every step; never read from a request. | |
 | `webhooks` | `{ secrets: Record<string, string>; onDelivery: (delivery: Delivery) => Promise<void> }` | no | Each entry's webhook secret, and the app's handler of a verified delivery. An entry with no secret here has no webhook route. | |
 | `fetch` | `typeof fetch` | no | Tests only. Without one, the engine's own: the address guard for a host the person types. | |
@@ -182,9 +182,9 @@ gives it at the start, as a field of the form that posts there:
 </form>
 ```
 
-The fields a person may send are the ones `GET P/providers` lists for the entry: its plain fields (never a secret one)
-that the app's `oauth` values do not set, even to an empty value or to spaces alone, which leave the field to its
-default. The start takes them as a form, or no body. Anything
+The fields a person may send are the ones `GET P/providers` lists for the entry: its plain fields (never a secret one,
+nor one only the app sets) that the app's `oauth` values do not set, even to an empty value or to spaces alone, which
+leave the field to its default. The start takes them as a form, or no body. Anything
 else is refused before anything is kept or sent: a name not listed (a field the config sets, a secret field, a value the
 provider's answer gives, `redirect_uri`, `state`) is `value_undeclared`; a name given twice, or a value holding a C0
 control character (U+0000 to U+001F), DEL (U+007F) or U+FFFD (the replacement character, what a byte no UTF-8 holds
@@ -200,11 +200,9 @@ Pin in `oauth` what is the app's, not the person's:
   any host). The callback sends the code and the app's client secret to that host, and the OAuth client is registered
   on one server, so such a host is never the person's: none of its fields is listed, and `integrations()` refuses one
   with no default left unset, empty or of spaces alone (`oauth_value_missing`). GitLab without a pinned host is gitlab.com.
-- **A choice that names the app's own registration.** Cronofy's data centre, Nylas's region, Slack's domain (GovSlack
-  registers apps apart) and the production or sandbox host of Square, Remote and FreeAgent each need a client
-  registered there: pin the one the app's client belongs to, or a person choosing another reaches a provider that
-  refuses the client. Clover's region is the merchant's; an app whose Clover client is registered for one region pins
-  it.
+- **A field only the app sets** (`app: true`: the data centre or the production or sandbox host the app's client is
+  registered for). Set it in `oauth`, or it takes its default; `GET P/providers` never lists it. Remote's and
+  FreeAgent's environments and Clover's region are not marked: an app whose client is registered for one value pins it.
 - **A value the app's client belongs to.** An app whose OAuth client is valid for one organisation (one Okta org, one
   Zendesk account) pins it: a person who types another organisation has the app's client secret and the code posted to
   that organisation's token URL, on the provider's own host, which refuses them.

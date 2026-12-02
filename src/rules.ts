@@ -188,6 +188,12 @@ export function placeholders(template: Template): string[] {
 /** The entry's fields that are not secret: what a connection keeps, and what fills a URL. */
 export const plainFields = (entry: Entry): Field[] => (entry.fields ?? []).filter(field => !field.secret);
 
+/** Whether every field marked `app` is a plain, required field read by an OAuth 2 sign-in alone: its value is the app's
+ * client registration, which the app must set, and a key or token sign-in, which reads the entry's fields unless it
+ * declares its own, has no client. */
+export const appPlaced = (entry: Entry) => entry.auth.every(auth => (auth.fields ?? entry.fields ?? [])
+  .every(field => field.app === undefined || (auth.kind === 'oauth2' && field.secret === undefined && field.optional === undefined)));
+
 /** The optional plain field a template is exactly the placeholder of (`'{orgId}'`), whose header is left out whole when
  * it is blank; the only place one may stand. */
 export const optionalIn = (entry: Entry, template: Template) => plainFields(entry).find(field => field.optional && template === `{${field.name}}`)?.name;
@@ -347,7 +353,8 @@ export function appKeyPlaced(entry: Entry): boolean {
  * built without the types), a public client without PKCE (`pkce_required`), an OAuth 2 token sent in the query
  * (`oauth_send_query`: it would be in every call's URL), a declared URL that is not a well-formed
  * template or a named host with no domain to match (`base_host_refused`), hosts that split (`host_split`), `{appKey}`
- * where it may not stand (`app_key_unplaced`), then a value that is neither a field nor a `save` key (`value_undeclared`:
+ * where it may not stand (`app_key_unplaced`), an `app` field a key or token sign-in reads or that is secret or optional
+ * (`app_field_unplaced`), then a value that is neither a field nor a `save` key (`value_undeclared`:
  * a connection kept from another sign-in), each before a credential is read or anything is sent. */
 export function checkHosts(entry: Entry, values: Values = {}): void {
   if (['fields', 'http', 'identify', 'save'].some(name => name in entry.auth[0])) throw new TypeError(`sign_in_own_first: ${entry.id}`);
@@ -360,6 +367,7 @@ export function checkHosts(entry: Entry, values: Values = {}): void {
   const misplaced = callbackRefused(entry);
   if (misplaced !== undefined) throw new TypeError(`callback_refused: ${entry.id} ${misplaced}`);
   if (!appKeyPlaced(entry)) throw new TypeError(`app_key_unplaced: ${entry.id}`);
+  if (!appPlaced(entry)) throw new TypeError(`app_field_unplaced: ${entry.id}`);
   const undeclared = Object.keys(values).find(name => !entry.fields?.some(field => field.name === name) && !Object.hasOwn(entry.save ?? {}, name));
   if (undeclared !== undefined) throw new TypeError(`value_undeclared: ${entry.id} ${undeclared}`);
 }

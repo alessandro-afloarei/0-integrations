@@ -4,6 +4,18 @@
 
 Nothing here is released yet.
 
+- Breaking: Cronofy's data centre, Nylas's region, Slack's domain and the production or sandbox host of Square's OAuth 2
+  sign-in are fields only the app sets (`app`, below): the handler no longer lists them in `GET providers` or takes them
+  from a person, and a start that posts one lands on `value_undeclared`. An app that let its users choose one sets it in
+  `oauth` to the value its client is registered for (`oauth: { cronofy: { client, values: { apiHost: 'api-de.cronofy.com' } } }`);
+  left unset, the field's default is used (`api.cronofy.com`, `api.us.nylas.com`, `slack.com`, `connect.squareup.com`),
+  and a client registered for another value is refused by the provider at consent, not by `integrations()`. Connections
+  already made keep their stored value. Square's personal access token still asks the person for its environment.
+- New: `app: true` on a field: a plain field whose value is the app's own OAuth 2 client registration, never the
+  person's. The handler never lists it or takes it at the start, and `integrations()` refuses one with no default that
+  the config leaves unset, empty or blank (`oauth_value_missing`). It stands only on a plain, required field no key or
+  token sign-in reads (refused by the table test, and as `app_field_unplaced` by `integrations()`, `client()` and the
+  connects). See [handler](docs/modules/handler.md).
 - Breaking: `hubspotClient(...).owners()` returns each owner's HubSpot `id` (`HubSpotOwner` is `{ id, email, name }`),
   the value a deal's `hubspot_owner_id` property holds. An owner whose `id` is not a string is now malformed: skipped and
   reported. `fakeHubSpot`'s `owners` take an `id` each; migrate by adding one to every fake owner.

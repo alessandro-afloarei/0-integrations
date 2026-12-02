@@ -12,7 +12,7 @@ import { callBase, credentialOf, filledBase } from '../http.js';
 import { refreshGrant, revokeGrant } from '../oauth.js';
 import { retryPolicy } from '../http-response.js';
 import { BAD_KEY, catalogueEntries, catalogueRecordings, GOOD_KEY, recordedSignIn, replayProblem, signIn } from '../kit.test-support.js';
-import { appKeyPlaced, argumentShape, bytesPlaced, linkPlaced, callbackDerived, multipartPlaced, callbackNames, callbackRefused, clashing, declaredUrls, ENGINE_PARAMS, EXCHANGE_PARAMS, exchangeName, headPlaced, hostPart, hostSplit, isLiteral, isRead, jsonPlaced, firstPagePlaced, optionalIn, optionalRecords, keepsPath, namedHosts, oauthUrls, pagedParam, pagedRecords, pagingPlaced, placed, placeholders, shapeAt, sinceRefused } from '../rules.js';
+import { appKeyPlaced, appPlaced, argumentShape, bytesPlaced, linkPlaced, callbackDerived, multipartPlaced, callbackNames, callbackRefused, clashing, declaredUrls, ENGINE_PARAMS, EXCHANGE_PARAMS, exchangeName, headPlaced, hostPart, hostSplit, isLiteral, isRead, jsonPlaced, firstPagePlaced, optionalIn, optionalRecords, keepsPath, namedHosts, oauthUrls, pagedParam, pagedRecords, pagingPlaced, placed, placeholders, shapeAt, sinceRefused } from '../rules.js';
 import { fakeDelivery, fakeFetch, fakeProvider, kitValues } from '../testing.js';
 import { tierOf } from '../tier.js';
 import { challengeAnswer, verifyWebhook } from '../webhooks.js';
@@ -159,7 +159,7 @@ const EXCHANGE_FIXED = '`exchangeParams` values are fixed text, never a template
 const help = z.string().regex(/\p{L}/u, "a field's help is a line a person reads: give it words, or leave it out").optional();
 const fields = z.array(z.strictObject({ name: z.string(), title: z.string().min(1, "a field's title says what to enter: give it words"),
   secret: z.literal(true).optional(), default: z.string().optional(), help,
-  choices: z.array(z.string()).optional(), optional: z.literal(true).optional(),
+  choices: z.array(z.string()).optional(), optional: z.literal(true).optional(), app: z.literal(true).optional(),
   hosts: z.record(z.string(), z.record(z.string(), z.string())).optional() })).optional();
 const identify = z.strictObject({ request: request.optional(), id: value.optional(), name: value.optional(),
   lowercase: z.literal(true).optional(),
@@ -537,6 +537,7 @@ const BYTES_PLACED = "`'bytes'` only as a read's whole `result` (a download: a G
 const LINK_PLACED = "`link` only beside `result: 'bytes'` (a download whose answer names its file's link), on an entry with no `http.xml`, beside no `notFound`, at a path through no list index (`true`: the whole answer is the link)";
 const NO_CONTENT_READ = "`noContent` only on a read (a GET, or `kind: 'read'`)";
 const NO_CONTENT_RESULT = "`noContent` only beside a `result` that is no `'bytes'` (an operation without one already answers an empty 2xx with null, and a download hands its 2xx over unread)";
+const APP_FIELD = "`app` only on a plain, required field an OAuth 2 sign-in alone reads (the entry's own `fields`, which a later key or token sign-in reads too unless it declares its own): its value is the app's client registration, which the app must set, and a key or token sign-in has no client, so there it is the person's";
 const OPTIONAL_PLAIN = '`optional` only on a plain field: a secret is the credential, never left blank';
 const OPTIONAL_ALONE = '`optional` never beside `default` or `choices`: a blank optional field sends nothing, which a default or a choice would fill';
 const OPTIONAL_HEADER = 'an `optional` field named only as a whole `http.headers` value (`\'{orgId}\'`): never in a URL, `send`, a body, a query or `connection.*`, so a host, a path or a credential never depends on whether it was typed';
@@ -750,6 +751,7 @@ const runnable = {
   [RESULT_LITERAL]: (entry: Entry) => operations(entry).every(op => op.result === undefined || !literalIn(op.result)),
   // A paged operation yields its records: a 404 is no record to answer null for.
   '`notFound` only on an operation with no `paging`': (entry: Entry) => operations(entry).every(op => op.paging === undefined || op.notFound === undefined),
+  [APP_FIELD]: (entry: Entry) => appPlaced(entry),
   [OPTIONAL_PLAIN]: (entry: Entry) => (entry.fields ?? []).every(field => !field.optional || !field.secret),
   [OPTIONAL_ALONE]: (entry: Entry) => (entry.fields ?? []).every(field => !field.optional || (field.default === undefined && field.choices === undefined)),
   [OPTIONAL_HEADER]: (entry: Entry) => {
@@ -1939,6 +1941,14 @@ test.each<[Rule, Entry]>([
     result: { id: 'string', url: 'string' } } } })],
   ...(['orders.list', 'shipments.list', 'locations.list', 'productReviews.list'] as const).map((id): [Rule, Entry] => [ECOMMERCE_NEVER, defineProvider({ ...sold,
     operations: { [id]: { docs: 'https://k.test/docs/o', path: '/o', result: { data: [{ id: 'string', items: [{ url: 'string' }] }] } } } })]),
+  // A value of the app's client registration: never a secret, nor optional, nor a field a key or token sign-in reads.
+  [APP_FIELD, defineProvider({ ...oauth2, scopes: { default: [] }, fields: [{ ...secret, app: true }] })],
+  [APP_FIELD, defineProvider({ ...key, auth: [{ kind: 'key' }], fields: [secret, { name: 'region', title: 'Region', app: true }] })],
+  [APP_FIELD, defineProvider({ ...key, scopes: { default: [] }, fields: [secret, { name: 'region', title: 'Region', app: true }],
+    auth: [oauth2.auth[0], { kind: 'key' }] })],
+  [APP_FIELD, defineProvider({ ...key, scopes: { default: [] }, auth: [oauth2.auth[0],
+    { kind: 'key', fields: [secret, { name: 'region', title: 'Region', app: true }] }] })],
+  [APP_FIELD, defineProvider({ ...oauth2, scopes: { default: [] }, fields: [{ name: 'region', title: 'Region', optional: true, app: true }] })],
 ])('an entry without %s is refused', (rule, bad) => { expect(runnable[rule](bad)).toBe(false); });
 
 test('a storage entry whose reads answer names, ids, sizes, times, hashes and content types, and whose writes are guarded, passes every rule', () => {

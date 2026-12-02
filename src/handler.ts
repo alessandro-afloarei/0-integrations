@@ -5,7 +5,7 @@ import { accessToken, lockFrom, readSecret, type Keys } from './credentials.js';
 import { ProviderHttpError, SecretUnavailable } from './errors.js';
 import { readCappedBody } from './http-response.js';
 import { refreshGrant, revokeGrant, tokenSource, type Grant, type OAuthClient } from './oauth.js';
-import { plainFields, plainValue } from './rules.js';
+import { appPlaced, plainFields, plainValue } from './rules.js';
 import { createVault, type Connection, type ConnectionStore, type KeySource, type Sealed } from './vault.js';
 import { challengeAnswer, deliveryId, eventIds, verifyWebhook, type WebhookRequest } from './webhooks.js';
 
@@ -130,17 +130,19 @@ export function integrations(config: IntegrationsConfig): Integrations {
   const byId = new Map<string, Entry>();
   /** The values the app's config pins for an OAuth 2 entry: the person never sends these. */
   const pinned = (id: string) => oauth[id]?.values ?? {};
-  /** The fields a person fills: a key or token entry's; an OAuth 2 entry's plain fields its config does not pin, and none
-   * where its host is typed whole (`http.host: '*'`), since the code and the client secret go to that host. */
+  /** The fields a person fills: a key or token entry's; an OAuth 2 entry's plain fields its config does not pin and that
+   * are not the app's own (`app`), and none where its host is typed whole (`http.host: '*'`), since the code and the
+   * client secret go to that host. */
   const personFields = (entry: Entry) => entry.auth[0].kind !== 'oauth2' ? entry.fields ?? []
-    : entry.http.host === '*' ? [] : plainFields(entry).filter(field => !Object.hasOwn(pinned(entry.id), field.name));
+    : entry.http.host === '*' ? [] : plainFields(entry).filter(field => !field.app && !Object.hasOwn(pinned(entry.id), field.name));
   for (const entry of entries) {
     if (byId.has(entry.id)) throw new TypeError(`entry_duplicate: ${entry.id}`);
     if (entry.auth[0].kind === 'oauth2' && !Object.hasOwn(oauth, entry.id)) throw new TypeError(`oauth_client_missing: ${entry.id}`);
+    if (!appPlaced(entry)) throw new TypeError(`app_field_unplaced: ${entry.id}`);
     // A required field with no default that the config pins empty (or to spaces alone, which the engine reads as none) could
-    // never be filled; nor could a host typed whole, the app's alone, that it leaves unset.
+    // never be filled; nor could a host typed whole or a field only the app sets (`app`), the app's alone, that it leaves unset.
     const missing = entry.auth[0].kind === 'oauth2' ? plainFields(entry).find(field => field.default === undefined && !field.optional
-      && (Object.hasOwn(pinned(entry.id), field.name) ? plainValue(pinned(entry.id), field.name) === undefined : entry.http.host === '*')) : undefined;
+      && (Object.hasOwn(pinned(entry.id), field.name) ? plainValue(pinned(entry.id), field.name) === undefined : entry.http.host === '*' || field.app)) : undefined;
     if (missing) throw new TypeError(`oauth_value_missing: ${entry.id} ${missing.name}`);
     byId.set(entry.id, entry);
   }

@@ -29,7 +29,7 @@ export const nylas = defineProvider({
   id: 'nylas', name: 'Nylas', docs: 'https://developer.nylas.com/docs/v3/auth/hosted-oauth-accesstoken/',
   categories: ['mail', 'calendar'],
   fields: [{ name: 'apiHost', title: 'Nylas region', choices: hosts, default: 'api.us.nylas.com',
-    help: 'The region your Nylas application was created in, which cannot change: api.us.nylas.com for the U.S., api.eu.nylas.com for Europe.' }],
+    help: 'The region your Nylas application was created in, which cannot change: api.us.nylas.com for the U.S., api.eu.nylas.com for Europe.', app: true }],
   auth: [{ kind: 'oauth2', authorizeUrl: 'https://{apiHost}/v3/connect/auth', tokenUrl: 'https://{apiHost}/v3/connect/token',
     authorizeParams: { response_type: 'code', access_type: 'offline' } }],
   // No scope is sent: the connector's default scopes in the Nylas Dashboard must include the mail and calendar scopes.

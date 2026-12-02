@@ -174,11 +174,12 @@ describe.each(signIns)('$label', ({ entry, kind, first, one, label }) => {
     expect(texts.join('\n')).not.toMatch(/kit-good-key|kit-token|kit-refresh/u);
   });
 
-  // The fields a person gives at an OAuth 2 start, from the entry's data: its plain fields, none where its host is typed
-  // whole (the suite's app pins those alone). The providers list must name exactly these; a name it does not list, and each
-  // listed one set to `..`, land on their refusal, nothing sent, kept or saved.
+  // The fields a person gives at an OAuth 2 start, from the entry's data: its plain fields but those only the app sets,
+  // none where its host is typed whole (the suite's app pins those alone). The providers list must name exactly these; a
+  // name it does not list, each field only the app sets, and each listed one set to `..`, land on their refusal, nothing
+  // sent, kept or saved.
   if (kind === 'oauth2') {
-    const given = one.http.host === '*' ? [] : (one.fields ?? []).filter(field => field.secret !== true);
+    const given = one.http.host === '*' ? [] : (one.fields ?? []).filter(field => field.secret !== true && field.app !== true);
     test('lists the fields a person gives, and refuses at the start a name not listed and each listed one set to ..', async () => {
       const form = await startForm(app, one);
       expect([...form.keys()]).toEqual(given.map(field => field.name));
@@ -187,6 +188,10 @@ describe.each(signIns)('$label', ({ entry, kind, first, one, label }) => {
       const before = await counts();
       const landed = async (changed: URLSearchParams) => (await postStart(app, one, changed)).headers.get('location');
       expect(await landed(new URLSearchParams([...form, ['kit-undeclared', '1']]))).toBe(`${app.url}/done?error=value_undeclared&provider=${entry.id}`);
+      for (const field of (one.fields ?? []).filter(field => field.app === true)) {
+        const posted = new URLSearchParams([...form, [field.name, values[field.name] ?? field.name]]);
+        expect([field.name, await landed(posted)]).toEqual([field.name, `${app.url}/done?error=value_undeclared&provider=${entry.id}`]);
+      }
       for (const field of given) {
         const changed = new URLSearchParams(form);
         changed.set(field.name, '..');

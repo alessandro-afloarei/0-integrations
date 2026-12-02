@@ -19,7 +19,7 @@ export const cronofy = defineProvider({
   fields: [{ name: 'apiHost', title: 'Data centre', choices: ['api-au.cronofy.com', 'api-ca.cronofy.com', 'api-de.cronofy.com',
     'api-sg.cronofy.com', 'api-uk.cronofy.com', 'api.cronofy.com'], default: 'api.cronofy.com',
     help: "The data centre of the app's Cronofy developer account, which the app sets: Australia api-au.cronofy.com, Canada api-ca.cronofy.com, Germany api-de.cronofy.com, Singapore api-sg.cronofy.com, United Kingdom api-uk.cronofy.com or United States api.cronofy.com. Cronofy's data centres operate as entirely separate instances, and developer accounts need to be created for each data centre an app uses: the app registers a client in each one and passes the client of the data centre set here.",
-    hosts: { appHost: appHosts } }],
+    hosts: { appHost: appHosts }, app: true }],
   auth: [{ kind: 'oauth2', authorizeUrl: 'https://{appHost}/oauth/authorize', tokenUrl: 'https://{apiHost}/oauth/token',
     authorizeParams: { response_type: 'code' },
     help: "Connects calendars through the Cronofy data centre the app uses: its six data centres operate as entirely separate instances, and no personally identifiable information flows between them. The app reads the events of every connected calendar, creates events and changes the events it created; whatever the app asks, Cronofy asks the calendar provider for full access to the calendar account." }],
