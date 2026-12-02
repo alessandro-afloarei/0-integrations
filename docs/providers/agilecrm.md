@@ -24,7 +24,7 @@ The person enters a key, sent on every call by HTTP Basic, user `{email}` and pa
 
 ## Operations
 
-A key ending in `?` may be missing or null.
+A key ending in `?` is optional: when the provider leaves it out or sends null, the result has no such key.
 
 ### `api.contacts.list(…)`
 
@@ -34,7 +34,7 @@ A key ending in `?` may be missing or null.
 |---|---|---|---|---|
 | `page_size` | query | an integer | no |  |
 
-Yields each record: an object with `id` (any JSON value), `type?` (a string), `created_time?` (any JSON value), `updated_time?` (an integer), `tags?` (a list, each a string), `properties?` (a list, each an object with `type?` (a string), `name?` (a string), `subtype?` (a string), `value?` (a string)), `cursor?` (a string).
+Yields each record: an object with `id` (any JSON value), `type?` (a string), `created_time?` (any JSON value), `updated_time?` (an integer), `tags?` (a list, each a string), `properties?` (a list, each an object with `type?` (a string), `name?` (a string), `subtype?` (a string), `value?` (a string)), `cursor?` (a string); an empty 204 ends the walk with no record.
 
 Paged (`last`), read with `for await`.
 
@@ -58,7 +58,7 @@ Returns the answer as the provider sends it, or `null` when it is empty.
 |---|---|---|---|---|
 | `id` | path | a string | yes |  |
 
-Returns an object with `id` (any JSON value), `type?` (a string), `created_time?` (any JSON value), `updated_time?` (an integer), `tags?` (a list, each a string), `properties?` (a list, each an object with `type?` (a string), `name?` (a string), `subtype?` (a string), `value?` (a string)), or `null` when the provider answers 204.
+Returns an object with `id` (any JSON value), `type?` (a string), `created_time?` (any JSON value), `updated_time?` (an integer), `tags?` (a list, each a string), `properties?` (a list, each an object with `type?` (a string), `name?` (a string), `subtype?` (a string), `value?` (a string)), or `null` when the provider answers an empty 204.
 
 ### `api.contacts.create(…)`
 

@@ -33,7 +33,7 @@ The person enters a key, sent on every call in the `x-chatworktoken` header: not
 
 ## Operations
 
-A key ending in `?` may be missing or null.
+A key ending in `?` is optional: when the provider leaves it out or sends null, the result has no such key.
 
 ### `api.rooms.list(…)`
 
@@ -50,7 +50,7 @@ Returns a list, each an object with `room_id` (an integer), `name` (a string), `
 | `room_id` | path | an integer | yes |  |
 | `force` | query | `1` | yes | Always 1: the latest messages, up to 100. 0, the default, answers only those new since the last read. |
 
-Returns a list, each an object with `message_id` (a string), `account` (an object with `account_id` (an integer), `name` (a string)), `body` (a string), `send_time` (an integer), `update_time` (an integer), or `null` when the provider answers 204.
+Returns a list, each an object with `message_id` (a string), `account` (an object with `account_id` (an integer), `name` (a string)), `body` (a string), `send_time` (an integer), `update_time` (an integer), or `null` when the provider answers an empty 204.
 
 ### `api.messages.create(…)`
 
@@ -68,7 +68,7 @@ Returns an object with `message_id` (a string).
 
 `GET /contacts` · [docs](<https://developer.chatwork.com/reference/get-contacts>)
 
-Returns a list, each an object with `account_id` (an integer), `room_id` (an integer), `name` (a string), `chatwork_id` (a string), `organization_id` (an integer), `organization_name` (a string), `department` (a string), or `null` when the provider answers 204.
+Returns a list, each an object with `account_id` (an integer), `room_id` (an integer), `name` (a string), `chatwork_id` (a string), `organization_id` (an integer), `organization_name` (a string), `department` (a string), or `null` when the provider answers an empty 204.
 
 ## Webhook
 

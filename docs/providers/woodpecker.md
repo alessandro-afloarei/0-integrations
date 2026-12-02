@@ -22,7 +22,7 @@ The person enters a key, sent on every call in the `x-api-key` header: nothing t
 
 ## Operations
 
-A key ending in `?` may be missing or null.
+A key ending in `?` is optional: when the provider leaves it out or sends null, the result has no such key.
 
 ### `api.campaigns.list(…)`
 
@@ -32,7 +32,7 @@ A key ending in `?` may be missing or null.
 |---|---|---|---|---|
 | `status` | query | a string | no | Comma-separated statuses: RUNNING, DRAFT, EDITED, PAUSED, STOPPED, COMPLETED. |
 
-Returns a list, each an object with `id` (an integer), `name?` (a string), `status?` (a string), `created?` (a string), `folder_id?` (an integer), or `null` when the provider answers 204.
+Returns a list, each an object with `id` (an integer), `name?` (a string), `status?` (a string), `created?` (a string), `folder_id?` (an integer), or `null` when the provider answers an empty 204.
 
 ### `api.prospects.create(…)`
 

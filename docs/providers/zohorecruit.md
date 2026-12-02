@@ -31,7 +31,7 @@ Before consenting, the person reads: “It can also read candidates' addresses a
 
 ## Operations
 
-A key ending in `?` may be missing or null.
+A key ending in `?` is optional: when the provider leaves it out or sends null, the result has no such key.
 
 ### `api.candidates.list(…)`
 
@@ -95,6 +95,6 @@ Returns an object with `users` (a list, each an object with `id` (any JSON value
 |---|---|---|---|---|
 | `per_page` | query | an integer | no | 200 by default and at most. |
 
-Yields each record: an object with `id` (any JSON value), `name?` (a string), `system_name?` (a string), `sequence?` (an integer), `color?` (a string), `status?` (a list, each an object with `id` (any JSON value), `display_value?` (a string), `actual_value?` (a string), `is_system?` (a boolean)).
+Yields each record: an object with `id` (any JSON value), `name?` (a string), `system_name?` (a string), `sequence?` (an integer), `color?` (a string), `status?` (a list, each an object with `id` (any JSON value), `display_value?` (a string), `actual_value?` (a string), `is_system?` (a boolean)); an empty 204 ends the walk with no record.
 
 Paged (`page`), read with `for await`.

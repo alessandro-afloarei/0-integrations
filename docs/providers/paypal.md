@@ -24,7 +24,7 @@ What the person enters is posted to `https://{apiHost}/v1/oauth2/token` for a sh
 
 ## Operations
 
-A key ending in `?` may be missing or null.
+A key ending in `?` is optional: when the provider leaves it out or sends null, the result has no such key.
 
 ### `api.invoices.list(…)`
 

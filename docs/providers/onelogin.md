@@ -24,7 +24,7 @@ What the person enters is posted to `https://{subdomain}.onelogin.com/auth/oauth
 
 ## Operations
 
-A key ending in `?` may be missing or null.
+A key ending in `?` is optional: when the provider leaves it out or sends null, the result has no such key.
 
 ### `api.users.list(…)`
 

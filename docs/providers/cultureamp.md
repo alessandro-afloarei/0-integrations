@@ -25,7 +25,7 @@ What the person enters is posted to `https://api.cultureamp.com/v1/oauth2/token`
 
 ## Operations
 
-A key ending in `?` may be missing or null.
+A key ending in `?` is optional: when the provider leaves it out or sends null, the result has no such key.
 
 ### `api.employees.list(…)`
 

@@ -22,7 +22,7 @@ The person enters a key, sent on every call in the `shortcut-token` header: noth
 
 ## Operations
 
-A key ending in `?` may be missing or null.
+A key ending in `?` is optional: when the provider leaves it out or sends null, the result has no such key.
 
 ### `api.stories.search(…)`
 

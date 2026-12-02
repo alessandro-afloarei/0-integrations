@@ -29,7 +29,7 @@ What the person enters is posted to `https://{authHost}/oauth/token` for a short
 
 ## Operations
 
-A key ending in `?` may be missing or null.
+A key ending in `?` is optional: when the provider leaves it out or sends null, the result has no such key.
 
 ### `api.products.list(…)`
 

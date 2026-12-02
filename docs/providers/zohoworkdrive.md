@@ -31,7 +31,7 @@ Before consenting, the person reads: “It reaches every team folder and file yo
 
 ## Operations
 
-A key ending in `?` may be missing or null.
+A key ending in `?` is optional: when the provider leaves it out or sends null, the result has no such key.
 
 ### `api.teamFolders.list(…)`
 
@@ -55,7 +55,7 @@ Paged (`offset`), read with `for await`.
 | `folder_id` | path | a string | yes | The folder's id: a folder's `id`, or a file's `parent_id`. |
 | `page[limit]` | query | a string | no | Items per page: 50 by default and at most. |
 
-Yields each record: an object with `id` (a string), `attributes?` (an object with `name?` (a string), `type?` (a string), `parent_id?` (a string), `is_folder?` (a boolean), `created_time_in_millisecond?` (an integer), `modified_time_in_millisecond?` (an integer), `storage_info?` (an object with `size_in_bytes?` (an integer))).
+Yields each record: an object with `id` (a string), `attributes?` (an object with `name?` (a string), `type?` (a string), `parent_id?` (a string), `is_folder?` (a boolean), `created_time_in_millisecond?` (an integer), `modified_time_in_millisecond?` (an integer), `storage_info?` (an object with `size_in_bytes?` (an integer))); an empty 204 ends the walk with no record.
 
 Paged (`offset`), read with `for await`.
 

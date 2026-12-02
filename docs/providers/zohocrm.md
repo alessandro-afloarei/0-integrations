@@ -29,7 +29,7 @@ The person consents at `https://accounts.zoho.com/oauth/v2/auth`; the code is ex
 
 ## Operations
 
-A key ending in `?` may be missing or null.
+A key ending in `?` is optional: when the provider leaves it out or sends null, the result has no such key.
 
 ### `api.contacts.list(…)`
 

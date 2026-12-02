@@ -28,7 +28,7 @@ Before consenting, the person reads: “Reads the customer requests you can see 
 
 ## Operations
 
-A key ending in `?` may be missing or null.
+A key ending in `?` is optional: when the provider leaves it out or sends null, the result has no such key.
 
 ### `api.requests.list(…)`
 

@@ -24,7 +24,7 @@ The person enters an access key pair that signs every call (AWS Signature Versio
 
 ## Operations
 
-A key ending in `?` may be missing or null.
+A key ending in `?` is optional: when the provider leaves it out or sends null, the result has no such key.
 
 ### `api.objects.list(…)`
 

@@ -3,7 +3,7 @@ import { dirname, join } from 'node:path';
 import { expect, test } from 'vitest';
 import { defineProvider, signInWith, type Auth, type Entry, type Field, type Operation, type Shape, type Value, type Webhook, type When } from './catalogue.js';
 import { catalogueEntries, catalogueRecordings } from './kit.test-support.js';
-import { personFields, shapeAt } from './rules.js';
+import { namesAppKey, personFields, shapeAt } from './rules.js';
 import { tierOf } from './tier.js';
 
 /**
@@ -47,7 +47,7 @@ const TIER: Record<'declared' | 'recorded', string> = { declared: 'the entry pas
   recorded: 'a real sign-in and first call, captured from a real account, replay in CI' };
 /** Entry text: a code span the entry wrote is kept; outside one, each character Markdown or HTML could read as
  * syntax is escaped. */
-const esc = (text: string) => text.replace(/(`+)[^`][\s\S]*?\1(?!`)|[\\`*_[\]<>&~]/g, match => (match.length > 1 ? match : `\\${match}`));
+const esc = (text: string) => text.replace(/(?<!`)(`+)(?!`)[\s\S]*?(?<!`)\1(?!`)|[\\`*_[\]<>&~]/g, match => (match.length > 1 ? match : `\\${match}`));
 /** A code span whose delimiter is longer than any backtick run inside it, padded where the value meets one. */
 function code(text: string): string {
   const fence = '`'.repeat(Math.max(0, ...[...text.matchAll(/`+/g)].map(run => run[0].length)) + 1);
@@ -65,7 +65,7 @@ const capital = (text: string) => text.replace(/^./, letter => letter.toUpperCas
 /** A JS property access for an operation id: `issues.get`, or `['x-y'].get` for a segment that is no identifier. */
 const access = (id: string) => id.split('.').map(part => (/^[A-Za-z_$][\w$]*$/.test(part) ? `.${part}` : `[${JSON.stringify(part)}]`)).join('');
 
-/** A declared shape in words: a key ending in `?` may be missing or null. */
+/** A declared shape in words: a key ending in `?` is optional. */
 function describe(shape: Shape): string {
   if (typeof shape !== 'object') return SCALAR[String(shape)] ?? code(String(shape));
   if (Array.isArray(shape)) return `a list, each ${describe((shape as readonly Shape[])[0] ?? 'unknown')}`;
@@ -131,13 +131,14 @@ function signIn(entry: Entry, auth: Auth, first: boolean): string[] {
 function returns(op: Operation): string {
   if (op.paging !== undefined) {
     const list = op.records === undefined ? op.result : op.result === undefined ? ['unknown'] as const : shapeAt(op.result, op.records);
-    return Array.isArray(list) ? `Yields each record: ${describe((list as readonly Shape[])[0] ?? 'unknown')}.`
-      : `Yields each page's whole answer: ${op.result === undefined ? 'as the provider sends it' : describe(op.result)}.`;
+    const empty = op.noContent ? '; an empty 204 ends the walk with no record' : '';
+    return Array.isArray(list) ? `Yields each record: ${describe((list as readonly Shape[])[0] ?? 'unknown')}${empty}.`
+      : `Yields each page's whole answer: ${op.result === undefined ? 'as the provider sends it' : describe(op.result)}${empty}.`;
   }
   const head = 'method' in op && op.method === 'HEAD';
   const answer = head ? `the response's headers${op.result === undefined || describe(op.result) === 'an empty object' ? '' : `: ${describe(op.result)}`}`
     : op.result === 'bytes' ? "the provider's `Response`, body unread" : op.result === undefined ? 'the answer as the provider sends it, or `null` when it is empty' : describe(op.result);
-  return `Returns ${answer}${op.noContent ? ', or `null` when the provider answers 204' : ''}${op.notFound ? ', or `null` when it is not found' : ''}.`;
+  return `Returns ${answer}${op.noContent ? ', or `null` when the provider answers an empty 204' : ''}${op.notFound ? ', or `null` when it is not found' : ''}.`;
 }
 
 function operation(entry: Entry, id: string, op: Operation): string[] {
@@ -186,7 +187,7 @@ function providerPage(entry: Entry, recordings: Recorded): string {
   const operations = Object.entries(entry.operations ?? {});
   const config = [`${code('entries')} takes it`, ...entry.auth.some(auth => auth.kind === 'oauth2')
     ? [`${code(`oauth${access(entry.id)}`)} holds the app's OAuth client and the ${code('values')} it pins`] : [],
-    ...JSON.stringify(entry).includes('{appKey}') ? [`${code(`appKeys${access(entry.id)}`)} the app's own key`] : [],
+    ...namesAppKey(entry) ?[`${code(`appKeys${access(entry.id)}`)} the app's own key`] : [],
     ...entry.webhook ? [`${code('webhooks')} its ${code('secrets')} and ${code('onDelivery')}`] : []];
   return [`# ${esc(entry.name)}`, '',
     `Generated from [${code(`src/catalogue/${entry.id}.ts`)}](../../src/catalogue/${entry.id}.ts) by \`pnpm providers\`: do not edit. Every provider: [providers](../providers.md).`, '',
@@ -201,7 +202,7 @@ function providerPage(entry: Entry, recordings: Recorded): string {
       operations.some(([, op]) => op.paging !== undefined) ? `; a paged one is read with ${code('for await')}` : ''}.`, '',
     '## Sign-in', '', ...entry.auth.flatMap((auth, index) => signIn(entry, auth, index === 0)),
     '## Operations', '', ...operations.length === 0 ? [`None declared: ${code('api.json(path)')} calls the provider.`, '']
-      : ['A key ending in `?` may be missing or null.', '', ...operations.flatMap(([id, op]) => operation(entry, id, op))],
+      : ['A key ending in `?` is optional: when the provider leaves it out or sends null, the result has no such key.', '', ...operations.flatMap(([id, op]) => operation(entry, id, op))],
     ...entry.webhook ? webhook(entry, entry.webhook) : []].join('\n').replace(/\n{3,}/g, '\n\n').trimEnd() + '\n';
 }
 
@@ -349,7 +350,7 @@ test('an operation with a body, a list and a closed set', () => {
 });
 
 test('what an unpaged call answers: null on a 204 or a 404, a download\'s unread Response, a HEAD\'s headers, an empty object', () => {
-  expect(op('contacts.get')).toContain('Returns an object with `id` (a string), or `null` when the provider answers 204, or `null` when it is not found.');
+  expect(op('contacts.get')).toContain('Returns an object with `id` (a string), or `null` when the provider answers an empty 204, or `null` when it is not found.');
   expect(op('files.get')).toContain("`GET /f/{key}` on the `files` base (`https://files.kilo.test`)");
   expect(op('files.get')).toContain('| `key` | path, `/`-joined segments | a string | yes |  |');
   expect(op('files.get')).toContain("Returns the provider's `Response`, body unread.");
@@ -386,6 +387,10 @@ test('entry text cannot become HTML, emphasis, a link or a broken code span; a p
   expect(esc('code-<code>, HTML: <b> & <em>')).toBe('code-\\<code\\>, HTML: \\<b\\> \\& \\<em\\>');
   expect(esc('replace / with _-ava2f-_ and *x* [y](z) ~~s~~')).toBe('replace / with \\_-ava2f-\\_ and \\*x\\* \\[y\\](z) \\~\\~s\\~\\~');
   expect(esc('each `/` kept, `<a_b>` as written, a lone ` escaped')).toBe('each `/` kept, `<a_b>` as written, a lone \\` escaped');
+  // A span closes only on a run of its own length, as Markdown reads it.
+  expect(esc('`a``<b>` then <i>')).toBe('`a``<b>` then \\<i\\>');
+  expect(esc('``a` <b>')).toBe('\\`\\`a\\` \\<b\\>');
+  expect(prose('`a``<b>` then <i>')).toBe(' then <i>');
   expect(code('a`b')).toBe('``a`b``');
   expect(code('`x`')).toBe('`` `x` ``');
   expect(cell(code('{field}:{asc|desc}'))).toBe('`{field}:{asc\\|desc}`');
@@ -399,7 +404,7 @@ test('a page whose entry is gone, or any other file there, is an orphan', () => 
 // Every page the catalogue gives.
 
 /** A page's text with its code, autolinks and link targets taken out: what Markdown reads as prose. */
-const prose = (text: string) => text.replace(/^(`{3,})[^\n]*\n[\s\S]*?^\1$/gm, '').replace(/(`+)[\s\S]*?\1/g, '').replace(/\]\(<[^>]*>\)|<https?:[^>\s]*>/g, '');
+const prose = (text: string) => text.replace(/^(`{3,})[^\n]*\n[\s\S]*?^\1$/gm, '').replace(/(?<![`\\])(`+)(?!`)[\s\S]*?(?<!`)\1(?!`)/g, '').replace(/\]\(<[^>]*>\)|<https?:[^>\s]*>/g, '');
 
 test('docs/providers.md links each page, and every relative link of the pages resolves', async () => {
   const pages = await generated(), paths = new Set(pages.map(([path]) => path));
