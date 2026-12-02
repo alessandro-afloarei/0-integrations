@@ -4,7 +4,7 @@ import { appKeyOf, callBase, callRequest, createClient, defaultFetch, type CallO
 import { classify, emptyAnswers, responseJson } from './http-response.js';
 import { pages, walk, type Checkpoint } from './paging.js';
 import { parseAnswer, parseEntries } from './parse.js';
-import { argumentShape, bytesPlaced, clashing, fill, firstPagePlaced, headPlaced, isLiteral, isRead, jsonPlaced, linkPlaced, listOf, multipartPlaced, optionalRecords, pagedParam, pagedRecords, pagingPlaced, placed, placeholders, readPath, readValues, shapeAt, sinceRefused } from './rules.js';
+import { argumentShape, bytesPlaced, clashing, fill, firstPagePlaced, headPlaced, isLiteral, isRead, jsonPlaced, linkCursorPlaced, linkPlaced, listOf, multipartPlaced, optionalRecords, pagedParam, pagedRecords, pagingPlaced, placed, placeholders, readPath, readValues, shapeAt, sinceRefused } from './rules.js';
 
 export type { ProviderResponse, RequestOptions };
 export { guardedFetch } from './guard.js';
@@ -184,6 +184,7 @@ export function client<const E extends Entry>(entry: E, options: ClientOptions &
   const operations = Object.entries(entry.operations ?? {});
   const clash = clashing(operations.map(([id]) => id));
   if (clash !== undefined) refuse(`operation_clash: ${clash}`);
+  for (const [name, shape] of Object.entries(entry.paging ?? {})) if (!linkCursorPlaced(shape)) refuse(`link_cursor_unplaced: ${name}`);
   // A named base that is no fixed URL, resolved once and kept, and a parameter or a body with no place: before the
   // client id and the token.
   const bases = new Map<string, string | undefined>();

@@ -251,7 +251,8 @@ operation, a read, or beside `json` or a body parameter (`multipart_unplaced: <i
 no read, has no `result` or is a download (`no_content_unplaced: <id>`), a `HEAD` operation that is GraphQL, pages, has `records`,
 `json`, `multipart`, `noContent`, a body or form parameter, or a `result` that is no flat object of lowercase header names, each a
 `'string'`, `'integer'` or `'boolean'`, or names a credential or a link (`set-cookie`, `set-cookie2`, `authorization`, `proxy-authorization`, `www-authenticate`, `proxy-authenticate`, `location`: `head_unplaced: <id>`), a paging
-shape the entry does not declare (`paging_unknown: <name>`), `notFound` on a paged operation (`not_found_paged: <id>`), a `records` path that leads
+shape the entry does not declare (`paging_unknown: <name>`), `linkCursor` on a paging shape other than `true` on a `nextUrl` or
+`linkHeader` one (`link_cursor_unplaced: <name>`), `notFound` on a paged operation (`not_found_paged: <id>`), a `records` path that leads
 to no list in the `result` (`records_unshaped: <id>`), an operation on a `page`, `offset` or `last` shape whose `records` is
 not the shape's `list`, or on `last` a `key?` records list (`records_unpaged: <id>`), a GraphQL operation on a shape whose `send` is not `variables`, or
 an operation with a path on one whose `send` is (`paging_unplaced: <id>`), and a parameter (or a literal query in its path) in the place its
@@ -332,8 +333,8 @@ that names no paged operation is `TypeError('operation_unpaged: <id>')` when `wa
 An operation whose entry declares [`since`](../design/entries-and-engine.md#since-a-list-bounded-by-modification-time)
 names the parameter its provider reads as "modified after" (or since, or at or after) a time. A walk of it can end its
 last page (`done`) with a `next` that is not null: `{ page: null, since, call }`, which starts the next pass at the
-first page with that parameter set. Store it as any other `next`: the run after the end then reads only what changed
-since, and some records again (delivery is at least once). A list with no `since` still ends with null and reads the
+first page with that parameter set. Store it as any other `next`: the run after the end then reads what changed
+since (on a list that follows the provider's link, what that link returns: below), and some records again (delivery is at least once). A list with no `since` still ends with null and reads the
 whole list each pass.
 
 - The bound moves only when the provider's answer carries its clock. With a `Date` on a pass's first answer, the next
@@ -342,7 +343,10 @@ whole list each pass.
   date, the next pass sends the bound this one sent, and a full pass is followed by another. The second earlier lets a
   filter that is strictly "after", or keeps whole seconds, still return a record changed as the pass started.
 - The bound is fixed by the pass's first answer and carried in each page's `next` (`started`), so a pass stopped and
-  resumed, hours later or in another process, ends with it. Each page of the pass sends the same bound.
+  resumed, hours later or in another process, ends with it. Each page the engine builds sends the same bound. On a list that
+  follows the provider's next link, a `query` bound goes on the first page only, then the link is followed as the
+  provider gave it; a `body` bound is sent on every page. A link that leaves the filter out makes the later pages
+  unfiltered: where the provider keeps the cursor's position without it, the pass reads more, never less.
 - The app's own value for that parameter is sent on a pass with no stored bound, and refused beside one:
   `TypeError('param_invalid: <param>')`, before anything is sent.
 - `from: null` starts a full pass. Run one now and then: an incremental pass never sees a change the provider records

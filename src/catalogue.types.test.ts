@@ -67,6 +67,11 @@ test('a paging key stands only on the kinds that read it', () => {
   defineProvider({ ...base, paging: { l: { kind: 'last', next: 'id', send: { query: 'after' }, total: { entries: 'n' } } } });
   // @ts-expect-error an offset counts from `first`, never zero-based pages
   defineProvider({ ...base, paging: { o: { kind: 'offset', send: { query: 'offset' }, zeroBased: true } } });
+  defineProvider({ ...base, paging: { n: { kind: 'nextUrl', next: 'next', linkCursor: true }, h: { kind: 'linkHeader', linkCursor: true } } });
+  // @ts-expect-error a link carries a cursor only on a link list: a cursor walk sends its own
+  defineProvider({ ...base, paging: { c: { kind: 'cursor', next: 'next', send: { query: 'c' }, linkCursor: true } } });
+  // @ts-expect-error nor on a page-number list
+  defineProvider({ ...base, paging: { p: { kind: 'page', send: { query: 'page' }, linkCursor: true } } });
 });
 
 /** Two sign-ins, OAuth 2 first: Linear's shape. */
