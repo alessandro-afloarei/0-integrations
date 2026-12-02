@@ -547,7 +547,7 @@ describe.each(signIns)('$label', ({ entry, kind, first, one, label }) => {
       expect(screened(app, await disconnect(app.base, connection, app.page))).toEqual([204, { gone: true }]);
       const sent = world.seen.slice(before).filter(asked => !refreshes(asked));
       expect(sent).toHaveLength(1);
-      const token = 'url' in revoke ? revoke.token[0] : 'client' in revoke ? revoke.client.token : 'access';
+      const token = 'url' in revoke ? revoke.token[0] : 'client' in revoke ? [revoke.client.token].flat()[0] : 'access';
       const expected = token === 'refresh' ? 'kit-refresh' : GOOD_KEY;
       // A Basic credential (RFC 7617) carries the token as its user or its password, compared whole; else anywhere else in
       // the request, the Basic header left out, so a pair sent unencoded is never found there.

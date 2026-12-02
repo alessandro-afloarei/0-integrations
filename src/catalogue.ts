@@ -57,11 +57,14 @@ export type Identify = { request?: Call; id?: Value; name?: Value; lowercase?: t
   /** Answers that mean a bad credential whatever their status; `detail` is the detail the error reports. */
   rejectWhen?: readonly (Omit<When, 'detail'> & { detail?: string })[] };
 /** `url`: RFC 7009's revoke. `request`: a call carrying the access token. `client`: one request the app's OAuth client
- * signs, a form (JSON with `json`) by POST or DELETE, its templates naming `{token}` (the grant's `token`), `{clientId}`,
- * `{clientSecret}` and the plain fields. */
+ * signs, a form (JSON with `json`) by POST or DELETE, its templates naming `{token}` (the grant's `token`: a list is read
+ * as an RFC 7009 revoke's is, the first kind the grant holds), `{clientId}`, `{clientSecret}` and the plain fields; its
+ * `basic` sends two templates by HTTP Basic as given, and `clientAuth: 'basic'` the client's id and secret, form-encoded
+ * first (RFC 6749 §2.3.1), as a token request's `clientAuth: 'basic'` does. */
 export type Revoke = ({ url: string; token: readonly ('refresh' | 'access')[] } | { request: Call }
-  | { client: { url: Template; method?: 'DELETE'; token: 'access' | 'refresh'; body: Readonly<Record<string, Template>>; json?: true;
-    basic?: readonly [Template, Template] } }) & { goneErrors?: readonly string[] };
+  | { client: { url: Template; method?: 'DELETE'; token: 'access' | 'refresh' | readonly ('refresh' | 'access')[];
+    body: Readonly<Record<string, Template>>; json?: true; basic?: readonly [Template, Template]; clientAuth?: 'basic' } })
+  & { goneErrors?: readonly string[] };
 /** A wait an answer states: a header's positive decimal number (of several, the longest present) or a body's number, a
  * duration (`s`, `ms`) or an instant (`epochSeconds`, `epochMs`); or an ISO 8601 instant with its zone (`iso8601`); or a
  * header's HTTP-date (`httpDate`), read as `Retry-After` is. */

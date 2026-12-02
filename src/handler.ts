@@ -4,7 +4,6 @@ import { finishConnect, startConnect, type Connected } from './connect.js';
 import { accessToken, lockFrom, readSecret, type Keys } from './credentials.js';
 import { ProviderHttpError, SecretUnavailable } from './errors.js';
 import { readCappedBody } from './http-response.js';
-import { defaultFetch } from './http.js';
 import { refreshGrant, revokeGrant, tokenSource, type Grant, type OAuthClient } from './oauth.js';
 import { appPlaced, personFields, plainFields, plainValue } from './rules.js';
 import { createVault, type Connection, type ConnectionStore, type KeySource, type Sealed } from './vault.js';
@@ -66,9 +65,6 @@ const LEASE_SECONDS = 5 * 60;
 /** How long `disconnect` waits on its revoke: a person waits on the answer and the revoke is best effort. A third of a
  * provider request's own 30 s timeout leaves a slow provider time to answer. */
 const REVOKE_BUDGET_MS = 10_000;
-/** `send`, each request also ended by `signal`, its own signals (the call's, a `Request`'s) kept. */
-const within = (signal: AbortSignal, send: typeof fetch): typeof fetch => (input, init) => send(input, { ...init,
-  signal: AbortSignal.any([signal, init?.signal, input instanceof Request ? input.signal : null].filter(each => each instanceof AbortSignal)) });
 /** A connect in flight, sealed under its starter's tenant as `connect:<state>`. */
 type Pending = { provider: string; ownerId: string; codeVerifier: string | undefined; values: Record<string, string> };
 /** What `connect:<state>` holds: the tenant it is sealed under, and the sealed connect. */
@@ -357,41 +353,44 @@ export function integrations(config: IntegrationsConfig): Integrations {
     const configured = row.kind === 'oauth2' ? byId.get(row.provider) : undefined;
     const offered = configured?.auth.some(auth => auth.kind === 'oauth2') === true;
     const provider: Entry | null = configured && offered && Object.hasOwn(oauth, row.provider) ? signInWith(configured, 'oauth2') : null;
-    if (row.kind === 'oauth2' && !provider) {
-      // No configured sign-in or client to revoke with: reported outside any try, so what the hook throws is thrown, the row kept.
-      onRevokeFailed(new TypeError(!configured ? `provider_unknown: ${row.provider}`
-        : offered ? `oauth_client_missing: ${row.provider}` : `sign_in_unknown: ${row.provider} oauth2`));
-    }
-    if (provider?.revoke !== undefined) {
-      // Reported by the app's hook, called outside the try, and never stopping the delete: a grant the vault cannot open
-      // and the revoke's own failure. Any other failed read (the store, the keys) is thrown, revoking and removing nothing.
-      const failed = await revokeStored(provider, row);
-      if (failed) onRevokeFailed(failed.error);
-    }
-    return connections.remove(connectionId, owner.tenantId, owner.ownerId);
+    // What the app's hook hears, never stopping the delete: no configured sign-in or client to revoke with, a grant the
+    // vault cannot open, the revoke's own failure. Any other failed read (the store, the keys) is thrown, revoking and
+    // removing nothing. The row is removed before the hook runs, so a hook that throws keeps nothing; its error follows.
+    const failed = row.kind === 'oauth2' && !provider ? { error: new TypeError(!configured ? `provider_unknown: ${row.provider}`
+      : offered ? `oauth_client_missing: ${row.provider}` : `sign_in_unknown: ${row.provider} oauth2`) }
+      : provider?.revoke === undefined ? null : await revokeStored(provider, row);
+    const removed = await connections.remove(connectionId, owner.tenantId, owner.ownerId);
+    if (failed) onRevokeFailed(failed.error);
+    return removed;
   }
 
   /** A disconnect's revoke, or what failed: `SecretUnavailable` for a grant the vault cannot open, else the revoke's
-   * error, `unavailable` once `REVOKE_BUDGET_MS` passes (its request aborted, its retries' waits not waited). */
+   * error, `unavailable` once `REVOKE_BUDGET_MS` passes from before the grant is read (its request aborted, nothing sent
+   * after: no retry, and no revoke of a grant read late). */
   async function revokeStored(provider: Entry, { id, provider: providerId, values }: Connection): Promise<{ error: unknown } | null> {
-    let grant: Grant;
-    try {
-      grant = (await readSecret({ connectionId: id, secrets: connections, vault })).value as Grant;
-    } catch (error) {
-      if (error instanceof SecretUnavailable) return { error };
-      throw error;
-    }
     const budget = new AbortController();
     let timer: ReturnType<typeof setTimeout> | undefined;
-    const ended = new Promise<never>((_, reject) => {
-      timer = setTimeout(() => { const late = new ProviderHttpError('unavailable', null); budget.abort(late); reject(late); }, REVOKE_BUDGET_MS);
+    const late = new Promise<{ error: unknown }>(resolve => {
+      timer = setTimeout(() => { const error = new ProviderHttpError('unavailable', null); budget.abort(error); resolve({ error }); }, REVOKE_BUDGET_MS);
     });
+    const revoke = async () => {
+      let grant: Grant;
+      try {
+        grant = (await readSecret({ connectionId: id, secrets: connections, vault })).value as Grant;
+      } catch (error) {
+        if (error instanceof SecretUnavailable) return { error };
+        throw error;
+      }
+      if (budget.signal.aborted) return null;
+      try {
+        await revokeGrant(provider, { ...grant, client: clientOf(providerId), values, ...options(providerId), signal: budget.signal });
+        return null;
+      } catch (error) {
+        return { error };
+      }
+    };
     try {
-      await Promise.race([ended, revokeGrant(provider, { ...grant, client: clientOf(providerId), values, ...options(providerId),
-        fetch: within(budget.signal, fetch ?? defaultFetch(provider)) })]);
-      return null;
-    } catch (error) {
-      return { error };
+      return await Promise.race([late, revoke()]);
     } finally {
       clearTimeout(timer);
     }

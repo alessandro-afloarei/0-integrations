@@ -21,7 +21,7 @@ Before consenting, the person reads: “A Factorial admin must be signed in to a
 - Redirect URI to register: the handler's `baseUrl` followed by `/callback/factorial`.
 - Scopes asked: `employees`, `company_locations`, `time_off`.
 - Refresh: a grant with a refresh token is refreshed at `https://id.factorialhr.com/api/oauth/token`.
-- Revoke: a request the app's OAuth client signs, `POST https://id.factorialhr.com/api/oauth/revoke`, with the refresh token; `{clientId}` is the app's OAuth client id.
+- Revoke: a request the app's OAuth client signs, `POST https://id.factorialhr.com/api/oauth/revoke`, with the refresh token, else the access token.
 
 ### Key
 

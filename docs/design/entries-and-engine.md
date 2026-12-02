@@ -622,8 +622,11 @@ type TokenRequest = { url: Template; body: Record<string, Template>; json?: true
   (Atlassian) with `content-type: application/json`, the client's parameters in it as `clientAuth` says (Basic stays a
   header). The answer is read as a form-bodied one is.
 - A `client` revoke is one request the app's OAuth client signs, sent as a form, or as JSON with `json`, by POST or
-  `method: 'DELETE'`. Its templates name `{token}` (the grant's access or refresh token, as `token` says), `{clientId}`,
-  `{clientSecret}` and the plain fields. Its URL is filled by the OAuth 2 URL rule (plain values; `{clientId}` one
+  `method: 'DELETE'`. Its templates name `{token}` (the grant's access or refresh token, as `token` says: one kind, or
+  a list read as an RFC 7009 revoke's is, the first kind the grant holds), `{clientId}`, `{clientSecret}` and the plain
+  fields. Its `basic` sends two templates by HTTP Basic as given; `clientAuth: 'basic'` sends the client's id and
+  secret by HTTP Basic, each form-encoded first, as the token requests' `clientAuth: 'basic'` does (never beside
+  `basic`). Its URL is filled by the OAuth 2 URL rule (plain values; `{clientId}` one
   encoded path segment), checked with the other OAuth 2 URLs as a connect starts and before its finish reads the code,
   and keeps the token URL's host rule; `{clientSecret}` and `{token}` are never in it. A grant
   without that token is done with nothing sent. It is sent once, never retried and never redirected, with the entry's
@@ -659,8 +662,8 @@ type TokenRequest = { url: Template; body: Record<string, Template>; json?: true
     no detail. A 2xx is read whole (an exchange's by oauth4webapi), with no bound. No detail holds a secret field, a body value filled from one, or the
     Basic value sent.
     The request is sent once, never retried: it is no read of the provider's API.
-  - A `token` sign-in's `basic` and a `client` revoke's `basic` are always sent raw; on OAuth 2, `'basic'` form-encodes
-    the pair first, as RFC 6749 section 2.3.1 says.
+  - A `token` sign-in's `basic` and a `client` revoke's `basic` are always sent raw; on OAuth 2, `'basic'` (a sign-in's
+    `clientAuth`, or a `client` revoke's) form-encodes the pair first, as RFC 6749 section 2.3.1 says.
   - `tokenSource(entry, { secret, values, fetch? })` (from `./oauth`) is the token function `client()` takes: it keeps
     the token until it is passed back as refused or a call comes within 60 seconds of its expiry, or after it (that
     call requests a new one; nothing renews by itself), concurrent calls share one
@@ -703,6 +706,7 @@ RFC 6749:
    refresh token "SHOULD also invalidate all access tokens based on the same authorization grant"; revoking an access
    token only "MAY" revoke the refresh token. An entry sends another token, or one kind alone, only where the
    provider's page says which token to send or that its endpoint takes one kind, and its comment quotes that sentence.
+   A `client` revoke's `token` reads the same way: a list where the endpoint takes either kind.
 3. An entry declares no revoke only when the provider documents no way an app can call, or the only way needs what the
    entry cannot hold or should not (an admin role, a scope the grant does not need, a secret in a URL, a host only the
    app's registration knows), or ends more than this connection (every grant the person gave the app's project, an
@@ -713,8 +717,9 @@ An RFC 7009 revoke sends the client authentication and the encoding of the entry
 takes another, the entry declares a `client` revoke that sends what the page or RFC 7009 states: a form beside JSON
 token requests, and the client authentication the endpoint takes. That is the method the provider's page names, else
 one its authorization server's metadata lists in `revocation_endpoint_auth_methods_supported`; where the metadata lists
-none, HTTP Basic, as RFC 8414 §2 says ("If omitted, the default is "client_secret_basic""). A public client has no
-secret, and sends its `client_id` alone.
+none, HTTP Basic, as RFC 8414 §2 says ("If omitted, the default is "client_secret_basic""). That Basic is RFC 6749
+§2.3.1's, the id and the secret each form-encoded first (`clientAuth: 'basic'`); the raw pair (`basic`) only where the
+provider's page asks for it. A public client has no secret, and sends its `client_id` alone.
 
 #### Sign-in alternatives
 
@@ -1940,7 +1945,7 @@ The core functions keep their names and take an entry. `ProviderDefinition`, `./
 | `catalogue` (new) | `defineProvider`, the entry types, the template and path helpers. |
 | `http` (internal) | `createClient(entry, options)` reads `auth.send`, `http`, `errors`, `rateLimit` from the entry, and `classify` interprets the declared rules. `./http` is no longer a subpath: `client` is the public client. |
 | `connect` | `startConnect(entry, …)` and `finishConnect(entry, …)` run any entry: a form or OAuth 2; an OAuth 2 start takes and returns the plain `values`, and its finish takes them back. The scopes are the entry's; `requireGranted` compares the grant with them and refuses a short one as `rejected` (`scope_missing`). Identify is generic. A failed identify revokes the fresh grant where the entry declares a revoke, unless `reusesGrant`. `finishConnect` returns `{ secret, values, account }`, typed from the entry. Its `fetch` is optional, defaulting as `client`'s. |
-| `oauth`, `credentials` | Driven by the entry. `refreshGrant(entry, client, refreshToken, { values, redirectUri?, fetch? })`. `revokeGrant(entry, { accessToken?, refreshToken?, client?, values, appKey?, fetch? })` is the one revoke (`client` only for an RFC 7009 or a `client` revoke, or a request revoke whose headers name `{clientId}`); both take the connection's `values`, required for an entry with a plain field that is not optional, optional with only optional fields or saved keys, empty with neither: by RFC 7009, by request or signed by the client, as the entry declares; a 2xx, `invalid_grant`, a revoked grant and the entry's `goneErrors` are done, and an RFC 7009 revoke's 404 (a request or `client` revoke's 404 is a missing route, `not_found`); a `client` revoke counts `invalid_grant` only on a 400 or a 401 and a 2xx naming an RFC 6749 error as `request_failed`, and it and a request revoke read a 3xx, a 429 and a 5xx by their status and headers alone, before the body. |
+| `oauth`, `credentials` | Driven by the entry. `refreshGrant(entry, client, refreshToken, { values, redirectUri?, fetch? })`. `revokeGrant(entry, { accessToken?, refreshToken?, client?, values, appKey?, fetch?, signal? })` is the one revoke (`client` only for an RFC 7009 or a `client` revoke, or a request revoke whose headers name `{clientId}`); both take the connection's `values`, required for an entry with a plain field that is not optional, optional with only optional fields or saved keys, empty with neither: by RFC 7009, by request or signed by the client, as the entry declares; a 2xx, `invalid_grant`, a revoked grant and the entry's `goneErrors` are done, and an RFC 7009 revoke's 404 (a request or `client` revoke's 404 is a missing route, `not_found`); a `client` revoke counts `invalid_grant` only on a 400 or a 401 and a 2xx naming an RFC 6749 error as `request_failed`, and it and a request revoke read a 3xx, a 429 and a 5xx by their status and headers alone, before the body. |
 | `paginate` | Unchanged. The walker for the declared shapes is built on it. |
 | `webhooks` | `challengeAnswer(entry.webhook, request, secret)`, then `verifyWebhook(entry.webhook, request, secret)` and `deliveryId(entry.webhook, request)`, or `eventIds` for a delivery of many events. |
 | `client` (new) | `client(entry, options)` takes the HTTP client's options (`token`, `values?`, `clientId?`, `appKey?`, `baseUrl?`, `headers?`, `minIntervalMs?`, `timeoutMs?`, `beforeRequest?`, `fetch?`; `clientId` required where the entry's sign-in is OAuth 2 and its headers name `{clientId}`, `appKey` where its templates name `{appKey}`) and returns the typed operations, plus `json`, `request` and `paginate` for raw calls. `token` is a string or a function that renews it; a missing or blank one is refused when a request needs it (`token_missing`). `fetch` is the global one by default, or `guardedFetch` for an entry whose host is typed. |

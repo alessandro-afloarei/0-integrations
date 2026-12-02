@@ -125,7 +125,7 @@ function signIn(entry: Entry, auth: Auth, first: boolean): string[] {
       `- Refresh: a grant with a refresh token is refreshed at ${code(auth.refreshUrl ?? auth.tokenUrl)}.`,
       `- Revoke: ${revoke === undefined ? 'none declared' : 'url' in revoke ? `RFC 7009 at ${code(revoke.url)}, sending ${revoke.token.map(kind => `the ${kind} token`).join(', else ')}`
         : 'request' in revoke ? `a call carrying the access token, ${revoke.request.graphql === undefined ? code(`${revoke.request.method ?? 'GET'} ${revoke.request.path ?? '/'}`) : 'GraphQL'}${base(revoke.request.base)}`
-          : `a request the app's OAuth client signs, ${code(`${revoke.client.method ?? 'POST'} ${revoke.client.url}`)}, with the ${revoke.client.token} token`}${
+          : `a request the app's OAuth client signs, ${code(`${revoke.client.method ?? 'POST'} ${revoke.client.url}`)}, with ${[revoke.client.token].flat().map(kind => `the ${kind} token`).join(', else ')}`}${
         JSON.stringify(revoke ?? {}).includes('{clientId}') ? `; ${code('{clientId}')} is the app's OAuth client id` : ''}.`, ''] : []];
 }
 

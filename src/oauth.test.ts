@@ -3,13 +3,18 @@ import { afterEach, describe, expect, test, vi } from 'vitest';
 import { GrantRevoked, ProviderHttpError } from './errors.js';
 import { authorizeUrl, exchangeCode, pkcePair, refreshGrant, requestToken, revokeGrant, tokenSource } from './oauth.js';
 import { defineProvider, type Entry } from './catalogue.js';
+import { buffer } from './catalogue/buffer.js';
+import { factorial } from './catalogue/factorial.js';
 import { figma } from './catalogue/figma.js';
 import { getresponse } from './catalogue/getresponse.js';
 import { github } from './catalogue/github.js';
 import { hubspot } from './catalogue/hubspot.js';
 import { kustomeruser } from './catalogue/kustomeruser.js';
+import { lever } from './catalogue/lever.js';
 import { microsoft } from './catalogue/microsoft.js';
+import { shipbob } from './catalogue/shipbob.js';
 import { slack } from './catalogue/slack.js';
+import { trello } from './catalogue/trello.js';
 import { zendesk } from './catalogue/zendesk.js';
 import { zettle } from './catalogue/zettle.js';
 import { zoom } from './catalogue/zoom.js';
@@ -618,6 +623,42 @@ test.each([
     await expect(revokeGrant(entry as Entry, { accessToken: 'private-access', refreshToken: 'private-refresh', client, fetch: fake.fetch, values }))
       .resolves.toBeUndefined();
     expect(fake.calls.map(call => [`${call.method} ${call.url}`, call.headers.authorization])).toEqual([[sent, 'Bearer private-access']]);
+  }
+});
+
+// RFC 6749 §2.3.1: the id and the secret are each form-encoded, then joined by a colon and Base64-encoded.
+test.each([
+  ['Buffer', buffer, 'https://auth.buffer.com/token/revocation'],
+  ['Lever', lever, 'https://auth.lever.co/oauth/revoke'],
+  ['ShipBob', shipbob, 'https://auth.shipbob.com/connect/revocation'],
+  ['Factorial', factorial, 'https://id.factorialhr.com/api/oauth/revoke'],
+  ['Trello', trello, 'https://auth.atlassian.com/oauth/revoke'],
+] as const)('revokeGrant: %s signs its revoke by Basic of the form-encoded client and sends the refresh token, else the access token', async (_, entry, url) => {
+  const awkward = { clientId: 'id+/=%', clientSecret: 'se+/=%cret' };
+  const basic = `Basic ${Buffer.from('id%2B%2F%3D%25:se%2B%2F%3D%25cret').toString('base64')}`;
+  for (const [refreshToken, token] of [['private-refresh', 'private-refresh'], [null, 'private-access']] as const) {
+    const fake = fakeFetch([{ url, respond: () => new Response(null, { status: 200 }) }]);
+    await expect(revokeGrant(entry as Entry, { accessToken: 'private-access', refreshToken, client: awkward, fetch: fake.fetch })).resolves.toBeUndefined();
+    expect(fake.calls.map(call => [call.method, call.url, call.headers.authorization, call.body])).toEqual([['POST', url, basic, `token=${token}`]]);
+  }
+});
+
+test("revokeGrant: a client revoke's list sends nothing for a grant holding neither kind", async () => {
+  const fake = fakeFetch([]);
+  await expect(revokeGrant(buffer as Entry, { accessToken: '', refreshToken: null, client, fetch: fake.fetch })).resolves.toBeUndefined();
+  expect(fake.calls).toHaveLength(0);
+});
+
+test("revokeGrant: a request revoke given a signal is sent once, never again after a wait, as any call with a caller's signal (Slack's 429, `Retry-After: 5`)", async () => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  try {
+    const fake = fakeFetch([{ url: /https:/u, respond: () => new Response(null, { status: 429, headers: { 'retry-after': '5' } }) }]);
+    const result = revokeGrant(slack, { accessToken: 'private-access', client, values: { domain: 'slack.com' }, fetch: fake.fetch,
+      signal: new AbortController().signal }).catch((error: unknown) => error);
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect([fake.calls.length, await result]).toEqual([1, expect.any(ProviderHttpError)]);
+  } finally {
+    vi.useRealTimers();
   }
 });
 

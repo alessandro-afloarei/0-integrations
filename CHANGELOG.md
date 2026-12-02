@@ -4,9 +4,16 @@
 
 - Changed: revoke follows one standard, OAuth 2.0 Token Revocation (RFC 7009 §2.1), written in CONTRIBUTING.md and the
   design: an entry declares a revoke wherever the provider documents one, refresh token first, with the client
-  authentication its page or metadata names, else HTTP Basic (RFC 8414 §2). The table test refuses an RFC 7009 revoke
-  whose `token` lists `access` before `refresh`, a kind twice, or no `refresh` where the entry asks `offline_access`
-  or `offline`.
+  authentication its page or metadata names, else HTTP Basic (RFC 8414 §2), the id and secret form-encoded first (RFC
+  6749 §2.3.1). The table test refuses a revoke whose `token` list (RFC 7009's or a `client` revoke's) names `access`
+  before `refresh`, a kind twice or none, and an RFC 7009 revoke with no `refresh` where the entry asks
+  `offline_access` or `offline`.
+- New: a `client` revoke takes `clientAuth: 'basic'`, the client's id and secret by HTTP Basic, each form-encoded
+  first, as the token requests' `clientAuth: 'basic'` sends them; and its `token` may be a list, read as an RFC 7009
+  revoke's is: the first kind the grant holds. Buffer, Factorial, Lever, ShipBob and Trello use both, so a client
+  secret holding `+`, `/`, `=` or `%` is sent as the RFC says, and a grant holding only an access token is revoked.
+- New: `revokeGrant` takes a `signal`, which ends every request the revoke sends; a request revoke's call carries it,
+  and so is sent once, as any call with a caller's signal.
 - New: a disconnect now revokes the grant on AWeber, Brevo, Brex, Buffer, Calendly, Factorial, FreshBooks, Front,
   Greenhouse, Lever, Razorpay, ShipBob, Timely, Trello, Wistia and Zettle, and revokes the access token on Easyship,
   Kustomer (user), Thinkific, Todoist and Zendesk, whose endpoints take only that token (the waiting list records the
@@ -15,9 +22,12 @@
   they revoked nothing then).
 - Fixed: a revoke sent as a request is done on an empty 2xx, as Zendesk, Kustomer and Zettle answer (204 No Content);
   before, it was `invalid_response`, reported to `onRevokeFailed`.
-- Changed: `disconnect` waits on its revoke 10 seconds at most: a revoke still unanswered then has its request aborted
-  and is reported to `onRevokeFailed` as `unavailable`, and the connection is deleted. A grant the vault cannot open
-  (`SecretUnavailable`) is reported there too and the connection deleted; before, it was thrown and the connection kept.
+- Changed: `disconnect` waits on its revoke 10 seconds at most, counted from before the grant is read: a revoke still
+  unanswered then has its request aborted, a grant read late is not revoked, and `unavailable` is reported to
+  `onRevokeFailed`; the connection is deleted. The revoke is sent once, never again after a wait (a 429 is reported as
+  it is). A grant the vault cannot open (`SecretUnavailable`) is reported there too and the connection deleted; before,
+  it was thrown and the connection kept. The connection is deleted before `onRevokeFailed` runs, so a hook that throws
+  has its error thrown after the delete; before, the connection was kept.
 
 ## 0.14.0
 

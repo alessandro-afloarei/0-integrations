@@ -30,11 +30,12 @@ export const shipbob = defineProvider({
   scopes: { default: ['channels_read', 'orders_read', 'products_read', 'inventory_read', 'locations_read', 'returns_read', 'offline_access'] },
   // Production only: a sandbox account is on another API host. Its version is in the path:
   // https://developer.shipbob.com/2026-07/versioning.md
-  // RFC 7009 at the server's `revocation_endpoint`, the refresh token (§2.1; `offline_access` brings one). Its metadata
-  // lists no `revocation_endpoint_auth_methods_supported`, so HTTP Basic, RFC 8414 §2's default:
+  // RFC 7009 at the server's `revocation_endpoint`, the refresh token first (§2.1; `offline_access` brings one), else
+  // the access token. Its metadata lists no `revocation_endpoint_auth_methods_supported`, so HTTP Basic, RFC 8414 §2's
+  // default, form-encoded as RFC 6749 §2.3.1 says:
   // https://auth.shipbob.com/.well-known/openid-configuration
-  revoke: { client: { url: 'https://auth.shipbob.com/connect/revocation', token: 'refresh', body: { token: '{token}' },
-    basic: ['{clientId}', '{clientSecret}'] } },
+  revoke: { client: { url: 'https://auth.shipbob.com/connect/revocation', token: ['refresh', 'access'],
+    body: { token: '{token}' }, clientAuth: 'basic' } },
   http: { baseUrl: 'https://api.shipbob.com/2026-07', retry: { wait: { header: 'x-retry-after', unit: 's' } } },
   identify: { request: { path: '/channel' } },
   // A version removed answers 410 with `error`: https://developer.shipbob.com/errors.md

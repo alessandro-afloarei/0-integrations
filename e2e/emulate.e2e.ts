@@ -515,7 +515,7 @@ describe.each(refusal === undefined ? Object.entries(ROWS) : [])('%s', (id, row)
       const [revoked, ...more] = on.answered.slice(from);
       // The token the revoke sent is the one issued: the first of the entry's kinds the grant holds.
       const declared = entry.revoke;
-      const kinds = declared === undefined ? [] : 'token' in declared ? declared.token : 'client' in declared ? [declared.client.token] : ['access'];
+      const kinds = declared === undefined ? [] : 'token' in declared ? declared.token : 'client' in declared ? [declared.client.token].flat() : ['access'];
       const issued = issuedTokens[`${kinds.find(each => typeof issuedTokens[`${each}_token`] === 'string') ?? 'access'}_token`];
       // Where the entry's revoke carries it: a call's Bearer header, RFC 7009's form `token`, or a value of the client request's JSON body.
       const sent = typeof issued === 'string' && revoked !== undefined && (declared !== undefined && 'request' in declared

@@ -24,11 +24,12 @@ export const lever = defineProvider({
   { kind: 'key', send: { basic: ['{apiKey}', ''] } }],
   scopes: { default: ['opportunities:read:admin', 'postings:read:admin', 'stages:read:admin', 'users:read:admin',
     'notes:write:admin', 'offline_access'] },
-  // RFC 7009 at the server's `revocation_endpoint`, the refresh token (§2.1; `offline_access` brings one). Its metadata
-  // lists no `revocation_endpoint_auth_methods_supported`, so HTTP Basic, RFC 8414 §2's default:
+  // RFC 7009 at the server's `revocation_endpoint`, the refresh token first (§2.1; `offline_access` brings one), else
+  // the access token. Its metadata lists no `revocation_endpoint_auth_methods_supported`, so HTTP Basic, RFC 8414 §2's
+  // default, form-encoded as RFC 6749 §2.3.1 says:
   // https://auth.lever.co/.well-known/openid-configuration
-  revoke: { client: { url: 'https://auth.lever.co/oauth/revoke', token: 'refresh', body: { token: '{token}' },
-    basic: ['{clientId}', '{clientSecret}'] } },
+  revoke: { client: { url: 'https://auth.lever.co/oauth/revoke', token: ['refresh', 'access'],
+    body: { token: '{token}' }, clientAuth: 'basic' } },
   http: { baseUrl: 'https://api.lever.co/v1', retry: {} },
   errors: { detail: 'code' },
   // No endpoint names the account: a credential check on the smallest stages read.
