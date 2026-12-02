@@ -46,7 +46,7 @@ A key ending in `?` may be missing or null.
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `params` | query | a string | yes | A JSON object, \`{}\` at least, of \`prefix\`, \`search\`, \`limit\` (100 by default, at most 500) and \`cursor\` (the last \`next\_cursor\`, with the same prefix and search). |
+| `params` | query | a string | yes | A JSON object, `{}` at least, of `prefix`, `search`, `limit` (100 by default, at most 500) and `cursor` (the last `next_cursor`, with the same prefix and search). |
 
 Returns an object with `assets` (a list, each an object with `asset_id` (a string), `version_id?` (a string), `path?` (a string), `mime?` (a string), `size?` (an integer), `sha256?` (a string), `workspace?` (a string)), `next_cursor?` (a string), `workspace?` (a string).
 
@@ -57,7 +57,7 @@ Returns an object with `assets` (a list, each an object with `asset_id` (a strin
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
 | `assetId` | path | a string | yes | 22 characters. |
-| `params` | query | a string | yes | A JSON object, \`{}\` at least; \`version\_id\` reads a retained version. |
+| `params` | query | a string | yes | A JSON object, `{}` at least; `version_id` reads a retained version. |
 
 Returns an object with `asset` (an object with `asset_id` (a string), `version_id?` (a string), `path?` (a string), `mime?` (a string), `size?` (an integer), `sha256?` (a string), `workspace?` (a string)).
 
@@ -67,6 +67,6 @@ Returns an object with `asset` (an object with `asset_id` (a string), `version_i
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `params` | query | a string | yes | A JSON object, \`{}\` at least, of \`prefix\`, \`search\`, \`limit\` (100 by default, at most 500) and \`cursor\` (the last \`next\_cursor\`, with the same prefix and search). |
+| `params` | query | a string | yes | A JSON object, `{}` at least, of `prefix`, `search`, `limit` (100 by default, at most 500) and `cursor` (the last `next_cursor`, with the same prefix and search). |
 
 Returns an object with `folders` (a list, each an object with `path` (a string)), `next_cursor?` (a string).

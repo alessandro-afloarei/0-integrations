@@ -84,7 +84,7 @@ Returns an object with `post` (an object with `_id` (a string), `title?` (a stri
 |---|---|---|---|---|
 | `title` | body | a string | no | Stored for reference only. |
 | `content` | body | a string | no | The post's text. |
-| `platforms` | body | a list, each an object with `platform` (a string), `accountId` (a string), `customContent?` (a string) | no | The accounts the post is for: each \`platform\` and its account's \`\_id\`. |
+| `platforms` | body | a list, each an object with `platform` (a string), `accountId` (a string), `customContent?` (a string) | no | The accounts the post is for: each `platform` and its account's `_id`. |
 | `tags` | body | a list, each a string | no |  |
 | `isDraft` | body | `true` | yes |  |
 | `profileId` | body | a string | no | Files a draft with no platforms under this profile. |

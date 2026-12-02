@@ -87,9 +87,9 @@ Returns an object with `data` (a list, each an object with `fingerprint` (a numb
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
 | `session_id` | path | a string | yes |  |
-| `type` | body | a string, one of `text`, `note` | yes | \`note\` is a private note: visible to the team, never to the customer. |
+| `type` | body | a string, one of `text`, `note` | yes | `note` is a private note: visible to the team, never to the customer. |
 | `from` | body | `operator` | yes | operator: your team sends it. |
-| `origin` | body | a string | yes | \`chat\`, \`email\` or \`urn:\` and a channel. |
+| `origin` | body | a string | yes | `chat`, `email` or `urn:` and a channel. |
 | `content` | body | a string | yes |  |
 | `stealth` | body | a boolean | no | true does not send the message to the other party. |
 

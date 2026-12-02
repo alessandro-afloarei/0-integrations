@@ -64,7 +64,7 @@ Returns an object with `bank_account` (an object with `id` (a string), `name?` (
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `bank_account_id` | query | a string | no | Wins over \`iban\` when both are given. |
+| `bank_account_id` | query | a string | no | Wins over `iban` when both are given. |
 | `iban` | query | a string | no |  |
 | `side` | query | a string, one of `credit`, `debit` | no |  |
 | `settled_at_from` | query | a string | no | ISO 8601. Only completed transactions are listed. |

@@ -65,7 +65,7 @@ Returns an object with `incident` (an object with `id` (a string), `title?` (a s
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
 | `from` | header | a string | yes | The email address of a valid user associated with the account making the request. |
-| `incident` | body | an object with `type` (a string), `title` (a string), `service` (an object with `id` (a string), `type` (a string)) | yes | \`type\` is \`incident\`, \`service.type\` is \`service\_reference\`. |
+| `incident` | body | an object with `type` (a string), `title` (a string), `service` (an object with `id` (a string), `type` (a string)) | yes | `type` is `incident`, `service.type` is `service_reference`. |
 
 Returns an object with `incident` (an object with `id` (a string), `title?` (a string), `status?` (a string), `html_url?` (a string), `created_at?` (a string), `updated_at?` (a string), `service?` (an object with `id?` (a string))).
 
@@ -77,7 +77,7 @@ Returns an object with `incident` (an object with `id` (a string), `title?` (a s
 |---|---|---|---|---|
 | `id` | path | a string | yes |  |
 | `from` | header | a string | yes | The email address of a valid user associated with the account making the request. |
-| `incident` | body | an object with `type` (a string), `status?` (a string), `title?` (a string), `service?` (an object with `id` (a string), `type` (a string)) | yes | \`type\` is \`incident\` or \`incident\_reference\`; \`status\` is \`triggered\`, \`acknowledged\` or \`resolved\`; \`service.type\` is \`service\_reference\`. |
+| `incident` | body | an object with `type` (a string), `status?` (a string), `title?` (a string), `service?` (an object with `id` (a string), `type` (a string)) | yes | `type` is `incident` or `incident_reference`; `status` is `triggered`, `acknowledged` or `resolved`; `service.type` is `service_reference`. |
 
 Returns an object with `incident` (an object with `id` (a string), `title?` (a string), `status?` (a string), `html_url?` (a string), `created_at?` (a string), `updated_at?` (a string), `service?` (an object with `id?` (a string))).
 

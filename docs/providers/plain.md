@@ -51,7 +51,7 @@ query SearchThreads($searchQuery: ThreadsSearchQuery!, $first: Int, $after: Stri
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `searchQuery` | variables | an object with `term` (a string) | yes | \`term\`, 3 to 500 characters, matched against titles, messages and customers' names and emails. |
+| `searchQuery` | variables | an object with `term` (a string) | yes | `term`, 3 to 500 characters, matched against titles, messages and customers' names and emails. |
 | `first` | variables | an integer | yes | 25 by default, at most 100. |
 
 Yields each record: an object with `node` (an object with `thread` (an object with `id` (a string), `ref` (a string), `title` (a string), `status` (a string), `priority` (an integer), `customer` (an object with `id` (a string)), `createdAt` (an object with `iso8601` (a string)), `updatedAt` (an object with `iso8601` (a string)))).
@@ -83,7 +83,7 @@ query ThreadTimeline($threadId: ID!, $filters: ThreadTimelineEntriesFilter, $fir
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
 | `threadId` | variables | a string | yes |  |
-| `filters` | variables | an object with `isMessage?` (a boolean) | no | \`isMessage: true\` for messages only. |
+| `filters` | variables | an object with `isMessage?` (a boolean) | no | `isMessage: true` for messages only. |
 | `first` | variables | an integer | yes | 25 by default, at most 100. |
 
 Yields each record: an object with `node` (an object with `id` (a string), `timestamp` (an object with `iso8601` (a string)), `entry` (any JSON value)).

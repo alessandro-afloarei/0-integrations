@@ -59,7 +59,7 @@ Returns an object with `data` (a list, each an object with `id` (an integer), `n
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `status` | query | a string, one of `all`, `pending`, `closed` | no | \`all\` by default. |
+| `status` | query | a string, one of `all`, `pending`, `closed` | no | `all` by default. |
 
 Yields each record: an object with `id` (an integer), `status?` (a string).
 

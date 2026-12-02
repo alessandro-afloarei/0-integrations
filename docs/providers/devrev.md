@@ -30,7 +30,7 @@ A key ending in `?` may be missing or null.
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `type` | query | a string | no | \`ticket\` for tickets (also \`issue\`, \`opportunity\`, \`task\`). |
+| `type` | query | a string | no | `ticket` for tickets (also `issue`, `opportunity`, `task`). |
 | `limit` | query | an integer | no | 50 by default. |
 
 Yields each record: an object with `id` (a string), `type` (a string), `title` (a string), `display_id?` (a string), `stage?` (an object with `name?` (a string)), `severity?` (a string), `created_date?` (a string), `modified_date?` (a string).
@@ -76,7 +76,7 @@ Returns an object with `work` (an object with `id` (a string), `type` (a string)
 | `body` | body | a string | no |  |
 | `stage` | body | an object with `name?` (a string) | no |  |
 | `owned_by` | body | an object with `set` (a list, each a string) | no |  |
-| `severity` | body | a string, one of `blocker`, `high`, `low`, `medium` | no | With \`type\` \`ticket\`. |
+| `severity` | body | a string, one of `blocker`, `high`, `low`, `medium` | no | With `type` `ticket`. |
 
 Returns an object with `work` (an object with `id` (a string), `type` (a string), `title` (a string), `display_id?` (a string), `stage?` (an object with `name?` (a string)), `severity?` (a string), `created_date?` (a string), `modified_date?` (a string)).
 
@@ -102,7 +102,7 @@ Paged (`cursor`), read with `for await`.
 | `type` | body | `timeline_comment` | yes |  |
 | `object` | body | a string | yes | The ticket's ID. |
 | `body` | body | a string | no |  |
-| `visibility` | body | a string, one of `external`, `internal`, `private`, `public` | no | \`external\` (the default) is visible to the customer; \`internal\` to your organization only; \`private\` to the creator. |
+| `visibility` | body | a string, one of `external`, `internal`, `private`, `public` | no | `external` (the default) is visible to the customer; `internal` to your organization only; `private` to the creator. |
 
 Returns an object with `timeline_entry` (an object with `id` (a string), `type` (a string), `object` (a string), `body?` (any JSON value), `visibility?` (a string), `created_by?` (an object with `id?` (a string), `display_name?` (a string)), `created_date?` (a string)).
 

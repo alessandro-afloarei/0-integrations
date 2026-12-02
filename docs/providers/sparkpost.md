@@ -42,8 +42,8 @@ Returns an object with `results` (a list, each an object with `domain` (a string
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
 | `recipients` | body | a list, each an object with `address` (an object with `email` (a string), `name?` (a string)) | yes | Each recipient's address, and its name. |
-| `content` | body | an object with `from` (a string), `subject` (a string), `text?` (a string), `html?` (a string) | yes | Inline content: \`from\` an address of a verified sending domain, and a text or an HTML body. |
-| `idempotency-key` | header | a string | no | Letters, digits, \`.\`, \`\_\` and \`-\`, 1 to 255: within 24 hours a repeat with the same body answers as the first did. |
+| `content` | body | an object with `from` (a string), `subject` (a string), `text?` (a string), `html?` (a string) | yes | Inline content: `from` an address of a verified sending domain, and a text or an HTML body. |
+| `idempotency-key` | header | a string | no | Letters, digits, `.`, `_` and `-`, 1 to 255: within 24 hours a repeat with the same body answers as the first did. |
 
 Give every argument of at least one set: `content.text`; or `content.html`.
 

@@ -34,7 +34,7 @@ A key ending in `?` may be missing or null.
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
 | `email` | query | a string | no |  |
-| `employee_identifier` | query | a string | no | The company's own employee id; it wins over \`email\`. |
+| `employee_identifier` | query | a string | no | The company's own employee id; it wins over `email`. |
 
 Yields each record: an object with `id` (a string), `name` (a string), `employeeIdentifier?` (a string), `email?` (a string), `preferredName?` (a string), `startDate?` (a string), `endDate?` (a string), `processedAt` (a string).
 

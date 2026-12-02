@@ -45,8 +45,9 @@ function providersPage(entries: readonly Entry[], recordings: Recorded): string 
 
 const TIER: Record<'declared' | 'recorded', string> = { declared: 'the entry passes the schema and the lints',
   recorded: 'a real sign-in and first call, captured from a real account, replay in CI' };
-/** Entry text outside code: each character Markdown or HTML could read as syntax is escaped. */
-const esc = (text: string) => text.replace(/[\\`*_[\]<>&~]/g, '\\$&');
+/** Entry text: a code span the entry wrote is kept; outside one, each character Markdown or HTML could read as
+ * syntax is escaped. */
+const esc = (text: string) => text.replace(/(`+)[^`][\s\S]*?\1(?!`)|[\\`*_[\]<>&~]/g, match => (match.length > 1 ? match : `\\${match}`));
 /** A code span whose delimiter is longer than any backtick run inside it, padded where the value meets one. */
 function code(text: string): string {
   const fence = '`'.repeat(Math.max(0, ...[...text.matchAll(/`+/g)].map(run => run[0].length)) + 1);
@@ -383,7 +384,8 @@ test('the page links the provider\'s docs first, each base, the handler and the 
 test('entry text cannot become HTML, emphasis, a link or a broken code span; a pipe stays in its cell', () => {
   expect(esc('as in <bucket>.s3.amazonaws.com')).toBe('as in \\<bucket\\>.s3.amazonaws.com');
   expect(esc('code-<code>, HTML: <b> & <em>')).toBe('code-\\<code\\>, HTML: \\<b\\> \\& \\<em\\>');
-  expect(esc('replace / with _-ava2f-_ and *x* [y](z) ~~s~~ `t`')).toBe('replace / with \\_-ava2f-\\_ and \\*x\\* \\[y\\](z) \\~\\~s\\~\\~ \\`t\\`');
+  expect(esc('replace / with _-ava2f-_ and *x* [y](z) ~~s~~')).toBe('replace / with \\_-ava2f-\\_ and \\*x\\* \\[y\\](z) \\~\\~s\\~\\~');
+  expect(esc('each `/` kept, `<a_b>` as written, a lone ` escaped')).toBe('each `/` kept, `<a_b>` as written, a lone \\` escaped');
   expect(code('a`b')).toBe('``a`b``');
   expect(code('`x`')).toBe('`` `x` ``');
   expect(cell(code('{field}:{asc|desc}'))).toBe('`{field}:{asc\\|desc}`');

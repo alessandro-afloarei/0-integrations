@@ -34,7 +34,7 @@ A key ending in `?` may be missing or null.
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `fileId` | path | a string | yes | The file's id, as a file's \`id\` answers it. |
+| `fileId` | path | a string | yes | The file's id, as a file's `id` answers it. |
 | `fields` | query | `id,name,mimeType,size,createdTime,modifiedTime,md5Checksum,parents` | yes |  |
 
 Returns an object with `id` (a string), `name?` (a string), `mimeType?` (a string), `size?` (a string), `createdTime?` (a string), `modifiedTime?` (a string), `md5Checksum?` (a string), `parents?` (a list, each a string).
@@ -45,7 +45,7 @@ Returns an object with `id` (a string), `name?` (a string), `mimeType?` (a strin
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `fileId` | path | a string | yes | The file's id, as a file's \`id\` answers it. |
+| `fileId` | path | a string | yes | The file's id, as a file's `id` answers it. |
 | `pageSize` | query | an integer | no | 200 by default, at most 1000. |
 | `fields` | query | `nextPageToken,revisions(id,mimeType,modifiedTime,size,md5Checksum,originalFilename)` | yes |  |
 
@@ -95,7 +95,7 @@ Returns an object with `id` (a string), `name?` (a string), `mimeType?` (a strin
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `fileId` | path | a string | yes | The file's id, as a file's \`id\` answers it. |
+| `fileId` | path | a string | yes | The file's id, as a file's `id` answers it. |
 | `alt` | query | `media` | yes |  |
 
 Returns the provider's `Response`, body unread.

@@ -57,8 +57,8 @@ A key ending in `?` may be missing or null.
 | `email` | query | a string | no | The recipient. |
 | `templateId` | query | an integer | no |  |
 | `messageId` | query | a string | no |  |
-| `startDate` | query | a string | no | YYYY-MM-DD; needs \`endDate\`, at most a month apart (else the last 30 days). |
-| `endDate` | query | a string | no | YYYY-MM-DD; needs \`startDate\`. |
+| `startDate` | query | a string | no | YYYY-MM-DD; needs `endDate`, at most a month apart (else the last 30 days). |
+| `endDate` | query | a string | no | YYYY-MM-DD; needs `startDate`. |
 | `limit` | query | an integer | no | 500 by default. |
 
 Give every argument of at least one set: `email`; or `templateId`; or `messageId`.
@@ -92,8 +92,8 @@ Returns an object with `domains` (a list, each an object with `id` (a string), `
 | `sender` | body | an object with `email` (a string), `name?` (a string) | yes | The sender's address, and its name. |
 | `to` | body | a list, each an object with `email` (a string), `name?` (a string) | yes |  |
 | `subject` | body | a string | yes |  |
-| `htmlContent` | body | a string | no | The HTML body, inline (no template): this or \`textContent\`, one of them. |
-| `textContent` | body | a string | no | The plain-text body, inline: this or \`htmlContent\`, one of them. |
+| `htmlContent` | body | a string | no | The HTML body, inline (no template): this or `textContent`, one of them. |
+| `textContent` | body | a string | no | The plain-text body, inline: this or `htmlContent`, one of them. |
 
 Give every argument of at least one set: `htmlContent`; or `textContent`.
 

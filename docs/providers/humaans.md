@@ -31,7 +31,7 @@ A key ending in `?` may be missing or null.
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
 | `email` | query | a string | no | The work email. |
-| `status` | query | a string, one of `all`, `newHire`, `active`, `offboarded` | no | \`active\` by default. |
+| `status` | query | a string, one of `all`, `newHire`, `active`, `offboarded` | no | `active` by default. |
 | `$limit` | query | an integer | no | 100 by default, 250 at most. |
 
 Yields each record: an object with `id` (a string), `firstName?` (a string), `lastName?` (a string), `email?` (a string), `status?` (a string), `locationId?` (a string), `createdAt?` (a string), `updatedAt?` (a string).
@@ -79,7 +79,7 @@ Paged (`offset`), read with `for await`.
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
 | `personId` | query | a string | no |  |
-| `requestStatus` | query | a string | no | \`pending\`, \`approved\` or \`declined\`, where approvals are on. |
+| `requestStatus` | query | a string | no | `pending`, `approved` or `declined`, where approvals are on. |
 | `$limit` | query | an integer | no | 100 by default, 250 at most. |
 
 Yields each record: an object with `id` (a string), `personId?` (a string), `startDate?` (a string), `endDate?` (a string), `timeAwayTypeId?` (a string), `requestStatus?` (a string), `createdAt?` (a string), `updatedAt?` (a string).

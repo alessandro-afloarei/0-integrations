@@ -32,7 +32,7 @@ A key ending in `?` may be missing or null.
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `path` | path, `/`-joined segments | a string | yes | A folder in the zone, its parts split by \`/\` (the root is \`files.listRoot\`). |
+| `path` | path, `/`-joined segments | a string | yes | A folder in the zone, its parts split by `/` (the root is `files.listRoot`). |
 
 Returns a list, each an object with `Guid` (a string), `ObjectName?` (a string), `Path?` (a string), `Length?` (an integer), `IsDirectory?` (a boolean), `LastChanged?` (a string), `DateCreated?` (a string).
 
@@ -48,6 +48,6 @@ Returns a list, each an object with `Guid` (a string), `ObjectName?` (a string),
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `path` | path, `/`-joined segments | a string | yes | The file's path in the zone, its folders split by \`/\`. |
+| `path` | path, `/`-joined segments | a string | yes | The file's path in the zone, its folders split by `/`. |
 
 Returns the provider's `Response`, body unread.

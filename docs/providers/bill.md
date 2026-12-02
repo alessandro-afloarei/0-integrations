@@ -33,8 +33,8 @@ A key ending in `?` may be missing or null.
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
 | `max` | query | an integer | no | Results a page: 20 by default, at most 100. |
-| `filters` | query, first page only | a string | no | \`{field}:{op}:{value}\`, several joined by commas (\`updatedTime:gte:"2026-09-01"\`); \`op\` is eq, ne, gt, gte, lt, lte, in, nin or sw. \`name:fz:\<words\>\` matches names loosely and does not page. |
-| `sort` | query, first page only | a string | no | \`{field}:{asc\|desc}\`, several joined by commas, applied in order; ascending by default. |
+| `filters` | query, first page only | a string | no | `{field}:{op}:{value}`, several joined by commas (`updatedTime:gte:"2026-09-01"`); `op` is eq, ne, gt, gte, lt, lte, in, nin or sw. `name:fz:<words>` matches names loosely and does not page. |
+| `sort` | query, first page only | a string | no | `{field}:{asc\|desc}`, several joined by commas, applied in order; ascending by default. |
 
 Yields each record: an object with `id` (a string), `name` (a string), `email` (a string), `companyName?` (a string), `archived?` (a boolean), `invoiceCurrency?` (a string), `createdTime?` (a string), `updatedTime?` (a string).
 
@@ -46,7 +46,7 @@ Paged (`cursor`), read with `for await`.
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `customerId` | path | a string | yes | The customer's id, beginning with \`0cu\`. |
+| `customerId` | path | a string | yes | The customer's id, beginning with `0cu`. |
 
 Returns an object with `id` (a string), `name` (a string), `email` (a string), `companyName?` (a string), `archived?` (a boolean), `invoiceCurrency?` (a string), `createdTime?` (a string), `updatedTime?` (a string).
 
@@ -57,8 +57,8 @@ Returns an object with `id` (a string), `name` (a string), `email` (a string), `
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
 | `max` | query | an integer | no | Results a page: 20 by default, at most 100. |
-| `filters` | query, first page only | a string | no | \`{field}:{op}:{value}\`, several joined by commas (\`updatedTime:gte:"2026-09-01"\`); \`op\` is eq, ne, gt, gte, lt, lte, in, nin or sw. |
-| `sort` | query, first page only | a string | no | \`{field}:{asc\|desc}\`, several joined by commas, applied in order; ascending by default. |
+| `filters` | query, first page only | a string | no | `{field}:{op}:{value}`, several joined by commas (`updatedTime:gte:"2026-09-01"`); `op` is eq, ne, gt, gte, lt, lte, in, nin or sw. |
+| `sort` | query, first page only | a string | no | `{field}:{asc\|desc}`, several joined by commas, applied in order; ascending by default. |
 
 Yields each record: an object with `id` (a string), `invoiceNumber?` (a string), `invoiceDate?` (a string), `dueDate?` (a string), `customerId?` (a string), `totalAmount?` (a number), `dueAmount?` (a number), `status?` (a string).
 
@@ -70,7 +70,7 @@ Paged (`cursor`), read with `for await`.
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `invoiceId` | path | a string | yes | The invoice's id, beginning with \`00e\`. |
+| `invoiceId` | path | a string | yes | The invoice's id, beginning with `00e`. |
 
 Returns an object with `id` (a string), `invoiceNumber?` (a string), `invoiceDate?` (a string), `dueDate?` (a string), `customerId?` (a string), `totalAmount?` (a number), `dueAmount?` (a number), `status?` (a string).
 
@@ -81,8 +81,8 @@ Returns an object with `id` (a string), `invoiceNumber?` (a string), `invoiceDat
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
 | `max` | query | an integer | no | Results a page: 20 by default, at most 100. |
-| `filters` | query, first page only | a string | no | \`{field}:{op}:{value}\`, several joined by commas (\`updatedTime:gte:"2026-09-01"\`); \`op\` is eq, ne, gt, gte, lt, lte, in, nin or sw. |
-| `sort` | query, first page only | a string | no | \`{field}:{asc\|desc}\`, several joined by commas, applied in order; ascending by default. |
+| `filters` | query, first page only | a string | no | `{field}:{op}:{value}`, several joined by commas (`updatedTime:gte:"2026-09-01"`); `op` is eq, ne, gt, gte, lt, lte, in, nin or sw. |
+| `sort` | query, first page only | a string | no | `{field}:{asc\|desc}`, several joined by commas, applied in order; ascending by default. |
 
 Yields each record: an object with `id` (a string), `name?` (a string), `archived?` (a boolean), `parentId?` (a string), `updatedTime?` (a string).
 
@@ -95,8 +95,8 @@ Paged (`cursor`), read with `for await`.
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
 | `max` | query | an integer | no | Results a page: 20 by default, at most 100. |
-| `filters` | query, first page only | a string | no | \`{field}:{op}:{value}\`, several joined by commas (\`updatedTime:gte:"2026-09-01"\`); \`op\` is eq, ne, gt, gte, lt, lte, in, nin or sw. |
-| `sort` | query, first page only | a string | no | \`{field}:{asc\|desc}\`, several joined by commas, applied in order; ascending by default. |
+| `filters` | query, first page only | a string | no | `{field}:{op}:{value}`, several joined by commas (`updatedTime:gte:"2026-09-01"`); `op` is eq, ne, gt, gte, lt, lte, in, nin or sw. |
+| `sort` | query, first page only | a string | no | `{field}:{asc\|desc}`, several joined by commas, applied in order; ascending by default. |
 
 Yields each record: an object with `id` (a string), `archived` (a boolean), `vendorId` (a string), `vendorName` (a string), `amount?` (a number), `dueAmount?` (a number), `dueDate?` (a string), `paymentStatus?` (a string).
 
@@ -108,7 +108,7 @@ Paged (`cursor`), read with `for await`.
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `billId` | path | a string | yes | The bill's id, beginning with \`00n\`. |
+| `billId` | path | a string | yes | The bill's id, beginning with `00n`. |
 
 Returns an object with `id` (a string), `archived` (a boolean), `vendorId` (a string), `vendorName` (a string), `amount?` (a number), `dueAmount?` (a number), `dueDate?` (a string), `paymentStatus?` (a string).
 
@@ -119,8 +119,8 @@ Returns an object with `id` (a string), `archived` (a boolean), `vendorId` (a st
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
 | `max` | query | an integer | no | Results a page: 20 by default, at most 100. |
-| `filters` | query, first page only | a string | no | \`{field}:{op}:{value}\`, several joined by commas (\`updatedTime:gte:"2026-09-01"\`); \`op\` is eq, ne, gt, gte, lt, lte, in, nin or sw. |
-| `sort` | query, first page only | a string | no | \`{field}:{asc\|desc}\`, several joined by commas, applied in order; ascending by default. |
+| `filters` | query, first page only | a string | no | `{field}:{op}:{value}`, several joined by commas (`updatedTime:gte:"2026-09-01"`); `op` is eq, ne, gt, gte, lt, lte, in, nin or sw. |
+| `sort` | query, first page only | a string | no | `{field}:{asc\|desc}`, several joined by commas, applied in order; ascending by default. |
 
 Yields each record: an object with `id` (a string), `name?` (a string), `type?` (a string), `price?` (a number), `archived?` (a boolean), `updatedTime?` (a string).
 

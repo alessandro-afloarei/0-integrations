@@ -45,7 +45,7 @@ Returns an object with `ListBucketResult` (an object with `Contents` (a list, ea
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `key` | path, `/`-joined segments | a string | yes | The object's key, each \`/\` in it kept. |
+| `key` | path, `/`-joined segments | a string | yes | The object's key, each `/` in it kept. |
 
 Returns the response's headers: an object with `content-length` (an integer), `content-type?` (a string), `etag?` (a string), `last-modified?` (a string), or `null` when it is not found.
 
@@ -55,6 +55,6 @@ Returns the response's headers: an object with `content-length` (an integer), `c
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `key` | path, `/`-joined segments | a string | yes | The object's key, each \`/\` in it kept. |
+| `key` | path, `/`-joined segments | a string | yes | The object's key, each `/` in it kept. |
 
 Returns the provider's `Response`, body unread.

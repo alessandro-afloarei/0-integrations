@@ -70,7 +70,7 @@ Returns an object with `data` (an object with `id` (a string), `fullName` (a str
 | `fullName` | body | a string | no |  |
 | `jobTitle` | body | a string | no |  |
 | `emails` | body | a list, each a string | no | At most 20; the first is the primary email. |
-| `companies` | body | a list, each an object with `id?` (a string), `name?` (a string) | no | Each an \`id\`, or a \`name\` (a company of that name is made if none exists); the first is the primary. |
+| `companies` | body | a list, each an object with `id?` (a string), `name?` (a string) | no | Each an `id`, or a `name` (a company of that name is made if none exists); the first is the primary. |
 
 Returns an object with `data` (an object with `id` (a string), `fullName` (a string), `firstName` (a string), `lastName` (a string), `jobTitle?` (a string), `emails` (a list, each a string), `companies` (a list, each an object with `id` (a string), `name?` (a string)), `createdAt?` (a string)).
 
@@ -86,7 +86,7 @@ Returns an object with `data` (an object with `id` (a string), `fullName` (a str
 | `fullName` | body | a string | no |  |
 | `jobTitle` | body | a string | no |  |
 | `emails` | body | a list, each a string | no | At most 20; the first is the primary email. |
-| `companies` | body | a list, each an object with `id?` (a string), `name?` (a string) | no | Each an \`id\`, or a \`name\` (a company of that name is made if none exists); the first is the primary. |
+| `companies` | body | a list, each an object with `id?` (a string), `name?` (a string) | no | Each an `id`, or a `name` (a company of that name is made if none exists); the first is the primary. |
 
 Returns an object with `data` (an object with `id` (a string), `fullName` (a string), `firstName` (a string), `lastName` (a string), `jobTitle?` (a string), `emails` (a list, each a string), `companies` (a list, each an object with `id` (a string), `name?` (a string)), `createdAt?` (a string)).
 
@@ -109,7 +109,7 @@ Paged (`nextUrl`), read with `for await`.
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
 | `groupId` | path | a string | yes |  |
-| `objectType` | path | a string | yes | The object type as the group names it, case-sensitive: \`Deals\` by folk's convention. |
+| `objectType` | path | a string | yes | The object type as the group names it, case-sensitive: `Deals` by folk's convention. |
 | `limit` | query | an integer | no | Items per page, 1 to 100 (20 by default). |
 
 Yields each record: an object with `id` (a string), `name` (a string), `createdAt?` (a string).

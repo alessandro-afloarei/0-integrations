@@ -63,7 +63,7 @@ Returns an object with `id` (a string), `first_name?` (a string), `last_name?` (
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
 | `affiliate_id` | query | a string | no | Only this affiliate's. |
-| `conversion_state` | query | a string | no | visitor, lead or conversion; \`conversion\_state\[\]\` for several. |
+| `conversion_state` | query | a string | no | visitor, lead or conversion; `conversion_state[]` for several. |
 | `updated_since` | query | a string | no | Updated after this ISO 8601 time. |
 | `updated_until` | query | a string | no | Updated before this ISO 8601 time. |
 | `limit` | query | an integer | no | 25 by default, at most 100. |

@@ -33,7 +33,7 @@ A key ending in `?` may be missing or null.
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `status` | query | a string | no | \`active\`, \`terminated\`, \`leave\_of\_absence\`, \`requested\`, \`setup\` or \`deleted\`. |
+| `status` | query | a string | no | `active`, `terminated`, `leave_of_absence`, `requested`, `setup` or `deleted`. |
 | `first_name` | query | a string | no |  |
 | `last_name` | query | a string | no |  |
 | `limit` | query | an integer | no | 20 by default, at most 100. |
@@ -82,7 +82,7 @@ Paged (`nextUrl`), read with `for await`.
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `status` | query | a string | no | \`requested\`, \`approved\`, \`denied\`, \`cancelled\` or \`deleted\`. |
+| `status` | query | a string | no | `requested`, `approved`, `denied`, `cancelled` or `deleted`. |
 | `person` | query | a string | no | A person's id. |
 | `start_date_after` | query | a string | no | Starting on or after this date (YYYY-MM-DD). |
 | `end_date_before` | query | a string | no | Ending on or before this date (YYYY-MM-DD). |

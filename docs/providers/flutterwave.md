@@ -83,8 +83,8 @@ Returns an object with `data` (an object with `id` (a string), `email?` (a strin
 |---|---|---|---|---|
 | `customer_id` | query | a string | no |  |
 | `reference` | query | a string | no |  |
-| `from` | query | a string | no | ISO 8601; with \`to\`. |
-| `to` | query | a string | no | ISO 8601; with \`from\`. |
+| `from` | query | a string | no | ISO 8601; with `to`. |
+| `to` | query | a string | no | ISO 8601; with `from`. |
 | `size` | query | an integer | no | 10 by default. |
 
 Yields each record: an object with `id` (a string), `amount?` (a number), `currency?` (a string), `status?` (a string), `customer_id?` (a string), `reference?` (a string), `description?` (a string), `created_datetime?` (a string).
@@ -107,8 +107,8 @@ Returns an object with `data` (an object with `id` (a string), `amount?` (a numb
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `from` | query | a string | no | ISO 8601; with \`to\`. |
-| `to` | query | a string | no | ISO 8601; with \`from\`. |
+| `from` | query | a string | no | ISO 8601; with `to`. |
+| `to` | query | a string | no | ISO 8601; with `from`. |
 | `size` | query | an integer | no | 10 by default. |
 
 Yields each record: an object with `id` (a string), `amount_refunded?` (a number), `status?` (a string), `reason?` (a string), `charge_id?` (a string), `created_datetime?` (a string).
@@ -131,8 +131,8 @@ Returns an object with `data` (an object with `id` (a string), `amount_refunded?
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `from` | query | a string | no | ISO 8601; with \`to\`. |
-| `to` | query | a string | no | ISO 8601; with \`from\`. |
+| `from` | query | a string | no | ISO 8601; with `to`. |
+| `to` | query | a string | no | ISO 8601; with `from`. |
 | `size` | query | an integer | no | 10 by default. |
 
 Yields each record: an object with `id` (a string), `net_amount?` (a number), `gross_amount?` (a number), `currency?` (a string), `status?` (a string), `due_datetime?` (a string), `created_datetime?` (a string).

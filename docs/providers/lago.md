@@ -128,7 +128,7 @@ Paged (`page`), read with `for await`.
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
 | `external_id` | path | a string | yes | Your own id for the subscription. |
-| `status` | query | a string, one of `active`, `terminated`, `pending`, `canceled`, `incomplete` | no | "By default, this endpoint only returns \`active\` subscriptions": another status here. |
+| `status` | query | a string, one of `active`, `terminated`, `pending`, `canceled`, `incomplete` | no | "By default, this endpoint only returns `active` subscriptions": another status here. |
 
 Returns an object with `subscription` (an object with `lago_id` (a string), `external_id` (a string), `external_customer_id?` (a string), `name?` (a string), `plan_code?` (a string), `status?` (a string), `started_at?` (a string), `created_at?` (a string)), or `null` when it is not found.
 

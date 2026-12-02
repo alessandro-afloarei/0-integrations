@@ -51,7 +51,7 @@ A key ending in `?` may be missing or null.
 | `company_id` | query | a string | no |  |
 | `email` | query | a string | no | The login email. |
 | `name` | query | a string | no | Words of the employee's name, each matched in part. |
-| `status` | query | a string | no | One or more statuses, comma separated (\`active\`, \`incomplete\`, …). |
+| `status` | query | a string | no | One or more statuses, comma separated (`active`, `incomplete`, …). |
 | `page_size` | query | an integer | no | 20 by default, at most 100. |
 
 Yields each record: an object with `id` (a string), `full_name` (a string), `status` (a string), `type` (a string), `job_title?` (a string), `employment_model?` (a string), `work_email?` (a string), `department_id?` (a string).
@@ -88,8 +88,8 @@ Paged (`page`), read with `for await`.
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
 | `employment_id` | query | a string | no |  |
-| `status` | query | a string | no | \`requested\`, \`approved\`, \`cancelled\`, \`declined\`, \`taken\` or \`cancel\_requested\`. |
-| `start_date` | query | a string | no | An ISO 8601 date; with \`end\_date\`, the records overlapping the window. |
+| `status` | query | a string | no | `requested`, `approved`, `cancelled`, `declined`, `taken` or `cancel_requested`. |
+| `start_date` | query | a string | no | An ISO 8601 date; with `end_date`, the records overlapping the window. |
 | `end_date` | query | a string | no | An ISO 8601 date. |
 | `page_size` | query | an integer | no | 20 by default, at most 500. |
 

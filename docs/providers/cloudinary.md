@@ -33,7 +33,7 @@ A key ending in `?` may be missing or null.
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `resourceType` | path | a string, one of `image`, `raw`, `video` | yes | \`video\` also holds audio. |
+| `resourceType` | path | a string, one of `image`, `raw`, `video` | yes | `video` also holds audio. |
 | `type` | path | a string, one of `upload`, `private`, `authenticated` | yes | The delivery type. |
 | `prefix` | query | a string | no | Public ids starting with it, sorted by public id. |
 | `max_results` | query | an integer | no | Up to 500, 10 by default. |
@@ -70,6 +70,6 @@ Returns an object with `plan?` (a string), `last_updated?` (a string), `storage?
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `folder` | path, `/`-joined segments | a string | yes | The full path of the new folder, such as \`product/test\`. |
+| `folder` | path, `/`-joined segments | a string | yes | The full path of the new folder, such as `product/test`. |
 
 Returns an object with `success?` (a boolean), `path?` (a string), `name?` (a string).

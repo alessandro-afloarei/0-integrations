@@ -37,7 +37,7 @@ A key ending in `?` may be missing or null.
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `Node` | path, `/`-joined segments | a string | yes | The file's or folder's path, its workspace's slug first, with no leading \`/\`: \`personal-files/folder/file.txt\`. |
+| `Node` | path, `/`-joined segments | a string | yes | The file's or folder's path, its workspace's slug first, with no leading `/`: `personal-files/folder/file.txt`. |
 
 Returns an object with `Node?` (an object with `Path` (a string), `Uuid?` (a string), `Type?` (a string), `Size?` (a string), `MTime?` (a string), `Etag?` (a string)).
 
@@ -47,7 +47,7 @@ Returns an object with `Node?` (an object with `Path` (a string), `Uuid?` (a str
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `NodePaths` | body | a list, each a string | no | The paths to read; a path ending in \`/\*\` lists a folder's children, and \`/\*\` the workspaces. |
+| `NodePaths` | body | a list, each a string | no | The paths to read; a path ending in `/*` lists a folder's children, and `/*` the workspaces. |
 | `Limit` | body | an integer | no | At most this many nodes. |
 | `Offset` | body | an integer | no | The position the listing starts at. |
 

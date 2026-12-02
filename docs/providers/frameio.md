@@ -54,7 +54,7 @@ Paged (`nextUrl`), read with `for await`.
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
 | `account_id` | path | a string | yes |  |
-| `folder_id` | path | a string | yes | A folder, or a project's \`root\_folder\_id\`. |
+| `folder_id` | path | a string | yes | A folder, or a project's `root_folder_id`. |
 
 Yields each record: an object with `id` (a string), `name?` (a string), `type?` (a string), `parent_id?` (a string), `project_id?` (a string), `restricted?` (a boolean), `created_at?` (a string), `updated_at?` (a string).
 
@@ -67,7 +67,7 @@ Paged (`nextUrl`), read with `for await`.
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
 | `account_id` | path | a string | yes |  |
-| `folder_id` | path | a string | yes | A folder, or a project's \`root\_folder\_id\`. |
+| `folder_id` | path | a string | yes | A folder, or a project's `root_folder_id`. |
 | `data` | body | an object with `name?` (a string) | yes |  |
 
 Returns an object with `data` (an object with `id` (a string), `name?` (a string), `type?` (a string), `parent_id?` (a string), `project_id?` (a string), `restricted?` (a boolean), `created_at?` (a string), `updated_at?` (a string)).
@@ -79,7 +79,7 @@ Returns an object with `data` (an object with `id` (a string), `name?` (a string
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
 | `account_id` | path | a string | yes |  |
-| `folder_id` | path | a string | yes | A folder, or a project's \`root\_folder\_id\`. |
+| `folder_id` | path | a string | yes | A folder, or a project's `root_folder_id`. |
 
 Yields each record: an object with `id` (a string), `name?` (a string), `type?` (a string), `file_size?` (an integer), `media_type?` (a string), `status?` (a string), `parent_id?` (a string), `updated_at?` (a string).
 
@@ -104,7 +104,7 @@ Returns an object with `data` (an object with `id` (a string), `name?` (a string
 |---|---|---|---|---|
 | `account_id` | path | a string | yes |  |
 | `file_id` | path | a string | yes |  |
-| `include` | query | `media_links.original` | yes | Always \`media\_links.original\`: it adds the original's download link. |
+| `include` | query | `media_links.original` | yes | Always `media_links.original`: it adds the original's download link. |
 
 Returns the provider's `Response`, body unread.
 

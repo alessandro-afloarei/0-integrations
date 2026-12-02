@@ -115,7 +115,7 @@ Returns a list, each an object with `id` (an integer), `ticket_id?` (an integer)
 | `subject` | body | a string | no |  |
 | `body` | body | a string | no |  |
 | `content_type` | body | a string, one of `text/html`, `text/plain` | no |  |
-| `type` | body | a string | no | email: sent to \`to\`, or recorded as incoming, depending on the sender; note: an internal note; phone, web and more. |
+| `type` | body | a string | no | email: sent to `to`, or recorded as incoming, depending on the sender; note: an internal note; phone, web and more. |
 | `internal` | body | a boolean | no | true keeps the article to agents; an outgoing email article is still sent. |
 
 Returns an object with `id` (an integer), `ticket_id?` (an integer), `type?` (a string), `sender?` (a string), `from?` (a string), `internal?` (a boolean), `body?` (any JSON value), `created_at?` (a string).

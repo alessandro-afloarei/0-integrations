@@ -75,7 +75,7 @@ Returns an object with `id` (a number), `subject?` (a string), `status?` (a numb
 | `requester_id` | body | a number | no |  |
 | `email` | body | a string | no | The requester's email address; a new one is added as a contact. |
 | `facebook_id` | body | a string | no |  |
-| `phone` | body | a string | no | With a phone and no email, \`name\` is required. |
+| `phone` | body | a string | no | With a phone and no email, `name` is required. |
 | `twitter_id` | body | a string | no |  |
 | `unique_external_id` | body | a string | no |  |
 | `name` | body | a string | no | The requester's name. |
@@ -103,7 +103,7 @@ Returns an object with `id` (a number), `subject?` (a string), `status?` (a numb
 | `requester_id` | body | a number | no |  |
 | `email` | body | a string | no | The requester's email address; a new one is added as a contact. |
 | `facebook_id` | body | a string | no |  |
-| `phone` | body | a string | no | With a phone and no email, \`name\` is required. |
+| `phone` | body | a string | no | With a phone and no email, `name` is required. |
 | `twitter_id` | body | a string | no |  |
 | `unique_external_id` | body | a string | no |  |
 | `name` | body | a string | no | The requester's name. |
@@ -140,7 +140,7 @@ Paged (`linkHeader`), read with `for await`.
 |---|---|---|---|---|
 | `id` | path | a number | yes |  |
 | `body` | body | a string | no | The content, in HTML. |
-| `structured_body` | body | any JSON value | no | For a web chat or mobile SDK ticket, in place of \`body\`: { body\_contents: \[...\] }. |
+| `structured_body` | body | any JSON value | no | For a web chat or mobile SDK ticket, in place of `body`: { body\_contents: \[...\] }. |
 | `from_email` | body | a string | no | The support address it is sent from. |
 | `cc_emails` | body | a list, each a string | no |  |
 | `bcc_emails` | body | a list, each a string | no |  |
@@ -157,7 +157,7 @@ Returns an object with `id` (a number), `ticket_id?` (a number), `user_id?` (a n
 |---|---|---|---|---|
 | `ticket_id` | path | a number | yes |  |
 | `body` | body | a string | no | The content, in HTML. |
-| `structured_body` | body | any JSON value | no | For a web chat or mobile SDK ticket, in place of \`body\`: { body\_contents: \[...\] }. |
+| `structured_body` | body | any JSON value | no | For a web chat or mobile SDK ticket, in place of `body`: { body\_contents: \[...\] }. |
 | `private` | body | a boolean | no | True by default; false makes a public note the requester sees. |
 | `notify_emails` | body | a list, each a string | no | Agents or users to notify about the note. |
 

@@ -35,7 +35,7 @@ A key ending in `?` may be missing or null.
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
 | `space-id` | query | a string | no | Space ids, comma-separated. |
-| `cursor` | query | a string | no | The \`cursor\` in the previous answer's \`\_links.next\`. |
+| `cursor` | query | a string | no | The `cursor` in the previous answer's `_links.next`. |
 | `limit` | query | an integer | no | 25 by default, 1 to 250. |
 
 Returns an object with `results` (a list, each an object with `id` (a string), `status?` (a string), `title?` (a string), `spaceId?` (a string), `parentId?` (a string), `createdAt?` (a string), `version?` (an object with `number?` (an integer), `createdAt?` (a string)), `_links?` (an object with `webui?` (a string))), `_links?` (an object with `next?` (a string)).
@@ -60,7 +60,7 @@ Returns an object with `id` (a string), `status?` (a string), `title?` (a string
 | `status` | body | a string, one of `current`, `draft` | no | current (published, the default) or draft. |
 | `title` | body | a string | no | Required unless the status is draft. |
 | `parentId` | body | a string | no | The parent page; the space's homepage when left out. |
-| `body` | body | any JSON value | no | The body: \`{ representation, value }\`, the representation \`storage\`, \`atlas\_doc\_format\` or \`wiki\`. |
+| `body` | body | any JSON value | no | The body: `{ representation, value }`, the representation `storage`, `atlas_doc_format` or `wiki`. |
 
 Returns an object with `id` (a string), `status?` (a string), `title?` (a string), `spaceId?` (a string), `parentId?` (a string), `createdAt?` (a string), `version?` (an object with `number?` (an integer), `createdAt?` (a string)), `_links?` (an object with `webui?` (a string)).
 
@@ -74,7 +74,7 @@ Returns an object with `id` (a string), `status?` (a string), `title?` (a string
 | `id` | body | a string | yes | The page's id, as in the path. |
 | `status` | body | `current` | yes | Publishes the content as the next version; on a trashed or deleted page, restores it to current and leaves its content as it was. |
 | `title` | body | a string | yes |  |
-| `body` | body | any JSON value | yes | The body: \`{ representation, value }\`, the representation \`storage\`, \`atlas\_doc\_format\` or \`wiki\`. |
+| `body` | body | any JSON value | yes | The body: `{ representation, value }`, the representation `storage`, `atlas_doc_format` or `wiki`. |
 | `version` | body | an object with `number` (an integer), `message?` (a string) | yes | The current version number plus one. |
 
 Returns an object with `id` (a string), `status?` (a string), `title?` (a string), `spaceId?` (a string), `parentId?` (a string), `createdAt?` (a string), `version?` (an object with `number?` (an integer), `createdAt?` (a string)), `_links?` (an object with `webui?` (a string)).
@@ -85,7 +85,7 @@ Returns an object with `id` (a string), `status?` (a string), `title?` (a string
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `cursor` | query | a string | no | The \`cursor\` in the previous answer's \`\_links.next\`. |
+| `cursor` | query | a string | no | The `cursor` in the previous answer's `_links.next`. |
 | `limit` | query | an integer | no | 25 by default, 1 to 250. |
 
 Returns an object with `results` (a list, each an object with `id` (a string), `key?` (a string), `name?` (a string), `status?` (a string), `createdAt?` (a string), `_links?` (an object with `webui?` (a string))), `_links?` (an object with `next?` (a string)).

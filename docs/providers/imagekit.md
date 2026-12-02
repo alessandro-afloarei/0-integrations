@@ -30,8 +30,8 @@ A key ending in `?` may be missing or null.
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `path` | query | a string | no | A folder path, such as \`/sales-banner/\`: only that folder. |
-| `searchQuery` | query | a string | no | A Lucene-like query on named fields, such as \`createdAt \> "7d"\`. |
+| `path` | query | a string | no | A folder path, such as `/sales-banner/`: only that folder. |
+| `searchQuery` | query | a string | no | A Lucene-like query on named fields, such as `createdAt > "7d"`. |
 | `fileType` | query | a string, one of `all`, `image`, `non-image` | no |  |
 | `sort` | query | a string, one of `ASC_NAME`, `DESC_NAME`, `ASC_CREATED`, `DESC_CREATED`, `ASC_UPDATED`, `DESC_UPDATED`, `ASC_HEIGHT`, `DESC_HEIGHT`, `ASC_WIDTH`, `DESC_WIDTH`, `ASC_SIZE`, `DESC_SIZE`, `ASC_RELEVANCE`, `DESC_RELEVANCE` | no |  |
 | `limit` | query | an integer | no | 1 to 1000, 1000 by default. |
@@ -66,8 +66,8 @@ Returns a list, each an object with `fileId` (a string), `name?` (a string), `fi
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `startDate` | query | a string | yes | \`YYYY-MM-DD\`, before \`endDate\`, less than 90 days apart. |
-| `endDate` | query | a string | yes | \`YYYY-MM-DD\`, excluded. |
+| `startDate` | query | a string | yes | `YYYY-MM-DD`, before `endDate`, less than 90 days apart. |
+| `endDate` | query | a string | yes | `YYYY-MM-DD`, excluded. |
 
 Returns an object with `bandwidthBytes?` (an integer), `mediaLibraryStorageBytes?` (an integer), `videoProcessingUnitsCount?` (an integer), `extensionUnitsCount?` (an integer), `originalCacheStorageBytes?` (an integer).
 
@@ -77,7 +77,7 @@ Returns an object with `bandwidthBytes?` (an integer), `mediaLibraryStorageBytes
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `folderName` | body | a string | yes | Any character but a letter or a digit becomes \`\_\`. |
-| `parentFolderPath` | body | a string | yes | \`/\` for the root, else a path such as \`containing/folder/\`. |
+| `folderName` | body | a string | yes | Any character but a letter or a digit becomes `_`. |
+| `parentFolderPath` | body | a string | yes | `/` for the root, else a path such as `containing/folder/`. |
 
 Returns an empty object.

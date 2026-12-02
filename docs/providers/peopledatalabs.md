@@ -30,9 +30,9 @@ A key ending in `?` may be missing or null.
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `query` | body | any JSON value | yes | An Elasticsearch (v7.7) query; the API also takes \`sql\` in its place, never both. |
+| `query` | body | any JSON value | yes | An Elasticsearch (v7.7) query; the API also takes `sql` in its place, never both. |
 | `size` | body | an integer | no | Records to return, 1 to 100 (1 by default); each spends a credit. |
-| `scroll_token` | body | a string | no | The previous answer's \`scroll\_token\`, for the next batch. |
+| `scroll_token` | body | a string | no | The previous answer's `scroll_token`, for the next batch. |
 
 Returns an object with `data` (a list, each an object with `id` (a string), `full_name?` (a string), `job_title?` (a string), `job_company_id?` (a string), `job_company_name?` (a string), `linkedin_url?` (a string)), `total?` (an integer), `scroll_token?` (a string).
 
@@ -56,9 +56,9 @@ Returns an object with `likelihood?` (an integer), `data` (an object with `id` (
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `query` | body | any JSON value | yes | An Elasticsearch (v7.7) query; the API also takes \`sql\` in its place, never both. |
+| `query` | body | any JSON value | yes | An Elasticsearch (v7.7) query; the API also takes `sql` in its place, never both. |
 | `size` | body | an integer | no | Records to return, 1 to 100 (1 by default); each spends a credit. |
-| `scroll_token` | body | a string | no | The previous answer's \`scroll\_token\`, for the next batch. |
+| `scroll_token` | body | a string | no | The previous answer's `scroll_token`, for the next batch. |
 
 Returns an object with `data` (a list, each an object with `id` (a string), `name?` (a string), `display_name?` (a string), `website?` (a string), `linkedin_url?` (a string), `industry?` (a string), `size?` (a string)), `total?` (an integer), `scroll_token?` (a string).
 

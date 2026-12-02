@@ -52,7 +52,7 @@ Paged (`offset`), read with `for await`.
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `folder_id` | path | a string | yes | The folder's id: a folder's \`id\`, or a file's \`parent\_id\`. |
+| `folder_id` | path | a string | yes | The folder's id: a folder's `id`, or a file's `parent_id`. |
 | `page[limit]` | query | a string | no | Items per page: 50 by default and at most. |
 
 Yields each record: an object with `id` (a string), `attributes?` (an object with `name?` (a string), `type?` (a string), `parent_id?` (a string), `is_folder?` (a boolean), `created_time_in_millisecond?` (an integer), `modified_time_in_millisecond?` (an integer), `storage_info?` (an object with `size_in_bytes?` (an integer))).
@@ -85,6 +85,6 @@ Returns an object with `data` (a list, each an object with `id` (a string), `att
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `data` | body | an object with `type` (`files`), `attributes` (an object with `name` (a string), `parent_id` (a string)) | yes | The new folder: its \`name\` (at most 200 characters) and \`parent\_id\`, a folder or team folder id. |
+| `data` | body | an object with `type` (`files`), `attributes` (an object with `name` (a string), `parent_id` (a string)) | yes | The new folder: its `name` (at most 200 characters) and `parent_id`, a folder or team folder id. |
 
 Returns an object with `data?` (an object with `id` (a string), `attributes?` (an object with `name?` (a string), `type?` (a string), `parent_id?` (a string), `is_folder?` (a boolean), `created_time_in_millisecond?` (an integer), `modified_time_in_millisecond?` (an integer), `storage_info?` (an object with `size_in_bytes?` (an integer)))).

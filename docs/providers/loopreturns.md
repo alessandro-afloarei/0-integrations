@@ -33,7 +33,7 @@ A key ending in `?` may be missing or null.
 | `paginate` | query | `true` | yes | Pages the list. |
 | `pageSize` | query | an integer | no | Returns a page: 100 by default, at most 750. |
 | `from` | query | a string | no | The start, as 2022-01-01T00:00:00.000Z. |
-| `to` | query | a string | no | The end; read only beside \`from\`. |
+| `to` | query | a string | no | The end; read only beside `from`. |
 | `filter` | query | a string, one of `created_at`, `updated_at` | no |  |
 | `state` | query | a string, one of `open`, `closed`, `cancelled`, `expired`, `review` | no | Open, closed and expired returns when left out. |
 

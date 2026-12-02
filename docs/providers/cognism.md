@@ -31,7 +31,7 @@ A key ending in `?` may be missing or null.
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
 | `indexSize` | query | an integer | no | Records per call, 20 to 100. |
-| `lastReturnedKey` | query | a string | no | The previous answer's \`lastReturnedKey\`, for the next page. |
+| `lastReturnedKey` | query | a string | no | The previous answer's `lastReturnedKey`, for the next page. |
 | `fullName` | body | a string | no |  |
 | `firstName` | body | a string | no |  |
 | `lastName` | body | a string | no |  |
@@ -59,7 +59,7 @@ Returns an object with `matchScore?` (a number), `results?` (a list, each an obj
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
 | `indexSize` | query | an integer | no | Records per call, 20 to 100. |
-| `lastReturnedKey` | query | a string | no | The previous answer's \`lastReturnedKey\`, for the next page. |
+| `lastReturnedKey` | query | a string | no | The previous answer's `lastReturnedKey`, for the next page. |
 | `names` | body | a list, each a string | no |  |
 | `domains` | body | a list, each a string | no |  |
 

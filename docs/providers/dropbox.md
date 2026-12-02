@@ -34,7 +34,7 @@ A key ending in `?` may be missing or null.
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `path` | body | a string | yes | The path (\`/a/b.txt\`) or the id (\`id:…\`) of a file or folder. |
+| `path` | body | a string | yes | The path (`/a/b.txt`) or the id (`id:…`) of a file or folder. |
 
 Returns an object with `.tag` (a string), `name` (a string), `id` (a string), `path_display?` (a string), `size?` (an integer), `rev?` (a string), `server_modified?` (a string), `content_hash?` (a string).
 
@@ -63,7 +63,7 @@ Returns an object with `used` (an integer), `allocation` (an object with `.tag` 
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `path` | body | a string | yes | The new folder's path, starting with \`/\`. |
+| `path` | body | a string | yes | The new folder's path, starting with `/`. |
 | `autorename` | body | `false` | yes | A path in use is refused, never renamed. |
 
 Returns an object with `metadata` (an object with `id` (a string), `name` (a string), `path_display?` (a string), `path_lower?` (a string)).
@@ -74,7 +74,7 @@ Returns an object with `metadata` (an object with `id` (a string), `name` (a str
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `dropbox-api-arg` | header | a string | yes | The arguments as JSON, \`{"path":"/a/b.txt"}\` (or an \`id:…\`); any character past ASCII written as a \\uXXXX escape. |
+| `dropbox-api-arg` | header | a string | yes | The arguments as JSON, `{"path":"/a/b.txt"}` (or an `id:…`); any character past ASCII written as a \\uXXXX escape. |
 
 Returns the provider's `Response`, body unread.
 

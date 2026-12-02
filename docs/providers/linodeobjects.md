@@ -49,8 +49,8 @@ Paged (`page`), read with `for await`.
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `regionId` | path | a string | yes | The bucket's region, its \`region\` in the bucket list. |
-| `bucket` | path | a string | yes | The bucket's name, its \`label\`. |
+| `regionId` | path | a string | yes | The bucket's region, its `region` in the bucket list. |
+| `bucket` | path | a string | yes | The bucket's name, its `label`. |
 | `prefix` | query | a string | no | Only objects whose name starts with this prefix. |
 | `delimiter` | query | a string | no | Names end at the first occurrence of this character, as folders. |
 | `page_size` | query | an integer | no | 25 to 500 objects a page, 100 by default. |

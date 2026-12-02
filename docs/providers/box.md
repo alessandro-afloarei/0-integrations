@@ -33,7 +33,7 @@ A key ending in `?` may be missing or null.
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `folder_id` | path | a string | yes | The folder's id; \`0\` is the root. |
+| `folder_id` | path | a string | yes | The folder's id; `0` is the root. |
 | `usemarker` | query | `true` | yes | Pages by marker. |
 | `limit` | query | an integer | no | At most 1000. |
 

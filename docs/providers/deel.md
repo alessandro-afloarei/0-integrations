@@ -56,7 +56,7 @@ Paged (`offset`), read with `for await`.
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `hris_profile_id` | path | a string | yes | A person's \`id\` from people.list. |
+| `hris_profile_id` | path | a string | yes | A person's `id` from people.list. |
 
 Returns an object with `data` (an object with `id` (a string), `full_name?` (a string), `first_name?` (a string), `last_name?` (a string), `job_title?` (a string), `hiring_status?` (a string), `worker_id?` (any JSON value), `updated_at?` (a string)).
 
@@ -83,7 +83,7 @@ Returns an object with `data` (a list, each an object with `id` (a number), `nam
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `hris_profile_id` | path | a string | yes | A person's \`id\` from people.list. |
+| `hris_profile_id` | path | a string | yes | A person's `id` from people.list. |
 | `start_date` | query | a string | no |  |
 | `end_date` | query | a string | no |  |
 | `page_size` | query | an integer | no |  |
@@ -98,7 +98,7 @@ Paged (`cursor`), read with `for await`.
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `hris_profile_id` | path | a string | yes | A person's \`id\` from people.list. |
+| `hris_profile_id` | path | a string | yes | A person's `id` from people.list. |
 
 Returns an object with `policies?` (a list, each an object with `id` (a string), `leave_type?` (a string), `time_off_types?` (a list, each an object with `id?` (a string))).
 

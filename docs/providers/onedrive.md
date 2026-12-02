@@ -41,7 +41,7 @@ Paged (`nextUrl`), read with `for await`.
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `itemId` | path | a string | yes | A file's or folder's id, as an item's \`id\` answers it. |
+| `itemId` | path | a string | yes | A file's or folder's id, as an item's `id` answers it. |
 
 Yields each record: an object with `id` (a string), `name?` (a string), `size?` (an integer), `createdDateTime?` (a string), `lastModifiedDateTime?` (a string), `parentReference?` (an object with `id?` (a string), `driveId?` (a string)), `file?` (an object with `mimeType?` (a string)), `folder?` (an object with `childCount?` (an integer)).
 
@@ -53,7 +53,7 @@ Paged (`nextUrl`), read with `for await`.
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `itemId` | path | a string | yes | A file's or folder's id, as an item's \`id\` answers it. |
+| `itemId` | path | a string | yes | A file's or folder's id, as an item's `id` answers it. |
 
 Returns an object with `id` (a string), `name?` (a string), `size?` (an integer), `createdDateTime?` (a string), `lastModifiedDateTime?` (a string), `parentReference?` (an object with `id?` (a string), `driveId?` (a string)), `file?` (an object with `mimeType?` (a string)), `folder?` (an object with `childCount?` (an integer)).
 
@@ -63,7 +63,7 @@ Returns an object with `id` (a string), `name?` (a string), `size?` (an integer)
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `itemId` | path | a string | yes | A file's or folder's id, as an item's \`id\` answers it. |
+| `itemId` | path | a string | yes | A file's or folder's id, as an item's `id` answers it. |
 
 Returns an object with `value` (a list, each an object with `id` (a string), `lastModifiedDateTime?` (a string), `size?` (an integer)).
 

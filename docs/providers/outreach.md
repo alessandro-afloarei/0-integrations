@@ -65,7 +65,7 @@ Returns an object with `data` (an object with `id` (an integer), `attributes?` (
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `data` | body | an object with `type` (a string), `attributes?` (an object with `firstName?` (a string), `lastName?` (a string), `emails?` (a list, each a string), `title?` (a string), `company?` (a string)) | yes | The resource object: \`type\` is \`prospect\`. |
+| `data` | body | an object with `type` (a string), `attributes?` (an object with `firstName?` (a string), `lastName?` (a string), `emails?` (a list, each a string), `title?` (a string), `company?` (a string)) | yes | The resource object: `type` is `prospect`. |
 
 Returns an object with `data` (an object with `id` (an integer), `attributes?` (an object with `name?` (a string), `emails?` (a list, each a string), `title?` (a string), `company?` (a string), `createdAt?` (a string), `updatedAt?` (a string))).
 
@@ -76,7 +76,7 @@ Returns an object with `data` (an object with `id` (an integer), `attributes?` (
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
 | `id` | path | an integer | yes |  |
-| `data` | body | an object with `type` (a string), `id` (an integer), `attributes?` (an object with `firstName?` (a string), `lastName?` (a string), `emails?` (a list, each a string), `title?` (a string), `company?` (a string)) | yes | The resource object: \`type\` is \`prospect\`, \`id\` the same as the path's. |
+| `data` | body | an object with `type` (a string), `id` (an integer), `attributes?` (an object with `firstName?` (a string), `lastName?` (a string), `emails?` (a list, each a string), `title?` (a string), `company?` (a string)) | yes | The resource object: `type` is `prospect`, `id` the same as the path's. |
 
 Returns an object with `data` (an object with `id` (an integer), `attributes?` (an object with `name?` (a string), `emails?` (a list, each a string), `title?` (a string), `company?` (a string), `createdAt?` (a string), `updatedAt?` (a string))).
 
@@ -86,7 +86,7 @@ Returns an object with `data` (an object with `id` (an integer), `attributes?` (
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `data` | body | an object with `type` (a string), `relationships` (an object with `prospect` (an object with `data` (an object with `type` (a string), `id` (an integer))), `sequence` (an object with `data` (an object with `type` (a string), `id` (an integer))), `mailbox` (an object with `data` (an object with `type` (a string), `id` (an integer)))) | yes | The resource object: \`type\` is \`sequenceState\`; each relationship's \`data.type\` is its name. |
+| `data` | body | an object with `type` (a string), `relationships` (an object with `prospect` (an object with `data` (an object with `type` (a string), `id` (an integer))), `sequence` (an object with `data` (an object with `type` (a string), `id` (an integer))), `mailbox` (an object with `data` (an object with `type` (a string), `id` (an integer)))) | yes | The resource object: `type` is `sequenceState`; each relationship's `data.type` is its name. |
 
 Returns an object with `data` (an object with `id` (an integer), `attributes?` (an object with `state?` (a string), `createdAt?` (a string), `updatedAt?` (a string))).
 

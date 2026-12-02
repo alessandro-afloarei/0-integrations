@@ -30,7 +30,7 @@ A key ending in `?` may be missing or null.
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `where` | body | any JSON value | no | A list of \`{ field, operator, value }\` filters. |
+| `where` | body | any JSON value | no | A list of `{ field, operator, value }` filters. |
 | `order` | body | a list, each a string | no |  |
 | `descending` | body | a boolean | no |  |
 | `limit` | body | a number | no | At most 100 a page. |
@@ -55,13 +55,13 @@ Returns an object with `id` (a string), `friendlyId?` (a number), `title?` (a st
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `type` | body | a string, one of `triage`, `email`, `slack` | yes | \`slack\` talks to the customer in Slack, \`email\` by email replies; \`triage\` is internal only. |
+| `type` | body | a string, one of `triage`, `email`, `slack` | yes | `slack` talks to the customer in Slack, `email` by email replies; `triage` is internal only. |
 | `markdown` | body | a string | yes |  |
 | `status` | body | a string, one of `open`, `in_progress`, `on_hold`, `closed` | yes |  |
-| `channelId` | body | a string | no | For \`slack\`: the channel; without it, a DM through the Unthread app. |
-| `triageChannelId` | body | a string | no | Required when \`type\` is \`triage\`. |
-| `emailInboxId` | body | a string | no | Required when \`type\` is \`email\`. |
-| `onBehalfOf` | body | an object with `email?` (a string), `name?` (a string), `id?` (a string) | no | Required when \`type\` is \`email\`: the end user, by \`email\` or \`id\`. |
+| `channelId` | body | a string | no | For `slack`: the channel; without it, a DM through the Unthread app. |
+| `triageChannelId` | body | a string | no | Required when `type` is `triage`. |
+| `emailInboxId` | body | a string | no | Required when `type` is `email`. |
+| `onBehalfOf` | body | an object with `email?` (a string), `name?` (a string), `id?` (a string) | no | Required when `type` is `email`: the end user, by `email` or `id`. |
 | `title` | body | a string | no |  |
 | `priority` | body | an integer | no | 3, 5, 7 or 9. |
 | `assignedToUserId` | body | a string | no |  |
@@ -94,7 +94,7 @@ Returns an object with `id` (a string), `friendlyId?` (a number), `title?` (a st
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
 | `conversationId` | path | a string | yes |  |
-| `where` | body | any JSON value | no | A list of \`{ field, operator, value }\` filters. |
+| `where` | body | any JSON value | no | A list of `{ field, operator, value }` filters. |
 | `order` | body | a list, each a string | no |  |
 | `descending` | body | a boolean | no |  |
 | `limit` | body | a number | no | At most 100 a page. |
@@ -110,7 +110,7 @@ Paged (`cursor`), read with `for await`.
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
 | `conversationId` | path | a string | yes |  |
-| `body` | body | an object with `type` (a string), `value` (a string) | yes | \`type\` is \`html\` or \`markdown\`. Unthread also takes \`blocks\`, which this entry does not declare. |
+| `body` | body | an object with `type` (a string), `value` (a string) | yes | `type` is `html` or `markdown`. Unthread also takes `blocks`, which this entry does not declare. |
 | `isPrivateNote` | body | a boolean | no | Email and in-app chat conversations: a private note in the Slack thread, not sent to the customer. |
 | `triageThreadTs` | body | a string | no | Posts to that triage thread instead of sending to the customer. |
 

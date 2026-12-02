@@ -64,7 +64,7 @@ Paged (`cursor`), read with `for await`.
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
 | `bucket` | path | a string | yes |  |
-| `object` | path | a string | yes | The object's name, sent as one encoded path segment (a \`/\` as \`%2F\`). |
+| `object` | path | a string | yes | The object's name, sent as one encoded path segment (a `/` as `%2F`). |
 
 Returns an object with `id` (a string), `name?` (a string), `bucket?` (a string), `generation?` (a string), `size?` (a string), `contentType?` (a string), `md5Hash?` (a string), `updated?` (a string).
 
@@ -75,7 +75,7 @@ Returns an object with `id` (a string), `name?` (a string), `bucket?` (a string)
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
 | `bucket` | path | a string | yes |  |
-| `object` | path | a string | yes | The object's name, sent as one encoded path segment (a \`/\` as \`%2F\`). |
+| `object` | path | a string | yes | The object's name, sent as one encoded path segment (a `/` as `%2F`). |
 | `alt` | query | `media` | yes | The object's data, not its metadata. |
 
 Returns the provider's `Response`, body unread.

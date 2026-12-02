@@ -36,7 +36,7 @@ Returns a list, each an object with `id` (an integer), `title?` (a string), `sal
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `shop_id` | path | an integer | yes | A shop of the account, from \`shops.list\`. |
+| `shop_id` | path | an integer | yes | A shop of the account, from `shops.list`. |
 | `limit` | query | an integer | no | Results a page, at most 50. |
 
 Yields each record: an object with `id` (a string), `title?` (a string), `visible?` (a boolean), `is_locked?` (a boolean), `blueprint_id?` (an integer), `print_provider_id?` (an integer), `created_at?` (a string), `updated_at?` (a string).
@@ -49,7 +49,7 @@ Paged (`page`), read with `for await`.
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `shop_id` | path | an integer | yes | A shop of the account, from \`shops.list\`. |
+| `shop_id` | path | an integer | yes | A shop of the account, from `shops.list`. |
 | `product_id` | path | a string | yes |  |
 
 Returns an object with `id` (a string), `title?` (a string), `visible?` (a boolean), `is_locked?` (a boolean), `blueprint_id?` (an integer), `print_provider_id?` (an integer), `created_at?` (a string), `updated_at?` (a string), or `null` when it is not found.
@@ -60,7 +60,7 @@ Returns an object with `id` (a string), `title?` (a string), `visible?` (a boole
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `shop_id` | path | an integer | yes | A shop of the account, from \`shops.list\`. |
+| `shop_id` | path | an integer | yes | A shop of the account, from `shops.list`. |
 | `limit` | query | an integer | no | Results a page, at most 50. |
 | `status` | query | a string | no | An order status (pending, on-hold, in-production, fulfilled, canceled…). |
 | `sku` | query | a string | no | Orders holding a product of this SKU. |
@@ -75,7 +75,7 @@ Paged (`page`), read with `for await`.
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `shop_id` | path | an integer | yes | A shop of the account, from \`shops.list\`. |
+| `shop_id` | path | an integer | yes | A shop of the account, from `shops.list`. |
 | `order_id` | path | a string | yes |  |
 
 Returns an object with `id` (a string), `app_order_id?` (a string), `status?` (a string), `total_price?` (an integer), `total_shipping?` (an integer), `total_tax?` (an integer), `created_at?` (a string), `line_items?` (a list, each an object with `product_id?` (a string), `variant_id?` (an integer), `quantity?` (an integer)), or `null` when it is not found.

@@ -35,7 +35,7 @@ query Products($first: Int!, $after: String, $channel: String) { products(first:
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `first` | variables | an integer | yes | How many a page holds, at most 100; \`hasNextPage\` is calculated only with \`first\`. |
+| `first` | variables | an integer | yes | How many a page holds, at most 100; `hasNextPage` is calculated only with `first`. |
 | `channel` | variables | a string | no | The slug of the channel whose data is returned; Saleor says only a staff user may leave it out. |
 
 Yields each record: an object with `node` (an object with `id` (a string), `name` (a string), `slug` (a string), `created` (a string), `updatedAt` (a string)).
@@ -67,7 +67,7 @@ query Orders($first: Int!, $after: String) { orders(first: $first, after: $after
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `first` | variables | an integer | yes | How many a page holds, at most 100; \`hasNextPage\` is calculated only with \`first\`. |
+| `first` | variables | an integer | yes | How many a page holds, at most 100; `hasNextPage` is calculated only with `first`. |
 
 Yields each record: an object with `node` (an object with `id` (a string), `number` (a string), `status` (a string), `created` (a string), `updatedAt` (a string), `total` (an object with `gross` (an object with `amount` (a number), `currency` (a string))), `user?` (an object with `id` (a string)), `lines` (a list, each an object with `id` (a string), `productSku?` (a string), `quantity` (an integer))).
 
@@ -97,7 +97,7 @@ query Customers($first: Int!, $after: String) { customers(first: $first, after: 
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `first` | variables | an integer | yes | How many a page holds, at most 100; \`hasNextPage\` is calculated only with \`first\`. |
+| `first` | variables | an integer | yes | How many a page holds, at most 100; `hasNextPage` is calculated only with `first`. |
 
 Yields each record: an object with `node` (an object with `id` (a string), `email` (a string), `firstName` (a string), `lastName` (a string), `isActive` (a boolean), `dateJoined` (a string), `updatedAt` (a string), `defaultBillingAddress?` (an object with `phone?` (a string), `streetAddress1` (a string), `city` (a string), `postalCode` (a string), `country` (an object with `code` (a string)))).
 
@@ -127,7 +127,7 @@ query Warehouses($first: Int!, $after: String) { warehouses(first: $first, after
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `first` | variables | an integer | yes | How many a page holds, at most 100; \`hasNextPage\` is calculated only with \`first\`. |
+| `first` | variables | an integer | yes | How many a page holds, at most 100; `hasNextPage` is calculated only with `first`. |
 
 Yields each record: an object with `node` (an object with `id` (a string), `name` (a string), `slug` (a string)).
 

@@ -31,7 +31,7 @@ A key ending in `?` may be missing or null.
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `path` | path, `/`-joined segments | a string | yes | The path, its folders split by \`/\`, with no \`/\` at either end. |
+| `path` | path, `/`-joined segments | a string | yes | The path, its folders split by `/`, with no `/` at either end. |
 
 Returns an object with `path` (a string), `display_name?` (a string), `type?` (a string), `size?` (an integer), `mtime?` (a string), `created_at?` (a string), `sha256?` (a string), `mime_type?` (a string).
 
@@ -41,7 +41,7 @@ Returns an object with `path` (a string), `display_name?` (a string), `type?` (a
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `path` | path, `/`-joined segments | a string | yes | The path, its folders split by \`/\`, with no \`/\` at either end. |
+| `path` | path, `/`-joined segments | a string | yes | The path, its folders split by `/`, with no `/` at either end. |
 | `mkdir_parents` | body | a boolean | no | Whether missing parent folders are created. |
 | `provided_mtime` | body | a string | no | The modification time to keep, as ISO 8601. |
 
@@ -53,6 +53,6 @@ Returns an object with `path` (a string), `display_name?` (a string), `type?` (a
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `path` | path, `/`-joined segments | a string | yes | The path, its folders split by \`/\`, with no \`/\` at either end. |
+| `path` | path, `/`-joined segments | a string | yes | The path, its folders split by `/`, with no `/` at either end. |
 
 Returns the provider's `Response`, body unread.

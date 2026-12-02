@@ -68,7 +68,7 @@ Paged (`cursor`), read with `for await`.
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `bitlink` | path, `/`-joined segments | a string | yes | The link as its domain and back-half, its \`/\` kept: bit.ly/Gzmskv. |
+| `bitlink` | path, `/`-joined segments | a string | yes | The link as its domain and back-half, its `/` kept: bit.ly/Gzmskv. |
 
 Returns an object with `id` (a string), `link?` (a string), `long_url?` (a string), `title?` (a string), `archived?` (a boolean), `created_at?` (a string), `tags?` (a list, each a string), `expiration_at?` (a string), or `null` when it is not found.
 

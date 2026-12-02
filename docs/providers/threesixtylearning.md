@@ -33,7 +33,7 @@ A key ending in `?` may be missing or null.
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
 | `mail[eq]` | query | a string | no |  |
-| `status[eq]` | query | a string | no | \`active\`, \`invited\` or \`deleted\`. |
+| `status[eq]` | query | a string | no | `active`, `invited` or `deleted`. |
 
 Yields each record: an object with `_id` (a string), `status` (a string), `lang` (a string), `mail?` (a string), `firstName?` (a string), `lastName?` (a string), `job?` (a string), `primaryGroupId?` (a string).
 
@@ -63,7 +63,7 @@ Paged (`linkHeader`), read with `for await`.
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `status[eq]` | query | a string | no | \`archived\`, \`deleted\` or \`published\`. |
+| `status[eq]` | query | a string | no | `archived`, `deleted` or `published`. |
 
 Yields each record: an object with `_id` (a string), `name` (a string), `status` (a string), `type` (a string), `groupId` (a string), `authorId` (a string), `createdAt` (a string), `modifiedAt` (a string).
 
@@ -85,7 +85,7 @@ Returns an object with `_id` (a string), `name` (a string), `status` (a string),
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `status[eq]` | query | a string | no | \`archived\` or \`published\`. |
+| `status[eq]` | query | a string | no | `archived` or `published`. |
 
 Yields each record: an object with `_id` (a string), `name` (a string), `status` (a string), `groupId` (a string).
 
@@ -98,7 +98,7 @@ Paged (`linkHeader`), read with `for await`.
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
 | `pathId` | path | a string | yes |  |
-| `status[eq]` | query | a string | no | \`archived\` or \`published\`. |
+| `status[eq]` | query | a string | no | `archived` or `published`. |
 
 Yields each record: an object with `_id` (a string), `userId` (a string), `sessionId` (a string), `status` (a string), `isSelfEnrolled` (a boolean), `createdAt` (a string), `modifiedAt?` (a string), `archivedAt?` (a string).
 

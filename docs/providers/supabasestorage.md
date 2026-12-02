@@ -69,7 +69,7 @@ Paged (`cursor`), read with `for await`.
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
 | `bucketName` | path | a string | yes | The bucket the file goes in. The file is as public as this bucket: in a bucket its owner has made public, anyone with the file's address can read it. |
-| `path` | path, `/`-joined segments | a string | yes | The object's path in the bucket, its folders split by \`/\`. |
+| `path` | path, `/`-joined segments | a string | yes | The object's path in the bucket, its folders split by `/`. |
 | `file` | body | a file, as a `Blob` | yes | The file's bytes; its type is the Blob's, else application/octet-stream. |
 
 Returns an object with `Key` (a string), `Id?` (a string), `version?` (a string).
@@ -81,6 +81,6 @@ Returns an object with `Key` (a string), `Id?` (a string), `version?` (a string)
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
 | `bucketName` | path | a string | yes |  |
-| `path` | path, `/`-joined segments | a string | yes | The object's path in the bucket, its folders split by \`/\`. |
+| `path` | path, `/`-joined segments | a string | yes | The object's path in the bucket, its folders split by `/`. |
 
 Returns the provider's `Response`, body unread.

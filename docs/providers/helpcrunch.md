@@ -111,7 +111,7 @@ Paged (`offset`), read with `for await`.
 | `text` | body | a string | yes |  |
 | `markdownText` | body | a string | no |  |
 | `agent` | body | an integer | yes | The agent who sends it. |
-| `type` | body | a string, one of `message`, `private` | yes | \`private\` keeps the message an internal note, visible to agents only. |
+| `type` | body | a string, one of `message`, `private` | yes | `private` keeps the message an internal note, visible to agents only. |
 
 Returns an object with `id` (an integer), `type?` (a string), `text?` (a string), `from?` (a string), `chat?` (an integer), `read?` (a boolean), `createdAt?` (a string), `agent?` (an object with `id?` (an integer), `name?` (a string)).
 

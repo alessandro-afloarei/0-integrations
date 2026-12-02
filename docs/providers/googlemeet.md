@@ -46,7 +46,7 @@ Paged (`cursor`), read with `for await`.
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `conferenceRecord` | path | a string | yes | The id after \`conferenceRecords/\` in a conference record's \`name\`. |
+| `conferenceRecord` | path | a string | yes | The id after `conferenceRecords/` in a conference record's `name`. |
 
 Returns an object with `name` (a string), `startTime` (a string), `endTime?` (a string), `expireTime?` (a string), `space?` (a string).
 
@@ -56,7 +56,7 @@ Returns an object with `name` (a string), `startTime` (a string), `endTime?` (a 
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `conferenceRecord` | path | a string | yes | The id after \`conferenceRecords/\` in a conference record's \`name\`. |
+| `conferenceRecord` | path | a string | yes | The id after `conferenceRecords/` in a conference record's `name`. |
 | `pageSize` | query | an integer | no | 10 by default, at most 100. |
 
 Yields each record: an object with `name` (a string), `state?` (a string), `startTime?` (a string), `endTime?` (a string), `driveDestination?` (an object with `file?` (a string)).

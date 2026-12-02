@@ -63,7 +63,7 @@ Returns an object with `prospects?` (a list, each an object with `id?` (an integ
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `campaign` | body | an object with `campaign_id` (an integer), `send_after?` (a string) | yes | \`send\_after\` is the earliest time the prospects may be contacted (ISO 8601). |
+| `campaign` | body | an object with `campaign_id` (an integer), `send_after?` (a string) | yes | `send_after` is the earliest time the prospects may be contacted (ISO 8601). |
 | `prospects` | body | a list, each an object with `email` (a string), `first_name?` (a string), `last_name?` (a string), `company?` (a string), `title?` (a string), `phone?` (a string), `website?` (a string), `linkedin_url?` (a string) | yes | Up to 20,000 prospects, each with its email; a prospect already in the list keeps its data. |
 | `file_name` | body | a string | no | The import batch's name. |
 

@@ -90,8 +90,8 @@ Returns an object with `id` (a string), `display_name` (a string), `name?` (a st
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `query` | body | any JSON value | yes | An \`and\` query holding { "type": "object\_type", "object\_type": "contact" } and the filters. Cursors expire after 30 seconds. |
-| `_fields` | body | any JSON value | no | Fields per object type, such as { "contact": \["id", "display\_name", "emails"\] }; else only \`id\`. |
+| `query` | body | any JSON value | yes | An `and` query holding { "type": "object\_type", "object\_type": "contact" } and the filters. Cursors expire after 30 seconds. |
+| `_fields` | body | any JSON value | no | Fields per object type, such as { "contact": \["id", "display\_name", "emails"\] }; else only `id`. |
 | `_limit` | body | an integer | no | Results per page: 10 by default, at most 200. |
 
 Yields each record: an object with `id` (a string), `display_name?` (a string), `name?` (a string), `title?` (a string), `lead_id?` (a string), `emails?` (a list, each an object with `email` (a string), `type?` (a string)), `date_created?` (a string), `date_updated?` (a string).

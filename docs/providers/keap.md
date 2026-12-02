@@ -30,10 +30,10 @@ A key ending in `?` may be missing or null.
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `filter` | query | a string | no | A filter such as \`email==john\*\` or \`given\_name==Mar\*\`; see the page for every field. |
+| `filter` | query | a string | no | A filter such as `email==john*` or `given_name==Mar*`; see the page for every field. |
 | `page_size` | query | an integer | no | Items per page, from 0 to 1000. |
 | `page_token` | query | a string | no | Page token. |
-| `order_by` | query | a string | no | A field and a direction (\`asc\` or \`desc\`); see the page for each list's fields. |
+| `order_by` | query | a string | no | A field and a direction (`asc` or `desc`); see the page for each list's fields. |
 
 Give every argument of at least one set: `filter`; or `page_size`; or `page_token`.
 
@@ -58,8 +58,8 @@ Returns an object with `id` (a string), `given_name?` (a string), `family_name?`
 | `given_name` | body | a string | no |  |
 | `family_name` | body | a string | no |  |
 | `job_title` | body | a string | no |  |
-| `email_addresses` | body | a list, each an object with `email?` (a string), `field?` (a string) | no | \`field\` is EMAIL1, EMAIL2 or EMAIL3. |
-| `phone_numbers` | body | a list, each an object with `number?` (a string), `type?` (a string), `field?` (a string) | no | \`field\` is PHONE1 to PHONE5. |
+| `email_addresses` | body | a list, each an object with `email?` (a string), `field?` (a string) | no | `field` is EMAIL1, EMAIL2 or EMAIL3. |
+| `phone_numbers` | body | a list, each an object with `number?` (a string), `type?` (a string), `field?` (a string) | no | `field` is PHONE1 to PHONE5. |
 | `company` | body | an object with `id?` (a string) | no | The company's id. |
 
 Give every argument of at least one set: `email_addresses`; or `phone_numbers`.
@@ -72,10 +72,10 @@ Returns an object with `id` (a string), `given_name?` (a string), `family_name?`
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `filter` | query | a string | no | A filter such as \`company\_name==Company\` or \`name==smith\*\`; see the page for every field. |
+| `filter` | query | a string | no | A filter such as `company_name==Company` or `name==smith*`; see the page for every field. |
 | `page_size` | query | an integer | no | Items per page, from 0 to 1000. |
 | `page_token` | query | a string | no | Page token. |
-| `order_by` | query | a string | no | A field and a direction (\`asc\` or \`desc\`); see the page for each list's fields. |
+| `order_by` | query | a string | no | A field and a direction (`asc` or `desc`); see the page for each list's fields. |
 
 Give every argument of at least one set: `filter`; or `page_size`; or `page_token`.
 
@@ -87,10 +87,10 @@ Returns an object with `companies?` (a list, each an object with `id` (a string)
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `filter` | query | a string | no | A filter such as \`opportunity\_title==Deal\*\` or \`stage\_id\`; see the page for every field. |
+| `filter` | query | a string | no | A filter such as `opportunity_title==Deal*` or `stage_id`; see the page for every field. |
 | `page_size` | query | an integer | no | Items per page, from 0 to 1000. |
 | `page_token` | query | a string | no | Page token. |
-| `order_by` | query | a string | no | A field and a direction (\`asc\` or \`desc\`); see the page for each list's fields. |
+| `order_by` | query | a string | no | A field and a direction (`asc` or `desc`); see the page for each list's fields. |
 
 Give every argument of at least one set: `filter`; or `page_size`; or `page_token`.
 

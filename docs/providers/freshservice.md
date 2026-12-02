@@ -75,7 +75,7 @@ Returns an object with `ticket` (an object with `id` (a number), `subject?` (a s
 | `description` | body | a string | yes | The ticket's HTML content. |
 | `requester_id` | body | a number | no |  |
 | `email` | body | a string | no | The requester's email address; a new one is added as a contact. |
-| `phone` | body | a string | no | With a phone and no email, \`name\` is required. |
+| `phone` | body | a string | no | With a phone and no email, `name` is required. |
 | `name` | body | a string | no | The requester's name. |
 | `subject` | body | a string | no |  |
 | `status` | body | a number | no | 2 open, 3 pending, 4 resolved, 5 closed. |
@@ -100,7 +100,7 @@ Returns an object with `ticket` (an object with `id` (a number), `subject?` (a s
 | `description` | body | a string | no |  |
 | `requester_id` | body | a number | no |  |
 | `email` | body | a string | no | The requester's email address; a new one is added as a contact. |
-| `phone` | body | a string | no | With a phone and no email, \`name\` is required. |
+| `phone` | body | a string | no | With a phone and no email, `name` is required. |
 | `name` | body | a string | no | The requester's name. |
 | `subject` | body | a string | no |  |
 | `status` | body | a number | no | 2 open, 3 pending, 4 resolved, 5 closed. |

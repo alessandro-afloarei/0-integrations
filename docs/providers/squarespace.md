@@ -62,8 +62,8 @@ Returns an object with `products?` (a list, each an object with `id` (a string),
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
 | `customerId` | query, first page only | a string | no | Orders of this customer. |
-| `modifiedAfter` | query, first page only | a string | no | Orders modified after this ISO 8601 UTC date and time (YYYY-MM-DDThh:mm:ss.sZ); required with \`modifiedBefore\`. |
-| `modifiedBefore` | query, first page only | a string | no | Orders modified before this ISO 8601 UTC date and time (YYYY-MM-DDThh:mm:ss.sZ); required with \`modifiedAfter\`. |
+| `modifiedAfter` | query, first page only | a string | no | Orders modified after this ISO 8601 UTC date and time (YYYY-MM-DDThh:mm:ss.sZ); required with `modifiedBefore`. |
+| `modifiedBefore` | query, first page only | a string | no | Orders modified before this ISO 8601 UTC date and time (YYYY-MM-DDThh:mm:ss.sZ); required with `modifiedAfter`. |
 | `fulfillmentStatus` | query, first page only | a string, one of `PENDING`, `FULFILLED`, `CANCELED` | no |  |
 | `paymentStates` | query, first page only | a string | no | Comma-separated, of NOT\_CHARGED, AUTHORIZED, PAID, REFUNDED, PENDING, FAILED, REFUND\_PENDING, REFUND\_FAILED and PARTIALLY\_PAID; NOT\_CHARGED, AUTHORIZED, PAID and REFUNDED by default. |
 

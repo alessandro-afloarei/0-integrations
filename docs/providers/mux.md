@@ -54,8 +54,8 @@ Returns an object with `data` (an object with `id` (a string), `status?` (a stri
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `inputs` | body | a list, each an object with `url` (a string) | yes | The file for Mux to download: one input whose \`url\` is its address. |
-| `playback_policies` | body | a list, each `signed` | yes | \`signed\`: playing the asset needs a token the app signs. An empty list leaves it with no playback id: not playable. |
+| `inputs` | body | a list, each an object with `url` (a string) | yes | The file for Mux to download: one input whose `url` is its address. |
+| `playback_policies` | body | a list, each `signed` | yes | `signed`: playing the asset needs a token the app signs. An empty list leaves it with no playback id: not playable. |
 
 Returns an object with `data` (an object with `id` (a string), `status?` (a string), `created_at?` (a string), `duration?` (a number), `aspect_ratio?` (a string), `resolution_tier?` (a string), `upload_id?` (a string), `master_access?` (a string)).
 

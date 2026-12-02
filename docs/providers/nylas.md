@@ -118,7 +118,7 @@ Paged (`cursor`), read with `for await`.
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `calendar_id` | query | a string | yes | A calendar id, or \`primary\`. |
+| `calendar_id` | query | a string | yes | A calendar id, or `primary`. |
 | `start` | query | an integer | no | Unix seconds; now by default. |
 | `end` | query | an integer | no | Unix seconds; a month from now by default. |
 | `limit` | query | an integer | no | 50 by default, at most 200. |
@@ -134,7 +134,7 @@ Paged (`cursor`), read with `for await`.
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
 | `event_id` | path | a string | yes |  |
-| `calendar_id` | query | a string | yes | A calendar id, or \`primary\`. |
+| `calendar_id` | query | a string | yes | A calendar id, or `primary`. |
 
 Returns an object with `data` (an object with `id` (a string), `calendar_id?` (a string), `title?` (a string), `when?` (an object with `object?` (a string), `start_time?` (an integer), `end_time?` (an integer), `start_timezone?` (a string), `end_timezone?` (a string), `date?` (a string), `start_date?` (a string), `end_date?` (a string)), `participants?` (any JSON value), `description?` (any JSON value), `recurrence?` (any JSON value), `conferencing?` (any JSON value)), or `null` when it is not found.
 
@@ -144,9 +144,9 @@ Returns an object with `data` (an object with `id` (a string), `calendar_id?` (a
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `calendar_id` | query | a string | yes | A calendar id, or \`primary\`. |
+| `calendar_id` | query | a string | yes | A calendar id, or `primary`. |
 | `notify_participants` | query | a boolean | no | True by default; false asks to make the change without notifying participants. Microsoft refuses false (400); iCloud ignores the setting and notifies participants (an address registered with iCloud gets the event in its calendar instead of a notification). |
-| `when` | body | an object with `time?` (an integer), `timezone?` (a string), `start_time?` (an integer), `end_time?` (an integer), `start_timezone?` (a string), `end_timezone?` (a string), `date?` (a string), `start_date?` (a string), `end_date?` (a string) | yes | One of: \`time\`; \`start\_time\` and \`end\_time\` (Unix seconds, zones optional); \`date\`; \`start\_date\` and \`end\_date\`. |
+| `when` | body | an object with `time?` (an integer), `timezone?` (a string), `start_time?` (an integer), `end_time?` (an integer), `start_timezone?` (a string), `end_timezone?` (a string), `date?` (a string), `start_date?` (a string), `end_date?` (a string) | yes | One of: `time`; `start_time` and `end_time` (Unix seconds, zones optional); `date`; `start_date` and `end_date`. |
 | `title` | body | a string | no |  |
 | `description` | body | a string | no |  |
 | `location` | body | a string | no |  |
@@ -163,9 +163,9 @@ Returns an object with `data` (an object with `id` (a string), `calendar_id?` (a
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
 | `event_id` | path | a string | yes |  |
-| `calendar_id` | query | a string | yes | A calendar id, or \`primary\`. |
+| `calendar_id` | query | a string | yes | A calendar id, or `primary`. |
 | `notify_participants` | query | a boolean | no | True by default; false asks to make the change without notifying participants. Microsoft refuses false (400); iCloud ignores the setting and notifies participants (an address registered with iCloud gets the event in its calendar instead of a notification). |
-| `when` | body | an object with `time?` (an integer), `timezone?` (a string), `start_time?` (an integer), `end_time?` (an integer), `start_timezone?` (a string), `end_timezone?` (a string), `date?` (a string), `start_date?` (a string), `end_date?` (a string) | no | One of: \`time\`; \`start\_time\` and \`end\_time\` (Unix seconds, zones optional); \`date\`; \`start\_date\` and \`end\_date\`. |
+| `when` | body | an object with `time?` (an integer), `timezone?` (a string), `start_time?` (an integer), `end_time?` (an integer), `start_timezone?` (a string), `end_timezone?` (a string), `date?` (a string), `start_date?` (a string), `end_date?` (a string) | no | One of: `time`; `start_time` and `end_time` (Unix seconds, zones optional); `date`; `start_date` and `end_date`. |
 | `title` | body | a string | no |  |
 | `description` | body | a string | no |  |
 | `location` | body | a string | no |  |

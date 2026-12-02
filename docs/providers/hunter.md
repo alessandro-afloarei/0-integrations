@@ -57,7 +57,7 @@ Returns an object with `data` (an object with `id` (a string), `email` (a string
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `query` | body | a string | yes | The companies in plain words, such as "Companies in Europe in the Tech Industry". Hunter takes this or at least one filter; to page an assistant search the same way each time, it recommends sending back the \`meta.filters\` of the first page as filters instead. |
+| `query` | body | a string | yes | The companies in plain words, such as "Companies in Europe in the Tech Industry". Hunter takes this or at least one filter; to page an assistant search the same way each time, it recommends sending back the `meta.filters` of the first page as filters instead. |
 | `limit` | body | an integer | no | Companies per page, at most 100 (the default). |
 
 Yields each record: an object with `domain` (a string), `organization?` (a string), `industry?` (a string), `headcount?` (a string), `country?` (a string).

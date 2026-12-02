@@ -32,7 +32,7 @@ A key ending in `?` may be missing or null.
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `size` | query | an integer | no | 10 by default, at most 50; \`page\_info.page\_count\` counts pages of this size. |
+| `size` | query | an integer | no | 10 by default, at most 50; `page_info.page_count` counts pages of this size. |
 | `status` | query | a string | no | \_all (the default), or a status ID. |
 | `category` | query | an integer | no |  |
 | `q` | query | a string | no | A search, such as contact:"james@example.com" or status:"New". |
@@ -126,7 +126,7 @@ Returns the answer as the provider sends it, or `null` when it is empty.
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `size` | query | an integer | no | 10 by default, at most 50; \`page\_info.page\_count\` counts pages of this size. |
+| `size` | query | an integer | no | 10 by default, at most 50; `page_info.page_count` counts pages of this size. |
 | `q` | query | a string | no | A search, such as email:adam@example.com. |
 
 Yields each record: an object with `id` (an integer), `name?` (a string), `email?` (a string), `tickets_count?` (an integer), `created_at?` (a string), `updated_at?` (a string).

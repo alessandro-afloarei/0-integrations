@@ -83,8 +83,8 @@ Returns an object with `conversation` (an object with `id` (an integer), `title?
 | `conversation_id` | path | an integer | yes |  |
 | `title` | body | a string | no |  |
 | `custom_properties` | body | any JSON value | no |  |
-| `state` | body | a string, one of `open`, `closed` | no | Closes or reopens the conversation; give teammate\_id, or type \`bot\`, with it. |
-| `teammate_id` | body | a string | no | The teammate who closes or reopens the conversation: with state, give this or type \`bot\`. |
+| `state` | body | a string, one of `open`, `closed` | no | Closes or reopens the conversation; give teammate\_id, or type `bot`, with it. |
+| `teammate_id` | body | a string | no | The teammate who closes or reopens the conversation: with state, give this or type `bot`. |
 | `type` | body | `bot` | no | A bot closes or reopens the conversation, not a teammate: with state, give this or teammate\_id. |
 
 Returns an object with `conversation` (an object with `id` (an integer), `title?` (a string), `channel?` (a string), `state?` (a string), `open?` (a boolean), `created_at?` (an integer), `updated_at?` (an integer), `assignee?` (any JSON value)).
@@ -109,7 +109,7 @@ Returns the answer as the provider sends it, or `null` when it is empty.
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
 | `conversation_id` | path | an integer | yes |  |
-| `message_type` | body | a string, one of `reply`, `note` | yes | \`note\` keeps the message internal: notes are not visible to the contact. |
+| `message_type` | body | a string, one of `reply`, `note` | yes | `note` keeps the message internal: notes are not visible to the contact. |
 | `from` | body | an object with `type` (`teammate`), `teammate_id` (a string) | yes | teammate\_id is the teammate who writes: the agent the page requires the request to name. |
 | `body` | body | a string | yes |  |
 

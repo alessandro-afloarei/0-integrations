@@ -44,6 +44,6 @@ Paged (`cursor`), read with `for await`.
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `originPath` | path, `/`-joined segments | a string | yes | The asset's path in the Source, its folders split by \`/\`. |
+| `originPath` | path, `/`-joined segments | a string | yes | The asset's path in the Source, its folders split by `/`. |
 
 Returns an object with `data` (an object with `id` (a string), `attributes?` (an object with `origin_path?` (a string), `name?` (a string), `content_type?` (a string), `file_size?` (an integer), `media_kind?` (a string), `date_created?` (an integer), `date_modified?` (an integer))).

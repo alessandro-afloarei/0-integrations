@@ -106,8 +106,8 @@ Returns an object with `data` (a list, each an object with `id` (a string), `con
 | `id` | path | a string | yes |  |
 | `content` | body | a string | no |  |
 | `contentHtml` | body | a string | no |  |
-| `commentType` | body | a string | no | \`comment\`, or \`note\`: a note is internal, invisible to customers. |
-| `commentVisibility` | body | a string | no | \`public\` or \`private\`. |
+| `commentType` | body | a string | no | `comment`, or `note`: a note is internal, invisible to customers. |
+| `commentVisibility` | body | a string | no | `public` or `private`. |
 | `shouldSendEmail` | body | a boolean | no | Whether to send an email. |
 
 Returns an object with `data` (an object with `id` (a string), `contentHtml?` (any JSON value), `commentType?` (a string), `commentVisibility?` (a string), `authorId?` (a string), `createdAt?` (a string), `updatedAt?` (a string)).

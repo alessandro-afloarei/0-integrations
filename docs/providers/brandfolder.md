@@ -47,7 +47,7 @@ Returns an object with `data` (a list, each an object with `id` (a string), `typ
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
 | `brandfolder_id` | path | a string | yes |  |
-| `data` | body | an object with `attributes` (an object with `name` (a string), `default_asset_type` (a string)) | yes | \`default\_asset\_type\` is GenericFile, Color, Font, ExternalMedium, Person, Press or Text; Brandfolder advises GenericFile for assets added through the API. |
+| `data` | body | an object with `attributes` (an object with `name` (a string), `default_asset_type` (a string)) | yes | `default_asset_type` is GenericFile, Color, Font, ExternalMedium, Person, Press or Text; Brandfolder advises GenericFile for assets added through the API. |
 
 Returns an object with `data` (an object with `id` (a string), `type?` (a string), `attributes?` (an object with `name?` (a string), `default_asset_type?` (a string), `position?` (an integer))).
 

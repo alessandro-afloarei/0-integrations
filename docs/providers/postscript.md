@@ -35,7 +35,7 @@ A key ending in `?` may be missing or null.
 | `phone_number__eq` | query | a string | no | The phone number, exactly. |
 | `created_at__gte` | query | a string | no | Created at or after this date-time. |
 | `updated_at__gte` | query | a string | no | Updated at or after this date-time. |
-| `sort` | query | a string | no | \`{field}\_\_asc\` or \`{field}\_\_desc\`, over \`created\_at\`, \`updated\_at\`, \`phone\_number\` or \`shopify\_customer\_id\`. |
+| `sort` | query | a string | no | `{field}__asc` or `{field}__desc`, over `created_at`, `updated_at`, `phone_number` or `shopify_customer_id`. |
 
 Yields each record: an object with `id` (a string), `email?` (a string), `phone_number?` (a string), `tags?` (a list, each a string), `created_at?` (a string), `updated_at?` (a string).
 
@@ -47,6 +47,6 @@ Paged (`page`), read with `for await`.
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `id` | path | a string | yes | The subscriber's id, beginning with \`s\_\`. |
+| `id` | path | a string | yes | The subscriber's id, beginning with `s_`. |
 
 Returns an object with `id` (a string), `email?` (a string), `phone_number?` (a string), `tags?` (a list, each a string), `created_at?` (a string), `updated_at?` (a string).

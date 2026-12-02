@@ -43,7 +43,7 @@ Paged (`offset`), read with `for await`.
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `companyId` | path | a string | yes | A company's id (\`companies.list\`). |
+| `companyId` | path | a string | yes | A company's id (`companies.list`). |
 | `limit` | query | an integer | yes | Turns paging on; 100 is advised. |
 | `accept` | header | `application/vnd.paychex.workers.nonpii.v1+json` | yes | The profile without birth dates, sex, ethnicity and tax ids. |
 
@@ -68,7 +68,7 @@ Returns an object with `content` (a list, each an object with `workerId` (a stri
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `companyId` | path | a string | yes | A company's id (\`companies.list\`). |
+| `companyId` | path | a string | yes | A company's id (`companies.list`). |
 | `asof` | query | a string | no | As of this date. |
 
 Returns an object with `content` (a list, each an object with `organizationId` (a string), `name?` (a string), `number?` (a string), `level?` (a string)).
@@ -79,7 +79,7 @@ Returns an object with `content` (a list, each an object with `organizationId` (
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `companyId` | path | a string | yes | A company's id (\`companies.list\`). |
+| `companyId` | path | a string | yes | A company's id (`companies.list`). |
 | `asof` | query | a string | no | As of this date. |
 
 Returns an object with `content` (a list, each an object with `locationId` (a string), `name?` (a string), `movedIn?` (a string), `movedOut?` (a string)).

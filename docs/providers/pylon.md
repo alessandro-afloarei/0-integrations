@@ -45,7 +45,7 @@ Paged (`cursor`), read with `for await`.
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `filter` | body | any JSON value | no | A search filter: \`field\`, \`operator\` and \`value\`, or \`subfilters\`. |
+| `filter` | body | any JSON value | no | A search filter: `field`, `operator` and `value`, or `subfilters`. |
 | `search_text` | body | a string | no |  |
 | `limit` | body | an integer | no | 100 by default, 1 to 1000. |
 
@@ -79,7 +79,7 @@ Returns an object with `data` (an object with `id` (a string), `title` (a string
 | `team_id` | body | a string | no |  |
 | `priority` | body | a string, one of `urgent`, `high`, `medium`, `low` | no |  |
 | `tags` | body | a list, each a string | no |  |
-| `destination_metadata` | body | an object with `destination` (a string), `email?` (a string), `slack_channel_id?` (a string), `chat_widget_app_id?` (a string) | no | \`email\`, \`slack\` or \`in\_app\_chat\` deliver the first message to the requester; \`customer\_portal\` makes it customer-visible with no external delivery (\`sms\` and \`whatsapp\` need fields this entry does not declare). Left out, or \`internal\`, the first message is an internal note and no customer is contacted. |
+| `destination_metadata` | body | an object with `destination` (a string), `email?` (a string), `slack_channel_id?` (a string), `chat_widget_app_id?` (a string) | no | `email`, `slack` or `in_app_chat` deliver the first message to the requester; `customer_portal` makes it customer-visible with no external delivery (`sms` and `whatsapp` need fields this entry does not declare). Left out, or `internal`, the first message is an internal note and no customer is contacted. |
 
 Give every argument of at least one set: `account_id`; or `requester_id`; or `requester_email`.
 
@@ -93,7 +93,7 @@ Returns an object with `data` (an object with `id` (a string), `title` (a string
 |---|---|---|---|---|
 | `id` | path | a string | yes |  |
 | `title` | body | a string | no |  |
-| `state` | body | a string | no | \`new\`, \`waiting\_on\_you\`, \`waiting\_on\_customer\`, \`on\_hold\`, \`closed\`, or a custom status slug. |
+| `state` | body | a string | no | `new`, `waiting_on_you`, `waiting_on_customer`, `on_hold`, `closed`, or a custom status slug. |
 | `assignee_id` | body | a string | no | An empty string unassigns the issue. |
 | `team_id` | body | a string | no |  |
 | `tags` | body | a list, each a string | no |  |
@@ -123,7 +123,7 @@ Paged (`cursor`), read with `for await`.
 |---|---|---|---|---|
 | `id` | path | a string | yes |  |
 | `body_html` | body | a string | yes |  |
-| `message_id` | body | a string | yes | The customer-visible message to reply to: its top-level \`id\` from messages.list. |
+| `message_id` | body | a string | yes | The customer-visible message to reply to: its top-level `id` from messages.list. |
 | `email_info` | body | an object with `to_emails?` (a list, each a string), `cc_emails?` (a list, each a string), `bcc_emails?` (a list, each a string) | no | Required in an email conversation: at least one recipient. |
 
 Returns an object with `data` (an object with `id` (a string), `issue_id` (a string)).
@@ -160,7 +160,7 @@ Paged (`cursor`), read with `for await`.
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `filter` | body | any JSON value | no | A search filter: \`field\`, \`operator\` and \`value\`, or \`subfilters\`. |
+| `filter` | body | any JSON value | no | A search filter: `field`, `operator` and `value`, or `subfilters`. |
 | `search_text` | body | a string | no |  |
 | `limit` | body | an integer | no | 100 by default, 1 to 1000. |
 

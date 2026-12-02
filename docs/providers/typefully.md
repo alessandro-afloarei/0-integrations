@@ -69,7 +69,7 @@ Returns an object with `id` (an integer), `social_set_id` (an integer), `status`
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
 | `social_set_id` | path | an integer | yes |  |
-| `platforms` | body | any JSON value | yes | Each platform's configuration by name (x, linkedin, mastodon, threads, bluesky, substack, x\_article): \`{ enabled, posts: \[{ text }\] }\`. |
+| `platforms` | body | any JSON value | yes | Each platform's configuration by name (x, linkedin, mastodon, threads, bluesky, substack, x\_article): `{ enabled, posts: [{ text }] }`. |
 | `draft_title` | body | a string | no | For internal organization only; not posted. |
 | `scratchpad_text` | body | a string | no | Plain text notes for the draft. |
 | `tags` | body | a list, each a string | no | Tag slugs (not names) that already exist in the social set. |
@@ -84,7 +84,7 @@ Returns an object with `id` (an integer), `social_set_id` (an integer), `status`
 |---|---|---|---|---|
 | `social_set_id` | path | an integer | yes |  |
 | `draft_id` | path | an integer | yes |  |
-| `platforms` | body | any JSON value | no | Each platform's configuration by name (x, linkedin, mastodon, threads, bluesky, substack, x\_article): \`{ enabled, posts: \[{ text }\] }\`. Only the platforms sent change. |
+| `platforms` | body | any JSON value | no | Each platform's configuration by name (x, linkedin, mastodon, threads, bluesky, substack, x\_article): `{ enabled, posts: [{ text }] }`. Only the platforms sent change. |
 | `draft_title` | body | a string | no | For internal organization only; not posted. |
 | `scratchpad_text` | body | a string | no | Plain text notes for the draft. |
 | `tags` | body | a list, each a string | no | Tag slugs (not names) that already exist in the social set. |

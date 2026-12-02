@@ -67,9 +67,9 @@ Returns a list, each an object with `_id` (a string), `name?` (a string), `compa
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `from` | query | a string | yes | YYYY-MM-DD, at most 92 days before \`to\`. |
+| `from` | query | a string | yes | YYYY-MM-DD, at most 92 days before `to`. |
 | `to` | query | a string | yes | YYYY-MM-DD. |
-| `_userId` | query | a string | no | One employee's \`\_id\`. |
+| `_userId` | query | a string | no | One employee's `_id`. |
 | `_timeOffTypeId` | query | a string | no |  |
 | `status` | query | a string, one of `Approved`, `Declined`, `Cancelled`, `Pending`, `Submitted`, `Processed`, `CancelledAfterProcessed`, `InApproval` | no |  |
 | `limit` | query | an integer | no | 25, 50 or 100; 50 by default. |

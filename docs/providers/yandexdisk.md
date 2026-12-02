@@ -46,7 +46,7 @@ Paged (`offset`), read with `for await`.
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `path` | query | a string | yes | The resource's path from the Disk's root: \`/foo\` or \`disk:/foo\`. |
+| `path` | query | a string | yes | The resource's path from the Disk's root: `/foo` or `disk:/foo`. |
 | `limit` | query | an integer | no | 20 by default. |
 | `offset` | query | an integer | no | The folder's children skipped, from 0. |
 

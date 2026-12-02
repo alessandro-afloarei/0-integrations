@@ -55,7 +55,7 @@ Returns an object with `id` (a string), `email?` (a string), `first_name?` (a st
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `type` | query | a string | yes | \`team\` or \`department\`. |
+| `type` | query | a string | yes | `team` or `department`. |
 | `limit` | query | an integer | no | 1 to 100, 20 by default. |
 
 Yields each record: an object with `id` (a string), `type` (a string), `name` (a string), `create_time` (a string), `abbreviation?` (a string), `parent_id?` (a string).

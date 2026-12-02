@@ -39,7 +39,7 @@ A key ending in `?` may be missing or null.
 | `created_at_max` | query, first page only | a string | no | Created before this date. |
 | `updated_at_min` | query, first page only | a string | no | Updated after this date. |
 | `updated_at_max` | query, first page only | a string | no | Updated before this date. |
-| `sort_by` | query, first page only | a string, one of `id-asc`, `id-desc`, `updated_at-asc`, `updated_at-desc`, `created_at-asc`, `created_at-desc` | no | \`id-desc\` by default. |
+| `sort_by` | query, first page only | a string, one of `id-asc`, `id-desc`, `updated_at-asc`, `updated_at-desc`, `created_at-asc`, `created_at-desc` | no | `id-desc` by default. |
 
 Yields each record: an object with `id` (an integer), `email?` (a string), `first_name?` (a string), `last_name?` (a string), `phone?` (a string), `subscriptions_active_count?` (an integer), `created_at?` (a string), `updated_at?` (a string).
 
@@ -75,8 +75,8 @@ Returns an object with `customer` (an object with `id` (an integer), `email?` (a
 | `external_order_number` | query, first page only | an integer | no | The order number in the store's platform. |
 | `external_product_ids` | query, first page only | a string | no | Orders holding any of these product ids, comma-separated. |
 | `external_variant_ids` | query, first page only | a string | no | Orders holding any of these variant ids, comma-separated. |
-| `has_external_order` | query, first page only | a string | no | Orders with or without an \`external\_order\_id\`. |
-| `is_prepaid` | query, first page only | a boolean | no | \`true\`: prepaid orders only; \`false\` filters nothing. |
+| `has_external_order` | query, first page only | a string | no | Orders with or without an `external_order_id`. |
+| `is_prepaid` | query, first page only | a boolean | no | `true`: prepaid orders only; `false` filters nothing. |
 | `created_at_min` | query, first page only | a string | no | Created after this date. |
 | `created_at_max` | query, first page only | a string | no | Created before this date. |
 | `updated_at_min` | query, first page only | a string | no | Updated after this date. |
@@ -85,7 +85,7 @@ Returns an object with `customer` (an object with `id` (an integer), `email?` (a
 | `processed_at_max` | query, first page only | a string | no | Processed before this date. |
 | `scheduled_at_min` | query, first page only | a string | no | Scheduled after this date. |
 | `scheduled_at_max` | query, first page only | a string | no | Scheduled before this date. |
-| `sort_by` | query, first page only | a string, one of `id-asc`, `id-desc`, `updated_at-asc`, `updated_at-desc`, `processed_at-asc`, `processed_at-desc`, `scheduled_at-asc`, `scheduled_at-desc` | no | \`id-desc\` by default. |
+| `sort_by` | query, first page only | a string, one of `id-asc`, `id-desc`, `updated_at-asc`, `updated_at-desc`, `processed_at-asc`, `processed_at-desc`, `scheduled_at-asc`, `scheduled_at-desc` | no | `id-desc` by default. |
 
 Yields each record: an object with `id` (an integer), `customer?` (an object with `id` (an integer)), `status?` (a string), `type?` (a string), `total_price?` (a string), `currency?` (a string), `processed_at?` (a string), `updated_at?` (a string).
 
@@ -111,16 +111,16 @@ Returns an object with `order` (an object with `id` (an integer), `customer?` (a
 | `status` | query, first page only | a string, one of `active`, `cancelled`, `expired` | no |  |
 | `customer_id` | query, first page only | a string | no | Subscriptions of this customer. |
 | `external_customer_id` | query, first page only | a string | no | Subscriptions of the customer with this id in the store's platform. |
-| `address_id` | query, first page only | a string | no | Subscriptions for this address; not with \`address\_ids\`. |
-| `address_ids` | query, first page only | a string | no | Subscriptions for these addresses, comma-separated; not with \`address\_id\`. |
+| `address_id` | query, first page only | a string | no | Subscriptions for this address; not with `address_ids`. |
+| `address_ids` | query, first page only | a string | no | Subscriptions for these addresses, comma-separated; not with `address_id`. |
 | `external_variant_id` | query, first page only | a string | no | Subscriptions of this variant in the store's platform. |
 | `ids` | query, first page only | a string | no | Subscription ids, comma-separated. |
-| `bundles_only` | query, first page only | a boolean | no | Only subscriptions to a bundle; only \`true\` is accepted. |
+| `bundles_only` | query, first page only | a boolean | no | Only subscriptions to a bundle; only `true` is accepted. |
 | `created_at_min` | query, first page only | a string | no | Created after this date. |
 | `created_at_max` | query, first page only | a string | no | Created before this date. |
 | `updated_at_min` | query, first page only | a string | no | Updated after this date. |
 | `updated_at_max` | query, first page only | a string | no | Updated before this date. |
-| `sort_by` | query, first page only | a string, one of `id-asc`, `id-desc`, `created_at-asc`, `created_at-desc`, `updated_at-asc`, `updated_at-desc` | no | \`id-desc\` by default. |
+| `sort_by` | query, first page only | a string, one of `id-asc`, `id-desc`, `created_at-asc`, `created_at-desc`, `updated_at-asc`, `updated_at-desc` | no | `id-desc` by default. |
 
 Yields each record: an object with `id` (an integer), `customer_id?` (an integer), `status?` (a string), `product_title?` (a string), `price?` (a string), `quantity?` (an integer), `next_charge_scheduled_at?` (a string), `updated_at?` (a string).
 
@@ -143,7 +143,7 @@ Returns an object with `subscription` (an object with `id` (an integer), `custom
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
 | `limit` | query | an integer | no | How many records a page holds, at most 250 (50 by default). |
-| `external_product_ids` | query, first page only | a string | no | Products with these external product ids, comma-separated (\`123,223\`). |
+| `external_product_ids` | query, first page only | a string | no | Products with these external product ids, comma-separated (`123,223`). |
 
 Yields each record: an object with `external_product_id` (a string), `title?` (a string), `brand?` (a string), `vendor?` (a string), `published_at?` (a string), `external_updated_at?` (a string).
 

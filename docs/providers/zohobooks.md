@@ -39,7 +39,7 @@ A key ending in `?` may be missing or null.
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `organization_id` | query | a string | yes | An \`organization\_id\` from GET /organizations. |
+| `organization_id` | query | a string | yes | An `organization_id` from GET /organizations. |
 | `contact_type` | query | a string, one of `customer`, `vendor` | no |  |
 | `per_page` | query | an integer | no | Records per page. |
 
@@ -54,7 +54,7 @@ Paged (`page`), read with `for await`.
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
 | `contact_id` | path | a string | yes |  |
-| `organization_id` | query | a string | yes | An \`organization\_id\` from GET /organizations. |
+| `organization_id` | query | a string | yes | An `organization_id` from GET /organizations. |
 
 Returns an object with `contact` (an object with `contact_id` (any JSON value), `contact_name?` (a string), `company_name?` (a string), `contact_type?` (a string), `status?` (a string), `email?` (a string), `last_modified_time?` (a string)).
 
@@ -64,7 +64,7 @@ Returns an object with `contact` (an object with `contact_id` (any JSON value), 
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `organization_id` | query | a string | yes | An \`organization\_id\` from GET /organizations. |
+| `organization_id` | query | a string | yes | An `organization_id` from GET /organizations. |
 | `contact_name` | body | a string | yes |  |
 | `company_name` | body | a string | no |  |
 | `contact_type` | body | a string, one of `customer`, `vendor` | no |  |
@@ -81,7 +81,7 @@ Returns an object with `contact` (an object with `contact_id` (any JSON value), 
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `organization_id` | query | a string | yes | An \`organization\_id\` from GET /organizations. |
+| `organization_id` | query | a string | yes | An `organization_id` from GET /organizations. |
 | `customer_id` | query | a string | no |  |
 | `status` | query | a string, one of `sent`, `draft`, `overdue`, `paid`, `void`, `unpaid`, `partially_paid`, `viewed` | no |  |
 | `per_page` | query | an integer | no | Records per page. |
@@ -97,7 +97,7 @@ Paged (`page`), read with `for await`.
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
 | `invoice_id` | path | a string | yes |  |
-| `organization_id` | query | a string | yes | An \`organization\_id\` from GET /organizations. |
+| `organization_id` | query | a string | yes | An `organization_id` from GET /organizations. |
 
 Returns an object with `invoice` (an object with `invoice_id` (any JSON value), `invoice_number?` (a string), `customer_id?` (any JSON value), `customer_name?` (a string), `status?` (a string), `date?` (a string), `due_date?` (a string), `total?` (a number)).
 
@@ -107,7 +107,7 @@ Returns an object with `invoice` (an object with `invoice_id` (any JSON value), 
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `organization_id` | query | a string | yes | An \`organization\_id\` from GET /organizations. |
+| `organization_id` | query | a string | yes | An `organization_id` from GET /organizations. |
 | `per_page` | query | an integer | no | Records per page. |
 
 Yields each record: an object with `account_id` (a string), `account_name?` (a string), `account_code?` (a string), `account_type?` (a string), `is_active?` (a boolean), `parent_account_id?` (a string), `last_modified_time?` (a string).
@@ -120,7 +120,7 @@ Paged (`page`), read with `for await`.
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `organization_id` | query | a string | yes | An \`organization\_id\` from GET /organizations. |
+| `organization_id` | query | a string | yes | An `organization_id` from GET /organizations. |
 | `vendor_id` | query | a string | no |  |
 | `status` | query | a string, one of `paid`, `open`, `overdue`, `void`, `partially_paid` | no |  |
 | `per_page` | query | an integer | no | Records per page. |
@@ -136,7 +136,7 @@ Paged (`page`), read with `for await`.
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
 | `bill_id` | path | a string | yes |  |
-| `organization_id` | query | a string | yes | An \`organization\_id\` from GET /organizations. |
+| `organization_id` | query | a string | yes | An `organization_id` from GET /organizations. |
 
 Returns an object with `bill` (an object with `bill_id` (a string), `bill_number?` (a string), `vendor_id?` (a string), `vendor_name?` (a string), `status?` (a string), `date?` (a string), `due_date?` (a string), `total?` (a number)).
 
@@ -146,7 +146,7 @@ Returns an object with `bill` (an object with `bill_id` (a string), `bill_number
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `organization_id` | query | a string | yes | An \`organization\_id\` from GET /organizations. |
+| `organization_id` | query | a string | yes | An `organization_id` from GET /organizations. |
 | `per_page` | query | an integer | no | Records per page. |
 
 Yields each record: an object with `item_id` (any JSON value), `name?` (a string), `status?` (a string), `description?` (a string), `rate?` (a number), `sku?` (a string), `product_type?` (a string), `tax_id?` (any JSON value).
@@ -159,7 +159,7 @@ Paged (`page`), read with `for await`.
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `organization_id` | query | a string | yes | An \`organization\_id\` from GET /organizations. |
+| `organization_id` | query | a string | yes | An `organization_id` from GET /organizations. |
 | `per_page` | query | an integer | no | Records per page. |
 
 Yields each record: an object with `tax_id` (a string), `tax_name?` (a string), `tax_percentage?` (a number), `tax_type?` (a string), `is_default_tax?` (a boolean).

@@ -45,8 +45,8 @@ Returns a list, each an object with `id` (a string), `name?` (a string), `type?`
 |---|---|---|---|---|
 | `repo_id` | path | a string | yes | The library's id. |
 | `p` | query | a string | no | The folder path, such as /docs. |
-| `t` | query | a string, one of `f`, `d` | no | \`f\` for files only, \`d\` for folders only. |
-| `recursive` | query | a string, one of `0`, `1` | no | \`1\` lists every level below the folder. |
+| `t` | query | a string, one of `f`, `d` | no | `f` for files only, `d` for folders only. |
+| `recursive` | query | a string, one of `0`, `1` | no | `1` lists every level below the folder. |
 
 Returns a list, each an object with `id` (a string), `name?` (a string), `type?` (a string), `size?` (an integer), `mtime?` (a number), `permission?` (a string).
 
@@ -110,7 +110,7 @@ Returns the provider's `Response`, body unread.
 |---|---|---|---|---|
 | `repo_id` | path | a string | yes | The library's id. |
 | `p` | query | a string | yes | The file's path, such as /docs/a.pdf. |
-| `commit_id` | query | a string | yes | The commit's id, such as a \`commit\_id\` of \`versions.list\`. |
+| `commit_id` | query | a string | yes | The commit's id, such as a `commit_id` of `versions.list`. |
 
 Returns the provider's `Response`, body unread.
 
@@ -121,7 +121,7 @@ Returns the provider's `Response`, body unread.
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
 | `repo_id` | path | a string | yes | The library's id. |
-| `p` | query | a string | yes | The new folder's path, never \`/\`. |
+| `p` | query | a string | yes | The new folder's path, never `/`. |
 | `operation` | form | `mkdir` | yes | Creates the folder. |
 
 Returns a string.
