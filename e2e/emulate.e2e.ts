@@ -270,11 +270,14 @@ const ROWS: Readonly<Record<string, Row>> = {
     routes: [['https://kit-bucket.s3.us-east-2.amazonaws.com', '/kit-bucket']],
     seed: () => ({ aws: { region: 'us-east-2', s3: { buckets: [{ name: 'kit-bucket' }] } } }),
     before: async make => {
-      for (const name of ['one', 'two']) await make('PUT', `https://kit-bucket.s3.us-east-2.amazonaws.com/kit/${name}.txt`, { body: name });
+      // Each object its own length, so a read of the wrong key fails.
+      for (const [name, body] of [['one', 'one'], ['two', 'second']]) {
+        await make('PUT', `https://kit-bucket.s3.us-east-2.amazonaws.com/kit/${name}.txt`, { body });
+      }
     },
     calls: [{ op: 'objects.list', args: { 'max-keys': 1 }, answer: [{ Key: 'kit/one.txt' }, { Key: 'kit/two.txt' }] },
       { op: 'objects.get', args: { key: 'kit/one.txt' }, answer: { 'content-length': 3 } },
-      { op: 'objects.download', args: { key: 'kit/two.txt' }, answer: 'two' }],
+      { op: 'objects.download', args: { key: 'kit/two.txt' }, answer: 'second' }],
     unchecked: { 'the SigV4 signature': 'the emulator checks no request signature (its README: “request signatures are not checked”)',
       'the key': 'the emulator answers an unsigned request as a signed one' },
   },
@@ -514,7 +517,11 @@ describe.each(refusal === undefined ? Object.entries(ROWS) : [])('%s', (id, row)
       const declared = entry.revoke;
       const kinds = declared === undefined ? [] : 'token' in declared ? declared.token : 'client' in declared ? [declared.client.token] : ['access'];
       const issued = issuedTokens[`${kinds.find(each => typeof issuedTokens[`${each}_token`] === 'string') ?? 'access'}_token`];
-      const sent = typeof issued === 'string' && `${revoked?.body ?? ''} ${JSON.stringify(revoked?.headers ?? {})}`.includes(issued);
+      // Where the entry's revoke carries it: a call's Bearer header, RFC 7009's form `token`, or a value of the client request's JSON body.
+      const sent = typeof issued === 'string' && revoked !== undefined && (declared !== undefined && 'request' in declared
+        ? revoked.headers.authorization === `Bearer ${issued}`
+        : declared !== undefined && 'client' in declared ? Object.values(JSON.parse(revoked.body || '{}') as object).includes(issued)
+          : new URLSearchParams(revoked.body).get('token') === issued);
       if (refused !== undefined) {
         // The request, exactly as the row names it, with the issued token, then the emulator's answer for a path it does not serve.
         expect({ more, revoke: revoked === undefined ? undefined : asking(revoked), sent, unrouted: revoked !== undefined && unrouted(revoked),
