@@ -19,8 +19,8 @@ const ref = 'https://developer.remote.com/reference';
 export const remote = defineProvider({
   id: 'remote', name: 'Remote', docs: 'https://developer.remote.com/docs/authorization-code-flow',
   categories: ['hr'],
-  // "For partners, the environment is set by the gateway host you call and the credentials you were provisioned", and
-  // "Sandbox and production are fully isolated": https://developer.remote.com/docs/authentication
+  // "For partners, the environment is set by the gateway host you call and the credentials you were provisioned":
+  // https://developer.remote.com/docs/authentication
   fields: [{ ...host, app: true,
     help: 'Production, or the sandbox: the one your partner credentials were provisioned for. Each has its own data.' }],
   // The token requests take the client id and secret in HTTP Basic, "the raw unencoded value" (a client id may hold
