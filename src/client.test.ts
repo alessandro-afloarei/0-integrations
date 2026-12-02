@@ -2021,7 +2021,7 @@ test.each([
   ['the provider\'s Date less the time a slow first answer took, never the Date itself', 'Thu, 15 Jan 2026 10:00:05 GMT', '2026-01-15T10:00:02.300Z', 5000, '2026-01-15T09:59:59Z'],
   ['the provider\'s clock at the send, when the app\'s runs ahead', 'Thu, 15 Jan 2026 10:00:02 GMT', '2026-01-15T10:00:05.700Z', 500, '2026-01-15T10:00:00Z'],
   ['the app\'s clock, when the provider\'s runs ahead', 'Thu, 15 Jan 2026 10:00:05 GMT', '2026-01-15T10:00:01.900Z', 500, '2026-01-15T10:00:00Z'],
-  ['the app\'s clock, with a Date far in the future', 'Fri, 01 Jan 2099 00:00:00 GMT', '2026-01-15T10:00:01.900Z', 500, '2026-01-15T10:00:00Z'],
+  ['the app\'s clock, with a Date far in the future', 'Thu, 01 Jan 2099 00:00:00 GMT', '2026-01-15T10:00:01.900Z', 500, '2026-01-15T10:00:00Z'],
   ['the provider\'s clock, with a Date far in the past', 'Mon, 01 Jan 1990 00:00:00 GMT', '2026-01-15T10:00:01.900Z', 500, '1989-12-31T23:59:58Z'],
   ['the epoch, with a Date at the epoch: never an instant before it', 'Thu, 01 Jan 1970 00:00:00 GMT', '2026-01-15T10:00:01.900Z', 500, '1970-01-01T00:00:00Z'],
 ])('a pass\'s bound is %s, floored to the whole second and one second earlier, and the next pass sends it on every page', async (_, date, now, elapsed, started) => {
@@ -2034,7 +2034,9 @@ test.each([
   expect([second.sent, second.read.flatMap(page => page.records.map(record => record.id))]).toEqual([[started, started], ['a', 'b']]);
 });
 
-test.each([['no Date', undefined], ['a Date no clock reads', 'soon']])('with %s on its first answer a pass leaves the bound where it was: a full pass is followed by another, a bounded one sends its own bound again', async (_, none) => {
+// A Date header is the provider's clock only as an HTTP date: a value `Date.parse` alone reads is none.
+test.each([['no Date', undefined], ['a Date no clock reads', 'soon'], ['a bare year as its Date', '2999'], ['a word as its Date', 'tomorrow'],
+  ['an ISO 8601 instant as its Date', '2026-01-15T09:00:00Z'], ['an empty Date', '']])('with %s on its first answer a pass leaves the bound where it was: a full pass is followed by another, a bounded one sends its own bound again', async (_, none) => {
   const at = clock('2026-01-15T10:00:00Z');
   let date = none;
   // A later page carries a Date: read after the pass started, it never bounds it, in one run or resumed from its value.

@@ -3,6 +3,7 @@ import { ProviderHttpError } from './errors.js';
 import type { HttpClient, RequestOptions } from './http.js';
 import { classify, emptyAnswers, responseJson } from './http-response.js';
 import { paginate } from './paginate.js';
+import { httpDate } from './retry-after.js';
 import { readPath, textOf } from './rules.js';
 import { sha256 } from './sigv4.js';
 
@@ -166,7 +167,7 @@ function restored(shape: Paging, from: Checkpoint | null | undefined, bound: boo
  * declares `since`: there the pass's stored bound is sent in its parameter's place on every page, after the call's
  * digest is taken (an app's own value of that parameter beside one is `param_invalid`), and the last page's value
  * starts the next pass, bounded by the pass's first answer: a second before the earlier of the app's clock and the
- * provider's (its `Date` less the time the request took) as the request was sent; with no `Date`, this pass's bound. */
+ * provider's (its `Date`, an HTTP date, less the time the request took) as the request was sent; with none, this pass's bound. */
 export async function* pages(client: HttpClient, shape: Paging, path: string, given: RequestOptions = {}, noContent?: Pick<Entry, 'http' | 'errors'>,
   firstPage: readonly string[] = [], from?: Checkpoint | null, call?: readonly [entry: string, operation: string, declared: Operation]): AsyncGenerator<{ items: unknown[]; next: Checkpoint | null; done: boolean }, void, undefined> {
   const since = call?.[2].since;
@@ -205,8 +206,8 @@ export async function* pages(client: HttpClient, shape: Paging, path: string, gi
     const before = Date.now(), sending = performance.now();
     const page = await answered(at, sent);
     // Set by the pass's first answer alone. Its Date is stamped after the provider read: less the time the request took,
-    // at or before its clock at the send, a second earlier for an "after" filter. With none (NaN) the bound stays.
-    const date = Date.parse(page?.headers.get('date') ?? '') - (performance.now() - sending);
+    // at or before its clock at the send, a second earlier for an "after" filter. With none, or one no HTTP date (NaN), the bound stays.
+    const date = (httpDate(page?.headers.get('date') ?? '', before) ?? NaN) - (performance.now() - sending);
     started ??= Number.isNaN(date) ? resume?.since ?? '' : instant(Math.max(0, Math.min(before, date) - 1000));
     return page;
   };
