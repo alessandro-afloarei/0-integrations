@@ -24,9 +24,11 @@ export const helpscout = defineProvider({
   http: { baseUrl: 'https://api.helpscout.net', retry: { wait: { header: 'x-ratelimit-retry-after', unit: 's' } } },
   identify: { request: { path: '/v2/users/me' }, id: 'id', name: 'email' },
   webhook: { kind: 'hmac', header: 'x-helpscout-signature', hash: 'sha1', encoding: 'base64' },
-  // Lists follow `_links.next`: https://developer.helpscout.com/mailbox-api/overview/pagination/ (page numbers); a v3
-  // list's link carries a cursor instead of a page: https://developer.helpscout.com/mailbox-api/changelog/
-  paging: { next: { kind: 'nextUrl', next: '_links.next.href' }, cursored: { kind: 'nextUrl', next: '_links.next.href', cursor: true } },
+  // Lists follow `_links.next`: https://developer.helpscout.com/mailbox-api/overview/pagination/ (page numbers). List
+  // Customers v3's link carries a cursor instead of a page: "v3 paginates by cursor rather than page number, always sorts
+  // by createdAt descending" (https://developer.helpscout.com/mailbox-api/endpoints/customers/list/), and
+  // https://developer.helpscout.com/mailbox-api/changelog/
+  paging: { next: { kind: 'nextUrl', next: '_links.next.href' }, cursored: { kind: 'nextUrl', next: '_links.next.href', linkCursor: true } },
   operations: {
     'conversations.list': { docs: `${ref}/conversations/list/`, path: '/v2/conversations', paging: 'next', records: '_embedded.conversations',
       params: { mailbox: { in: 'query', type: 'string', description: 'An inbox id, or several separated by commas.' },

@@ -5,14 +5,14 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { describe, expect, test } from 'vitest';
 import { z } from 'zod';
 import { lookupNames } from '../account.js';
-import { defineProvider, signInWith, type Category, type Entry, type Field, type Shape, type Value, type Webhook } from '../catalogue.js';
+import { defineProvider, signInWith, type Category, type Entry, type Field, type Paging, type Shape, type Value, type Webhook } from '../catalogue.js';
 import { finishConnect, startConnect } from '../connect.js';
 import { ProviderHttpError } from '../errors.js';
 import { callBase, credentialOf, filledBase } from '../http.js';
 import { refreshGrant, revokeGrant } from '../oauth.js';
 import { retryPolicy } from '../http-response.js';
 import { BAD_KEY, catalogueEntries, catalogueRecordings, GOOD_KEY, recordedSignIn, replayProblem, signIn } from '../kit.test-support.js';
-import { appKeyPlaced, appPlaced, argumentShape, bytesPlaced, linkPlaced, callbackDerived, multipartPlaced, callbackNames, callbackRefused, clashing, declaredUrls, ENGINE_PARAMS, EXCHANGE_PARAMS, exchangeName, headPlaced, hostPart, hostSplit, isLiteral, isRead, jsonPlaced, firstPagePlaced, optionalIn, optionalRecords, keepsPath, namedHosts, oauthUrls, pagedParam, pagedRecords, pagingPlaced, placed, placeholders, shapeAt, sinceRefused } from '../rules.js';
+import { appKeyPlaced, appPlaced, argumentShape, bytesPlaced, linkCursorPlaced, linkPlaced, callbackDerived, multipartPlaced, callbackNames, callbackRefused, clashing, declaredUrls, ENGINE_PARAMS, EXCHANGE_PARAMS, exchangeName, headPlaced, hostPart, hostSplit, isLiteral, isRead, jsonPlaced, firstPagePlaced, optionalIn, optionalRecords, keepsPath, namedHosts, oauthUrls, pagedParam, pagedRecords, pagingPlaced, placed, placeholders, shapeAt, sinceRefused } from '../rules.js';
 import { fakeDelivery, fakeFetch, fakeProvider, kitValues } from '../testing.js';
 import { tierOf } from '../tier.js';
 import { challengeAnswer, verifyWebhook } from '../webhooks.js';
@@ -133,11 +133,12 @@ const total = z.strictObject({ pages: countPath.optional(), entries: countPath.o
 /** A next link's directory: a whole one (`/me/`), so `/meetings` is not under `/me`. */
 const pathPrefix = z.string().regex(/^\/(?:.*\/)?$/u, '`pathPrefix` is a whole directory: start and end it with `/` (`/me/`)').optional();
 /** A link list's mark that its provider's link carries a cursor, never a page number or an offset. */
-const linkCursor = z.literal(true, "`cursor` is `true` or left out: only where the provider's page shows the link carries a cursor").optional();
+const linkCursorMark = z.literal(true, "`linkCursor` is `true` or left out: only where the provider's page shows the link carries a cursor").optional();
 /** Whether an operation declares a `firstPage` parameter. */
 const firstPaged = (op: { params?: Readonly<Record<string, { firstPage?: true }>> }) => Object.values(op.params ?? {}).some(param => param.firstPage);
 const PAGING_PLACED = 'a GraphQL operation paged only on a shape whose `send` is `variables`, and a path operation never on one';
-const SINCE_PLACED = "an `operations[].since` only on a `cursor` or `last` list, whose next page the walk asks for with the value it sends itself, or on a link list marked `cursor` (on a page number, an offset or a provider's link with no such mark, which may page by number underneath, a record changed during a pass moves, and those behind it shift past the reader), its `param` one of the operation's own optional `string` `query` or `body` parameters, with no `enum` or `firstPage` (a `body` one with no `.` in its name): the walk sends the bound there on every page (on a link list, the first page, then the link as given) and leaves it out of a full pass";
+const SINCE_PLACED = "an `operations[].since` only on a `cursor` or `last` list, whose next page the walk asks for with the value it sends itself, or on a `nextUrl` or `linkHeader` list marked `linkCursor: true` (on a page number, an offset or a provider's link with no such mark, which may page by number underneath, a record changed during a pass moves, and those behind it shift past the reader), its `param` one of the operation's own optional `string` `query` or `body` parameters, with no `enum` or `firstPage` (a `body` one with no `.` in its name): the walk sends the bound there on every page and leaves it out of a full pass (on a link list, a `query` bound goes on the first page only, then the provider's link is followed as given; a `body` bound is sent on every page)";
+const LINK_CURSOR_PLACED = "`linkCursor: true` only on a `nextUrl` or `linkHeader` shape, whose next page is the provider's link: on a `cursor`, `page`, `offset` or `last` shape the walk sends its own next value, and the mark would let a `since` through on a page number or an offset";
 const FIRST_PAGE_PAGED = 'a `firstPage` parameter only on a paged operation: an unpaged call has no later page to leave it out of';
 const FIRST_PAGE_PLACE = 'a `firstPage` parameter in `query` or `body` only, never named in its path\'s own query: a later page leaves it out of those';
 const FIRST_PAGE_SEND = 'no `firstPage` parameter on a `linkHeader` or `nextUrl` walk: the next link carries the query itself';
@@ -252,8 +253,8 @@ const entrySchema = z.strictObject({
       first: z.literal([0, 1], "an `offset` shape's `first` is `0` or `1`, the value its page names first").optional(), total: total.optional() }),
     z.strictObject({ kind: z.literal('last'), next: z.string().min(1, "a `last` shape's `next` is the key of the last record that holds the next value: give it one"),
       send: where, list: z.string().optional(), more: z.string().optional() }),
-    z.strictObject({ kind: z.literal('linkHeader'), pathPrefix, cursor: linkCursor }),
-    z.strictObject({ kind: z.literal('nextUrl'), next: z.string(), more: z.string().optional(), pathPrefix, cursor: linkCursor }),
+    z.strictObject({ kind: z.literal('linkHeader'), pathPrefix, linkCursor: linkCursorMark }),
+    z.strictObject({ kind: z.literal('nextUrl'), next: z.string(), more: z.string().optional(), pathPrefix, linkCursor: linkCursorMark }),
   ])).optional(),
   operations: z.record(z.string(), z.union([z.strictObject({ method: operationMethod.optional(), path: template, ...operationParts }),
     z.strictObject({ graphql: z.string(), ...operationParts })])).optional(),
@@ -927,6 +928,7 @@ const runnable = {
     operations(entry).every(op => { const shape = op.paging === undefined ? undefined : entry.paging?.[op.paging];
       return !(shape?.kind === 'page' || shape?.kind === 'offset' || shape?.kind === 'last') || (shape.kind !== 'last' && shape.total !== undefined)
         || optionalRecords(op) === undefined; }),
+  [LINK_CURSOR_PLACED]: (entry: Entry) => Object.values(entry.paging ?? {}).every(linkCursorPlaced),
   // A GraphQL request has room only in its variables, and a path request has none there.
   [SINCE_PLACED]: (entry: Entry) => operations(entry).every(op => !sinceRefused(op, op.paging === undefined ? undefined : entry.paging?.[op.paging])),
   [PAGING_PLACED]: (entry: Entry) => operations(entry).every(op => {
@@ -1672,6 +1674,16 @@ test.each<[Rule, Entry]>([
         result: { items: [{ id: 'string' }] } } } })]),
   [SINCE_PLACED, defineProvider({ ...key, auth: [{ kind: 'key' }], fields: [secret], operations: { 'items.list': { docs: 'https://k.test/docs/items', path: '/items',
     records: 'items', since: { param: 'updated_since' }, params: { updated_since: { in: 'query', type: 'string' } }, result: { items: [{ id: 'string' }] } } } })],
+  // The mark on a list the walk pages itself: refused where it stands, and it lets no `since` through on a page number or
+  // an offset.
+  ...([['cursor', { kind: 'cursor', next: 'next', send: { query: 'after' } }], ['page', { kind: 'page', send: { query: 'page' }, list: 'items' }],
+    ['offset', { kind: 'offset', send: { query: 'offset' }, list: 'items' }], ['last', { kind: 'last', next: 'id', send: { query: 'after' }, list: 'items' }]] as const)
+    .flatMap(([kind, shape]): [Rule, Entry][] => {
+      const entry = defineProvider({ ...key, auth: [{ kind: 'key' }], fields: [secret], paging: { marked: { ...shape, linkCursor: true } as unknown as Paging },
+        operations: { 'items.list': { docs: 'https://k.test/docs/items', path: '/items', paging: 'marked', records: 'items', since: { param: 'updated_since' },
+          params: { updated_since: { in: 'query', type: 'string' } }, result: { items: [{ id: 'string' }] } } } });
+      return [[LINK_CURSOR_PLACED, entry], ...kind === 'page' || kind === 'offset' ? [[SINCE_PLACED, entry] as [Rule, Entry]] : []];
+    }),
   ...([[{ kind: 'cursor', next: 'next', send: { query: 'after' } }, { graphql: 'query T($after: String) { t(after: $after) { id } }' }],
     [{ kind: 'nextUrl', next: 'next' }, { graphql: 'query T { t { id } }' }],
     [{ kind: 'cursor', next: 'next', send: { variables: 'after' } }, { method: 'POST', path: '/items' }]] as const)
@@ -2620,8 +2632,8 @@ test.each<[string, Entry]>([
       paging: { cursor: { kind: 'cursor', next: 'next', send: place === 'query' ? { query: 'after' } : { body: 'after' } } },
       operations: { 'items.list': { docs: 'https://k.test/docs/items', method, kind: 'read', path: '/items', paging: 'cursor', records: 'items',
         since: { param: 'changed' }, params: { changed: { in: place, type: 'string' } }, result: { items: [{ id: 'string' }], 'next?': 'string' } } } })]),
-  ...([['a `since` bound on a next-link list marked `cursor`', { kind: 'nextUrl', next: 'next', cursor: true }],
-    ['a `since` bound on a link-header list marked `cursor`', { kind: 'linkHeader', cursor: true }]] as const).map(([label, shape]): [string, Entry] => [label,
+  ...([['a `since` bound on a next-link list marked `linkCursor: true`', { kind: 'nextUrl', next: 'next', linkCursor: true }],
+    ['a `since` bound on a link-header list marked `linkCursor: true`', { kind: 'linkHeader', linkCursor: true }]] as const).map(([label, shape]): [string, Entry] => [label,
     defineProvider({ ...key, auth: [{ kind: 'key' }], fields: [secret], paging: { linked: shape },
       operations: { 'items.list': { docs: 'https://k.test/docs/items', path: '/items', paging: 'linked', records: 'items', since: { param: 'changed' },
         params: { changed: { in: 'query', type: 'string' } }, result: { items: [{ id: 'string' }] } } } })]),
@@ -2846,9 +2858,9 @@ test.each<[Record<string, unknown>, string]>([
   [{ kind: 'offset', send: { query: 'offset' }, zeroBased: true }, 'Unrecognized key: "zeroBased"'],
   [{ kind: 'linkHeader', zeroBased: true }, 'Unrecognized key: "zeroBased"'],
   ...[{ kind: 'cursor', next: 'next', send: { query: 'cursor' } }, { kind: 'page', send: { query: 'page' } }, { kind: 'offset', send: { query: 'offset' } },
-    { kind: 'last', next: 'id', send: { query: 'after' } }].map((shape): [Record<string, unknown>, string] => [{ ...shape, cursor: true }, 'Unrecognized key: "cursor"']),
-  ...[{ kind: 'linkHeader' }, { kind: 'nextUrl', next: 'next' }].map((shape): [Record<string, unknown>, string] => [{ ...shape, cursor: false },
-    "`cursor` is `true` or left out: only where the provider's page shows the link carries a cursor"]),
+    { kind: 'last', next: 'id', send: { query: 'after' } }].map((shape): [Record<string, unknown>, string] => [{ ...shape, linkCursor: true }, 'Unrecognized key: "linkCursor"']),
+  ...[{ kind: 'linkHeader' }, { kind: 'nextUrl', next: 'next' }].map((shape): [Record<string, unknown>, string] => [{ ...shape, linkCursor: false },
+    "`linkCursor` is `true` or left out: only where the provider's page shows the link carries a cursor"]),
   [{ kind: 'page', send: { query: 'page' }, first: 1, zeroBased: true }, '`first` and `zeroBased` are never together: `first: 1` counts from 1'],
   [{ kind: 'page', send: { query: 'page' }, first: 0 }, "a `page` shape's `first` is `1`: a walk counted from 0 sends nothing first"],
   [{ kind: 'offset', send: { query: 'offset' }, first: 2 }, "an `offset` shape's `first` is `0` or `1`, the value its page names first"],
