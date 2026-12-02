@@ -39,6 +39,15 @@ The sweep cannot catch a wrong fact: the fake is derived from the entry, so a fa
 (a path, a header, a paging key, a parameter's name) passes. Only the provider's page, a recording or a live check
 settles a fact; [testing](docs/modules/testing.md#end-to-end) says what the sweep does find.
 
+`e2e/emulate.e2e.ts` is a cross-check against an independently written emulator: the `emulate` dev dependency serves
+stand-ins of some providers on loopback, and each entry it has one for is played against it through the handler, from a
+table of one row an entry. Where the two disagree, one of them is wrong, or the provider's page leaves it open: the row
+names both sides, its case names the emulator's own answer, and an entry is changed only when the provider's own page
+states the fact. A pass is the emulator's reading and proves nothing about the provider: an entry keeps the tier it has,
+and each row names what the emulator does not check for it (a credential, a signature, scopes) and each sign-in or
+operation it does not play, as a skipped case with its reason. `emulate` is pinned to one version; an upgrade is a
+change of its own, reviewed with the layer's run.
+
 ## A provider
 
 A provider is one file, its entry: `src/catalogue/<id>.ts`, exporting `defineProvider({ id: '<id>', … })` under the
