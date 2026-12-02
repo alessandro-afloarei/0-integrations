@@ -32,7 +32,7 @@ Before consenting, the person reads: “Only a work or school account can connec
 
 Offered in place of the first sign-in by `signInWith(azuredevops, 'key')` in `entries`.
 
-The person enters a key, sent on every call by HTTP Basic, user `` and password `{personalAccessToken}`: nothing to refresh or revoke.
+The person enters a key, sent on every call by HTTP Basic, an empty user and password `{personalAccessToken}`: nothing to refresh or revoke.
 
 | Field | Title | Entered by | Default | Choices | Help |
 |---|---|---|---|---|---|

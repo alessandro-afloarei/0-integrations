@@ -14,7 +14,7 @@ Generated from [`src/catalogue/imagekit.ts`](../../src/catalogue/imagekit.ts) by
 
 ### Key
 
-The person enters a key, sent on every call by HTTP Basic, user `{privateKey}` and password ``: nothing to refresh or revoke.
+The person enters a key, sent on every call by HTTP Basic, user `{privateKey}` and an empty password: nothing to refresh or revoke.
 
 | Field | Title | Entered by | Default | Choices | Help |
 |---|---|---|---|---|---|

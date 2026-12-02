@@ -15,7 +15,7 @@ Generated from [`src/catalogue/checkr.ts`](../../src/catalogue/checkr.ts) by `pn
 
 ### OAuth 2
 
-The person consents at `https://partners.checkr.com/authorize/{clientId}`; the code is exchanged at `https://api.checkr.com/oauth/tokens`; the access token is sent on every call by HTTP Basic, user `{token}` and password ``.
+The person consents at `https://partners.checkr.com/authorize/{clientId}`; the code is exchanged at `https://api.checkr.com/oauth/tokens`; the access token is sent on every call by HTTP Basic, user `{token}` and an empty password.
 
 Before consenting, the person reads: “Only a Checkr user with the Admin role can connect an existing Checkr account. Its token is an account-level key for your whole Checkr account, valid until revoked: it can read candidates' birth dates, the last four digits of their SSNs, their driver licence numbers, postal addresses, mothers' maiden names and adjudications, read reports with their results, and order new background checks.”
 
@@ -28,7 +28,7 @@ Before consenting, the person reads: “Only a Checkr user with the Admin role c
 
 Offered in place of the first sign-in by `signInWith(checkr, 'key')` in `entries`.
 
-The person enters a key, sent on every call by HTTP Basic, user `{apiKey}` and password ``: nothing to refresh or revoke.
+The person enters a key, sent on every call by HTTP Basic, user `{apiKey}` and an empty password: nothing to refresh or revoke.
 
 | Field | Title | Entered by | Default | Choices | Help |
 |---|---|---|---|---|---|

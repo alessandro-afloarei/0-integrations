@@ -25,7 +25,7 @@ The person consents at `https://app.close.com/oauth2/authorize/`; the code is ex
 
 Offered in place of the first sign-in by `signInWith(close, 'key')` in `entries`.
 
-The person enters a key, sent on every call by HTTP Basic, user `{apiKey}` and password ``: nothing to refresh or revoke.
+The person enters a key, sent on every call by HTTP Basic, user `{apiKey}` and an empty password: nothing to refresh or revoke.
 
 | Field | Title | Entered by | Default | Choices | Help |
 |---|---|---|---|---|---|

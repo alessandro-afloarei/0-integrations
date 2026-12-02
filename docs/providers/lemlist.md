@@ -14,7 +14,7 @@ Generated from [`src/catalogue/lemlist.ts`](../../src/catalogue/lemlist.ts) by `
 
 ### Key
 
-The person enters a key, sent on every call by HTTP Basic, user `` and password `{apiKey}`: nothing to refresh or revoke.
+The person enters a key, sent on every call by HTTP Basic, an empty user and password `{apiKey}`: nothing to refresh or revoke.
 
 | Field | Title | Entered by | Default | Choices | Help |
 |---|---|---|---|---|---|

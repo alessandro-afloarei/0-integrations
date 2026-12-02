@@ -54,6 +54,8 @@ function code(text: string): string {
   const pad = /^`|`$/.test(text) ? ' ' : '';
   return `${fence}${pad}${text}${pad}${fence}`;
 }
+/** One half of HTTP Basic: an empty one in words, since an empty code span would open a span Markdown never closes. */
+const basicPart = (name: string, value: string) => (value === '' ? `an empty ${name}` : `${name} ${code(value)}`);
 /** A table cell: a pipe escaped and a line break as `<br>`, so a value never splits its row. */
 const cell = (text: string) => text.replaceAll('|', '\\|').replace(/\r?\n/g, '<br>');
 /** A table, or nothing for no rows: a page never shows an empty one. */
@@ -84,7 +86,7 @@ function condition(rule: When): string {
 /** How a credential travels on a call. */
 const sent = (send: Auth['send']) => send === undefined ? 'as a Bearer token in `authorization`'
   : 'header' in send ? `in the ${code(send.header)} header${send.value === undefined ? '' : ` as ${code(send.value)}`}`
-    : 'basic' in send ? `by HTTP Basic, user ${code(send.basic[0])} and password ${code(send.basic[1])}`
+    : 'basic' in send ? `by HTTP Basic, ${basicPart('user', send.basic[0])} and ${basicPart('password', send.basic[1])}`
       : 'query' in send ? `in the query, ${Object.keys(send.query).map(code).join(', ')}` : 'signed';
 
 /** Where a value `save` keeps is read at sign-in. */
@@ -202,7 +204,8 @@ function providerPage(entry: Entry, recordings: Recorded): string {
       operations.some(([, op]) => op.paging !== undefined) ? `; a paged one is read with ${code('for await')}` : ''}.`, '',
     '## Sign-in', '', ...entry.auth.flatMap((auth, index) => signIn(entry, auth, index === 0)),
     '## Operations', '', ...operations.length === 0 ? [`None declared: ${code('api.json(path)')} calls the provider.`, '']
-      : ['A key ending in `?` is optional: when the provider leaves it out or sends null, the result has no such key.', '', ...operations.flatMap(([id, op]) => operation(entry, id, op))],
+      : [`A key ending in \`?\` is optional: when the provider leaves it out or sends null, the result has no such key${
+        entry.http.xml === true ? ', except a list, which is then empty' : ''}.`, '', ...operations.flatMap(([id, op]) => operation(entry, id, op))],
     ...entry.webhook ? webhook(entry, entry.webhook) : []].join('\n').replace(/\n{3,}/g, '\n\n').trimEnd() + '\n';
 }
 
@@ -391,6 +394,9 @@ test('entry text cannot become HTML, emphasis, a link or a broken code span; a p
   expect(esc('`a``<b>` then <i>')).toBe('`a``<b>` then \\<i\\>');
   expect(esc('``a` <b>')).toBe('\\`\\`a\\` \\<b\\>');
   expect(prose('`a``<b>` then <i>')).toBe(' then <i>');
+  // A backtick after an even run of backslashes opens a span; a span never crosses a blank line.
+  expect(prose('\\\\`x` <i>, \\`y <b>')).toBe('\\\\ <i>, \\`y <b>');
+  expect(prose('a `b\n\nc` <i>')).toBe('a `b\n\nc` <i>');
   expect(code('a`b')).toBe('``a`b``');
   expect(code('`x`')).toBe('`` `x` ``');
   expect(cell(code('{field}:{asc|desc}'))).toBe('`{field}:{asc\\|desc}`');
@@ -404,7 +410,7 @@ test('a page whose entry is gone, or any other file there, is an orphan', () => 
 // Every page the catalogue gives.
 
 /** A page's text with its code, autolinks and link targets taken out: what Markdown reads as prose. */
-const prose = (text: string) => text.replace(/^(`{3,})[^\n]*\n[\s\S]*?^\1$/gm, '').replace(/(?<![`\\])(`+)(?!`)[\s\S]*?(?<!`)\1(?!`)/g, '').replace(/\]\(<[^>]*>\)|<https?:[^>\s]*>/g, '');
+const prose = (text: string) => text.replace(/^(`{3,})[^\n]*\n[\s\S]*?^\1$/gm, '').replace(/(?<!`)(?<!(?<!\\)(?:\\\\)*\\)(`+)(?!`)(?:(?!\n\n)[\s\S])*?(?<!`)\1(?!`)/g, '').replace(/\]\(<[^>]*>\)|<https?:[^>\s]*>/g, '');
 
 test('docs/providers.md links each page, and every relative link of the pages resolves', async () => {
   const pages = await generated(), paths = new Set(pages.map(([path]) => path));
@@ -423,7 +429,7 @@ test('no page shows undefined, an object, a template left unfilled, a secret-loo
   for (const [file, text] of await generated()) {
     expect(text, file).not.toMatch(/undefined|\[object Object\]|\$\{|\{\{|\bNaN\b/);
     expect(text, file).not.toMatch(/\b(?:sk|pk|rk)_(?:live|test)_[A-Za-z0-9]{8,}|AKIA[0-9A-Z]{16}|gh[pousr]_[A-Za-z0-9]{20,}|xox[abprs]-[A-Za-z0-9-]{10,}|-----BEGIN/);
-    expect(prose(text).replaceAll('<br>', ''), file).not.toMatch(/(?<!\\)[<>_*~&]/);
+    expect(prose(text).replaceAll('<br>', ''), file).not.toMatch(/(?<!\\)[<>_*~&`]/);
     const lines = text.split('\n');
     lines.forEach((line, index) => {
       if (!line.startsWith('|---')) return;

@@ -14,7 +14,7 @@ Generated from [`src/catalogue/rewardful.ts`](../../src/catalogue/rewardful.ts) 
 
 ### Key
 
-The person enters a key, sent on every call by HTTP Basic, user `{apiSecret}` and password ``: nothing to refresh or revoke.
+The person enters a key, sent on every call by HTTP Basic, user `{apiSecret}` and an empty password: nothing to refresh or revoke.
 
 | Field | Title | Entered by | Default | Choices | Help |
 |---|---|---|---|---|---|

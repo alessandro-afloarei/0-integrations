@@ -14,7 +14,7 @@ Generated from [`src/catalogue/streak.ts`](../../src/catalogue/streak.ts) by `pn
 
 ### Key
 
-The person enters a key, sent on every call by HTTP Basic, user `{apiKey}` and password ``: nothing to refresh or revoke.
+The person enters a key, sent on every call by HTTP Basic, user `{apiKey}` and an empty password: nothing to refresh or revoke.
 
 | Field | Title | Entered by | Default | Choices | Help |
 |---|---|---|---|---|---|
