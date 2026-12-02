@@ -16,21 +16,25 @@ import { consent, emulatorRefusal, holder, oauthApp, openEmulator, unrouted, typ
   type Service } from './support/emulator.js';
 import { loopbackFetch, type World } from './support/world.js';
 
-/** Where the app under test is: what a seed registers (its callback, its webhook URL). */
-type At = { redirectUri: string; webhookUrl: string };
+/** Where the apps under test are: what a seed registers (each app's callback, the webhook URL). */
+type At = { redirectUris: readonly string[]; webhookUrl: string };
 type Args = Record<string, unknown>;
 /** An operation called, its result answered; a case that needs what another call makes calls it first. */
 type Invoke = (op: string, args: Args) => Promise<unknown>;
+/** A request sent to a provider URL, answered 2xx: its answer's text. */
+type Make = (method: string, url: string, init?: { body?: string; headers?: Record<string, string> }) => Promise<string>;
+/** A request as the emulator is asked it: its method and provider URL, the query aside (`GET https://slack.com/api/auth.revoke`). */
+type Asks = `${string} https://${string}`;
 type Row = {
   service: Service;
   kind: 'oauth2' | 'key';
   /** Each provider URL prefix the entry sends to, and the emulator's path for it. */
   routes: readonly Route[];
   seed: (at: At) => SeedConfig;
-  /** OAuth 2: the seeded user picked on the emulator's sign-in page. A key: the key the seed accepts. */
+  /** OAuth 2: the seeded user picked on the emulator's sign-in page. A key: the key sent, the seed's own where it holds one. */
   user: string;
-  /** Requests at provider URLs that make what the seed cannot (an object in a bucket), sent once the emulator is open. */
-  before?: readonly { method: string; url: string; body?: string }[];
+  /** What the seed cannot hold (an object in a bucket, a charge), made at provider URLs once the emulator is open. */
+  before?: (make: Make) => Promise<void>;
   /** What identify stores as the account, where the connect runs. */
   account?: { id?: string; name?: string };
   /** Each operation called through the app: its arguments (from another call's answer, an id the emulator makes), and
@@ -40,17 +44,17 @@ type Row = {
   /** A write called through the app, what it answers, and the delivery the emulator then posts signed with `secret`;
    * `noId`, why its events carry no id where the entry declares where one is. */
   webhook?: { secret: string; op: string; args: Args; answer: unknown; noId?: string };
-  /** A case the emulator cannot play for this entry, with the reason; `connect`, the identify it does not serve. */
-  not?: Partial<Record<'connect' | 'webhook', string>>;
+  /** A case the emulator cannot play for this entry, with the reason; `connect`, the identify request it does not serve. */
+  not?: { connect?: { asks: Asks; reason: string }; webhook?: string };
   /** Each sign-in of the entry not played, by kind, with the reason. */
   signIns?: Readonly<Record<string, string>>;
   /** What the emulator does not check for this entry, with the reason: a pass says nothing of it. */
   unchecked?: Readonly<Record<string, string>>;
   /** Each declared operation not called, with the reason. */
   ops?: Readonly<Record<string, string>>;
-  /** Where the revoke goes otherwise: `refused`, why the emulator refuses it; `keeps`, why it still answers the access
-   * token after the revoke it accepted. */
-  revoke?: { refused: string } | { keeps: string };
+  /** Where the revoke goes otherwise: `refused`, the request the emulator does not serve and why; `keeps`, why it still
+   * answers the access token after the revoke it accepted. */
+  revoke?: { refused: string; asks: Asks } | { keeps: string };
   /** Each operation the emulator answers otherwise, where the entry and it disagree: the case's own arguments (made
    * first, as the case needs them), what each side says, the status of each request of the operation the emulator
    * answers, text its last answer holds, the query parameter whose value it names again as the next cursor (`at`, where
@@ -68,20 +72,20 @@ const GOOGLE = { service: 'google', kind: 'oauth2', user: 'dev@example.com' } as
 const GOOGLE_SIGN_IN: readonly Route[] = [['https://accounts.google.com', ''], ['https://oauth2.googleapis.com/token', '/oauth2/token']];
 const GOOGLE_USERINFO: Route = ['https://openidconnect.googleapis.com/v1/userinfo', '/oauth2/v2/userinfo'];
 const googleSeed = (at: At, more: Record<string, unknown> = {}): SeedConfig => ({ google: { strict_scopes: true, users: [{ email: 'dev@example.com', name: 'Dev' }],
-  oauth_clients: [oauthApp(at.redirectUri)], ...more } });
+  oauth_clients: [oauthApp(at.redirectUris)], ...more } });
 // The emulator serves the v2.0 authorize and token URLs without a tenant, where the entries name `common`; its sign-in page
 // posts to its own tenant-less path.
 const MICROSOFT = { service: 'microsoft', kind: 'oauth2', user: 'dev@example.com', account: { name: 'dev@example.com' },
   routes: [['https://login.microsoftonline.com/common/oauth2/v2.0', '/oauth2/v2.0'], ['https://login.microsoftonline.com/oauth2/v2.0', '/oauth2/v2.0'],
     ['https://graph.microsoft.com', '']],
-  seed: (at: At): SeedConfig => ({ microsoft: { users: [{ email: 'dev@example.com', name: 'Dev' }], oauth_clients: [oauthApp(at.redirectUri)] } }),
+  seed: (at: At): SeedConfig => ({ microsoft: { users: [{ email: 'dev@example.com', name: 'Dev' }], oauth_clients: [oauthApp(at.redirectUris)] } }),
   unchecked: { scopes: ANY_SCOPE, 'the access token': 'the emulator answers any bearer token, and has no strict mode' } } as const;
 
 const ROWS: Readonly<Record<string, Row>> = {
   github: {
     service: 'github', kind: 'oauth2', user: 'octo',
     routes: [['https://github.com', ''], ['https://api.github.com', '']],
-    seed: at => ({ github: { strict_scopes: true, users: [{ login: 'octo', name: 'Octo', email: 'octo@example.com' }], oauth_apps: [oauthApp(at.redirectUri)] } }),
+    seed: at => ({ github: { strict_scopes: true, users: [{ login: 'octo', name: 'Octo', email: 'octo@example.com' }], oauth_apps: [oauthApp(at.redirectUris)] } }),
     account: { name: 'octo' },
     signIns: { key: ONE_SIGN_IN },
   },
@@ -94,7 +98,7 @@ const ROWS: Readonly<Record<string, Row>> = {
       teams: [{ id: 'team-kit', key: 'KIT', name: 'Kit', states: [{ name: 'Todo', type: 'unstarted' }] },
         { id: 'team-kto', key: 'KTO', name: 'Kit two', states: [{ name: 'Todo', type: 'unstarted' }] }],
       issues: [{ id: 'issue-one', team: 'KIT', title: 'One' }, { id: 'issue-two', team: 'KIT', title: 'Two' }],
-      oauth_apps: [{ ...oauthApp(at.redirectUri), scopes: ['read', 'write', 'issues:create'], actor: 'user' }],
+      oauth_apps: [{ ...oauthApp(at.redirectUris), scopes: ['read', 'write', 'issues:create'], actor: 'user' }],
       webhooks: [{ url: at.webhookUrl, secret: 'lin_wh_kit', resource_types: ['Issue'] }] } }),
     account: { name: 'Dev' },
     calls: [{ op: 'teams.list', args: { first: 1 }, answer: [{ name: 'Engineering' }, { id: 'team-kit', name: 'Kit' }, { id: 'team-kto', name: 'Kit two' }] },
@@ -119,28 +123,42 @@ const ROWS: Readonly<Record<string, Row>> = {
       customers: [{ id: 'cus_kit1', email: 'one@example.com', name: 'One' }, { id: 'cus_kit2', email: 'two@example.com', name: 'Two' }],
       products: [{ id: 'prod_kit1', name: 'One' }, { id: 'prod_kit2', name: 'Two' }],
       webhooks: [{ url: at.webhookUrl, events: ['customer.created'], secret: 'whsec_kit' }] } }),
-    // Its own seed adds a customer of its own beside the two.
-    calls: [{ op: 'customers.list', args: { limit: 1 }, answer: [{ id: 'cus_kit2', name: 'Two' }, { id: 'cus_kit1', name: 'One' }, { name: 'Test Customer' }] },
-      { op: 'customers.get', args: { id: 'cus_kit1' }, answer: { id: 'cus_kit1', email: 'one@example.com' } },
+    // Its seed holds no charge, and one customer an email: a payment intent confirmed makes a charge, and the list's two
+    // customers share an email, so it reads them apart from what the other cases write.
+    before: async make => {
+      const headers = { authorization: 'Bearer sk_test_kit', 'content-type': 'application/x-www-form-urlencoded' };
+      for (const name of ['List one', 'List two']) {
+        await make('POST', 'https://api.stripe.com/v1/customers', { headers, body: new URLSearchParams({ name, email: 'list@example.com' }).toString() });
+      }
+      for (const amount of ['1000', '2000']) {
+        const { id } = JSON.parse(await make('POST', 'https://api.stripe.com/v1/payment_intents',
+          { headers, body: `amount=${amount}&currency=usd&payment_method=pm_card_visa` })) as { id: string };
+        await make('POST', `https://api.stripe.com/v1/payment_intents/${id}/confirm`, { headers });
+      }
+    },
+    calls: [{ op: 'customers.list', args: { limit: 1, email: 'list@example.com' }, answer: [{ name: 'List two' }, { name: 'List one' }] },
+      { op: 'customers.get', args: { id: 'cus_kit1' }, answer: { id: 'cus_kit1', email: 'one@example.com', name: 'One' } },
       { op: 'customers.update', args: { id: 'cus_kit2', name: 'Two again' }, answer: { id: 'cus_kit2', name: 'Two again' } },
       { op: 'products.list', args: { limit: 1 }, answer: [{ id: 'prod_kit2', name: 'Two' }, { id: 'prod_kit1', name: 'One' }] },
-      { op: 'charges.list', args: {}, answer: [], unpaged: 'the emulator seeds no charge, so its one page is empty' }],
+      { op: 'charges.list', args: { limit: 1 }, answer: [{ amount: 2000, currency: 'usd', status: 'succeeded' }, { amount: 1000, currency: 'usd', status: 'succeeded' }] },
+      { op: 'charges.get', answer: { amount: 1000, currency: 'usd', status: 'succeeded' },
+        args: async invoke => ({ id: (await invoke('charges.list', {}) as { id: string; amount: number }[]).find(charge => charge.amount === 1000)?.id }) }],
     webhook: { secret: 'whsec_kit', op: 'customers.create', args: { name: 'Three', email: 'three@example.com' }, answer: { name: 'Three' },
       noId: 'the emulator’s event has no `id`, which Stripe’s events carry (docs.stripe.com/webhooks: track event IDs)' },
-    not: { connect: 'the emulator serves no GET /v1/balance, the entry’s identify; the calls go through the client with the seeded key' },
-    ops: { 'charges.get': 'the emulator seeds no charge, and no operation of the entry makes one',
-      'invoices.list': 'the emulator serves no invoices', 'invoices.get': 'the emulator serves no invoices', 'invoices.create': 'the emulator serves no invoices',
+    not: { connect: { asks: 'GET https://api.stripe.com/v1/balance',
+      reason: 'the emulator serves no GET /v1/balance, the entry’s identify; the calls go through the client with the seeded key' } },
+    ops: { 'invoices.list': 'the emulator serves no invoices', 'invoices.get': 'the emulator serves no invoices', 'invoices.create': 'the emulator serves no invoices',
       'subscriptions.list': 'the emulator serves no subscriptions', 'subscriptions.get': 'the emulator serves no subscriptions' },
   },
   slack: {
     service: 'slack', kind: 'oauth2', user: 'dev',
     routes: [['https://slack.com', '']],
     seed: at => ({ slack: { strict_scopes: true, team: { name: 'Kit', domain: 'kit' }, users: [{ name: 'dev', real_name: 'Dev', email: 'dev@example.com' }],
-      oauth_apps: [{ ...oauthApp(at.redirectUri), scopes: ['chat:write', 'chat:write.public', 'channels:read', 'groups:read'] }] } }),
+      oauth_apps: [{ ...oauthApp(at.redirectUris), scopes: ['chat:write', 'chat:write.public', 'channels:read', 'groups:read'] }] } }),
     account: { name: 'Kit' },
     not: { webhook: 'the emulator takes no event subscription URL in its seed, so it sends no event callback here' },
     unchecked: { scopes: ANY_SCOPE },
-    revoke: { refused: 'the emulator serves `POST /api/auth.revoke` alone, where the entry sends a GET; Slack’s auth.revoke page names '
+    revoke: { asks: 'GET https://slack.com/api/auth.revoke', refused: 'the emulator serves `POST /api/auth.revoke` alone, where the entry sends a GET; Slack’s auth.revoke page names '
       + '`GET https://slack.com/api/auth.revoke`' },
   },
   okta: {
@@ -148,11 +166,11 @@ const ROWS: Readonly<Record<string, Row>> = {
     routes: [['https://kit.okta.com', '']],
     seed: at => ({ okta: { strict_scopes: true, users: [{ login: 'dev@okta.local', email: 'dev@okta.local', first_name: 'Dev', last_name: 'One' },
       { login: 'two@okta.local', email: 'two@okta.local', first_name: 'Two', last_name: 'Kit' }],
-    groups: [{ name: 'Kit', okta_id: '00g_kit' }, { name: 'Kit two', okta_id: '00g_kit2' }], oauth_clients: [oauthApp(at.redirectUri)] } }),
+    groups: [{ name: 'Kit', okta_id: '00g_kit' }, { name: 'Kit two', okta_id: '00g_kit2' }], oauth_clients: [oauthApp(at.redirectUris)] } }),
     account: { name: 'dev@okta.local' },
     // Its own seed adds a user and the Everyone group beside the two.
     calls: [{ op: 'users.list', args: { limit: 1 }, unpaged: 'the emulator ignores `limit`, so no Link header is walked',
-      answer: [{}, { profile: { login: 'dev@okta.local' } }, { profile: { login: 'two@okta.local' } }] },
+      answer: [{ profile: { login: 'testuser@okta.local' } }, { profile: { login: 'dev@okta.local' } }, { profile: { login: 'two@okta.local' } }] },
     { op: 'groups.list', args: { limit: 1 }, unpaged: 'the emulator ignores `limit`, so no Link header is walked',
       answer: [{ profile: { name: 'Everyone' } }, { id: '00g_kit', profile: { name: 'Kit' } }, { id: '00g_kit2', profile: { name: 'Kit two' } }] },
     { op: 'users.get', args: { id: 'dev@okta.local' }, answer: { profile: { login: 'dev@okta.local', firstName: 'Dev' } } }],
@@ -165,13 +183,14 @@ const ROWS: Readonly<Record<string, Row>> = {
   vercel: {
     service: 'vercel', kind: 'key', user: 'vercel_kit',
     routes: [['https://api.vercel.com', '']],
-    seed: () => ({ tokens: { vercel_kit: { login: 'dev' } }, vercel: { users: [{ username: 'dev', name: 'Dev', email: 'dev@example.com' }],
-      projects: [{ name: 'kit-one' }, { name: 'kit-two' }] } }),
-    account: { name: 'Dev' },
+    // The emulator seeds a project for its own first user, `admin`, so the key signs in as that user.
+    seed: () => ({ tokens: { vercel_kit: { login: 'admin' } }, vercel: { projects: [{ name: 'kit-one' }, { name: 'kit-two' }] } }),
+    account: { name: 'Admin' },
     calls: [{ op: 'deployments.create', args: { name: 'kit-one', project: 'kit-one' }, answer: { name: 'kit-one' } },
       { op: 'deployments.get', answer: { name: 'kit-two' },
         args: async invoke => ({ idOrUrl: (await invoke('deployments.create', { name: 'kit-two', project: 'kit-two' }) as { id: string }).id }) },
-      { op: 'projects.list', args: {}, answer: { projects: [{ name: 'kit-two' }, { name: 'kit-one' }] } }],
+      // Both seeded projects, in the emulator's order: the entry declares none, and two seeded in the same millisecond tie.
+      { op: 'projects.list', args: {}, answer: { projects: expect.arrayContaining(['kit-one', 'kit-two'].map(name => expect.objectContaining({ name }) as unknown)) as unknown } }],
     disagree: { 'deployments.list': {
       // Two deployments, so the first page of one names a next.
       args: async invoke => {
@@ -208,7 +227,8 @@ const ROWS: Readonly<Record<string, Row>> = {
     ...GOOGLE,
     routes: [...GOOGLE_SIGN_IN, ['https://gmail.googleapis.com', ''], ['https://www.googleapis.com', '']],
     seed: at => googleSeed(at),
-    not: { connect: 'the emulator serves no GET /gmail/v1/users/me/profile, the entry’s identify', webhook: 'the emulator sends no push notification' },
+    not: { connect: { asks: 'GET https://gmail.googleapis.com/gmail/v1/users/me/profile', reason: 'the emulator serves no GET /gmail/v1/users/me/profile, the entry’s identify' },
+      webhook: 'the emulator sends no push notification' },
     unchecked: { scopes: ANY_SCOPE },
   },
   googledrive: {
@@ -218,9 +238,10 @@ const ROWS: Readonly<Record<string, Row>> = {
       data: 'kit drive text' }] }),
     calls: [{ op: 'files.get', args: { fileId: 'drv_kit' }, answer: { id: 'drv_kit', name: 'Kit', mimeType: 'text/plain' } },
       { op: 'folders.create', args: { name: 'Kit folder' }, answer: { name: 'Kit folder', mimeType: 'application/vnd.google-apps.folder' } },
-      { op: 'files.create', args: {}, answer: { id: expect.any(String) as string } },
+      { op: 'files.create', args: {}, answer: { id: expect.any(String) as string, name: 'Untitled', mimeType: 'application/octet-stream', parents: ['root'] } },
       { op: 'files.download', args: { fileId: 'drv_kit' }, answer: 'kit drive text' }],
-    not: { connect: 'the emulator serves no GET /drive/v3/about, the entry’s identify; the calls go through the client with the access token it issued' },
+    not: { connect: { asks: 'GET https://www.googleapis.com/drive/v3/about',
+      reason: 'the emulator serves no GET /drive/v3/about, the entry’s identify; the calls go through the client with the access token it issued' } },
     ops: { 'revisions.list': 'the emulator serves no revisions', 'quota.get': 'the emulator serves no GET /drive/v3/about' },
   },
   googlemeet: {
@@ -248,10 +269,11 @@ const ROWS: Readonly<Record<string, Row>> = {
     service: 'aws', kind: 'key', user: 'kit-secret-key',
     routes: [['https://kit-bucket.s3.us-east-2.amazonaws.com', '/kit-bucket']],
     seed: () => ({ aws: { region: 'us-east-2', s3: { buckets: [{ name: 'kit-bucket' }] } } }),
-    before: [{ method: 'PUT', url: 'https://kit-bucket.s3.us-east-2.amazonaws.com/kit/one.txt', body: 'one' },
-      { method: 'PUT', url: 'https://kit-bucket.s3.us-east-2.amazonaws.com/kit/two.txt', body: 'two' }],
+    before: async make => {
+      for (const name of ['one', 'two']) await make('PUT', `https://kit-bucket.s3.us-east-2.amazonaws.com/kit/${name}.txt`, { body: name });
+    },
     calls: [{ op: 'objects.list', args: { 'max-keys': 1 }, answer: [{ Key: 'kit/one.txt' }, { Key: 'kit/two.txt' }] },
-      { op: 'objects.get', args: { key: 'kit/one.txt' }, answer: {} },
+      { op: 'objects.get', args: { key: 'kit/one.txt' }, answer: { 'content-length': 3 } },
       { op: 'objects.download', args: { key: 'kit/two.txt' }, answer: 'two' }],
     unchecked: { 'the SigV4 signature': 'the emulator checks no request signature (its README: “request signatures are not checked”)',
       'the key': 'the emulator answers an unsigned request as a signed one' },
@@ -281,18 +303,30 @@ describe.each(refusal === undefined ? Object.entries(ROWS) : [])('%s', (id, row)
   const tokenUrl = auth.kind === 'oauth2' ? filled(auth.tokenUrl, values) : undefined;
   const held = holder();
   let world: EmulatorWorld | undefined;
+  // The app the cases share, and one of the revoke case's own: a second sign-in of the same account keeps the first
+  // connection, which the revoke would end for every other case.
   let app: App | undefined;
+  let apart: App | undefined;
   const opened = () => {
-    if (world === undefined || app === undefined) throw new Error('emulator: not open');
-    return { world, app };
+    if (world === undefined || app === undefined || apart === undefined) throw new Error('emulator: not open');
+    return { world, app, apart };
   };
   // The app needs a world before it listens, and the emulator's seed names the app's URL: the world is bound once both are.
   const late: World = { seen: [], serve() {}, script() {}, close: () => Promise.resolve(),
     fetch: (input, init) => (world ? world.fetch(input, init) : Promise.reject(new Error('emulator: not open yet'))) };
   beforeAll(async () => {
-    app = await held.add(openApp(late, [one], { webhookSecrets: row.webhook ? { [id]: row.webhook.secret } : {} }));
-    world = await held.add(openEmulator(row.service, row.seed({ redirectUri: `${app.base}/callback/${id}`, webhookUrl: `${app.base}/webhooks/${id}` }), row.routes));
-    for (const { method, url, body } of row.before ?? []) expect((await world.fetch(url, { method, ...body === undefined ? {} : { body } })).ok).toBe(true);
+    const open = () => held.add(openApp(late, [one], { webhookSecrets: row.webhook ? { [id]: row.webhook.secret } : {} }));
+    const [shared, own] = await Promise.all([open(), open()]);
+    [app, apart] = [shared, own];
+    world = await held.add(openEmulator(row.service, row.seed({ redirectUris: [shared, own].map(each => `${each.base}/callback/${id}`),
+      webhookUrl: `${shared.base}/webhooks/${id}` }), row.routes));
+    const on = world;
+    await row.before?.(async (method, url, init = {}) => {
+      const made = await on.fetch(url, { method, ...init });
+      const text = await made.text();
+      expect({ method, url, status: made.status, ok: made.ok }).toMatchObject({ method, url, ok: true });
+      return text;
+    });
   });
   afterAll(() => held.close());
 
@@ -306,11 +340,15 @@ describe.each(refusal === undefined ? Object.entries(ROWS) : [])('%s', (id, row)
     return new URL(asked.url).pathname.endsWith(request.path ?? '');
   };
 
-  let connecting: Promise<{ answer: Awaited<ReturnType<typeof outcome>>; asked: Answered[] }> | undefined;
-  /** The connect, played once for every case that needs it, whichever runs first: the sign-in, and what the emulator was
-   * asked during it. */
-  const connect = () => (connecting ??= (async () => {
-    const { world: on, app: at } = opened();
+  /** A request as the emulator was asked it: its method and provider URL, the query aside. */
+  const asking = (asked: Answered) => {
+    const { origin, pathname } = new URL(asked.url);
+    return `${asked.method} ${origin}${pathname}`;
+  };
+
+  /** A connect played through an app: its answer, and what the emulator was asked during it. */
+  const signIn = async (at: App) => {
+    const on = opened().world;
     const from = on.answered.length;
     let answer: Awaited<ReturnType<typeof outcome>>;
     if (row.kind === 'oauth2') {
@@ -323,9 +361,13 @@ describe.each(refusal === undefined ? Object.entries(ROWS) : [])('%s', (id, row)
       answer = await keyConnect(at, one, { ...values, [secret]: row.user });
     }
     return { answer, asked: on.answered.slice(from) };
-  })());
-  /** The token answer the connect was given at the emulator's token URL. */
-  const tokens = async () => JSON.parse((await connect()).asked.find(each => each.url === tokenUrl)?.reply ?? '{}') as Record<string, unknown>;
+  };
+  let connecting: ReturnType<typeof signIn> | undefined;
+  /** The connect the cases share, played once, whichever runs first. */
+  const connect = () => (connecting ??= signIn(opened().app));
+  /** The token answer a connect was given at the emulator's token URL. */
+  const tokensOf = (asked: readonly Answered[]) => JSON.parse(asked.find(each => each.url === tokenUrl)?.reply ?? '{}') as Record<string, unknown>;
+  const tokens = async () => tokensOf((await connect()).asked);
   const connection = async () => {
     const { answer } = await connect();
     if (answer.connection === undefined) throw new Error(`${id}: not connected: ${JSON.stringify(answer)}`);
@@ -362,15 +404,18 @@ describe.each(refusal === undefined ? Object.entries(ROWS) : [])('%s', (id, row)
   };
 
   const unidentified = row.not?.connect;
-  const signIn = row.kind === 'oauth2' ? 'through the emulator’s sign-in page and token URL' : 'with the seeded key';
-  test(unidentified === undefined ? `connects ${signIn}, and identifies its account` : `goes ${signIn}, and is refused at identify: ${unidentified}`, async () => {
+  // A key the emulator does not check is not said to be the seed's.
+  const how = row.kind === 'oauth2' ? 'through the emulator’s sign-in page and token URL' : row.unchecked?.['the key'] === undefined ? 'with the seeded key' : 'with a key';
+  test(unidentified === undefined ? `connects ${how}, and identifies its account` : `goes ${how}, and is refused at identify: ${unidentified.reason}`, async () => {
     const { answer, asked } = await connect();
     // Identify's request is the connect's last.
     const identified = asked.at(-1);
     if (unidentified !== undefined) {
-      // An OAuth 2 code was exchanged at the emulator's token URL first; identify reached it, and it serves no such path.
+      // An OAuth 2 code was exchanged at the emulator's token URL first; identify's request, exactly as the row names it,
+      // reached it, and it serves no such path.
       expect({ connection: answer.connection, exchanged: tokenUrl === undefined || asked.some(each => each.url === tokenUrl && each.status === 200),
-        identify: identified !== undefined && identifies(identified) && unrouted(identified) }).toEqual({ connection: undefined, exchanged: true, identify: true });
+        identify: identified === undefined ? undefined : asking(identified), unrouted: identified !== undefined && unrouted(identified) })
+        .toEqual({ connection: undefined, exchanged: true, identify: unidentified.asks, unrouted: true });
       return;
     }
     expect(answer).toMatchObject({ connection: expect.any(String) as string });
@@ -394,7 +439,7 @@ describe.each(refusal === undefined ? Object.entries(ROWS) : [])('%s', (id, row)
   for (const { op, args, answer: expected, unpaged } of row.calls ?? []) {
     const declared = operations[op];
     const how = declared?.paging === undefined ? '' : unpaged === undefined ? ', reading its records page by page' : `, its records in one page: ${unpaged}`;
-    test(`calls ${op}${how}, and reads what the seed holds`, async () => {
+    test(`calls ${op}${how}, and reads what the emulator holds`, async () => {
       if (declared === undefined) throw new Error(`${id} declares no ${op}`);
       const from = opened().world.answered.length;
       const { status, answer } = await invoke(op, args);
@@ -449,30 +494,34 @@ describe.each(refusal === undefined ? Object.entries(ROWS) : [])('%s', (id, row)
   // A key sign-in has no grant to revoke.
   if (row.kind === 'oauth2' && entry.revoke !== undefined && unidentified === undefined) {
     const { revoke } = row;
-    const refused = revoke !== undefined && 'refused' in revoke ? revoke.refused : undefined;
+    const refused = revoke !== undefined && 'refused' in revoke ? revoke : undefined;
     const keeps = revoke !== undefined && 'keeps' in revoke ? revoke.keeps : undefined;
-    const how = refused !== undefined ? `which the emulator refuses: ${refused}` : keeps === undefined ? 'and the emulator refuses its token after'
+    const said = refused !== undefined ? `which the emulator refuses: ${refused.refused}` : keeps === undefined ? 'and the emulator refuses its token after'
       : `and the emulator keeps its access token: ${keeps}`;
-    test(`revokes the grant on disconnect, ${how}`, async () => {
-      const { world: on, app: at } = opened();
-      const gone = await connection();
-      const [{ asked }, issuedTokens] = [await connect(), await tokens()];
+    test(`revokes the grant on disconnect, ${said}`, async () => {
+      const { world: on, apart: at } = opened();
+      // A connection of its own, on its own app: the revoke ends the grant it disconnects.
+      const { answer, asked } = await signIn(at);
+      const [gone, issuedTokens] = [answer.connection, tokensOf(asked)];
+      if (gone === undefined) throw new Error(`${id}: not connected: ${JSON.stringify(answer)}`);
       // Identify's request, answered before the revoke.
       const identified = one.identify?.request === undefined ? undefined : asked.at(-1);
       if (one.identify?.request !== undefined) expect([identified !== undefined && identifies(identified), identified?.status]).toEqual([true, 200]);
       const from = on.answered.length;
       expect(await disconnect(at.base, gone, at.page)).toEqual({ gone: true });
       const [revoked, ...more] = on.answered.slice(from);
-      if (refused !== undefined) {
-        expect({ more, revoked: revoked !== undefined && unrouted(revoked), failures: at.revokeFailures.length }).toEqual({ more: [], revoked: true, failures: 1 });
-        return;
-      }
       // The token the revoke sent is the one issued: the first of the entry's kinds the grant holds.
       const declared = entry.revoke;
       const kinds = declared === undefined ? [] : 'token' in declared ? declared.token : 'client' in declared ? [declared.client.token] : ['access'];
-      const issued = String(issuedTokens[`${kinds.find(each => typeof issuedTokens[`${each}_token`] === 'string') ?? 'access'}_token`]);
-      expect({ more, ok: (revoked?.status ?? 0) < 300, sent: `${revoked?.body ?? ''} ${JSON.stringify(revoked?.headers ?? {})}`.includes(issued),
-        failures: at.revokeFailures }).toEqual({ more: [], ok: true, sent: true, failures: [] });
+      const issued = issuedTokens[`${kinds.find(each => typeof issuedTokens[`${each}_token`] === 'string') ?? 'access'}_token`];
+      const sent = typeof issued === 'string' && `${revoked?.body ?? ''} ${JSON.stringify(revoked?.headers ?? {})}`.includes(issued);
+      if (refused !== undefined) {
+        // The request, exactly as the row names it, with the issued token, then the emulator's answer for a path it does not serve.
+        expect({ more, revoke: revoked === undefined ? undefined : asking(revoked), sent, unrouted: revoked !== undefined && unrouted(revoked),
+          failures: at.revokeFailures.length }).toEqual({ more: [], revoke: refused.asks, sent: true, unrouted: true, failures: 1 });
+        return;
+      }
+      expect({ more, ok: (revoked?.status ?? 0) < 300, sent, failures: at.revokeFailures }).toEqual({ more: [], ok: true, sent: true, failures: [] });
       if (identified !== undefined) {
         const again = await on.fetch(identified.url, { method: identified.method, headers: identified.headers,
           ...identified.method === 'GET' ? {} : { body: identified.bytes } });

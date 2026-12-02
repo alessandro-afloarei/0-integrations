@@ -14,9 +14,9 @@ export type Answered = RecordedCall & { status: number; reply: string };
 /** A world on an emulator: every request asked with its answer. */
 export type EmulatorWorld = World & { answered: Answered[]; url: string };
 
-/** The kit's OAuth 2 client as an emulator's seed registers it, for the app's callback. */
-export const oauthApp = (redirectUri: string) => ({ client_id: OAUTH_CLIENT.clientId, client_secret: OAUTH_CLIENT.clientSecret, name: 'Kit',
-  redirect_uris: [redirectUri] });
+/** The kit's OAuth 2 client as an emulator's seed registers it, for each app's callback. */
+export const oauthApp = (redirectUris: readonly string[]) => ({ client_id: OAUTH_CLIENT.clientId, client_secret: OAUTH_CLIENT.clientSecret, name: 'Kit',
+  redirect_uris: [...redirectUris] });
 
 /** Whether an answer is the emulator's own for a path it does not serve, never a record it lacks. */
 export const unrouted = (asked: Answered) => asked.status === 404 && /^\{"message":"Not Found","documentation_url":"https:\/\/emulate\.dev\//u.test(asked.reply);
