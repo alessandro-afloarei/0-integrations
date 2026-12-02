@@ -188,6 +188,12 @@ export function placeholders(template: Template): string[] {
 /** The entry's fields that are not secret: what a connection keeps, and what fills a URL. */
 export const plainFields = (entry: Entry): Field[] => (entry.fields ?? []).filter(field => !field.secret);
 
+/** The fields a person fills: a key or token entry's; an OAuth 2 entry's plain fields the app's config does not pin
+ * (`pinned`) and that are not the app's own (`app`), and none where its host is typed whole (`http.host: '*'`), since the
+ * code and the client secret go to that host. */
+export const personFields = (entry: Entry, pinned: Values = {}): readonly Field[] => entry.auth[0].kind !== 'oauth2' ? entry.fields ?? []
+  : entry.http.host === '*' ? [] : plainFields(entry).filter(field => !field.app && !Object.hasOwn(pinned, field.name));
+
 /** Whether every field marked `app` is a plain, required field read by an OAuth 2 sign-in alone: its value is the app's
  * client registration, which the app must set, and a key or token sign-in, which reads the entry's fields unless it
  * declares its own, has no client. */
