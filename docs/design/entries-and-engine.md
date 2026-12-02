@@ -877,8 +877,8 @@ type Paging =
   | { kind: 'page'; send: Where; list?: Path; more?: Path; zeroBased?: true; first?: 1 /* never both */; size?: Size;
       total?: { pages: Path } | { entries: Path } }
   | { kind: 'last'; next: Path; send: Where; list?: Path; more?: Path }
-  | { kind: 'linkHeader'; pathPrefix?: string; size?: Size }
-  | { kind: 'nextUrl'; next: Path; more?: Path; pathPrefix?: string };
+  | { kind: 'linkHeader'; pathPrefix?: string; size?: Size; linkCursor?: true }
+  | { kind: 'nextUrl'; next: Path; more?: Path; pathPrefix?: string; linkCursor?: true };
 type Where = { query: string } | { body: Path } | { variables: string };
 type Size = { send: Where; value?: number };
 ```
@@ -972,6 +972,15 @@ a shape's `send` writes: the walk sends it.
   `nextUrl` follows the link at `next` in the body, and stops when there is none. With `more` (`nextUrl` only), a
   falsy value at that path ends the walk whatever `next` holds, and a truthy one with no link is `invalid_response`
   (`cursor_missing`), as on `cursor`.
+- `linkCursor: true` on a `linkHeader` or `nextUrl` shape states that the provider's link carries a cursor: a position in
+  a stable order that stays valid while records change, never a page number or an offset. The walk reads it as any
+  other link; only [`since`](#since-a-list-bounded-by-modification-time) reads the mark. Declare it only where the
+  provider's own page shows it: a pagination section, an example link or a changelog entry that names the cursor the
+  link holds and says the list does not page by number or offset. A guide whose links may hold page numbers or cursors,
+  as the provider decides, is no such statement unless it says when each is used and the operation's requests always
+  get the cursor. A shape is shared by the operations that name it: give a list whose link carries a cursor a shape of
+  its own when the entry's other lists page by number. On any other kind the walk sends its own next value, and
+  `client()` refuses the mark there (`link_cursor_unplaced: <name>`), as the table test does.
 - One rule for a next link, from either: one that starts with a single `/` (Shortcut's search answers "the URL path
   and query string for the next page") is read on the base's origin; a full URL is read as it is. Either must then stay on the
   base's origin and under the base's path and `pathPrefix` (a whole directory counted from the base URL's path), read
@@ -1016,10 +1025,11 @@ page with `param` set to a bound taken as this pass started, so a run after the 
 list with no `since` ends with null, as before. Nothing is read from the records.
 
 - Declare it only on a `cursor` or `last` list, one the engine pages with the provider's cursor or the last record's
-  value, which it sends itself. Never on a `page`, `offset`, `nextUrl` or `linkHeader` list: by page number or offset,
-  a record changed during a pass moves, and those behind it shift past the reader, whatever order the list is in; a
-  provider's link may page by number underneath, and the engine cannot see it. This assumes the continuation (the
-  provider's cursor, or the last record's value) keeps a unique position while records change; where it does not, an
+  value, which it sends itself, or on a `nextUrl` or `linkHeader` list marked `linkCursor: true`. Never on a `page` or
+  `offset` list, or a link list without the mark: by page number or offset, a record changed during a pass moves, and
+  those behind it shift past the reader, whatever order the list is in; a provider's link may page by number
+  underneath, and the engine cannot see it. This assumes the continuation (the provider's cursor, the last record's
+  value, or the cursor a marked link holds) keeps a unique position while records change; where it does not, an
   incremental pass can miss a change, one more reason for the periodic full pass. A last record's value that is itself
   the modification time, or that changes when a record changes, is no such position: never declare `since` there.
   The bound also assumes the provider's `Date` header is the clock it stamps changes with.
@@ -1048,7 +1058,11 @@ list with no `since` ends with null, as before. Nothing is read from the records
   engine writes, and any other stored value is `from_invalid` before anything is sent. Neither is a secret, and the
   value still holds no credential. The call's digest is taken before the bound is set, and binds the operation's
   declaration: a value stored before a `since` was added or edited is `from_invalid`.
-- The bound goes in `param`'s place on every page of the pass. An app's own value of `param` is sent on a pass with no
+- The bound goes in `param`'s place on every page of the pass. On a marked link list, a `query` bound goes on the first
+  page only, and each later page is the provider's link as given, as on any walk of a link list: the link must carry
+  the filter for later pages to be filtered. Where the provider keeps the cursor's position with or without the
+  filter, one that drops it makes those pages unfiltered, so the pass reads more, never less. A `body` bound is sent on
+  every page, with the rest of the body. A resumed pass asks for its stored link as it is. An app's own value of `param` is sent on a pass with no
   stored bound, and refused (`param_invalid: <param>`) beside one.
 - Records changed between the bound and the pass's start are read again: delivery is at least once. What an
   incremental pass cannot see: a change the provider records with a time before the bound (its own clocks disagreeing,
