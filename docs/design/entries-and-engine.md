@@ -688,6 +688,28 @@ type TokenRequest = { url: Template; body: Record<string, Template>; json?: true
   `content-length` are kept. A token type other than Bearer is refused unless the entry lists it in `tokenTypes`
   (ClickUp's answer states none).
 
+#### Revoke: one standard
+
+Every OAuth 2 entry follows OAuth 2.0 Token Revocation, [RFC 7009](https://www.rfc-editor.org/rfc/rfc7009), read with
+RFC 6749:
+
+1. An entry declares `revoke` wherever the provider documents a way for an app to end the grant or a token: an RFC 7009
+   endpoint (on a page, or as `revocation_endpoint` in its authorization server's metadata), or another documented call
+   the entry can say. A page that does not say whether revoking one token ends the other is no reason to leave it out:
+   RFC 7009 §2.1 answers it.
+2. The refresh token goes first, then the access token (`token: ['refresh', 'access']`). RFC 7009 §2.1: revoking a
+   refresh token "SHOULD also invalidate all access tokens based on the same authorization grant"; revoking an access
+   token only "MAY" revoke the refresh token. An entry sends another token, or one kind alone, only where the
+   provider's page says which token to send or that its endpoint takes one kind, and its comment quotes that sentence.
+3. An entry declares no revoke only when the provider documents no way an app can call, or the only way needs what the
+   entry cannot hold or should not (an admin role, a scope the grant does not need, a secret in a URL, a host only the
+   app's registration knows), or ends more than this connection (every grant the person gave the app's project, an
+   uninstall for a whole workspace). Its comment says which, quoting the provider.
+
+An RFC 7009 revoke sends the client authentication and the encoding of the entry's token requests. Where the endpoint
+takes another (a form beside JSON token requests, Basic beside a secret in the body), the entry declares a `client`
+revoke that sends what the page or RFC 7009 states.
+
 #### Sign-in alternatives
 
 `auth` is a list of sign-in alternatives, the first the default. Linear's is OAuth 2, whose token goes as Bearer, then
@@ -1547,8 +1569,8 @@ clause that bars that owner from using the key in their own app keeps the entry 
   no field but a `save` key, `http.host` the narrowest the pages support.
 - `scopes`, with an `oauth2` sign-in only: what the declared operations and identify need, as the docs name them. A
   scope the provider grants only after an audit or a review is declared, and the leading comment names that gate.
-- `revoke`: only what the docs state. When either token is accepted and the docs do not say which ends the
-  authorization, the refresh token goes first.
+- `revoke`: as "Revoke: one standard" says (RFC 7009 §2.1): declared wherever the provider documents a way to end the
+  grant or a token, the refresh token first unless the provider's page names the token to send.
 - `identify`: the documented request that answers who the credential is, `id` its id path, `name` its display name,
   then its email. With none, a credential check with no `id` on the cheapest read the credential can always make.
 - `http`: `headers` for every header the docs say each request needs, `content-type` included, and no other; one

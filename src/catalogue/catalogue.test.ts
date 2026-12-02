@@ -714,6 +714,11 @@ const runnable = {
   // A token entry asks no scopes and gives no OAuth grant to revoke.
   'no `scopes` or RFC 7009 `revoke` on a key or token entry': (entry: Entry) => entry.auth[0].kind === 'oauth2'
     || (entry.scopes === undefined && !(entry.revoke !== undefined && 'url' in entry.revoke)),
+  // RFC 7009 §2.1: revoking a refresh token SHOULD end the grant's access tokens, an access token only MAY end its
+  // refresh token. One kind alone stands where the provider's page names it, quoted in the entry's comment.
+  "an RFC 7009 `revoke`'s `token` naming each kind once, `refresh` before `access`": (entry: Entry) =>
+    entry.revoke === undefined || !('url' in entry.revoke)
+    || ['refresh,access', 'refresh', 'access'].includes(entry.revoke.token.join()),
   '`scopes` on an oauth2 entry': (entry: Entry) => entry.auth[0].kind !== 'oauth2' || entry.scopes !== undefined,
   'an `operations[].paging` name declared in `paging`': (entry: Entry) =>
     operations(entry).every(op => op.paging === undefined || Object.hasOwn(entry.paging ?? {}, op.paging)),
@@ -1346,6 +1351,9 @@ test.each<[Rule, Entry]>([
     scopes: { default: ['read'] } })],
   ['no `scopes` or RFC 7009 `revoke` on a key or token entry', defineProvider({ ...key, auth: [{ kind: 'key' }], fields: [secret],
     revoke: { url: 'https://k.test/revoke', token: ['access'] } })],
+  ...([['access', 'refresh'], [], ['refresh', 'refresh']] as const).map((token): [Rule, Entry] => [
+    "an RFC 7009 `revoke`'s `token` naming each kind once, `refresh` before `access`",
+    defineProvider({ ...oauth2, scopes: { default: [] }, revoke: { url: 'https://k.test/revoke', token } })]),
   ['no `scopes` or RFC 7009 `revoke` on a key or token entry', defineProvider({ ...tokened, scopes: { default: ['read'] } })],
   ['no `scopes` or RFC 7009 `revoke` on a key or token entry', defineProvider({ ...tokened,
     revoke: { url: 'https://k.test/revoke', token: ['access'] } })],
