@@ -16,8 +16,8 @@ runs, and a module with a fake for 17 of those providers. Any entry gets a fake 
 runs every entry through the handler, mounted in a reference app over real sockets, `pnpm new <id>` writes a new
 entry's skeleton, and the recorder records an entry from a test account. What providers need that the engine cannot
 say yet is on the [waiting list](docs/waiting-list.md). The connect screen is done: its framework-free core,
-[`screen`](docs/modules/screen.md), and the unstyled React layer on it, [`react`](docs/modules/react.md), whose focus and
-key handling get their interaction tests next; the rest of this page describes where it is going.
+[`screen`](docs/modules/screen.md), and the unstyled React layer on it, [`react`](docs/modules/react.md), its forms,
+focus and keys tested in a DOM; the rest of this page describes where it is going.
 
 ## Goals
 
@@ -95,7 +95,7 @@ Each phase ends with a release. Breaking changes are listed in the changelog wit
 | 1 | Entry format and generic engine | Stage A, done in 0.13.0: the entry format, its table test, `catalogue.json`, tiers, generic identify and revoke, the paging walker, declared operations with an inferred typed client, and the 17 providers moved onto entries. Stage B, done: keys in the query string, field choices, templated base URLs and a guarded `fetch`; JSON token bodies, a second base, a separate refresh URL; client-credentials and session logins; more webhook schemes and challenge handshakes; 5xx and network retries on reads; a fake derived from an entry, the recorder for an entry with no module, and a scaffolder; 28 entries. Next: the release of Stage B |
 | 2 | Breadth | 300 or more entries, added in category batches with their main operations, 100 or more at `recorded` or above |
 | 3 | Adapters | The handler, the Postgres adapter and the Redis adapter, done, as subpaths of the one package |
-| 4 | Connect screen | The connect screen, drawn from the handler's providers list: its framework-free core (`screen`) and the unstyled React layer (`react`), done; next the interaction tests of its focus and keys |
+| 4 | Connect screen | The connect screen, drawn from the handler's providers list: its framework-free core (`screen`) and the unstyled React layer (`react`), with interaction tests of its forms, focus and keys, done |
 | 5 | Sync helper and deep modules | The resumable walk and the `sync` function, done; a declared "changed since" parameter (`since`, a pass bounded by the provider's clock as the last one started, on lists the engine pages with a cursor or the last record), done in the engine and declared on one list, more entry by entry, each on its provider's page; deep modules up to 20 to 30 |
 | 6 | First public release | A docs site generated from the entries, a comparison page, the npm release and the announcement |
 
