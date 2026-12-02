@@ -54,7 +54,8 @@ Nothing here is released yet.
 - New: `cursor: true` on a `nextUrl` or `linkHeader` paging shape: the provider's link carries a cursor, never a page
   number or an offset. `since` is accepted on such a list too: its first page sends the bound, and the provider's link
   is followed as given after it (a link that drops the filter reads more, never less). The mark stands on no other
-  shape (refused by the table test). See [entries and engine](docs/design/entries-and-engine.md#since-a-list-bounded-by-modification-time).
+  shape (refused by the table test). Help Scout `customers.list` declares `since` (`modifiedSince`) on a shape of its
+  own with the mark. See [entries and engine](docs/design/entries-and-engine.md#since-a-list-bounded-by-modification-time).
 - Changed: each page `walk` yields carries `done`, true on a pass's last page, and `sync` reads it: it answers
   `{ next, done: true }` with the last page's `next` (null, or on a `since` list the next pass's start).
 - New: `walk(id, args, { from })` on a client reads a paged operation page by page: `{ records, skipped, next }`, where

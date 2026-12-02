@@ -24,8 +24,9 @@ export const helpscout = defineProvider({
   http: { baseUrl: 'https://api.helpscout.net', retry: { wait: { header: 'x-ratelimit-retry-after', unit: 's' } } },
   identify: { request: { path: '/v2/users/me' }, id: 'id', name: 'email' },
   webhook: { kind: 'hmac', header: 'x-helpscout-signature', hash: 'sha1', encoding: 'base64' },
-  // Lists follow `_links.next`: https://developer.helpscout.com/mailbox-api/overview/pagination/
-  paging: { next: { kind: 'nextUrl', next: '_links.next.href' } },
+  // Lists follow `_links.next`: https://developer.helpscout.com/mailbox-api/overview/pagination/ (page numbers); a v3
+  // list's link carries a cursor instead of a page: https://developer.helpscout.com/mailbox-api/changelog/
+  paging: { next: { kind: 'nextUrl', next: '_links.next.href' }, cursored: { kind: 'nextUrl', next: '_links.next.href', cursor: true } },
   operations: {
     'conversations.list': { docs: `${ref}/conversations/list/`, path: '/v2/conversations', paging: 'next', records: '_embedded.conversations',
       params: { mailbox: { in: 'query', type: 'string', description: 'An inbox id, or several separated by commas.' },
@@ -75,10 +76,11 @@ export const helpscout = defineProvider({
     'notes.create': { docs: `${ref}/conversations/threads/note/`, method: 'POST', path: '/v2/conversations/{conversationId}/notes',
       params: { ...conversationId, text: { in: 'body', type: 'string', required: true }, imported,
         status: { in: 'body', type: 'string', enum: statuses, description: 'The conversation\'s new status.' } } },
-    'customers.list': { docs: `${ref}/customers/list-v3/`, path: '/v3/customers', paging: 'next', records: '_embedded.customers',
+    'customers.list': { docs: `${ref}/customers/list-v3/`, path: '/v3/customers', paging: 'cursored', records: '_embedded.customers',
       params: { firstName: { in: 'query', type: 'string' }, lastName: { in: 'query', type: 'string' }, email: { in: 'query', type: 'string' },
         createdSince: { in: 'query', type: 'string', description: 'A date: customers created after it.' },
         modifiedSince: { in: 'query', type: 'string', description: 'A date: customers modified after it.' } },
+      since: { param: 'modifiedSince' },
       result: { _embedded: { customers: [{ id: 'integer', 'firstName?': 'string', 'lastName?': 'string', 'organizationId?': 'integer',
         'createdAt?': 'string', 'updatedAt?': 'string' }] } } },
   },
