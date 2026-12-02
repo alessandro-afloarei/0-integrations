@@ -298,6 +298,23 @@ path outside its result, a paging shape the engine cannot read, a placeholder wi
 the fake does not share, and a defect of the reference app's wiring. The fake fills the base, the credential and a
 token request with the engine's own functions, so a defect in those is for their unit tests to find.
 
+### Against an independent emulator
+
+`e2e/emulate.e2e.ts` cross-checks the entries the `emulate` dev dependency has a stand-in for (GitHub, Linear,
+Stripe, Slack, Okta, Vercel, Resend, Google's, Microsoft's and S3) against that emulator on loopback, started on a port
+the system picks for each entry and seeded with the row's data: a cross-check against an independent emulator, written
+by other people from the providers' documentation, never a provider. An entry that passes keeps the tier it has. Each
+row maps the provider URLs the entry sends to onto the emulator, and the same cases read every row: the sign-in played
+on the emulator's own sign-in page and token URL (its user picked by posting the form its page draws) or with a seeded
+key, identify's account, each operation called through the reference app (a paged one walked page by page), a delivery
+the emulator signs after a write verified by the handler with the entry's declared scheme, and the revoke, the token
+refused after it unless the row says why the emulator keeps it. Every declared operation is called or named with the
+reason the emulator cannot answer it; where the emulator serves no identify, the sign-in still reaches its token URL and
+the calls go through the client.
+A disagreement is a case that expects the failure, its row naming what the entry sends, what the emulator does and what
+the provider's page says, so a change on either side fails it. The emulator needs nothing outside the package: it runs
+wherever `pnpm e2e` runs.
+
 ## The provider kit
 
 The tests of a provider module with pages run `providerKit(scenario, { recording, fake })` (`src/kit.test-support.ts`):
