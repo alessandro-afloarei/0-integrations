@@ -246,6 +246,7 @@
     "@types/node": "^22.20.5",
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",
+    "emulate": "^0.15.0",
     "eslint": "^9.39.5",
     "happy-dom": "^21.0.4",
     "knip": "^6.43.0",
