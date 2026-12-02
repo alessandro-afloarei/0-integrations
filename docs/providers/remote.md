@@ -18,7 +18,7 @@ The person consents at `https://{host}/auth/oauth2/authorize`; the code is excha
 
 | Field | Title | Entered by | Default | Choices | Help |
 |---|---|---|---|---|---|
-| `host` | Environment | the person | `gateway.remote.com` | `gateway.remote.com`, `gateway.remote-sandbox.com` | Production, or the sandbox; each has its own credentials and data. |
+| `host` | Environment | the app (pin it in `oauth.remote.values`) | `gateway.remote.com` | `gateway.remote.com`, `gateway.remote-sandbox.com` | Production, or the sandbox: the one your partner credentials were provisioned for. Each has its own data. |
 
 Before consenting, the person reads: “Only an Owner or Admin of your Remote company can approve it. It acts as you for that one company and can also read employees' home addresses, bank account details, personal details such as dates of birth, tax details and emergency contacts, and contractors' pay rates.”
 
@@ -35,7 +35,7 @@ The person enters a key, sent on every call as a Bearer token in `authorization`
 
 | Field | Title | Entered by | Default | Choices | Help |
 |---|---|---|---|---|---|
-| `host` | Environment | the person | `gateway.remote.com` | `gateway.remote.com`, `gateway.remote-sandbox.com` | Production, or the sandbox; each has its own credentials and data. |
+| `host` | Environment | the person | `gateway.remote.com` | `gateway.remote.com`, `gateway.remote-sandbox.com` | Production, or the sandbox; each has its own tokens and data. |
 | `apiToken` | API token | the person, secret |  |  | For your own Remote company: a Customer API token a company admin or owner generates under Company Settings, then Integrations \& APIs, with read access to employments, departments and time off. It acts as that admin. ra\_live\_ tokens are for production, ra\_test\_ for the sandbox. A product for other companies uses the OAuth 2 sign-in. |
 
 ## Operations

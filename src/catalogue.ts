@@ -127,15 +127,17 @@ export type Where = { query: string } | { body: Path } | { variables: string };
  * it. `offset`: as `page`, `total` and `first` included, the next value the offset sent (0 when none was) plus the
  * entries in `list`. `last`: as `page`, the next value read at `next` in the list's last record, by the cursor's
  * rules. `linkHeader`, `nextUrl`: the `Link` header's `rel="next"`, or the value at `next`, read on the base's origin
- * when a path, and kept under the base's path and `pathPrefix`; with `more` (`nextUrl` only), as on `cursor`. */
-export type Paging = ({ kind: 'cursor'; next: Path; more?: Path; send: Where } & Without<'first' | 'zeroBased' | 'total'>)
-  | ({ kind: 'page'; send: Where; list?: Path; more?: Path; total?: { pages: Path } | { entries: Path } }
+ * when a path, and kept under the base's path and `pathPrefix`; with `more` (`nextUrl` only), as on `cursor`;
+ * `linkCursor: true`: the provider's own page shows the link carries a cursor, a position that stays valid while
+ * records change, and never a page number or an offset. */
+export type Paging = ({ kind: 'cursor'; next: Path; more?: Path; send: Where } & Without<'first' | 'zeroBased' | 'total' | 'linkCursor'>)
+  | ({ kind: 'page'; send: Where; list?: Path; more?: Path; total?: { pages: Path } | { entries: Path } } & Without<'linkCursor'>
     & ({ zeroBased?: true } & Without<'first'> | { first?: 1 } & Without<'zeroBased'>))
-  | ({ kind: 'offset'; send: Where; list?: Path; more?: Path; first?: 0 | 1; total?: { pages: Path } | { entries: Path } } & Without<'zeroBased'>)
-  | ({ kind: 'last'; next: Path; send: Where; list?: Path; more?: Path } & Without<'first' | 'zeroBased' | 'total'>)
+  | ({ kind: 'offset'; send: Where; list?: Path; more?: Path; first?: 0 | 1; total?: { pages: Path } | { entries: Path } } & Without<'zeroBased' | 'linkCursor'>)
+  | ({ kind: 'last'; next: Path; send: Where; list?: Path; more?: Path } & Without<'first' | 'zeroBased' | 'total' | 'linkCursor'>)
   | ({ kind: 'linkHeader'; pathPrefix?: string } | { kind: 'nextUrl'; next: Path; more?: Path;
   /** A whole directory after the base's path, starting and ending with `/` (`/me/`). */
-  pathPrefix?: string }) & Without<'first' | 'zeroBased' | 'total'>;
+  pathPrefix?: string }) & { linkCursor?: true } & Without<'first' | 'zeroBased' | 'total'>;
 /** Keys a paging kind never reads, so no entry declares one there. */
 type Without<K extends string> = { [P in K]?: never };
 /** A value's declared type: a type name, a literal (`true`, `false`, or another string: only that value), a list or an
@@ -162,8 +164,9 @@ export type Operation = ({ method?: Method; path: Template } | { graphql: string
    * `string` `query` or `body` parameters, limits the list to records modified after (or since, or at or after) an ISO
    * 8601 UTC instant. A walk that reaches the end hands back a value whose next pass sends, there, a second before the
    * provider's clock as this pass started. Only on a `cursor` or `last` list whose continuation (the engine's cursor, or
-   * the last record's value) keeps a unique position while records change; the bound relies on the provider's `Date`
-   * header being the clock it stamps changes with. */
+   * the last record's value) keeps a unique position while records change, or a link list marked `linkCursor: true`,
+   * where a `query` bound goes on the first page only and the link is followed as given (a `body` one on every page);
+   * the bound relies on the provider's `Date` header being the clock it stamps changes with. */
   since?: { param: string };
   /** With `result: 'bytes'`: the 2xx is JSON naming the file's link at this path (`true`: the whole answer), which the
    * engine fetches bare, as a download's hop away. The link never reaches the caller. */

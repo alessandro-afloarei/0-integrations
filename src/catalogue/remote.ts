@@ -5,6 +5,8 @@ import { defineProvider } from '../catalogue.js';
  * company, which acts as its admin and reaches what the OAuth 2 help names; the entry declares none of that data.
  * Remote offers no read of locations. */
 const hosts = ['gateway.remote.com', 'gateway.remote-sandbox.com'] as const;
+const host = { name: 'host', title: 'Environment', choices: hosts, default: 'gateway.remote.com',
+  help: 'Production, or the sandbox; each has its own tokens and data.' } as const;
 const employment = { id: 'string', full_name: 'string', status: 'string', type: 'string', 'job_title?': 'string',
   'employment_model?': 'string', 'work_email?': 'string', 'department_id?': 'string' } as const;
 // A time-off record's type is left out: its values name sick, pregnancy, maternity and medical leave. Its free-text
@@ -17,15 +19,17 @@ const ref = 'https://developer.remote.com/reference';
 export const remote = defineProvider({
   id: 'remote', name: 'Remote', docs: 'https://developer.remote.com/docs/authorization-code-flow',
   categories: ['hr'],
-  fields: [{ name: 'host', title: 'Environment', choices: hosts, default: 'gateway.remote.com',
-    help: 'Production, or the sandbox; each has its own credentials and data.' },
-  { name: 'apiToken', title: 'API token', secret: true,
-    help: 'For your own Remote company: a Customer API token a company admin or owner generates under Company Settings, then Integrations & APIs, with read access to employments, departments and time off. It acts as that admin. ra_live_ tokens are for production, ra_test_ for the sandbox. A product for other companies uses the OAuth 2 sign-in.' }],
+  // "For partners, the environment is set by the gateway host you call and the credentials you were provisioned":
+  // https://developer.remote.com/docs/authentication
+  fields: [{ ...host, app: true,
+    help: 'Production, or the sandbox: the one your partner credentials were provisioned for. Each has its own data.' }],
   // The token requests take the client id and secret in HTTP Basic, "the raw unencoded value" (a client id may hold
   // `+`), never in the body alone: https://developer.remote.com/docs/authorization-code-flow
   auth: [{ kind: 'oauth2', authorizeUrl: 'https://{host}/auth/oauth2/authorize', tokenUrl: 'https://{host}/auth/oauth2/token',
     clientAuth: 'basicRaw', authorizeParams: { response_type: 'code' },
-    help: "Only an Owner or Admin of your Remote company can approve it. It acts as you for that one company and can also read employees' home addresses, bank account details, personal details such as dates of birth, tax details and emergency contacts, and contractors' pay rates." }, { kind: 'key' }],
+    help: "Only an Owner or Admin of your Remote company can approve it. It acts as you for that one company and can also read employees' home addresses, bank account details, personal details such as dates of birth, tax details and emergency contacts, and contractors' pay rates." },
+  { kind: 'key', fields: [host, { name: 'apiToken', title: 'API token', secret: true,
+    help: 'For your own Remote company: a Customer API token a company admin or owner generates under Company Settings, then Integrations & APIs, with read access to employments, departments and time off. It acts as that admin. ra_live_ tokens are for production, ra_test_ for the sandbox. A product for other companies uses the OAuth 2 sign-in.' }] }],
   scopes: { default: ['employment:read', 'company_department:read', 'timeoff:read'] },
   // Limits per company (per client id for partners): https://developer.remote.com/docs/rate-limit
   http: { baseUrl: 'https://{host}', host: hosts, retry: { wait: { header: 'x-ratelimit-reset', unit: 'ms' } } },

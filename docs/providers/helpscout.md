@@ -169,7 +169,7 @@ Returns the answer as the provider sends it, or `null` when it is empty.
 
 Yields each record: an object with `id` (an integer), `firstName?` (a string), `lastName?` (a string), `organizationId?` (an integer), `createdAt?` (a string), `updatedAt?` (a string).
 
-Paged (`nextUrl`), read with `for await`.
+Paged (`nextUrl`), read with `for await`. It [reads only what changed](../modules/client.md#a-list-that-reads-only-what-changed) through `modifiedSince`.
 
 ## Webhook
 

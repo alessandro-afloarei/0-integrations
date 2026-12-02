@@ -164,7 +164,8 @@ function restored(shape: Paging, from: Checkpoint | null | undefined, bound: boo
  * the one `from` holds. A next link stored is the very one a walk writes, else `from_invalid` (a base that moved
  * since, or a link no walk gave); a next value equal to `from`'s is `cursor_repeated` before its page is handed out,
  * so a run of one page never stores the same value again. The last page's value is null, but on an operation that
- * declares `since`: there the pass's stored bound is sent in its parameter's place on every page, after the call's
+ * declares `since`: there the pass's stored bound is sent in its parameter's place on every page (on a link list, a
+ * `query` one on the first page, then the provider's link as given), after the call's
  * digest is taken (an app's own value of that parameter beside one is `param_invalid`), and the last page's value
  * starts the next pass, bounded by the pass's first answer: a second before the earlier of the app's clock and the
  * provider's (its `Date`, an HTTP date, less the time the request took) as the request was sent; with none, this pass's bound. */

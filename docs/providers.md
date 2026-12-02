@@ -153,7 +153,7 @@ Each provider links to its own page: its sign-ins, operations and webhook.
 | [HappyFox](providers/happyfox.md) | support | key | tickets.list, tickets.get, tickets.create, tickets.update, notes.create, users.list | — | declared |
 | [Harvest](providers/harvest.md) | finance | OAuth 2, key | clients.list, clients.get, clients.create, clients.update, invoices.list, invoices.get, expenses.list, expenses.get | — | declared |
 | [HelpCrunch](providers/helpcrunch.md) | support | key | chats.list, chats.search, chats.get, chats.create, chats.update, messages.list, messages.create, applications.list, customers.list, customers.search | hmac | declared |
-| [Help Scout](providers/helpscout.md) | support, mail | OAuth 2 | conversations.list, conversations.get, inboxes.list, conversations.create, drafts.create, conversations.update, threads.list, threads.create, notes.create, customers.list | hmac | declared |
+| [Help Scout](providers/helpscout.md) | support, mail | OAuth 2 | conversations.list, conversations.get, inboxes.list, conversations.create, drafts.create, conversations.update, threads.list, threads.create, notes.create, customers.list (since) | hmac | declared |
 | [Help Scout Docs](providers/helpscoutdocs.md) | docs | key | articles.list, articles.search, articles.get, articles.create, articles.update, collections.list | — | declared |
 | [Helpwise](providers/helpwise.md) | support | key | conversations.list, conversations.get, contacts.list, contacts.search | — | declared |
 | [HiBob](providers/hibob.md) | hr | key | people.search, timeOffRequests.list, timeOffRequests.get, policyTypes.list | — | declared |
