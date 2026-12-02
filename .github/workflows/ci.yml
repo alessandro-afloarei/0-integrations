@@ -15,7 +15,10 @@ jobs:
           node-version: 22
           cache: pnpm
       - run: pnpm install --frozen-lockfile
+      # The type check of every catalogue entry needs more than Node's default heap on a small runner.
       - run: pnpm check
+        env:
+          NODE_OPTIONS: --max-old-space-size=4096
   e2e:
     # Public repo: pull requests from forks run on GitHub-hosted runners. A fork
     # can still edit this line, so fork approval remains the real gate.
