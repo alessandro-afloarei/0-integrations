@@ -96,7 +96,7 @@ Each phase ends with a release. Breaking changes are listed in the changelog wit
 | 2 | Breadth | 300 or more entries, added in category batches with their main operations, 100 or more at `recorded` or above |
 | 3 | Adapters | The handler, the Postgres adapter and the Redis adapter, done, as subpaths of the one package |
 | 4 | Connect screen | The connect screen, drawn from the handler's providers list: its framework-free core (`screen`) and the unstyled React layer (`react`), done; next the interaction tests of its focus and keys |
-| 5 | Sync helper and deep modules | The resumable walk and the `sync` function, done; a declared "changed since" parameter (`since`, a pass bounded by a second before the last one started), done in the engine and declared on five lists, more entry by entry, each on its provider's page; deep modules up to 20 to 30 |
+| 5 | Sync helper and deep modules | The resumable walk and the `sync` function, done; a declared "changed since" parameter (`since`, a pass bounded by the provider's clock as the last one started, on lists the engine pages with a cursor or the last record), done in the engine and declared on one list, more entry by entry, each on its provider's page; deep modules up to 20 to 30 |
 | 6 | First public release | A docs site generated from the entries, a comparison page, the npm release and the announcement |
 
 After the first release, the catalogue keeps growing toward 1,000 entries or more, deep modules are added where users

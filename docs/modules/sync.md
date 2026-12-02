@@ -34,8 +34,8 @@ another run wrote since: throw out of `onPage`, and the run stops. The last page
 a reset after `from_invalid` is the same conditional write.
 
 Comparing the stored value itself is not enough: a run that reaches the end of a list stores null, and null is also
-where a run from the start begins (a list that reads only what changed stores the same start of a pass again whenever
-nothing changed). A run overtaken by a whole other run would find its value again, write over newer records and
+where a run from the start begins (and a list that reads only what changed stores the same start of a pass again when
+its provider's answers carry no clock). A run overtaken by a whole other run would find its value again, write over newer records and
 move the stored value back.
 
 - A run that stops anywhere (a crash, the deadline, a deploy) then reads a page again and never skips one.
@@ -121,13 +121,15 @@ Everything a walk refuses, `sync` refuses too: it is a loop over the client's `w
 
 A run after `done` reads the whole list again, unless the operation's entry declares
 [`since`](client.md#a-list-that-reads-only-what-changed): then the `next` stored after `done` starts a pass that reads
-only the records changed since a second before the last pass started (the earlier of your clock and the provider's
-as its first request was sent, to the second), those changed in that second again. `sync` takes no argument for it:
-the stored value carries it, and `from: null` (a reset) starts a full pass. Run a full pass now and then: an
-incremental pass never sees a change the provider records with a time before the bound (its own clocks disagreeing, or
-a back-dated write). The stored value is your own row: on resume it is checked for its shape and for the call it
-belongs to, never trusted further.
-No run reports deletions: a record deleted at the provider stays in your copy. A webhook delivery can ask for a run (the handler's
+only the records changed since a bound taken from the provider's clock as the last pass started (a second before its
+`Date`, capped by your clock), those changed in that second again. The bound moves only when the provider's answer
+carries its clock: with none, the next pass sends the same bound, or reads the whole list again. `sync` takes no
+argument for it: the stored value carries it, and `from: null` (a reset) starts a full pass. Run a full pass now and
+then: an incremental pass never sees a change the provider records with a time before the bound (its own clocks
+disagreeing, or a back-dated write), or a record that shows in the list only after a later pass's bound was taken. The
+stored value is your own row: on resume its shape and the call it belongs to are checked, not its contents.
+No run reports deletions: a record deleted at the provider stays in your copy until a full pass lets you notice it is
+gone. A webhook delivery can ask for a run (the handler's
 [`onDelivery`](handler.md#ondelivery) puts one on your queue), but a change on a page an unfinished run has already
 passed is read only by a later pass, so keep a periodic run as well.
 

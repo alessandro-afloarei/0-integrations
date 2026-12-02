@@ -320,31 +320,32 @@ with the same records as the page before, the one the stored value was written a
 page, is `page_repeated`: each before the page is handed out, so a job that reads one page a run fails instead of
 storing the same value forever. A value named earlier in the same run is `cursor_repeated` when the next page is asked for.
 
-A `from` that is not exactly what a walk of this operation with these arguments wrote is `TypeError('from_invalid')`,
-before anything is sent or a token read: another call's value, another shape's, an edited one, or a next link the walk
-would no longer write (the base moved since, or the link leaves it). `from_invalid` means start again from null. An id
+A stored `from` is the app's own row: on resume its shape (the keys a walk of this operation writes, each value in the
+form it writes them) and the call it belongs to are checked, not its contents. Anything else is
+`TypeError('from_invalid')`, before anything is sent or a token read: another call's value, another shape's, or a next
+link the walk would no longer write (the base moved since, or the link leaves it). `from_invalid` means start again
+from null. An id
 that names no paged operation is `TypeError('operation_unpaged: <id>')` when `walk` is called.
 
 ### A list that reads only what changed
 
 An operation whose entry declares [`since`](../design/entries-and-engine.md#since-a-list-bounded-by-modification-time)
-names the parameter its provider reads as "modified after" (or since, or at or after) a time. A walk of it ends its
+names the parameter its provider reads as "modified after" (or since, or at or after) a time. A walk of it can end its
 last page (`done`) with a `next` that is not null: `{ page: null, since, call }`, which starts the next pass at the
-first page with that parameter set to a second before this pass started. Store it as any other `next`: the run after
-the end then reads only what changed since, and the records changed in that second again (delivery is at least once).
-A list with no `since` still ends with null and reads the whole list each pass.
+first page with that parameter set. Store it as any other `next`: the run after the end then reads only what changed
+since, and some records again (delivery is at least once). A list with no `since` still ends with null and reads the
+whole list each pass.
 
-- The bound is taken as the pass's first request is sent: the earlier of the app's clock and the provider's (its `Date`
-  on the answer less the time the request took), floored to the whole second, one second earlier. The earlier is safe
-  whichever clock runs ahead; a `Date` that is missing, unreadable or later is not used. The second earlier lets a
+- The bound moves only when the provider's answer carries its clock. With a `Date` on a pass's first answer, the next
+  pass's bound is a second before the earlier of that `Date`, less the time the request took, and the app's clock as
+  the request was sent, floored to the whole second: the app's clock only caps it. With none, or one no clock reads,
+  the next pass sends the bound this one sent, and a full pass is followed by another. The second earlier lets a
   filter that is strictly "after", or keeps whole seconds, still return a record changed as the pass started.
-- The bound is fixed when the pass starts and carried in each page's `next` (`started`), so a pass stopped and resumed,
-  hours later or in another process, ends with its first page's. Each page of the pass sends the same bound.
+- The bound is fixed by the pass's first answer and carried in each page's `next` (`started`), so a pass stopped and
+  resumed, hours later or in another process, ends with it. Each page of the pass sends the same bound.
 - The app's own value for that parameter is sent on a pass with no stored bound, and refused beside one:
   `TypeError('param_invalid: <param>')`, before anything is sent.
 - `from: null` starts a full pass. Run one now and then: an incremental pass never sees a change the provider records
-  with a time before the bound (its own clocks disagreeing, or a back-dated write), and no pass reports a deletion.
-- A stored `next` is the app's own row, trusted as such: on resume it is checked for its shape (a bound and a start in
-  the form the walk writes, `2026-01-15T03:00:00Z`) and for the call it belongs to, and anything else is
-  `from_invalid`. A `next` stored before an upgrade that added or changed an operation's `since` is `from_invalid`, as
-  for any edit: start again from null.
+  with a time before the bound (its own clocks disagreeing, or a back-dated write), a record that shows in the list
+  only after a later pass's bound was taken, or a deletion: a full read is what lets an app notice a record is gone.
+- A bound or a start not in the form the walk writes (`2026-01-15T03:00:00Z`) is `from_invalid`.
