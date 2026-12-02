@@ -174,11 +174,11 @@ describe.each(signIns)('$label', ({ entry, kind, first, one, label }) => {
     expect(texts.join('\n')).not.toMatch(/kit-good-key|kit-token|kit-refresh/u);
   });
 
-  // The fields a person gives at an OAuth 2 start, from the entry's data: its plain fields, none where its host is typed
-  // whole (the suite's app pins those alone). The providers list must name exactly these; a name it does not list, and each
-  // listed one set to `..`, land on their refusal, nothing sent, kept or saved.
+  // The fields a person gives at an OAuth 2 start, from the entry's data: its plain fields but those only the app sets,
+  // none where its host is typed whole (the suite's app pins those alone). The providers list must name exactly these; a
+  // name it does not list, and each listed one set to `..`, land on their refusal, nothing sent, kept or saved.
   if (kind === 'oauth2') {
-    const given = one.http.host === '*' ? [] : (one.fields ?? []).filter(field => field.secret !== true);
+    const given = one.http.host === '*' ? [] : (one.fields ?? []).filter(field => field.secret !== true && field.app !== true);
     test('lists the fields a person gives, and refuses at the start a name not listed and each listed one set to ..', async () => {
       const form = await startForm(app, one);
       expect([...form.keys()]).toEqual(given.map(field => field.name));

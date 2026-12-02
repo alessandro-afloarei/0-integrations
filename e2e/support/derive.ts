@@ -42,14 +42,17 @@ function storage() {
 /** The reference app on its own loopback port, the handler at `/integrations` over the store and keys of `storage()`,
  * its person of a tenant of its own and its keys under a prefix of its own, so apps sharing a database never meet,
  * calling the providers through the world; `values`, the values each OAuth 2 client is registered for, when not only the
- * kit's host typed whole (every other value the person gives at the start); `appKey`, the app's own key, when not the
- * kit's; `onDelivery`, run after a delivery is recorded; `keysOnRedis`, its keys on the run's Redis when it has one. */
+ * kit's host typed whole and the kit's value of each field only the app sets (every other value the person gives at the
+ * start); `appKey`, the app's own key, when not the kit's; `onDelivery`, run after a delivery is recorded; `keysOnRedis`,
+ * its keys on the run's Redis when it has one. */
 export async function openApp(world: World, entries: readonly Entry[], options: { webhookSecrets?: Readonly<Record<string, string>>;
   values?: Readonly<Record<string, string>>; appKey?: string; onDelivery?: (delivery: Delivery) => Promise<void>; keysOnRedis?: boolean } = {}) {
   const { webhookSecrets = {}, values, appKey = KIT_APP_KEY, onDelivery, keysOnRedis = false } = options;
-  // Each OAuth 2 entry's client, registered on the kit's host where the host is typed whole: a person never gives that one.
-  const oauth = Object.fromEntries(entries.filter(entry => entry.auth[0].kind === 'oauth2')
-    .map(entry => [entry.id, { client: OAUTH_CLIENT, values: values ?? (entry.http.host === '*' ? kitValues(entry) : {}) }]));
+  // Each OAuth 2 entry's client, registered on the kit's host where the host is typed whole, and for the kit's value of
+  // each field only the app sets (`app`): a person never gives those.
+  const oauth = Object.fromEntries(entries.filter(entry => entry.auth[0].kind === 'oauth2').map(entry => [entry.id, { client: OAUTH_CLIENT,
+    values: values ?? Object.fromEntries(Object.entries(kitValues(entry)).filter(([name]) => entry.http.host === '*'
+      || entry.fields?.some(field => field.app && field.name === name))) }]));
   // Each entry whose templates name the app's own key (a header, a token request's body) is given the kit's.
   const appKeys = Object.fromEntries(entries.filter(entry => [...Object.values(entry.http.headers ?? {}),
     ...entry.auth.flatMap(auth => (auth.kind === 'token' ? Object.values(auth.request.body) : []))].some(template => template.includes('{appKey}'))).map(entry => [entry.id, appKey]));

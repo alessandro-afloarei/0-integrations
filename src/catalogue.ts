@@ -16,6 +16,8 @@ export type When = { status?: number | 'error'; header?: string; path?: Path; de
 export type Field = { name: string; title: string; secret?: true; default?: string; help?: string; choices?: readonly string[];
   /** May be left blank: its whole-value header is then not sent. */
   optional?: true;
+  /** The app's own OAuth 2 client registration (its data centre, its environment): the app sets it, never the person. */
+  app?: true;
   /** On a field whose choice fills a URL's whole host: other whole hosts that choice fills, each choice's under it. */
   hosts?: Readonly<Record<string, Readonly<Record<string, string>>>> };
 /** How the credential travels. None: `authorization: Bearer {token}`. A header: its `value` filled (Discord's

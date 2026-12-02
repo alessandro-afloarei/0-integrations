@@ -9,7 +9,7 @@ export const slack = defineProvider({
   docs: 'https://docs.slack.dev/authentication/installing-with-oauth',
   categories: ['chat'],
   fields: [{ name: 'domain', title: 'Slack instance', choices: ['slack.com', 'slack-gov.com'], default: 'slack.com',
-    help: 'slack.com, or slack-gov.com for GovSlack, an instance of Slack designed for U.S. public sector use, whose app is registered apart on api.slack-gov.com.' }],
+    help: 'slack.com, or slack-gov.com for GovSlack, an instance of Slack designed for U.S. public sector use, whose app is registered apart on api.slack-gov.com.', app: true }],
   // No PKCE: Slack refuses it (`pkce_not_allowed`) unless the app turns it on, which makes the app a public client, one
   // way (only Slack support undoes it): https://docs.slack.dev/reference/methods/oauth.v2.access/,
   // https://docs.slack.dev/authentication/using-pkce/

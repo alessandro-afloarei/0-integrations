@@ -14,6 +14,7 @@ import { quickbooks } from './catalogue/quickbooks.js';
 import { shipbob } from './catalogue/shipbob.js';
 import { shopify } from './catalogue/shopify.js';
 import { slack } from './catalogue/slack.js';
+import { square } from './catalogue/square.js';
 import { timely } from './catalogue/timely.js';
 import { typeform } from './catalogue/typeform.js';
 import { zohobooks } from './catalogue/zohobooks.js';
@@ -33,6 +34,8 @@ const BOB: Owner = { tenantId: 'tenant-a', ownerId: 'bob' };
 const KEY = 'kit-good-key';
 const CLIENT = { clientId: 'kit-client', clientSecret: 'kit-secret' };
 const linearKey = signInWith(linear, 'key');
+/** Cronofy's data centre, the app's own, as an entry that declared no default for it. */
+const cronofyNoDefault = { ...cronofy, fields: cronofy.fields.map(field => ({ ...field, default: undefined })) } as unknown as Entry;
 const gitlabKey = signInWith(gitlab, 'key');
 /** Every secret of these tests, each searched for in every answer, raw, base64 and hex. */
 const SECRETS = [KEY, 'kit-key-two', 'kit-secret', 'kit-refresh', 'kit-token', 'kit-code'];
@@ -114,6 +117,10 @@ describe('integrations() refuses its config before answering', () => {
     // A pin of spaces alone is as empty to the engine, which reads a blank value as none.
     ['Shopify with a blank shop', { entries: [shopify], oauth: { shopify: { client: CLIENT, values: { shop: '   ' } } } }, 'oauth_value_missing: shopify shop'],
     ['Mattermost with a blank host', { entries: [mattermost], oauth: { mattermost: { client: CLIENT, values: { host: ' ' } } } }, 'oauth_value_missing: mattermost host'],
+    // A field only the app sets, with no default: no person can give it, so the config must.
+    ...([['no', undefined], ['an empty', ''], ['a blank', '  ']] as const).map(([what, apiHost]): [string, Partial<IntegrationsConfig>, string] => [
+      `Cronofy without its default and with ${what} data centre`, { entries: [cronofyNoDefault],
+        oauth: { cronofy: { client: CLIENT, ...apiHost !== undefined && { values: { apiHost } } } } }, 'oauth_value_missing: cronofy apiHost']),
   ];
   for (const [name, change, code] of cases) {
     test(name, () => {
@@ -326,7 +333,15 @@ describe('the providers and connections routes', () => {
     const clients = { linear: { client: CLIENT }, shopify: { client: CLIENT }, gitlab: { client: CLIENT } };
     expect(await fieldsOf({ ...clients, cronofy: { client: CLIENT, values: { apiHost: 'api-de.cronofy.com' } }, gitlab: { client: CLIENT, values: { host: 'kit-own.gitlab.test' } } }))
       .toEqual([['linear', []], ['shopify', shopify.fields], ['cronofy', []], ['gitlab', []]]);
-    expect(await fieldsOf({ ...clients, cronofy: { client: CLIENT } })).toEqual([['linear', []], ['shopify', shopify.fields], ['cronofy', cronofy.fields], ['gitlab', []]]);
+    // Cronofy's data centre is the app's own registration (`app`): never listed, pinned or not.
+    expect(await fieldsOf({ ...clients, cronofy: { client: CLIENT } })).toEqual([['linear', []], ['shopify', shopify.fields], ['cronofy', []], ['gitlab', []]]);
+  });
+
+  test('the providers list: a key sign-in lists its own fields, where the OAuth 2 sign-in of the same entry lists no field only the app sets', async () => {
+    const t = setup([signInWith(square, 'key')]);
+    expect((await (await t.send('GET', '/providers')).json() as { fields: unknown[] }[]).map(listed => listed.fields)).toEqual([square.auth[1].fields]);
+    const oauth = setup([square], [], { oauth: { square: { client: CLIENT } } });
+    expect((await (await oauth.send('GET', '/providers')).json() as { fields: unknown[] }[]).map(listed => listed.fields)).toEqual([[]]);
   });
 
   test('the providers list: an OAuth 2 sign-in\'s consent line as the entry declares it; none where it declares none, nor on a key or token sign-in', async () => {
@@ -980,7 +995,10 @@ describe('the OAuth 2 start and callback', () => {
     ['a field the config pins', cronofy, 'apiHost=api.cronofy.com', 'value_undeclared', undefined, pinnedCronofy],
     // The app's pin off its choices names no field: the screen never drew it. The person's own choice off them is named.
     ['a pin off its choices', cronofy, '', 'connect_field_invalid', undefined, offChoiceCronofy],
-    ['a choice off the list', cronofy, 'apiHost=api.kit.test', 'connect_field_invalid', 'apiHost'],
+    ['a choice off the list', clover, 'apiHost=api.kit.test', 'connect_field_invalid', 'apiHost'],
+    // A field only the app sets is never the person's, unpinned too, a choice it lists included.
+    ['a field only the app sets', cronofy, 'apiHost=api.cronofy.com', 'value_undeclared'],
+    ['Slack\'s domain, a field only the app sets', slack, 'domain=slack-gov.com', 'value_undeclared'],
     // Two fields refused by the start's own check: the first in the order the form sent them.
     ['two fields refused', twoChoices, 'alpha=kit-a&beta=kit-a%01&alpha=kit-a', 'connect_field_invalid', 'beta'],
     ['a value on an entry with no field', linear, 'kit=kit-evil-value', 'value_undeclared'],
@@ -1057,10 +1075,20 @@ describe('the OAuth 2 start and callback', () => {
     });
   }
 
-  test('a host with no pattern starts on its default; a pinned choice starts on its own paired host', async () => {
+  test('a host with no pattern, and a field only the app sets, start on their default; a pinned choice starts on its own paired host', async () => {
     const own = await oauthApp([gitlab], {}, kitValues(gitlab)).send('POST', '/connect/gitlab');
+    const unpinned = await oauthApp([cronofy], {}, kitValues(cronofy)).send('POST', '/connect/cronofy');
     const pinned = await oauthApp([cronofy], pinnedCronofy, kitValues(cronofy)).send('POST', '/connect/cronofy');
-    expect([own, pinned].map(answer => new URL(answer.headers.get('location') ?? '').host)).toEqual(['gitlab.com', 'app-de.cronofy.com']);
+    expect([own, unpinned, pinned].map(answer => new URL(answer.headers.get('location') ?? '').host)).toEqual(['gitlab.com', 'app.cronofy.com', 'app-de.cronofy.com']);
+  });
+
+  test('a field only the app sets, pinned: the start, the code exchange and the connection kept all use the pin', async () => {
+    const t = oauthApp([cronofy], pinnedCronofy, { apiHost: 'api-de.cronofy.com' });
+    const { back, cookie } = await begin(t, 'cronofy');
+    expect(landing(await t.send('GET', back, { origin: null, cookie }))[1]).toMatch(/^https:\/\/app\.example\.test\/settings\?connected=[\w-]+&provider=cronofy$/u);
+    expect(t.calls.map(call => new URL(call.url).host)).toContain('api-de.cronofy.com');
+    expect(t.calls.every(call => ['app-de.cronofy.com', 'api-de.cronofy.com'].includes(new URL(call.url).host))).toBe(true);
+    expect((await t.store.connections.list(ALICE.tenantId, ALICE.ownerId)).map(row => row.values)).toEqual([{ apiHost: 'api-de.cronofy.com' }]);
   });
 
   test('a shop beside parameters in the query: the redirect URI, the client and the landing stay the config\'s', async () => {

@@ -2196,3 +2196,13 @@ test.each<[string, Record<string, unknown>]>([
     linked: { kind: 'nextUrl', next: 'next' }, header: { kind: 'linkHeader' } } as const;
   expect(() => client(defineProvider({ ...changing, paging, operations: { 'x.list': op } }), { token: 'k' })).toThrow(new TypeError('since_unplaced: x.list'));
 });
+
+// A field only the app sets is its OAuth 2 client's registration: never a secret, nor a field a key sign-in reads.
+test.each<[string, Entry]>([
+  ['a secret field', { id: 'k', name: 'K', http: { baseUrl: 'https://api.k.test' }, fields: [{ name: 'apiKey', title: 'Key', secret: true, app: true }],
+    auth: [{ kind: 'oauth2', authorizeUrl: 'https://k.test/authorize', tokenUrl: 'https://k.test/token' }] }],
+  ['a field a key sign-in reads', { id: 'k', name: 'K', http: { baseUrl: 'https://api.k.test' }, auth: [{ kind: 'key' }],
+    fields: [{ name: 'apiKey', title: 'Key', secret: true }, { name: 'region', title: 'Region', app: true }] }],
+])('an `app` mark on %s is refused when the client is made', (_, entry) => {
+  expect(() => client(entry, { token: 'k' })).toThrow(new TypeError('app_field_unplaced: k'));
+});

@@ -33,7 +33,7 @@ const ref = 'https://developer.squareup.com/reference/square';
 export const square = defineProvider({
   id: 'square', name: 'Square', docs: 'https://developer.squareup.com/docs/oauth-api/overview',
   categories: ['finance', 'ecommerce'],
-  fields: [host],
+  fields: [{ ...host, app: true }],
   // No PKCE: a `code_challenge` "indicates that you're using the PKCE flow", whose refresh tokens "are single-use
   // tokens and expire after 90 days", and "You cannot mix and match OAuth flows"; the code flow's "don't expire":
   // https://developer.squareup.com/docs/oauth-api/create-urls-for-square-authorization
