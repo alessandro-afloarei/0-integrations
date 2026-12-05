@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.15.0
 
 - Changed: revoke follows one standard, OAuth 2.0 Token Revocation (RFC 7009 §2.1), written in CONTRIBUTING.md and the
   design: an entry declares a revoke wherever the provider documents one, refresh token first, with the client
