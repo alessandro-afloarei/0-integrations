@@ -9,7 +9,7 @@ afternoon, not a week. For each service it covers, the library provides:
 - authenticated reads and writes;
 - incoming webhooks.
 
-**Today** (0.14.0, on npm) the library is the core (`catalogue`, `connect`, `client`, `oauth`,
+**Today** (0.15.0, on npm) the library is the core (`catalogue`, `connect`, `client`, `oauth`,
 `credentials`, `vault`, `webhooks`, `paginate`, `testing`, and [`sync`](docs/modules/sync.md), which reads a list in an app's own job on a walk that resumes, and reads only what changed where an entry declares how its provider says so), the [handler](docs/modules/handler.md) an app mounts once
 for sign-in, webhooks and connections, its store and keys on [Postgres](docs/modules/postgres.md) and its keys on [Redis](docs/modules/redis.md) too, the entries listed in [`docs/providers.md`](docs/providers.md), which one engine
 runs, and a module with a fake for 17 of those providers. Any entry gets a fake derived from it, an end-to-end sweep
