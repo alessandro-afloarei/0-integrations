@@ -8,52 +8,31 @@ import { walk } from "../paging.js";
 import { datetime } from "../shapes.js";
 
 export type HubSpotObject = "companies" | "contacts" | "deals";
-const hubspotRecordSchema = z.object({ id: z.string(), properties: z.record(z.string(), z.string().nullable()),
-  updatedAt: z.string() });
 export type HubSpotRecord = { id: string; properties: Record<string, string | null>; updatedAt: string };
 export type HubSpotStageRevision = { value: string; timestamp: string; sourceType?: string };
 export type HubSpotOwner = { id: string; email: string; name: string };
 export type HubSpotClient = ReturnType<typeof hubspotClient>;
 
-/** Contacts keep the older name for their last-modified date. */
-const DATE_PROPERTY: Record<HubSpotObject, string> = {
-  companies: "hs_lastmodifieddate", contacts: "lastmodifieddate", deals: "hs_lastmodifieddate",
-};
-const PAGE_SIZE = 200;
-const ASSOCIATION_BATCH = 1_000;
-const READ_BATCH = 100;
-const HISTORY_BATCH = 50;
+const DATE_PROPERTY: Record<HubSpotObject, string> = { companies: "hs_lastmodifieddate", contacts: "lastmodifieddate", deals: "hs_lastmodifieddate" };
+const PAGE_SIZE = 200, ASSOCIATION_BATCH = 1_000, READ_BATCH = 100, HISTORY_BATCH = 50, PRIMARY_COMPANY_TYPE = 5;
 
-const searchSchema = z.object({ total: z.number(), results: z.array(hubspotRecordSchema),
-  paging: z.object({ next: z.object({ after: z.string() }).optional() }).optional() });
+const hubspotRecordSchema = z.object({ id: z.string(), properties: z.record(z.string(), z.string().nullable()), updatedAt: z.string() });
+const searchSchema = z.object({ total: z.number(), results: z.array(hubspotRecordSchema), paging: z.object({ next: z.object({ after: z.string() }).optional() }).optional() });
 const batchReadSchema = z.object({ results: z.array(hubspotRecordSchema) });
 const stageHistorySchema = z.object({ results: z.array(z.object({ id: z.string(),
-  propertiesWithHistory: z.object({ dealstage: z.array(z.object({ value: z.string(),
-    timestamp: datetime, sourceType: z.string().optional() })).nullish() }).nullish(),
-})) });
+  propertiesWithHistory: z.object({ dealstage: z.array(z.object({ value: z.string(), timestamp: datetime, sourceType: z.string().optional() })).nullish() }).nullish() })) });
 const associationSchema = z.object({ toObjectId: z.union([z.number(), z.string()]),
   associationTypes: z.array(z.object({ category: z.unknown().optional(), typeId: z.unknown().optional() })).nullish() });
 const associationsSchema = z.object({ results: z.array(z.object({ from: z.object({ id: z.string() }), to: z.array(associationSchema) })) });
-/** HubSpot's own "Primary" deal-to-company type: https://developers.hubspot.com/docs/api-reference/crm-associations-v4/guide */
-const PRIMARY_COMPANY_TYPE = 5;
-const portalIdSchema = z.union([z.number().int().positive(), z.string().regex(/^[1-9]\d*$/u)]);
-const accountSchema = z.object({ portalId: portalIdSchema });
+const accountSchema = z.object({ portalId: z.union([z.number().int().positive(), z.string().regex(/^[1-9]\d*$/u)]) });
 const pipelinesSchema = z.object({ results: z.array(z.object({ stages: z.array(z.object({ id: z.string(), label: z.string() })) })) });
 const ownersSchema = z.object({ results: z.array(z.unknown()) });
 const ownerSchema = z.object({ id: z.string(), email: z.string().nullish(), firstName: z.string().optional(), lastName: z.string().optional() });
 
-export function hubspotClient(input: {
-  /** The run's access token; asked again once, naming the token HubSpot answered 401 to, so a refresh replaces it. */
-  token: (rejected?: string) => Promise<string>;
-  /** `connectorFetch()` in the app: its fixture router and production guard must not be bypassed. */
-  fetch: typeof fetch;
-  minIntervalMs?: number;
-}) {
-  const http = createClient(signInWith(hubspot, "oauth2"), { token: input.token, fetch: input.fetch, ...(input.minIntervalMs === undefined ? {} : { minIntervalMs: input.minIntervalMs }) });
-
-  const call = async <T>(path: string, schema: z.ZodType<T>, body?: unknown, query: Record<string, string> = {}): Promise<T> => {
-    return parseAnswer(schema, await http.json(path, { query, ...(body === undefined ? {} : { method: "POST", json: body, idempotent: true }) }));
-  };
+export function hubspotClient(input: { token: (rejected?: string) => Promise<string>; fetch: typeof fetch; minIntervalMs?: number }) {
+  const http = createClient(signInWith(hubspot, "oauth2"), { token: input.token, fetch: input.fetch, minIntervalMs: input.minIntervalMs });
+  const call = async <T>(path: string, schema: z.ZodType<T>, body?: unknown, query: Record<string, string> = {}): Promise<T> =>
+    parseAnswer(schema, await http.json(path, { query, ...(body === undefined ? {} : { method: "POST", json: body, idempotent: true }) }));
 
   const search = (object: HubSpotObject, since: string | null, properties: readonly string[], limit: number, afterId?: string) => {
     const filters = [
@@ -62,103 +41,60 @@ export function hubspotClient(input: {
     ];
     return call(`/crm/objects/2026-09/${object}/search`, searchSchema, {
       ...(filters.length ? { filterGroups: [{ filters }] } : {}),
-      sorts: [{ propertyName: "hs_object_id", direction: "ASCENDING" }], properties: [...properties], limit,
-    });
+      sorts: [{ propertyName: "hs_object_id", direction: "ASCENDING" }], properties: [...properties], limit });
   };
 
-  /** Records' properties by id, a hundred a request; a record gone is absent. */
-  const records = async (object: HubSpotObject, ids: readonly string[], properties: readonly string[]) => {
-    const read = new Map<string, HubSpotRecord["properties"]>();
-    for (let start = 0; start < ids.length; start += READ_BATCH) {
-      const answer = await call(`/crm/objects/2026-09/${object}/batch/read`, batchReadSchema,
-        { inputs: ids.slice(start, start + READ_BATCH).map(id => ({ id })), properties: [...properties] });
-      for (const record of answer.results) read.set(record.id, record.properties);
+  async function batched<T>(ids: readonly string[], size: number, path: string, schema: z.ZodType<{ results: T[] }>, extra: Record<string, unknown> = {}): Promise<T[]> {
+    const out: T[] = [];
+    for (let start = 0; start < ids.length; start += size) {
+      out.push(...(await call(path, schema, { inputs: ids.slice(start, start + size).map(id => ({ id })), ...extra })).results);
     }
-    return read;
-  };
-  /** Each deal's associations of one kind, in HubSpot's order; a deal with none is absent. */
-  const dealAssociations = async (to: "companies" | "contacts", dealIds: readonly string[]) => {
-    const associated = new Map<string, z.infer<typeof associationSchema>[]>();
-    for (let start = 0; start < dealIds.length; start += ASSOCIATION_BATCH) {
-      const answer = await call(`/crm/associations/2026-09/deals/${to}/batch/read`, associationsSchema,
-        { inputs: dealIds.slice(start, start + ASSOCIATION_BATCH).map(id => ({ id })) });
-      for (const result of answer.results) associated.set(result.from.id, result.to);
-    }
-    return associated;
-  };
+    return out;
+  }
+
+  const records = async (object: HubSpotObject, ids: readonly string[], properties: readonly string[]) =>
+    new Map((await batched(ids, READ_BATCH, `/crm/objects/2026-09/${object}/batch/read`, batchReadSchema, { properties: [...properties] })).map(r => [r.id, r.properties]));
+
+  const dealAssociations = async (to: "companies" | "contacts", dealIds: readonly string[]) =>
+    new Map((await batched(dealIds, ASSOCIATION_BATCH, `/crm/associations/2026-09/deals/${to}/batch/read`, associationsSchema)).map(r => [r.from.id, r.to]));
 
   return {
-    /**
-     * One page of an object's records changed since a date (all of them from `null`), by id past `afterId`. The id never
-     * moves: a record edited while the scan reads neither repeats nor pushes another out, and no query pages past
-     * HubSpot's 10,000-result cap.
-     */
     async search(object: HubSpotObject, { since, properties, afterId }: { since: string | null; properties: readonly string[]; afterId?: string }) {
       const page = await search(object, since, properties, PAGE_SIZE, afterId);
       return { total: page.total, records: page.results, more: page.paging?.next !== undefined };
     },
-    async total(object: HubSpotObject): Promise<number> {
-      return (await search(object, null, [], 1)).total;
-    },
-    /** The newest closed deals since a date (HubSpot's own `hs_is_closed`), one page of 200. */
+    total: async (object: HubSpotObject): Promise<number> => (await search(object, null, [], 1)).total,
     async closedDeals(sinceMs: number, properties: readonly string[]): Promise<HubSpotRecord[]> {
-      const page = await call("/crm/objects/2026-09/deals/search", searchSchema, {
-        filterGroups: [{ filters: [{ propertyName: "hs_is_closed", operator: "EQ", value: "true" },
-          { propertyName: "closedate", operator: "GTE", value: String(sinceMs) }] }],
-        sorts: [{ propertyName: "closedate", direction: "DESCENDING" }], properties: [...properties], limit: PAGE_SIZE,
-      });
-      return page.results;
+      return (await call("/crm/objects/2026-09/deals/search", searchSchema, {
+        filterGroups: [{ filters: [{ propertyName: "hs_is_closed", operator: "EQ", value: "true" }, { propertyName: "closedate", operator: "GTE", value: String(sinceMs) }] }],
+        sorts: [{ propertyName: "closedate", direction: "DESCENDING" }], properties: [...properties], limit: PAGE_SIZE })).results;
     },
     records,
-    /** Retained stage revisions, oldest first; a missing deal is absent and a deal without history has an empty list. */
     async dealStageHistory(ids: readonly string[]): Promise<Map<string, HubSpotStageRevision[]>> {
-      const read = new Map<string, HubSpotStageRevision[]>();
-      for (let start = 0; start < ids.length; start += HISTORY_BATCH) {
-        const answer = await call("/crm/objects/2026-09/deals/batch/read", stageHistorySchema,
-          { inputs: ids.slice(start, start + HISTORY_BATCH).map(id => ({ id })), properties: [], propertiesWithHistory: ["dealstage"] });
-        for (const record of answer.results) {
-          const revisions = (record.propertiesWithHistory?.dealstage ?? [])
-            .sort((a, b) => Date.parse(a.timestamp) - Date.parse(b.timestamp))
-            .map(({ value, timestamp, sourceType }) => ({ value, timestamp, ...(sourceType === undefined ? {} : { sourceType }) }));
-          read.set(record.id, revisions);
-        }
-      }
-      return read;
+      const rows = await batched(ids, HISTORY_BATCH, "/crm/objects/2026-09/deals/batch/read", stageHistorySchema, { properties: [], propertiesWithHistory: ["dealstage"] });
+      return new Map(rows.map(record => [record.id, (record.propertiesWithHistory?.dealstage ?? [])
+        .sort((a, b) => Date.parse(a.timestamp) - Date.parse(b.timestamp))
+        .map(({ value, timestamp, sourceType }) => ({ value, timestamp, ...(sourceType === undefined ? {} : { sourceType }) }))]));
     },
-    /** Each deal's contacts; a deal with none is absent. */
     async dealContacts(dealIds: readonly string[]): Promise<Map<string, string[]>> {
       return new Map([...await dealAssociations("contacts", dealIds)].map(([deal, to]) => [deal, to.map(item => String(item.toObjectId))]));
     },
-    /**
-     * Each deal's primary company, else its lowest company id, since HubSpot does not order associations; a deal with
-     * none is absent.
-     */
     async dealCompanies(dealIds: readonly string[]): Promise<Map<string, string>> {
       return new Map([...await dealAssociations("companies", dealIds)].flatMap(([deal, to]) => {
-        const primary = to.filter(item => item.associationTypes?.some(type => type.category === "HUBSPOT_DEFINED" && type.typeId === PRIMARY_COMPANY_TYPE));
+        const primary = to.filter(item => item.associationTypes?.some(t => t.category === "HUBSPOT_DEFINED" && t.typeId === PRIMARY_COMPANY_TYPE));
         const [company] = (primary.length ? primary : to).map(item => String(item.toObjectId)).sort((a, b) => Number(a) - Number(b));
         return company === undefined ? [] : [[deal, company] as const];
       }));
     },
-    /** Companies' names by id; a company with no name, or gone, is absent. */
     async companyNames(ids: readonly string[]): Promise<Map<string, string>> {
-      return new Map([...await records("companies", ids, ["name"])].flatMap(([id, properties]) => (properties.name ? [[id, properties.name] as const] : [])));
+      return new Map([...await records("companies", ids, ["name"])].flatMap(([id, props]) => (props.name ? [[id, props.name] as const] : [])));
     },
-    /** The portal the token opens. */
-    async portalId(): Promise<string> {
-      return String((await call("/account-info/2026-09/details", accountSchema)).portalId);
-    },
-    /** Every deal stage's label, across every deal pipeline. */
+    portalId: async (): Promise<string> => String((await call("/account-info/2026-09/details", accountSchema)).portalId),
     async stageLabels(): Promise<Map<string, string>> {
-      const answer = await call("/crm/pipelines/2026-09/deals", pipelinesSchema);
-      return new Map(answer.results.flatMap(pipeline => pipeline.stages.map(stage => [stage.id, stage.label] as const)));
+      return new Map((await call("/crm/pipelines/2026-09/deals", pipelinesSchema)).results.flatMap(p => p.stages.map(s => [s.id, s.label] as const)));
     },
-    /** The portal's owners who have an email, lower-cased, with the id a record's `hubspot_owner_id` holds; a name falls
-     * back to the email. An owner with no email, null or absent, is left out; a malformed one is skipped and its id
-     * reported. */
     async owners(): Promise<{ items: HubSpotOwner[]; skipped: (string | null)[] }> {
-      const items: HubSpotOwner[] = [];
-      const skipped: (string | null)[] = [];
+      const items: HubSpotOwner[] = [], skipped: (string | null)[] = [];
       for await (const body of walk(http, hubspot.paging.after, "/crm/owners/2026-09", { query: { limit: "100" } })) {
         const page = parseEntries(ownerSchema, parseAnswer(ownersSchema, body).results);
         skipped.push(...page.skipped);
@@ -173,13 +109,11 @@ export function hubspotClient(input: {
   };
 }
 
-/** Records changed since a date, continuing by object id rather than HubSpot's capped search offset. */
 export function changedRecords(client: HubSpotClient, query: { object: HubSpotObject; since: string | null;
   properties: readonly string[]; afterId?: string }): AsyncGenerator<Page<HubSpotRecord>> {
   return paginate(async cursor => {
     const afterId = cursor ?? query.afterId;
-    const page = await client.search(query.object, { since: query.since, properties: query.properties,
-      ...(afterId === undefined ? {} : { afterId }) });
+    const page = await client.search(query.object, { since: query.since, properties: query.properties, ...(afterId === undefined ? {} : { afterId }) });
     return { items: page.records, skipped: [], cursor: page.more ? page.records.at(-1)?.id ?? null : null };
   });
 }

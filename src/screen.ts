@@ -2,17 +2,11 @@ import type { Field } from './catalogue.js';
 import type { ListedConnection, ListedProvider } from './handler.js';
 
 export type { ListedConnection, ListedProvider } from './handler.js';
-/** A refusal, by its code: the handler's, `network_failed` when no answer came, `answer_invalid` for an answer that is not
- * the handler's (a 500 with no body, a page that is no JSON); `field`, the field a person fills that it is about. */
 type Refused = { error: string; field?: string };
-/** The handler's own parameters on a landing. */
 const OWN = ['connected', 'error', 'provider', 'field'] as const;
-/** What a landing on the app's page says: a connect's id, or an error's code, the field it names, and the entry. */
 type Landing = Partial<Record<typeof OWN[number], string>>;
 const isText = (value: unknown) => typeof value === 'string';
 
-/** One request to the handler, never following a redirect: its JSON when `done` says it is the function's success (a
- * 204's is null), else its refusal; never a throw. */
 async function ask<T>(url: string, init: RequestInit, fetch: typeof globalThis.fetch, done: (body: unknown, status: number) => boolean): Promise<T | Refused> {
   let answer: Response;
   try { answer = await fetch(url, { ...init, redirect: 'manual' }); } catch { return { error: 'network_failed' }; }
@@ -22,17 +16,10 @@ async function ask<T>(url: string, init: RequestInit, fetch: typeof globalThis.f
   return isText(error) ? { error, ...isText(field) && { field } } : { error: 'answer_invalid' };
 }
 
-/** Where a connect posts: a key connect's JSON, and an OAuth 2 start's form, the `action` a browser submits. */
 export const connectPath = (base: string, provider: Pick<ListedProvider, 'id'>) => `${base}/connect/${encodeURIComponent(provider.id)}`;
-
-/** The providers the app offers, in its config's order. */
 export const listProviders = (base: string, fetch = globalThis.fetch) => ask<ListedProvider[]>(`${base}/providers`, {}, fetch, Array.isArray);
-
-/** The person's connections, oldest first. */
 export const listConnections = (base: string, fetch = globalThis.fetch) => ask<ListedConnection[]>(`${base}/connections`, {}, fetch, Array.isArray);
 
-/** A key or token connect from a form's values by field name: each listed field's value sent as a secret or a plain value
- * by its own mark, any other name left out. */
 export function connectKey(base: string, provider: ListedProvider, data: Readonly<Record<string, string>>, fetch = globalThis.fetch) {
   const part = (secret: boolean) => Object.fromEntries(provider.fields.filter(field => (field.secret === true) === secret && Object.hasOwn(data, field.name))
     .map(({ name }) => [name, data[name]]));
@@ -41,15 +28,10 @@ export function connectKey(base: string, provider: ListedProvider, data: Readonl
     body => isText((body as { connection?: unknown } | null | undefined)?.connection));
 }
 
-/** Deletes a connection, revoking its grant where the entry declares a revoke. */
 export async function disconnect(base: string, id: string, fetch = globalThis.fetch): Promise<{ gone: true } | Refused> {
-  const done = await ask<null>(`${base}/connections/${encodeURIComponent(id)}`, { method: 'DELETE' }, fetch, (_, status) => status === 204);
-  return done ?? { gone: true };
+  return await ask<null>(`${base}/connections/${encodeURIComponent(id)}`, { method: 'DELETE' }, fetch, (_, status) => status === 204) ?? { gone: true };
 }
 
-/** A landing's outcome, from the page's absolute URL (`location.href`), and that URL without the handler's parameters, the
- * app's own kept as they were (for `history.replaceState`); null when the URL is no landing: a landing names its entry
- * and one outcome, `connected` or `error`. */
 export function readLanding(href: string | URL): (Landing & { url: string }) | null {
   const url = new URL(href);
   const { searchParams } = url;
@@ -59,10 +41,6 @@ export function readLanding(href: string | URL): (Landing & { url: string }) | n
   return { ...landing, url: url.href };
 }
 
-/** What an input needs from a listed field: a secret's password, a choice's select with its options, else text; required
- * unless a blank may be sent (a secret never: a blank one is refused); what a blank takes, as a select's chosen value or a
- * text field's placeholder. A choice with no default opens on an empty first option, the blank, so a required one is
- * chosen by the person, never sent as its first. */
 export function controlOf({ name, secret, choices, default: given, optional }: Field) {
   const required = secret === true || (optional !== true && given === undefined);
   if (choices && !secret) return { name, type: 'select' as const, required, options: given === undefined ? ['', ...choices] : choices, ...given !== undefined && { selected: given } };
@@ -71,8 +49,6 @@ export function controlOf({ name, secret, choices, default: given, optional }: F
 
 const AGAIN = 'Something went wrong. Reload the page and try again.';
 const LATER = '{provider} didn’t answer as expected. Try again later.';
-/** The words a person reads, by code; `<code>.<kind>` for one sign-in kind's own; `unknown` for a code with none; `label:…`
- * for a screen's own lines. */
 export const WORDS: Readonly<Record<string, string>> = {
   connected: '{provider} is connected.',
   connect_field_required: 'Fill in this field.',
@@ -95,7 +71,6 @@ export const WORDS: Readonly<Record<string, string>> = {
   provider_unknown: 'This service isn’t offered here.',
   connection_unknown: 'This connection is already gone.',
   network_failed: 'Couldn’t reach the server. Try again in a moment.',
-  // A screen's own lines, keyed apart from every code.
   'label:loading': 'Loading…',
   'label:connect': 'Connect {provider}',
   'label:no_connections': 'Nothing is connected yet.',
@@ -103,16 +78,11 @@ export const WORDS: Readonly<Record<string, string>> = {
   'label:disconnect_confirm': 'Disconnect {provider}? This app loses its access.',
   'label:disconnect_yes': 'Disconnect',
   'label:disconnect_keep': 'Keep',
-  // A confirmation's buttons as a screen reader names them, so two rows' confirmations tell apart.
   'label:disconnect_yes_named': 'Disconnect {provider}',
   'label:disconnect_keep_named': 'Keep {provider}',
-  // The screen's own mistakes, never the person's.
-  body_too_large: AGAIN, json_required: AGAIN, form_required: AGAIN, invalid_json: AGAIN, route_unknown: AGAIN, answer_invalid: AGAIN,
-  unknown: AGAIN,
+  body_too_large: AGAIN, json_required: AGAIN, form_required: AGAIN, invalid_json: AGAIN, route_unknown: AGAIN, answer_invalid: AGAIN, unknown: AGAIN,
 };
 
-/** A code's words, an app's own table over `WORDS`, the provider's name where a line names it as the entry spells it ("the
- * service" without one, a capital where it starts the line). */
 export function wordsFor(code: string, { provider, kind, words = {} }: { provider?: string | undefined; kind?: string | undefined; words?: Readonly<Record<string, string>> } = {}) {
   const table = { ...WORDS, ...words };
   const pick = (key: string) => (Object.hasOwn(table, key) ? table[key] : undefined);

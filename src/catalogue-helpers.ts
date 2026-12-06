@@ -1,0 +1,9 @@
+export const pathStr = Object.freeze({ in: 'path', type: 'string', required: true } as const);
+export const pathInt = Object.freeze({ in: 'path', type: 'integer', required: true } as const);
+export const queryStr = Object.freeze({ in: 'query', type: 'string' } as const);
+export const queryInt = Object.freeze({ in: 'query', type: 'integer' } as const);
+export const queryBool = Object.freeze({ in: 'query', type: 'boolean' } as const);
+export const bodyStr = Object.freeze({ in: 'body', type: 'string' } as const);
+export const bodyReq = Object.freeze({ in: 'body', type: 'string', required: true } as const);
+export const bodyInt = Object.freeze({ in: 'body', type: 'integer' } as const);
+export const bodyBool = Object.freeze({ in: 'body', type: 'boolean' } as const);
