@@ -14,6 +14,7 @@ export const wix = defineProvider({
   identify: { request: { path: '/stores/v3/provision/version' } },
   errors: { detail: 'details.applicationError.code' },
   paging: { products: { kind: 'cursor', next: 'pagingMetadata.cursors.next', more: 'pagingMetadata.hasNext', send: { body: 'query.cursorPaging.cursor' } }, contacts: { kind: 'offset', send: { query: 'paging.offset' }, list: 'contacts' }, orders: { kind: 'cursor', next: 'pagingMetadata.cursors.next', more: 'pagingMetadata.hasNext', send: { body: 'search.cursorPaging.cursor' } } },
+  webhook: { kind: 'jwt', algorithm: 'rs256' },
   operations: {
     'products.list': { docs: `${ref}/stores/catalog-v3/products-v3/query-products`, method: 'POST', path: '/stores/v3/products/query', kind: 'read', paging: 'products', records: 'products', params: { query: { in: 'body', ...limit } }, result: { products: [product] } },
     'products.get': { docs: `${ref}/stores/catalog-v3/products-v3/get-product`, path: '/stores/v3/products/{productId}', params: { productId: pathStr }, result: { product } },

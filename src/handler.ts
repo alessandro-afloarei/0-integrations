@@ -385,7 +385,7 @@ export function integrations(config: IntegrationsConfig): Integrations {
     if (row.kind === 'oauth2') {
       const app = clientOf(entry.id);
       const token = (rejected?: string) => accessToken({ ...stored, provider, withLock, rejected,
-        refresh: refreshToken => refreshGrant(provider, app, refreshToken, { values, redirectUri: redirectUri(entry.id), ...fetch && { fetch } }),
+        refresh: refreshToken => refreshGrant(provider, app, refreshToken, { values, redirectUri: redirectUri(entry.id), ...options(entry.id) }),
         onRefreshed: ({ tenantId }) => { emit({ type: 'token.refreshed', provider: entry.id, connectionId, tenantId }); },
         onRefreshFailed: async ({ tenantId, version, error, revoked }) => {
           emit({ type: 'token.refresh_failed', provider: entry.id, connectionId, tenantId, errorCode: errorCodeOf(error) });

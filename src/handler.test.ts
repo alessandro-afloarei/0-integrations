@@ -1,7 +1,10 @@
-import { randomBytes } from 'node:crypto';
+import { createHash, createHmac, generateKeyPairSync, randomBytes, sign } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { describe, expect, test } from 'vitest';
 import { defineProvider, signInWith, type Webhook } from './catalogue.js';
+import { netlify } from './catalogue/netlify.js';
+import { saleor } from './catalogue/saleor.js';
+import { wix } from './catalogue/wix.js';
 import { GrantRevoked, ProviderHttpError } from './errors.js';
 import { errorResponse, integrations, type IntegrationEvent } from './handler.js';
 import { postgresKeys, postgresStore, type Query } from './postgres.js';
@@ -435,4 +438,97 @@ describe('handler, stores & testing contracts', () => {
       await db.close();
     }
   }, 15_000);
+
+  test('JWT / JWS webhooks verify HS256, RS256 detached JWKS, ES256, and body-JWT, and reject forged/expired/confused tokens', async () => {
+    const b64u = (v: unknown) => Buffer.from(typeof v === 'string' ? v : JSON.stringify(v)).toString('base64url');
+    const req = async (request: Request) => ({ method: request.method, url: request.url, headers: request.headers, rawBody: new Uint8Array(await request.clone().arrayBuffer()) });
+
+    // Netlify (HS256 + issuer + bodyHash), Saleor (RS256 detached + JWKS kid), Wix (RS256 body-JWT)
+    for (const hook of [netlify.webhook, saleor.webhook, wix.webhook]) {
+      const { secret, request } = fakeDelivery(hook, { url: 'https://app.test/wh', body: { id: 'evt-1', event: 'deploy' } });
+      const delivery = await req(request);
+      expect(verifyWebhook(hook, delivery, secret)).toBe(true);
+      expect(verifyWebhook(hook, delivery, ['wrong-secret', secret])).toBe(true);
+      expect(verifyWebhook(hook, delivery, 'wrong-secret')).toBe(false);
+      // Appended byte / space must invalidate every variant including body-JWT
+      const tampered = new Uint8Array([...delivery.rawBody, 0x20]);
+      expect(verifyWebhook(hook, { ...delivery, rawBody: tampered }, secret)).toBe(false);
+    }
+
+    // ES256 (P-256 IEEE P1363) both PEM and JWKS, plus Bearer prefix
+    const esHookPem: Webhook = { kind: 'jwt', header: 'authorization', prefix: 'Bearer ', algorithm: 'es256', bodyHash: { claim: 'body_sha256' }, toleranceSeconds: 60 };
+    const esHookJwks: Webhook = { kind: 'jwt', header: 'x-jws', algorithm: 'es256', detached: true, keyId: true };
+    for (const hook of [esHookPem, esHookJwks]) {
+      const { secret, request } = fakeDelivery(hook, { url: 'https://app.test/wh', body: { ok: true } });
+      expect(verifyWebhook(hook, await req(request), secret)).toBe(true);
+      if ('prefix' in hook && hook.prefix) {
+        const noPrefix = new Headers(request.headers);
+        noPrefix.set(hook.header, (noPrefix.get(hook.header) ?? '').slice(hook.prefix.length));
+        expect(verifyWebhook(hook, { ...(await req(request)), headers: noPrefix }, secret)).toBe(false);
+      }
+    }
+
+    // Body-JWT extracts deliveryId and eventIds from JWT payload
+    const wixWithId: Webhook = { kind: 'jwt', algorithm: 'rs256', deliveryId: { body: ['id'] } };
+    const wixBatched: Webhook = { kind: 'jwt', algorithm: 'rs256', deliveryId: { body: ['eid'], each: 'events' } };
+    const wixDel = fakeDelivery(wixWithId, { url: 'https://app.test/wh', body: {} });
+    expect(deliveryId(wixWithId, await req(wixDel.request))).toBe('kit-delivery');
+    const wixBatchDel = fakeDelivery(wixBatched, { url: 'https://app.test/wh', body: {} });
+    expect(eventIds(wixBatched, await req(wixBatchDel.request))).toEqual(['kit-delivery-1', 'kit-delivery-2']);
+
+    // Security rejections on HS256 JWT: alg:none, wrong alg, b64:false, crit, wrong iss, expired exp, future nbf, stale iat, wrong bodyHash
+    const hsSecret = 'hs-webhook-secret';
+    const rawBody = Buffer.from('{"a":1}');
+    const bodySha = createHash('sha256').update(rawBody).digest('hex');
+    const now = Math.floor(Date.now() / 1000);
+    const makeHs = (header: Record<string, unknown>, payload: Record<string, unknown>, sigOverride?: string) => {
+      const input = `${b64u(header)}.${b64u(payload)}`;
+      const sig = sigOverride ?? createHmac('sha256', hsSecret).update(input).digest('base64url');
+      return { method: 'POST', url: 'https://app.test/wh', headers: new Headers({ 'x-webhook-signature': `${input}.${sig}` }), rawBody };
+    };
+    expect(verifyWebhook(netlify.webhook, makeHs({ alg: 'HS256' }, { iss: 'netlify', sha256: bodySha, iat: now, exp: now + 60 }), hsSecret)).toBe(true);
+    expect(verifyWebhook(netlify.webhook, makeHs({ alg: 'none' }, { iss: 'netlify', sha256: bodySha, iat: now }), '')).toBe(false);
+    expect(verifyWebhook(netlify.webhook, makeHs({ alg: 'RS256' }, { iss: 'netlify', sha256: bodySha, iat: now }), hsSecret)).toBe(false);
+    expect(verifyWebhook(netlify.webhook, makeHs({ alg: 'HS256', b64: false }, { iss: 'netlify', sha256: bodySha, iat: now }), hsSecret)).toBe(false);
+    expect(verifyWebhook(netlify.webhook, makeHs({ alg: 'HS256', crit: ['exp'] }, { iss: 'netlify', sha256: bodySha, iat: now }), hsSecret)).toBe(false);
+    expect(verifyWebhook(netlify.webhook, makeHs({ alg: 'HS256' }, { iss: 'evil', sha256: bodySha, iat: now }), hsSecret)).toBe(false);
+    expect(verifyWebhook(netlify.webhook, makeHs({ alg: 'HS256' }, { iss: 'netlify', sha256: bodySha, exp: now - 120 }), hsSecret)).toBe(false);
+    expect(verifyWebhook(netlify.webhook, makeHs({ alg: 'HS256' }, { iss: 'netlify', sha256: bodySha, nbf: now + 120 }), hsSecret)).toBe(false);
+    expect(verifyWebhook(netlify.webhook, makeHs({ alg: 'HS256' }, { iss: 'netlify', sha256: bodySha, iat: now - 600 }), hsSecret)).toBe(false);
+    expect(verifyWebhook(netlify.webhook, makeHs({ alg: 'HS256' }, { iss: 'netlify', sha256: '0'.repeat(64), iat: now }), hsSecret)).toBe(false);
+
+    // Algorithm confusion (RS256 webhook must reject HS256 signed with the RSA public PEM!)
+    const rsa = generateKeyPairSync('rsa', { modulusLength: 2048 });
+    const rsaPem = rsa.publicKey.export({ type: 'spki', format: 'pem' }).toString();
+    const confusedInput = `${b64u({ alg: 'HS256' })}.${b64u({ iat: now })}`;
+    const confusedSig = createHmac('sha256', rsaPem).update(confusedInput).digest('base64url');
+    expect(verifyWebhook(wix.webhook, { method: 'POST', url: 'https://app.test/wh', headers: new Headers(), rawBody: Buffer.from(`${confusedInput}.${confusedSig}`) }, rsaPem)).toBe(false);
+
+    // JWKS rejects enc-only keys and mismatched JWK alg; Saleor uses RFC 7797 detached:'raw' (b64:false, crit:['b64'], raw body bytes)
+    const encJwks = JSON.stringify({ keys: [{ ...rsa.publicKey.export({ format: 'jwk' }), kid: 'k1', use: 'enc' }] });
+    const algJwks = JSON.stringify({ keys: [{ ...rsa.publicKey.export({ format: 'jwk' }), kid: 'k1', alg: 'RS512' }] });
+    const goodJwks = JSON.stringify({ keys: [{ ...rsa.publicKey.export({ format: 'jwk' }), kid: 'k1', use: 'sig', alg: 'RS256' }] });
+    const rawDetHeader = b64u({ alg: 'RS256', kid: 'k1', b64: false, crit: ['b64'] });
+    const rawDetSig = sign('sha256', Buffer.concat([Buffer.from(`${rawDetHeader}.`), rawBody]), rsa.privateKey).toString('base64url');
+    const rawDetDelivery = { method: 'POST', url: 'https://app.test/wh', headers: new Headers({ 'saleor-signature': `${rawDetHeader}..${rawDetSig}` }), rawBody };
+    expect(verifyWebhook(saleor.webhook, rawDetDelivery, goodJwks)).toBe(true);
+    expect(verifyWebhook(saleor.webhook, rawDetDelivery, encJwks)).toBe(false);
+    expect(verifyWebhook(saleor.webhook, rawDetDelivery, algJwks)).toBe(false);
+    // RFC 7515 base64url detached JWS must not verify against detached:'raw', and missing crit:['b64'] or extra crit must fail
+    const b64DetHeader = b64u({ alg: 'RS256', kid: 'k1' });
+    const b64DetSig = sign('sha256', Buffer.from(`${b64DetHeader}.${rawBody.toString('base64url')}`), rsa.privateKey).toString('base64url');
+    const b64DetDelivery = { method: 'POST', url: 'https://app.test/wh', headers: new Headers({ 'saleor-signature': `${b64DetHeader}..${b64DetSig}` }), rawBody };
+    expect(verifyWebhook(saleor.webhook, b64DetDelivery, goodJwks)).toBe(false);
+    expect(verifyWebhook({ kind: 'jwt', header: 'saleor-signature', algorithm: 'rs256', detached: true, keyId: true }, b64DetDelivery, goodJwks)).toBe(true);
+    expect(verifyWebhook({ kind: 'jwt', header: 'saleor-signature', algorithm: 'rs256', detached: true, keyId: true }, rawDetDelivery, goodJwks)).toBe(false);
+    const badCritHeader = b64u({ alg: 'RS256', kid: 'k1', b64: false, crit: ['b64', 'exp'] });
+    const badCritSig = sign('sha256', Buffer.concat([Buffer.from(`${badCritHeader}.`), rawBody]), rsa.privateKey).toString('base64url');
+    expect(verifyWebhook(saleor.webhook, { method: 'POST', url: 'https://app.test/wh', headers: new Headers({ 'saleor-signature': `${badCritHeader}..${badCritSig}` }), rawBody }, goodJwks)).toBe(false);
+
+    // Invalid webhook configs rejected defensively (including unbound header JWT with no detached or bodyHash)
+    expect(verifyWebhook({ kind: 'jwt', algorithm: 'rs256', detached: true } as unknown as Webhook, rawDetDelivery, rsaPem)).toBe(false);
+    expect(verifyWebhook({ kind: 'jwt', header: 'x-webhook-signature', algorithm: 'hs256' } as unknown as Webhook, makeHs({ alg: 'HS256' }, { iat: now }), hsSecret)).toBe(false);
+    expect(verifyWebhook({ kind: 'jwt', header: 'x-sig', algorithm: 'hs256', keyId: true, detached: true }, rawDetDelivery, hsSecret)).toBe(false);
+    expect(verifyWebhook({ ...netlify.webhook, toleranceSeconds: -1 }, makeHs({ alg: 'HS256' }, { iss: 'netlify', sha256: bodySha, iat: now }), hsSecret)).toBe(false);
+  });
 });

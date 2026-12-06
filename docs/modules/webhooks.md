@@ -23,6 +23,7 @@
 | `hmac` | HMAC-SHA256 (or `hash: 'sha1'`) over `signed` template (`{body}`, optional `{timestamp}`) | Raw string, or `'base64'` / `'hex'` decoded | Stripe, Slack, Breakcold, Zendesk, Close, Paddle, Orb, Toggl |
 | `ed25519` | Hex Ed25519 signature (128 hex chars) | 64-char hex public key | Discord |
 | `publicKey` | Base64 RSA PKCS #1 v1.5 (`rsa-sha256` / `rsa-sha512`, ≥ 2048-bit) | SPKI PEM (`-----BEGIN PUBLIC KEY-----`), or JWKS JSON when `keyId` is set | Lexware Office, Freshchat, ShipStation |
+| `jwt` | Pinned JWT / detached JWS (`hs256`, `rs256`, `es256`) with optional `prefix`, `detached: true \| 'raw'` (RFC 7515 base64url or RFC 7797 `b64: false` raw body), `issuer`, `bodyHash: { claim }`, `toleranceSeconds`, `keyId: true`, or body-as-JWT (omit `header`) | Shared secret (`hs256`), SPKI PEM, or JWKS JSON (`keyId: true`) | Netlify, Saleor, Wix |
 | `standard` | [Standard Webhooks](https://www.standardwebhooks.com/) (`webhook-*` or `svix-*` headers) | Base64 key (with or without `whsec_`) | GitLab, Resend, AgentMail, Fellow |
 | `token` | Constant-time SHA-256 comparison of one header | Shared token string | Google Calendar push |
 | `basic` | HTTP Basic `authorization` header (`Basic <base64>`) | `user:password` | Mailjet, Pipedrive, Postmark |
@@ -31,8 +32,8 @@
 
 - **Timestamps:** Checked within 5 minutes by default (`toleranceSeconds` overrides). Units: epoch seconds (default), `epochMs`, `iso8601`, or `httpDate`. Can also be verified from a signed JSON body path (`timestamp: { path }`). Set `unchecked: true` only when a provider signs a timestamp without enforcing a window (dedupe on `deliveryId` instead).
 - **Multi-piece headers:** `part` + `between` (default `,`, or space / `;`) parses headers like Stripe's `t=...,v1=...` and matches any signature piece (supporting secret rotation).
-- **No network fetching:** For `publicKey` with `keyId`, fetch and cache the provider's JWKS yourself and pass the JSON string as `secret`.
-- **Replay & dedupe:** Always call `deliveryId`/`eventIds` **after** `verifyWebhook` passes so forged requests cannot suppress real deliveries. For `hmac`, `ed25519`, and `publicKey`, always derive `deliveryId` from the **signed body** (never a separate header, which a replay could rename); only `standard` signs its own ID header (`webhook-id` / `svix-id`).
+- **No network fetching:** For `publicKey` or `jwt` with `keyId`, fetch and cache the provider's JWKS yourself and pass the JSON string as `secret`.
+- **Replay & dedupe:** Always call `deliveryId`/`eventIds` **after** `verifyWebhook` passes so forged requests cannot suppress real deliveries. For `hmac`, `ed25519`, `publicKey`, and `jwt`, always derive `deliveryId` from the **signed body** (or decoded JWT payload for body-JWT schemes; never a separate header, which a replay could rename); only `standard` signs its own ID header (`webhook-id` / `svix-id`).
 
 ## Declaring a webhook
 
@@ -80,6 +81,12 @@ const headed: Webhook = { kind: 'hmac', header: 'x-front-signature', signed: '{t
 // `hmac` with timestamp inside signed JSON body (Toggl Track)
 const bodyTime: Webhook = { kind: 'hmac', header: 'x-webhook-signature-256', prefix: 'sha256=',
   timestamp: { path: 'timestamp', unit: 'iso8601', toleranceSeconds: 60 } };
+// `jwt` HS256 with issuer and body SHA-256 claim (Netlify)
+const jwtHs: Webhook = { kind: 'jwt', header: 'x-webhook-signature', algorithm: 'hs256', issuer: 'netlify', bodyHash: { claim: 'sha256' } };
+// `jwt` RS256 RFC 7797 unencoded detached JWS with JWKS `kid` lookup (Saleor)
+const jwtDetached: Webhook = { kind: 'jwt', header: 'saleor-signature', algorithm: 'rs256', detached: 'raw', keyId: true };
+// `jwt` RS256 where the raw body itself is the JWT (Wix)
+const jwtBody: Webhook = { kind: 'jwt', algorithm: 'rs256' };
 ```
 
 ## Receiving a delivery

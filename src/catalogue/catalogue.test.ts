@@ -9,7 +9,7 @@ import { callBase, credentialOf, filledBase } from '../http.js';
 import { refreshGrant, revokeGrant } from '../oauth.js';
 import { retryPolicy } from '../http-response.js';
 import { BAD_KEY, catalogueEntries, catalogueRecordings, GOOD_KEY, recordedSignIn, replayProblem, signIn } from '../kit.test-support.js';
-import { appKeyPlaced, appPlaced, argumentShape, bytesPlaced, linkCursorPlaced, linkPlaced, callbackDerived, multipartPlaced, callbackNames, callbackRefused, clashing, declaredUrls, ENGINE_PARAMS, EXCHANGE_PARAMS, exchangeName, headPlaced, hostPart, hostSplit, isLiteral, isRead, jsonPlaced, firstPagePlaced, optionalIn, optionalRecords, keepsPath, namedHosts, oauthUrls, pagedParam, pagedRecords, pagingPlaced, placed, placeholders, shapeAt, sinceRefused } from '../rules.js';
+import { appKeyPlaced, appPlaced, argumentShape, bytesPlaced, linkCursorPlaced, linkPlaced, callbackDerived, multipartPlaced, callbackNames, callbackRefused, clashing, declaredUrls, ENGINE_PARAMS, EXCHANGE_PARAMS, exchangeName, headPlaced, hostPart, hostSplit, isLiteral, isRead, jsonPlaced, firstPagePlaced, OAUTH_FORBIDDEN_HEADERS, optionalIn, optionalRecords, keepsPath, namedHosts, oauthUrls, pagedParam, pagedRecords, pagingPlaced, placed, placeholders, shapeAt, sinceRefused } from '../rules.js';
 import { fakeDelivery, fakeFetch, fakeProvider, kitValues } from '../testing.js';
 import { tierOf } from '../tier.js';
 import { challengeAnswer, verifyWebhook } from '../webhooks.js';
@@ -77,7 +77,7 @@ const CATEGORIES: Record<Category, true> = { tasks: true, docs: true, chat: true
 const operationParts = { docs: https.optional(), kind: z.enum(['read', 'write', 'delete']).optional(),
   params: z.record(z.string(), z.strictObject({ in: z.enum(['path', 'query', 'body', 'form', 'variables', 'header']), type: shape,
     required: z.literal(true).optional(), nullable: z.literal(true).optional(), enum: z.array(z.string()).min(2, ONE_VALUE_ENUM).optional(),
-    description: z.string().optional(), segments: z.literal(true).optional(), firstPage: z.literal(true).optional() }))
+    description: z.string().optional(), segments: z.literal(true).optional(), firstPage: z.literal(true).optional(), whole: z.literal(true).optional() }))
     .refine(params => Object.entries(params).every(([name, param]) => param.in !== 'header' || headerName.safeParse(name).success), headerMessage)
     .optional(),
   result: shape.optional(), records: z.string().optional(), paging: z.string().optional(), notFound: z.literal('null').optional(), noContent: z.literal('null').optional(),
@@ -140,7 +140,7 @@ const FIRST_PAGE_PAGED = 'a `firstPage` parameter only on a paged operation: an 
 const FIRST_PAGE_PLACE = 'a `firstPage` parameter in `query` or `body` only, never named in its path\'s own query: a later page leaves it out of those';
 const FIRST_PAGE_SEND = 'no `firstPage` parameter on a `linkHeader` or `nextUrl` walk: the next link carries the query itself';
 const ONE_OF_EACH = 'at most one sign-in of each kind in `auth`: an app picks one by its kind';
-const DELIVERY_SIGNED = 'no header `deliveryId` on a signed webhook (`hmac`, `ed25519`, `publicKey`): its signature does not cover a header, so a replay renames it; read the id from the body';
+const DELIVERY_SIGNED = 'no header `deliveryId` on a signed webhook (`hmac`, `ed25519`, `publicKey`, `jwt`): its signature does not cover a header, so a replay renames it; read the id from the body';
 const KEY_ID_APART = "a `webhook.keyId` header apart from the webhook's signature and timestamp headers: it names the key, never the signature or a time";
 const TIMEOUT_MAX = '`http.timeoutMs` is at most 2,147,483,647: the longest wait a timer holds';
 const RETRY_UNLESS = '`retry.unless` lists one or more conditions, each stating a part: an empty one would hold for every answer and stop every retry';
@@ -181,7 +181,10 @@ const entrySchema = z.strictObject({
       authorizeParams: z.record(z.string(), z.string()).refine(params => !ENGINE_PARAMS.some(name => name in params), OWN_PARAM).optional(), tokenTypes: z.array(z.string()).optional(),
       failed: when.optional(), reusesGrant: z.literal(true).optional(), help,
       exchangeParams: z.record(z.string(), z.string().refine(value => !value.includes('{'), EXCHANGE_FIXED))
-        .refine(params => Object.keys(params).every(name => exchangeName(name)), EXCHANGE_OWN).optional(), send: z.custom(item => typeof item !== 'object' || item === null || !('query' in item), OAUTH_SEND).pipe(send).optional(),
+        .refine(params => Object.keys(params).every(name => exchangeName(name)), EXCHANGE_OWN).optional(),
+      headers: z.record(headerName, template.regex(/^\P{Cc}*$/u, 'an `oauth2.headers` value holds no control character'), { error: issue => (issue.code === 'invalid_key' ? headerMessage : undefined) })
+        .refine(map => Object.keys(map).every(name => !OAUTH_FORBIDDEN_HEADERS.includes(name)), 'an `oauth2.headers` key never names an auth, cookie, host, content-type or framing header').optional(),
+      send: z.custom(item => typeof item !== 'object' || item === null || !('query' in item), OAUTH_SEND).pipe(send).optional(),
       repeat: z.array(z.enum(['scope', 'redirect_uri'], REPEAT_NAME)).refine(names => new Set(names).size === names.length, REPEAT_NAME).optional() })
       .refine(item => !(item.clientAuth === 'none' && item.pkce === false), PUBLIC_PKCE),
     z.strictObject({ kind: z.literal('token'), send: send.optional(), ...own, request: z.strictObject({ url: https,
@@ -192,7 +195,7 @@ const entrySchema = z.strictObject({
     .refine(auth => { const at = (kind: string) => auth.findIndex(item => item.kind === kind); return at('key') < at('token') || at('token') < 0; }, KEY_THEN_TOKEN)
     .refine(auth => auth[0]?.kind === 'oauth2' || !auth.some(item => item.kind === 'oauth2'), OAUTH_FIRST)
     .refine(([first]) => !Object.keys(own).some(name => first !== undefined && name in first), OWN_FIRST),
-  scopes: z.strictObject({ default: z.array(z.string()), requireGranted: z.literal(true).optional() }).optional(),
+  scopes: z.strictObject({ default: z.array(z.string()), sets: z.record(z.string().min(1), z.array(z.string().min(1)).min(1)).optional(), requireGranted: z.literal(true).optional() }).optional(),
   identify,
   save: z.record(z.string(), value).optional(),
   revoke: z.union([z.strictObject({ url: https, token: z.array(z.enum(['refresh', 'access'])), goneErrors: z.array(z.string()).optional() }),
@@ -230,6 +233,16 @@ const entrySchema = z.strictObject({
       signed: template.optional(), timestamp: z.union([timestamp, bodyTimestamp], { error: BODY_TIME }).optional(), keyId: headerName.optional(),
       ...webhookParts }, { error: issue => (issue.code === 'unrecognized_keys' && issue.keys.every(name => ['prefix', 'encoding', 'hash', 'secret', 'part', 'between'].includes(name))
       ? 'a `publicKey` webhook takes no `prefix`, `encoding`, `hash`, `secret`, `part` or `between`: leave them out' : undefined) }),
+    // Signed as a JWT or detached JWS: algorithm is pinned by the entry, never taken from the delivery.
+    z.strictObject({ kind: z.literal('jwt'), header: headerName.optional(), prefix: z.string().optional(),
+      algorithm: z.enum(['hs256', 'rs256', 'es256']), detached: z.union([z.literal(true), z.literal('raw')]).optional(),
+      issuer: z.string().min(1).optional(), bodyHash: z.strictObject({ claim: bodyPath }).optional(),
+      toleranceSeconds, keyId: z.literal(true).optional(), ...webhookParts })
+      .refine(item => !(item.detached !== undefined && item.header === undefined), 'a detached JWS webhook needs a `header`')
+      .refine(item => !(item.header === undefined && (item.prefix !== undefined || item.bodyHash !== undefined)), 'a body-JWT webhook takes no `prefix` or `bodyHash`')
+      .refine(item => item.header === undefined || item.detached !== undefined || item.bodyHash !== undefined, 'a header JWT webhook must bind the request body with `detached` or `bodyHash`')
+      .refine(item => !(item.detached !== undefined && (item.issuer !== undefined || item.bodyHash !== undefined || item.toleranceSeconds !== undefined)), 'a detached JWS carries no JWT claims')
+      .refine(item => !(item.keyId === true && item.algorithm === 'hs256'), 'a `keyId` JWKS lookup applies to rs256 or es256 only'),
     // The header is compared whole: nothing is signed, so nothing to fill, prefix or time.
     z.strictObject({ kind: z.literal('token'), header: headerName, ...webhookParts }, { error: issue => (issue.code === 'unrecognized_keys'
       ? 'a `token` webhook takes only its `header` (and `deliveryId` and `challenge`): leave the rest out' : undefined) }),
@@ -500,8 +513,10 @@ const hmac = (entry: Entry) => (entry.webhook?.kind === 'hmac' ? entry.webhook :
 const signing = (entry: Entry) => (entry.webhook?.kind === 'hmac' || entry.webhook?.kind === 'ed25519' || entry.webhook?.kind === 'publicKey' ? entry.webhook : undefined);
 /** The names an entry's `http.headers` values read. */
 const headerReads = (entry: Entry) => Object.values(entry.http.headers ?? {}).flatMap(placeholders);
+/** The names an OAuth 2 sign-in's `headers` values read. */
+const oauthHeaderReads = (entry: Entry) => (entry.auth[0].kind === 'oauth2' ? Object.values(entry.auth[0].headers ?? {}).flatMap(placeholders) : []);
 /** The plain fields an entry reads: in its base or its headers, or as `connection.*` in identify and `save`. */
-const plainReads = (entry: Entry) => [...placeholders(entry.http.baseUrl), ...headerReads(entry), ...reads(entry, 'connection.')
+const plainReads = (entry: Entry) => [...placeholders(entry.http.baseUrl), ...headerReads(entry), ...oauthHeaderReads(entry), ...reads(entry, 'connection.')
   .map(name => name.slice('connection.'.length))].filter(name => plainFields(entry).includes(name));
 const secretField = (entry: Entry) => (entry.fields ?? []).find(field => field.secret === true)?.name;
 /** An OAuth 2 sign-in's URLs, as the engine reads them. */
@@ -623,10 +638,12 @@ const runnable = {
   '`http.bases` written out in full, with no placeholder (none is ever filled)': (entry: Entry) =>
     Object.values(entry.http.bases ?? {}).every(base => placeholders(base).length === 0),
   // A header is filled from what the connection keeps in plain view; a secret travels only through `send`.
-  [HEADER_NAMES]: (entry: Entry) => headerReads(entry).every(name => ['clientId', 'appKey'].includes(name) || plainFields(entry).includes(name) || Object.hasOwn(entry.save ?? {}, name)),
-  // The whole entry but its two places, as written: the table reads no getter.
+  [HEADER_NAMES]: (entry: Entry) => headerReads(entry).every(name => ['clientId', 'appKey'].includes(name) || plainFields(entry).includes(name) || Object.hasOwn(entry.save ?? {}, name))
+    && oauthHeaderReads(entry).every(name => ['clientId', 'appKey'].includes(name) || plainFields(entry).includes(name)),
+  // The whole entry but its allowed places, as written: the table reads no getter.
   [APP_KEY]: (entry: Entry) => appKeyPlaced(entry) && !JSON.stringify({ ...entry, http: { ...entry.http, headers: {} },
-    auth: entry.auth.map(auth => (auth.kind === 'token' ? { ...auth, request: { ...auth.request, body: {} } } : auth)) }).includes('{appKey}'),
+    auth: entry.auth.map(auth => (auth.kind === 'token' ? { ...auth, request: { ...auth.request, body: {} } }
+      : auth.kind === 'oauth2' ? { ...auth, headers: {} } : auth)) }).includes('{appKey}'),
   [CLIENT_ID]: (entry: Entry) => {
     if (entry.auth[0].kind !== 'oauth2') return true;
     const authorize = oauthUrls(entry)?.authorize;
@@ -836,7 +853,7 @@ const runnable = {
   // `standard` signs its id header, and `basic` and `token` sign nothing, so there a header is no weaker than the body.
   [DELIVERY_SIGNED]: (entry: Entry) => {
     const webhook = entry.webhook;
-    return webhook === undefined || !['hmac', 'ed25519', 'publicKey'].includes(webhook.kind) || webhook.deliveryId === undefined || 'body' in webhook.deliveryId;
+    return webhook === undefined || !['hmac', 'ed25519', 'publicKey', 'jwt'].includes(webhook.kind) || webhook.deliveryId === undefined || 'body' in webhook.deliveryId;
   },
   // The key id only chooses among the provider's keys: read from the signature's or the timestamp's header, it would be one.
   [KEY_ID_APART]: (entry: Entry) => {

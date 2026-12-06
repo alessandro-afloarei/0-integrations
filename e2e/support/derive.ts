@@ -51,9 +51,10 @@ export async function openApp(world: World, entries: readonly Entry[], options: 
   // Each OAuth 2 entry's client, registered on the kit's host where the host is typed whole: a person never gives that one.
   const oauth = Object.fromEntries(entries.filter(entry => entry.auth[0].kind === 'oauth2')
     .map(entry => [entry.id, { client: OAUTH_CLIENT, values: values ?? (entry.http.host === '*' ? kitValues(entry) : {}) }]));
-  // Each entry whose templates name the app's own key (a header, a token request's body) is given the kit's.
+  // Each entry whose templates name the app's own key (a header, a token request's body, an OAuth 2 header) is given the kit's.
   const appKeys = Object.fromEntries(entries.filter(entry => [...Object.values(entry.http.headers ?? {}),
-    ...entry.auth.flatMap(auth => (auth.kind === 'token' ? Object.values(auth.request.body) : []))].some(template => template.includes('{appKey}'))).map(entry => [entry.id, appKey]));
+    ...entry.auth.flatMap(auth => (auth.kind === 'token' ? Object.values(auth.request.body)
+      : auth.kind === 'oauth2' ? Object.values(auth.headers ?? {}) : []))].some(template => template.includes('{appKey}'))).map(entry => [entry.id, appKey]));
   const { store, keys: own, end: endOwn } = storage();
   // With `keysOnRedis` and a run's Redis (e2e/support/redis.ts), the keys are there instead, on a connection of the app's own.
   const redis = keysOnRedis && REDIS_URL !== '' ? openRedis(REDIS_URL) : undefined;

@@ -3,7 +3,7 @@ import { isDeepStrictEqual } from 'node:util';
 import { lookupNames } from './account.js';
 import type { Entry, Operation, Shape, Value, Values, Webhook } from './catalogue.js';
 import { lockFrom, type Keys, type WithLock } from './credentials.js';
-import { callBase, credentialOf, crlf, filledBase, filledHeaders } from './http.js';
+import { callBase, credentialOf, crlf, filledBase, filledHeaders, oauthHeaders } from './http.js';
 import { formBasic, requestToken, revokeGrant, type OAuthClient } from './oauth.js';
 import { callbackNames, echoable, fill, isLiteral, isRecord, namedHosts, oauthUrls, optionalRecords, parseJson, placeholders, readPath, textOf } from './rules.js';
 import { canonicalize, canonicalRequest, sha256, signatureOf, type Signing } from './sigv4.js';
@@ -354,6 +354,7 @@ export function fakeProvider<const E extends Entry>(entry: E, data: { key: strin
         : param.in === 'header' ? readPath(call.headers, name.toLowerCase())
         : param.in === 'variables' ? readPath(readPath(call.body, 'variables'), name)
         : param.in === 'body' && param.type === 'bytes' ? rawFile(call)
+        : param.in === 'body' && param.whole ? call.body
         : (param.in === 'form') === forms.has(call) ? readPath(call.body, name) : undefined;
       const part = op.multipart === true && param.in === 'form' && typeof found === 'string';
       const value = part && typeof param.type === 'object' ? parseJson(found) : part ? crlf(found) : found;
@@ -433,11 +434,13 @@ export function fakeProvider<const E extends Entry>(entry: E, data: { key: strin
       }
       return new Response(null, { status: 302, headers: { location: back.href } });
     }, true));
+    const expectedOAuthHeaders = [...oauthHeaders(entry, values, clientId, KIT_APP_KEY)];
     for (const url of new Set([urls.token, urls.refresh, urls.revoke ?? urls.token])) {
       routes.push(route('POST', target(new URL(filledBase(entry, values, url))), '', async (_call, sent) => {
         const type = sent.headers.get('content-type')?.split(';')[0];
         const revokeOnly = url === urls.revoke && url !== urls.token && url !== urls.refresh;
         if (!revokeOnly && type !== (auth.json ? 'application/json' : 'application/x-www-form-urlencoded')) return Response.json({ error: 'invalid_request' }, { status: 400 });
+        if (expectedOAuthHeaders.some(([name, value]) => sent.headers.get(name) !== value)) return Response.json({ error: 'invalid_request' }, { status: 400 });
         const body = new URLSearchParams(auth.json ? parseJson(await sent.text()) as Record<string, string> : await sent.text());
         const sameClient = sent.headers.get('authorization') === client.headers.get('authorization') && [...client.body].every(([name, value]) => body.get(name) === value)
           && body.has('client_secret') === client.body.has('client_secret');
@@ -524,6 +527,8 @@ const kitPair = () => createPrivateKey({ key: Buffer.concat([Buffer.from('302e02
   createHash('sha256').update('kit').digest()]), format: 'der', type: 'pkcs8' });
 let rsaPair: KeyPairKeyObjectResult | undefined;
 const kitRsa = () => (rsaPair ??= generateKeyPairSync('rsa', { modulusLength: 2048 }));
+let ecPair: KeyPairKeyObjectResult | undefined;
+const kitEc = () => (ecPair ??= generateKeyPairSync('ec', { namedCurve: 'prime256v1' }));
 
 export function fakeDelivery(webhook: Webhook, input: { url: string; body?: unknown; at?: number; challenge?: true }): { secret: string; request: Request } {
   const { at = Date.now() } = input;
@@ -549,14 +554,19 @@ export function fakeDelivery(webhook: Webhook, input: { url: string; body?: unkn
   const events = [1, 2].map(n => marked({}, `kit-delivery-${String(n)}`));
   if (each === undefined) marked(body, 'kit-delivery');
   else if (asked === undefined) { if (each === true) body = events; else write(body, each, events); }
-  const stamp = webhook.kind === 'token' || webhook.kind === 'basic' || webhook.kind === 'standard' ? undefined : webhook.timestamp;
+  const stamp = webhook.kind === 'token' || webhook.kind === 'basic' || webhook.kind === 'standard' || webhook.kind === 'jwt' ? undefined : webhook.timestamp;
   if (stamp !== undefined && 'path' in stamp) write(body, stamp.path, stamp.unit === 'iso8601' ? new Date(at).toISOString() : stamp.unit === 'epochMs' ? at : Math.floor(at / 1000));
   const method = typeof asked?.echo === 'object' && 'query' in asked.echo ? 'GET' : 'POST';
-  const raw = method === 'GET' ? '' : JSON.stringify(body);
+  let raw = method === 'GET' ? '' : JSON.stringify(body);
+  const jwksOf = (pair: KeyPairKeyObjectResult) => JSON.stringify({
+    keys: [{ ...createPublicKey(kitPair()).export({ format: 'jwk' }), kid: 'kit-decoy' }, { ...pair.publicKey.export({ format: 'jwk' }), kid: 'kit-key' }],
+  });
   const secret = webhook.kind === 'basic' ? 'kit-user:kit-password' : webhook.kind === 'standard' ? `whsec_${KIT_SECRET.toString('base64')}`
     : webhook.kind === 'ed25519' ? Buffer.from(createPublicKey(kitPair()).export({ format: 'jwk' }).x ?? '', 'base64url').toString('hex')
-    : webhook.kind === 'publicKey' ? (webhook.keyId === undefined ? kitRsa().publicKey.export({ type: 'spki', format: 'pem' }).toString()
-      : JSON.stringify({ keys: [{ ...createPublicKey(kitPair()).export({ format: 'jwk' }), kid: 'kit-decoy' }, { ...kitRsa().publicKey.export({ format: 'jwk' }), kid: 'kit-key' }] }))
+    : webhook.kind === 'publicKey' ? (webhook.keyId === undefined ? kitRsa().publicKey.export({ type: 'spki', format: 'pem' }).toString() : jwksOf(kitRsa()))
+    : webhook.kind === 'jwt' ? (webhook.algorithm === 'hs256' ? KIT_SECRET.toString('utf8')
+      : webhook.algorithm === 'rs256' ? (webhook.keyId ? jwksOf(kitRsa()) : kitRsa().publicKey.export({ type: 'spki', format: 'pem' }).toString())
+      : (webhook.keyId ? jwksOf(kitEc()) : kitEc().publicKey.export({ type: 'spki', format: 'pem' }).toString()))
     : KIT_SECRET.toString(webhook.kind === 'hmac' ? webhook.secret ?? 'utf8' : 'utf8');
   const delivery = () => ({ secret, request: new Request(url, { method, headers, ...(method === 'GET' ? {} : { body: raw }) }) });
   if (asked?.unsigned) return delivery();
@@ -568,6 +578,29 @@ export function fakeDelivery(webhook: Webhook, input: { url: string; body?: unkn
     headers.set(`${set}-id`, 'kit-delivery');
     headers.set(`${set}-timestamp`, seconds);
     headers.set(`${set}-signature`, `v1,${createHmac('sha256', KIT_SECRET).update(`kit-delivery.${seconds}.${raw}`).digest('base64')}`);
+  } else if (webhook.kind === 'jwt') {
+    const detached = webhook.detached === true || webhook.detached === 'raw';
+    const encodedHeader = Buffer.from(JSON.stringify({
+      alg: webhook.algorithm.toUpperCase(), typ: 'JWT',
+      ...webhook.keyId && { kid: 'kit-key' },
+      ...webhook.detached === 'raw' && { b64: false, crit: ['b64'] },
+    })).toString('base64url');
+    const iat = Math.floor(at / 1000);
+    const encodedPayload = detached ? ''
+      : Buffer.from(JSON.stringify({
+        ...(webhook.header === undefined && isRecord(body) ? body : {}),
+        iat, exp: iat + 300,
+        ...(webhook.issuer === undefined ? {} : { iss: webhook.issuer }),
+        ...(webhook.bodyHash === undefined ? {} : put({}, webhook.bodyHash.claim, createHash('sha256').update(raw).digest('hex'))),
+      })).toString('base64url');
+    const signingInput = webhook.detached === 'raw' ? Buffer.concat([Buffer.from(`${encodedHeader}.`), Buffer.from(raw, 'utf8')])
+      : Buffer.from(webhook.detached === true ? `${encodedHeader}.${Buffer.from(raw, 'utf8').toString('base64url')}` : `${encodedHeader}.${encodedPayload}`);
+    const encodedSig = webhook.algorithm === 'hs256' ? createHmac('sha256', KIT_SECRET).update(signingInput).digest('base64url')
+      : webhook.algorithm === 'rs256' ? sign('sha256', signingInput, kitRsa().privateKey).toString('base64url')
+      : sign('sha256', signingInput, { key: kitEc().privateKey, dsaEncoding: 'ieee-p1363' }).toString('base64url');
+    const jws = `${encodedHeader}.${encodedPayload}.${encodedSig}`;
+    if (webhook.header === undefined) { raw = jws; headers.set('content-type', 'text/plain'); }
+    else headers.set(webhook.header, `${webhook.prefix ?? ''}${jws}`);
   } else {
     const timestamp = stamp === undefined ? '' : stamp.unit === 'epochMs' ? String(at) : stamp.unit === 'iso8601' ? new Date(at).toISOString()
       : stamp.unit === 'httpDate' ? new Date(at).toUTCString() : seconds;

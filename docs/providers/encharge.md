@@ -57,3 +57,13 @@ Paged (`offset`), read with `for await`.
 Give every argument of at least one set: `people[0][email]`; or `people[0][userId]`; or `people[0][id]`.
 
 Returns an object with `users` (a list, each an object with `id` (a string), `email?` (a string), `userId?` (a string), `name?` (a string), `firstName?` (a string), `lastName?` (a string)).
+
+### `api.people.create(…)`
+
+`POST /people` · [docs](<https://app-encharge-resources.s3.amazonaws.com/redoc.html#tag/People/operation/CreateUpdatePeople>)
+
+| Parameter | In | Type | Required | Description |
+|---|---|---|---|---|
+| `people` | whole body | a list, each any JSON value | yes | People objects to create or update (email, userId, id, name, firstName, lastName, trackingConsent, and custom fields). |
+
+Returns an object with `users` (a list, each any JSON value).

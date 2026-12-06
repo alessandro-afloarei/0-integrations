@@ -18,6 +18,7 @@ The person consents at `https://app.hubspot.com/oauth/authorize`; the code is ex
 
 - Redirect URI to register: the handler's `baseUrl` followed by `/callback/hubspot`.
 - Scopes asked: `oauth`, `crm.objects.companies.read`, `crm.objects.contacts.read`, `crm.objects.deals.read`, `crm.objects.owners.read`.
+- Optional scope sets (`withScopes`): `tickets` (`crm.objects.tickets.read`).
 - Refresh: a grant with a refresh token is refreshed at `https://api.hubapi.com/oauth/2026-03/token`.
 - Revoke: RFC 7009 at `https://api.hubapi.com/oauth/2026-03/token/revoke`, sending the refresh token.
 

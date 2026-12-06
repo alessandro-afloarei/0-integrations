@@ -17,6 +17,7 @@ export type Auth =
   | { kind: 'oauth2'; authorizeUrl: string; tokenUrl: string; refreshUrl?: string; json?: true; pkce?: false;
     clientAuth?: 'basic' | 'basicRaw' | 'none'; scopeSeparator?: ','; authorizeParams?: Readonly<Record<string, string>>;
     tokenTypes?: readonly string[]; failed?: When; reusesGrant?: true; help?: string; exchangeParams?: Readonly<Record<string, string>>;
+    headers?: Readonly<Record<string, Template>>;
     send?: Exclude<Send, { query: unknown } | { sigv4: unknown }> & { query?: never; sigv4?: never };
     repeat?: readonly ('scope' | 'redirect_uri')[] }
   | { kind: 'token'; request: TokenRequest; send?: Exclude<Send, { sigv4: unknown }>; help?: never };
@@ -46,6 +47,12 @@ export type Webhook = (
     secret?: 'base64' | 'hex'; part?: string; between?: ',' | ' ' | ';'; timestamp?: { header: string } & (Checked | Unchecked | Dated) | { part: string } & (Checked | Unchecked) | BodyTime }
   | { kind: 'ed25519'; header: string; signed?: Template; timestamp?: Timestamp }
   | { kind: 'publicKey'; header: string; algorithm: 'rsa-sha256' | 'rsa-sha512'; signed?: Template; timestamp?: Timestamp; keyId?: string }
+  | { kind: 'jwt'; algorithm: 'hs256' | 'rs256' | 'es256'; header?: undefined; prefix?: never; detached?: never;
+    bodyHash?: never; issuer?: string; toleranceSeconds?: number; keyId?: true }
+  | { kind: 'jwt'; algorithm: 'hs256' | 'rs256' | 'es256'; header: string; prefix?: string; detached: true | 'raw';
+    bodyHash?: never; issuer?: never; toleranceSeconds?: never; keyId?: true }
+  | { kind: 'jwt'; algorithm: 'hs256' | 'rs256' | 'es256'; header: string; prefix?: string; detached?: never;
+    bodyHash: { claim: Path }; issuer?: string; toleranceSeconds?: number; keyId?: true }
   | { kind: 'token'; header: string } | { kind: 'standard' } | { kind: 'basic' }
 ) & { deliveryId?: { header: string } | { body: readonly Path[]; each?: Path | true };
   challenge?: { unsigned?: true } & ({ when: When; echo: Path; text?: true }
@@ -61,7 +68,7 @@ export type Paging = ({ kind: 'cursor'; next: Path; more?: Path; send: Where } &
 export type Shape = 'string' | 'integer' | 'number' | 'boolean' | 'unknown' | 'bytes' | (string & {}) | boolean
   | readonly [Shape] | { readonly [key: string]: Shape };
 export type Param = { in: 'path' | 'query' | 'body' | 'form' | 'variables' | 'header'; type: Shape; required?: true; nullable?: true;
-  enum?: readonly string[]; description?: string; segments?: true; firstPage?: true };
+  enum?: readonly string[]; description?: string; segments?: true; firstPage?: true; whole?: true };
 export type Operation = ({ method?: Method; path: Template } | { graphql: string }) & { docs?: string;
   kind?: 'read' | 'write' | 'delete'; params?: Readonly<Record<string, Param>>; result?: Shape; records?: Path;
   paging?: string; notFound?: 'null'; anyOf?: readonly (readonly Path[])[]; json?: true; base?: string; multipart?: true;
@@ -71,7 +78,7 @@ export type Category = 'tasks' | 'docs' | 'chat' | 'code' | 'monitoring' | 'crm'
 export type Own = { fields?: readonly Field[]; http?: Pick<Http, 'baseUrl' | 'host'>; identify?: Identify; save?: Readonly<Record<string, Value>> };
 export type Entry = { id: string; name: string; docs?: string; categories?: readonly Category[];
   fields?: readonly Field[]; auth: readonly [Auth & { [K in keyof Own]?: never }, ...(Auth & Own)[]];
-  scopes?: { default: readonly string[]; requireGranted?: true }; identify?: Identify;
+  scopes?: { default: readonly string[]; sets?: Readonly<Record<string, readonly string[]>>; requireGranted?: true }; identify?: Identify;
   save?: Readonly<Record<string, Value>>; revoke?: Revoke; http: Http; errors?: Errors; webhook?: Webhook;
   paging?: Readonly<Record<string, Paging>>; operations?: Readonly<Record<string, Operation>> };
 
@@ -111,12 +118,23 @@ export type Kept<E extends Entry> = E extends Entry ? Unnamed<E> extends true ? 
 export type ValuesOption<V> = V extends unknown ? [keyof V] extends [never] ? { values?: Readonly<Record<string, never>> }
   : string extends keyof V ? { values?: V } : Partial<V> extends V ? { values?: V } : { values: V } : never;
 
+type ClientAppKeyed<E extends Entry> = E['http'] extends { headers?: infer H } ? H extends Readonly<Record<string, string>> ? H[keyof H] : never : never;
+type TokenAppKeyed<E extends Entry> = E['auth'][number] extends infer A ? A extends { kind: 'token'; request: { body: infer B } } ? B[keyof B] : never : never;
 type AppKeyed<E extends Entry> = (E['http'] extends { headers: infer H } ? H[keyof H] : never)
-  | (E['auth'][number] extends infer A ? A extends { request: { body: infer B } } ? B[keyof B] : never : never);
-export type AppKeyOption<E extends Entry> = [KeyUse<E>] extends ['named'] ? { appKey: string } : [KeyUse<E>] extends ['none'] ? { appKey?: never }
-  : { appKey?: string | undefined };
-type KeyUse<E extends Entry> = E extends Entry ? string extends AppKeyed<E> ? 'any'
-  : [Extract<AppKeyed<E>, `${string}{appKey}${string}`>] extends [never] ? 'none' : 'named' : never;
+  | (E['auth'][number] extends infer A ? A extends { request: { body: infer B } } ? B[keyof B]
+    : A extends { headers: infer H } ? H[keyof H] : never : never);
+type OAuthAppKeyed<E extends Entry> = E['auth'][number] extends infer A
+  ? A extends { kind: 'oauth2'; headers?: infer H } ? H extends Readonly<Record<string, string>> ? H[keyof H] : never : never : never;
+type KeyOption<U> = [U] extends ['named'] ? { appKey: string } : [U] extends ['none'] ? { appKey?: never } : { appKey?: string | undefined };
+type KeyUseOf<T> = string extends T ? 'any' : [Extract<T, `${string}{appKey}${string}`>] extends [never] ? 'none' : 'named';
+type ClientAppKeyUse<E extends Entry> = E extends Entry
+  ? KeyUseOf<ClientAppKeyed<E>> extends infer C ? C extends 'named' | 'any' ? C
+  : KeyUseOf<TokenAppKeyed<E>> extends 'named' | 'any' ? 'any' : 'none' : never : never;
+type AppKeyUse<E extends Entry> = E extends Entry ? KeyUseOf<AppKeyed<E>> : never;
+type OAuthAppKeyUse<E extends Entry> = E extends Entry ? KeyUseOf<OAuthAppKeyed<E>> : never;
+export type ClientAppKeyOption<E extends Entry> = KeyOption<ClientAppKeyUse<E>>;
+export type AppKeyOption<E extends Entry> = KeyOption<AppKeyUse<E>>;
+export type OAuthAppKeyOption<E extends Entry> = KeyOption<OAuthAppKeyUse<E>>;
 
 type Kinds<E extends Entry> = E['auth'][number]['kind'];
 export type SignIn<E extends Entry, K extends Kinds<E>> = K extends unknown ? Extract<E['auth'][number], { kind: K }> extends infer S
@@ -135,4 +153,19 @@ export function signInWith<const E extends Entry, K extends Kinds<E>>(entry: E, 
   const based = http && { http: { ...shared, baseUrl: http.baseUrl, ...http.host && { host: http.host } } };
   const own = auth === entry.auth[0] ? { auth: [auth] } : { ...fields && { fields }, ...identify && { identify }, ...save && { save }, ...based, auth: [bare] };
   return { ...Object.fromEntries(kept), ...own } as unknown as SignIn<E, K>;
+}
+
+type ScopeSetName<E extends Entry> = keyof NonNullable<NonNullable<E['scopes']>['sets']> & string;
+export type WithScopes<E extends Entry> = E extends Entry
+  ? Omit<E, 'scopes'> & { readonly scopes: Omit<NonNullable<E['scopes']>, 'default'> & { readonly default: readonly string[] } }
+  : never;
+export function withScopes<const E extends Entry>(entry: E, sets: readonly ScopeSetName<E>[]): WithScopes<E> {
+  const declared = entry.scopes?.sets;
+  if (declared === undefined) throw new TypeError(`scope_sets_missing: ${entry.id}`);
+  const merged = [...(entry.scopes?.default ?? [])];
+  for (const name of sets) {
+    if (!Object.hasOwn(declared, name)) throw new TypeError(`scope_set_unknown: ${entry.id} ${name}`);
+    for (const scope of declared[name] ?? []) if (!merged.includes(scope)) merged.push(scope);
+  }
+  return { ...entry, scopes: { ...entry.scopes, default: merged } } as unknown as WithScopes<E>;
 }

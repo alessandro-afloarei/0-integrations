@@ -1,7 +1,7 @@
 # Providers
 
 Generated from `src/catalogue/` by `pnpm providers`: do not edit. 362 providers: 362 declared, 0 recorded;
-1966 typed operations, `(since)` on one that [reads only what changed](modules/client.md#a-list-that-reads-only-what-changed); webhooks: basic 9, ed25519 1, hmac 113, publicKey 4, standard 15, token 20. What waits is in the [waiting list](waiting-list.md).
+1967 typed operations, `(since)` on one that [reads only what changed](modules/client.md#a-list-that-reads-only-what-changed); webhooks: basic 9, ed25519 1, hmac 113, jwt 3, publicKey 4, standard 15, token 20. What waits is in the [waiting list](waiting-list.md).
 Each provider links to its own page: its sign-ins, operations and webhook.
 
 | Provider | Categories | Sign-in | Operations | Webhook | Tier |
@@ -104,7 +104,7 @@ Each provider links to its own page: its sign-ins, operations and webhook.
 | [eDesk](providers/edesk.md) | support | key | tickets.list, tickets.get, tickets.create, tickets.update, messages.list, messages.create, contacts.list, channels.list | — | declared |
 | [EmailOctopus](providers/emailoctopus.md) | marketing | key | lists.list, contacts.list, contacts.get, contacts.create, contacts.update, campaigns.list, campaigns.get | hmac | declared |
 | [Employment Hero](providers/employmenthero.md) | hr | OAuth 2 | organisations.list, employees.list, employees.get, teams.list, workLocations.list, leaveRequests.list, leaveRequests.get, leaveCategories.list | — | declared |
-| [Encharge](providers/encharge.md) | marketing | key | segments.list, people.list, people.get | — | declared |
+| [Encharge](providers/encharge.md) | marketing | key | segments.list, people.list, people.get, people.create | — | declared |
 | [Everhour](providers/everhour.md) | hr | OAuth 2, key | users.list, projects.list, clients.list, timeRecords.list, assignments.list, timeOffTypes.list | — | declared |
 | [Exa](providers/exa.md) | search | key | — | — | declared |
 | [Factorial](providers/factorial.md) | hr | OAuth 2, key | employees.list, employees.get, teams.list, locations.list, leaves.list, leaves.get, leaveTypes.list | token | declared |
@@ -221,8 +221,8 @@ Each provider links to its own page: its sign-ins, operations and webhook.
 | [monday.com](providers/monday.md) | tasks | OAuth 2, key | items.list, items.get, items.create, items.update, boards.list | — | declared |
 | [Moneybird](providers/moneybird.md) | finance | OAuth 2, key | contacts.list, contacts.get, contacts.create, contacts.update, salesInvoices.list, salesInvoices.get, salesInvoices.create, ledgerAccounts.list, purchaseInvoices.list, purchaseInvoices.get, products.list, taxRates.list | hmac | declared |
 | [Mux](providers/mux.md) | storage | key | assets.list, assets.get, assets.create, uploads.create | hmac | declared |
-| [Netlify](providers/netlify.md) | code | key | sites.list, builds.list, builds.get, builds.create | — | declared |
-| [Notion](providers/notion.md) | docs | key | pages.markdown | — | declared |
+| [Netlify](providers/netlify.md) | code | key | sites.list, builds.list, builds.get, builds.create | jwt | declared |
+| [Notion](providers/notion.md) | docs | OAuth 2, key | pages.markdown | — | declared |
 | [Nutshell](providers/nutshell.md) | crm | key | contacts.list, contacts.get, contacts.create, accounts.list, leads.list | — | declared |
 | [Nylas](providers/nylas.md) | mail, calendar | OAuth 2 | messages.list, messages.get, folders.list, drafts.create, messages.create, calendars.list, events.list, events.get, events.create, events.update | hmac | declared |
 | [Exact Officient](providers/officient.md) | hr | OAuth 2, key | people.list, teams.list, calendarRequests.list, calendarRequests.get, eventTypes.list | — | declared |
@@ -277,7 +277,7 @@ Each provider links to its own page: its sign-ins, operations and webhook.
 | [RocketReach](providers/rocketreach.md) | sales | key | people.search, people.get, companies.search, companies.get | hmac | declared |
 | [Rollbar](providers/rollbar.md) | monitoring | key | items.list, items.get, items.update | — | declared |
 | [Sage Accounting](providers/sage.md) | finance | OAuth 2 | contacts.list, contacts.get, contacts.create, salesInvoices.list, salesInvoices.get, salesInvoices.create, ledgerAccounts.list, purchaseInvoices.list, purchaseInvoices.get, products.list, taxRates.list | — | declared |
-| [Saleor](providers/saleor.md) | ecommerce | key | products.list, products.get, orders.list, orders.get, customers.list, customers.get, warehouses.list | — | declared |
+| [Saleor](providers/saleor.md) | ecommerce | key | products.list, products.get, orders.list, orders.get, customers.list, customers.get, warehouses.list | jwt | declared |
 | [Salesflare](providers/salesflare.md) | crm | key | contacts.list, contacts.get, contacts.create, contacts.update, accounts.list, opportunities.list | — | declared |
 | [Salesloft](providers/salesloft.md) | sales | OAuth 2, key | cadences.list, people.list, people.get, people.create, people.update, cadenceMemberships.create | hmac | declared |
 | [SavvyCal](providers/savvycal.md) | calendar | OAuth 2, key | links.list, events.list, events.get, events.create | — | declared |
@@ -346,7 +346,7 @@ Each provider links to its own page: its sign-ins, operations and webhook.
 | [Whereby](providers/whereby.md) | meetings | key | meetings.list, meetings.get, recordings.list, meetings.create | hmac | declared |
 | [Wise](providers/wise.md) | finance | key | profiles.list, accounts.list | — | declared |
 | [Wistia](providers/wistia.md) | storage | OAuth 2, key | medias.list, medias.get, folders.list | hmac | declared |
-| [Wix](providers/wix.md) | ecommerce | key | products.list, products.get, orders.search, orders.get, customers.list, customers.get | — | declared |
+| [Wix](providers/wix.md) | ecommerce | key | products.list, products.get, orders.search, orders.get, customers.list, customers.get | jwt | declared |
 | [WooCommerce](providers/woocommerce.md) | ecommerce | key | products.list, products.get, orders.list, orders.get, customers.list, customers.get, reviews.list, reviews.get | hmac | declared |
 | [Woodpecker](providers/woodpecker.md) | sales | key | campaigns.list, prospects.create, prospects.update, campaignProspects.create | — | declared |
 | [Workable](providers/workable.md) | hr | key | jobs.list, jobs.get, candidates.list, candidates.get, candidates.create, stages.list, members.list | — | declared |

@@ -9,14 +9,20 @@ import { gzipSync } from 'node:zlib';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
-import { defineProvider, signInWith, type Entry } from '0-integrations/catalogue';
+import { defineProvider, signInWith, withScopes, type Entry } from '0-integrations/catalogue';
 import { cronofy } from '0-integrations/catalogue/cronofy';
 import { deputy } from '0-integrations/catalogue/deputy';
+import { encharge } from '0-integrations/catalogue/encharge';
 import { gitlab } from '0-integrations/catalogue/gitlab';
+import { hubspot } from '0-integrations/catalogue/hubspot';
 import { linear } from '0-integrations/catalogue/linear';
+import { netlify } from '0-integrations/catalogue/netlify';
+import { notion } from '0-integrations/catalogue/notion';
+import { saleor } from '0-integrations/catalogue/saleor';
 import { shipbob } from '0-integrations/catalogue/shipbob';
 import { shopify } from '0-integrations/catalogue/shopify';
 import { typeform } from '0-integrations/catalogue/typeform';
+import { wix } from '0-integrations/catalogue/wix';
 import { zoominfo } from '0-integrations/catalogue/zoominfo';
 import { GrantRevoked, ProviderHttpError } from '0-integrations/errors';
 import { integrations, type Owner } from '0-integrations/handler';
@@ -717,4 +723,56 @@ test('KEK rotation (rewrapTenantKey + rewrapAllTenantKeys) and expired-key pruni
   await new Promise(resolve => { setTimeout(resolve, 1100); });
   expect(await app.jobs.pruneKeys()).toBeGreaterThanOrEqual(1);
   expect([await app.keys.take('prune:old'), await app.keys.take('prune:live')]).toEqual([null, 'live']);
+});
+
+test('engine mechanisms end-to-end: OAuth 2 headers (Notion), named scope sets (HubSpot), JWT webhooks (Netlify/Saleor/Wix), and JSON array body (Encharge)', async () => {
+  const hubspotTickets = withScopes(hubspot, ['tickets']);
+  const netlifyDel = fakeDelivery(netlify.webhook, { url: 'https://kit.test/wh', body: { id: 'n-1' } });
+  const saleorDel = fakeDelivery(saleor.webhook, { url: 'https://kit.test/wh', body: { id: 's-1' } });
+  const wixDel = fakeDelivery(wix.webhook, { url: 'https://kit.test/wh', body: { id: 'w-1' } });
+  world.serve([
+    ...fakeProvider(notion, { key: GOOD_KEY, expiresIn: 30 }),
+    ...fakeProvider(hubspotTickets, { key: GOOD_KEY }),
+    ...fakeProvider(encharge, { key: GOOD_KEY }),
+  ]);
+  const app = await open([notion, hubspotTickets, netlify, saleor, wix, encharge], {
+    webhookSecrets: {
+      netlify: ['rotated-old', netlifyDel.secret],
+      saleor: saleorDel.secret,
+      wix: wixDel.secret,
+    },
+  });
+
+  // 1. Notion OAuth 2: exchange, refresh (triggered by expiresIn: 30 on call), and revoke all carry Notion-Version: 2026-03-11
+  const { connection: notionId = '' } = await outcome((await connectOAuth(app, world, notion)).done, notion);
+  expect((await app.send('POST', `/calls/notion/${notionId}/pages.markdown`, { pageId: 'p1' })).status).toBe(200);
+  expect((await app.send('DELETE', `/integrations/connections/${notionId}`)).status).toBe(204);
+  const notionOAuth = world.seen.filter(c => /\/v1\/oauth\/(?:token|revoke)$/u.test(new URL(c.url).pathname));
+  expect(notionOAuth.length).toBe(3);
+  expect(notionOAuth.every(c => c.headers['notion-version'] === '2026-03-11')).toBe(true);
+  expect(JSON.parse(notionOAuth[2]?.body ?? '')).toEqual({ token: GOOD_KEY });
+
+  // 2. Named scope sets: HubSpot + ['tickets'] asks the expanded scopes in the authorize redirect
+  const start = await postStart(app, hubspotTickets, new URLSearchParams());
+  const askedScopes = new URL(start.headers.get('location') ?? '').searchParams.get('scope')?.split(' ') ?? [];
+  expect(askedScopes).toContain('crm.objects.tickets.read');
+  expect(askedScopes).toContain('crm.objects.contacts.read');
+
+  // 3. JWT / JWS webhooks (Netlify HS256 rotated, Saleor RS256 detached JWKS, Wix RS256 body-JWT)
+  for (const [id, del] of [['netlify', netlifyDel], ['saleor', saleorDel], ['wix', wixDel]] as const) {
+    const raw = Buffer.from(await del.request.clone().arrayBuffer());
+    const ok = await app.fetch(`${app.base}/webhooks/${id}`, { method: 'POST', headers: del.request.headers, body: raw });
+    expect(ok.status).toBe(200);
+    const bad = await app.fetch(`${app.base}/webhooks/${id}`, { method: 'POST', headers: del.request.headers, body: Buffer.concat([raw, Buffer.from(' ')]) });
+    expect(bad.status).toBe(401);
+  }
+  expect(app.deliveries.map(d => d.entry.id)).toEqual(['netlify', 'saleor', 'wix']);
+
+  // 4. Whole JSON array request body: Encharge people.create sends raw JSON array directly on the wire
+  const { connection: enchargeId = '' } = await outcome(await app.send('POST', '/integrations/connect/encharge', { secret: secretOf(encharge, GOOD_KEY) }));
+  const before = world.seen.length;
+  const created = await app.send('POST', `/calls/encharge/${enchargeId}/people.create`, { people: [{ email: 'ada@example.test', firstName: 'Ada' }] });
+  expect(created.status).toBe(200);
+  const wire = world.seen.slice(before).find(c => c.method === 'POST' && new URL(c.url).pathname.endsWith('/people'));
+  expect(JSON.parse(wire?.body ?? '')).toEqual([{ email: 'ada@example.test', firstName: 'Ada' }]);
 });

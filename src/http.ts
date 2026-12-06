@@ -6,7 +6,7 @@ import { blockedHost, guardedFetch, refusal, refused } from './guard.js';
 import { backoffMs, classify, codeOf, declaredLimit, declaredWait, emptyAnswers, foreignAnswers, responseJson, retryPolicy, sentWith } from './http-response.js';
 import { decodings, normal } from './normal.js';
 import { retryAfterMs } from './retry-after.js';
-import { declaredUrls, fill, holds, hostPart, hostValue, namedHosts, namesAppKey, optionalIn, parseJson, placeholders, plainFields, plainValue, readPath, readValues } from './rules.js';
+import { declaredUrls, fill, holds, hostPart, hostValue, namedHosts, namesAppKey, OAUTH_FORBIDDEN_HEADERS, optionalIn, parseJson, placeholders, plainFields, plainValue, readPath, readValues } from './rules.js';
 import { canonicalize, sha256, signedHeaders } from './sigv4.js';
 import { readXml } from './xml.js';
 
@@ -146,8 +146,8 @@ function multipartBody(parts: readonly (readonly [string, string | Blob])[], bou
   }), `--${boundary}--\r\n`]);
 }
 
-export function appKeyOf(entry: Entry, input: { appKey?: unknown }): string | undefined {
-  if (!namesAppKey(entry)) return undefined;
+export function appKeyOf(entry: Entry, input: { appKey?: unknown }, required = namesAppKey(entry)): string | undefined {
+  if (!required) return undefined;
   const given = input.appKey;
   const key = fill('{appKey}', () => (typeof given === 'string' && given.trim() !== '' ? given : undefined), entry.id);
   if (!PRINTABLE.test(key)) throw new TypeError(`header_value_invalid: ${entry.id} {appKey}`);
@@ -281,6 +281,25 @@ export function filledHeaders(entry: Entry, values: Values, beforeSave = false, 
   }));
 }
 
+export function oauthHeaders(entry: Entry, values: Values, clientId?: string, appKey?: string): Headers {
+  const [auth] = entry.auth;
+  if (auth.kind !== 'oauth2' || auth.headers === undefined) return new Headers();
+  const named = plainFields(entry).map(field => field.name);
+  return headerSet(Object.entries(auth.headers).flatMap(([header, template]): [string, string][] => {
+    if (OAUTH_FORBIDDEN_HEADERS.includes(header.toLowerCase())) throw new TypeError(`oauth_header_refused: ${entry.id} ${header}`);
+    const optional = optionalIn(entry, template);
+    const entered = optional === undefined || !Object.hasOwn(values, optional) ? undefined : values[optional];
+    if (optional !== undefined && (entered === undefined || entered === null || (typeof entered === 'string' && entered.trim() === ''))) return [];
+    const value = fill(template, name => {
+      const given = name === 'appKey' ? plainValue({ appKey }, name) : name === 'clientId' ? plainValue({ clientId }, name) : named.includes(name) ? plainValue(values, name) : undefined;
+      if (given !== undefined && !PRINTABLE.test(String(given))) throw new TypeError(`header_value_invalid: ${entry.id} {${name}}`);
+      return given;
+    }, entry.id);
+    if (!PRINTABLE.test(value)) throw new TypeError(`header_value_invalid: ${entry.id} ${header}`);
+    return [[header, value]];
+  }));
+}
+
 function checkUrls(entry: Entry, values: Values, clientId?: string): void {
   const check = (url: string, given: Values, names: string[]) => {
     const later = names.filter(name => !Object.hasOwn(given, name));
@@ -339,6 +358,7 @@ export function preflight(entry: Entry, values: Values, clientId?: string, appKe
   checkUrls(entry, values, clientId);
   checkSigned(entry, values);
   const headers = filledHeaders(entry, values, true, clientId ?? 'client', appKey ?? 'app-key');
+  oauthHeaders(entry, values, clientId ?? 'client', appKey ?? 'app-key');
   checkCredential(entry, values);
   const call = entry.identify?.request;
   if (signsEach(entry) && call !== undefined) {

@@ -11,6 +11,7 @@ export const netlify = defineProvider({
   http: { baseUrl: 'https://api.netlify.com/api/v1' },
   identify: { request: { path: '/user' }, id: 'id', name: ['full_name', 'email'] },
   paging: { link: { kind: 'linkHeader' } },
+  webhook: { kind: 'jwt', header: 'x-webhook-signature', algorithm: 'hs256', issuer: 'netlify', bodyHash: { claim: 'sha256' } },
   operations: {
     'sites.list': { docs: `${ref}/site/operation/listSites`, path: '/sites', paging: 'link', params: { ...perPage, name: queryStr, filter: { in: 'query', type: 'string', enum: ['all', 'owner', 'guest'] } }, result: [{ id: 'string', 'name?': 'string', 'state?': 'string', 'url?': 'string', 'admin_url?': 'string', 'account_slug?': 'string', 'created_at?': 'string', 'updated_at?': 'string' }] },
     'builds.list': { docs: `${ref}/build/operation/listSiteBuilds`, path: '/sites/{site_id}/builds', paging: 'link', params: { ...siteId, ...perPage }, result: [build] },

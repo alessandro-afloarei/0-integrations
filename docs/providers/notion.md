@@ -7,12 +7,23 @@ Generated from [`src/catalogue/notion.ts`](../../src/catalogue/notion.ts) by `pn
 - Categories: docs
 - Tier: declared, the entry passes the schema and the lints ([tiers](../../ROADMAP.md#tiers))
 - Base URL: `https://api.notion.com/v1`
-- Connect: [the handler](../modules/handler.md#the-config): `entries` takes it.
+- Connect: [the handler](../modules/handler.md#the-config): `entries` takes it; `oauth.notion` holds the app's OAuth client and the `values` it pins.
 - Call: [the client](../modules/client.md#operations): each operation below is a method of the client, `api`.
 
 ## Sign-in
 
+### OAuth 2
+
+The person consents at `https://api.notion.com/v1/oauth/authorize`; the code is exchanged at `https://api.notion.com/v1/oauth/token`; the access token is sent on every call as a Bearer token in `authorization`.
+
+- Redirect URI to register: the handler's `baseUrl` followed by `/callback/notion`.
+- Scopes asked: none.
+- Refresh: a grant with a refresh token is refreshed at `https://api.notion.com/v1/oauth/token`.
+- Revoke: RFC 7009 at `https://api.notion.com/v1/oauth/revoke`, sending the access token.
+
 ### Key
+
+Offered in place of the first sign-in by `signInWith(notion, 'key')` in `entries`.
 
 The person enters a key, sent on every call as a Bearer token in `authorization`: nothing to refresh or revoke.
 

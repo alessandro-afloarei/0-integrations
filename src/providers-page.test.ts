@@ -122,6 +122,7 @@ function signIn(entry: Entry, auth: Auth, first: boolean): string[] {
     ...auth.kind === 'oauth2' ? [...auth.help === undefined ? [] : [`Before consenting, the person reads: “${esc(auth.help)}”`, ''],
       `- Redirect URI to register: the handler's ${code('baseUrl')} followed by ${code(`/callback/${entry.id}`)}.`,
       `- Scopes asked: ${(entry.scopes?.default ?? []).map(code).join(', ') || 'none'}${entry.scopes?.requireGranted ? '; each must be granted' : ''}.`,
+      ...entry.scopes?.sets === undefined ? [] : [`- Optional scope sets (${code('withScopes')}): ${Object.entries(entry.scopes.sets).map(([name, list]) => `${code(name)} (${list.map(code).join(', ')})`).join('; ')}.`],
       `- Refresh: a grant with a refresh token is refreshed at ${code(auth.refreshUrl ?? auth.tokenUrl)}.`,
       `- Revoke: ${revoke === undefined ? 'none declared' : 'url' in revoke ? `RFC 7009 at ${code(revoke.url)}, sending ${revoke.token.map(kind => `the ${kind} token`).join(', else ')}`
         : 'request' in revoke ? `a call carrying the access token, ${revoke.request.graphql === undefined ? code(`${revoke.request.method ?? 'GET'} ${revoke.request.path ?? '/'}`) : 'GraphQL'}${base(revoke.request.base)}`
@@ -148,7 +149,7 @@ function operation(entry: Entry, id: string, op: Operation): string[] {
   const request = 'graphql' in op ? 'GraphQL, `POST` to the base' : code(`${op.method ?? 'GET'} ${op.path}`);
   const fence = '`'.repeat(Math.max(2, ...'graphql' in op ? [...op.graphql.matchAll(/`+/g)].map(run => run[0].length) : []) + 1);
   const params = Object.entries(op.params ?? {}).map(([name, param]) => [code(name),
-    [param.in, ...param.firstPage ? ['first page only'] : [], ...param.segments ? ['`/`-joined segments'] : []].join(', '),
+    [param.whole ? 'whole body' : param.in, ...param.firstPage ? ['first page only'] : [], ...param.segments ? ['`/`-joined segments'] : []].join(', '),
     `${describe(param.type)}${param.enum ? `, one of ${param.enum.map(code).join(', ')}` : ''}${param.nullable ? ', or null' : ''}`,
     param.required ? 'yes' : 'no', esc(param.description ?? '')]);
   return [`### ${code(`api${access(id)}(…)`)}`, '', [request + (op.base === undefined ? '' : ` on the ${code(op.base)} base (${code(entry.http.bases?.[op.base] ?? '')})`),
@@ -171,6 +172,7 @@ function webhook(entry: Entry, hook: Webhook): string[] {
       : hook.kind === 'ed25519' ? `Ed25519: the ${code(hook.header)} header is the hex signature of ${signed}; the secret is the provider's public key in hex.`
         : hook.kind === 'publicKey' ? `RSA (${hook.algorithm}): the ${code(hook.header)} header is the base64 signature of ${signed}; the secret is ${hook.keyId === undefined
           ? "the provider's public key, SPKI PEM" : `the provider's key set as JSON (${code('{ "keys": [...] }')}), the key used the one whose ${code('kid')} the ${code(hook.keyId)} header names`}.`
+          : hook.kind === 'jwt' ? `JWT (${hook.algorithm.toUpperCase()}${hook.detached ? ', detached payload' : ''}): ${hook.header === undefined ? 'the raw body is the signed JWT' : `the ${code(hook.header)} header${hook.prefix === undefined ? '' : ` after ${code(hook.prefix)}`} holds the signed JWT`}${hook.bodyHash === undefined ? '' : `, whose ${code(hook.bodyHash.claim)} claim holds the raw body's SHA-256 hex digest`}${hook.issuer === undefined ? '' : ` with issuer ${code(hook.issuer)}`}; the secret is ${hook.algorithm === 'hs256' ? 'the shared signing secret' : hook.keyId ? `the provider's JWKS as JSON (${code('{ "keys": [...] }')})` : "the provider's public key, SPKI PEM"}.`
           : hook.kind === 'token' ? `The ${code(hook.header)} header is the secret itself.`
             : hook.kind === 'basic' ? 'HTTP Basic: the `authorization` header is `Basic ` and the base64 of the secret, `user:password`.' : 'Standard Webhooks: the secret base64, after an optional `whsec_`.',
     ...stamp ? [`The timestamp, in ${'header' in stamp ? `the ${code(stamp.header)} header` : 'part' in stamp

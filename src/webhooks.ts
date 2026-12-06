@@ -3,16 +3,38 @@ import { types } from 'node:util';
 import type { Webhook } from './catalogue.js';
 import { instantMs } from './http-response.js';
 import { httpDate } from './retry-after.js';
-import { echoable, holds, parseJson, readPath, textOf } from './rules.js';
+import { echoable, holds, isRecord, parseJson, readPath, textOf } from './rules.js';
 
 export { readCappedBody } from './http-response.js';
 export type WebhookRequest = { method: string; url: string; headers: Headers; rawBody: Uint8Array };
 
 const MAX_HEADER_BYTES = 8 * 1024;
+const B64URL = /^[A-Za-z0-9_-]+$/u;
 const TRADES_BYTES = /\{(?:body|url|method)\}\d*\{timestamp\}|\{timestamp\}(?:\d*\{(?:url|method)\}|\d+\{body\}|\{body\}\d*\{(?:url|method)\})/u;
 const BOTH_SIDES = /\{(?:body|url|method)\}.*\{timestamp\}.*\{(?:body|url|method)\}/su;
-const WEBHOOK_KEYS = ['kind', 'header', 'signed', 'prefix', 'encoding', 'hash', 'secret', 'part', 'between', 'timestamp', 'deliveryId', 'algorithm', 'keyId'];
+const WEBHOOK_KEYS = ['kind', 'header', 'signed', 'prefix', 'encoding', 'hash', 'secret', 'part', 'between', 'timestamp', 'deliveryId', 'algorithm', 'keyId', 'detached', 'issuer', 'bodyHash', 'toleranceSeconds'];
 const TIMESTAMP_KEYS = ['header', 'part', 'path', 'unit', 'toleranceSeconds', 'unchecked'];
+
+const pemPublicKey = (pem: string) => createPublicKey({
+  key: Buffer.from(/^\s*-----BEGIN PUBLIC KEY-----([\w+/=\s]+)-----END PUBLIC KEY-----\s*$/u.exec(pem)?.[1] ?? '', 'base64'),
+  format: 'der', type: 'spki',
+});
+function jwksPublicKey(jwks: string, kid: string, expectedAlg?: string) {
+  const parsed: unknown = JSON.parse(jwks);
+  if (!isRecord(parsed) || !Array.isArray(parsed.keys)) return undefined;
+  const [jwk, ...more] = (parsed.keys as JsonWebKey[]).filter(one => isRecord(one) && one.kid === kid);
+  if (!jwk || more.length > 0 || 'd' in jwk) return undefined;
+  if (jwk.use !== undefined && jwk.use !== 'sig') return undefined;
+  if (expectedAlg !== undefined && jwk.alg !== undefined && jwk.alg !== expectedAlg) return undefined;
+  return createPublicKey({ key: jwk, format: 'jwk' });
+}
+function decodedBody(webhook: Webhook, rawBody: Buffer): unknown {
+  if (webhook.kind === 'jwt' && webhook.header === undefined) {
+    const parts = rawBody.toString('utf8').split('.');
+    return parts.length === 3 && B64URL.test(parts[1] ?? '') ? parseJson(Buffer.from(parts[1] ?? '', 'base64url').toString('utf8')) : undefined;
+  }
+  return parseJson(rawBody.toString('utf8'));
+}
 
 const readOnce = (from: object, keys: readonly string[]) => {
   const source = Object(from) as Record<string, unknown>;
@@ -45,6 +67,9 @@ export function verifyWebhook(given: Webhook, request: WebhookRequest, secret: W
   if ('timestamp' in webhook && (webhook.timestamp as object | undefined) !== undefined) {
     webhook.timestamp = readOnce(webhook.timestamp, TIMESTAMP_KEYS) as NonNullable<typeof webhook.timestamp>;
   }
+  if (webhook.kind === 'jwt' && webhook.bodyHash !== undefined) {
+    webhook.bodyHash = readOnce(webhook.bodyHash, ['claim']) as NonNullable<typeof webhook.bodyHash>;
+  }
   const { method, url, headers } = request;
   const rawBody = bodyBytes(request.rawBody);
   if (rawBody === null) return false;
@@ -55,6 +80,86 @@ export function verifyWebhook(given: Webhook, request: WebhookRequest, secret: W
     for (const candidate of secrets) if (check(candidate)) matched = true;
     return matched;
   };
+  if (webhook.kind === 'jwt') {
+    const jwt = webhook as { header?: string; prefix?: string; detached?: boolean | 'raw'; bodyHash?: { claim: string }; issuer?: string; toleranceSeconds?: number; keyId?: boolean; algorithm: string };
+    const detached = jwt.detached === true || jwt.detached === 'raw';
+    if (jwt.detached !== undefined && !detached) return false;
+    if (jwt.header === undefined && (detached || jwt.prefix !== undefined || jwt.bodyHash !== undefined)) return false;
+    if (jwt.header !== undefined && !detached && jwt.bodyHash === undefined) return false;
+    if (detached && (jwt.issuer !== undefined || jwt.bodyHash !== undefined || jwt.toleranceSeconds !== undefined)) return false;
+    if (jwt.keyId === true && jwt.algorithm === 'hs256') return false;
+    if (jwt.toleranceSeconds !== undefined && (typeof jwt.toleranceSeconds !== 'number' || !Number.isFinite(jwt.toleranceSeconds) || jwt.toleranceSeconds < 0)) return false;
+    let token: string;
+    if (jwt.header === undefined) {
+      token = rawBody.toString('utf8');
+    } else {
+      const headerValue = headers.get(jwt.header);
+      if (!headerValue || headerValue.length > MAX_HEADER_BYTES) return false;
+      if (jwt.prefix !== undefined && !headerValue.startsWith(jwt.prefix)) return false;
+      token = jwt.prefix === undefined ? headerValue : headerValue.slice(jwt.prefix.length);
+    }
+    const parts = token.split('.');
+    if (parts.length !== 3) return false;
+    const [encodedHeader = '', encodedPayload = '', encodedSig = ''] = parts;
+    if (!B64URL.test(encodedHeader) || !B64URL.test(encodedSig)) return false;
+    if (detached ? encodedPayload !== '' : !B64URL.test(encodedPayload)) return false;
+    const headerBytes = Buffer.from(encodedHeader, 'base64url');
+    if (headerBytes.toString('base64url') !== encodedHeader) return false;
+    const expectedAlg = jwt.algorithm.toUpperCase();
+    const jwtHeader = parseJson(headerBytes.toString('utf8'));
+    if (!isRecord(jwtHeader) || jwtHeader.alg !== expectedAlg) return false;
+    if (jwt.detached === 'raw') {
+      if (jwtHeader.b64 !== false || !Array.isArray(jwtHeader.crit) || jwtHeader.crit.length !== 1 || jwtHeader.crit[0] !== 'b64') return false;
+    } else if (('b64' in jwtHeader && jwtHeader.b64 !== true) || 'crit' in jwtHeader) {
+      return false;
+    }
+    const kid = jwt.keyId === true ? jwtHeader.kid : undefined;
+    if (jwt.keyId === true && (typeof kid !== 'string' || kid === '' || kid.length > MAX_HEADER_BYTES)) return false;
+    const sigBytes = Buffer.from(encodedSig, 'base64url');
+    if (sigBytes.toString('base64url') !== encodedSig) return false;
+    const payloadBytes = detached ? undefined : Buffer.from(encodedPayload, 'base64url');
+    if (payloadBytes !== undefined && payloadBytes.toString('base64url') !== encodedPayload) return false;
+    const signingInput = jwt.detached === 'raw' ? Buffer.concat([Buffer.from(`${encodedHeader}.`), rawBody])
+      : Buffer.from(jwt.detached === true ? `${encodedHeader}.${rawBody.toString('base64url')}` : `${encodedHeader}.${encodedPayload}`);
+    const validSig = jwt.algorithm === 'hs256'
+      ? sigBytes.length === 32 && anySecret(candidate => {
+        const key = Buffer.from(candidate, 'utf8');
+        if (key.length === 0 || key.every(byte => byte === 0)) return false;
+        return timingSafeEqual(sigBytes, createHmac('sha256', key).update(signingInput).digest());
+      })
+      : jwt.algorithm === 'rs256'
+        ? sigBytes.length >= 256 && anySecret(candidate => {
+          try {
+            const key = typeof kid === 'string' ? jwksPublicKey(candidate, kid, expectedAlg) : pemPublicKey(candidate);
+            return key?.asymmetricKeyType === 'rsa' && (key.asymmetricKeyDetails?.modulusLength ?? 0) >= 2048 && verify('sha256', signingInput, key, sigBytes);
+          } catch { return false; }
+        })
+        : jwt.algorithm === 'es256' && sigBytes.length === 64 && anySecret(candidate => {
+          try {
+            const key = typeof kid === 'string' ? jwksPublicKey(candidate, kid, expectedAlg) : pemPublicKey(candidate);
+            return key?.asymmetricKeyType === 'ec' && key.asymmetricKeyDetails?.namedCurve === 'prime256v1'
+              && verify('sha256', signingInput, { key, dsaEncoding: 'ieee-p1363' }, sigBytes);
+          } catch { return false; }
+        });
+    if (!validSig) return false;
+    if (detached) return true;
+    const payload = parseJson((payloadBytes ?? Buffer.alloc(0)).toString('utf8'));
+    if (!isRecord(payload)) return false;
+    if (jwt.issuer !== undefined && payload.iss !== jwt.issuer) return false;
+    const nowSec = Date.now() / 1000;
+    const skew = jwt.toleranceSeconds ?? 30;
+    if (payload.exp !== undefined && (typeof payload.exp !== 'number' || !Number.isFinite(payload.exp) || nowSec > payload.exp + skew)) return false;
+    if (payload.nbf !== undefined && (typeof payload.nbf !== 'number' || !Number.isFinite(payload.nbf) || payload.nbf > nowSec + skew)) return false;
+    if (payload.iat !== undefined && (typeof payload.iat !== 'number' || !Number.isFinite(payload.iat) || payload.iat > nowSec + skew
+      || (payload.exp === undefined && nowSec - payload.iat > (jwt.toleranceSeconds ?? 300)))) return false;
+    if (jwt.bodyHash !== undefined) {
+      const claimed = readPath(payload, jwt.bodyHash.claim);
+      if (typeof claimed !== 'string' || !/^[0-9a-f]{64}$/iu.test(claimed)) return false;
+      const actual = createHash('sha256').update(rawBody).digest('hex');
+      if (!timingSafeEqual(Buffer.from(claimed.toLowerCase()), Buffer.from(actual))) return false;
+    }
+    return true;
+  }
   const standard = webhook.kind === 'standard';
   const set = standard && headers.has('webhook-signature') ? 'webhook' : 'svix';
   const dedupe = webhook.deliveryId;
@@ -111,9 +216,7 @@ export function verifyWebhook(given: Webhook, request: WebhookRequest, secret: W
     if (hash === undefined || signature.length < 256 || signature.toString('base64') !== received || kid === null || kid === '' || (kid?.length ?? 0) > MAX_HEADER_BYTES) return false;
     return anySecret(candidate => {
       try {
-        const [jwk, ...more] = kid === undefined ? [] : (JSON.parse(candidate) as { keys: JsonWebKey[] }).keys.filter(one => one.kid === kid);
-        const key = kid === undefined ? createPublicKey({ key: Buffer.from(/^\s*-----BEGIN PUBLIC KEY-----([\w+/=\s]+)-----END PUBLIC KEY-----\s*$/u
-          .exec(candidate)?.[1] ?? '', 'base64'), format: 'der', type: 'spki' }) : jwk && more.length === 0 && !('d' in jwk) ? createPublicKey({ key: jwk, format: 'jwk' }) : undefined;
+        const key = kid === undefined ? pemPublicKey(candidate) : jwksPublicKey(candidate, kid);
         return key?.asymmetricKeyType === 'rsa' && (key.asymmetricKeyDetails?.modulusLength ?? 0) >= 2048 && verify(hash, content, key, signature);
       } catch { return false; }
     }) && bodyTime();
@@ -137,7 +240,7 @@ export function deliveryId(webhook: Webhook, request: WebhookRequest): string | 
   if (source === undefined) return null;
   if ('header' in source) return request.headers.get(source.header) || null;
   const rawBody = source.each === undefined ? bodyBytes(request.rawBody) : null;
-  return rawBody === null ? null : idOf(source.body, parseJson(rawBody.toString('utf8')));
+  return rawBody === null ? null : idOf(source.body, decodedBody(webhook, rawBody));
 }
 
 export function eventIds(webhook: Webhook, request: WebhookRequest): readonly (string | null)[] | null {
@@ -145,7 +248,7 @@ export function eventIds(webhook: Webhook, request: WebhookRequest): readonly (s
   if (source === undefined || 'header' in source || source.each === undefined) return null;
   const rawBody = bodyBytes(request.rawBody);
   if (rawBody === null) return null;
-  const body = parseJson(rawBody.toString('utf8'));
+  const body = decodedBody(webhook, rawBody);
   const list = source.each === true ? body : readPath(body, source.each);
   return Array.isArray(list) ? list.map(event => idOf(source.body, event)) : null;
 }
@@ -164,7 +267,7 @@ export function challengeAnswer(webhook: Webhook, request: WebhookRequest, secre
   const { method, url, headers } = request;
   const rawBody = bodyBytes(request.rawBody);
   if (rawBody === null) return null;
-  const body = parseJson(rawBody.toString('utf8'));
+  const body = decodedBody(webhook, rawBody);
   const name = typeof echo === 'string' ? echo : 'query' in echo ? echo.query : echo.header;
   const value = typeof echo === 'string' ? readPath(body, echo) : 'header' in echo ? headers.get(name)
     : rawBody.byteLength > 0 ? null : new URLSearchParams(/^[^#?]*\?([^#]*)/u.exec(url)?.[1]).get(name);
