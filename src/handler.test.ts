@@ -130,19 +130,9 @@ describe('handler, stores & testing contracts', () => {
     expect(() => errorResponse(new Error('x'))).toThrow('x');
   });
 
-  test('memoryStore, memoryKeys, postgresStore, postgresKeys (PGlite) & redisKeys pass contracts', async () => {
+  test('memoryStore, memoryKeys & redisKeys pass contracts', async () => {
     await checkKeys(memoryKeys());
     await checkConnectionStore(memoryStore());
-
-    type PGlite = { exec(sql: string): Promise<unknown>; query(text: string, params: unknown[]): Promise<{ rows: Record<string, unknown>[] }>; close(): Promise<void> };
-    const pgliteMod = '@electric-sql/pglite';
-    const { PGlite } = await import(/* @vite-ignore */ pgliteMod) as { PGlite: new () => PGlite };
-    const db = new PGlite();
-    await db.exec(readFileSync(new URL('postgres.sql', import.meta.url), 'utf8'));
-    const query: Query = async (text, params) => (await db.query(text, [...params])).rows;
-    await checkKeys(postgresKeys(query));
-    await checkConnectionStore(postgresStore(query));
-    await db.close();
 
     const kv = new Map<string, string>();
     const run: Command = ([cmd, ...args]) => {
@@ -168,4 +158,19 @@ describe('handler, stores & testing contracts', () => {
     expect(await rk.take('a', '1')).toBe('1');
     expect(await rk.take('a')).toBeNull();
   });
+
+  test('postgresStore & postgresKeys (PGlite) pass contracts', async () => {
+    type PGlite = { exec(sql: string): Promise<unknown>; query(text: string, params: unknown[]): Promise<{ rows: Record<string, unknown>[] }>; close(): Promise<void> };
+    const pgliteMod = '@electric-sql/pglite';
+    const { PGlite } = await import(/* @vite-ignore */ pgliteMod) as { PGlite: new () => PGlite };
+    const db = new PGlite();
+    try {
+      await db.exec(readFileSync(new URL('postgres.sql', import.meta.url), 'utf8'));
+      const query: Query = async (text, params) => (await db.query(text, [...params])).rows;
+      await checkKeys(postgresKeys(query));
+      await checkConnectionStore(postgresStore(query));
+    } finally {
+      await db.close();
+    }
+  }, 15_000);
 });

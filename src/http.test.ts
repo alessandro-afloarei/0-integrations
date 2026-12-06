@@ -144,7 +144,7 @@ describe('http client: credentials, base URLs, retries, redirects, downloads & s
         (req.headers.get('authorization') === 'Bearer fresh' ? Response.json({ ok: true }) : new Response(null, { status: 401 })) },
       { method: 'POST', url: 'https://api.acme.test/v1/items', respond: () => new Response(null, { status: 500 }) },
     ]);
-    const retryEntry = defineProvider({ ...baseEntry, http: { baseUrl: 'https://api.acme.test/v1', retry: { limit: 2 } } });
+    const retryEntry = defineProvider({ ...baseEntry, http: { baseUrl: 'https://api.acme.test/v1', retry: { limit: 2, maxWaitMs: 50 } } });
     const http = createClient(retryEntry, {
       token: rejected => { if (rejected) refreshes += 1; return Promise.resolve(rejected ? 'fresh' : 'stale'); },
       fetch,
