@@ -1,13 +1,17 @@
 // What the sweep cannot show about the handler and the reference app over real sockets: their guards, each connect bound
 // to one browser and one person, each connection to its owner, a failed delivery sent again, a token entry's one token,
 // three refreshes at once, and the bridge. No answer of any case, and no value it keeps, holds a secret.
+import { randomBytes } from 'node:crypto';
 import { once } from 'node:events';
 import { createServer, request as send, type ServerResponse } from 'node:http';
 import { connect, type AddressInfo } from 'node:net';
 import { gzipSync } from 'node:zlib';
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { defineProvider, signInWith, type Entry } from '0-integrations/catalogue';
 import { cronofy } from '0-integrations/catalogue/cronofy';
+import { deputy } from '0-integrations/catalogue/deputy';
 import { gitlab } from '0-integrations/catalogue/gitlab';
 import { linear } from '0-integrations/catalogue/linear';
 import { shipbob } from '0-integrations/catalogue/shipbob';
@@ -15,9 +19,11 @@ import { shopify } from '0-integrations/catalogue/shopify';
 import { typeform } from '0-integrations/catalogue/typeform';
 import { zoominfo } from '0-integrations/catalogue/zoominfo';
 import { GrantRevoked, ProviderHttpError } from '0-integrations/errors';
-import type { Owner } from '0-integrations/handler';
+import { integrations, type Owner } from '0-integrations/handler';
+import { ConnectionList } from '0-integrations/react';
 import { connectKey, disconnect, listConnections, listProviders, readLanding, wordsFor } from '0-integrations/screen';
 import { fakeDelivery, fakeProvider, kitValues } from '0-integrations/testing';
+import { keySource } from '0-integrations/vault';
 import { bridge } from '../examples/reference-app/app.js';
 import { callBack, connectOAuth, GOOD_KEY, KIT_USER, listedRow, openApp, outcome, postStart, sampleArgs, secretOf, sentFor, type App } from './support/derive.js';
 import { loopbackFetch, openWorld, type World } from './support/world.js';
@@ -598,3 +604,117 @@ test('a revoked OAuth 2 grant marks the connection needs_reauth, emits lifecycle
   expect([reconnected, healed[0]?.status, healed[0]?.lastError, typeof healed[0]?.lastRefreshedAt]).toEqual([connection, 'active', null, 'string']);
   expect(app.events.map(event => event.type)).toEqual(expect.arrayContaining(['connection.connected', 'token.refresh_failed', 'connection.needs_reauth']));
 }, 15_000);
+
+test('targeted reconnect via ConnectionList heals Deputy (account-less) and Shopify (fielded) in place, and revokes mismatched Linear grants', async () => {
+  const deputyValues = { endpoint: 'kit.au.deputy.com' };
+  world.serve([
+    ...fakeProvider(deputy, { key: GOOD_KEY, values: deputyValues }),
+    ...fakeProvider(deputy, { key: GOOD_KEY, values: { endpoint: 'other.au.deputy.com' } }),
+    ...fakeProvider(shopify, { key: GOOD_KEY, values: { shop: 'kit-shop' } }),
+    ...fakeProvider(linear, { key: GOOD_KEY }),
+  ]);
+  const app = await open([deputy, shopify, linear]);
+  const reconnectAction = async (providerId: string) => {
+    const [providers, connections] = await Promise.all([listProviders(app.base, app.page), listConnections(app.base, app.page)]);
+    if ('error' in providers || 'error' in connections) throw new Error('list failed');
+    const html = renderToStaticMarkup(createElement(ConnectionList, {
+      state: { status: 'ready', base: '/integrations', words: {}, providers, connections, disconnect: id => disconnect(app.base, id, app.page) },
+    }));
+    expect(html).toContain('data-health="needs_reauth"');
+    const form = /<form\b[^>]*data-slot="reconnect"[^>]*>/gu;
+    const actions = [...html.matchAll(form)].map(([tag]) => /action="([^"]+)"/u.exec(tag)?.[1] ?? '');
+    const matched = actions.find(action => action.startsWith(`/integrations/connect/${providerId}?reconnect=`));
+    expect(matched).toBeDefined();
+    return matched ?? '';
+  };
+  const playReconnect = async (entry: Entry, action: string) => {
+    const start = await app.send('POST', action, '', { 'content-type': 'application/x-www-form-urlencoded' });
+    expect(start.status).toBe(303);
+    const back = new URL((await world.fetch(start.headers.get('location') ?? '', { redirect: 'manual' })).headers.get('location') ?? '');
+    return callBack(app, entry, back, start.headers.get('set-cookie')?.split(';')[0] ?? '');
+  };
+
+  // Deputy (account === null, derived host): mismatched endpoint is rejected; matching endpoint heals in place without duplicating
+  const { connection: deputyId = '' } = await outcome((await connectOAuth(app, world, deputy)).done);
+  expect(await app.jobs.markNeedsReauth(deputyId, app.owner, 'grant_revoked')).toBe(true);
+  const deputyAction = await reconnectAction('deputy');
+  world.script(call => call.url.endsWith('/my/oauth/access_token'), (_req, res) => {
+    res.writeHead(200, { 'content-type': 'application/json' })
+      .end(JSON.stringify({ access_token: GOOD_KEY, token_type: 'bearer', refresh_token: 'other-refresh', expires_in: 3600, scope: 'longlife_refresh_token', endpoint: 'other.au.deputy.com' }));
+  });
+  expect(landing(await playReconnect(deputy, deputyAction))).toBe(`${app.url}/done?error=account_mismatch&provider=deputy`);
+  expect((await app.store.connections.get(deputyId))?.status).toBe('needs_reauth');
+  expect(landing(await playReconnect(deputy, deputyAction))).toBe(`${app.url}/done?connected=${deputyId}&provider=deputy`);
+  expect([(await app.store.connections.list(app.owner.tenantId, app.owner.ownerId)).filter(c => c.provider === 'deputy').length,
+    (await app.store.connections.get(deputyId))?.status]).toEqual([1, 'active']);
+
+  // Shopify (fielded OAuth2): empty-body reconnect reuses stored `shop` and heals in place
+  const { connection: shopifyId = '' } = await outcome((await connectOAuth(app, world, shopify)).done);
+  expect(await app.jobs.markNeedsReauth(shopifyId, app.owner, 'grant_revoked')).toBe(true);
+  const shopifyAction = await reconnectAction('shopify');
+  expect(landing(await playReconnect(shopify, shopifyAction))).toBe(`${app.url}/done?connected=${shopifyId}&provider=shopify`);
+  expect((await app.store.connections.get(shopifyId))?.status).toBe('active');
+
+  // Linear (account-identified + revoke): mismatched account returns account_mismatch and revokes the unused grant
+  const { connection: linearId = '' } = await outcome((await connectOAuth(app, world, linear)).done);
+  expect(await app.jobs.markNeedsReauth(linearId, app.owner, 'grant_revoked')).toBe(true);
+  const linearAction = await reconnectAction('linear');
+  const revokesBefore = asked('/oauth/revoke');
+  world.script(call => call.url.endsWith('/graphql') && call.body.includes('viewer'), (_req, res) => {
+    res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ data: { viewer: { id: 'kit-other-account', name: 'Other' } } }));
+  });
+  expect(landing(await playReconnect(linear, linearAction))).toBe(`${app.url}/done?error=account_mismatch&provider=linear`);
+  expect([asked('/oauth/revoke') - revokesBefore, (await app.store.connections.get(linearId))?.status]).toEqual([1, 'needs_reauth']);
+});
+
+test('a rejected token-kind exchange marks needs_reauth, and markNeedsReauth enforces ownership and CAS version', async () => {
+  const values = kitValues(zoominfo);
+  world.serve(fakeProvider(zoominfo, { key: GOOD_KEY, values }));
+  const app = await open([zoominfo]);
+  const { connection = '' } = await outcome(await app.send('POST', '/integrations/connect/zoominfo', { secret: secretOf(zoominfo, GOOD_KEY), values }));
+  world.script(call => call.url.endsWith('/oauth/v1/token'), (_req, res) => {
+    res.writeHead(401, { 'content-type': 'application/json' }).end(JSON.stringify({ error: 'invalid_client' }));
+  });
+  const api = await app.jobs.open(zoominfo, connection, app.owner);
+  await expect(api?.companies.search({ data: { type: 'CompanySearch', attributes: {} } }).next()).rejects.toThrow(ProviderHttpError);
+  expect(await app.store.connections.get(connection)).toMatchObject({ status: 'needs_reauth', lastError: 'rejected' });
+
+  // Stale expectedVersion and another owner are refused; current version succeeds
+  const currentVersion = (await app.store.connections.read(connection))?.version ?? 0;
+  expect(await app.jobs.markNeedsReauth(connection, other(app), 'reauth_required')).toBe(false);
+  expect(await app.jobs.markNeedsReauth(connection, app.owner, 'reauth_required', { expectedVersion: currentVersion + 99 })).toBe(false);
+  expect(await app.jobs.markNeedsReauth(connection, app.owner, 'reauth_required', { expectedVersion: currentVersion })).toBe(true);
+  expect((await app.store.connections.get(connection))?.lastError).toBe('reauth_required');
+});
+
+test('KEK rotation (rewrapTenantKey + rewrapAllTenantKeys) and expired-key pruning work end-to-end', async () => {
+  world.serve(fakeProvider(stored, { key: GOOD_KEY }));
+  const k1 = randomBytes(32), k2 = randomBytes(32);
+  const app = await openApp(world, [stored], { keySource: keySource({ 1: k1 }), keysOnRedis: false });
+  apps.push(app);
+  const secondTenant: Owner = { tenantId: `${app.owner.tenantId}-2`, ownerId: 'kit-owner-2' };
+  const [c1, c2] = [await connectStored(app, app.owner), await connectStored(app, secondTenant)];
+
+  // Rotate both tenants from KEK v1 to v2 through a scoped tenantKeys.list (safe on CI's shared Postgres DB)
+  const scopedStore = { ...app.store, tenantKeys: { ...app.store.tenantKeys, list: () => Promise.resolve([app.owner.tenantId, secondTenant.tenantId]) } };
+  const makeJobs = (ks: ReturnType<typeof keySource>) => integrations({
+    entries: [stored], baseUrl: app.base, store: scopedStore, keys: app.keys, keySource: ks,
+    user: () => Promise.resolve(app.owner), returnTo: '/done', onRevokeFailed: () => undefined, fetch: world.fetch,
+  });
+  const rotator = makeJobs(keySource({ 1: k1, 2: k2 }));
+  expect(await rotator.rewrapAllTenantKeys()).toEqual({ rotated: 2, skipped: 0, conflicts: 0 });
+  expect(await rotator.rewrapAllTenantKeys()).toEqual({ rotated: 0, skipped: 2, conflicts: 0 });
+  expect(await rotator.rewrapTenantKey(app.owner.tenantId)).toBe(false);
+
+  // Drop KEK v1 completely: both connections still decrypt and call the provider under KEK v2 alone
+  const v2Only = makeJobs(keySource({ 2: k2 }));
+  expect(await (await v2Only.open(stored, c1, app.owner))?.json('/bucket')).toEqual({});
+  expect(await (await v2Only.open(stored, c2, secondTenant))?.json('/bucket')).toEqual({});
+
+  // Expired keys are pruned by app.jobs.pruneKeys() while live keys remain intact
+  expect(await app.keys.add('prune:old', 'old', 1)).toBe(true);
+  expect(await app.keys.add('prune:live', 'live', 60)).toBe(true);
+  await new Promise(resolve => { setTimeout(resolve, 1100); });
+  expect(await app.jobs.pruneKeys()).toBeGreaterThanOrEqual(1);
+  expect([await app.keys.take('prune:old'), await app.keys.take('prune:live')]).toEqual([null, 'live']);
+});
