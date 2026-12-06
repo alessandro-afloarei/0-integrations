@@ -1,8 +1,18 @@
+<div align="center">
+
 # 0-integrations
 
-0-integrations connects a Node app to other services: sign-in, credentials and token refresh, authenticated calls,
-paging and incoming webhooks. It is a library that runs inside your own app. There is no hosted service and no account
-to create.
+**Sign-in, token refresh, typed API calls, pagination, and webhooks for 360+ services — inside your own Node app.**
+
+[Providers](docs/providers.md) · [Docs](docs/README.md) · [Quickstart](#quickstart) · [Roadmap](ROADMAP.md) · [Contributing](CONTRIBUTING.md) · [Changelog](CHANGELOG.md)
+
+[![npm](https://img.shields.io/npm/v/0-integrations)](https://www.npmjs.com/package/0-integrations)
+[![License](https://img.shields.io/badge/license-Apache_2.0-blue.svg)](LICENSE)
+[![Node](https://img.shields.io/badge/node-%3E%3D22-brightgreen.svg)](package.json)
+
+</div>
+
+`0-integrations` is an open-source TypeScript library that runs in-process inside your app. There is no hosted service, no proxy server, and no external account to create.
 
 ## Install
 
@@ -10,25 +20,21 @@ to create.
 pnpm add 0-integrations
 ```
 
-It needs Node 22 or later and is ESM only. Import the module you need through its subpath; there is no root barrel.
-The TypeScript declarations are the API reference.
+Requires **Node 22+** and **ESM**. Import each module by subpath (no root barrel); TypeScript declarations are the API reference.
 
 ## How it works
 
-Each provider is an entry: one file of plain data that says how to sign in, how to learn the account, how the
-credential travels, how errors read and which calls the provider offers. One engine runs any entry. A provider that
-needs real code, such as answers with meaning, incremental reads or parsed webhooks, also has a module built on its
-entry, with a fake for tests.
+Every provider is a plain-data **entry** (`src/catalogue/<id>.ts`) describing sign-in, account lookup, error handling, pagination, webhooks, and typed operations. One generic engine runs every entry:
 
-An entry signs in one of three ways: a `key` the person enters, an `oauth2` grant from the provider's consent screen,
-or a `token` request that turns what the person entered into a short-lived token (client credentials, or a session
-sign-in). What an app keeps for each account is a connection: a secret to seal (an API key or a token entry's secret,
-or an OAuth grant) and plain values to store. The [handler](docs/modules/handler.md) runs sign-in, webhooks and the
-connections for an app; under it, sign-in is `startConnect` and `finishConnect`, and calls go through `client`.
+1. **Mount the handler** (`0-integrations/handler`) for OAuth 2, API key, and token sign-ins, encrypted storage, webhooks, and connection management.
+2. **Render the connect screen** (`0-integrations/react` or `0-integrations/screen`) automatically from your configured providers.
+3. **Call APIs with typed clients** (`0-integrations/client`) with automatic token refresh, retries, pagination, and resumable `sync`.
+
+Providers that need custom logic (rich parsing, incremental reads, or hosted sign-in) also ship a **deep module** and a test fake at `<id>/fake`.
 
 ## Quickstart
 
-One handler, mounted once, connects your users' accounts and keeps their connections:
+Mount one Web handler once to connect accounts, seal secrets, refresh tokens, and open typed clients:
 
 ```ts
 import postgres from 'postgres'; // or pg: one line either way
@@ -43,28 +49,27 @@ const query: Query = (text, params) => sql.unsafe(text, params);
 export const app = integrations({
   entries: [linear],
   baseUrl: 'https://app.example.com/api/integrations', // where the handler is mounted
-  store: postgresStore(query), // the tables of 0-integrations/postgres.sql, applied by your migrations
+  store: postgresStore(query), // tables from 0-integrations/postgres.sql
   keys: postgresKeys(query),
-  keySource: keySource({ 1: process.env.INTEGRATIONS_KEK_1 }), // 32 bytes as base64: openssl rand -base64 32
+  keySource: keySource({ 1: process.env.INTEGRATIONS_KEK_1 }), // openssl rand -base64 32
   oauth: { linear: { client: { clientId: env.LINEAR_CLIENT_ID, clientSecret: env.LINEAR_CLIENT_SECRET } } },
-  user: request => session(request), // your own sign-in: { tenantId, ownerId }, or null
+  user: request => session(request), // your session: { tenantId, ownerId }, or null
   returnTo: '/settings/integrations',
   onRevokeFailed: error => { report(error); },
 });
 
-// Next.js, in app/api/integrations/[...all]/route.ts:
+// Next.js (app/api/integrations/[...all]/route.ts):
 export const GET = app.handler, POST = app.handler, DELETE = app.handler;
 
-// In your own code, for the person signed in:
-const api = await app.open(linear, connectionId, owner); // a typed client, or null when it is not theirs
+// Open a typed client for the signed-in user:
+const api = await app.open(linear, connectionId, owner); // null if not theirs
 const issue = await api?.issues.get({ id: issueId });
 ```
 
-Apply `0-integrations/postgres.sql` with your migrations ([postgres](docs/modules/postgres.md); `memoryStore()` and
-`memoryKeys()` from `testing` need nothing, for a first try). Register
-`https://app.example.com/api/integrations/callback/linear` as the OAuth app's redirect URI, and start a connect
-with a form that posts to `/api/integrations/connect/linear`. A sign-in that needs a value the person types or chooses,
-as Shopify needs the shop, takes it as a field of that form, one of those `GET /api/integrations/providers` lists:
+**Setup steps:**
+1. Apply `0-integrations/postgres.sql` with your migration tool ([postgres](docs/modules/postgres.md)), or use `memoryStore()` and `memoryKeys()` from [`testing`](docs/modules/testing.md) to try locally.
+2. Register `https://app.example.com/api/integrations/callback/linear` as your OAuth redirect URI.
+3. Start an OAuth connect with a `POST` form to `/api/integrations/connect/<id>` (include any extra fields from `GET /api/integrations/providers`, such as Shopify's `shop`):
 
 ```html
 <form method="post" action="/api/integrations/connect/shopify">
@@ -72,13 +77,11 @@ as Shopify needs the shop, takes it as a field of that form, one of those `GET /
 </form>
 ```
 
-The [handler page](docs/modules/handler.md) has its routes, its security rules, which values an app pins and a person
-cannot send, a bridge for a plain Node server and how to bring your own store.
+See [`handler`](docs/modules/handler.md) for routes, security rules, pinned values, and the plain Node HTTP bridge.
 
-## Draw the connect screen
+## Connect UI
 
-In a React app, the page `returnTo` names draws the whole screen, unstyled, from the handler's providers list: a form
-for each provider, the person's connections, and what a connect that came back says ([react](docs/modules/react.md)).
+Drop in the unstyled React connect screen at your `returnTo` route ([`react`](docs/modules/react.md)):
 
 ```tsx
 import { Connect } from '0-integrations/react';
@@ -88,112 +91,115 @@ export default function Integrations() {
 }
 ```
 
-Any other front end draws it from [`screen`](docs/modules/screen.md), the same calls and words with no framework.
+Not using React? Build any UI on [`screen`](docs/modules/screen.md) with zero dependencies.
 
-## Connect a key provider
+## Using primitives directly
 
-Without the handler, a connect is two calls ([connect](docs/modules/connect.md) has OAuth 2 too):
+You can also use `connect` and `client` standalone without the handler:
 
 ```ts
+// 1. Connect an API-key provider (see docs/modules/connect.md for OAuth 2 & token flows)
 import { signInWith } from '0-integrations/catalogue';
 import { attio } from '0-integrations/catalogue/attio';
 import { finishConnect, startConnect } from '0-integrations/connect';
 
-const key = signInWith(attio, 'key'); // Attio lists OAuth 2 first; this is its API key
-const { fields } = await startConnect(key); // the form to draw: one secret field, "API key"
+const key = signInWith(attio, 'key'); // Attio defaults to OAuth 2; narrow to API key
+const { fields } = await startConnect(key); // form fields to render
 const { secret, account } = await finishConnect(key, { secret: { apiKey }, fetch });
-// secret: { apiKey }, to seal; account: { id, name } of the workspace. A bad key throws ProviderHttpError `rejected`.
+// secret: { apiKey } to seal; account: { id, name }. Invalid keys throw ProviderHttpError('rejected').
 ```
 
-## Call a provider
-
 ```ts
+// 2. Call typed operations or raw HTTP
 import { notion } from '0-integrations/catalogue/notion';
 import { client } from '0-integrations/client';
 
 const api = client(notion, { token: apiKey });
 const page = await api.pages.markdown({ pageId }); // typed: { markdown: string; truncated: boolean }
-const me = await api.json('/users/me'); // raw: authenticated, classified errors
+const me = await api.json('/users/me'); // raw authenticated call with classified errors
 ```
 
-Any entry gives the raw calls `json`, `request` and `paginate`; an entry that declares operations adds them, typed. For
-an OAuth connection, `token` is a function that renews the token: [client](docs/modules/client.md) shows one. For a
-`token` entry (Zoom, PayPal, Metabase) it is `tokenSource(entry, { secret, values })` from `0-integrations/oauth`.
+For OAuth 2 token refresh, pass a `token` function ([`client`](docs/modules/client.md)). For `token` providers (Zoom, PayPal, Metabase), pass `tokenSource(entry, { secret, values })` from [`oauth`](docs/modules/oauth.md).
 
 ## Providers
 
-Every provider's entry is a file in [`src/catalogue/`](src/catalogue), published at `0-integrations/catalogue/<id>`.
-[`docs/providers.md`](docs/providers.md) lists them all, with their categories, sign-ins, operations, webhooks and
-tiers, and links each provider to a page of its own, under [`docs/providers/`](docs/providers): its sign-ins, operations
-and webhook. Both are generated from the entries, so an entry needs no line here. The build writes the entries too, each
-with its tier, to `0-integrations/catalogue.json`, the list for code to read. What providers need that the engine cannot say yet is on
-the [waiting list](docs/waiting-list.md). The providers below also have a module and a fake at `<id>/fake`.
+Browse all **362 providers** in [`docs/providers.md`](docs/providers.md) (generated from [`src/catalogue/`](src/catalogue) and exported as `0-integrations/catalogue/<id>` and `0-integrations/catalogue.json`). Missing engine mechanisms are tracked in the [waiting list](docs/waiting-list.md).
+
+These 17 providers also ship a dedicated **deep module** and test fake (`0-integrations/<id>/fake`):
 
 | Module | Auth | Reads | Writes | Webhooks |
 |---|---|---|---|---|
-| [Aircall](docs/modules/aircall.md) | Key | calls, transcripts | — | — |
-| [Apollo](docs/modules/apollo.md) | Key | people and company enrichment | — | — |
-| [Attio](docs/modules/attio.md) | Key | records, notes, members | — | — |
-| [Breakcold](docs/modules/breakcold.md) | Key | workspaces, records, notes, meetings | — | signature, delivery id |
-| [Exa](docs/modules/exa.md) | Key | web search | — | — |
-| [Fathom](docs/modules/fathom.md) | Key | meetings, transcripts | — | — |
-| [Firecrawl](docs/modules/firecrawl.md) | Key | site maps, page scrapes | — | — |
-| [Fireflies](docs/modules/fireflies.md) | Key | transcripts, search | — | signature, event |
-| [GitHub](docs/modules/github.md) | Key | repositories, issues, pull requests | — | — |
-| [Google](docs/modules/google.md) | OAuth | Gmail, Google Calendar | — | Calendar push channel token |
-| [Granola](docs/modules/granola.md) | Key | notes, transcripts | — | — |
+| [Aircall](docs/modules/aircall.md) | Key | Calls, transcripts | — | — |
+| [Apollo](docs/modules/apollo.md) | Key | People and company enrichment | — | — |
+| [Attio](docs/modules/attio.md) | Key | Records, notes, members | — | — |
+| [Breakcold](docs/modules/breakcold.md) | Key | Workspaces, records, notes, meetings | — | Signature, delivery ID |
+| [Exa](docs/modules/exa.md) | Key | Web search | — | — |
+| [Fathom](docs/modules/fathom.md) | Key | Meetings, transcripts | — | — |
+| [Firecrawl](docs/modules/firecrawl.md) | Key | Site maps, page scrapes | — | — |
+| [Fireflies](docs/modules/fireflies.md) | Key | Transcripts, search | — | Signature, event |
+| [GitHub](docs/modules/github.md) | Key | Repositories, issues, pull requests | — | — |
+| [Google](docs/modules/google.md) | OAuth | Gmail, Google Calendar | — | Calendar push token |
+| [Granola](docs/modules/granola.md) | Key | Notes, transcripts | — | — |
 | [HubSpot](docs/modules/hubspot.md) | OAuth | CRM objects, associations, stages, owners, stage history | — | — |
-| [Lusha](docs/modules/lusha.md) | Key | person and company lookups, credits | — | — |
+| [Lusha](docs/modules/lusha.md) | Key | Person and company lookups, credits | — | — |
 | [Microsoft](docs/modules/microsoft.md) | OAuth | Outlook mail and calendar | — | — |
-| [Notion](docs/modules/notion.md) | Key | shared pages, page text | — | — |
-| [Slack](docs/modules/slack.md) | OAuth | channels | post a message | signature, challenge |
-| [Unipile](docs/modules/unipile.md) | Key, plus hosted sign-in | accounts, mail, calendars | delete an account | — |
+| [Notion](docs/modules/notion.md) | Key | Shared pages, page text | — | — |
+| [Slack](docs/modules/slack.md) | OAuth | Channels | Post message | Signature, challenge |
+| [Unipile](docs/modules/unipile.md) | Key + hosted sign-in | Accounts, mail, calendars | Delete account | — |
 
-## Core
+## Core modules
 
-| Module | What it does |
+| Module | Purpose |
 |---|---|
-| [`catalogue`](docs/modules/catalogue.md) | `defineProvider` and the entry types; `catalogue/<id>` is one entry, `catalogue.json` all of them |
-| [`handler`](docs/modules/handler.md) | One Web handler for sign-in, webhooks and a person's connections, with `open` and `disconnect` |
-| [`screen`](docs/modules/screen.md) | A connect screen's calls to the handler and the words for its codes, with no dependency and no DOM |
-| [`react`](docs/modules/react.md) | The connect screen for React, unstyled, drawn from the handler's providers list (React is an optional peer) |
-| [`connect`](docs/modules/connect.md) | `startConnect` and `finishConnect`: one flow for OAuth and key forms, run from an entry |
-| [`client`](docs/modules/client.md) | `client(entry, { token })`: the entry's operations, and `json`, `request` and `paginate` |
-| [`oauth`](docs/modules/oauth.md) | Consent URLs, code exchange, refresh and revoke, with PKCE |
-| [`credentials`](docs/modules/credentials.md) | Reads API keys and refreshes OAuth tokens under a lock |
-| [`vault`](docs/modules/vault.md) | Seals JSON secrets under per-tenant data keys |
-| [`webhooks`](docs/modules/webhooks.md) | HMAC (SHA-256 or SHA-1, Stripe-style `t=…,v1=…` headers), Ed25519, RSA (SHA-256 or SHA-512, the provider's public key), shared-token, HTTP Basic and Standard Webhooks checks over the raw body bytes, delivery ids, and challenge answers (Slack, Discord, Nylas) |
-| [`paginate`](docs/modules/paginate.md) | Walks a module's pages and refuses a repeated cursor |
-| [`sync`](docs/modules/sync.md) | Reads a paged operation inside your own job, from the value you stored, under a lease, until a deadline |
-| [`errors`](docs/modules/errors.md) | Coded errors such as `ProviderHttpError` and `GrantRevoked`, never carrying provider bodies or secrets |
-| [`postgres`](docs/modules/postgres.md) | The handler's store and keys on Postgres, through your own client, with the tables as a `.sql` file |
-| [`redis`](docs/modules/redis.md) | The handler's keys on Redis, through your own client, beside the store on Postgres |
-| [`testing`](docs/modules/testing.md) | Scripted fetch, fakes derived from entries, in-memory stores, keys and locks, and a contract test for your own stores |
-| [`mailbox`](docs/modules/mailbox.md) | One shape for a member's mail and calendar, whatever the transport |
+| [`handler`](docs/modules/handler.md) | Web handler for sign-in, webhooks, and connections (`open`, `disconnect`) |
+| [`client`](docs/modules/client.md) | Typed entry operations, raw `json`/`request`/`paginate`, and resumable `walk` |
+| [`connect`](docs/modules/connect.md) | `startConnect` and `finishConnect` for OAuth 2, API key, and token flows |
+| [`oauth`](docs/modules/oauth.md) | Consent URLs, code exchange, refresh, revoke, PKCE, and `tokenSource` |
+| [`credentials`](docs/modules/credentials.md) | Secret reading and locked OAuth token refresh (`lockFrom`) |
+| [`vault`](docs/modules/vault.md) | Envelope encryption of JSON secrets with per-tenant data keys |
+| [`webhooks`](docs/modules/webhooks.md) | Signature verification (HMAC, Ed25519, RSA, Standard Webhooks, Basic, token), delivery IDs, and challenges |
+| [`sync`](docs/modules/sync.md) | Resumable, lease-guarded paged sync for cron, queues, and serverless jobs |
+| [`paginate`](docs/modules/paginate.md) | Page walker with cursor-repeat protection for deep modules |
+| [`catalogue`](docs/modules/catalogue.md) | `defineProvider`, `signInWith`, and entry types |
+| [`screen`](docs/modules/screen.md) | Framework-free connect UI client and localized status messages |
+| [`react`](docs/modules/react.md) | Unstyled React connect screen (optional peer dependency) |
+| [`postgres`](docs/modules/postgres.md) | Postgres `ConnectionStore` and `Keys` adapter over your own SQL client |
+| [`redis`](docs/modules/redis.md) | Redis `Keys` adapter over `ioredis` or `redis` |
+| [`errors`](docs/modules/errors.md) | Coded errors (`ProviderHttpError`, `GrantRevoked`) that never leak secrets or bodies |
+| [`testing`](docs/modules/testing.md) | Derived fakes (`fakeProvider`, `fakeDelivery`), in-memory stores, and store contract tests |
+| [`mailbox`](docs/modules/mailbox.md) | Shared mail and calendar interface across Google, Microsoft, and Unipile |
 
-The handler takes three seams; the library contains no database driver:
+### Storage seams
+
+The library bundles no database driver. You plug in three small seams:
+
+- **`ConnectionStore`** — stores connections and wrapped tenant keys (`postgresStore` or `memoryStore`).
+- **`Keys`** — expiring single-use keys for OAuth states, webhook dedupe, and refresh locks (`postgresKeys`, `redisKeys`, or `memoryKeys`).
+- **`KeySource`** — versioned 32-byte key-encryption keys (`keySource({ 1: kek })`).
+
+Verify any custom implementation with `checkConnectionStore` and `checkKeys` from [`testing`](docs/modules/testing.md).
+
+## Repository layout
 
 ```text
-ConnectionStore: the connections (insert, get, list, remove; read and replace the sealed secret at a version) and the vault's tenant keys.
-Keys: keys that expire, each taken once: connects in flight, webhook ids seen, and the refresh lock (lockFrom(keys)).
-KeySource: the key-encryption keys by version; keySource({ 1: kek }) builds one.
+src/
+  catalogue/          362 plain-data provider entries (0-integrations/catalogue/<id>)
+  <provider>/         17 deep provider modules and fakes
+  *.ts                Core engine, handler, vault, sync, adapters, and tests
+docs/                 Guides, module docs, provider pages, and LLM/design specs
+examples/
+  reference-app/      Minimal Node HTTP app exercised by the e2e suite
+e2e/                  End-to-end sweep, wire mechanism tests, and emulator cross-checks
 ```
 
-`postgres` has `postgresStore(query)` and `postgresKeys(query)` on your own Postgres client; `redis` has
-`redisKeys(command)`, the keys on your own Redis client. `testing` has
-`memoryStore()` and `memoryKeys()`, in one process's memory, and a contract test for your own of each,
-`checkConnectionStore(store)` and `checkKeys(keys)`. Without the handler, `credentials` and `vault` take the same parts:
-`store.connections` is a `SecretStore`, `store.tenantKeys` a `TenantKeyStore`, and `lockFrom(keys)` the lock.
+## Links
 
-## Roadmap and contributing
-
-- [ROADMAP.md](ROADMAP.md): where the library is going.
-- [CONTRIBUTING.md](CONTRIBUTING.md): setup, the checks, and how to add a provider in five steps, the
-  first `pnpm new <id>`.
-- [examples/reference-app](examples/reference-app): the smallest HTTP app wired as this page says, which the
-  end-to-end suite drives.
-- [SECURITY.md](SECURITY.md): how to report a vulnerability privately.
-- [CHANGELOG.md](CHANGELOG.md): every release, with the migration for each breaking change.
+- [docs/README.md](docs/README.md) — Documentation map (human guides vs. long LLM specs)
+- [ROADMAP.md](ROADMAP.md) — Goals, layers, tiers, and release phases
+- [CONTRIBUTING.md](CONTRIBUTING.md) — Setup, checks, and adding a provider in 5 steps
+- [examples/reference-app](examples/reference-app) — Working Node HTTP reference wiring
+- [SECURITY.md](SECURITY.md) — Private vulnerability reporting
+- [CHANGELOG.md](CHANGELOG.md) — Release history and breaking-change migrations
 
 ## License
 

@@ -1,5 +1,8 @@
 # Changelog
 
+> [!NOTE]
+> **Full release history.** Entries are ordered newest-first, with migration notes next to every breaking change.
+
 ## 0.15.0
 
 - Changed: revoke follows one standard, OAuth 2.0 Token Revocation (RFC 7009 §2.1), written in CONTRIBUTING.md and the

@@ -1,25 +1,20 @@
 # `postgres`
 
-`postgresStore(query)` and `postgresKeys(query)` from `0-integrations/postgres` are the [handler](handler.md)'s
-`ConnectionStore` and `Keys` on Postgres, over three tables the package ships as `0-integrations/postgres.sql`. The app
-passes its own client as one function, `Query`: the library holds no driver, no pool and no connection.
+`postgresStore(query)` and `postgresKeys(query)` implement the [`handler`](handler.md)'s `ConnectionStore` and `Keys` on PostgreSQL 11+ using your own SQL client — no database driver is bundled.
 
 ## Your client, as one function
 
-`Query` is `(text, params) => Promise<rows>`: a statement with `$1`, `$2`… parameters, answering its rows. With `pg`,
-a `Pool` or a `Client`:
+Wrap your Postgres client as `Query = (text, params) => Promise<rows>`:
 
 ```ts
+// With `pg` (Pool or Client):
 const query: Query = (text, params) => pool.query(text, params).then(result => result.rows);
-```
 
-With `postgres`:
-
-```ts
+// With `postgres`:
 const query: Query = (text, params) => sql.unsafe(text, params);
 ```
 
-Then the handler's `store` and `keys` ([quickstart](handler.md#quickstart)):
+Then pass both to [`handler`](handler.md#quickstart):
 
 ```ts
 import { postgresKeys, postgresStore } from '0-integrations/postgres';
@@ -28,23 +23,12 @@ const store = postgresStore(query);
 const keys = postgresKeys(query);
 ```
 
-Each method is one statement, and every write is answered by the rows its `returning` gives, never by a row count,
-which clients report differently. No statement needs another on the same connection or inside one transaction, so the
-function can run each on whichever connection a pool hands it, a pooler in transaction mode included. Let each statement
-commit on its own: inside a transaction the app holds open, a key just added makes another add of it wait where it
-should be told the key is taken. The statements need PostgreSQL 11 or later. A parameter is
-only ever a string, a number or null: a JSON value goes in as its text and the statement casts it, so `pg`, `postgres`
-and others send it alike, and a version comes back as a number whichever form the client reads a `bigint` in. A
-client's error, a constraint's included, is thrown as the client throws it, and a client may attach the statement's
-parameters to it (sealed secrets, account names, the state of a sign-in in flight; never a secret in the clear): scrub
-them before you log a query's error.
+- Every method runs a single autocommitting statement (safe behind transaction-mode poolers). Do not wrap `Keys` calls in long-lived transactions.
+- Scrub query parameters before logging client errors (they can contain sealed secrets or connect states).
 
 ## The tables
 
-Apply `0-integrations/postgres.sql` with your own migration tool: copy the file's content into a migration (it is in
-the package, at `node_modules/0-integrations/dist/postgres.sql`). Every statement is `if not exists`, so applying it
-again changes nothing. The library never creates or changes a table itself. The tables live in their own schema,
-`integrations`, kept apart from the tables an app serves:
+Apply `0-integrations/postgres.sql` (`node_modules/0-integrations/dist/postgres.sql`) with your own migration tool. Every statement is idempotent (`if not exists`) and lives in the `integrations` schema:
 
 ```sql
 -- The tables of 0-integrations/postgres. Apply this file with your own migration tool: every statement is
@@ -101,44 +85,13 @@ create table if not exists integrations.keys (
 create index if not exists keys_expires on integrations.keys (expires_at);
 ```
 
-A connection's id is text, chosen by the handler before it seals the secret, which the seal binds. `inserted` gives
-`list` the order of insert, which a timestamp cannot: two rows can share one, and a clock can step back. The ids are
-compared exactly: `Bob` and `bob` are two owners.
+## Operations & security
 
-## The lock
-
-The handler builds the refresh lock from its `keys` with `lockFrom` ([credentials](credentials.md)), so on Postgres the
-lock is a row of `integrations.keys`: a lease of its own random token, which expires by itself, and which only its own
-holder's release removes. It is not one of Postgres's advisory locks. A session's advisory lock belongs to one
-connection, and through a pooler in transaction mode the release may run on another, leaving the lock held; a
-transaction's advisory lock would hold a transaction open across the provider's refresh request. The lease row needs
-neither, and works through any pool.
-
-## Expired keys
-
-A key past its time reads as absent, by the database's own clock (`clock_timestamp()`, read as each row is taken), never
-the app's, and the next add over it replaces it. Removing expired rows only frees their space: run the statement from your own scheduler, as often as
-suits you:
-
-```sql
-delete from integrations.keys where expires_at <= now();
-```
-
-## Grants and exposure
-
-The role your `Query` runs as needs `usage` on the schema `integrations`, and `select`, `insert`, `update` and `delete`
-on its three tables. Grant them yourself, in the migration that applies the file. On a hosted Postgres that serves a
-data API to browsers, never expose the schema `integrations` through it: its rows are the sealed secrets and the keys
-of connects in flight. A foreign key from `owner_id` to your own users table is yours to add, if you want one.
-
-## Testing your database
-
-`checkConnectionStore(postgresStore(query))` and `checkKeys(postgresKeys(query))` ([testing](testing.md)) run the same
-contracts the library's own suite runs against these tables, under random ids, so a shared database will do.
-
-## What is not here
-
-- No `migrate()`: your migration tool applies the file.
-- No schema option: the schema is `integrations`.
-- No sweeper: your scheduler runs the statement above.
-- No Redis: `redisKeys(command)` keeps the keys on Redis instead, beside this store ([redis](redis.md)).
+- **Locks:** Refresh locks use lease rows in `integrations.keys` (not Postgres advisory locks), so they work cleanly across connection poolers.
+- **Expired keys:** Expired rows are ignored automatically using `clock_timestamp()`. Reclaim space periodically with your own scheduler:
+  ```sql
+  delete from integrations.keys where expires_at <= now();
+  ```
+- **Permissions:** Grant `usage` on schema `integrations` and `select, insert, update, delete` on its three tables. **Never expose the `integrations` schema** through a public browser data API (such as PostgREST).
+- **Testing:** Verify your database setup with `checkConnectionStore(postgresStore(query))` and `checkKeys(postgresKeys(query))` from [`testing`](testing.md).
+- **Want Redis for keys?** Pair `postgresStore(query)` with [`redisKeys(command)`](redis.md).

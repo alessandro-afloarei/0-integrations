@@ -1,54 +1,37 @@
 # `sync`
 
-`sync(input)` reads one paged operation of one connection inside a job your app runs: a cron script, a queue worker,
-a serverless function with a time limit. It walks the list from the value you stored last
-([a walk that resumes](client.md#a-walk-that-resumes)), hands each page to your `onPage`, and stops before a deadline.
-It is a function you call, not a sync engine: it keeps no records, schedules nothing, compares nothing and maps no
-field to a shared model. Records arrive as the provider names them, and the value to resume from is yours to keep.
+`sync(input)` runs a resumable, lease-guarded paged read of one operation inside your own job runner (cron, queue worker, or serverless function). It wraps [`client.walk`](client.md#a-walk-that-resumes), hands each page to `onPage`, and stops cleanly before `until`.
+
+It is a function, not a sync engine: you own your database, scheduling, and record schema.
 
 ```ts
 import { lockFrom } from '0-integrations/credentials';
 import { sync } from '0-integrations/sync';
 
-const issues = await db.issues(connectionId); // your row's stored value and revision, read as the run starts
+const issues = await db.issues(connectionId); // stored checkpoint + revision
 const run = await sync({
-  client: api,                       // from the handler's open(entry, connectionId, owner), or client(entry, …)
-  operation: 'issues.list',          // a paged operation of the entry
-  args: { teamId },                  // its arguments, the same on every run
-  from: issues.next,                 // the value stored last; null on the first run
-  lock: lockFrom(keys),              // the keys the handler already uses
-  key: `${connectionId}:issues.list`, // your name for this sync
-  until: Date.now() + 4 * 60_000,    // no page starts after it
-  onPage: issues.save,               // one write, only while your row still holds this run's revision
+  client: api,                       // from app.open(...) or client(...)
+  operation: 'issues.list',          // any paged operation on the entry
+  args: { teamId },                  // must match across resumed runs
+  from: issues.next,                 // last saved Checkpoint, or null for a full pass
+  lock: lockFrom(keys),              // reuses your handler's Keys store
+  key: `${connectionId}:issues.list`,
+  until: Date.now() + 4 * 60_000,    // stop starting new pages after this epoch ms
+  onPage: issues.save,               // atomic conditional write (see below)
 });
-// 'busy', or { next, done }: done is true once the list has ended, and next is then null, or where the operation
-// declares `since`, the value that starts the next pass at what changed since.
+// Returns 'busy', or { next, done }
 ```
 
 ## The one rule
 
-Keep a revision beside the stored value: an integer in the same row, 0 at first. A run reads both as it starts. Inside
-`onPage`, save the page's records and its `next` in one write that also advances the revision by one and succeeds only
-where the revision is still the one the run holds; the run then holds the new one for its next page. No row back means
-another run wrote since: throw out of `onPage`, and the run stops. The last page's write advances the revision too, and
-a reset after `from_invalid` is the same conditional write.
+Store an integer `revision` (starting at `0`) in the same row as your `Checkpoint` (`next`). Inside `onPage`, save the page's records and `next` in **one atomic write** that increments `revision` only if it still matches what the run read at startup. If 0 rows update, another run overtook this one — throw out of `onPage` so this run stops.
 
-Comparing the stored value itself is not enough: a run that reaches the end of a list stores null, and null is also
-where a run from the start begins (and a list that reads only what changed stores the same start of a pass again when
-its provider's answers carry no clock). A run overtaken by a whole other run would find its value again, write over newer records and
-move the stored value back.
+Why a revision instead of comparing `next`? When a list finishes, `next` returns to `null` (or the same `since` bound). A paused run overtaken by a full second run would see the same `next` value and overwrite newer data.
 
-- A run that stops anywhere (a crash, the deadline, a deploy) then reads a page again and never skips one.
-- A run that lost a race to another fails its write, throws out of `onPage` and stops, so the stored value never
-  moves back.
-- An `onPage` that catches its own failed write and returns leaves the row's revision behind: the run holds none that
-  matches, so the next page's write matches no row and throws. On the last page there is no next write, and the run
-  reports `done` with that page unsaved. Let a failed write throw.
+- **At-least-once delivery:** Upsert records by provider ID. Never swallow a failed write in `onPage`.
+- **Resetting on `from_invalid`:** Use the same revision-checked conditional write to reset `next` to `'null'`.
 
-Delivery is at least once: write records so that one written twice is the same record (an upsert by the provider's
-id). The examples keep the stored value (`'null'` until a first page) and its revision in the app's own row, made with
-the connection, and write through the [`Query`](postgres.md) function the app already passes to `postgresKeys`. The
-tables and the store below are checked against Postgres in this repository's tests.
+Reference Postgres tables and store (tested against PGlite in `src/docs.types.test.ts`):
 
 ```sql
 create table linear_syncs (connection_id text primary key, issues_next jsonb not null default 'null',
@@ -92,58 +75,17 @@ const issuesDb = (query: Query) => ({
 });
 ```
 
-## What it does
+## Behavior & limits
 
-- **A page's `next` reaches you only with that page**, and the next page is asked for only once `onPage` has returned.
-  `sync` saves nothing itself. When `onPage` throws, the run stops with your own error.
-- **No page starts after `until`** (epoch milliseconds). The time left to it is read once, as the run starts, and
-  counted on a clock that never goes back, so a system clock corrected mid-run does not stretch the run. The run then
-  returns `{ next, done: false }`: the `next` of the last page handed to `onPage`, or `from` when it read none. A run
-  that reaches the end returns `{ next, done: true }` with the last page's `next`: null, or on an operation that
-  declares `since`, the start of the next pass. A run whose deadline passes on the last page has still ended.
-- **A lease keeps a second run of `key` from doing the same work, in the ordinary case.** The run takes it through
-  `lockFrom(keys)` for the time left to `until`, rounded up to a second, and four minutes of slack for the last page's
-  request and its `onPage`. The slack is not a bound: a page or an `onPage` slower than that (an entry with a longer
-  timeout, retries and rate-limit waits, a slow database, a paused process) lets a second run start while the first
-  still runs. The conditional write is what keeps the stored value from moving back then. A run while another holds
-  `key` returns `'busy'` and reads nothing. The lease is released however the run ends.
-- **Requests are sent as a plain walk sends them**: the engine's own retries and rate-limit waits apply.
-- **Errors reach you as they are**: a rate limit past the engine's own wait (`rate_limited`, with `retryAfterMs`), a
-  stored value no walk of this call wrote (`from_invalid`, for example after an upgrade changed the operation: set it
-  back to null and the next run reads from the start), any provider error, your own `onPage`'s. What you stored is
-  what your last write saved. An `until` that is no number, or so far ahead that its lease would pass 2,147,483,647
-  seconds (what a Postgres `integer` holds, as `postgresKeys` stores it), is `TypeError('until_invalid')`, before the
-  lease is taken.
+- **Deadlines (`until`):** Measured on a monotonic clock from start. No new page starts after `until`; returns `{ next, done: false }` (or `{ next, done: true }` if the last page finished). Invalid `until` throws `TypeError('until_invalid')`.
+- **Lease (`lock` + `key`):** Acquires a lease for remaining time + 4 minutes of slack. Returns `'busy'` if another run holds `key`, and always releases on exit. The lease prevents duplicate work; the revision check guarantees correctness if a slow run outlives the lease.
+- **Incremental sync (`since`):** For operations declaring [`since`](client.md#a-list-that-reads-only-what-changed), the `next` returned on `done: true` starts the next run from that pass's start time. Pass `from: null` periodically for a full pass (incremental passes do not report deletions).
+- **Errors:** Provider errors (including `rate_limited` with `retryAfterMs`), `from_invalid`, and `onPage` errors propagate as-is.
+- **Storage:** Store `Checkpoint` (plain JSON) per `(connection, operation, args)`.
 
-Everything a walk refuses, `sync` refuses too: it is a loop over the client's `walk`.
+## Runner examples
 
-## What it does not do
-
-A run after `done` reads the whole list again, unless the operation's entry declares
-[`since`](client.md#a-list-that-reads-only-what-changed): then the `next` stored after `done` starts a pass that reads
-only the records changed since a bound taken from the provider's clock as the last pass started (a second before its
-`Date`, capped by your clock), those changed in that second again. The bound moves only when the provider's answer
-carries its clock: with none, the next pass sends the same bound, or reads the whole list again. `sync` takes no
-argument for it: the stored value carries it, and `from: null` (a reset) starts a full pass. Run a full pass now and
-then: an incremental pass never sees a change the provider records with a time before the bound (its own clocks
-disagreeing, or a back-dated write), or a record that shows in the list only after a later pass's bound was taken. The
-stored value is your own row: on resume its shape and the call it belongs to are checked, not its contents.
-No run reports deletions: a record deleted at the provider stays in your copy until a full pass lets you notice it is
-gone. A webhook delivery can ask for a run (the handler's
-[`onDelivery`](handler.md#ondelivery) puts one on your queue), but a change on a page an unfinished run has already
-passed is read only by a later pass, so keep a periodic run as well.
-
-## Where the stored value lives
-
-In your own row, beside the connection it was read from, with its revision: a `next` belongs to one connection, one
-operation and its arguments. `Checkpoint`, from `0-integrations/sync`, is its type: plain JSON.
-
-## Three runners
-
-Each reads your row as its run starts, and saves and resets through the conditional writes above.
-
-A cron script, once a night, each connection read to the end; one connection's error, a reset another run made
-needless included, is logged and leaves the others to run:
+### Cron script
 
 ```ts
 const lock = lockFrom(keys);
@@ -152,24 +94,24 @@ for (const row of await db.connections('linear')) {
     const api = await app.open(linear, row.id, row.owner);
     if (!api) continue;
     for (;;) {
-      const issues = await db.issues(row.id); // read as each run starts
+      const issues = await db.issues(row.id);
       try {
         const run = await sync({ client: api, operation: 'issues.list', args: { teamId: row.teamId }, from: issues.next,
           lock, key: `${row.id}:issues.list`, until: Date.now() + 10 * 60_000, onPage: issues.save });
-        if (run === 'busy' || run.done) break; // 'busy': another run has it
+        if (run === 'busy' || run.done) break;
       } catch (error) {
         if (!(error instanceof TypeError && error.message === 'from_invalid')) throw error;
-        await issues.reset(); // the next night reads from the start; sync_overtaken if another run has moved on
+        await issues.reset();
         break;
       }
     }
   } catch (error) {
-    log(row.id, error); // a rate limit, an outage, a needless reset: this connection waits for the next night
+    log(row.id, error);
   }
 }
 ```
 
-A queue worker, one job per connection and operation, putting a new job on the queue while the list goes on:
+### Queue worker
 
 ```ts
 const lock = lockFrom(keys);
@@ -177,24 +119,23 @@ queue.process('sync', async job => {
   const { connectionId, owner, teamId } = job.data;
   const api = await app.open(linear, connectionId, owner);
   if (!api) return;
-  const issues = await db.issues(connectionId); // read as the run starts
+  const issues = await db.issues(connectionId);
   try {
     const run = await sync({ client: api, operation: 'issues.list', args: { teamId }, from: issues.next, lock,
       key: `${connectionId}:issues.list`, until: Date.now() + 4 * 60_000, onPage: issues.save });
-    if (run === 'busy') await queue.add('sync', job.data, { delay: 60_000 }); // another run has it: look again later
-    else if (!run.done) await queue.add('sync', job.data); // a new job reads on
+    if (run === 'busy') await queue.add('sync', job.data, { delay: 60_000 });
+    else if (!run.done) await queue.add('sync', job.data);
   } catch (error) {
-    if (error instanceof TypeError && error.message === 'from_invalid') await issues.reset(); // the next run reads from the start
+    if (error instanceof TypeError && error.message === 'from_invalid') await issues.reset();
     else if (error instanceof ProviderHttpError && error.retryAfterMs !== null) await queue.add('sync', job.data, { delay: error.retryAfterMs });
-    else throw error; // the queue's own retries, a needless reset's included
+    else throw error;
   }
 });
 ```
 
-A serverless function with a time limit, which calls itself again while the list goes on. Only the app's own
-scheduler calls it, with a secret, and the connection is looked up by the id it posts. `until` is counted from the
-invocation's start and leaves four minutes for the last page, its write, the lease's release and the next call. A
-function the platform stops mid-page loses nothing, but its chain ends there: a periodic run starts it again.
+### Serverless function (time-limited)
+
+Leave 4 minutes of headroom before the function timeout for the last page, write, lease release, and self-reinvocation:
 
 ```ts
 const lock = lockFrom(keys);
@@ -204,14 +145,14 @@ export async function POST(request: Request) {
   const { connectionId, teamId } = await request.json() as { connectionId: string; teamId: string };
   const api = await app.open(linear, connectionId, await ownerOf(connectionId));
   if (!api) return new Response(null, { status: 404 });
-  const issues = await db.issues(connectionId); // read as the run starts
+  const issues = await db.issues(connectionId);
   try {
     const run = await sync({ client: api, operation: 'issues.list', args: { teamId }, from: issues.next, lock,
-      key: `${connectionId}:issues.list`, until: started + 300_000 - 240_000, // a 300 s limit
+      key: `${connectionId}:issues.list`, until: started + 300_000 - 240_000, // 300s limit
       onPage: issues.save });
-    if (run !== 'busy' && !run.done) await callSelf({ connectionId, teamId }); // 'busy': the run holding it goes on
+    if (run !== 'busy' && !run.done) await callSelf({ connectionId, teamId });
   } catch (error) {
-    if (error instanceof TypeError && error.message === 'from_invalid') await issues.reset(); // the next run reads from the start
+    if (error instanceof TypeError && error.message === 'from_invalid') await issues.reset();
     else if (error instanceof ProviderHttpError && error.retryAfterMs !== null) await callSelf({ connectionId, teamId }, error.retryAfterMs);
     else throw error;
   }

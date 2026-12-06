@@ -1,5 +1,8 @@
 # Entries and the engine: design
 
+> [!NOTE]
+> **Long reference document (meant for LLMs and maintainers).** This is the full internal specification for catalogue entries, category templates, and the generic engine (~2,100 lines). For short, human-scannable guides, start with the [README](../../README.md), [Contributing](../../CONTRIBUTING.md), or the [module docs](../README.md).
+
 Status: accepted, 2026-11-25; amended the same day to drop compatibility with 0.12. This is phase 1 of the
 [roadmap](../../ROADMAP.md).
 

@@ -1,20 +1,20 @@
 # `mailbox`
 
-`mailbox` holds the shapes every mail transport answers (`MailboxEmail`, `MailboxCalendar`, `MailboxEvent`, with the field
-names of [Unipile's mail](unipile.md); the `Unipile*` names are aliases of them) and `MailboxReader`, one member's mailbox and calendar:
+`0-integrations/mailbox` defines a shared read-only `MailboxReader` interface and normalized types (`MailboxEmail`, `MailboxCalendar`, `MailboxEvent`) implemented by [Google](google.md), [Microsoft](microsoft.md), and [Unipile](unipile.md).
 
-- `identify()` answers the mailbox's own address (lowercased): the call that proves a grant;
-- `messages({ after?, cursor?, limit? })` lists mail after a time, newest first, without bodies, drafts left out;
-- `thread(threadId, { cursor?, limit? })` reads a thread's messages with their bodies and the five kept headers, drafts left out;
-- `primaryCalendar()` answers the member's main calendar;
-- `events(calendarId, { start, end, cursor?, limit? })` pages the events a window overlaps, each instance of a series on its own.
-  An event's `visibility` is `private` when its owner marked it so: Google's `private` and `confidential`, Outlook's every
-  sensitivity label but `normal` (`personal` too: a member who labels an event says it is not ordinary business).
+## `MailboxReader` methods
 
-`role` is where a message sits in Unipile's words (`inbox`, `sent`, `drafts`, `trash`, `spam`), whatever the provider calls
-it; `folders` keeps the provider's own names (Gmail's labels, `CATEGORY_PROMOTIONS` among them). Dates must be ISO times
-with an offset; anything else is `TypeError('date_invalid')` before a request. Three transports implement it:
+| Method | Behavior |
+|---|---|
+| `identify()` | Resolves to `{ email }` (lowercased mailbox address; proves the grant). |
+| `messages({ after?, cursor?, limit? })` | Pages messages after a time (newest first, headers/metadata without bodies, excludes drafts). |
+| `thread(threadId, { cursor?, limit? })` | Returns thread messages with bodies and 5 kept headers (`list-unsubscribe` blanked, `list-id`, `auto-submitted`, `precedence`, `references`), excluding drafts. |
+| `primaryCalendar()` | Resolves to the user's primary `MailboxCalendar`, or `null` if none exists. |
+| `events(calendarId, { start, end, cursor?, limit? })` | Pages expanded event instances for the `[start, end]` window with `visibility` (`private` vs `public`). Window boundary semantics follow each provider (overlap on Google/Microsoft; see [Unipile](unipile.md) for Unipile's `start`/`end` filters). |
 
-- [`graphMailbox`](microsoft.md) (`microsoft`): Outlook mail and calendar through Microsoft Graph;
-- [`googleMailbox`](google.md) (`google`): Gmail and Google Calendar;
-- [`unipileMailbox`](unipile.md) (`unipile`): one Unipile workspace account.
+## Notes
+
+- All `Unipile*` type names are aliases of the `Mailbox*` types.
+- `bcc`, `reply-to`, `Received` headers, and attachments are dropped.
+- Dates require ISO 8601 timestamps with an offset (`TypeError('date_invalid')` otherwise).
+- See [Google](google.md), [Microsoft](microsoft.md), and [Unipile](unipile.md) for provider-specific behaviors and fakes.

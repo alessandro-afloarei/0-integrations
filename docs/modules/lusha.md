@@ -1,14 +1,9 @@
 # Lusha
 
-`lushaClient({ apiKey, fetch })` reads Lusha's v3 API; v2 stops answering on 2026-11-30. `usage()` is the key proof and
-returns the account's credits (5 calls a minute; Lusha lists no charge for it). `person({ email } | { linkedinUrl } |
-{ firstName, lastName, companyDomain })` is Lusha's contact search: name, title, company, location and LinkedIn, no emails
-or phones, charged per match as `api_search` (1 credit on Lusha's documented prices). `company(domain)` is search and
-enrich without premium reveals: base firmographics, charged per match as `reveal_company` (1). Each answers
-`{ match, creditsCharged }`. `match` is null when Lusha finds no one (`NOT_FOUND`) or may not say (`COMPLIANCE_RESTRICTED`);
-`creditsCharged` is Lusha's own `billing.creditsCharged`, the figure to budget with, since Lusha's FAQ charges no miss
-and its introduction a minimum of one credit a request. A failed enrichment is `unavailable`, detail `enrich_failed`;
-running out of credits is `request_failed` 402. Lusha documents no `Retry-After`, so a 429 is waited out once after a
-minute, then reported. An account without v3 access is `request_failed` with detail `v3_not_enabled` and the answer's
-status (Lusha answers 403), so an app can tell it from a bad key. Lusha's legal notice bars third-party platforms from
-embedding or exposing its API or data without Lusha's prior written consent. `lusha/fake` exports `fakeLusha({ account: apiKey => … })`.
+`lushaClient({ apiKey, fetch })` (`0-integrations/lusha`) reads Lusha's v3 API (v2 retires 2026-11-30).
+
+- **`usage()`** — Key proof returning account credit usage (5 req/min, 0 credits).
+- **`person({ email } | { linkedinUrl } | { firstName, lastName, companyDomain })`** / **`company(domain)`** — Returns `{ match, creditsCharged }` without emails/phones/premium reveals (`match` is `null` on `NOT_FOUND` or `COMPLIANCE_RESTRICTED`). Track spend via `creditsCharged`.
+- **Errors & retries:** Waits out one `429` (60s). `402` → `request_failed` (out of credits); `403` without v3 access → `request_failed` (`detail: 'v3_not_enabled'`); failed enrichment → `unavailable` (`enrich_failed`).
+- **Terms note:** Lusha's legal notice bars third-party platforms from embedding or exposing its API/data without prior written consent.
+- **Fake (`0-integrations/lusha/fake`):** `fakeLusha({ account: apiKey => ... })`.

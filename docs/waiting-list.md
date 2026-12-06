@@ -1,5 +1,8 @@
 # Waiting list
 
+> [!NOTE]
+> **Long reference ledger (meant for LLMs and contributors).** This file tracks every provider mechanism not yet supported by the engine and every partially declared provider, with source citations (~1,280 lines). For supported providers, see [Providers](providers.md).
+
 What providers need that the engine cannot say yet. A provider is never forced into a shape that does not fit it: until
 the engine can say what it needs, the provider is either not in the catalogue, or declared in part, with what the
 engine can say and the rest left out. Each row names a need the provider's own documentation shows.
